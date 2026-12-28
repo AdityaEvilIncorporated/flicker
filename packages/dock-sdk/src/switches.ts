@@ -1,6 +1,6 @@
 import { control, type Database, type TenantSession, type Tx } from '@flicker/db';
 import { AppError, ERROR_CATALOG, type StationEnv } from '@flicker/station';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Context, Handler, Hono, MiddlewareHandler } from 'hono';
 import { matchedRoutes } from 'hono/route';
 import type { DockContext, DockDefinition, DockOpenItem, DockState } from './manifest';
@@ -36,6 +36,8 @@ export interface TenantDockRow {
   readonly dockId: string;
   readonly approved: boolean;
   readonly enabled: boolean;
+  /** The free trial is over, or the dock was taken away, so it is read-only (T-015). */
+  readonly trialOver?: boolean;
 }
 
 export interface DockSwitchEntry {
@@ -85,7 +87,7 @@ export function resolveAllDockStates(
     const emergencyStopped = controlMap.get(id) === true;
     const tenant = tenantMap.get(id);
     const approved = tenant?.approved === true;
-    const enabled = tenant?.enabled === true;
+    const enabled = tenant?.enabled === true && tenant.trialOver !== true;
     baseStateById.set(
       id,
       resolveDockState({ emergencyStopped, approved, enabled, dependenciesReady: true }),
@@ -118,7 +120,7 @@ export function resolveAllDockStates(
     const emergencyStopped = controlMap.get(id) === true;
     const tenant = tenantMap.get(id);
     const approved = tenant?.approved === true;
-    const enabled = tenant?.enabled === true;
+    const enabled = tenant?.enabled === true && tenant.trialOver !== true;
     const missingDocks = dock.manifest.requiresDocks.filter((req) => !ready.has(req));
     const missingCapabilities = dock.manifest.capabilities.requires.filter((cap) => {
       if (baseCaps.has(cap)) return false;
@@ -170,6 +172,7 @@ export async function readSwitchRows(
       dockId: control.tenantDocks.dockId,
       approved: control.tenantDocks.approved,
       enabled: control.tenantDocks.enabled,
+      trialOver: sql<boolean>`coalesce(${control.tenantDocks.trialEndsAt} <= now(), false)`,
     })
     .from(control.tenantDocks)
     .where(

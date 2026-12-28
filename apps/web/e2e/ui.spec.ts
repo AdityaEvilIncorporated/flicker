@@ -46,8 +46,9 @@ for (const width of [360, 1366]) {
         const small = await page.locator('button, input, nav a').evaluateAll((all) =>
           all
             .map((el) => {
-              // An input's target is the box drawn around it.
-              const target = el.tagName === 'INPUT' ? el.parentElement : el;
+              // An input's target is the box drawn around it, and a tick box is tapped by its whole row.
+              const target =
+                el.tagName === 'INPUT' ? (el.closest('label') ?? el.parentElement) : el;
               const box = (target ?? el).getBoundingClientRect();
               return { name: el.textContent || el.getAttribute('aria-label') || el.tagName, box };
             })
