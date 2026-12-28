@@ -32,10 +32,10 @@ These projects were made by direct upload and cannot be switched to Git builds, 
 
 ## Waiting for the owner
 
+Resolved on 28 December 2026: **O-2** (screens zip saved on the Mac as `stitch_tabula_restaurant_design_system (2).zip`; stays out of this public repo per D-004) and **O-6** (CA approved bill number series per device and the service charge wording; Rule 4 still holds — service charge is never added by default).
+
 | No. | What | Needed before |
 |---|---|---|
 | O-1 | See whether Google Cloud billing accepts your payment method. Do not start the free trial yet | A test server |
-| O-2 | Save the screens zip to `~/Flicker/start/design/` on the Mac | Screens in T-006 onwards |
 | O-5 | Start Meta business and payment gateway verification | Follow-ups, online payment |
-| O-6 | Ask a CA about bill number series per device and the service charge wording | Billing |
 | O-7 | Pick a pilot cafe | First release |
