@@ -27,6 +27,12 @@ export interface DockMatrixOptions {
   ) => Response | Promise<Response>;
   /** Issues a read request that returns records including ones created by probeWrite. */
   readonly probeRead: (app: Hono<StationEnv>) => Response | Promise<Response>;
+  /** Issues a POST search whose route is marked `asRead`, if the dock has one. */
+  readonly probeSearch?: (
+    app: Hono<StationEnv>,
+    origin: string,
+    recordId: string,
+  ) => Response | Promise<Response>;
   /** Verifies that the response body from probeRead still contains the given created record id. */
   readonly readContains: (res: Response, recordId: string) => Promise<boolean>;
   readonly peerDock?: DockDefinition;
@@ -97,6 +103,12 @@ export async function runDockMatrix(options: DockMatrixOptions): Promise<string[
     if (!ok) problems.push(`${id}: ${label}${detail ? ` (${detail})` : ''}`);
   };
 
+  const checkSearch = async (label: string, app: Hono<StationEnv>, expected: number) => {
+    if (options.probeSearch === undefined) return;
+    const res = await options.probeSearch(app, ORIGIN, randomUUID());
+    check(`${label} search is ${expected}`, res.status === expected, `got ${res.status}`);
+  };
+
   // 1. Alone: approved, enabled, not stopped.
   await setDockControl(id, false);
   await setTenantDock(tenantId, id, { approved: true, enabled: true });
@@ -113,6 +125,8 @@ export async function runDockMatrix(options: DockMatrixOptions): Promise<string[
   const aloneRead = await options.probeRead(aloneApp);
   check('alone read succeeds', aloneRead.status === 200, `got ${aloneRead.status}`);
   check('alone read contains created record', await options.readContains(aloneRead, firstId));
+
+  await checkSearch('alone', aloneApp, 200);
 
   // 2. Alongside a peer dock (turning peer off must not affect this dock).
   const peer = options.peerDock ?? makePeerDock();
@@ -137,6 +151,7 @@ export async function runDockMatrix(options: DockMatrixOptions): Promise<string[
   const unapprovedWrite = await options.probeWrite(aloneApp, ORIGIN, randomUUID());
   check('unapproved write is 403', unapprovedWrite.status === 403, `got ${unapprovedWrite.status}`);
   check('unapproved write header', unapprovedWrite.headers.get('x-dock-state') === 'unapproved');
+  await checkSearch('unapproved', aloneApp, 403);
   const unapprovedEnable = await aloneApp.request(`/api/docks/${id}/enable`, {
     method: 'POST',
     headers: controlHeaders(),
@@ -158,6 +173,7 @@ export async function runDockMatrix(options: DockMatrixOptions): Promise<string[
   check('stopped read is 200', stoppedRead.status === 200, `got ${stoppedRead.status}`);
   check('stopped read header', stoppedRead.headers.get('x-dock-state') === 'stopped');
   check('stopped read keeps old record', await options.readContains(stoppedRead, firstId));
+  await checkSearch('stopped', aloneApp, 200);
   const stoppedEnable = await aloneApp.request(`/api/docks/${id}/enable`, {
     method: 'POST',
     headers: controlHeaders(),
@@ -175,6 +191,7 @@ export async function runDockMatrix(options: DockMatrixOptions): Promise<string[
   const disableNoConfirmBody = (await disableNoConfirm.json()) as {
     disabled: boolean;
     openItems: readonly unknown[];
+    openItemsTotal: number | null;
   };
   check(
     'disable without confirm returns 409',
@@ -183,6 +200,10 @@ export async function runDockMatrix(options: DockMatrixOptions): Promise<string[
   );
   check('disable without confirm leaves enabled', disableNoConfirmBody.disabled === false);
   check('disable lists open items', disableNoConfirmBody.openItems.length > 0);
+  check(
+    'disable counts open items',
+    (disableNoConfirmBody.openItemsTotal ?? 0) >= disableNoConfirmBody.openItems.length,
+  );
 
   const stillEnabledWrite = await options.probeWrite(aloneApp, ORIGIN, randomUUID());
   check(
@@ -215,6 +236,8 @@ export async function runDockMatrix(options: DockMatrixOptions): Promise<string[
   check('off read is 200', offRead.status === 200, `got ${offRead.status}`);
   check('off read header', offRead.headers.get('x-dock-state') === 'off');
   check('off read keeps old record', await options.readContains(offRead, firstId));
+
+  await checkSearch('off', aloneApp, 200);
 
   // 7. Re-enable succeeds when approved and not stopped.
   const reenable = await aloneApp.request(`/api/docks/${id}/enable`, {
