@@ -9,7 +9,7 @@ Updated 28 December 2026 at 20:25 UTC by Claude (cloud lead). The owner asked Cl
 ## What to do first
 
 1. Merge PR #37, PR #39 and PR #38 once their reviews approve them.
-2. At most 4 builds at once; the owner confirmed this limit on 28 December. Running: T-024, T-048, T-052 and T-056. Next, as places free up: T-017 once stage 0 is merged, T-042, T-039, the T-036 screens, T-060, T-062, T-066, T-061 and T-063. The branches of T-036 screens (`task/T-036-screens`), T-042, T-060, T-061 and T-062 hold only an old claim and no work. Those tasks are open: merge `dev` into the branch and build on it.
+2. At most 4 builds at once; the owner's limit for all agents together, Antigravity included (D-020). Running: T-024, T-048, T-052 and T-056. Next, as places free up: T-017 once stage 0 is merged, T-042, T-039, the T-036 screens, T-060, T-062, T-066, T-061 and T-063. The branches of T-036 screens (`task/T-036-screens`), T-042, T-060, T-061 and T-062 hold only an old claim and no work. Those tasks are open: merge `dev` into the branch and build on it.
 3. The features have task files, T-030 to T-066 (D-009). The owner asked for the first five to start now, next to stage 0.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.

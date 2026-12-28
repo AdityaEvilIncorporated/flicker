@@ -13,7 +13,7 @@ Written 28 December 2026 by the outgoing lead (Claude). Everything needed to car
 - One task, one branch, one pull request into `dev`. Merge when the GitHub `check` is green, the branch is up to date with `dev`, and an agent that did not write it has reviewed it. With one agent, do the review in a fresh session that has not seen the work. Every open stage 0 task touches security, data or sync, so each needs that review.
 - GitHub checks pull requests only, not `dev`. Run `pnpm check` on `dev` after each merge.
 - After each merge, update the task file, `BOARD.md` and `STATUS.md` on `dev`.
-- Side-by-side tasks need separate worktrees or clones, and at most 4 threads in all.
+- Side-by-side tasks need separate worktrees or clones, and at most 4 tasks are being built at once, counted across all agents and tools together (D-020, "The limit of 4" in `AGENTS.md`). Do not claim tasks in bulk: on 28 December eight were claimed at once and none was started.
 - Show the owner screens before building them. Stage 0 is otherwise approved to run without stopping (D-007).
 - Tasks after stage 0 are not written or approved yet.
 
