@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./auth": "./auth/index.ts",
+    "./events": "./events/index.ts",
     "./devices": "./devices/index.ts",
     "./staff": "./staff/index.ts"
   },
