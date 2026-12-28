@@ -17,7 +17,8 @@
     "./offline/server": "./offline/server/index.ts",
     "./qr": "./qr/index.ts",
     "./settings": "./settings/index.ts",
-    "./staff": "./staff/index.ts"
+    "./staff": "./staff/index.ts",
+    "./testing": "./activity/testing.ts"
   },
   "scripts": {
     "typecheck": "tsc && tsc -p tsconfig.browser.json"
