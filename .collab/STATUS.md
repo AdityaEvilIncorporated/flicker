@@ -8,7 +8,8 @@ Updated 28 December 2026 at 20:25 UTC by Claude (cloud lead). The owner asked Cl
 - PR #37 (`T-016` signup): the author fixes two limits on signup emails, then its reviewer looks again.
 - PR #39 (`T-033` staff sign-in screens): the author fixes five review findings and adds the way to signup, then its reviewer looks again.
 - PR #40 (`T-024` legal pages the owner can edit): needs its first review. Whichever of PR #37 and PR #40 merges second makes signup record the terms and privacy versions.
-- PR #38 (`T-064` fixes to calls between docks): approved at `9111d5c`, but one Menu test fails with it on top of `dev`. The author fixes that and adds two small follow-ups, then its reviewer looks at the changes. Orders, Tables, Kitchen and QR ordering cannot merge before it.
+- PR #38 (`T-064` fixes to calls between docks): the Menu test and the follow-ups are done at `a79e7b7`, and its reviewer is looking at the changes. Orders, Tables, Kitchen and QR ordering cannot merge before it.
+- PR #41 (`T-048` Orders records): needs its first review. It merges after PR #38.
 - Reviews are in the Claude project's files, under `reviews/`. Merge only the exact commit a reviewer approved, once it passes `pnpm check` together with `dev`.
 
 **Broken:** `scripts/release/pages-check.mjs` fails on `dev`, so nothing can be deployed, not even a preview (T-067). The databases are not tested on a Mac.
@@ -16,7 +17,7 @@ Updated 28 December 2026 at 20:25 UTC by Claude (cloud lead). The owner asked Cl
 ## What to do first
 
 1. Merge PR #37, PR #39, PR #40 and PR #38 once their reviews approve them. Work may have stopped at a usage limit: wake the authors and reviewers first, and start nothing new until these move.
-2. At most 4 builds at once; the owner's limit for all agents together, Antigravity included (D-020). Running: T-048, T-052, T-056 and T-067. Next, as places free up: T-017 once stage 0 is merged, T-042, T-039, the T-036 screens, T-060, T-062, T-066, T-061 and T-063. The branches of T-036 screens (`task/T-036-screens`), T-042, T-060, T-061 and T-062 hold only an old claim and no work. Those tasks are open: merge `dev` into the branch and build on it.
+2. At most 4 builds at once; the owner's limit for all agents together, Antigravity included (D-020). Running: T-052, T-056 and T-067. Next, as places free up: T-017 once stage 0 is merged, T-042, T-039, the T-036 screens, T-060, T-062, T-066, T-061 and T-063. The branches of T-036 screens (`task/T-036-screens`), T-042, T-060, T-061 and T-062 hold only an old claim and no work. Those tasks are open: merge `dev` into the branch and build on it.
 3. The features have task files, T-030 to T-066 (D-009). The owner asked for the first five to start now, next to stage 0.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
