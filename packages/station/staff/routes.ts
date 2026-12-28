@@ -250,7 +250,8 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
   // Asking who is signed in is something screens do by themselves, so it is not activity.
   app.get('/api/staff-session', access.requireStaff(undefined, { activity: false }), async (c) => {
     const principal = await access.resolvePrincipal(c);
-    return c.json(principalView(principal));
+    // The restaurant too, so a screen can tell one owner's two restaurants apart.
+    return c.json({ ...principalView(principal), restaurantId: principal.tenantId });
   });
 
   /** Sent at most once a minute while someone is touching the screen without saving anything. */

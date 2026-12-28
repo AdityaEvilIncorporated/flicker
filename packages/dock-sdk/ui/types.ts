@@ -1,0 +1,74 @@
+import type { ComponentType } from 'react';
+
+// Runs in the browser. Nothing here may import server code.
+
+/** The roles of `@flicker/station/staff`. A test keeps the two lists equal. */
+export const ROLES = ['owner', 'manager', 'cashier', 'waiter', 'kitchen'] as const;
+export type Role = (typeof ROLES)[number];
+
+export type DockState = 'on' | 'off' | 'stopped' | 'unapproved' | 'missing_dependency';
+
+/** One dock, as `GET /api/docks/switches` answers it. */
+export interface DockSwitch {
+  readonly dockId: string;
+  readonly name: string;
+  readonly state: DockState;
+  readonly missingDocks: readonly string[];
+}
+
+export type Icon = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+
+export interface ScreenProps {
+  /** False while the dock is off or stopped: show the records, offer no changes. */
+  readonly canChange: boolean;
+  /** What follows the screen's path in the address, such as a record id. Often empty. */
+  readonly rest: string;
+}
+
+export interface PartProps {
+  /** Given by the screen that holds the part, such as `{ tableId }`. */
+  readonly context: Readonly<Record<string, string>>;
+}
+
+type Lazy<Props> = () => Promise<{ default: ComponentType<Props> }>;
+
+export interface DockScreen {
+  /** Lowercase words and dashes, without slashes. Unique in the dock. */
+  readonly path: string;
+  readonly title: string;
+  /** Second line of the entry on the home screen. */
+  readonly hint?: string;
+  readonly icon: Icon;
+  /** Who sees the entry. It only hides: the dock's routes check rights with `requirePermission`. */
+  readonly roles: readonly Role[];
+  /** Also in the bottom bar. There is room for three such screens. */
+  readonly nav?: boolean;
+  /** These roles start here instead of on the home screen. */
+  readonly landsFor?: readonly Role[];
+  readonly load: Lazy<ScreenProps>;
+}
+
+/** A small piece shown inside a screen that another dock, or the app, owns. */
+export interface DockPart {
+  /** The place, such as `home.needs` or `table.card`. */
+  readonly slot: string;
+  readonly roles: readonly Role[];
+  readonly load: Lazy<PartProps>;
+}
+
+/** What a dock puts in the staff app: the default export of `docks/<id>/ui/dock.ts`. */
+export interface DockUi {
+  /** The id in the manifest. */
+  readonly id: string;
+  readonly screens: readonly DockScreen[];
+  readonly parts?: readonly DockPart[];
+}
+
+/** What a dock puts in the diner app: the default export of `docks/<id>/ui/diner.ts`. */
+export interface DinerUi {
+  readonly id: string;
+  readonly screens: readonly { readonly path: string; readonly load: Lazy<ScreenProps> }[];
+}
+
+export const defineDockUi = (ui: DockUi): DockUi => ui;
+export const defineDinerUi = (ui: DinerUi): DinerUi => ui;

@@ -32,6 +32,7 @@ In a handler:
 
 - Work only through `tx`. The work and the mark "delivered" are saved together, so an event has one effect. Anything outside `tx` could happen twice.
 - No outside services (L-067). It is stopped after 5 seconds, and one query after 4.
+- To ask another dock, use `callDock` from the context (see the dock kit README). It works through the same `tx`.
 - To send another event, use `event.id` as its `changeId`. Two docks must not answer each other for ever.
 
 ## What to expect

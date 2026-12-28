@@ -91,6 +91,7 @@ test('every column is there except keys', async () => {
   }
   expect(missing.filter((c) => !c.endsWith('.tenant_id')).sort()).toEqual([
     'devices.token_hash',
+    'diner_visits.token_hash',
     'staff.pin_hash',
     'staff_sessions.token_hash',
   ]);
