@@ -57,11 +57,12 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-014](tasks/T-014.md) | Activity log, backup and export | T-007, T-010 | Strongest | In review (PR 16) |
 | [T-015](tasks/T-015.md) | Admin essentials | T-013, T-014 | Strongest | Open |
 | [T-016](tasks/T-016.md) | Public site, signup and setup | T-015 | Mid, with strongest review | Open |
-| [T-017](tasks/T-017.md) | Stage 0 check | T-012, T-016, T-018 to T-021, T-032, T-033 | Strongest | Open |
+| [T-017](tasks/T-017.md) | Stage 0 check | T-012, T-016, T-018 to T-022, T-032, T-033 | Strongest | Open |
 | [T-018](tasks/T-018.md) | Dock kit follow-ups | T-007, T-009 | Strongest | In review (PR 14) |
 | [T-019](tasks/T-019.md) | Sign-in follow-ups | T-007 | Strongest | Claimed |
 | [T-020](tasks/T-020.md) | Public site pages | T-008 | Mid | Done |
-| [T-021](tasks/T-021.md) | Get ready to go live, without deploying | | Strongest | Claimed |
+| [T-021](tasks/T-021.md) | Get ready to go live, without deploying | | Strongest | In review (PR 18) |
+| [T-022](tasks/T-022.md) | Request limits for a busy restaurant | T-013, T-019 | Mid, with strongest review | Open |
 | [T-032](tasks/T-032.md) | Dock screens in the apps | T-007, T-018 | Mid | Open |
 | [T-033](tasks/T-033.md) | Staff sign-in and settings screens | T-019, T-032 | Mid, with strongest review | Open |
 | [T-034](tasks/T-034.md) | Offline, backup and alert screens | T-011, T-012, T-013, T-014, T-032 | Mid | Open |
@@ -79,7 +80,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 
 | Task | What | Needs | Model | State |
 |---|---|---|---|---|
-| [T-030](tasks/T-030.md) | Contracts between docks | T-005 | Strongest | Open |
+| [T-030](tasks/T-030.md) | Contracts between docks | T-005 | Strongest | Claimed |
 | [T-031](tasks/T-031.md) | Calls between docks | T-010, T-018, T-030 | Strongest | Open |
 | [T-035](tasks/T-035.md) | Public codes and diner visits | T-007, T-010 | Strongest | Open |
 | [T-036](tasks/T-036.md) | Customer records | T-007, T-010 | Strongest | Open |
