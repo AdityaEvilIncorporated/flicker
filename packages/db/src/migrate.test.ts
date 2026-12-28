@@ -1,0 +1,86 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { MIGRATIONS, migrate, readMigrations } from './migrate';
+import { setup } from './setup';
+import { testDatabases, withClient } from './testing';
+
+const cluster = testDatabases();
+const owner = () => cluster.url('flicker_owner', 'postgres');
+let dir: string;
+beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'mig-'))));
+afterEach(async () => {
+  rmSync(dir, { recursive: true });
+  await withClient(cluster.url('postgres', 'postgres'), (c) =>
+    c.query('DROP SCHEMA IF EXISTS app CASCADE; DROP TABLE IF EXISTS one, two, three'),
+  );
+});
+const file = (name: string, sql: string) => writeFileSync(join(dir, name), sql);
+
+// These use the spare `postgres` database, so the owner needs the right to create there.
+beforeEach(() =>
+  withClient(cluster.url('postgres', 'postgres'), (c) =>
+    c.query(
+      'GRANT CREATE ON DATABASE postgres TO flicker_owner; GRANT CREATE ON SCHEMA public TO flicker_owner',
+    ),
+  ),
+);
+
+test('running setup and migrations again changes nothing', async () => {
+  await setup(cluster.url('provider', 'postgres'));
+  expect(await migrate(cluster.url('flicker_owner', 'control'), MIGRATIONS.control)).toEqual([]);
+  expect(await migrate(cluster.url('flicker_owner', 'data'), MIGRATIONS.data)).toEqual([]);
+});
+
+test('setup refuses a role that has too many rights', async () => {
+  const admin = (sql: string) =>
+    withClient(cluster.url('postgres', 'postgres'), (c) => c.query(sql));
+  await admin('ALTER ROLE flicker_jobs BYPASSRLS');
+  await expect(setup(cluster.url('provider', 'postgres'))).rejects.toThrow('too many rights');
+  await admin('ALTER ROLE flicker_jobs NOBYPASSRLS');
+});
+
+test('a superuser may not migrate', async () => {
+  await expect(migrate(cluster.url('postgres', 'data'), MIGRATIONS.data)).rejects.toThrow(
+    'must not run as a superuser',
+  );
+});
+
+test('a lower number that arrives later is still applied', async () => {
+  file('0020_two.sql', 'CREATE TABLE two ()');
+  expect(await migrate(owner(), dir)).toEqual(['0020_two.sql']);
+  file('0010_one.sql', 'CREATE TABLE one ()');
+  expect(await migrate(owner(), dir)).toEqual(['0010_one.sql']);
+});
+
+test('two at once apply each file once', async () => {
+  file('0001_one.sql', 'CREATE TABLE one ()');
+  const done = await Promise.all([migrate(owner(), dir), migrate(owner(), dir)]);
+  expect(done.flat()).toEqual(['0001_one.sql']);
+});
+
+test('a failed file leaves nothing behind', async () => {
+  file('0001_one.sql', 'CREATE TABLE one (); SELECT 1 / 0');
+  await expect(migrate(owner(), dir)).rejects.toThrow('Migration failed: 0001_one.sql');
+  file('0001_one.sql', 'CREATE TABLE one ()');
+  expect(await migrate(owner(), dir)).toEqual(['0001_one.sql']);
+});
+
+test('a changed or missing file stops everything', async () => {
+  file('0001_one.sql', 'CREATE TABLE one ()');
+  await migrate(owner(), dir);
+  file('0001_one.sql', 'CREATE TABLE one (id int)');
+  await expect(migrate(owner(), dir)).rejects.toThrow('Changed after it was applied');
+  rmSync(join(dir, '0001_one.sql'));
+  await expect(migrate(owner(), dir)).rejects.toThrow('Applied but missing');
+});
+
+test('names and numbers must be clear', () => {
+  file('0001_one.sql', '');
+  file('0001_two.sql', '');
+  expect(() => readMigrations(dir)).toThrow('Two migrations are numbered 0001');
+  rmSync(join(dir, '0001_two.sql'));
+  file('two.sql', '');
+  expect(() => readMigrations(dir)).toThrow('Not a migration name');
+});
