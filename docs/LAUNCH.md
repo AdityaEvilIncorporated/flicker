@@ -2,7 +2,7 @@
 
 What to do, in order, once stage 0 is approved. Real names, addresses and ids are in the password vault, never here. Commands run on the owner's Mac, in `~/Flicker/repo`, on the commit to be released.
 
-**Tried so far:** the server setup, installing, going back, restarts, making a backup, and the way from all four sites to the server, on a throwaway Ubuntu 24.04 machine and Cloudflare's local tools. **Not tried, because it needs real accounts:** the private link through the tunnel, the Google Cloud commands, and copying a backup to the real bucket. Part A tries the link for free.
+**Tried so far:** the server setup, installing, going back, restarts, making a backup, and the way from all four sites to the server, on a throwaway Ubuntu 24.04 machine and Cloudflare's local tools. Part A, for real, on 28 December 2026: all four sites reached a server on the Mac through the private link, and visitors' addresses, cookies and live updates got through. **Not tried:** two visitors on different networks (A8), the Google Cloud commands, and copying a backup to the real bucket.
 
 ## How it fits together
 
@@ -22,13 +22,15 @@ First, in the same Terminal window: `export CLOUDFLARE_ACCOUNT_ID=<Flicker's>`. 
 1. In Flicker's Cloudflare: Networking, Tunnels, create `flicker-preview`. Save its token as `flicker/tunnel-preview` with `scripts/secret.sh put`.
 2. Make the private link and note the id it prints:
    `pnpm dlx wrangler@4.177.0 vpc service create flicker-preview --type http --http-port 3000 --ipv4 127.0.0.1 --tunnel-id <tunnel id>`
-3. Start the tunnel: `TUNNEL_TOKEN=$(sh scripts/secret.sh get flicker/tunnel-preview) cloudflared tunnel --protocol quic run`
+3. Start the tunnel: `TUNNEL_TOKEN=$(sh scripts/secret.sh get flicker/tunnel-preview) cloudflared tunnel --metrics 127.0.0.1:20241 --protocol quic run`
+   Then `curl -s http://127.0.0.1:20241/ready` must show status 200. It is what the server's own check reads.
 4. Start the server, with the preview addresses of the four sites in `FLICKER_ALLOWED_ORIGINS` (the staff app first) and the Brevo settings:
    `pnpm --filter @flicker/api exec tsx ../../scripts/release/preview-api.mjs`
 5. Look at the four sites with `pnpm dlx wrangler@4.177.0 pages project list`. Each needs `main` as its production branch. If one is missing, make it with `pages project create <name> --production-branch main`. Do not let the first deploy make it: it suggests the current git branch.
 6. `FLICKER_LINK_PREVIEW=<link id> node scripts/release/edge.mjs preview`
 7. `node scripts/release/smoke.mjs <the four preview addresses>`. Expect "All good on 4 addresses".
-8. **Check the visitor's address.** Run `curl -si <staff preview>/api/none | grep -i remaining` five times on Wi-Fi, then once on a phone's hotspot. The hotspot must start again at 119. If it goes on counting down, the private link hides visitors' addresses and everyone shares one limit. Do not launch; the API must then read the address from another header.
+8. **Check the visitor's address.** Run `curl -si <staff preview>/api/none | grep -i remaining` five times on Wi-Fi, then once on a phone's hotspot. Turn off any VPN, Cloudflare WARP included, or both look like one network. The hotspot must start again at 119. If it goes on counting down, the private link hides visitors' addresses and everyone shares one limit. Do not launch; the API must then read the address from another header.
+9. **Check that a visitor cannot fake an address.** `curl -s -o /dev/null -w '%{http_code}\n' -H 'cf-connecting-ip: 203.0.113.7' <staff preview>/api/none` must print 403: Cloudflare refuses it before it reaches us. Then run A8's command with `-H 'x-forwarded-for: 203.0.113.7'` added. The count must go on down, not start again at 119.
 
 ## B. Once, before launch
 

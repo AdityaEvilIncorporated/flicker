@@ -13,11 +13,13 @@
     "./live": "./live/index.ts",
     "./live/client": "./live/client.ts",
     "./public": "./public/index.ts",
+    "./offline": "./offline/client/index.ts",
+    "./offline/server": "./offline/server/index.ts",
     "./settings": "./settings/index.ts",
     "./staff": "./staff/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc"
+    "typecheck": "tsc && tsc -p tsconfig.browser.json"
   },
   "dependencies": {
     "@flicker/db": "workspace:*",
@@ -31,6 +33,7 @@
   },
   "devDependencies": {
     "@flicker/config": "workspace:*",
-    "@types/pg": "8.23.1"
+    "@types/pg": "8.23.1",
+    "fake-indexeddb": "6.2.9"
   }
 }
