@@ -1,0 +1,375 @@
+import { createHmac, randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+
+/** The sign-in, staff, device, feature and security screens, used as a person would. */
+
+const lookUp = async <T>(path: string) =>
+  (await (await fetch(`http://127.0.0.1:3001${path}`)).json()) as T;
+
+/** Sign-in codes are counted by address. The server reads it from this header, as behind Cloudflare. */
+const fromAddress = (page: Page, last: number) =>
+  page.setExtraHTTPHeaders({ 'cf-connecting-ip': `203.0.113.${last}` });
+
+interface Restaurant {
+  tenantId: string;
+  email: string;
+}
+
+const PINS = {
+  Meera: '2580',
+  Devi: '3691',
+  Kiran: '1593',
+  Ravi: '4826',
+  Asha: '7391',
+} as const;
+type Name = keyof typeof PINS;
+
+async function accessible(page: Page, name: string) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(
+    violations.map((v) => v.id),
+    name,
+  ).toEqual([]);
+  await page.screenshot({ path: `test-results/base/${name}.png` });
+}
+
+const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true });
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const link = (page: Page, name: string | RegExp) => page.getByRole('link', { name });
+
+async function emailCode(page: Page, email: string) {
+  await page.getByLabel('Email').fill(email);
+  await button(page, 'Email me a code').click();
+  await expect(heading(page, 'Check your email')).toBeVisible();
+  let otp: string | null = null;
+  await expect.poll(async () => (otp = await lookUp(`/otp?email=${email}`))).toBeTruthy();
+  await page.getByLabel('6-digit code').fill(otp ?? '');
+  await button(page, 'Sign in').click();
+}
+
+async function typePin(page: Page, pin: string) {
+  for (const digit of pin) await button(page, digit).click();
+  await button(page, 'Unlock').click();
+}
+async function pinSignIn(page: Page, name: Name, pin: string = PINS[name]) {
+  await page
+    .getByRole('list', { name: 'Staff' })
+    .getByRole('button', { name: new RegExp(`^${name}`) })
+    .click();
+  await typePin(page, pin);
+}
+/** The app's own header, not the name above the PIN pad. */
+const signedInAs = (page: Page, name: Name | 'Owner') =>
+  expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+
+async function settings(page: Page, entry?: string | RegExp) {
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  if (entry) await link(page, entry).click();
+}
+async function lockNow(page: Page) {
+  await settings(page);
+  await button(page, 'Lock screen').click();
+  await expect(page.getByRole('list', { name: 'Staff' })).toBeVisible();
+}
+
+async function addPerson(page: Page, name: Name, role: string) {
+  await button(page, 'Add person').click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Name').fill(name);
+  await sheet.getByLabel('Role').selectOption({ label: role });
+  await sheet.getByLabel('4-digit PIN').fill(PINS[name]);
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole('list', { name: 'Staff' })).toContainText(name);
+}
+
+/** The owner's own phone: signed in by email, not one of the restaurant's devices. */
+async function ownPhone(context: BrowserContext, email: string) {
+  const page = await context.newPage();
+  await fromAddress(page, 2);
+  await page.goto('/');
+  await emailCode(page, email);
+  await signedInAs(page, 'Owner');
+  return page;
+}
+
+test('a till is set up, staff are added, and each role sees only its own', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const r = await lookUp<Restaurant>('/restaurant');
+  await fromAddress(page, 1);
+  await page.goto('/');
+  await expect(heading(page, 'Sign in')).toBeVisible();
+  await accessible(page, 'email');
+  await emailCode(page, r.email);
+  await signedInAs(page, 'Owner');
+
+  // A till cannot be set up before an owner has a PIN.
+  await settings(page, /Use this browser for staff/);
+  await page.getByLabel('Device name').fill('Counter');
+  await button(page, 'Set up device').click();
+  await expect(page.getByRole('alert')).toContainText('owner with a PIN');
+  await accessible(page, 'device-setup');
+
+  await settings(page, 'Staff and roles');
+  await expect(page.getByText('No one yet')).toBeVisible();
+  await accessible(page, 'staff-empty');
+  await addPerson(page, 'Meera', 'Owner');
+  await addPerson(page, 'Devi', 'Manager');
+  await addPerson(page, 'Kiran', 'Cashier');
+  await addPerson(page, 'Ravi', 'Waiter');
+  await addPerson(page, 'Asha', 'Kitchen');
+  await accessible(page, 'staff');
+
+  await settings(page, /Use this browser for staff/);
+  await page.getByLabel('Device name').fill('Counter');
+  await button(page, 'Set up device').click();
+  await expect(heading(page, 'Counter')).toBeVisible();
+  await accessible(page, 'who-is-signing-in');
+
+  await pinSignIn(page, 'Ravi', '1111');
+  await expect(page.getByRole('alert')).toContainText('Wrong PIN');
+  await accessible(page, 'wrong-pin');
+  await typePin(page, PINS.Ravi);
+  await signedInAs(page, 'Ravi');
+
+  // A waiter: no owner or manager entries, not by address, and the server refuses too.
+  await settings(page);
+  await expect(link(page, 'Change my PIN')).toBeVisible();
+  for (const name of ['Staff and roles', 'Devices', 'Features', 'Security']) {
+    await expect(link(page, name)).toBeHidden();
+  }
+  await accessible(page, 'waiter-settings');
+  for (const hash of ['staff', 'devices', 'features', 'security', 'device-setup']) {
+    await page.goto(`/#/settings/${hash}`);
+    await expect(link(page, 'Change my PIN')).toBeVisible();
+  }
+  const statuses = await page.evaluate(async () => {
+    const get = async (path: string) => (await fetch(path)).status;
+    return Promise.all(['/api/staff', '/api/devices', '/api/settings', '/api/outlets'].map(get));
+  });
+  expect(statuses).toEqual([403, 403, 403, 401]);
+
+  // Own PIN.
+  await link(page, 'Change my PIN').click();
+  await page.getByLabel('Current PIN').fill(PINS.Ravi);
+  await page.getByLabel('New PIN', { exact: true }).fill('9713');
+  await page.getByLabel('New PIN again').fill('9713');
+  await accessible(page, 'change-pin');
+  await button(page, 'Change PIN').click();
+  await expect(page.getByText('PIN changed')).toBeVisible();
+
+  // Switch staff, with a way back.
+  await button(page, 'Switch').click();
+  await accessible(page, 'switch-staff');
+  await button(page, 'Cancel').click();
+  await signedInAs(page, 'Ravi').catch(() => expect(link(page, 'Change my PIN')).toBeVisible());
+  await button(page, 'Switch').click();
+  await pinSignIn(page, 'Kiran');
+  await signedInAs(page, 'Kiran');
+
+  await lockNow(page);
+  await expect(heading(page, 'Screen locked')).toBeVisible();
+  await expect(button(page, 'Unlock as Kiran')).toBeVisible();
+  await accessible(page, 'locked');
+  await page.reload();
+  await expect(page.getByRole('list', { name: 'Staff' })).toBeVisible();
+
+  // A new version takes over while the till is locked and left alone, by itself.
+  await page.evaluate(() => Object.assign(window, { before: true }));
+  const worker = fileURLToPath(new URL('../../dist/service-worker.js', import.meta.url));
+  const built = readFileSync(worker, 'utf8');
+  // Another version of the same length, as the preview server remembers the size.
+  writeFileSync(worker, built.replace(/[0-9a-f]{16}/, 'f'.repeat(16)));
+  try {
+    await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.update());
+    await expect
+      .poll(() => page.evaluate(() => 'before' in window).catch(() => true), { timeout: 20_000 })
+      .toBe(false);
+  } finally {
+    writeFileSync(worker, built);
+  }
+  await expect(page.getByRole('list', { name: 'Staff' })).toBeVisible();
+
+  // A manager manages only the roles below.
+  await pinSignIn(page, 'Devi');
+  await signedInAs(page, 'Devi');
+  await settings(page);
+  await expect(link(page, 'Security')).toBeHidden();
+  await link(page, 'Staff and roles').click();
+  await expect(page.getByRole('button', { name: /^Ravi/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Meera/ })).toBeHidden();
+  await button(page, 'Add person').click();
+  await expect(page.getByRole('dialog').getByLabel('Role').locator('option')).toHaveText([
+    'Cashier',
+    'Waiter',
+    'Kitchen',
+  ]);
+  await accessible(page, 'manager-adds');
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  // Features: switched off only after what is open is shown.
+  await page.evaluate(
+    (id) =>
+      fetch('/api/docks/hello/notes', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-record-id': id },
+        body: JSON.stringify({ id, title: 'Order more lemons' }),
+      }),
+    randomUUID(),
+  );
+  await settings(page, 'Features');
+  await accessible(page, 'features');
+  await page.getByRole('switch').click();
+  await accessible(page, 'switch-off-ask');
+  await page.getByRole('dialog').getByRole('button', { name: 'Switch off', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Still open' })).toContainText('lemons');
+  await accessible(page, 'switch-off-open-items');
+  await button(page, 'Switch off anyway').click();
+  await expect(page.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+  await accessible(page, 'features-off');
+  await page.getByRole('switch').click();
+  await expect(page.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+
+  // Kitchen and cashier: the same settings as a waiter.
+  for (const name of ['Asha', 'Kiran'] as const) {
+    await lockNow(page);
+    await pinSignIn(page, name);
+    await expect(page.getByRole('navigation')).toBeVisible();
+    await settings(page);
+    await expect(link(page, 'Staff and roles')).toBeHidden();
+    await expect(link(page, 'Features')).toBeHidden();
+    await accessible(page, `${name === 'Asha' ? 'kitchen' : 'cashier'}-settings`);
+  }
+
+  // Without the internet: a PIN known here still opens the till.
+  await page.context().setOffline(true);
+  await button(page, 'Lock screen').click();
+  await expect(page.getByText('No connection. Only people')).toBeVisible();
+  await accessible(page, 'offline-names');
+  await pinSignIn(page, 'Devi');
+  await signedInAs(page, 'Devi');
+  await accessible(page, 'offline-home');
+  // Back online the server still has the person before, so the PIN is asked once more.
+  await page.context().setOffline(false);
+  await expect(page.getByRole('list', { name: 'Staff' })).toBeVisible();
+  await accessible(page, 'back-online');
+
+  // The owner removes this till from their own phone, and it stops at once.
+  await pinSignIn(page, 'Meera');
+  await signedInAs(page, 'Meera');
+  const other = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const phone = await ownPhone(other, r.email);
+  await settings(phone, 'Devices');
+  await expect(phone.getByRole('list', { name: 'Devices' })).toContainText('Counter');
+  await accessible(phone, 'devices');
+  await phone.getByRole('button', { name: /^Counter/ }).click();
+  await accessible(phone, 'device');
+  await phone.getByRole('button', { name: 'Remove device' }).click();
+  await accessible(phone, 'remove-ask');
+  await button(phone, 'Remove').click();
+  await expect(heading(page, 'This device was removed')).toBeVisible({ timeout: 10_000 });
+  await accessible(page, 'removed');
+  await page.reload();
+  await expect(heading(page, 'This device was removed')).toBeVisible();
+  await other.close();
+});
+
+function totp(uri: string, stepsAhead = 0): string {
+  const base32 = new URL(uri).searchParams.get('secret') ?? '';
+  const bits = [...base32]
+    .map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0'))
+    .join('');
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + stepsAhead));
+  const mac = createHmac('sha1', key).update(counter).digest();
+  const at = mac.readUInt8(19) & 15;
+  return String((mac.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+test('two-step sign-in and recovery codes', async ({ page }) => {
+  test.setTimeout(90_000);
+  const r = await lookUp<Restaurant>('/restaurant');
+  await fromAddress(page, 3);
+  await page.goto('/');
+  await emailCode(page, r.email);
+  await settings(page, 'Security');
+  await accessible(page, 'security');
+  const setup = page.waitForResponse('**/api/auth/two-factor/setup');
+  await button(page, 'Set up').click();
+  const { totpURI } = (await (await setup).json()) as { totpURI: string };
+  await accessible(page, 'two-step-setup');
+  await page.getByLabel('6-digit code').fill(totp(totpURI));
+  await button(page, 'Turn on').click();
+  const list = page.getByRole('list', { name: 'Recovery codes' }).locator('li');
+  await expect(list).toHaveCount(8);
+  const codes = await list.all();
+  const recovery = (await codes[0]?.innerText()) ?? '';
+  await expect(button(page, 'Done')).toBeDisabled();
+  await accessible(page, 'recovery-codes');
+  await page.getByLabel('I have saved these codes').check();
+  await button(page, 'Done').click();
+  await expect(page.getByText('On', { exact: true })).toBeVisible();
+
+  await settings(page);
+  await button(page, 'Sign out').click();
+  await emailCode(page, r.email);
+  await expect(heading(page, 'Enter your code')).toBeVisible();
+  await accessible(page, 'two-step-sign-in');
+  // The code just used cannot be used again, so the next one.
+  await page.getByLabel('6-digit code').fill(totp(totpURI, 1));
+  await button(page, 'Sign in').click();
+  await signedInAs(page, 'Owner');
+
+  await settings(page);
+  await button(page, 'Sign out').click();
+  await emailCode(page, r.email);
+  await button(page, 'Use a recovery code').click();
+  await page.getByLabel('Recovery code').fill(recovery);
+  await accessible(page, 'recovery-code');
+  await button(page, 'Sign in').click();
+  await signedInAs(page, 'Owner');
+});
+
+test('a forgotten owner PIN, and the idle lock', async ({ page }) => {
+  test.setTimeout(60_000);
+  const r = await lookUp<Restaurant>('/restaurant');
+  await fromAddress(page, 4);
+  await page.goto('/');
+  await emailCode(page, r.email);
+  await signedInAs(page, 'Owner');
+  await settings(page, 'Staff and roles');
+  await addPerson(page, 'Meera', 'Owner');
+  await settings(page, /Use this browser for staff/);
+  await button(page, 'Counter').click();
+  await button(page, 'Set up device').click();
+  await expect(heading(page, 'Counter')).toBeVisible();
+
+  // A forgotten owner PIN: proved by email, chosen again, and the email sign-in ends.
+  await button(page, 'Owner forgot PIN').click();
+  await emailCode(page, r.email);
+  await page.getByLabel('New PIN').fill('8642');
+  await accessible(page, 'owner-new-pin');
+  await button(page, 'Save PIN').click();
+  await expect(page.getByRole('list', { name: 'Staff' })).toBeVisible();
+  await pinSignIn(page, 'Meera', '8642');
+  await signedInAs(page, 'Meera');
+
+  // Idle for longer than the device allows.
+  await page.clock.install();
+  await page.reload();
+  await signedInAs(page, 'Meera');
+  await page.clock.fastForward('04:00');
+  await signedInAs(page, 'Meera');
+  await page.clock.fastForward('02:00');
+  await expect(button(page, 'Unlock as Meera')).toBeVisible();
+  await accessible(page, 'idle-locked');
+});

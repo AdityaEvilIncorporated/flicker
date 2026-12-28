@@ -63,7 +63,7 @@ function SignedIn({ hash }: { hash: string }) {
   return (
     <AppShell
       title={session.kind === 'pin' ? (session.device ?? 'Staff') : 'Staff'}
-      status={<SyncBadge />}
+      status={session.kind === 'removed' ? undefined : <SyncBadge />}
     >
       <OfflineWarnings />
       {session.kind === 'pin' ? (

@@ -16,28 +16,38 @@ export function Security({
   away: boolean;
   onSignedOut: () => Promise<unknown>;
 }) {
+  // Nothing else to tap while the key or the codes are on the screen.
+  const [settingUp, setSettingUp] = useState(false);
   return (
     <Page>
       {away ? (
-        <EmailSecurity onSignedOut={onSignedOut} />
+        <EmailSecurity onSignedOut={onSignedOut} onSettingUp={setSettingUp} />
       ) : (
         <p>
           Two-step sign-in belongs to your email sign-in. Sign in by email on your own phone or
           computer to change it.
         </p>
       )}
-      <ul className={LIST}>
-        <LinkRow
-          href="#/settings/devices"
-          title="Devices"
-          note="Screen lock time, and removing a lost phone"
-        />
-      </ul>
+      {!settingUp && (
+        <ul className={LIST}>
+          <LinkRow
+            href="#/settings/devices"
+            title="Devices"
+            note="Screen lock time, and removing a lost phone"
+          />
+        </ul>
+      )}
     </Page>
   );
 }
 
-function EmailSecurity({ onSignedOut }: { onSignedOut: () => Promise<unknown> }) {
+function EmailSecurity({
+  onSignedOut,
+  onSettingUp,
+}: {
+  onSignedOut: () => Promise<unknown>;
+  onSettingUp: (on: boolean) => void;
+}) {
   const { data, error, reload } = useServer<{ twoFactorEnabled: boolean }>('/api/auth/session');
   const [setup, setSetup] = useState<Setup>();
   const [confirmed, setConfirmed] = useState(false);
@@ -53,6 +63,7 @@ function EmailSecurity({ onSignedOut }: { onSignedOut: () => Promise<unknown> })
         codes={setup.recoveryCodes}
         onDone={() => {
           setSetup(undefined);
+          onSettingUp(false);
           reload();
         }}
       />
@@ -70,6 +81,7 @@ function EmailSecurity({ onSignedOut }: { onSignedOut: () => Promise<unknown> })
         });
         setConfirmed(false);
         setSetup(answer);
+        onSettingUp(true);
       } catch (caught) {
         if (!isCode(caught, 'FORBIDDEN')) throw caught;
         sending.setError('Sign out, sign in by email again, then set this up within 10 minutes.');
