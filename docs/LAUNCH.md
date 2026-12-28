@@ -17,6 +17,8 @@ Visitor → site (Cloudflare Pages) → its `/api/*` Function → Worker → pri
 
 Made-up data only. The server and an empty database run on the Mac and vanish when stopped.
 
+First, in the same Terminal window: `export CLOUDFLARE_ACCOUNT_ID=<Flicker's>`. Every Cloudflare command below then goes to Flicker's account, whoever is signed in. Do the same before part C.
+
 1. In Flicker's Cloudflare: Networking, Tunnels, create `flicker-preview`. Save its token as `flicker/tunnel-preview` with `scripts/secret.sh put`.
 2. Make the private link and note the id it prints:
    `pnpm dlx wrangler@4.177.0 vpc service create flicker-preview --type http --http-port 3000 --ipv4 127.0.0.1 --tunnel-id <tunnel id>`
@@ -24,7 +26,7 @@ Made-up data only. The server and an empty database run on the Mac and vanish wh
 4. Start the server, with the preview addresses of the four sites in `FLICKER_ALLOWED_ORIGINS` (the staff app first) and the Brevo settings:
    `pnpm --filter @flicker/api exec tsx ../../scripts/release/preview-api.mjs`
 5. Look at the four sites with `pnpm dlx wrangler@4.177.0 pages project list`. Each needs `main` as its production branch. If one is missing, make it with `pages project create <name> --production-branch main`. Do not let the first deploy make it: it suggests the current git branch.
-6. `CLOUDFLARE_ACCOUNT_ID=<Flicker's> FLICKER_LINK_PREVIEW=<link id> node scripts/release/edge.mjs preview`
+6. `FLICKER_LINK_PREVIEW=<link id> node scripts/release/edge.mjs preview`
 7. `node scripts/release/smoke.mjs <the four preview addresses>`. Expect "All good on 4 addresses".
 8. **Check the visitor's address.** Run `curl -si <staff preview>/api/none | grep -i remaining` five times on Wi-Fi, then once on a phone's hotspot. The hotspot must start again at 119. If it goes on counting down, the private link hides visitors' addresses and everyone shares one limit. Do not launch; the API must then read the address from another header.
 
@@ -52,7 +54,7 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 
 1. `bash scripts/release/server.sh setup`. Ends with "Ready".
 2. `bash scripts/release/server.sh settings`. Ends with "Settings saved".
-3. `bash scripts/release/server.sh install`. Ends with "Running" and the version.
+3. `bash scripts/release/server.sh install`. Ends with "Running" and the version. If it adds that the tunnel is not connected, the token is wrong or Cloudflare is down: nobody can reach the server yet.
 4. `node scripts/release/edge.mjs production`. The question names the Cloudflare account: check that it is Flicker's. A5 checked the production branch.
 5. `node scripts/release/smoke.mjs <the four real addresses>`.
 6. Sign in with a real email, once on a phone and once on a computer.
