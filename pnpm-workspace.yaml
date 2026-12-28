@@ -6,6 +6,9 @@ packages:
 
 # Only these packages may run install scripts (L-015).
 onlyBuiltDependencies:
+  # Test database: only links its own library files.
+  - '@embedded-postgres/linux-arm64'
+  - '@embedded-postgres/linux-x64'
   - esbuild
 
 engineStrict: true
