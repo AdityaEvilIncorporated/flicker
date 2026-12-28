@@ -47,6 +47,13 @@ const CONTROL_EXCEPTIONS = {
     'public.admin_log.admin_adds',
     'public.auth_users.auth_all',
     'public.auth_users.admin_team',
+    // Signup, as flicker_auth: the person's own request only. Tested in signup.test.ts.
+    'public.tenants.auth_own_signups',
+    'public.tenants.auth_signup',
+    'public.tenant_members.auth_join_own_signup',
+    'public.signup_requests.auth_reads_own',
+    'public.signup_requests.auth_asks',
+    'public.signup_requests.auth_answers',
   ],
 };
 

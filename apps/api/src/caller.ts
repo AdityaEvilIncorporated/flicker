@@ -12,7 +12,7 @@ export interface CallerOptions {
   readonly now?: (() => number) | undefined;
 }
 
-const SIGNED_IN = ['device:', 'session:'] as const;
+const SIGNED_IN = ['device:', 'person:'] as const;
 
 /** True for a key that stands for a sign-in the server has checked, and not for an address. */
 export const isSignedInCaller = (key: string) => SIGNED_IN.some((s) => key.startsWith(s));
@@ -45,11 +45,12 @@ export function createCallerKey({ staff, auth, now }: CallerOptions) {
     const cookie = getCookie(c, AUTH_COOKIE_NAMES.sessionToken);
     if (auth === undefined || cookie === undefined) return undefined;
     if (sentTwice(c, AUTH_COOKIE_NAMES.sessionToken)) return undefined;
-    const session = await knownSessions(
+    const person = await knownSessions(
       createHash('sha256').update(cookie).digest('base64url'),
-      async () => (await auth.readSession(c))?.sessionId,
+      // By person, so that signing in many times does not give one person many counts.
+      async () => (await auth.readSession(c))?.userId,
     );
-    return session === undefined ? undefined : `session:${session}`;
+    return person === undefined ? undefined : `person:${person}`;
   }
 
   return async (c: Context<StationEnv>): Promise<string> => {

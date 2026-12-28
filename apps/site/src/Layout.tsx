@@ -31,7 +31,10 @@ export function Layout({
   children: ReactNode;
 }) {
   const current = (href: string) => (href === path ? ('page' as const) : undefined);
-  const links = settings.appUrl ? [...NAV, { label: 'Log in', href: settings.appUrl }] : NAV;
+  const signup = settings.appUrl && `${settings.appUrl.replace(/\/+$/, '')}/#signup`;
+  const links = settings.appUrl
+    ? [...NAV, { label: 'Sign up', href: signup ?? '' }, { label: 'Log in', href: settings.appUrl }]
+    : NAV;
   return (
     <div className="flex min-h-dvh flex-col">
       <a
@@ -77,6 +80,14 @@ export function Layout({
                 className="inline-flex min-h-touch items-center rounded border border-outline px-4 text-label-lg"
               >
                 Log in
+              </a>
+            )}
+            {signup && (
+              <a
+                href={signup}
+                className="inline-flex min-h-touch items-center rounded border border-outline px-4 text-label-lg"
+              >
+                Sign up
               </a>
             )}
             <a

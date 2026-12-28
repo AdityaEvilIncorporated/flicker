@@ -7,7 +7,7 @@
     "build": "vite build --logLevel warn",
     "preview": "vite preview",
     "typecheck": "tsc && tsc -p tsconfig.worker.json",
-    "a11y": "playwright test --trace off && playwright test -c playwright.docks.config.ts --trace off"
+    "a11y": "playwright test --trace off && playwright test -c playwright.docks.config.ts --trace off && playwright test -c playwright.signup.config.ts --trace off"
   },
   "dependencies": {
     "@flicker/dock-sdk": "workspace:*",

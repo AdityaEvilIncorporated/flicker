@@ -9,7 +9,7 @@ import {
   type StationEnv,
 } from '@flicker/station';
 import { recordActivity, type Activity } from '@flicker/station/activity';
-import type { AuthService } from '@flicker/station/auth';
+import type { AuthService, EmailAdapter } from '@flicker/station/auth';
 import type { LiveHub } from '@flicker/station/live';
 import { and, asc, desc, eq, gt, inArray, isNull, max, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
@@ -44,6 +44,12 @@ const ADVICE = [
   'restaurant.restored',
 ];
 
+const OWNER_NEWS = {
+  approved: 'Your restaurant request has been approved',
+  declined: 'Your restaurant request has an answer',
+  question: 'We have a question about your restaurant request',
+} as const;
+
 const reason = z.string().trim().min(5).max(500);
 const reasonBody = z.strictObject({ reason });
 const limits = {
@@ -66,6 +72,9 @@ export interface AdminOptions {
   readonly live: LiveHub;
   readonly faults: FaultWatch | undefined;
   readonly logger: SafeLogger;
+  /** Sends the answer to a signup request. */
+  readonly mail?: EmailAdapter;
+  readonly name?: string;
   readonly now?: () => number;
 }
 
@@ -254,6 +263,24 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
     }
   }
 
+  /**
+   * Tells the person who asked that there is news. Nothing private is in it: not the restaurant, the
+   * question or the reason. A request sent twice by the admin's browser does not get here twice.
+   */
+  async function writeToOwner(to: string, news: keyof typeof OWNER_NEWS): Promise<void> {
+    try {
+      const name = options.name ?? 'Flicker';
+      await options.mail?.send({
+        to,
+        subject: `${name}: ${OWNER_NEWS[news]}`,
+        text: `${OWNER_NEWS[news]}. Open ${name} and sign in with this email address to read it.`,
+      });
+    } catch {
+      // The answer is saved and shows in the app. The mail service's words may name the address.
+      logger.error('http.error', { errorCode: 'SERVICE_UNAVAILABLE' });
+    }
+  }
+
   app.use('/api/admin/*', signedIn);
   mountSiteEditor(app, { read, change });
 
@@ -378,7 +405,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
     const id = restaurantId(c);
     const wanted = await readJson(c, plan);
     return change(c, 'approve', async (tx, member) => {
-      await openRequest(tx, id);
+      const { request } = await openRequest(tx, id);
       if (wanted.lines.length === 0) throw new AppError('VALIDATION_FAILED');
       await takeOn(tx, member, id);
       const at = new Date(now());
@@ -392,9 +419,10 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
         action: 'request.approved',
         restaurantId: id,
         details,
-        after: () => {
+        after: async () => {
           live.publish(id, { kind: 'switches' });
-          return tellAfterwards(id, { action: 'platform.approved', details: { docks } });
+          await tellAfterwards(id, { action: 'platform.approved', details: { docks } });
+          await writeToOwner(request.contactEmail, 'approved');
         },
       };
     });
@@ -404,12 +432,17 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
     const id = restaurantId(c);
     const { question } = await readJson(c, z.strictObject({ question: reason }));
     return change(c, 'approve', async (tx) => {
-      await openRequest(tx, id);
+      const { request } = await openRequest(tx, id);
       await tx
         .update(signupRequests)
         .set({ state: 'question', question, answer: null, updatedAt: new Date(now()) })
         .where(eq(signupRequests.tenantId, id));
-      return { action: 'request.asked', restaurantId: id, note: question };
+      return {
+        action: 'request.asked',
+        restaurantId: id,
+        note: question,
+        after: () => writeToOwner(request.contactEmail, 'question'),
+      };
     });
   });
 
@@ -417,7 +450,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
     const id = restaurantId(c);
     const body = await readJson(c, reasonBody);
     return change(c, 'approve', async (tx, member) => {
-      await openRequest(tx, id);
+      const { request } = await openRequest(tx, id);
       await takeOn(tx, member, id);
       const at = new Date(now());
       await tx.update(tenants).set({ status: 'closed', updatedAt: at }).where(eq(tenants.id, id));
@@ -425,7 +458,12 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
         .update(signupRequests)
         .set({ state: 'declined', declineReason: body.reason, decidedAt: at, updatedAt: at })
         .where(eq(signupRequests.tenantId, id));
-      return { action: 'request.declined', restaurantId: id, note: body.reason };
+      return {
+        action: 'request.declined',
+        restaurantId: id,
+        note: body.reason,
+        after: () => writeToOwner(request.contactEmail, 'declined'),
+      };
     });
   });
 

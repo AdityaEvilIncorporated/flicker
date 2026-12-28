@@ -10,7 +10,11 @@ import {
   type StationOptions,
 } from '@flicker/station';
 import { logDockSwitch, mountActivity } from '@flicker/station/activity';
-import { AUTH_SKIP_RECORD_ID_ROUTES, type AuthService } from '@flicker/station/auth';
+import {
+  AUTH_SKIP_RECORD_ID_ROUTES,
+  type AuthService,
+  type EmailAdapter,
+} from '@flicker/station/auth';
 import { mountCustomers } from '@flicker/station/customers';
 import type { EventDispatcher } from '@flicker/station/events';
 import { mountExport } from '@flicker/station/export';
@@ -21,6 +25,7 @@ import { mountSettings } from '@flicker/station/settings';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
 import type { MiddlewareHandler } from 'hono';
 import { mountAdmin } from './admin';
+import { mountSignup } from './signup';
 import { createCallerKey, isDinerAddress, isSignedInCaller } from './caller';
 import { mountHealthReports, type FaultWatch } from './health';
 import { mountSitePages } from './site';
@@ -31,7 +36,13 @@ export interface AppOptions extends StationOptions {
     readonly data: Database;
     /** `flicker_admin`. Left out, there is no admin panel. */
     readonly admin?: Database;
+    /** `flicker_auth`, for signup. Left out, nobody can ask for a restaurant. */
+    readonly signup?: Database;
   };
+  /** Sends the answer to a signup request. Left out, the owner only sees it in the app. */
+  readonly mail?: EmailAdapter;
+  /** The name those emails carry. */
+  readonly name?: string;
   readonly auth?: AuthService;
   readonly staff?: StaffService;
   /** Printed codes and diner visits. */
@@ -194,6 +205,28 @@ export function createApp(options: AppOptions) {
         live,
         faults: options.faults,
         logger: options.logger ?? createLogger(),
+        ...(options.mail !== undefined ? { mail: options.mail } : {}),
+        ...(options.name !== undefined ? { name: options.name } : {}),
+        ...(options.now !== undefined ? { now: options.now } : {}),
+      });
+    }
+    const { signup } = options.databases;
+    const { staff, auth, docks = [], databases, baseCapabilities } = options;
+    if (signup !== undefined && staff !== undefined) {
+      mountSignup(app, {
+        databases: { signup, data: databases.data },
+        auth,
+        staff,
+        docks,
+        async dockStates(tenantId) {
+          const found = await loadTenantDockStates(
+            databases.control,
+            { tenantId },
+            docks,
+            baseCapabilities !== undefined ? { baseCapabilities } : {},
+          );
+          return found.states;
+        },
         ...(options.now !== undefined ? { now: options.now } : {}),
       });
     }
