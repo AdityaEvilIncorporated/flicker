@@ -39,7 +39,7 @@ export interface DockScreen {
   /** Second line of the entry on the home screen. */
   readonly hint?: string;
   readonly icon: Icon;
-  /** Who sees the entry. The server checks rights again on every request. */
+  /** Who sees the entry. It only hides: the dock's routes check rights with `requirePermission`. */
   readonly roles: readonly Role[];
   /** Also in the bottom bar. There is room for three such screens. */
   readonly nav?: boolean;

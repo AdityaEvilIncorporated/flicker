@@ -22,6 +22,8 @@ export interface CallOptions {
   readonly recordId?: string;
   /** The screen asked by itself. Without this the device never locks. */
   readonly background?: boolean;
+  /** Do not tell the app about a refusal. For its own check of who is signed in. */
+  readonly quiet?: boolean;
   readonly signal?: AbortSignal;
 }
 
@@ -41,7 +43,7 @@ const tell = (news: ServerNews) => listeners.forEach((listener) => listener(news
 const SIGNED_OUT = new Set(['UNAUTHORIZED', 'PIN_REQUIRED', 'DEVICE_REQUIRED', 'DEVICE_REMOVED']);
 
 export async function callServer<T>(path: string, options: CallOptions = {}): Promise<T> {
-  const { method = 'GET', body, background, signal } = options;
+  const { method = 'GET', body, background, quiet, signal } = options;
   const headers: Record<string, string> = {};
   if (background) headers['X-Background'] = '1';
   if (method !== 'GET') {
@@ -71,8 +73,8 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
 
   const error = (answer as { error?: { code?: string; message?: string } } | undefined)?.error;
   const code = error?.code ?? 'FAILED';
-  if (SIGNED_OUT.has(code)) tell('signed_out');
+  if (!quiet && SIGNED_OUT.has(code)) tell('signed_out');
   const state = res.headers.get('X-Dock-State');
-  if (res.status === 403 && state !== null && state !== 'on') tell('switches');
+  if (!quiet && res.status === 403 && state !== null && state !== 'on') tell('switches');
   throw new ServerError(code, res.status, error?.message ?? 'Something went wrong');
 }

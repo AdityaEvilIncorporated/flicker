@@ -37,6 +37,21 @@ async function accessible(page: Page, name: string) {
   await page.screenshot({ path: `test-results/docks/${name}.png` });
 }
 
+interface Restaurant {
+  tenantId: string;
+  outletId: string;
+  email: string;
+}
+
+/** The owner's real sign-in by email, into one of their restaurants. */
+async function signInByEmail(page: Page, r: Restaurant) {
+  await post(page, '/api/auth/email-otp/send', { email: r.email });
+  let otp: string | null = null;
+  await expect.poll(async () => (otp = await lookUp(`/otp?email=${r.email}`))).toBeTruthy();
+  await post(page, '/api/auth/email-otp/verify', { email: r.email, otp });
+  await post(page, '/api/auth/select-tenant', { tenantId: r.tenantId });
+}
+
 async function signIn(page: Page, who: typeof OWNER) {
   await post(page, '/api/staff-session', { staffId: who.id, pin: who.pin });
 }
@@ -50,15 +65,11 @@ const tryAgain = (page: Page) => page.getByRole('button', { name: 'Try again' })
 test('each role gets its own screens, and a switched-off dock keeps its records', async ({
   page,
 }) => {
-  const r = await lookUp<{ tenantId: string; outletId: string; email: string }>('/restaurant');
+  const r = await lookUp<Restaurant>('/restaurant');
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Not signed in' })).toBeVisible();
 
-  await post(page, '/api/auth/email-otp/send', { email: r.email });
-  let otp: string | null = null;
-  await expect.poll(async () => (otp = await lookUp(`/otp?email=${r.email}`))).toBeTruthy();
-  await post(page, '/api/auth/email-otp/verify', { email: r.email, otp });
-  await post(page, '/api/auth/select-tenant', { tenantId: r.tenantId });
+  await signInByEmail(page, r);
   for (const who of [OWNER, WAITER, KITCHEN]) await post(page, '/api/staff', who);
   const id = randomUUID();
   await post(page, '/api/devices', { id, name: 'Till', outletId: r.outletId });
@@ -81,11 +92,22 @@ test('each role gets its own screens, and a switched-off dock keeps its records'
   await expect(page.getByRole('link', { name: /Short notes/ })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Figures' })).toBeHidden();
 
+  // Locked on a dock screen: the next person starts at their own place.
+  await page.getByRole('navigation').getByRole('link', { name: 'Notes' }).click();
   await lock(page);
   await signIn(page, WAITER);
   await tryAgain(page);
+  await expect(page.getByRole('heading', { name: WAITER.name })).toBeVisible();
   await expect(page.getByRole('link', { name: /Short notes/ })).toBeVisible();
   await accessible(page, 'waiter-home');
+
+  // The same when someone takes over without a lock.
+  await page.getByRole('link', { name: /Short notes/ }).click();
+  await expect(page.getByRole('cell', { name: 'Order more lemons' })).toBeVisible();
+  await signIn(page, OWNER);
+  await comeBack(page);
+  await expect(page.getByRole('heading', { name: OWNER.name })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
 
   await lock(page);
   await signIn(page, OWNER);
@@ -99,8 +121,8 @@ test('each role gets its own screens, and a switched-off dock keeps its records'
   await accessible(page, 'stopped');
   await lookUp('/stop?on=false');
 
+  // Switched off from elsewhere: the screen hears of it by itself.
   await post(page, '/api/docks/hello/disable', { confirm: true });
-  await comeBack(page);
   await expect(page.getByRole('status').filter({ hasText: 'switched off' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Order more lemons' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Close note' })).toBeHidden();
@@ -109,4 +131,21 @@ test('each role gets its own screens, and a switched-off dock keeps its records'
   await page.getByRole('link', { name: 'Home' }).click();
   await expect(page.getByRole('heading', { name: 'Switched off' })).toBeVisible();
   await accessible(page, 'switched-off-home');
+});
+
+test('an owner of two restaurants never keeps the other one’s records', async ({ page }) => {
+  const first = await lookUp<Restaurant>('/restaurant');
+  const second = await lookUp<{ tenantId: string }>(`/link?email=${first.email}`);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Not signed in' })).toBeVisible();
+  await signInByEmail(page, first);
+  await post(page, '/api/docks/hello/notes', { id: randomUUID(), title: 'First place only' });
+  await tryAgain(page);
+  await page.getByRole('link', { name: /Short notes/ }).click();
+  await expect(page.getByRole('cell', { name: 'First place only' })).toBeVisible();
+
+  await post(page, '/api/auth/select-tenant', { tenantId: second.tenantId });
+  await comeBack(page);
+  await expect(page.getByRole('list', { name: 'Figures' })).toContainText('Notes0');
+  await expect(page.getByText('First place only')).toBeHidden();
 });

@@ -44,13 +44,21 @@ export const menuEntries = (
   role: Role,
 ): Entry[] => entries(uis, switches, role, (d) => d.state === 'on' || d.state === 'stopped');
 
+/**
+ * Only these are shown the past records of a dock that is switched off. This hides screens and
+ * guards nothing: the dock's own routes decide who may read.
+ */
+const SEES_PAST: readonly Role[] = ['owner', 'manager'];
+
 /** Left out of the menu, but their past records can still be read. */
 export const pastEntries = (
   uis: readonly DockUi[],
   switches: readonly DockSwitch[],
   role: Role,
 ): Entry[] =>
-  entries(uis, switches, role, (d) => d.state === 'off' || d.state === 'missing_dependency');
+  SEES_PAST.includes(role)
+    ? entries(uis, switches, role, (d) => d.state === 'off' || d.state === 'missing_dependency')
+    : [];
 
 export const navEntries = (all: readonly Entry[]): Entry[] =>
   all.filter((e) => e.screen.nav).slice(0, NAV_DOCK_SCREENS);
@@ -73,7 +81,7 @@ export function findScreen(
   const at = parseHref(hash);
   const entry =
     at &&
-    entries(uis, switches, role, (d) => d.state !== 'unapproved').find(
+    [...menuEntries(uis, switches, role), ...pastEntries(uis, switches, role)].find(
       (e) => e.dock.dockId === at.dockId && e.screen.path === at.path,
     );
   return entry ? { kind: 'screen', entry, rest: at?.rest ?? '' } : { kind: 'none' };

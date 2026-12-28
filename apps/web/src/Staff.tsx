@@ -38,7 +38,7 @@ export function Staff({
 }) {
   const { role } = person;
   const entries = menuEntries(uis, switches, role);
-  const past = role === 'owner' || role === 'manager' ? pastEntries(uis, switches, role) : [];
+  const past = pastEntries(uis, switches, role);
   const found = findScreen(uis, switches, role, hash);
 
   // Some roles start on their own work. Only with an empty address, so Home still goes home.

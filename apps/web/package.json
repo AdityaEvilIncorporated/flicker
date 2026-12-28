@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@flicker/dock-sdk": "workspace:*",
+    "@flicker/station": "workspace:*",
     "@flicker/ui": "workspace:*",
     "lucide-react": "1.96.0",
     "react": "19.3.1",

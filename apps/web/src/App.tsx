@@ -1,5 +1,5 @@
 import { AppShell, Button, Empty, ErrorState, Loading, ToastProvider } from '@flicker/ui';
-import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useSyncExternalStore } from 'react';
 import { dockUis } from './docks';
 import { useSession } from './session';
 import { Splash } from './Splash';
@@ -30,13 +30,6 @@ export function App() {
 
 function SignedIn({ hash }: { hash: string }) {
   const { session, reload } = useSession();
-
-  // The next person starts at their own place, not on the last one's screen.
-  useEffect(() => {
-    if (session.kind === 'signed_out' && window.location.hash) {
-      window.history.replaceState(null, '', window.location.pathname);
-    }
-  }, [session.kind]);
 
   if (session.kind === 'loading') return <Splash />;
   if (session.kind === 'ready') {

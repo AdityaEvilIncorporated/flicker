@@ -30,7 +30,7 @@ function Entries({ entries }: { entries: readonly Entry[] }) {
   );
 }
 
-/** Figures, what needs a person, and the ways into each dock. The docks fill all three. */
+/** Figures, what a person should look at, and the ways into each dock. The docks fill all three. */
 export function Home({ entries, past }: { entries: readonly Entry[]; past: readonly Entry[] }) {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-5">
@@ -41,9 +41,9 @@ export function Home({ entries, past }: { entries: readonly Entry[]; past: reado
       >
         <DockSlot name="home.figures" />
       </ul>
-      <section aria-labelledby="needs-you" className="hidden has-[li]:block">
-        <h2 id="needs-you" className="mb-2 text-title">
-          Needs you
+      <section aria-labelledby="to-look-at" className="hidden has-[li]:block">
+        <h2 id="to-look-at" className="mb-2 text-title">
+          To look at
         </h2>
         <ul className="divide-y divide-outline-variant overflow-hidden rounded-md border border-outline-variant bg-surface-bright">
           <DockSlot name="home.needs" />

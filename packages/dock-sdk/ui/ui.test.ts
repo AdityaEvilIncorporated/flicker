@@ -82,6 +82,8 @@ describe('what each role sees', () => {
       rest: '42',
     });
     expect(findScreen(uis, switches, 'kitchen', '#/d/a/setup').kind).toBe('none');
+    // Past records of a switched-off dock are for the owner and managers.
+    expect(findScreen(uis, switches, 'kitchen', '#/d/d/board').kind).toBe('none');
     expect(findScreen(uis, switches, 'owner', '#/d/e/board').kind).toBe('none');
     expect(findScreen(uis, switches, 'owner', '#/nonsense').kind).toBe('none');
   });

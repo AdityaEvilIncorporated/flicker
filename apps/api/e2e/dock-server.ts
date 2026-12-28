@@ -53,6 +53,19 @@ async function addRestaurant() {
   return { tenantId, outletId, email };
 }
 
+/** Gives an owner a second restaurant. */
+async function linkRestaurant(url: URL) {
+  const added = await addRestaurant();
+  await withClient(cluster.url('postgres', 'control'), (c) =>
+    c.query(
+      `INSERT INTO tenant_members (tenant_id, user_id)
+       SELECT $1, id FROM auth_users WHERE email = $2`,
+      [added.tenantId, url.searchParams.get('email')],
+    ),
+  );
+  return { tenantId: added.tenantId };
+}
+
 const emailAdapter = createTestEmailAdapter();
 const api = await startApi({
   urls: {
@@ -73,6 +86,7 @@ const api = await startApi({
 
 const answers: Record<string, (url: URL) => Promise<unknown>> = {
   '/restaurant': addRestaurant,
+  '/link': linkRestaurant,
   '/otp': async (url) => {
     const text = emailAdapter.lastFor(url.searchParams.get('email') ?? '')?.text ?? '';
     return /\b(\d{6})\b/.exec(text)?.[1] ?? null;
