@@ -131,9 +131,8 @@ async function restaurant() {
   ).toBe(201);
 
   /** A set-up device with someone signed in by PIN. */
-  async function till(name: string) {
+  async function till(name: string, id: string = randomUUID()) {
     const device = byEmail();
-    const id = randomUUID();
     expect(await device.send('POST', '/api/devices', { id, name, outletId } as never)).toBe(201);
     const signIn = () => device.send('POST', '/api/staff-session', { staffId, pin: PIN } as never);
     expect(await signIn()).toBe(201);
@@ -146,6 +145,7 @@ async function restaurant() {
     return statuses;
   };
   return {
+    app,
     owner,
     browser,
     byEmail,
@@ -214,6 +214,41 @@ describe('request limits in a busy restaurant', () => {
     expect(await browser().send('GET', '/api/nothing')).toBe(429);
     expect(await madeUpSession.send('GET', '/api/nothing')).toBe(429);
     expect(await kept.send('GET', '/api/staff-session')).toBe(200);
+  });
+
+  test('two restaurants whose devices have the same id do not share a count', async () => {
+    const id = randomUUID();
+    const one = await restaurant();
+    const two = await restaurant();
+    const till = await one.till('Till', id);
+    const twin = await two.till('Till', id);
+    // Both apps trust the same secret, so one app can stand for the one server.
+    const flood = one.browser(Object.fromEntries(twin.jar));
+    const statuses = await one.times(310, () => flood.send('GET', '/api/staff-session'));
+    expect(count(statuses, 429)).toBeGreaterThan(0);
+    expect(await till.send('GET', '/api/staff-session')).toBe(200);
+  });
+
+  test('a guest on the same network cannot stop PIN sign-in', async () => {
+    const { till, browser, times } = await restaurant();
+    const one = await till('Till');
+    const guest = browser();
+    const tries = { staffId: randomUUID(), pin: '1111' } as never;
+    await times(130, () => guest.send('POST', '/api/staff-session', tries));
+    expect(await one.signIn()).toBe(201);
+  });
+
+  test('a session cookie sent twice is counted by address and looked up by nobody', async () => {
+    const { app, owner, browser, times, lookups } = await restaurant();
+    await times(120, () => browser().send('GET', '/api/nothing'));
+    const real = owner.jar.get(AUTH_COOKIE_NAMES.sessionToken) ?? '';
+    const name = AUTH_COOKIE_NAMES.sessionToken;
+    const before = lookups();
+    const res = await app.request('/api/nothing', {
+      headers: { 'cf-connecting-ip': ADDRESS, cookie: `${name}="${real}x; ${name}=junk` },
+    });
+    expect(res.status).toBe(429);
+    expect(lookups()).toBe(before);
   });
 
   test('PIN tries from many devices are still limited by address', async () => {

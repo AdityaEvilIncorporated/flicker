@@ -25,6 +25,8 @@ import { and, eq } from 'drizzle-orm';
 import { getCookie } from 'hono/cookie';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { createApp } from './app';
+import { createFaultWatch } from './health';
+import { createApiOffline } from './offline';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -175,17 +177,22 @@ function makeApp(
   const databases = { control: controlDb, data: dataDb };
   const live = createLiveHub();
   const wake = vi.fn();
+  const docks = more.docks ?? [sample, staffOnly];
+  const staff = createStaffService({ databases, auth, secret: SECRET });
+  const faults = createFaultWatch(logger);
   const app = createApp({
     databases,
     auth,
-    staff: createStaffService({ databases, auth, secret: SECRET }),
+    staff,
+    faults,
+    offline: createApiOffline({ databases, auth, secret: SECRET, docks, kinds: [] }),
     diners: createDinerService({
       databases,
       secret: SECRET,
       ...(more.limits !== undefined ? { limits: more.limits } : {}),
       ...(more.now !== undefined ? { now: more.now } : {}),
     }),
-    docks: more.docks ?? [sample, staffOnly],
+    docks,
     events: { wake },
     live,
     allowedOrigins: [ORIGIN],
@@ -695,6 +702,7 @@ describe('every route', () => {
   /** Routes that answer someone who is not signed in. Anything new here must be meant. */
   const OPEN = [
     'GET /api/health',
+    'GET /api/health/faults',
     'GET /api/public/:code',
     'GET /api/public/:code/docks/sample/broken',
     'GET /api/public/:code/docks/sample/menu',
@@ -722,7 +730,13 @@ describe('every route', () => {
       }
     }
     // The list really holds the staff routes, or the test would prove nothing.
-    for (const known of ['GET /api/staff', 'GET /api/live', 'POST /api/docks/hello/notes']) {
+    for (const known of [
+      'GET /api/staff',
+      'GET /api/live',
+      'POST /api/sync',
+      'GET /api/health/faults',
+      'POST /api/docks/hello/notes',
+    ]) {
       expect([...routes.keys()]).toContain(known);
     }
     expect(routes.size).toBeGreaterThan(35);

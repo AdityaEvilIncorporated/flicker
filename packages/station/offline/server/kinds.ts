@@ -1,0 +1,71 @@
+import type { TenantSession, Tx } from '@flicker/db';
+import type { z } from 'zod';
+import type { Activity } from '../../activity/record';
+import type { ApprovalAction, Permission } from '../../staff/roles';
+
+export const KIND_RE = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9_-]*){1,3}$/;
+/** The activity log takes codes of this length at most. */
+export const MAX_KIND_LENGTH = 60;
+const REASON_RE = /^[a-z][a-z0-9_]{0,59}$/;
+
+export interface SyncContext {
+  /** Work only through this. The work and the mark "arrived" are saved together, or not at all. */
+  readonly tx: Tx;
+  readonly session: TenantSession;
+  /** `id` is the record's own id, made on the device. Use it as the row's id and as `changeId`. */
+  readonly record: { readonly id: string; readonly madeAt: Date; readonly deviceId: string };
+  readonly staffId: string;
+  /** The manager whose PIN allowed it, on the device or later when accepting a held record. */
+  readonly approvedBy?: string;
+  /** A manager saw the conflict and accepted the record: do not hold it for that again. */
+  readonly accepted: boolean;
+  /** Adds to the activity log, in the name of the person and device that made the record. */
+  readonly log: (activity: Omit<Activity, 'approvedBy'>) => Promise<void>;
+}
+
+export interface SyncKind<T = unknown> {
+  readonly kind: string;
+  /** Left out for the base's own records. Otherwise `kind` starts with it, and it must be on. */
+  readonly dockId?: string;
+  /** What the person who made the record must be allowed to do, checked again on arrival. */
+  readonly permission: Permission;
+  /** A strict object without a restaurant field. */
+  readonly body: z.ZodType<T>;
+  /** What a manager must approve in this record, if anything. */
+  readonly approval?: (body: T) => ApprovalAction | undefined;
+  /**
+   * Adds new rows. Never changes or replaces what is there: two devices may both be right.
+   * Return `{ review: 'a_code' }` when it is saved but staff should look, such as one table paid twice.
+   * Throw `SyncHold` when it must not be applied before a manager decides.
+   */
+  readonly save: (
+    context: SyncContext,
+    body: T,
+  ) => Promise<{ readonly review: string } | undefined>;
+}
+
+/** Keeps the record on the server, unapplied, and shows it to staff with this reason. */
+export class SyncHold extends Error {
+  readonly reason: string;
+  constructor(reason: string) {
+    super('Held for a manager');
+    this.name = 'SyncHold';
+    this.reason = checkReason(reason);
+  }
+}
+
+/** Reasons are codes that screens translate. They never hold what a person typed (L-039). */
+export function checkReason(reason: string): string {
+  if (!REASON_RE.test(reason)) throw new Error('A reason must be a short code');
+  return reason;
+}
+
+export function defineSyncKind<T>(kind: SyncKind<T>): SyncKind {
+  if (!KIND_RE.test(kind.kind) || kind.kind.length > MAX_KIND_LENGTH) {
+    throw new Error(`Invalid record kind: ${kind.kind}`);
+  }
+  if (kind.dockId !== undefined && !kind.kind.startsWith(`${kind.dockId}.`)) {
+    throw new Error(`Record kind ${kind.kind} must start with ${kind.dockId}.`);
+  }
+  return kind as SyncKind;
+}

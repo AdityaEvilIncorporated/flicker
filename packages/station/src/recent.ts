@@ -11,14 +11,27 @@ const NOT_FOUND_MS = 10_000;
  */
 export function rememberBriefly(now: () => number) {
   const entries = new Map<string, { readonly value: string | undefined; readonly until: number }>();
-  return async (key: string, find: () => Promise<string | undefined>) => {
-    const known = entries.get(key);
-    if (known !== undefined && known.until > now()) return known.value;
+  /** Lookups still under way, so that requests sent together make only one. */
+  const running = new Map<string, Promise<string | undefined>>();
+
+  async function lookUp(key: string, find: () => Promise<string | undefined>) {
     const value = await find();
     entries.delete(key);
     const [oldest] = entries.keys();
     if (entries.size >= MAX_ENTRIES && oldest !== undefined) entries.delete(oldest);
     entries.set(key, { value, until: now() + (value === undefined ? NOT_FOUND_MS : FOUND_MS) });
     return value;
+  }
+
+  return (key: string, find: () => Promise<string | undefined>): Promise<string | undefined> => {
+    const known = entries.get(key);
+    if (known !== undefined && known.until > now()) return Promise.resolve(known.value);
+    let lookup = running.get(key);
+    if (lookup === undefined) {
+      // Forgotten when it ends, so that one that failed is tried again.
+      lookup = lookUp(key, find).finally(() => running.delete(key));
+      running.set(key, lookup);
+    }
+    return lookup;
   };
 }

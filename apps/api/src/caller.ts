@@ -22,6 +22,15 @@ const DINER = 'diner:';
 export const isDinerAddress = (key: string) => key.startsWith(DINER);
 
 /**
+ * True if the cookie header names this cookie more than once. Hono and Better Auth may then read
+ * different ones, and what is remembered for one would not be what is looked up.
+ */
+function sentTwice(c: Context<StationEnv>, name: string): boolean {
+  const pairs = c.req.header('cookie')?.split(';') ?? [];
+  return pairs.filter((pair) => pair.split('=', 1)[0]?.trim() === name).length > 1;
+}
+
+/**
  * Whose request count this is. All tills and phones in one restaurant share one internet address,
  * so a checked sign-in is counted on its own. Everything else, a made-up or ended sign-in too, is
  * counted by address. So are sign-in attempts, whoever sends them. Diners' phones have a count of
@@ -35,6 +44,7 @@ export function createCallerKey({ staff, auth, now }: CallerOptions) {
     if (device !== undefined) return `device:${device}`;
     const cookie = getCookie(c, AUTH_COOKIE_NAMES.sessionToken);
     if (auth === undefined || cookie === undefined) return undefined;
+    if (sentTwice(c, AUTH_COOKIE_NAMES.sessionToken)) return undefined;
     const session = await knownSessions(
       createHash('sha256').update(cookie).digest('base64url'),
       async () => (await auth.readSession(c))?.sessionId,

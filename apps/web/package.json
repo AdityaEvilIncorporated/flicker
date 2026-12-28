@@ -6,10 +6,11 @@
     "dev": "vite",
     "build": "vite build --logLevel warn",
     "preview": "vite preview",
-    "typecheck": "tsc",
+    "typecheck": "tsc && tsc -p tsconfig.worker.json",
     "a11y": "playwright test --trace off"
   },
   "dependencies": {
+    "@flicker/station": "workspace:*",
     "@flicker/ui": "workspace:*",
     "lucide-react": "1.96.0",
     "react": "19.3.1",

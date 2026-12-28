@@ -1,5 +1,6 @@
 import { AppShell, Empty, Loading, ToastProvider } from '@flicker/ui';
 import { lazy, Suspense, useSyncExternalStore } from 'react';
+import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
 
 // Every component on one page, with made-up data. Loaded only when asked for.
 const Gallery = lazy(() => import('./Gallery'));
@@ -19,7 +20,8 @@ export function App() {
           <Gallery />
         </Suspense>
       ) : (
-        <AppShell title="Staff">
+        <AppShell title="Staff" status={<SyncBadge />}>
+          <OfflineWarnings />
           <Empty title="Nothing here yet">Screens appear as features are switched on.</Empty>
         </AppShell>
       )}

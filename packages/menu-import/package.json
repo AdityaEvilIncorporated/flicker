@@ -1,0 +1,17 @@
+{
+  "name": "@flicker/menu-import",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@flicker/money": "workspace:*"
+  },
+  "devDependencies": {
+    "@flicker/config": "workspace:*"
+  }
+}

@@ -16,6 +16,7 @@ import type { EventDispatcher } from '@flicker/station/events';
 import { mountExport } from '@flicker/station/export';
 import { createLiveHub, liveMiddleware, mountLive, type LiveHub } from '@flicker/station/live';
 import { DINER_ADDRESS_LIMIT, findVisit, type DinerService } from '@flicker/station/public';
+import type { OfflineService } from '@flicker/station/offline/server';
 import { mountSettings } from '@flicker/station/settings';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
 import type { MiddlewareHandler } from 'hono';
@@ -33,6 +34,7 @@ export interface AppOptions extends StationOptions {
   readonly diners?: DinerService;
   /** Requests a minute for each signed-in device or person. */
   readonly signedInLimit?: number;
+  readonly offline?: OfflineService;
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
   readonly docks?: readonly DockDefinition[];
@@ -48,7 +50,10 @@ const READ_METHODS = new Set(['GET', 'HEAD']);
 
 /** A till sends more than one person browsing: every change makes each open screen load again. */
 const SIGNED_IN_LIMIT = 300;
-/** Where a PIN is tried or chosen. These are also counted by address, however many devices ask. */
+/**
+ * Where a PIN is tried or chosen. Requests from a shared device are also counted here by address,
+ * however many devices ask.
+ */
 const PIN_ROUTES = [
   '/api/staff-session',
   '/api/staff-session/pin',
@@ -151,7 +156,19 @@ export function createApp(options: AppOptions) {
     ...options.rateLimit,
     keyPrefix: 'pin',
   });
-  for (const path of PIN_ROUTES) app.post(path, pinRateLimit);
+  const { staff: known } = options;
+  // Only a device can try a PIN, so a guest on the same Wi-Fi cannot use up the tills' count.
+  const pinLimit: typeof pinRateLimit = async (c, next) => {
+    let fromDevice = true;
+    try {
+      fromDevice = known === undefined || (await known.identifyDevice(c)) !== undefined;
+    } catch {
+      // Still counted if the database does not answer.
+    }
+    if (!fromDevice) return next();
+    return pinRateLimit(c, next);
+  };
+  for (const path of PIN_ROUTES) app.post(path, pinLimit);
 
   // Register feature routes here (one line per task).
   if (options.auth !== undefined) {
@@ -199,6 +216,7 @@ export function createApp(options: AppOptions) {
     mountCustomers(app, { dataDb: databases.data, staff });
     mountExport(app, { databases, staff });
   }
+  options.offline?.mount(app);
 
   return app;
 }
