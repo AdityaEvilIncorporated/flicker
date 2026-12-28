@@ -95,3 +95,19 @@ export const staffApprovals = pgTable('staff_approvals', {
   usedAt: timestamp('used_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const syncRecords = pgTable('sync_records', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  kind: text('kind').notNull(),
+  deviceId: uuid('device_id').notNull(),
+  staffId: uuid('staff_id'),
+  madeAt: timestamp('made_at', { withTimezone: true }).notNull(),
+  receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
+  status: text('status').$type<'saved' | 'review' | 'held' | 'dismissed'>().notNull(),
+  reason: text('reason'),
+  contentHash: text('content_hash').notNull(),
+  body: text('body'),
+  decidedBy: uuid('decided_by'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+});

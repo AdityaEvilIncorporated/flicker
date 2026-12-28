@@ -3,10 +3,12 @@ import type { DockDefinition } from '@flicker/dock-sdk';
 import type { SafeLogger } from '@flicker/station';
 import { createAuthService, type EmailAdapter } from '@flicker/station/auth';
 import type { EventConsumer } from '@flicker/station/events';
+import type { SyncKind } from '@flicker/station/offline/server';
 import { createStaffService } from '@flicker/station/staff';
 import { serve } from '@hono/node-server';
 import { createApp, type AppOptions } from './app';
 import { createApiEvents, type ApiEventsOptions } from './events';
+import { createApiOffline } from './offline';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -32,6 +34,8 @@ export interface StartOptions extends Pick<
   readonly port: number;
   readonly docks?: readonly DockDefinition[];
   readonly eventConsumers?: readonly EventConsumer[];
+  /** What devices may save without the internet and send later. */
+  readonly syncKinds?: readonly SyncKind[];
   readonly eventTiming?: Pick<ApiEventsOptions, 'sweepMs' | 'retryDelayMs' | 'handlerTimeoutMs'>;
   /** The server cannot listen any more. */
   readonly onError?: () => void;
@@ -85,10 +89,22 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
             ...options.eventTiming,
           })
         : undefined;
+    const offline = createApiOffline({
+      databases,
+      auth,
+      secret: options.secret,
+      docks,
+      kinds: options.syncKinds ?? [],
+      ...(options.baseCapabilities !== undefined
+        ? { baseCapabilities: options.baseCapabilities }
+        : {}),
+      ...(events !== undefined ? { events } : {}),
+    });
     const app = createApp({
       databases,
       auth,
       staff,
+      offline,
       docks,
       ...(events !== undefined ? { events } : {}),
       allowedOrigins: options.allowedOrigins,

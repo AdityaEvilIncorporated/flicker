@@ -253,6 +253,22 @@ describe('the real databases', () => {
       }),
       change: { used_at: new Date() },
     },
+    sync_records: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        kind: 'orders.order.add',
+        device_id: deviceId,
+        staff_id: staffId,
+        made_at: new Date(),
+        received_at: new Date(),
+        status: 'held',
+        reason: 'pin_changed',
+        content_hash: 'x',
+        body: '{}',
+      }),
+      change: { reason: 'person_left' },
+    },
   };
   const tableNames = (name: 'control' | 'data') =>
     withClient(db.url('postgres', name), async (c) => {

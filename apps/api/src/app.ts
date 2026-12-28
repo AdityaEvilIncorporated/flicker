@@ -9,6 +9,7 @@ import {
 } from '@flicker/station';
 import { AUTH_SKIP_RECORD_ID_ROUTES, type AuthService } from '@flicker/station/auth';
 import type { EventDispatcher } from '@flicker/station/events';
+import type { OfflineService } from '@flicker/station/offline/server';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
 
 export interface AppOptions extends StationOptions {
@@ -18,6 +19,7 @@ export interface AppOptions extends StationOptions {
   };
   readonly auth?: AuthService;
   readonly staff?: StaffService;
+  readonly offline?: OfflineService;
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
   readonly docks?: readonly DockDefinition[];
@@ -90,6 +92,7 @@ export function createApp(options: AppOptions) {
     options.auth.mount(app);
   }
   options.staff?.mount(app);
+  options.offline?.mount(app);
 
   return app;
 }
