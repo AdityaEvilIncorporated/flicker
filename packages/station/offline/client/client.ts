@@ -10,6 +10,14 @@ import {
   type SyncRecord,
   type SyncResult,
 } from '../wire';
+import { OfflineError } from './errors';
+import {
+  createHandoffs,
+  type Handoff,
+  type HandoffRecord,
+  type SealedRecord,
+  type TakeIn,
+} from './handoff';
 import { importStoreKey, isSameSeal, pinCheck, seal, unseal } from './seal';
 import {
   ask,
@@ -47,40 +55,6 @@ const MAX_WRONG_PINS = 10;
 const APPROVAL_MS = 5 * MINUTE;
 const FEATURES = '$features';
 
-export type OfflineErrorCode =
-  /** This browser is not one of the restaurant's devices, or was never online with this app. */
-  | 'NOT_SET_UP'
-  /** Nobody has entered a PIN, or the device locked itself. */
-  | 'PIN_REQUIRED'
-  | 'PIN_INCORRECT'
-  | 'PIN_LOCKED'
-  /** Too many wrong PINs for this person without the internet. Only a PIN with internet helps. */
-  | 'PIN_NEEDS_INTERNET'
-  /** This person has not signed in on this device with internet in the last 14 days. */
-  | 'NOT_KNOWN_HERE'
-  | 'NOT_ALLOWED'
-  /** The manager's PIN was entered more than 5 minutes ago. Ask for it again. */
-  | 'APPROVAL_EXPIRED'
-  | 'FEATURES_EXPIRED'
-  | 'DOCK_OFF'
-  | 'TOO_LARGE'
-  | 'ID_IN_USE'
-  /** The browser has no room. The record was NOT saved. */
-  | 'STORAGE_FULL'
-  /** The server could not be reached, or refused. */
-  | 'NO_ANSWER';
-
-export class OfflineError extends Error {
-  readonly code: OfflineErrorCode;
-  readonly retryAfterSeconds?: number;
-  constructor(code: OfflineErrorCode, retryAfterSeconds?: number) {
-    super(code);
-    this.name = 'OfflineError';
-    this.code = code;
-    if (retryAfterSeconds !== undefined) this.retryAfterSeconds = retryAfterSeconds;
-  }
-}
-
 export interface SignedInPerson {
   readonly staffId: string;
   readonly name: string;
@@ -104,6 +78,8 @@ export interface LocalRecord {
   readonly state: OutboxRow['state'];
   /** What the server answered: saved, review, held or dismissed, and why. */
   readonly outcome?: OutboxRow['outcome'];
+  /** Made on another device and taken in here by QR. */
+  readonly received?: true;
 }
 
 export interface OfflineStatus {
@@ -140,9 +116,6 @@ export interface OfflineClientOptions {
   readonly automatic?: boolean;
 }
 
-interface SealedRecord extends SyncRecord {
-  readonly staffId: string;
-}
 interface SealedPerson extends OfflinePerson {
   readonly pass: string;
   readonly expiresAt: number;
@@ -776,6 +749,20 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
 
   // --- saving -------------------------------------------------------------------------------
 
+  /** Someone is signed in here, and these kinds of records may be saved now. */
+  async function readyFor(kinds: readonly string[]) {
+    const row = await device();
+    const who = current(row);
+    if (who === undefined) throw new OfflineError('PIN_REQUIRED');
+    const nowMs = timeOn(row);
+    const features = featuresAt(await readCopy<Features>(FEATURES), nowMs);
+    if (features.state === 'expired') throw new OfflineError('FEATURES_EXPIRED');
+    if (kinds.some((kind) => features.docks[kind.slice(0, kind.indexOf('.'))] === false)) {
+      throw new OfflineError('DOCK_OFF');
+    }
+    return { row, who, nowMs };
+  }
+
   /**
    * Saves a new record on this device. When this resolves, the record is on the disk and will
    * reach the server once. If it rejects, nothing was saved: say so on the screen. Pass your own
@@ -784,18 +771,13 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   async function save(
     kind: string,
     body: unknown,
-    extra: { id?: string; approval?: Approval } = {},
+    extra: { id?: string; approval?: Approval; fromRequest?: true; tenantId?: string } = {},
   ): Promise<{ id: string }> {
-    const row = await device();
-    const who = current(row);
-    if (who === undefined) throw new OfflineError('PIN_REQUIRED');
-    const nowMs = timeOn(row);
-    const features = featuresAt(await readCopy<Features>(FEATURES), nowMs);
-    if (features.state === 'expired') throw new OfflineError('FEATURES_EXPIRED');
-    const dock = features.docks[kind.slice(0, kind.indexOf('.'))];
-    if (dock === false) throw new OfflineError('DOCK_OFF');
-
+    const { row, who, nowMs } = await readyFor([kind]);
     const { tenantId } = row;
+    if (extra.tenantId !== undefined && extra.tenantId !== tenantId) {
+      throw new OfflineError('NOT_THIS_RESTAURANT');
+    }
     const { approval } = extra;
     const id = (extra.id ?? approval?.recordId ?? crypto.randomUUID()).toLowerCase();
     if (approval !== undefined && approval.recordId !== id) throw new OfflineError('NOT_ALLOWED');
@@ -805,6 +787,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
       madeAt: new Date(nowMs).toISOString(),
       pass: who.pass,
       ...(approval !== undefined ? { approvalPass: approval.pass } : {}),
+      ...(extra.fromRequest === true ? { fromRequest: true } : {}),
       body: JSON.stringify(body),
       staffId: who.staffId,
     };
@@ -848,7 +831,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
       return { row: found, rows: all.sort((a, b) => a.seq - b.seq) };
     });
     const out: LocalRecord[] = [];
-    for (const { id, state, outcome, sealed } of rows) {
+    for (const { id, state, outcome, sealed, received } of rows) {
       const r = await unseal<SealedRecord>(row.keys, place(row.tenantId, 'outbox', id), sealed);
       if (r === undefined || (kind !== undefined && r.kind !== kind)) continue;
       out.push({
@@ -859,9 +842,27 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
         staffId: r.staffId,
         state,
         ...(outcome !== undefined ? { outcome } : {}),
+        ...(received === true ? { received } : {}),
       });
     }
     return out;
+  }
+
+  // --- handing records to another device --------------------------------------------------------
+
+  const handoffs = createHandoffs({ store, device, readyFor, sameDevice, sealFor, write, timeOn });
+
+  /** Adds records from another device to this one. The same rules as `save`, for all or none. */
+  async function takeIn(
+    tenantId: string,
+    records: readonly TakeIn[],
+  ): Promise<{ added: readonly string[] }> {
+    const added = await handoffs.takeIn(tenantId, records);
+    // On the disk from here on, as in `save`.
+    lastTouch = clock();
+    await updateStatus(true);
+    soon(0);
+    return { added };
   }
 
   // --- sending ------------------------------------------------------------------------------
@@ -896,13 +897,15 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
         results.push({ id, status: 'refused', reason: 'unreadable' });
         continue;
       }
-      const { kind, madeAt, pass, approvalPass, body } = r;
+      const { kind, madeAt, pass, approvalPass, approvedAt, fromRequest, body } = r;
       const record: SyncRecord = {
         id,
         kind,
         madeAt,
         pass,
         ...(approvalPass !== undefined ? { approvalPass } : {}),
+        ...(approvedAt !== undefined ? { approvedAt } : {}),
+        ...(fromRequest === true ? { fromRequest } : {}),
         body,
       };
       const size = bytesOf(JSON.stringify(record)) + 1;
@@ -988,11 +991,9 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
       const stuck = await ask<OutboxRow[]>(
         stores.outbox.index('state').getAll(IDBKeyRange.only([row.tenantId, 'stuck'])),
       );
-      for (const { seq, tenantId, id, sealed, outcome, sentAt = 0 } of stuck) {
+      for (const { outcome, sentAt = 0, ...row } of stuck) {
         if (outcome?.reason !== 'unreadable' || sentAt > sentBefore) continue;
-        await ask(
-          stores.outbox.put({ seq, tenantId, id, state: 'waiting', sealed } satisfies OutboxRow),
-        );
+        await ask(stores.outbox.put({ ...row, state: 'waiting' } satisfies OutboxRow));
       }
     });
     triedUnreadable = true;
@@ -1114,6 +1115,12 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     lock: () => void (person = undefined),
     save,
     records,
+    /** For `@flicker/station/qr`, which turns this into codes and back. */
+    handOver: handoffs.handOver,
+    openHandoff: handoffs.open,
+    takeIn,
+    /** The restaurant that this browser belongs to now. Pass it to `save` if time goes by between. */
+    restaurant: async () => (await device()).tenantId,
     saveCopy,
     readCopy,
     sync,
@@ -1135,4 +1142,6 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     },
   };
 }
+export { OfflineError, type OfflineErrorCode } from './errors';
+export type { Handoff, HandoffRecord, TakeIn };
 export type OfflineClient = ReturnType<typeof createOfflineClient>;

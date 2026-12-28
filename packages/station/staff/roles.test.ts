@@ -11,6 +11,7 @@ test('each role has the rights in the spec and no others', () => {
     'customers.use',
     'orders.take',
     'payments.collect',
+    'stock.mark',
     'tables.serve',
   ]);
   expect(rights('cashier')).toEqual([

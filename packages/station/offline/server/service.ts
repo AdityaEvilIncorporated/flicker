@@ -55,6 +55,8 @@ const syncBody = z.strictObject({
         madeAt: z.iso.datetime(),
         pass: passText,
         approvalPass: passText.optional(),
+        approvedAt: z.iso.datetime().optional(),
+        fromRequest: z.literal(true).optional(),
         body: z.string(),
       }),
     )

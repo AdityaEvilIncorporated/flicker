@@ -1,0 +1,7 @@
+{
+  "extends": "@flicker/config/tsconfig.web.json",
+  "compilerOptions": {
+    "types": []
+  },
+  "include": ["ui", "client"]
+}
