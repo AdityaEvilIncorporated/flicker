@@ -416,6 +416,7 @@ describe('api base integration', () => {
           dockApp.get('/who', (c) => c.json({ tenantId: deps.getSession(c).tenantId }));
         },
         openItems: async () => [],
+        largerBodies: [{ path: '/import', maxBytes: 100_000 }],
       });
       await withClient(cluster.url('postgres', 'control'), (c) =>
         c.query(
@@ -494,6 +495,10 @@ describe('api base integration', () => {
       // A dock knows the restaurant, and a waiter cannot switch it off or on.
       expect((await call('GET', '/api/docks/sample/who')).body).toEqual({ tenantId: TENANT_B });
       expect((await call('GET', '/api/docks/switches')).status).toBe(200);
+      // Only the address that the dock listed takes more than 64 KB. The sample has no such route.
+      const large = { text: 'x'.repeat(70_000) };
+      expect((await call('POST', '/api/docks/sample/import', large)).status).toBe(404);
+      expect((await call('POST', '/api/docks/sample/other', large)).status).toBe(413);
       expect((await call('POST', '/api/docks/sample/disable')).status).toBe(403);
       expect((await call('POST', '/api/docks/sample/enable')).status).toBe(403);
       expect((await signIn(owner)).status).toBe(201);

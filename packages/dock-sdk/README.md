@@ -115,6 +115,11 @@ registerDinerRoutes(app, deps) {}, // a phone with an open visit: deps.getVisit(
 - A transaction that saves something for a diner starts with `confirmVisit(tx, visit)`, or with
   `lockSittings` and then `confirmVisit`. Show a diner only what belongs to their visit or place
 
+## Large requests
+
+A request may hold 64 KB. A dock lists a route that needs more, and passes the same limit to
+`readJson`: `largerBodies: [{ path: '/import', maxBytes: 1024 * 1024 }]` in `defineDock`.
+
 ## Lists
 
 A list never stops early without saying so. `docks/hello` shows how:
@@ -141,7 +146,8 @@ that two restaurants stay apart in it.
 Use `testDatabases({ extraDataMigrationDirs: [migrationsDir] })` from `@flicker/db/testing` for your
 own tests, and check your Drizzle tables with `schemaDrift`.
 `runDockMatrix` from `@flicker/dock-sdk/testing` proves that your dock works alone and beside a peer that
-is off, and that it behaves as in the table above in every state. Pass `probeSearch` if it has a search.
+is off, and that it behaves as in the table above in every state. Pass `probeSearch` if it has a search,
+and `hasOpenItems: false` if it never has anything open (it is then turned off without a question).
 
 ## Checks
 
