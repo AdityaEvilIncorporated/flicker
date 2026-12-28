@@ -9,7 +9,7 @@ Updated 28 December 2026 by Claude (cloud lead).
 ## What to do first
 
 1. Review and merge what comes in from the tasks below.
-2. T-015, T-022 and T-023 are being built. Next, as places free up: T-012 after T-011, T-033 after T-032, T-031 after T-030, T-016 after T-015.
+2. T-015 is being built. PR #28 (`T-023`) and PR #29 (`T-022` request limits) are in review. Next, as places free up: T-012 after T-011, T-033 after T-032, T-031 after T-030, T-016 after T-015.
 3. The features have task files, T-030 to T-059 (D-009). The docks themselves wait for T-031, calls between docks.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
