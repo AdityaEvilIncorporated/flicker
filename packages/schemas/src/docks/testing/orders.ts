@@ -1,5 +1,5 @@
-import type { OrderLine } from '../common';
-import { ordersCalls, type OrderStage, type OrderView } from '../orders';
+import { isOpenOrder, MAX_LINES, type OrderLine, type OrderStage } from '../common';
+import { ordersCalls, type OrderView } from '../orders';
 import { makeFake, no, yes } from './fake';
 
 const CLOSED: readonly OrderStage[] = ['served', 'collected', 'cancelled'];
@@ -10,6 +10,8 @@ export function fakeOrders() {
   const closedSittings = new Set<string>();
 
   const viewed = (lines: OrderLine[]) => lines.map((line) => ({ ...line, cancelled: null }));
+  const knownLine = (lines: OrderLine[]) =>
+    lines.some((l) => [...orders.values()].some((o) => o.lines.some((x) => x.lineId === l.lineId)));
   const addUp = (order: OrderView) => {
     order.totalPaise = order.lines.reduce(
       (sum, l) => sum + (l.cancelled === null ? l.linePaise : 0),
@@ -21,7 +23,7 @@ export function fakeOrders() {
 
   const fake = makeFake(ordersCalls, {
     takeOrder: ({ orderId, channel, place, note, lines }) => {
-      if (orders.has(orderId)) return no('id_used');
+      if (orders.has(orderId) || knownLine(lines)) return no('id_used');
       if (tableClosed(place)) return no('table_closed');
       const order: OrderView = {
         orderId,
@@ -45,9 +47,8 @@ export function fakeOrders() {
       if (!order) return no('not_found');
       if (CLOSED.includes(order.stage)) return no('order_closed');
       if (tableClosed(order.place)) return no('table_closed');
-      if (lines.some((l) => order.lines.some((old) => old.lineId === l.lineId))) {
-        return no('id_used');
-      }
+      if (knownLine(lines)) return no('id_used');
+      if (order.lines.length + lines.length > MAX_LINES) return no('order_full');
       order.lines.push(...viewed(lines));
       addUp(order);
       return yes({ orderId, lineIds: lines.map((l) => l.lineId) });
@@ -57,8 +58,8 @@ export function fakeOrders() {
       const order = orders.get(orderId);
       const line = order?.lines.find((l) => l.lineId === lineId);
       if (!order || !line) return no('not_found');
-      if (CLOSED.includes(order.stage)) return no('order_closed');
       if (line.cancelled === null) {
+        if (CLOSED.includes(order.stage)) return no('order_closed');
         if (approvalId === null) return no('needs_approval');
         line.cancelled = { at: new Date().toISOString(), reason };
         addUp(order);
@@ -71,10 +72,7 @@ export function fakeOrders() {
       yes({
         orders: structuredClone(
           [...orders.values()].filter(
-            (o) =>
-              o.place !== null &&
-              sittingIds.includes(o.place.sittingId) &&
-              !CLOSED.includes(o.stage),
+            (o) => o.place !== null && sittingIds.includes(o.place.sittingId) && isOpenOrder(o),
           ),
         ),
       }),
@@ -91,6 +89,12 @@ export function fakeOrders() {
       const order = orders.get(orderId);
       if (!order) throw new Error('No such order');
       order.stage = stage;
+    },
+    /** As when staff tap "Paid at the counter". */
+    markPaid(orderId: string) {
+      const order = orders.get(orderId);
+      if (!order) throw new Error('No such order');
+      order.markedPaid = true;
     },
     /** As when a waiter frees the table: nothing can be added for that party. */
     closeSitting(sittingId: string) {

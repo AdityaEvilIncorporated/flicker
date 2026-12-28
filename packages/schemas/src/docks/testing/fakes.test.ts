@@ -63,7 +63,7 @@ test('Menu refuses a list with every problem at once', async () => {
     pick(sample.dosa, { choices: [{ choiceId: sample.chutney, count: 3 }] }),
     pick(sample.dosa),
   ];
-  const agreed = [{ lineId: items[5]?.lineId ?? '', linePaise: 11_000 }];
+  const agreed = [{ lineId: items[5]?.lineId ?? '', linePaise: 11_000, taxClass: 'gst_5' }];
   const answer = await menu.calls.priceItems({ channel: 'dine_in', items, agreed });
   expect(answer).toMatchObject({
     ok: false,
@@ -138,6 +138,11 @@ test('a repeat has one effect and gets the first answer', async () => {
   expect(orders[0]?.lines).toHaveLength(2);
   expect(orders[0]?.totalPaise).toBe(26_000);
   expect(fake.asked).toHaveLength(5);
+
+  // Also refused in another call of the same dock.
+  expect(
+    await fake.calls.addLines({ ...add, changeId: take.changeId }),
+  ).toMatchObject({ refusal: { reason: 'id_used' } });
 
   const reused = { ...take, note: 'Something else' };
   expect(await fake.calls.takeOrder(reused)).toMatchObject({ refusal: { reason: 'id_used' } });
@@ -272,13 +277,178 @@ test('QR ordering finds diners by sitting, and by place only before they have on
 
 test('a test can switch a dock off or plan one refusal', async () => {
   const menu = fakeMenu();
-  menu.setAvailable(false);
+  menu.setSwitch('off');
   expect(await menu.calls.readMenu({ channel: 'dine_in' })).toEqual({
     ok: false,
     refusal: { reason: 'not_available' },
   });
-  menu.setAvailable(true);
+  menu.setSwitch('on');
   menu.answerNext('readMenu', { ok: false, refusal: { reason: 'not_allowed' } });
   expect((await menu.calls.readMenu({ channel: 'dine_in' })).ok).toBe(false);
   expect((await menu.calls.readMenu({ channel: 'dine_in' })).ok).toBe(true);
+});
+
+const parcel = (lines: OrderLine[], orderId = uuid()) => ({
+  changeId: uuid(),
+  orderId,
+  channel: 'parcel' as const,
+  place: null,
+  note: null,
+  lines,
+});
+
+test('a served order stays open until it is paid', async () => {
+  const fake = fakeOrders();
+  const sittingId = uuid();
+  const place = { kind: 'table' as const, placeId: sampleTables.t1, name: 'T1', sittingId };
+  const order = { ...parcel(toOrder(await priced([pick(sample.dosa)]))), place };
+  await fake.calls.takeOrder(order);
+  fake.setStage(order.orderId, 'served');
+  const open = async () => got(await fake.calls.listOpenOrders({ sittingIds: [sittingId] })).orders;
+  expect(await open()).toHaveLength(1);
+  // Switching Orders off must not hide what is still to be paid.
+  fake.setSwitch('off');
+  expect(await open()).toHaveLength(1);
+  expect(await fake.calls.takeOrder(parcel(order.lines))).toMatchObject({
+    refusal: { reason: 'not_available' },
+  });
+  fake.setSwitch('not_approved');
+  expect((await fake.calls.listOpenOrders({ sittingIds: [sittingId] })).ok).toBe(false);
+  fake.setSwitch('on');
+  fake.markPaid(order.orderId);
+  expect(await open()).toHaveLength(0);
+});
+
+test('orders that QR ordering keeps are listed until they are paid', async () => {
+  const fake = fakeQr();
+  const sittingId = uuid();
+  const kept = {
+    orderId: uuid(),
+    placeId: uuid(),
+    sittingId,
+    acceptedAt: now(),
+    stage: 'served' as const,
+    markedPaid: false,
+    totalPaise: 12_000,
+  };
+  fake.open.keptOrders.push(kept, { ...kept, orderId: uuid(), markedPaid: true });
+  const { keptOrders } = got(await fake.calls.listOpen({ sittingIds: [sittingId], placeIds: [] }));
+  expect(keptOrders).toEqual([kept]);
+});
+
+test('a cancelled line stays cancelled when its ticket arrives late', async () => {
+  const { calls } = fakeKitchen();
+  const orderId = uuid();
+  const lines = toOrder(await priced([pick(sample.dosa), pick(sample.combo)])).map(toTicketLine);
+  const lineIds = [lines[0]?.lineId ?? ''];
+  got(await calls.cancelLines({ changeId: uuid(), orderId, lineIds, reason: 'Left' }));
+  const ticket = { changeId: uuid(), ticketId: uuid(), orderId, label: 'T1', note: null, lines };
+  got(await calls.takeTicket(ticket));
+  const { items } = got(await calls.readItemStates({ orderIds: [orderId] }));
+  expect(items.map((i) => i.state)).toEqual(['cancelled', 'new']);
+});
+
+test('a changed tax class counts as a changed price', async () => {
+  const menu = fakeMenu();
+  const items = [pick(sample.dosa)];
+  const agreed = (await priced(items, menu)).map(({ lineId, linePaise, taxClass }) => ({
+    lineId,
+    linePaise,
+    taxClass,
+  }));
+  const ask = () => menu.calls.priceItems({ channel: 'dine_in', items, agreed });
+  expect((await ask()).ok).toBe(true);
+  menu.edit(sample.dosa, { taxClass: 'gst_5_incl' });
+  expect(await ask()).toMatchObject({
+    refusal: {
+      problems: [{ problem: 'price_changed', wasTaxClass: 'gst_5', nowTaxClass: 'gst_5_incl' }],
+    },
+  });
+});
+
+test('writing an id in capitals does not skip the agreed price', async () => {
+  const menu = fakeMenu();
+  const item = pick(sample.dosa);
+  const agreed = [{ lineId: item.lineId, linePaise: 12_000, taxClass: 'gst_5' }];
+  menu.edit(sample.dosa, { unitPaise: 99_000 });
+  const loud = { ...item, lineId: item.lineId.toUpperCase() };
+  const ask = (items: ChosenItem[], known: typeof agreed) =>
+    menu.calls.priceItems({ channel: 'dine_in', items, agreed: known });
+  expect(await ask([loud], agreed)).toMatchObject({
+    refusal: { problems: [{ problem: 'price_changed', nowPaise: 99_000 }] },
+  });
+  await expect(ask([item, loud], [])).rejects.toThrow('twice');
+  await expect(ask([item], [...agreed, ...agreed])).rejects.toThrow('twice');
+  await expect(ask([pick(sample.dosa)], agreed)).rejects.toThrow('not in the list');
+});
+
+test('an order never grows past what can be read back', async () => {
+  const { calls } = fakeOrders();
+  const many = async (count: number) =>
+    toOrder(await priced(Array.from({ length: count }, () => pick(sample.dosa))));
+  const order = parcel(await many(1));
+  const { orderId } = order;
+  got(await calls.takeOrder(order));
+  got(await calls.addLines({ changeId: uuid(), orderId, lines: await many(199) }));
+  expect(await calls.addLines({ changeId: uuid(), orderId, lines: await many(1) })).toMatchObject({
+    refusal: { reason: 'order_full' },
+  });
+  expect(got(await calls.readOrder({ orderId })).lines).toHaveLength(200);
+});
+
+test('a line id belongs to one order', async () => {
+  const orders = fakeOrders();
+  const kitchen = fakeKitchen();
+  const lines = toOrder(await priced([pick(sample.dosa)]));
+  const ticket = () => ({
+    changeId: uuid(),
+    ticketId: uuid(),
+    orderId: uuid(),
+    label: 'A-1',
+    note: null,
+    lines: lines.map(toTicketLine),
+  });
+  got(await orders.calls.takeOrder(parcel(lines)));
+  got(await kitchen.calls.takeTicket(ticket()));
+  const used = { refusal: { reason: 'id_used' } };
+  expect(await orders.calls.takeOrder(parcel(lines))).toMatchObject(used);
+  expect(await kitchen.calls.takeTicket(ticket())).toMatchObject(used);
+});
+
+test('a device with a fast clock cannot block later sold-out marks', async () => {
+  const { calls } = fakeMenu();
+  const mark = (soldOut: boolean, markedAt: string) =>
+    calls.markSoldOut({ changeId: uuid(), targetId: sample.dosa, soldOut, markedAt });
+  got(await mark(true, '2099-01-01T00:00:00Z'));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(got(await mark(false, now())).soldOut).toBe(false);
+});
+
+test('a combo is sold out while a part is', async () => {
+  const menu = fakeMenu();
+  menu.edit(sample.coffee, { soldOut: true });
+  const answer = await menu.calls.priceItems({
+    channel: 'dine_in',
+    items: [pick(sample.combo)],
+    agreed: [],
+  });
+  expect(answer).toMatchObject({
+    refusal: { problems: [{ problem: 'sold_out', soldOutId: sample.coffee }] },
+  });
+  const { categories } = got(await menu.calls.readMenu({ channel: 'dine_in' }));
+  const combo = categories[0]?.items.find((i) => i.itemId === sample.combo);
+  expect(combo?.soldOut).toBe(true);
+});
+
+test('two devices cancelling the only line both get a yes, and the order is cancelled', async () => {
+  const { calls } = fakeOrders();
+  const order = parcel(toOrder(await priced([pick(sample.dosa)])));
+  const { orderId } = order;
+  got(await calls.takeOrder(order));
+  const lineId = order.lines[0]?.lineId ?? '';
+  const cancel = () =>
+    calls.cancelLine({ changeId: uuid(), orderId, lineId, reason: 'Left', approvalId: uuid() });
+  got(await cancel());
+  got(await cancel());
+  expect(got(await calls.readOrder({ orderId })).stage).toBe('cancelled');
 });

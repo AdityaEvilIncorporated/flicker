@@ -8,9 +8,14 @@ export function fakeKitchen() {
   const ofCourse = (orderId: string, course: number) =>
     [...items.values()].filter((i) => i.orderId === orderId && i.course === course);
 
+  const elsewhere = (orderId: string, lineId: string) =>
+    (items.get(lineId)?.orderId ?? orderId) !== orderId;
+
   const fake = makeFake(kitchenCalls, {
     takeTicket: ({ ticketId, orderId, lines }) => {
-      if (tickets.has(ticketId)) return no('id_used');
+      if (tickets.has(ticketId) || lines.some((l) => elsewhere(orderId, l.lineId))) {
+        return no('id_used');
+      }
       tickets.add(ticketId);
       for (const { lineId, hold, course } of lines) {
         if (!items.has(lineId)) {
@@ -18,6 +23,15 @@ export function fakeKitchen() {
         }
       }
       return yes({ ticketId });
+    },
+
+    cancelLines: ({ orderId, lineIds }) => {
+      if (lineIds.some((lineId) => elsewhere(orderId, lineId))) return no('id_used');
+      for (const lineId of lineIds) {
+        const course = items.get(lineId)?.course ?? null;
+        items.set(lineId, { orderId, lineId, state: 'cancelled', held: false, course });
+      }
+      return yes({ lineIds });
     },
 
     holdCourse: ({ orderId, course }) => {

@@ -4,7 +4,8 @@ import { z } from 'zod';
 export const DOCK_IDS = ['menu', 'orders', 'tables', 'kitchen', 'qr'] as const;
 export type DockId = (typeof DOCK_IDS)[number];
 
-export const id = z.uuid();
+/** Lower case, as Postgres gives it back, so that one id is always one text. */
+export const id = z.uuid().toLowerCase();
 /** A name copied from another record, such as an item or a table. */
 export const name = z.string().trim().min(1).max(120);
 export const note = z.string().trim().min(1).max(300).nullable();
@@ -55,6 +56,7 @@ export const comboPart = z.strictObject({
 });
 
 const lineShape = {
+  /** Belongs to one order for ever. Orders and Kitchen refuse it on another with `id_used`. */
   lineId: id,
   itemId: id,
   categoryId: id,
@@ -176,12 +178,36 @@ export function toTicketLine(line: OrderLine): TicketLine {
   };
 }
 
-/** 1 to 200 entries, each with its own line id. */
+/** The most lines one order holds, with the cancelled ones. */
+export const MAX_LINES = 200;
+
+export const orderStage = z.enum([
+  'draft',
+  'waiting',
+  'accepted',
+  'preparing',
+  'ready',
+  'served',
+  'collected',
+  'cancelled',
+]);
+export type OrderStage = z.infer<typeof orderStage>;
+
+/**
+ * An order stays open until it is cancelled, or both handed over and marked as paid. A table with
+ * an open order cannot be freed without a manager.
+ */
+export function isOpenOrder(order: { stage: OrderStage; markedPaid: boolean }): boolean {
+  if (order.stage === 'cancelled') return false;
+  return !(order.markedPaid && (order.stage === 'served' || order.stage === 'collected'));
+}
+
+/** At least one entry, each with its own line id. */
 export function linesOf<S extends z.ZodType<{ lineId: string }>>(line: S) {
   return z
     .array(line)
     .min(1)
-    .max(200)
+    .max(MAX_LINES)
     .refine(
       noRepeats((l: { lineId: string }) => l.lineId),
       'The same line is there twice',

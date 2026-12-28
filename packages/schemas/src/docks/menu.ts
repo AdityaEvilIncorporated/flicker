@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { change, read, refusal, type Callable } from './call';
+import { change, readWhenOn, refusal, type Callable } from './call';
 import {
   amount,
   amountPaise,
@@ -7,6 +7,7 @@ import {
   comboPart,
   id,
   linesOf,
+  MAX_LINES,
   moment,
   name,
   noRepeats,
@@ -48,6 +49,7 @@ export const menuItem = z
     parts: z.array(comboPart).max(50),
     /** A code ending in `_incl` means the price already contains the tax. */
     taxClass,
+    /** A combo is also sold out while one of its parts is. */
     soldOut: z.boolean(),
   })
   .refine(
@@ -90,13 +92,16 @@ export type ChosenItem = z.infer<typeof chosenItem>;
 
 /** Everything wrong with a list, not only the first thing. */
 export const lineProblem = z.discriminatedUnion('problem', [
-  /** `soldOutId` is the item, variant or choice that is out. */
+  /** `soldOutId` is the item, variant, choice or part of a combo that is out. */
   z.strictObject({ lineId: id, problem: z.literal('sold_out'), soldOutId: id }),
+  /** The price, or the tax class that decides what is added to it. */
   z.strictObject({
     lineId: id,
     problem: z.literal('price_changed'),
     wasPaise: amountPaise,
     nowPaise: amountPaise,
+    wasTaxClass: taxClass,
+    nowTaxClass: taxClass,
   }),
   /** Outside the hours of its timed menu. */
   z.strictObject({ lineId: id, problem: z.literal('not_on_now') }),
@@ -109,8 +114,9 @@ export type LineProblem = z.infer<typeof lineProblem>;
 
 export const menuCalls = {
   /** The whole menu that is on right now. Sold-out items are in it and marked. */
-  readMenu: read(
-    { channel },
+  readMenu: readWhenOn(
+    ['staff', 'diner', 'event'],
+    z.strictObject({ channel }),
     z.strictObject({ channel, categories: z.array(menuCategory).max(500) }),
     [],
   ),
@@ -119,15 +125,28 @@ export const menuCalls = {
    * Prices a list, or refuses all of it with every problem found.
    *
    * `agreed` holds what an earlier answer from this call said, kept by the asking dock on the server
-   * and never taken from a phone. A line that now costs something else is refused. Send `[]` for a
-   * first price, or once people have seen the new one.
+   * and never taken from a phone. A line that now has another price or tax class is refused. Leave a
+   * line out for its first price, when its amount or choices were edited, or once people have seen
+   * the new price.
    */
-  priceItems: read(
-    {
-      channel,
-      items: linesOf(chosenItem),
-      agreed: z.array(z.strictObject({ lineId: id, linePaise: amountPaise })).max(200),
-    },
+  priceItems: readWhenOn(
+    ['staff', 'diner', 'event'],
+    z
+      .strictObject({
+        channel,
+        items: linesOf(chosenItem),
+        agreed: z
+          .array(z.strictObject({ lineId: id, linePaise: amountPaise, taxClass }))
+          .max(MAX_LINES)
+          .refine(
+            noRepeats((a: { lineId: string }) => a.lineId),
+            'The same agreed line is there twice',
+          ),
+      })
+      .refine(
+        (v) => v.agreed.every((a) => v.items.some((i) => i.lineId === a.lineId)),
+        'An agreed line is not in the list',
+      ),
     z
       .strictObject({ lines: linesOf(pricedLine), totalPaise: amountPaise })
       .refine(
@@ -139,9 +158,11 @@ export const menuCalls = {
 
   /**
    * Marks an item, variant or choice sold out, or back. `markedAt` is when the person tapped: the
-   * later mark wins, so the answer can differ from what was asked.
+   * later mark wins, so the answer can differ from what was asked. A time in the future counts as
+   * the server's now, or a device with a fast clock would block every later mark.
    */
   markSoldOut: change(
+    ['staff'],
     { targetId: id, soldOut: z.boolean(), markedAt: moment },
     z.strictObject({ targetId: id, soldOut: z.boolean() }),
     [refusal('not_found')],

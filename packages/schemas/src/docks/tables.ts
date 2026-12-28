@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { change, read, refusal, type Callable } from './call';
+import { change, read, readWhenOn, refusal, type Callable } from './call';
 import { id, ids, moment, name, note } from './common';
 
 export const tableView = z.strictObject({
@@ -32,39 +32,51 @@ export type Sitting = z.infer<typeof sitting>;
 
 export const issueKind = z.enum(['late', 'wrong_item', 'quality', 'not_ordered', 'other']);
 
+/** For a table: never there, or archived. */
 const notFound = refusal('not_found');
-const tableClosed = refusal('table_closed');
 
 export const tablesCalls = {
   /** Every table in use, in floor order. Archived tables are left out. */
-  listTables: read({}, z.strictObject({ tables: z.array(tableView).max(500) }), []),
+  listTables: readWhenOn(
+    ['staff', 'event'],
+    z.strictObject({}),
+    z.strictObject({ tables: z.array(tableView).max(500) }),
+    [],
+  ),
 
   /**
    * The sitting at a table now (null when it is free), or one sitting by id, also after it ended.
    * Asking for a merged sitting gives the one it became part of.
    */
   readSitting: read(
-    {
+    ['staff', 'diner', 'event'],
+    z.strictObject({
       by: z.discriminatedUnion('kind', [
         z.strictObject({ kind: z.literal('table'), tableId: id }),
         z.strictObject({ kind: z.literal('sitting'), sittingId: id }),
       ]),
-    },
+    }),
     z.strictObject({ sitting: sitting.nullable() }),
     [notFound],
   ),
 
   /**
-   * Starts a sitting, for an order at a table nobody marked as seated. If there is one already, by a
+   * Starts a sitting when an order is accepted at a table nobody marked as seated. Never for a scan or
+   * an order still waiting, or a photo of the code could fill the floor: a diner cannot call it.
+   * `event` is for an order accepted because its online payment was confirmed. A later order that is
+   * accepted by itself joins the open sitting. If there is one already, by a
    * waiter or another phone a moment earlier, the answer is that one: use the id in the answer.
    */
-  openSitting: change({ sittingId: id, tableId: id }, z.strictObject({ sitting }), [
-    notFound,
-    tableClosed,
-  ]),
+  openSitting: change(
+    ['staff', 'event'],
+    { sittingId: id, tableId: id },
+    z.strictObject({ sitting }),
+    [notFound],
+  ),
 
-  /** Tells the floor about a problem at a table. */
+  /** Tells the floor about a problem at a table. `table_closed`: that party has left. */
   reportIssue: change(
+    ['staff', 'diner', 'event'],
     {
       issueId: id,
       sittingId: id,
@@ -74,7 +86,7 @@ export const tablesCalls = {
       note,
     },
     z.strictObject({ issueId: id }),
-    [notFound, tableClosed],
+    [notFound, refusal('table_closed')],
   ),
 };
 export type TablesCalls = Callable<typeof tablesCalls>;

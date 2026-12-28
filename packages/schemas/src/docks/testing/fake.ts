@@ -11,8 +11,11 @@ export interface Fake<S extends DockCallSet> {
   readonly asked: readonly { readonly call: keyof S; readonly input: unknown }[];
   /** The next time this call is made, answer this instead. */
   answerNext<K extends keyof S>(call: K, answer: CallAnswer<S[K]>): void;
-  /** While off, every call is refused with `not_available`. */
-  setAvailable(available: boolean): void;
+  /**
+   * `off`: changes are refused with `not_available`, and lookups follow their `whenOff`.
+   * `not_approved`: every call is refused, as when the dock is not there at all.
+   */
+  setSwitch(state: 'on' | 'off' | 'not_approved'): void;
 }
 
 /**
@@ -21,9 +24,9 @@ export interface Fake<S extends DockCallSet> {
  */
 export function makeFake<S extends DockCallSet>(contract: S, behaviour: Behaviour<S>): Fake<S> {
   const asked: { call: keyof S; input: unknown }[] = [];
-  const done = new Map<string, { input: string; answer: unknown }>();
+  const done = new Map<string, { request: string; answer: unknown }>();
   const next = new Map<keyof S, unknown[]>();
-  let available = true;
+  let state: 'on' | 'off' | 'not_approved' = 'on';
 
   const one = <K extends keyof S>(key: K) => {
     const call: DockCall = contract[key] as S[K];
@@ -32,21 +35,22 @@ export function makeFake<S extends DockCallSet>(contract: S, behaviour: Behaviou
     return async (raw: CallInput<S[K]>): Promise<CallAnswer<S[K]>> => {
       const input = call.input.parse(raw) as CallInput<S[K]>;
       asked.push({ call: key, input: structuredClone(input) });
-      if (!available) return reply({ ok: false, refusal: { reason: 'not_available' } });
+      if (state === 'not_approved' || (state === 'off' && call.whenOff === 'refuses'))
+        return reply({ ok: false, refusal: { reason: 'not_available' } });
       const planned = next.get(key)?.shift();
       if (planned !== undefined) return reply(planned);
       if (!call.changes) return reply(behaviour[key](input));
 
-      const repeatKey = `${String(key)} ${(input as { changeId: string }).changeId}`;
-      const text = JSON.stringify(input);
-      const earlier = done.get(repeatKey);
+      const { changeId } = input as { changeId: string };
+      const request = `${String(key)} ${JSON.stringify(input)}`;
+      const earlier = done.get(changeId);
       if (earlier !== undefined) {
         return reply(
-          earlier.input === text ? earlier.answer : { ok: false, refusal: { reason: 'id_used' } },
+          earlier.request === request ? earlier.answer : { ok: false, refusal: { reason: 'id_used' } },
         );
       }
       const answer = reply(behaviour[key](input));
-      if ((answer as { ok: boolean }).ok) done.set(repeatKey, { input: text, answer });
+      if ((answer as { ok: boolean }).ok) done.set(changeId, { request, answer });
       // A copy, so that a test changing its answer cannot change what a repeat gets.
       return structuredClone(answer);
     };
@@ -58,8 +62,8 @@ export function makeFake<S extends DockCallSet>(contract: S, behaviour: Behaviou
     answerNext(call, answer) {
       next.set(call, [...(next.get(call) ?? []), answer]);
     },
-    setAvailable(value) {
-      available = value;
+    setSwitch(value) {
+      state = value;
     },
   };
 }

@@ -109,7 +109,7 @@ export function sampleMenu(): MenuCategory[] {
 
 /** A pretend Menu with the same prices for dine-in, parcel and delivery, and no timed menus. */
 export function fakeMenu(categories: MenuCategory[] = sampleMenu()) {
-  const marks = new Map<string, string>();
+  const marks = new Map<string, number>();
 
   const find = (itemId: string) => {
     for (const category of categories) {
@@ -118,6 +118,10 @@ export function fakeMenu(categories: MenuCategory[] = sampleMenu()) {
     }
     return undefined;
   };
+
+  /** The item itself, or the part of a combo that is out. */
+  const soldOutPart = (item: MenuItem) =>
+    item.soldOut ? item.itemId : item.parts.find((p) => find(p.itemId)?.item.soldOut)?.itemId;
 
   const priceOne = (chosen: ChosenItem): PricedLine | LineProblem => {
     const { lineId, amount } = chosen;
@@ -131,7 +135,7 @@ export function fakeMenu(categories: MenuCategory[] = sampleMenu()) {
     if ((item.soldBy === 'piece') !== (amount.unit === 'piece')) return bad;
 
     const choices: PricedLine['choices'] = [];
-    const out = [item.soldOut && item.itemId, variant?.soldOut && variant.variantId];
+    const out = [soldOutPart(item), variant?.soldOut && variant.variantId];
     for (const group of item.groups) {
       let count = 0;
       for (const choice of group.choices) {
@@ -170,7 +174,17 @@ export function fakeMenu(categories: MenuCategory[] = sampleMenu()) {
   };
 
   const fake = makeFake(menuCalls, {
-    readMenu: ({ channel }) => yes({ channel, categories: structuredClone(categories) }),
+    readMenu: ({ channel }) =>
+      yes({
+        channel,
+        categories: categories.map((category) => ({
+          ...category,
+          items: category.items.map((item) => ({
+            ...structuredClone(item),
+            soldOut: soldOutPart(item) !== undefined,
+          })),
+        })),
+      }),
 
     priceItems: ({ items, agreed }) => {
       const lines: PricedLine[] = [];
@@ -181,14 +195,16 @@ export function fakeMenu(categories: MenuCategory[] = sampleMenu()) {
           problems.push(line);
           continue;
         }
-        const was = agreed.find((a) => a.lineId === line.lineId)?.linePaise ?? line.linePaise;
-        if (was === line.linePaise) lines.push(line);
+        const was = agreed.find((a) => a.lineId === line.lineId) ?? line;
+        if (was.linePaise === line.linePaise && was.taxClass === line.taxClass) lines.push(line);
         else {
           problems.push({
             lineId: line.lineId,
             problem: 'price_changed',
-            wasPaise: was,
+            wasPaise: was.linePaise,
             nowPaise: line.linePaise,
+            wasTaxClass: was.taxClass,
+            nowTaxClass: line.taxClass,
           });
         }
       }
@@ -207,10 +223,10 @@ export function fakeMenu(categories: MenuCategory[] = sampleMenu()) {
               : (item.variants.find((v) => v.variantId === targetId) ??
                 item.groups.flatMap((g) => g.choices).find((c) => c.choiceId === targetId));
           if (!target) continue;
-          const last = marks.get(targetId);
-          if (last === undefined || Date.parse(markedAt) >= Date.parse(last)) {
+          const time = Math.min(Date.parse(markedAt), Date.now());
+          if (time >= (marks.get(targetId) ?? 0)) {
             target.soldOut = soldOut;
-            marks.set(targetId, markedAt);
+            marks.set(targetId, time);
           }
           return yes({ targetId, soldOut: target.soldOut });
         }

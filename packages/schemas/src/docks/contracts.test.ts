@@ -82,6 +82,40 @@ test.each(everyCall)('$name never takes a restaurant from the caller', ({ call }
   expect(sent.error?.issues.some((i) => i.code === 'unrecognized_keys')).toBe(true);
 });
 
+test('who may call what', () => {
+  const mayNotCall = (caller: 'staff' | 'diner' | 'event') =>
+    everyCall.filter(({ call }) => !call.callers.includes(caller)).map(({ name }) => name);
+  expect(mayNotCall('staff')).toEqual([]);
+  // A diner's phone never leads to these, and an event has nobody to be responsible for them.
+  expect(mayNotCall('diner')).toEqual([
+    'menu.markSoldOut',
+    'orders.cancelLine',
+    'tables.listTables',
+    'tables.openSitting',
+    'kitchen.cancelLines',
+    'kitchen.holdCourse',
+    'kitchen.releaseCourse',
+    'qr.listOpen',
+  ]);
+  expect(mayNotCall('event')).toEqual([
+    'menu.markSoldOut',
+    'orders.cancelLine',
+    'kitchen.holdCourse',
+    'kitchen.releaseCourse',
+  ]);
+});
+
+test('when a dock is off, only lookups of existing records answer', () => {
+  const answers = everyCall.filter(({ call }) => call.whenOff === 'answers');
+  expect(answers.map(({ name }) => name)).toEqual([
+    'orders.listOpenOrders',
+    'orders.readOrder',
+    'tables.readSitting',
+    'kitchen.readItemStates',
+    'qr.listOpen',
+  ]);
+});
+
 test('event names start with the dock that sends them and are all different', () => {
   const events = DOCK_IDS.flatMap((dock) => {
     const names: readonly string[] = contracts[`${dock}Events`];
