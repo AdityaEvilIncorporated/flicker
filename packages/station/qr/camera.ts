@@ -26,6 +26,8 @@ export interface CameraOptions {
   readonly signal: AbortSignal;
 }
 export interface Camera {
+  /** Whether the browser reads the codes or our own slower code. */
+  readonly reader: 'browser' | 'own';
   /** Undefined when this camera has no torch, or the browser cannot switch it. */
   readonly setTorch?: (on: boolean) => Promise<void>;
 }
@@ -115,7 +117,7 @@ export async function openCamera(options: CameraOptions): Promise<Camera> {
   // The person may have left the screen while the browser was still asking.
   if (signal.aborted) {
     stop();
-    return {};
+    return { reader: 'own' };
   }
   signal.addEventListener('abort', stop, { once: true });
   const loadOwnReader = () =>
@@ -161,8 +163,10 @@ export async function openCamera(options: CameraOptions): Promise<Camera> {
   });
 
   const abilities = track?.getCapabilities?.() as { torch?: boolean } | undefined;
-  if (track === undefined || abilities?.torch !== true) return {};
+  const reader = native !== undefined ? 'browser' : 'own';
+  if (track === undefined || abilities?.torch !== true) return { reader };
   return {
+    reader,
     setTorch: (on) =>
       track.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] }),
   };
