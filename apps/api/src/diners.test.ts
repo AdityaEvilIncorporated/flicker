@@ -533,6 +533,21 @@ describe('visits', () => {
     expect((await copied.send('GET', cart(inB))).status).toBe(200);
   });
 
+  test('the token is compared with the saved one, not only its signature', async () => {
+    const app = makeApp();
+    const { code } = await (await restaurant(app)).place();
+    const phone = new Phone(app);
+    const visitId = await phone.scan(code);
+    const status = async () => (await phone.send('GET', `/api/visits/${visitId}`)).status;
+    expect(await status()).toBe(200);
+    // The cookie keeps its valid signature, but its token is no longer this visit's.
+    await superuser('data', `UPDATE diner_visits SET token_hash = 'another' WHERE id = $1`, [
+      visitId,
+    ]);
+    expect(await status()).toBe(401);
+    expect(await phone.scan(code)).not.toBe(visitId);
+  });
+
   test('ends when its table is freed, its code replaced, its restaurant closed or its time over', async () => {
     let clock = Date.now();
     const app = makeApp({ now: () => clock });
@@ -832,50 +847,132 @@ describe('request limits', () => {
     expect((await till.send('GET', '/api/staff-session')).status).toBe(401);
   });
 
-  test('one phone, one place and one address each have a limit', async () => {
+  // The database checks a visit's time by its own clock, so this one stands still at the present.
+  const at = Date.now();
+  const still = () => at;
+  const repeat = async (n: number, work: (i: number) => Promise<Response>) => {
+    const statuses: number[] = [];
+    for (let i = 0; i < n; i++) statuses.push((await work(i)).status);
+    return statuses;
+  };
+  /** Someone seated, on an address of their own. */
+  async function guest(app: App, code: string) {
+    const phone = new Phone(app, '203.0.113.200');
+    const visit = `/api/visits/${await phone.scan(code)}/docks/sample`;
+    return {
+      cart: async () => (await phone.send('GET', `${visit}/cart`)).status,
+      order: async () => (await phone.send('POST', `${visit}/orders`, {})).status,
+    };
+  }
+
+  test('phones whose visit has ended leave the next guests alone', async () => {
+    const app = makeApp({ now: still, limits: { visitsAtPlace: 30 } });
+    const a = await restaurant(app);
+    const old = await a.place();
+    const phones = [];
+    for (let i = 0; i < 5; i++) {
+      const phone = new Phone(app, `198.18.0.${i}`);
+      phones.push({ phone, id: await phone.scan(old.code) });
+    }
+    const { code } = await a.owner.json<{ code: string }>(
+      'POST',
+      `/api/docks/sample/places/${old.placeId}/replace/${old.id}`,
+    );
+    for (const { phone, id } of phones) {
+      const asked = await repeat(125, () => phone.send('GET', `/api/visits/${id}`));
+      expect(count(asked, 401)).toBe(120);
+      expect(count(asked, 429)).toBe(5);
+    }
+    const next = await guest(app, code);
+    expect(await next.cart()).toBe(200);
+    expect(await next.order()).toBe(201);
+  });
+
+  test('people who only look cannot stop those who are seated, or others from looking', async () => {
+    const app = makeApp({ now: still, limits: { pagesAtPlace: 30 } });
+    const a = await restaurant(app);
+    const [busy, calm] = [await a.place(), await a.place()];
+    const seated = await guest(app, busy.code);
+    const look = (address: string, code = busy.code) =>
+      new Phone(app, address).send('GET', `/api/public/${code}`);
+
+    expect(count(await repeat(40, () => look('198.18.0.1')), 200)).toBe(10);
+    expect((await look('203.0.113.9')).status).toBe(200);
+    // Many addresses together do fill the place, but only for looking, and only there.
+    await repeat(40, (i) => look(`198.18.1.${i}`));
+    expect((await look('203.0.113.10')).status).toBe(429);
+    expect((await look('203.0.113.10', calm.code)).status).toBe(200);
+    expect(await seated.cart()).toBe(200);
+    expect(await seated.order()).toBe(201);
+    expect(await (await guest(app, busy.code)).cart()).toBe(200);
+  });
+
+  test('a stranger’s own visits cannot stop those who are seated', async () => {
+    const app = makeApp({ now: still, limits: { visitsAtPlace: 30 } });
+    const a = await restaurant(app);
+    const { code } = await a.place();
+    const seated = await guest(app, code);
+    const answers: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const stranger = new Phone(app, '198.18.0.1');
+      const id = await stranger.scan(code);
+      answers.push(...(await repeat(20, () => stranger.send('GET', `/api/visits/${id}`))));
+    }
+    expect(count(answers, 200)).toBe(10);
+    expect(count(answers, 429)).toBe(90);
+    expect(await seated.cart()).toBe(200);
+    expect(await seated.order()).toBe(201);
+  });
+
+  test('one address cannot open every visit a place allows, and 200 guests at one code can', async () => {
+    const app = makeApp({ now: still });
+    const a = await restaurant(app);
+    const { code } = await a.place();
+    const start = (address: string) =>
+      new Phone(app, address).send('POST', '/api/visits', { code });
+    expect(count(await repeat(200, () => start('203.0.113.7')), 201)).toBe(200);
+    expect(count(await repeat(260, () => start('198.18.0.1')), 201)).toBe(250);
+    expect((await start('203.0.113.8')).status).toBe(201);
+  });
+
+  test('a phone, a place and an address each have a limit', async () => {
     const app = makeApp({
-      now: () => 1_000_000,
-      limits: { visit: 5, place: 20, startsAtPlace: 6, startsFromAddress: 9 },
+      now: still,
+      limits: { visit: 5, visitsAtPlace: 12, startsAtPlace: 6, startsFromAddress: 9 },
     });
     const a = await restaurant(app);
     const [busy, calm] = [await a.place(), await a.place()];
-    type Seat = { phone: Phone; id: string };
-    const phones: Seat[] = [];
+    const tries = [];
     for (let i = 0; i < 4; i++) {
       const phone = new Phone(app, `203.0.113.${i}`);
-      phones.push({ phone, id: await phone.scan(busy.code) });
+      const id = await phone.scan(busy.code);
+      tries.push(count(await repeat(8, () => phone.send('GET', `/api/visits/${id}`)), 200));
     }
-    const tries = async ({ phone, id }: Seat, n: number) => {
-      const statuses = [];
-      for (let i = 0; i < n; i++)
-        statuses.push((await phone.send('GET', `/api/visits/${id}`)).status);
-      return statuses;
-    };
-    const [one, two, three, four] = phones as [Seat, Seat, Seat, Seat];
-    // One phone uses up its own five. The scans used four of the place's twenty.
-    expect(count(await tries(one, 8), 200)).toBe(5);
-    expect(count(await tries(two, 5), 200)).toBe(5);
-    expect(count(await tries(three, 5), 200)).toBe(5);
-    expect(count(await tries(four, 5), 200)).toBe(1);
-    // The place is full, from any address, and the table next to it is not.
-    const late = new Phone(app, '203.0.113.99');
-    expect((await late.send('GET', `/api/public/${busy.code}`)).status).toBe(429);
-    expect((await late.send('GET', `/api/public/${calm.code}`)).status).toBe(200);
+    // Four is one address's third. The fourth phone finds the place full.
+    expect(tries).toEqual([4, 4, 4, 0]);
+    const other = new Phone(app, '203.0.113.50');
+    expect((await other.send('GET', `/api/visits/${await other.scan(calm.code)}`)).status).toBe(
+      200,
+    );
 
-    // New visits at one place, from many addresses.
-    const starts = [];
-    for (let i = 0; i < 8; i++) {
-      const phone = new Phone(app, `198.18.0.${i}`);
-      starts.push((await phone.send('POST', '/api/visits', { code: calm.code })).status);
-    }
-    expect(count(starts, 201)).toBe(6);
-    // And from one address, whatever the code.
-    const tried = [];
-    for (let i = 0; i < 12; i++) {
-      const phone = new Phone(app, '198.19.0.1');
-      tried.push((await phone.send('POST', '/api/visits', { code: 'made-up' })).status);
-    }
-    expect(count(tried, 404)).toBe(9);
+    const starts = await repeat(8, (i) =>
+      new Phone(app, `198.18.0.${i}`).send('POST', '/api/visits', { code: calm.code }),
+    );
+    expect(count(starts, 201)).toBe(5);
+    // From one address, whatever the code.
+    const made = await repeat(12, () =>
+      new Phone(app, '198.19.0.1').send('POST', '/api/visits', { code: 'made-up' }),
+    );
+    expect(count(made, 404)).toBe(9);
+  });
+
+  test('one phone has a limit of its own', async () => {
+    const app = makeApp({ now: still });
+    const phone = new Phone(app);
+    const { code } = await (await restaurant(app)).place();
+    const id = await phone.scan(code);
+    const asked = await repeat(130, () => phone.send('GET', `/api/visits/${id}`));
+    expect(count(asked, 200)).toBe(120);
   });
 
   test('guessing codes from one address is stopped', async () => {

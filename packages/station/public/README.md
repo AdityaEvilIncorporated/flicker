@@ -42,15 +42,20 @@ A public page that answers 200 is sent with `Cache-Control: public, max-age=60`,
 
 ## Request limits
 
-Counted per minute. The aim is that a full restaurant on one Wi-Fi works, and one phone or one leaked code cannot take the server down.
+Counted per minute. The aim is that a full restaurant on one Wi-Fi works, and that one phone or one leaked code cannot shut anyone out.
 
 | Count | Limit | Why |
 |---|---|---|
 | Visit | 120 | A phone uses a few. This stops one that has gone wrong |
-| Place | 600 | One code at a busy counter. A code shared online fills only its own place |
-| Visits opened at one place | 100 | So that a leaked code cannot make endless visits |
-| Visits opened from one address | 300 | 200 people arriving at once, with room to spare |
+| Opening pages of one place | 3,000, and 1,000 from one address | One code at a busy counter |
+| Requests from the open visits at one place | 3,000, and 1,000 from one address | Apart from the pages, so that people who only look cannot stop those who are seated |
+| Visits opened at one place | 750, and 250 from one address | 200 people may scan one counter code at once |
+| Visits opened from one address | 300 | The same people at many tables |
 | All diner requests from one address | 3,000 | 200 phones sending 15 each. Tills on the same Wi-Fi have counts of their own |
+
+- One address gets at most a third of what a place shares, so a stranger elsewhere cannot use it all up. Someone on the restaurant's own Wi-Fi can still use up that Wi-Fi's share.
+- A visit that has ended takes nothing from its place. Replacing a leaked code therefore gets rid of whoever had it.
+- Cloudflare has already counted a request before any of this. Protecting its free daily number needs a limit there.
 
 ## Not here
 

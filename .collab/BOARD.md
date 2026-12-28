@@ -91,7 +91,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-037](tasks/T-037.md) | Menu file reading | T-003 | Mid, with strongest review | Done |
 | [T-038](tasks/T-038.md) | Menu records and rules | T-031 | Strongest | Claimed |
 | [T-039](tasks/T-039.md) | Menu screens for staff | T-032, T-037, T-038 | Mid | Open |
-| [T-040](tasks/T-040.md) | Public menu and WhatsApp order | T-032, T-035, T-038 | Mid, with strongest review | Open |
+| [T-040](tasks/T-040.md) | Public menu and WhatsApp order | T-032, T-035, T-038, T-062 | Mid, with strongest review | Open |
 | [T-041](tasks/T-041.md) | Menu offline and release check | T-011, T-013, T-039, T-040 | Strongest | Open |
 | [T-042](tasks/T-042.md) | QR ordering records and rules | T-031, T-035 | Strongest | Open |
 | [T-043](tasks/T-043.md) | Waiter calls and reminders | T-013, T-042 | Mid, with strongest review | Open |
@@ -113,3 +113,4 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-059](tasks/T-059.md) | First docks together | T-041, T-047, T-051, T-055, T-058 | Strongest | Open |
 | [T-060](tasks/T-060.md) | Live updates on feature screens and diners' phones | T-013, T-031, T-032, T-035 | Strongest | Open |
 | [T-061](tasks/T-061.md) | Deleted customers stay deleted after a restore | T-023, T-036 | Strongest | Open |
+| [T-062](tasks/T-062.md) | Limits and clean-up for diners' visits | T-022, T-035 | Strongest | Open |

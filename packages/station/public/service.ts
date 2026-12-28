@@ -18,20 +18,28 @@ const REUSE_IF_LEFT_MS = 6 * HOUR;
 /** How long a phone may show an opening page again without asking. */
 export const PUBLIC_CACHE_SECONDS = 60;
 
-/** Requests a minute. The numbers are explained in README.md. */
+/**
+ * Requests a minute. The numbers are explained in README.md. Of each count that a whole place
+ * shares, one address gets a third at most, so that a stranger cannot use it all up.
+ */
 export interface DinerLimits {
   readonly visit: number;
-  readonly place: number;
+  /** Opening pages looked at with one code. */
+  readonly pagesAtPlace: number;
+  /** Requests from the open visits at one place. */
+  readonly visitsAtPlace: number;
   /** Visits opened. */
   readonly startsAtPlace: number;
   readonly startsFromAddress: number;
 }
 const LIMITS: DinerLimits = {
   visit: 120,
-  place: 600,
-  startsAtPlace: 100,
+  pagesAtPlace: 3_000,
+  visitsAtPlace: 3_000,
+  startsAtPlace: 750,
   startsFromAddress: 300,
 };
+const ADDRESS_SHARE = 1 / 3;
 /** For everything diners send from one internet address. Counted before any route runs. */
 export const DINER_ADDRESS_LIMIT = 3_000;
 
@@ -59,6 +67,9 @@ export interface DinerService {
   mount(app: Hono<StationEnv>, options: DinerRoutesOptions): void;
 }
 
+interface PlaceId {
+  readonly placeId: string;
+}
 export type OpenPlace = PublicPlace & { readonly restaurantName: string };
 const places = new WeakMap<Context<StationEnv>, OpenPlace>();
 const visits = new WeakMap<Context<StationEnv>, DinerVisit>();
@@ -101,8 +112,20 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     };
   };
   const countVisit = counter('visit', limits.visit);
-  const countPlace = counter('place', limits.place);
-  const countStartAtPlace = counter('visit-start-place', limits.startsAtPlace);
+  /** Counts for a whole place. Refused by its own share, an address takes nothing from the rest. */
+  const placeCounter = (name: string, limit: number) => {
+    const countShare = counter(`${name}-address`, Math.max(1, Math.floor(limit * ADDRESS_SHARE)));
+    const countAll = counter(name, limit);
+    return async (c: Context<StationEnv>, { tenantId, placeId }: TenantSession & PlaceId) => {
+      const place = `${tenantId}:${placeId}`;
+      await countShare(c, `${place}:${clientAddress(c)}`);
+      await countAll(c, place);
+    };
+  };
+  // Apart, so that people who only look cannot stop those who are seated.
+  const countPage = placeCounter('place-pages', limits.pagesAtPlace);
+  const countVisitAtPlace = placeCounter('place-visits', limits.visitsAtPlace);
+  const countStartAtPlace = placeCounter('place-starts', limits.startsAtPlace);
   const countStartFromAddress = counter('visit-start-address', limits.startsFromAddress);
 
   /** The restaurant's name, or undefined if it is not open for business here. */
@@ -117,10 +140,13 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
   }
 
   /** One answer for a code that is unknown, replaced, misspelt or of a closed restaurant. */
-  async function findPlace(c: Context<StationEnv>, code: string): Promise<OpenPlace> {
+  async function findPlace(
+    code: string,
+    count?: (place: PublicPlace) => Promise<void>,
+  ): Promise<OpenPlace> {
     const place = await dataDb.findPublicPlace(code);
     if (place === undefined) throw new AppError('NOT_FOUND');
-    await countPlace(c, `${place.tenantId}:${place.placeId}`);
+    await count?.(place);
     const restaurantName = await activeName(place);
     if (restaurantName === undefined) throw new AppError('NOT_FOUND');
     return { ...place, restaurantName };
@@ -132,7 +158,7 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     const headers = new Headers(c.req.raw.headers);
     headers.delete('cookie');
     c.req.raw = new Request(c.req.raw, { headers });
-    places.set(c, await findPlace(c, c.req.param('code') ?? ''));
+    places.set(c, await findPlace(c.req.param('code') ?? '', (place) => countPage(c, place)));
     await next();
     if (c.res.status !== 200) return;
     c.res.headers.delete('set-cookie');
@@ -144,7 +170,6 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     if (credential === undefined) throw new AppError('VISIT_ENDED');
     const { tenantId, visitId, placeId } = credential;
     await countVisit(c, visitId);
-    await countPlace(c, `${tenantId}:${placeId}`);
     const v = data.dinerVisits;
     const [found] = await dataDb.withTenant({ tenantId }, (tx) =>
       tx
@@ -162,6 +187,8 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     if (found === undefined || !sameHash(found.tokenHash, credential.tokenHash)) {
       throw new AppError('VISIT_ENDED');
     }
+    // Only now: phones whose visit has ended must not use up what the next guests need.
+    await countVisitAtPlace(c, { tenantId, placeId });
     if ((await activeName({ tenantId })) === undefined) throw new AppError('VISIT_ENDED');
     visits.set(c, { tenantId, visitId, placeId: found.placeId });
     await next();
@@ -214,12 +241,12 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     app.post('/api/visits', async (c) => {
       await countStartFromAddress(c, clientAddress(c));
       const { code } = await readJson(c, startBody);
-      const place = await findPlace(c, code);
+      const place = await findPlace(code);
       const open = await findOpenVisit(c, place);
       if (open !== undefined) return c.json(view(open));
 
       const { tenantId, placeId, codeId } = place;
-      await countStartAtPlace(c, `${tenantId}:${placeId}`);
+      await countStartAtPlace(c, place);
       const at = now();
       const visit = {
         tenantId,
