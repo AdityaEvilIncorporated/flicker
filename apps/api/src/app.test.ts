@@ -312,6 +312,7 @@ describe('api base integration', () => {
       });
       expect(sendRes.status).toBe(200);
       expect(await sendRes.json()).toEqual({ ok: true });
+      await auth.flushBackgroundTasks();
 
       const otpMatch = /\b(\d{6})\b/.exec(emailAdapter.lastFor(ownerEmail)?.text ?? '');
       const otp = otpMatch?.[1] ?? '';

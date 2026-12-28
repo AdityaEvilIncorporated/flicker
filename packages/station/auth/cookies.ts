@@ -16,14 +16,23 @@ export const HOST_COOKIE_ATTRIBUTES = {
   path: '/',
 };
 
+const COOKIE_VALUE_FORBIDDEN_RE = /[;\r\n]/;
+const DOMAIN_ATTR_RE = /^domain(?:\s*=|$)/;
+
 /** Formats a `__Host-` session Set-Cookie value with no Domain attribute (D-005). */
 export function buildSessionSetCookieHeader(signedValue: string, maxAgeSeconds: number): string {
+  if (signedValue.length === 0 || COOKIE_VALUE_FORBIDDEN_RE.test(signedValue)) {
+    throw new Error('Invalid cookie value');
+  }
+  if (!Number.isInteger(maxAgeSeconds) || maxAgeSeconds < 0) {
+    throw new Error('Invalid cookie max-age');
+  }
   return `${AUTH_COOKIE_NAMES.sessionToken}=${signedValue}; Max-Age=${maxAgeSeconds}; Path=/; HttpOnly; Secure; SameSite=Lax`;
 }
 
 /** Formats an expiring `__Host-` cookie header with no Domain attribute (D-005). */
 export function buildClearCookieHeader(cookieName: string): string {
-  if (!cookieName.startsWith(HOST_COOKIE_PREFIX)) {
+  if (!cookieName.startsWith(HOST_COOKIE_PREFIX) || COOKIE_VALUE_FORBIDDEN_RE.test(cookieName)) {
     throw new Error('Auth cookies must use the __Host- prefix');
   }
   return `${cookieName}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`;
@@ -31,7 +40,7 @@ export function buildClearCookieHeader(cookieName: string): string {
 
 /**
  * Verifies every Set-Cookie header satisfies the `__Host-` contract (D-005):
- * `__Host-` prefix, `Secure`, `HttpOnly`, `Path=/`, `SameSite=Lax`, and no `Domain=`.
+ * `__Host-` prefix, `Secure`, `HttpOnly`, `Path=/`, `SameSite=Lax`, and no `Domain`.
  */
 export function assertHostSetCookieHeader(header: string): void {
   const parts = header.split(';').map((part) => part.trim());
@@ -53,7 +62,7 @@ export function assertHostSetCookieHeader(header: string): void {
   for (let i = 1; i < parts.length; i++) {
     const rawAttr = parts[i] ?? '';
     const lower = rawAttr.toLowerCase();
-    if (lower === 'domain' || lower.startsWith('domain=')) {
+    if (DOMAIN_ATTR_RE.test(lower)) {
       throw new Error('Auth cookie must not set Domain');
     }
     if (lower === 'secure') hasSecure = true;

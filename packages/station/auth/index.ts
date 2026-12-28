@@ -32,6 +32,7 @@ export {
 export {
   computeTotpStep,
   decodeBase32,
+  encodeBase32,
   generateTotpCode,
   matchTotpStep,
   totpSecretToBytes,

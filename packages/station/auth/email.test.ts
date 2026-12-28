@@ -45,6 +45,8 @@ describe('Brevo email adapter', () => {
 
     expect(seenUrl).toBe('https://api.brevo.com/v3/smtp/email');
     expect(seenInit?.method).toBe('POST');
+    expect(seenInit?.redirect).toBe('error');
+    expect(seenInit?.signal).toBeInstanceOf(AbortSignal);
     const headers = seenInit?.headers as Record<string, string>;
     expect(headers['api-key']).toBe('fake-key-for-test');
     expect(JSON.parse(String(seenInit?.body))).toEqual({
@@ -55,7 +57,7 @@ describe('Brevo email adapter', () => {
     });
   });
 
-  test('rejects non-HTTPS endpoints and throws a safe error on delivery failure', async () => {
+  test('rejects non-HTTPS endpoints, CRLF injection, and invalid senderEmail', async () => {
     expect(() =>
       createBrevoEmailAdapter({
         apiKey: 'fake-key',
@@ -63,6 +65,28 @@ describe('Brevo email adapter', () => {
         apiUrl: 'http://api.brevo.com/v3/smtp/email',
       }),
     ).toThrow('Brevo API URL must use HTTPS');
+
+    expect(() =>
+      createBrevoEmailAdapter({
+        apiKey: 'fake-key\r\nX-Injected: 1',
+        senderEmail: 'noreply@example.com',
+      }),
+    ).toThrow('Invalid Brevo API key');
+
+    expect(() =>
+      createBrevoEmailAdapter({
+        apiKey: 'fake-key',
+        senderEmail: 'not-an-email',
+      }),
+    ).toThrow('Invalid Brevo sender email');
+
+    expect(() =>
+      createBrevoEmailAdapter({
+        apiKey: 'fake-key',
+        senderEmail: 'noreply@example.com',
+        senderName: 'Flicker\nBad',
+      }),
+    ).toThrow('Invalid Brevo sender name');
 
     const adapter = createBrevoEmailAdapter({
       apiKey: 'fake-key-value',
@@ -72,6 +96,47 @@ describe('Brevo email adapter', () => {
 
     await expect(
       adapter.send({
+        to: 'owner@example.com\r\nBcc: evil@example.com',
+        subject: 'Your code',
+        text: 'body',
+      }),
+    ).rejects.toThrow('Invalid recipient email');
+
+    await expect(
+      adapter.send({
+        to: 'owner@example.com',
+        subject: 'Your code\r\nBcc: evil@example.com',
+        text: 'body',
+      }),
+    ).rejects.toThrow('Invalid email subject');
+  });
+
+  test('throws a safe error on non-2xx responses and network errors', async () => {
+    const statusAdapter = createBrevoEmailAdapter({
+      apiKey: 'fake-key-value',
+      senderEmail: 'noreply@example.com',
+      fetch: async () => new Response('sensitive-provider-detail-marker', { status: 500 }),
+    });
+
+    await expect(
+      statusAdapter.send({
+        to: 'marker-user@example.com',
+        subject: 'Your code',
+        text: 'marker-body-value',
+      }),
+    ).rejects.toThrow(/^Email delivery failed$/);
+
+    const networkAdapter = createBrevoEmailAdapter({
+      apiKey: 'fake-key-value',
+      senderEmail: 'noreply@example.com',
+      timeoutMs: 50,
+      fetch: async () => {
+        throw new TypeError('connect ECONNREFUSED sensitive-host-marker');
+      },
+    });
+
+    await expect(
+      networkAdapter.send({
         to: 'marker-user@example.com',
         subject: 'Your code',
         text: 'marker-body-value',

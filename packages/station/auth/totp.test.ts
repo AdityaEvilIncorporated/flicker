@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { computeTotpStep, decodeBase32, generateTotpCode, matchTotpStep } from './totp';
+import {
+  computeTotpStep,
+  decodeBase32,
+  encodeBase32,
+  generateTotpCode,
+  matchTotpStep,
+} from './totp';
 
 describe('RFC 6238 TOTP helper', () => {
   test('matches the RFC 6238 SHA-1 test vector', () => {
@@ -10,10 +16,11 @@ describe('RFC 6238 TOTP helper', () => {
     expect(generateTotpCode(key, 1n, 6)).toBe('287082');
   });
 
-  test('decodes base32 secrets and matches within window', () => {
+  test('encodes and decodes base32 secrets and matches within window', () => {
     const raw = 'flicker-totp-key';
     // Base32 of "flicker-totp-key" matches RFC 4648 without padding.
     const encoded = 'MZWGSY3LMVZC25DPORYC223FPE';
+    expect(encodeBase32(new TextEncoder().encode(raw))).toBe(encoded);
     expect(new TextDecoder().decode(decodeBase32(encoded))).toBe(raw);
 
     const nowMs = 1_700_000_010_000;

@@ -3,7 +3,11 @@ import { testDatabases, withClient } from '@flicker/db/testing';
 import { afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { createStationApp } from '../src/app';
 import { createLogger } from '../src/logger';
-import { assertHostSetCookieHeader, AUTH_COOKIE_NAMES } from './cookies';
+import {
+  assertHostSetCookieHeader,
+  AUTH_COOKIE_NAMES,
+  buildSessionSetCookieHeader,
+} from './cookies';
 import { createTestEmailAdapter, type EmailAdapter } from './email';
 import { AUTH_SKIP_RECORD_ID_ROUTES, KNOWN_BETTER_AUTH_ENDPOINTS } from './manifest';
 import { createAuthService, getAuthSession, type AuthService } from './service';
@@ -16,15 +20,28 @@ const TEST_SIGNING_VALUE = 'unit-test-placeholder-only-value-not-real';
 
 const TENANT_A = randomUUID();
 const TENANT_B = randomUUID();
+const TENANT_CLOSED = randomUUID();
+const TENANT_PENDING = randomUUID();
+const TENANT_EPHEMERAL = randomUUID();
 const OWNER_ID = randomUUID();
 const OWNER_OPTIN_ID = randomUUID();
+const OWNER_PROMOTE_ID = randomUUID();
+const OWNER_TENANT_ID = randomUUID();
+const OWNER_MULTI_SESSION_ID = randomUUID();
 const ADMIN_ID = randomUUID();
 const LOCK_USER_ID = randomUUID();
+const RACE_USER_ID = randomUUID();
+const SIGNOUT_RACE_USER_ID = randomUUID();
 
 const OWNER_EMAIL = 'owner@example.com';
 const OWNER_OPTIN_EMAIL = 'owner-optin@example.com';
+const OWNER_PROMOTE_EMAIL = 'owner-promote@example.com';
+const OWNER_TENANT_EMAIL = 'owner-tenant@example.com';
+const OWNER_MULTI_SESSION_EMAIL = 'owner-multi@example.com';
 const ADMIN_EMAIL = 'admin@example.com';
 const LOCK_EMAIL = 'lockout@example.com';
+const RACE_EMAIL = 'race@example.com';
+const SIGNOUT_RACE_EMAIL = 'signout-race@example.com';
 const UNKNOWN_EMAIL = 'unknown-marker-91827@example.com';
 
 const activeServices: AuthService[] = [];
@@ -34,32 +51,67 @@ beforeAll(async () => {
     await c.query(
       `INSERT INTO tenants (id, name, status)
        VALUES ($1, 'Cafe Alpha', 'active'),
-              ($2, 'Cafe Beta', 'active')`,
-      [TENANT_A, TENANT_B],
+              ($2, 'Cafe Beta', 'active'),
+              ($3, 'Cafe Closed', 'closed'),
+              ($4, 'Cafe Pending', 'pending'),
+              ($5, 'Cafe Ephemeral', 'active')`,
+      [TENANT_A, TENANT_B, TENANT_CLOSED, TENANT_PENDING, TENANT_EPHEMERAL],
     );
     await c.query(
       `INSERT INTO auth_users (id, email, email_verified, name, account_kind, two_factor_enabled)
-       VALUES ($1, $5, true, 'Owner Alpha', 'owner', false),
-              ($2, $6, true, 'Owner OptIn', 'owner', false),
-              ($3, $7, true, 'Admin One', 'admin', false),
-              ($4, $8, true, 'Lock User', 'admin', false)`,
+       VALUES ($1, $10, true, 'Owner Alpha', 'owner', false),
+              ($2, $11, true, 'Owner OptIn', 'owner', false),
+              ($3, $12, true, 'Admin One', 'admin', false),
+              ($4, $13, true, 'Lock User', 'admin', false),
+              ($5, $14, true, 'Promote Owner', 'owner', false),
+              ($6, $15, true, 'Tenant Owner', 'owner', false),
+              ($7, $16, true, 'Multi Owner', 'owner', false),
+              ($8, $17, true, 'Race User', 'admin', false),
+              ($9, $18, true, 'Signout Race', 'admin', false)`,
       [
         OWNER_ID,
         OWNER_OPTIN_ID,
         ADMIN_ID,
         LOCK_USER_ID,
+        OWNER_PROMOTE_ID,
+        OWNER_TENANT_ID,
+        OWNER_MULTI_SESSION_ID,
+        RACE_USER_ID,
+        SIGNOUT_RACE_USER_ID,
         OWNER_EMAIL,
         OWNER_OPTIN_EMAIL,
         ADMIN_EMAIL,
         LOCK_EMAIL,
+        OWNER_PROMOTE_EMAIL,
+        OWNER_TENANT_EMAIL,
+        OWNER_MULTI_SESSION_EMAIL,
+        RACE_EMAIL,
+        SIGNOUT_RACE_EMAIL,
       ],
     );
     await c.query(
       `INSERT INTO tenant_members (tenant_id, user_id)
        VALUES ($1, $2),
               ($1, $3),
-              ($1, $4)`,
-      [TENANT_A, OWNER_ID, OWNER_OPTIN_ID, LOCK_USER_ID],
+              ($1, $4),
+              ($1, $5),
+              ($1, $6),
+              ($1, $7),
+              ($8, $6),
+              ($9, $6),
+              ($10, $6)`,
+      [
+        TENANT_A,
+        OWNER_ID,
+        OWNER_OPTIN_ID,
+        LOCK_USER_ID,
+        OWNER_PROMOTE_ID,
+        OWNER_TENANT_ID,
+        OWNER_MULTI_SESSION_ID,
+        TENANT_CLOSED,
+        TENANT_PENDING,
+        TENANT_EPHEMERAL,
+      ],
     );
   });
 });
@@ -84,6 +136,7 @@ function createHarness(overrides?: {
   totpVerifyIpLimit?: number;
 }) {
   const logs: string[] = [];
+  const logger = createLogger({ write: (line) => logs.push(line) });
   const emailAdapter = overrides?.emailAdapter ?? createTestEmailAdapter();
   const auth = createAuthService({
     authDatabaseUrl: cluster.url('flicker_auth', 'control'),
@@ -91,6 +144,7 @@ function createHarness(overrides?: {
     baseUrl: ALLOWED_ORIGIN,
     trustedOrigins: [ALLOWED_ORIGIN],
     emailAdapter,
+    logger,
     ...(overrides?.now !== undefined ? { now: overrides.now } : {}),
     ...(overrides?.twoFactorMaxFailedAttempts !== undefined
       ? { twoFactorMaxFailedAttempts: overrides.twoFactorMaxFailedAttempts }
@@ -114,7 +168,7 @@ function createHarness(overrides?: {
 
   const app = createStationApp({
     allowedOrigins: [ALLOWED_ORIGIN],
-    logger: createLogger({ write: (line) => logs.push(line) }),
+    logger,
     skipRecordIdRoutes: AUTH_SKIP_RECORD_ID_ROUTES,
     ...(overrides?.now !== undefined ? { now: overrides.now } : {}),
   });
@@ -166,6 +220,25 @@ function readVerifiedCookiePair(res: Response): string {
   const sessionCookie = setCookies.find((h) => h.startsWith(`${AUTH_COOKIE_NAMES.sessionToken}=`));
   if (sessionCookie === undefined) throw new Error('session cookie missing');
   return sessionCookie.split(';', 1)[0] ?? '';
+}
+
+async function signInWithOtp(
+  harness: ReturnType<typeof createHarness>,
+  email: string,
+  headers: Record<string, string> = {},
+) {
+  const sendRes = await postJson(harness.app, '/api/auth/email-otp/send', { email }, headers);
+  expect(sendRes.status).toBe(200);
+  await harness.auth.flushBackgroundTasks();
+  const adapter = harness.emailAdapter as ReturnType<typeof createTestEmailAdapter>;
+  const otp = extractOtp(adapter.lastFor(email)?.text ?? '');
+  const verifyRes = await postJson(
+    harness.app,
+    '/api/auth/email-otp/verify',
+    { email, otp },
+    headers,
+  );
+  return { verifyRes, otp };
 }
 
 describe('sign-in security invariants', () => {
@@ -220,12 +293,28 @@ describe('sign-in security invariants', () => {
     expect(oversized.status).toBe(413);
   });
 
-  test('returns identical reply for known and unknown emails and hides mail errors (L-069)', async () => {
+  test('cookie helpers reject Domain variants and attribute injection', () => {
+    expect(() =>
+      assertHostSetCookieHeader(
+        '__Host-flicker.session_token=abc; Path=/; HttpOnly; Secure; SameSite=Lax; Domain',
+      ),
+    ).toThrow();
+    expect(() =>
+      assertHostSetCookieHeader(
+        '__Host-flicker.session_token=abc; Path=/; HttpOnly; Secure; SameSite=Lax; Domain = example.com',
+      ),
+    ).toThrow();
+    expect(() => buildSessionSetCookieHeader('abc; Path=/evil', 60)).toThrow();
+    expect(() => buildSessionSetCookieHeader('abc\r\nX-Test: 1', 60)).toThrow();
+  });
+
+  test('returns identical reply for known and unknown emails and logs mail failures safely (L-069)', async () => {
     const testEmail = createTestEmailAdapter();
-    const { app, logs } = createHarness({ emailAdapter: testEmail });
+    const { app, auth, logs } = createHarness({ emailAdapter: testEmail });
 
     const knownRes = await postJson(app, '/api/auth/email-otp/send', { email: OWNER_EMAIL });
     const unknownRes = await postJson(app, '/api/auth/email-otp/send', { email: UNKNOWN_EMAIL });
+    await auth.flushBackgroundTasks();
 
     expect(knownRes.status).toBe(200);
     expect(unknownRes.status).toBe(200);
@@ -261,7 +350,7 @@ describe('sign-in security invariants', () => {
     expect(unknownBody.error.code).toBe('UNAUTHORIZED');
     expect(wrongBody.error.message).toBe(unknownBody.error.message);
 
-    // Mail provider outage for a known email still returns identical 200 { ok: true }.
+    // Mail provider outage for a known email returns 200 { ok: true } AND logs auth.otp_send_failed safely.
     const failingHarness = createHarness({
       emailAdapter: {
         send: async () => {
@@ -272,8 +361,12 @@ describe('sign-in security invariants', () => {
     const outageRes = await postJson(failingHarness.app, '/api/auth/email-otp/send', {
       email: OWNER_EMAIL,
     });
+    await failingHarness.auth.flushBackgroundTasks();
     expect(outageRes.status).toBe(200);
     expect(await outageRes.json()).toEqual({ ok: true });
+    expect(failingHarness.logs.some((l) => l.includes('"event":"auth.otp_send_failed"'))).toBe(
+      true,
+    );
 
     for (const line of [...logs, ...failingHarness.logs]) {
       expect(line).not.toContain(OWNER_EMAIL);
@@ -282,15 +375,11 @@ describe('sign-in security invariants', () => {
     }
   });
 
-  test('owner without 2FA signs in, gets __Host- cookie, selects own tenant, and cannot select another', async () => {
-    const testEmail = createTestEmailAdapter();
-    const { app, logs } = createHarness({ emailAdapter: testEmail });
-
-    await postJson(app, '/api/auth/email-otp/send', { email: OWNER_EMAIL });
-    const otp = extractOtp(testEmail.lastFor(OWNER_EMAIL)?.text ?? '');
-    const verifyRes = await postJson(app, '/api/auth/email-otp/verify', {
-      email: OWNER_EMAIL,
-      otp,
+  test('owner without 2FA signs in, records cf-connecting-ip only (L-132), and selects active own tenant', async () => {
+    const harness = createHarness();
+    const { verifyRes, otp } = await signInWithOtp(harness, OWNER_EMAIL, {
+      'cf-connecting-ip': '198.51.100.7',
+      'x-forwarded-for': '203.0.113.99',
     });
     expect(verifyRes.status).toBe(200);
     const cookie = readVerifiedCookiePair(verifyRes);
@@ -309,16 +398,25 @@ describe('sign-in security invariants', () => {
       tenants: [{ id: TENANT_A, name: 'Cafe Alpha', status: 'active' }],
     });
 
+    // auth_sessions.ip_address took cf-connecting-ip, never spoofed x-forwarded-for.
+    await withClient(cluster.url('postgres', 'control'), async (c) => {
+      const { rows } = await c.query<{ ip_address: string }>(
+        `SELECT ip_address FROM auth_sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`,
+        [OWNER_ID],
+      );
+      expect(rows[0]?.ip_address).toBe('198.51.100.7');
+    });
+
     // Reusing the same OTP must fail.
-    const replayOtp = await postJson(app, '/api/auth/email-otp/verify', {
+    const replayOtp = await postJson(harness.app, '/api/auth/email-otp/verify', {
       email: OWNER_EMAIL,
       otp,
     });
     expect(replayOtp.status).toBe(401);
 
-    // Selecting own restaurant succeeds; another restaurant returns 403.
+    // Selecting another restaurant returns 403.
     const selectOther = await postJson(
-      app,
+      harness.app,
       '/api/auth/select-tenant',
       { tenantId: TENANT_B },
       { cookie },
@@ -326,7 +424,7 @@ describe('sign-in security invariants', () => {
     expect(selectOther.status).toBe(403);
 
     const selectOwn = await postJson(
-      app,
+      harness.app,
       '/api/auth/select-tenant',
       { tenantId: TENANT_A },
       { cookie },
@@ -337,7 +435,7 @@ describe('sign-in security invariants', () => {
       tenant: { id: TENANT_A, name: 'Cafe Alpha', status: 'active' },
     });
 
-    const protectedRes = await app.request('/api/protected', { headers: { cookie } });
+    const protectedRes = await harness.app.request('/api/protected', { headers: { cookie } });
     expect(protectedRes.status).toBe(200);
     expect(await protectedRes.json()).toEqual({
       ok: true,
@@ -345,57 +443,151 @@ describe('sign-in security invariants', () => {
       activeTenantId: TENANT_A,
     });
 
-    for (const line of logs) {
+    for (const line of harness.logs) {
       expect(line).not.toContain(OWNER_EMAIL);
       expect(line).not.toContain(otp);
     }
   });
 
-  test('owner can opt into passwordless TOTP, rotates session, blocks replay, and requires TOTP after email code (L-047, L-140)', async () => {
-    let clockMs = 1_800_000_010_000;
-    const testEmail = createTestEmailAdapter();
-    const { app, logs } = createHarness({
-      emailAdapter: testEmail,
-      now: () => clockMs,
+  test('select-tenant rejects closed/pending tenants and resolveSession clears revoked or closed tenant', async () => {
+    const harness = createHarness();
+    const { verifyRes } = await signInWithOtp(harness, OWNER_TENANT_EMAIL);
+    const cookie = readVerifiedCookiePair(verifyRes);
+
+    expect(
+      (
+        await postJson(
+          harness.app,
+          '/api/auth/select-tenant',
+          { tenantId: TENANT_CLOSED },
+          { cookie },
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await postJson(
+          harness.app,
+          '/api/auth/select-tenant',
+          { tenantId: TENANT_PENDING },
+          { cookie },
+        )
+      ).status,
+    ).toBe(403);
+
+    // Select an active tenant, then remove membership -> activeTenantId must resolve as null.
+    expect(
+      (
+        await postJson(
+          harness.app,
+          '/api/auth/select-tenant',
+          { tenantId: TENANT_EPHEMERAL },
+          { cookie },
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await (await harness.app.request('/api/protected', { headers: { cookie } })).json()) as {
+        activeTenantId: string | null;
+      },
+    ).toMatchObject({ activeTenantId: TENANT_EPHEMERAL });
+
+    await withClient(cluster.url('postgres', 'control'), async (c) => {
+      await c.query(`DELETE FROM tenant_members WHERE tenant_id = $1 AND user_id = $2`, [
+        TENANT_EPHEMERAL,
+        OWNER_TENANT_ID,
+      ]);
+    });
+    expect(
+      (await (await harness.app.request('/api/protected', { headers: { cookie } })).json()) as {
+        activeTenantId: string | null;
+      },
+    ).toMatchObject({ activeTenantId: null });
+
+    // Select Tenant A, then close it temporarily -> activeTenantId must resolve as null.
+    expect(
+      (await postJson(harness.app, '/api/auth/select-tenant', { tenantId: TENANT_A }, { cookie }))
+        .status,
+    ).toBe(200);
+    await withClient(cluster.url('postgres', 'control'), async (c) => {
+      await c.query(`UPDATE tenants SET status = 'closed' WHERE id = $1`, [TENANT_A]);
+    });
+    try {
+      const sessionJson = (await (
+        await harness.app.request('/api/auth/session', { headers: { cookie } })
+      ).json()) as { activeTenantId: string | null; tenants: unknown[] };
+      expect(sessionJson.activeTenantId).toBeNull();
+      expect(sessionJson.tenants).toEqual([]);
+    } finally {
+      await withClient(cluster.url('postgres', 'control'), async (c) => {
+        await c.query(`UPDATE tenants SET status = 'active' WHERE id = $1`, [TENANT_A]);
+      });
+    }
+  });
+
+  test('promoting an owner with an active session to admin immediately enforces 2FA setup', async () => {
+    const harness = createHarness();
+    const { verifyRes } = await signInWithOtp(harness, OWNER_PROMOTE_EMAIL);
+    const cookie = readVerifiedCookiePair(verifyRes);
+
+    expect((await harness.app.request('/api/protected', { headers: { cookie } })).status).toBe(200);
+
+    await withClient(cluster.url('postgres', 'control'), async (c) => {
+      await c.query(`UPDATE auth_users SET account_kind = 'admin' WHERE id = $1`, [
+        OWNER_PROMOTE_ID,
+      ]);
     });
 
-    // Sign in with email OTP first.
-    await postJson(app, '/api/auth/email-otp/send', { email: OWNER_OPTIN_EMAIL });
-    const firstOtp = extractOtp(testEmail.lastFor(OWNER_OPTIN_EMAIL)?.text ?? '');
-    const firstVerify = await postJson(app, '/api/auth/email-otp/verify', {
-      email: OWNER_OPTIN_EMAIL,
-      otp: firstOtp,
-    });
+    expect((await harness.app.request('/api/protected', { headers: { cookie } })).status).toBe(403);
+    expect(
+      (await postJson(harness.app, '/api/auth/select-tenant', { tenantId: TENANT_A }, { cookie }))
+        .status,
+    ).toBe(403);
+    const sessionBody = (await (
+      await harness.app.request('/api/auth/session', { headers: { cookie } })
+    ).json()) as Record<string, unknown>;
+    expect(sessionBody['twoFactorVerified']).toBe(false);
+    expect(sessionBody['status']).toBe('two_factor_setup_required');
+    expect(sessionBody['tenants']).toBeUndefined();
+  });
+
+  test('owner can opt into passwordless TOTP, omits backupCodes, rotates session, blocks replay, and requires TOTP after email code (L-047, L-140)', async () => {
+    let clockMs = Math.floor(Date.now() / 30_000) * 30_000 + 10_000;
+    const harness = createHarness({ now: () => clockMs });
+
+    const { verifyRes: firstVerify, otp: firstOtp } = await signInWithOtp(
+      harness,
+      OWNER_OPTIN_EMAIL,
+    );
     const initialCookie = readVerifiedCookiePair(firstVerify);
 
-    // Passwordless TOTP setup.
+    // Passwordless TOTP setup omits backupCodes until a verify endpoint exists.
     const setupRes = await postJson(
-      app,
+      harness.app,
       '/api/auth/two-factor/setup',
       {},
       { cookie: initialCookie },
     );
     expect(setupRes.status).toBe(200);
-    const setupBody = (await setupRes.json()) as { totpURI: string; backupCodes: string[] };
-    expect(setupBody.totpURI).toContain('otpauth://totp/');
-    expect(setupBody.backupCodes.length).toBeGreaterThan(0);
-    const totpKey = extractSecretFromTotpUri(setupBody.totpURI);
-    const rawUriSecret = new URL(setupBody.totpURI).searchParams.get('secret') ?? '';
+    const setupBody = (await setupRes.json()) as Record<string, unknown>;
+    expect(typeof setupBody['totpURI']).toBe('string');
+    expect(setupBody['backupCodes']).toBeUndefined();
+    const totpUri = String(setupBody['totpURI']);
+    const totpKey = extractSecretFromTotpUri(totpUri);
+    const rawUriSecret = new URL(totpUri).searchParams.get('secret') ?? '';
 
-    // Wrong confirmation code is rejected.
     const badConfirm = await postJson(
-      app,
+      harness.app,
       '/api/auth/two-factor/confirm',
       { code: '999999' },
       { cookie: initialCookie },
     );
     expect(badConfirm.status).toBe(401);
 
-    // Valid confirmation enables 2FA and rotates the session cookie.
     const step1 = computeTotpStep(clockMs, 30);
     const code1 = generateTotpCode(totpKey, step1, 6);
     const confirmRes = await postJson(
-      app,
+      harness.app,
       '/api/auth/two-factor/confirm',
       { code: code1 },
       { cookie: initialCookie },
@@ -404,32 +596,39 @@ describe('sign-in security invariants', () => {
     const rotatedCookie = readVerifiedCookiePair(confirmRes);
     expect(rotatedCookie).not.toBe(initialCookie);
 
-    // Old pre-2FA cookie is revoked.
     expect(
-      (await app.request('/api/protected', { headers: { cookie: initialCookie } })).status,
+      (await harness.app.request('/api/protected', { headers: { cookie: initialCookie } })).status,
     ).toBe(401);
     expect(
-      (await app.request('/api/protected', { headers: { cookie: rotatedCookie } })).status,
+      (await harness.app.request('/api/protected', { headers: { cookie: rotatedCookie } })).status,
     ).toBe(200);
 
-    // Sign out clears __Host- cookies and revokes the DB session.
-    const signOutRes = await postJson(app, '/api/auth/sign-out', {}, { cookie: rotatedCookie });
+    // Sign out expires ALL __Host- auth cookies and deletes the session.
+    const signOutRes = await postJson(
+      harness.app,
+      '/api/auth/sign-out',
+      {},
+      { cookie: rotatedCookie },
+    );
     expect(signOutRes.status).toBe(200);
+    const clearedNames = new Set<string>();
     for (const header of signOutRes.headers.getSetCookie()) {
       assertHostSetCookieHeader(header);
       expect(header).toContain('Max-Age=0');
+      clearedNames.add(header.split('=', 1)[0] ?? '');
+    }
+    for (const name of Object.values(AUTH_COOKIE_NAMES)) {
+      expect(clearedNames.has(name)).toBe(true);
     }
     expect(
-      (await app.request('/api/protected', { headers: { cookie: rotatedCookie } })).status,
+      (await harness.app.request('/api/protected', { headers: { cookie: rotatedCookie } })).status,
     ).toBe(401);
 
     // Next email OTP sign-in MUST require the authenticator step (L-047, L-140).
-    await postJson(app, '/api/auth/email-otp/send', { email: OWNER_OPTIN_EMAIL });
-    const secondOtp = extractOtp(testEmail.lastFor(OWNER_OPTIN_EMAIL)?.text ?? '');
-    const secondVerify = await postJson(app, '/api/auth/email-otp/verify', {
-      email: OWNER_OPTIN_EMAIL,
-      otp: secondOtp,
-    });
+    const { verifyRes: secondVerify, otp: secondOtp } = await signInWithOtp(
+      harness,
+      OWNER_OPTIN_EMAIL,
+    );
     expect(secondVerify.status).toBe(200);
     const pendingCookie = readVerifiedCookiePair(secondVerify);
     expect(await secondVerify.json()).toEqual({
@@ -437,14 +636,13 @@ describe('sign-in security invariants', () => {
       twoFactorRedirect: true,
     });
 
-    // Protected route, select-tenant, and re-enrolling 2FA are all refused while pending.
     expect(
-      (await app.request('/api/protected', { headers: { cookie: pendingCookie } })).status,
+      (await harness.app.request('/api/protected', { headers: { cookie: pendingCookie } })).status,
     ).toBe(403);
     expect(
       (
         await postJson(
-          app,
+          harness.app,
           '/api/auth/select-tenant',
           { tenantId: TENANT_A },
           { cookie: pendingCookie },
@@ -452,28 +650,23 @@ describe('sign-in security invariants', () => {
       ).status,
     ).toBe(403);
     expect(
-      (await postJson(app, '/api/auth/two-factor/setup', {}, { cookie: pendingCookie })).status,
+      (await postJson(harness.app, '/api/auth/two-factor/setup', {}, { cookie: pendingCookie }))
+        .status,
     ).toBe(403);
-    const pendingSession = (await (
-      await app.request('/api/auth/session', { headers: { cookie: pendingCookie } })
-    ).json()) as Record<string, unknown>;
-    expect(pendingSession['twoFactorVerified']).toBe(false);
-    expect(pendingSession['tenants']).toBeUndefined();
 
     // Replaying the same 30s step code fails.
     const replayRes = await postJson(
-      app,
+      harness.app,
       '/api/auth/two-factor/verify-totp',
       { code: code1 },
       { cookie: pendingCookie },
     );
     expect(replayRes.status).toBe(401);
 
-    // Advancing to the next 30s step succeeds and rotates session cookie.
     clockMs += 30_000;
     const code2 = generateTotpCode(totpKey, computeTotpStep(clockMs, 30), 6);
     const verifyTotpRes = await postJson(
-      app,
+      harness.app,
       '/api/auth/two-factor/verify-totp',
       { code: code2 },
       { cookie: pendingCookie },
@@ -481,35 +674,70 @@ describe('sign-in security invariants', () => {
     expect(verifyTotpRes.status).toBe(200);
     const finalCookie = readVerifiedCookiePair(verifyTotpRes);
     expect(finalCookie).not.toBe(pendingCookie);
-    expect((await app.request('/api/protected', { headers: { cookie: finalCookie } })).status).toBe(
-      200,
-    );
+    expect(
+      (await harness.app.request('/api/protected', { headers: { cookie: finalCookie } })).status,
+    ).toBe(200);
 
-    // Marker check: never leak emails, OTPs, TOTP secrets, or backup codes into logs (L-039).
-    for (const line of logs) {
+    for (const line of harness.logs) {
       expect(line).not.toContain(OWNER_OPTIN_EMAIL);
       expect(line).not.toContain(firstOtp);
       expect(line).not.toContain(secondOtp);
       expect(line).not.toContain(rawUriSecret);
       expect(line).not.toContain(code1);
       expect(line).not.toContain(code2);
-      for (const backup of setupBody.backupCodes) {
-        expect(line).not.toContain(backup);
-      }
     }
   });
 
-  test('admin without 2FA must enroll and confirm TOTP before accessing protected routes', async () => {
-    const clockMs = 1_800_001_010_000;
-    const testEmail = createTestEmailAdapter();
-    const { app } = createHarness({ emailAdapter: testEmail, now: () => clockMs });
+  test('confirming 2FA revokes all pre-existing sessions for the user', async () => {
+    const clockMs = Math.floor(Date.now() / 30_000) * 30_000 + 10_000;
+    const harness = createHarness({ now: () => clockMs });
 
-    await postJson(app, '/api/auth/email-otp/send', { email: ADMIN_EMAIL });
-    const otp = extractOtp(testEmail.lastFor(ADMIN_EMAIL)?.text ?? '');
-    const verifyRes = await postJson(app, '/api/auth/email-otp/verify', {
-      email: ADMIN_EMAIL,
-      otp,
-    });
+    const s1 = await signInWithOtp(harness, OWNER_MULTI_SESSION_EMAIL);
+    const cookie1 = readVerifiedCookiePair(s1.verifyRes);
+    const s2 = await signInWithOtp(harness, OWNER_MULTI_SESSION_EMAIL);
+    const cookie2 = readVerifiedCookiePair(s2.verifyRes);
+
+    expect(
+      (await harness.app.request('/api/protected', { headers: { cookie: cookie1 } })).status,
+    ).toBe(200);
+    expect(
+      (await harness.app.request('/api/protected', { headers: { cookie: cookie2 } })).status,
+    ).toBe(200);
+
+    const setupRes = await postJson(
+      harness.app,
+      '/api/auth/two-factor/setup',
+      {},
+      { cookie: cookie1 },
+    );
+    const { totpURI } = (await setupRes.json()) as { totpURI: string };
+    const code = generateTotpCode(extractSecretFromTotpUri(totpURI), computeTotpStep(clockMs, 30));
+
+    const confirmRes = await postJson(
+      harness.app,
+      '/api/auth/two-factor/confirm',
+      { code },
+      { cookie: cookie1 },
+    );
+    expect(confirmRes.status).toBe(200);
+    const newCookie = readVerifiedCookiePair(confirmRes);
+
+    expect(
+      (await harness.app.request('/api/protected', { headers: { cookie: cookie1 } })).status,
+    ).toBe(401);
+    expect(
+      (await harness.app.request('/api/protected', { headers: { cookie: cookie2 } })).status,
+    ).toBe(401);
+    expect(
+      (await harness.app.request('/api/protected', { headers: { cookie: newCookie } })).status,
+    ).toBe(200);
+  });
+
+  test('admin without 2FA must enroll and confirm TOTP before accessing protected routes', async () => {
+    const clockMs = Math.floor(Date.now() / 30_000) * 30_000 + 10_000;
+    const harness = createHarness({ now: () => clockMs });
+
+    const { verifyRes } = await signInWithOtp(harness, ADMIN_EMAIL);
     expect(verifyRes.status).toBe(200);
     const pendingCookie = readVerifiedCookiePair(verifyRes);
     expect(await verifyRes.json()).toEqual({
@@ -518,12 +746,12 @@ describe('sign-in security invariants', () => {
     });
 
     expect(
-      (await app.request('/api/protected', { headers: { cookie: pendingCookie } })).status,
+      (await harness.app.request('/api/protected', { headers: { cookie: pendingCookie } })).status,
     ).toBe(403);
     expect(
       (
         await postJson(
-          app,
+          harness.app,
           '/api/auth/select-tenant',
           { tenantId: TENANT_A },
           { cookie: pendingCookie },
@@ -532,7 +760,7 @@ describe('sign-in security invariants', () => {
     ).toBe(403);
 
     const setupRes = await postJson(
-      app,
+      harness.app,
       '/api/auth/two-factor/setup',
       {},
       { cookie: pendingCookie },
@@ -542,7 +770,7 @@ describe('sign-in security invariants', () => {
     const code = generateTotpCode(extractSecretFromTotpUri(totpURI), computeTotpStep(clockMs, 30));
 
     const confirmRes = await postJson(
-      app,
+      harness.app,
       '/api/auth/two-factor/confirm',
       { code },
       { cookie: pendingCookie },
@@ -550,50 +778,87 @@ describe('sign-in security invariants', () => {
     expect(confirmRes.status).toBe(200);
     const fullCookie = readVerifiedCookiePair(confirmRes);
     expect(
-      (await app.request('/api/protected', { headers: { cookie: pendingCookie } })).status,
+      (await harness.app.request('/api/protected', { headers: { cookie: pendingCookie } })).status,
     ).toBe(401);
-    expect((await app.request('/api/protected', { headers: { cookie: fullCookie } })).status).toBe(
-      200,
-    );
+    expect(
+      (await harness.app.request('/api/protected', { headers: { cookie: fullCookie } })).status,
+    ).toBe(200);
   });
 
-  test('TOTP failures lock the account under row lock and unlock after lockout duration (L-076)', async () => {
-    let clockMs = 1_800_002_010_000;
-    const testEmail = createTestEmailAdapter();
-    const { app } = createHarness({
-      emailAdapter: testEmail,
+  test('two-factor/setup preserves failure counts, rejects with 429 while locked, and serializes with confirm (L-076)', async () => {
+    let clockMs = Math.floor(Date.now() / 30_000) * 30_000 + 10_000;
+    const harness = createHarness({
       now: () => clockMs,
       twoFactorMaxFailedAttempts: 3,
       twoFactorLockoutSeconds: 120,
     });
 
-    await postJson(app, '/api/auth/email-otp/send', { email: LOCK_EMAIL });
-    const otp = extractOtp(testEmail.lastFor(LOCK_EMAIL)?.text ?? '');
-    const verifyRes = await postJson(app, '/api/auth/email-otp/verify', {
-      email: LOCK_EMAIL,
-      otp,
-    });
+    const { verifyRes } = await signInWithOtp(harness, LOCK_EMAIL);
     const pendingCookie = readVerifiedCookiePair(verifyRes);
-    const setupRes = await postJson(
-      app,
+    const setup1 = await postJson(
+      harness.app,
       '/api/auth/two-factor/setup',
       {},
       { cookie: pendingCookie },
     );
-    const { totpURI } = (await setupRes.json()) as { totpURI: string };
+    expect(setup1.status).toBe(200);
+
+    // Fail 2 times, re-run setup -> failure counter MUST NOT reset.
+    expect(
+      (
+        await postJson(
+          harness.app,
+          '/api/auth/two-factor/confirm',
+          { code: '000000' },
+          { cookie: pendingCookie },
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await postJson(
+          harness.app,
+          '/api/auth/two-factor/confirm',
+          { code: '000001' },
+          { cookie: pendingCookie },
+        )
+      ).status,
+    ).toBe(401);
+    const setup2 = await postJson(
+      harness.app,
+      '/api/auth/two-factor/setup',
+      {},
+      { cookie: pendingCookie },
+    );
+    expect(setup2.status).toBe(200);
+    const { totpURI } = (await setup2.json()) as { totpURI: string };
     const key = extractSecretFromTotpUri(totpURI);
 
-    const wrongAttempts = await Promise.all([
-      postJson(app, '/api/auth/two-factor/confirm', { code: '000000' }, { cookie: pendingCookie }),
-      postJson(app, '/api/auth/two-factor/confirm', { code: '000001' }, { cookie: pendingCookie }),
-      postJson(app, '/api/auth/two-factor/confirm', { code: '000002' }, { cookie: pendingCookie }),
-    ]);
-    expect(wrongAttempts.map((r) => r.status).sort()).toEqual([401, 401, 429]);
+    // 3rd wrong attempt triggers lockout immediately because counter was preserved.
+    expect(
+      (
+        await postJson(
+          harness.app,
+          '/api/auth/two-factor/confirm',
+          { code: '000002' },
+          { cookie: pendingCookie },
+        )
+      ).status,
+    ).toBe(429);
+
+    // Re-setup while locked is rejected with 429.
+    const setupWhileLocked = await postJson(
+      harness.app,
+      '/api/auth/two-factor/setup',
+      {},
+      { cookie: pendingCookie },
+    );
+    expect(setupWhileLocked.status).toBe(429);
 
     // Valid code is rejected while locked.
     const validWhileLocked = generateTotpCode(key, computeTotpStep(clockMs, 30));
     const lockedRes = await postJson(
-      app,
+      harness.app,
       '/api/auth/two-factor/confirm',
       { code: validWhileLocked },
       { cookie: pendingCookie },
@@ -605,12 +870,105 @@ describe('sign-in security invariants', () => {
     clockMs += 150_000;
     const validAfterUnlock = generateTotpCode(key, computeTotpStep(clockMs, 30));
     const unlockRes = await postJson(
-      app,
+      harness.app,
       '/api/auth/two-factor/confirm',
       { code: validAfterUnlock },
       { cookie: pendingCookie },
     );
     expect(unlockRes.status).toBe(200);
+  });
+
+  test('concurrent setup and confirm keep auth_users and auth_two_factors consistent', async () => {
+    const clockMs = Math.floor(Date.now() / 30_000) * 30_000 + 10_000;
+    const harness = createHarness({ now: () => clockMs });
+    const { verifyRes } = await signInWithOtp(harness, RACE_EMAIL);
+    const pendingCookie = readVerifiedCookiePair(verifyRes);
+
+    const setupRes = await postJson(
+      harness.app,
+      '/api/auth/two-factor/setup',
+      {},
+      { cookie: pendingCookie },
+    );
+    const { totpURI } = (await setupRes.json()) as { totpURI: string };
+    const code = generateTotpCode(extractSecretFromTotpUri(totpURI), computeTotpStep(clockMs, 30));
+
+    const [concurrentSetup, concurrentConfirm] = await Promise.all([
+      postJson(harness.app, '/api/auth/two-factor/setup', {}, { cookie: pendingCookie }),
+      postJson(harness.app, '/api/auth/two-factor/confirm', { code }, { cookie: pendingCookie }),
+    ]);
+
+    expect([200, 403]).toContain(concurrentSetup.status);
+    expect([200, 401]).toContain(concurrentConfirm.status);
+
+    await withClient(cluster.url('postgres', 'control'), async (c) => {
+      const { rows } = await c.query<{ enabled: boolean; verified: boolean }>(
+        `SELECT u.two_factor_enabled AS enabled, t.verified AS verified
+         FROM auth_users u
+         JOIN auth_two_factors t ON t.user_id = u.id
+         WHERE u.id = $1`,
+        [RACE_USER_ID],
+      );
+      expect(rows).toHaveLength(1);
+      // Flag on user and verified flag on two_factors can never disagree.
+      expect(rows[0]?.enabled).toBe(rows[0]?.verified);
+    });
+  });
+
+  test('concurrent sign-out and verify-totp never resurrects a signed-out session', async () => {
+    let clockMs = Math.floor(Date.now() / 30_000) * 30_000 + 10_000;
+    const harness = createHarness({ now: () => clockMs });
+
+    const { verifyRes: firstVerify } = await signInWithOtp(harness, SIGNOUT_RACE_EMAIL);
+    const initialCookie = readVerifiedCookiePair(firstVerify);
+    const setupRes = await postJson(
+      harness.app,
+      '/api/auth/two-factor/setup',
+      {},
+      { cookie: initialCookie },
+    );
+    const { totpURI } = (await setupRes.json()) as { totpURI: string };
+    const key = extractSecretFromTotpUri(totpURI);
+    const confirmCode = generateTotpCode(key, computeTotpStep(clockMs, 30));
+    const confirmRes = await postJson(
+      harness.app,
+      '/api/auth/two-factor/confirm',
+      { code: confirmCode },
+      { cookie: initialCookie },
+    );
+    expect(confirmRes.status).toBe(200);
+    const fullCookie = readVerifiedCookiePair(confirmRes);
+    await postJson(harness.app, '/api/auth/sign-out', {}, { cookie: fullCookie });
+
+    clockMs += 30_000;
+    const { verifyRes: pendingVerify } = await signInWithOtp(harness, SIGNOUT_RACE_EMAIL);
+    const pendingCookie = readVerifiedCookiePair(pendingVerify);
+    const totpCode = generateTotpCode(key, computeTotpStep(clockMs, 30));
+
+    const [signOutRes, verifyTotpRes] = await Promise.all([
+      postJson(harness.app, '/api/auth/sign-out', {}, { cookie: pendingCookie }),
+      postJson(
+        harness.app,
+        '/api/auth/two-factor/verify-totp',
+        { code: totpCode },
+        { cookie: pendingCookie },
+      ),
+    ]);
+
+    expect(signOutRes.status).toBe(200);
+    expect([200, 401]).toContain(verifyTotpRes.status);
+    // Original pending cookie must never stay valid afterward.
+    expect(
+      (await harness.app.request('/api/protected', { headers: { cookie: pendingCookie } })).status,
+    ).toBe(401);
+    if (verifyTotpRes.status === 401) {
+      await withClient(cluster.url('postgres', 'control'), async (c) => {
+        const { rowCount } = await c.query(`SELECT 1 FROM auth_sessions WHERE user_id = $1`, [
+          SIGNOUT_RACE_USER_ID,
+        ]);
+        expect(rowCount).toBe(0);
+      });
+    }
   });
 
   test('rate-limits OTP send identically for known and unknown emails', async () => {

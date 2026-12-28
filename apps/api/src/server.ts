@@ -56,6 +56,7 @@ function main() {
     trustedOrigins: allowedOrigins,
     allowLoopbackHttp,
     emailAdapter,
+    logger,
   });
   const app = createApp({
     databases: { control, data },

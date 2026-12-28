@@ -29,6 +29,25 @@ export function decodeBase32(input: string): Uint8Array {
   return Uint8Array.from(out);
 }
 
+/** Encodes raw bytes as unpadded RFC 4648 base32 for otpauth:// URIs. */
+export function encodeBase32(bytes: Uint8Array): string {
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      out += BASE32_ALPHABET.charAt((value >>> bits) & 0x1f);
+    }
+  }
+  if (bits > 0) {
+    out += BASE32_ALPHABET.charAt((value << (5 - bits)) & 0x1f);
+  }
+  return out;
+}
+
 /** Matches Better Auth's convention: `base32:<secret>` decodes as base32, otherwise UTF-8 bytes. */
 export function totpSecretToBytes(secret: string): Uint8Array {
   if (secret.startsWith(BASE32_PREFIX)) {
