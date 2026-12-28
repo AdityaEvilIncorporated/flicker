@@ -3,7 +3,7 @@
 Updated 28 December 2026 at 20:25 UTC by Claude (cloud lead). The owner asked Claude to take the lead back; Antigravity has stopped.
 
 **Now:** stage 0 has T-001 to T-011, T-013 to T-015, T-018 to T-023 and T-032 merged: accounts, staff, roles and devices, the dock kit, live updates, offline storage and sync, activity log, backup, export, the site pages, the launch kit, the admin panel and the frame that shows feature screens. For the features, the contracts between docks (T-030), calls between docks (T-031), menu file reading (T-037), public codes and diner visits (T-035) and the server part of customers (T-036) are merged. `pnpm check` passes on `dev`. The staff app has no sign-in screen yet, and no dock is mounted in the server. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
-**Open:** PR #35 (`T-012` QR send and scan) is fixing its review findings. PR #36 (`T-038` Menu records) is being reviewed. The review of T-031, already merged, asked for changes: they are T-064, and Orders, Tables, Kitchen and QR ordering cannot merge before it.
+**Open:** PR #35 (`T-012` QR send and scan) is fixing its review findings. PR #36 (`T-038` Menu records) too. The review of T-031, already merged, asked for changes: they are T-064, and Orders, Tables, Kitchen and QR ordering cannot merge before it.
 **Broken:** nothing known. The databases are not tested on a Mac.
 
 ## What to do first
