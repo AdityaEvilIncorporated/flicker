@@ -37,8 +37,14 @@ export interface EventDispatcher {
 }
 
 const DEFAULT_SWEEP_MS = 15_000;
-/** Below the 10 seconds that a stopping server waits. */
-const DEFAULT_HANDLER_TIMEOUT_MS = 8_000;
+/**
+ * When the time is up, undoing the work first waits for a query that is still running. Together
+ * these two stay below the 10 seconds that a stopping server waits.
+ */
+const DEFAULT_HANDLER_TIMEOUT_MS = 5_000;
+const HANDLER_QUERY_TIMEOUT_MS = 4_000;
+/** The longest rest for a dock whose handlers hang. Each try holds up everyone else. */
+const LONGEST_REST_MS = 5 * 60_000;
 const FIRST_RETRY_MS = 5_000;
 const LONGEST_RETRY_MS = 60 * 60_000;
 const SORT_BATCH = 100;
@@ -50,7 +56,12 @@ function defaultRetryDelayMs(failures: number): number {
   return Math.min(LONGEST_RETRY_MS, FIRST_RETRY_MS * 2 ** Math.min(failures - 1, 20));
 }
 
-type Step = 'delivered' | 'failed' | 'nothing';
+interface Step {
+  readonly result: 'delivered' | 'failed' | 'nothing';
+  readonly dockId?: string;
+}
+
+class HandlerTimeout extends Error {}
 
 const { events, eventDeliveries: deliveries } = data;
 
@@ -70,7 +81,7 @@ async function withTimeout(work: Promise<void>, ms: number): Promise<void> {
     await Promise.race([
       work,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('The handler took too long')), ms);
+        timer = setTimeout(() => reject(new HandlerTimeout()), ms);
       }),
     ]);
   } finally {
@@ -88,7 +99,10 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
   if (consumers.size !== options.consumers.length) {
     throw new Error('A dock may have one event consumer only');
   }
+  /** Whose turn it is: a dock moves to the end once it has had a delivery. */
   const dockIds = [...consumers.keys()];
+  /** Docks that hung, by restaurant and dock. Only in memory: a restart may bring the fix. */
+  const resting = new Map<string, { hangs: number; until: number }>();
 
   const waiting = new Set<string>();
   let started = false;
@@ -118,7 +132,12 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
         .limit(1);
       if (unsorted.length > 0) return true;
       if (dockIds.length === 0) return false;
-      const pending = await tx.select({ id: deliveries.id }).from(deliveries).where(due()).limit(1);
+      const pending = await tx
+        .select({ id: deliveries.id })
+        .from(deliveries)
+        // Also those that wait for a retry: they are skipped if the dock is switched off meanwhile.
+        .where(and(eq(deliveries.status, 'pending'), inArray(deliveries.dockId, dockIds)))
+        .limit(1);
       return pending.length > 0;
     });
   }
@@ -156,7 +175,10 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
     });
   }
 
-  /** The oldest delivery that is due and has no older one waiting for the same dock and record. */
+  /**
+   * For the first of these docks that has one: its oldest delivery that is due and has no older one
+   * waiting for the same record.
+   */
   async function findNext(tx: Tx, ready: readonly string[]) {
     const older = alias(deliveries, 'older');
     const olderEvent = alias(events, 'older_event');
@@ -200,7 +222,11 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
           ),
         ),
       )
-      .orderBy(asc(events.sentAt), asc(events.id), asc(deliveries.dockId))
+      .orderBy(
+        sql`array_position(${sql.param(ready)}::text[], ${deliveries.dockId})`,
+        asc(events.sentAt),
+        asc(events.id),
+      )
       .limit(1);
     return next;
   }
@@ -213,6 +239,18 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
     return 'done' as const;
   }
 
+  /** Every hang in a row makes the rest longer. Anything else shows that the dock answers. */
+  function rest(tenantId: string, dockId: string, hung: boolean): void {
+    const key = `${tenantId} ${dockId}`;
+    if (!hung) {
+      resting.delete(key);
+      return;
+    }
+    const hangs = (resting.get(key)?.hangs ?? 0) + 1;
+    const ms = Math.min(LONGEST_REST_MS, retryDelayMs(hangs));
+    resting.set(key, { hangs, until: performance.now() + ms });
+  }
+
   /**
    * The handler's work and the mark "done" are one transaction. A crash before the commit undoes
    * both, and after it neither runs again.
@@ -220,28 +258,32 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
   async function deliverNext(
     session: TenantSession,
     states: Readonly<Record<string, ConsumerState>>,
+    leftOut: ReadonlySet<string>,
   ): Promise<Step> {
-    const ready = dockIds.filter((id) => states[id] === 'ready');
+    const ready = dockIds.filter((id) => states[id] === 'ready' && !leftOut.has(id));
     const off = dockIds.filter((id) => (states[id] ?? 'off') === 'off');
     let current: Awaited<ReturnType<typeof findNext>>;
     try {
       return await dataDb.withTenant(session, async (tx) => {
-        if (!(await lockEvents(tx, session.tenantId))) return 'nothing';
+        if (!(await lockEvents(tx, session.tenantId))) return { result: 'nothing' };
         if (off.length > 0) {
           await tx
             .update(deliveries)
             .set({ status: 'skipped', finishedAt: sql`now()` })
             .where(and(eq(deliveries.status, 'pending'), inArray(deliveries.dockId, off)));
         }
-        if (ready.length === 0) return 'nothing';
+        if (ready.length === 0) return { result: 'nothing' };
         current = await findNext(tx, ready);
-        if (current === undefined) return 'nothing';
+        if (current === undefined) return { result: 'nothing' };
+        await tx.execute(
+          sql`SELECT set_config('statement_timeout', ${String(HANDLER_QUERY_TIMEOUT_MS)}, true)`,
+        );
         const status = await handle(tx, session, current.dockId, current.event);
         await tx
           .update(deliveries)
           .set({ status, finishedAt: sql`now()` })
           .where(eq(deliveries.id, current.id));
-        return 'delivered';
+        return { result: 'delivered', dockId: current.dockId };
       });
     } catch (err) {
       // Without a delivery in hand the database itself failed, which is not the dock's fault.
@@ -262,7 +304,8 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
           .set({ failures, nextAt: sql`now() + ${delay}::interval` })
           .where(and(eq(deliveries.id, id), eq(deliveries.status, 'pending'))),
       );
-      return 'failed';
+      rest(session.tenantId, dockId, err instanceof HandlerTimeout);
+      return { result: 'failed', dockId };
     }
   }
 
@@ -270,13 +313,24 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
   async function takeTurn(tenantId: string): Promise<boolean> {
     const session = { tenantId };
     if (!(await hasWork(session))) return false;
+    // A dock that fails or hangs waits for the next turn, so the others are not held up.
+    const leftOut = new Set(
+      dockIds.filter((id) => (resting.get(`${tenantId} ${id}`)?.until ?? 0) > performance.now()),
+    );
+    let failures = 0;
     for (let i = 0; i < DELIVERIES_PER_TURN && !stopping; i++) {
       const states = await options.consumerStates(session);
       const sorted = await sortNew(session, states);
-      const step = await deliverNext(session, states);
-      // A dock that hangs costs the other restaurants one timeout, not its whole queue.
-      if (step === 'failed') return true;
-      if (step === 'nothing' && sorted === 0) return false;
+      const { result, dockId } = await deliverNext(session, states, leftOut);
+      if (result === 'nothing' && sorted === 0) return failures > 0;
+      if (dockId === undefined) continue;
+      dockIds.push(...dockIds.splice(dockIds.indexOf(dockId), 1));
+      if (result === 'failed') {
+        failures++;
+        leftOut.add(dockId);
+      } else {
+        rest(tenantId, dockId, false);
+      }
     }
     return true;
   }

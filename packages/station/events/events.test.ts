@@ -294,6 +294,83 @@ describe('delivery', () => {
     await eventually(async () => expect(await statuses()).toEqual(['done', 'pending']));
   });
 
+  const stock = { id: 'stock', events: { sends: [], consumes: ['orders.order.created'] } } as const;
+
+  test('a dock that hangs on every event does not hold up another', async () => {
+    tenantId = randomUUID();
+    let hangs = 0;
+    const hanging: EventHandler = async () => {
+      hangs++;
+      await new Promise(() => undefined);
+    };
+    const sent = Array.from({ length: 20 }, () => randomUUID());
+    for (const id of sent) await send('orders.order.created', id);
+    dispatcher({
+      consumers: [
+        onlyKitchen(hanging),
+        defineEventConsumer(stock, { 'orders.order.created': addOutlet }),
+      ],
+      consumerStates: async () => ({ kitchen: 'ready', stock: 'ready' }),
+      handlerTimeoutMs: 200,
+      retryDelayMs: (failures) => 200 * 2 ** (failures - 1),
+    }).start();
+    await eventually(async () => expect(await effects()).toHaveLength(20));
+    expect(await effects()).toEqual(sent.map((id) => `orders.order.created ${id}`));
+    expect(hangs).toBeLessThanOrEqual(3);
+    // Later it is tried again, but less and less often, although 20 events wait for it.
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(hangs).toBeGreaterThan(1);
+    expect(hangs).toBeLessThanOrEqual(5);
+    await send('orders.order.created');
+    await eventually(async () => expect(await effects()).toHaveLength(21));
+  });
+
+  test('docks take turns, so a slow one with many events does not go first', async () => {
+    tenantId = randomUUID();
+    const order: string[] = [];
+    const note =
+      (name: string): EventHandler =>
+      async () => {
+        order.push(name);
+      };
+    const closing = {
+      id: 'kitchen',
+      events: { sends: [], consumes: ['orders.order.closed'] },
+    } as const;
+    for (let i = 0; i < 4; i++) await send('orders.order.closed');
+    for (let i = 0; i < 4; i++) await send('orders.order.created');
+    dispatcher({
+      consumers: [
+        defineEventConsumer(closing, { 'orders.order.closed': note('kitchen') }),
+        defineEventConsumer(stock, { 'orders.order.created': note('stock') }),
+      ],
+      consumerStates: async () => ({ kitchen: 'ready', stock: 'ready' }),
+    }).start();
+    await eventually(async () => expect(order).toHaveLength(8));
+    expect(order.join()).toBe(Array(4).fill('kitchen,stock').join());
+  });
+
+  test('switching a dock off also skips what waits for a retry', async () => {
+    tenantId = randomUUID();
+    let state: ConsumerState = 'ready';
+    let tries = 0;
+    const broken: EventHandler = async () => {
+      tries++;
+      throw new Error('broken');
+    };
+    dispatcher({
+      consumers: [onlyKitchen(broken)],
+      consumerStates: async () => ({ kitchen: state }),
+      retryDelayMs: () => 60_000,
+    }).start();
+    await send('orders.order.created');
+    await eventually(async () => expect(tries).toBe(1));
+    await settle();
+    expect(await statuses()).toEqual(['pending']);
+    state = 'off';
+    await eventually(async () => expect(await statuses()).toEqual(['skipped']));
+  });
+
   test('a handler that hangs is stopped and tried again', async () => {
     tenantId = randomUUID();
     let tries = 0;

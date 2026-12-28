@@ -9,6 +9,7 @@ export interface NewEvent<Type extends string = string> {
   /**
    * What caused it: the request's record id (`c.get('recordId')`), or `event.id` inside a handler.
    * The same change sent again, for example by a device that was offline, adds no second event.
+   * Each edit needs its own: with the record's id, the second edit would look like a repeat.
    */
   readonly changeId: string;
 }
