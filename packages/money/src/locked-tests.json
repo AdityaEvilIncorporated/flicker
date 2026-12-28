@@ -1,0 +1,10 @@
+{
+  "core/__golden__/gst-bills.json": "8f9a048dc321b1cb6bb643ea4ad5387ff2497f2417a28dc63672a0c0283f837f",
+  "core/clock.test.ts": "029679e0d5ac4e3613752bfef1fde402d2b0d4b8b66ffebbef5cdaf997632437",
+  "core/gst.test.ts": "11ebe0abd0e0a0d7c32e1358f361585eede1c8a94498b4ce607fd9d09972be61",
+  "core/money.test.ts": "12444660c3ed3e62d6fca7871e768775bb94d99faf025073d9d99f0aaf3be6e3",
+  "core/tax-golden.test.ts": "4ab0c6d8241faee20b342e1ebf5f1a67cf491644e25b3c1bf150d2720a89621b",
+  "core/tax.test.ts": "2650ee31da7e03d3457913b65963dca0044b92d4686a63cec085c857b8fc09c0",
+  "escpos/escpos.test.ts": "094b27706e38548e34c484e84b7178bba493846d06cffd837072de89a8631ffc",
+  "escpos/flow-receipt.test.ts": "d90fc16fcc280dfbd9ea6f1eca65d3df0b4d8e29b7675e0fd0e3f9808c166b55"
+}
