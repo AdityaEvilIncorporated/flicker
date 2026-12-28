@@ -24,15 +24,22 @@ beforeAll(async () => {
   jobsControl = open('flicker_jobs', 'control');
   // No role may create restaurants yet, so the superuser makes them up.
   await withClient(cluster.url('postgres', 'control'), async (c) => {
+    const otherUserId = randomUUID();
     await c.query(`INSERT INTO tenants (id, name) VALUES ($1, 'A'), ($2, 'B')`, [
       a.tenantId,
       b.tenantId,
     ]);
+    await c.query(
+      `INSERT INTO auth_users (id, email, email_verified, name)
+       VALUES ($1, 'owner-a@example.com', true, 'Owner A'),
+              ($2, 'owner-b@example.com', true, 'Owner B')`,
+      [user.userId, otherUserId],
+    );
     await c.query('INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2), ($3, $4)', [
       a.tenantId,
       user.userId,
       b.tenantId,
-      randomUUID(),
+      otherUserId,
     ]);
   });
   for (const s of [a, b]) {
@@ -165,6 +172,23 @@ describe('roles', () => {
     await expect(
       withClient(cluster.url('flicker_auth', 'data'), (c) => c.query('SELECT 1')),
     ).rejects.toMatchObject({ code: '42501' });
+
+    for (const role of ['flicker_app', 'flicker_jobs'] as const) {
+      await withClient(cluster.url(role, 'control'), async (c) => {
+        for (const table of [
+          'auth_users',
+          'auth_sessions',
+          'auth_accounts',
+          'auth_verifications',
+          'auth_two_factors',
+        ]) {
+          await expect(
+            c.query(`SELECT 1 FROM ${table}`),
+            `${role}: ${table}`,
+          ).rejects.toMatchObject({ code: '42501' });
+        }
+      });
+    }
   });
 
   test('jobs list restaurant ids, then enter one at a time and cannot change outlets', async () => {

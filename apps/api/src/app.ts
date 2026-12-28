@@ -6,12 +6,14 @@ import {
   type RateLimitOptions,
   type StationOptions,
 } from '@flicker/station';
+import { AUTH_SKIP_RECORD_ID_ROUTES, type AuthService } from '@flicker/station/auth';
 
 export interface AppOptions extends StationOptions {
   readonly databases: {
     readonly control: Database;
     readonly data: Database;
   };
+  readonly auth?: AuthService;
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
 }
@@ -25,7 +27,11 @@ export function createApp(options: AppOptions) {
       (c.req.method.toUpperCase() === 'GET' && c.req.path === '/api/health') ||
       (userSkip !== undefined && userSkip(c)),
   };
-  const app = createStationApp({ ...options, rateLimit: globalRateLimit });
+  const skipRecordIdRoutes =
+    options.auth !== undefined
+      ? [...(options.skipRecordIdRoutes ?? []), ...AUTH_SKIP_RECORD_ID_ROUTES]
+      : (options.skipRecordIdRoutes ?? []);
+  const app = createStationApp({ ...options, skipRecordIdRoutes, rateLimit: globalRateLimit });
 
   const healthRateLimit: RateLimitOptions = {
     keyPrefix: 'health',
@@ -45,6 +51,9 @@ export function createApp(options: AppOptions) {
   });
 
   // Register feature routes here (one line per task).
+  if (options.auth !== undefined) {
+    options.auth.mount(app);
+  }
 
   return app;
 }

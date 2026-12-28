@@ -1,5 +1,6 @@
 import { openDatabase } from '@flicker/db';
 import { createLogger, parseAllowedOriginsEnv } from '@flicker/station';
+import { createAuthService, createBrevoEmailAdapter } from '@flicker/station/auth';
 import { serve } from '@hono/node-server';
 import { createApp } from './app';
 
@@ -26,6 +27,13 @@ function main() {
   const allowLoopbackHttp = process.env['NODE_ENV'] !== 'production';
   const controlUrl = requiredEnv('FLICKER_CONTROL_URL');
   const dataUrl = requiredEnv('FLICKER_DATA_URL');
+  const authUrl = requiredEnv('FLICKER_AUTH_URL');
+  const authBaseUrl = requiredEnv('FLICKER_AUTH_BASE_URL');
+  const authSigningValue = requiredEnv('FLICKER_AUTH_SECRET');
+  const brevoKey = requiredEnv('BREVO_API_KEY');
+  const brevoSenderEmail = requiredEnv('BREVO_SENDER_EMAIL');
+  const brevoSenderName = process.env['BREVO_SENDER_NAME']?.trim() || 'Flicker';
+
   const allowedOrigins = parseAllowedOriginsEnv(requiredEnv('FLICKER_ALLOWED_ORIGINS'), {
     allowLoopbackHttp,
   });
@@ -36,8 +44,23 @@ function main() {
 
   const control = openDatabase(controlUrl);
   const data = openDatabase(dataUrl);
+  const emailAdapter = createBrevoEmailAdapter({
+    apiKey: brevoKey,
+    senderEmail: brevoSenderEmail,
+    senderName: brevoSenderName,
+  });
+  const auth = createAuthService({
+    authDatabaseUrl: authUrl,
+    secret: authSigningValue,
+    baseUrl: authBaseUrl,
+    trustedOrigins: allowedOrigins,
+    allowLoopbackHttp,
+    emailAdapter,
+    logger,
+  });
   const app = createApp({
     databases: { control, data },
+    auth,
     allowedOrigins,
     allowLoopbackHttp,
     logger,
@@ -54,7 +77,7 @@ function main() {
 
   let closing = false;
   const closeDatabases = async () => {
-    const results = await Promise.allSettled([control.close(), data.close()]);
+    const results = await Promise.allSettled([auth.close(), control.close(), data.close()]);
     return results.every((r) => r.status === 'fulfilled');
   };
 

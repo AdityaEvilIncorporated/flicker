@@ -17,7 +17,15 @@ const tenants: [string, string] = [randomUUID(), randomUUID()];
 const outlet = (tenantId: string) => ({ tenant_id: tenantId, id: randomUUID(), name: 'Main' });
 
 const CONTROL_EXCEPTIONS = {
-  shared: ['app.schema_migrations', 'public.tenants'],
+  shared: [
+    'app.schema_migrations',
+    'public.tenants',
+    'public.auth_users',
+    'public.auth_sessions',
+    'public.auth_accounts',
+    'public.auth_verifications',
+    'public.auth_two_factors',
+  ],
   policies: [
     'public.tenants.app_own_tenant',
     'public.tenants.auth_member_tenants',

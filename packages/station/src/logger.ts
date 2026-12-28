@@ -8,7 +8,20 @@ export type SafeLogEvent =
   | 'health.db_failed'
   | 'server.started'
   | 'server.stopped'
-  | 'server.error';
+  | 'server.error'
+  | 'auth.otp_send_requested'
+  | 'auth.otp_send_failed'
+  | 'auth.otp_verify_succeeded'
+  | 'auth.otp_verify_failed'
+  | 'auth.totp_setup'
+  | 'auth.totp_confirm_succeeded'
+  | 'auth.totp_confirm_failed'
+  | 'auth.totp_verify_succeeded'
+  | 'auth.totp_verify_failed'
+  | 'auth.totp_locked'
+  | 'auth.totp_replay_blocked'
+  | 'auth.tenant_selected'
+  | 'auth.sign_out';
 
 export type SafeHttpMethod =
   'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' | 'OTHER';
