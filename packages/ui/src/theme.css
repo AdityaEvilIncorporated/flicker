@@ -1,0 +1,244 @@
+/* Tokens from the design system. Status names hold the fill; `on-` names hold the text on it. */
+@import '@fontsource-variable/instrument-sans';
+
+/* Lets Tailwind see the classes used inside this package (L-003). */
+@source './';
+
+:root {
+  color-scheme: light;
+  --ui-primary: #0f766e;
+  --ui-on-primary: #ffffff;
+  --ui-primary-container: #ccfbf1;
+  --ui-on-primary-container: #115e59;
+  --ui-secondary: #b45309;
+  --ui-on-secondary: #ffffff;
+  --ui-secondary-container: #fef3c7;
+  --ui-on-secondary-container: #78350f;
+  --ui-error: #dc2626;
+  --ui-on-error: #ffffff;
+  --ui-error-container: #fee2e2;
+  --ui-on-error-container: #7f1d1d;
+  --ui-surface: #fafafa;
+  --ui-on-surface: #11181c;
+  --ui-on-surface-variant: #4b5563;
+  --ui-surface-bright: #ffffff;
+  --ui-surface-low: #f4f6f6;
+  --ui-surface-mid: #eef2f1;
+  --ui-surface-high: #e5eae9;
+  --ui-outline: #6b7280;
+  --ui-outline-variant: #d1d5db;
+  --ui-inverse-surface: #181f22;
+  --ui-inverse-on-surface: #f9fafb;
+  --ui-free: #ffffff;
+  --ui-on-free: #11181c;
+  --ui-seated: #dbeafe;
+  --ui-on-seated: #1e3a8a;
+  --ui-new-order: #fef08a;
+  --ui-on-new-order: #713f12;
+  --ui-ready: #dcfce7;
+  --ui-on-ready: #14532d;
+  --ui-bill-due: #ede9fe;
+  --ui-on-bill-due: #4c1d95;
+  --ui-paid: #f4f4f5;
+  --ui-on-paid: #18181b;
+  --ui-overdue: #fee2e2;
+  --ui-on-overdue: #7f1d1d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --ui-primary: #2dd4bf;
+    --ui-on-primary: #042f2e;
+    --ui-primary-container: #115e59;
+    --ui-on-primary-container: #ccfbf1;
+    --ui-secondary: #fbbf24;
+    --ui-on-secondary: #451a03;
+    --ui-secondary-container: #92400e;
+    --ui-on-secondary-container: #fef3c7;
+    --ui-error: #f87171;
+    --ui-on-error: #450a0a;
+    --ui-error-container: #991b1b;
+    --ui-on-error-container: #fee2e2;
+    --ui-surface: #0f1416;
+    --ui-on-surface: #f3f4f6;
+    --ui-on-surface-variant: #9ca3af;
+    --ui-surface-bright: #161c1e;
+    --ui-surface-low: #161c1e;
+    --ui-surface-mid: #1c2326;
+    --ui-surface-high: #252e32;
+    --ui-outline: #6b7280;
+    --ui-outline-variant: #374151;
+    --ui-inverse-surface: #f3f4f6;
+    --ui-inverse-on-surface: #11181c;
+    --ui-free: #ffffff;
+    --ui-on-free: #11181c;
+    --ui-seated: #1d4ed8;
+    --ui-on-seated: #dbeafe;
+    --ui-new-order: #854d0e;
+    --ui-on-new-order: #fef08a;
+    --ui-ready: #14532d;
+    --ui-on-ready: #dcfce7;
+    --ui-bill-due: #6d28d9;
+    --ui-on-bill-due: #ede9fe;
+    --ui-paid: #3f3f46;
+    --ui-on-paid: #f4f4f5;
+    --ui-overdue: #b91c1c;
+    --ui-on-overdue: #fee2e2;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ui-primary: #2dd4bf;
+  --ui-on-primary: #042f2e;
+  --ui-primary-container: #115e59;
+  --ui-on-primary-container: #ccfbf1;
+  --ui-secondary: #fbbf24;
+  --ui-on-secondary: #451a03;
+  --ui-secondary-container: #92400e;
+  --ui-on-secondary-container: #fef3c7;
+  --ui-error: #f87171;
+  --ui-on-error: #450a0a;
+  --ui-error-container: #991b1b;
+  --ui-on-error-container: #fee2e2;
+  --ui-surface: #0f1416;
+  --ui-on-surface: #f3f4f6;
+  --ui-on-surface-variant: #9ca3af;
+  --ui-surface-bright: #161c1e;
+  --ui-surface-low: #161c1e;
+  --ui-surface-mid: #1c2326;
+  --ui-surface-high: #252e32;
+  --ui-outline: #6b7280;
+  --ui-outline-variant: #374151;
+  --ui-inverse-surface: #f3f4f6;
+  --ui-inverse-on-surface: #11181c;
+  --ui-free: #ffffff;
+  --ui-on-free: #11181c;
+  --ui-seated: #1d4ed8;
+  --ui-on-seated: #dbeafe;
+  --ui-new-order: #854d0e;
+  --ui-on-new-order: #fef08a;
+  --ui-ready: #14532d;
+  --ui-on-ready: #dcfce7;
+  --ui-bill-due: #6d28d9;
+  --ui-on-bill-due: #ede9fe;
+  --ui-paid: #3f3f46;
+  --ui-on-paid: #f4f4f5;
+  --ui-overdue: #b91c1c;
+  --ui-on-overdue: #fee2e2;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-black: #000;
+  --color-white: #fff;
+  --color-primary: var(--ui-primary);
+  --color-on-primary: var(--ui-on-primary);
+  --color-primary-container: var(--ui-primary-container);
+  --color-on-primary-container: var(--ui-on-primary-container);
+  --color-secondary: var(--ui-secondary);
+  --color-on-secondary: var(--ui-on-secondary);
+  --color-secondary-container: var(--ui-secondary-container);
+  --color-on-secondary-container: var(--ui-on-secondary-container);
+  --color-error: var(--ui-error);
+  --color-on-error: var(--ui-on-error);
+  --color-error-container: var(--ui-error-container);
+  --color-on-error-container: var(--ui-on-error-container);
+  --color-surface: var(--ui-surface);
+  --color-on-surface: var(--ui-on-surface);
+  --color-on-surface-variant: var(--ui-on-surface-variant);
+  --color-surface-bright: var(--ui-surface-bright);
+  --color-surface-low: var(--ui-surface-low);
+  --color-surface-mid: var(--ui-surface-mid);
+  --color-surface-high: var(--ui-surface-high);
+  --color-outline: var(--ui-outline);
+  --color-outline-variant: var(--ui-outline-variant);
+  --color-inverse-surface: var(--ui-inverse-surface);
+  --color-inverse-on-surface: var(--ui-inverse-on-surface);
+  --color-free: var(--ui-free);
+  --color-on-free: var(--ui-on-free);
+  --color-seated: var(--ui-seated);
+  --color-on-seated: var(--ui-on-seated);
+  --color-new-order: var(--ui-new-order);
+  --color-on-new-order: var(--ui-on-new-order);
+  --color-ready: var(--ui-ready);
+  --color-on-ready: var(--ui-on-ready);
+  --color-bill-due: var(--ui-bill-due);
+  --color-on-bill-due: var(--ui-on-bill-due);
+  --color-paid: var(--ui-paid);
+  --color-on-paid: var(--ui-on-paid);
+  --color-overdue: var(--ui-overdue);
+  --color-on-overdue: var(--ui-on-overdue);
+
+  --font-sans: 'Instrument Sans Variable', system-ui, sans-serif;
+
+  --text-display: 1.75rem;
+  --text-display--line-height: 2.125rem;
+  --text-display--font-weight: 700;
+  --text-headline: 1.5rem;
+  --text-headline--line-height: 1.875rem;
+  --text-headline--font-weight: 700;
+  --text-heading: 1.25rem;
+  --text-heading--line-height: 1.625rem;
+  --text-heading--font-weight: 600;
+  --text-title: 1.125rem;
+  --text-title--line-height: 1.5rem;
+  --text-title--font-weight: 600;
+  --text-body-lg: 1rem;
+  --text-body-lg--line-height: 1.5rem;
+  --text-body-lg--font-weight: 400;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.25rem;
+  --text-body--font-weight: 400;
+  --text-label-lg: 0.9375rem;
+  --text-label-lg--line-height: 1.25rem;
+  --text-label-lg--font-weight: 600;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.125rem;
+  --text-label--font-weight: 600;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-caption--font-weight: 500;
+
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  --spacing-touch: 48px;
+}
+
+@layer base {
+  body {
+    background: var(--ui-surface);
+    color: var(--ui-on-surface);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-variant-numeric: tabular-nums;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ui-primary);
+    outline-offset: 2px;
+  }
+
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.45);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0ms !important;
+  }
+}
