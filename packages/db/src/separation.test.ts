@@ -50,7 +50,9 @@ describe('the real databases', () => {
   const tableNames = (name: 'control' | 'data') =>
     withClient(db.url('postgres', name), async (c) => {
       const { rows } = await c.query<{ tablename: string }>(
-        `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1`,
+        `SELECT tablename FROM pg_tables
+          WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
+            AND schemaname || '.' || tablename <> 'app.schema_migrations' ORDER BY 1`,
       );
       return rows.map((r) => r.tablename);
     });
@@ -167,6 +169,11 @@ describe('the checks notice mistakes', () => {
       `CREATE FUNCTION f(x text) RETURNS text LANGUAGE sql RETURN set_config('app.tenant_id', x, true)`,
       ['f(text): may change the restaurant'],
     ],
+    [
+      'a function that switches restaurant for the whole session',
+      `CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS 'BEGIN SET SESSION app.tenant_id = ''x''; END'`,
+      ['f(): may change the restaurant'],
+    ],
   ])('%s', async (_, sql, expected) => {
     expect((await withTable(sql, problems)).sort()).toEqual([...expected].sort());
   });
@@ -181,6 +188,17 @@ describe('the checks notice mistakes', () => {
       'public.t: listed as shared but has tenant_id',
       'public.t: row rules are not forced',
     ]);
+  });
+
+  test('a role that can act as ours is noticed', async () => {
+    const admin = (statement: string) =>
+      withClient(db.url('postgres', 'data'), (c) => c.query(statement));
+    await admin('CREATE ROLE report LOGIN BYPASSRLS; GRANT flicker_app TO report');
+    try {
+      expect(await problems()).toEqual(['report: can act as flicker_app']);
+    } finally {
+      await admin('DROP ROLE report');
+    }
   });
 
   test('a changed app.tenant_id() is noticed', async () => {

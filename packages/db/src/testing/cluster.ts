@@ -39,7 +39,9 @@ export async function startCluster(): Promise<TestCluster> {
   }
   // Stops Postgres and removes its files when the input pipe closes, which also happens if the
   // test run is killed. Detached, so that Ctrl-C reaches it only through the pipe.
-  const script = '"$1" -D "$2/data" -k "$2" -h "" -F & cat; kill -INT $!; wait; rm -rf "$2"';
+  // TERM first: the shell starts Postgres deaf to INT until it sets up its own handling.
+  const script =
+    '"$1" -D "$2/data" -k "$2" -h "" -F & cat; kill -TERM $!; kill -INT $!; wait; rm -rf "$2"';
   const server = spawn('sh', ['-c', script, 'sh', bin.postgres, dir], {
     ...user,
     cwd: '/',

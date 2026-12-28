@@ -106,7 +106,7 @@ export async function separationProblems(
        SELECT p.oid::regprocedure || ': may change the restaurant'
          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND p.prokind IN ('f', 'p')
-          AND pg_get_functiondef(p.oid) ~* 'set_config|set\\s+(local\\s+)?app\\.'`,
+          AND pg_get_functiondef(p.oid) ~* 'set_config|set\\s+((local|session)\\s+)?"?app\\.'`,
       [TENANT_FUNCTION],
     )),
     ...(await list(
@@ -118,7 +118,11 @@ export async function separationProblems(
       `SELECT rolname || ': has too many rights' AS problem FROM pg_roles r
         WHERE rolname LIKE 'flicker\\_%'
           AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication
-               OR EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid))`,
+               OR EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid))
+       UNION ALL
+       SELECT m.member::regrole || ': can act as ' || m.roleid::regrole
+         FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
+        WHERE r.rolname LIKE 'flicker\\_%' AND (m.inherit_option OR m.set_option)`,
     )),
   ];
 }

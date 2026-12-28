@@ -37,14 +37,13 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
     max: options.max ?? 5,
     connectionTimeoutMillis: 5_000,
   });
-  // An idle connection that drops is replaced on next use. Without a listener it stops the server.
+  // Postgres may close a connection at any moment. Unheard, that error stops the whole server, so
+  // every connection has a listener for life: the pool takes its own away while one is in use.
   pool.on('error', () => undefined);
+  pool.on('connect', (client) => void client.on('error', () => undefined));
 
   async function run<T>(tenantId: string, userId: string, work: (tx: Tx) => Promise<T>) {
     const client = await pool.connect();
-    // Postgres may close a connection between two queries. Unheard, that error stops the server.
-    const ignore = () => undefined;
-    client.on('error', ignore);
     let open = true;
     let clean = false;
     const guarded = {
@@ -72,7 +71,6 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
     } finally {
       open = false;
       // After an error, close the connection rather than guess what state it is in.
-      client.off('error', ignore);
       client.release(!clean);
     }
   }
