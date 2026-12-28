@@ -7,8 +7,10 @@
     "devices",
     "events",
     "export",
+    "live",
     "offline/server",
     "offline/wire.ts",
+    "settings",
     "staff"
   ]
 }

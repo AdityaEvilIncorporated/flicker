@@ -9,9 +9,12 @@
     "./events": "./events/index.ts",
     "./devices": "./devices/index.ts",
     "./export": "./export/index.ts",
-    "./staff": "./staff/index.ts",
+    "./live": "./live/index.ts",
+    "./live/client": "./live/client.ts",
     "./offline": "./offline/client/index.ts",
-    "./offline/server": "./offline/server/index.ts"
+    "./offline/server": "./offline/server/index.ts",
+    "./settings": "./settings/index.ts",
+    "./staff": "./staff/index.ts"
   },
   "scripts": {
     "typecheck": "tsc && tsc -p tsconfig.browser.json"

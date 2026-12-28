@@ -1,0 +1,38 @@
+[Unit]
+Description=Flicker encrypted backup
+After=postgresql@16-main.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/flicker/current/infra/backup/src/cli.mjs
+ConditionPathExists=/etc/flicker/backup.env
+# After three tries, wait for the next turn.
+StartLimitIntervalSec=90min
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=flicker-backup
+Group=flicker-backup
+# FLICKER_BACKUP_BUCKET and FLICKER_BACKUP_PUBLIC_KEY.
+EnvironmentFile=/etc/flicker/backup.env
+Environment=FLICKER_BACKUP_CONTROL_URL=postgresql://flicker_backup@%%2Frun%%2Fpostgresql/flicker_control
+Environment=FLICKER_BACKUP_DATA_URL=postgresql://flicker_backup@%%2Frun%%2Fpostgresql/flicker_data
+Environment=FLICKER_BACKUP_DIR=/var/lib/flicker-backup
+WorkingDirectory=/opt/flicker/current
+ExecStart=/opt/flicker/node/bin/node infra/backup/src/cli.mjs run
+ExecStart=/opt/flicker/node/bin/node infra/server/copy-backup.mjs
+Restart=on-failure
+RestartSec=20min
+TimeoutStartSec=30min
+StateDirectory=flicker-backup
+StateDirectoryMode=0700
+UMask=0077
+# The API matters more than the backup on a small server.
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=300M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=

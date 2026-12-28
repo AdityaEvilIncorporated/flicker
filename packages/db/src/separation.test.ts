@@ -280,6 +280,10 @@ describe('the real databases', () => {
       }),
       change: { action: 'staff.added' },
     },
+    dock_settings: {
+      row: (tenantId) => ({ tenant_id: tenantId, id: randomUUID(), dock_id: `d${randomUUID()}` }),
+      change: { chosen: { openLate: true } },
+    },
   };
   const tableNames = (name: 'control' | 'data') =>
     withClient(db.url('postgres', name), async (c) => {
