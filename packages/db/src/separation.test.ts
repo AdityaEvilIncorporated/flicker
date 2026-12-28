@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core';
-import { describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 import * as control from './control';
 import * as data from './data';
 import {
@@ -35,6 +35,28 @@ const CONTROL_EXCEPTIONS = {
   ],
 };
 const DATA_EXCEPTIONS = { shared: ['app.schema_migrations'] };
+
+const eventId = randomUUID();
+const event = (tenantId: string) => ({
+  tenant_id: tenantId,
+  id: randomUUID(),
+  type: 'orders.order.created',
+  record_id: randomUUID(),
+  change_id: randomUUID(),
+});
+let deliveries = 0;
+
+beforeAll(() =>
+  withClient(db.url('postgres', 'data'), async (c) => {
+    for (const t of tenants) {
+      await c.query(
+        `INSERT INTO events (tenant_id, id, type, record_id, change_id)
+         VALUES ($1, $2, 'orders.order.created', $2, $2)`,
+        [t, eventId],
+      );
+    }
+  }),
+);
 
 describe('the real databases', () => {
   test('every table is separated', async () => {
@@ -148,6 +170,16 @@ describe('the real databases', () => {
   /** One entry per table with restaurant data. A new table without one fails below. */
   const cases: Record<string, Pick<IsolationCase, 'row' | 'change'>> = {
     outlets: { row: outlet, change: { name: 'New' } },
+    events: { row: event, change: { sorted_at: new Date() } },
+    event_deliveries: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        event_id: eventId,
+        dock_id: `kitchen-${deliveries++}`,
+      }),
+      change: { failures: 1 },
+    },
   };
   const tableNames = (name: 'control' | 'data') =>
     withClient(db.url('postgres', name), async (c) => {

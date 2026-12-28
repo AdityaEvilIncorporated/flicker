@@ -1,0 +1,42 @@
+import { data, type TenantSession, type Tx } from '@flicker/db';
+import { recordId } from '@flicker/schemas';
+import type { EventManifest } from './consumer';
+
+export interface NewEvent<Type extends string = string> {
+  readonly type: Type;
+  /** The record it is about. The receiver gets ids only, never what the record says. */
+  readonly recordId: string;
+  /**
+   * What caused it: the request's record id (`c.get('recordId')`), or `event.id` inside a handler.
+   * The same change sent again, for example by a device that was offline, adds no second event.
+   */
+  readonly changeId: string;
+}
+
+/**
+ * Saves an event in the transaction that makes the change, so both are kept or neither is.
+ * Change the record first: its row lock then keeps the events of one record in order.
+ */
+export async function sendEvent<const M extends EventManifest>(
+  tx: Tx,
+  session: TenantSession,
+  manifest: M,
+  event: NewEvent<M['events']['sends'][number]>,
+): Promise<{ readonly repeat: boolean }> {
+  if (!manifest.events.sends.includes(event.type)) {
+    throw new Error(`${manifest.id} does not declare that it sends this event`);
+  }
+  const saved = await tx
+    .insert(data.events)
+    .values({
+      tenantId: session.tenantId,
+      type: event.type,
+      recordId: recordId.parse(event.recordId),
+      changeId: recordId.parse(event.changeId),
+    })
+    .onConflictDoNothing({
+      target: [data.events.tenantId, data.events.type, data.events.recordId, data.events.changeId],
+    })
+    .returning({ id: data.events.id });
+  return { repeat: saved.length === 0 };
+}

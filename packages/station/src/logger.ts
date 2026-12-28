@@ -21,7 +21,9 @@ export type SafeLogEvent =
   | 'auth.totp_locked'
   | 'auth.totp_replay_blocked'
   | 'auth.tenant_selected'
-  | 'auth.sign_out';
+  | 'auth.sign_out'
+  | 'events.delivery_failed'
+  | 'events.dispatch_failed';
 
 export type SafeHttpMethod =
   'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' | 'OTHER';
@@ -38,6 +40,9 @@ export interface SafeLogFields {
   readonly check?: 'control' | 'data';
   readonly port?: number;
   readonly replay?: boolean;
+  readonly dockId?: string;
+  readonly eventType?: string;
+  readonly failures?: number;
 }
 
 export interface SafeLogger {
@@ -54,6 +59,8 @@ export interface SafeLoggerOptions {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PG_CODE_RE = /^[0-9A-Z]{5}$/;
 const ISSUE_CODE_RE = /^[a-z_]{1,40}$/;
+const DOCK_ID_RE = /^[a-z][a-z0-9-]{0,62}$/;
+const EVENT_TYPE_RE = /^[a-z][a-z0-9._-]{0,79}$/;
 const ROUTE_SEGMENT_RE = /^(\/[a-zA-Z0-9._:-]*)+$/;
 const METHODS = new Set<SafeHttpMethod>([
   'GET',
@@ -127,6 +134,19 @@ function sanitizeFields(fields: SafeLogFields | undefined): Record<string, unkno
   }
   if (typeof fields.replay === 'boolean') {
     out['replay'] = fields.replay;
+  }
+  if (fields.dockId !== undefined && DOCK_ID_RE.test(fields.dockId)) {
+    out['dockId'] = fields.dockId;
+  }
+  if (fields.eventType !== undefined && EVENT_TYPE_RE.test(fields.eventType)) {
+    out['eventType'] = fields.eventType;
+  }
+  if (
+    fields.failures !== undefined &&
+    Number.isSafeInteger(fields.failures) &&
+    fields.failures >= 0
+  ) {
+    out['failures'] = fields.failures;
   }
   return out;
 }
