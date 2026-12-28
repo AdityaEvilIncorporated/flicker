@@ -1,14 +1,5 @@
 import type { ItemState } from '@flicker/schemas';
-import {
-  boolean,
-  date,
-  integer,
-  jsonb,
-  pgTable,
-  text,
-  timestamp,
-  uuid,
-} from 'drizzle-orm/pg-core';
+import { boolean, date, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 // Names and types only. Keys, checks and row rules live in db/migrations.
 
