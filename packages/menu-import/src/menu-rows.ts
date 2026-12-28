@@ -213,7 +213,8 @@ export function rowsFromTable(table: TableRow[], mapping: Mapping): DraftRow[] {
       row[f] = at === null ? '' : (cells[at] ?? '').trim();
     }
     // Blanks count: in `1,250,` the split price pushes an empty cell past the last heading.
-    if (written > width) {
+    // And a header ending in a comma is wider than its headings, so filled cells count too.
+    if (written > width || cells.length > (header?.cells.length ?? 0)) {
       row.note = {
         level: 'error',
         field: 'price',

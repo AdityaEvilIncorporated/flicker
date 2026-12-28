@@ -9,6 +9,8 @@
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@flicker/dock-sdk": "workspace:*",
+    "@flicker/ui": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

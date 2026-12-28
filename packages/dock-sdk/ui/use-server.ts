@@ -1,0 +1,48 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { callServer, ServerError } from './server';
+
+export interface Loaded<T> {
+  /** The last good answer, kept while asking again. */
+  readonly data: T | undefined;
+  readonly error: ServerError | undefined;
+  /** Asks again. Pass `background` when no person asked for it. */
+  readonly reload: (options?: { background?: boolean }) => void;
+}
+
+/**
+ * Loads what a screen shows. The app remounts its screens when someone else signs in, so nothing
+ * loaded before a sign-in stays on the screen after it (L-108).
+ */
+export function useServer<T>(path: string): Loaded<T> {
+  const [result, setResult] = useState<{ path: string; data?: T; error?: ServerError }>({ path });
+  const current = useRef<AbortController>(undefined);
+
+  const reload = useCallback(
+    ({ background = false }: { background?: boolean } = {}) => {
+      current.current?.abort();
+      const abort = new AbortController();
+      current.current = abort;
+      callServer<T>(path, { background, signal: abort.signal }).then(
+        (data) => {
+          if (!abort.signal.aborted) setResult({ path, data });
+        },
+        (error: unknown) => {
+          if (abort.signal.aborted) return;
+          const failure =
+            error instanceof ServerError ? error : new ServerError('FAILED', 0, 'Failed');
+          setResult((last) => ({ ...(last.path === path ? last : { path }), error: failure }));
+        },
+      );
+    },
+    [path],
+  );
+
+  useEffect(() => {
+    reload();
+    return () => current.current?.abort();
+  }, [reload]);
+
+  // An answer for another address is not this screen's answer.
+  const ours = result.path === path ? result : undefined;
+  return { data: ours?.data, error: ours?.error, reload };
+}
