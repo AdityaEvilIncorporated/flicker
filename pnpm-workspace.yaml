@@ -3,6 +3,7 @@ packages:
   - packages/*
   - docks/*
   - tools/*
+  - infra/*
 
 # Only these packages may run install scripts (L-015).
 onlyBuiltDependencies:

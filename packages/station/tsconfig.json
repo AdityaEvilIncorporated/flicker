@@ -1,4 +1,4 @@
 {
   "extends": "@flicker/config/tsconfig.node.json",
-  "include": ["src", "auth", "devices", "events", "staff"]
+  "include": ["src", "activity", "auth", "devices", "events", "export", "staff"]
 }

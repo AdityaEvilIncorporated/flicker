@@ -478,6 +478,50 @@ describe('api base integration', () => {
       expect((await call('POST', '/api/docks/sample/disable')).status).toBe(200);
       expect((await call('POST', '/api/docks/sample/enable')).status).toBe(200);
 
+      // Both switches are in the log, and the refused tries by the waiter are not.
+      const log = (await call('GET', '/api/activity')).body['entries'] as Record<string, unknown>[];
+      const switches = log.filter((e) => String(e['action']).startsWith('dock.'));
+      expect(switches.map((e) => [e['action'], e['details']])).toEqual([
+        ['dock.switched', { dock: 'sample', on: true }],
+        ['dock.switch_asked', { dock: 'sample', on: true }],
+        ['dock.switched', { dock: 'sample', on: false }],
+        ['dock.switch_asked', { dock: 'sample', on: false }],
+      ]);
+      const zip = await app.request('/api/export', {
+        method: 'POST',
+        headers: {
+          origin: ALLOWED_ORIGIN,
+          cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '),
+          'x-record-id': crypto.randomUUID(),
+        },
+      });
+      expect([zip.status, zip.headers.get('content-type')]).toEqual([200, 'application/zip']);
+      expect(new TextDecoder().decode((await zip.arrayBuffer()).slice(0, 2))).toBe('PK');
+
+      // A new address that changes something must be logged, or be added here with a reason.
+      const changing = app.routes
+        .filter((r) => !['GET', 'ALL'].includes(r.method))
+        .map((r) => `${r.method} ${r.path}`)
+        // Email sign-in belongs to a person and not to one restaurant.
+        .filter((r) => !r.includes(' /api/auth/'));
+      expect([...new Set(changing)].sort()).toEqual([
+        'PATCH /api/devices/:id',
+        'PATCH /api/staff/:id',
+        'POST /api/approvals',
+        'POST /api/devices',
+        'POST /api/devices/:id/remove',
+        'POST /api/docks/:dockId/disable',
+        'POST /api/docks/:dockId/enable',
+        'POST /api/export',
+        'POST /api/staff',
+        // Sign-ins are kept in staff_sessions.
+        'POST /api/staff-session',
+        'POST /api/staff-session/lock',
+        'POST /api/staff-session/pin',
+        'POST /api/staff-session/touch',
+        'POST /api/staff/owner-pin',
+      ]);
+
       // An owner who forgot their PIN signs in by email on the till and sets a new one.
       const setOwnerPin = async (pin: string) =>
         (await call('POST', '/api/staff/owner-pin', { staffId: owner.id, pin })).status;
