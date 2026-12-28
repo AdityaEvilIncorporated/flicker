@@ -3,14 +3,16 @@
 Updated 28 December 2026 by Claude (cloud lead).
 
 **Now:** the project skeleton and checks, money/tax/receipt code, shared look, databases, API base, sign-in, and the dock kit with switches and a sample dock are merged (T-001 to T-006, T-008, T-009). `pnpm check` passes on `dev`. No product screens yet, no dock is mounted in the server, and nothing is deployed.
-**Open:** PR #9 (`T-007` staff, PINs, roles, devices) is being reviewed.
+**Open:** PR #9 (`T-007` staff, PINs, roles, devices) and PR #10 (`T-010` messages between docks) are being reviewed.
 **Broken:** nothing known. The databases are not tested through PgBouncer or on a Mac.
 
 ## What to do first
 
-1. Build T-010 (messages between docks).
-2. Review and merge PR #9 (T-007). It needs `dev` merged in first, to connect the dock kit to staff sessions.
-3. Then run T-011, T-013 and T-014 side by side, with T-018 and T-019 when a thread is free.
+1. Review and merge PR #9 (T-007), then PR #10 (T-010, messages between docks).
+2. Then run T-011, T-013 and T-014 side by side. T-020 (public site pages) can start now.
+3. Do T-018 and T-019 when a thread is free. The first features start after T-018 (D-009).
+
+The server needs a new setting once T-010 is merged: `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
 
 ## The address (O-3)
 
