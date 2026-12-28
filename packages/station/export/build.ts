@@ -31,13 +31,20 @@ export const CONTROL_TABLES: Readonly<Record<string, Source>> = {
   tenant_docks: { owner: 'tenant_id', orderBy: ['dock_id'] },
 };
 export const CONTROL_LEFT_OUT: Readonly<Record<string, string>> = {
+  admin_assignments: 'Who in our own team looks after which restaurant.',
+  admin_log: "Our own team's work. What touches a restaurant is also in its activity log.",
+  admin_members: 'Our own team.',
   auth_accounts: 'Sign-in belongs to a person, who may have more than one restaurant.',
   auth_sessions: 'The same.',
   auth_two_factors: 'The same, and it holds keys.',
   auth_users: 'The same. The app has no right to read it.',
   auth_verifications: 'Sign-in codes.',
   dock_controls: 'Emergency switches for all of Flicker. They say nothing about a restaurant.',
+  price_list: 'Our prices for new restaurants.',
+  signup_requests:
+    'Asked and answered before the restaurant opened. The app has no right to read it.',
   tenant_members: 'Which people may sign in by email. The app has no right to read it.',
+  tenant_prices: 'Owners are told the total and never the price of one feature.',
 };
 
 /** Keys and codes are never written to a file, the owner's included. */

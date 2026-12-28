@@ -39,6 +39,10 @@ const ACTIONS: Record<string, string> = {
   'restaurant.suspend_advised': 'Recommended to suspend it',
   'restaurant.advice_closed': 'Decided not to suspend it',
   'restaurant.viewed': 'Viewed private data',
+  // As the restaurant's own activity log names them.
+  'platform.approved': 'Approved the restaurant',
+  'platform.plan_changed': 'Changed features or prices',
+  'platform.data_viewed': 'Viewed private data',
 };
 /** A code such as `staff.changed` in words, also for the ones docks add later. */
 export function actionWords(action: string): string {

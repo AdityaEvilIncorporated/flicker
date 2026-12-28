@@ -1,8 +1,8 @@
 import { FEATURES } from '@flicker/schemas';
-import { Button, Chip, Dialog, Field, Select, Table, useToast } from '@flicker/ui';
+import { Button, Chip, Dialog, Field, Select, useToast } from '@flicker/ui';
 import { useState } from 'react';
 import { useChange, useLoad, wordsFor } from '../api';
-import { Ready, ReasonButton } from '../parts';
+import { Panel, Ready, ReasonButton, Row, Rows } from '../parts';
 import type { ListPrice, Me, Release } from '../types';
 import { plainRupees, readPrice, rupees } from '../words';
 
@@ -30,56 +30,41 @@ export function Prices({ me }: { me: Me }) {
           <p className="text-on-surface-variant">
             For new restaurants. A change here never changes a restaurant that has its price.
           </p>
-          <Table
-            caption="Price list"
-            rows={[...FEATURES]}
-            rowKey={(f) => f.dockId}
-            columns={[
-              { head: 'Feature', cell: (f) => <span className="text-label-lg">{f.name}</span> },
-              {
-                head: 'A month',
-                numeric: true,
-                cell: (f) => {
-                  const listed = list.find((l) => l.dockId === f.dockId);
-                  return listed ? rupees(listed.pricePaise) : 'Not set';
-                },
-              },
-              {
-                head: 'Lowest',
-                numeric: true,
-                cell: (f) => {
-                  const listed = list.find((l) => l.dockId === f.dockId);
-                  return listed ? rupees(listed.floorPaise) : '';
-                },
-              },
-              {
-                head: 'Release',
-                cell: (f) => (
-                  <ReleaseChip
-                    release={list.find((l) => l.dockId === f.dockId)?.release ?? 'soon'}
-                    stopped={stopped.includes(f.dockId)}
+          <Panel>
+            <Rows>
+              {FEATURES.map((f) => {
+                const listed = list.find((l) => l.dockId === f.dockId);
+                return (
+                  <Row
+                    key={f.dockId}
+                    title={f.name}
+                    text={
+                      listed
+                        ? `${rupees(listed.pricePaise)} a month, lowest ${rupees(listed.floorPaise)}`
+                        : 'No price yet'
+                    }
+                    end={
+                      <span className="flex items-center gap-1">
+                        <ReleaseChip
+                          release={listed?.release ?? 'soon'}
+                          stopped={stopped.includes(f.dockId)}
+                        />
+                        {boss && (
+                          <Button
+                            look="quiet"
+                            aria-label={`Change ${f.name}`}
+                            onClick={() => setEditing(f.dockId)}
+                          >
+                            Change
+                          </Button>
+                        )}
+                      </span>
+                    }
                   />
-                ),
-              },
-              ...(boss
-                ? [
-                    {
-                      head: 'Change',
-                      hideHead: true,
-                      cell: (f: (typeof FEATURES)[number]) => (
-                        <Button
-                          look="quiet"
-                          aria-label={`Change ${f.name}`}
-                          onClick={() => setEditing(f.dockId)}
-                        >
-                          Change
-                        </Button>
-                      ),
-                    },
-                  ]
-                : []),
-            ]}
-          />
+                );
+              })}
+            </Rows>
+          </Panel>
           {editing !== undefined && (
             <Edit
               key={editing}

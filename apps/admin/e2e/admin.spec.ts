@@ -40,7 +40,11 @@ async function check(page: Page, name: string) {
         )
         .toEqual([]);
       if (SHOTS && colorScheme === 'light') {
-        await page.screenshot({ path: `${SHOTS}/${name}-${width}.png`, fullPage: true });
+        // Messages pile up only because a test is this quick.
+        const close = page.getByRole('button', { name: 'Dismiss' });
+        while ((await close.count()) > 0) await close.first().click();
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({ path: `${SHOTS}/${name}-${width}.png` });
       }
     }
     const sideways = await page.evaluate(
@@ -66,7 +70,7 @@ async function check(page: Page, name: string) {
 
 /** Signs in for the first time: email code, then a new authenticator. */
 async function signIn(browser: Browser, email: string, shots = false): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
+  const page = await (await browser.newContext(SHOTS ? { deviceScaleFactor: 2 } : {})).newPage();
   pages.push(page);
   page.on('pageerror', (error) => crashes.push(String(error)));
   await page.goto('/');
@@ -232,7 +236,7 @@ test('an admin with rights approves at set prices and no more', async ({ browser
   await clerk.goto('/#/team');
   await expect(clerk.getByRole('heading', { name: 'Not found', level: 1 })).toBeVisible();
   await clerk.goto('/#/prices');
-  await expect(clerk.getByText('₹700')).toBeVisible();
+  await expect(clerk.getByText('₹700 a month, lowest ₹300')).toBeVisible();
   await expect(clerk.getByRole('button', { name: /^Change/ })).toHaveCount(0);
 
   await clerk.goto('/#/requests');
