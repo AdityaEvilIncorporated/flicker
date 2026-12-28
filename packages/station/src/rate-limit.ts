@@ -9,7 +9,9 @@ export interface RateLimitOptions {
   readonly maxKeys?: number;
   readonly keyPrefix?: string;
   readonly now?: () => number;
-  readonly keyGenerator?: (c: Context<StationEnv>) => string;
+  readonly keyGenerator?: (c: Context<StationEnv>) => string | Promise<string>;
+  /** A different limit for some keys. Left out, or for undefined, `limit` applies. */
+  readonly limitFor?: (key: string) => number | undefined;
   readonly skip?: (c: Context<StationEnv>) => boolean;
 }
 
@@ -123,7 +125,7 @@ export function clientAddress(c: Context<StationEnv>): string {
 
 /** Fixed-window in-memory rate limiter with O(1) expiry-ordered bounded key storage. */
 export function createRateLimiter(options: RateLimitOptions = {}): MiddlewareHandler<StationEnv> {
-  const limit = options.limit ?? DEFAULT_LIMIT;
+  const defaultLimit = options.limit ?? DEFAULT_LIMIT;
   const windowMs = options.windowMs ?? DEFAULT_WINDOW_MS;
   const maxKeys = options.maxKeys ?? DEFAULT_MAX_KEYS;
   const keyPrefix = options.keyPrefix ?? 'global';
@@ -132,7 +134,8 @@ export function createRateLimiter(options: RateLimitOptions = {}): MiddlewareHan
   const keyGenerator = options.keyGenerator ?? clientAddress;
   const skip = options.skip;
 
-  if (!Number.isInteger(limit) || limit < 1) throw new Error('rate limit must be positive');
+  if (!Number.isInteger(defaultLimit) || defaultLimit < 1)
+    throw new Error('rate limit must be positive');
   if (!Number.isInteger(windowMs) || windowMs < 1) throw new Error('windowMs must be positive');
   if (!Number.isInteger(maxKeys) || maxKeys < 1) throw new Error('maxKeys must be positive');
 
@@ -163,8 +166,10 @@ export function createRateLimiter(options: RateLimitOptions = {}): MiddlewareHan
       return;
     }
 
+    const caller = await keyGenerator(c);
+    const limit = options.limitFor?.(caller) ?? defaultLimit;
     const timestamp = now();
-    const key = `${keyPrefix}:${keyGenerator(c)}`;
+    const key = `${keyPrefix}:${caller}`;
     let bucket = buckets.get(key);
     if (bucket === undefined || timestamp >= bucket.resetAt) {
       if (bucket !== undefined) {
