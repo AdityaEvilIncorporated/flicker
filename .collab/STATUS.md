@@ -2,17 +2,17 @@
 
 Updated 28 December 2026 by Claude (cloud lead).
 
-**Now:** the project skeleton and checks, money/tax/receipt code, shared look, databases, API base, sign-in, and the dock kit with switches and a sample dock are merged (T-001 to T-006, T-008, T-009). `pnpm check` passes on `dev`. No product screens yet, no dock is mounted in the server, and nothing is deployed.
-**Open:** PR #9 (`T-007` staff, PINs, roles, devices) and PR #10 (`T-010` messages between docks) are being reviewed.
+**Now:** the base up to staff is merged: skeleton and checks, money/tax/receipt code, shared look, databases, API base, sign-in, staff with PINs, roles and devices, the dock kit with switches, and messages between docks (T-001 to T-010). `pnpm check` passes on `dev`. No product screens yet, no dock is mounted in the server, and nothing is deployed.
+**Open:** PR #12 (`T-020` public site pages) is being reviewed.
 **Broken:** nothing known. The databases are not tested through PgBouncer or on a Mac.
 
 ## What to do first
 
-1. Review and merge PR #9 (T-007), then PR #10 (T-010, messages between docks).
-2. Then run T-011, T-013 and T-014 side by side. T-020 (public site pages) can start now.
-3. Do T-018 and T-019 when a thread is free. The first features start after T-018 (D-009).
+1. Review and merge PR #12 (T-020).
+2. T-011, T-014, T-018 and T-021 are being built. Next, as places free up: T-013, T-019, T-030, T-037, and T-012 after T-011.
+3. The features have task files, T-030 to T-059 (D-009). None starts before T-010 and T-018, except T-030 and T-037.
 
-The server needs a new setting once T-010 is merged: `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
+The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
 
 ## The address (O-3)
 

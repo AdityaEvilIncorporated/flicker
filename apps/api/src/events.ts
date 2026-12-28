@@ -1,0 +1,94 @@
+import { control, type Database } from '@flicker/db';
+import { loadTenantDockStates, type DockDefinition, type DockState } from '@flicker/dock-sdk';
+import type { SafeLogger } from '@flicker/station';
+import {
+  createEventDispatcher,
+  type ConsumerState,
+  type EventConsumer,
+  type EventDispatcher,
+  type EventDispatcherOptions,
+} from '@flicker/station/events';
+import { ne } from 'drizzle-orm';
+
+export interface ApiEventsOptions extends Pick<
+  EventDispatcherOptions,
+  'sweepMs' | 'retryDelayMs' | 'handlerTimeoutMs'
+> {
+  readonly databases: {
+    readonly control: Database;
+    readonly data: Database;
+    /** The control database as `flicker_jobs`, the only role that may list restaurants. */
+    readonly jobs: Database;
+  };
+  readonly docks: readonly DockDefinition[];
+  readonly consumers: readonly EventConsumer[];
+  readonly baseCapabilities?: readonly string[];
+  readonly logger: SafeLogger;
+}
+
+const CONSUMER_STATES: Readonly<Record<DockState, ConsumerState>> = {
+  on: 'ready',
+  stopped: 'held',
+  missing_dependency: 'held',
+  off: 'off',
+  unapproved: 'off',
+};
+
+/** Finds mistakes when the server starts, because a lost message shows no error later. */
+function checkDocks(docks: readonly DockDefinition[], consumers: readonly EventConsumer[]): void {
+  const senders = new Map<string, string>();
+  for (const { manifest } of docks) {
+    for (const type of manifest.events.sends) {
+      const other = senders.get(type);
+      if (other !== undefined) throw new Error(`${other} and ${manifest.id} both send ${type}`);
+      senders.set(type, manifest.id);
+    }
+    const handlers = consumers.find((c) => c.dockId === manifest.id)?.handlers;
+    for (const type of manifest.events.consumes) {
+      if (handlers?.has(type) !== true) {
+        throw new Error(`${manifest.id} consumes ${type} but has no handler for it`);
+      }
+    }
+  }
+  for (const { dockId } of consumers) {
+    if (!docks.some((d) => d.manifest.id === dockId)) {
+      throw new Error(`${dockId} has event handlers but is not mounted`);
+    }
+  }
+}
+
+/** Connects the dispatcher to the mounted docks and their switches. */
+export function createApiEvents(options: ApiEventsOptions): EventDispatcher {
+  const { databases, docks, consumers, baseCapabilities, logger } = options;
+  checkDocks(docks, consumers);
+  return createEventDispatcher({
+    dataDb: databases.data,
+    consumers,
+    logger,
+    async listTenants() {
+      const rows = await databases.jobs.withoutTenant((tx) =>
+        tx
+          .select({ id: control.tenants.id })
+          .from(control.tenants)
+          .where(ne(control.tenants.status, 'closed')),
+      );
+      return rows.map((r) => r.id);
+    },
+    async consumerStates(session) {
+      const { states } = await loadTenantDockStates(
+        databases.control,
+        session,
+        docks,
+        baseCapabilities !== undefined ? { baseCapabilities } : {},
+      );
+      return Object.fromEntries(
+        Object.entries(states).map(([id, state]) => [id, CONSUMER_STATES[state]]),
+      );
+    },
+    ...(options.sweepMs !== undefined ? { sweepMs: options.sweepMs } : {}),
+    ...(options.retryDelayMs !== undefined ? { retryDelayMs: options.retryDelayMs } : {}),
+    ...(options.handlerTimeoutMs !== undefined
+      ? { handlerTimeoutMs: options.handlerTimeoutMs }
+      : {}),
+  });
+}
