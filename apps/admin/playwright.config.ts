@@ -11,7 +11,7 @@ export default defineConfig({
   reporter: 'line',
   // One database and one team for all of them.
   workers: 1,
-  use: { baseURL: `http://localhost:${port}` },
+  use: { baseURL: `http://localhost:${port}`, actionTimeout: 10_000, navigationTimeout: 10_000 },
   webServer: [
     {
       command: 'pnpm --filter @flicker/api exec tsx e2e/admin-server.ts',

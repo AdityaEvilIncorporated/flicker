@@ -87,7 +87,10 @@ function Panel({ onSignOut }: { onSignOut: () => void }) {
   useEffect(() => {
     document.title = `${title} · Admin`;
   }, [title]);
-  useEffect(() => window.scrollTo(0, 0), [address]);
+  useEffect(() => {
+    // Without the braces React would take what newer browsers return here for a clean-up.
+    window.scrollTo(0, 0);
+  }, [address]);
 
   const signOutButton = (
     <Button look="quiet" icon={<LogOut aria-hidden className="size-5" />} onClick={onSignOut}>

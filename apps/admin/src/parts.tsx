@@ -88,7 +88,7 @@ export const LINK_BUTTON =
 
 export function Facts({ items }: { items: [string, ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-4">
+    <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
       {items.map(([name, value]) => (
         <div key={name} className="min-w-0">
           <dt className="text-caption text-on-surface-variant">{name}</dt>
