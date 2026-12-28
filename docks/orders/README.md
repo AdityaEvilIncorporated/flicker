@@ -1,15 +1,75 @@
 # Orders (`orders`)
 
-Dock number 2. Table prefix: `dk_orders_`.
+Dock number 2. Table prefix `dk_orders_`. Works alone: staff type the items and prices. When it is off,
+no order can be taken or changed, and orders already taken stay readable.
 
-## Behaviour
+## Asking it from another dock
 
-- Alone: runs independently without other docks.
-- Switched off: writes are blocked (`403`); existing records stay readable (`200`).
+`ordersCalls` in `packages/schemas/src/docks`: `takeOrder`, `addLines`, `cancelLine`, `listOpenOrders`
+and `readOrder`. It sends the seven `orders.order.*` events.
 
-## Next steps
+- `takeOrder` takes an order that somebody already accepted, so it never waits for payment
+- A draft, or an order that waits for payment, sends no event. When it is accepted, the other docks get
+  all of it. `readOrder` finds it earlier
+- The order id and the line ids decide what is a repeat. The same id with other lines is `id_used`
+- An event says which order, not what changed. Read the order and compare
 
-1. Add numbered SQL migrations under `db/migrations/` and call `SELECT app.protect('...')`.
-2. List each table in `manifest.ts` and give it a case in `tests/isolation.ts`. `pnpm check` fails until you do.
-3. Add `schemaDrift` and `runDockMatrix` checks in `tests/dock.test.ts`.
-4. Run `pnpm docks:lint` and `node tools/dock-matrix-test/run.mjs orders`.
+## Rules
+
+- Stages: draft, waiting, accepted, preparing, ready, served (table) or collected, cancelled. The
+  allowed steps are in `api/rules.ts`. Ready can go back to preparing. Finished is finished
+- Lines, cancellations, stage steps and paid marks are only ever added. The database refuses to change
+  or delete them
+- Cancelling needs a reason, and a manager's approval once the order is accepted. Cancelling the last
+  line cancels the order
+- Paid is a label that staff set, not a payment. It holds while the marks reach the total, so an added
+  line makes a paid order unpaid. There is no undo
+- Pay first is for the counter and parcels. The order waits until it is paid, or with the setting
+  `kitchenAfterPayment` off, goes to the kitchen at once. Either way it is not handed over unpaid.
+  Table and phone orders are paid later
+- An order keeps its prices. A held order is not priced again when it is placed
+- An order follows its party, not its table. Once they leave, nothing can be added (`table_closed`), and
+  what was still open leaves the list with its stage and payment as they were
+- While Orders is off it hears no events. A table name may then be old until something is added
+
+## Tokens
+
+A token is a letter and a number, such as `A-12`. Numbers restart each day in India.
+
+- **A shared device gives out its own numbers, also with internet.** It alone knows about orders it has
+  not sent yet. `POST /tokens/mine` says its letter and the next number the server knows of. The device
+  goes on from the higher of that and its own last number
+- A letter belongs to one device for ever. An owner without a shared device, and other docks, get
+  numbers from the server, with a letter of its own (normally `W`)
+- The columns are `number_day`, `number_letter` and `number`, because the owner's download leaves out
+  columns named after tokens
+
+## Staff routes, under `/api/docks/orders`
+
+The bodies are in `api/input.ts`. `orders.take` takes and cancels, `payments.collect` marks as paid,
+`kitchen.status` may set preparing and ready, `devices.manage` changes a letter.
+
+- `GET /orders?open=true&after=`, `GET /orders/:id`
+- `POST /orders`, `/orders/:id/lines`, `/place`, `/paid`, `/stage`, `/cancel`, `/lines/:lineId/cancel`
+- `POST /tokens/mine`, `/tokens/letter`
+
+A refusal is `409 { refusal: { reason, ... } }`, and nothing was saved. Those a screen should expect:
+
+- `total_changed`: `totalPaise` is what the screen showed. The answer has the new prices: show them
+- `items_refused`: from Menu, one problem for each line
+- `use_the_menu`: with Menu on, only people with `prices.override` type a price
+- `token_taken`: go on from `next`. `token_needed`: the device sent none
+- `needs_approval`: `orders.cancel_accepted`, for the line's id and its price, or for the order's id and
+  its total
+
+## Without internet
+
+`ordersSyncKinds` has `orders.order.add`, `add_lines`, `mark_paid` and `set_stage`. Other docks cannot be
+asked while such a record is saved, so the lines keep the price the device worked out.
+
+- What no longer fits is held for a manager, such as `table_closed` or `wrong_step`
+- Saved, and shown for review: `token_twice`, `paid_twice`, `paid_cancelled`, `other_amount`. Money that
+  was taken is always kept
+- Cancelling without internet is not here yet (T-051)
+
+Run the tests with `node tools/dock-matrix-test/run.mjs orders`.
