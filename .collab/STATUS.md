@@ -2,13 +2,13 @@
 
 Updated 28 December 2026 at 20:25 UTC by Claude (cloud lead). The owner asked Claude to take the lead back; Antigravity has stopped.
 
-**Now:** stage 0 has T-001 to T-015, T-018 to T-023 and T-032 merged: accounts, staff, roles and devices, the dock kit, live updates, offline storage and sync, passing records by QR, activity log, backup, export, the site pages, the launch kit, the admin panel and the frame that shows feature screens. For the features, the contracts between docks (T-030), calls between docks (T-031), menu file reading (T-037), public codes and diner visits (T-035) and the server part of customers (T-036) are merged. `pnpm check` passes on `dev`. The staff app has no sign-in screen yet, and no dock is mounted in the server. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
-**Open:** PR #37 (`T-016` signup) and PR #38 (`T-064` fixes to calls between docks) are being reviewed. PR #36 (`T-038` Menu records) is fixing its review findings. Orders, Tables, Kitchen and QR ordering cannot merge before PR #38.
+**Now:** stage 0 has T-001 to T-015, T-018 to T-023 and T-032 merged: accounts, staff, roles and devices, the dock kit, live updates, offline storage and sync, passing records by QR, activity log, backup, export, the site pages, the launch kit, the admin panel and the frame that shows feature screens. For the features, the contracts between docks (T-030), calls between docks (T-031), Menu records (T-038), menu file reading (T-037), public codes and diner visits (T-035) and the server part of customers (T-036) are merged. `pnpm check` passes on `dev`. The staff app has no sign-in screen yet, and no dock is mounted in the server. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
+**Open:** PR #37 (`T-016` signup) and PR #38 (`T-064` fixes to calls between docks) are being reviewed. Orders, Tables, Kitchen and QR ordering cannot merge before PR #38.
 **Broken:** nothing known. The databases are not tested on a Mac.
 
 ## What to do first
 
-1. Merge PR #37, PR #38 and PR #36 once their reviews approve them.
+1. Merge PR #37 and PR #38 once their reviews approve them.
 2. At most 4 builds at once; the owner confirmed this limit on 28 December. Running: T-024, T-033, T-048 and T-052. Next, as places free up: T-017 once stage 0 is merged, T-056, T-042, the T-036 screens, T-060, T-062, T-066, T-061 and T-063. The branches of T-036 screens (`task/T-036-screens`), T-042, T-056, T-060, T-061 and T-062 hold only an old claim and no work. Those tasks are open: merge `dev` into the branch and build on it.
 3. The features have task files, T-030 to T-066 (D-009). The owner asked for the first five to start now, next to stage 0.
 

@@ -90,7 +90,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-035](tasks/T-035.md) | Public codes and diner visits | T-007, T-010 | Strongest | Done |
 | [T-036](tasks/T-036.md) | Customer records | T-007, T-010 | Strongest | Server part done (PR 26); screens open |
 | [T-037](tasks/T-037.md) | Menu file reading | T-003 | Mid, with strongest review | Done |
-| [T-038](tasks/T-038.md) | Menu records and rules | T-031 | Strongest | In review (PR 36) |
+| [T-038](tasks/T-038.md) | Menu records and rules | T-031 | Strongest | Done |
 | [T-039](tasks/T-039.md) | Menu screens for staff | T-032, T-037, T-038 | Mid | Open |
 | [T-040](tasks/T-040.md) | Public menu and WhatsApp order | T-032, T-035, T-038, T-062 | Mid, with strongest review | Open |
 | [T-041](tasks/T-041.md) | Menu offline and release check | T-011, T-013, T-039, T-040 | Strongest | Open |
