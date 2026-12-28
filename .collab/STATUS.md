@@ -1,15 +1,15 @@
 # Status
 
-Updated 28 December 2026 by the outgoing lead. New lead: read `HANDOVER.md` first.
+Updated 28 December 2026 by Antigravity (remote lead).
 
-**Now:** the project skeleton and its checks, the money, tax and receipt code, the shared look and the databases are merged (T-001 to T-004, T-008). `pnpm check` passes on `dev`. No features yet, and nothing is deployed.
+**Now:** the project skeleton and checks, money/tax/receipt code, shared look, databases, and API base with safe errors (`@flicker/station`, `@flicker/api`) are merged (T-001 to T-005, T-008). `pnpm check` passes on `dev`. No features yet, and nothing is deployed.
 **Open:** no pull requests and no claimed tasks.
 **Broken:** nothing known. The databases are not tested through PgBouncer or on a Mac.
 
 ## What to do first
 
-1. Do T-005 (API base with safe errors). Everything it needs is merged.
-2. Then T-006 and T-009, which can run side by side. The rest of the order is on the board.
+1. Do T-006 (sign-in) and T-009 (dock kit and switches) side by side in separate worktrees.
+2. The rest of the order is on the board.
 
 ## The address (O-3)
 
