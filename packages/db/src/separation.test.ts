@@ -313,6 +313,16 @@ describe('the real databases', () => {
       row: (tenantId) => ({ tenant_id: tenantId, id: randomUUID(), dock_id: `d${randomUUID()}` }),
       change: { chosen: { openLate: true } },
     },
+    dock_changes: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        dock_id: 'kitchen',
+        change_id: randomUUID(),
+        request: '0'.repeat(64),
+      }),
+      change: { answer: { ok: true } },
+    },
     public_codes: {
       row: (tenantId) => ({
         tenant_id: tenantId,

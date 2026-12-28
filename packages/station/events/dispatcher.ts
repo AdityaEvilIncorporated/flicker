@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, lte, notExists, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core';
 import { extractPgCode } from '../src/errors';
 import type { SafeLogger } from '../src/logger';
-import type { DockEvent, EventConsumer } from './consumer';
+import type { CallDock, DockEvent, EventConsumer } from './consumer';
 
 /**
  * ready: deliver now. held: keep it until the dock works again, as after an emergency stop.
@@ -21,6 +21,11 @@ export interface EventDispatcherOptions {
   readonly consumerStates: (
     session: TenantSession,
   ) => Promise<Readonly<Record<string, ConsumerState>>>;
+  /**
+   * How a handler of `dockId` asks other docks. `session` is the object that `consumerStates` was
+   * just asked about, so the switches need not be read again inside the transaction (L-067).
+   */
+  readonly callsFor?: (dockId: string, session: TenantSession, tx: Tx) => CallDock;
   readonly logger: SafeLogger;
   /** How often every restaurant is looked at. Finds retries and what a restart left behind. */
   readonly sweepMs?: number;
@@ -67,6 +72,10 @@ interface Step {
 const QUERY_CANCELED = '57014';
 
 class HandlerTimeout extends Error {}
+
+const noDocks: CallDock = () => {
+  throw new Error('No docks to call here');
+};
 
 const { events, eventDeliveries: deliveries } = data;
 
@@ -241,7 +250,8 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
     const handler = consumers.get(dockId)?.handlers.get(event.type);
     // The dock listened when the event was sorted and no longer does.
     if (handler === undefined) return 'skipped' as const;
-    await withTimeout(handler({ tx, session, event }), handlerTimeoutMs);
+    const callDock = options.callsFor?.(dockId, session, tx) ?? noDocks;
+    await withTimeout(handler({ tx, session, event, callDock }), handlerTimeoutMs);
     return 'done' as const;
   }
 
