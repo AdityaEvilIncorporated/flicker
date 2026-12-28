@@ -2,15 +2,14 @@
 
 Updated 28 December 2026 by the outgoing lead. New lead: read `HANDOVER.md` first.
 
-**Now:** the project skeleton and its checks, the money, tax and receipt code, and the shared look are merged (T-001, T-002, T-003, T-008). `pnpm check` passes on `dev`. No features yet, and nothing is deployed.
-**Open:** T-004 (databases) is in PR 5.
-**Broken:** nothing known.
+**Now:** the project skeleton and its checks, the money, tax and receipt code, the shared look and the databases are merged (T-001 to T-004, T-008). `pnpm check` passes on `dev`. No features yet, and nothing is deployed.
+**Open:** no pull requests and no claimed tasks.
+**Broken:** nothing known. The databases are not tested through PgBouncer or on a Mac.
 
 ## What to do first
 
-1. Finish PR 5. Its GitHub check is green, and a separate review found no leak between restaurants but 12 points to improve. Fixes are pushed (`d8578e6`). Check that a second reviewer has confirmed them, then bring the branch up to date with `dev` and merge.
-2. Do T-005 (API base with safe errors).
-3. Then T-006 and T-009, which can run side by side. The rest of the order is on the board.
+1. Do T-005 (API base with safe errors). Everything it needs is merged.
+2. Then T-006 and T-009, which can run side by side. The rest of the order is on the board.
 
 ## The address (O-3)
 

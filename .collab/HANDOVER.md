@@ -20,8 +20,10 @@ Written 28 December 2026 by the outgoing lead (Claude). Everything needed to car
 ## Things that are easy to miss
 
 - UI work uses `@flicker/ui` (`packages/ui/README.md`), with the app wrapped in `ToastProvider`. Run `pnpm --filter @flicker/web a11y` after UI changes, because GitHub does not run it.
-- The database README, `packages/db/README.md`, arrives with PR 5. Migrations are numbered plain SQL with our own small runner, not Drizzle Kit. Use only the numbers the board gives your task.
-- No database role can create a restaurant yet. T-015 or T-016 must add that right.
+- `packages/db/README.md` explains how to use the databases and add a table. Migrations are numbered plain SQL with our own small runner, not Drizzle Kit. Use only the numbers the board gives your task.
+- No database role can create a restaurant yet. T-015 or T-016 must add that right, and any new role goes in `ROLES` in `packages/db/src/setup.ts`.
+- T-009 must decide where docks keep their migrations. The runner reads one folder per database today.
+- Large objects in Postgres are banned by a rule in the database README only; no check catches them.
 - The carried bill code and its tests are locked by checksums in `packages/money/locked-tests.json`. Never change either to make a test pass.
 - Tax-inclusive receipts need an "included in price" label. See `specs/D03-billing-and-gst.md`.
 - `tableos-fresh` was audited at commit `737dac8`. Findings are in `docs/AUDIT-tableos-fresh.md`.
