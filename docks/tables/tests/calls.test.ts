@@ -329,6 +329,9 @@ describe('what other docks may ask', () => {
     expect(sittings[0].needsMe).toBe(true);
     expect(await place.events('tables.issue.reported')).toEqual([issueId]);
     await place.owner.free(two);
+    const { sitting: ended } = await place.owner.ok('GET', `/sittings/${two}`);
+    expect(ended.state).toBe('free');
+    expect(ended.needsMe).toBe(false);
     expect(await report(one)).toEqual({ ok: false, refusal: { reason: 'table_closed' } });
     expect(await report(randomUUID())).toEqual({ ok: false, refusal: { reason: 'not_found' } });
   });

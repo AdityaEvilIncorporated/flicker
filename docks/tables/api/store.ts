@@ -45,12 +45,13 @@ export async function changeOnce<T extends object>(
   }
   const answer = await work();
   await tx.update(c).set({ answer }).where(mine);
+  // As an array, the rows are chosen once. With IN, Postgres may choose five more for each row.
   await tx.execute(sql`
-    DELETE FROM dk_tables_changes WHERE tenant_id = ${tenantId} AND id IN (
+    DELETE FROM dk_tables_changes WHERE tenant_id = ${tenantId} AND id = ANY (ARRAY(
       SELECT id FROM dk_tables_changes
        WHERE tenant_id = ${tenantId}
          AND created_at < now() - make_interval(days => ${CHANGES_KEPT_DAYS})
-       ORDER BY created_at LIMIT 5 FOR UPDATE SKIP LOCKED)`);
+       ORDER BY created_at LIMIT 5 FOR UPDATE SKIP LOCKED))`);
   return { answer, repeat: false };
 }
 

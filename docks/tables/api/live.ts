@@ -100,12 +100,13 @@ export interface LiveFacts extends Facts {
 export function factsOfParty(party: Party, live: Live): LiveFacts {
   const sittings = new Set(sittingsOf(party));
   const tables = new Set(tablesOf(party));
+  const seated = party.endedAt === null;
   const { bill, paidBefore, issues } = party;
   return {
-    seated: true,
+    seated,
     bill,
     paidBefore,
-    issues,
+    issues: seated ? issues : [],
     ...pick(live, (at) =>
       at.sittingId === null ? tables.has(at.placeId) : sittings.has(at.sittingId),
     ),

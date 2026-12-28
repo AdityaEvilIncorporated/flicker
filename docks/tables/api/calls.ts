@@ -1,6 +1,7 @@
 import type { TenantSession, Tx } from '@flicker/db';
 import { answerCalls, lockSittings, type CallerIdentity } from '@flicker/dock-sdk';
 import { tablesCalls, type CallAnswer, type CallInput } from '@flicker/schemas';
+import { AppError } from '@flicker/station';
 import { sendEvent } from '@flicker/station/events';
 import { tellScreens } from '@flicker/station/live';
 import { and, eq } from 'drizzle-orm';
@@ -72,15 +73,22 @@ async function openSitting(
   }
 }
 
+const FOLLOW_TRIES = 5;
+
 async function reportIssue(
   { tx, session, caller }: Asked,
   input: Input<'reportIssue'>,
 ): Promise<Answer<'reportIssue'>> {
   const { changeId, issueId, kind, orderId, lineId, note } = input;
-  await lockSittings(tx, session, [input.sittingId]);
-  const sittingId = await goesOnAs(tx, session, input.sittingId);
-  if (sittingId === undefined) return refused('not_found');
-  if (sittingId !== input.sittingId) await lockSittings(tx, session, [sittingId]);
+  let sittingId = input.sittingId;
+  for (let i = 0; ; i++) {
+    await lockSittings(tx, session, [sittingId]);
+    const next = await goesOnAs(tx, session, sittingId);
+    if (next === undefined) return refused('not_found');
+    if (next === sittingId) break;
+    if (i >= FOLLOW_TRIES) throw new AppError('SERVICE_UNAVAILABLE');
+    sittingId = next;
+  }
   const [party] = await loadParties(tx, session, { sittingId });
   if (party === undefined || party.endedAt !== null) return refused('table_closed');
   const reportedBy =

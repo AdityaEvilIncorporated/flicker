@@ -35,6 +35,7 @@ export async function openVisitsAt(
   session: TenantSession,
   placeIds: readonly string[],
 ): Promise<string[]> {
+  if (placeIds.length === 0) return [];
   const found = await tx
     .select({ id: v.id })
     .from(v)

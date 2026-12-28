@@ -318,6 +318,7 @@ describe('a party', () => {
     ).toBe('table_closed');
     const { sitting: old } = await waiter.ok('GET', `/sittings/${sitting}`);
     expect(old.tables).toEqual([{ tableId: table, name: 'T1' }]);
+    expect(old.state).toBe('free');
   });
 
   test('of two waiters seating two parties at one table, one is told', async () => {
