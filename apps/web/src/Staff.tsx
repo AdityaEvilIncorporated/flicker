@@ -14,6 +14,7 @@ import { House } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { DockPage } from './DockPage';
 import { Home } from './Home';
+import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
 import type { Person } from './session';
 
 const ROLE_NAMES: Record<Role, string> = {
@@ -69,7 +70,9 @@ export function Staff({
         title={title}
         {...(title === ROLE_NAMES[role] ? {} : { subtitle: ROLE_NAMES[role] })}
         nav={nav}
+        status={<SyncBadge />}
       >
+        <OfflineWarnings />
         {found.kind === 'screen' ? (
           <DockPage entry={found.entry} rest={found.rest} switches={switches} />
         ) : (

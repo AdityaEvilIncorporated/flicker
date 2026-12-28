@@ -9,7 +9,7 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${port}`, viewport: { width: 390, height: 844 } },
   webServer: [
     {
-      command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${port}`,
+      command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${port} --bypass-lock`,
       url: `http://localhost:${port}`,
       reuseExistingServer: false,
     },

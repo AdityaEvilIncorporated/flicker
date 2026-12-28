@@ -4,6 +4,7 @@ import { dockUis } from './docks';
 import { useSession } from './session';
 import { Splash } from './Splash';
 import { Staff } from './Staff';
+import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
 
 // Every component on one page, with made-up data. Loaded only when asked for.
 const Gallery = lazy(() => import('./Gallery'));
@@ -46,7 +47,8 @@ function SignedIn({ hash }: { hash: string }) {
 
   const again = <Button onClick={() => void reload()}>Try again</Button>;
   return (
-    <AppShell title="Staff">
+    <AppShell title="Staff" status={<SyncBadge />}>
+      <OfflineWarnings />
       {session.kind === 'signed_out' ? (
         <Empty title="Not signed in" action={again}>
           The sign-in screen is not built yet.

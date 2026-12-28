@@ -1,0 +1,372 @@
+import { createHash } from 'node:crypto';
+import { data, type Database, type TenantSession, type Tx } from '@flicker/db';
+import { and, eq, sql } from 'drizzle-orm';
+import { recordActivity } from '../../activity/record';
+import { AppError, extractPgCode } from '../../src/errors';
+import { confirmActor, type StaffPrincipal } from '../../staff/access';
+import { can, type ApprovalAction, type Permission } from '../../staff/roles';
+import type { StoredStatus, SyncRecord, SyncResult } from '../wire';
+import { checkReason, SyncHold, type SyncContext, type SyncKind } from './kinds';
+import type { PassClaims, Passes } from './pass';
+
+/** Who may cancel a bill may also decide about records that did not fit. */
+export const DECIDE_PERMISSION: Permission = 'bills.void';
+export const DECISIONS = ['accept', 'dismiss', 'seen'] as const;
+export type Decision = (typeof DECISIONS)[number];
+const LOGGED_AS = {
+  accept: 'sync.accepted',
+  dismiss: 'sync.dismissed',
+  seen: 'sync.seen',
+} as const satisfies Record<Decision, string>;
+
+const CLOCK_SLACK_MS = 10 * 60_000;
+const QUERY_TIMEOUT_MS = 5_000;
+/** How often a record that is too slow for the database is tried before a manager gets it. */
+const MAX_SLOW_TRIES = 3;
+/** More than this many slow records at once: forget the counts and start again. */
+const MAX_SLOW_RECORDS = 1_000;
+
+export interface ReceiveOptions {
+  readonly dataDb: Database;
+  readonly passes: Passes;
+  readonly kinds: ReadonlyMap<string, SyncKind>;
+  readonly now: () => number;
+}
+type DockStates = Readonly<Record<string, boolean>>;
+type Outcome = { readonly status: StoredStatus; readonly reason: string | null };
+
+const t = data.syncRecords;
+const held = (reason: string): Outcome => ({ status: 'held', reason });
+
+/** What the driver says when the connection is gone: it has no SQLSTATE then. */
+const LOST_CODES =
+  /^(ECONN(RESET|REFUSED|ABORTED)|EPIPE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|E(HOST|NET)UNREACH)$/;
+const LOST_MESSAGES =
+  /^(Connection terminated|Client (has encountered a connection error|was closed)|timeout expired|timeout exceeded when trying to connect|Query read timeout)/;
+
+function isLostConnection(err: unknown): boolean {
+  let current = err;
+  for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
+    const { code } = current as { code?: unknown };
+    if (typeof code === 'string' && LOST_CODES.test(code)) return true;
+    if (LOST_MESSAGES.test(current.message)) return true;
+    current = current.cause;
+  }
+  return false;
+}
+
+/** The database is busy or away, so the same record may well work later. */
+export function isPassing(err: unknown): boolean {
+  const code = extractPgCode(err);
+  if (code === undefined) return isLostConnection(err);
+  return /^(08|40|53|57P)/.test(code) || code === '55P03';
+}
+
+/** Stopped for taking too long: a busy moment, or a record that will always be too slow. */
+const isTooSlow = (err: unknown) => extractPgCode(err) === '57014';
+
+const fingerprint = (r: SyncRecord) =>
+  createHash('sha256')
+    .update(JSON.stringify([r.kind, r.madeAt, r.body]))
+    .digest('hex');
+
+export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
+  /** Tries of records that were too slow. In memory: after a restart they get their tries again. */
+  const slowTries = new Map<string, number>();
+
+  function mayTryAgain(key: string): boolean {
+    const tries = (slowTries.get(key) ?? 0) + 1;
+    slowTries.delete(key);
+    if (tries >= MAX_SLOW_TRIES) return false;
+    if (slowTries.size >= MAX_SLOW_RECORDS) slowTries.clear();
+    slowTries.set(key, tries);
+    return true;
+  }
+
+  /** An active person with an unchanged PIN, held until the transaction ends (L-073). */
+  async function findPerson(tx: Tx, claims: PassClaims) {
+    const [person] = await tx
+      .select()
+      .from(data.staff)
+      .where(and(eq(data.staff.tenantId, claims.tenantId), eq(data.staff.id, claims.staffId)))
+      .for('share');
+    if (person?.active !== true) return { problem: 'person_left' };
+    if (passes.pinMark(person.id, person.pinHash) !== claims.pinMark) {
+      return { problem: 'pin_changed' };
+    }
+    const [device] = await tx
+      .select({ revokedAt: data.devices.revokedAt })
+      .from(data.devices)
+      .where(and(eq(data.devices.tenantId, claims.tenantId), eq(data.devices.id, claims.deviceId)))
+      .for('share');
+    if (device === undefined || device.revokedAt !== null) return { problem: 'device_removed' };
+    return { person };
+  }
+
+  /** Runs the dock's work in a savepoint, so that a failure undoes the work and keeps the record. */
+  async function apply(
+    kind: SyncKind,
+    body: unknown,
+    context: Omit<SyncContext, 'log'>,
+    docks: DockStates,
+    approval?: ApprovalAction,
+  ): Promise<Outcome> {
+    if (kind.dockId !== undefined && docks[kind.dockId] !== true) return held('dock_off');
+    try {
+      const result = await context.tx.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT set_config('statement_timeout', ${String(QUERY_TIMEOUT_MS)}, true)`,
+        );
+        const { session, record, staffId, approvedBy } = context;
+        // The log reads only who and which device. There is no sign-in to name: it may be long over.
+        const maker = {
+          kind: 'staff',
+          tenantId: session.tenantId,
+          staffId,
+          device: { id: record.deviceId },
+        } as StaffPrincipal;
+        const log: SyncContext['log'] = (activity) =>
+          recordActivity(tx, maker, {
+            ...activity,
+            ...(approvedBy !== undefined ? { approvedBy } : {}),
+          });
+        if (approval !== undefined) {
+          // Routes that need the internet use POST /api/approvals, which writes this itself.
+          await log({
+            action: 'staff.approval_given',
+            recordId: record.id,
+            details: { for: approval, synced: true },
+          });
+        }
+        const answer = await kind.save({ ...context, tx, log }, body);
+        return answer ? checkReason(answer.review) : undefined;
+      });
+      return result === undefined
+        ? { status: 'saved', reason: null }
+        : { status: 'review', reason: result };
+    } catch (err) {
+      if (err instanceof SyncHold) return held(err.reason);
+      if (isPassing(err) || (isTooSlow(err) && !context.accepted)) throw err;
+      return held(extractPgCode(err) === '23503' ? 'missing_record' : 'failed');
+    }
+  }
+
+  function parseBody(kind: SyncKind, text: string): { body: unknown } | undefined {
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      return undefined;
+    }
+    const parsed = kind.body.safeParse(json);
+    return parsed.success ? { body: parsed.data } : undefined;
+  }
+
+  async function check(
+    tx: Tx,
+    session: TenantSession,
+    record: SyncRecord,
+    claims: PassClaims | undefined,
+    docks: DockStates,
+  ): Promise<Outcome> {
+    if (claims === undefined) return held('person_unknown');
+    const madeAt = Date.parse(record.madeAt);
+    if (
+      madeAt < claims.issuedAt - CLOCK_SLACK_MS ||
+      madeAt > claims.expiresAt ||
+      madeAt > now() + CLOCK_SLACK_MS
+    ) {
+      return held('wrong_time');
+    }
+    const { person, problem } = await findPerson(tx, claims);
+    if (person === undefined) return held(problem);
+
+    const kind = kinds.get(record.kind);
+    if (kind === undefined) return held('kind_unknown');
+    if (!can(person.role, kind.permission)) return held('not_allowed');
+    const parsed = parseBody(kind, record.body);
+    if (parsed === undefined) return held('invalid');
+
+    let approvedBy: string | undefined;
+    const action = kind.approval?.(parsed.body);
+    if (action !== undefined) {
+      if (can(person.role, action)) approvedBy = person.id;
+      else {
+        const approval =
+          record.approvalPass !== undefined ? passes.read(record.approvalPass) : undefined;
+        if (
+          approval?.tenantId !== session.tenantId ||
+          approval.deviceId !== claims.deviceId ||
+          (approval.approves !== undefined &&
+            (approval.approves.action !== action || approval.approves.recordId !== record.id)) ||
+          madeAt < approval.issuedAt - CLOCK_SLACK_MS ||
+          madeAt > approval.expiresAt
+        ) {
+          return held('approval_missing');
+        }
+        const approver = (await findPerson(tx, approval)).person;
+        if (approver === undefined || !can(approver.role, action)) return held('approval_missing');
+        approvedBy = approver.id;
+      }
+    }
+    return apply(
+      kind,
+      parsed.body,
+      {
+        tx,
+        session,
+        record: { id: record.id, madeAt: new Date(madeAt), deviceId: claims.deviceId },
+        staffId: person.id,
+        ...(approvedBy !== undefined ? { approvedBy } : {}),
+        accepted: false,
+      },
+      docks,
+      approvedBy !== undefined && approvedBy !== person.id ? action : undefined,
+    );
+  }
+
+  async function store(
+    session: TenantSession,
+    deviceId: string,
+    record: SyncRecord,
+    claims: PassClaims | undefined,
+    decide: (tx: Tx) => Promise<Outcome>,
+  ): Promise<SyncResult> {
+    const { tenantId } = session;
+    const isRecord = and(eq(t.tenantId, tenantId), eq(t.id, record.id));
+    const hash = fingerprint(record);
+    return dataDb.withTenant(session, async (tx) => {
+      // The key makes two copies sent at once take turns, so the second one finds the first.
+      const added = await tx
+        .insert(t)
+        .values({
+          tenantId,
+          id: record.id,
+          kind: record.kind,
+          deviceId: claims?.deviceId ?? deviceId,
+          staffId: claims?.staffId ?? null,
+          madeAt: new Date(record.madeAt),
+          receivedAt: new Date(now()),
+          status: 'held',
+          reason: 'failed',
+          fingerprint: hash,
+          body: record.body,
+        })
+        .onConflictDoNothing()
+        .returning({ id: t.id });
+      if (added.length === 0) {
+        const [earlier] = await tx.select().from(t).where(isRecord);
+        if (earlier?.fingerprint !== hash) return { id: record.id, status: 'refused' };
+        return answer(record.id, earlier);
+      }
+      const outcome = await decide(tx);
+      await tx
+        .update(t)
+        .set({ ...outcome, ...(outcome.status === 'saved' ? { body: null } : {}) })
+        .where(isRecord);
+      return answer(record.id, outcome);
+    });
+  }
+
+  const answer = (id: string, { status, reason }: Outcome): SyncResult => ({
+    id,
+    status,
+    ...(reason !== null ? { reason } : {}),
+  });
+
+  return {
+    /**
+     * Takes in one record from a device. Whatever is wrong with it, the server keeps it. Only when
+     * the database is the problem does the device keep it, and send it again: `retry`.
+     */
+    async receive(
+      session: TenantSession,
+      deviceId: string,
+      sent: SyncRecord,
+      docks: DockStates,
+    ): Promise<SyncResult> {
+      const record = { ...sent, id: sent.id.toLowerCase() };
+      const read = passes.read(record.pass);
+      if (read !== undefined && read.tenantId !== session.tenantId) {
+        return { id: sent.id, status: 'refused' };
+      }
+      // A manager who approved one thing did not sign in to make records.
+      const claims = read?.approves === undefined ? read : undefined;
+      const run = (decide: (tx: Tx) => Promise<Outcome>) =>
+        store(session, deviceId, record, claims, decide);
+      const key = `${session.tenantId}/${record.id}`;
+      try {
+        const result = await run((tx) => check(tx, session, record, claims, docks));
+        slowTries.delete(key);
+        return { ...result, id: sent.id };
+      } catch (err) {
+        if (isPassing(err) || (isTooSlow(err) && mayTryAgain(key))) {
+          return { id: sent.id, status: 'retry' };
+        }
+        // Such as a check that only runs at the very end. Keep the record without its work.
+        return { ...(await run(async () => held('failed'))), id: sent.id };
+      }
+    },
+
+    /** A manager decides. Deciding twice changes nothing. */
+    async decide(
+      actor: StaffPrincipal,
+      id: string,
+      decision: Decision,
+      docks: DockStates,
+    ): Promise<SyncResult> {
+      const session = { tenantId: actor.tenantId };
+      const isRecord = and(eq(t.tenantId, actor.tenantId), eq(t.id, id));
+      return dataDb.withTenant(session, async (tx) => {
+        await confirmActor(tx, actor, DECIDE_PERMISSION);
+        const [row] = await tx.select().from(t).where(isRecord).for('update');
+        if (row === undefined) throw new AppError('NOT_FOUND');
+        if (row.status !== (decision === 'seen' ? 'review' : 'held')) return answer(id, row);
+
+        let outcome: Outcome;
+        if (decision === 'accept') {
+          const kind = kinds.get(row.kind);
+          const parsed = kind && row.body !== null ? parseBody(kind, row.body) : undefined;
+          if (kind === undefined) outcome = held('kind_unknown');
+          else if (parsed === undefined) outcome = held('invalid');
+          else {
+            const context = {
+              tx,
+              session,
+              record: { id, madeAt: row.madeAt, deviceId: row.deviceId },
+              staffId: row.staffId ?? actor.staffId,
+              approvedBy: actor.staffId,
+              accepted: true,
+            };
+            outcome = await apply(kind, parsed.body, context, docks);
+          }
+        } else {
+          outcome = {
+            status: decision === 'dismiss' ? 'dismissed' : 'saved',
+            reason: row.reason,
+          };
+        }
+        const decided = outcome.status !== 'held';
+        if (decided) {
+          await recordActivity(tx, actor, {
+            action: LOGGED_AS[decision],
+            recordId: id,
+            details: {
+              ...(kinds.has(row.kind) ? { kind: row.kind } : {}),
+              ...(row.reason !== null ? { reason: row.reason } : {}),
+            },
+          });
+        }
+        await tx
+          .update(t)
+          .set({
+            ...outcome,
+            ...(outcome.status === 'saved' ? { body: null } : {}),
+            ...(decided ? { decidedBy: actor.staffId, decidedAt: new Date(now()) } : {}),
+          })
+          .where(isRecord);
+        return answer(id, outcome);
+      });
+    },
+  };
+}

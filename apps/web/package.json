@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build --logLevel warn",
     "preview": "vite preview",
-    "typecheck": "tsc",
+    "typecheck": "tsc && tsc -p tsconfig.worker.json",
     "a11y": "playwright test --trace off && playwright test -c playwright.docks.config.ts --trace off"
   },
   "dependencies": {

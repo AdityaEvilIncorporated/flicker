@@ -32,6 +32,6 @@ The test and the real thing are the same command. Run the test once a month and 
 
 It ends with "The copy is good" only if every row, right, row rule, key and setting is as it was, and a change goes through in every table that the app may change. Anything else is listed as a problem.
 
-After a real restore, go through devices and staff before opening: a device removed or a PIN changed after the backup works again as it did then. Set the roles' passwords from the vault, because a backup does not hold them. Everybody who signs in by email signs in again: sign-ins and codes are left out, so that one which has ended does not come back. The list is `LEFT_OUT` in `src/backup.ts`.
+After a real restore, go through devices and staff before opening: a device removed or a PIN changed after the backup works again as it did then. A customer deleted after the backup is back too: delete them again. If the old database can still be read, its activity log lists them as `customer.deleted`. Set the roles' passwords from the vault, because a backup does not hold them. Everybody who signs in by email signs in again: sign-ins and codes are left out, so that one which has ended does not come back. The list is `LEFT_OUT` in `src/backup.ts`.
 
 If this program is ever lost, the files still open with the standard tools: `age --decrypt -i KEYFILE flicker_data.dump.age | pg_restore --list`.

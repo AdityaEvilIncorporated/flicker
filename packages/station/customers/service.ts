@@ -1,0 +1,350 @@
+import { data, type Tx } from '@flicker/db';
+import {
+  customerInput,
+  phoneNumber,
+  recordId,
+  type CustomerChange,
+  type CustomerInput,
+  type CustomerSearch,
+} from '@flicker/schemas';
+import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
+import { recordActivity } from '../activity/record';
+import { AppError } from '../src/errors';
+import { insertIdempotent } from '../src/idempotency';
+import { confirmActor, type Principal } from '../staff/access';
+import { can, type Permission } from '../staff/roles';
+
+type CustomerRow = typeof data.customers.$inferSelect;
+const t = data.customers;
+const consents = data.customerConsents;
+const repeats = data.customerRepeats;
+
+/** What screens and docks get. The phone number is not in it: ask for that by itself. */
+export interface Customer {
+  readonly id: string;
+  /** Null when only a phone number was given. */
+  readonly name: string | null;
+  readonly hasPhone: boolean;
+  readonly messages: {
+    readonly agreed: boolean;
+    /** When and where they last said yes or no. Null if they were never asked. */
+    readonly since: string | null;
+    readonly outletId: string | null;
+  };
+}
+/** For a dock's own records. A deleted customer has no name and stays in the list. */
+export type CustomerRef = Customer & { readonly deleted: boolean };
+
+/** Docks call these functions without passing the check on an address. */
+function assertMay(actor: Principal, permission: Permission): void {
+  if (!can(actor.role, permission)) throw new AppError('FORBIDDEN');
+}
+
+const isCustomer = (tenantId: string, id: string) => and(eq(t.tenantId, tenantId), eq(t.id, id));
+
+/** Adds each customer's newest answer about messages. */
+async function toCustomers(
+  tx: Tx,
+  tenantId: string,
+  rows: readonly CustomerRow[],
+): Promise<Customer[]> {
+  if (rows.length === 0) return [];
+  const answers = await tx
+    .selectDistinctOn([consents.customerId])
+    .from(consents)
+    .where(
+      and(
+        eq(consents.tenantId, tenantId),
+        inArray(
+          consents.customerId,
+          rows.map((r) => r.id),
+        ),
+      ),
+    )
+    .orderBy(consents.customerId, desc(consents.at), desc(consents.id));
+  const newest = new Map(answers.map((a) => [a.customerId, a]));
+  return rows.map((row) => {
+    const answer = newest.get(row.id);
+    return {
+      id: row.id,
+      name: row.name,
+      hasPhone: row.phone !== null,
+      messages: {
+        // Without a number, or once deleted, there is nobody to send to.
+        agreed: answer?.agreed === true && row.phone !== null,
+        since: answer?.at.toISOString() ?? null,
+        outletId: answer?.outletId ?? null,
+      },
+    };
+  });
+}
+
+async function toCustomer(tx: Tx, tenantId: string, row: CustomerRow): Promise<Customer> {
+  const [customer] = await toCustomers(tx, tenantId, [row]);
+  if (customer === undefined) throw new AppError('NOT_FOUND');
+  return customer;
+}
+
+/** The customer, kept as they are until this transaction ends. Deleted ones are not found. */
+async function lockCustomer(tx: Tx, tenantId: string, id: string): Promise<CustomerRow> {
+  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id)).for('no key update');
+  if (row === undefined || row.deletedAt !== null) throw new AppError('NOT_FOUND');
+  return row;
+}
+
+/**
+ * Changes to who has this number take turns. Otherwise two at once could break the rule of one
+ * record per number, and Postgres would write the number into its own log with the error.
+ */
+async function lockPhone(tx: Tx, tenantId: string, phone: string): Promise<void> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`customer:${tenantId}:${phone}`}, 0))`,
+  );
+}
+
+async function findByPhone(
+  tx: Tx,
+  tenantId: string,
+  phone: string,
+): Promise<CustomerRow | undefined> {
+  const [row] = await tx
+    .select()
+    .from(t)
+    .where(and(eq(t.tenantId, tenantId), eq(t.phone, phone)));
+  return row;
+}
+
+/**
+ * Customers by id, in no particular order, deleted ones included. Ids this restaurant does not
+ * have are left out.
+ */
+export async function getCustomers(
+  tx: Tx,
+  tenantId: string,
+  ids: readonly string[],
+): Promise<CustomerRef[]> {
+  if (ids.length === 0) return [];
+  const rows = await tx
+    .select()
+    .from(t)
+    .where(and(eq(t.tenantId, tenantId), inArray(t.id, [...ids])));
+  const deleted = new Set(rows.filter((r) => r.deletedAt !== null).map((r) => r.id));
+  const found = await toCustomers(tx, tenantId, rows);
+  return found.map((customer) => ({ ...customer, deleted: deleted.has(customer.id) }));
+}
+
+export async function getCustomer(tx: Tx, tenantId: string, id: string): Promise<Customer> {
+  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id));
+  if (row === undefined || row.deletedAt !== null) throw new AppError('NOT_FOUND');
+  return toCustomer(tx, tenantId, row);
+}
+
+export async function searchCustomers(
+  tx: Tx,
+  tenantId: string,
+  { text = '', after, limit }: CustomerSearch,
+): Promise<{ customers: Customer[]; total: number; next: string | null }> {
+  // Only a whole number finds someone. Part of one would let anybody who may search, but may not
+  // see numbers, work a number out digit by digit.
+  const phone = phoneNumber.safeParse(text);
+  const found = and(
+    eq(t.tenantId, tenantId),
+    isNull(t.deletedAt),
+    phone.success
+      ? eq(t.phone, phone.data)
+      : text !== ''
+        ? ilike(t.name, `%${text.replace(/[\\%_]/g, '\\$&')}%`)
+        : undefined,
+  );
+  const [counted] = await tx.select({ total: count() }).from(t).where(found);
+  const rows = await tx
+    .select()
+    .from(t)
+    .where(
+      and(
+        found,
+        // Compared inside the database, because a JavaScript date drops the microseconds. The row
+        // of a customer deleted meanwhile is still there, so the next page still works.
+        after !== undefined
+          ? sql`(${t.createdAt}, ${t.id}) < (SELECT p.created_at, p.id FROM customers p
+                 WHERE p.tenant_id = ${tenantId} AND p.id = ${after})`
+          : undefined,
+      ),
+    )
+    .orderBy(desc(t.createdAt), desc(t.id))
+    .limit(limit + 1);
+  const customers = await toCustomers(tx, tenantId, rows.slice(0, limit));
+  return {
+    customers,
+    total: counted?.total ?? 0,
+    next: rows.length > limit ? (customers.at(-1)?.id ?? null) : null,
+  };
+}
+
+/**
+ * Saves a customer, or finds the one who already has this phone number and leaves them as they
+ * are. Always go on with the id in the answer: it may not be the one that was sent.
+ */
+export async function addCustomer(
+  tx: Tx,
+  actor: Principal,
+  input: CustomerInput,
+): Promise<{
+  customer: Customer;
+  /** False if this request was sent before, or if they were already there. */
+  added: boolean;
+  /** Someone else's record: they already had this number. */
+  existing: boolean;
+}> {
+  assertMay(actor, 'customers.use');
+  const { tenantId } = actor;
+  // Checked here too, for docks: Postgres would log the values of a row that it refuses.
+  const { id, name = null, phone = null } = customerInput.parse(input);
+  if (phone !== null) await lockPhone(tx, tenantId, phone);
+  // Sent before, and answered with somebody else: the same answer again, or none if they are gone.
+  const [repeat] = await tx
+    .select({ customerId: repeats.customerId })
+    .from(repeats)
+    .where(and(eq(repeats.tenantId, tenantId), eq(repeats.id, id)));
+  if (repeat !== undefined) {
+    const customer = await getCustomer(tx, tenantId, repeat.customerId);
+    return { customer, added: false, existing: true };
+  }
+  const { record, replay } = await insertIdempotent({
+    insert: () =>
+      tx.insert(t).values({ tenantId, id, name, phone }).onConflictDoNothing().returning(),
+    find: async () => {
+      const [sameId] = await tx.select().from(t).where(isCustomer(tenantId, id));
+      return sameId ?? (phone !== null ? findByPhone(tx, tenantId, phone) : undefined);
+    },
+  });
+  // A repeat that arrives after they were deleted must not bring them back.
+  if (record.deletedAt !== null) throw new AppError('NOT_FOUND');
+  if (!replay) await recordActivity(tx, actor, { action: 'customer.added', recordId: id });
+  const existing = record.id !== id.toLowerCase();
+  if (existing) await tx.insert(repeats).values({ tenantId, id, customerId: record.id });
+  return { customer: await toCustomer(tx, tenantId, record), added: !replay, existing };
+}
+
+/** Changes the name or number. Someone else having the number is a `CONFLICT`. */
+export async function changeCustomer(
+  tx: Tx,
+  actor: Principal,
+  id: string,
+  change: CustomerChange,
+  changeId: string,
+): Promise<Customer> {
+  const { tenantId } = actor;
+  await confirmActor(tx, actor, 'customers.phone');
+  if (change.phone != null) await lockPhone(tx, tenantId, change.phone);
+  const before = await lockCustomer(tx, tenantId, id);
+  const name = change.name !== undefined ? change.name : before.name;
+  const phone = change.phone !== undefined ? change.phone : before.phone;
+  if (name === null && phone === null) throw new AppError('VALIDATION_FAILED');
+  const nameChanged = name !== before.name;
+  const phoneChanged = phone !== before.phone;
+  if (!nameChanged && !phoneChanged) return toCustomer(tx, tenantId, before);
+  if (phoneChanged && phone !== null && (await findByPhone(tx, tenantId, phone)) !== undefined) {
+    throw new AppError('CONFLICT');
+  }
+  // They agreed for the old number. Whoever has the new one is asked again.
+  const wasAgreed = (await toCustomer(tx, tenantId, before)).messages.agreed;
+  const messagesStopped = phoneChanged && wasAgreed;
+  if (messagesStopped) {
+    const outletId = actor.kind === 'staff' ? actor.device.outletId : null;
+    await tx
+      .insert(consents)
+      .values({ tenantId, id: changeId, customerId: id, agreed: false, outletId });
+  }
+  const [saved] = await tx
+    .update(t)
+    .set({ name, phone, updatedAt: new Date() })
+    .where(isCustomer(tenantId, id))
+    .returning();
+  if (saved === undefined) throw new AppError('NOT_FOUND');
+  await recordActivity(tx, actor, {
+    action: 'customer.changed',
+    recordId: id,
+    details: {
+      ...(nameChanged ? { nameChanged } : {}),
+      ...(phoneChanged ? { phoneChanged } : {}),
+      ...(messagesStopped ? { messagesStopped } : {}),
+    },
+  });
+  return toCustomer(tx, tenantId, saved);
+}
+
+/** The number itself, for one customer at a time. Each look is in the activity log. */
+export async function showCustomerPhone(
+  tx: Tx,
+  actor: Principal,
+  id: string,
+): Promise<string | null> {
+  assertMay(actor, 'customers.phone');
+  const [row] = await tx.select().from(t).where(isCustomer(actor.tenantId, id));
+  if (row === undefined || row.deletedAt !== null) throw new AppError('NOT_FOUND');
+  if (row.phone !== null) {
+    await recordActivity(tx, actor, { action: 'customer.phone_shown', recordId: row.id });
+  }
+  return row.phone;
+}
+
+/** Records a yes or no to messages, with the time and the place. */
+export async function setMessageConsent(
+  tx: Tx,
+  actor: Principal,
+  answer: {
+    /** The request's record id. The same answer sent again changes nothing. */
+    readonly id: string;
+    readonly customerId: string;
+    readonly agreed: boolean;
+    /** Needed for a yes from an owner signed in by email. A shared device's own place wins. */
+    readonly outletId?: string | undefined;
+  },
+): Promise<Customer> {
+  assertMay(actor, 'customers.use');
+  const { tenantId } = actor;
+  const { agreed } = answer;
+  const customerId = recordId.parse(answer.customerId).toLowerCase();
+  // One answer at a time for each customer, so that the newest time is the last answer.
+  const row = await lockCustomer(tx, tenantId, customerId);
+  const outletId = actor.kind === 'staff' ? actor.device.outletId : (answer.outletId ?? null);
+  if (agreed && (outletId === null || row.phone === null)) throw new AppError('VALIDATION_FAILED');
+  const saved = await tx
+    .insert(consents)
+    .values({ tenantId, id: answer.id, customerId, agreed, outletId })
+    .onConflictDoNothing()
+    .returning({ id: consents.id });
+  if (saved.length > 0) {
+    await recordActivity(tx, actor, {
+      action: agreed ? 'customer.messages_agreed' : 'customer.messages_stopped',
+      recordId: customerId,
+      ...(outletId !== null ? { details: { outletId } } : {}),
+    });
+  } else {
+    // A true repeat says the same. Anything else was not saved, and must not look as if it was.
+    const [earlier] = await tx
+      .select()
+      .from(consents)
+      .where(and(eq(consents.tenantId, tenantId), eq(consents.id, answer.id)));
+    if (earlier?.customerId !== customerId || earlier.agreed !== agreed) {
+      throw new AppError('CONFLICT');
+    }
+  }
+  return toCustomer(tx, tenantId, row);
+}
+
+/** Removes the name and the number for good. The id stays, so bills are not touched. */
+export async function deleteCustomer(tx: Tx, actor: Principal, id: string): Promise<void> {
+  const { tenantId } = actor;
+  await confirmActor(tx, actor, 'customers.delete');
+  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id)).for('no key update');
+  if (row === undefined) throw new AppError('NOT_FOUND');
+  if (row.deletedAt !== null) return;
+  const at = new Date();
+  await tx
+    .update(t)
+    .set({ name: null, phone: null, updatedAt: at, deletedAt: at })
+    .where(isCustomer(tenantId, id));
+  await recordActivity(tx, actor, { action: 'customer.deleted', recordId: id });
+}

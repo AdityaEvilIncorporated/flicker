@@ -9,7 +9,7 @@ DynamicUser=yes
 # Holds TUNNEL_TOKEN, which cloudflared reads by itself.
 EnvironmentFile=/etc/flicker/tunnel.env
 # QUIC only: the private link fails on HTTP/2 although the tunnel looks healthy (L-081).
-ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --protocol quic run
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --protocol quic --metrics 127.0.0.1:20241 run
 Restart=always
 RestartSec=5
 TimeoutStopSec=35
