@@ -109,7 +109,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-053](tasks/T-053.md) | Floor screens | T-013, T-032, T-052 | Mid | Open |
 | [T-054](tasks/T-054.md) | Waitlist, reservations and table issues | T-032, T-036, T-052 | Mid, with strongest review | Open |
 | [T-055](tasks/T-055.md) | Tables offline and release check | T-011, T-012, T-053, T-054, T-066 | Strongest | Open |
-| [T-056](tasks/T-056.md) | Kitchen records and rules | T-031, T-064 | Strongest | In review (PR 44) |
+| [T-056](tasks/T-056.md) | Kitchen records and rules | T-031, T-064 | Strongest | Done |
 | [T-057](tasks/T-057.md) | Kitchen screens | T-013, T-032, T-056 | Mid | Open |
 | [T-058](tasks/T-058.md) | Kitchen offline and release check | T-011, T-012, T-057, T-066 | Strongest | Open |
 | [T-059](tasks/T-059.md) | First docks together | T-041, T-047, T-051, T-055, T-058 | Strongest | Open |
