@@ -71,9 +71,10 @@ const isTooSlow = (err: unknown) => extractPgCode(err) === '57014';
  */
 const MAY_BE_SETTLED_BY_A_COPY: readonly (string | null)[] = ['approval_missing', 'missing_record'];
 
+/** Two people may accept one diner's code. That is the same record if it says the same. */
 const fingerprint = (r: SyncRecord) =>
   createHash('sha256')
-    .update(JSON.stringify([r.kind, r.madeAt, r.body]))
+    .update(JSON.stringify([r.kind, r.fromRequest === true ? 'request' : r.madeAt, r.body]))
     .digest('hex');
 
 export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
@@ -269,10 +270,9 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
       if (added.length === 0) {
         const [earlier] = await tx.select().from(t).where(isRecord);
         if (earlier?.fingerprint !== hash) {
-          if (record.fromRequest === true && earlier?.kind === record.kind) {
-            return { id: record.id, status: 'dismissed', reason: 'already_accepted' };
-          }
-          return { id: record.id, status: 'refused' };
+          // The device keeps it and shows it, so that staff see that the two are different.
+          const reason = record.fromRequest === true ? { reason: 'accepted_differently' } : {};
+          return { id: record.id, status: 'refused', ...reason };
         }
         if (!isUnsettled(earlier)) return answer(record.id, earlier);
         // Again under the lock: a manager may be deciding about it right now (L-073).

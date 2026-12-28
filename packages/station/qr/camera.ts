@@ -40,7 +40,7 @@ interface NativeDetectorClass {
   new (options: { formats: string[] }): NativeDetector;
   getSupportedFormats(): Promise<readonly string[]>;
 }
-type Read = (video: HTMLVideoElement) => Promise<string | undefined>;
+type Read = (video: HTMLVideoElement) => Promise<readonly string[]>;
 
 const PAUSE_MS = 80;
 /** Enough for our largest code, and quick to go through on a slow phone. */
@@ -52,7 +52,7 @@ async function nativeReader(): Promise<Read | undefined> {
   try {
     if (!(await Detector.getSupportedFormats()).includes('qr_code')) return undefined;
     const detector = new Detector({ formats: ['qr_code'] });
-    return async (video) => (await detector.detect(video))[0]?.rawValue;
+    return async (video) => (await detector.detect(video)).map((c) => c.rawValue);
   } catch {
     return undefined;
   }
@@ -68,16 +68,16 @@ async function ownReader(): Promise<Read> {
     const { videoWidth, videoHeight } = video;
     const side = Math.min(videoWidth, videoHeight);
     const size = Math.min(side, PICTURE_SIZE);
-    if (size === 0) return undefined;
+    if (size === 0) return [];
     if (canvas.width !== size) canvas.width = canvas.height = size;
     const left = (videoWidth - side) / 2;
     const top = (videoHeight - side) / 2;
     context.drawImage(video, left, top, side, side, 0, 0, size, size);
     try {
-      return decodeQR(context.getImageData(0, 0, size, size));
+      return [decodeQR(context.getImageData(0, 0, size, size))];
     } catch {
       // No code in this picture.
-      return undefined;
+      return [];
     }
   };
 }
@@ -141,16 +141,19 @@ export async function openCamera(options: CameraOptions): Promise<Camera> {
   const loop = async () => {
     while (!signal.aborted) {
       if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-        let text: string | undefined;
+        let texts: readonly string[] = [];
         try {
-          text = await read(video);
+          texts = await read(video);
         } catch (err) {
           if (!mayFail) throw err;
           // Some phones say they can read codes and then cannot.
           mayFail = false;
           read = await loadOwnReader();
         }
-        if (text !== undefined && text !== '' && !signal.aborted) await onText(text);
+        // All of them: a payment sticker may be in the same picture.
+        for (const text of texts) {
+          if (text !== '' && !signal.aborted) await onText(text);
+        }
       }
       await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
     }

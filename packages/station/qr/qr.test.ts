@@ -172,18 +172,7 @@ async function makeShop(): Promise<Shop> {
 const open: OfflineClient[] = [];
 /** A phone of the shop, with these people signed in there, the last one now, and no internet. */
 async function makePhone(shop: Shop, ...roles: StaffRole[]) {
-  const deviceId = randomUUID();
-  const letters = 'ABCDEFGH';
-  const series = `${letters[devicesMade % 8]}${letters[Math.floor(devicesMade / 8) % 8]}`;
-  devicesMade += 1;
-  await superuser(
-    `INSERT INTO devices (tenant_id, id, outlet_id, name, bill_series, token_hash)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
-    [shop.tenantId, deviceId, shop.outletId, `Phone ${deviceId}`, series, hashToken('token')],
-  );
-  const cookie = `${shop.tenantId}.${deviceId}.token`;
-  const signature = createHmac('sha256', deriveKey(SECRET, 'device-cookie')).update(cookie);
-  const jar = new Map([['__Host-flicker.device', `${cookie}.${signature.digest('base64url')}`]]);
+  const jar = new Map<string, string>();
   const net = { up: true, skew: 0, sent: [] as string[] };
   const request: typeof fetch = async (input, init) => {
     if (!net.up) throw new TypeError('Failed to fetch');
@@ -207,19 +196,39 @@ async function makePhone(shop: Shop, ...roles: StaffRole[]) {
   });
   open.push(client);
   const qr = createQr({ offline: client, kinds: [orderKind, readyKind], requests: [dinerOrder] });
-  for (const role of roles) {
-    const { id: staffId, pin } = shop.people[role];
-    const res = await request('/api/staff-session', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-record-id': randomUUID() },
-      body: JSON.stringify({ staffId, pin }),
-    });
-    expect(res.status).toBe(201);
-    await client.signedIn({ staffId, pin });
+  /** Sets this browser up as a device of a shop, with these people. */
+  async function moveTo(shop: Shop, ...roles: StaffRole[]) {
+    net.up = true;
+    jar.clear();
+    const deviceId = randomUUID();
+    const letters = 'ABCDEFGH';
+    const series = `${letters[devicesMade % 8]}${letters[Math.floor(devicesMade / 8) % 8]}`;
+    devicesMade += 1;
+    await superuser(
+      `INSERT INTO devices (tenant_id, id, outlet_id, name, bill_series, token_hash)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+      [shop.tenantId, deviceId, shop.outletId, `Phone ${deviceId}`, series, hashToken('token')],
+    );
+    const cookie = `${shop.tenantId}.${deviceId}.token`;
+    const signature = createHmac('sha256', deriveKey(SECRET, 'device-cookie')).update(cookie);
+    jar.set('__Host-flicker.device', `${cookie}.${signature.digest('base64url')}`);
+    for (const role of roles) {
+      const { id: staffId, pin } = shop.people[role];
+      const res = await request('/api/staff-session', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-record-id': randomUUID() },
+        body: JSON.stringify({ staffId, pin }),
+      });
+      expect(res.status).toBe(201);
+      await client.signedIn({ staffId, pin });
+    }
+    net.up = false;
+    return deviceId;
   }
-  net.up = false;
+  const deviceId = await moveTo(shop, ...roles);
   const phone = {
     deviceId,
+    moveTo,
     client,
     qr,
     net,
@@ -412,6 +421,15 @@ describe('sealed for one restaurant', () => {
     expect(await code(counter.qr.read(scanned))).toBe('no error');
   });
 
+  test('a preview is worth nothing once the browser belongs to another restaurant', async () => {
+    const staff = await show(waiter, counter, await waiter.order());
+    const diner = await askFor(counter, randomUUID(), { item: 'dosa' });
+    await counter.moveTo(await makeShop(), 'cashier');
+    expect(await code(counter.qr.accept(staff))).toBe('NOT_THIS_RESTAURANT');
+    expect(await code(counter.qr.accept(diner))).toBe('NOT_THIS_RESTAURANT');
+    expect(await counter.client.records()).toEqual([]);
+  });
+
   test('nothing in the codes can be read by a passer-by', async () => {
     const id = await waiter.order('secret dosa');
     const { bytes } = await scan(await waiter.qr.send([id]));
@@ -598,8 +616,12 @@ describe("a diner's code", () => {
     expect(await waiter.qr.accept(preview)).toEqual({ added: [] });
     // Also when the diner changed it, or the menu did.
     const again = await askFor(waiter, id, { item: 'dosa, larger' });
-    expect(again.items[0]?.here).toBe(true);
+    expect(again.items[0]).toMatchObject({ here: false, clash: true });
     expect(await waiter.qr.accept(again)).toEqual({ added: [] });
+    expect((await askFor(waiter, id, { item: 'dosa' })).items[0]).toMatchObject({
+      here: true,
+      clash: false,
+    });
     await waiter.connect();
     expect(await orders(shop)).toMatchObject([
       { id, item: 'dosa', staff_id: shop.people.waiter.id },
@@ -614,9 +636,51 @@ describe("a diner's code", () => {
     await waiter.connect();
     await counter.connect();
     expect(await waiter.outcomes()).toEqual([{ status: 'saved' }]);
-    expect(await counter.outcomes()).toEqual([{ status: 'dismissed', reason: 'already_accepted' }]);
+    expect(await counter.outcomes()).toEqual([{ status: 'saved' }]);
     expect(counter.client.status()).toMatchObject({ waiting: 0, stuck: 0 });
     expect(await orders(shop)).toMatchObject([{ id, staff_id: shop.people.waiter.id }]);
+  });
+
+  test('accepted differently on two devices: the first counts, the other stays in sight', async () => {
+    const id = randomUUID();
+    await waiter.qr.accept(await askFor(waiter, id, { item: 'dosa' }));
+    await counter.qr.accept(await askFor(counter, id, { item: 'dosa and vada' }));
+    await waiter.connect();
+    await counter.connect();
+    expect(await counter.outcomes()).toEqual([
+      { status: 'refused', reason: 'accepted_differently' },
+    ]);
+    expect(counter.client.status()).toMatchObject({ waiting: 0, stuck: 1 });
+    clock += 4 * 24 * HOUR;
+    counter.net.up = true;
+    await counter.client.refresh();
+    expect(await counter.client.records()).toMatchObject([{ id, body: { item: 'dosa and vada' } }]);
+    expect(await orders(shop)).toMatchObject([{ id, item: 'dosa' }]);
+  });
+
+  test('that both accepted does not stop the rest of a set', async () => {
+    const [same, other] = [randomUUID(), randomUUID()];
+    for (const [phone, item] of [
+      [waiter, 'vada'],
+      [counter, 'vada, no onion'],
+    ] as const) {
+      await phone.qr.accept(await askFor(phone, same, { item: 'dosa' }));
+      await phone.qr.accept(await askFor(phone, other, { item }));
+      clock += MINUTE;
+    }
+    const mine = await waiter.order('coffee');
+    const preview = await show(waiter, counter, same, other, mine);
+    expect(preview.items.map((i) => [i.id, i.here, i.clash])).toEqual([
+      [same, true, false],
+      [other, false, true],
+      [mine, false, false],
+    ]);
+    expect(await counter.qr.accept(preview)).toEqual({ added: [mine] });
+    expect((await counter.client.records()).map((r) => r.body)).toEqual([
+      { item: 'dosa' },
+      { item: 'vada, no onion' },
+      { item: 'coffee' },
+    ]);
   });
 
   test('cannot ask for what a manager decides, or for something unknown', async () => {

@@ -771,10 +771,13 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   async function save(
     kind: string,
     body: unknown,
-    extra: { id?: string; approval?: Approval; fromRequest?: true } = {},
+    extra: { id?: string; approval?: Approval; fromRequest?: true; tenantId?: string } = {},
   ): Promise<{ id: string }> {
     const { row, who, nowMs } = await readyFor([kind]);
     const { tenantId } = row;
+    if (extra.tenantId !== undefined && extra.tenantId !== tenantId) {
+      throw new OfflineError('NOT_THIS_RESTAURANT');
+    }
     const { approval } = extra;
     const id = (extra.id ?? approval?.recordId ?? crypto.randomUUID()).toLowerCase();
     if (approval !== undefined && approval.recordId !== id) throw new OfflineError('NOT_ALLOWED');
@@ -850,8 +853,11 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   const handoffs = createHandoffs({ store, device, readyFor, sameDevice, sealFor, write, timeOn });
 
   /** Adds records from another device to this one. The same rules as `save`, for all or none. */
-  async function takeIn(records: readonly TakeIn[]): Promise<{ added: readonly string[] }> {
-    const added = await handoffs.takeIn(records);
+  async function takeIn(
+    tenantId: string,
+    records: readonly TakeIn[],
+  ): Promise<{ added: readonly string[] }> {
+    const added = await handoffs.takeIn(tenantId, records);
     // On the disk from here on, as in `save`.
     lastTouch = clock();
     await updateStatus(true);
@@ -1113,6 +1119,8 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     handOver: handoffs.handOver,
     openHandoff: handoffs.open,
     takeIn,
+    /** The restaurant that this browser belongs to now. Pass it to `save` if time goes by between. */
+    restaurant: async () => (await device()).tenantId,
     saveCopy,
     readCopy,
     sync,

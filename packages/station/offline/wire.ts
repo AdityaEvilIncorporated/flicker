@@ -20,7 +20,7 @@ export interface SyncRecord {
   readonly approvalPass?: string;
   /** When that PIN was entered, if that was later: on the device that took the record in by QR. */
   readonly approvedAt?: string;
-  /** Staff accepted a diner's code. The id is the diner's, so the first acceptance is the only one. */
+  /** Staff accepted a diner's code. The id is the diner's, so two people may have accepted it. */
   readonly fromRequest?: true;
   /** JSON text, kept as text so that both sides compare exactly the same bytes. */
   readonly body: string;

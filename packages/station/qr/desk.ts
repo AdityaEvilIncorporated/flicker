@@ -46,7 +46,12 @@ export interface PreviewItem {
   readonly view: QrView;
   /** On this device already. Accepting it changes nothing. */
   readonly here: boolean;
-  /** Needs a manager. Not set for what is here already. */
+  /**
+   * This device has the same id with something else in it, such as a diner's order that was changed
+   * or priced differently since. Show it: accepting leaves it out and lets the others through.
+   */
+  readonly clash: boolean;
+  /** Needs a manager. Only set for what is new here. */
   readonly needs?: { readonly action: string; readonly text: string };
 }
 export interface Preview {
@@ -84,18 +89,22 @@ interface QrOptions {
   readonly kinds: readonly QrKind[];
   readonly requests?: readonly QrRequest[];
 }
-type Inside =
-  | { readonly source: 'staff'; readonly records: readonly HandoffRecord[] }
-  | {
-      readonly source: 'diner';
-      readonly id: string;
-      readonly kind: string;
-      readonly body: unknown;
-    };
+interface OfStaff {
+  readonly source: 'staff';
+  readonly tenantId: string;
+  readonly records: readonly HandoffRecord[];
+}
+interface OfDiner {
+  readonly source: 'diner';
+  readonly tenantId: string;
+  readonly id: string;
+  readonly kind: string;
+  readonly body: unknown;
+}
 
 export function createQr({ offline, kinds, requests = [] }: QrOptions) {
   /** What a preview stands for. Not on the preview itself, so that a screen cannot change it. */
-  const inside = new WeakMap<Preview, Inside>();
+  const inside = new WeakMap<Preview, OfStaff | OfDiner>();
 
   function look(kindName: string, body: unknown) {
     const kind = kinds.find((k) => k.kind === kindName);
@@ -112,17 +121,18 @@ export function createQr({ offline, kinds, requests = [] }: QrOptions) {
   }
 
   async function readStaff(bytes: Uint8Array): Promise<Preview> {
-    const { from, records } = await offline.openHandoff(bytes);
-    const items = records.map(({ id, kind, body, here }): PreviewItem => {
+    const { tenantId, from, records } = await offline.openHandoff(bytes);
+    const items = records.map(({ id, kind, body, here, clash }): PreviewItem => {
       const { view, needs } = look(kind, body);
-      return { id, kind, view, here, ...(needs !== undefined && !here ? { needs } : {}) };
+      const isNew = !here && !clash;
+      return { id, kind, view, here, clash, ...(needs !== undefined && isNew ? { needs } : {}) };
     });
     const person = await offline.person();
     const needsManager = items.some(
       ({ needs }) => needs !== undefined && person?.permissions.includes(needs.action) !== true,
     );
     const preview: Preview = { source: 'staff', from: from.name, items, needsManager };
-    inside.set(preview, { source: 'staff', records });
+    inside.set(preview, { source: 'staff', tenantId, records });
     return preview;
   }
 
@@ -132,14 +142,16 @@ export function createQr({ offline, kinds, requests = [] }: QrOptions) {
     const request = requests.find((r) => r.kind === asked.kind);
     if (request === undefined) throw new QrError('UNKNOWN_KIND');
     const { id } = asked;
+    const tenantId = await offline.restaurant();
     const { kind, body } = await request.toRecord(parse(request.body, asked.body));
     const { view, needs } = look(kind, body);
     // A diner may ask for food, never for something that a manager decides.
     if (needs !== undefined) throw new QrError('UNREADABLE');
-    const here = (await offline.records()).some((r) => r.id === id);
-    const item: PreviewItem = { id, kind, view, here };
+    const mine = (await offline.records()).find((r) => r.id === id);
+    const here = mine?.kind === kind && JSON.stringify(mine.body) === JSON.stringify(body);
+    const item: PreviewItem = { id, kind, view, here, clash: mine !== undefined && !here };
     const preview: Preview = { source: 'diner', items: [item], needsManager: false };
-    inside.set(preview, { source: 'diner', id, kind, body });
+    inside.set(preview, { source: 'diner', tenantId, id, kind, body });
     return preview;
   }
 
@@ -171,7 +183,7 @@ export function createQr({ offline, kinds, requests = [] }: QrOptions) {
 
     /**
      * Saves on this device what is new here, all or nothing. From there it goes to the server like
-     * every other record. `added` is empty when everything was here already.
+     * every other record. `added` leaves out what was here already, and what clashes.
      */
     async accept(
       preview: Preview,
@@ -189,12 +201,12 @@ export function createQr({ offline, kinds, requests = [] }: QrOptions) {
             ...(approval !== undefined ? { approval } : {}),
           };
         });
-        return offline.takeIn(items);
+        return offline.takeIn(found.tenantId, items);
       }
-      const { id, kind, body } = found;
+      const { tenantId, id, kind, body } = found;
       if ((await offline.records()).some((r) => r.id === id)) return { added: [] };
       try {
-        await offline.save(kind, body, { id, fromRequest: true });
+        await offline.save(kind, body, { id, tenantId, fromRequest: true });
         return { added: [id] };
       } catch (err) {
         // Accepted in another tab a moment ago.

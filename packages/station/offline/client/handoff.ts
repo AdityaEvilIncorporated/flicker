@@ -25,10 +25,14 @@ export interface HandoffRecord {
   readonly body: unknown;
   /** This device has it already. Taking it in again changes nothing. */
   readonly here: boolean;
+  /** This device has something else under the same id. It cannot be taken in. */
+  readonly clash: boolean;
   /** As it was made, and unchanged on its way to the server. */
   readonly record: SealedRecord;
 }
 export interface Handoff {
+  /** Give it back to `takeIn`: this browser may belong to another restaurant by then. */
+  readonly tenantId: string;
   readonly from: { readonly staffId: string; readonly name: string };
   readonly sentAt: string;
   readonly records: readonly HandoffRecord[];
@@ -111,19 +115,24 @@ export function createHandoffs(options: HandoffOptions) {
     return out;
   }
 
-  const isSame = (a: SealedRecord, b: SealedRecord) => proofText(a) === proofText(b);
+  /** Two people may have accepted one diner's code, each at their own time. */
+  const isSame = (a: SealedRecord, b: SealedRecord) =>
+    a.fromRequest === true && b.fromRequest === true
+      ? a.kind === b.kind && a.body === b.body
+      : proofText(a) === proofText(b);
 
-  /** Which of these are here. Fails when an id is here with something else in it. */
+  /** Which of these ids are here already, and with the same in it or not. */
   async function alreadyHere(row: DeviceRow, records: readonly SealedRecord[]) {
     const rows = await readRows(
       row,
       records.map((r) => r.id),
     );
+    const found = new Map<string, 'same' | 'clash'>();
     for (const record of records) {
       const mine = rows.get(record.id);
-      if (mine !== undefined && !isSame(mine, record)) throw new OfflineError('ID_IN_USE');
+      if (mine !== undefined) found.set(record.id, isSame(mine, record) ? 'same' : 'clash');
     }
-    return rows;
+    return found;
   }
 
   return {
@@ -172,6 +181,7 @@ export function createHandoffs(options: HandoffOptions) {
       if (Math.abs(timeOn(row) - sentAt) > CODE_MS) throw new OfflineError('CODE_TOO_OLD');
       const here = await alreadyHere(row, records);
       return {
+        tenantId: row.tenantId,
         from,
         sentAt: new Date(sentAt).toISOString(),
         records: records.map((record, n) => ({
@@ -180,16 +190,18 @@ export function createHandoffs(options: HandoffOptions) {
           madeAt: record.madeAt,
           staffId: record.staffId,
           body: bodies[n],
-          here: here.has(record.id),
+          here: here.get(record.id) === 'same',
+          clash: here.get(record.id) === 'clash',
           record,
         })),
       };
     },
 
-    /** Saves the ones that are new here, all or none. Answers with their ids. */
-    async takeIn(items: readonly TakeIn[]): Promise<readonly string[]> {
+    /** Saves the ones whose id is new here, all or none. Answers with their ids. */
+    async takeIn(from: string, items: readonly TakeIn[]): Promise<readonly string[]> {
       const { row, who, nowMs } = await readyFor(items.map((i) => i.record.kind));
       const { tenantId } = row;
+      if (tenantId !== from) throw new OfflineError('NOT_THIS_RESTAURANT');
       const here = await alreadyHere(
         row,
         items.map((i) => i.record),

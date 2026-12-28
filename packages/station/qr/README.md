@@ -26,7 +26,7 @@ export const dinerOrderQr = defineQrRequest({
 });
 ```
 
-`toRecord` works out names, prices and what is sold out from this device's own menu, and checks that the code is for this restaurant. It fails if the result would need a manager. The diner's page makes its codes with `requestCodes({ id, kind, body })`, where `id` is made once for each order and kept.
+`toRecord` works out names, prices and what is sold out from this device's own menu, and checks that the code is for this restaurant. It fails if the result would need a manager. The diner's page makes its codes with `requestCodes({ id, kind, body })`, where `id` is made once for each order and kept. A changed order needs a new `id`. Anyone can read these codes, so put no names or phone numbers in them.
 
 ## In a screen
 
@@ -44,6 +44,7 @@ const qr = createQr({ offline, kinds, requests });
 | Accept | `await qr.accept(preview, approvals)`; `added` is empty if it was all here already |
 
 - Several codes: show them in turn, about 0.6 seconds each, with a way to stop on one. The order does not matter.
+- `item.clash`: this device has something else under that id. Show it. Accepting leaves it out and saves the others.
 - `preview.source === 'diner'`: say on the screen that nobody has checked it.
 - Errors have a `code`: `QrError`, `CameraError`, or `OfflineError` as for saving. `NOT_THIS_RESTAURANT` can also mean that this device needs internet once. `CODE_TOO_OLD` means older than 12 hours, or a wrong clock on one of the two.
 
@@ -53,7 +54,7 @@ const qr = createQr({ offline, kinds, requests });
 - The sender's pass never leaves the device. The code carries a proof that is good for one record with exactly this content. The server checks it, and the person's and the device's rights as they are then.
 - Changes of a price, cancelling and cash need a manager on the device that accepts, also if one approved it on the first device: this device cannot check that. A manager who accepts needs no second PIN.
 - If the copy without the PIN reaches the server first, it is held, and the copy with the PIN settles it. The same goes for a record that arrived before the one it belongs to.
-- Two people who accept one diner's code on two devices make one record. The second device shows `dismissed`, `already_accepted`.
+- Two people who accept one diner's code on two devices make one record. If theirs differ, such as in the price, the first one counts, and the other stays on its device as not sent, with the reason `accepted_differently`, so that staff see it.
 
 ## Limits
 
