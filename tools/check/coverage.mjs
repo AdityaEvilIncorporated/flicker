@@ -7,11 +7,17 @@ const covered = new Set();
 for (const manifest of globSync('{apps,packages,docks,tools}/*/package.json')) {
   const dir = dirname(manifest);
   const script = JSON.parse(readFileSync(manifest, 'utf8')).scripts?.typecheck;
-  if (script !== 'tsc' || !existsSync(`${dir}/tsconfig.json`)) continue;
-  const list = execFileSync('node_modules/.bin/tsc', ['-p', dir, '--listFilesOnly'], {
-    encoding: 'utf8',
-  });
-  for (const f of list.split('\n')) covered.add(resolve(f));
+  // "tsc", or "tsc && tsc -p other.json" for files that need other settings.
+  for (const step of script?.split(' && ') ?? []) {
+    const config = /^tsc(?: -p (\S+))?$/.exec(step);
+    if (!config) continue;
+    const list = execFileSync(
+      'node_modules/.bin/tsc',
+      ['-p', `${dir}/${config[1] ?? 'tsconfig.json'}`, '--listFilesOnly'],
+      { encoding: 'utf8' },
+    );
+    for (const f of list.split('\n')) covered.add(resolve(f));
+  }
 }
 
 const files = execFileSync(
