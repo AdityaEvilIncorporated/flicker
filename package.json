@@ -10,7 +10,7 @@
     "check": "node tools/check/run.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check --log-level warn .",
-    "lint": "eslint . --max-warnings 0",
+    "lint": "node tools/check/lint.mjs",
     "typecheck": "pnpm -r --parallel typecheck",
     "test": "vitest run",
     "build": "pnpm -r build",

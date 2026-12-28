@@ -1,7 +1,17 @@
+import { globSync } from 'node:fs';
+import { dirname } from 'node:path';
 import js from '@eslint/js';
 import hooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+
+const typedDirs = [
+  ...new Set(
+    globSync('{apps,docks,packages}/*/tsconfig*.json', { cwd: import.meta.dirname })
+      .map((file) => dirname(file))
+      .filter((dir) => dir !== 'packages/config'),
+  ),
+].sort();
 
 export default tseslint.config(
   {
@@ -21,18 +31,19 @@ export default tseslint.config(
     plugins: { 'react-hooks': hooks },
     rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error' },
   },
-  {
+  ...typedDirs.map((dir) => ({
     // A call to another dock, or a query, that nobody waits for may not be saved (T-064).
-    files: ['{apps,packages,docks}/**/*.{ts,tsx}'],
+    // One config per package keeps each TypeScript program small so linting scales with the docks.
+    files: [`${dir}/**/*.{ts,tsx}`],
     languageOptions: {
       parserOptions: {
-        project: ['{apps,docks}/*/tsconfig*.json', 'packages/!(config)/tsconfig*.json'],
+        project: [`${dir}/tsconfig*.json`],
         tsconfigRootDir: import.meta.dirname,
       },
     },
     // Drizzle's queries are thenables, and never run unless someone waits for them.
     rules: { '@typescript-eslint/no-floating-promises': ['error', { checkThenables: true }] },
-  },
+  })),
   {
     // Proven code, kept as it was written (packages/money/README.md).
     files: ['packages/money/src/carried/**'],
