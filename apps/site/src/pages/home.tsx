@@ -1,32 +1,41 @@
 import { Chip, type Status } from '@flicker/ui';
-import { ArrowRight, Banknote, LayoutGrid, QrCode, Smartphone, WifiOff, Zap } from 'lucide-react';
+import {
+  ArrowRight,
+  Banknote,
+  LayoutGrid,
+  Smartphone,
+  ToggleRight,
+  Wrench,
+  Zap,
+} from 'lucide-react';
 import { Card, LinkButton, RowLink } from '../parts';
 import type { Settings } from '../settings';
 
+/** Made-up tables, only to show the six states. */
 const TABLES: { table: string; status: Status; note: string }[] = [
-  { table: 'T-01', status: 'free', note: '4 seats' },
-  { table: 'T-02', status: 'newOrder', note: '₹640 · 6 min' },
-  { table: 'T-03', status: 'ready', note: '₹1,120 · 14 min' },
-  { table: 'T-04', status: 'billDue', note: '₹2,480 · UPI' },
-  { table: 'T-05', status: 'seated', note: '2 guests · 3 min' },
-  { table: 'T-06', status: 'overdue', note: '₹1,850 · 28 min' },
+  { table: 'Table 1', status: 'free', note: 'Nobody seated' },
+  { table: 'Table 2', status: 'newOrder', note: 'Order just sent' },
+  { table: 'Table 3', status: 'ready', note: 'Food to collect' },
+  { table: 'Table 4', status: 'billDue', note: 'Waiting to pay' },
+  { table: 'Table 5', status: 'seated', note: 'Not ordered yet' },
+  { table: 'Table 6', status: 'overdue', note: 'Needs a visit' },
 ];
 
 const PLANS = [
   {
     Icon: Smartphone,
-    title: 'Made for budget Android phones',
-    text: 'Light screens, large tap targets, and light and dark looks for bright patios and dim kitchens.',
+    title: 'Nothing to install',
+    text: 'It will run in the browser of the phones and computers you have.',
   },
   {
-    Icon: WifiOff,
-    title: 'Keeps going on weak Wi-Fi',
-    text: 'Orders and bills will wait on the device and send themselves when the internet returns.',
+    Icon: ToggleRight,
+    title: 'Switch features on and off',
+    text: 'You will take only the features you need, and change them later.',
   },
   {
-    Icon: QrCode,
-    title: 'UPI QR and GST',
-    text: 'Each bill will have a QR code for the exact amount, CGST and SGST shown separately, and Indian number format.',
+    Icon: Wrench,
+    title: 'Set up without code',
+    text: 'You will sign up and set up your restaurant yourself.',
   },
 ];
 
@@ -37,14 +46,14 @@ export function Home({ name }: Settings) {
         <div className="flex flex-col items-start gap-4">
           <p className="inline-flex items-center gap-1 rounded-full bg-secondary-container px-3 py-1 text-label text-on-secondary-container">
             <Zap aria-hidden className="size-4" />
-            For Indian cafes and restaurants
+            Restaurant software for India
           </p>
           <h1 className="text-headline lg:text-[2.25rem] lg:leading-11">
-            Fast table billing and kitchen flow on any Android phone.
+            Take only the features your restaurant needs.
           </h1>
           <p className="text-body-lg text-on-surface-variant">
-            We are building {name} to keep floor staff, the kitchen and the billing counter in step,
-            even when the Wi-Fi drops. It is not open for signup yet.
+            We are building {name} for cafes and restaurants in India. It is not open for signup
+            yet.
           </p>
           <div className="flex w-full flex-col gap-2 sm:flex-row">
             <LinkButton href="/features">
