@@ -2,6 +2,8 @@
 export interface TableRow {
   line: number;
   cells: string[];
+  /** CSV only: how many cells the line has, counting blank ones at the end. */
+  width?: number;
 }
 
 /** A file that cannot be read at all. The message is plain enough to show to the user. */

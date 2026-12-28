@@ -83,6 +83,9 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9%]/g, '');
 const GUESS: Record<MenuField, string[]> = {
   price_per_kg: [
     'priceperkg',
+    'priceperkilo',
+    'rateperkilo',
+    'perkilo',
     'rateperkg',
     'pricekg',
     'ratekg',
@@ -143,12 +146,14 @@ const GUESS: Record<MenuField, string[]> = {
   addons: ['addons', 'addon', 'extras', 'extra', 'toppings'],
 };
 
+/** A price for a weight (100 g, half a kilo) is not the price of one piece. */
+const BY_WEIGHT = String.raw`per(?!piece|plate|pc|portion|item|unit)|kg|kilo|\d(g|gm|gms|grams?|ml)$`;
+
 /** Words that must not be in a header for it to be guessed as this field by a partial match. */
 const NOT: Partial<Record<MenuField, RegExp>> = {
-  // A price for 100 g is not the price of one piece.
-  price: /cost|purchase|charge|discount|^(gst|tax)|per\d|per(g|gm|gram)|\d(g|gm|gms|grams?|ml)$/,
-  parcel_price: /charge|per\d|\d(g|gm|ml)$/,
-  delivery_price: /charge|time|per\d|\d(g|gm|ml)$/,
+  price: new RegExp(`cost|purchase|charge|discount|^(gst|tax)|${BY_WEIGHT}`),
+  parcel_price: new RegExp(`charge|${BY_WEIGHT}`),
+  delivery_price: new RegExp(`charge|time|${BY_WEIGHT}`),
   gst_rate: /price|incl|excl|amount|amt|with/,
   item: /code|id$|no$|type|categor|group/,
 };
@@ -199,14 +204,16 @@ export const headerKey = (header: string[]) => header.map(norm).join('|');
 
 /** Rows (first = header) to draft rows with a column mapping. */
 export function rowsFromTable(table: TableRow[], mapping: Mapping): DraftRow[] {
-  const width = table[0]?.cells.length ?? 0;
-  return table.slice(1).map(({ line, cells }) => {
+  const header = table[0];
+  const width = header?.width ?? header?.cells.length ?? 0;
+  return table.slice(1).map(({ line, cells, width: written = cells.length }) => {
     const row = { line } as DraftRow;
     for (const f of FIELDS) {
       const at = mapping[f];
       row[f] = at === null ? '' : (cells[at] ?? '').trim();
     }
-    if (cells.slice(width).some((c) => c.trim())) {
+    // Blanks count: in `1,250,` the split price pushes an empty cell past the last heading.
+    if (written > width) {
       row.note = {
         level: 'error',
         field: 'price',
@@ -226,7 +233,9 @@ const PAIR = new RegExp(String.raw`^\s*([^\d₹]+?)\s*[:\-–]?\s*${PRICE}\s*$`,
 const LONE_PRICE = new RegExp(String.raw`^\s*${PRICE}\s*$`, 'i');
 const ENDS_IN_MARKER = new RegExp(String.raw`${MARKER}\s*$`, 'i');
 /** A number joined to the price: a range, two prices, an offer or a mistyped amount. */
-const JOINED = /\d\s*(?:\/-)?\s*(?:[-–—/.,+|&~\\]|to\b|or\b)\s*$/i;
+const JOINED = /\d\s*(?:\/-)?\s*(?:[-–—/.,+|&~×*\\]|x\b|to\b|or\b)\s*$/i;
+/** A second price left in the name: `Dal ₹150 ₹260`. */
+const PRICE_IN_NAME = new RegExp(String.raw`${MARKER}\s*\d|\d\s*(?:/-|₹|rs\b)`, 'i');
 const MAX_LINE = 200;
 const priceText = (whole = '', paise?: string) =>
   whole.replace(/,/g, '') + (paise ? `.${paise}` : '');
@@ -269,7 +278,9 @@ function priced(line: string): ListRow[] | null {
   const marked = ENDS_IN_MARKER.test(before);
   const bare = before.replace(ENDS_IN_MARKER, '');
   // Two bare numbers in a row ("150 260") could be either price.
-  if (JOINED.test(bare) || (!marked && /\d\s+$/.test(bare))) return [[line, '', '']];
+  if (PRICE_IN_NAME.test(bare) || JOINED.test(bare) || (!marked && /\d\s+$/.test(bare))) {
+    return [[line, '', '']];
+  }
   return [[name, '', priceText(m[2], m[3])]];
 }
 
@@ -306,13 +317,15 @@ export function parseList(text: string): DraftRow[] {
     if (rows) {
       for (const [item, variant, price] of rows) {
         add(l.line, item, variant, price);
-        // "Chicken 65" in a list that otherwise writes ₹ is probably a name.
+        // "Chicken 65" in a list that otherwise writes ₹ is probably a name, and a number left
+        // in the name ("Half 150 Full 260") may be another price.
         const last = out[out.length - 1];
-        if (last && price && marked && !usesMarker.test(l.text)) {
+        const doubtful = /\d{2}/.test(item) || (marked && !usesMarker.test(l.text));
+        if (last && price && doubtful) {
           last.note = {
             level: 'warn',
             field: 'price',
-            text: `Check that ${price} is the price and not part of the name.`,
+            text: `Check that ${price} is the right price. The line has another number or no ₹.`,
           };
         }
       }

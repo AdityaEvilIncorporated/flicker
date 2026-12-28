@@ -44,7 +44,7 @@ export function parseCsv(text: string, sep = ','): TableRow[] {
     if (cells.length) {
       // The header row does not count towards the limit.
       if (rows.length > MAX_ROWS) throw new MenuFileError(TOO_MANY_ROWS);
-      rows.push({ line, cells });
+      rows.push({ line, cells, width: column });
       cells = [];
     }
     column = 0;

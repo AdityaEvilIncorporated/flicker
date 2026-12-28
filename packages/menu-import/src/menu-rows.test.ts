@@ -142,6 +142,34 @@ Chef's special of the day 2`);
     expect(bad?.issues[0]?.text).toContain('more cells than the header');
   });
 
+  it('sees a split price even when a blank cell hides it', () => {
+    const [bad] = fromFile(Buffer.from('Category,Item,Price,Parcel price\nM,Dal,1,250,\n'));
+    expect(bad?.entry).toBeNull();
+    const [fine] = fromFile(Buffer.from('Category,Item,Price,Parcel price\nM,Dal,250,\n'));
+    expect(fine?.entry?.pricePaise).toBe(25000);
+  });
+
+  it('does not take a price by weight as the price of one piece', () => {
+    expect(guessMapping(['Item', 'Rate per kilo'])).toMatchObject({ price: null, price_per_kg: 1 });
+    expect(guessMapping(['Item', 'Price per half kg']).price).toBeNull();
+    expect(guessMapping(['Item', 'Price per plate']).price).toBe(1);
+  });
+
+  it('never takes the last of two prices on a typed line', () => {
+    const lines = [
+      'Dal ₹150 ₹260',
+      'Dal Half ₹150 Full ₹260',
+      'Dal ₹150 (half) ₹260',
+      'Dal Rs 150 Rs 260',
+      'Dal 150/- 260/-',
+      'Dal 150 × 2',
+    ];
+    for (const text of lines) {
+      expect(parseList(text).map((r) => [r.item, r.price])).toEqual([[text, '']]);
+    }
+    expect(check(parseList('Dal Half 150 Full 260'))[0]?.issues[0]?.level).toBe('warn');
+  });
+
   it('leaves the price empty when a typed line could mean two things', () => {
     const lines = [
       'Tea 10-20',
@@ -161,7 +189,7 @@ Chef's special of the day 2`);
       ['Thali', '1250'],
     ]);
     expect(texts(check(parseList('Dal ₹200\nChicken 65'))[1])).toEqual([
-      'warn:Check that 65 is the price and not part of the name.',
+      'warn:Check that 65 is the right price. The line has another number or no ₹.',
     ]);
     expect(() => parseList('Dal ₹20\n'.repeat(1001))).toThrow('too many rows');
   });

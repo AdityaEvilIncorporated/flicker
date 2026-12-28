@@ -18,8 +18,8 @@ describe('parseCsv', () => {
 
   it('skips blank rows but keeps row numbers, and stops at the limits while reading', () => {
     expect(parseCsv('a\n\n,,\nb')).toEqual([
-      { line: 1, cells: ['a'] },
-      { line: 4, cells: ['b'] },
+      { line: 1, cells: ['a'], width: 1 },
+      { line: 4, cells: ['b'], width: 1 },
     ]);
     expect(parseCsv(`a${'\n'.repeat(2_000_000)}`)).toHaveLength(1);
     expect(parseCsv(`a${','.repeat(2_000_000)}`)[0]?.cells).toEqual(['a']);
