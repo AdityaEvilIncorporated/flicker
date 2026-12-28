@@ -18,7 +18,7 @@ const db = openDatabase(url);
 await db.withTenant(session, (tx) => tx.select().from(outlets));
 ```
 
-`session` is built on the server from the signed-in session, never from the request. There is no way to query outside a transaction. Do not call another service inside one.
+`session` is built on the server from the signed-in session, never from the request. There is no way to query outside a transaction. Do not call another service inside one. If a query in it fails, nothing is saved, even if you catch the error; for a failure you expect, use `ON CONFLICT` or an inner `tx.transaction`.
 
 ## A new table
 
@@ -26,7 +26,9 @@ await db.withTenant(session, (tx) => tx.select().from(outlets));
 2. Give it `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`, and `tenant_id` in every unique key and in every link to another table: `FOREIGN KEY (tenant_id, order_id) REFERENCES orders (tenant_id, id)`.
 3. `SELECT app.protect('my_table');`, then grant each role only what it needs. Records that are never deleted get no `DELETE`.
 4. Add its Drizzle names and types. Migrations are written by hand; Drizzle Kit is not used, because its numbering clashes when tasks run side by side.
-5. Test it with `isolationProblems` from `@flicker/db/testing`. `separation.test.ts` finds the table by itself and fails if a step was missed.
+5. Add it to `cases` in `separation.test.ts`, which fails if a table here has no case, no Drizzle entry or a gap in its rules.
+
+Never number bills or orders with a Postgres sequence: all restaurants would share it. Never store files as Postgres large objects (`lo_*`): row rules do not cover them.
 
 A migration that edits existing rows sees none, because the owner obeys the row rules. Put `ALTER TABLE x NO FORCE ROW LEVEL SECURITY` before the edit and `FORCE` after it, in the same file.
 

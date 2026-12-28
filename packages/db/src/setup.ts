@@ -23,6 +23,7 @@ export async function setup(url: string): Promise<void> {
   const client = new pg.Client({ connectionString: url });
   await client.connect();
   try {
+    await client.query(`SELECT pg_advisory_lock(hashtext('flicker setup'))`);
     for (const [role, settings] of Object.entries(ROLES)) {
       const { rows } = await client.query<{ unsafe: boolean }>(
         `SELECT rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication AS unsafe
@@ -35,20 +36,27 @@ export async function setup(url: string): Promise<void> {
         await client.query(`ALTER ROLE ${role} SET ${name} = '${value}'`);
       }
     }
-    for (const name of DATABASES) {
-      const found = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [name]);
-      if (found.rowCount) continue;
+    const { rows } = await client.query<{ super: boolean }>(
+      'SELECT rolsuper AS super FROM pg_roles WHERE rolname = current_user',
+    );
+    const isSuper = rows[0]?.super;
+    try {
       // Handing a database to a role needs the right to act as it, held only for this step.
-      const { rows } = await client.query<{ super: boolean }>(
-        'SELECT rolsuper AS super FROM pg_roles WHERE rolname = current_user',
-      );
-      const isSuper = rows[0]?.super;
       if (!isSuper) await client.query('GRANT flicker_owner TO CURRENT_USER WITH SET TRUE');
-      try {
-        await client.query(`CREATE DATABASE ${name} OWNER flicker_owner TEMPLATE template0`);
-      } finally {
-        if (!isSuper) await client.query('REVOKE flicker_owner FROM CURRENT_USER');
+      for (const name of DATABASES) {
+        const found = await client.query<{ owner: string }>(
+          'SELECT datdba::regrole::text AS owner FROM pg_database WHERE datname = $1',
+          [name],
+        );
+        const owner = found.rows[0]?.owner;
+        if (!owner) {
+          await client.query(`CREATE DATABASE ${name} OWNER flicker_owner TEMPLATE template0`);
+        } else if (owner !== 'flicker_owner') {
+          throw new Error(`${name} already exists and belongs to someone else`);
+        }
       }
+    } finally {
+      if (!isSuper) await client.query('REVOKE flicker_owner FROM CURRENT_USER');
     }
   } finally {
     await client.end();

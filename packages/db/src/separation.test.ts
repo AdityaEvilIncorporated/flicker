@@ -5,6 +5,7 @@ import * as control from './control';
 import * as data from './data';
 import {
   isolationProblems,
+  type IsolationCase,
   schemaDrift,
   separationProblems,
   testDatabases,
@@ -42,26 +43,34 @@ describe('the real databases', () => {
     expect(rows).toEqual([{ forced: true }]);
   });
 
-  test('outlets of two restaurants stay apart', async () => {
-    const url = db.url('flicker_app', 'data');
-    expect(
-      await isolationProblems({
-        url,
-        table: 'outlets',
-        tenants,
-        row: outlet,
-        change: { name: 'New' },
-      }),
-    ).toEqual([]);
+  /** One entry per table with restaurant data. A new table without one fails below. */
+  const cases: Record<string, Pick<IsolationCase, 'row' | 'change'>> = {
+    outlets: { row: outlet, change: { name: 'New' } },
+  };
+  const tableNames = (name: 'control' | 'data') =>
+    withClient(db.url('postgres', name), async (c) => {
+      const { rows } = await c.query<{ tablename: string }>(
+        `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1`,
+      );
+      return rows.map((r) => r.tablename);
+    });
+
+  test('every restaurant table has an isolation case', async () => {
+    expect(Object.keys(cases).sort()).toEqual(await tableNames('data'));
   });
 
-  test('Drizzle matches the migrations', async () => {
-    const tables = (m: object) => Object.values(m) as PgTable[];
-    const drift = (name: 'control' | 'data', m: object) =>
-      withClient(db.url('postgres', name), (c) => schemaDrift(c, tables(m)));
-    expect(await drift('control', control)).toEqual([]);
-    expect(await drift('data', data)).toEqual([]);
-    expect(tables(data).map((t) => getTableConfig(t).name)).toContain('outlets');
+  test.each(Object.entries(cases))('%s of two restaurants stay apart', async (table, c) => {
+    const url = db.url('flicker_app', 'data');
+    expect(await isolationProblems({ url, table, tenants, ...c })).toEqual([]);
+  });
+
+  test.each([
+    ['control', control],
+    ['data', data],
+  ] as const)('Drizzle matches the %s migrations', async (name, module) => {
+    const tables: PgTable[] = Object.values(module);
+    expect(await withClient(db.url('postgres', name), (c) => schemaDrift(c, tables))).toEqual([]);
+    expect(tables.map((t) => getTableConfig(t).name).sort()).toEqual(await tableNames(name));
   });
 });
 
@@ -142,8 +151,52 @@ describe('the checks notice mistakes', () => {
       `CREATE FUNCTION f() RETURNS int LANGUAGE sql SECURITY DEFINER RETURN 1`,
       ["f(): runs with its owner's rights"],
     ],
+    [
+      'a counter shared by all restaurants',
+      `CREATE TABLE t (${COLUMNS}, no int GENERATED ALWAYS AS IDENTITY); SELECT app.protect('t')`,
+      ['public.t_no_seq: counter shared by all restaurants'],
+    ],
+    [
+      'rights for everyone on one column, or for an unknown role',
+      `CREATE TABLE t (${COLUMNS}); SELECT app.protect('t');
+       GRANT SELECT (name) ON t TO PUBLIC; GRANT SELECT ON t TO provider`,
+      ['public.t: SELECT given to everyone', 'public.t: SELECT given to provider'],
+    ],
+    [
+      'a function that switches restaurant',
+      `CREATE FUNCTION f(x text) RETURNS text LANGUAGE sql RETURN set_config('app.tenant_id', x, true)`,
+      ['f(text): may change the restaurant'],
+    ],
   ])('%s', async (_, sql, expected) => {
     expect((await withTable(sql, problems)).sort()).toEqual([...expected].sort());
+  });
+
+  test('calling a restaurant table shared does not excuse it', async () => {
+    const found = await withTable(`CREATE TABLE t (${COLUMNS})`, () =>
+      withClient(db.url('postgres', 'data'), (c) =>
+        separationProblems(c, { shared: [...DATA_EXCEPTIONS.shared, 'public.t'] }),
+      ),
+    );
+    expect(found.sort()).toEqual([
+      'public.t: listed as shared but has tenant_id',
+      'public.t: row rules are not forced',
+    ]);
+  });
+
+  test('a changed app.tenant_id() is noticed', async () => {
+    const define = (body: string) =>
+      withClient(db.url('flicker_owner', 'data'), (c) =>
+        c.query(
+          `CREATE OR REPLACE FUNCTION app.tenant_id() RETURNS uuid LANGUAGE sql STABLE RETURN ${body}`,
+        ),
+      );
+    await define(`'${tenants[1]}'::uuid`);
+    try {
+      expect(await problems()).toEqual(['app.tenant_id(): not the known definition']);
+    } finally {
+      await define(`nullif(current_setting('app.tenant_id', true), '')::uuid`);
+    }
+    expect(await problems()).toEqual([]);
   });
 
   test('a table open to everyone fails the two-restaurant test', async () => {

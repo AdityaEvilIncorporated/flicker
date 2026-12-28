@@ -37,24 +37,24 @@ export async function startCluster(): Promise<TestCluster> {
     rmSync(dir, { recursive: true, force: true });
     throw new Error(`initdb failed: ${init.stderr || init.error?.message}`);
   }
-  const server = spawn(bin.postgres, ['-D', data, '-k', dir, '-h', '', '-F'], {
+  // Stops Postgres and removes its files when the input pipe closes, which also happens if the
+  // test run is killed. Detached, so that Ctrl-C reaches it only through the pipe.
+  const script = '"$1" -D "$2/data" -k "$2" -h "" -F & cat; kill -INT $!; wait; rm -rf "$2"';
+  const server = spawn('sh', ['-c', script, 'sh', bin.postgres, dir], {
     ...user,
-    cwd: dir,
-    stdio: ['ignore', 'ignore', 'pipe'],
+    cwd: '/',
+    detached: true,
+    stdio: ['pipe', 'ignore', 'pipe'],
   });
   let log = '';
   server.stderr.on('data', (d) => (log = (log + d).slice(-2000)));
   const exited = new Promise<void>((resolve) => server.once('close', () => resolve()));
-  const kill = () => server.kill('SIGQUIT');
-  process.once('exit', kill);
 
   const url: TestCluster['url'] = (role, database) =>
     `postgres://${role}@${encodeURIComponent(dir)}/${database === 'postgres' ? database : `flicker_${database}`}`;
   const stop = async () => {
-    process.off('exit', kill);
-    server.kill('SIGINT');
+    server.stdin.end();
     await exited;
-    rmSync(dir, { recursive: true, force: true });
   };
 
   for (let tries = 0; ; tries++) {

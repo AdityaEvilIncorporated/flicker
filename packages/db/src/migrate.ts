@@ -69,7 +69,7 @@ export async function migrate(url: string, dir: string): Promise<string[]> {
         ]);
         await client.query('COMMIT');
       } catch (cause) {
-        await client.query('ROLLBACK');
+        await client.query('ROLLBACK').catch(() => undefined);
         throw new Error(`Migration failed: ${f.name}`, { cause });
       }
       done.push(f.name);

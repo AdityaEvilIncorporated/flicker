@@ -33,6 +33,23 @@ test('running setup and migrations again changes nothing', async () => {
   expect(await migrate(cluster.url('flicker_owner', 'data'), MIGRATIONS.data)).toEqual([]);
 });
 
+test('setup may run several times at once, and gives back the right to act as the owner', async () => {
+  const url = cluster.url('provider', 'postgres');
+  await withClient(url, (c) => c.query('GRANT flicker_owner TO CURRENT_USER WITH SET TRUE'));
+  await Promise.all([setup(url), setup(url), setup(url)]);
+  await expect(withClient(url, (c) => c.query('SET ROLE flicker_owner'))).rejects.toMatchObject({
+    code: '42501',
+  });
+});
+
+test('setup refuses a database that belongs to someone else', async () => {
+  const admin = (statement: string) =>
+    withClient(cluster.url('postgres', 'postgres'), (c) => c.query(statement));
+  await admin('ALTER DATABASE flicker_control OWNER TO provider');
+  await expect(setup(cluster.url('provider', 'postgres'))).rejects.toThrow('someone else');
+  await admin('ALTER DATABASE flicker_control OWNER TO flicker_owner');
+});
+
 test('setup refuses a role that has too many rights', async () => {
   const admin = (sql: string) =>
     withClient(cluster.url('postgres', 'postgres'), (c) => c.query(sql));

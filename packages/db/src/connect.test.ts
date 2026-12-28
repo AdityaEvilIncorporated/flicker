@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { outlets } from './data';
 import { tenantMembers, tenants } from './control';
@@ -92,6 +92,42 @@ describe('transactions', () => {
     });
   });
 
+  test('a failed query that was caught is never reported as saved', async () => {
+    const id = randomUUID();
+    const add = (tx: Tx, name: string) => tx.insert(outlets).values({ ...a, id, name });
+    const saving = app.withTenant(a, async (tx) => {
+      await add(tx, 'First');
+      await add(tx, 'Same id').catch(() => undefined);
+      return 'saved';
+    });
+    await expect(saving).rejects.toMatchObject({
+      cause: { message: 'Nothing was saved, because a query in this transaction failed' },
+    });
+
+    // The right way: an inner transaction keeps the rest.
+    await app.withTenant(a, async (tx) => {
+      await add(tx, 'First');
+      await tx.transaction((inner) => add(inner, 'Same id')).catch(() => undefined);
+    });
+    const kept = await app.withTenant(a, (tx) =>
+      tx.delete(outlets).where(eq(outlets.id, id)).returning({ name: outlets.name }),
+    );
+    expect(kept).toEqual([{ name: 'First' }]);
+  });
+
+  test('a connection closed by Postgres fails one call, not the server', async () => {
+    const killed = app.withTenant(a, async (tx) => {
+      const { rows } = await tx.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+      await withClient(cluster.url('postgres', 'data'), (c) =>
+        c.query('SELECT pg_terminate_backend($1)', [rows[0]?.pid]),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return outletOwners(tx);
+    });
+    await expect(killed).rejects.toThrow();
+    expect(await app.withTenant(a, outletOwners)).toEqual([a]);
+  });
+
   test('a restaurant id must be an id', async () => {
     await expect(app.withTenant({ tenantId: '' }, outletOwners)).rejects.toThrow();
   });
@@ -148,7 +184,7 @@ describe('roles', () => {
   test('nobody but the owner can change tables or make temporary ones', async () => {
     for (const role of ['flicker_app', 'flicker_jobs'] as const) {
       await withClient(cluster.url(role, 'data'), async (c) => {
-        for (const sql of [
+        for (const statement of [
           'CREATE TABLE x ()',
           'CREATE TEMP TABLE x ()',
           'ALTER TABLE outlets DISABLE ROW LEVEL SECURITY',
@@ -156,7 +192,9 @@ describe('roles', () => {
           'SELECT * FROM app.schema_migrations',
           `SELECT app.protect('outlets')`,
         ]) {
-          await expect(c.query(sql), `${role}: ${sql}`).rejects.toMatchObject({ code: '42501' });
+          await expect(c.query(statement), `${role}: ${statement}`).rejects.toMatchObject({
+            code: '42501',
+          });
         }
       });
     }

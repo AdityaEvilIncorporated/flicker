@@ -14,7 +14,11 @@ export interface UserSession {
 export type Tx = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0];
 
 export interface Database {
-  /** Runs `work` in one transaction that sees only this restaurant's rows. */
+  /**
+   * Runs `work` in one transaction that sees only this restaurant's rows. If any query in it fails,
+   * nothing is saved and this rejects, even if `work` caught the error. For a failure you expect,
+   * use `ON CONFLICT` or an inner `tx.transaction`.
+   */
   withTenant<T>(session: TenantSession, work: (tx: Tx) => Promise<T>): Promise<T>;
   /** Sign-in only: sees the memberships of this person. */
   withUser<T>(session: UserSession, work: (tx: Tx) => Promise<T>): Promise<T>;
@@ -38,13 +42,22 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
 
   async function run<T>(tenantId: string, userId: string, work: (tx: Tx) => Promise<T>) {
     const client = await pool.connect();
+    // Postgres may close a connection between two queries. Unheard, that error stops the server.
+    const ignore = () => undefined;
+    client.on('error', ignore);
     let open = true;
     let clean = false;
-    // A query sent after the transaction ended could land in another restaurant's transaction.
     const guarded = {
-      query: (...args: Parameters<typeof client.query>) => {
+      query: async (query: string | pg.QueryConfig, values?: unknown[]) => {
+        // Sent now, it could land in another restaurant's transaction.
         if (!open) throw new Error('This transaction has already ended');
-        return client.query(...args);
+        const result = await client.query(query, values);
+        // After a failed query Postgres answers COMMIT by undoing everything, without an error.
+        const text = typeof query === 'string' ? query : query.text;
+        if (text.toLowerCase() === 'commit' && result.command !== 'COMMIT') {
+          throw new Error('Nothing was saved, because a query in this transaction failed');
+        }
+        return result;
       },
     } as unknown as pg.PoolClient;
     try {
@@ -59,6 +72,7 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
     } finally {
       open = false;
       // After an error, close the connection rather than guess what state it is in.
+      client.off('error', ignore);
       client.release(!clean);
     }
   }
