@@ -6,7 +6,7 @@ Only the orchestrator edits this file. Each task is one branch and one pull requ
 
 ## Stage 0: the base
 
-A task may start as soon as everything it needs is merged. Tasks on one line run side by side, 3 at most, which leaves a thread for reviews.
+A task may start as soon as everything it needs is merged. At most 4 tasks are being built at once, counted across all agents together (D-020). Claim one at a time, and only when you start it.
 
 1. T-002
 2. T-003, T-004, T-008
