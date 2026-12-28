@@ -16,6 +16,7 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { FaultWatch } from '../health';
 import { createAdminAccess, type Member } from './access';
+import { mountSiteEditor } from './site';
 import {
   dockId,
   paise,
@@ -281,6 +282,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
   }
 
   app.use('/api/admin/*', signedIn);
+  mountSiteEditor(app, { read, change });
 
   app.get('/api/admin/me', async (c) => c.json(await read(c, 'any', async (_, member) => member)));
 

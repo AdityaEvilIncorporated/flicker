@@ -233,6 +233,9 @@ test('an admin with rights approves at set prices and no more', async ({ browser
   });
   await check(boss, 'team');
   await expect(clerk.getByRole('link', { name: 'Team' })).toBeHidden();
+  await expect(clerk.getByText('Legal pages and business details')).toBeHidden();
+  await clerk.goto('/#/site/privacy');
+  await expect(clerk.getByRole('heading', { name: 'Not found', level: 1 })).toBeVisible();
   await clerk.goto('/#/team');
   await expect(clerk.getByRole('heading', { name: 'Not found', level: 1 })).toBeVisible();
   await clerk.goto('/#/prices');
@@ -288,6 +291,52 @@ test('an admin without rights only looks and recommends; a superadmin decides', 
   await expect(
     looker.getByText('You are not allowed to do this.').or(looker.getByLabel('Email')).first(),
   ).toBeVisible();
+});
+
+test('superadmin: writes a site page, publishes it and brings an old version back', async () => {
+  await boss.goto('/#/');
+  await boss.getByRole('link', { name: 'Edit: legal pages' }).click();
+  await expect(boss.getByRole('heading', { name: 'Site pages', level: 1 })).toBeVisible();
+  await boss.goto('/#/site/privacy');
+  const publish = boss.getByRole('button', { name: 'Publish', exact: true });
+  await expect(publish).toBeDisabled();
+  const write = async (text: string) => {
+    for (const width of [1366, 360]) {
+      await boss.setViewportSize({ width, height: 800 });
+      if (width === 360) await boss.getByRole('tab', { name: 'Edit' }).click();
+      await boss.getByRole('textbox').fill(text);
+    }
+    await boss.setViewportSize({ width: 1366, height: 800 });
+    await publish.click();
+    await dialog(boss).getByRole('button', { name: 'Publish now' }).click();
+    await expect(dialog(boss)).toBeHidden();
+    await expect(publish).toBeDisabled();
+  };
+  await write('## Where data is kept\nMade-up words for a test.\n\n- see it\n- delete it');
+  await write('## Where data is kept\nOther made-up words. <script>alert(1)</script>');
+  await boss.getByRole('textbox').fill('## Not published yet\nWrite to help@example.test');
+  await expect(boss.getByText('Unpublished changes')).toBeVisible();
+  // Another page and back: what was typed is still there.
+  await boss.goto('/#/site/refunds');
+  await expect(boss.getByText('Nothing has been published yet.')).toBeVisible();
+  await boss.goto('/#/site/privacy');
+  await expect(boss.getByRole('textbox')).toHaveValue(/Not published yet/);
+  await check(boss, 'site');
+  await boss.setViewportSize({ width: 360, height: 800 });
+  await boss.getByRole('tab', { name: 'Preview' }).click();
+  await check(boss, 'site-preview');
+  await boss.setViewportSize({ width: 360, height: 800 });
+  await boss.getByRole('tab', { name: 'History' }).click();
+  await check(boss, 'site-history');
+  await boss.getByRole('button', { name: /^Publish again/ }).click();
+  await check(boss, 'site-confirm');
+  await dialog(boss).getByRole('button', { name: 'Publish now' }).click();
+  await expect(dialog(boss)).toBeHidden();
+  await expect(boss.getByRole('button', { name: /^View version/ })).toHaveCount(3);
+  const shown = await (await boss.request.get('/api/site/privacy')).text();
+  expect(shown).toContain('delete it');
+  expect(shown).not.toContain('Not published yet');
+  await boss.setViewportSize({ width: 1366, height: 800 });
 });
 
 test('stopping a feature shows on the home page, and signing out ends it', async () => {

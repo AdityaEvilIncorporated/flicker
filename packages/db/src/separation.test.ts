@@ -25,6 +25,7 @@ const CONTROL_EXCEPTIONS = {
     'public.admin_members',
     'public.admin_log',
     'public.price_list',
+    'public.site_versions',
     'public.auth_users',
     'public.auth_sessions',
     'public.auth_accounts',
@@ -340,6 +341,8 @@ describe('the real databases', () => {
         dock_id: 'kitchen',
         change_id: randomUUID(),
         request: '0'.repeat(64),
+        // Only old ones may be deleted.
+        created_at: new Date('2020-01-01'),
       }),
       change: { answer: { ok: true } },
     },

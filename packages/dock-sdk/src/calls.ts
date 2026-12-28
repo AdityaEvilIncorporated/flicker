@@ -5,7 +5,7 @@ import type { Callable, CallAnswer, CallInput, DockCall, DockCallSet } from '@fl
 import type { CallDock } from '@flicker/station/events';
 import type { DinerVisit } from '@flicker/station/public';
 import { can, type Permission, type Principal } from '@flicker/station/staff';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { DockDefinition, DockState } from './manifest';
 
 /** On whose behalf a dock asks. The base sets it, so a dock cannot pretend to ask for someone else. */
@@ -61,8 +61,9 @@ export interface CallSource {
   /** Every dock's switch, read for this request or delivery before any transaction began. */
   readonly states: Readonly<Record<string, DockState>>;
   readonly caller: CallerIdentity;
-  /** The transaction to work in. Without it, each call has its own, from `db`. */
+  /** The transaction to work in, begun by a database from `oneTransactionAtATime`. */
   readonly tx?: Tx;
+  /** Without a `tx`, each call has its own transaction from here. */
   readonly db?: Database;
 }
 
@@ -86,7 +87,7 @@ export function createDockCalls(docks: readonly DockDefinition[]): DockCalls {
   const byId = new Map(docks.map((dock) => [dock.manifest.id, dock]));
 
   /** `asking` ends with the dock that asks now, after those that wait for its answer. */
-  function link(asking: readonly string[], source: CallSource): CallDock {
+  function link(asking: readonly string[], source: CallSource, answering?: Unfinished): CallDock {
     const askingId = asking.at(-1) ?? '';
     const manifest = byId.get(askingId)?.manifest;
     if (manifest === undefined) throw new Error(`${askingId} is not mounted`);
@@ -106,28 +107,46 @@ export function createDockCalls(docks: readonly DockDefinition[]): DockCalls {
       const ask = (name: string, call: DockCall) => async (raw: unknown) => {
         const label = `${askingId} asked ${dockId} ${name}`;
         const input = fits(call.input, raw, `${label} with input that is not in the contract`);
+        if (!call.callers.includes(source.caller.kind)) return refused('not_allowed');
         const state = source.states[dockId] ?? 'unapproved';
         const answerer = offer?.answers[name];
-        if (answerer === undefined || state === 'unapproved') return refused('not_available');
-        if (state !== 'on' && call.whenOff === 'refuses') return refused('not_available');
-        if (!mayAsk(source.caller, call, answerer)) return refused('not_allowed');
 
         const run = async (tx: Tx): Promise<unknown> => {
-          const context: AnswerContext = {
-            tx,
-            session: source.session,
-            caller: source.caller,
-            callDock: link([...asking, dockId], { ...source, tx }),
-          };
-          const answer = await answerer.answer(context, input);
+          if (answerer === undefined || state === 'unapproved') return refused('not_available');
+          if (state !== 'on' && call.whenOff === 'refuses') return refused('not_available');
+          if (!hasRight(source.caller, answerer)) return refused('not_allowed');
+          const answer = await finishing((mine) =>
+            answerer.answer(
+              {
+                tx,
+                session: source.session,
+                caller: source.caller,
+                callDock: link([...asking, dockId], { ...source, tx }, mine),
+              },
+              input,
+            ),
+          );
           return fits(call.answer, answer, `${label} and got an answer not in the contract`);
         };
         return inOwnPart(source, call.changes, (tx) =>
-          call.changes ? once(tx, source.session, { dockId, name, input }, () => run(tx)) : run(tx),
+          // Remembered answers come first: what is saved stays saved when the dock is off since.
+          call.changes ? once(tx, source, { dockId, name, input }, () => run(tx)) : run(tx),
         );
       };
+      const counted = (name: string, call: DockCall) => (raw: unknown) => {
+        const begin = async () => {
+          const within = answering ?? (source.tx && transaction.getStore());
+          if (within !== undefined) return within.add(() => ask(name, call)(raw));
+          if (source.tx === undefined) return ask(name, call)(raw);
+          throw new Error(`${askingId} must begin its transaction with the database it was given`);
+        };
+        const answer = begin();
+        // If nobody waits for it, its failure must not stop the whole server.
+        answer.catch(() => undefined);
+        return answer;
+      };
       return Object.fromEntries(
-        Object.entries(contract).map(([name, call]) => [name, ask(name, call)]),
+        Object.entries(contract).map(([name, call]) => [name, counted(name, call)]),
       ) as Callable<S>;
     };
   }
@@ -142,11 +161,50 @@ function fits(schema: DockCall['input'], value: unknown, message: string): unkno
   return parsed.data;
 }
 
-function mayAsk(caller: CallerIdentity, call: DockCall, answerer: CallAnswerer<DockCall>): boolean {
-  if (!call.callers.includes(caller.kind)) return false;
+function hasRight(caller: CallerIdentity, { staff }: CallAnswerer<DockCall>): boolean {
   if (caller.kind !== 'staff') return true;
-  const { staff } = answerer;
   return staff === 'any_role' || (staff !== undefined && can(caller.principal.role, staff));
+}
+
+/** The calls begun in one transaction, or while answering one call. */
+class Unfinished {
+  open = true;
+  readonly #calls = new Set<Promise<unknown>>();
+
+  add<T>(begin: () => Promise<T>): Promise<T> {
+    if (!this.open) throw new Error('This call began after the work it belongs to had ended');
+    const call = begin().finally(() => this.#calls.delete(call));
+    this.#calls.add(call);
+    return call;
+  }
+
+  /** No more calls. Resolves when those that are still running have ended. */
+  async settled(): Promise<void> {
+    this.open = false;
+    await Promise.allSettled(this.#calls);
+  }
+
+  /** Refuses to go on, and so to save, when a call was not waited for. */
+  end(): void {
+    this.open = false;
+    if (this.#calls.size === 0) return;
+    throw new Error('Nothing was saved, because a call to another dock was not awaited');
+  }
+}
+
+async function finishing<T>(work: (mine: Unfinished) => Promise<T>, whole = false): Promise<T> {
+  const mine = new Unfinished();
+  try {
+    const result = await work(mine);
+    mine.end();
+    return result;
+  } catch (err) {
+    // One part can only be undone once nothing in it is still running. A whole transaction can be at
+    // once, and must be: a call that never ends would hold up the time limit on event handlers.
+    if (whole) mine.open = false;
+    else await mine.settled();
+    throw err;
+  }
 }
 
 /** The last call begun in each transaction. */
@@ -191,13 +249,19 @@ async function inOwnPart(
   return mine;
 }
 
+/** Longer than anything can wait to be sent again. The row rule for deleting has the same number. */
+export const CHANGES_KEPT_DAYS = 400;
+/** Each new change clears away up to this many that are older. */
+const CLEARED_AT_ONCE = 5;
+
 /**
  * Makes a change once for each `changeId`, however often it is asked for. The row is written first,
- * so a repeat sent at the same moment waits here until the first is saved or undone.
+ * so a repeat sent at the same moment waits here until the first is saved or undone. A repeat has the
+ * same content and the same kind of caller; anything else with that id is refused.
  */
 async function once(
   tx: Tx,
-  session: TenantSession,
+  { session, caller }: CallSource,
   asked: { readonly dockId: string; readonly name: string; readonly input: unknown },
   run: () => Promise<unknown>,
 ): Promise<unknown> {
@@ -205,7 +269,7 @@ async function once(
   const { dockId, name, input } = asked;
   const { changeId } = input as { changeId: string };
   const request = createHash('sha256')
-    .update(`${name} ${JSON.stringify(input)}`)
+    .update(`${caller.kind} ${name} ${JSON.stringify(input)}`)
     .digest('hex');
   const [mine] = await tx
     .insert(t)
@@ -225,38 +289,52 @@ async function once(
   }
 
   const answer = await run();
-  if ((answer as { ok: boolean }).ok) {
-    await tx
-      .update(t)
-      .set({ answer: answer as Record<string, unknown> })
-      .where(and(eq(t.tenantId, session.tenantId), eq(t.id, mine.id)));
-  }
+  if (!(answer as { ok: boolean }).ok) return answer;
+  const saved = await tx
+    .update(t)
+    .set({ answer: answer as Record<string, unknown> })
+    .where(and(eq(t.tenantId, session.tenantId), eq(t.id, mine.id)))
+    .returning({ id: t.id });
+  // The asking dock undid something of its own at the same moment, and part of this call with it.
+  if (saved.length === 0) throw new Error(`${dockId} ${name} was undone in part. Await each call`);
+
+  // As an array, the rows are chosen once. With IN, Postgres may choose five more for each row.
+  await tx.execute(sql`
+    DELETE FROM ${t} WHERE ${t.tenantId} = ${session.tenantId} AND ${t.id} = ANY (ARRAY(
+      SELECT id FROM ${t}
+       WHERE tenant_id = ${session.tenantId}
+         AND created_at < now() - make_interval(days => ${CHANGES_KEPT_DAYS})
+       ORDER BY created_at LIMIT ${CLEARED_AT_ONCE} FOR UPDATE SKIP LOCKED))`);
   return answer;
 }
 
-const openTransaction = new AsyncLocalStorage<{ open: boolean }>();
+const transaction = new AsyncLocalStorage<Unfinished>();
 
 /**
- * The database as docks get it. A transaction begun inside another would hold a second connection,
- * and a few such requests at once would wait for each other for ever (L-067). So it is refused.
+ * The database as docks get it, in routes and around event handlers.
+ * - A transaction begun inside another would hold a second connection, and a few such requests at
+ *   once would wait for each other for ever (L-067). So it is refused.
+ * - A transaction with a call that is still running is not saved. Half of that call would be.
  */
 export function oneTransactionAtATime(db: Database): Database {
-  const alone =
-    <A extends unknown[], T>(begin: (...args: A) => Promise<T>) =>
-    async (...args: A): Promise<T> => {
-      if (openTransaction.getStore()?.open === true) {
-        throw new Error('A transaction is already open here. Work through its tx (L-067)');
-      }
-      const mark = { open: true };
-      try {
-        return await openTransaction.run(mark, () => begin(...args));
-      } finally {
-        mark.open = false;
-      }
-    };
+  const alone = <T>(begin: () => Promise<T>): Promise<T> => {
+    if (transaction.getStore()?.open === true) {
+      return Promise.reject(
+        new Error('A transaction is already open here. Work through its tx (L-067)'),
+      );
+    }
+    return begin();
+  };
+  const inside =
+    <T>(work: (tx: Tx) => Promise<T>) =>
+    (tx: Tx): Promise<T> =>
+      finishing((mine) => transaction.run(mine, () => work(tx)), true);
   return {
-    ...db,
-    withTenant: (session, work, options) => alone(() => db.withTenant(session, work, options))(),
-    withoutTenant: (work) => alone(() => db.withoutTenant(work))(),
+    withTenant: (session, work, options) =>
+      alone(() => db.withTenant(session, inside(work), options)),
+    withUser: (session, work) => alone(() => db.withUser(session, inside(work))),
+    withoutTenant: (work) => alone(() => db.withoutTenant(inside(work))),
+    findPublicPlace: (code) => alone(() => db.findPublicPlace(code)),
+    close: () => db.close(),
   };
 }

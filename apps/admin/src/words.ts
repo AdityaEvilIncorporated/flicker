@@ -39,6 +39,7 @@ const ACTIONS: Record<string, string> = {
   'restaurant.suspend_advised': 'Recommended to suspend it',
   'restaurant.advice_closed': 'Decided not to suspend it',
   'restaurant.viewed': 'Viewed private data',
+  'site.published': 'Published a site page',
   // As the restaurant's own activity log names them.
   'platform.approved': 'Approved the restaurant',
   'platform.plan_changed': 'Changed features or prices',

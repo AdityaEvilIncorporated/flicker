@@ -1,6 +1,8 @@
 /**
  * Checks a release from outside, the way a visitor reaches it. Changes nothing.
  *   node scripts/release/smoke.mjs https://first.address https://second.address ...
+ *   node scripts/release/smoke.mjs --launch https://the.public.site https://...
+ * `--launch` also fails while a legal page of the first address has no published text.
  */
 const wrong = [];
 
@@ -16,10 +18,26 @@ async function check(name, work) {
 const get = (url, options) =>
   fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(15_000), ...options });
 
-const sites = process.argv.slice(2);
+const launch = process.argv[2] === '--launch';
+const sites = process.argv.slice(launch ? 3 : 2);
 if (!sites.length) {
   console.error('Give one or more addresses');
   process.exit(2);
+}
+// The site cannot go live with a legal page or business details nobody has published. It also fills
+// the site's copy.
+for (const page of launch ? ['privacy', 'terms', 'refunds'] : []) {
+  await check(`${sites[0]} /${page}`, async () => {
+    const r = await get(new URL(`/${page}`, sites[0]));
+    if (r.status !== 200) return `answered ${r.status}`;
+    const html = await r.text();
+    if (!html.includes('data-published="yes"')) {
+      return 'has no published text. Publish it in the admin panel, under Site pages';
+    }
+    if (page === 'privacy' && !html.includes('data-business="yes"')) {
+      return 'has no published business details. Publish them in the admin panel, under Site pages';
+    }
+  });
 }
 for (const site of sites) {
   await check(`${site} page`, async () => {
