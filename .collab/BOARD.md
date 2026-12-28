@@ -67,7 +67,7 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-021](tasks/T-021.md) | Get ready to go live, without deploying | | Strongest | Done |
 | [T-022](tasks/T-022.md) | Request limits for a busy restaurant | T-013, T-019 | Mid, with strongest review | Done |
 | [T-023](tasks/T-023.md) | Launch kit follow-ups | T-021 | Strongest | Done |
-| [T-024](tasks/T-024.md) | Site pages the owner can edit | T-015, T-020 | Mid, with strongest review | In review (PR 40) |
+| [T-024](tasks/T-024.md) | Site pages the owner can edit | T-015, T-020 | Mid, with strongest review | Done |
 | [T-067](tasks/T-067.md) | Deploy check works again | T-021 | Mid, with strongest review | Done |
 | [T-032](tasks/T-032.md) | Dock screens in the apps | T-007, T-018 | Mid | Done |
 | [T-033](tasks/T-033.md) | Staff sign-in and settings screens | T-019, T-032 | Mid, with strongest review | In review (PR 39) |
@@ -101,7 +101,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-045](tasks/T-045.md) | QR ordering screens for staff | T-032, T-042, T-043 | Mid | Open |
 | [T-046](tasks/T-046.md) | Staff edits, disputes and offline orders | T-012, T-044, T-066 | Strongest | Open |
 | [T-047](tasks/T-047.md) | QR ordering release check | T-041, T-045, T-046 | Strongest | Open |
-| [T-048](tasks/T-048.md) | Order records and rules | T-031, T-064 | Strongest | In review (PR 41) |
+| [T-048](tasks/T-048.md) | Order records and rules | T-031, T-064 | Strongest | Done |
 | [T-049](tasks/T-049.md) | Order pad and counter screens | T-032, T-048 | Mid | Open |
 | [T-050](tasks/T-050.md) | Token status, pickup screen and pre-orders | T-013, T-032, T-035, T-036, T-048 | Mid, with strongest review | Open |
 | [T-051](tasks/T-051.md) | Orders offline and release check | T-011, T-012, T-049, T-050, T-066 | Strongest | Open |

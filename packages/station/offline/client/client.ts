@@ -290,6 +290,17 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     return gone;
   }
 
+  /**
+   * The app was told that this device was removed. The server says so only once, so the screen that
+   * heard it passes it on: keys, people and copies go, unsent records stay sealed.
+   */
+  async function deviceRemoved(): Promise<void> {
+    person = undefined;
+    const row = await store.run('readonly', readDevice);
+    if (row !== undefined && (await forget(row))) removed = true;
+    await updateStatus(true);
+  }
+
   // --- requests -----------------------------------------------------------------------------
 
   type Answer<T> =
@@ -657,9 +668,15 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
    * A PIN when the internet may be gone. The server checks it if it answers, and the person is then
    * signed in there too. Otherwise this device does, for someone who used it in the last 14 days.
    */
-  async function signInOffline(input: { staffId: string; pin: string }): Promise<SignedInPerson> {
+  async function signInOffline(input: {
+    staffId: string;
+    pin: string;
+    /** Told when the server itself said yes, so it now holds this person and nobody before. */
+    accepted?: () => void;
+  }): Promise<SignedInPerson> {
     const { staffId, pin } = input;
     if ((await askAboutPin('/api/staff-session', { staffId, pin })) !== undefined) {
+      input.accepted?.();
       try {
         return await signedIn(input);
       } catch (err) {
@@ -1106,6 +1123,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     signInOffline,
     approve,
     people,
+    deviceRemoved,
     person: whoIsIn,
     /** Someone is using the screen without saving anything. */
     touch() {
