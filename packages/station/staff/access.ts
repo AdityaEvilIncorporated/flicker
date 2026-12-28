@@ -182,7 +182,7 @@ export function createAccess(options: StaffServiceOptions) {
   const knownDevices = rememberBriefly(now);
 
   /**
-   * Which shared device sent this, for counting its requests. It changes nothing and refuses
+   * Which shared device of which restaurant sent this, for counting its requests. It changes nothing and refuses
    * nothing: that is for the route. Only a cookie this server signed reaches the database.
    */
   async function identifyDevice(c: Context<StationEnv>): Promise<string | undefined> {
@@ -203,7 +203,8 @@ export function createAccess(options: StaffServiceOptions) {
           ),
       );
       if (device === undefined || !sameHash(device.tokenHash, tokenHash)) return undefined;
-      return (await tenantIsActive(tenantId)) ? deviceId : undefined;
+      // A browser chooses its device's id, so it is unique only together with the restaurant's.
+      return (await tenantIsActive(tenantId)) ? `${tenantId}.${deviceId}` : undefined;
     });
   }
 
