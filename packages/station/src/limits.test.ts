@@ -1,17 +1,19 @@
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { createStationApp } from './app';
+import type { LargerBody } from './limits';
 import { createLogger } from './logger';
 import { readJson } from './record-id';
 
 const ALLOWED = ['https://app.flicker.example.com'];
 const RECORD_ID = '22222222-2222-4222-8222-222222222222';
 
-function makeApp(maxBodyBytes: number) {
+function makeApp(maxBodyBytes: number, largerBodies: readonly LargerBody[] = []) {
   const app = createStationApp({
     allowedOrigins: ALLOWED,
     logger: createLogger({ write: () => undefined }),
     maxBodyBytes,
+    largerBodies,
   });
   app.post('/api/echo', async (c) => {
     const body = await readJson(c, z.strictObject({ text: z.string() }));
@@ -52,6 +54,22 @@ describe('bodyLimitMiddleware', () => {
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
       'PAYLOAD_TOO_LARGE',
     );
+  });
+
+  test('one exact address may take more, and no other', async () => {
+    const larger = (maxBytes: number) => makeApp(20, [{ path: '/api/import', maxBytes }]);
+    const app = larger(40);
+    app.post('/api/import', (c) => c.json({ ok: true }));
+    const status = async (path: string, size: number) => {
+      const headers = { origin: 'https://app.flicker.example.com', 'x-record-id': RECORD_ID };
+      const body = 'x'.repeat(size);
+      return (await app.request(path, { method: 'POST', headers, body })).status;
+    };
+    expect(await status('/api/import', 40)).toBe(200);
+    expect(await status('/api/import', 41)).toBe(413);
+    expect(await status('/api/import/', 21)).toBe(413);
+    expect(await status('/api/echo', 21)).toBe(413);
+    expect(() => larger(0)).toThrow();
   });
 
   test('rejects non-numeric Content-Length', async () => {

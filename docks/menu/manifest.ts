@@ -1,0 +1,41 @@
+import type { DockManifest } from '@flicker/dock-sdk';
+
+export const menuManifest = {
+  id: 'menu',
+  number: 1,
+  name: 'Menu',
+  screens: [],
+  tables: [
+    'dk_menu_categories',
+    'dk_menu_taxes',
+    'dk_menu_photos',
+    'dk_menu_items',
+    'dk_menu_variants',
+    'dk_menu_groups',
+    'dk_menu_choices',
+    'dk_menu_combo_parts',
+    'dk_menu_timed_menus',
+    'dk_menu_timed_items',
+    'dk_menu_sold_out_marks',
+    'dk_menu_changes',
+  ],
+  capabilities: {
+    provides: ['menu.prices'],
+    requires: [],
+  },
+  requiresDocks: [],
+  events: {
+    sends: ['menu.item.changed', 'menu.item.sold_out', 'menu.item.back', 'menu.category.changed'],
+    consumes: [],
+  },
+  settings: {},
+  setupQuestions: [],
+  offline: {
+    mode: 'none',
+    qrSupported: false,
+  },
+  behaviour: {
+    alone: 'Keeps the menu with its prices, taxes, hours and sold-out marks, for staff to read.',
+    whenOff: 'The menu cannot be changed or sold from. It stays readable for staff.',
+  },
+} as const satisfies DockManifest;
