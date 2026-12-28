@@ -1,3 +1,4 @@
+import { LiveProvider } from '@flicker/dock-sdk/ui';
 import { AppShell, Button, Empty, ErrorState, Loading, ToastProvider } from '@flicker/ui';
 import { lazy, Suspense, useSyncExternalStore } from 'react';
 import { dockUis } from './docks';
@@ -30,18 +31,20 @@ export function App() {
 }
 
 function SignedIn({ hash }: { hash: string }) {
-  const { session, reload } = useSession();
+  const { session, reload, liveFeed } = useSession();
 
   if (session.kind === 'loading') return <Splash />;
   if (session.kind === 'ready') {
     return (
-      <Staff
-        key={session.person.id}
-        uis={dockUis}
-        person={session.person}
-        switches={session.switches}
-        hash={hash}
-      />
+      <LiveProvider value={liveFeed}>
+        <Staff
+          key={session.person.id}
+          uis={dockUis}
+          person={session.person}
+          switches={session.switches}
+          hash={hash}
+        />
+      </LiveProvider>
     );
   }
 

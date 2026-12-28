@@ -8,7 +8,14 @@ import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { clientAddress, createRateLimiter } from '../src/rate-limit';
 import { readJson } from '../src/record-id';
-import { readVisitCookie, readVisitCookies, setVisitCookie } from './cookies';
+import {
+  getVisitCookieValue,
+  parseVisitCookieValue,
+  readVisitCookie,
+  readVisitCookies,
+  setVisitCookie,
+  type VisitCredential,
+} from './cookies';
 import type { DinerVisit } from './visits';
 
 const HOUR = 60 * 60 * 1000;
@@ -64,6 +71,11 @@ export interface DinerService {
   readonly openPlace: MiddlewareHandler<StationEnv>;
   /** Checks the visit named by `:visitId` against this browser's cookie. */
   readonly openVisit: MiddlewareHandler<StationEnv>;
+  /**
+   * Captures only the named visit's cookie value and returns a rate-limit-free check for live
+   * streams. Returns false when ended/invalid; throws on transient database errors.
+   */
+  readonly captureVisitCheck: (c: Context<StationEnv>, visitId: string) => () => Promise<boolean>;
   mount(app: Hono<StationEnv>, options: DinerRoutesOptions): void;
 }
 

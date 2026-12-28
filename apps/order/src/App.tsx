@@ -1,13 +1,16 @@
 import {
   Contain,
+  DockLiveScope,
   findDinerScreen,
   lazyOnce,
+  LiveProvider,
   type DinerUi,
   type ScreenProps,
 } from '@flicker/dock-sdk/ui';
 import { Empty, ErrorState, Loading } from '@flicker/ui';
 import { Suspense, useSyncExternalStore } from 'react';
 import { dinerUis } from './docks';
+import { useVisitLive } from './visit-live';
 
 function onHashChange(changed: () => void) {
   window.addEventListener('hashchange', changed);
@@ -15,31 +18,45 @@ function onHashChange(changed: () => void) {
 }
 
 /**
- * `openDocks` is what the restaurant behind the scanned code has switched on. Public codes do not
- * exist yet (T-035), so it is empty until they do.
+ * `openDocks` is what the restaurant behind the scanned code has switched on. When `visitId` is
+ * given, the phone holds one visit-bound live connection and ends it immediately when the visit
+ * ends.
  */
 export function App({
   uis = dinerUis,
   openDocks = [],
+  visitId,
+  onVisitEnded,
 }: {
   uis?: readonly DinerUi[];
   openDocks?: readonly string[];
+  visitId?: string;
+  onVisitEnded?: () => void;
 }) {
   const hash = useSyncExternalStore(onHashChange, () => window.location.hash);
+  const { feed, ended } = useVisitLive(visitId, onVisitEnded);
   const found = findDinerScreen(uis, openDocks, hash);
   const Screen = found && lazyOnce<ScreenProps>(found.screen.load);
 
   return (
     <main className="mx-auto min-h-dvh w-full max-w-lg p-4">
-      {found && Screen ? (
-        <Contain
-          key={hash}
-          fallback={<ErrorState title="Could not open this page">Reload to try again.</ErrorState>}
-        >
-          <Suspense fallback={<Loading />}>
-            <Screen canChange rest={found.rest} />
-          </Suspense>
-        </Contain>
+      {ended ? (
+        <Empty title="Visit ended">This visit has ended. Scan the code again.</Empty>
+      ) : found && Screen ? (
+        <LiveProvider value={feed}>
+          <Contain
+            key={`${visitId ?? 'public'}:${hash}`}
+            fallback={
+              <ErrorState title="Could not open this page">Reload to try again.</ErrorState>
+            }
+          >
+            <Suspense fallback={<Loading />}>
+              <DockLiveScope dockId={found.ui.id}>
+                <Screen canChange rest={found.rest} />
+              </DockLiveScope>
+            </Suspense>
+          </Contain>
+        </LiveProvider>
       ) : (
         <Empty title="Scan the code">Scan the code at your table or counter to begin.</Empty>
       )}

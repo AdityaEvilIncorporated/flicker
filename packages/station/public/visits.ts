@@ -1,5 +1,6 @@
 import { data, type TenantSession, type Tx } from '@flicker/db';
 import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { tellVisitsEnded } from '../live/notices';
 import { AppError } from '../src/errors';
 
 /** One phone at one place in one restaurant. It says nothing about who holds the phone. */
@@ -26,6 +27,12 @@ export async function endVisits(
     .set({ endedAt: new Date() })
     .where(and(eq(v.tenantId, session.tenantId), isNull(v.endedAt), chosen))
     .returning({ id: v.id });
+  if (ended.length > 0) {
+    tellVisitsEnded(
+      session,
+      ended.map((row) => row.id),
+    );
+  }
   return ended.length;
 }
 

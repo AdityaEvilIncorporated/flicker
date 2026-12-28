@@ -57,6 +57,6 @@ Counted per minute. The aim is that a full restaurant on one Wi-Fi works, and th
 - A visit that has ended takes nothing from its place. Replacing a leaked code therefore gets rid of whoever had it.
 - Cloudflare has already counted a request before any of this. Protecting its free daily number needs a limit there.
 
-## Not here
+## Live updates
 
-Live updates for diners' phones. `GET /api/live` is for staff only.
+A phone with an open visit connects to `GET /api/visits/:visitId/live` for ids-only updates bound to that visit only. The connection closes immediately when the visit ends. See `packages/station/live/README.md`.

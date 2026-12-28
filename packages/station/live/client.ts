@@ -1,6 +1,8 @@
-import type { LiveNotice } from './notices';
+import { parseLiveNotice, type LiveNotice } from './wire';
 
-// Runs in the browser. Keep it free of server code: only types are imported above.
+export type { LiveNotice } from './wire';
+
+// Runs in the browser. Keep it free of server code and heavy dependencies.
 
 /** Send with every request a screen makes by itself, or the device never locks. */
 export const BACKGROUND_HEADERS = { 'X-Background': '1' } as const;
@@ -13,7 +15,7 @@ export interface LiveOptions {
   readonly onReload: () => void;
   /** What changed, a moment's worth at a time and without repeats. */
   readonly onChange: (notices: readonly LiveNotice[]) => void;
-  /** Nobody is signed in here any more. The connection has ended: open a new one after sign-in. */
+  /** Nobody is signed in here any more (or the diner visit ended). Open a new one after sign-in/scan. */
   readonly onSignedOut: () => void;
   readonly url?: string;
   /** For tests. */
@@ -35,6 +37,16 @@ const SILENCE_MS = 75_000;
 /** A connection that lasted this long worked, so the next try may be soon again. */
 const LASTED_MS = 60_000;
 const COLLECT_MS = 100;
+
+function parseEventId(id: string | undefined): { run: string; count: number } | undefined {
+  if (id === undefined) return undefined;
+  const parts = id.split('.');
+  const [run, count] = parts;
+  if (parts.length !== 2 || run === undefined || count === undefined || !/^\d{1,15}$/.test(count)) {
+    return undefined;
+  }
+  return { run, count: Number(count) };
+}
 
 /**
  * Opens the one connection of a page: share it between everything on the page. It connects again by
@@ -60,25 +72,58 @@ export function connectLive(options: LiveOptions): LiveConnection {
     collected = new Map();
   }
 
+  function scheduleReload(): void {
+    // Loading everything covers any collected notices too.
+    dropCollected();
+    // Later, so that a fault in the page does not look like a lost connection.
+    setTimeout(() => {
+      if (!closed) onReload();
+    });
+  }
+
   function receive(message: string): void {
+    if (closed) return;
     const fields = new Map<string, string>();
     for (const line of message.split('\n')) {
-      const colon = line.indexOf(': ');
-      if (colon > 0) fields.set(line.slice(0, colon), line.slice(colon + 2));
+      const colon = line.indexOf(':');
+      if (colon <= 0) continue;
+      const value = line[colon + 1] === ' ' ? line.slice(colon + 2) : line.slice(colon + 1);
+      fields.set(line.slice(0, colon), value);
     }
     const id = fields.get('id');
     const event = fields.get('event');
+    if (event === 'visit_ended') {
+      close();
+      onSignedOut();
+      return;
+    }
     if (event === 'reload') {
-      // Loading everything covers these too.
-      dropCollected();
-      // Later, so that a fault in the page does not look like a lost connection.
-      setTimeout(() => {
-        if (!closed) onReload();
-      });
-    } else if (event === 'change') {
-      const text = fields.get('data') ?? '';
-      collected.set(text, JSON.parse(text) as LiveNotice);
+      if (id !== undefined) lastId = id;
+      scheduleReload();
+      return;
+    }
+    if (event === 'change') {
+      const prev = parseEventId(lastId);
+      const next = parseEventId(id);
+      if (prev !== undefined && next !== undefined) {
+        if (next.run !== prev.run || next.count > prev.count + 1) {
+          lastId = id;
+          scheduleReload();
+          return;
+        }
+        if (next.count <= prev.count) return;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(fields.get('data') ?? '');
+      } catch {
+        return;
+      }
+      const notice = parseLiveNotice(parsed);
+      if (notice === undefined) return;
+      collected.set(JSON.stringify(notice), notice);
       handOver ??= setTimeout(() => {
+        if (closed) return;
         const notices = [...collected.values()];
         dropCollected();
         onChange(notices);

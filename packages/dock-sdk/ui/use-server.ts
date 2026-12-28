@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useDockLive, type DockLiveOptions } from './live';
 import { callServer, ServerError } from './server';
 
 export interface Loaded<T> {
@@ -9,11 +10,19 @@ export interface Loaded<T> {
   readonly reload: (options?: { background?: boolean }) => void;
 }
 
+export interface UseServerOptions {
+  /**
+   * Reload in the background when this dock's records change or after a connection gap. Pass `true`
+   * for all records of this dock, or `{ recordIds, settings }` to narrow further.
+   */
+  readonly live?: boolean | DockLiveOptions;
+}
+
 /**
  * Loads what a screen shows. The app remounts its screens when someone else signs in, so nothing
  * loaded before a sign-in stays on the screen after it (L-108).
  */
-export function useServer<T>(path: string): Loaded<T> {
+export function useServer<T>(path: string, options?: UseServerOptions): Loaded<T> {
   const [result, setResult] = useState<{ path: string; data?: T; error?: ServerError }>({ path });
   const current = useRef<AbortController>(undefined);
 
@@ -41,6 +50,15 @@ export function useServer<T>(path: string): Loaded<T> {
     reload();
     return () => current.current?.abort();
   }, [reload]);
+
+  const liveEnabled = options?.live !== undefined && options.live !== false;
+  const liveOptions = typeof options?.live === 'object' ? options.live : undefined;
+  useDockLive(
+    () => {
+      if (liveEnabled) reload({ background: true });
+    },
+    liveOptions,
+  );
 
   // An answer for another address is not this screen's answer.
   const ours = result.path === path ? result : undefined;
