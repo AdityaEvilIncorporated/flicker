@@ -9,6 +9,9 @@
     "./events": "./events/index.ts",
     "./devices": "./devices/index.ts",
     "./export": "./export/index.ts",
+    "./live": "./live/index.ts",
+    "./live/client": "./live/client.ts",
+    "./settings": "./settings/index.ts",
     "./staff": "./staff/index.ts"
   },
   "scripts": {

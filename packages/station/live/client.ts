@@ -1,0 +1,177 @@
+import type { LiveNotice } from './notices';
+
+// Runs in the browser. Keep it free of server code: only types are imported above.
+
+/** Send with every request a screen makes by itself, or the device never locks. */
+export const BACKGROUND_HEADERS = { 'X-Background': '1' } as const;
+
+export interface LiveOptions {
+  /**
+   * Load everything the screen shows. Called when the connection first opens, and when it comes
+   * back after a gap that the server cannot fill, such as its own restart.
+   */
+  readonly onReload: () => void;
+  /** What changed, a moment's worth at a time and without repeats. */
+  readonly onChange: (notices: readonly LiveNotice[]) => void;
+  /** Nobody is signed in here any more. The connection has ended: open a new one after sign-in. */
+  readonly onSignedOut: () => void;
+  readonly url?: string;
+  /** For tests. */
+  readonly fetch?: typeof fetch;
+  readonly firstRetryMs?: number;
+  readonly silenceMs?: number;
+}
+
+export interface LiveConnection {
+  /** Do not wait for the next try, for example when the browser says it is online again. */
+  retryNow(): void;
+  close(): void;
+}
+
+const FIRST_RETRY_MS = 1_000;
+const LONGEST_RETRY_MS = 60_000;
+/** The server gives a sign of life every 30 seconds. */
+const SILENCE_MS = 75_000;
+/** A connection that lasted this long worked, so the next try may be soon again. */
+const LASTED_MS = 60_000;
+const COLLECT_MS = 100;
+
+/**
+ * Opens the one connection of a page: share it between everything on the page. It connects again by
+ * itself, slower each time, because each try counts towards the free daily limit.
+ */
+export function connectLive(options: LiveOptions): LiveConnection {
+  const { onReload, onChange, onSignedOut, url = '/api/live' } = options;
+  const request = options.fetch ?? ((input, init) => fetch(input, init));
+  const firstRetryMs = options.firstRetryMs ?? FIRST_RETRY_MS;
+  const silenceMs = options.silenceMs ?? SILENCE_MS;
+
+  let closed = false;
+  let lastId: string | undefined;
+  let failures = 0;
+  let current: AbortController | undefined;
+  let endWait: (() => void) | undefined;
+  let collected = new Map<string, LiveNotice>();
+  let handOver: ReturnType<typeof setTimeout> | undefined;
+
+  function dropCollected(): void {
+    clearTimeout(handOver);
+    handOver = undefined;
+    collected = new Map();
+  }
+
+  function receive(message: string): void {
+    const fields = new Map<string, string>();
+    for (const line of message.split('\n')) {
+      const colon = line.indexOf(': ');
+      if (colon > 0) fields.set(line.slice(0, colon), line.slice(colon + 2));
+    }
+    const id = fields.get('id');
+    const event = fields.get('event');
+    if (event === 'reload') {
+      // Loading everything covers these too.
+      dropCollected();
+      // Later, so that a fault in the page does not look like a lost connection.
+      setTimeout(() => {
+        if (!closed) onReload();
+      });
+    } else if (event === 'change') {
+      const text = fields.get('data') ?? '';
+      collected.set(text, JSON.parse(text) as LiveNotice);
+      handOver ??= setTimeout(() => {
+        const notices = [...collected.values()];
+        dropCollected();
+        onChange(notices);
+      }, COLLECT_MS);
+    }
+    if (id !== undefined) lastId = id;
+  }
+
+  /** Returns false when nobody is signed in any more. */
+  async function connectOnce(): Promise<boolean> {
+    const abort = new AbortController();
+    current = abort;
+    let silence: ReturnType<typeof setTimeout> | undefined;
+    const heard = () => {
+      clearTimeout(silence);
+      silence = setTimeout(() => abort.abort(), silenceMs);
+    };
+    try {
+      heard();
+      const res = await request(url, {
+        headers: {
+          ...BACKGROUND_HEADERS,
+          Accept: 'text/event-stream',
+          ...(lastId !== undefined ? { 'Last-Event-ID': lastId } : {}),
+        },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: abort.signal,
+      });
+      if (res.status === 401 || res.status === 403) return false;
+      if (!res.ok || res.body === null) {
+        abort.abort();
+        return true;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let unread = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done || closed) return true;
+        heard();
+        unread += decoder.decode(value, { stream: true });
+        const messages = unread.split('\n\n');
+        unread = messages.pop() ?? '';
+        for (const message of messages) receive(message);
+      }
+    } catch {
+      return true;
+    } finally {
+      clearTimeout(silence);
+    }
+  }
+
+  const wait = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      endWait = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+
+  async function run(): Promise<void> {
+    while (!closed) {
+      const startedAt = Date.now();
+      const signedIn = await connectOnce();
+      if (closed) return;
+      if (!signedIn) {
+        close();
+        onSignedOut();
+        return;
+      }
+      if (Date.now() - startedAt >= LASTED_MS) failures = 0;
+      const longest = Math.min(LONGEST_RETRY_MS, firstRetryMs * 2 ** Math.min(failures++, 20));
+      // Not all screens at the same moment when the server comes back.
+      await wait(longest * (0.5 + Math.random() / 2));
+      endWait = undefined;
+    }
+  }
+
+  function close(): void {
+    closed = true;
+    dropCollected();
+    current?.abort();
+    endWait?.();
+  }
+
+  void run();
+  return {
+    retryNow() {
+      failures = 0;
+      endWait?.();
+    },
+    close,
+  };
+}

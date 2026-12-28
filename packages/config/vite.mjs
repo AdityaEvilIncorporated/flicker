@@ -14,5 +14,7 @@ export function appConfig({ url, port }) {
     plugins: [react(), tailwindcss()],
     server: { port, strictPort: true, proxy: { '/api': 'http://127.0.0.1:3000' } },
     preview: { port, strictPort: true },
+    // Small files stay files: the sites' security headers refuse anything written into the page.
+    build: { assetsInlineLimit: 0 },
   });
 }
