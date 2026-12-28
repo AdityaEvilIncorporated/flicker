@@ -1,0 +1,12 @@
+packages:
+  - apps/*
+  - packages/*
+  - docks/*
+  - tools/*
+
+# Only these packages may run install scripts (L-015).
+onlyBuiltDependencies:
+  - esbuild
+
+engineStrict: true
+savePrefix: ''

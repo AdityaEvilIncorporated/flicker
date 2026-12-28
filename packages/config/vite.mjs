@@ -1,0 +1,18 @@
+import { fileURLToPath } from 'node:url';
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
+
+/**
+ * Shared Vite settings. Pass the app's `import.meta.url` so paths do not depend on
+ * the folder a command runs from (L-025).
+ * @param {{ url: string; port: number }} app
+ */
+export function appConfig({ url, port }) {
+  return defineConfig({
+    root: fileURLToPath(new URL('.', url)),
+    plugins: [react(), tailwindcss()],
+    server: { port, strictPort: true, proxy: { '/api': 'http://127.0.0.1:3000' } },
+    preview: { port, strictPort: true },
+  });
+}
