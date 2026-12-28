@@ -17,6 +17,7 @@ import { createLiveHub, liveMiddleware, mountLive, type LiveHub } from '@flicker
 import type { OfflineService } from '@flicker/station/offline/server';
 import { mountSettings } from '@flicker/station/settings';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
+import { createCallerKey, isSignedInCaller } from './caller';
 import { mountHealthReports, type FaultWatch } from './health';
 
 export interface AppOptions extends StationOptions {
@@ -27,6 +28,8 @@ export interface AppOptions extends StationOptions {
   readonly auth?: AuthService;
   readonly staff?: StaffService;
   readonly offline?: OfflineService;
+  /** Requests a minute for each signed-in device or person. */
+  readonly signedInLimit?: number;
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
   readonly docks?: readonly DockDefinition[];
@@ -40,10 +43,26 @@ export interface AppOptions extends StationOptions {
 
 const READ_METHODS = new Set(['GET', 'HEAD']);
 
+/** A till sends more than one person browsing: every change makes each open screen load again. */
+const SIGNED_IN_LIMIT = 300;
+/**
+ * Where a PIN is tried or chosen. Requests from a shared device are also counted here by address,
+ * however many devices ask.
+ */
+const PIN_ROUTES = [
+  '/api/staff-session',
+  '/api/staff-session/pin',
+  '/api/staff/owner-pin',
+  '/api/approvals',
+];
+
 /** The API without a port, so tests can call it directly. */
 export function createApp(options: AppOptions) {
   const userSkip = options.rateLimit?.skip;
   const globalRateLimit: RateLimitOptions = {
+    keyGenerator: createCallerKey(options),
+    limitFor: (key) =>
+      isSignedInCaller(key) ? (options.signedInLimit ?? SIGNED_IN_LIMIT) : undefined,
     ...options.rateLimit,
     skip: (c) =>
       (c.req.method.toUpperCase() === 'GET' && c.req.path === '/api/health') ||
@@ -121,6 +140,25 @@ export function createApp(options: AppOptions) {
         : {}),
     });
   }
+
+  const pinRateLimit = createRateLimiter({
+    ...(options.now !== undefined ? { now: options.now } : {}),
+    ...options.rateLimit,
+    keyPrefix: 'pin',
+  });
+  const { staff: known } = options;
+  // Only a device can try a PIN, so a guest on the same Wi-Fi cannot use up the tills' count.
+  const pinLimit: typeof pinRateLimit = async (c, next) => {
+    let fromDevice = true;
+    try {
+      fromDevice = known === undefined || (await known.identifyDevice(c)) !== undefined;
+    } catch {
+      // Still counted if the database does not answer.
+    }
+    if (!fromDevice) return next();
+    return pinRateLimit(c, next);
+  };
+  for (const path of PIN_ROUTES) app.post(path, pinLimit);
 
   // Register feature routes here (one line per task).
   if (options.auth !== undefined) {
