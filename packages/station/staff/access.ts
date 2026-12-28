@@ -11,6 +11,7 @@ import {
 } from '../devices/credentials';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
+import { rememberBriefly } from '../src/recent';
 import { can, type Permission, type StaffRole } from './roles';
 
 export interface StaffServiceOptions {
@@ -178,6 +179,34 @@ export function createAccess(options: StaffServiceOptions) {
     };
   }
 
+  const knownDevices = rememberBriefly(now);
+
+  /**
+   * Which shared device sent this, for counting its requests. It changes nothing and refuses
+   * nothing: that is for the route. Only a cookie this server signed reaches the database.
+   */
+  async function identifyDevice(c: Context<StationEnv>): Promise<string | undefined> {
+    const credential = readDeviceCookie(c, cookieKey);
+    if (credential === undefined) return undefined;
+    const { tenantId, deviceId, tokenHash } = credential;
+    return knownDevices(`${tenantId}.${deviceId}.${tokenHash}`, async () => {
+      const [device] = await dataDb.withTenant({ tenantId }, (tx) =>
+        tx
+          .select({ tokenHash: data.devices.tokenHash })
+          .from(data.devices)
+          .where(
+            and(
+              eq(data.devices.tenantId, tenantId),
+              eq(data.devices.id, deviceId),
+              isNull(data.devices.revokedAt),
+            ),
+          ),
+      );
+      if (device === undefined || !sameHash(device.tokenHash, tokenHash)) return undefined;
+      return (await tenantIsActive(tenantId)) ? deviceId : undefined;
+    });
+  }
+
   async function requireDevice(c: Context<StationEnv>): Promise<ActiveDevice> {
     const device = await findDevice(c);
     if (device === undefined) throw new AppError('DEVICE_REQUIRED');
@@ -313,6 +342,7 @@ export function createAccess(options: StaffServiceOptions) {
     pinKey,
     now,
     findDevice,
+    identifyDevice,
     requireDevice,
     findEmailOwner,
     findOwnerAway,

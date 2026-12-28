@@ -75,6 +75,7 @@ export function createTestRestaurants(cluster: TestCluster) {
         twoFactorVerified: true,
         activeTenantId: tenantId,
         createdAt: new Date(),
+        sharedDevice: false,
       });
       return browser(key);
     };

@@ -33,18 +33,27 @@ export interface HealthReport {
   readonly faults: readonly Fault[];
 }
 
+export interface Reporter {
+  readonly tenantId: string;
+  /** The owner's or staff member's id. */
+  readonly personId: string;
+}
+
 export interface FaultWatch {
   /** Writes to the given log, and counts the faults on the way. */
   readonly logger: SafeLogger;
-  /** A fault that a page reported. One restaurant alone can never set off the alarm. */
-  screenFault(tenantId: string, fields: SafeLogFields): void;
+  /**
+   * A fault that a page reported. Neither one restaurant alone nor one person, whatever number of
+   * restaurants they have, can set off the alarm.
+   */
+  screenFault(from: Reporter, fields: SafeLogFields): void;
   report(): HealthReport;
 }
 
 const WINDOW_MS = 10 * 60_000;
 const ALARM_AT = 10;
-/** How many of the faults that count towards the alarm may come from one restaurant's pages. */
-const PER_RESTAURANT = 3;
+/** How many faults that count towards the alarm may come from one restaurant's or person's pages. */
+const PER_REPORTER = 3;
 const MAX_KINDS = 200;
 const KEPT_FIELDS = [
   'event',
@@ -63,7 +72,7 @@ const KEPT_FIELDS = [
 export function createFaultWatch(log: SafeLogger, now: () => number = Date.now): FaultWatch {
   const since = new Date(now()).toISOString();
   const faults = new Map<string, Fault>();
-  let recent: { readonly at: number; readonly tenantId?: string }[] = [];
+  let recent: { readonly at: number; readonly from?: Reporter }[] = [];
 
   function count(line: string): void {
     const entry = JSON.parse(line) as Record<string, unknown>;
@@ -87,12 +96,14 @@ export function createFaultWatch(log: SafeLogger, now: () => number = Date.now):
     if (entry['event'] !== 'health.screen_fault') towardsAlarm();
   }
 
-  function towardsAlarm(tenantId?: string): void {
+  function towardsAlarm(from?: Reporter): void {
     const at = now();
     recent = recent.filter((r) => r.at > at - WINDOW_MS);
-    if (tenantId !== undefined) {
-      if (recent.filter((r) => r.tenantId === tenantId).length >= PER_RESTAURANT) return;
-      recent.push({ at, tenantId });
+    if (from !== undefined) {
+      const restaurant = recent.filter((r) => r.from?.tenantId === from.tenantId).length;
+      const person = recent.filter((r) => r.from?.personId === from.personId).length;
+      if (restaurant >= PER_REPORTER || person >= PER_REPORTER) return;
+      recent.push({ at, from });
     } else {
       recent.push({ at });
     }
@@ -109,10 +120,10 @@ export function createFaultWatch(log: SafeLogger, now: () => number = Date.now):
         counter.error(event, fields);
       },
     },
-    screenFault(tenantId, fields) {
+    screenFault(from, fields) {
       log.error('health.screen_fault', fields);
       counter.error('health.screen_fault', fields);
-      towardsAlarm(tenantId);
+      towardsAlarm(from);
     },
     report() {
       recent = recent.filter((r) => r.at > now() - WINDOW_MS);
@@ -163,15 +174,19 @@ export function mountHealthReports(app: Hono<StationEnv>, options: HealthOptions
       reported.delete(key);
     }
     const who = principal.kind === 'staff' ? principal.device.id : principal.userId;
+    const personId = principal.kind === 'staff' ? principal.staffId : principal.userId;
     const key = [who, kind, dockId, screen].join(' ');
     if (!reported.has(key)) {
       reported.set(key, at);
-      watch.screenFault(principal.tenantId, {
-        requestId: c.get('requestId'),
-        eventType: kind,
-        ...(dockId !== undefined ? { dockId } : {}),
-        ...(screen !== undefined ? { screen } : {}),
-      });
+      watch.screenFault(
+        { tenantId: principal.tenantId, personId },
+        {
+          requestId: c.get('requestId'),
+          eventType: kind,
+          ...(dockId !== undefined ? { dockId } : {}),
+          ...(screen !== undefined ? { screen } : {}),
+        },
+      );
     }
     return c.json({ ok: true });
   });

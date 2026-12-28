@@ -47,6 +47,17 @@ const RECOVERY_CODES = 8;
 /** 80 bits: 16 letters and digits, shown in groups of four. */
 const RECOVERY_CODE_BYTES = 10;
 
+const PASSED_EVENTS = {
+  confirm: 'auth.totp_confirm_succeeded',
+  verify: 'auth.totp_verify_succeeded',
+  recover: 'auth.recovery_code_used',
+} as const;
+const FAILED_EVENTS = {
+  confirm: 'auth.totp_confirm_failed',
+  verify: 'auth.totp_verify_failed',
+  recover: 'auth.recovery_code_failed',
+} as const;
+
 const normalizedEmailSchema = z
   .string()
   .trim()
@@ -136,7 +147,7 @@ export interface AuthSessionInfo {
   /** When this person signed in, not when the session was last used. */
   readonly createdAt: Date;
   /** True if it was used on a shared device, so it must not give an owner's rights anywhere. */
-  readonly sharedDevice?: boolean;
+  readonly sharedDevice: boolean;
 }
 
 export interface AuthService {
@@ -493,17 +504,24 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     const { dataDb } = options;
     if (dataDb === undefined || session.accountKind !== 'owner') return;
     const { userId } = session;
-    try {
-      for (const { id: tenantId } of await loadUserTenants(userId)) {
-        await dataDb.withTenant({ tenantId }, (tx) =>
-          recordActivity(tx, { kind: 'owner', tenantId, role: 'owner', userId }, { action }),
-        );
-      }
-    } catch (err) {
+    const failed = (err: unknown) =>
       c.get('logger').error('http.error', {
         requestId: c.get('requestId'),
         errorCode: classifyError(err).code,
       });
+    try {
+      for (const { id: tenantId } of await loadUserTenants(userId)) {
+        // One restaurant's log that cannot be written must not leave the others without theirs.
+        try {
+          await dataDb.withTenant({ tenantId }, (tx) =>
+            recordActivity(tx, { kind: 'owner', tenantId, role: 'owner', userId }, { action }),
+          );
+        } catch (err) {
+          failed(err);
+        }
+      }
+    } catch (err) {
+      failed(err);
     }
   }
 
@@ -848,18 +866,12 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         logger.warn('auth.totp_replay_blocked', { requestId, status: 401 });
         throw new AppError('UNAUTHORIZED');
       }
-      logger.warn(mode === 'confirm' ? 'auth.totp_confirm_failed' : 'auth.totp_verify_failed', {
-        requestId,
-        status: 401,
-      });
+      logger.warn(FAILED_EVENTS[mode], { requestId, status: 401 });
       throw new AppError('UNAUTHORIZED');
     }
 
     await issueRotatedSessionCookie(c, outcome.newToken);
-    logger.info(mode === 'confirm' ? 'auth.totp_confirm_succeeded' : 'auth.totp_verify_succeeded', {
-      requestId,
-      status: 200,
-    });
+    logger.info(PASSED_EVENTS[mode], { requestId, status: 200 });
     const twoFactorEnabled = mode !== 'recover';
     if (mode !== 'verify') {
       await logForOwner(
