@@ -13,6 +13,8 @@ Bill links are hard to guess. Alone: typed items and amounts. Done: golden bill 
 
 `src/core/tax.ts`, `gst.ts`, `money.ts` and the golden bills, unchanged, as a shared package. `src/services/billing.ts` is a reference for voids and refunds. New: service charge, itemised split, per-device bill series, bill page, editable rates.
 
+**Before offering tax-inclusive prices (.06):** the carried receipt prints the tax rows without saying the tax is already in the price, so the figures look as if they do not add up. Add an "included in price" label outside `packages/money/src/carried/`. The golden trading day (`tax-day.json`) also moves over with this dock.
+
 ## Screens
 
 - Bill Preview: `b5_bill_preview_mobile_390`

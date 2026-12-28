@@ -2,8 +2,8 @@
 
 Updated 28 December 2026 by the orchestrator.
 
-**Now:** the empty project and its checks work (T-001, T-002). No features yet.
-**Next:** T-003, T-004 and T-008 side by side.
+**Now:** the empty project, its checks, and the money, tax and receipt code work (T-001 to T-003). No features yet.
+**Next:** T-004 (databases) and T-008 (shared look) are being built. T-005 follows T-004.
 **Broken:** nothing.
 
 ## T-001 checklist
