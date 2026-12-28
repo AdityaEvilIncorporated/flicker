@@ -1,8 +1,10 @@
-import type { Database, TenantSession } from '@flicker/db';
+import type { Database, TenantSession, Tx } from '@flicker/db';
+import type { Callable, DockCallSet } from '@flicker/schemas';
 import type { StationEnv } from '@flicker/station';
 import type { DinerVisit, OpenPlace } from '@flicker/station/public';
 import type { Context, Handler, Hono } from 'hono';
 import { z } from 'zod';
+import type { DockOffer } from './calls';
 
 export const DOCK_ID_RE = /^[a-z][a-z0-9-]{0,62}$/;
 export const RESERVED_DOCK_IDS = new Set(['switches']);
@@ -61,7 +63,10 @@ export const dockManifestSchema = z
       provides: z.array(z.string().regex(IDENT_TOKEN_RE)),
       requires: z.array(z.string().regex(IDENT_TOKEN_RE)),
     }),
+    /** Docks it cannot work without. It is not `on` unless they are. */
     requiresDocks: z.array(z.string().regex(DOCK_ID_RE)),
+    /** Docks it asks when they are there. Without them it works, with less. */
+    usesDocks: z.array(z.string().regex(DOCK_ID_RE)).optional(),
     events: z.strictObject({
       sends: z.array(z.string().regex(IDENT_TOKEN_RE)),
       consumes: z.array(z.string().regex(IDENT_TOKEN_RE)),
@@ -94,6 +99,17 @@ export const dockManifestSchema = z
         code: 'custom',
         path: ['requiresDocks'],
         message: 'A dock cannot require itself',
+      });
+    }
+    for (const used of m.usesDocks ?? []) {
+      if (used !== m.id && !m.requiresDocks.includes(used)) continue;
+      ctx.addIssue({
+        code: 'custom',
+        path: ['usesDocks'],
+        message:
+          used === m.id
+            ? 'A dock cannot use itself'
+            : `"${used}" is in requiresDocks, so leave it out of usesDocks`,
       });
     }
     const provided = new Set(m.capabilities.provides);
@@ -142,9 +158,20 @@ export type DockState = 'stopped' | 'unapproved' | 'off' | 'missing_dependency' 
 
 /** Dependencies passed to a dock's route registrar when mounted by the host. */
 export interface DockRouteDeps {
+  /** Refuses a transaction inside another one, which would hold two connections (L-067). */
   readonly dataDb: Database;
   readonly getSession: (c: Context<StationEnv>) => TenantSession;
   readonly getState: (c: Context<StationEnv>) => DockState;
+  /**
+   * Gives the calls of another dock, for whoever sent this request. The manifest must name that dock.
+   * Inside a transaction pass its `tx`: both docks' changes are then saved together or not at all.
+   */
+  readonly callDock: <S extends DockCallSet>(
+    c: Context<StationEnv>,
+    dockId: string,
+    contract: S,
+    tx?: Tx,
+  ) => Callable<S>;
 }
 
 /** Pages anyone holding a printed code may open. They can only read. */
@@ -173,6 +200,8 @@ export interface DockDefinition {
   /** At `/api/visits/:visitId/docks/<id>`, for a phone with an open visit. */
   readonly registerDinerRoutes?: (app: Hono<StationEnv>, deps: DinerRouteDeps) => void;
   readonly openItems: (ctx: DockContext) => Promise<DockOpenItems>;
+  /** What other docks may ask this one, made with `answerCalls`. */
+  readonly offers?: DockOffer;
 }
 
 /** Validates a dock manifest and returns a frozen dock definition. */
@@ -188,5 +217,6 @@ export function defineDock(definition: DockDefinition): DockDefinition {
       ? { registerDinerRoutes: definition.registerDinerRoutes }
       : {}),
     openItems: definition.openItems,
+    ...(definition.offers !== undefined ? { offers: definition.offers } : {}),
   });
 }
