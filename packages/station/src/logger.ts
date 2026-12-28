@@ -1,0 +1,145 @@
+import { ERROR_CATALOG, type ErrorCode } from './errors';
+
+export type SafeLogLevel = 'info' | 'warn' | 'error';
+
+export type SafeLogEvent =
+  | 'http.request'
+  | 'http.error'
+  | 'health.db_failed'
+  | 'server.started'
+  | 'server.stopped'
+  | 'server.error';
+
+export type SafeHttpMethod =
+  'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' | 'OTHER';
+
+export interface SafeLogFields {
+  readonly requestId?: string;
+  readonly method?: SafeHttpMethod;
+  readonly route?: string;
+  readonly status?: number;
+  readonly durationMs?: number;
+  readonly errorCode?: ErrorCode;
+  readonly pgCode?: string;
+  readonly issueCodes?: readonly string[];
+  readonly check?: 'control' | 'data';
+  readonly port?: number;
+  readonly replay?: boolean;
+}
+
+export interface SafeLogger {
+  info(event: SafeLogEvent, fields?: SafeLogFields): void;
+  warn(event: SafeLogEvent, fields?: SafeLogFields): void;
+  error(event: SafeLogEvent, fields?: SafeLogFields): void;
+}
+
+export interface SafeLoggerOptions {
+  readonly write?: (line: string) => void;
+  readonly now?: () => Date;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PG_CODE_RE = /^[0-9A-Z]{5}$/;
+const ISSUE_CODE_RE = /^[a-z_]{1,40}$/;
+const ROUTE_SEGMENT_RE = /^(\/[a-zA-Z0-9._:-]*)+$/;
+const METHODS = new Set<SafeHttpMethod>([
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+]);
+
+export function safeMethod(method: string): SafeHttpMethod {
+  const upper = method.toUpperCase() as SafeHttpMethod;
+  return METHODS.has(upper) ? upper : 'OTHER';
+}
+
+function safeRoute(route: string): string {
+  if (route === 'unmatched') return 'unmatched';
+  const withoutQuery = route.split('?', 1)[0] ?? '';
+  if (withoutQuery.startsWith('/') && ROUTE_SEGMENT_RE.test(withoutQuery)) return withoutQuery;
+  return 'unmatched';
+}
+
+function sanitizeFields(fields: SafeLogFields | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!fields) return out;
+  if (fields.requestId !== undefined && UUID_RE.test(fields.requestId)) {
+    out['requestId'] = fields.requestId;
+  }
+  if (fields.method !== undefined && (METHODS.has(fields.method) || fields.method === 'OTHER')) {
+    out['method'] = fields.method;
+  }
+  if (fields.route !== undefined) {
+    out['route'] = safeRoute(fields.route);
+  }
+  if (
+    fields.status !== undefined &&
+    Number.isInteger(fields.status) &&
+    fields.status >= 100 &&
+    fields.status <= 599
+  ) {
+    out['status'] = fields.status;
+  }
+  if (
+    fields.durationMs !== undefined &&
+    Number.isFinite(fields.durationMs) &&
+    fields.durationMs >= 0
+  ) {
+    out['durationMs'] = Math.round(fields.durationMs);
+  }
+  if (fields.errorCode !== undefined && Object.hasOwn(ERROR_CATALOG, fields.errorCode)) {
+    out['errorCode'] = fields.errorCode;
+  }
+  if (fields.pgCode !== undefined && PG_CODE_RE.test(fields.pgCode)) {
+    out['pgCode'] = fields.pgCode;
+  }
+  if (fields.issueCodes !== undefined) {
+    const clean = fields.issueCodes.filter((c) => ISSUE_CODE_RE.test(c));
+    if (clean.length > 0) out['issueCodes'] = clean;
+  }
+  if (fields.check === 'control' || fields.check === 'data') {
+    out['check'] = fields.check;
+  }
+  if (
+    fields.port !== undefined &&
+    Number.isInteger(fields.port) &&
+    fields.port >= 1 &&
+    fields.port <= 65535
+  ) {
+    out['port'] = fields.port;
+  }
+  if (typeof fields.replay === 'boolean') {
+    out['replay'] = fields.replay;
+  }
+  return out;
+}
+
+/** Structured JSON logger that accepts only allowlisted safe fields (L-039). */
+export function createLogger(options: SafeLoggerOptions = {}): SafeLogger {
+  const write =
+    options.write ??
+    ((line: string) => {
+      process.stdout.write(`${line}\n`);
+    });
+  const now = options.now ?? (() => new Date());
+
+  const emit = (level: SafeLogLevel, event: SafeLogEvent, fields?: SafeLogFields) => {
+    const entry = {
+      ts: now().toISOString(),
+      level,
+      event,
+      ...sanitizeFields(fields),
+    };
+    write(JSON.stringify(entry));
+  };
+
+  return {
+    info: (event, fields) => emit('info', event, fields),
+    warn: (event, fields) => emit('warn', event, fields),
+    error: (event, fields) => emit('error', event, fields),
+  };
+}

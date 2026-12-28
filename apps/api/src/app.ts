@@ -1,8 +1,50 @@
-import { Hono } from 'hono';
+import type { Database } from '@flicker/db';
+import {
+  createRateLimiter,
+  checkDatabases,
+  createStationApp,
+  type RateLimitOptions,
+  type StationOptions,
+} from '@flicker/station';
+
+export interface AppOptions extends StationOptions {
+  readonly databases: {
+    readonly control: Database;
+    readonly data: Database;
+  };
+  readonly healthTimeoutMs?: number;
+  readonly healthRateLimit?: RateLimitOptions;
+}
 
 /** The API without a port, so tests can call it directly. */
-export function createApp() {
-  const app = new Hono();
-  app.get('/api/health', (c) => c.json({ ok: true }));
+export function createApp(options: AppOptions) {
+  const userSkip = options.rateLimit?.skip;
+  const globalRateLimit: RateLimitOptions = {
+    ...options.rateLimit,
+    skip: (c) =>
+      (c.req.method.toUpperCase() === 'GET' && c.req.path === '/api/health') ||
+      (userSkip !== undefined && userSkip(c)),
+  };
+  const app = createStationApp({ ...options, rateLimit: globalRateLimit });
+
+  const healthRateLimit: RateLimitOptions = {
+    keyPrefix: 'health',
+    limit: 60,
+    windowMs: 60_000,
+    ...options.healthRateLimit,
+    ...(options.now !== undefined ? { now: options.now } : {}),
+  };
+
+  app.get('/api/health', createRateLimiter(healthRateLimit), async (c) => {
+    const result = await checkDatabases(
+      options.databases,
+      c.get('logger'),
+      options.healthTimeoutMs,
+    );
+    return c.json(result, result.ok ? 200 : 503);
+  });
+
+  // Register feature routes here (one line per task).
+
   return app;
 }
