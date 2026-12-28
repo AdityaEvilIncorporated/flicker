@@ -26,8 +26,10 @@ export interface StaffCredential {
   readonly tokenHash: string;
 }
 
+type KeyUse = 'device-cookie' | 'staff-pin' | 'email-code' | 'recovery-code';
+
 /** A separate key for each use, so that one kind of value can never stand in for another. */
-export function deriveKey(secret: string, use: 'device-cookie' | 'staff-pin'): Buffer {
+export function deriveKey(secret: string, use: KeyUse): Buffer {
   return Buffer.from(hkdfSync('sha256', secret, '', `flicker/${use}/v1`, 32));
 }
 
