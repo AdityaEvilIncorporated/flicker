@@ -69,7 +69,7 @@ Only a `POST` that changes nothing can be marked. If another route also fits the
 `/disable`. A dock checks its own routes with `requirePermission('bills.void')` from
 `@flicker/station/staff`, and spends a manager's approval with `useApproval`.
 
-A screen that refreshes by itself sends `X-Background: 1`. Without it, the device never locks.
+Screens, and what they show from other docks: `SCREENS.md`.
 
 ## Calls between docks
 
