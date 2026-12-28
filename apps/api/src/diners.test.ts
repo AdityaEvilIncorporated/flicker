@@ -721,6 +721,8 @@ describe('every route', () => {
     'GET /api/public/:code',
     'GET /api/public/:code/docks/sample/broken',
     'GET /api/public/:code/docks/sample/menu',
+    // The public site's legal pages.
+    'GET /api/site/:page',
     'POST /api/visits',
   ];
   /** Sign-in itself. It answers a diner exactly as it answers a stranger. */
