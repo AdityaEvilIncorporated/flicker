@@ -12,4 +12,4 @@ export {
   type EventDispatcher,
   type EventDispatcherOptions,
 } from './dispatcher';
-export { sendEvent, type NewEvent } from './send';
+export { sendEvent, sendEvents, type NewEvent } from './send';

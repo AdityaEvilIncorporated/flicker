@@ -18,6 +18,8 @@ await sendEvent(tx, session, ordersManifest, {
 
 Each edit needs its own id. Only the request that creates a record may use the record's id. `readJson` makes a body's `id` equal the request's record id, so an edit must not send the record's id as `id`: put it in the address. Otherwise the second edit looks like a repeat and its event is dropped without an error. `sendEvent` answers `repeat: true` when that happens.
 
+For one change that touches many records, `sendEvents` takes `recordIds` and saves them together.
+
 ## Receive
 
 ```ts

@@ -1,5 +1,5 @@
 import type { Database, TenantSession } from '@flicker/db';
-import type { StationEnv } from '@flicker/station';
+import type { LargerBody, StationEnv } from '@flicker/station';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 
@@ -150,6 +150,11 @@ export interface DockDefinition {
   readonly manifest: DockManifest;
   readonly registerRoutes: (app: Hono<StationEnv>, deps: DockRouteDeps) => void;
   readonly openItems: (ctx: DockContext) => Promise<DockOpenItems>;
+  /**
+   * Routes that take more than 64 KB, such as `/import`. Anyone can send that much before the server
+   * knows who they are, so keep it as small as the route allows.
+   */
+  readonly largerBodies?: readonly LargerBody[];
 }
 
 /** Validates a dock manifest and returns a frozen dock definition. */
@@ -159,5 +164,6 @@ export function defineDock(definition: DockDefinition): DockDefinition {
     manifest: Object.freeze(manifest),
     registerRoutes: definition.registerRoutes,
     openItems: definition.openItems,
+    ...(definition.largerBodies !== undefined ? { largerBodies: definition.largerBodies } : {}),
   });
 }

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database, TenantSession } from '@flicker/db';
 import { createLogger, createStationApp, type StationEnv } from '@flicker/station';
 import type { Hono } from 'hono';
-import { mountDocks } from './host';
+import { mountDocks, type MountDocksDeps } from './host';
 import { defineDock, type DockDefinition } from './manifest';
 
 const ORIGIN = 'https://app.flicker.example.com';
@@ -35,6 +35,10 @@ export interface DockMatrixOptions {
   ) => Response | Promise<Response>;
   /** Verifies that the response body from probeRead still contains the given created record id. */
   readonly readContains: (res: Response, recordId: string) => Promise<boolean>;
+  /** False for a dock that never has anything open: it is then turned off without a question. */
+  readonly hasOpenItems?: boolean;
+  /** Who asks, for a dock that checks roles. Left out: only the restaurant is known. */
+  readonly resolveSession?: MountDocksDeps['resolveSession'];
   readonly peerDock?: DockDefinition;
   readonly baseCapabilities?: readonly string[];
 }
@@ -74,7 +78,7 @@ function makeApp(docks: readonly DockDefinition[], options: DockMatrixOptions): 
   mountDocks(app, docks, {
     controlDb: options.controlDb,
     dataDb: options.dataDb,
-    resolveSession: async () => session,
+    resolveSession: options.resolveSession ?? (async () => session),
     ...(options.baseCapabilities !== undefined
       ? { baseCapabilities: options.baseCapabilities }
       : {}),
@@ -183,34 +187,38 @@ export async function runDockMatrix(options: DockMatrixOptions): Promise<string[
 
   // 5. Open items listed before disabling.
   await setDockControl(id, false);
-  const disableNoConfirm = await aloneApp.request(`/api/docks/${id}/disable`, {
-    method: 'POST',
-    headers: controlHeaders(),
-    body: JSON.stringify({}),
-  });
-  const disableNoConfirmBody = (await disableNoConfirm.json()) as {
-    disabled: boolean;
-    openItems: readonly unknown[];
-    openItemsTotal: number | null;
-  };
-  check(
-    'disable without confirm returns 409',
-    disableNoConfirm.status === 409,
-    `got ${disableNoConfirm.status}`,
-  );
-  check('disable without confirm leaves enabled', disableNoConfirmBody.disabled === false);
-  check('disable lists open items', disableNoConfirmBody.openItems.length > 0);
-  check(
-    'disable counts open items',
-    (disableNoConfirmBody.openItemsTotal ?? 0) >= disableNoConfirmBody.openItems.length,
-  );
+  if (options.hasOpenItems !== false) await checkOpenItems();
 
-  const stillEnabledWrite = await options.probeWrite(aloneApp, ORIGIN, randomUUID());
-  check(
-    'still writable after unconfirmed disable',
-    stillEnabledWrite.status === 200 || stillEnabledWrite.status === 201,
-    `got ${stillEnabledWrite.status}`,
-  );
+  async function checkOpenItems(): Promise<void> {
+    const disableNoConfirm = await aloneApp.request(`/api/docks/${id}/disable`, {
+      method: 'POST',
+      headers: controlHeaders(),
+      body: JSON.stringify({}),
+    });
+    const disableNoConfirmBody = (await disableNoConfirm.json()) as {
+      disabled: boolean;
+      openItems: readonly unknown[];
+      openItemsTotal: number | null;
+    };
+    check(
+      'disable without confirm returns 409',
+      disableNoConfirm.status === 409,
+      `got ${disableNoConfirm.status}`,
+    );
+    check('disable without confirm leaves enabled', disableNoConfirmBody.disabled === false);
+    check('disable lists open items', disableNoConfirmBody.openItems.length > 0);
+    check(
+      'disable counts open items',
+      (disableNoConfirmBody.openItemsTotal ?? 0) >= disableNoConfirmBody.openItems.length,
+    );
+
+    const stillEnabledWrite = await options.probeWrite(aloneApp, ORIGIN, randomUUID());
+    check(
+      'still writable after unconfirmed disable',
+      stillEnabledWrite.status === 200 || stillEnabledWrite.status === 201,
+      `got ${stillEnabledWrite.status}`,
+    );
+  }
 
   const disableConfirmed = await aloneApp.request(`/api/docks/${id}/disable`, {
     method: 'POST',

@@ -91,6 +91,11 @@ address, such as `/notes/:id` or an `app.all`, the request still counts as a wri
 A screen that refreshes by itself sends `X-Background: 1` with those requests. Without it, they count
 as someone using the device and it never locks.
 
+## Large requests
+
+A request may hold 64 KB. A dock lists a route that needs more, and passes the same limit to
+`readJson`: `largerBodies: [{ path: '/import', maxBytes: 1024 * 1024 }]` in `defineDock`.
+
 ## Lists
 
 A list never stops early without saying so. `docks/hello` shows how:
@@ -126,6 +131,7 @@ Use `runDockMatrix` from `@flicker/dock-sdk/testing` to prove your dock passes:
 - emergency stopped (`403` writes, `200` reads)
 - open items listed before turning off (`409` without confirm, `200` with `{ confirm: true }`)
 - switched off (`403` writes, `200` reads of existing records) and re-enabled
+- a dock with nothing to finish passes `hasOpenItems: false`, and is turned off without a question
 - searchable in every state but unapproved, if you pass `probeSearch`
 
 ## Checks
