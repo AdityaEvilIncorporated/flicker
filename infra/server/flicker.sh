@@ -122,6 +122,8 @@ install_release() {
   if [ -n "$previous" ] && [ -f "$SETTINGS/backup.env" ]; then
     echo 'Backing up first'
     [ -f "$ROOT/current/infra/backup/src/cli.mjs" ] || die 'Backups are set up but the running release has none'
+    # Several installs in a short time must not run into the limit on starts.
+    systemctl reset-failed flicker-backup 2>/dev/null || true
     systemctl start flicker-backup || die 'The backup failed, so nothing was changed'
   fi
 

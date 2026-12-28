@@ -75,7 +75,12 @@ export async function assemble(out) {
     'infra/server',
   ];
   for (const dir of folders) {
-    if (existsSync(join(ROOT, dir))) cpSync(join(ROOT, dir), join(out, dir), { recursive: true });
+    if (existsSync(join(ROOT, dir))) {
+      cpSync(join(ROOT, dir), join(out, dir), {
+        recursive: true,
+        filter: (path) => !/\.test\.\w+$/.test(path),
+      });
+    }
   }
   writeFileSync(join(out, 'VERSION'), commitVersion());
 }
