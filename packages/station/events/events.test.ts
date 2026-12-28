@@ -328,6 +328,25 @@ describe('delivery', () => {
     await eventually(async () => expect(await effects()).toHaveLength(21));
   });
 
+  test('a dock stuck in a query rests like one that hangs', async () => {
+    tenantId = randomUUID();
+    let tries = 0;
+    const stuck: EventHandler = async ({ tx }) => {
+      tries++;
+      await tx.execute(sql`SELECT pg_sleep(30)`);
+    };
+    for (let i = 0; i < 10; i++) await send('orders.order.created');
+    dispatcher({
+      consumers: [onlyKitchen(stuck)],
+      queryTimeoutMs: 50,
+      retryDelayMs: () => 60_000,
+    }).start();
+    await eventually(async () => expect(tries).toBe(1));
+    // The other nine are due, but would each hold up everyone else for as long.
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(tries).toBe(1);
+  });
+
   test('docks take turns, so a slow one with many events does not go first', async () => {
     tenantId = randomUUID();
     const order: string[] = [];
