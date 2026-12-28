@@ -98,6 +98,10 @@ async function add({ tx, session, callDock }: AnswerContext, input: z.infer<type
   if (input.name === 'forgetful') {
     void callDock('third', thirdCalls).add({ changeId: randomUUID(), name: 'third' });
   }
+  if (input.name === 'gives up') {
+    void callDock('third', thirdCalls).add({ changeId: randomUUID(), name: 'third' });
+    throw new Error('gave up');
+  }
   if (input.name === 'broken') await tx.execute('SELECT 1 / 0');
   if (input.name === 'too many') return { ok: false, refusal: { reason: 'full' } } as const;
   return { ok: true, value: { id } } as const;
@@ -378,6 +382,18 @@ describe('repeats', () => {
     expect(await ids()).toHaveLength(2);
   });
 
+  test('one change clears away a few old answers, not all of them', async () => {
+    const t = randomUUID();
+    const keep = asking(t)('keep', keepCalls);
+    for (let n = 0; n < 12; n++) await keep.add(change('old'));
+    await withClient(cluster.url('postgres', 'data'), (c) =>
+      c.query(`UPDATE dock_changes SET created_at = '2020-01-01' WHERE tenant_id = $1`, [t]),
+    );
+    await keep.add(change('new'));
+    const left = await db.withTenant({ tenantId: t }, (tx) => tx.$count(data.dockChanges));
+    expect(left).toBe(12 - 5 + 1);
+  });
+
   test('copies sent together are one change', async () => {
     const t = randomUUID();
     const wanted = change('together');
@@ -490,7 +506,12 @@ describe('a call that nobody waited for', () => {
         // Ends at another moment each time.
         for (let n = 0; n < i % 4; n++) await tx.execute('SELECT 1');
       });
-      await expect(work).rejects.toThrow('not awaited');
+      const failed = await work.then(
+        () => 'saved',
+        (err: Error) => `${err.message} ${String(err.cause)}`,
+      );
+      // With queries of its own after it, those may be what is found first.
+      expect(failed).toMatch(i % 4 === 0 ? /not awaited/ : /not awaited|beside an inner/);
     }
     expect(await names(t)).toEqual([]);
     expect(await remembered(t)).toEqual([]);
@@ -532,6 +553,41 @@ describe('a call that nobody waited for', () => {
     });
     await expect(late).rejects.toThrow('had ended');
     expect(await names(t)).toEqual([]);
+  });
+
+  test('own work beside a call: all is saved, or nothing', async () => {
+    for (const wanted of ['too many', 'theirs']) {
+      for (let queries = 0; queries < 6; queries++) {
+        const t = randomUUID();
+        const own = async (tx: Tx) => {
+          for (let n = 0; n < queries; n++) await tx.execute('SELECT 1');
+          await insert(tx, t, 'mine');
+        };
+        const work = db.withTenant({ tenantId: t }, async (tx) => {
+          const call = asking(t, { tx })('keep', keepCalls).add(change(wanted));
+          // Also when the dock does not look at what failed.
+          await Promise.allSettled([own(tx), call]);
+        });
+        const saved = await work.then(
+          () => true,
+          () => false,
+        );
+        if (queries > 2) expect(saved).toBe(false);
+        const whole = wanted === 'theirs' ? ['mine', 'theirs'] : ['mine'];
+        expect(await names(t)).toEqual(saved ? whole : []);
+      }
+    }
+  });
+
+  test('a dock that fails while its own call is running is undone, and only that', async () => {
+    const t = randomUUID();
+    await db.withTenant({ tenantId: t }, async (tx) => {
+      await insert(tx, t, 'mine');
+      const keep = asking(t, { tx })('keep', keepCalls);
+      await expect(keep.add(change('gives up'))).rejects.toThrow('gave up');
+      await insert(tx, t, 'after');
+    });
+    expect(await names(t)).toEqual(['after', 'mine']);
   });
 
   test('undoing something else at the same moment never leaves half a call', async () => {

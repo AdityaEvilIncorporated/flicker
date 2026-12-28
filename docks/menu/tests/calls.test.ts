@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   createDockCalls,
   defineDock,
+  oneTransactionAtATime,
   type CallerIdentity,
   type DockState,
 } from '@flicker/dock-sdk';
@@ -326,7 +327,7 @@ describe('menu calls between docks (T-031)', () => {
 
     const mine = await a.addItem({ name: 'My Soup' });
     await expect(
-      world.get().dataDb.withTenant({ tenantId: a.tenantId }, async (tx) => {
+      oneTransactionAtATime(world.get().dataDb).withTenant({ tenantId: a.tenantId }, async (tx) => {
         const api = calls.from('caller', {
           session: { tenantId: a.tenantId },
           states: { caller: 'on', menu: 'on' },

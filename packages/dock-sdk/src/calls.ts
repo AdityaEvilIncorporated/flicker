@@ -193,8 +193,10 @@ async function finishing<T>(work: (mine: Unfinished) => Promise<T>): Promise<T> 
     const result = await work(mine);
     await mine.end();
     return result;
-  } finally {
-    mine.open = false;
+  } catch (err) {
+    // What failed can only be undone once nothing in it is still running.
+    await mine.end().catch(() => undefined);
+    throw err;
   }
 }
 
@@ -289,12 +291,13 @@ async function once(
   // The asking dock undid something of its own at the same moment, and part of this call with it.
   if (saved.length === 0) throw new Error(`${dockId} ${name} was undone in part. Await each call`);
 
+  // As an array, the rows are chosen once. With IN, Postgres may choose five more for each row.
   await tx.execute(sql`
-    DELETE FROM ${t} WHERE ${t.tenantId} = ${session.tenantId} AND ${t.id} IN (
+    DELETE FROM ${t} WHERE ${t.tenantId} = ${session.tenantId} AND ${t.id} = ANY (ARRAY(
       SELECT id FROM ${t}
        WHERE tenant_id = ${session.tenantId}
          AND created_at < now() - make_interval(days => ${CHANGES_KEPT_DAYS})
-       ORDER BY created_at LIMIT ${CLEARED_AT_ONCE} FOR UPDATE SKIP LOCKED)`);
+       ORDER BY created_at LIMIT ${CLEARED_AT_ONCE} FOR UPDATE SKIP LOCKED))`);
   return answer;
 }
 
