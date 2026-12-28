@@ -40,7 +40,7 @@ describe('which backups are kept', () => {
 
   test('the newest stays however old it is, and other folders are not touched', () => {
     const [newest, old] = [name(now - 400 * DAY), name(now - 401 * DAY)];
-    expect(outdated(['notes', newest, old, '2026-01-01'], now)).toEqual([old]);
+    expect(outdated(['notes', '.copied', newest, old, '2026-01-01'], now)).toEqual([old]);
   });
 });
 

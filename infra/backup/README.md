@@ -2,7 +2,7 @@
 
 Every six hours both databases are saved into one new folder, encrypted before anything reaches the disk. The server holds only the public half of the key, so it can make backups and cannot read them. All are kept for a week, then the last of each India day for five weeks.
 
-Not done yet: the two systemd files have not run on a real server, and copying the folders to the cloud bucket, which waits for the owner's Google account. Until the copying works, a backup is lost together with its machine.
+`infra/server` (T-021) runs this on the server: the timer, the Linux user, signing in to Postgres without a password, and copying finished folders to the cloud bucket. It has not run on a real server yet, and the bucket waits for the owner's Google account. Until the copying works, a backup is lost together with its machine.
 
 ## Set up, once
 
@@ -11,14 +11,14 @@ Needs `pg_dump` and `pg_restore` of the server's version of Postgres or newer (M
 1. Make the key, which goes straight into the vault. The public half is shown; it is not a secret.
    `pnpm --silent --filter @flicker/backup backup key | scripts/secret.sh put flicker/backup-private-key`
 2. The owner writes the private half on paper and keeps it away from the computer. Without it no backup can ever be read.
-3. After `db:setup`, make the login that backups use: `pnpm --filter @flicker/backup backup role`, with `FLICKER_SUPERUSER_URL`. `flicker_backup` can read every restaurant and change nothing. The API cannot act as it. Give it a password through the vault, or let the server's own user in without one.
-4. Copy `flicker-backup.service` and `flicker-backup.timer` to `/etc/systemd/system`, put the settings below in `/etc/flicker/backup.env` (readable by root only), then run `systemctl enable --now flicker-backup.timer`.
+3. After `db:setup`, make the login that backups use: `pnpm --filter @flicker/backup backup role`, with `FLICKER_SUPERUSER_URL`. `flicker_backup` can read every restaurant and change nothing. The API cannot act as it. On the server, installing a release does this.
+4. Give the service these settings:
 
 | Setting | What |
 |---|---|
 | `FLICKER_BACKUP_CONTROL_URL`, `FLICKER_BACKUP_DATA_URL` | The two databases as `flicker_backup`, straight to Postgres and not through PgBouncer |
 | `FLICKER_BACKUP_PUBLIC_KEY` | Starts with `age1` |
-| `FLICKER_BACKUP_DIR` | `/var/lib/flicker-backup`, the only place the service may write |
+| `FLICKER_BACKUP_DIR` | A folder only this service can read. Pruning deletes only backup folders in it |
 
 Make one now: `pnpm --filter @flicker/backup backup run`.
 
