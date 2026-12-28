@@ -7,6 +7,7 @@ Two Postgres 16 databases. `flicker_control` holds restaurants and who may enter
 | `flicker_owner` | Migrations | Owns the tables | Owns the tables |
 | `flicker_app` | The API | Reads its own restaurant | Own restaurant's rows |
 | `flicker_auth` | Sign-in | Reads the signed-in person's restaurants | No access |
+| `flicker_admin` | The admin panel | The restaurants this team member may see | No access |
 | `flicker_jobs` | Background jobs | Lists restaurant ids | One restaurant at a time |
 
 None is a superuser and none can skip row rules, the owner included.
@@ -41,4 +42,5 @@ A migration that edits existing rows sees none, because the owner obeys the row 
 Addresses come from the environment. Use a direct Postgres address, not PgBouncer.
 
 - `pnpm --filter @flicker/db db:setup`: makes the roles and empty databases. Needs `FLICKER_SETUP_URL`, a login that may create both. Roles have no password until one is set through the vault.
+- `pnpm --filter @flicker/db exec tsx src/cli.ts superadmin`: makes the first superadmin. Needs `FLICKER_CONTROL_OWNER_URL`, and the email address and the name on two lines of stdin.
 - `pnpm --filter @flicker/db db:migrate`: needs `FLICKER_CONTROL_OWNER_URL` and `FLICKER_DATA_OWNER_URL`.

@@ -67,6 +67,7 @@ describe.skipIf(!hasTools && !needed)('backup and restore', () => {
   const folder = mkdtempSync(join(tmpdir(), 'backup-test-'));
   const tenants = [randomUUID(), randomUUID()];
   const owner = randomUUID();
+  const superadmin = randomUUID();
   let empty: TestCluster;
   let identity: string;
   let options: BackupOptions;
@@ -87,7 +88,11 @@ describe.skipIf(!hasTools && !needed)('backup and restore', () => {
        INSERT INTO auth_sessions (id, user_id, token, expires_at)
          VALUES (gen_random_uuid(), '${owner}', 'made-up', now() + interval '1 day');
        INSERT INTO tenants (id, name) VALUES ('${tenants[0]}', 'One'), ('${tenants[1]}', 'Two');
-       INSERT INTO tenant_docks (tenant_id, dock_id) VALUES ('${tenants[0]}', 'hello')`,
+       INSERT INTO tenant_docks (tenant_id, dock_id) VALUES ('${tenants[0]}', 'hello');
+       INSERT INTO auth_users (id, email, name, account_kind)
+         VALUES ('${superadmin}', 'admin@example.com', 'Admin', 'admin');
+       INSERT INTO admin_members (user_id, level) VALUES ('${superadmin}', 'superadmin');
+       INSERT INTO price_list (dock_id, price_paise, floor_paise) VALUES ('hello', 200, 100)`,
     );
     for (const tenant of tenants) {
       await admin(

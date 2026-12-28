@@ -1,9 +1,11 @@
 import { z } from 'zod';
 
+export { FEATURES, featuresNeededBy, type Feature } from './features';
+
 /** Every record's id. The device makes it, so a record saved offline keeps the same id for ever. */
 export const recordId = z.uuid();
 
-export const tenantStatus = z.enum(['pending', 'active', 'closed']);
+export const tenantStatus = z.enum(['pending', 'active', 'suspended', 'closed']);
 export type TenantStatus = z.infer<typeof tenantStatus>;
 
 /** A name people type: trimmed, 1 to 120 characters. The database checks the same limits. */

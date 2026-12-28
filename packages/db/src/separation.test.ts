@@ -21,6 +21,9 @@ const CONTROL_EXCEPTIONS = {
     'app.schema_migrations',
     'public.tenants',
     'public.dock_controls',
+    'public.admin_members',
+    'public.admin_log',
+    'public.price_list',
     'public.auth_users',
     'public.auth_sessions',
     'public.auth_accounts',
@@ -32,6 +35,16 @@ const CONTROL_EXCEPTIONS = {
     'public.tenants.auth_member_tenants',
     'public.tenants.jobs_list_tenants',
     'public.tenant_members.auth_own_memberships',
+    // The admin panel's own role. What it may see is tested in admin.test.ts.
+    'public.tenants.admin_tenants',
+    'public.tenant_docks.admin_docks',
+    'public.tenant_prices.admin_prices',
+    'public.signup_requests.admin_requests',
+    'public.admin_assignments.admin_own',
+    'public.admin_log.admin_reads',
+    'public.admin_log.admin_adds',
+    'public.auth_users.auth_all',
+    'public.auth_users.admin_team',
   ],
 };
 const DATA_EXCEPTIONS = { shared: ['app.schema_migrations'] };

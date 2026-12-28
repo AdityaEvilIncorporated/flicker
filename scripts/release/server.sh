@@ -4,6 +4,7 @@
 #   server.sh settings   send the settings from the password vault
 #   server.sh install    build this commit and install it
 #   server.sh rollback   go back to the release before
+#   server.sh superadmin make yourself superadmin of the admin panel
 #   server.sh status     what is running
 # Needs FLICKER_PROJECT, and gcloud signed in to Flicker's own Google account.
 set -euo pipefail
@@ -70,9 +71,15 @@ case "${1:-}" in
     confirm 'This goes back to the release before.'
     on_server 'sudo flicker rollback'
     ;;
+  superadmin)
+    confirm 'This gives someone every right in the admin panel.'
+    read -r -p 'Their email address: ' email
+    read -r -p 'Their name: ' name
+    printf '%s\n%s\n' "$email" "$name" | on_server 'sudo flicker superadmin'
+    ;;
   status) on_server 'sudo flicker status' ;;
   *)
-    echo 'Usage: server.sh setup | settings | install | rollback | status' >&2
+    echo 'Usage: server.sh setup | settings | install | rollback | superadmin | status' >&2
     exit 2
     ;;
 esac
