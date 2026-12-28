@@ -22,6 +22,10 @@ const CONTROL_EXCEPTIONS = {
     'app.schema_migrations',
     'public.tenants',
     'public.dock_controls',
+    'public.admin_members',
+    'public.admin_log',
+    'public.price_list',
+    'public.site_versions',
     'public.auth_users',
     'public.auth_sessions',
     'public.auth_accounts',
@@ -33,6 +37,23 @@ const CONTROL_EXCEPTIONS = {
     'public.tenants.auth_member_tenants',
     'public.tenants.jobs_list_tenants',
     'public.tenant_members.auth_own_memberships',
+    // The admin panel's own role. What it may see is tested in admin.test.ts.
+    'public.tenants.admin_tenants',
+    'public.tenant_docks.admin_docks',
+    'public.tenant_prices.admin_prices',
+    'public.signup_requests.admin_requests',
+    'public.admin_assignments.admin_own',
+    'public.admin_log.admin_reads',
+    'public.admin_log.admin_adds',
+    'public.auth_users.auth_all',
+    'public.auth_users.admin_team',
+    // Signup, as flicker_auth: the person's own request only. Tested in signup.test.ts.
+    'public.tenants.auth_own_signups',
+    'public.tenants.auth_signup',
+    'public.tenant_members.auth_join_own_signup',
+    'public.signup_requests.auth_reads_own',
+    'public.signup_requests.auth_asks',
+    'public.signup_requests.auth_answers',
   ],
 };
 
@@ -320,6 +341,8 @@ describe('the real databases', () => {
         dock_id: 'kitchen',
         change_id: randomUUID(),
         request: '0'.repeat(64),
+        // Only old ones may be deleted.
+        created_at: new Date('2020-01-01'),
       }),
       change: { answer: { ok: true } },
     },

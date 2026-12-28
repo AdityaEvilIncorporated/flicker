@@ -194,8 +194,9 @@ export const orderStage = z.enum([
 export type OrderStage = z.infer<typeof orderStage>;
 
 /**
- * An order stays open until it is cancelled, or both handed over and marked as paid. A table with
- * an open order cannot be freed without a manager.
+ * An order stays open until it is cancelled, or both handed over and marked as paid. Drafts and
+ * orders still waiting for staff are open too, but they do not hold a table: before freeing one,
+ * look at the stage as well. Only accepted food that is not paid needs a manager.
  */
 export function isOpenOrder(order: { stage: OrderStage; markedPaid: boolean }): boolean {
   if (order.stage === 'cancelled') return false;

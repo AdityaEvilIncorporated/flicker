@@ -172,7 +172,12 @@ afterAll(async () => {
 });
 
 function makeApp(
-  more: { docks?: DockDefinition[]; limits?: Partial<DinerLimits>; now?: () => number } = {},
+  more: {
+    docks?: DockDefinition[];
+    limits?: Partial<DinerLimits>;
+    now?: () => number;
+    signedInLimit?: number;
+  } = {},
 ) {
   const databases = { control: controlDb, data: dataDb };
   const live = createLiveHub();
@@ -197,6 +202,7 @@ function makeApp(
     live,
     allowedOrigins: [ORIGIN],
     logger,
+    ...(more.signedInLimit !== undefined ? { signedInLimit: more.signedInLimit } : {}),
     ...(more.now !== undefined ? { rateLimit: { now: more.now } } : {}),
   });
   return Object.assign(app, { wake });
@@ -721,6 +727,8 @@ describe('every route', () => {
     'GET /api/public/:code',
     'GET /api/public/:code/docks/sample/broken',
     'GET /api/public/:code/docks/sample/menu',
+    // The public site's legal pages.
+    'GET /api/site/:page',
     'POST /api/visits',
   ];
   /** Sign-in itself. It answers a diner exactly as it answers a stranger. */
@@ -732,7 +740,11 @@ describe('every route', () => {
   ];
 
   test('refuses diners and strangers unless a dock marked it for them', async () => {
-    const app = makeApp({ docks: [sample, staffOnly, ...(await realDocks())] });
+    const app = makeApp({
+      docks: [sample, staffOnly, ...(await realDocks())],
+      // Enough headroom for the owner check across all dock routes as more docks are added.
+      signedInLimit: 1000,
+    });
     const a = await restaurant(app);
     const { code } = await a.place();
 
@@ -764,9 +776,12 @@ describe('every route', () => {
     const stranger: string[] = [];
     const diner: string[] = [];
     const ownerRefused: string[] = [];
+    let checked = 0;
     for (const [name, { method, path }] of routes) {
       if (isSignIn(path)) continue;
-      const phone = new Phone(app, `2001:db8:${routes.size}:${stranger.length}::1`);
+      // Each route uses its own address so adding more docks never trips the per-IP rate limit (L-132).
+      const id = checked++;
+      const phone = new Phone(app, `2001:db8:${routes.size}:${id.toString(16)}::1`);
       const visitId = await phone.scan(code);
       const address = path
         .replace(':code', code)
@@ -776,6 +791,7 @@ describe('every route', () => {
       const answers = async (who: Phone) => {
         const res = await who.send(method, address, body);
         await res.body?.cancel();
+        expect(res.status, `${name} hit rate limit`).not.toBe(429);
         return res.status !== 401;
       };
       if (await answers(new Phone(app, phone.address))) stranger.push(name);

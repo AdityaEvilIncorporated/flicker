@@ -1,0 +1,163 @@
+import { createHmac } from 'node:crypto';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+
+const HELPER = 'http://127.0.0.1:3002';
+const WEB = 'http://localhost:4173';
+const ADMIN = 'http://localhost:4175';
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+/** Set to a folder to keep pictures of the pages. */
+const SHOTS = process.env['SHOTS'];
+
+async function helper<T>(path: string): Promise<T> {
+  const res = await fetch(`${HELPER}/${path}`);
+  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  return (await res.json()) as T;
+}
+
+/** What an authenticator app shows (RFC 6238). */
+function totp(secret: string): string {
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bits = [...secret].map((l) => letters.indexOf(l).toString(2).padStart(5, '0')).join('');
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2)));
+  const step = Buffer.alloc(8);
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const hash = createHmac('sha1', key).update(step).digest();
+  const at = (hash.at(-1) ?? 0) & 15;
+  return String((hash.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+const crashes: string[] = [];
+
+async function open(browser: Browser, base: string): Promise<Page> {
+  const context = await browser.newContext({
+    baseURL: base,
+    viewport: { width: 390, height: 844 },
+    ...(SHOTS ? { deviceScaleFactor: 2 } : {}),
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => crashes.push(String(error)));
+  return page;
+}
+
+async function code(page: Page, email: string) {
+  let otp: string | null = null;
+  await expect(async () => {
+    otp = await helper<string | null>(`otp?email=${email}`);
+    expect(otp).not.toBeNull();
+  }).toPass();
+  await page.getByLabel('6-digit code').fill(otp ?? '');
+}
+
+/** No accessibility faults and nothing sideways, on a small phone, light and dark. */
+async function check(page: Page, name: string) {
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    expect
+      .soft(
+        violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
+        `${name} ${colorScheme}`,
+      )
+      .toEqual([]);
+  }
+  await page.setViewportSize({ width: 360, height: 800 });
+  const sideways = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect.soft(sideways, `${name} scrolls sideways`).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+}
+
+async function adminSignIn(browser: Browser): Promise<Page> {
+  const { email } = await helper<{ email: string }>('superadmin?name=Test%20Admin');
+  const page = await open(browser, ADMIN);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.getByLabel('Email').fill(email);
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await code(page, email);
+  await page.getByRole('button', { name: 'Go on' }).click();
+  await page.getByRole('button', { name: 'Show the QR code' }).click();
+  await page.getByText('Type it in instead').click();
+  const secret = await page.locator('details p').innerText();
+  await page.getByLabel('I have saved the recovery codes').check();
+  await page.getByLabel('3. Code from the app').fill(totp(secret.replace(/\s/g, '')));
+  await page.getByRole('button', { name: 'Turn it on' }).click();
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
+  return page;
+}
+
+test('an owner asks, an admin asks back and approves, and the owner sets up', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  await helper('sale?docks=menu,qr,tables');
+  await helper('legal');
+  const email = `owner-${Date.now()}@example.com`;
+  const owner = await open(browser, WEB);
+  await owner.goto('/#signup');
+  await owner.getByLabel('Email address').fill(email);
+  await check(owner, '1-account');
+  await owner.getByRole('button', { name: 'Send code' }).click();
+  await code(owner, email);
+  await check(owner, '2-code');
+  await owner.getByRole('button', { name: 'Continue' }).click();
+
+  await owner.getByRole('radio', { name: /QR orders at reception/ }).check();
+  await check(owner, '3-kind');
+  await owner.getByRole('button', { name: 'Continue' }).click();
+  // Menu goes with QR ordering, and comes back with it.
+  await owner.getByRole('checkbox', { name: 'Menu', exact: true }).uncheck();
+  await expect(owner.getByRole('checkbox', { name: 'QR ordering' })).not.toBeChecked();
+  await owner.getByRole('checkbox', { name: 'QR ordering' }).check();
+  await expect(owner.getByRole('checkbox', { name: 'Menu', exact: true })).toBeChecked();
+  await expect(owner.getByText('₹998', { exact: true })).toBeVisible();
+  await check(owner, '4-features');
+  await owner.getByRole('button', { name: 'Continue' }).click();
+
+  await owner.getByLabel('Restaurant name').fill('Sample Kitchen');
+  await owner.getByLabel('City').fill('Pune');
+  await owner.getByLabel('Your name').fill('Test Owner');
+  await owner.getByRole('checkbox', { name: /I agree/ }).check();
+  await check(owner, '5-details');
+  await owner.getByRole('button', { name: 'Send request' }).click();
+  await expect(owner.getByRole('heading', { name: 'Request sent' })).toBeVisible();
+  await check(owner, '6-waiting');
+
+  const admin = await adminSignIn(browser);
+  await admin.getByRole('link', { name: 'Requests' }).first().click();
+  await admin.getByRole('link', { name: 'Open Sample Kitchen' }).click();
+  await admin.getByRole('button', { name: 'Ask a question' }).click();
+  await admin.getByRole('dialog').getByRole('textbox').fill('How many tables do you have?');
+  await admin
+    .getByRole('dialog')
+    .getByRole('button', { name: /Send|Ask/ })
+    .click();
+  await expect(admin.getByRole('dialog')).toBeHidden();
+
+  await owner.getByRole('button', { name: 'Check again' }).click();
+  await expect(owner.getByRole('heading', { name: 'We have a question' })).toBeVisible();
+  await owner.getByLabel('Your answer').fill('Eight tables.');
+  await check(owner, '7-question');
+  await owner.getByRole('button', { name: 'Send answer' }).click();
+  await expect(owner.getByRole('heading', { name: 'Request sent' })).toBeVisible();
+
+  await admin.reload();
+  await expect(admin.getByText('Eight tables.')).toBeVisible();
+  await admin.getByRole('button', { name: /^Approve/ }).click();
+  const dialog = admin.getByRole('dialog');
+  if (await dialog.isVisible()) await dialog.getByRole('button', { name: /^Approve/ }).click();
+
+  await owner.reload();
+  await expect(owner.getByRole('heading', { name: 'Approved' })).toBeVisible();
+  await check(owner, '8-approved');
+  await owner.getByRole('button', { name: 'Set up the restaurant' }).click();
+  await expect(owner.getByRole('heading', { name: 'Set up' })).toBeVisible();
+  await check(owner, '9-setup');
+  await owner.getByRole('button', { name: 'Go to your restaurant' }).click();
+  await expect(owner.getByText('Nothing here yet')).toBeVisible();
+  await check(owner, '10-home');
+  expect(crashes).toEqual([]);
+});

@@ -1,6 +1,7 @@
 export { AppShell, type AppShellProps, type NavItem } from './AppShell';
 export { Button, type ButtonProps } from './Button';
 export { Chip, STATUSES, type Status } from './Chip';
+export { Checkbox, Select, TextArea, Toggle, type SelectProps, type TextAreaProps } from './Choice';
 export { cx } from './cx';
 export { Field, type FieldProps } from './Field';
 export { Dialog, Sheet, type ModalProps } from './Modal';

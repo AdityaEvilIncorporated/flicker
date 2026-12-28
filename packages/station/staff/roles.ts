@@ -12,6 +12,7 @@ const WAITER = [
   'calls.answer',
   'payments.collect',
   'customers.use',
+  'stock.mark',
 ] as const;
 const CASHIER = [
   'orders.take',
@@ -41,6 +42,7 @@ const MANAGER = [
   ...CASHIER,
   ...APPROVABLE,
   'menu.manage',
+  'tables.manage',
   'staff.manage',
   'devices.manage',
   'docks.manage',

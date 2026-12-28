@@ -69,6 +69,8 @@ export interface ExposedAuthRoute {
 export const EXPOSED_AUTH_ROUTES = [
   { method: 'POST', path: '/api/auth/email-otp/send' },
   { method: 'POST', path: '/api/auth/email-otp/verify' },
+  { method: 'POST', path: '/api/auth/signup/send' },
+  { method: 'POST', path: '/api/auth/signup/verify' },
   { method: 'POST', path: '/api/auth/two-factor/setup' },
   { method: 'POST', path: '/api/auth/two-factor/confirm' },
   { method: 'POST', path: '/api/auth/two-factor/verify-totp' },

@@ -25,6 +25,8 @@ export interface OutboxRow {
   readonly sentAt?: number;
   readonly outcome?: { readonly status: string; readonly reason?: string };
   readonly sealed: Sealed;
+  /** Made on another device and taken in here by QR. The server gets it from whichever is first. */
+  readonly received?: true;
 }
 export interface PersonRow {
   readonly tenantId: string;

@@ -107,3 +107,5 @@ L numbers come from an earlier AnatomLabs project; only entries that apply here 
 
 - **F-001** (2026-12-28) A Cloudflare Tunnel does not work for an address whose domain is in another Cloudflare account → see D-005.
 - **F-002** (2026-12-28) The plan described the old code from memory and got the database library wrong → check the code before writing a task that depends on it.
+- **F-003** (2026-12-28) Better Auth refuses the right email code for a person whose `email_verified` is false, because it reserves a row whose id is not a uuid → make sign-ins with `email_verified` true. Only a code sent to the address signs in, so nothing is lost.
+- **F-004** (2026-12-28) A role may fill only some columns, and Drizzle's `insert` names all of them → 42501. Write that insert by hand.
