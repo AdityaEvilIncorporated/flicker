@@ -303,6 +303,16 @@ importers:
         specifier: workspace:*
         version: link:../config
 
+  packages/menu-import:
+    dependencies:
+      '@flicker/money':
+        specifier: workspace:*
+        version: link:../money
+    devDependencies:
+      '@flicker/config':
+        specifier: workspace:*
+        version: link:../config
+
   packages/money:
     devDependencies:
       '@flicker/config':
