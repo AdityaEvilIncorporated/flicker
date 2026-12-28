@@ -283,14 +283,15 @@ describe('menu calls between docks (T-031)', () => {
     const waiter = menuAs(place.tenantId, staffCaller(place, 'waiter'));
     const mark = { targetId, soldOut: true, markedAt: NOON.toISOString() };
     const [own, called] = [randomUUID(), randomUUID()];
-    await place.menu.ok('POST', '/sold-out', { id: own, ...mark });
+    const tap = (id: string) => place.menu.call('POST', '/sold-out', mark, id);
+    expect((await tap(own)).status).toBe(200);
     const used = { reason: 'id_used' };
     expect(await waiter.markSoldOut({ changeId: own, ...mark })).toEqual({
       ok: false,
       refusal: used,
     });
     expect(await waiter.markSoldOut({ changeId: called, ...mark })).toMatchObject({ ok: true });
-    expect(await place.menu.call('POST', '/sold-out', { id: called, ...mark })).toMatchObject({
+    expect(await tap(called)).toMatchObject({
       status: 409,
       body: { refusal: used },
     });
