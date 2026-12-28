@@ -8,8 +8,8 @@ Updated 28 December 2026 by Antigravity (lead).
 
 ## What to do first
 
-1. Review and merge PR #35 (`T-012`) and PR #33 (`T-015`).
-2. `T-015` fixes, `T-033` (staff sign-in and settings screens), `T-038` (Menu records, wiring T-031 calls) and `T-012` review are running, 4 at most. Next, as places free up: `T-016` after `T-015`, `T-024` after `T-015` (needs owner approval of edit screen before building), then `T-048` (paused), `T-052`, `T-056`, `T-042`, `T-060`, `T-061`, `T-062` and `T-063`.
+1. Review and merge PR #35 (`T-012`) and PR #33 (`T-015`), then auto-chain `T-034`, `T-016`, and `T-063`.
+2. Scaled to 12 parallel build sessions at the owner's request (full `pnpm check` / Playwright runs serialized with `flock /tmp/flicker-check.lock`): `T-012` fixes, `T-015` fixes, `T-033`, `T-038`, `T-042`, `T-048`, `T-052`, `T-056`, `T-060`, `T-061`, `T-062`, and `T-036` screens. Next as dependencies merge: `T-034`, `T-016`, `T-063`, `T-039`/`T-040`, `T-043`/`T-044`, `T-049`/`T-050`, `T-053`/`T-054`, `T-057`; `T-024` waits on owner approval of its undrawn edit screen.
 3. The features have task files, T-030 to T-063 (D-009). The owner asked for the first five to start now, next to stage 0.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
