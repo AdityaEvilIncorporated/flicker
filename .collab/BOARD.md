@@ -18,6 +18,8 @@ A task may start as soon as everything it needs is merged. Tasks on one line run
 8. T-016
 9. T-017
 
+T-018 was split off from T-009. It can run any time after T-007, and must be done before D01.
+
 **To avoid clashes:** each task uses only its own migration numbers, and adds one line where the server registers routes. If the lockfile clashes, take the one from `dev` and run `pnpm install` again.
 
 | Task | Migration numbers |
@@ -40,9 +42,9 @@ A task may start as soon as everything it needs is merged. Tasks on one line run
 | [T-004](tasks/T-004.md) | Databases and restaurant separation | T-002 | Strongest | Done |
 | [T-005](tasks/T-005.md) | API base with safe errors | T-004 | Strongest | Done |
 | [T-006](tasks/T-006.md) | Sign-in | T-005 | Strongest | Done |
-| [T-007](tasks/T-007.md) | Staff, PINs, roles and devices | T-006 | Strongest | Open |
+| [T-007](tasks/T-007.md) | Staff, PINs, roles and devices | T-006 | Strongest | In review (PR 9) |
 | [T-008](tasks/T-008.md) | Shared look and app shells | T-002 | Mid | Done |
-| [T-009](tasks/T-009.md) | Dock kit and switches | T-005, T-008 | Strongest | Open |
+| [T-009](tasks/T-009.md) | Dock kit and switches | T-005, T-008 | Strongest | Done |
 | [T-010](tasks/T-010.md) | Messages between docks | T-009 | Strongest | Open |
 | [T-011](tasks/T-011.md) | Offline storage and sync | T-007, T-010 | Strongest | Open |
 | [T-012](tasks/T-012.md) | QR send and scan | T-011 | Strongest | Open |
@@ -51,6 +53,7 @@ A task may start as soon as everything it needs is merged. Tasks on one line run
 | [T-015](tasks/T-015.md) | Admin essentials | T-013, T-014 | Strongest | Open |
 | [T-016](tasks/T-016.md) | Public site, signup and setup | T-015 | Mid, with strongest review | Open |
 | [T-017](tasks/T-017.md) | Stage 0 check | T-012, T-016 | Strongest | Open |
+| [T-018](tasks/T-018.md) | Dock kit follow-ups | T-007, T-009 | Strongest | Open |
 
 ## After stage 0
 
