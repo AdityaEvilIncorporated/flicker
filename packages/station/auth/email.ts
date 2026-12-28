@@ -129,7 +129,9 @@ export function createBrevoEmailAdapter(options: BrevoEmailAdapterOptions): Emai
         // Never include recipient, body, API key, or network error details (L-039).
         throw new Error('Email delivery failed');
       }
-      if (!response.ok) {
+      const ok = response.ok;
+      await response.body?.cancel().catch(() => undefined);
+      if (!ok) {
         // Never include recipient, body, API key, or provider response text (L-039).
         throw new Error('Email delivery failed');
       }

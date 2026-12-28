@@ -16,12 +16,19 @@ export const HOST_COOKIE_ATTRIBUTES = {
   path: '/',
 };
 
-const COOKIE_VALUE_FORBIDDEN_RE = /[;\r\n]/;
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 const DOMAIN_ATTR_RE = /^domain(?:\s*=|$)/;
 
 /** Formats a `__Host-` session Set-Cookie value with no Domain attribute (D-005). */
 export function buildSessionSetCookieHeader(signedValue: string, maxAgeSeconds: number): string {
-  if (signedValue.length === 0 || COOKIE_VALUE_FORBIDDEN_RE.test(signedValue)) {
+  if (signedValue.length === 0 || signedValue.includes(';') || hasControlChars(signedValue)) {
     throw new Error('Invalid cookie value');
   }
   if (!Number.isInteger(maxAgeSeconds) || maxAgeSeconds < 0) {
@@ -32,7 +39,11 @@ export function buildSessionSetCookieHeader(signedValue: string, maxAgeSeconds: 
 
 /** Formats an expiring `__Host-` cookie header with no Domain attribute (D-005). */
 export function buildClearCookieHeader(cookieName: string): string {
-  if (!cookieName.startsWith(HOST_COOKIE_PREFIX) || COOKIE_VALUE_FORBIDDEN_RE.test(cookieName)) {
+  if (
+    !cookieName.startsWith(HOST_COOKIE_PREFIX) ||
+    cookieName.includes(';') ||
+    hasControlChars(cookieName)
+  ) {
     throw new Error('Auth cookies must use the __Host- prefix');
   }
   return `${cookieName}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`;
@@ -43,6 +54,9 @@ export function buildClearCookieHeader(cookieName: string): string {
  * `__Host-` prefix, `Secure`, `HttpOnly`, `Path=/`, `SameSite=Lax`, and no `Domain`.
  */
 export function assertHostSetCookieHeader(header: string): void {
+  if (hasControlChars(header)) {
+    throw new Error('Invalid Set-Cookie header');
+  }
   const parts = header.split(';').map((part) => part.trim());
   const first = parts[0] ?? '';
   const eqIdx = first.indexOf('=');

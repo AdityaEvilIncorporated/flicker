@@ -750,8 +750,8 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       keyPrefix: prefix,
       limit: defaultLimit,
       windowMs: 60_000,
+      ...(options.now !== undefined ? { now: options.now } : {}),
       ...override,
-      now: monotonicNow,
     });
   }
 
@@ -855,8 +855,8 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         });
 
         if (verifyOutcome === null) {
-          logger.error('auth.otp_verify_failed', { requestId, errorCode: 'INTERNAL_ERROR' });
-          throw new AppError('INTERNAL_ERROR');
+          logger.warn('auth.otp_verify_failed', { requestId, status: 401 });
+          throw new AppError('UNAUTHORIZED');
         }
 
         // Only emit verified __Host- Set-Cookie headers after authoritative DB state is committed.
@@ -1094,7 +1094,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
           const found = rows[0];
           if (found === undefined) return null;
 
-          await tx
+          const updated = await tx
             .update(control.authSessions)
             .set({ activeTenantId: found.id, updatedAt: new Date(Math.max(Date.now(), wallNow())) })
             .where(
@@ -1102,10 +1102,15 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
                 eq(control.authSessions.id, session.sessionId),
                 eq(control.authSessions.userId, session.userId),
               ),
-            );
+            )
+            .returning({ id: control.authSessions.id });
+          if (updated.length === 0) return 'session_missing' as const;
           return found;
         });
 
+        if (tenant === 'session_missing') {
+          throw new AppError('UNAUTHORIZED');
+        }
         if (tenant === null) {
           throw new AppError('FORBIDDEN');
         }

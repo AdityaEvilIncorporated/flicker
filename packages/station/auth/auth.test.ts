@@ -304,8 +304,14 @@ describe('sign-in security invariants', () => {
         '__Host-flicker.session_token=abc; Path=/; HttpOnly; Secure; SameSite=Lax; Domain = example.com',
       ),
     ).toThrow();
+    expect(() =>
+      assertHostSetCookieHeader(
+        '__Host-flicker.session_token=abc\r\nX-Injected: 1; Path=/; HttpOnly; Secure; SameSite=Lax',
+      ),
+    ).toThrow();
     expect(() => buildSessionSetCookieHeader('abc; Path=/evil', 60)).toThrow();
     expect(() => buildSessionSetCookieHeader('abc\r\nX-Test: 1', 60)).toThrow();
+    expect(() => buildSessionSetCookieHeader('abc\x00def', 60)).toThrow();
   });
 
   test('returns identical reply for known and unknown emails and logs mail failures safely (L-069)', async () => {
@@ -979,6 +985,7 @@ describe('sign-in security invariants', () => {
     const unknown2 = await postJson(app, '/api/auth/email-otp/send', { email: UNKNOWN_EMAIL });
 
     expect(known1.status).toBe(200);
+    expect(Number(known1.headers.get('x-ratelimit-reset'))).toBeGreaterThan(1_700_000_000);
     expect(known2.status).toBe(429);
     expect(unknown1.status).toBe(200);
     expect(unknown2.status).toBe(429);
