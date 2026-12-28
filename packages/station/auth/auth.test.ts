@@ -1396,8 +1396,9 @@ describe('signup mail has limits for each day', () => {
     expect((await send(harness, email, '198.51.100.99')).status).toBe(429);
   });
 
-  test('refused calls use up none of the total, and a full total is logged', async () => {
-    const harness = createHarness({ signupDayTotal: 2 });
+  test('refused calls use up none of the total, and a full total is logged once per window', async () => {
+    const clock = movableClock();
+    const harness = createHarness({ signupDayTotal: 2, now: clock.now });
     for (let i = 0; i < 5; i++) {
       expect((await send(harness, 'not an address', '192.0.2.1')).status).toBe(400);
     }
@@ -1405,6 +1406,17 @@ describe('signup mail has limits for each day', () => {
     expect((await send(harness, address(), '192.0.2.2')).status).toBe(200);
     expect(harness.logs.join()).not.toContain('auth.signup_limit_reached');
     expect((await send(harness, address(), '192.0.2.3')).status).toBe(429);
-    expect(harness.logs.join()).toContain('auth.signup_limit_reached');
+    expect((await send(harness, address(), '192.0.2.4')).status).toBe(429);
+    expect((await send(harness, address(), '192.0.2.5')).status).toBe(429);
+    const warnings = () =>
+      harness.logs.filter((line) => line.includes('auth.signup_limit_reached'));
+    expect(warnings()).toHaveLength(1);
+
+    clock.forward(24 * 60 + 1);
+    expect((await send(harness, address(), '192.0.2.6')).status).toBe(200);
+    expect((await send(harness, address(), '192.0.2.7')).status).toBe(200);
+    expect((await send(harness, address(), '192.0.2.8')).status).toBe(429);
+    expect((await send(harness, address(), '192.0.2.9')).status).toBe(429);
+    expect(warnings()).toHaveLength(2);
   });
 });

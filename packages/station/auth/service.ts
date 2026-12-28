@@ -213,7 +213,9 @@ function createKeyedLimiter(options: {
     }
   };
 
-  return (rawIdentifier: string): { allowed: boolean; retryAfterSeconds: number } => {
+  return (
+    rawIdentifier: string,
+  ): { allowed: boolean; retryAfterSeconds: number; justExceeded: boolean } => {
     const timestamp = options.now();
     const digest = createHash('sha256').update(rawIdentifier).digest('hex');
     const key = `${options.prefix}:${digest}`;
@@ -229,9 +231,10 @@ function createKeyedLimiter(options: {
       return {
         allowed: false,
         retryAfterSeconds: Math.max(1, Math.ceil((bucket.resetAt - timestamp) / 1000)),
+        justExceeded: bucket.count === options.limit + 1,
       };
     }
-    return { allowed: true, retryAfterSeconds: 0 };
+    return { allowed: true, retryAfterSeconds: 0, justExceeded: false };
   };
 }
 
@@ -993,8 +996,8 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         () => signupByAddress(email),
         () => {
           const all = signupAll('all');
-          // Said, so that the team learns that signup is closed to everyone until tomorrow.
-          if (!all.allowed) {
+          // Said once per window, so that the team learns signup is closed without flooding logs.
+          if (all.justExceeded) {
             c.get('logger').warn('auth.signup_limit_reached', { requestId: c.get('requestId') });
           }
           return all;

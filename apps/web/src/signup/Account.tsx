@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { call, wordsFor } from './api';
 import { Form, Page, Problem, useAction } from './parts';
 
-type Step = 'email' | 'code' | 'authenticator';
+type Step = 'email' | 'code' | 'authenticator' | 'admin_setup';
 
 const wrongCode = (e: unknown) =>
   e instanceof ServerError && ['UNAUTHORIZED', 'VALIDATION_FAILED'].includes(e.code)
@@ -36,8 +36,25 @@ export function Account({ onDone }: { onDone: () => void }) {
       });
       if (answer.status === 'signed_in') return onDone();
       setCode('');
+      if (answer.status === 'two_factor_setup_required') {
+        setStep('admin_setup');
+        return;
+      }
       setStep('authenticator');
     }, wrongCode);
+
+  if (step === 'admin_setup') {
+    return (
+      <Page
+        title="Set up your authenticator first"
+        lead="This is an admin account. Finish setting up two-factor sign-in in the admin panel."
+      >
+        <Button look="quiet" onClick={() => setStep('email')}>
+          Use another address
+        </Button>
+      </Page>
+    );
+  }
 
   if (step === 'email') {
     return (

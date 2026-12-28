@@ -29,6 +29,7 @@ export interface Signup {
   readonly restaurant: Restaurant | null;
   readonly kinds: readonly Kind[];
   readonly features: readonly Feature[];
+  readonly canAskAgain: boolean;
 }
 export interface SetupStep {
   readonly dockId: string;

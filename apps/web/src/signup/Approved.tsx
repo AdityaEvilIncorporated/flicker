@@ -13,9 +13,13 @@ function Question({
   question: SetupStep['questions'][number];
 }) {
   const [value, setValue] = useState<Value>(question.value);
+  const [lastSaved, setLastSaved] = useState<Value>(question.value);
   const { error, run } = useAction();
   const save = (next: Value) =>
-    run(() => call(`settings/${dockId}`, { method: 'PATCH', body: { [question.key]: next } }));
+    run(async () => {
+      await call(`settings/${dockId}`, { method: 'PATCH', body: { [question.key]: next } });
+      setLastSaved(next);
+    });
   return (
     <div className="flex flex-col gap-1">
       {question.type === 'boolean' ? (
@@ -34,8 +38,12 @@ function Question({
           value={String(value)}
           onChange={(e) => setValue(e.target.value)}
           onBlur={() => {
-            const next = question.type === 'number' ? Number(value) : String(value);
-            if (next !== question.value && !Number.isNaN(next)) save(next);
+            const raw = String(value);
+            if (question.type === 'number' && raw.trim() === '') return;
+            const next = question.type === 'number' ? Number(raw) : raw;
+            if (next !== lastSaved && (question.type !== 'number' || Number.isFinite(next))) {
+              save(next);
+            }
           }}
         />
       )}

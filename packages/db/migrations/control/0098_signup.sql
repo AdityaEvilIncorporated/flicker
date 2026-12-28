@@ -48,8 +48,15 @@ CREATE POLICY auth_reads_own ON signup_requests FOR SELECT TO flicker_auth
   USING (tenant_id IN (SELECT m.tenant_id FROM tenant_members m
                         WHERE m.user_id = (SELECT app.user_id())));
 CREATE POLICY auth_asks ON signup_requests FOR INSERT TO flicker_auth
-  WITH CHECK (state = 'new' AND tenant_id IN (SELECT m.tenant_id FROM tenant_members m
-                                               WHERE m.user_id = (SELECT app.user_id())));
+  WITH CHECK (
+    state = 'new'
+    AND tenant_id IN (SELECT m.tenant_id FROM tenant_members m
+                       WHERE m.user_id = (SELECT app.user_id()))
+    AND EXISTS (SELECT 1 FROM tenants t
+                 WHERE t.id = signup_requests.tenant_id
+                   AND t.created_by = (SELECT app.user_id())
+                   AND t.status = 'pending')
+  );
 -- An answer only while the team is waiting for one.
 CREATE POLICY auth_answers ON signup_requests FOR UPDATE TO flicker_auth
   USING (state = 'question' AND tenant_id IN (SELECT m.tenant_id FROM tenant_members m

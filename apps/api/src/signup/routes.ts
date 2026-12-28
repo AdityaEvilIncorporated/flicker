@@ -12,7 +12,7 @@ import type { AuthService } from '@flicker/station/auth';
 import { readAllChosen, withDefaults } from '@flicker/station/settings';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import type { Context, Hono } from 'hono';
+import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import { BUSINESS_KINDS, KIND_IDS } from './kinds';
 
@@ -70,6 +70,7 @@ export interface SignupOptions {
   /** How each dock stands for one restaurant. */
   readonly dockStates: (tenantId: string) => Promise<Readonly<Record<string, DockState>>>;
   readonly requestRateLimit?: RateLimitOptions;
+  readonly unauthRateLimit?: RateLimitOptions;
   readonly now?: () => number;
 }
 
@@ -130,7 +131,16 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
         .select({ email: authUsers.email })
         .from(authUsers)
         .where(eq(authUsers.id, userId));
-      return { email: user?.email ?? '', row: await newest(tx, userId), sale: await onSale(tx) };
+      const [counted] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(tenants)
+        .where(eq(tenants.createdBy, userId));
+      return {
+        email: user?.email ?? '',
+        row: await newest(tx, userId),
+        sale: await onSale(tx),
+        count: counted?.count ?? 0,
+      };
     });
     const { row } = found;
     const restaurant =
@@ -152,6 +162,7 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
     return c.json({
       email: found.email,
       restaurant,
+      canAskAgain: found.count < MAX_PER_PERSON,
       kinds: BUSINESS_KINDS,
       features: FEATURES.map((f) => ({
         dockId: f.dockId,
@@ -163,16 +174,50 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
     });
   });
 
-  const limit = createRateLimiter({
-    keyPrefix: 'signup',
-    limit: 10,
+  const requestUsers = new WeakMap<Request, string>();
+  const userLimiter = (action: 'request' | 'answer') =>
+    createRateLimiter({
+      limit: 10,
+      windowMs: 60 * 60_000,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+      ...options.requestRateLimit,
+      keyPrefix: `${options.requestRateLimit?.keyPrefix ?? 'signup'}:${action}`,
+      keyGenerator: (c) => requestUsers.get(c.req.raw) ?? 'unknown',
+    });
+  const requestLimit = userLimiter('request');
+  const answerLimit = userLimiter('answer');
+  const unauthIpLimit = createRateLimiter({
+    keyPrefix: 'signup:unauth',
+    limit: 60,
     windowMs: 60 * 60_000,
     ...(options.now !== undefined ? { now: options.now } : {}),
-    ...options.requestRateLimit,
+    ...options.unauthRateLimit,
   });
 
-  app.post('/api/signup/request', limit, async (c) => {
-    const { userId } = await owner(c);
+  async function limitOwner(
+    c: Context<StationEnv>,
+    limiter: MiddlewareHandler<StationEnv>,
+  ): Promise<{ userId: string }> {
+    let who: { userId: string };
+    try {
+      who = await owner(c);
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'UNAUTHORIZED') {
+        await unauthIpLimit(c, async () => {});
+      }
+      throw error;
+    }
+    requestUsers.set(c.req.raw, who.userId);
+    try {
+      await limiter(c, async () => {});
+    } finally {
+      requestUsers.delete(c.req.raw);
+    }
+    return who;
+  }
+
+  app.post('/api/signup/request', async (c) => {
+    const { userId } = await limitOwner(c, requestLimit);
     const body = await readJson(c, requestBody);
     const id = body.id.toLowerCase();
     const replay = await databases.signup.withUser({ userId }, async (tx) => {
@@ -225,8 +270,8 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
     return c.json({ id }, replay ? 200 : 201);
   });
 
-  app.post('/api/signup/answer', limit, async (c) => {
-    const { userId } = await owner(c);
+  app.post('/api/signup/answer', async (c) => {
+    const { userId } = await limitOwner(c, answerLimit);
     const { question, answer } = await readJson(c, answerBody);
     await databases.signup.withUser({ userId }, async (tx) => {
       const row = await newest(tx, userId);

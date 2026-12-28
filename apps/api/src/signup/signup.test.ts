@@ -44,7 +44,9 @@ const docks = [
 
 class Browser {
   readonly jar = new Map<string, string>();
-  readonly ip = `10.1.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+  constructor(
+    readonly ip = `10.1.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`,
+  ) {}
   async send(method: string, path: string, body?: object, given?: string) {
     // A new record's id is also the request's.
     const id = given ?? (body as { id?: string } | undefined)?.id ?? randomUUID();
@@ -88,8 +90,12 @@ const codeFor = (email: string) =>
     return code;
   });
 
-async function enter(email: string, way: 'signup' | 'email-otp' = 'signup'): Promise<Browser> {
-  const browser = new Browser();
+async function enter(
+  email: string,
+  way: 'signup' | 'email-otp' = 'signup',
+  ip?: string,
+): Promise<Browser> {
+  const browser = new Browser(ip);
   await browser.ok('POST', `auth/${way}/send`, { email });
   const otp = await codeFor(email);
   await browser.ok('POST', `auth/${way}/verify`, { email, otp });
@@ -345,6 +351,48 @@ describe('signing up', () => {
     expect(outlets).toEqual([{ name: 'Test Cafe' }]);
   });
 
+  test('canAskAgain turns false once the maximum of five requests is reached', async () => {
+    const email = address();
+    const browser = await enter(email);
+    for (let i = 0; i < 5; i++) {
+      expect((await browser.ok('GET', 'signup')).canAskAgain).toBe(true);
+      const body = ask();
+      await browser.ok('POST', 'signup/request', body);
+      await boss.ok('POST', `admin/requests/${body.id}/decline`, { reason: 'Not yet' });
+    }
+    expect((await browser.ok('GET', 'signup')).canAskAgain).toBe(false);
+    await browser.refused('POST', 'signup/request', ask(), 'FORBIDDEN');
+  });
+
+  test('unauthenticated noise on a shared IP cannot exhaust a signed-in owner’s quota', async () => {
+    const sharedIp = '10.9.9.1';
+    const ownerBrowser = await enter(address(), 'signup', sharedIp);
+    const noise = new Browser(sharedIp);
+    for (let i = 0; i < 60; i++) {
+      await noise.refused('POST', 'signup/request', ask(), 'UNAUTHORIZED');
+    }
+    await noise.refused('POST', 'signup/request', ask(), 'RATE_LIMITED');
+    await ownerBrowser.ok('POST', 'signup/request', ask());
+  });
+
+  test('request and answer use separate per-user rate-limit buckets', async () => {
+    const sharedIp = '10.9.9.2';
+    const a = await enter(address(), 'signup', sharedIp);
+    const b = await enter(address(), 'signup', sharedIp);
+    const body = ask();
+    for (let i = 0; i < 10; i++) {
+      await a.ok('POST', 'signup/request', body);
+    }
+    await a.refused('POST', 'signup/request', body, 'RATE_LIMITED');
+    // Another signed-in owner on the same IP has a separate bucket.
+    await b.ok('POST', 'signup/request', ask());
+    // Answer has its own prefix, separate from request.
+    for (let i = 0; i < 10; i++) {
+      await a.refused('POST', 'signup/answer', { question: 'Q', answer: 'A' }, 'CHANGED_MEANWHILE');
+    }
+    await a.refused('POST', 'signup/answer', { question: 'Q', answer: 'A' }, 'RATE_LIMITED');
+  });
+
   test('the logs name nobody', () => {
     expect(logs.join('\n')).not.toMatch(/@example\.com|Marker|Asha/);
   });
@@ -369,13 +417,14 @@ describe('what the database itself refuses flicker_auth', () => {
     const a = await owner();
     const b = await owner();
     const me = await userOf(a.email);
+    const other = await userOf(b.email);
     const refused = async (text: string, values: unknown[]) =>
       expect(as(me, text, values)).rejects.toMatchObject({ code: '42501' });
     const join = `INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`;
     await refused(join, [b.id, me]);
     await refused(`INSERT INTO tenants (id, name, created_by) VALUES ($1, 'X', $2)`, [
       randomUUID(),
-      await userOf(b.email),
+      other,
     ]);
     await refused(
       `INSERT INTO tenants (id, name, status, created_by) VALUES ($1, 'X', 'active', $2)`,
@@ -383,6 +432,32 @@ describe('what the database itself refuses flicker_auth', () => {
     );
     await refused(`UPDATE tenants SET status = 'active' WHERE id = $1`, [a.id]);
     await refused(`UPDATE signup_requests SET state = 'approved' WHERE tenant_id = $1`, [a.id]);
+    // Even with membership, signup_requests cannot be inserted for another's or non-pending tenant.
+    const notMinePending = randomUUID();
+    const mineActive = randomUUID();
+    const thirdUser = randomUUID();
+    await sql(
+      `INSERT INTO auth_users (id, email, email_verified, name, account_kind)
+       VALUES ($1, $2, true, 'Third', 'owner')`,
+      [thirdUser, address()],
+    );
+    await sql(
+      `INSERT INTO tenants (id, name, status, created_by) VALUES ($1, 'Other', 'pending', $2)`,
+      [notMinePending, thirdUser],
+    );
+    await sql(`INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`, [
+      notMinePending,
+      me,
+    ]);
+    await sql(
+      `INSERT INTO tenants (id, name, status, created_by) VALUES ($1, 'Live', 'active', $2)`,
+      [mineActive, me],
+    );
+    await sql(`INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`, [mineActive, me]);
+    const askSql = `INSERT INTO signup_requests (tenant_id, contact_name, contact_email, business_type, dock_ids)
+                    VALUES ($1, 'X', $2, 'cafe', ARRAY['menu'])`;
+    await refused(askSql, [notMinePending, a.email]);
+    await refused(askSql, [mineActive, a.email]);
     const others = await as(me, `SELECT tenant_id FROM signup_requests`, []);
     expect(others.rows).toEqual([{ tenant_id: a.id }]);
     const answered = await as(me, `UPDATE signup_requests SET answer = 'x'`, []);

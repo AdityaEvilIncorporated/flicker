@@ -62,7 +62,7 @@ export default function Signup() {
   const { restaurant } = state;
   return (
     <>
-      {!restaurant || (restaurant.state === 'declined' && again) ? (
+      {!restaurant || (restaurant.state === 'declined' && again && state.canAskAgain) ? (
         <Ask
           signup={state}
           onSent={() => {
@@ -84,9 +84,15 @@ export default function Signup() {
               {restaurant.declineReason}
             </p>
           )}
-          <Button onClick={() => setAgain(true)} block>
-            Ask again
-          </Button>
+          {state.canAskAgain ? (
+            <Button onClick={() => setAgain(true)} block>
+              Ask again
+            </Button>
+          ) : (
+            <p className="text-caption text-on-surface-variant">
+              You have reached the maximum number of requests. Write to us if you need help.
+            </p>
+          )}
         </Page>
       ) : (
         <Waiting restaurant={restaurant} onChange={load} />

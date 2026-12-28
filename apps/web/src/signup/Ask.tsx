@@ -38,7 +38,11 @@ export function Ask({ signup, onSent }: { signup: Signup; onSent: () => void }) 
   const [id] = useState(() => crypto.randomUUID());
   const { busy, error, run } = useAction();
 
-  const sale = features.filter((f) => f.pricePaise !== null);
+  const saleIds = new Set(features.filter((f) => f.pricePaise !== null).map((f) => f.dockId));
+  const sale = features.filter(
+    (f) => f.pricePaise !== null && f.needs.every((id) => saleIds.has(id)),
+  );
+  const availableIds = new Set(sale.map((f) => f.dockId));
   const wanted = withNeeded(picked, features);
   const chosen = sale.filter((f) => wanted.has(f.dockId));
   const total = chosen.reduce((sum, f) => sum + (f.pricePaise ?? 0), 0);
@@ -93,7 +97,7 @@ export function Ask({ signup, onSent }: { signup: Signup; onSent: () => void }) 
   }
 
   if (step === 'features') {
-    const soon = features.filter((f) => f.pricePaise === null);
+    const soon = features.filter((f) => !availableIds.has(f.dockId));
     return (
       <Page step="Step 3 of 4" title="Pick your features">
         <Back onClick={() => setStep('kind')} />
