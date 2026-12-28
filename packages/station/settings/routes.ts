@@ -1,18 +1,28 @@
 import type { Database, TenantSession } from '@flicker/db';
 import type { Hono } from 'hono';
 import { z } from 'zod';
+import { recordActivity } from '../activity/record';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { readJson } from '../src/record-id';
 import { confirmActor, getPrincipal } from '../staff/access';
 import type { StaffService } from '../staff/service';
-import { changeSettings, readAllChosen, withDefaults, type SettingsManifest } from './settings';
+import {
+  changeSettings,
+  readAllChosen,
+  withDefaults,
+  type SettingsManifest,
+  type SettingValue,
+} from './settings';
+
+/** So that the log entry stays within its limit. */
+const MAX_AT_ONCE = 25;
 
 const changeBody = z
   .record(z.string().max(63), z.union([z.boolean(), z.string(), z.number(), z.null()]))
   .refine((body) => {
     const { length } = Object.keys(body);
-    return length > 0 && length <= 100;
+    return length > 0 && length <= MAX_AT_ONCE;
   });
 
 export interface SettingsOptions {
@@ -22,6 +32,16 @@ export interface SettingsOptions {
   /** The docks this restaurant may use, switched on or not. The others stay hidden. */
   readonly approvedDocks: (session: TenantSession) => Promise<ReadonlySet<string>>;
   readonly onChange: (tenantId: string, dockId: string) => void;
+}
+
+/**
+ * `payFirst` turned off becomes `pay-first:false`. Texts and numbers are only `changed`: a person
+ * typed them, and a log entry can never be removed.
+ */
+function logCode([key, value]: [string, SettingValue | null]): string {
+  const name = key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`).slice(0, 50);
+  if (value === null) return `${name}:default`;
+  return `${name}:${typeof value === 'boolean' ? value : 'changed'}`;
 }
 
 /** What the settings screen shows for one dock. */
@@ -69,7 +89,12 @@ export function mountSettings(app: Hono<StationEnv>, options: SettingsOptions): 
     const body = await readJson(c, changeBody);
     const values = await dataDb.withTenant(session, async (tx) => {
       await confirmActor(tx, principal, 'docks.manage');
-      return changeSettings(tx, session, manifest, body);
+      const saved = await changeSettings(tx, session, manifest, body);
+      await recordActivity(tx, principal, {
+        action: 'settings.changed',
+        details: { dock: manifest.id, settings: Object.entries(body).map(logCode) },
+      });
+      return saved;
     });
     options.onChange(session.tenantId, manifest.id);
     return c.json(view(manifest, values));

@@ -253,6 +253,17 @@ describe('the real databases', () => {
       }),
       change: { used_at: new Date() },
     },
+    activity_log: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        actor_kind: 'staff',
+        staff_id: staffId,
+        device_id: deviceId,
+        action: 'staff.changed',
+      }),
+      change: { action: 'staff.added' },
+    },
     dock_settings: {
       row: (tenantId) => ({ tenant_id: tenantId, id: randomUUID(), dock_id: `d${randomUUID()}` }),
       change: { chosen: { openLate: true } },

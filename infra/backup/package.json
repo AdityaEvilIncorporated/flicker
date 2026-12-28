@@ -1,0 +1,19 @@
+{
+  "name": "@flicker/backup",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "backup": "tsx src/cli.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@flicker/db": "workspace:*",
+    "age-encryption": "0.4.0",
+    "pg": "8.23.1",
+    "tsx": "4.23.16"
+  },
+  "devDependencies": {
+    "@flicker/config": "workspace:*",
+    "@types/pg": "8.23.1"
+  }
+}

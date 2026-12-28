@@ -41,6 +41,12 @@ const echo = {
   number: 902,
   name: 'Test Echo',
   events: { sends: [], consumes: ['test-notes.changed'] },
+  settings: {
+    showName: { label: 'Show name', type: 'boolean', default: true },
+    greeting: { label: 'Greeting', type: 'string', default: 'Welcome' },
+    tables: { label: 'Tables', type: 'number', default: 1 },
+    old_one: { label: 'Old one', type: 'boolean', default: true },
+  },
 } as const satisfies DockManifest;
 const hidden = {
   ...base,
@@ -345,7 +351,10 @@ describe('settings on the running server', () => {
     await soon(() => expect([a.reloads, b.reloads]).toEqual([1, 1]));
     const loud = { key: 'loud', label: 'Loud', type: 'boolean', value: false, default: false };
     const shown = { dockId: 'test-notes', name: 'Test Notes', settings: [loud] };
-    expect(await ownerA.ok('GET', 'settings')).toEqual({ docks: [shown] });
+    const list = async (from: Browser) =>
+      (await from.ok('GET', 'settings'))['docks'] as { dockId: string }[];
+    expect((await list(ownerA)).map((d) => d.dockId)).toEqual(['test-notes', 'test-echo']);
+    expect((await list(ownerA))[0]).toEqual(shown);
 
     expect(await ownerA.ok('PATCH', 'settings/test-notes', { loud: true })).toEqual({
       ...shown,
@@ -355,12 +364,29 @@ describe('settings on the running server', () => {
     expect(b.notices).toEqual([]);
     expect(await ownerA.ok('GET', 'docks/test-notes/loud')).toEqual({ loud: true });
     expect(await ownerB.ok('GET', 'docks/test-notes/loud')).toEqual({ loud: false });
-    expect(await ownerB.ok('GET', 'settings')).toEqual({ docks: [shown] });
+    expect((await list(ownerB))[0]).toEqual(shown);
 
     expect((await ownerA.send('PATCH', 'settings/test-hidden', { any: 2 })).status).toBe(404);
     expect((await ownerA.send('PATCH', 'settings/nothing', { any: 2 })).status).toBe(404);
     expect((await ownerA.send('PATCH', 'settings/test-notes', { loud: 'x' })).status).toBe(400);
     expect((await ownerA.send('PATCH', 'settings/test-notes', {})).status).toBe(400);
+    const tooMany = Object.fromEntries(Array.from({ length: 26 }, (_, i) => [`s${i}`, true]));
+    expect((await ownerA.send('PATCH', 'settings/test-notes', tooMany)).status).toBe(400);
+  });
+
+  test('a change is in the activity log, without what a person typed', async () => {
+    const change = { showName: false, greeting: 'Asha', tables: 9000012345, old_one: null };
+    await ownerB.ok('PATCH', 'settings/test-echo', change);
+    expect((await ownerB.send('PATCH', 'settings/test-echo', { tables: 'x' })).status).toBe(400);
+    const { entries } = (await ownerB.ok('GET', 'activity')) as { entries: object[] };
+    expect(entries.filter((e) => 'action' in e && e.action === 'settings.changed')).toEqual([
+      expect.objectContaining({
+        details: {
+          dock: 'test-echo',
+          settings: ['show-name:false', 'greeting:changed', 'tables:changed', 'old_one:default'],
+        },
+      }),
+    ]);
   });
 
   test('a waiter may not see or change them', async () => {
