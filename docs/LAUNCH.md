@@ -55,7 +55,7 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 6. Sign in with a real email, once on a phone and once on a computer.
 7. `bash scripts/release/server.sh status` after the first backup. "Last backup" must say success, and the bucket must hold a new folder.
 8. Restore that backup on the Mac, as `infra/backup/README.md` says. No real restaurant before this has worked once.
-9. UptimeRobot: watch `/api/health` on the staff app every 5 minutes, and the site's first page.
+9. UptimeRobot: watch `/api/health` on the staff app every 5 minutes, and the site's first page. Check first that its free plan still allows business use; reports differ.
 
 ## Later releases
 
