@@ -267,6 +267,31 @@ describe('dock host HTTP switch enforcement', () => {
       state: 'off',
       openItems: [],
       newlyOpenedItems: [],
+      openItemsUnreadable: true,
+    });
+  });
+
+  test('a dock that cannot list its open items can still be turned off, knowingly', async () => {
+    const dock = makeDock('broken', 42, {
+      openItems: async () => {
+        throw new Error('broken list');
+      },
+    });
+    const deps = { controlDb, dataDb };
+    const session = { tenantId: TENANT_A };
+    await setDockControl('broken', false);
+    await setTenantDock(TENANT_A, 'broken', { approved: true, enabled: true });
+
+    const lists = { openItems: [], newlyOpenedItems: [], openItemsUnreadable: true };
+    expect(await requestDisableDock(deps, session, dock)).toEqual({
+      disabled: false,
+      state: 'on',
+      ...lists,
+    });
+    expect(await requestDisableDock(deps, session, dock, { confirm: true })).toEqual({
+      disabled: true,
+      state: 'off',
+      ...lists,
     });
   });
 });

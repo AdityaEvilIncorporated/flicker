@@ -34,6 +34,7 @@ describe('create-dock', () => {
       'api/index.ts',
       'ui/index.tsx',
       'tests/dock.test.ts',
+      'tests/isolation.ts',
       'README.md',
     ]) {
       expect(existsSync(join(dockDir, file))).toBe(true);

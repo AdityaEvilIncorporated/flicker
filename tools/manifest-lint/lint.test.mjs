@@ -40,7 +40,7 @@ describe('manifest-lint', () => {
   test('valid fixture dock passes', () => {
     const result = lintDocks(fixture('valid'));
     expect(result.problems).toEqual([]);
-    expect(result.docks).toEqual([{ id: 'good', name: 'Good Notes' }]);
+    expect(result.docks).toEqual([{ id: 'good', name: 'Good Notes', tables: ['dk_good_notes'] }]);
   });
 
   test('rejects all cross-dock import, package.json, tsconfig, reference, and dynamic bypasses', () => {
@@ -78,6 +78,71 @@ describe('manifest-lint', () => {
       'forbidden createRequire() call',
       'forbidden import.meta.glob() call',
       'forbidden import.meta.globEager() call',
+    ]) {
+      expect(
+        problems.some((p) => p.includes(needle)),
+        `missing: ${needle}`,
+      ).toBe(true);
+    }
+  });
+
+  test('rejects ways to reach a dock through a path, a renamed package, an app or a shared package', () => {
+    const root = mkdtempSync(join(tmpdir(), 'lint-reach-'));
+    tempDirs.push(root);
+    const write = (file, text) => {
+      mkdirSync(join(root, file, '..'), { recursive: true });
+      writeFileSync(join(root, file), text);
+    };
+    const pkg = (name, dependencies = {}) => JSON.stringify({ name, dependencies });
+
+    write('packages/ok/package.json', pkg('@flicker/ok', { zod: '4.6.7' }));
+    write('packages/ok/src/index.ts', `export * from './other';`);
+    makeValidDock(root, 'peer', 1);
+    const own = makeValidDock(root, 'own', 2);
+    write(
+      'docks/own/package.json',
+      pkg('@flicker/dock-own', { '@flicker/ok': 'workspace:*', zod: '4.6.7', hono: '^5.0.0-rc.1' }),
+    );
+    mkdirSync(join(own, 'tests'));
+    writeFileSync(join(own, 'tests', 'a.test.ts'), `new URL('../db/migrations', import.meta.url);`);
+    expect(lintDocks(root).problems).toEqual([]);
+
+    write('apps/api/package.json', pkg('@flicker/api'));
+    write(
+      'packages/leak/package.json',
+      pkg('@flicker/leak', { '@flicker/dock-peer': 'workspace:*' }),
+    );
+    write('packages/leak/src/index.ts', `export * from '../../../docks/peer/api';`);
+    write('docks/peer/package.json', pkg('neighbour'));
+    write(
+      'docks/own/package.json',
+      pkg('@flicker/dock-own', {
+        a: 'workspace:../peer',
+        b: '../peer',
+        c: 'github:someone/peer',
+        '@flicker/api': 'workspace:*',
+      }),
+    );
+    write('docks/own/api/index.ts', `export * from '../../../packages/leak/src/index';`);
+    write(
+      'docks/own/api/tricks.ts',
+      `new Worker(new URL('../../peer/api/worker.ts', import.meta.url));
+       vi.importActual('../../peer/api/actual');
+       const { createRequire: load } = process.getBuiltinModule('node:module');`,
+    );
+    const { problems } = lintDocks(root);
+    for (const needle of [
+      'packages/leak/package.json: forbidden dock dependency "@flicker/dock-peer"',
+      'packages/leak/src/index.ts: forbidden cross-dock path into dock "peer"',
+      'docks/peer/package.json: name must be "@flicker/dock-peer"',
+      'not "workspace:../peer"',
+      'not "../peer"',
+      'not "github:someone/peer"',
+      'forbidden dependency "@flicker/api"',
+      'forbidden path "../../../packages/leak/src/index" leaving docks/own',
+      'via "../../peer/api/worker.ts"',
+      'via "../../peer/api/actual"',
+      'tricks.ts: forbidden createRequire import',
     ]) {
       expect(
         problems.some((p) => p.includes(needle)),

@@ -1,13 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openDatabase, type Database } from '@flicker/db';
-import {
-  isolationProblems,
-  schemaDrift,
-  separationProblems,
-  testDatabases,
-  withClient,
-} from '@flicker/db/testing';
+import { schemaDrift, testDatabases, withClient } from '@flicker/db/testing';
 import { mountDocks } from '@flicker/dock-sdk';
 import { runDockMatrix } from '@flicker/dock-sdk/testing';
 import { createLogger, createStationApp } from '@flicker/station';
@@ -69,30 +63,10 @@ afterAll(async () => {
 });
 
 describe('hello dock database and isolation', () => {
-  test('passes separationProblems, schemaDrift, and two-restaurant isolationProblems', async () => {
-    expect(
-      await withClient(cluster.url('postgres', 'data'), (c) =>
-        separationProblems(c, { shared: ['app.schema_migrations'] }),
-      ),
-    ).toEqual([]);
-
+  // Row rules and two-restaurant checks run for every dock in tools/dock-matrix-test.
+  test('matches its Drizzle schema and refuses deletes', async () => {
     expect(
       await withClient(cluster.url('postgres', 'data'), (c) => schemaDrift(c, [dkHelloNotes])),
-    ).toEqual([]);
-
-    expect(
-      await isolationProblems({
-        url: cluster.url('flicker_app', 'data'),
-        table: 'dk_hello_notes',
-        tenants: [TENANT_A, TENANT_B],
-        row: (tenantId) => ({
-          tenant_id: tenantId,
-          id: randomUUID(),
-          title: 'Prep note',
-          status: 'open',
-        }),
-        change: { status: 'closed' },
-      }),
     ).toEqual([]);
 
     // Confirm flicker_app cannot DELETE from dk_hello_notes (paired with valid SELECT).

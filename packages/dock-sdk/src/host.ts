@@ -118,6 +118,7 @@ export function mountDocks(
         disabled: result.disabled,
         openItems: result.openItems,
         newlyOpenedItems: result.newlyOpenedItems,
+        ...(result.openItemsUnreadable ? { openItemsUnreadable: true } : {}),
       },
       result.disabled ? 200 : 409,
     );

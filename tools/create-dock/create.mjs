@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -250,6 +251,15 @@ describe('${valid.id} dock', () => {
   );
 
   writeFileSync(
+    join(dockDir, 'tests/isolation.ts'),
+    `import type { IsolationCases } from '@flicker/db/testing';
+
+/** One entry per table. \`pnpm check\` runs these and fails when a table has none. */
+export const isolationCases: IsolationCases = {};
+`,
+  );
+
+  writeFileSync(
     join(dockDir, 'README.md'),
     `# ${valid.name} (\`${valid.id}\`)
 
@@ -263,8 +273,9 @@ Dock number ${valid.number}. Table prefix: \`dk_${valid.id.replace(/-/g, '_')}_\
 ## Next steps
 
 1. Add numbered SQL migrations under \`db/migrations/\` and call \`SELECT app.protect('...')\`.
-2. Add \`separationProblems\`, \`schemaDrift\`, \`isolationProblems\`, and \`runDockMatrix\` checks in \`tests/dock.test.ts\`.
-3. Run \`pnpm docks:lint\` and \`node tools/dock-matrix-test/run.mjs ${valid.id}\`.
+2. List each table in \`manifest.ts\` and give it a case in \`tests/isolation.ts\`. \`pnpm check\` fails until you do.
+3. Add \`schemaDrift\` and \`runDockMatrix\` checks in \`tests/dock.test.ts\`.
+4. Run \`pnpm docks:lint\` and \`node tools/dock-matrix-test/run.mjs ${valid.id}\`.
 `,
   );
 
@@ -278,7 +289,10 @@ function main() {
     process.exit(1);
   }
   const dir = createDock({ id, number, name });
-  console.log(`Created dock at ${dir}`);
+  execFileSync(join(REPO_ROOT, 'node_modules/.bin/prettier'), ['--write', dir], {
+    stdio: 'ignore',
+  });
+  console.log(`Created dock at ${dir}. Run pnpm install next.`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

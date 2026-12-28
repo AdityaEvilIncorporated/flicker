@@ -14,6 +14,9 @@ export interface IsolationCase {
   change: Row;
 }
 
+/** A dock's cases by table name, exported from its `tests/isolation.ts`. */
+export type IsolationCases = Record<string, Pick<IsolationCase, 'row' | 'change'>>;
+
 /**
  * Tries to read, add, change, move and delete across two restaurants, in a transaction that is
  * undone. Every refusal is paired with the same step succeeding for the right restaurant, so a

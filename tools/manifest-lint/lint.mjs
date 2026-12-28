@@ -15,6 +15,8 @@ const CODE_EXT_RE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const TSCONFIG_NAME_RE = /^tsconfig.*\.json$/;
 const OFFLINE_MODES = new Set(['none', 'read', 'queue', 'full']);
 const SETTING_TYPES = new Set(['boolean', 'string', 'number']);
+/** An exact or ^/~ version. Git, web and path sources could bring in another dock. */
+const VERSION_RE = /^[~^]?\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?$/;
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.git']);
 const MANIFEST_KEYS = new Set([
   'id',
@@ -467,6 +469,7 @@ function extractModuleReferences(rootDir, filePath) {
     scriptKindFor(filePath),
   );
   const specifiers = [];
+  const pathLiterals = [];
   const problems = [];
 
   for (const ref of sf.referencedFiles) {
@@ -479,10 +482,13 @@ function extractModuleReferences(rootDir, filePath) {
   }
 
   const visit = (node) => {
+    // Any text that is a relative path, so `new Worker(new URL('../..'))` and `vi.importActual`
+    // are caught too.
+    if (isStringLiteralNode(node) && /^\.\.?\//.test(node.text)) pathLiterals.push(node.text);
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       specifiers.push(node.moduleSpecifier.text);
-    } else if (ts.isImportSpecifier(node)) {
-      const importedName = (node.propertyName ?? node.name).text;
+    } else if (ts.isImportSpecifier(node) || ts.isBindingElement(node)) {
+      const importedName = (node.propertyName ?? node.name).text; // undefined for a pattern
       if (importedName === 'createRequire') {
         problems.push(`${relFile}: forbidden createRequire import in dock (Rule 2)`);
       }
@@ -546,7 +552,7 @@ function extractModuleReferences(rootDir, filePath) {
   };
 
   visit(sf);
-  return { specifiers, problems };
+  return { specifiers: [...new Set(specifiers)], pathLiterals, problems };
 }
 
 function isForbiddenDockPackage(specifier) {
@@ -571,13 +577,15 @@ function resolveLocalFileSpec(baseDir, spec) {
   return resolve(baseDir, spec);
 }
 
-function checkCrossDockImport(rootDir, docksDir, dockId, filePath, specifier) {
+/** `dockId` is null for a shared package, which may not import any dock. */
+function checkCrossDockImport(rootDir, docksDir, ownDir, dockId, filePath, specifier) {
   const relFile = relative(rootDir, filePath).replaceAll('\\', '/');
   if (isForbiddenDockPackage(specifier)) {
     return `${relFile}: forbidden cross-dock import "${specifier}" (Rule 2)`;
   }
+  let resolved = null;
   if (specifier.startsWith('.') || isAbsolute(specifier) || specifier.startsWith('file://')) {
-    const resolved = specifier.startsWith('file://')
+    resolved = specifier.startsWith('file://')
       ? resolveLocalFileSpec(dirname(filePath), specifier)
       : isAbsolute(specifier)
         ? resolve(specifier)
@@ -596,6 +604,10 @@ function checkCrossDockImport(rootDir, docksDir, dockId, filePath, specifier) {
   if (match && match[1] !== dockId) {
     return `${relFile}: forbidden cross-dock import "${specifier}" (Rule 2)`;
   }
+  // A file elsewhere could pass another dock on, so nothing outside the folder is allowed.
+  if (resolved !== null && escapesDir(ownDir, resolved)) {
+    return `${relFile}: forbidden path "${specifier}" leaving ${relative(rootDir, ownDir).replaceAll('\\', '/')} (Rule 2)`;
+  }
   return null;
 }
 
@@ -609,7 +621,7 @@ function collectImportMapTargets(value, out) {
   }
 }
 
-function checkPackageJson(rootDir, dockDir, dockId, pkgPath, problems) {
+function checkPackageJson(rootDir, dockDir, dockId, pkgPath, unshared, problems) {
   const relPkg = relative(rootDir, pkgPath).replaceAll('\\', '/');
   let pkg;
   try {
@@ -623,6 +635,10 @@ function checkPackageJson(rootDir, dockDir, dockId, pkgPath, problems) {
     return;
   }
 
+  if (dockId !== null && pkg.name !== `@flicker/dock-${dockId}`) {
+    problems.push(`${relPkg}: name must be "@flicker/dock-${dockId}"`);
+  }
+
   for (const section of [
     'dependencies',
     'devDependencies',
@@ -634,6 +650,11 @@ function checkPackageJson(rootDir, dockDir, dockId, pkgPath, problems) {
     for (const [depName, depSpec] of Object.entries(deps)) {
       if (isForbiddenDockPackage(depName)) {
         problems.push(`${relPkg}: forbidden dock dependency "${depName}" in ${section} (Rule 2)`);
+      }
+      if (unshared.has(depName)) {
+        problems.push(
+          `${relPkg}: forbidden dependency "${depName}" in ${section}: apps and tools may load docks (Rule 2)`,
+        );
       }
       if (typeof depSpec === 'string') {
         const trimmedSpec = depSpec.trim();
@@ -653,6 +674,14 @@ function checkPackageJson(rootDir, dockDir, dockId, pkgPath, problems) {
               `${relPkg}: forbidden dependency path "${depSpec}" escaping dock dir in ${section} (Rule 2)`,
             );
           }
+        } else if (
+          trimmedSpec !== 'workspace:*' &&
+          !VERSION_RE.test(trimmedSpec) &&
+          !(aliasMatch && trimmedSpec.startsWith('npm:'))
+        ) {
+          problems.push(
+            `${relPkg}: dependency "${depName}" in ${section} must be "workspace:*" or a version, not "${depSpec}" (Rule 2)`,
+          );
         }
       }
     }
@@ -784,11 +813,48 @@ function recordBaseDataMigrations(rootDir, migrationNumbers) {
   }
 }
 
+/** Names of workspace packages that may load docks, so neither docks nor packages may use them. */
+function unsharedPackageNames(rootDir) {
+  const names = new Set();
+  for (const group of ['apps', 'tools']) {
+    const groupDir = join(rootDir, group);
+    if (lstatOrNull(groupDir) === null) continue;
+    for (const entry of readdirSync(groupDir)) {
+      const pkgPath = join(groupDir, entry, 'package.json');
+      if (lstatOrNull(pkgPath) === null) continue;
+      const { name } = JSON.parse(readFileSync(pkgPath, 'utf8'));
+      if (typeof name === 'string') names.add(name);
+    }
+  }
+  return names;
+}
+
+/** A shared package that imports a dock would hand it to every other dock. */
+function lintSharedPackages(rootDir, docksDir, unshared, problems) {
+  const packagesDir = join(rootDir, 'packages');
+  if (lstatOrNull(packagesDir) === null) return;
+  for (const name of readdirSync(packagesDir).sort(byCodeUnit)) {
+    const dir = join(packagesDir, name);
+    const pkgPath = join(dir, 'package.json');
+    if (lstatOrNull(pkgPath) === null) continue;
+    checkPackageJson(rootDir, dir, null, pkgPath, unshared, problems);
+    checkTsconfigs(rootDir, dir, problems);
+    for (const filePath of walkFiles(rootDir, dir, realpathSync(dir), dir, problems)) {
+      for (const specifier of extractModuleReferences(rootDir, filePath).specifiers) {
+        const problem = checkCrossDockImport(rootDir, docksDir, dir, null, filePath, specifier);
+        if (problem) problems.push(problem);
+      }
+    }
+  }
+}
+
 /** Lints all docks under `<rootDir>/docks` for manifest rules, migrations, and cross-dock imports. */
 export function lintDocks(rootDir = REPO_ROOT) {
   const docksDir = join(rootDir, 'docks');
   const problems = [];
   const docks = [];
+  const unshared = unsharedPackageNames(rootDir);
+  lintSharedPackages(rootDir, docksDir, unshared, problems);
 
   const docksStat = lstatOrNull(docksDir);
   if (docksStat === null) return { problems, docks };
@@ -826,7 +892,7 @@ export function lintDocks(rootDir = REPO_ROOT) {
     } else if (pkgStat.isSymbolicLink() || !pkgStat.isFile()) {
       problems.push(`docks/${dockId}/package.json: must be a regular file (not a symlink)`);
     } else {
-      checkPackageJson(rootDir, dockDir, dockId, pkgPath, problems);
+      checkPackageJson(rootDir, dockDir, dockId, pkgPath, unshared, problems);
     }
 
     checkTsconfigs(rootDir, dockDir, problems);
@@ -867,7 +933,11 @@ export function lintDocks(rootDir = REPO_ROOT) {
             }
           }
         }
-        docks.push({ id: dockId, name: typeof name === 'string' ? name : dockId });
+        docks.push({
+          id: dockId,
+          name: typeof name === 'string' ? name : dockId,
+          tables: isStringArray(parsed.manifest.tables) ? parsed.manifest.tables : [],
+        });
       }
     }
 
@@ -921,8 +991,15 @@ export function lintDocks(rootDir = REPO_ROOT) {
     for (const filePath of walkFiles(rootDir, dockDir, realDockDir, dockDir, problems)) {
       const refs = extractModuleReferences(rootDir, filePath);
       problems.push(...refs.problems);
-      for (const specifier of refs.specifiers) {
-        const problem = checkCrossDockImport(rootDir, docksDir, dockId, filePath, specifier);
+      for (const specifier of new Set([...refs.specifiers, ...refs.pathLiterals])) {
+        const problem = checkCrossDockImport(
+          rootDir,
+          docksDir,
+          dockDir,
+          dockId,
+          filePath,
+          specifier,
+        );
         if (problem) problems.push(problem);
       }
     }

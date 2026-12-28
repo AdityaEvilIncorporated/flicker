@@ -61,7 +61,9 @@ update `tenant_docks.enabled` and `updated_at`, never `approved` or `dock_contro
 - `GET /api/docks/switches` — current resolved snapshot for the session's restaurant
 - `POST /api/docks/:dockId/disable` — requires approval (`403` otherwise without running `openItems`),
   checks `dock.openItems(ctx)` first (`409` unless `{ confirm: true }` or none open), and re-checks
-  returning `newlyOpenedItems` if work opened concurrently.
+  returning `newlyOpenedItems` if work opened concurrently. If the dock cannot list its items the
+  answer has `openItemsUnreadable: true`, and `confirm` still turns it off. A write already running
+  can finish just after the dock is off, so docks that hold money must plan for that.
 - `POST /api/docks/:dockId/enable` — atomically checks stopped, approved, and dependencies inside
   one transaction (`403` otherwise).
 - `/api/docks/<id>/*` — dock routes behind `dockGuardMiddleware` (`/disable` and `/enable` reserved)
@@ -70,8 +72,11 @@ Note: `/enable` and `/disable` require owner/manager role gating once T-007 land
 
 ## Testing a dock
 
-Use `@flicker/db/testing` with `testDatabases({ extraDataMigrationDirs: [migrationsDir] })` to run
-`separationProblems`, `schemaDrift`, and `isolationProblems` on your `dk_<id>_*` tables.
+List every table in `manifest.ts` and give it a case in `tests/isolation.ts`. `pnpm check` finds all
+docks by itself, checks their row rules, and proves two restaurants stay apart in each table.
+
+Use `testDatabases({ extraDataMigrationDirs: [migrationsDir] })` from `@flicker/db/testing` for your
+own tests, and check your Drizzle tables with `schemaDrift`.
 
 Use `runDockMatrix` from `@flicker/dock-sdk/testing` to prove your dock passes:
 

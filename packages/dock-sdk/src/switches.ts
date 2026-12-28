@@ -279,6 +279,8 @@ export interface RequestDisableResult {
   readonly state: DockState;
   readonly openItems: readonly DockOpenItem[];
   readonly newlyOpenedItems: readonly DockOpenItem[];
+  /** The dock failed to list its open items, so the lists here may be incomplete. */
+  readonly openItemsUnreadable?: true;
 }
 
 /**
@@ -315,13 +317,21 @@ export async function requestDisableDock(
   }
 
   const ctx = { session, dataDb: deps.dataDb, controlDb: deps.controlDb };
-  const openItems = await dock.openItems(ctx);
-  if (openItems.length > 0 && options.confirm !== true) {
+  let openItems: readonly DockOpenItem[] = [];
+  let unreadable = false;
+  try {
+    openItems = await dock.openItems(ctx);
+  } catch {
+    // A broken dock must still be possible to turn off, but only knowingly.
+    unreadable = true;
+  }
+  if ((openItems.length > 0 || unreadable) && options.confirm !== true) {
     return {
       disabled: false,
       state: currentState,
       openItems,
       newlyOpenedItems: [],
+      ...(unreadable ? { openItemsUnreadable: true } : {}),
     };
   }
 
@@ -371,6 +381,7 @@ export async function requestDisableDock(
   } catch {
     // enabled = false has already committed; do not fail the request with 500.
     newlyOpenedItems = [];
+    unreadable = true;
   }
 
   return {
@@ -378,5 +389,6 @@ export async function requestDisableDock(
     state: outcome.state,
     openItems,
     newlyOpenedItems,
+    ...(unreadable ? { openItemsUnreadable: true } : {}),
   };
 }
