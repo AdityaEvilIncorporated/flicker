@@ -6,6 +6,7 @@ export type SafeLogEvent =
   | 'http.request'
   | 'http.error'
   | 'health.db_failed'
+  | 'health.screen_fault'
   | 'server.started'
   | 'server.stopped'
   | 'server.error'
@@ -50,6 +51,8 @@ export interface SafeLogFields {
   readonly dockId?: string;
   readonly eventType?: string;
   readonly failures?: number;
+  /** A screen's name from a dock's manifest. */
+  readonly screen?: string;
 }
 
 export interface SafeLogger {
@@ -68,6 +71,7 @@ const PG_CODE_RE = /^[0-9A-Z]{5}$/;
 const ISSUE_CODE_RE = /^[a-z_]{1,40}$/;
 const DOCK_ID_RE = /^[a-z][a-z0-9-]{0,62}$/;
 const EVENT_TYPE_RE = /^[a-z][a-z0-9._-]{0,79}$/;
+const SCREEN_RE = /^[a-z][a-z0-9_-]{0,79}$/;
 const ROUTE_SEGMENT_RE = /^(\/[a-zA-Z0-9._:-]*)+$/;
 const METHODS = new Set<SafeHttpMethod>([
   'GET',
@@ -154,6 +158,9 @@ function sanitizeFields(fields: SafeLogFields | undefined): Record<string, unkno
     fields.failures >= 0
   ) {
     out['failures'] = fields.failures;
+  }
+  if (fields.screen !== undefined && SCREEN_RE.test(fields.screen)) {
+    out['screen'] = fields.screen;
   }
   return out;
 }

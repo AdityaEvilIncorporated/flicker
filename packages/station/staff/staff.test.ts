@@ -153,6 +153,7 @@ function emailOwner(
   app: ReturnType<typeof setUp>,
   tenantId: string,
   accountKind: 'owner' | 'admin' = 'owner',
+  sharedDevice = false,
 ) {
   const key = randomUUID();
   emailSessions.set(key, {
@@ -163,6 +164,7 @@ function emailOwner(
     twoFactorVerified: true,
     activeTenantId: tenantId,
     createdAt: new Date(clock),
+    sharedDevice,
   });
   return { ...app.browser(key), signedIn: () => emailSessions.has(key) };
 }
@@ -769,6 +771,23 @@ describe('devices', () => {
     for (const [k, v] of till.jar) recent.jar.set(k, v);
     expect((await recent.signIn(staff.waiter, PINS.waiter)).status).toBe(201);
     expect(recent.signedIn()).toBe(false);
+  });
+
+  test('an email sign-in used on a shared device gives no rights once its cookie is gone', async () => {
+    const { app, tenantId, outletId, staff } = await restaurant();
+    const id = randomUUID();
+    for (const ask of [
+      (b: Browser) => b.get('/api/staff'),
+      (b: Browser) => b.get('/api/test-dock'),
+      (b: Browser) => b.patch(`/api/staff/${staff.waiter}`, { pin: '3690' }),
+      (b: Browser) => b.post('/api/devices', { id, name: 'Mine', outletId }),
+    ]) {
+      const left = emailOwner(app, tenantId, 'owner', true);
+      expect((await ask(left)).code).toBe('UNAUTHORIZED');
+      expect(left.signedIn()).toBe(false);
+    }
+    const own = emailOwner(app, tenantId);
+    expect((await own.post('/api/devices', { id, name: 'Mine', outletId })).status).toBe(201);
   });
 
   test('a closed restaurant’s devices stop', async () => {

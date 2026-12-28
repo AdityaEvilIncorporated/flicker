@@ -371,6 +371,13 @@ describe('api base integration', () => {
       baseUrl: ALLOWED_ORIGIN,
       trustedOrigins: ALLOWED,
       emailAdapter,
+      // This owner signs in more often than the limits allow.
+      rateLimits: {
+        otpSendIp: { limit: 50, windowMs: 60_000 },
+        otpSendEmail: { limit: 50 },
+        otpVerifyEmail: { limit: 50 },
+        otpVerifyIp: { limit: 50, windowMs: 60_000 },
+      },
     });
     try {
       const databases = { control: controlDb, data: dataDb };
@@ -506,6 +513,7 @@ describe('api base integration', () => {
         .filter((r) => !r.includes(' /api/auth/'));
       expect([...new Set(changing)].sort()).toEqual([
         'PATCH /api/devices/:id',
+        'PATCH /api/settings/:dockId',
         'PATCH /api/staff/:id',
         'POST /api/approvals',
         'POST /api/devices',
@@ -530,7 +538,32 @@ describe('api base integration', () => {
       expect(await setOwnerPin('3690')).toBe(200);
       expect((await call('GET', '/api/auth/session')).status).toBe(401);
 
-      // An old sign-in cannot, not even after someone adds their own authenticator to it.
+      // Left on the till, that email sign-in gives no rights, also when the till's cookie is
+      // deleted, whether it was there from the start or passed the second step later.
+      const DEVICE = '__Host-flicker.device';
+      const deviceCookie = jar.get(DEVICE) ?? '';
+      expect(deviceCookie).not.toBe('');
+      const withoutDevice = async (path: string) => {
+        jar.delete(DEVICE);
+        const { status } = await call('GET', path);
+        jar.set(DEVICE, deviceCookie);
+        return status;
+      };
+      await emailSignIn();
+      expect(await chooseTenant()).toBe(200);
+      expect(await withoutDevice('/api/docks/sample/who')).toBe(401);
+      expect((await call('GET', '/api/auth/session')).status).toBe(401);
+
+      // Signed in just before the till's cookie arrived: the next request there marks it.
+      jar.delete(DEVICE);
+      await emailSignIn();
+      expect(await chooseTenant()).toBe(200);
+      expect((await call('GET', '/api/staff')).status).toBe(200);
+      jar.set(DEVICE, deviceCookie);
+      expect((await call('GET', '/api/auth/session')).status).toBe(200);
+      expect(await withoutDevice('/api/staff')).toBe(401);
+
+      // An old sign-in cannot, and nor can it add an authenticator that locks the owner out.
       await emailSignIn();
       await withClient(cluster.url('postgres', 'control'), (c) =>
         c.query(
@@ -541,18 +574,44 @@ describe('api base integration', () => {
       );
       expect(await chooseTenant()).toBe(200);
       expect(await setOwnerPin('8520')).toBe(401);
+      expect((await call('POST', '/api/auth/two-factor/setup', {})).status).toBe(403);
+
+      // Nor can a new sign-in on the till, where the next person could add their own authenticator.
+      await call('POST', '/api/auth/sign-out', {});
+      await emailSignIn();
+      const twoStep = async (step: string, body = {}) =>
+        (await call('POST', `/api/auth/two-factor/${step}`, body)).status;
+      expect((await call('GET', '/api/auth/session')).body['twoFactorOffered']).toBe(false);
+      expect(await twoStep('setup')).toBe(403);
+      expect(await twoStep('confirm', { code: '123456' })).toBe(403);
+      jar.delete(DEVICE);
+      expect(await twoStep('setup')).toBe(403);
+      expect(await twoStep('confirm', { code: '123456' })).toBe(403);
+      jar.set(DEVICE, deviceCookie);
+
+      // Passing the second step does not make an old sign-in new either.
+      await call('POST', '/api/auth/sign-out', {});
+      jar.delete(DEVICE);
+      await emailSignIn();
       const setup = await call('POST', '/api/auth/two-factor/setup', {});
       const key = new URL(String(setup.body['totpURI'])).searchParams.get('secret') ?? '';
       const step = computeTotpStep(Date.now(), 30);
       const code = generateTotpCode(decodeBase32(key), step);
       const nextCode = generateTotpCode(decodeBase32(key), step + 1n);
       expect((await call('POST', '/api/auth/two-factor/confirm', { code })).status).toBe(200);
-      expect(await chooseTenant()).toBe(200);
-      expect(await setOwnerPin('8520')).toBe(401);
+      jar.set(DEVICE, deviceCookie);
+      await withClient(cluster.url('postgres', 'control'), (c) =>
+        c.query(
+          `UPDATE auth_sessions SET created_at = created_at - interval '2 hours'
+            WHERE user_id = (SELECT id FROM auth_users WHERE email = $1)`,
+          [ownerEmail],
+        ),
+      );
       const verified = await call('POST', '/api/auth/two-factor/verify-totp', { code: nextCode });
       expect(verified.status).toBe(200);
       expect(await chooseTenant()).toBe(200);
       expect(await setOwnerPin('8520')).toBe(401);
+      expect(await withoutDevice('/api/staff')).toBe(401);
 
       expect((await signIn({ ...owner, pin: '3690' })).status).toBe(201);
       expect((await call('POST', `/api/devices/${till.id}/remove`)).status).toBe(200);

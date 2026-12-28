@@ -8,6 +8,7 @@ import {
   type EventDispatcher,
   type EventDispatcherOptions,
 } from '@flicker/station/events';
+import { withNotices, type LiveHub } from '@flicker/station/live';
 import { ne } from 'drizzle-orm';
 
 export interface ApiEventsOptions extends Pick<
@@ -23,6 +24,7 @@ export interface ApiEventsOptions extends Pick<
   readonly docks: readonly DockDefinition[];
   readonly consumers: readonly EventConsumer[];
   readonly baseCapabilities?: readonly string[];
+  readonly live: Pick<LiveHub, 'publish'>;
   readonly logger: SafeLogger;
 }
 
@@ -59,10 +61,20 @@ function checkDocks(docks: readonly DockDefinition[], consumers: readonly EventC
 
 /** Connects the dispatcher to the mounted docks and their switches. */
 export function createApiEvents(options: ApiEventsOptions): EventDispatcher {
-  const { databases, docks, consumers, baseCapabilities, logger } = options;
+  const { databases, docks, consumers, baseCapabilities, live, logger } = options;
   checkDocks(docks, consumers);
   return createEventDispatcher({
-    dataDb: databases.data,
+    dataDb: {
+      ...databases.data,
+      // What a handler tells screens leaves when its transaction is saved, and not if it fails.
+      withTenant: (session, ...work) =>
+        withNotices(
+          () => databases.data.withTenant(session, ...work),
+          (notices) => {
+            for (const { tenantId, notice } of notices) live.publish(tenantId, notice);
+          },
+        ),
+    },
     consumers,
     logger,
     async listTenants() {

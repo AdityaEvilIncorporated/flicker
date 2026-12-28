@@ -1,0 +1,89 @@
+#!/bin/bash
+# Turns an empty Ubuntu 24.04 server into one that can run a release. Safe to run again.
+# Usage, on the server: sudo bash setup.sh. No secret is needed or made here.
+set -euo pipefail
+
+NODE_VERSION=24.24.0
+NODE_SHA256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
+CLOUDFLARED_VERSION=2026.12.2
+CLOUDFLARED_SHA256=a260a36f2ca67f64f71c8cdfda0e1c7a5c8bc32c6da0bb186f4a3e4481a11ac9
+
+[ "$(id -u)" = 0 ] || { echo 'Run this with sudo' >&2; exit 1; }
+# shellcheck source=/dev/null
+. /etc/os-release
+[ "$ID $VERSION_ID $(dpkg --print-architecture)" = 'ubuntu 24.04 amd64' ] || {
+  echo 'This needs Ubuntu 24.04 on amd64' >&2
+  exit 1
+}
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+fetch() { # address, sha256, file
+  curl -fsSL --retry 3 -o "$3" "$1"
+  echo "$2  $3" | sha256sum --check --quiet
+}
+
+echo '1 of 6: system packages'
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q postgresql-16 unattended-upgrades curl ca-certificates xz-utils
+
+echo '2 of 6: Node and the tunnel program'
+if [ ! -x "/opt/flicker/node-$NODE_VERSION/bin/node" ]; then
+  fetch "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz" \
+    "$NODE_SHA256" "$tmp/node.tar.xz"
+  rm -rf "/opt/flicker/node-$NODE_VERSION.part"
+  mkdir -p "/opt/flicker/node-$NODE_VERSION.part"
+  tar -xJf "$tmp/node.tar.xz" --strip-components=1 --no-same-owner \
+    -C "/opt/flicker/node-$NODE_VERSION.part"
+  mv "/opt/flicker/node-$NODE_VERSION.part" "/opt/flicker/node-$NODE_VERSION"
+fi
+ln -sfn "/opt/flicker/node-$NODE_VERSION" /opt/flicker/node
+if [ "$(dpkg-query -W -f '${Version}' cloudflared 2>/dev/null || true)" != "$CLOUDFLARED_VERSION" ]; then
+  fetch "https://github.com/cloudflare/cloudflared/releases/download/$CLOUDFLARED_VERSION/cloudflared-linux-amd64.deb" \
+    "$CLOUDFLARED_SHA256" "$tmp/cloudflared.deb"
+  dpkg -i "$tmp/cloudflared.deb" >/dev/null
+fi
+
+echo '3 of 6: users and folders'
+# flicker runs the server. flicker-migrate changes the tables, only while a release is installed.
+# flicker-backup reads everything and changes nothing.
+for user in flicker flicker-migrate flicker-backup; do
+  id "$user" >/dev/null 2>&1 ||
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$user"
+done
+install -d -m 755 /opt/flicker /opt/flicker/releases
+install -d -m 700 /etc/flicker
+
+echo '4 of 6: memory'
+# The smallest server has 1 GB. Without this, a busy minute can stop the database.
+if [ -z "${FLICKER_NO_SWAP:-}" ] && ! swapon --show=NAME --noheadings | grep -qx /swapfile; then
+  rm -f /swapfile
+  fallocate -l 1G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile >/dev/null
+  swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+fi
+
+echo '5 of 6: database'
+conf=/etc/postgresql/16/main
+install -m 644 "$here/postgres.conf" "$conf/conf.d/flicker.conf"
+install -m 640 -o postgres -g postgres "$here/pg_hba.conf" "$conf/pg_hba.conf"
+install -m 640 -o postgres -g postgres "$here/pg_ident.conf" "$conf/pg_ident.conf"
+
+echo '6 of 6: services'
+install -m 755 "$here/flicker.sh" /usr/local/sbin/flicker
+install -m 644 "$here"/systemd/flicker-*.service "$here"/systemd/flicker-*.timer /etc/systemd/system/
+install -d /etc/systemd/journald.conf.d
+printf '[Journal]\nSystemMaxUse=200M\nMaxRetentionSec=30day\n' >/etc/systemd/journald.conf.d/flicker.conf
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload
+  systemctl restart systemd-journald postgresql@16-main
+  systemctl enable -q flicker-api flicker-tunnel
+  systemctl enable -q --now flicker-backup.timer
+else
+  pg_ctlcluster 16 main restart
+fi
+echo 'Ready. Next: send the settings, then install a release.'
