@@ -70,7 +70,7 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-024](tasks/T-024.md) | Site pages the owner can edit | T-015, T-020 | Mid, with strongest review | Done |
 | [T-067](tasks/T-067.md) | Deploy check works again | T-021 | Mid, with strongest review | Done |
 | [T-032](tasks/T-032.md) | Dock screens in the apps | T-007, T-018 | Mid | Done |
-| [T-033](tasks/T-033.md) | Staff sign-in and settings screens | T-019, T-032 | Mid, with strongest review | In review (PR 39) |
+| [T-033](tasks/T-033.md) | Staff sign-in and settings screens | T-019, T-032 | Mid, with strongest review | Done |
 | [T-034](tasks/T-034.md) | Offline, backup and alert screens | T-011, T-012, T-013, T-014, T-032 | Mid | Open |
 
 ## Going live and features (D-009)
