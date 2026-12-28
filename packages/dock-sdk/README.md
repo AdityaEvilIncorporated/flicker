@@ -67,6 +67,9 @@ Only a `POST` that changes nothing can be marked. If another route also fits the
 `/disable`. A dock checks its own routes with `requirePermission('bills.void')` from
 `@flicker/station/staff`, and spends a manager's approval with `useApproval`.
 
+A request may hold 64 KB. A dock lists a route that needs more, and passes the same limit to
+`readJson`: `largerBodies: [{ path: '/import', maxBytes: 1024 * 1024 }]` in `defineDock`.
+
 Screens, and what they show from other docks: `SCREENS.md`.
 
 ## Calls between docks
@@ -90,15 +93,15 @@ if (!answer.ok) // your choice: go on without it, or throw to undo everything
 - In a transaction, pass its `tx`: both docks' changes are saved together or not at all. Otherwise
   leave it out. Forgetting it throws, and so does a second transaction inside the first (L-067)
 - A refusal or an error undoes what the other dock did and nothing of yours. `await` each call before
-  your next query. If a call is unfinished at the end, nothing is saved
+  your next query, and never put your own queries beside it in a `Promise.all`: nothing is saved then
 - The base checks the switches, the kind of caller and the right in `staff`. Check anything finer in
   `answer`, and refuse there rather than throw. A lookup cannot write
 - The base remembers each `changeId` for 400 days. The same kind of caller asking the same again gets the
   first answer, also when the dock is off since. Anything else with that id is `id_used`
 - Before you change a sitting or save something on it, and before you lock any row, take
   `await lockSittings(tx, session, [sittingId])`. Then read it: it may have ended while you waited
-- Public pages cannot ask other docks. Diner routes can, as `diner`
-- Until the other dock exists, test with `standInDock` (`@flicker/dock-sdk/testing`) around `fakeMenu`
+- Public pages cannot ask other docks. Diner routes can, as `diner`. Until the other dock exists, test
+  with `standInDock` (`@flicker/dock-sdk/testing`) around `fakeMenu`
 
 ## Pages for diners
 
@@ -115,11 +118,6 @@ registerDinerRoutes(app, deps) {}, // a phone with an open visit: deps.getVisit(
 - A transaction that saves something for a diner starts with `confirmVisit(tx, visit)`, or with
   `lockSittings` and then `confirmVisit`. Show a diner only what belongs to their visit or place
 
-## Large requests
-
-A request may hold 64 KB. A dock lists a route that needs more, and passes the same limit to
-`readJson`: `largerBodies: [{ path: '/import', maxBytes: 1024 * 1024 }]` in `defineDock`.
-
 ## Lists
 
 A list never stops early without saying so. `docks/hello` shows how:
@@ -135,21 +133,17 @@ The lint lets a dock migration do only this, and only to its own `dk_<id>_*` tab
 create or alter a table, create an index, trigger or function, `UPDATE`, grant or revoke, and
 `SELECT app.protect('...')`. `DO` blocks are refused. A function has its body between `$$`, without
 `EXECUTE`, `SECURITY DEFINER`, `GRANT`, `REVOKE`, `ALTER`, `DROP` or `CREATE`. For anything else, ask
-for a base migration.
-
-`COMMIT` and `BEGIN` are refused too: each file already runs in one transaction.
+for a base migration. `COMMIT` and `BEGIN` are refused too: each file already runs in one transaction.
 
 ## Testing a dock
 
-List every table in `manifest.ts` and give it a case in `tests/isolation.ts`: `pnpm check` then proves
-that two restaurants stay apart in it.
+List every table in `manifest.ts` and give it a case in `tests/isolation.ts`, to prove that two
+restaurants stay apart in it.
 Use `testDatabases({ extraDataMigrationDirs: [migrationsDir] })` from `@flicker/db/testing` for your
 own tests, and check your Drizzle tables with `schemaDrift`.
 `runDockMatrix` from `@flicker/dock-sdk/testing` proves that your dock works alone and beside a peer that
 is off, and that it behaves as in the table above in every state. Pass `probeSearch` if it has a search,
 and `hasOpenItems: false` if it never has anything open (it is then turned off without a question).
-
-## Checks
 
 - `pnpm docks:lint` — validates manifests and refuses any cross-dock import (code or CSS), dependency or table
 - `node tools/dock-matrix-test/run.mjs <dock-id>` — runs one dock's tests

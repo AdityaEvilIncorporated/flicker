@@ -55,6 +55,67 @@ const outletOwners = (tx: Tx) => tx.select({ tenantId: outlets.tenantId }).from(
 const refused = { cause: { code: '42501' } };
 
 describe('transactions', () => {
+  test('work beside an inner transaction saves nothing, however it is timed', async () => {
+    const s = { tenantId: randomUUID() };
+    const add = (tx: Tx, name: string) =>
+      tx.insert(outlets).values({ ...s, id: randomUUID(), name });
+    const pause = () => new Promise((r) => setTimeout(r, 20));
+    const beside = [
+      // A query beside one that is undone.
+      (tx: Tx) => [
+        tx.transaction(async (inner) => {
+          await pause();
+          await add(inner, 'inner');
+          throw new Error('undone');
+        }),
+        pause().then(() => add(tx, 'outer')),
+      ],
+      // Two inner ones.
+      (tx: Tx) => [
+        tx.transaction(async (inner) => {
+          await add(inner, 'one');
+          await pause();
+          throw new Error('undone');
+        }),
+        tx.transaction((inner) => add(inner, 'two')),
+      ],
+      // One that is left open inside another.
+      (tx: Tx) => [
+        tx.transaction(async (inner) => {
+          inner.transaction(() => pause()).catch(() => undefined);
+          await add(inner, 'outer');
+        }),
+      ],
+    ];
+    for (const work of beside) {
+      const saved = app.withTenant(s, async (tx) => void (await Promise.allSettled(work(tx))));
+      await expect(saved).rejects.toMatchObject({
+        cause: { message: expect.stringContaining('beside an inner transaction') },
+      });
+      expect(await app.withTenant(s, outletOwners)).toEqual([]);
+    }
+  });
+
+  test('inner transactions one after another, and inside each other, work', async () => {
+    const s = { tenantId: randomUUID() };
+    const add = (tx: Tx, name: string) =>
+      tx.insert(outlets).values({ ...s, id: randomUUID(), name });
+    await app.withTenant(s, async (tx) => {
+      await tx.transaction(async (inner) => {
+        await add(inner, 'kept');
+        const undone = inner.transaction(async (deeper) => {
+          await add(deeper, 'undone');
+          throw new Error('undone');
+        });
+        await expect(undone).rejects.toThrow('undone');
+        await add(inner, 'kept');
+      });
+      await add(tx, 'kept');
+    });
+    const rows = await app.withTenant(s, (tx) => tx.select({ name: outlets.name }).from(outlets));
+    expect(rows.map((r) => r.name)).toEqual(['kept', 'kept', 'kept']);
+  });
+
   test('a snapshot does not see what is saved meanwhile, and cannot change anything', async () => {
     const other = openDatabase(cluster.url('flicker_app', 'data'), { max: 1 });
     const add = (db: Database) =>
