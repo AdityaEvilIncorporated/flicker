@@ -3,13 +3,14 @@ import {
   MAX_BATCH_RECORDS,
   MAX_RECORD_BYTES,
   OFFLINE_DAYS,
+  type OfflineApproval,
   type OfflinePerson,
   type OfflineStart,
   type OfflineState,
   type SyncRecord,
   type SyncResult,
 } from '../wire';
-import { importStoreKey, pinCheck, seal, unseal } from './seal';
+import { importStoreKey, isSameSeal, pinCheck, seal, unseal } from './seal';
 import {
   ask,
   createStore,
@@ -27,13 +28,21 @@ const DAY = 24 * 60 * MINUTE;
 const WARN_DAYS = 4;
 const KEEP_SENT_MS = 3 * DAY;
 const REQUEST_TIMEOUT_MS = 20_000;
+/** Someone is standing at the screen. After this the device checks the PIN itself. */
+const PIN_TIMEOUT_MS = 8_000;
 const REFRESH_MS = MINUTE;
 const FIRST_RETRY_MS = 2_000;
 const LONGEST_RETRY_MS = 5 * MINUTE;
 const STORAGE_NEARLY_FULL = 0.9;
-/** The same as on the server (packages/station/staff/attempts.ts). */
-const MAX_PIN_TRIES = 5;
-const PIN_LOCK_MINUTES = [5, 15, 60];
+/** How long a record that the server could not read waits before it is sent again. */
+const UNREADABLE_RETRY_MS = 15 * MINUTE;
+const PIN_TRIES_BEFORE_LOCK = 5;
+const PIN_LOCK_MS = 5 * MINUTE;
+/**
+ * A lock ends when the device's clock is moved on, so it cannot be the only limit. After this many
+ * wrong tries in all, only the server can check this person's PIN here.
+ */
+const MAX_WRONG_PINS = 10;
 const FEATURES = '$features';
 
 export type OfflineErrorCode =
@@ -43,6 +52,8 @@ export type OfflineErrorCode =
   | 'PIN_REQUIRED'
   | 'PIN_INCORRECT'
   | 'PIN_LOCKED'
+  /** Too many wrong PINs for this person without the internet. Only a PIN with internet helps. */
+  | 'PIN_NEEDS_INTERNET'
   /** This person has not signed in on this device with internet in the last 14 days. */
   | 'NOT_KNOWN_HERE'
   | 'NOT_ALLOWED'
@@ -183,14 +194,32 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   let running: Promise<void> | undefined;
   let again = false;
   let closed = false;
+  /** What the server answered but could not be written down yet, by `seq`: the disk is full. */
+  const unwritten = new Map<number, Pick<OutboxRow, 'state' | 'sentAt' | 'outcome'>>();
+  let triedUnreadable = false;
   const listeners = new Set<() => void>();
 
   const publish = (change: Partial<OfflineStatus>) => {
     const next = { ...status, ...change };
     if (JSON.stringify(next) === JSON.stringify(status)) return;
     status = next;
-    for (const listener of listeners) listener();
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch (err) {
+        // A mistake in a screen must not look like a record that was not saved.
+        globalThis.reportError?.(err);
+      }
+    }
   };
+
+  const write = <T>(work: (stores: Stores) => Promise<T>): Promise<T> =>
+    store.run('readwrite', work).catch((err: unknown) => {
+      if (err instanceof DOMException && err.name === 'QuotaExceededError') {
+        throw new OfflineError('STORAGE_FULL');
+      }
+      throw err;
+    });
 
   // --- the device ---------------------------------------------------------------------------
 
@@ -207,7 +236,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
 
   /** Remembers how late it is, before anything is refused or allowed because of the time. */
   async function noteTime(): Promise<DeviceRow | undefined> {
-    return store.run('readwrite', async (stores) => {
+    return write(async (stores) => {
       const row = await readDevice(stores);
       if (row === undefined) return undefined;
       const next = { ...row, latestMs: timeOn(row) };
@@ -248,15 +277,22 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     for (const seq of sent) await ask(stores.outbox.delete(seq));
   }
 
-  async function forget(): Promise<void> {
-    person = undefined;
-    attention = 0;
-    await store.run('readwrite', async (stores) => {
+  /**
+   * The browser no longer belongs to this restaurant. Leaves everything alone, and says false, if
+   * another one has set it up since: an answer can arrive late.
+   */
+  async function forget(expected: DeviceRow): Promise<boolean> {
+    if (person?.deviceId === expected.deviceId) person = undefined;
+    const gone = await write(async (stores) => {
       const row = await readDevice(stores);
-      if (row === undefined) return;
+      if (row === undefined) return true;
+      if (row.tenantId !== expected.tenantId || row.deviceId !== expected.deviceId) return false;
       await forgetTenant(stores, row.tenantId);
       await ask(stores.device.delete('this'));
+      return true;
     });
+    if (gone) attention = 0;
+    return gone;
   }
 
   // --- requests -----------------------------------------------------------------------------
@@ -271,7 +307,12 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
         readonly retryAfterMs?: number;
       };
 
-  async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Answer<T>> {
+  async function call<T>(
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  ): Promise<Answer<T>> {
     let res: Response;
     let answer: unknown;
     try {
@@ -279,7 +320,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
         method,
         credentials: 'same-origin',
         cache: 'no-store',
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
         headers: {
           'x-background': '1',
           ...(method === 'POST' ? { 'x-record-id': crypto.randomUUID() } : {}),
@@ -309,11 +350,13 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   }
 
   /** The answers that mean this browser no longer belongs to the restaurant. */
-  async function noticeRemoval(answer: { code: string | undefined }): Promise<void> {
+  async function noticeRemoval(
+    answer: { code: string | undefined },
+    row: DeviceRow | undefined,
+  ): Promise<void> {
     if (answer.code === 'DEVICE_REQUIRED') needsSetup = true;
     if (answer.code !== 'DEVICE_REMOVED') return;
-    removed = true;
-    await forget();
+    if (row === undefined || (await forget(row))) removed = true;
   }
 
   // --- status -------------------------------------------------------------------------------
@@ -338,8 +381,18 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     }
   }
 
+  /** Never fails: what it follows, such as saving a record, has already happened. */
   async function updateStatus(tellOthers = false): Promise<void> {
     if (closed) return;
+    try {
+      await readStatus();
+      if (tellOthers) channel?.postMessage('changed');
+    } catch {
+      // Shown late. The next change or refresh, at most a minute away, looks again.
+    }
+  }
+
+  async function readStatus(): Promise<void> {
     const read = await store.run('readonly', async (stores) => {
       const row = await readDevice(stores);
       const all = stores.outbox.index('state');
@@ -364,7 +417,6 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
       features: featuresAt(features, row !== undefined ? timeOn(row) : clock()),
       storage: await readStorage(),
     });
-    if (tellOthers) channel?.postMessage('changed');
   }
 
   // --- copies of the server's data -----------------------------------------------------------
@@ -374,7 +426,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     const row = await device();
     const { tenantId } = row;
     const sealed = await sealFor(row, place(tenantId, 'copies', name), value);
-    await store.run('readwrite', async (stores) => {
+    await write(async (stores) => {
       await sameDevice(stores, row);
       await ask(stores.copies.put({ tenantId, name, sealed } satisfies CopyRow));
     });
@@ -407,39 +459,44 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   async function takeState(row: DeviceRow, state: OfflineState): Promise<void> {
     const { tenantId } = row;
     const serverMs = Date.parse(state.now);
-    const fresh: DeviceRow = {
-      ...row,
-      idleLockMinutes: state.idleLockMinutes,
-      clockOffsetMs: serverMs - clock(),
-      latestMs: serverMs,
-    };
+    const { idleLockMinutes } = state;
     const known = await store.run('readonly', (stores) =>
       ask<PersonRow[]>(stores.people.getAll(ofTenant(tenantId))),
     );
-    const puts: PersonRow[] = [];
-    const gone: string[] = [];
-    for (const { staffId, sealed } of known) {
+    const changes: { readonly before: PersonRow; readonly next?: PersonRow }[] = [];
+    for (const before of known) {
+      const { staffId, sealed } = before;
       const old = await unseal<SealedPerson>(row.keys, personPlace(tenantId, staffId), sealed);
       const now = state.people.find((p) => p.id === staffId);
       if (old === undefined || now?.pinMark !== old.pinMark || old.expiresAt <= serverMs) {
-        gone.push(staffId);
+        changes.push({ before });
         continue;
       }
       const next: SealedPerson = { ...old, ...now };
-      puts.push({
-        tenantId,
-        staffId,
-        sealed: await sealFor(fresh, personPlace(tenantId, staffId), next),
-      });
+      const resealed = await sealFor(row, personPlace(tenantId, staffId), next);
+      changes.push({ before, next: { tenantId, staffId, sealed: resealed } });
     }
     const features: Features = { docks: state.docks, savedAt: serverMs };
-    const sealed = await sealFor(fresh, place(tenantId, 'copies', FEATURES), features);
+    const sealed = await sealFor(row, place(tenantId, 'copies', FEATURES), features);
 
-    await store.run('readwrite', async (stores) => {
-      await sameDevice(stores, row);
+    const gone: string[] = [];
+    await write(async (stores) => {
+      // Another tab may have signed someone in since we looked, with a new key or a new entry for
+      // this person. Those are newer than the answer we have, so they stay.
+      const latest = await sameDevice(stores, row);
+      const clockOffsetMs = serverMs - clock();
+      const fresh: DeviceRow = { ...latest, idleLockMinutes, clockOffsetMs, latestMs: serverMs };
       await ask(stores.device.put(fresh, 'this'));
-      for (const next of puts) await ask(stores.people.put(next));
-      for (const staffId of gone) await ask(stores.people.delete([tenantId, staffId]));
+      for (const { before, next } of changes) {
+        const key = [tenantId, before.staffId];
+        const now = await ask<PersonRow | undefined>(stores.people.get(key));
+        if (now === undefined || !isSameSeal(now.sealed, before.sealed)) continue;
+        if (next !== undefined) await ask(stores.people.put(next));
+        else {
+          await ask(stores.people.delete(key));
+          gone.push(before.staffId);
+        }
+      }
       await ask(stores.copies.put({ tenantId, name: FEATURES, sealed } satisfies CopyRow));
       const sent = await ask<OutboxRow[]>(
         stores.outbox.index('state').getAll(IDBKeyRange.only([tenantId, 'sent'])),
@@ -455,7 +512,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
       if (now === undefined || gone.includes(now.id)) person = undefined;
       else {
         const { name, role, permissions } = now;
-        const idleMs = state.idleLockMinutes * MINUTE;
+        const idleMs = idleLockMinutes * MINUTE;
         person = { ...person, name, role, permissions, idleMs };
       }
     }
@@ -466,9 +523,10 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
    * PIN, for working without the internet.
    */
   async function signedIn(input: { staffId: string; pin: string }): Promise<SignedInPerson> {
+    const before = await store.run('readonly', readDevice);
     const answer = await call<OfflineStart>('POST', '/api/offline/start');
     if (!answer.ok) {
-      await noticeRemoval(answer);
+      await noticeRemoval(answer, before);
       await updateStatus(true);
       throw new OfflineError(answer.code === 'PIN_REQUIRED' ? 'PIN_REQUIRED' : 'NO_ANSWER');
     }
@@ -481,7 +539,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     const { keyId, key } = await importStoreKey(start.storeKey);
     const serverMs = Date.parse(start.now);
 
-    const row = await store.run('readwrite', async (stores) => {
+    const row = await write(async (stores) => {
       const before = await readDevice(stores);
       if (before !== undefined && before.tenantId !== tenantId) {
         await forgetTenant(stores, before.tenantId);
@@ -508,7 +566,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
       check: await pinCheck(tenantId, staffId, input.pin),
     };
     const sealed = await sealFor(row, personPlace(tenantId, staffId), known);
-    await store.run('readwrite', async (stores) => {
+    await write(async (stores) => {
       await sameDevice(stores, row);
       await ask(stores.people.put({ tenantId, staffId, sealed } satisfies PersonRow));
       await ask(stores.tries.delete([tenantId, staffId]));
@@ -532,6 +590,27 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     return signed;
   }
 
+  /**
+   * Asks the server about a PIN. Undefined when it did not answer, or could not: only then may the
+   * device check the PIN itself, because it cannot tell every wrong PIN.
+   */
+  async function askAboutPin<T>(path: string, body: unknown): Promise<T | undefined> {
+    const row = await store.run('readonly', readDevice);
+    const answer = await call<T>('POST', path, body, PIN_TIMEOUT_MS);
+    if (answer.ok) return answer.body;
+    const { http, code, retryAfterMs } = answer;
+    if (http === undefined || http >= 500) return undefined;
+    await noticeRemoval(answer, row);
+    await updateStatus(true);
+    if (http === 429) throw new OfflineError('PIN_LOCKED', Math.ceil((retryAfterMs ?? 0) / 1000));
+    if (code === 'PIN_INCORRECT') throw new OfflineError('PIN_INCORRECT');
+    if (code === 'FORBIDDEN') throw new OfflineError('NOT_ALLOWED');
+    if (code === 'DEVICE_REQUIRED' || code === 'DEVICE_REMOVED') {
+      throw new OfflineError('NOT_SET_UP');
+    }
+    throw new OfflineError('NO_ANSWER');
+  }
+
   /** Counts the try first and checks after, so that closing the page does not give a free one. */
   async function checkPin(
     row: DeviceRow,
@@ -543,55 +622,86 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     if (found === undefined || found.expiresAt <= timeOn(row)) {
       throw new OfflineError('NOT_KNOWN_HERE');
     }
-    const lockedUntil = await store.run('readwrite', async (stores) => {
-      const current = await sameDevice(stores, row);
-      const nowMs = timeOn(current);
-      const before = (await ask<TriesRow | undefined>(stores.tries.get([tenantId, staffId]))) ?? {
+    const readTries = async (stores: Stores): Promise<TriesRow> =>
+      (await ask<TriesRow | undefined>(stores.tries.get([tenantId, staffId]))) ?? {
         tenantId,
         staffId,
         failed: 0,
-        locks: 0,
         lockedUntil: 0,
+        wrong: 0,
       };
+    const secondsUntil = (ms: number, nowMs: number) => Math.ceil((ms - nowMs) / 1000);
+
+    const refusal = await write(async (stores) => {
+      const nowMs = timeOn(await sameDevice(stores, row));
+      const before = await readTries(stores);
+      if (before.wrong >= MAX_WRONG_PINS) throw new OfflineError('PIN_NEEDS_INTERNET');
       if (before.lockedUntil > nowMs) {
-        throw new OfflineError('PIN_LOCKED', Math.ceil((before.lockedUntil - nowMs) / 1000));
+        throw new OfflineError('PIN_LOCKED', secondsUntil(before.lockedUntil, nowMs));
       }
       const failed = (before.lockedUntil > 0 ? 0 : before.failed) + 1;
-      const locks = failed >= MAX_PIN_TRIES;
-      const minutes = PIN_LOCK_MINUTES[Math.min(before.locks, PIN_LOCK_MINUTES.length - 1)] ?? 60;
-      const next: TriesRow = {
-        ...before,
-        failed,
-        locks: before.locks + (locks ? 1 : 0),
-        lockedUntil: locks ? nowMs + minutes * MINUTE : 0,
-      };
-      await ask(stores.tries.put(next));
-      return locks ? Math.ceil((next.lockedUntil - nowMs) / 1000) : undefined;
-    });
-    if ((await pinCheck(tenantId, staffId, input.pin)) !== found.check) {
-      throw lockedUntil !== undefined
-        ? new OfflineError('PIN_LOCKED', lockedUntil)
+      const wrong = before.wrong + 1;
+      const lockedUntil = failed >= PIN_TRIES_BEFORE_LOCK ? nowMs + PIN_LOCK_MS : 0;
+      await ask(stores.tries.put({ ...before, failed, wrong, lockedUntil } satisfies TriesRow));
+      if (wrong >= MAX_WRONG_PINS) return new OfflineError('PIN_NEEDS_INTERNET');
+      return lockedUntil > 0
+        ? new OfflineError('PIN_LOCKED', secondsUntil(lockedUntil, nowMs))
         : new OfflineError('PIN_INCORRECT');
-    }
-    await store.run('readwrite', (stores) => ask(stores.tries.delete([tenantId, staffId])));
+    });
+    if ((await pinCheck(tenantId, staffId, input.pin)) !== found.check) throw refusal;
+    await write(async (stores) => {
+      const before = await readTries(stores);
+      // Takes back only this try. The earlier wrong ones count until the server checks the PIN.
+      const wrong = Math.max(0, before.wrong - 1);
+      await ask(stores.tries.put({ ...before, failed: 0, lockedUntil: 0, wrong }));
+    });
     return found;
   }
 
-  /** A PIN without the internet, for someone who used this device in the last 14 days. */
+  /**
+   * A PIN when the internet may be gone. The server checks it if it answers, and the person is then
+   * signed in there too. Otherwise this device does, for someone who used it in the last 14 days.
+   */
   async function signInOffline(input: { staffId: string; pin: string }): Promise<SignedInPerson> {
+    const { staffId, pin } = input;
+    if ((await askAboutPin('/api/staff-session', { staffId, pin })) !== undefined) {
+      try {
+        return await signedIn(input);
+      } catch (err) {
+        // The internet went away in between.
+        if (!(err instanceof OfflineError) || err.code !== 'NO_ANSWER') throw err;
+      }
+    }
     const row = await deviceNow();
     return enter(row, await checkPin(row, input));
   }
 
-  /** A manager's PIN on someone else's screen. Give the answer to `save` with the record. */
+  /**
+   * A manager's PIN on someone else's screen. Give the answer to `save` with the record. The
+   * server checks the PIN if it answers, this device otherwise.
+   */
   async function approve(input: {
     staffId: string;
     pin: string;
     action: string;
   }): Promise<Approval> {
+    const { staffId, pin, action } = input;
+    const { tenantId } = await device();
+    const answer = await askAboutPin<OfflineApproval>('/api/offline/approve', {
+      staffId,
+      pin,
+      action,
+    });
+    if (answer !== undefined) {
+      // The PIN was right, so earlier wrong tries no longer matter. Not worth failing for.
+      await write((stores) => ask(stores.tries.delete([tenantId, answer.staffId]))).catch(
+        () => undefined,
+      );
+      return { staffId: answer.staffId, action, pass: answer.pass };
+    }
     const found = await checkPin(await deviceNow(), input);
-    if (!found.permissions.includes(input.action)) throw new OfflineError('NOT_ALLOWED');
-    return { staffId: found.id, action: input.action, pass: found.pass };
+    if (!found.permissions.includes(action)) throw new OfflineError('NOT_ALLOWED');
+    return { staffId: found.id, action, pass: found.pass };
   }
 
   /** Who may sign in without the internet: the names for the PIN screen. */
@@ -671,30 +781,23 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     const where = place(tenantId, 'outbox', id);
     const sealed = await sealFor(row, where, record);
 
-    let earlier: OutboxRow | undefined;
-    try {
-      earlier = await store.run('readwrite', async (stores) => {
-        const latest = await sameDevice(stores, row);
-        const found = await ask<OutboxRow | undefined>(
-          stores.outbox.index('record').get([tenantId, id]),
-        );
-        if (found !== undefined) return found;
-        const added: Omit<OutboxRow, 'seq'> = { tenantId, id, state: 'waiting', sealed };
-        await ask(stores.outbox.add(added));
-        const latestMs = Math.max(latest.latestMs, nowMs);
-        await ask(stores.device.put({ ...latest, latestMs }, 'this'));
-        return undefined;
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'QuotaExceededError') {
-        throw new OfflineError('STORAGE_FULL');
-      }
-      throw err;
-    }
+    const earlier = await write(async (stores) => {
+      const latest = await sameDevice(stores, row);
+      const found = await ask<OutboxRow | undefined>(
+        stores.outbox.index('record').get([tenantId, id]),
+      );
+      if (found !== undefined) return found;
+      const added: Omit<OutboxRow, 'seq'> = { tenantId, id, state: 'waiting', sealed };
+      await ask(stores.outbox.add(added));
+      const latestMs = Math.max(latest.latestMs, nowMs);
+      await ask(stores.device.put({ ...latest, latestMs }, 'this'));
+      return undefined;
+    });
     if (earlier !== undefined) {
       const old = await unseal<SealedRecord>(row.keys, where, earlier.sealed);
       if (old?.kind !== kind || old.body !== record.body) throw new OfflineError('ID_IN_USE');
     }
+    // The record is on the disk. Nothing from here on may make this fail: it would be made twice.
     lastTouch = clock();
     await updateStatus(true);
     soon(0);
@@ -735,12 +838,18 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     const found = await store.run('readonly', async (stores) => {
       const row = await readDevice(stores);
       if (row === undefined) return undefined;
-      const rows = await ask<OutboxRow[]>(
-        stores.outbox.index('state').getAll(IDBKeyRange.only([row.tenantId, 'waiting']), limit),
+      const waiting = await ask<OutboxRow[]>(
+        stores.outbox
+          .index('state')
+          .getAll(IDBKeyRange.only([row.tenantId, 'waiting']), limit + unwritten.size),
       );
-      return { row, rows };
+      return { row, rows: waiting.filter(({ seq }) => !unwritten.has(seq)).slice(0, limit) };
     });
-    if (found === undefined || found.rows.length === 0) return 'done';
+    if (found === undefined) return 'done';
+    if (found.rows.length === 0) {
+      await writeAnswers();
+      return 'done';
+    }
     const { row, rows } = found;
     const { tenantId } = row;
 
@@ -778,7 +887,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
         results.push(...answer.body.results);
         if (answer.body.results.some((r) => r.status === 'retry')) next = {};
       } else {
-        await noticeRemoval(answer);
+        await noticeRemoval(answer, row);
         const { http, retryAfterMs } = answer;
         const badRequest = http === 400 || http === 413;
         // Find the one record that the server cannot read, instead of blocking all the others.
@@ -794,26 +903,62 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
 
     const byId = new Map(results.map((r) => [r.id, r]));
     const sentAt = timeOn(row);
-    await store.run('readwrite', async (stores) => {
-      for (const { seq } of rows) {
-        const latest = await ask<OutboxRow | undefined>(stores.outbox.get(seq));
-        const result = latest && byId.get(latest.id);
-        if (latest?.state !== 'waiting' || result === undefined || result.status === 'retry') {
-          continue;
+    for (const { seq, id } of rows) {
+      const result = byId.get(id);
+      if (result === undefined || result.status === 'retry') continue;
+      const { status: answered, reason } = result;
+      unwritten.set(seq, {
+        state: answered === 'refused' ? 'stuck' : 'sent',
+        sentAt,
+        outcome: { status: answered, ...(reason !== undefined ? { reason } : {}) },
+      });
+    }
+    await writeAnswers();
+    await updateStatus(true);
+    return next;
+  }
+
+  /**
+   * Marks records as answered. If that fails, usually because the disk is full, the answers stay in
+   * memory for the next time, and sending goes on with the records after them. If the page closes
+   * first they are sent again, which the server recognises.
+   */
+  async function writeAnswers(): Promise<void> {
+    if (unwritten.size === 0) return;
+    const answers = [...unwritten];
+    try {
+      await write(async (stores) => {
+        for (const [seq, answer] of answers) {
+          const latest = await ask<OutboxRow | undefined>(stores.outbox.get(seq));
+          if (latest?.state !== 'waiting') continue;
+          await ask(stores.outbox.put({ ...latest, ...answer } satisfies OutboxRow));
         }
-        const { status: answered, reason } = result;
+      });
+    } catch {
+      return;
+    }
+    for (const [seq] of answers) unwritten.delete(seq);
+  }
+
+  /**
+   * A record that the server could not read may be fine: the app can be newer than the server for a
+   * moment. Such records wait apart, and go out again once each time the app starts and later on.
+   */
+  async function retryUnreadable(expected: DeviceRow): Promise<void> {
+    await write(async (stores) => {
+      const row = await sameDevice(stores, expected);
+      const sentBefore = triedUnreadable ? timeOn(row) - UNREADABLE_RETRY_MS : Infinity;
+      const stuck = await ask<OutboxRow[]>(
+        stores.outbox.index('state').getAll(IDBKeyRange.only([row.tenantId, 'stuck'])),
+      );
+      for (const { seq, tenantId, id, sealed, outcome, sentAt = 0 } of stuck) {
+        if (outcome?.reason !== 'unreadable' || sentAt > sentBefore) continue;
         await ask(
-          stores.outbox.put({
-            ...latest,
-            state: answered === 'refused' ? 'stuck' : 'sent',
-            sentAt,
-            outcome: { status: answered, ...(reason !== undefined ? { reason } : {}) },
-          } satisfies OutboxRow),
+          stores.outbox.put({ seq, tenantId, id, state: 'waiting', sealed } satisfies OutboxRow),
         );
       }
     });
-    await updateStatus(true);
-    return next;
+    triedUnreadable = true;
   }
 
   async function sendAll(): Promise<void> {
@@ -874,16 +1019,23 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     }, delayMs);
   }
 
-  /** Learns what changed, then sends what waits. */
+  /** Learns what changed, then sends what waits. A full disk stops neither the asking nor that. */
   async function refresh(): Promise<void> {
-    const row = await noteTime();
+    const row = await noteTime().catch(() => store.run('readonly', readDevice));
     if (row !== undefined) {
       const answer = await call<OfflineState>('GET', '/api/offline/state');
-      if (!answer.ok) await noticeRemoval(answer);
-      else if (answer.body.tenantId !== row.tenantId) await forget();
-      else if (answer.body.deviceId === row.deviceId) await takeState(row, answer.body);
-      // A new device of the same restaurant: the next PIN sign-in sorts it out.
-      if (answer.ok) await sync();
+      if (!answer.ok) await noticeRemoval(answer, row);
+      else {
+        const { tenantId, deviceId } = answer.body;
+        if (tenantId !== row.tenantId) await forget(row);
+        else if (deviceId === row.deviceId) {
+          // What cannot be written now is asked for again in a minute.
+          await takeState(row, answer.body).catch(() => undefined);
+          await retryUnreadable(row).catch(() => undefined);
+        }
+        // A new device of the same restaurant: the next PIN sign-in sorts it out.
+        await sync();
+      }
     }
     await updateStatus(true);
   }

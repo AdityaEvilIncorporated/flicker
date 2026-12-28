@@ -13,9 +13,12 @@ import {
   type StaffPrincipal,
   type StaffServiceOptions,
 } from '../../staff/access';
-import { can, ROLE_PERMISSIONS } from '../../staff/roles';
+import { withPin } from '../../staff/attempts';
+import { pinSchema } from '../../staff/pin';
+import { APPROVABLE, can, ROLE_PERMISSIONS } from '../../staff/roles';
 import {
   MAX_BATCH_RECORDS,
+  type OfflineApproval,
   type OfflineStart,
   type OfflineState,
   type SyncRecord,
@@ -56,6 +59,11 @@ const syncBody = z.strictObject({
     )
     .min(1)
     .max(MAX_BATCH_RECORDS),
+});
+const approveBody = z.strictObject({
+  staffId: recordId,
+  pin: pinSchema,
+  action: z.enum(APPROVABLE),
 });
 const decideBody = z.strictObject({ decision: z.enum(DECISIONS) });
 
@@ -128,6 +136,29 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
         } satisfies OfflineStart);
       });
 
+      /**
+       * A manager's PIN for a record that is saved on the device first. The device alone may ask,
+       * as for a PIN sign-in: whoever made the record may have signed in without the internet. The
+       * log entry is written when the record arrives.
+       */
+      app.post('/api/offline/approve', async (c) => {
+        const device = await access.requireDevice(c);
+        const body = await readJson(c, approveBody);
+        const { tenantId } = device;
+        const approver = await withPin(access, c, device, body, async (_tx, person) => person);
+        if (!can(approver.role, body.action)) throw new AppError('FORBIDDEN');
+        const { pass } = passes.issue(
+          {
+            tenantId,
+            deviceId: device.id,
+            staffId: approver.id,
+            pinMark: passes.pinMark(approver.id, approver.pinHash),
+          },
+          now(),
+        );
+        return c.json({ staffId: approver.id, pass } satisfies OfflineApproval);
+      });
+
       // The device alone may ask: after the browser was closed nobody has entered a PIN yet.
       app.get('/api/offline/state', async (c) =>
         c.json(await stateFor(await access.requireDevice(c))),
@@ -152,7 +183,9 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
             continue;
           }
           try {
-            results.push(await receiver.receive(session, device.id, record, docks));
+            const result = await receiver.receive(session, device.id, record, docks);
+            results.push(result);
+            waiting = result.status === 'retry';
           } catch (err) {
             if (!isPassing(err) && results.length === 0) throw err;
             waiting = true;

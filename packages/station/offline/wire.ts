@@ -68,3 +68,9 @@ export interface OfflineStart extends OfflineState {
   /** Opens this restaurant's records on the device. The same for each of its devices. */
   readonly storeKey: string;
 }
+
+/** `POST /api/offline/approve`: the server checked a manager's PIN. */
+export interface OfflineApproval {
+  readonly staffId: string;
+  readonly pass: string;
+}

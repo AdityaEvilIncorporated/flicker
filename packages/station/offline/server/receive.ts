@@ -21,6 +21,10 @@ const LOGGED_AS = {
 
 const CLOCK_SLACK_MS = 10 * 60_000;
 const QUERY_TIMEOUT_MS = 5_000;
+/** How often a record that is too slow for the database is tried before a manager gets it. */
+const MAX_SLOW_TRIES = 3;
+/** More than this many slow records at once: forget the counts and start again. */
+const MAX_SLOW_RECORDS = 1_000;
 
 export interface ReceiveOptions {
   readonly dataDb: Database;
@@ -34,12 +38,32 @@ type Outcome = { readonly status: StoredStatus; readonly reason: string | null }
 const t = data.syncRecords;
 const held = (reason: string): Outcome => ({ status: 'held', reason });
 
+/** What the driver says when the connection is gone: it has no SQLSTATE then. */
+const LOST_CODES =
+  /^(ECONN(RESET|REFUSED|ABORTED)|EPIPE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|E(HOST|NET)UNREACH)$/;
+const LOST_MESSAGES =
+  /^(Connection terminated|Client (has encountered a connection error|was closed)|timeout expired|timeout exceeded when trying to connect|Query read timeout)/;
+
+function isLostConnection(err: unknown): boolean {
+  let current = err;
+  for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
+    const { code } = current as { code?: unknown };
+    if (typeof code === 'string' && LOST_CODES.test(code)) return true;
+    if (LOST_MESSAGES.test(current.message)) return true;
+    current = current.cause;
+  }
+  return false;
+}
+
 /** The database is busy or away, so the same record may well work later. */
 export function isPassing(err: unknown): boolean {
   const code = extractPgCode(err);
-  if (code === undefined) return false;
+  if (code === undefined) return isLostConnection(err);
   return /^(08|40|53|57P)/.test(code) || code === '55P03';
 }
+
+/** Stopped for taking too long: a busy moment, or a record that will always be too slow. */
+const isTooSlow = (err: unknown) => extractPgCode(err) === '57014';
 
 const fingerprint = (r: SyncRecord) =>
   createHash('sha256')
@@ -47,6 +71,18 @@ const fingerprint = (r: SyncRecord) =>
     .digest('hex');
 
 export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
+  /** Tries of records that were too slow. In memory: after a restart they get their tries again. */
+  const slowTries = new Map<string, number>();
+
+  function mayTryAgain(key: string): boolean {
+    const tries = (slowTries.get(key) ?? 0) + 1;
+    slowTries.delete(key);
+    if (tries >= MAX_SLOW_TRIES) return false;
+    if (slowTries.size >= MAX_SLOW_RECORDS) slowTries.clear();
+    slowTries.set(key, tries);
+    return true;
+  }
+
   /** An active person with an unchanged PIN, held until the transaction ends (L-073). */
   async function findPerson(tx: Tx, claims: PassClaims) {
     const [person] = await tx
@@ -95,11 +131,11 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
             ...(approvedBy !== undefined ? { approvedBy } : {}),
           });
         if (approval !== undefined) {
-          // With internet, POST /api/approvals writes this when the PIN is entered.
+          // Routes that need the internet use POST /api/approvals, which writes this itself.
           await log({
             action: 'staff.approval_given',
             recordId: record.id,
-            details: { for: approval, offline: true },
+            details: { for: approval, synced: true },
           });
         }
         const answer = await kind.save({ ...context, tx, log }, body);
@@ -110,7 +146,7 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
         : { status: 'review', reason: result };
     } catch (err) {
       if (err instanceof SyncHold) return held(err.reason);
-      if (isPassing(err)) throw err;
+      if (isPassing(err) || (isTooSlow(err) && !context.accepted)) throw err;
       return held(extractPgCode(err) === '23503' ? 'missing_record' : 'failed');
     }
   }
@@ -237,7 +273,10 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
   });
 
   return {
-    /** Takes in one record from a device. Whatever is wrong with it, the server keeps it. */
+    /**
+     * Takes in one record from a device. Whatever is wrong with it, the server keeps it. Only when
+     * the database is the problem does the device keep it, and send it again: `retry`.
+     */
     async receive(
       session: TenantSession,
       deviceId: string,
@@ -251,10 +290,15 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
       }
       const run = (decide: (tx: Tx) => Promise<Outcome>) =>
         store(session, deviceId, record, claims, decide);
+      const key = `${session.tenantId}/${record.id}`;
       try {
-        return { ...(await run((tx) => check(tx, session, record, claims, docks))), id: sent.id };
+        const result = await run((tx) => check(tx, session, record, claims, docks));
+        slowTries.delete(key);
+        return { ...result, id: sent.id };
       } catch (err) {
-        if (isPassing(err)) throw err;
+        if (isPassing(err) || (isTooSlow(err) && mayTryAgain(key))) {
+          return { id: sent.id, status: 'retry' };
+        }
         // Such as a check that only runs at the very end. Keep the record without its work.
         return { ...(await run(async () => held('failed'))), id: sent.id };
       }

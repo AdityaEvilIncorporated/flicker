@@ -33,7 +33,7 @@ One client for the app: `apps/web/src/offline/client.ts`.
 | Need | Use |
 |---|---|
 | Right after `POST /api/staff-session` said yes | `signedIn({ staffId, pin })` |
-| No internet: names, then PIN | `people()`, `signInOffline({ staffId, pin })` |
+| The server may be out of reach: names, then PIN | `people()`, `signInOffline({ staffId, pin })` |
 | Who is using the device, touch, lock | `person()`, `touch()`, `lock()` |
 | Save a record | `save(kind, body, { id?, approval? })` |
 | A manager's PIN on this screen | `approve({ staffId, pin, action })`, then pass it to `save` |
@@ -56,12 +56,16 @@ Only a device set up by the owner works offline. An owner's email sign-in on ano
 
 It is held, never dropped, if the person left, lost the right or has a new PIN; if the device was removed; if the dock is off; if the time is impossible; or if the dock's code failed. `GET /api/sync/records` lists what is open. `POST /api/sync/records/:id/decide` takes `accept`, `dismiss` or `seen` from whoever may cancel a bill.
 
-A busy database is different: the record and all later ones stay on the device and are sent again, in order.
+A busy database or a lost connection is different: the record and all later ones stay on the device and are sent again, in order. A record that takes the database too long is tried three times, then held.
+
+A request the server cannot read at all (400 or 413) is split, so that one bad record blocks nobody. That record is shown as not sent and goes out again at each app start and every 15 minutes, because the server may only be older than the app for a moment.
 
 ## PINs without the internet
 
-- Works for people who entered their PIN on this device with internet in the last 14 days. Five wrong tries lock for 5, 15, then 60 minutes.
-- The device keeps one of 256 values made from the PIN, on purpose. About 39 PINs share each value, so copying the browser's files does not give a manager's PIN away. The price: a wrong PIN has a 1 in 256 chance to pass, only offline.
+- `signInOffline` and `approve` ask the server first. The device checks the PIN itself only when the server does not answer.
+- Without an answer it works for people who entered their PIN on this device with internet in the last 14 days. Five wrong tries lock for 5 minutes. After ten wrong tries in all, `PIN_NEEDS_INTERNET`: only a right PIN with internet helps. Moving the clock does not change that.
+- The device keeps one of 256 values made from the PIN, on purpose. The price: a wrong PIN has a 1 in 256 chance to pass, only when the server does not answer. Ten tries find one about 4 times in 100.
+- About 39 PINs share each value. Someone who only copies the browser's files is left with about 39 PINs. Someone who also has the device can try those with internet, five for each lock, and finds the right one within about 5.5 hours. If a device is lost or was in the wrong hands, remove it and set new PINs for those who used it.
 - Each record carries a pass that the server signed when the PIN was right. The server checks it, and the person's rights as they are now.
 - The limit: someone with programming tools on an unlocked till can write records in the name of anyone who used that till in the last 14 days, and approve with a manager's pass. The server still checks rights, and every record names its device.
 - A new PIN, a new role or leaving takes effect on a device when it next has internet. Until then the old PIN works there, and what it makes is held on arrival.

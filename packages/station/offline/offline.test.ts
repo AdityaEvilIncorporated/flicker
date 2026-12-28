@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { openDatabase, type Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { sql } from 'drizzle-orm';
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { createStationApp } from '../src/app';
@@ -28,6 +28,9 @@ let dataDb: Database;
 let clock = START;
 let docks: Record<string, boolean>;
 let devicesMade: number;
+/** What the shop's own work runs into on the server. */
+let trouble: 'cut' | 'slow' | undefined;
+let tries: number;
 
 const superuser = (text: string, values: unknown[] = []) =>
   withClient(cluster.url('postgres', 'data'), async (c) => (await c.query(text, values)).rows);
@@ -69,6 +72,17 @@ const sale = defineSyncKind({
               ${approvedBy ?? null}, ${record.madeAt.toISOString()})`);
     if (body.discountPaise !== undefined) {
       await log({ action: 'discounts.give', recordId: record.id, amountPaise: body.discountPaise });
+    }
+    if (trouble === 'cut') {
+      trouble = undefined;
+      const { rows } = await tx.execute(sql`SELECT pg_backend_pid() AS pid`);
+      await superuser('SELECT pg_terminate_backend($1)', [rows[0]?.['pid']]);
+      await tx.execute(sql`SELECT pg_sleep(1)`);
+    }
+    if (body.item === 'slow') {
+      tries += 1;
+      await tx.execute(sql`SELECT set_config('statement_timeout', '20', true)`);
+      await tx.execute(sql`SELECT pg_sleep(${trouble === 'slow' ? 1 : 0})`);
     }
     if (body.item === 'broken') throw new Error('broken');
     if (body.item === 'bad query') await tx.execute(sql`SELECT 1 / 0`);
@@ -246,6 +260,15 @@ const activity = async (shop: Shop) =>
       shop.tenantId,
     ])) as Record<string, unknown>[]
   ).map((r) => [r['action'], r['staff_id'], r['device_id'], r['approved_by'], r['details']]);
+/** Another tab of the same browser. */
+const openTab = (browser: Browser, fetch: Fetch = browser.request) =>
+  createOfflineClient({ fetch, indexedDB: browser.factory, now: () => clock, automatic: false });
+/** A door that is shut until it is opened. */
+function makeGate() {
+  let open: () => void = () => undefined;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { opened, open };
+}
 const tea = (n = 0) => ({ item: `tea ${n}`, amountPaise: 1000 + n });
 const code = (work: Promise<unknown>) =>
   work.then(
@@ -283,6 +306,8 @@ beforeEach(async () => {
   clock = START;
   docks = { shop: true };
   devicesMade = 0;
+  trouble = undefined;
+  tries = 0;
   saved.length = 0;
   logs.length = 0;
   app = makeServer();
@@ -291,6 +316,7 @@ beforeEach(async () => {
   tillId = await till.becomeDeviceOf(shop);
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const browser of browsers.splice(0)) browser.reopen();
 });
 
@@ -395,6 +421,129 @@ describe('nothing is lost or doubled', () => {
     // What a failed record did is undone, and the record itself is kept.
     expect((await sales(shop)).map((r) => r['item'])).toEqual(['tea 1']);
     expect((await arrivals(shop)).filter((r) => r['reason'] === 'failed')).toHaveLength(2);
+  });
+
+  test('a saved record is never reported as not saved', async () => {
+    await till.signIn(shop.people.cashier);
+    till.net.up = false;
+    const stop = till.client.subscribe(() => {
+      throw new Error('a mistake in a screen');
+    });
+    expect(await code(till.client.save('shop.sale.add', tea(1)))).toBe('no error');
+    stop();
+
+    // The record is written, and then the browser's storage fails.
+    const add = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementationOnce(function (
+      this: IDBObjectStore,
+      value: unknown,
+    ) {
+      const request = this.add(value);
+      vi.spyOn(IDBObjectStore.prototype, 'count').mockImplementation(() => {
+        throw new DOMException('Internal error', 'UnknownError');
+      });
+      vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(() => {
+        throw new DOMException('Internal error', 'UnknownError');
+      });
+      return request;
+    } as never);
+    expect(await code(till.client.save('shop.sale.add', tea(2)))).toBe('no error');
+    expect(add).toHaveBeenCalled();
+    vi.restoreAllMocks();
+    expect(await till.client.records()).toHaveLength(2);
+  });
+
+  test('a full disk refuses new records and still sends all the old ones, once each', async () => {
+    await till.signIn(shop.people.cashier);
+    till.net.up = false;
+    for (let i = 0; i < 40; i++) await till.client.save('shop.sale.add', tea(i));
+    till.net.up = true;
+    const full = () => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    };
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(full);
+    vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(full);
+    expect(await code(till.client.save('shop.sale.add', tea(99)))).toBe('STORAGE_FULL');
+    till.net.paths.length = 0;
+    await till.client.refresh();
+    expect(await sales(shop)).toHaveLength(40);
+    expect(till.net.paths.filter((p) => p === '/api/sync')).toHaveLength(2);
+    // Not written down yet, so still counted, but not sent again and again.
+    expect(till.client.status()).toMatchObject({ online: true, waiting: 40 });
+    await till.client.refresh();
+    expect(till.net.paths.filter((p) => p === '/api/sync')).toHaveLength(2);
+
+    vi.restoreAllMocks();
+    await till.client.refresh();
+    expect(till.client.status()).toMatchObject({ waiting: 0, stuck: 0 });
+    expect(await sales(shop)).toHaveLength(40);
+  });
+
+  test('records that a server could not read for a moment arrive later', async () => {
+    await till.signIn(shop.people.cashier);
+    let older = true;
+    const tab = openTab(till, async (input, init) =>
+      older && input === '/api/sync'
+        ? new Response('{"error":{"code":"VALIDATION_FAILED"}}', { status: 400 })
+        : till.request(input, init),
+    );
+    for (let i = 0; i < 3; i++) await till.client.save('shop.sale.add', tea(i));
+    await tab.refresh();
+    expect(tab.status()).toMatchObject({ waiting: 0, stuck: 3 });
+    older = false;
+    await tab.refresh();
+    expect(tab.status()).toMatchObject({ stuck: 3 });
+    clock += 16 * MINUTE;
+    await tab.refresh();
+    expect(tab.status()).toMatchObject({ waiting: 0, stuck: 0 });
+    expect((await sales(shop)).map((r) => r['item'])).toEqual(['tea 0', 'tea 1', 'tea 2']);
+
+    // A new start of the app does not wait for that.
+    older = true;
+    await till.signIn(shop.people.cashier);
+    await till.client.save('shop.sale.add', tea(3));
+    await tab.sync();
+    expect(tab.status()).toMatchObject({ stuck: 1 });
+    tab.close();
+    till.reopen();
+    await till.client.refresh();
+    expect(await sales(shop)).toHaveLength(4);
+  });
+
+  test('a connection to the database that is cut holds nothing back for a manager', async () => {
+    await till.signIn(shop.people.cashier);
+    for (let i = 0; i < 3; i++) await till.client.save('shop.sale.add', tea(i));
+    trouble = 'cut';
+    await till.client.sync();
+    expect(await arrivals(shop)).toEqual([]);
+    expect(till.client.status()).toMatchObject({ online: true, waiting: 3, stuck: 0 });
+    await till.client.sync();
+    expect((await arrivals(shop)).map((r) => r['status'])).toEqual(Array(3).fill('saved'));
+    expect(await sales(shop)).toHaveLength(3);
+  });
+
+  test('a slow record is tried again, and one that is always slow blocks nobody', async () => {
+    await till.signIn(shop.people.cashier);
+    const slow = { item: 'slow', amountPaise: 1 };
+    const outcomes = async () =>
+      (await till.client.records()).map((r) => r.outcome?.status ?? r.state);
+    await till.client.save('shop.sale.add', slow);
+    trouble = 'slow';
+    await till.client.sync();
+    expect(await outcomes()).toEqual(['waiting']);
+    trouble = undefined;
+    await till.client.sync();
+    expect(await outcomes()).toEqual(['saved']);
+
+    tries = 0;
+    trouble = 'slow';
+    await till.client.save('shop.sale.add', slow);
+    await till.client.save('shop.sale.add', tea());
+    await till.client.sync();
+    await till.client.sync();
+    expect(await outcomes()).toEqual(['saved', 'waiting', 'waiting']);
+    await till.client.sync();
+    expect(await outcomes()).toEqual(['saved', 'held', 'saved']);
+    expect(tries).toBe(3);
   });
 
   test('says no when a record cannot be saved', async () => {
@@ -557,7 +706,7 @@ describe('approvals', () => {
     // Only the record that was applied is in the log.
     const who = [shop.people.cashier.id, tillId, staffId];
     expect(await activity(shop)).toEqual([
-      ['staff.approval_given', ...who, { for: 'discounts.give', offline: true }],
+      ['staff.approval_given', ...who, { for: 'discounts.give', synced: true }],
       ['discounts.give', ...who, {}],
     ]);
   });
@@ -568,10 +717,68 @@ describe('approvals', () => {
     const { id: staffId, pin } = shop.people.waiter;
     const input = { staffId, pin, action: 'discounts.give' };
     expect(await code(till.client.approve(input))).toBe('NOT_ALLOWED');
+    till.net.up = false;
+    expect(await code(till.client.approve(input))).toBe('NOT_ALLOWED');
     const forged = await till.client.approve({ ...input, action: 'orders.take' });
+    till.net.up = true;
     await till.client.save('shop.sale.add', discount, { approval: forged });
     await till.client.sync();
     expect((await arrivals(shop))[0]).toMatchObject({ reason: 'approval_missing' });
+  });
+});
+
+describe('with internet the server checks the PIN', () => {
+  /** Wrong, and the device alone would take it for the right one. */
+  async function lookalike(person: { id: string; pin: string }): Promise<string> {
+    const right = await pinCheck(shop.tenantId, person.id, person.pin);
+    for (let n = 1000; ; n++) {
+      const pin = String(n);
+      if (pin !== person.pin && (await pinCheck(shop.tenantId, person.id, pin)) === right) {
+        return pin;
+      }
+    }
+  }
+
+  test('for an approval, also by a manager who never used this device', async () => {
+    const { id: staffId, pin } = shop.people.manager;
+    await till.signIn(shop.people.cashier);
+    const ask = { staffId, action: 'discounts.give' };
+    const discount = { item: 'thali', amountPaise: 9000, discountPaise: 1000 };
+    const approval = await till.client.approve({ ...ask, pin });
+    await till.client.save('shop.sale.add', discount, { approval });
+    await till.client.sync();
+    expect(await sales(shop)).toMatchObject([{ approved_by: staffId }]);
+
+    await till.signIn(shop.people.manager);
+    const wrong = await lookalike(shop.people.manager);
+    expect(await code(till.client.approve({ ...ask, pin: wrong }))).toBe('PIN_INCORRECT');
+    // A server that cannot answer is the same as none.
+    till.net.up = false;
+    expect(await code(till.client.approve({ ...ask, pin: wrong }))).toBe('no error');
+  });
+
+  test('for a sign-in, which is then a sign-in on the server too', async () => {
+    const { id: staffId, pin } = shop.people.manager;
+    await till.signIn(shop.people.manager);
+    till.reopen();
+    const wrong = await lookalike(shop.people.manager);
+    expect(await code(till.client.signInOffline({ staffId, pin: wrong }))).toBe('PIN_INCORRECT');
+    expect(await till.client.person()).toBeUndefined();
+    expect(await till.client.signInOffline({ staffId, pin })).toMatchObject({ staffId });
+    expect((await till.request('/api/staff-session', {})).status).toBe(200);
+  });
+
+  test('and a manager removed here, or a wrong device, gets no approval', async () => {
+    const { id: staffId, pin } = shop.people.manager;
+    await till.signIn(shop.people.cashier);
+    const ask = { staffId, pin, action: 'discounts.give' };
+    const other = await makeShop();
+    const theirs = { ...ask, staffId: other.people.manager.id };
+    expect(await code(till.client.approve(theirs))).toBe('PIN_INCORRECT');
+    const noDevice = makeBrowser();
+    expect((await noDevice.post('/api/offline/approve', ask)).status).toBe(401);
+    await superuser(`UPDATE staff SET active = false WHERE id = $1`, [staffId]);
+    expect(await code(till.client.approve(ask))).toBe('PIN_INCORRECT');
   });
 });
 
@@ -677,7 +884,10 @@ describe('one restaurant after another in the same browser', () => {
     expect((await till.client.people()).map((p) => p.staffId)).toEqual([otherShop.people.owner.id]);
     expect(till.client.status()).toMatchObject({ waiting: 0, leftBehind: 1 });
     const { id: staffId, pin } = shop.people.cashier;
+    expect(await code(till.client.signInOffline({ staffId, pin }))).toBe('PIN_INCORRECT');
+    till.net.up = false;
     expect(await code(till.client.signInOffline({ staffId, pin }))).toBe('NOT_KNOWN_HERE');
+    till.net.up = true;
     const disk = await dump(till.factory);
     // The record is there, but sealed, and no key for it is.
     expect(disk).toContain(id);
@@ -695,6 +905,31 @@ describe('one restaurant after another in the same browser', () => {
     await till.signIn(shop.people.cashier);
     await till.client.sync();
     expect(await sales(shop)).toMatchObject([{ id, item: 'secret-item' }]);
+  });
+
+  test('a late answer for the first one leaves the second one alone', async () => {
+    await till.signIn(shop.people.cashier);
+    const gate = makeGate();
+    const asked = makeGate();
+    const tab = openTab(till, async (input, init) => {
+      const res = await till.request(input, init);
+      asked.open();
+      await gate.opened;
+      return res;
+    });
+    await superuser(`UPDATE devices SET revoked_at = now() WHERE id = $1`, [tillId]);
+    const late = tab.refresh();
+    await asked.opened;
+    const other = await makeShop();
+    await till.becomeDeviceOf(other);
+    await till.signIn(other.people.cashier);
+    gate.open();
+    await late;
+    expect(tab.status().device).toBe('ready');
+    tab.close();
+    expect(await code(till.client.save('shop.sale.add', tea()))).toBe('no error');
+    await till.client.sync();
+    expect(await sales(other)).toHaveLength(1);
   });
 
   test('nothing on the disk is readable text while in use either', async () => {
@@ -746,6 +981,7 @@ describe('PINs without the internet', () => {
 
   test('five wrong PINs lock, also when sent together and after a restart', async () => {
     await till.signIn(shop.people.cashier);
+    till.net.up = false;
     const { id: staffId, pin } = shop.people.cashier;
     const wrong = { staffId, pin: await wrongPin(shop.people.cashier) };
     const tries = await Promise.all(
@@ -761,6 +997,58 @@ describe('PINs without the internet', () => {
     clock -= DAY;
     expect(await code(till.client.signInOffline({ staffId, pin }))).toBe('PIN_LOCKED');
     clock += DAY + 5 * MINUTE;
+    expect(await till.client.signInOffline({ staffId, pin })).toMatchObject({ staffId });
+  });
+
+  test('ten wrong PINs in all, whatever the clock says, and then only the server helps', async () => {
+    await till.signIn(shop.people.cashier);
+    await till.signIn(shop.people.manager);
+    till.net.up = false;
+    const { id: staffId, pin } = shop.people.manager;
+    const wrong = { staffId, pin: await wrongPin(shop.people.manager) };
+    const action = 'discounts.give';
+    for (let n = 1; n <= 9; n++) {
+      expect(await code(till.client.approve({ ...wrong, action }))).toMatch(/INCORRECT|LOCKED/);
+      clock += DAY / 24;
+      // The right PIN in between ends the lock, but the wrong ones stay counted.
+      if (n % 4 === 0) await till.client.signInOffline({ staffId, pin });
+    }
+    expect(await code(till.client.approve({ ...wrong, action }))).toBe('PIN_NEEDS_INTERNET');
+    clock += 3 * DAY;
+    till.reopen();
+    expect(await code(till.client.signInOffline({ staffId, pin }))).toBe('PIN_NEEDS_INTERNET');
+    // Others are not affected.
+    const { id, pin: theirs } = shop.people.cashier;
+    await till.client.signInOffline({ staffId: id, pin: theirs });
+
+    till.net.up = true;
+    await till.client.signInOffline({ staffId, pin });
+    till.net.up = false;
+    expect(await till.client.signInOffline({ staffId, pin })).toMatchObject({ staffId });
+  });
+
+  test('a refresh in another tab does not remove someone who just signed in', async () => {
+    await till.signIn(shop.people.cashier);
+    clock += 14 * DAY + MINUTE;
+    const gate = makeGate();
+    const reading = makeGate();
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(async (...args) => {
+      reading.open();
+      await gate.opened;
+      return decrypt(...args);
+    });
+    const tab = openTab(till);
+    const late = tab.refresh();
+    await reading.opened;
+    await till.signIn(shop.people.cashier);
+    gate.open();
+    await late;
+    tab.close();
+    vi.restoreAllMocks();
+    expect(await till.client.people()).toHaveLength(1);
+    till.net.up = false;
+    const { id: staffId, pin } = shop.people.cashier;
     expect(await till.client.signInOffline({ staffId, pin })).toMatchObject({ staffId });
   });
 

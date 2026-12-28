@@ -40,6 +40,10 @@ export async function seal(
   return { keyId, iv, data };
 }
 
+/** Every sealing has its own random iv, so this also tells two sealings of one value apart. */
+export const isSameSeal = (a: Sealed, b: Sealed) =>
+  a.keyId === b.keyId && a.iv.length === b.iv.length && a.iv.every((byte, n) => byte === b.iv[n]);
+
 /** Undefined when this browser no longer holds the key. */
 export async function unseal<T>(
   keys: StoreKeys,
@@ -62,10 +66,12 @@ export async function unseal<T>(
 
 /**
  * What the device keeps to check a PIN: one of 256 values, on purpose. About 39 of the 10,000 PINs
- * share each value, so whoever copies this browser's files still does not know the PIN, and the
- * server locks after five tries. The price is that a wrong PIN passes once in 256 tries, only
- * without the internet. It must depend on nothing that differs between devices or sign-ins:
- * two different values for one PIN would together give it away.
+ * share each value, so whoever only copies this browser's files is left with about 39 PINs, not
+ * one. Someone who also has the device can try those on the server, which locks for longer after
+ * every five tries but never for good: that takes them a few hours, about 5.5 at most. The price is
+ * that a wrong PIN passes once in 256 tries, only when the server does not answer. The value must
+ * depend on nothing that differs between devices or sign-ins: two different values for one PIN
+ * would together give it away.
  */
 export async function pinCheck(tenantId: string, staffId: string, pin: string): Promise<number> {
   return (await sha256(`flicker/offline-pin/v1:${tenantId}:${staffId}:${pin}`))[0] ?? 0;

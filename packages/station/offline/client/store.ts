@@ -39,9 +39,11 @@ export interface CopyRow {
 export interface TriesRow {
   readonly tenantId: string;
   readonly staffId: string;
+  /** Wrong tries in a row. */
   readonly failed: number;
-  readonly locks: number;
   readonly lockedUntil: number;
+  /** All wrong tries since the server last checked this person's PIN here. Time does not lower it. */
+  readonly wrong: number;
 }
 
 type StoreName = 'device' | 'outbox' | 'people' | 'copies' | 'tries';
