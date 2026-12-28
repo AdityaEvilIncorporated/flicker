@@ -9,14 +9,14 @@ import type { StaffService } from '../staff/service';
 import { buildExport } from './build';
 
 export interface ExportOptions {
-  readonly dataDb: Database;
+  readonly databases: { readonly control: Database; readonly data: Database };
   readonly staff: Pick<StaffService, 'requireStaff'>;
 }
 
 const RETRY_SECONDS = 30;
 
 /** `POST /api/export`: a zip of everything this restaurant has recorded. Owners only. */
-export function mountExport(app: Hono<StationEnv>, { dataDb, staff }: ExportOptions): void {
+export function mountExport(app: Hono<StationEnv>, { databases, staff }: ExportOptions): void {
   // One at a time for the whole server, which is small and has bills to take meanwhile.
   let busy = false;
 
@@ -28,10 +28,10 @@ export function mountExport(app: Hono<StationEnv>, { dataDb, staff }: ExportOpti
     busy = true;
     try {
       // Saved first: data must never leave without a trace, even if the download then fails.
-      await dataDb.withTenant({ tenantId: principal.tenantId }, (tx) =>
+      await databases.data.withTenant({ tenantId: principal.tenantId }, (tx) =>
         recordActivity(tx, principal, { action: 'export.started' }),
       );
-      const { file, size } = await buildExport(dataDb, { tenantId: principal.tenantId });
+      const { file, size } = await buildExport(databases, { tenantId: principal.tenantId });
       const day = new Date(Date.now() + 5.5 * 60 * 60_000).toISOString().slice(0, 10);
       return c.body(Readable.toWeb(file.createReadStream({ start: 0 })) as ReadableStream, 200, {
         'Content-Type': 'application/zip',

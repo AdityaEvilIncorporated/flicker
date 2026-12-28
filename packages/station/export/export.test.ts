@@ -6,7 +6,7 @@ import { getTableConfig } from 'drizzle-orm/pg-core';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { createTestRestaurants } from '../activity/testing';
-import { buildExport, isSecretColumn, LEFT_OUT } from './build';
+import { buildExport, CONTROL_LEFT_OUT, isSecretColumn, LEFT_OUT } from './build';
 import { csvCell } from './csv';
 import { mountExport } from './index';
 
@@ -43,16 +43,38 @@ test('every kind of record is in the download, or left out for a stated reason',
   const { owner } = await world.restaurant();
   const files = Object.keys(await download(owner));
   // Asked as the superuser, so a table the app may not read is noticed as well.
-  const tables = await superuser<{ name: string }>(
-    `SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-        AND n.nspname !~ '^pg_' AND n.nspname || '.' || c.relname <> 'app.schema_migrations'`,
+  const tables = (database: 'control' | 'data') =>
+    withClient(cluster.url('postgres', database), async (c) => {
+      const { rows } = await c.query<{ name: string }>(
+        `SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+            AND n.nspname !~ '^pg_' AND n.nspname || '.' || c.relname <> 'app.schema_migrations'`,
+      );
+      return rows.map((r) => r.name);
+    });
+  const [control, records] = [await tables('control'), await tables('data')];
+  expect(records).toContain('dk_hello_notes');
+  const leftOut = [...Object.keys(LEFT_OUT), ...Object.keys(CONTROL_LEFT_OUT)];
+  expect([...files, ...leftOut.map((t) => `${t}.csv`)].sort()).toEqual(
+    ['READ ME.txt', ...[...control, ...records].map((n) => `${n}.csv`)].sort(),
   );
-  const names = tables.map((t) => t.name);
-  expect(names).toContain('dk_hello_notes');
-  expect([...files, ...Object.keys(LEFT_OUT).map((t) => `${t}.csv`)].sort()).toEqual(
-    ['READ ME.txt', ...names.map((n) => `${n}.csv`)].sort(),
+});
+
+test('row rules are not the only thing that keeps restaurants apart', async () => {
+  const [a, b] = [await world.restaurant(), await world.restaurant()];
+  await superuser(
+    `INSERT INTO dk_hello_notes (tenant_id, id, title)
+     VALUES ($1, gen_random_uuid(), 'Mine'), ($2, gen_random_uuid(), 'Theirs')`,
+    [a.tenantId, b.tenantId],
   );
+  await superuser('ALTER TABLE dk_hello_notes DISABLE ROW LEVEL SECURITY');
+  try {
+    const notes = (await download(a.owner))['dk_hello_notes.csv'];
+    expect(notes).toContain('Mine');
+    expect(notes).not.toContain('Theirs');
+  } finally {
+    await superuser('ALTER TABLE dk_hello_notes ENABLE ROW LEVEL SECURITY');
+  }
 });
 
 test('every column is there except keys', async () => {
@@ -91,7 +113,18 @@ test('holds this restaurant’s records as they are, and nothing of another’s'
      SELECT $1, gen_random_uuid(), 'Note ' || n FROM generate_series(1, 1200) n`,
     [a.tenantId],
   );
+  await withClient(cluster.url('postgres', 'control'), (c) =>
+    c.query(
+      `INSERT INTO tenant_docks (tenant_id, dock_id, approved)
+       VALUES ($1, 'my-dock', true), ($2, 'their-dock', true)`,
+      [a.tenantId, b.tenantId],
+    ),
+  );
   const files = await download(a.owner);
+  expect(lines(files['tenants.csv'])).toHaveLength(2);
+  expect(files['tenants.csv']).toContain('Cafe');
+  expect(files['tenant_docks.csv']).toContain('my-dock,t');
+  expect(files['tenant_docks.csv']).not.toContain('their-dock');
   expect(lines(files['dk_hello_notes.csv'])).toHaveLength(1201);
   expect(new Set(lines(files['dk_hello_notes.csv'])).size).toBe(1201);
   expect(files['outlets.csv']).toContain('"पुणे, ""Main"" road",2026-01-05 00:00:00+05:30');
@@ -147,7 +180,10 @@ test('shows one moment: what is saved halfway through does not appear', async ()
   });
   const build = async (snapshot: boolean) => {
     reads = 0;
-    const { file, size } = await buildExport(slow(snapshot), { tenantId });
+    const { file, size } = await buildExport(
+      { ...world.databases, data: slow(snapshot) },
+      { tenantId },
+    );
     try {
       const bytes = new Uint8Array(size);
       await file.read(bytes, 0, size, 0);

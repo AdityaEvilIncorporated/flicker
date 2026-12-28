@@ -73,6 +73,7 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
     const tenantId = owner.activeTenantId;
     const token = newToken();
     const isDevice = and(eq(d.tenantId, tenantId), eq(d.id, body.id));
+    const actor = { kind: 'owner', tenantId, role: 'owner', userId: owner.userId } as const;
 
     const device = await dataDb.withTenant({ tenantId }, async (tx) => {
       // One at a time, so that no two devices get the same bill series (L-072).
@@ -91,6 +92,8 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
           .update(d)
           .set({ tokenHash: hashToken(token) })
           .where(isDevice);
+        // The browser that had it is shut out, so this must not go unnoticed.
+        await recordActivity(tx, actor, { action: 'device.set_up_again', recordId: earlier.id });
         return earlier;
       }
       // The email sign-in ends below, so without an owner PIN nobody could manage this device.
@@ -109,7 +112,6 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
         })
         .returning();
       if (created === undefined) throw new AppError('INTERNAL_ERROR');
-      const actor = { kind: 'owner', tenantId, role: 'owner', userId: owner.userId } as const;
       await recordActivity(tx, actor, {
         action: 'device.added',
         recordId: created.id,

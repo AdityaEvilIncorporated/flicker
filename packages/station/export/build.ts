@@ -10,13 +10,34 @@ import { CSV_START, csvCell, csvLine } from './csv';
 const ROWS_AT_A_TIME = 500;
 
 /**
- * Tables the download leaves out, each with the reason. Every other table with restaurant data is
- * found in the database and included, so a new kind of record joins by itself (L-144).
+ * Tables the download leaves out, each with the reason. Every other table in the restaurant
+ * database is found there and included, so a new kind of record joins by itself (L-144).
  */
 export const LEFT_OUT: Readonly<Record<string, string>> = {
   event_deliveries: 'Which feature has read which internal message. It holds ids only.',
   events: 'Internal messages between features. They hold ids only.',
   pin_attempts: 'Counts wrong PINs for the lockout. It is not a business record.',
+};
+
+interface Source {
+  /** The column that says whose row it is. */
+  readonly owner: string;
+  readonly orderBy: readonly string[];
+}
+
+/** From the control database, which is mostly about sign-in, only these are the restaurant's. */
+export const CONTROL_TABLES: Readonly<Record<string, Source>> = {
+  tenants: { owner: 'id', orderBy: ['id'] },
+  tenant_docks: { owner: 'tenant_id', orderBy: ['dock_id'] },
+};
+export const CONTROL_LEFT_OUT: Readonly<Record<string, string>> = {
+  auth_accounts: 'Sign-in belongs to a person, who may have more than one restaurant.',
+  auth_sessions: 'The same.',
+  auth_two_factors: 'The same, and it holds keys.',
+  auth_users: 'The same. The app has no right to read it.',
+  auth_verifications: 'Sign-in codes.',
+  dock_controls: 'Emergency switches for all of Flicker. They say nothing about a restaurant.',
+  tenant_members: 'Which people may sign in by email. The app has no right to read it.',
 };
 
 /** Keys and codes are never written to a file, the owner's included. */
@@ -30,6 +51,7 @@ Each .csv file holds one kind of record. Open them in Excel, Google Sheets or an
 - Columns ending in _paise are amounts in paise. Divide by 100 for rupees.
 - Times are India time.
 - Records point to each other by id. For example, outlet_id in devices.csv is the id in outlets.csv.
+- tenants.csv holds your restaurant's name, and tenant_docks.csv which features are switched on.
 - PINs and sign-in keys are never included.
 - A ' in front of a text stops your spreadsheet program from running it as a formula.
 `;
@@ -39,7 +61,7 @@ interface Column {
   readonly isText: boolean;
 }
 
-/** This restaurant's tables and their columns, as they are in the database now. */
+/** The tables in this database and their columns, as they are now. */
 async function listTables(tx: Tx): Promise<Map<string, Column[]>> {
   const { rows } = await tx.execute<{ table: string; column: string; text: boolean }>(sql`
     SELECT c.relname AS "table", a.attname AS "column",
@@ -49,12 +71,9 @@ async function listTables(tx: Tx): Promise<Map<string, Column[]>> {
       JOIN pg_type t ON t.oid = a.atttypid
      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
        AND NOT c.relispartition
-       AND EXISTS (SELECT 1 FROM pg_attribute k
-                    WHERE k.attrelid = c.oid AND k.attname = 'tenant_id' AND NOT k.attisdropped)
      ORDER BY c.relname, a.attnum`);
   const tables = new Map<string, Column[]>();
   for (const row of rows) {
-    if (Object.hasOwn(LEFT_OUT, row.table)) continue;
     const columns = tables.get(row.table) ?? [];
     tables.set(row.table, columns);
     if (row.column !== 'tenant_id' && !isSecretColumn(row.column)) {
@@ -93,7 +112,10 @@ export interface BuiltExport {
  * Writes everything one restaurant has recorded into a zip of CSV files. It goes to a file first:
  * a slow download must not keep a database connection waiting.
  */
-export async function buildExport(dataDb: Database, session: TenantSession): Promise<BuiltExport> {
+export async function buildExport(
+  databases: { readonly control: Database; readonly data: Database },
+  session: TenantSession,
+): Promise<BuiltExport> {
   const path = join(tmpdir(), `export-${randomUUID()}`);
   const file = await open(path, 'wx+', 0o600);
   try {
@@ -106,38 +128,57 @@ export async function buildExport(dataDb: Database, session: TenantSession): Pro
     };
     add('READ ME.txt').push(strToU8(GUIDE), true);
 
-    await dataDb.withTenant(
-      session,
-      async (tx) => {
-        await tx.execute(sql`SET LOCAL timezone = 'Asia/Kolkata'`);
-        for (const [table, columns] of await listTables(tx)) {
-          const entry = add(`${table}.csv`);
-          entry.push(strToU8(CSV_START + csvLine(columns.map((c) => c.name))));
-          // As text, so that amounts and times are written exactly as the database holds them.
-          const list = sql.join(
-            columns.map((c) => sql`${sql.identifier(c.name)}::text AS ${sql.identifier(c.name)}`),
-            sql`, `,
-          );
-          await tx.execute(
-            sql`DECLARE export_rows NO SCROLL CURSOR FOR
-                SELECT ${list} FROM ${sql.identifier(table)} ORDER BY tenant_id, id`,
-          );
-          for (;;) {
-            const { rows } = await tx.execute<Record<string, string | null>>(
-              sql`FETCH ${sql.raw(String(ROWS_AT_A_TIME))} FROM export_rows`,
-            );
-            const lines = rows.map((row) =>
-              csvLine(columns.map((c) => csvCell(row[c.name] ?? null, c.isText))),
-            );
-            const last = rows.length < ROWS_AT_A_TIME;
-            entry.push(strToU8(lines.join('')), last);
-            await save();
-            if (last) break;
+    const writeTable = async (tx: Tx, table: string, columns: Column[], source: Source) => {
+      const entry = add(`${table}.csv`);
+      entry.push(strToU8(CSV_START + csvLine(columns.map((c) => c.name))));
+      // As text, so that amounts and times are written exactly as the database holds them.
+      const list = columns.map(
+        (c) => sql`${sql.identifier(c.name)}::text AS ${sql.identifier(c.name)}`,
+      );
+      const order = source.orderBy.map((c) => sql.identifier(c));
+      // The row rules already pick this restaurant's rows. This is the second lock.
+      await tx.execute(
+        sql`DECLARE export_rows NO SCROLL CURSOR FOR
+            SELECT ${sql.join(list, sql`, `)} FROM ${sql.identifier(table)} AS t
+             WHERE t.${sql.identifier(source.owner)} = (SELECT app.tenant_id())
+             ORDER BY ${sql.join(
+               order.map((c) => sql`t.${c}`),
+               sql`, `,
+             )}`,
+      );
+      for (;;) {
+        const { rows } = await tx.execute<Record<string, string | null>>(
+          sql`FETCH ${sql.raw(String(ROWS_AT_A_TIME))} FROM export_rows`,
+        );
+        const lines = rows.map((row) =>
+          csvLine(columns.map((c) => csvCell(row[c.name] ?? null, c.isText))),
+        );
+        const last = rows.length < ROWS_AT_A_TIME;
+        entry.push(strToU8(lines.join('')), last);
+        await save();
+        if (last) break;
+      }
+      await tx.execute(sql`CLOSE export_rows`);
+    };
+
+    /** Reads one database as it was at one moment. */
+    const writeAll = (db: Database, sourceOf: (table: string) => Source | undefined) =>
+      db.withTenant(
+        session,
+        async (tx) => {
+          await tx.execute(sql`SET LOCAL timezone = 'Asia/Kolkata'`);
+          for (const [table, columns] of await listTables(tx)) {
+            const source = sourceOf(table);
+            if (source !== undefined) await writeTable(tx, table, columns, source);
           }
-          await tx.execute(sql`CLOSE export_rows`);
-        }
-      },
-      { snapshot: true },
+        },
+        { snapshot: true },
+      );
+    await writeAll(databases.control, (table) =>
+      Object.hasOwn(CONTROL_TABLES, table) ? CONTROL_TABLES[table] : undefined,
+    );
+    await writeAll(databases.data, (table) =>
+      Object.hasOwn(LEFT_OUT, table) ? undefined : { owner: 'tenant_id', orderBy: ['id'] },
     );
     zip.end();
     await save();

@@ -111,6 +111,7 @@ export function createTestRestaurants(cluster: TestCluster) {
     app,
     staff,
     dataDb,
+    databases: { control, data: dataDb },
     pins: PINS,
     restaurant,
     close: () => Promise.allSettled([control.close(), dataDb.close()]),

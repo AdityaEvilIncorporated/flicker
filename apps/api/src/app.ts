@@ -100,7 +100,7 @@ export function createApp(options: AppOptions) {
     const { staff } = options;
     staff.mount(app);
     mountActivity(app, { dataDb: options.databases.data, staff });
-    mountExport(app, { dataDb: options.databases.data, staff });
+    mountExport(app, { databases: options.databases, staff });
   }
 
   return app;

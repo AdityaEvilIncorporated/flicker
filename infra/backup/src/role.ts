@@ -5,7 +5,7 @@ export const BACKUP_ROLE = 'flicker_backup';
 
 /**
  * Makes the one login that may read every restaurant's rows, because a backup must hold them all.
- * It can only read, and the API and its jobs cannot act as it. Safe to run again. Needs the
+ * It cannot change a table, and the API and its jobs cannot act as it. Safe to run again. Needs the
  * superuser. It starts without a password, like the other roles.
  */
 export async function createBackupRole(url: string): Promise<void> {

@@ -25,10 +25,11 @@ const GROUPS = {
   staff: like(log.action, 'staff.%'),
 };
 
+const day = z.iso.date().refine((d) => d >= '2000');
 const query = z.strictObject({
   /** Days in India, both included. */
-  from: z.iso.date().optional(),
-  to: z.iso.date().optional(),
+  from: day.optional(),
+  to: day.optional(),
   group: z.enum(Object.keys(GROUPS) as [keyof typeof GROUPS]).optional(),
   staffId: recordId.optional(),
   /** The last entry of the page before. */
@@ -36,7 +37,7 @@ const query = z.strictObject({
 });
 
 /** Midnight in India, which has no summer time. */
-const startOfDay = (day: string) => new Date(`${day}T00:00:00+05:30`);
+const startOfDay = (date: string) => new Date(`${date}T00:00:00+05:30`);
 const DAY_MS = 24 * 60 * 60_000;
 
 export interface ActivityOptions {

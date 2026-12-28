@@ -214,6 +214,21 @@ describe('what is logged', () => {
     expect((await read(owner)).entries).toHaveLength(before);
   });
 
+  test('setting up a device again, which shuts out the first browser, is logged', async () => {
+    const { byEmail, outletId, owner } = await world.restaurant();
+    const device = { id: randomUUID(), name: 'Till', outletId };
+    const [first, second] = [byEmail(), byEmail()];
+    await ok(first.send('POST', '/api/devices', device));
+    await ok(second.send('POST', '/api/devices', device));
+    expect((await first.send('GET', '/api/device')).status).toBe(401);
+    await ok(second.send('GET', '/api/device'));
+    const { entries } = await read(owner);
+    expect(entries.filter((e) => e.recordId === device.id).map((e) => e.action)).toEqual([
+      'device.set_up_again',
+      'device.added',
+    ]);
+  });
+
   test('sending the same new person twice is logged once', async () => {
     const { owner } = await world.restaurant();
     const body = { id: randomUUID(), name: 'Ravi', role: 'waiter', pin: '8264' };
@@ -237,9 +252,19 @@ describe('what is logged', () => {
         recordActivity(tx, { kind: 'platform', tenantId }, { action: 'dock.approved', details }),
       );
     await add({ dock: 'menu' });
-    const error = await add({ note: 'Asha +91 98765' }).catch((e: Error) => e);
-    expect(String(error)).toContain('note');
-    expect(String(error)).not.toContain('Asha');
+    await add({ id: randomUUID(), series: 'AB', for: 'bills.void' });
+    for (const typed of [
+      'Asha +91 98765',
+      'Ramesh',
+      '9876543210',
+      '2580',
+      '+919876543210',
+      'A.Sharma',
+    ]) {
+      const error = await add({ note: typed }).catch((e: Error) => e);
+      expect(String(error)).toContain('note');
+      expect(String(error)).not.toContain(typed);
+    }
   });
 });
 
@@ -334,7 +359,13 @@ describe('reading the log', () => {
     expect(await actions('?group=devices')).toEqual(['device.changed']);
     expect(await actions('?group=staff')).toHaveLength(3);
     expect(await actions('?group=approved')).toEqual([]);
-    for (const bad of ['?from=yesterday', '?group=all', '?after=1', '?tenantId=x']) {
+    for (const bad of [
+      '?from=yesterday',
+      '?from=0000-01-01',
+      '?group=all',
+      '?after=1',
+      '?tenantId=x',
+    ]) {
       expect((await owner.send('GET', `/api/activity${bad}`)).status).toBe(400);
     }
   });

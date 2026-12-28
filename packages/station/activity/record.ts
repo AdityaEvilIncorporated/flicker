@@ -14,18 +14,28 @@ export interface Activity {
   /** From `useApproval`: the manager whose PIN allowed this. */
   readonly approvedBy?: string;
   readonly amountPaise?: number;
-  /** What changed, as ids, codes and numbers. Anything a person typed is refused (L-039). */
+  /**
+   * What changed, as ids, fixed codes and numbers. Never pass on anything a person typed (L-039):
+   * an entry can never be removed. The check here catches the common slips, not every one.
+   */
   readonly details?: data.ActivityDetails;
 }
 
-const CODE_RE = /^[A-Za-z0-9_.:-]{1,60}$/;
+const KEY_RE = /^[a-z][A-Za-z]{0,39}$/;
+/** A code such as `bills.void`, a record's id, or a bill series. Names and phone numbers are none. */
+const VALUE_RES = [
+  /^[a-z][a-z0-9_.:-]{0,59}$/,
+  /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i,
+  /^[A-Z]{1,3}$/,
+];
 
 function assertCodesOnly(details: data.ActivityDetails): void {
   for (const [key, value] of Object.entries(details)) {
-    for (const part of [key, ...(Array.isArray(value) ? value : [value])]) {
+    if (!KEY_RE.test(key)) throw new Error('Activity details have a field with a bad name');
+    for (const part of Array.isArray(value) ? value : [value]) {
       // The message names the field, never the value.
-      if (typeof part === 'string' && !CODE_RE.test(part)) {
-        throw new Error(`Activity details may hold only ids and codes: ${key.slice(0, 40)}`);
+      if (typeof part === 'string' && !VALUE_RES.some((re) => re.test(part))) {
+        throw new Error(`Activity details may hold only ids and codes: ${key}`);
       }
     }
   }

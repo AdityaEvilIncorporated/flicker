@@ -11,7 +11,7 @@ Needs `pg_dump` and `pg_restore` of the server's version of Postgres or newer (M
 1. Make the key, which goes straight into the vault. The public half is shown; it is not a secret.
    `pnpm --silent --filter @flicker/backup backup key | scripts/secret.sh put flicker/backup-private-key`
 2. The owner writes the private half on paper and keeps it away from the computer. Without it no backup can ever be read.
-3. After `db:setup`, make the login that backups use: `pnpm --filter @flicker/backup backup role`, with `FLICKER_SUPERUSER_URL`. `flicker_backup` can read every restaurant and change nothing. The API cannot act as it. On the server, installing a release does this.
+3. After `db:setup`, make the login that backups use: `pnpm --filter @flicker/backup backup role`, with `FLICKER_SUPERUSER_URL`. `flicker_backup` can read every restaurant and cannot change a table. The API cannot act as it. Guard it like the superuser: it also reads the roles' stored passwords, and it could fill the disk with large objects. On the server, installing a release does this.
 4. Give the service these settings:
 
 | Setting | What |
@@ -32,6 +32,6 @@ The test and the real thing are the same command. Run the test once a month and 
 
 It ends with "The copy is good" only if every row, right, row rule, key and setting is as it was, and a change goes through in every table that the app may change. Anything else is listed as a problem.
 
-After a real restore, set the roles' passwords from the vault, because a backup does not hold them. Everybody who signs in by email signs in again: sign-ins and codes are left out, so that one which has ended does not come back. The list is `LEFT_OUT` in `src/backup.ts`.
+After a real restore, go through devices and staff before opening: a device removed or a PIN changed after the backup works again as it did then. Set the roles' passwords from the vault, because a backup does not hold them. Everybody who signs in by email signs in again: sign-ins and codes are left out, so that one which has ended does not come back. The list is `LEFT_OUT` in `src/backup.ts`.
 
 If this program is ever lost, the files still open with the standard tools: `age --decrypt -i KEYFILE flicker_data.dump.age | pg_restore --list`.
