@@ -107,12 +107,15 @@ export function planChanges(options: {
       if (release === 'beta' && !isSuperadmin) throw new AppError('FORBIDDEN');
     }
     if (!isSuperadmin) {
-      const priceIsSet =
+      // The list price is the set one only for a feature being added. After that it is the agreed
+      // one, and how the feature is given is part of what was agreed.
+      const agreed =
         before !== undefined && before.kind !== 'free' && before.pricePaise === pricePaise;
-      const allowed =
-        pricePaise === listed?.pricePaise ||
-        priceIsSet ||
-        (member.mayChangePrices && listed !== undefined && pricePaise >= listed.floorPaise);
+      const allowed = member.mayChangePrices
+        ? agreed || (listed !== undefined && pricePaise >= listed.floorPaise)
+        : before === undefined
+          ? line.kind !== 'free' && pricePaise === listed?.pricePaise
+          : agreed && before.kind === line.kind;
       if (!allowed) throw new AppError('PRICE_NOT_ALLOWED');
     }
     let trialEndsAt: Date | null = null;

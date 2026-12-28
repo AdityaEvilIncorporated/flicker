@@ -115,7 +115,8 @@ export function createAdminAccess({ adminDb, auth, now }: AdminAccessOptions) {
 
   /**
    * Changes something and adds the entry in the history, both or neither. The entry has the
-   * request's own id, so a request sent twice changes nothing the second time.
+   * request's own id, so a request sent twice changes nothing the second time. The
+   * same id for something else is refused, and not answered as if it were done.
    */
   async function change(
     c: Context<StationEnv>,
@@ -134,16 +135,20 @@ export function createAdminAccess({ adminDb, auth, now }: AdminAccessOptions) {
       }
       const member = await load(tx, userId, need, true);
       const [earlier] = await tx
-        .select({ id: log.id })
+        .select({ path: log.path })
         .from(log)
         .where(and(eq(log.id, changeId), eq(log.userId, userId)));
-      if (earlier !== undefined) return undefined;
+      if (earlier !== undefined) {
+        if (earlier.path !== c.req.path) throw new AppError('CONFLICT');
+        return undefined;
+      }
       const made = await work(tx, member, changeId);
       await tx.insert(log).values({
         id: changeId,
         userId,
         restaurantId: made.restaurantId ?? null,
         action: made.action,
+        path: c.req.path,
         details: made.details ?? {},
         note: made.note ?? null,
       });

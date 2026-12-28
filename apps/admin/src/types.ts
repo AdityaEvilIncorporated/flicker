@@ -104,6 +104,8 @@ export type MemberRow = Me & {
   twoStep: boolean;
   active: boolean;
   tenantIds: string[];
+  /** When their rights were last changed. Sent back with the next change. */
+  seen: string;
 };
 
 export type HealthPage = {
