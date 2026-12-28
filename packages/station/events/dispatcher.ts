@@ -26,6 +26,8 @@ export interface EventDispatcherOptions {
   readonly sweepMs?: number;
   readonly retryDelayMs?: (failures: number) => number;
   readonly handlerTimeoutMs?: number;
+  /** The limit for one query in a handler. Keep it below `handlerTimeoutMs`. */
+  readonly queryTimeoutMs?: number;
 }
 
 export interface EventDispatcher {
@@ -42,7 +44,7 @@ const DEFAULT_SWEEP_MS = 15_000;
  * these two stay below the 10 seconds that a stopping server waits.
  */
 const DEFAULT_HANDLER_TIMEOUT_MS = 5_000;
-const HANDLER_QUERY_TIMEOUT_MS = 4_000;
+const DEFAULT_QUERY_TIMEOUT_MS = 4_000;
 /** The longest rest for a dock whose handlers hang. Each try holds up everyone else. */
 const LONGEST_REST_MS = 5 * 60_000;
 const FIRST_RETRY_MS = 5_000;
@@ -60,6 +62,9 @@ interface Step {
   readonly result: 'delivered' | 'failed' | 'nothing';
   readonly dockId?: string;
 }
+
+/** Postgres stopped a query that ran into its time limit, for example while waiting for a lock. */
+const QUERY_CANCELED = '57014';
 
 class HandlerTimeout extends Error {}
 
@@ -95,6 +100,7 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
   const sweepMs = options.sweepMs ?? DEFAULT_SWEEP_MS;
   const retryDelayMs = options.retryDelayMs ?? defaultRetryDelayMs;
   const handlerTimeoutMs = options.handlerTimeoutMs ?? DEFAULT_HANDLER_TIMEOUT_MS;
+  const queryTimeoutMs = options.queryTimeoutMs ?? DEFAULT_QUERY_TIMEOUT_MS;
   const consumers = new Map(options.consumers.map((c) => [c.dockId, c]));
   if (consumers.size !== options.consumers.length) {
     throw new Error('A dock may have one event consumer only');
@@ -276,7 +282,7 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
         current = await findNext(tx, ready);
         if (current === undefined) return { result: 'nothing' };
         await tx.execute(
-          sql`SELECT set_config('statement_timeout', ${String(HANDLER_QUERY_TIMEOUT_MS)}, true)`,
+          sql`SELECT set_config('statement_timeout', ${String(queryTimeoutMs)}, true)`,
         );
         const status = await handle(tx, session, current.dockId, current.event);
         await tx
@@ -304,7 +310,7 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
           .set({ failures, nextAt: sql`now() + ${delay}::interval` })
           .where(and(eq(deliveries.id, id), eq(deliveries.status, 'pending'))),
       );
-      rest(session.tenantId, dockId, err instanceof HandlerTimeout);
+      rest(session.tenantId, dockId, err instanceof HandlerTimeout || pgCode === QUERY_CANCELED);
       return { result: 'failed', dockId };
     }
   }
