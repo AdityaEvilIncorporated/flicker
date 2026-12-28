@@ -7,6 +7,9 @@
     "./auth": "./auth/index.ts",
     "./events": "./events/index.ts",
     "./devices": "./devices/index.ts",
+    "./live": "./live/index.ts",
+    "./live/client": "./live/client.ts",
+    "./settings": "./settings/index.ts",
     "./staff": "./staff/index.ts"
   },
   "scripts": {
