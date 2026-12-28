@@ -2,7 +2,7 @@
 
 Every six hours both databases are saved into one new folder, encrypted before anything reaches the disk. The server holds only the public half of the key, so it can make backups and cannot read them. All are kept for a week, then the last of each India day for five weeks.
 
-Not done yet: copying the folders to the cloud bucket, which waits for the owner's Google account. Until then a backup is lost together with its machine.
+Not done yet: the two systemd files have not run on a real server, and copying the folders to the cloud bucket, which waits for the owner's Google account. Until the copying works, a backup is lost together with its machine.
 
 ## Set up, once
 
