@@ -10,6 +10,7 @@
     "a11y": "playwright test --trace off"
   },
   "dependencies": {
+    "@flicker/dock-sdk": "workspace:*",
     "@flicker/ui": "workspace:*",
     "lucide-react": "1.96.0",
     "react": "19.3.1",

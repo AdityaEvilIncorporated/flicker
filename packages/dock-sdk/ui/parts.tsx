@@ -1,0 +1,73 @@
+import {
+  Component,
+  createContext,
+  lazy,
+  Suspense,
+  useContext,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
+import { slotParts } from './registry';
+import type { DockSwitch, DockUi, PartProps, Role } from './types';
+
+const loaded = new WeakMap<() => unknown, ComponentType<never>>();
+
+/** The component behind `load`, fetched on first use. The same one every time. */
+export function lazyOnce<Props>(
+  load: () => Promise<{ default: ComponentType<Props> }>,
+): ComponentType<Props> {
+  let component = loaded.get(load);
+  if (!component) {
+    component = lazy(load) as unknown as ComponentType<never>;
+    loaded.set(load, component);
+  }
+  return component as unknown as ComponentType<Props>;
+}
+
+/** Keeps one dock's failure from blanking the whole app. */
+export class Contain extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+export interface Docks {
+  readonly uis: readonly DockUi[];
+  readonly switches: readonly DockSwitch[];
+  readonly role: Role;
+}
+
+const DocksContext = createContext<Docks | undefined>(undefined);
+export const DocksProvider = DocksContext.Provider;
+
+/**
+ * A place where other docks may show something small, without either side importing the other.
+ * Shows nothing when no working dock has a part for it.
+ */
+export function DockSlot({
+  name,
+  context = {},
+}: {
+  name: string;
+  context?: Readonly<Record<string, string>>;
+}) {
+  const docks = useContext(DocksContext);
+  if (!docks) return null;
+  return slotParts(docks.uis, docks.switches, docks.role, name).map(({ dockId, part }, i) => {
+    const Part = lazyOnce<PartProps>(part.load);
+    return (
+      <Contain key={`${dockId}-${i}`} fallback={null}>
+        <Suspense fallback={null}>
+          <Part context={context} />
+        </Suspense>
+      </Contain>
+    );
+  });
+}
