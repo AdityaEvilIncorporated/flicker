@@ -25,6 +25,7 @@ const CONTROL_EXCEPTIONS = {
     'public.admin_members',
     'public.admin_log',
     'public.price_list',
+    'public.site_versions',
     'public.auth_users',
     'public.auth_sessions',
     'public.auth_accounts',

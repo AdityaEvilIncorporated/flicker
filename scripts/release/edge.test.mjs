@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { headersFor, SITES, siteConfig, TARGETS, workerConfig } from './edge.mjs';
+import { headersFor, pageHeaders, SITES, siteConfig, TARGETS, workerConfig } from './edge.mjs';
 
 const script = fileURLToPath(new URL('./edge.mjs', import.meta.url));
 
@@ -25,6 +25,22 @@ describe('release settings', () => {
     }
   });
 
+  it('gives only the public site a store, a separate one for previews', () => {
+    const stores = { preview: 'a', production: 'b' };
+    const { env } = siteConfig(SITES.site, stores);
+    expect(env.preview.kv_namespaces).toEqual([{ binding: 'LEGAL', id: 'a' }]);
+    expect(env.production.kv_namespaces).toEqual([{ binding: 'LEGAL', id: 'b' }]);
+    expect(siteConfig(SITES.admin, stores).env.production).not.toHaveProperty('kv_namespaces');
+  });
+
+  it('sends the pages a Function makes with the same security headers', () => {
+    const all = readFileSync(new URL('../../infra/edge/_headers', import.meta.url), 'utf8');
+    const headers = pageHeaders(headersFor(all, ['<p>one</p>']));
+    expect(headers['Content-Security-Policy']).toContain("default-src 'none'");
+    expect(headers['X-Frame-Options']).toBe('DENY');
+    expect(Object.keys(headers)).toHaveLength(7);
+  });
+
   it('allows no scripts at all on a site that has none', () => {
     const all = readFileSync(new URL('../../infra/edge/_headers', import.meta.url), 'utf8');
     const strict = headersFor(all, ['<p>one</p>', '<p>two</p>']);
@@ -45,6 +61,7 @@ describe('release settings', () => {
     const env = {
       ...process.env,
       FLICKER_LINK_PRODUCTION: '0'.repeat(32),
+      FLICKER_STORE_PRODUCTION: '0'.repeat(32),
       CLOUDFLARE_ACCOUNT_ID: '0'.repeat(32),
       SITE_NAME: 'x',
       SITE_URL: 'x',

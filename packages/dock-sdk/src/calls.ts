@@ -178,24 +178,31 @@ class Unfinished {
     return call;
   }
 
+  /** No more calls. Resolves when those that are still running have ended. */
+  async settled(): Promise<void> {
+    this.open = false;
+    await Promise.allSettled(this.#calls);
+  }
+
   /** Refuses to go on, and so to save, when a call was not waited for. */
-  async end(): Promise<void> {
+  end(): void {
     this.open = false;
     if (this.#calls.size === 0) return;
-    await Promise.allSettled(this.#calls);
     throw new Error('Nothing was saved, because a call to another dock was not awaited');
   }
 }
 
-async function finishing<T>(work: (mine: Unfinished) => Promise<T>): Promise<T> {
+async function finishing<T>(work: (mine: Unfinished) => Promise<T>, whole = false): Promise<T> {
   const mine = new Unfinished();
   try {
     const result = await work(mine);
-    await mine.end();
+    mine.end();
     return result;
   } catch (err) {
-    // What failed can only be undone once nothing in it is still running.
-    await mine.end().catch(() => undefined);
+    // One part can only be undone once nothing in it is still running. A whole transaction can be at
+    // once, and must be: a call that never ends would hold up the time limit on event handlers.
+    if (whole) mine.open = false;
+    else await mine.settled();
     throw err;
   }
 }
@@ -321,7 +328,7 @@ export function oneTransactionAtATime(db: Database): Database {
   const inside =
     <T>(work: (tx: Tx) => Promise<T>) =>
     (tx: Tx): Promise<T> =>
-      finishing((mine) => transaction.run(mine, () => work(tx)));
+      finishing((mine) => transaction.run(mine, () => work(tx)), true);
   return {
     withTenant: (session, work, options) =>
       alone(() => db.withTenant(session, inside(work), options)),
