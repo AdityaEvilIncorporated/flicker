@@ -4,7 +4,7 @@ import { LinkButton, Notice, PageTitle } from '../parts';
 export function NotFound() {
   return (
     <>
-      <PageTitle title="Page not found">Error 404. The link may have moved or expired.</PageTitle>
+      <PageTitle title="Page not found">Error 404. There is nothing at this address.</PageTitle>
       <LinkButton href="/">Back to home</LinkButton>
       <LinkButton href="/help" look="secondary">
         Open help

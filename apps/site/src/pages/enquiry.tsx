@@ -55,8 +55,7 @@ export function Pricing(settings: Settings) {
   return (
     <>
       <PageTitle title="Pricing">
-        Each outlet gets one monthly total for the features it picks, in rupees. Prices are not set
-        yet.
+        Each restaurant sees one total for the features it picks, in rupees. Prices are not set yet.
       </PageTitle>
       <Card className="flex flex-col gap-2">
         <h2 className="text-title">How billing will work</h2>

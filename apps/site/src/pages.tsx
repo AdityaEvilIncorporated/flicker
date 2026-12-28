@@ -28,7 +28,8 @@ export const PAGES: Page[] = [
   page({
     path: '/',
     title: 'software for Indian restaurants',
-    description: 'Table billing and kitchen flow for Indian cafes and restaurants. Coming soon.',
+    description:
+      'Restaurant software for India, made of features you can switch on and off. Coming soon.',
     body: Home,
     wide: true,
   }),
@@ -43,7 +44,7 @@ export const PAGES: Page[] = [
   page({
     path: '/pricing',
     title: 'Pricing',
-    description: 'One monthly total for the features an outlet picks.',
+    description: 'One total for the features a restaurant picks.',
     body: Pricing,
   }),
   page({
