@@ -38,6 +38,18 @@ importers:
 
   apps/admin:
     dependencies:
+      '@flicker/money':
+        specifier: workspace:*
+        version: link:../../packages/money
+      '@flicker/schemas':
+        specifier: workspace:*
+        version: link:../../packages/schemas
+      '@flicker/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -45,9 +57,15 @@ importers:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
     devDependencies:
+      '@axe-core/playwright':
+        specifier: 4.14.1
+        version: 4.14.1(playwright-core@1.63.0)
       '@flicker/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@playwright/test':
+        specifier: 1.63.0
+        version: 1.63.0
       '@types/react':
         specifier: 19.3.4
         version: 19.3.4

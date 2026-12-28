@@ -1,0 +1,219 @@
+import { FEATURES } from '@flicker/schemas';
+import { Button, Checkbox, Dialog, Field, Select } from '@flicker/ui';
+import { useState, type ReactNode } from 'react';
+import { Panel } from '../parts';
+import {
+  checkChoices,
+  choose,
+  isChanged,
+  mayAdd,
+  startChoices,
+  type Choice,
+  type SentLine,
+} from '../plan';
+import type { Kind, Line, ListPrice, Me } from '../types';
+import { day, rupees } from '../words';
+
+const KINDS: { value: Kind; label: string }[] = [
+  { value: 'paid', label: 'Paid' },
+  { value: 'trial', label: 'Trial' },
+  { value: 'free', label: 'Free' },
+];
+
+export type PlanEditorProps = {
+  me: Me;
+  restaurant: string;
+  lines: Line[];
+  list: ListPrice[];
+  stopped?: string[];
+  /** What the owner asked for at signup. */
+  asked?: string[];
+  /** On the button. The same words head the last check before saving. */
+  action: string;
+  busy: boolean;
+  /** Resolves to true once it is saved. */
+  onSave: (lines: SentLine[]) => Promise<boolean>;
+};
+
+/** The restaurant's own price sheet: each feature Paid, Trial or Free, with its price. */
+export function PlanEditor(props: PlanEditorProps) {
+  const { me, restaurant, lines, list, stopped = [], asked = [], action, busy, onSave } = props;
+  const known = { lines, list, asked };
+  const [choices, setChoices] = useState(() => startChoices(me, known));
+  const [asking, setAsking] = useState(false);
+
+  const checked = checkChoices(me, choices, known);
+  const boss = me.level === 'superadmin';
+  const mayPrice = boss || me.mayChangePrices;
+  const mayRemove = mayPrice;
+  const before = lines.filter((l) => l.kind === 'paid').reduce((sum, l) => sum + l.pricePaise, 0);
+  const canSave =
+    checked.lines.length > 0 || lines.length > 0
+      ? Object.keys(checked.errors).length === 0 && isChanged(lines, checked.lines)
+      : false;
+  const shown = FEATURES.filter(
+    ({ dockId }) =>
+      lines.some((l) => l.dockId === dockId) ||
+      asked.includes(dockId) ||
+      mayAdd(
+        me,
+        list.find((l) => l.dockId === dockId),
+      ),
+  );
+
+  const row = (dockId: string, name: string, needs: readonly string[] | undefined): ReactNode => {
+    const choice = choices[dockId];
+    if (choice === undefined) return null;
+    const line = lines.find((l) => l.dockId === dockId);
+    const listed = list.find((l) => l.dockId === dockId);
+    const set = (change: Partial<Choice>) =>
+      setChoices((all) => ({ ...all, [dockId]: { ...choice, ...change } }));
+    const ready = mayAdd(me, listed);
+    const mayTry = boss || (me.trialDaysMax > 0 && line?.trialEndsAt == null);
+    const kinds = KINDS.filter(
+      ({ value }) =>
+        value === choice.kind ||
+        value === 'paid' ||
+        (value === 'trial' && mayTry) ||
+        (value === 'free' && boss),
+    );
+    const hints = [
+      listed !== undefined ? `List price ${rupees(listed.pricePaise)}` : 'No list price',
+      ...(asked.includes(dockId) ? ['Asked for'] : []),
+      ...(line === undefined && !ready ? ['Not released yet'] : []),
+      ...(listed?.release === 'beta' ? ['Beta'] : []),
+      ...(needs ? ['Needs Menu'] : []),
+      ...(line?.trialEndsAt != null
+        ? [
+            new Date(line.trialEndsAt) > new Date()
+              ? `Trial until ${day(line.trialEndsAt)}`
+              : `Trial ended ${day(line.trialEndsAt)}, now read-only`,
+          ]
+        : []),
+      ...(line !== undefined && !line.on ? ['Switched off by the restaurant'] : []),
+      ...(stopped.includes(dockId) ? ['Stopped for everyone'] : []),
+    ];
+    return (
+      <li key={dockId} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-start sm:gap-4">
+        <Checkbox
+          className="grow"
+          label={name}
+          hint={hints.join(' · ')}
+          checked={choice.chosen}
+          disabled={line !== undefined ? !mayRemove : !ready}
+          onChange={(chosen) => setChoices((all) => choose(all, dockId, chosen))}
+        />
+        {choice.chosen && (
+          <div className="flex flex-wrap items-end gap-2 pl-9 sm:flex-nowrap sm:pl-0">
+            <Select
+              label={`${name}: how it is given`}
+              hideLabel
+              className="w-28"
+              value={choice.kind}
+              options={kinds}
+              onChange={(kind) => set({ kind })}
+            />
+            {choice.kind === 'trial' && (
+              <Field
+                label="Days"
+                className="w-20"
+                inputMode="numeric"
+                aria-label={`${name}: days of trial`}
+                placeholder={line?.kind === 'trial' ? 'Keep' : ''}
+                value={choice.days}
+                onChange={(e) => set({ days: e.target.value.trim() })}
+              />
+            )}
+            {choice.kind !== 'free' && (
+              <Field
+                label={choice.kind === 'trial' ? 'Then a month' : 'A month'}
+                className="w-32"
+                prefix="₹"
+                inputMode="decimal"
+                aria-label={`${name}: price a month`}
+                readOnly={!mayPrice}
+                value={choice.price}
+                onChange={(e) => set({ price: e.target.value })}
+              />
+            )}
+          </div>
+        )}
+        {checked.errors[dockId] && (
+          <p role="alert" className="pl-9 text-label sm:w-32 sm:shrink-0 sm:self-center sm:pl-0">
+            {checked.errors[dockId]}
+          </p>
+        )}
+      </li>
+    );
+  };
+
+  const total = (
+    <dl className="flex flex-col gap-1">
+      {lines.length > 0 && (
+        <div className="flex justify-between gap-4 text-on-surface-variant">
+          <dt>Now</dt>
+          <dd>{rupees(before)} a month</dd>
+        </div>
+      )}
+      <div className="flex justify-between gap-4 text-title">
+        <dt>{lines.length > 0 ? 'New total' : 'Total'}</dt>
+        <dd>{rupees(checked.nowPaise)} a month</dd>
+      </div>
+      {checked.afterTrialsPaise !== checked.nowPaise && (
+        <div className="flex justify-between gap-4 text-on-surface-variant">
+          <dt>After trials</dt>
+          <dd>{rupees(checked.afterTrialsPaise)} a month</dd>
+        </div>
+      )}
+    </dl>
+  );
+
+  return (
+    <div className="grid items-start gap-4 lg:grid-cols-[1fr_18rem]">
+      <Panel title="Features and prices">
+        {shown.length === 0 ? (
+          <p>No feature is released yet. Set prices and releases in the price list first.</p>
+        ) : (
+          <ul className="divide-y divide-outline-variant">
+            {shown.map((f) => row(f.dockId, f.name, f.needs))}
+          </ul>
+        )}
+      </Panel>
+      <Panel title="What the owner sees">
+        <p className="wrap-anywhere">{restaurant} Bundle</p>
+        <p className="mb-3 text-caption text-on-surface-variant">
+          The features and the total, never the single prices.
+        </p>
+        {total}
+        <Button className="mt-4" block disabled={!canSave} onClick={() => setAsking(true)}>
+          {action}
+        </Button>
+      </Panel>
+      <Dialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        title={action}
+        actions={
+          <>
+            <Button look="secondary" onClick={() => setAsking(false)}>
+              Cancel
+            </Button>
+            <Button
+              busy={busy}
+              onClick={() => void onSave(checked.lines).then((ok) => ok && setAsking(false))}
+            >
+              {action}
+            </Button>
+          </>
+        }
+      >
+        <p>
+          {lines.some((l) => !choices[l.dockId]?.chosen)
+            ? 'Removed features close at once. What was recorded in them is kept.'
+            : 'This applies at once.'}
+        </p>
+        {total}
+      </Dialog>
+    </div>
+  );
+}

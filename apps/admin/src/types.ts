@@ -1,0 +1,126 @@
+/** What `/api/admin/*` answers. Dates arrive as text. */
+export type Me = {
+  userId: string;
+  name: string;
+  level: 'superadmin' | 'admin';
+  mayApprove: boolean;
+  mayChangePrices: boolean;
+  trialDaysMax: number;
+};
+
+export type Release = 'soon' | 'beta' | 'live';
+export type ListPrice = {
+  dockId: string;
+  pricePaise: number;
+  floorPaise: number;
+  release: Release;
+};
+export type Kind = 'paid' | 'trial' | 'free';
+export type Line = {
+  dockId: string;
+  kind: Kind;
+  pricePaise: number;
+  trialEndsAt: string | null;
+  since: string;
+  on: boolean;
+};
+
+export type RequestRow = {
+  id: string;
+  name: string;
+  city: string | null;
+  state: 'new' | 'question';
+  businessType: string | null;
+  dockIds: string[];
+  answered: boolean;
+  createdAt: string;
+};
+export type RequestPage = Omit<RequestRow, 'state' | 'answered'> & {
+  state: 'new' | 'question' | 'approved' | 'declined';
+  contactName: string;
+  contactEmail: string;
+  contactPhone: string | null;
+  question: string | null;
+  answer: string | null;
+  declineReason: string | null;
+  list: ListPrice[];
+  seen: string | null;
+};
+
+export type Status = 'pending' | 'active' | 'suspended' | 'closed';
+export type RestaurantRow = {
+  id: string;
+  name: string;
+  city: string | null;
+  status: Status;
+  nowPaise: number;
+  afterTrialsPaise: number;
+  onTrial: boolean;
+};
+export type Advice = { restaurantId: string; name: string; note: string; by: string; at: string };
+export type RestaurantPage = Omit<RestaurantRow, 'onTrial'> & {
+  createdAt: string;
+  lines: Line[];
+  list: ListPrice[];
+  stopped: string[];
+  seen: string | null;
+  suspendAdvice: Advice | null;
+};
+export type Entry = {
+  id: string;
+  at: string;
+  by: string | null;
+  action: string;
+  details: Record<string, unknown>;
+  note: string | null;
+};
+export type PrivateData = {
+  until: string;
+  outlets: { id: string; name: string }[];
+  devices: { id: string; name: string; createdAt: string; lastSeenAt: string | null }[];
+  staff: { id: string; name: string; role: string; active: boolean }[];
+  activity: {
+    id: string;
+    at: string;
+    kind: 'staff' | 'owner' | 'platform';
+    name: string | null;
+    action: string;
+    amountPaise: number | null;
+  }[];
+};
+
+export type HomePage = {
+  requests: Pick<RequestRow, 'id' | 'name' | 'city' | 'state' | 'createdAt'>[];
+  activeRestaurants: number;
+  totalPaise: number;
+  suspendAdvice: Advice[];
+  trialsEnding: { restaurantId: string; name: string; dockId: string; trialEndsAt: string }[];
+  stopped: string[];
+  faultsOk: boolean;
+};
+
+export type MemberRow = Me & {
+  email: string;
+  twoStep: boolean;
+  active: boolean;
+  tenantIds: string[];
+};
+
+export type HealthPage = {
+  databases: { control: 'ok' | 'failed'; data: 'ok' | 'failed' };
+  report: {
+    since: string;
+    ok: boolean;
+    faults: {
+      event: string;
+      errorCode?: string;
+      pgCode?: string;
+      route?: string;
+      dockId?: string;
+      eventType?: string;
+      screen?: string;
+      count: number;
+      lastAt: string;
+    }[];
+  } | null;
+};
