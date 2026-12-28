@@ -21,6 +21,7 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-016 | 2026-12-28 | Calls between docks (T-030, T-031) have three kinds of caller: signed-in staff, a diner, and the restaurant itself from an event; each call lists who may use it. Looking up existing records still works when a dock is off or stopped; calls to start something new from it (menu, prices, table list) answer "not available". A diner's scan never opens a table's sitting; staff do, or a first order accepted by its confirmed online payment. A combo stops selling when a part it must have is sold out. | Agent, can be changed |
 | D-017 | 2026-12-28 | The owner approved the draft privacy, terms and refund pages for the time being, and wants to edit them and the business details later from the admin panel. They are stored in the database, never in this public repo (T-024). | Owner |
 | D-018 | 2026-12-28 | Settles D-006. The old acceptance tests are rewritten dock by dock with the same expected results. A different result is used only where Flicker needs one, and each is listed with its reason in the pull request. Golden bills stay untouched. | Owner |
+| D-019 | 2026-12-28 | Calls between docks, after the review of T-031: freeing a table and saving an order on it both take one lock on the sitting first, through the base. A repeat of a saved change gets its remembered answer even if the other dock has been switched off since. See T-064. | Agent, can be changed |
 
 ## Waiting for the owner
 

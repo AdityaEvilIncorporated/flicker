@@ -66,7 +66,7 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-021](tasks/T-021.md) | Get ready to go live, without deploying | | Strongest | Done |
 | [T-022](tasks/T-022.md) | Request limits for a busy restaurant | T-013, T-019 | Mid, with strongest review | Done |
 | [T-023](tasks/T-023.md) | Launch kit follow-ups | T-021 | Strongest | Done |
-| [T-024](tasks/T-024.md) | Site pages the owner can edit | T-015, T-020 | Mid, with strongest review | Open |
+| [T-024](tasks/T-024.md) | Site pages the owner can edit | T-015, T-020 | Mid, with strongest review | Claimed |
 | [T-032](tasks/T-032.md) | Dock screens in the apps | T-007, T-018 | Mid | Done |
 | [T-033](tasks/T-033.md) | Staff sign-in and settings screens | T-019, T-032 | Mid, with strongest review | Claimed |
 | [T-034](tasks/T-034.md) | Offline, backup and alert screens | T-011, T-012, T-013, T-014, T-032 | Mid | Open |
@@ -93,21 +93,21 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-039](tasks/T-039.md) | Menu screens for staff | T-032, T-037, T-038 | Mid | Open |
 | [T-040](tasks/T-040.md) | Public menu and WhatsApp order | T-032, T-035, T-038, T-062 | Mid, with strongest review | Open |
 | [T-041](tasks/T-041.md) | Menu offline and release check | T-011, T-013, T-039, T-040 | Strongest | Open |
-| [T-042](tasks/T-042.md) | QR ordering records and rules | T-031, T-035 | Strongest | Open |
+| [T-042](tasks/T-042.md) | QR ordering records and rules | T-031, T-035, T-064 to merge | Strongest | Open |
 | [T-043](tasks/T-043.md) | Waiter calls and reminders | T-013, T-042 | Mid, with strongest review | Open |
 | [T-044](tasks/T-044.md) | QR ordering screens for diners | T-032, T-042, T-060 | Mid | Open |
 | [T-045](tasks/T-045.md) | QR ordering screens for staff | T-032, T-042, T-043 | Mid | Open |
 | [T-046](tasks/T-046.md) | Staff edits, disputes and offline orders | T-012, T-044 | Strongest | Open |
 | [T-047](tasks/T-047.md) | QR ordering release check | T-041, T-045, T-046 | Strongest | Open |
-| [T-048](tasks/T-048.md) | Order records and rules | T-031 | Strongest | Claimed |
+| [T-048](tasks/T-048.md) | Order records and rules | T-031, T-064 to merge | Strongest | Claimed, paused |
 | [T-049](tasks/T-049.md) | Order pad and counter screens | T-032, T-048 | Mid | Open |
 | [T-050](tasks/T-050.md) | Token status, pickup screen and pre-orders | T-013, T-032, T-035, T-036, T-048 | Mid, with strongest review | Open |
 | [T-051](tasks/T-051.md) | Orders offline and release check | T-011, T-012, T-049, T-050 | Strongest | Open |
-| [T-052](tasks/T-052.md) | Table records and rules | T-031 | Strongest | Open |
+| [T-052](tasks/T-052.md) | Table records and rules | T-031, T-064 to merge | Strongest | Open |
 | [T-053](tasks/T-053.md) | Floor screens | T-013, T-032, T-052 | Mid | Open |
 | [T-054](tasks/T-054.md) | Waitlist, reservations and table issues | T-032, T-036, T-052 | Mid, with strongest review | Open |
 | [T-055](tasks/T-055.md) | Tables offline and release check | T-011, T-012, T-053, T-054 | Strongest | Open |
-| [T-056](tasks/T-056.md) | Kitchen records and rules | T-031 | Strongest | Open |
+| [T-056](tasks/T-056.md) | Kitchen records and rules | T-031, T-064 to merge | Strongest | Open |
 | [T-057](tasks/T-057.md) | Kitchen screens | T-013, T-032, T-056 | Mid | Open |
 | [T-058](tasks/T-058.md) | Kitchen offline and release check | T-011, T-012, T-057 | Strongest | Open |
 | [T-059](tasks/T-059.md) | First docks together | T-041, T-047, T-051, T-055, T-058 | Strongest | Open |
@@ -115,3 +115,4 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-061](tasks/T-061.md) | Deleted customers stay deleted after a restore | T-023, T-036 | Strongest | Open |
 | [T-062](tasks/T-062.md) | Limits and clean-up for diners' visits | T-022, T-035 | Strongest | Open |
 | [T-063](tasks/T-063.md) | Admin follow-ups before the first paying restaurant | T-015, T-031 | Mid, with strongest review | Open |
+| [T-064](tasks/T-064.md) | Follow-ups for calls between docks | T-031 | Strongest | Claimed |
