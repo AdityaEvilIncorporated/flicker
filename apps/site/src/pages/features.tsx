@@ -57,7 +57,7 @@ const DOCKS = [
 export function Features() {
   return (
     <>
-      <PageTitle title="Features for every shift">
+      <PageTitle title="Features">
         Each feature will work on its own, so you can take only what your outlet needs. None of them
         is ready yet.
       </PageTitle>

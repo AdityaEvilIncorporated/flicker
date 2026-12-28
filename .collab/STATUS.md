@@ -3,7 +3,7 @@
 Updated 28 December 2026 by Claude (cloud lead).
 
 **Now:** the base up to staff is merged: skeleton and checks, money/tax/receipt code, shared look, databases, API base, sign-in, staff with PINs, roles and devices, the dock kit with switches, and messages between docks (T-001 to T-010). `pnpm check` passes on `dev`. The public site pages are built, with the legal pages marked draft (T-020). No app screens yet, no dock is mounted in the server, and nothing is deployed.
-**Open:** PR #14 (`T-018` dock kit follow-ups), PR #16 (`T-014` activity log, backup, export), PR #17 (site wording) and PR #18 (`T-021` getting ready to go live) are being reviewed.
+**Open:** PR #14 (`T-018` dock kit follow-ups), PR #16 (`T-014` activity log, backup, export) and PR #18 (`T-021` getting ready to go live) are being reviewed.
 **Broken:** nothing known. The databases are not tested on a Mac.
 
 ## What to do first
