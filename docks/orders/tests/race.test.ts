@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { withClient } from '@flicker/db/testing';
 import { answerCalls, defineDock, lockSittings } from '@flicker/dock-sdk';
-import { ordersCalls, tablesCalls, tablesEvents, type OrderView } from '@flicker/schemas';
+import { tablesCalls, tablesEvents, type OrderView } from '@flicker/schemas';
 import { sql } from 'drizzle-orm';
 import { beforeAll, expect, test, vi } from 'vitest';
 import { orderLine, ordersWorld, typed } from './world';

@@ -200,8 +200,8 @@ describe('a call that is cut off or comes again', () => {
     for (let round = 0; round < 10; round++) {
       const work = world.db().withTenant(shop.session, async (tx) => {
         void shop.ask(DINER, { tx }).takeOrder(input);
-        // Ends at another moment each time: before the order, between it and its lines, or after.
-        for (let n = 0; n < round; n++) await tx.execute('SELECT 1');
+        // Gives up at another moment each time: before the order, or among its parts.
+        await new Promise((done) => setTimeout(done, round / 2));
       });
       await expect(work).rejects.toThrow('not awaited');
       expect(await saved(shop)).toEqual({ orders: 0, lines: 0, events: 0 });
