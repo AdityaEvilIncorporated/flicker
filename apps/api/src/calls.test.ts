@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import {
   answerCalls,
@@ -87,6 +88,8 @@ const noteBody = z.strictObject({
   /** What Notes does when Keep refuses, or after it agreed. */
   then: z.enum(['go_on', 'stop']).default('go_on'),
   later: z.boolean().default(false),
+  /** Notes forgets to wait for Keep. */
+  forget: z.boolean().default(false),
 });
 
 const makeNote = (deps: DockRouteDeps | DinerRouteDeps) => async (c: Context<StationEnv>) => {
@@ -106,6 +109,10 @@ const makeNote = (deps: DockRouteDeps | DinerRouteDeps) => async (c: Context<Sta
       return 'later';
     }
     const keep = deps.callDock(c, 'test-keep', keepCalls, tx);
+    if (note.forget) {
+      void keep.file({ changeId: note.id, noteId: note.id, full: false });
+      return 'forgot';
+    }
     const filed = await keep.file({ changeId: note.id, noteId: note.id, full: note.full });
     if (note.then === 'stop') throw new Error('Notes gives up');
     return filed;
@@ -116,6 +123,7 @@ const makeNote = (deps: DockRouteDeps | DinerRouteDeps) => async (c: Context<Sta
 const notesDock: DockDefinition = defineDock({
   manifest: notesManifest,
   registerRoutes(app, deps) {
+    notesDb = deps.dataDb;
     app.get('/notes', async (c) => {
       const { rows } = await deps.dataDb.withTenant(deps.getSession(c), (tx) =>
         tx.execute<{ id: string }>(sql`SELECT id FROM dk_test_notes_notes ORDER BY id`),
@@ -174,8 +182,24 @@ const keepDock = defineDock({
   }),
 });
 
+/** What the next deliveries do wrong, one each. */
+const slips: ('forget' | 'second_connection')[] = [];
+let slipped = 0;
+let notesDb: Database | undefined;
+
 const notesEvents = defineEventConsumer(notesManifest, {
-  'test-notes.note.made': async ({ event, callDock }) => {
+  'test-notes.note.made': async ({ session, event, callDock }) => {
+    const slip = slips.shift();
+    if (slip !== undefined) slipped++;
+    if (slip === 'second_connection') await notesDb?.withTenant(session, async () => undefined);
+    if (slip === 'forget') {
+      void callDock('test-keep', keepCalls).file({
+        changeId: event.id,
+        noteId: event.recordId,
+        full: false,
+      });
+      return;
+    }
     const answer = await callDock('test-keep', keepCalls).file({
       changeId: event.id,
       noteId: event.recordId,
@@ -356,6 +380,38 @@ describe('calls between docks on the running server', () => {
       notes: [old.id, id].sort(),
       filed: lookups ? yes([old.id]) : no('not_available'),
     });
+  });
+
+  test('a repeat of what was saved gets its answer, though the dock is off since', async () => {
+    const { owner } = await restaurant();
+    const { id, answer } = await owner.note();
+    for (const turn of [() => setKeep(true, false), () => setKeep(false, true)]) {
+      await turn();
+      expect((await owner.note({ id })).answer).toEqual(answer);
+      expect((await owner.note()).answer).toEqual(no('not_available'));
+    }
+    await setKeep(true, true);
+    expect((await owner.lists()).filed).toEqual(yes([id]));
+  });
+
+  test('a call that the dock did not wait for saves nothing, and can be sent again', async () => {
+    const { owner } = await restaurant();
+    const { id, status } = await owner.note({ forget: true });
+    expect(status).toBe(500);
+    expect(await owner.lists()).toEqual({ notes: [], filed: yes([]) });
+    expect((await owner.note({ id })).answer).toEqual(yes({ by: 'owner' }));
+  });
+
+  test('an event handler that forgets to wait, or opens a second transaction, is tried again', async () => {
+    const { owner } = await restaurant();
+    slips.push('forget', 'second_connection');
+    const { id } = await owner.note({ later: true });
+    await vi.waitFor(async () => expect((await owner.lists()).filed).toEqual(yes([id])), {
+      timeout: 5_000,
+    });
+    expect(slipped).toBe(2);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect((await owner.lists()).filed).toEqual(yes([id]));
   });
 
   test('two restaurants stay apart, with the same ids and at the same moment', async () => {

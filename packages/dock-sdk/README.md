@@ -1,8 +1,6 @@
 # @flicker/dock-sdk
 
-A dock has a manifest and its own `dk_<id>_*` tables, and never imports another dock.
-
-## Create a dock
+A dock has a manifest and its own `dk_<id>_*` tables, and never imports another dock. To create one:
 
 ```sh
 pnpm create:dock <id> <number> "<Name>"
@@ -73,7 +71,7 @@ Screens, and what they show from other docks: `SCREENS.md`.
 
 ## Calls between docks
 
-What docks say to each other is in `packages/schemas/src/docks`. Answer your contract:
+The contracts are in `packages/schemas/src/docks`. Answer your own:
 
 ```ts
 offers: answerCalls(ordersCalls)({
@@ -89,31 +87,33 @@ const answer = await orders.takeOrder({ changeId, ... });
 if (!answer.ok) // your choice: go on without it, or throw to undo everything
 ```
 
-- In a transaction, pass its `tx`: both docks' changes are saved together or not at all. Without one,
-  leave it out. Forgetting it throws, and so does `withTenant` inside `withTenant` (L-067)
+- In a transaction, pass its `tx`: both docks' changes are saved together or not at all. Otherwise
+  leave it out. Forgetting it throws, and so does a second transaction inside the first (L-067)
 - A refusal or an error undoes what the other dock did and nothing of yours. `await` each call before
-  your next query, or that query may be undone too
-- The base answers `not_available` and `not_allowed`, from the switches, the kind of caller and the
-  right in `staff`. Check anything finer in `answer`, and refuse there rather than throw
-- The base remembers each `changeId`, so `answer` runs once for a repeat. A lookup cannot write
+  your next query. If a call is unfinished at the end, nothing is saved
+- The base checks the switches, the kind of caller and the right in `staff`. Check anything finer in
+  `answer`, and refuse there rather than throw. A lookup cannot write
+- The base remembers each `changeId` for 400 days. The same kind of caller asking the same again gets the
+  first answer, also when the dock is off since. Anything else with that id is `id_used`
+- Before you change a sitting or save something on it, and before you lock any row, take
+  `await lockSittings(tx, session, [sittingId])`. Then read it: it may have ended while you waited
 - Public pages cannot ask other docks. Diner routes can, as `diner`
 - Until the other dock exists, test with `standInDock` (`@flicker/dock-sdk/testing`) around `fakeMenu`
 
 ## Pages for diners
 
 `registerRoutes` is for signed-in staff only. A dock offers anything else through two more functions,
-on addresses of their own, so a staff route cannot be opened to diners by mistake:
+on addresses of their own (more in `packages/station/public/README.md`):
 
 ```ts
 registerPublicRoutes(app, deps) {}, // anyone with the code: deps.getPlace(c); `app` has only `get`
 registerDinerRoutes(app, deps) {}, // a phone with an open visit: deps.getVisit(c)
 ```
 
-- A public answer is kept by phones for a minute, and its route never sees a cookie
-- When the dock is off, public pages answer 403. Diner routes follow the table above
-- Start each transaction that saves something for a diner with `confirmVisit(tx, visit)`, and show them
-  only what belongs to their visit or place
-- Codes, visits and request limits: `packages/station/public/README.md`
+- A public answer is kept by phones for a minute, and its route never sees a cookie. When the dock is
+  off it is 403. Diner routes follow the table above
+- A transaction that saves something for a diner starts with `confirmVisit(tx, visit)`, or with
+  `lockSittings` and then `confirmVisit`. Show a diner only what belongs to their visit or place
 
 ## Large requests
 

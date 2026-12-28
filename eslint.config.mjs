@@ -22,6 +22,17 @@ export default tseslint.config(
     rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error' },
   },
   {
+    // A call to another dock, or a query, that nobody waits for may not be saved (T-064).
+    files: ['{apps,packages,docks}/**/*.{ts,tsx}'],
+    languageOptions: {
+      parserOptions: {
+        project: ['{apps,docks}/*/tsconfig*.json', 'packages/!(config)/tsconfig*.json'],
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: { '@typescript-eslint/no-floating-promises': 'error' },
+  },
+  {
     // Proven code, kept as it was written (packages/money/README.md).
     files: ['packages/money/src/carried/**'],
     rules: {

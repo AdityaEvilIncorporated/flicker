@@ -66,6 +66,10 @@ describe('classifyError', () => {
       message: 'Service temporarily unavailable',
       pgCode: '08006',
     });
+    // Stopped by Postgres because two requests waited for each other: it can be sent again.
+    for (const pgCode of ['40P01', '40001']) {
+      expect(classifyError(wrapped(pgCode))).toMatchObject({ status: 503, pgCode });
+    }
     expect(classifyError(wrapped('42P01'))).toEqual({
       code: 'DATABASE_ERROR',
       status: 500,
