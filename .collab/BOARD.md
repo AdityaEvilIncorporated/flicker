@@ -59,4 +59,4 @@ T-019 comes from the sign-in and staff reviews. It can run any time after T-007,
 
 ## After stage 0
 
-Docks in the order in `specs/release.md`, starting with D01 Menu. Their tasks are written when stage 0 is nearly done. D11, D12 and D13 have no screens yet, so those need designing first.
+Docks in the order in `specs/release.md`, starting with D01 Menu. Their tasks are written when stage 0 is nearly done. D11 has no screens and D10 has only one, so those need designing first.
