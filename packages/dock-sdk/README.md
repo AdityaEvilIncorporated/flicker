@@ -90,7 +90,7 @@ if (!answer.ok) // your choice: go on without it, or throw to undo everything
 - In a transaction, pass its `tx`: both docks' changes are saved together or not at all. Otherwise
   leave it out. Forgetting it throws, and so does a second transaction inside the first (L-067)
 - A refusal or an error undoes what the other dock did and nothing of yours. `await` each call before
-  your next query. If a call is unfinished at the end, nothing is saved
+  your next query, and never put your own queries beside it in a `Promise.all`: nothing is saved then
 - The base checks the switches, the kind of caller and the right in `staff`. Check anything finer in
   `answer`, and refuse there rather than throw. A lookup cannot write
 - The base remembers each `changeId` for 400 days. The same kind of caller asking the same again gets the

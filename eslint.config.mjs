@@ -30,7 +30,8 @@ export default tseslint.config(
         tsconfigRootDir: import.meta.dirname,
       },
     },
-    rules: { '@typescript-eslint/no-floating-promises': 'error' },
+    // Drizzle's queries are thenables, and never run unless someone waits for them.
+    rules: { '@typescript-eslint/no-floating-promises': ['error', { checkThenables: true }] },
   },
   {
     // Proven code, kept as it was written (packages/money/README.md).
