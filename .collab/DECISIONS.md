@@ -10,6 +10,7 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-004 | 2026-12-28 | The screen files stay out of the repo and are indexed in `design/INDEX.md`, because they show real restaurant names and phone numbers. | Agent, can be changed |
 | D-005 | 2026-12-28 | Flicker keeps an address under `anatomlabs.in` (`$BASE`), not a new domain. A tunnel cannot serve it from Flicker's own Cloudflare account, so browsers call the server through the web pages at the same address, never the tunnel directly. Details in `specs/architecture.md`. Prove it with one blank page before printing any QR. | Owner chose the address |
 | D-007 | 2026-12-28 | All 16 stage 0 tasks (T-002 to T-017) are approved to run without stopping, side by side where they do not need each other. Screens are shown to the owner before they are built. | Owner |
+| D-008 | 2026-12-28 | Managers may also manage devices (name, remove, idle lock) and switch approved docks on and off, so that the manager on duty can stop a lost device. Approving a dock stays with the platform. | Agent, can be changed |
 
 ## Waiting for the owner
 
