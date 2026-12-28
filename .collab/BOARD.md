@@ -39,7 +39,7 @@ A task may start as soon as everything it needs is merged. Tasks on one line run
 | [T-003](tasks/T-003.md) | Money, tax and receipts | T-002 | Strongest | Done |
 | [T-004](tasks/T-004.md) | Databases and restaurant separation | T-002 | Strongest | Done |
 | [T-005](tasks/T-005.md) | API base with safe errors | T-004 | Strongest | Done |
-| [T-006](tasks/T-006.md) | Sign-in | T-005 | Strongest | Open |
+| [T-006](tasks/T-006.md) | Sign-in | T-005 | Strongest | Done |
 | [T-007](tasks/T-007.md) | Staff, PINs, roles and devices | T-006 | Strongest | Open |
 | [T-008](tasks/T-008.md) | Shared look and app shells | T-002 | Mid | Done |
 | [T-009](tasks/T-009.md) | Dock kit and switches | T-005, T-008 | Strongest | Open |

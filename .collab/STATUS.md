@@ -2,14 +2,14 @@
 
 Updated 28 December 2026 by Antigravity (remote lead).
 
-**Now:** the project skeleton and checks, money/tax/receipt code, shared look, databases, and API base with safe errors (`@flicker/station`, `@flicker/api`) are merged (T-001 to T-005, T-008). `pnpm check` passes on `dev`. No features yet, and nothing is deployed.
-**Open:** no pull requests and no claimed tasks.
+**Now:** the project skeleton and checks, money/tax/receipt code, shared look, databases, API base (`@flicker/station`, `@flicker/api`), and sign-in (`@flicker/station/auth`, `0010_auth.sql`) are merged (T-001 to T-006, T-008). `pnpm check` passes on `dev`. No product screens yet, and nothing is deployed.
+**Open:** PR #7 (`T-009` dock kit and switches) is finishing final review fixes.
 **Broken:** nothing known. The databases are not tested through PgBouncer or on a Mac.
 
 ## What to do first
 
-1. Do T-006 (sign-in) and T-009 (dock kit and switches) side by side in separate worktrees.
-2. The rest of the order is on the board.
+1. Finish reviewing and merging PR #7 (`T-009` dock kit and switches).
+2. Then do T-007 (staff, PINs, roles, devices) and T-010 (messages between docks) side by side.
 
 ## The address (O-3)
 
