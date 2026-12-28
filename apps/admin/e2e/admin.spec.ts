@@ -297,6 +297,7 @@ test('superadmin: writes a site page, publishes it and brings an old version bac
   await boss.goto('/#/');
   await boss.getByRole('link', { name: 'Edit: legal pages' }).click();
   await expect(boss.getByRole('heading', { name: 'Site pages', level: 1 })).toBeVisible();
+  await boss.goto('/#/site/privacy');
   const publish = boss.getByRole('button', { name: 'Publish', exact: true });
   await expect(publish).toBeDisabled();
   const write = async (text: string) => {
