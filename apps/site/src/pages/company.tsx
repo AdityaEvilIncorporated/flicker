@@ -32,10 +32,10 @@ export function About({ name }: Settings) {
         {VALUES.map(({ Icon, title, text }) => (
           <Card key={title} className="flex gap-3">
             <Icon aria-hidden className="size-5 shrink-0 text-primary" />
-            <span className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <h3 className="text-body-lg font-semibold">{title}</h3>
               <p className="text-on-surface-variant">{text}</p>
-            </span>
+            </div>
           </Card>
         ))}
       </section>
@@ -62,11 +62,11 @@ export function Help() {
           <li key={title}>
             <Card className="flex gap-3">
               <Icon aria-hidden className="size-5 shrink-0 text-primary" />
-              <span className="flex flex-col items-start gap-1">
+              <div className="flex flex-col items-start gap-1">
                 <h2 className="text-body-lg font-semibold">{title}</h2>
                 <p className="text-on-surface-variant">{text}</p>
                 <ComingSoon />
-              </span>
+              </div>
             </Card>
           </li>
         ))}

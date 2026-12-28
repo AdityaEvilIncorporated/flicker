@@ -40,8 +40,8 @@ export function Layout({
       >
         Skip to content
       </a>
-      <header className="relative border-b border-outline-variant bg-surface-bright">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-4 py-2 lg:px-6 lg:py-4">
+      <header className="border-b border-outline-variant bg-surface-bright">
+        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-3 px-4 py-2 lg:px-6 lg:py-4">
           <a href="/" className="flex min-h-touch items-center gap-2">
             <span className="grid size-8 place-items-center rounded bg-primary text-on-primary lg:size-9">
               <UtensilsCrossed aria-hidden className="size-5" />
@@ -87,16 +87,13 @@ export function Layout({
             </a>
           </div>
 
-          {/* Opens and closes without JavaScript. */}
-          <details className="lg:hidden">
-            <summary className="grid size-touch cursor-pointer list-none place-items-center rounded-md border border-outline-variant [&::-webkit-details-marker]:hidden">
+          {/* Works without JavaScript. Open, it pushes the page down and so never covers it. */}
+          <details className="open:basis-full lg:hidden">
+            <summary className="ml-auto grid size-touch cursor-pointer list-none place-items-center rounded-md border border-outline-variant [&::-webkit-details-marker]:hidden">
               <Menu aria-hidden className="size-6" />
               <span className="sr-only">Menu</span>
             </summary>
-            <nav
-              aria-label="Menu"
-              className="absolute inset-x-0 top-full z-10 flex flex-col border-b border-outline-variant bg-surface-bright px-4 py-2"
-            >
+            <nav aria-label="Menu" className="flex flex-col pt-2">
               {links.map((item) => (
                 <a
                   key={item.href}

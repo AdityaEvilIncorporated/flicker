@@ -26,7 +26,7 @@ const PLANS = [
   {
     Icon: QrCode,
     title: 'UPI QR and GST',
-    text: 'A QR code for the exact amount, CGST and SGST shown separately, and Indian number format.',
+    text: 'Each bill will have a QR code for the exact amount, CGST and SGST shown separately, and Indian number format.',
   },
 ];
 

@@ -3,25 +3,38 @@ import { Card, ClosedForm, PageTitle } from '../parts';
 import type { Settings } from '../settings';
 
 /** How to reach us while the forms are switched off. */
-function Instead({ email }: Settings) {
-  if (!email) return null;
-  return (
-    <>
-      Email{' '}
-      <a className="font-semibold underline" href={`mailto:${email}`}>
-        {email}
-      </a>{' '}
-      instead.
-    </>
-  );
+function Instead({ email, phone, closed }: Settings & { closed: string }) {
+  if (email) {
+    return (
+      <>
+        Email{' '}
+        <a className="font-semibold underline" href={`mailto:${email}`}>
+          {email}
+        </a>{' '}
+        instead.
+      </>
+    );
+  }
+  if (phone) {
+    return (
+      <>
+        Call{' '}
+        <a className="font-semibold underline" href={telHref(phone)}>
+          {phone}
+        </a>{' '}
+        instead.
+      </>
+    );
+  }
+  return closed;
 }
+
+const telHref = (phone: string) => `tel:${phone.replace(/[^+\d]/g, '')}`;
 
 export function Demo(settings: Settings) {
   return (
     <>
-      <PageTitle title="Book a 15-minute demo">
-        A walk through of what we have built so far, on your own phone.
-      </PageTitle>
+      <PageTitle title="Book a 15-minute demo">A short walk through on your own phone.</PageTitle>
       <ClosedForm
         title="Your details"
         action="Request a callback"
@@ -32,7 +45,7 @@ export function Demo(settings: Settings) {
           { label: 'City', autoComplete: 'address-level2' },
         ]}
       >
-        <Instead {...settings} />
+        <Instead {...settings} closed="Demo bookings are not open yet." />
       </ClosedForm>
     </>
   );
@@ -58,7 +71,7 @@ export function Pricing(settings: Settings) {
         action="Send pricing enquiry"
         fields={[{ label: 'Number of outlets', inputMode: 'numeric' }, { label: 'Email or phone' }]}
       >
-        <Instead {...settings} />
+        <Instead {...settings} closed="We are not taking enquiries yet." />
       </ClosedForm>
     </>
   );
@@ -70,7 +83,7 @@ export function Contact(settings: Settings) {
       label: 'Phone',
       Icon: Phone,
       value: settings.phone,
-      href: `tel:${settings.phone?.replace(/[^+\d]/g, '')}`,
+      href: telHref(settings.phone ?? ''),
     },
     { label: 'Email', Icon: Mail, value: settings.email, href: `mailto:${settings.email}` },
   ];
@@ -109,7 +122,7 @@ export function Contact(settings: Settings) {
           { label: 'Message' },
         ]}
       >
-        <Instead {...settings} />
+        <Instead {...settings} closed="We are not taking messages yet." />
       </ClosedForm>
     </>
   );

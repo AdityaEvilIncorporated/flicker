@@ -55,6 +55,13 @@ describe('public site pages', () => {
     expect(html).not.toMatch(/<form[^>]*(action|method)=/);
   });
 
+  it('offers a phone number, or says it is closed, when there is no email', () => {
+    expect(render('/demo')).toContain('Demo bookings are not open yet');
+    const html = render('/demo', readSettings({ SITE_PHONE: '+91 00000 00000' }));
+    expect(html).toContain('href="tel:+910000000000"');
+    expect(html).not.toContain('not open yet');
+  });
+
   it.each(['/privacy', '/terms', '/refunds'])('%s is marked as a draft', (path) => {
     expect(render(path)).toContain('Draft, not in force');
   });

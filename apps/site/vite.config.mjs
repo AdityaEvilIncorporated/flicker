@@ -40,6 +40,8 @@ function pages() {
         if (!css) this.error('The stylesheet was not built');
         const { module } = await runnerImport(renderer);
         const settings = module.readSettings(env);
+        if (!env.SITE_NAME?.trim())
+          this.warn(`SITE_NAME is not set, so pages say ${settings.name}`);
         for (const page of module.PAGES) {
           const source = module.renderPage(page, settings, `/${css}`);
           this.emitFile({ type: 'asset', fileName: page.file, source });
