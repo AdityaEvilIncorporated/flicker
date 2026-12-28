@@ -63,7 +63,9 @@ describe('public site pages', () => {
   });
 
   it.each(['/privacy', '/terms', '/refunds'])('%s is marked as a draft', (path) => {
-    expect(render(path)).toContain('Draft, not in force');
+    const html = render(path);
+    expect(html).toContain('Draft, not in force');
+    expect(html).toContain('This has not been written yet.');
   });
 
   it('takes the name and addresses from the build settings', () => {

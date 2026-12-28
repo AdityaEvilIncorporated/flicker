@@ -34,7 +34,7 @@ const telHref = (phone: string) => `tel:${phone.replace(/[^+\d]/g, '')}`;
 export function Demo(settings: Settings) {
   return (
     <>
-      <PageTitle title="Book a 15-minute demo">A short walk through on your own phone.</PageTitle>
+      <PageTitle title="Book a demo">Tell us about your restaurant to arrange a time.</PageTitle>
       <ClosedForm
         title="Your details"
         action="Request a callback"
@@ -54,9 +54,8 @@ export function Demo(settings: Settings) {
 export function Pricing(settings: Settings) {
   return (
     <>
-      <PageTitle title="Pay only for the features you use">
-        Each outlet gets one monthly total for the features it picks, in rupees. Prices are not set
-        yet.
+      <PageTitle title="Pricing">
+        Each restaurant sees one total for the features it picks, in rupees. Prices are not set yet.
       </PageTitle>
       <Card className="flex flex-col gap-2">
         <h2 className="text-title">How billing will work</h2>
@@ -89,7 +88,7 @@ export function Contact(settings: Settings) {
   ];
   return (
     <>
-      <PageTitle title="Contact AnatomLabs">Questions about setup, printers or billing.</PageTitle>
+      <PageTitle title="Contact AnatomLabs">Ways to reach us.</PageTitle>
       <ul className="flex flex-col gap-2">
         {ways.map(({ label, Icon, value, href }) => (
           <li key={label}>
