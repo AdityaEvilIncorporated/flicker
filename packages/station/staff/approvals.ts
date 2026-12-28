@@ -3,6 +3,7 @@ import { recordId } from '@flicker/schemas';
 import { and, eq, gt, inArray, isNull } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
+import { recordActivity } from '../activity/record';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { readJson } from '../src/record-id';
@@ -68,6 +69,13 @@ export function mountApprovals(app: Hono<StationEnv>, access: Access): void {
         recordId: body.recordId,
         amountPaise: body.amountPaise ?? null,
         expiresAt,
+      });
+      await recordActivity(tx, principal, {
+        action: 'staff.approval_given',
+        recordId: body.recordId,
+        approvedBy: approver.id,
+        ...(body.amountPaise !== undefined ? { amountPaise: body.amountPaise } : {}),
+        details: { approval: body.id, for: body.action },
       });
       return { id: body.id, expiresAt: expiresAt.toISOString(), replay: false };
     };
