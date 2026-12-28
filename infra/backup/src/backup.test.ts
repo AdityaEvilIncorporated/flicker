@@ -1,0 +1,226 @@
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  separationProblems,
+  startCluster,
+  testDatabases,
+  type TestCluster,
+} from '@flicker/db/testing';
+import { generateX25519Identity, identityToRecipient } from 'age-encryption';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { dumpFile, folderTime, outdated, prune, runBackup, type BackupOptions } from './backup';
+import { differences, readFingerprint } from './fingerprint';
+import { withClient } from './postgres';
+import { restoreBackup } from './restore';
+import { createBackupRole } from './role';
+
+const DAY = 24 * 60 * 60_000;
+const MARKER = 'Marker Name 9417';
+
+describe('which backups are kept', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z');
+  const name = (time: number) =>
+    `${new Date(time).toISOString().slice(0, 19).replaceAll(':', '-')}Z`;
+
+  test('all for a week, then one a day, then none', () => {
+    const names = Array.from({ length: 60 * 4 }, (_, i) => name(now - (i * DAY) / 4));
+    const gone = new Set(outdated(names, now));
+    const kept = names.filter((n) => !gone.has(n)).map((n) => folderTime(n)?.getTime() ?? 0);
+    expect(kept.filter((t) => now - t <= 7 * DAY)).toHaveLength(29);
+    const older = kept.filter((t) => now - t > 7 * DAY);
+    expect(older).toHaveLength(28);
+    expect(Math.max(...older.map((t) => now - t))).toBeLessThanOrEqual(35 * DAY);
+    // The last of an India day: 18:00 UTC is 23:30 there.
+    expect(new Set(older.map((t) => new Date(t).getUTCHours()))).toEqual(new Set([18]));
+  });
+
+  test('the newest stays however old it is, and other folders are not touched', () => {
+    const [newest, old] = [name(now - 400 * DAY), name(now - 401 * DAY)];
+    expect(outdated(['notes', newest, old, '2026-01-01'], now)).toEqual([old]);
+  });
+});
+
+/** GitHub's machines have it. A Mac needs `brew install libpq`; without it these are skipped. */
+const hasTools = spawnSync('pg_dump', ['--version']).status === 0;
+const needed = process.env['GITHUB_ACTIONS'] === 'true';
+
+describe.skipIf(!hasTools && !needed)('backup and restore', () => {
+  const source = testDatabases();
+  const folder = mkdtempSync(join(tmpdir(), 'backup-test-'));
+  const tenants = [randomUUID(), randomUUID()];
+  const owner = randomUUID();
+  let empty: TestCluster;
+  let identity: string;
+  let options: BackupOptions;
+  let saved: string;
+
+  const admin = (cluster: TestCluster, database: 'control' | 'data', sql: string) =>
+    withClient(cluster.url('postgres', database), async (c) => (await c.query(sql)).rows);
+  const backupUrl = (database: 'control' | 'data') =>
+    source.url('postgres', database).replace('postgres@', 'flicker_backup@');
+
+  beforeAll(async () => {
+    empty = await startCluster();
+    await createBackupRole(source.url('postgres', 'postgres'));
+    await admin(
+      source,
+      'control',
+      `INSERT INTO auth_users (id, email, name) VALUES ('${owner}', 'owner@example.com', 'Owner');
+       INSERT INTO auth_sessions (id, user_id, token, expires_at)
+         VALUES (gen_random_uuid(), '${owner}', 'made-up', now() + interval '1 day');
+       INSERT INTO tenants (id, name) VALUES ('${tenants[0]}', 'One'), ('${tenants[1]}', 'Two');
+       INSERT INTO tenant_docks (tenant_id, dock_id) VALUES ('${tenants[0]}', 'hello')`,
+    );
+    for (const tenant of tenants) {
+      await admin(
+        source,
+        'data',
+        `INSERT INTO outlets (tenant_id, id, name)
+           SELECT '${tenant}', gen_random_uuid(), '${MARKER} ' || n FROM generate_series(1, 300) n`,
+      );
+    }
+    identity = await generateX25519Identity();
+    options = {
+      urls: { flicker_control: backupUrl('control'), flicker_data: backupUrl('data') },
+      recipient: await identityToRecipient(identity),
+      directory: join(folder, 'backups'),
+    };
+    saved = await runBackup(options);
+  }, 90_000);
+  afterAll(async () => {
+    await empty?.stop();
+    rmSync(folder, { recursive: true, force: true });
+  }, 30_000);
+
+  const restore = (from: string, key = identity) =>
+    restoreBackup({ url: empty.url('postgres', 'postgres'), identity: key, folder: from });
+
+  test('the login can read everything and change nothing', async () => {
+    await withClient(backupUrl('data'), async (c) => {
+      expect((await c.query('SELECT 1 FROM outlets')).rowCount).toBe(600);
+      await expect(c.query(`UPDATE outlets SET name = 'x'`)).rejects.toMatchObject({
+        code: '25006',
+      });
+      await c.query('SET default_transaction_read_only = off');
+      await expect(c.query(`UPDATE outlets SET name = 'x'`)).rejects.toMatchObject({
+        code: '42501',
+      });
+    });
+    await withClient(source.url('flicker_app', 'data'), (c) =>
+      expect(c.query('SET ROLE flicker_backup')).rejects.toMatchObject({ code: '42501' }),
+    );
+  });
+
+  test('what is on the disk is encrypted and private', () => {
+    expect(readdirSync(options.directory)).toHaveLength(1);
+    const files = readdirSync(saved).sort();
+    expect(files).toEqual([
+      'flicker_control.dump.age',
+      'flicker_data.dump.age',
+      'manifest.json.age',
+    ]);
+    for (const file of files) {
+      const bytes = readFileSync(join(saved, file));
+      expect(bytes.subarray(0, 21).toString()).toBe('age-encryption.org/v1');
+      expect(bytes.includes(MARKER)).toBe(false);
+      expect(bytes.includes('outlets')).toBe(false);
+      expect(statSync(join(saved, file)).mode & 0o077).toBe(0);
+    }
+  });
+
+  test('a run that fails leaves no backup behind and does not count as one', async () => {
+    const directory = join(folder, 'failed');
+    const bad = { ...options.urls, flicker_control: source.url('flicker_app', 'control') };
+    await expect(runBackup({ ...options, directory, urls: bad })).rejects.toThrow();
+    expect(readdirSync(directory)).toEqual([]);
+    expect(await prune(directory)).toEqual([]);
+  });
+
+  test('a damaged backup or the wrong key changes nothing', async () => {
+    const damaged = join(folder, 'damaged');
+    await cp(saved, damaged, { recursive: true });
+    const path = join(damaged, dumpFile('flicker_data'));
+    const bytes = readFileSync(path);
+    bytes[bytes.length - 20] = (bytes[bytes.length - 20] ?? 0) ^ 1;
+    writeFileSync(path, bytes);
+    await expect(restore(damaged)).rejects.toThrow('flicker_data.dump.age is damaged');
+    await expect(restore(saved, await generateX25519Identity())).rejects.toThrow();
+    const { rows } = await withClient(empty.url('postgres', 'postgres'), (c) =>
+      c.query(`SELECT datname FROM pg_database WHERE datname LIKE 'flicker%'`),
+    );
+    expect(rows).toEqual([]);
+  });
+
+  test('comes back the same, works, and is never written over', async () => {
+    const report = await restore(saved);
+    expect(report.problems).toEqual([]);
+    expect(report.rows).toBeGreaterThan(600);
+    expect(report.updatesTried).toBeGreaterThanOrEqual(3);
+
+    // Sign-ins are left out on purpose, and the person is not.
+    expect(await admin(empty, 'control', 'SELECT 1 FROM auth_sessions')).toEqual([]);
+    expect(await admin(empty, 'control', 'SELECT email FROM auth_users')).toHaveLength(1);
+
+    // The same check the real databases pass. The backup login is the one known exception.
+    const found = await withClient(empty.url('postgres', 'data'), (c) =>
+      separationProblems(c, { shared: ['app.schema_migrations'] }),
+    );
+    expect(found).toEqual(['flicker_backup: has too many rights']);
+
+    await expect(restore(saved)).rejects.toThrow('is not empty');
+  }, 60_000);
+
+  test.each([
+    ['a right', 'GRANT DELETE ON staff TO flicker_app', 'added: table public.staff: DELETE'],
+    [
+      'a column right',
+      'REVOKE UPDATE (name) ON staff FROM flicker_app',
+      'missing: table public.staff.name',
+    ],
+    [
+      'row rules',
+      'ALTER TABLE staff NO FORCE ROW LEVEL SECURITY',
+      'missing: table public.staff: kind',
+    ],
+    [
+      'a row rule',
+      'DROP POLICY tenant_rows ON staff',
+      'missing: row rule public.staff.tenant_rows',
+    ],
+    [
+      'a key',
+      'DROP INDEX staff_sessions_open',
+      'missing: index CREATE UNIQUE INDEX staff_sessions_open',
+    ],
+    [
+      'a setting',
+      `ALTER DATABASE flicker_data SET timezone TO 'Asia/Kolkata'`,
+      'missing: setting for this database',
+    ],
+    ['a role', 'ALTER ROLE flicker_app BYPASSRLS', 'missing: role flicker_app'],
+    [
+      'a lost row',
+      'DELETE FROM outlets WHERE id = (SELECT id FROM outlets LIMIT 1)',
+      'public.outlets: 600 rows became 599',
+    ],
+    [
+      'a changed row',
+      `UPDATE outlets SET name = 'x' WHERE id = (SELECT id FROM outlets LIMIT 1)`,
+      'public.outlets: same number of rows',
+    ],
+  ])('notices %s', async (_, change, expected) => {
+    // Everything here is undone again.
+    await withClient(source.url('postgres', 'data'), async (c) => {
+      await c.query('BEGIN');
+      const before = await readFingerprint(c);
+      await c.query(`SET LOCAL search_path = public; ${change}`);
+      const problems = differences(before, await readFingerprint(c));
+      await c.query('ROLLBACK');
+      expect(problems.join('\n')).toContain(expected);
+    });
+  });
+});

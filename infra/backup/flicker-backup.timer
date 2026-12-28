@@ -1,0 +1,10 @@
+[Unit]
+Description=Backup of the Flicker databases every six hours
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:00:00 Asia/Kolkata
+# Catches up if the server was off at the time.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

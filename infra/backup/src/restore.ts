@@ -1,0 +1,199 @@
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { DATABASES, ROLES, setup } from '@flicker/db';
+import { Decrypter } from 'age-encryption';
+import pg from 'pg';
+import { dumpFile, MANIFEST_FILE, type DatabaseName, type Manifest } from './backup';
+import { differences, readFingerprint } from './fingerprint';
+import { onDatabase, startTool, toolEnv, withClient } from './postgres';
+import { createBackupRole } from './role';
+
+export interface RestoreOptions {
+  /** The superuser on a Postgres server that has no Flicker data. */
+  readonly url: string;
+  /** The private half of the backup key, from the vault. */
+  readonly identity: string;
+  /** One backup's folder. */
+  readonly folder: string;
+}
+
+export interface RestoreReport {
+  readonly takenAt: string;
+  /** Rows brought back, over all tables. */
+  readonly rows: number;
+  /** Tables in which a change was tried as the app would make it. */
+  readonly updatesTried: number;
+  /** Everything that is not as it was. Empty means the copy can be used. */
+  readonly problems: readonly string[];
+}
+
+const decrypterFor = (identity: string) => {
+  const decrypter = new Decrypter();
+  decrypter.addIdentity(identity.trim());
+  return decrypter;
+};
+
+async function sha256(path: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+  return hash.digest('hex');
+}
+
+/** A restore replaces the databases, so it only ever runs where there is nothing to lose. */
+async function refuseUnlessEmpty(url: string): Promise<void> {
+  const found = await withClient(onDatabase(url, 'postgres'), async (c) => {
+    const { rows } = await c.query<{ datname: string }>(
+      'SELECT datname FROM pg_database WHERE datname = ANY ($1)',
+      [[...DATABASES]],
+    );
+    return rows.map((r) => r.datname);
+  });
+  for (const name of found) {
+    const tables = await withClient(onDatabase(url, name), async (c) => {
+      const { rows } = await c.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname !~ '^pg_'`,
+      );
+      return rows[0]?.n;
+    });
+    // Anything but a clear "none" counts as data (L-127).
+    if (tables !== 0) throw new Error(`${name} on this server is not empty. Nothing was changed`);
+  }
+}
+
+async function load(name: DatabaseName, options: RestoreOptions): Promise<void> {
+  const { child, done } = startTool(
+    'pg_restore',
+    ['--create', '--clean', '--if-exists', '--exit-on-error', '--no-password', '--dbname=postgres'],
+    toolEnv(options.url, 'postgres'),
+    'pipe',
+  );
+  try {
+    if (child.stdin === null) throw new Error('pg_restore takes no input');
+    const encrypted = Readable.toWeb(
+      createReadStream(join(options.folder, dumpFile(name))),
+    ) as ReadableStream<Uint8Array>;
+    const plain = await decrypterFor(options.identity).decrypt(encrypted);
+    child.stdout?.resume();
+    const sent = pipeline(
+      Readable.fromWeb(plain as Parameters<typeof Readable.fromWeb>[0]),
+      child.stdin,
+    );
+    // When pg_restore stops early, its own message says more than the broken pipe does.
+    const [ended, fed] = await Promise.allSettled([done, sent]);
+    if (ended.status === 'rejected') throw ended.reason;
+    if (fed.status === 'rejected') throw fed.reason;
+  } finally {
+    child.kill();
+  }
+}
+
+/**
+ * Changes one row in every table as the app and sign-in do, then undoes it (L-037, L-111). Where a
+ * table belongs to restaurants, the same change made as another restaurant must reach nothing.
+ */
+async function tryUpdates(c: pg.Client): Promise<{ tried: number; problems: string[] }> {
+  const { rows: targets } = await c.query<{
+    role: string;
+    name: string;
+    column: string;
+    tenant: boolean;
+  }>(
+    `SELECT r.rolname AS role, c.oid::regclass::text AS name, quote_ident(min(a.attname)) AS column,
+            EXISTS (SELECT 1 FROM pg_attribute t
+                     WHERE t.attrelid = c.oid AND t.attname = 'tenant_id') AS tenant
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+       JOIN pg_roles r ON r.rolname = ANY ($1)
+      WHERE c.relkind = 'r' AND n.nspname = 'public' AND a.attname <> 'tenant_id'
+        AND has_column_privilege(r.oid, c.oid, a.attnum, 'UPDATE')
+        AND has_any_column_privilege(r.oid, c.oid, 'SELECT')
+      GROUP BY r.rolname, c.oid ORDER BY 1, 2`,
+    [Object.keys(ROLES).filter((role) => role !== 'flicker_owner')],
+  );
+  const problems: string[] = [];
+  let tried = 0;
+  for (const { role, name, column, tenant } of targets) {
+    await c.query('BEGIN');
+    try {
+      const { rows } = await c.query<{ ctid: string; tenant: string }>(
+        `SELECT ctid::text, ${tenant ? 'tenant_id::text' : `''`} AS tenant FROM ${name} LIMIT 1`,
+      );
+      const row = rows[0];
+      if (row === undefined) continue;
+      await c.query(`SET LOCAL ROLE ${pg.escapeIdentifier(role)}`);
+      const change = async (as: string) => {
+        await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [as]);
+        const result = await c.query(
+          `UPDATE ${name} SET ${column} = ${column} WHERE ctid = $1::tid`,
+          [row.ctid],
+        );
+        return result.rowCount;
+      };
+      tried += 1;
+      if (tenant && (await change('00000000-0000-4000-8000-000000000000')) !== 0) {
+        problems.push(`${name}: ${role} changed another restaurant's row`);
+      }
+      if ((await change(row.tenant)) !== 1)
+        problems.push(`${name}: ${role} could not change a row`);
+    } catch (err) {
+      const code = err instanceof pg.DatabaseError ? err.code : 'unknown';
+      problems.push(`${name}: a change by ${role} failed with ${code}`);
+    } finally {
+      await c.query('ROLLBACK');
+    }
+  }
+  return { tried, problems };
+}
+
+/**
+ * Brings a backup back on an empty server and proves that the copy works: same rows and contents,
+ * same rights and settings, and changes go through. This is both the regular test and the real
+ * thing. Roles come back without passwords, so nothing can sign in until the vault's are set.
+ */
+export async function restoreBackup(options: RestoreOptions): Promise<RestoreReport> {
+  const { url, folder } = options;
+  await refuseUnlessEmpty(url);
+  const manifest = JSON.parse(
+    await decrypterFor(options.identity).decrypt(
+      await readFile(join(folder, MANIFEST_FILE)),
+      'text',
+    ),
+  ) as Manifest;
+  if (manifest.version !== 1) throw new Error('This backup was made by a newer version');
+  for (const name of DATABASES) {
+    if ((await sha256(join(folder, dumpFile(name)))) !== manifest.databases[name].sha256) {
+      throw new Error(`${dumpFile(name)} is damaged. Nothing was changed`);
+    }
+  }
+
+  // Rights point at roles, so those come first. A dump does not hold them.
+  await setup(onDatabase(url, 'postgres'));
+  await createBackupRole(onDatabase(url, 'postgres'));
+
+  const problems: string[] = [];
+  let rows = 0;
+  let updatesTried = 0;
+  for (const name of DATABASES) {
+    await load(name, options);
+    await withClient(onDatabase(url, name), async (c) => {
+      await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      const copy = await readFingerprint(c);
+      await c.query('COMMIT');
+      problems.push(
+        ...differences(manifest.databases[name].fingerprint, copy).map((p) => `${name}: ${p}`),
+      );
+      rows += Object.values(copy.rows).reduce((sum, t) => sum + Number(t.count), 0);
+      const updates = await tryUpdates(c);
+      updatesTried += updates.tried;
+      problems.push(...updates.problems.map((p) => `${name}: ${p}`));
+      await c.query('ANALYZE');
+    });
+  }
+  if (updatesTried === 0) problems.push('No table had a row to try a change on');
+  return { takenAt: manifest.takenAt, rows, updatesTried, problems };
+}
