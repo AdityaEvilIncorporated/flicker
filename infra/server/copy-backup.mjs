@@ -71,20 +71,25 @@ try {
 
   const access = waiting.length ? await token() : '';
   const mark = ({ folder, file }) => writeFile(join(marks, folder, file), '');
-  const refused = [];
   let copied = 0;
-  for (const item of waiting) {
-    // One bad file must not keep newer backups from being copied.
-    try {
-      const answer = await copy(item.folder, item.file, access);
-      if (answer === 'refused') refused.push(item);
-      else await mark(item);
-      if (answer === 'copied') copied += 1;
-    } catch (e) {
-      console.error(e.message);
-      process.exitCode = 1;
+  /** Copies what it can and returns what was refused. One bad file must not hold up the others. */
+  const pass = async (items) => {
+    const refused = [];
+    for (const item of items) {
+      try {
+        const answer = await copy(item.folder, item.file, access);
+        if (answer === 'refused') refused.push(item);
+        else await mark(item);
+        if (answer === 'copied') copied += 1;
+      } catch (e) {
+        console.error(e.message);
+        process.exitCode = 1;
+      }
     }
-  }
+    return refused;
+  };
+  // Asked twice, because a refusal can also be a short hiccup at Google.
+  const refused = await pass(await pass(waiting));
   console.log(`Copied ${copied} files`);
   for (const item of refused) {
     // Others went through, so the account works, and this one was refused because it is there:
