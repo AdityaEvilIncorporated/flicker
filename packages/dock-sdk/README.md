@@ -68,7 +68,12 @@ update `tenant_docks.enabled` and `updated_at`, never `approved` or `dock_contro
   one transaction (`403` otherwise).
 - `/api/docks/<id>/*` — dock routes behind `dockGuardMiddleware` (`/disable` and `/enable` reserved)
 
-Note: `/enable` and `/disable` require owner/manager role gating once T-007 lands.
+`mountDocks` does not check roles. `apps/api` lets only owners and managers call `/enable` and
+`/disable`. A dock checks its own routes with `requirePermission('bills.void')` from
+`@flicker/station/staff`, and spends a manager's approval with `useApproval`.
+
+A screen that refreshes by itself sends `X-Background: 1` with those requests. Without it, they count
+as someone using the device and it never locks.
 
 ## Testing a dock
 

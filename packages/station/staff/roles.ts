@@ -1,0 +1,60 @@
+import type { data } from '@flicker/db';
+
+export type StaffRole = data.StaffRole;
+export const STAFF_ROLES = ['owner', 'manager', 'cashier', 'waiter', 'kitchen'] as const;
+
+const KITCHEN = ['kitchen.tickets', 'kitchen.status', 'stock.mark'] as const;
+const WAITER = ['orders.take', 'tables.serve', 'calls.answer', 'payments.collect'] as const;
+const CASHIER = [
+  'orders.take',
+  'bills.issue',
+  'payments.collect',
+  'payments.record',
+  'shifts.manage',
+] as const;
+
+/** What a manager's PIN can approve for someone who may not do it alone. */
+export const APPROVABLE = [
+  'orders.cancel_accepted',
+  'prices.override',
+  'discounts.give',
+  'bills.void',
+  'payments.reverse',
+  'tables.close_unpaid',
+  'cash.adjust',
+] as const;
+export type ApprovalAction = (typeof APPROVABLE)[number];
+
+const MANAGER = [
+  ...KITCHEN,
+  ...WAITER,
+  ...CASHIER,
+  ...APPROVABLE,
+  'menu.manage',
+  'staff.manage',
+  'devices.manage',
+  'docks.manage',
+  'reports.view',
+] as const;
+const OWNER = [...MANAGER, 'subscription.manage'] as const;
+
+export type Permission = (typeof OWNER)[number];
+
+/** Rights by role, from specs/B00-base.md. */
+export const ROLE_PERMISSIONS: Readonly<Record<StaffRole, ReadonlySet<Permission>>> = {
+  owner: new Set(OWNER),
+  manager: new Set(MANAGER),
+  cashier: new Set(CASHIER),
+  waiter: new Set(WAITER),
+  kitchen: new Set(KITCHEN),
+};
+
+export function can(role: StaffRole, permission: Permission): boolean {
+  return ROLE_PERMISSIONS[role].has(permission);
+}
+
+/** Owners manage everyone. Managers manage only the roles below them, so none can promote itself. */
+export function canManageRole(actor: StaffRole, target: StaffRole): boolean {
+  if (actor === 'owner') return true;
+  return actor === 'manager' && target !== 'owner' && target !== 'manager';
+}

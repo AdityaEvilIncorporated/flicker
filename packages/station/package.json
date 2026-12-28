@@ -4,7 +4,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./auth": "./auth/index.ts"
+    "./auth": "./auth/index.ts",
+    "./devices": "./devices/index.ts",
+    "./staff": "./staff/index.ts"
   },
   "scripts": {
     "typecheck": "tsc"
