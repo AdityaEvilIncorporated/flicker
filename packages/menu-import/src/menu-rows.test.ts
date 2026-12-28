@@ -145,6 +145,8 @@ Chef's special of the day 2`);
   it('sees a split price even when a blank cell hides it', () => {
     const [bad] = fromFile(Buffer.from('Category,Item,Price,Parcel price\nM,Dal,1,250,\n'));
     expect(bad?.entry).toBeNull();
+    const [padded] = fromFile(Buffer.from('Category,Item,Price,\nM,Dal,1,250\n'));
+    expect(padded?.entry).toBeNull();
     const [fine] = fromFile(Buffer.from('Category,Item,Price,Parcel price\nM,Dal,250,\n'));
     expect(fine?.entry?.pricePaise).toBe(25000);
   });
