@@ -23,3 +23,4 @@ export { computeTaxBill } from './bill.ts';
 export { gstRatesOn, readTaxClass, RESTAURANT_GST_RATES } from './rates.ts';
 export { splitEqually } from './split.ts';
 export { withoutRounding } from './rounding.ts';
+export { priceForWeight } from './weight.ts';

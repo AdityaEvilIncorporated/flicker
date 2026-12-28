@@ -15,8 +15,10 @@
     "./public": "./public/index.ts",
     "./offline": "./offline/client/index.ts",
     "./offline/server": "./offline/server/index.ts",
+    "./qr": "./qr/index.ts",
     "./settings": "./settings/index.ts",
-    "./staff": "./staff/index.ts"
+    "./staff": "./staff/index.ts",
+    "./testing": "./activity/testing.ts"
   },
   "scripts": {
     "typecheck": "tsc && tsc -p tsconfig.browser.json"
@@ -29,11 +31,13 @@
     "fflate": "0.8.4",
     "hono": "5.0.6",
     "pg": "8.23.1",
+    "qr": "0.7.2",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@flicker/config": "workspace:*",
     "@types/pg": "8.23.1",
-    "fake-indexeddb": "6.2.9"
+    "fake-indexeddb": "6.2.9",
+    "uqr": "0.1.3"
   }
 }

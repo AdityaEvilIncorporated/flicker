@@ -83,7 +83,15 @@ export function createApp(options: AppOptions) {
     options.auth !== undefined
       ? [...(options.skipRecordIdRoutes ?? []), ...AUTH_SKIP_RECORD_ID_ROUTES]
       : (options.skipRecordIdRoutes ?? []);
-  const app = createStationApp({ ...options, skipRecordIdRoutes, rateLimit: globalRateLimit });
+  const largerBodies = (options.docks ?? []).flatMap(({ manifest, largerBodies: own = [] }) =>
+    own.map(({ path, maxBytes }) => ({ path: `/api/docks/${manifest.id}${path}`, maxBytes })),
+  );
+  const app = createStationApp({
+    ...options,
+    skipRecordIdRoutes,
+    rateLimit: globalRateLimit,
+    largerBodies: [...(options.largerBodies ?? []), ...largerBodies],
+  });
 
   const live = options.live ?? createLiveHub();
   app.use('/api/*', liveMiddleware(live));
