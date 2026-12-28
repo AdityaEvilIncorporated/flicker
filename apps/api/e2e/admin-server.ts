@@ -13,6 +13,8 @@ import { startApi } from '../src/start';
 const PORT = 3000;
 const TEST_PORT = 3002;
 const ORIGIN = 'http://localhost:4175';
+/** The staff app, where an owner signs up (apps/web/e2e/signup). */
+const WEB_ORIGIN = 'http://localhost:4173';
 
 const cluster = await startCluster();
 await setup(cluster.url('provider', 'postgres'));
@@ -82,7 +84,7 @@ const api = await startApi({
   },
   secret: 'unit-test-placeholder-only-value-not-real',
   baseUrl: ORIGIN,
-  allowedOrigins: [ORIGIN],
+  allowedOrigins: [ORIGIN, WEB_ORIGIN],
   allowLoopbackHttp: true,
   emailAdapter,
   logger: createLogger({ write: () => undefined }),
@@ -93,6 +95,17 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
   '/ready': async () => true,
   '/superadmin': addSuperadmin,
   '/request': addRequest,
+  // Features on sale, as a superadmin sets them.
+  '/sale': async (url) => {
+    for (const id of (url.searchParams.get('docks') ?? '').split(',')) {
+      await control(
+        `INSERT INTO price_list (dock_id, price_paise, floor_paise, release)
+         VALUES ($1, 49900, 39900, 'live') ON CONFLICT (dock_id) DO NOTHING`,
+        [id],
+      );
+    }
+    return true;
+  },
   '/otp': async (url) => {
     const text = emailAdapter.lastFor(url.searchParams.get('email') ?? '')?.text ?? '';
     return /\b(\d{6})\b/.exec(text)?.[1] ?? null;

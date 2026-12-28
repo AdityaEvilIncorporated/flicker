@@ -9,7 +9,12 @@ declare const SITE_URL: string;
 
 function Back({ onClick }: { onClick: () => void }) {
   return (
-    <Button look="quiet" icon={<ArrowLeft aria-hidden className="size-5" />} onClick={onClick}>
+    <Button
+      look="quiet"
+      className="self-start"
+      icon={<ArrowLeft aria-hidden className="size-5" />}
+      onClick={onClick}
+    >
       Back
     </Button>
   );
