@@ -75,6 +75,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       control: open(urls.control),
       data: open(urls.data),
       ...(urls.admin !== undefined ? { admin: open(urls.admin, 2) } : {}),
+      signup: open(urls.auth, 2),
     };
     const auth = createAuthService({
       authDatabaseUrl: urls.auth,
@@ -123,6 +124,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       diners,
       offline,
       docks,
+      mail: options.emailAdapter,
       ...(events !== undefined ? { events } : {}),
       allowedOrigins: options.allowedOrigins,
       ...(options.allowLoopbackHttp !== undefined

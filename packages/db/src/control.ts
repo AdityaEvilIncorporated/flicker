@@ -19,6 +19,8 @@ export const tenants = pgTable('tenants', {
   name: text('name').notNull(),
   status: text('status').$type<TenantStatus>().notNull().default('pending'),
   city: text('city'),
+  /** Who asked for it at signup. Empty for one the team made. */
+  createdBy: uuid('created_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -140,6 +142,9 @@ export const signupRequests = pgTable('signup_requests', {
   question: text('question'),
   answer: text('answer'),
   declineReason: text('decline_reason'),
+  agreedAt: timestamp('agreed_at', { withTimezone: true }),
+  termsVersion: text('terms_version'),
+  privacyVersion: text('privacy_version'),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

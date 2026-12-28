@@ -8,6 +8,7 @@ import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
 
 // Every component on one page, with made-up data. Loaded only when asked for.
 const Gallery = lazy(() => import('./Gallery'));
+const Signup = lazy(() => import('./signup/Signup'));
 
 function onHashChange(changed: () => void) {
   window.addEventListener('hashchange', changed);
@@ -18,9 +19,9 @@ export function App() {
   const hash = useSyncExternalStore(onHashChange, () => window.location.hash);
   return (
     <ToastProvider>
-      {hash.startsWith('#gallery') ? (
+      {hash.startsWith('#gallery') || hash.startsWith('#signup') ? (
         <Suspense fallback={<Loading />}>
-          <Gallery />
+          {hash.startsWith('#signup') ? <Signup /> : <Gallery />}
         </Suspense>
       ) : (
         <SignedIn hash={hash} />
@@ -51,7 +52,10 @@ function SignedIn({ hash }: { hash: string }) {
       <OfflineWarnings />
       {session.kind === 'signed_out' ? (
         <Empty title="Not signed in" action={again}>
-          The sign-in screen is not built yet.
+          The sign-in screen is not built yet.{' '}
+          <a className="underline" href="#signup">
+            New here, or waiting for approval?
+          </a>
         </Empty>
       ) : (
         <ErrorState title={session.offline ? 'No connection' : 'Could not load'} action={again}>

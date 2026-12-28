@@ -24,8 +24,8 @@ export const helloManifest = {
   },
   setupQuestions: [
     {
-      key: 'welcomeNote',
-      prompt: 'Show a welcome note on first launch?',
+      key: 'showClosed',
+      prompt: 'Show closed notes in the list?',
       required: false,
     },
   ],

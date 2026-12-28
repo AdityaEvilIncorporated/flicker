@@ -21,7 +21,7 @@ Checked by `dockManifestSchema`:
 - `requiresDocks`: docks it cannot work without. It is `missing_dependency` until they are on
 - `usesDocks` (optional): docks it asks when they are there. Without them it works, with less
 - `events`: `{ sends, consumes }` (ids only, never personal data)
-- `settings`: typed `{ label, type, default }` entries. `setupQuestions`: at most 3
+- `settings`: typed `{ label, type, default }` entries. `setupQuestions` (asked at signup; `key` names the setting the answer goes into): at most 3
 - `offline` and `behaviour`: as in `docks/hello/manifest.ts`
 
 ## Switch order and guard rules

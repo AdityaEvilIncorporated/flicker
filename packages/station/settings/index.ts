@@ -1,2 +1,8 @@
 export { mountSettings, type SettingsOptions } from './routes';
-export { readSettings, type SettingsManifest, type SettingsOf } from './settings';
+export {
+  readAllChosen,
+  readSettings,
+  withDefaults,
+  type SettingsManifest,
+  type SettingsOf,
+} from './settings';

@@ -1,0 +1,360 @@
+import { randomUUID } from 'node:crypto';
+import { testDatabases, withClient } from '@flicker/db/testing';
+import { defineDock, type DockManifest } from '@flicker/dock-sdk';
+import { createLogger } from '@flicker/station';
+import {
+  computeTotpStep,
+  createTestEmailAdapter,
+  decodeBase32,
+  generateTotpCode,
+} from '@flicker/station/auth';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { startApi, type RunningApi } from '../start';
+
+const cluster = testDatabases();
+const ORIGIN = 'https://app.flicker.example.com';
+const emailAdapter = createTestEmailAdapter();
+const logs: string[] = [];
+let api: RunningApi;
+
+function dock(manifest: Pick<DockManifest, 'id' | 'number' | 'name' | 'requiresDocks'>) {
+  return defineDock({
+    manifest: {
+      screens: [],
+      tables: [],
+      capabilities: { provides: [], requires: [] },
+      events: { sends: [], consumes: [] },
+      settings: { showClosed: { label: 'Show closed', type: 'boolean', default: true } },
+      setupQuestions: [
+        { key: 'showClosed', prompt: 'Show closed ones?' },
+        { key: 'notASetting', prompt: 'Nowhere to keep this' },
+      ],
+      offline: { mode: 'none', qrSupported: false },
+      behaviour: { alone: 'Works.', whenOff: 'Stops.' },
+      ...manifest,
+    },
+    registerRoutes() {},
+    openItems: async () => [],
+  });
+}
+const docks = [
+  dock({ id: 'menu', number: 1, name: 'Menu', requiresDocks: [] }),
+  dock({ id: 'qr', number: 8, name: 'QR ordering', requiresDocks: ['menu'] }),
+];
+
+class Browser {
+  readonly jar = new Map<string, string>();
+  readonly ip = `10.1.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+  async send(method: string, path: string, body?: object, given?: string) {
+    // A new record's id is also the request's.
+    const id = given ?? (body as { id?: string } | undefined)?.id ?? randomUUID();
+    const res = await fetch(`http://127.0.0.1:${api.port}/api/${path}`, {
+      method,
+      headers: {
+        origin: ORIGIN,
+        cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join('; '),
+        'cf-connecting-ip': this.ip,
+        ...(method !== 'GET' ? { 'x-record-id': id } : {}),
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    for (const header of res.headers.getSetCookie()) {
+      const [, name = '', value = ''] = /^([^=]+)=([^;]*)/.exec(header) ?? [];
+      if (value === '' || /max-age=0/i.test(header)) this.jar.delete(name);
+      else this.jar.set(name, value);
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return { status: res.status, body: (await res.json()) as any };
+  }
+  async ok(method: string, path: string, body?: object, id?: string) {
+    const res = await this.send(method, path, body, id);
+    expect(res.status, `${method} ${path}: ${JSON.stringify(res.body)}`).toBeLessThan(300);
+    return res.body;
+  }
+  async refused(method: string, path: string, body: object | undefined, code: string) {
+    const res = await this.send(method, path, body);
+    expect([path, res.body.error?.code]).toEqual([path, code]);
+  }
+}
+
+const sql = (text: string, values: unknown[] = []) =>
+  withClient(cluster.url('postgres', 'control'), async (c) => (await c.query(text, values)).rows);
+
+const codeFor = (email: string) =>
+  vi.waitFor(() => {
+    const code = /\b(\d{6})\b/.exec(emailAdapter.lastFor(email)?.text ?? '')?.[1];
+    if (code === undefined) throw new Error('No code yet');
+    return code;
+  });
+
+async function enter(email: string, way: 'signup' | 'email-otp' = 'signup'): Promise<Browser> {
+  const browser = new Browser();
+  await browser.ok('POST', `auth/${way}/send`, { email });
+  const otp = await codeFor(email);
+  await browser.ok('POST', `auth/${way}/verify`, { email, otp });
+  return browser;
+}
+
+const address = () => `person-${randomUUID()}@example.com`;
+const ask = (over: object = {}) => ({
+  id: randomUUID(),
+  restaurantName: 'Test Cafe',
+  city: 'Pune',
+  contactName: 'Asha',
+  businessType: 'cafe',
+  dockIds: ['menu'],
+  agreed: true,
+  ...over,
+});
+
+async function owner(over: object = {}) {
+  const email = address();
+  const browser = await enter(email);
+  const body = ask(over);
+  await browser.ok('POST', 'signup/request', body);
+  return { email, browser, id: body.id };
+}
+
+let boss: Browser;
+const mailTo = (email: string) => emailAdapter.outbox.filter((m) => m.to === email);
+const approve = (id: string, dockIds = ['menu']) =>
+  boss.ok('POST', `admin/requests/${id}/approve`, {
+    lines: dockIds.map((dockId) => ({ dockId, kind: 'paid', pricePaise: 100_00 })),
+    seen: null,
+  });
+
+beforeAll(async () => {
+  api = await startApi({
+    urls: {
+      control: cluster.url('flicker_app', 'control'),
+      data: cluster.url('flicker_app', 'data'),
+      auth: cluster.url('flicker_auth', 'control'),
+      admin: cluster.url('flicker_admin', 'control'),
+      jobs: cluster.url('flicker_jobs', 'control'),
+    },
+    secret: 'unit-test-placeholder-only-value-not-real',
+    baseUrl: ORIGIN,
+    allowedOrigins: [ORIGIN],
+    emailAdapter,
+    logger: createLogger({
+      write: (line) => (line.includes('pgCode') && process.stderr.write(line), logs.push(line)),
+    }),
+    port: 0,
+    docks,
+  });
+  const id = randomUUID();
+  await sql(
+    `INSERT INTO auth_users (id, email, email_verified, name, account_kind)
+     VALUES ($1, 'boss@example.com', true, 'Boss', 'admin')`,
+    [id],
+  );
+  await sql(`INSERT INTO admin_members (user_id, level) VALUES ($1, 'superadmin')`, [id]);
+  boss = await enter('boss@example.com', 'email-otp');
+  const { totpURI } = await boss.ok('POST', 'auth/two-factor/setup');
+  const secret = decodeBase32(new URL(totpURI).searchParams.get('secret') ?? '');
+  await boss.ok('POST', 'auth/two-factor/confirm', {
+    code: generateTotpCode(secret, computeTotpStep(Date.now())),
+  });
+  for (const dockId of ['menu', 'qr']) {
+    await boss.ok('POST', `admin/prices/${dockId}`, {
+      pricePaise: 100_00,
+      floorPaise: 100_00,
+      release: 'live',
+    });
+  }
+}, 120_000);
+
+afterAll(async () => {
+  await api.stop();
+});
+
+describe('signing up', () => {
+  test('a new address gets a sign-in only once it shows the code', async () => {
+    const email = address();
+    const browser = new Browser();
+    await browser.ok('POST', 'auth/signup/send', { email });
+    const otp = await codeFor(email);
+    const people = () => sql(`SELECT email_verified FROM auth_users WHERE email = $1`, [email]);
+    expect(await people()).toEqual([]);
+    await browser.refused(
+      'POST',
+      'auth/signup/verify',
+      { email, otp: otp === '000000' ? '111111' : '000000' },
+      'UNAUTHORIZED',
+    );
+    expect(await people()).toEqual([]);
+    await browser.ok('POST', 'auth/signup/verify', { email, otp });
+    expect(await people()).toEqual([{ email_verified: true }]);
+    expect((await browser.ok('GET', 'signup')).restaurant).toBeNull();
+    // And the same person signs in the ordinary way afterwards.
+    await enter(email, 'email-otp');
+  });
+
+  test('sign-in still sends nothing to an address nobody has', async () => {
+    const email = address();
+    await new Browser().ok('POST', 'auth/email-otp/send', { email });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(mailTo(email)).toEqual([]);
+  });
+
+  test('asks once, waits, and cannot open anything', async () => {
+    const { browser, email, id } = await owner({
+      dockIds: ['qr'],
+      contactPhone: '+91 90000 00000',
+    });
+    const seen = await browser.ok('GET', 'signup');
+    expect(seen.restaurant).toMatchObject({ id, state: 'new', status: 'pending' });
+    // QR ordering cannot work without Menu.
+    expect(seen.restaurant.dockIds).toEqual(['menu', 'qr']);
+    expect(
+      await sql(
+        `SELECT contact_email, agreed_at IS NOT NULL AS agreed FROM signup_requests
+          WHERE tenant_id = $1`,
+        [id],
+      ),
+    ).toEqual([{ contact_email: email, agreed: true }]);
+    await browser.refused('POST', 'auth/select-tenant', { tenantId: id }, 'FORBIDDEN');
+    await browser.refused('GET', 'signup/setup', undefined, 'UNAUTHORIZED');
+    // The same request again is the same one; another is refused while this one waits.
+    await browser.ok('POST', 'signup/request', ask({ id, dockIds: ['qr'] }));
+    await browser.refused('POST', 'signup/request', ask(), 'CONFLICT');
+    expect(await sql(`SELECT count(*)::int AS n FROM tenants WHERE id = $1`, [id])).toEqual([
+      { n: 1 },
+    ]);
+  });
+
+  test('refuses what is not on sale, an unknown kind and no agreement', async () => {
+    const browser = await enter(address());
+    await browser.refused(
+      'POST',
+      'signup/request',
+      ask({ dockIds: ['orders'] }),
+      'VALIDATION_FAILED',
+    );
+    await browser.refused('POST', 'signup/request', ask({ dockIds: [] }), 'VALIDATION_FAILED');
+    await browser.refused(
+      'POST',
+      'signup/request',
+      ask({ businessType: 'x' }),
+      'VALIDATION_FAILED',
+    );
+    await browser.refused('POST', 'signup/request', ask({ agreed: false }), 'VALIDATION_FAILED');
+  });
+
+  test('needs an owner’s own sign-in', async () => {
+    await new Browser().refused('GET', 'signup', undefined, 'UNAUTHORIZED');
+    await new Browser().refused('POST', 'signup/request', ask(), 'UNAUTHORIZED');
+    await boss.refused('POST', 'signup/request', ask(), 'FORBIDDEN');
+  });
+
+  test('one owner never sees or answers another’s request', async () => {
+    const a = await owner({ restaurantName: 'Cafe A' });
+    const b = await owner({ restaurantName: 'Cafe B' });
+    expect((await a.browser.ok('GET', 'signup')).restaurant.name).toBe('Cafe A');
+    await boss.ok('POST', `admin/requests/${b.id}/ask`, { question: 'How many tables?' });
+    await a.browser.refused('POST', 'signup/answer', { answer: 'Ten' }, 'CHANGED_MEANWHILE');
+    expect((await a.browser.ok('GET', 'signup')).restaurant.question).toBeNull();
+  });
+
+  test('takes a question and an answer, and writes to the owner without the details', async () => {
+    const { browser, email, id } = await owner({ restaurantName: 'Marker Cafe' });
+    const before = mailTo(email).length;
+    const change = randomUUID();
+    const question = { question: 'Marker question about tables?' };
+    await boss.ok('POST', `admin/requests/${id}/ask`, question, change);
+    await boss.ok('POST', `admin/requests/${id}/ask`, question, change);
+    const mail = mailTo(email).slice(before);
+    expect(mail).toHaveLength(1);
+    expect(mail[0]?.subject + ' ' + mail[0]?.text).not.toMatch(/marker|tables/i);
+
+    expect((await browser.ok('GET', 'signup')).restaurant).toMatchObject({
+      state: 'question',
+      question: question.question,
+    });
+    await browser.ok('POST', 'signup/answer', { answer: 'Ten tables' });
+    expect((await boss.ok('GET', `admin/requests/${id}`)).answer).toBe('Ten tables');
+  });
+
+  test('a declined owner is told why, gets one email and may ask again', async () => {
+    const { browser, email, id } = await owner();
+    const before = mailTo(email).length;
+    await boss.ok('POST', `admin/requests/${id}/decline`, { reason: 'Marker reason here' });
+    const mail = mailTo(email).slice(before);
+    expect(mail).toHaveLength(1);
+    expect(mail[0]?.text).not.toContain('Marker');
+    expect((await browser.ok('GET', 'signup')).restaurant).toMatchObject({
+      state: 'declined',
+      declineReason: 'Marker reason here',
+    });
+    await browser.ok('POST', 'signup/request', ask());
+    expect((await browser.ok('GET', 'signup')).restaurant.state).toBe('new');
+  });
+
+  test('once approved the owner opens the restaurant and answers its setup questions', async () => {
+    const { browser, email, id } = await owner({ dockIds: ['menu', 'qr'] });
+    const before = mailTo(email).length;
+    await approve(id, ['menu', 'qr']);
+    expect(mailTo(email).slice(before)).toHaveLength(1);
+    expect((await browser.ok('GET', 'signup')).restaurant.state).toBe('approved');
+
+    await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
+    const { steps } = await browser.ok('GET', 'signup/setup');
+    expect(steps.map((s: { dockId: string }) => s.dockId)).toEqual(['menu', 'qr']);
+    expect(steps[0].questions).toEqual([
+      { key: 'showClosed', prompt: 'Show closed ones?', type: 'boolean', value: true },
+    ]);
+    await browser.ok('PATCH', 'settings/menu', { showClosed: false });
+    expect((await browser.ok('GET', 'signup/setup')).steps[0].questions[0].value).toBe(false);
+    // A first outlet, once, so that a device can be named.
+    const outlets = await withClient(
+      cluster.url('postgres', 'data'),
+      async (c) => (await c.query(`SELECT name FROM outlets WHERE tenant_id = $1`, [id])).rows,
+    );
+    expect(outlets).toEqual([{ name: 'Test Cafe' }]);
+  });
+
+  test('the logs name nobody', () => {
+    expect(logs.join('\n')).not.toMatch(/@example\.com|Marker|Asha/);
+  });
+});
+
+describe('what the database itself refuses flicker_auth', () => {
+  async function as(userId: string, text: string, values: unknown[]) {
+    return withClient(cluster.url('flicker_auth', 'control'), async (c) => {
+      await c.query('BEGIN');
+      try {
+        await c.query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
+        return await c.query(text, values);
+      } finally {
+        await c.query('ROLLBACK');
+      }
+    });
+  }
+  const userOf = async (email: string) =>
+    ((await sql(`SELECT id FROM auth_users WHERE email = $1`, [email]))[0] as { id: string }).id;
+
+  test('joining, changing or making what is not one’s own', async () => {
+    const a = await owner();
+    const b = await owner();
+    const me = await userOf(a.email);
+    const refused = async (text: string, values: unknown[]) =>
+      expect(as(me, text, values)).rejects.toMatchObject({ code: '42501' });
+    const join = `INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`;
+    await refused(join, [b.id, me]);
+    await refused(`INSERT INTO tenants (id, name, created_by) VALUES ($1, 'X', $2)`, [
+      randomUUID(),
+      await userOf(b.email),
+    ]);
+    await refused(
+      `INSERT INTO tenants (id, name, status, created_by) VALUES ($1, 'X', 'active', $2)`,
+      [randomUUID(), me],
+    );
+    await refused(`UPDATE tenants SET status = 'active' WHERE id = $1`, [a.id]);
+    await refused(`UPDATE signup_requests SET state = 'approved' WHERE tenant_id = $1`, [a.id]);
+    const others = await as(me, `SELECT tenant_id FROM signup_requests`, []);
+    expect(others.rows).toEqual([{ tenant_id: a.id }]);
+    const answered = await as(me, `UPDATE signup_requests SET answer = 'x'`, []);
+    expect(answered.rowCount).toBe(0);
+  });
+});
