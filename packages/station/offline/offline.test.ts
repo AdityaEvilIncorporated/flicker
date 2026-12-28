@@ -1,0 +1,839 @@
+import { randomUUID } from 'node:crypto';
+import { openDatabase, type Database } from '@flicker/db';
+import { testDatabases, withClient } from '@flicker/db/testing';
+import { sql } from 'drizzle-orm';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { z } from 'zod';
+import { createStationApp } from '../src/app';
+import { createLogger } from '../src/logger';
+import { createStaffService, type StaffRole } from '../staff';
+import { createOfflineClient, OfflineError, type OfflineClient } from './client';
+import { pinCheck } from './client/seal';
+import { createOfflineService, defineSyncKind, SyncHold } from './server';
+
+// The browser's half and the server's half, joined: real client, real routes, real Postgres.
+vi.setConfig({ testTimeout: 20_000 });
+vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+
+const cluster = testDatabases();
+const ORIGIN = 'https://app.flicker.example.com';
+const SECRET = 'unit-test-placeholder-only-value-not-real';
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const START = Date.parse('2026-12-28T10:00:00Z');
+
+let controlDb: Database;
+let dataDb: Database;
+let clock = START;
+let docks: Record<string, boolean>;
+let devicesMade: number;
+
+const superuser = (text: string, values: unknown[] = []) =>
+  withClient(cluster.url('postgres', 'data'), async (c) => (await c.query(text, values)).rows);
+
+beforeAll(async () => {
+  controlDb = openDatabase(cluster.url('flicker_app', 'control'));
+  dataDb = openDatabase(cluster.url('flicker_app', 'data'), { max: 10 });
+  // Stands in for a dock's table.
+  await withClient(cluster.url('flicker_owner', 'data'), (c) =>
+    c.query(`
+      CREATE TABLE dk_shop_sales (
+        tenant_id uuid NOT NULL, id uuid NOT NULL, item text NOT NULL, amount bigint NOT NULL,
+        staff_id uuid NOT NULL, approved_by uuid, made_at timestamptz NOT NULL,
+        PRIMARY KEY (tenant_id, id));
+      SELECT app.protect('dk_shop_sales');
+      GRANT SELECT, INSERT ON dk_shop_sales TO flicker_app;`),
+  );
+});
+afterAll(async () => {
+  await Promise.allSettled([controlDb.close(), dataDb.close()]);
+});
+
+const saleBody = z.strictObject({
+  item: z.string().max(100),
+  amountPaise: z.int().min(0),
+  discountPaise: z.int().min(0).optional(),
+});
+const sale = defineSyncKind({
+  kind: 'shop.sale.add',
+  dockId: 'shop',
+  permission: 'orders.take',
+  body: saleBody,
+  approval: (body) => (body.discountPaise === undefined ? undefined : 'discounts.give'),
+  async save({ tx, session, record, staffId, approvedBy, accepted }, body) {
+    if (body.item === 'sold out' && !accepted) throw new SyncHold('sold_out');
+    await tx.execute(sql`
+      INSERT INTO dk_shop_sales (tenant_id, id, item, amount, staff_id, approved_by, made_at)
+      VALUES (${session.tenantId}, ${record.id}, ${body.item}, ${body.amountPaise}, ${staffId},
+              ${approvedBy ?? null}, ${record.madeAt.toISOString()})`);
+    if (body.item === 'broken') throw new Error('broken');
+    if (body.item === 'bad query') await tx.execute(sql`SELECT 1 / 0`);
+    if (body.item === 'busy') {
+      await tx.execute(sql`DO $$ BEGIN RAISE EXCEPTION 'busy' USING ERRCODE = '40001'; END $$`);
+    }
+    return body.item === 'paid twice' ? { review: 'paid_twice' } : undefined;
+  },
+});
+const reversal = defineSyncKind({
+  kind: 'shop.money.reverse',
+  dockId: 'shop',
+  permission: 'payments.reverse',
+  body: z.strictObject({}),
+  save: async () => undefined,
+});
+
+type Fetch = typeof fetch;
+
+const saved: string[] = [];
+const logs: string[] = [];
+function makeServer() {
+  const app = createStationApp({
+    allowedOrigins: [ORIGIN],
+    logger: createLogger({ write: (line) => logs.push(line) }),
+    rateLimit: { limit: 100_000 },
+  });
+  const options = {
+    databases: { control: controlDb, data: dataDb },
+    auth: { readSession: async () => null, endSession: async () => undefined },
+    secret: SECRET,
+    now: () => clock,
+  };
+  createStaffService(options).mount(app);
+  createOfflineService({
+    ...options,
+    kinds: [sale, reversal],
+    dockStates: async () => docks,
+    onSaved: (tenantId) => saved.push(tenantId),
+  }).mount(app);
+  return app;
+}
+let app: ReturnType<typeof makeServer>;
+
+interface Shop {
+  tenantId: string;
+  outletId: string;
+  people: Record<StaffRole, { id: string; pin: string }>;
+}
+
+/** Staff are added by a fresh owner row and the real routes, so their PINs are the real ones. */
+async function makeShop(): Promise<Shop> {
+  const tenantId = randomUUID();
+  const outletId = randomUUID();
+  await withClient(cluster.url('postgres', 'control'), (c) =>
+    c.query(`INSERT INTO tenants (id, name, status) VALUES ($1, 'Cafe', 'active')`, [tenantId]),
+  );
+  await superuser(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Main')`, [
+    tenantId,
+    outletId,
+  ]);
+  const { deriveKey } = await import('../devices/credentials');
+  const { hashPin } = await import('../staff/pin');
+  const pins = { owner: '2580', manager: '7391', cashier: '4826', waiter: '6174', kitchen: '9053' };
+  const people = {} as Shop['people'];
+  for (const [role, pin] of Object.entries(pins) as [StaffRole, string][]) {
+    const id = randomUUID();
+    people[role] = { id, pin };
+    await superuser(
+      `INSERT INTO staff (tenant_id, id, name, role, pin_hash) VALUES ($1, $2, $3, $4, $5)`,
+      [tenantId, id, `The ${role}`, role, await hashPin(deriveKey(SECRET, 'staff-pin'), id, pin)],
+    );
+  }
+  return { tenantId, outletId, people };
+}
+
+/** One browser: its cookies, its storage, and a connection that can be cut. */
+function makeBrowser() {
+  const jar = new Map<string, string>();
+  const factory = new IDBFactory();
+  const net = {
+    up: true,
+    /** Runs once, after the server did the work and before the browser hears about it. */
+    loseNextAnswer: false,
+    paths: [] as string[],
+  };
+  const request: Fetch = async (input, init) => {
+    if (!net.up) throw new TypeError('Failed to fetch');
+    const path = String(input);
+    net.paths.push(path);
+    const headers = new Headers(init?.headers);
+    headers.set('origin', ORIGIN);
+    headers.set('cookie', [...jar].map(([k, v]) => `${k}=${v}`).join('; '));
+    const res = await app.request(path, { ...init, headers });
+    for (const header of res.headers.getSetCookie()) {
+      const [, name = '', value = ''] = /^([^=]+)=([^;]*)/.exec(header) ?? [];
+      if (value === '') jar.delete(name);
+      else jar.set(name, value);
+    }
+    if (net.loseNextAnswer && path === '/api/sync') {
+      net.loseNextAnswer = false;
+      throw new TypeError('Failed to fetch');
+    }
+    return res;
+  };
+  const post = (path: string, body: unknown, id: string = randomUUID()) =>
+    request(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-record-id': id },
+      body: JSON.stringify(body),
+    });
+  let client: OfflineClient | undefined;
+  const browser = {
+    jar,
+    factory,
+    net,
+    post,
+    request,
+    get client() {
+      client ??= createOfflineClient({
+        fetch: request,
+        indexedDB: factory,
+        now: () => clock,
+        automatic: false,
+      });
+      return client;
+    },
+    /** Closing a browser ends the staff sign-in (a session cookie) and forgets what was in memory. */
+    reopen() {
+      client?.close();
+      client = undefined;
+      jar.delete('__Host-flicker.staff');
+    },
+    async becomeDeviceOf(shop: Shop): Promise<string> {
+      const { deriveKey, hashToken } = await import('../devices/credentials');
+      const { createHmac } = await import('node:crypto');
+      const id = randomUUID();
+      const letters = 'ABCDEFGH';
+      const series = `${letters[devicesMade % 8]}${letters[Math.floor(devicesMade / 8) % 8]}`;
+      devicesMade += 1;
+      await superuser(
+        `INSERT INTO devices (tenant_id, id, outlet_id, name, bill_series, token_hash)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [shop.tenantId, id, shop.outletId, `Till ${id}`, series, hashToken('token')],
+      );
+      const body = `${shop.tenantId}.${id}.token`;
+      const sign = createHmac('sha256', deriveKey(SECRET, 'device-cookie'));
+      jar.set('__Host-flicker.device', `${body}.${sign.update(body).digest('base64url')}`);
+      return id;
+    },
+    async signIn(person: { id: string; pin: string }) {
+      const input = { staffId: person.id, pin: person.pin };
+      const res = await post('/api/staff-session', input);
+      expect(res.status).toBe(201);
+      return browser.client.signedIn(input);
+    },
+  };
+  browsers.push(browser);
+  return browser;
+}
+type Browser = ReturnType<typeof makeBrowser>;
+const browsers: { reopen(): void }[] = [];
+
+const sales = (shop: Shop) =>
+  superuser(`SELECT * FROM dk_shop_sales WHERE tenant_id = $1 ORDER BY made_at, item`, [
+    shop.tenantId,
+  ]) as Promise<Record<string, unknown>[]>;
+const arrivals = (shop: Shop) =>
+  superuser(`SELECT * FROM sync_records WHERE tenant_id = $1 ORDER BY received_at, id`, [
+    shop.tenantId,
+  ]) as Promise<Record<string, unknown>[]>;
+const tea = (n = 0) => ({ item: `tea ${n}`, amountPaise: 1000 + n });
+const code = (work: Promise<unknown>) =>
+  work.then(
+    () => 'no error',
+    (err: unknown) => (err instanceof OfflineError ? err.code : String(err)),
+  );
+
+/** Everything the browser has on disk, as text and numbers. */
+async function dump(factory: IDBFactory): Promise<string> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const open = factory.open('flicker-offline');
+    open.onsuccess = () => resolve(open.result as unknown as IDBDatabase);
+    open.onerror = () => reject(open.error);
+  });
+  const out: unknown[] = [];
+  for (const name of db.objectStoreNames) {
+    out.push(
+      await new Promise((resolve) => {
+        const all = db.transaction(name).objectStore(name).getAll();
+        all.onsuccess = () => resolve([name, all.result]);
+      }),
+    );
+  }
+  db.close();
+  return JSON.stringify(out, (_, v: unknown) =>
+    v instanceof ArrayBuffer ? Buffer.from(v).toString('latin1') : v,
+  );
+}
+
+let shop: Shop;
+let till: Browser;
+let tillId: string;
+
+beforeEach(async () => {
+  clock = START;
+  docks = { shop: true };
+  devicesMade = 0;
+  saved.length = 0;
+  logs.length = 0;
+  app = makeServer();
+  shop = await makeShop();
+  till = makeBrowser();
+  tillId = await till.becomeDeviceOf(shop);
+});
+afterEach(() => {
+  for (const browser of browsers.splice(0)) browser.reopen();
+});
+
+describe('nothing is lost or doubled', () => {
+  test('offline, save, close the browser, reopen, reconnect: one of each', async () => {
+    await till.signIn(shop.people.cashier);
+    till.net.up = false;
+    const ids: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      clock += 1000;
+      ids.push((await till.client.save('shop.sale.add', tea(i))).id);
+    }
+    await till.client.sync();
+    expect(till.client.status()).toMatchObject({ online: false, waiting: 60 });
+
+    till.reopen();
+    await till.client.refresh();
+    expect(till.client.status()).toMatchObject({ device: 'ready', waiting: 60 });
+    expect(await sales(shop)).toEqual([]);
+
+    // Nobody has entered a PIN again: the device alone may send what it holds.
+    till.net.up = true;
+    await till.client.refresh();
+    expect(till.client.status()).toMatchObject({ online: true, waiting: 0, stuck: 0 });
+    const rows = await sales(shop);
+    expect(rows.map((r) => r['id'])).toEqual(ids);
+    expect(rows.every((r) => r['staff_id'] === shop.people.cashier.id)).toBe(true);
+    expect((rows[59]?.['made_at'] as Date).getTime()).toBe(START + 60_000);
+    // Sent in three requests, and the other docks were told.
+    expect(saved).toEqual([shop.tenantId, shop.tenantId, shop.tenantId]);
+
+    await till.client.refresh();
+    expect(await sales(shop)).toHaveLength(60);
+  });
+
+  test('an answer that never arrives does not double anything', async () => {
+    await till.signIn(shop.people.cashier);
+    till.net.loseNextAnswer = true;
+    await till.client.save('shop.sale.add', tea());
+    await till.client.sync();
+    expect(await sales(shop)).toHaveLength(1);
+    expect(till.client.status()).toMatchObject({ online: false, waiting: 1 });
+    till.reopen();
+    await till.client.sync();
+    expect(till.client.status()).toMatchObject({ online: true, waiting: 0 });
+    expect(await sales(shop)).toHaveLength(1);
+  });
+
+  test('two tabs sending at the same moment', async () => {
+    await till.signIn(shop.people.cashier);
+    for (let i = 0; i < 10; i++) await till.client.save('shop.sale.add', tea(i));
+    const second = createOfflineClient({
+      fetch: till.request,
+      indexedDB: till.factory,
+      now: () => clock,
+      automatic: false,
+    });
+    await Promise.all([till.client.sync(), second.sync()]);
+    second.close();
+    expect(await sales(shop)).toHaveLength(10);
+    expect((await till.client.records()).map((r) => r.outcome?.status)).toEqual(
+      Array(10).fill('saved'),
+    );
+  });
+
+  test('the same id twice: one record, and different content is refused', async () => {
+    await till.signIn(shop.people.cashier);
+    const id = randomUUID();
+    await Promise.all([
+      till.client.save('shop.sale.add', tea(), { id }),
+      till.client.save('shop.sale.add', tea(), { id }),
+    ]);
+    expect(await till.client.records()).toHaveLength(1);
+    expect(await code(till.client.save('shop.sale.add', tea(2), { id }))).toBe('ID_IN_USE');
+    await till.client.sync();
+
+    // Another device that uses the same id never overwrites the first record.
+    const other = makeBrowser();
+    await other.becomeDeviceOf(shop);
+    await other.signIn(shop.people.waiter);
+    await other.client.save('shop.sale.add', tea(3), { id });
+    await other.client.sync();
+    expect(other.client.status()).toMatchObject({ waiting: 0, stuck: 1 });
+    expect(await sales(shop)).toMatchObject([{ id, item: 'tea 0' }]);
+  });
+
+  test('a busy database holds the queue in order; a broken record does not', async () => {
+    await till.signIn(shop.people.cashier);
+    await till.client.save('shop.sale.add', tea(1));
+    await till.client.save('shop.sale.add', { item: 'broken', amountPaise: 1 });
+    await till.client.save('shop.sale.add', { item: 'bad query', amountPaise: 1 });
+    await till.client.save('shop.sale.add', { item: 'busy', amountPaise: 1 });
+    await till.client.save('shop.sale.add', tea(2));
+    await till.client.sync();
+    expect((await till.client.records()).map((r) => r.outcome?.status ?? r.state)).toEqual([
+      'saved',
+      'held',
+      'held',
+      'waiting',
+      'waiting',
+    ]);
+    // What a failed record did is undone, and the record itself is kept.
+    expect((await sales(shop)).map((r) => r['item'])).toEqual(['tea 1']);
+    expect((await arrivals(shop)).filter((r) => r['reason'] === 'failed')).toHaveLength(2);
+  });
+
+  test('says no when a record cannot be saved', async () => {
+    expect(await code(till.client.save('shop.sale.add', tea()))).toBe('NOT_SET_UP');
+    await till.signIn(shop.people.cashier);
+    const huge = { item: 'x'.repeat(50_000), amountPaise: 1 };
+    expect(await code(till.client.save('shop.sale.add', huge))).toBe('TOO_LARGE');
+    till.client.lock();
+    expect(await code(till.client.save('shop.sale.add', tea()))).toBe('PIN_REQUIRED');
+    expect(await till.client.records()).toEqual([]);
+  });
+
+  test('large records are split over requests, and one the server cannot read blocks nobody', async () => {
+    await till.signIn(shop.people.cashier);
+    till.net.up = false;
+    for (let i = 0; i < 4; i++) {
+      await till.client.save('shop.sale.add', { item: 'y'.repeat(30_000), amountPaise: i });
+    }
+    await till.client.save('Not A Kind', {});
+    await till.client.save('shop.sale.add', tea());
+    till.net.up = true;
+    await till.client.sync();
+    // The long names break the dock's own limit, so they are held, not lost.
+    expect((await till.client.records()).map((r) => r.outcome)).toEqual([
+      ...Array(4).fill({ status: 'held', reason: 'invalid' }),
+      { status: 'refused', reason: 'unreadable' },
+      { status: 'saved' },
+    ]);
+    expect((await arrivals(shop)).map((r) => String(r['body']).length > 30_000)).toContain(true);
+  });
+});
+
+describe('rights are checked again on arrival', () => {
+  const heldAs = async () =>
+    (await arrivals(shop)).map((r) => [r['status'], r['reason'], r['body'] !== null]);
+
+  async function saveOffline(role: StaffRole = 'waiter', kind = 'shop.sale.add') {
+    await till.signIn(shop.people[role]);
+    till.net.up = false;
+    await till.client.save(kind, kind === 'shop.sale.add' ? tea() : {});
+    till.net.up = true;
+  }
+
+  test.each([
+    ['person_left', `UPDATE staff SET active = false WHERE tenant_id = $1 AND role = 'waiter'`],
+    [
+      'pin_changed',
+      `UPDATE staff SET pin_hash = 'v1$new$new' WHERE tenant_id = $1 AND role = 'waiter'`,
+    ],
+    ['not_allowed', `UPDATE staff SET role = 'kitchen' WHERE tenant_id = $1 AND role = 'waiter'`],
+  ])('%s: held, not saved and not lost', async (reason, change) => {
+    await saveOffline();
+    await superuser(change, [shop.tenantId]);
+    await till.client.sync();
+    expect(await heldAs()).toEqual([['held', reason, true]]);
+    expect(await sales(shop)).toEqual([]);
+    expect(till.client.status().waiting).toBe(0);
+  });
+
+  test('a role without the right, and a dock switched off meanwhile', async () => {
+    await saveOffline('waiter', 'shop.money.reverse');
+    await till.client.sync();
+    expect(await heldAs()).toEqual([['held', 'not_allowed', true]]);
+    await till.client.save('shop.sale.add', tea());
+    docks = { shop: false };
+    await till.client.sync();
+    expect((await heldAs()).map((h) => h[1]).sort()).toEqual(['dock_off', 'not_allowed']);
+    await till.client.refresh();
+    expect(await code(till.client.save('shop.sale.add', tea()))).toBe('DOCK_OFF');
+  });
+
+  test('a made-up or borrowed pass is not believed', async () => {
+    await saveOffline();
+    await till.client.sync();
+    const send = (record: Record<string, unknown>, tenantId = shop.tenantId) =>
+      till.post('/api/sync', {
+        tenantId,
+        records: [
+          {
+            id: randomUUID(),
+            kind: 'shop.sale.add',
+            madeAt: new Date(clock).toISOString(),
+            pass: 'v1.e30.x',
+            body: JSON.stringify(tea()),
+            ...record,
+          },
+        ],
+      });
+    const first = async (res: Response) =>
+      ((await res.json()) as { results: { status: string; reason?: string }[] }).results[0];
+    expect(await first(await send({}))).toMatchObject({ status: 'held', reason: 'person_unknown' });
+
+    // A real pass from another restaurant.
+    const otherShop = await makeShop();
+    const other = makeBrowser();
+    await other.becomeDeviceOf(otherShop);
+    const res = await other.post('/api/staff-session', {
+      staffId: otherShop.people.owner.id,
+      pin: otherShop.people.owner.pin,
+    });
+    expect(res.status).toBe(201);
+    const { pass } = (await (await other.post('/api/offline/start', undefined)).json()) as {
+      pass: string;
+    };
+    expect(await first(await send({ pass }))).toMatchObject({ status: 'refused' });
+    expect(await arrivals(otherShop)).toEqual([]);
+
+    // The device's cookie decides the restaurant, whatever the request says.
+    expect((await send({}, otherShop.tenantId)).status).toBe(409);
+    // Without a device nothing is taken in.
+    expect((await makeBrowser().post('/api/sync', {})).status).toBe(401);
+    expect(await sales(shop)).toHaveLength(1);
+  });
+
+  test('a time outside the pass is held', async () => {
+    await till.signIn(shop.people.waiter);
+    await till.client.save('shop.sale.add', tea());
+    // The server's clock is an hour behind what the device wrote.
+    clock -= 60 * MINUTE;
+    await till.client.sync();
+    expect(await heldAs()).toEqual([['held', 'wrong_time', true]]);
+  });
+
+  test('a removed device: its records can no longer be read here, or sent', async () => {
+    await saveOffline();
+    await superuser(`UPDATE devices SET revoked_at = now() WHERE id = $1`, [tillId]);
+    await till.client.refresh();
+    expect(till.client.status()).toMatchObject({ device: 'removed', waiting: 0, leftBehind: 1 });
+    expect(await code(till.client.records())).toBe('NOT_SET_UP');
+    expect(await code(till.client.people())).toBe('NOT_SET_UP');
+
+    // Set up again for the same restaurant, the record opens and arrives. A manager decides.
+    await till.becomeDeviceOf(shop);
+    await till.signIn(shop.people.waiter);
+    await till.client.sync();
+    expect(await heldAs()).toEqual([['held', 'device_removed', true]]);
+  });
+});
+
+describe('approvals', () => {
+  const discount = { item: 'thali', amountPaise: 9000, discountPaise: 1000 };
+
+  test("a manager's PIN on the cashier's screen, without the internet", async () => {
+    await till.signIn(shop.people.manager);
+    await till.signIn(shop.people.cashier);
+    till.net.up = false;
+    const { id: staffId, pin } = shop.people.manager;
+    const approval = await till.client.approve({ staffId, pin, action: 'discounts.give' });
+    await till.client.save('shop.sale.add', discount, { approval });
+    await till.client.save('shop.sale.add', discount);
+    till.net.up = true;
+    await till.client.sync();
+    expect((await till.client.records()).map((r) => r.outcome)).toEqual([
+      { status: 'saved' },
+      { status: 'held', reason: 'approval_missing' },
+    ]);
+    expect(await sales(shop)).toMatchObject([
+      { staff_id: shop.people.cashier.id, approved_by: staffId },
+    ]);
+  });
+
+  test('someone without the right cannot approve, on the device or on the server', async () => {
+    await till.signIn(shop.people.waiter);
+    await till.signIn(shop.people.cashier);
+    const { id: staffId, pin } = shop.people.waiter;
+    const input = { staffId, pin, action: 'discounts.give' };
+    expect(await code(till.client.approve(input))).toBe('NOT_ALLOWED');
+    const forged = await till.client.approve({ ...input, action: 'orders.take' });
+    await till.client.save('shop.sale.add', discount, { approval: forged });
+    await till.client.sync();
+    expect((await arrivals(shop))[0]).toMatchObject({ reason: 'approval_missing' });
+  });
+});
+
+describe('conflicts are shown to staff', () => {
+  const list = async (browser: Browser) =>
+    (await (await browser.request('/api/sync/records', {})).json()) as {
+      mayDecide: boolean;
+      records: { id: string; reason: string; body: string }[];
+    };
+  const decide = async (id: string, decision: string) => {
+    const res = await till.post(`/api/sync/records/${id}/decide`, { decision });
+    return { http: res.status, ...((await res.json()) as object) };
+  };
+
+  test('a manager accepts, dismisses, or has seen it; others only look', async () => {
+    await till.signIn(shop.people.waiter);
+    const ids: string[] = [];
+    for (const item of ['sold out', 'sold out', 'paid twice']) {
+      ids.push((await till.client.save('shop.sale.add', { item, amountPaise: 5 })).id);
+    }
+    await till.client.sync();
+    await till.client.refresh();
+    expect(till.client.status().attention).toBe(3);
+    // Money that was really taken is saved, and flagged.
+    expect((await sales(shop)).map((r) => r['item'])).toEqual(['paid twice']);
+
+    const [accepted = '', dismissed = '', seen = ''] = ids;
+    const seenByWaiter = await list(till);
+    expect([seenByWaiter.mayDecide, seenByWaiter.records.length]).toEqual([false, 3]);
+    expect(await decide(accepted, 'accept')).toMatchObject({ http: 403 });
+
+    await till.signIn(shop.people.kitchen);
+    expect((await list(till)).records).toEqual([]);
+
+    await till.signIn(shop.people.manager);
+    expect((await list(till)).records.map((r) => r.reason).sort()).toEqual([
+      'paid_twice',
+      'sold_out',
+      'sold_out',
+    ]);
+    // A tap that is sent twice counts once.
+    expect(await Promise.all([decide(accepted, 'accept'), decide(accepted, 'accept')])).toEqual([
+      { http: 200, id: accepted, status: 'saved' },
+      { http: 200, id: accepted, status: 'saved' },
+    ]);
+    expect(await decide(dismissed, 'dismiss')).toMatchObject({ status: 'dismissed' });
+    expect(await decide(dismissed, 'accept')).toMatchObject({ status: 'dismissed' });
+    expect(await decide(seen, 'seen')).toMatchObject({ status: 'saved' });
+    expect(await decide(randomUUID(), 'accept')).toMatchObject({ http: 404 });
+
+    expect(await sales(shop)).toMatchObject(
+      [
+        { item: 'paid twice', approved_by: null },
+        { item: 'sold out', id: accepted, approved_by: shop.people.manager.id },
+      ].sort((a, b) => a.item.localeCompare(b.item)),
+    );
+    expect((await list(till)).records).toEqual([]);
+    // What was dismissed is still there to look up.
+    const rows = await arrivals(shop);
+    expect(rows.find((r) => r['id'] === dismissed)).toMatchObject({
+      decided_by: shop.people.manager.id,
+      body: JSON.stringify({ item: 'sold out', amountPaise: 5 }),
+    });
+  });
+
+  test('another restaurant can neither see nor decide it', async () => {
+    await till.signIn(shop.people.waiter);
+    const { id } = await till.client.save('shop.sale.add', { item: 'sold out', amountPaise: 5 });
+    await till.client.sync();
+    const otherShop = await makeShop();
+    const other = makeBrowser();
+    await other.becomeDeviceOf(otherShop);
+    await other.signIn(otherShop.people.manager);
+    expect((await list(other)).records).toEqual([]);
+    const res = await other.post(`/api/sync/records/${id}/decide`, { decision: 'accept' });
+    expect(res.status).toBe(404);
+    expect(other.client.status().attention).toBe(0);
+  });
+});
+
+describe('one restaurant after another in the same browser', () => {
+  test('the first one’s data cannot be read, and its unsent records are not lost', async () => {
+    await till.signIn(shop.people.cashier);
+    await till.client.saveCopy('menu', { dish: 'secret-recipe' });
+    expect(await till.client.readCopy('menu')).toEqual({ dish: 'secret-recipe' });
+    till.net.up = false;
+    const { id } = await till.client.save('shop.sale.add', { item: 'secret-item', amountPaise: 7 });
+    till.net.up = true;
+
+    const otherShop = await makeShop();
+    await till.becomeDeviceOf(otherShop);
+    await till.signIn(otherShop.people.owner);
+    await till.client.sync();
+    expect(await till.client.readCopy('menu')).toBeUndefined();
+    expect(await till.client.records()).toEqual([]);
+    expect((await till.client.people()).map((p) => p.staffId)).toEqual([otherShop.people.owner.id]);
+    expect(till.client.status()).toMatchObject({ waiting: 0, leftBehind: 1 });
+    const { id: staffId, pin } = shop.people.cashier;
+    expect(await code(till.client.signInOffline({ staffId, pin }))).toBe('NOT_KNOWN_HERE');
+    const disk = await dump(till.factory);
+    // The record is there, but sealed, and no key for it is.
+    expect(disk).toContain(id);
+    expect(disk).not.toMatch(/secret-item|secret-recipe|The cashier/);
+    const stores = Object.fromEntries(JSON.parse(disk) as [string, unknown[]][]) as unknown as {
+      device: { keys: object }[];
+      outbox: { sealed: { keyId: string } }[];
+    };
+    expect(stores.outbox).toHaveLength(1);
+    expect(Object.keys(stores.device[0]?.keys ?? {})).toHaveLength(1);
+    expect(stores.device[0]?.keys).not.toHaveProperty(stores.outbox[0]?.sealed.keyId ?? '');
+    expect(await sales(otherShop)).toEqual([]);
+
+    await till.becomeDeviceOf(shop);
+    await till.signIn(shop.people.cashier);
+    await till.client.sync();
+    expect(await sales(shop)).toMatchObject([{ id, item: 'secret-item' }]);
+  });
+
+  test('nothing on the disk is readable text while in use either', async () => {
+    await till.signIn(shop.people.cashier);
+    await till.client.saveCopy('menu', { dish: 'secret-recipe' });
+    await till.client.save('shop.sale.add', { item: 'secret-item', amountPaise: 7 });
+    const disk = await dump(till.factory);
+    expect(disk).not.toMatch(/secret-item|secret-recipe|The cashier|4826/);
+  });
+});
+
+describe('PINs without the internet', () => {
+  /** A PIN that is wrong and is also noticed: one wrong PIN in 256 is not. */
+  async function wrongPin(person: { id: string; pin: string }): Promise<string> {
+    const right = await pinCheck(shop.tenantId, person.id, person.pin);
+    for (let n = 1000; ; n++) {
+      if ((await pinCheck(shop.tenantId, person.id, String(n))) !== right) return String(n);
+    }
+  }
+
+  test('what the device keeps fits dozens of PINs, and is the same on every device', async () => {
+    const { id, pin } = shop.people.manager;
+    const kept = await pinCheck(shop.tenantId, id, pin);
+    let fits = 0;
+    for (let n = 0; n < 10_000; n++) {
+      if ((await pinCheck(shop.tenantId, id, String(n).padStart(4, '0'))) === kept) fits++;
+    }
+    expect(fits).toBeGreaterThan(15);
+    expect(fits).toBeLessThan(80);
+  });
+
+  test('works after a restart for people who used this device, and nobody else', async () => {
+    await till.signIn(shop.people.cashier);
+    till.reopen();
+    till.net.up = false;
+    expect(await till.client.person()).toBeUndefined();
+    const { id: staffId, pin } = shop.people.cashier;
+    expect(await till.client.signInOffline({ staffId, pin })).toMatchObject({
+      name: 'The cashier',
+      role: 'cashier',
+    });
+    await till.client.save('shop.sale.add', tea());
+    const owner = { staffId: shop.people.owner.id, pin: shop.people.owner.pin };
+    expect(await code(till.client.signInOffline(owner))).toBe('NOT_KNOWN_HERE');
+    till.net.up = true;
+    await till.client.sync();
+    expect(await sales(shop)).toHaveLength(1);
+  });
+
+  test('five wrong PINs lock, also when sent together and after a restart', async () => {
+    await till.signIn(shop.people.cashier);
+    const { id: staffId, pin } = shop.people.cashier;
+    const wrong = { staffId, pin: await wrongPin(shop.people.cashier) };
+    const tries = await Promise.all(
+      Array.from({ length: 7 }, () => code(till.client.signInOffline(wrong))),
+    );
+    expect(tries.sort()).toEqual([
+      ...Array(4).fill('PIN_INCORRECT'),
+      ...Array(3).fill('PIN_LOCKED'),
+    ]);
+    till.reopen();
+    expect(await code(till.client.signInOffline({ staffId, pin }))).toBe('PIN_LOCKED');
+    // Setting the clock back does not help, waiting does.
+    clock -= DAY;
+    expect(await code(till.client.signInOffline({ staffId, pin }))).toBe('PIN_LOCKED');
+    clock += DAY + 5 * MINUTE;
+    expect(await till.client.signInOffline({ staffId, pin })).toMatchObject({ staffId });
+  });
+
+  test('the device locks itself when idle, and a touch does not unlock it', async () => {
+    await till.signIn(shop.people.cashier);
+    clock += 4 * MINUTE;
+    till.client.touch();
+    clock += 4 * MINUTE;
+    expect(await till.client.person()).toBeDefined();
+    clock += 5 * MINUTE;
+    till.client.touch();
+    expect(await till.client.person()).toBeUndefined();
+    expect(await code(till.client.save('shop.sale.add', tea()))).toBe('PIN_REQUIRED');
+  });
+
+  test('on the next contact, people who left or have a new PIN are forgotten', async () => {
+    for (const role of ['cashier', 'waiter', 'kitchen'] as const) {
+      await till.signIn(shop.people[role]);
+    }
+    await superuser(`UPDATE staff SET active = false WHERE id = $1`, [shop.people.waiter.id]);
+    await superuser(`UPDATE staff SET pin_hash = 'v1$a$b' WHERE id = $1`, [shop.people.cashier.id]);
+    await superuser(`UPDATE staff SET role = 'manager' WHERE id = $1`, [shop.people.kitchen.id]);
+    expect(await till.client.people()).toHaveLength(3);
+    await till.client.refresh();
+    expect(await till.client.people()).toMatchObject([
+      { staffId: shop.people.kitchen.id, role: 'manager' },
+    ]);
+  });
+});
+
+test('the feature list lasts 14 days, with a warning, and what was saved still goes out', async () => {
+  await till.signIn(shop.people.cashier);
+  till.net.up = false;
+  await till.client.save('shop.sale.add', tea());
+  const { id: staffId, pin } = shop.people.cashier;
+  const features = async () => {
+    await till.client.refresh();
+    const { state, daysLeft } = till.client.status().features;
+    return [state, daysLeft];
+  };
+  clock = START + 9 * DAY;
+  expect(await features()).toEqual(['fresh', 5]);
+  clock = START + 10 * DAY;
+  expect(await features()).toEqual(['ending', 4]);
+  clock = START + 14 * DAY - MINUTE;
+  await till.client.signInOffline({ staffId, pin });
+  await till.client.save('shop.sale.add', tea(1));
+  clock = START + 14 * DAY;
+  expect(await features()).toEqual(['expired', 0]);
+  expect(await code(till.client.save('shop.sale.add', tea(2)))).toBe('PIN_REQUIRED');
+  expect(await code(till.client.signInOffline({ staffId, pin }))).toBe('NOT_KNOWN_HERE');
+  // Setting the clock back does not start it again.
+  clock = START;
+  expect(await code(till.client.signInOffline({ staffId, pin }))).toBe('NOT_KNOWN_HERE');
+
+  clock = START + 20 * DAY;
+  till.net.up = true;
+  expect(await features()).toEqual(['fresh', 14]);
+  expect(till.client.status().waiting).toBe(0);
+  expect(await sales(shop)).toHaveLength(2);
+});
+
+test('a device with a wrong clock writes the right time', async () => {
+  const real = clock;
+  const wrong = createOfflineClient({
+    fetch: till.request,
+    indexedDB: till.factory,
+    now: () => real - 400 * DAY,
+    automatic: false,
+  });
+  const { id: staffId, pin } = shop.people.cashier;
+  await till.post('/api/staff-session', { staffId, pin });
+  await wrong.signedIn({ staffId, pin });
+  await wrong.save('shop.sale.add', tea());
+  await wrong.sync();
+  wrong.close();
+  expect((await sales(shop)).map((r) => (r['made_at'] as Date).getTime())).toEqual([real]);
+});
+
+test('logs hold no names, items, PINs or passes', async () => {
+  await till.signIn(shop.people.cashier);
+  await till.client.save('shop.sale.add', { item: 'marker-item', amountPaise: 1 });
+  await till.client.save('shop.sale.add', { item: 'broken', amountPaise: 1 });
+  await till.client.sync();
+  expect(logs.length).toBeGreaterThan(0);
+  expect(logs.join('\n')).not.toMatch(/marker-item|The cashier|4826|v1\./);
+});
+
+test('a kind must name its dock and be registered once', () => {
+  expect(() => defineSyncKind({ ...sale, kind: 'other.sale.add' })).toThrow('must start with');
+  const options = {
+    databases: { control: controlDb, data: dataDb },
+    auth: { readSession: async () => null, endSession: async () => undefined },
+    secret: SECRET,
+    dockStates: async () => ({}),
+  };
+  expect(() => createOfflineService({ ...options, kinds: [sale, sale] })).toThrow('Duplicate');
+});

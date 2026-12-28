@@ -1,0 +1,285 @@
+import { createHash } from 'node:crypto';
+import { data, type Database, type TenantSession, type Tx } from '@flicker/db';
+import { and, eq, sql } from 'drizzle-orm';
+import { AppError, extractPgCode } from '../../src/errors';
+import { confirmActor, type StaffPrincipal } from '../../staff/access';
+import { can, type Permission } from '../../staff/roles';
+import type { StoredStatus, SyncRecord, SyncResult } from '../wire';
+import { checkReason, SyncHold, type SyncContext, type SyncKind } from './kinds';
+import type { PassClaims, Passes } from './pass';
+
+/** Who may cancel a bill may also decide about records that did not fit. */
+export const DECIDE_PERMISSION: Permission = 'bills.void';
+export const DECISIONS = ['accept', 'dismiss', 'seen'] as const;
+export type Decision = (typeof DECISIONS)[number];
+
+const CLOCK_SLACK_MS = 10 * 60_000;
+const QUERY_TIMEOUT_MS = 5_000;
+
+export interface ReceiveOptions {
+  readonly dataDb: Database;
+  readonly passes: Passes;
+  readonly kinds: ReadonlyMap<string, SyncKind>;
+  readonly now: () => number;
+}
+type DockStates = Readonly<Record<string, boolean>>;
+type Outcome = { readonly status: StoredStatus; readonly reason: string | null };
+
+const t = data.syncRecords;
+const held = (reason: string): Outcome => ({ status: 'held', reason });
+
+/** The database is busy or away, so the same record may well work later. */
+export function isPassing(err: unknown): boolean {
+  const code = extractPgCode(err);
+  if (code === undefined) return false;
+  return /^(08|40|53|57P)/.test(code) || code === '55P03';
+}
+
+const contentHash = (r: SyncRecord) =>
+  createHash('sha256')
+    .update(JSON.stringify([r.kind, r.madeAt, r.body]))
+    .digest('hex');
+
+export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
+  /** An active person with an unchanged PIN, held until the transaction ends (L-073). */
+  async function findPerson(tx: Tx, claims: PassClaims) {
+    const [person] = await tx
+      .select()
+      .from(data.staff)
+      .where(and(eq(data.staff.tenantId, claims.tenantId), eq(data.staff.id, claims.staffId)))
+      .for('share');
+    if (person?.active !== true) return { problem: 'person_left' };
+    if (passes.pinMark(person.id, person.pinHash) !== claims.pinMark) {
+      return { problem: 'pin_changed' };
+    }
+    const [device] = await tx
+      .select({ revokedAt: data.devices.revokedAt })
+      .from(data.devices)
+      .where(and(eq(data.devices.tenantId, claims.tenantId), eq(data.devices.id, claims.deviceId)))
+      .for('share');
+    if (device === undefined || device.revokedAt !== null) return { problem: 'device_removed' };
+    return { person };
+  }
+
+  /** Runs the dock's work in a savepoint, so that a failure undoes the work and keeps the record. */
+  async function apply(
+    kind: SyncKind,
+    body: unknown,
+    context: SyncContext,
+    docks: DockStates,
+  ): Promise<Outcome> {
+    if (kind.dockId !== undefined && docks[kind.dockId] !== true) return held('dock_off');
+    try {
+      const result = await context.tx.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT set_config('statement_timeout', ${String(QUERY_TIMEOUT_MS)}, true)`,
+        );
+        const answer = await kind.save({ ...context, tx }, body);
+        return answer ? checkReason(answer.review) : undefined;
+      });
+      return result === undefined
+        ? { status: 'saved', reason: null }
+        : { status: 'review', reason: result };
+    } catch (err) {
+      if (err instanceof SyncHold) return held(err.reason);
+      if (isPassing(err)) throw err;
+      return held(extractPgCode(err) === '23503' ? 'missing_record' : 'failed');
+    }
+  }
+
+  function parseBody(kind: SyncKind, text: string): { body: unknown } | undefined {
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      return undefined;
+    }
+    const parsed = kind.body.safeParse(json);
+    return parsed.success ? { body: parsed.data } : undefined;
+  }
+
+  async function check(
+    tx: Tx,
+    session: TenantSession,
+    record: SyncRecord,
+    claims: PassClaims | undefined,
+    docks: DockStates,
+  ): Promise<Outcome> {
+    if (claims === undefined) return held('person_unknown');
+    const madeAt = Date.parse(record.madeAt);
+    if (
+      madeAt < claims.issuedAt - CLOCK_SLACK_MS ||
+      madeAt > claims.expiresAt ||
+      madeAt > now() + CLOCK_SLACK_MS
+    ) {
+      return held('wrong_time');
+    }
+    const { person, problem } = await findPerson(tx, claims);
+    if (person === undefined) return held(problem);
+
+    const kind = kinds.get(record.kind);
+    if (kind === undefined) return held('kind_unknown');
+    if (!can(person.role, kind.permission)) return held('not_allowed');
+    const parsed = parseBody(kind, record.body);
+    if (parsed === undefined) return held('invalid');
+
+    let approvedBy: string | undefined;
+    const action = kind.approval?.(parsed.body);
+    if (action !== undefined) {
+      if (can(person.role, action)) approvedBy = person.id;
+      else {
+        const approval =
+          record.approvalPass !== undefined ? passes.read(record.approvalPass) : undefined;
+        if (
+          approval?.tenantId !== session.tenantId ||
+          approval.deviceId !== claims.deviceId ||
+          madeAt < approval.issuedAt - CLOCK_SLACK_MS ||
+          madeAt > approval.expiresAt
+        ) {
+          return held('approval_missing');
+        }
+        const approver = (await findPerson(tx, approval)).person;
+        if (approver === undefined || !can(approver.role, action)) return held('approval_missing');
+        approvedBy = approver.id;
+      }
+    }
+    return apply(
+      kind,
+      parsed.body,
+      {
+        tx,
+        session,
+        record: { id: record.id, madeAt: new Date(madeAt), deviceId: claims.deviceId },
+        staffId: person.id,
+        ...(approvedBy !== undefined ? { approvedBy } : {}),
+        accepted: false,
+      },
+      docks,
+    );
+  }
+
+  async function store(
+    session: TenantSession,
+    deviceId: string,
+    record: SyncRecord,
+    claims: PassClaims | undefined,
+    decide: (tx: Tx) => Promise<Outcome>,
+  ): Promise<SyncResult> {
+    const { tenantId } = session;
+    const isRecord = and(eq(t.tenantId, tenantId), eq(t.id, record.id));
+    const hash = contentHash(record);
+    return dataDb.withTenant(session, async (tx) => {
+      // The key makes two copies sent at once take turns, so the second one finds the first.
+      const added = await tx
+        .insert(t)
+        .values({
+          tenantId,
+          id: record.id,
+          kind: record.kind,
+          deviceId: claims?.deviceId ?? deviceId,
+          staffId: claims?.staffId ?? null,
+          madeAt: new Date(record.madeAt),
+          receivedAt: new Date(now()),
+          status: 'held',
+          reason: 'failed',
+          contentHash: hash,
+          body: record.body,
+        })
+        .onConflictDoNothing()
+        .returning({ id: t.id });
+      if (added.length === 0) {
+        const [earlier] = await tx.select().from(t).where(isRecord);
+        if (earlier?.contentHash !== hash) return { id: record.id, status: 'refused' };
+        return answer(record.id, earlier);
+      }
+      const outcome = await decide(tx);
+      await tx
+        .update(t)
+        .set({ ...outcome, ...(outcome.status === 'saved' ? { body: null } : {}) })
+        .where(isRecord);
+      return answer(record.id, outcome);
+    });
+  }
+
+  const answer = (id: string, { status, reason }: Outcome): SyncResult => ({
+    id,
+    status,
+    ...(reason !== null ? { reason } : {}),
+  });
+
+  return {
+    /** Takes in one record from a device. Whatever is wrong with it, the server keeps it. */
+    async receive(
+      session: TenantSession,
+      deviceId: string,
+      sent: SyncRecord,
+      docks: DockStates,
+    ): Promise<SyncResult> {
+      const record = { ...sent, id: sent.id.toLowerCase() };
+      const claims = passes.read(record.pass);
+      if (claims !== undefined && claims.tenantId !== session.tenantId) {
+        return { id: sent.id, status: 'refused' };
+      }
+      const run = (decide: (tx: Tx) => Promise<Outcome>) =>
+        store(session, deviceId, record, claims, decide);
+      try {
+        return { ...(await run((tx) => check(tx, session, record, claims, docks))), id: sent.id };
+      } catch (err) {
+        if (isPassing(err)) throw err;
+        // Such as a check that only runs at the very end. Keep the record without its work.
+        return { ...(await run(async () => held('failed'))), id: sent.id };
+      }
+    },
+
+    /** A manager decides. Deciding twice changes nothing. */
+    async decide(
+      actor: StaffPrincipal,
+      id: string,
+      decision: Decision,
+      docks: DockStates,
+    ): Promise<SyncResult> {
+      const session = { tenantId: actor.tenantId };
+      const isRecord = and(eq(t.tenantId, actor.tenantId), eq(t.id, id));
+      return dataDb.withTenant(session, async (tx) => {
+        await confirmActor(tx, actor, DECIDE_PERMISSION);
+        const [row] = await tx.select().from(t).where(isRecord).for('update');
+        if (row === undefined) throw new AppError('NOT_FOUND');
+        if (row.status !== (decision === 'seen' ? 'review' : 'held')) return answer(id, row);
+
+        let outcome: Outcome;
+        if (decision === 'accept') {
+          const kind = kinds.get(row.kind);
+          const parsed = kind && row.body !== null ? parseBody(kind, row.body) : undefined;
+          if (kind === undefined) outcome = held('kind_unknown');
+          else if (parsed === undefined) outcome = held('invalid');
+          else {
+            const context: SyncContext = {
+              tx,
+              session,
+              record: { id, madeAt: row.madeAt, deviceId: row.deviceId },
+              staffId: row.staffId ?? actor.staffId,
+              approvedBy: actor.staffId,
+              accepted: true,
+            };
+            outcome = await apply(kind, parsed.body, context, docks);
+          }
+        } else {
+          outcome = {
+            status: decision === 'dismiss' ? 'dismissed' : 'saved',
+            reason: row.reason,
+          };
+        }
+        const decided = outcome.status !== 'held';
+        await tx
+          .update(t)
+          .set({
+            ...outcome,
+            ...(outcome.status === 'saved' ? { body: null } : {}),
+            ...(decided ? { decidedBy: actor.staffId, decidedAt: new Date(now()) } : {}),
+          })
+          .where(isRecord);
+        return answer(id, outcome);
+      });
+    },
+  };
+}
