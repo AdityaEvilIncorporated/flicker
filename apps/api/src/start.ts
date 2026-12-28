@@ -3,10 +3,12 @@ import type { DockDefinition } from '@flicker/dock-sdk';
 import type { SafeLogger } from '@flicker/station';
 import { createAuthService, type EmailAdapter } from '@flicker/station/auth';
 import type { EventConsumer } from '@flicker/station/events';
+import { createLiveHub, type LiveHubOptions } from '@flicker/station/live';
 import { createStaffService } from '@flicker/station/staff';
 import { serve } from '@hono/node-server';
 import { createApp, type AppOptions } from './app';
 import { createApiEvents, type ApiEventsOptions } from './events';
+import { createFaultWatch } from './health';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -33,6 +35,7 @@ export interface StartOptions extends Pick<
   readonly docks?: readonly DockDefinition[];
   readonly eventConsumers?: readonly EventConsumer[];
   readonly eventTiming?: Pick<ApiEventsOptions, 'sweepMs' | 'retryDelayMs' | 'handlerTimeoutMs'>;
+  readonly live?: LiveHubOptions;
   /** The server cannot listen any more. */
   readonly onError?: () => void;
 }
@@ -45,7 +48,10 @@ export interface RunningApi {
 
 /** The whole server: databases, sign-in, docks, the web server and message delivery. */
 export async function startApi(options: StartOptions): Promise<RunningApi> {
-  const { urls, logger, docks = [] } = options;
+  const { urls, docks = [] } = options;
+  const faults = createFaultWatch(options.logger);
+  const { logger } = faults;
+  const live = createLiveHub(options.live);
   const opened: { close(): Promise<void> }[] = [];
   const open = (url: string, max?: number): Database => {
     const db = openDatabase(url, max !== undefined ? { max } : {});
@@ -82,6 +88,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
             ...(options.baseCapabilities !== undefined
               ? { baseCapabilities: options.baseCapabilities }
               : {}),
+            live,
             logger,
             ...options.eventTiming,
           })
@@ -99,6 +106,8 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       ...(options.baseCapabilities !== undefined
         ? { baseCapabilities: options.baseCapabilities }
         : {}),
+      live,
+      faults,
       logger,
     });
 
@@ -118,6 +127,13 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
     events?.start();
 
     const finish = async (): Promise<boolean> => {
+      // Their answers never end by themselves, so the server would wait for them.
+      live.stop();
+      // Node closes only the connections that are idle at this moment. One that was still answering
+      // would stay open for another request, and keep the server from stopping.
+      const idle = setInterval(() => {
+        if ('closeIdleConnections' in server) server.closeIdleConnections();
+      }, 50);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const tooLate = new Promise<false>((resolve) => {
         timer = setTimeout(() => {
@@ -131,6 +147,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       ]).then(() => true);
       const inTime = await Promise.race([finished, tooLate]);
       clearTimeout(timer);
+      clearInterval(idle);
       return (await closeDatabases()) && inTime;
     };
     let stopped: Promise<boolean> | undefined;
