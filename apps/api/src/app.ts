@@ -32,9 +32,9 @@ export interface AppOptions extends StationOptions {
   readonly staff?: StaffService;
   /** Printed codes and diner visits. */
   readonly diners?: DinerService;
+  readonly offline?: OfflineService;
   /** Requests a minute for each signed-in device or person. */
   readonly signedInLimit?: number;
-  readonly offline?: OfflineService;
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
   readonly docks?: readonly DockDefinition[];

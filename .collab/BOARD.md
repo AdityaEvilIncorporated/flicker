@@ -38,7 +38,8 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | T-015 | 0080 to 0084 |
 | T-024 | 0085 to 0089 |
 | T-035 | 0090 to 0094 |
-| T-036 | 0095 to 0099 |
+| T-036 | 0095 |
+| T-031 | 0096 to 0099 |
 
 | Task | What | Needs | Model | State |
 |---|---|---|---|---|
@@ -52,8 +53,8 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-008](tasks/T-008.md) | Shared look and app shells | T-002 | Mid | Done |
 | [T-009](tasks/T-009.md) | Dock kit and switches | T-005, T-008 | Strongest | Done |
 | [T-010](tasks/T-010.md) | Messages between docks | T-009 | Strongest | Done |
-| [T-011](tasks/T-011.md) | Offline storage and sync | T-007, T-010 | Strongest | In review (PR 20) |
-| [T-012](tasks/T-012.md) | QR send and scan | T-011 | Strongest | Open |
+| [T-011](tasks/T-011.md) | Offline storage and sync | T-007, T-010 | Strongest | Done |
+| [T-012](tasks/T-012.md) | QR send and scan | T-011 | Strongest | Claimed |
 | [T-013](tasks/T-013.md) | Live updates, settings and health | T-007, T-010 | Strongest | Done |
 | [T-014](tasks/T-014.md) | Activity log, backup and export | T-007, T-010 | Strongest | Done |
 | [T-015](tasks/T-015.md) | Admin essentials | T-013, T-014 | Strongest | Claimed |
@@ -63,8 +64,8 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-019](tasks/T-019.md) | Sign-in follow-ups | T-007 | Strongest | Done |
 | [T-020](tasks/T-020.md) | Public site pages | T-008 | Mid | Done |
 | [T-021](tasks/T-021.md) | Get ready to go live, without deploying | | Strongest | Done |
-| [T-022](tasks/T-022.md) | Request limits for a busy restaurant | T-013, T-019 | Mid, with strongest review | In review (PR 29) |
-| [T-023](tasks/T-023.md) | Launch kit follow-ups | T-021 | Strongest | In review (PR 28) |
+| [T-022](tasks/T-022.md) | Request limits for a busy restaurant | T-013, T-019 | Mid, with strongest review | Done |
+| [T-023](tasks/T-023.md) | Launch kit follow-ups | T-021 | Strongest | Done |
 | [T-024](tasks/T-024.md) | Site pages the owner can edit | T-015, T-020 | Mid, with strongest review | Open |
 | [T-032](tasks/T-032.md) | Dock screens in the apps | T-007, T-018 | Mid | In review (PR 25) |
 | [T-033](tasks/T-033.md) | Staff sign-in and settings screens | T-019, T-032 | Mid, with strongest review | Open |
@@ -83,18 +84,18 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 
 | Task | What | Needs | Model | State |
 |---|---|---|---|---|
-| [T-030](tasks/T-030.md) | Contracts between docks | T-005 | Strongest | In review (PR 24) |
-| [T-031](tasks/T-031.md) | Calls between docks | T-010, T-018, T-030 | Strongest | Open |
-| [T-035](tasks/T-035.md) | Public codes and diner visits | T-007, T-010 | Strongest | Open |
-| [T-036](tasks/T-036.md) | Customer records | T-007, T-010 | Strongest | In review (PR 26) |
-| [T-037](tasks/T-037.md) | Menu file reading | T-003 | Mid, with strongest review | In review (PR 22) |
-| [T-038](tasks/T-038.md) | Menu records and rules | T-031 | Strongest | Open |
+| [T-030](tasks/T-030.md) | Contracts between docks | T-005 | Strongest | Done |
+| [T-031](tasks/T-031.md) | Calls between docks | T-010, T-018, T-030 | Strongest | Claimed |
+| [T-035](tasks/T-035.md) | Public codes and diner visits | T-007, T-010 | Strongest | In review (PR 30) |
+| [T-036](tasks/T-036.md) | Customer records | T-007, T-010 | Strongest | Server part done (PR 26); screens after T-032 |
+| [T-037](tasks/T-037.md) | Menu file reading | T-003 | Mid, with strongest review | Done |
+| [T-038](tasks/T-038.md) | Menu records and rules | T-031 | Strongest | Claimed |
 | [T-039](tasks/T-039.md) | Menu screens for staff | T-032, T-037, T-038 | Mid | Open |
-| [T-040](tasks/T-040.md) | Public menu and WhatsApp order | T-032, T-035, T-038 | Mid, with strongest review | Open |
+| [T-040](tasks/T-040.md) | Public menu and WhatsApp order | T-032, T-035, T-038, T-062 | Mid, with strongest review | Open |
 | [T-041](tasks/T-041.md) | Menu offline and release check | T-011, T-013, T-039, T-040 | Strongest | Open |
 | [T-042](tasks/T-042.md) | QR ordering records and rules | T-031, T-035 | Strongest | Open |
 | [T-043](tasks/T-043.md) | Waiter calls and reminders | T-013, T-042 | Mid, with strongest review | Open |
-| [T-044](tasks/T-044.md) | QR ordering screens for diners | T-032, T-042 | Mid | Open |
+| [T-044](tasks/T-044.md) | QR ordering screens for diners | T-032, T-042, T-060 | Mid | Open |
 | [T-045](tasks/T-045.md) | QR ordering screens for staff | T-032, T-042, T-043 | Mid | Open |
 | [T-046](tasks/T-046.md) | Staff edits, disputes and offline orders | T-012, T-044 | Strongest | Open |
 | [T-047](tasks/T-047.md) | QR ordering release check | T-041, T-045, T-046 | Strongest | Open |
@@ -110,3 +111,6 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-057](tasks/T-057.md) | Kitchen screens | T-013, T-032, T-056 | Mid | Open |
 | [T-058](tasks/T-058.md) | Kitchen offline and release check | T-011, T-012, T-057 | Strongest | Open |
 | [T-059](tasks/T-059.md) | First docks together | T-041, T-047, T-051, T-055, T-058 | Strongest | Open |
+| [T-060](tasks/T-060.md) | Live updates on feature screens and diners' phones | T-013, T-031, T-032, T-035 | Strongest | Open |
+| [T-061](tasks/T-061.md) | Deleted customers stay deleted after a restore | T-023, T-036 | Strongest | Open |
+| [T-062](tasks/T-062.md) | Limits and clean-up for diners' visits | T-022, T-035 | Strongest | Open |
