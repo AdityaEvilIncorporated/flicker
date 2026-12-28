@@ -50,9 +50,9 @@ const limits = {
   mayApprove: z.boolean(),
   mayChangePrices: z.boolean(),
   trialDaysMax: z.int().min(0).max(365),
-  /** The restaurants an admin looks after. */
-  tenantIds: z.array(recordId).max(LIST_MAX),
 };
+/** Restaurants an admin looks after. */
+const someRestaurants = z.array(recordId).max(LIST_MAX);
 
 export interface AdminOptions {
   readonly databases: {
@@ -172,7 +172,10 @@ async function savePlan(tx: Tx, member: Member, tenantId: string, wanted: Plan, 
   );
   const before = new Map(current.map((l) => [l.dockId, l]));
   for (const line of changes) {
-    const approved = line.kind !== 'removed';
+    const given = line.kind !== 'removed';
+    // Taken away, it ends as a trial does: past records stay readable, and the restaurant cannot
+    // switch it on. The database's own clock, which is the one that decides.
+    const trialEndsAt = given ? line.trialEndsAt : sql`now()`;
     const had = (before.get(line.dockId)?.kind ?? 'removed') !== 'removed';
     const updatedAt = new Date(nowMs);
     await tx
@@ -180,19 +183,19 @@ async function savePlan(tx: Tx, member: Member, tenantId: string, wanted: Plan, 
       .values({
         tenantId,
         dockId: line.dockId,
-        approved,
-        enabled: approved,
-        trialEndsAt: line.trialEndsAt,
+        approved: true,
+        enabled: given,
+        trialEndsAt,
         updatedAt,
       })
       .onConflictDoUpdate({
         target: [tenantDocks.tenantId, tenantDocks.dockId],
         set: {
-          approved,
-          trialEndsAt: line.trialEndsAt,
+          approved: true,
+          trialEndsAt,
           updatedAt,
           // A new price leaves a feature on or off as the restaurant has it.
-          ...(approved && had ? {} : { enabled: approved }),
+          ...(given && had ? {} : { enabled: given }),
         },
       });
   }
@@ -726,26 +729,31 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
     });
   });
 
-  app.post('/api/admin/features/:dockId/stop', async (c) => {
-    const dock = dockId.parse(c.req.param('dockId'));
-    const body = await readJson(c, z.strictObject({ stopped: z.boolean(), reason }));
-    return change(c, 'superadmin', async (tx) => {
-      const updatedAt = new Date(now());
-      await tx
-        .insert(dockControls)
-        .values({ dockId: dock, emergencyStopped: body.stopped, updatedAt })
-        .onConflictDoUpdate({
-          target: dockControls.dockId,
-          set: { emergencyStopped: body.stopped, updatedAt },
-        });
-      return {
-        action: body.stopped ? 'feature.stopped' : 'feature.started',
-        details: { dock },
-        note: body.reason,
-        after: () => live.publishAll({ kind: 'switches' }),
-      };
+  for (const [path, stopped] of [
+    ['stop', true],
+    ['start', false],
+  ] as const) {
+    app.post(`/api/admin/features/:dockId/${path}`, async (c) => {
+      const dock = dockId.parse(c.req.param('dockId'));
+      const body = await readJson(c, reasonBody);
+      return change(c, 'superadmin', async (tx) => {
+        const updatedAt = new Date(now());
+        await tx
+          .insert(dockControls)
+          .values({ dockId: dock, emergencyStopped: stopped, updatedAt })
+          .onConflictDoUpdate({
+            target: dockControls.dockId,
+            set: { emergencyStopped: stopped, updatedAt },
+          });
+        return {
+          action: stopped ? 'feature.stopped' : 'feature.started',
+          details: { dock },
+          note: body.reason,
+          after: () => live.publishAll({ kind: 'switches' }),
+        };
+      });
     });
-  });
+  }
 
   // Team
 
@@ -763,6 +771,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
             mayApprove: adminMembers.mayApprove,
             mayChangePrices: adminMembers.mayChangePrices,
             trialDaysMax: adminMembers.trialDaysMax,
+            seen: adminMembers.updatedAt,
           })
           .from(adminMembers)
           .innerJoin(authUsers, eq(authUsers.id, adminMembers.userId))
@@ -777,25 +786,21 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
   );
 
   async function assign(tx: Tx, userId: string, tenantIds: readonly string[]): Promise<void> {
-    await tx.delete(adminAssignments).where(eq(adminAssignments.userId, userId));
-    if (tenantIds.length > 0) {
-      await tx
-        .insert(adminAssignments)
-        .values([...new Set(tenantIds)].map((tenantId) => ({ tenantId, userId })));
-    }
+    if (tenantIds.length === 0) return;
+    await tx
+      .insert(adminAssignments)
+      .values([...new Set(tenantIds)].map((tenantId) => ({ tenantId, userId })))
+      .onConflictDoNothing();
   }
-  const logged = ({ tenantIds, ...rest }: z.infer<z.ZodObject<typeof limits>>) => ({
-    ...rest,
-    restaurants: tenantIds.length,
-  });
 
   app.post('/api/admin/team', async (c) => {
-    const { id, name, email, ...given } = await readJson(
+    const { id, name, email, tenantIds, ...rights } = await readJson(
       c,
       z.strictObject({
         id: recordId,
         name: z.string().trim().min(1).max(60),
         email: z.string().trim().normalize('NFC').toLowerCase().max(320).pipe(z.email()),
+        tenantIds: someRestaurants,
         ...limits,
       }),
     );
@@ -807,23 +812,35 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
         sql`INSERT INTO auth_users (id, email, email_verified, name, account_kind)
             VALUES (${id}, ${email}, true, ${name}, 'admin')`,
       );
-      const { tenantIds, ...rights } = given;
       await tx.insert(adminMembers).values({ userId: id, ...rights });
       await assign(tx, id, tenantIds);
-      return { action: 'team.added', details: { member: id, ...logged(given) } };
+      return {
+        action: 'team.added',
+        details: { member: id, ...rights, restaurants: tenantIds.length },
+      };
     });
   });
 
   app.post('/api/admin/team/:userId', async (c) => {
     const userId = recordId.parse(c.req.param('userId'));
-    const { active, ...given } = await readJson(
+    const { seen, assigned, unassigned, ...rights } = await readJson(
       c,
-      z.strictObject({ active: z.boolean(), ...limits }),
+      z.strictObject({
+        active: z.boolean(),
+        ...limits,
+        /** Only what changes: the person may have taken on a restaurant in the meantime. */
+        assigned: someRestaurants,
+        unassigned: someRestaurants,
+        /** As the list gave it, so nobody undoes a change they have not seen. */
+        seen: z.iso.datetime(),
+      }),
     );
     return change(c, 'superadmin', async (tx) => {
       const [was] = await tx.select().from(adminMembers).where(eq(adminMembers.userId, userId));
       if (was === undefined) throw new AppError('NOT_FOUND');
-      if (was.level === 'superadmin' && was.active && !(active && given.level === 'superadmin')) {
+      if (was.updatedAt.getTime() !== Date.parse(seen)) throw new AppError('CHANGED_MEANWHILE');
+      const stays = rights.active && rights.level === 'superadmin';
+      if (was.level === 'superadmin' && was.active && !stays) {
         const others = await tx
           .select({ id: adminMembers.userId })
           .from(adminMembers)
@@ -838,13 +855,30 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           );
         if (others.length === 0) throw new AppError('LAST_SUPERADMIN');
       }
-      const { tenantIds, ...rights } = given;
       await tx
         .update(adminMembers)
-        .set({ active, ...rights, updatedAt: new Date(now()) })
+        .set({ ...rights, updatedAt: new Date(now()) })
         .where(eq(adminMembers.userId, userId));
-      await assign(tx, userId, tenantIds);
-      return { action: 'team.changed', details: { member: userId, active, ...logged(given) } };
+      if (unassigned.length > 0) {
+        await tx
+          .delete(adminAssignments)
+          .where(
+            and(
+              eq(adminAssignments.userId, userId),
+              inArray(adminAssignments.tenantId, unassigned),
+            ),
+          );
+      }
+      await assign(tx, userId, assigned);
+      return {
+        action: 'team.changed',
+        details: {
+          member: userId,
+          ...rights,
+          restaurantsAdded: assigned.length,
+          restaurantsRemoved: unassigned.length,
+        },
+      };
     });
   });
 }

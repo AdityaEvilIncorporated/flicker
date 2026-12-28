@@ -165,11 +165,23 @@ describe('what each team member may change', () => {
     await expect(take(helper, waiting)).rejects.toMatchObject({ code: '42501' });
   });
 
+  test('only a superadmin suspends a restaurant or opens it again', async () => {
+    const set = (userId: string, id: string, status: string) =>
+      as(userId, async (c) => {
+        const sql = 'UPDATE tenants SET status = $2 WHERE id = $1';
+        return (await c.query(sql, [id, status])).rowCount;
+      });
+    await expect(set(helper, assigned, 'suspended')).rejects.toThrow('Only a superadmin');
+    await expect(set(approver, waiting, 'suspended')).rejects.toThrow('Only a superadmin');
+    expect(await set(approver, waiting, 'active')).toBe(1);
+    expect(await set(boss, assigned, 'suspended')).toBe(1);
+  });
+
   test('restaurants of others stay as they are', async () => {
-    const close = (userId: string) =>
-      as(userId, async (c) => (await c.query(`UPDATE tenants SET status = 'closed'`)).rowCount);
-    expect(await close(helper)).toBe(1);
-    expect(await close(boss)).toBe(3);
+    const touch = (userId: string) =>
+      as(userId, async (c) => (await c.query('UPDATE tenants SET updated_at = now()')).rowCount);
+    expect(await touch(helper)).toBe(1);
+    expect(await touch(boss)).toBe(3);
   });
 
   test('not even a superadmin makes an owner’s sign-in', async () => {

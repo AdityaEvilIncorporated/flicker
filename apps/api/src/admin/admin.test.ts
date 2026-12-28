@@ -166,6 +166,17 @@ const priceOf = (dockId: string, pricePaise: number, floorPaise: number, release
 const assign = (userId: string, id: string) =>
   sql(`INSERT INTO admin_assignments (tenant_id, user_id) VALUES ($1, $2)`, [id, userId]);
 
+/** What the panel sends to change someone, with these changes to what they have now. */
+async function rights(userId: string, changes: object) {
+  const [now] = await sql(
+    `SELECT active, level, may_approve AS "mayApprove", may_change_prices AS "mayChangePrices",
+            trial_days_max AS "trialDaysMax", updated_at AS seen
+       FROM admin_members WHERE user_id = $1`,
+    [userId],
+  );
+  return { ...now, assigned: [], unassigned: [], ...changes };
+}
+
 beforeAll(async () => {
   api = await startApi({
     urls: {
@@ -227,14 +238,7 @@ describe('who gets in', () => {
     await old.browser.refused('GET', 'admin/me', undefined, 'UNAUTHORIZED');
     await sql(`UPDATE auth_sessions SET created_at = now() WHERE user_id = $1`, [old.id]);
     await old.browser.ok('GET', 'admin/me');
-    await boss.browser.ok('POST', `admin/team/${old.id}`, {
-      active: false,
-      level: 'admin',
-      mayApprove: false,
-      mayChangePrices: false,
-      trialDaysMax: 0,
-      tenantIds: [],
-    });
+    await boss.browser.ok('POST', `admin/team/${old.id}`, await rights(old.id, { active: false }));
     await old.browser.refused('GET', 'admin/me', undefined, 'FORBIDDEN');
   });
 });
@@ -291,6 +295,19 @@ describe('requests', () => {
     expect(await sql('SELECT 1 FROM tenant_prices WHERE tenant_id = $1', [id])).toHaveLength(1);
   });
 
+  test('the id of one change is not taken for another', async () => {
+    const [{ id }, other] = [await request(), await request()];
+    await approve(clerk, id, [paid('menu', 50_000)]);
+    await approve(clerk, other.id, [paid('menu', 50_000)]);
+    const [changeId, body] = [randomUUID(), { reason: 'Unpaid for months' }];
+    await boss.browser.ok('POST', `admin/restaurants/${id}/visits`, body, changeId);
+    for (const path of [`${id}/suspend`, `${other.id}/visits`]) {
+      const res = await boss.browser.send('POST', `admin/restaurants/${path}`, body, changeId);
+      expect([path, res.body.error?.code]).toEqual([path, 'CONFLICT']);
+    }
+    expect((await boss.browser.ok('GET', `admin/restaurants/${id}`)).status).toBe('active');
+  });
+
   test('features that are not ready, or miss what they need, are refused', async () => {
     const { id } = await request();
     const path = `admin/requests/${id}/approve`;
@@ -324,6 +341,37 @@ describe('the limits of an admin', () => {
       lines: [{ dockId: 'menu', kind: 'free' }],
       seen,
     });
+  });
+
+  test('what was agreed stays, without the right to change prices', async () => {
+    const { id } = await request();
+    const plan = `admin/restaurants/${id}/plan`;
+    const trial = { dockId: 'menu', kind: 'trial', pricePaise: 50_000 };
+    const seen = async () => (await boss.browser.ok('GET', `admin/restaurants/${id}`)).seen;
+    await approve(boss, id, [paid('menu', 35_000)]);
+    await assign(clerk.id, id);
+    await assign(seller.id, id);
+    for (const agreed of [
+      paid('menu', 35_000),
+      { dockId: 'menu', kind: 'free' },
+      { ...trial, days: 5 },
+    ]) {
+      const now = await seen();
+      if (agreed.kind !== 'paid') {
+        await boss.browser.ok('POST', plan, { lines: [agreed], seen: now });
+      }
+      const toList = { lines: [paid('menu', 50_000)], seen: await seen() };
+      await clerk.browser.refused('POST', plan, toList, 'PRICE_NOT_ALLOWED');
+    }
+    // Nor from paid to a trial. Adding a feature at its set price is still theirs.
+    await boss.browser.ok('POST', plan, { lines: [paid('menu', 50_000)], seen: await seen() });
+    const toTrial = { lines: [{ ...trial, days: 5 }], seen: await seen() };
+    await clerk.browser.refused('POST', plan, toTrial, 'PRICE_NOT_ALLOWED');
+    const more = { lines: [paid('menu', 50_000), paid('qr', 40_000)], seen: await seen() };
+    await clerk.browser.ok('POST', plan, more);
+    // With the right, all of it down to the lowest price.
+    const less = { lines: [paid('menu', 30_000), paid('qr', 40_000)], seen: await seen() };
+    await seller.browser.ok('POST', plan, less);
   });
 
   test('trials: a longest length, and one for each feature', async () => {
@@ -363,10 +411,11 @@ describe('the limits of an admin', () => {
     for (const { browser, id: userId } of [clerk, seller, helper]) {
       for (const [path, body] of [
         ['prices/menu', { pricePaise: 1, floorPaise: 0, release: 'live' }],
-        ['features/menu/stop', { stopped: true, ...because }],
+        ['features/menu/stop', because],
+        ['features/menu/start', because],
         [`restaurants/${id}/suspend`, because],
         [`restaurants/${id}/restore`, because],
-        [`team/${userId}`, { active: true, ...given }],
+        [`team/${userId}`, await rights(userId, { level: 'superadmin' })],
         ['team', { id: undefined, name: 'New', email: 'new@example.com', ...given }],
       ] as const) {
         const recordId = randomUUID();
@@ -519,8 +568,28 @@ describe('open screens of a restaurant', () => {
     expect((await owner.send('POST', 'docks/menu/enable')).status).toBe(403);
     await sql(`UPDATE tenant_docks SET trial_ends_at = NULL WHERE tenant_id = $1`, [id]);
 
+    // Taken away: the same, until it is given back.
+    const change = async (lines: object[]) => {
+      const { seen: last } = await boss.browser.ok('GET', `admin/restaurants/${id}`);
+      await boss.browser.ok('POST', `admin/restaurants/${id}/plan`, { lines, seen: last });
+    };
+    await change([]);
+    await soon(() => expect(seen.notices).toHaveLength(2));
+    expect(await state()).toBe('off');
+    await owner.ok('GET', 'docks/menu/items');
+    expect((await owner.send('POST', 'docks/menu/items')).status).toBe(403);
+    expect((await owner.send('POST', 'docks/menu/enable')).status).toBe(403);
+    expect((await boss.browser.ok('GET', `admin/restaurants/${id}`)).lines).toEqual([]);
+    await change([paid('menu', 50_000)]);
+    expect(await state()).toBe('on');
+    await owner.ok('POST', 'docks/menu/items');
+    await soon(() => expect(seen.notices).toHaveLength(3));
+    seen.notices.length = 1;
+
     const stop = (stopped: boolean) =>
-      boss.browser.ok('POST', 'admin/features/menu/stop', { stopped, reason: 'A test of stops' });
+      boss.browser.ok('POST', `admin/features/menu/${stopped ? 'stop' : 'start'}`, {
+        reason: 'A test of stops',
+      });
     await stop(true);
     await soon(() => expect(seen.notices).toHaveLength(2));
     expect(await state()).toBe('stopped');
@@ -646,25 +715,38 @@ describe('the team', () => {
     expect(res.body.error.code).toBe('CONFLICT');
   });
 
+  test('a change from an old page undoes nothing', async () => {
+    const someone = await member('someone', { mayApprove: true });
+    const path = `admin/team/${someone.id}`;
+    const old = await rights(someone.id, { trialDaysMax: 3 });
+    // They take on a restaurant while the page is open.
+    const { id } = await request();
+    await approve(someone, id, [paid('menu', 50_000)]);
+    await boss.browser.ok('POST', path, old);
+    await someone.browser.ok('GET', `admin/restaurants/${id}`);
+    await boss.browser.refused('POST', path, old, 'CHANGED_MEANWHILE');
+    const unassign = await rights(someone.id, { unassigned: [id] });
+    await boss.browser.ok('POST', path, unassign);
+    await someone.browser.refused('GET', `admin/restaurants/${id}`, undefined, 'NOT_FOUND');
+  });
+
   test('the last superadmin stays', async () => {
     const path = `admin/team/${boss.id}`;
-    await boss.browser.refused('POST', path, { active: true, ...given }, 'LAST_SUPERADMIN');
-    await boss.browser.refused(
-      'POST',
-      path,
-      { active: false, ...given, level: 'superadmin' },
-      'LAST_SUPERADMIN',
-    );
+    const leaving = (changes: object) => rights(boss.id, changes);
+    await boss.browser.refused('POST', path, await leaving({ level: 'admin' }), 'LAST_SUPERADMIN');
+    await boss.browser.refused('POST', path, await leaving({ active: false }), 'LAST_SUPERADMIN');
     expect((await boss.browser.ok('GET', 'admin/me')).level).toBe('superadmin');
   });
 
   test('two superadmins cannot remove each other at once', async () => {
     const second = await member('second', { level: 'superadmin' });
-    const remove = (by: Browser, userId: string) =>
-      by.send('POST', `admin/team/${userId}`, { active: false, ...given });
+    const [one, two] = [
+      await rights(second.id, { active: false }),
+      await rights(boss.id, { active: false }),
+    ];
     const results = await Promise.all([
-      remove(boss.browser, second.id),
-      remove(second.browser, boss.id),
+      boss.browser.send('POST', `admin/team/${second.id}`, one),
+      second.browser.send('POST', `admin/team/${boss.id}`, two),
     ]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 403]);
     await sql('UPDATE admin_members SET active = true, level = $2 WHERE user_id = $1', [

@@ -83,7 +83,8 @@ CREATE TABLE tenant_prices (
 );
 CREATE INDEX tenant_prices_newest ON tenant_prices (tenant_id, dock_id, created_at DESC);
 
--- After this moment the feature is read-only: past records can be seen, nothing new is saved.
+-- After this moment the feature is read-only: past records can be seen, nothing new is saved, and the
+-- restaurant cannot switch it on. The end of a trial, or the moment the feature was taken away.
 ALTER TABLE tenant_docks ADD COLUMN trial_ends_at timestamptz;
 
 -- Everything the team did. The id is the request's own id, so a repeated request finds its entry.
@@ -93,6 +94,9 @@ CREATE TABLE admin_log (
   user_id uuid NOT NULL REFERENCES admin_members (user_id),
   restaurant_id uuid REFERENCES tenants (id),
   action text NOT NULL CHECK (action ~ '^[a-z]+\.[a-z_]{1,50}$'),
+  -- The address the request went to, so that its id is not taken for something else. Empty for what
+  -- was done on the server itself.
+  path text CHECK (length(path) <= 300),
   details jsonb NOT NULL DEFAULT '{}'
     CHECK (jsonb_typeof(details) = 'object' AND octet_length(details::text) <= 8000),
   -- A reason or question someone typed.
@@ -181,6 +185,20 @@ CREATE TRIGGER superadmin_only BEFORE INSERT OR UPDATE ON price_list
   FOR EACH ROW EXECUTE FUNCTION app.superadmin_only();
 CREATE TRIGGER superadmin_only BEFORE INSERT OR UPDATE ON dock_controls
   FOR EACH ROW EXECUTE FUNCTION app.superadmin_only();
+
+-- An admin opens or declines a restaurant that waits. Suspending one, or opening it again, is for a
+-- superadmin.
+CREATE FUNCTION app.check_status() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  IF current_user = 'flicker_admin' AND NEW.status IS DISTINCT FROM OLD.status
+     AND NOT app.is_superadmin()
+     AND NOT (OLD.status = 'pending' AND NEW.status IN ('active', 'closed') AND app.may_approve()) THEN
+    RAISE EXCEPTION 'Only a superadmin may change this' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER check_status BEFORE UPDATE ON tenants
+  FOR EACH ROW EXECUTE FUNCTION app.check_status();
 
 -- An admin takes on a restaurant only by dealing with its open request. The rest is assigned.
 CREATE FUNCTION app.check_assignment() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$

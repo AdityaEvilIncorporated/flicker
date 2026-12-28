@@ -177,7 +177,9 @@ function Edit({ member, restaurants }: { member: MemberRow; restaurants: Restaur
       mayApprove,
       mayChangePrices,
       trialDaysMax,
-      tenantIds,
+      assigned: tenantIds.filter((t) => !member.tenantIds.includes(t)),
+      unassigned: member.tenantIds.filter((t) => !tenantIds.includes(t)),
+      seen: member.seen,
     }).then(
       () => {
         toast('Saved');

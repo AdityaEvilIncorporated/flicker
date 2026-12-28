@@ -36,7 +36,7 @@ export interface TenantDockRow {
   readonly dockId: string;
   readonly approved: boolean;
   readonly enabled: boolean;
-  /** The free trial is over, so the dock is read-only until the restaurant takes it (T-015). */
+  /** The free trial is over, or the dock was taken away, so it is read-only (T-015). */
   readonly trialOver?: boolean;
 }
 

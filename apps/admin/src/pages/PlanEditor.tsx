@@ -70,12 +70,12 @@ export function PlanEditor(props: PlanEditorProps) {
       setChoices((all) => ({ ...all, [dockId]: { ...choice, ...change } }));
     const ready = mayAdd(me, listed);
     const mayTry = boss || (me.trialDaysMax > 0 && line?.trialEndsAt == null);
+    // What was agreed changes only with the right to change prices.
     const kinds = KINDS.filter(
       ({ value }) =>
         value === choice.kind ||
-        value === 'paid' ||
-        (value === 'trial' && mayTry) ||
-        (value === 'free' && boss),
+        ((line === undefined || mayPrice) &&
+          (value === 'paid' || (value === 'trial' && mayTry) || (value === 'free' && boss))),
     );
     const hints = [
       listed !== undefined ? `List price ${rupees(listed.pricePaise)}` : 'No list price',
@@ -209,7 +209,7 @@ export function PlanEditor(props: PlanEditorProps) {
       >
         <p>
           {lines.some((l) => !choices[l.dockId]?.chosen)
-            ? 'Removed features close at once. What was recorded in them is kept.'
+            ? 'Removed features become read-only at once. Past records can still be seen.'
             : 'This applies at once.'}
         </p>
         {total}

@@ -174,6 +174,7 @@ export const adminLog = pgTable('admin_log', {
   userId: uuid('user_id').notNull(),
   restaurantId: uuid('restaurant_id'),
   action: text('action').notNull(),
+  path: text('path'),
   details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
   note: text('note'),
 });

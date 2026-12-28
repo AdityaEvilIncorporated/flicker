@@ -150,8 +150,8 @@ function Edit({ dockId, listed, stopped, onClose, onSaved }: EditProps) {
         <ReasonButton
           label={stopped ? 'Start again' : 'Stop for everyone'}
           look={stopped ? 'secondary' : 'danger'}
-          path={`features/${dockId}/stop`}
-          body={(reason) => ({ stopped: !stopped, reason })}
+          path={`features/${dockId}/${stopped ? 'start' : 'stop'}`}
+          body={(reason) => ({ reason })}
           done={stopped ? `${name} works again` : `${name} is stopped`}
           onDone={onSaved}
         >
