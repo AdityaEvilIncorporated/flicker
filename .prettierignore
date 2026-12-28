@@ -2,3 +2,5 @@ pnpm-lock.yaml
 dist/
 # Written by hand or copied word for word
 *.md
+# Proven code, kept as it was written
+packages/money/src/carried/

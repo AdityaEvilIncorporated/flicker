@@ -1,0 +1,15 @@
+{
+  "name": "@flicker/money",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc && tsc -p tsconfig.tests.json"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./receipt": "./src/receipt.ts"
+  },
+  "devDependencies": {
+    "@flicker/config": "workspace:*"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "extends": "@flicker/config/tsconfig.node.json",
+  "include": ["src"],
+  "exclude": ["src/carried/**/*.test.ts"]
+}
