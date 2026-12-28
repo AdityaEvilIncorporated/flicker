@@ -40,6 +40,7 @@ export const authSessions = pgTable('auth_sessions', {
   userAgent: text('user_agent'),
   twoFactorVerified: boolean('two_factor_verified').notNull().default(false),
   activeTenantId: uuid('active_tenant_id'),
+  sharedDevice: boolean('shared_device').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

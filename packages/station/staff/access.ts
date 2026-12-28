@@ -248,6 +248,17 @@ export function createAccess(options: StaffServiceOptions) {
   }
 
   /**
+   * The owner signed in by email on their own browser. A sign-in that was ever used on a shared
+   * device ends here: without its cookie the device would otherwise pass for the owner's own.
+   */
+  async function findOwnerAway(c: Context<StationEnv>) {
+    const owner = await findEmailOwner(c);
+    if (owner?.sharedDevice !== true) return owner;
+    await options.auth.endSession(c);
+    return undefined;
+  }
+
+  /**
    * On a shared device only a PIN counts. Otherwise an owner's email sign-in, forgotten on the
    * till, would give everyone the owner's rights once the device locks.
    */
@@ -263,7 +274,7 @@ export function createAccess(options: StaffServiceOptions) {
       principal = await findStaff(c, device, activity);
       if (principal === undefined) throw new AppError('PIN_REQUIRED');
     } else {
-      const owner = await findEmailOwner(c);
+      const owner = await findOwnerAway(c);
       if (owner === undefined) throw new AppError('UNAUTHORIZED');
       principal = {
         kind: 'owner',
@@ -304,6 +315,7 @@ export function createAccess(options: StaffServiceOptions) {
     findDevice,
     requireDevice,
     findEmailOwner,
+    findOwnerAway,
     resolvePrincipal,
     requireStaff,
     resolveTenantSession,

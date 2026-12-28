@@ -68,7 +68,7 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
       c.header('X-Idempotent-Replay', 'true');
       return c.json(view(current));
     }
-    const owner = await access.findEmailOwner(c);
+    const owner = await access.findOwnerAway(c);
     if (owner === undefined) throw new AppError('UNAUTHORIZED');
     const tenantId = owner.activeTenantId;
     const token = newToken();
