@@ -39,19 +39,21 @@ export interface DockOffer {
   readonly answers: Readonly<Record<string, CallAnswerer<DockCall>>>;
 }
 
-/** Ties a dock to its contract from `@flicker/schemas`: one answer for each call in it. */
-export function answerCalls<const S extends DockCallSet>(
-  contract: S,
-  answers: { readonly [K in keyof S]: CallAnswerer<S[K]> },
-): DockOffer {
-  for (const [name, call] of Object.entries(contract)) {
-    const answerer = answers[name];
-    if (answerer === undefined) throw new Error(`Nothing answers ${name}`);
-    if (call.callers.includes('staff') !== (answerer.staff !== undefined)) {
-      throw new Error(`${name}: set the staff right exactly when staff may ask`);
+/**
+ * Ties a dock to its contract from `@flicker/schemas`: one answer for each call in it. Called in two
+ * steps, `answerCalls(contract)({ ... })`, so that TypeScript knows the contract while it reads them.
+ */
+export function answerCalls<const S extends DockCallSet>(contract: S) {
+  return (answers: { readonly [K in keyof S]: CallAnswerer<S[K]> }): DockOffer => {
+    for (const [name, call] of Object.entries(contract)) {
+      const answerer = answers[name];
+      if (answerer === undefined) throw new Error(`Nothing answers ${name}`);
+      if (call.callers.includes('staff') !== (answerer.staff !== undefined)) {
+        throw new Error(`${name}: set the staff right exactly when staff may ask`);
+      }
     }
-  }
-  return { contract, answers: answers as DockOffer['answers'] };
+    return { contract, answers: answers as DockOffer['answers'] };
+  };
 }
 
 export interface CallSource {

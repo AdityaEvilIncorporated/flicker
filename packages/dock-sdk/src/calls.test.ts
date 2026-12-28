@@ -128,7 +128,7 @@ const calls = createDockCalls([
     'keep',
     2,
     ['ask', 'third'],
-    answerCalls(keepCalls, {
+    answerCalls(keepCalls)({
       add: { staff: 'any_role', answer: add },
       managersOnly: { staff: 'menu.manage', answer: add },
       list: { staff: 'any_role', answer: list },
@@ -147,7 +147,7 @@ const calls = createDockCalls([
       },
     }),
   ),
-  dock('third', 3, [], answerCalls(thirdCalls, { add: { staff: 'any_role', answer: add } })),
+  dock('third', 3, [], answerCalls(thirdCalls)({ add: { staff: 'any_role', answer: add } })),
   dock('silent', 4, []),
 ]);
 
@@ -379,8 +379,8 @@ describe('mistakes in a dock are found, and are not blamed on the person', () =>
 
   test('a contract needs an answer for each call, with a right where staff may ask', () => {
     const one = { list: keepCalls.list } satisfies Record<string, DockCall>;
-    expect(() => answerCalls(one, {} as never)).toThrow('Nothing answers list');
-    expect(() => answerCalls(one, { list: { answer: list } })).toThrow('staff right');
+    expect(() => answerCalls(one)({} as never)).toThrow('Nothing answers list');
+    expect(() => answerCalls(one)({ list: { answer: list } })).toThrow('staff right');
   });
 });
 

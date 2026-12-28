@@ -54,7 +54,7 @@ const keepCalls = {
   },
 } as const satisfies DockCallSet;
 
-const common = {
+const common: Omit<DockManifest, 'id' | 'number' | 'name' | 'tables' | 'events'> = {
   screens: [],
   capabilities: { provides: [], requires: [] },
   requiresDocks: [],
@@ -62,7 +62,7 @@ const common = {
   setupQuestions: [],
   offline: { mode: 'none', qrSupported: false },
   behaviour: { alone: 'Works alone.', whenOff: 'Refuses changes.' },
-} as const;
+};
 const notesManifest = {
   ...common,
   id: 'test-notes',
@@ -147,7 +147,7 @@ const keepDock = defineDock({
   manifest: keepManifest,
   registerRoutes: () => undefined,
   openItems: async () => [],
-  offers: answerCalls(keepCalls, {
+  offers: answerCalls(keepCalls)({
     file: {
       staff: 'orders.take',
       async answer({ tx, session, caller }, input) {

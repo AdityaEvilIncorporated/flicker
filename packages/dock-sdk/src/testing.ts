@@ -70,8 +70,7 @@ export function standInDock<S extends DockCallSet>(options: {
       name: `Stand-in ${id}`,
       capabilities: { provides: [], requires: [] },
     },
-    offers: answerCalls(
-      contract,
+    offers: answerCalls(contract)(
       Object.fromEntries(answers) as { [K in keyof S]: CallAnswerer<S[K]> },
     ),
   });
