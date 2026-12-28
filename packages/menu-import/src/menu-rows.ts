@@ -4,7 +4,14 @@
  * A price is only ever what the file says. Nothing here works one out.
  */
 import { gstRatesOn, parseRupees, readTaxClass } from '@flicker/money';
-import type { TableRow } from './table.ts';
+import {
+  DATE_CELL,
+  MAX_FILE_BYTES,
+  MAX_ROWS,
+  MenuFileError,
+  TOO_MANY_ROWS,
+  type TableRow,
+} from './table.ts';
 
 export const FIELDS = [
   'category',
@@ -35,7 +42,13 @@ export const FIELD_LABEL: Record<MenuField, string> = {
 };
 export const MAX_PRICE_RUPEES = 100_000;
 
-export type DraftRow = Record<MenuField, string> & { line: number };
+export interface RowIssue {
+  level: 'error' | 'warn';
+  field: MenuField;
+  text: string;
+}
+/** `note` is a problem seen while reading the source, which the cells alone no longer show. */
+export type DraftRow = Record<MenuField, string> & { line: number; note?: RowIssue };
 export type Mapping = Record<MenuField, number | null>;
 
 export type VegType = 'veg' | 'non-veg' | 'egg';
@@ -57,11 +70,6 @@ export interface MenuEntry {
   veg: VegType | null;
   gstPercent: number | null;
   addons: Addon[];
-}
-export interface RowIssue {
-  level: 'error' | 'warn';
-  field: MenuField;
-  text: string;
 }
 export interface CheckedRow extends DraftRow {
   issues: RowIssue[];
@@ -137,9 +145,10 @@ const GUESS: Record<MenuField, string[]> = {
 
 /** Words that must not be in a header for it to be guessed as this field by a partial match. */
 const NOT: Partial<Record<MenuField, RegExp>> = {
-  price: /cost|purchase|charge|discount|^(gst|tax)/,
-  parcel_price: /charge/,
-  delivery_price: /charge|time/,
+  // A price for 100 g is not the price of one piece.
+  price: /cost|purchase|charge|discount|^(gst|tax)|per\d|per(g|gm|gram)|\d(g|gm|gms|grams?|ml)$/,
+  parcel_price: /charge|per\d|\d(g|gm|ml)$/,
+  delivery_price: /charge|time|per\d|\d(g|gm|ml)$/,
   gst_rate: /price|incl|excl|amount|amt|with/,
   item: /code|id$|no$|type|categor|group/,
 };
@@ -148,34 +157,39 @@ const emptyMapping = () => Object.fromEntries(FIELDS.map((f) => [f, null])) as M
 
 /**
  * Guess which column holds which field from the header names. When two columns could be the same
- * field (`Half Price`, `Full Price`) neither is taken: the user picks.
+ * field (`Price` and `MRP`, `Half Price` and `Full Price`) neither is taken: the user picks.
  */
 export function guessMapping(header: string[]): Mapping {
-  const keys = header.map((h) =>
-    norm(h)
-      .replace(/^(rs|inr)/, '')
-      .replace(/(rs|inr)$/, ''),
-  );
+  const keys = header.map((h) => {
+    const full = norm(h);
+    return full.replace(/^(rs|inr)(?=.)/, '').replace(/(?<=.)(rs|inr)$/, '');
+  });
   const used = new Set<number>();
+  const unclear = new Set<MenuField>();
   const out = emptyMapping();
-  const take = (f: MenuField, at: number) => {
-    out[f] = at;
-    used.add(at);
+  const take = (f: MenuField, found: number[]) => {
+    const [only, second] = found;
+    if (second !== undefined) unclear.add(f);
+    else if (only !== undefined) {
+      out[f] = only;
+      used.add(only);
+    }
   };
+  const columns = (f: MenuField, matches: (key: string) => boolean) =>
+    keys.flatMap((k, i) => (!used.has(i) && matches(k) ? [i] : []));
   // Exact names first for every field, so a partial match never steals another field's column.
   for (const f of Object.keys(GUESS) as MenuField[]) {
-    const at = keys.findIndex((k, i) => !used.has(i) && GUESS[f].includes(k));
-    if (at >= 0) take(f, at);
+    take(
+      f,
+      columns(f, (k) => GUESS[f].includes(k)),
+    );
   }
   for (const f of Object.keys(GUESS) as MenuField[]) {
-    if (out[f] !== null || f === 'unit' || f === 'veg') continue;
-    const found = keys.flatMap((k, i) =>
-      !used.has(i) && !NOT[f]?.test(k) && GUESS[f].some((g) => g.length > 2 && k.includes(g))
-        ? [i]
-        : [],
+    if (out[f] !== null || unclear.has(f) || f === 'unit' || f === 'veg') continue;
+    take(
+      f,
+      columns(f, (k) => !NOT[f]?.test(k) && GUESS[f].some((g) => g.length > 2 && k.includes(g))),
     );
-    const [only, second] = found;
-    if (only !== undefined && second === undefined) take(f, only);
   }
   return out;
 }
@@ -185,31 +199,48 @@ export const headerKey = (header: string[]) => header.map(norm).join('|');
 
 /** Rows (first = header) to draft rows with a column mapping. */
 export function rowsFromTable(table: TableRow[], mapping: Mapping): DraftRow[] {
+  const width = table[0]?.cells.length ?? 0;
   return table.slice(1).map(({ line, cells }) => {
     const row = { line } as DraftRow;
     for (const f of FIELDS) {
       const at = mapping[f];
       row[f] = at === null ? '' : (cells[at] ?? '').trim();
     }
+    if (cells.slice(width).some((c) => c.trim())) {
+      row.note = {
+        level: 'error',
+        field: 'price',
+        text: 'This row has more cells than the header. In a CSV file, write 1250, not 1,250.',
+      };
+    }
     return row;
   });
 }
 
-const PRICE = String.raw`(?:₹|rs\.?|inr)?\s*(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d{1,2}))?\s*(?:/-|rs\.?)?`;
-const TRAILING_PRICE = new RegExp(String.raw`^(.*?)[\s:\-–—.|]*${PRICE}\s*$`, 'i');
+// Indian or western comma grouping only, and "Rs" only as a word of its own, not the end of "Burgers".
+const MARKER = String.raw`(?:₹|(?<![a-z])(?:rs\.?|inr))`;
+const WHOLE = String.raw`(\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3}|\d+)`;
+const PRICE = String.raw`${MARKER}?\s*${WHOLE}(?:\.(\d{1,2}))?\s*(?:/-|rs\.?)?`;
+const TRAILING_PRICE = new RegExp(String.raw`^(.*?)[\s:\-–—.|]*${PRICE}\s*$`, 'id');
 const PAIR = new RegExp(String.raw`^\s*([^\d₹]+?)\s*[:\-–]?\s*${PRICE}\s*$`, 'i');
 const LONE_PRICE = new RegExp(String.raw`^\s*${PRICE}\s*$`, 'i');
+const ENDS_IN_MARKER = new RegExp(String.raw`${MARKER}\s*$`, 'i');
+/** A number joined to the price: a range, two prices, an offer or a mistyped amount. */
+const JOINED = /\d\s*(?:\/-)?\s*(?:[-–—/.,+|&~\\]|to\b|or\b)\s*$/i;
 const MAX_LINE = 200;
 const priceText = (whole = '', paise?: string) =>
   whole.replace(/,/g, '') + (paise ? `.${paise}` : '');
 
-/** The line as priced [item, variant, price] rows, or null when it has no price. */
-function priced(line: string): [string, string, string][] | null {
+/** [item, variant, price]; the price is empty when the line does not say it clearly. */
+type ListRow = [string, string, string];
+
+/** The line's rows, or null when it has no price at all. */
+function priced(line: string): ListRow[] | null {
   if (line.length > MAX_LINE) return null;
   // Name (A ₹1 / B ₹2)
   const br = /^(.*?)\s*\(([^)]*\d[^)]*)\)\s*$/.exec(line);
   if (br) {
-    const pairs = (br[2] ?? '').split(/[/,|]/).map((p) => PAIR.exec(p));
+    const pairs = (br[2] ?? '').split(/[/|]|,(?!\d)/).map((p) => PAIR.exec(p));
     if (pairs.length > 1 && pairs.every((m) => m !== null)) {
       return pairs.map((m) => [
         (br[1] ?? '').trim(),
@@ -233,7 +264,13 @@ function priced(line: string): [string, string, string][] | null {
   }
   const m = TRAILING_PRICE.exec(line);
   const name = m?.[1]?.trim();
-  return m && name ? [[name, '', priceText(m[2], m[3])]] : null;
+  if (!m || !name) return null;
+  const before = line.slice(0, m.indices?.[2]?.[0]);
+  const marked = ENDS_IN_MARKER.test(before);
+  const bare = before.replace(ENDS_IN_MARKER, '');
+  // Two bare numbers in a row ("150 260") could be either price.
+  if (JOINED.test(bare) || (!marked && /\d\s+$/.test(bare))) return [[line, '', '']];
+  return [[name, '', priceText(m[2], m[3])]];
 }
 
 /**
@@ -242,6 +279,7 @@ function priced(line: string): [string, string, string][] | null {
  * Rules only; anything it cannot read becomes a row with an empty price for the reviewer to fix.
  */
 export function parseList(text: string): DraftRow[] {
+  if (text.length > MAX_FILE_BYTES) throw new MenuFileError('The list is too long.');
   const out: DraftRow[] = [];
   let category = '';
   const lines = text
@@ -254,7 +292,11 @@ export function parseList(text: string): DraftRow[] {
         .trim(),
     }))
     .filter((l) => l.text);
+  if (lines.length > 2 * MAX_ROWS) throw new MenuFileError(TOO_MANY_ROWS);
+  const usesMarker = new RegExp(MARKER, 'i');
+  const marked = lines.some((l) => usesMarker.test(l.text));
   const add = (line: number, item: string, variant: string, price: string) => {
+    if (out.length >= MAX_ROWS) throw new MenuFileError(TOO_MANY_ROWS);
     const row = { line } as DraftRow;
     for (const f of FIELDS) row[f] = '';
     out.push({ ...row, category: category || 'Menu', item, variant, price });
@@ -262,7 +304,18 @@ export function parseList(text: string): DraftRow[] {
   lines.forEach((l, i) => {
     const rows = priced(l.text);
     if (rows) {
-      for (const [item, variant, price] of rows) add(l.line, item, variant, price);
+      for (const [item, variant, price] of rows) {
+        add(l.line, item, variant, price);
+        // "Chicken 65" in a list that otherwise writes ₹ is probably a name.
+        const last = out[out.length - 1];
+        if (last && price && marked && !usesMarker.test(l.text)) {
+          last.note = {
+            level: 'warn',
+            field: 'price',
+            text: `Check that ${price} is the price and not part of the name.`,
+          };
+        }
+      }
       return;
     }
     // No price: a heading when it ends with a colon, or is short and followed by a priced line;
@@ -402,10 +455,16 @@ export function checkRows(rows: DraftRow[], options: CheckOptions): CheckedRow[]
 
   // Items that have a row with a variant: a plain row of the same item cannot sit beside it.
   const withVariant = new Set(rows.filter((r) => r.variant).map((r) => key(r.category, r.item)));
-  const seen = new Map<string, number>();
+  const lines = new Map<string, number[]>();
+  for (const r of rows) {
+    const id = rowKey(r);
+    const list = lines.get(id);
+    if (list) list.push(r.line);
+    else lines.set(id, [r.line]);
+  }
 
   return rows.map((r) => {
-    const issues: RowIssue[] = [];
+    const issues: RowIssue[] = r.note ? [r.note] : [];
     const err = (field: MenuField, text: string) => issues.push({ level: 'error', field, text });
     const warn = (field: MenuField, text: string) => issues.push({ level: 'warn', field, text });
     const price = (field: MenuField): number | null => {
@@ -444,7 +503,8 @@ export function checkRows(rows: DraftRow[], options: CheckOptions): CheckedRow[]
       );
     }
 
-    const veg = r.veg ? (VEG[norm(r.veg)] ?? null) : null;
+    const vegText = norm(r.veg);
+    const veg = Object.hasOwn(VEG, vegText) ? (VEG[vegText] as VegType) : null;
     if (r.veg && !veg) err('veg', 'Veg / non-veg must be "veg", "non-veg" or "egg".');
 
     let gst: number | null;
@@ -463,11 +523,17 @@ export function checkRows(rows: DraftRow[], options: CheckOptions): CheckedRow[]
     const addons = readAddons(r.addons);
     if (!addons) err('addons', 'Add-ons must look like Extra butter:15; Raita:40.');
 
-    const id = rowKey(r);
-    const first = seen.get(id);
-    if (r.item && first !== undefined)
-      err('item', `Same as row ${first}. Remove one or change the name.`);
-    else seen.set(id, r.line);
+    // Every copy is refused: nothing says which one has the right price.
+    const same = lines.get(rowKey(r)) ?? [];
+    const other = same[0] === r.line ? same[1] : same[0];
+    if (r.item && other !== undefined) {
+      err('item', `Same as row ${other}. Remove one or change the name.`);
+    }
+    for (const f of FIELDS) {
+      if (r[f] === DATE_CELL) {
+        err(f, `${FIELD_LABEL[f]}: the cell holds a date. Type the value again as plain text.`);
+      }
+    }
     if (!r.variant && withVariant.has(key(r.category, r.item))) {
       err('variant', `${r.item} also has rows with a variant. Name this one, like Regular.`);
     }

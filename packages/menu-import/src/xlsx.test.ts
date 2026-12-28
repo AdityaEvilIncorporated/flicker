@@ -1,4 +1,4 @@
-import { deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { readFirstSheet, writeSheet } from './xlsx.ts';
 
@@ -15,6 +15,7 @@ function zip(parts: Record<string, string>, { flags = 0, lie = false } = {}): Bu
     lh.writeUInt32LE(0x04034b50, 0);
     lh.writeUInt16LE(flags, 6);
     lh.writeUInt16LE(8, 8);
+    const crc = crc32(text) >>> 0;
     lh.writeUInt32LE(data.length, 18);
     lh.writeUInt32LE(size, 22);
     lh.writeUInt16LE(nameBuf.length, 26);
@@ -22,6 +23,7 @@ function zip(parts: Record<string, string>, { flags = 0, lie = false } = {}): Bu
     ch.writeUInt32LE(0x02014b50, 0);
     ch.writeUInt16LE(flags, 8);
     ch.writeUInt16LE(8, 10);
+    ch.writeUInt32LE(crc, 16);
     ch.writeUInt32LE(data.length, 20);
     ch.writeUInt32LE(size, 24);
     ch.writeUInt16LE(nameBuf.length, 28);
@@ -126,6 +128,46 @@ describe('readFirstSheet', () => {
     expect(() => read(book('<row><c t="inlineStr"><is><t>&#9999999;</t></is></c></row>'))).toThrow(
       'damaged',
     );
+  });
+
+  it('refuses a file with a changed byte', () => {
+    const file = writeSheet('M', [['Price'], ['250']]);
+    file[file.indexOf('<v>250') + 3] = '9'.charCodeAt(0);
+    expect(() => readFirstSheet(file)).toThrow('damaged');
+  });
+
+  it('never reads a date cell as a number', () => {
+    const styles =
+      '<styleSheet><numFmts><numFmt numFmtId="170" formatCode="dd/mm/yyyy"/>' +
+      '<numFmt numFmtId="171" formatCode="[$₹-4009] #,##0.00;[Red]\\-0"/></numFmts>' +
+      '<cellXfs><xf numFmtId="14"/><xf numFmtId="170"/><xf numFmtId="171"/></cellXfs></styleSheet>';
+    const sheet =
+      '<row><c s="0"><v>46307</v></c><c s="1"><v>46307</v></c><c t="d"><v>2026-10-12</v></c>' +
+      '<c s="2"><v>250</v></c></row>';
+    expect(read(book(sheet, { 'xl/styles.xml': styles }))).toEqual([
+      ['(a date)', '(a date)', '(a date)', '250'],
+    ]);
+  });
+
+  it('reads only plain numbers as numbers, and skips a hidden sheet', () => {
+    expect(read(book('<row><c><v>0xFA</v></c></row>'))).toEqual([['0xFA']]);
+    const parts = book('<row><c><v>2</v></c></row>', {
+      'xl/worksheets/old.xml': '<worksheet><row><c><v>1</v></c></row></worksheet>',
+    });
+    parts['xl/workbook.xml'] =
+      '<workbook><sheets><sheet state="hidden" r:id="r1"/><sheet r:id="r7"/></sheets></workbook>';
+    parts['xl/_rels/workbook.xml.rels'] =
+      '<Relationships><Relationship Target="worksheets/old.xml" Id="r1"/>' +
+      '<Relationship Target="worksheets/a.xml" Id="r7"/></Relationships>';
+    expect(read(parts)).toEqual([['2']]);
+  });
+
+  it('gives up early on very long text and tags', () => {
+    const cell = (text: string) => `<row><c t="inlineStr"><is><t>${text}</t></is></c></row>`;
+    expect(() => read(book(cell('&lt;'.repeat(1_000_000))))).toThrow('too much text');
+    expect(() => read(book(cell('<!--x-->aaaaaaaaaa'.repeat(5000))))).toThrow('too much text');
+    const attrs = Array.from({ length: 100_000 }, (_, i) => `a${i}="1"`).join(' ');
+    expect(() => read(book(`<row ${attrs}></row>`))).toThrow('damaged');
   });
 
   it('gets through a file full of unclosed tags quickly', () => {

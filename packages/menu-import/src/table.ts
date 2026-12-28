@@ -12,6 +12,9 @@ export const MAX_ROWS = 1000;
 export const MAX_COLUMNS = 100;
 export const MAX_CELL_CHARS = 2000;
 
+/** What a date cell reads as, so that its day number is never taken for a price or a name. */
+export const DATE_CELL = '(a date)';
+
 export const TOO_MANY_ROWS = `The file has too many rows. Import at most ${MAX_ROWS} items at a time.`;
 export const TOO_MANY_COLUMNS = `The file has more than ${MAX_COLUMNS} columns. Remove the ones that are not part of the menu.`;
 export const CELL_TOO_LONG = 'One cell has far too much text. Check the file.';

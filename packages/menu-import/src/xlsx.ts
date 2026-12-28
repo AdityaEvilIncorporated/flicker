@@ -7,6 +7,7 @@ import { crc32, inflateRawSync } from 'node:zlib';
 import {
   CELL_TOO_LONG,
   columnName,
+  DATE_CELL,
   formulaMessage,
   MAX_CELL_CHARS,
   MAX_COLUMNS,
@@ -20,6 +21,9 @@ import {
 /** All unzipped parts together. A 1,000 row menu needs well under 1 MB. */
 const MAX_UNZIPPED = 8 * 1024 * 1024;
 const MAX_ENTRIES = 500;
+/** One tag with its attributes, and the text between two tags, before anything is decoded. */
+const MAX_TAG = 16_000;
+const MAX_TEXT = 20_000;
 
 const DAMAGED = 'The Excel file is damaged. Open it, save it again and upload the new copy.';
 const NOT_XLSX = 'This is not an Excel (.xlsx) file.';
@@ -31,6 +35,7 @@ const damaged = () => new MenuFileError(DAMAGED);
 interface Entry {
   method: number;
   flags: number;
+  crc: number;
   size: number;
   local: number;
 }
@@ -53,6 +58,7 @@ function zipEntries(buf: Buffer): Map<string, Entry> {
     if (buf.readUInt32LE(p) !== 0x02014b50) throw damaged();
     const flags = buf.readUInt16LE(p + 8);
     const method = buf.readUInt16LE(p + 10);
+    const crc = buf.readUInt32LE(p + 16);
     const size = buf.readUInt32LE(p + 20);
     const nameLen = buf.readUInt16LE(p + 28);
     const extraLen = buf.readUInt16LE(p + 30);
@@ -61,7 +67,7 @@ function zipEntries(buf: Buffer): Map<string, Entry> {
     const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
     p += 46 + nameLen + extraLen + commentLen;
     if (entries.has(name)) throw damaged();
-    entries.set(name, { method, flags, size, local });
+    entries.set(name, { method, flags, crc, size, local });
   }
   return entries;
 }
@@ -89,6 +95,8 @@ function zipReader(buf: Buffer) {
       }
     } else throw damaged();
     if (out.length > left) throw new MenuFileError(TOO_BIG);
+    // A changed byte must not turn one price into another.
+    if (crc32(out) >>> 0 !== e.crc) throw damaged();
     left -= out.length;
     return out.toString('utf8');
   };
@@ -122,6 +130,10 @@ const ATTR = /([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 function walk(xml: string, visit: (tag: Tag, textBefore: string) => void): void {
   let text = '';
   let i = 0;
+  const keep = (more: string) => {
+    if (text.length + more.length > MAX_TEXT) throw new MenuFileError(CELL_TOO_LONG);
+    text += more;
+  };
   const skipTo = (end: string) => {
     const at = xml.indexOf(end, i);
     if (at < 0) throw damaged();
@@ -132,18 +144,19 @@ function walk(xml: string, visit: (tag: Tag, textBefore: string) => void): void 
   while (i < xml.length) {
     const lt = xml.indexOf('<', i);
     if (lt < 0) break;
-    text += unescape(xml.slice(i, lt));
+    if (lt - i > MAX_TEXT) throw new MenuFileError(CELL_TOO_LONG);
+    keep(unescape(xml.slice(i, lt)));
     i = lt;
     if (xml.startsWith('<?', i)) skipTo('?>');
     else if (xml.startsWith('<!--', i)) skipTo('-->');
     else if (xml.startsWith('<![CDATA[', i)) {
       i += 9;
-      text += skipTo(']]>');
+      keep(skipTo(']]>'));
     } else {
-      TAG.lastIndex = i;
-      const m = TAG.exec(xml);
+      TAG.lastIndex = 0;
+      const m = TAG.exec(xml.slice(i, i + MAX_TAG));
       if (!m) throw damaged();
-      i = TAG.lastIndex;
+      i += TAG.lastIndex;
       const attrs: Record<string, string> = {};
       for (const a of (m[3] ?? '').matchAll(ATTR)) {
         // Keeps the prefix: a sheet's `r:id` is not its `id`.
@@ -161,7 +174,9 @@ function sheetPath(part: (name: string) => string | undefined): string {
   if (book === undefined) throw new MenuFileError(NOT_XLSX);
   let rid: string | undefined;
   walk(book, (t) => {
-    if (t.open && t.name === 'sheet') rid ??= t.attrs['r:id'];
+    // A hidden sheet is not what the user sees as their menu.
+    const hidden = /hidden/i.test(t.attrs['state'] ?? '');
+    if (t.open && t.name === 'sheet' && !hidden) rid ??= t.attrs['r:id'];
   });
   let target: string | undefined;
   walk(part('xl/_rels/workbook.xml.rels') ?? '', (t) => {
@@ -171,24 +186,37 @@ function sheetPath(part: (name: string) => string | undefined): string {
   return target.startsWith('/') ? target.slice(1) : `xl/${target}`;
 }
 
-/** The style numbers that show a number as a percentage, so that 0.05 reads as the typed "5%". */
-function percentStyles(xml: string): Set<number> {
+/** Number formats that Excel builds in for dates and times. */
+const builtInDate = (id: number) =>
+  (id >= 14 && id <= 22) || (id >= 27 && id <= 36) || (id >= 45 && id <= 58);
+
+/**
+ * The style numbers that show a number as a percentage (so that 0.05 reads as the typed "5%")
+ * or as a date.
+ */
+function cellStyles(xml: string): { percent: Set<number>; date: Set<number> } {
   const percentFormats = new Set([9, 10]);
-  const styles = new Set<number>();
+  const dateFormats = new Set<number>();
+  const percent = new Set<number>();
+  const date = new Set<number>();
   let inCellXfs = false;
   let index = 0;
   walk(xml, (t) => {
     if (t.name === 'numFmt' && t.open) {
-      // A quoted or escaped % is printed as text and does not multiply by 100.
-      const code = (t.attrs['formatCode'] ?? '').replace(/"[^"]*"|\\./g, '');
-      if (code.includes('%')) percentFormats.add(Number(t.attrs['numFmtId']));
+      // Quoted, escaped and bracketed parts are printed text, colours or currency signs.
+      const code = (t.attrs['formatCode'] ?? '').replace(/"[^"]*"|\\.|[_*].|\[[^\]]*\]/g, '');
+      const id = Number(t.attrs['numFmtId']);
+      if (code.includes('%')) percentFormats.add(id);
+      else if (/[dmyhs]/i.test(code.replace(/general/gi, ''))) dateFormats.add(id);
     } else if (t.name === 'cellXfs') inCellXfs = !t.close;
     else if (t.name === 'xf' && t.open && inCellXfs) {
-      if (percentFormats.has(Number(t.attrs['numFmtId']))) styles.add(index);
+      const id = Number(t.attrs['numFmtId']);
+      if (percentFormats.has(id)) percent.add(index);
+      else if (dateFormats.has(id) || builtInDate(id)) date.add(index);
       index++;
     }
   });
-  return styles;
+  return { percent, date };
 }
 
 function sharedStrings(xml: string): string[] {
@@ -197,8 +225,10 @@ function sharedStrings(xml: string): string[] {
   let phonetic = false;
   walk(xml, (t, before) => {
     if (t.name === 'rPh') phonetic = !t.close;
-    else if (t.name === 't' && !t.open && !phonetic) current += before;
-    else if (t.name === 'si') {
+    else if (t.name === 't' && !t.open && !phonetic) {
+      current += before;
+      if (current.length > MAX_TEXT) throw new MenuFileError(CELL_TOO_LONG);
+    } else if (t.name === 'si') {
       if (t.open) current = '';
       if (t.close) out.push(current);
     }
@@ -211,7 +241,8 @@ const columnIndex = (letters: string) =>
 
 function numberText(v: string, percent: boolean): string {
   const n = Number(v);
-  if (v.trim() === '' || !Number.isFinite(n)) return v;
+  // Only the ways a spreadsheet writes a number: `0xFA` is not 250.
+  if (!/^-?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(v) || !Number.isFinite(n)) return v;
   if (percent) return `${Number((n * 100).toFixed(6))}%`;
   // Spreadsheet floats like 249.99999999999997 back to what was typed. Real extra decimals stay,
   // so the price check can refuse them instead of rounding someone's price.
@@ -225,7 +256,7 @@ function readSheet(buf: Buffer): TableRow[] {
   const sheet = part(path);
   if (sheet === undefined) throw new MenuFileError('The first sheet of the Excel file is empty.');
   const shared = sharedStrings(part('xl/sharedStrings.xml') ?? '');
-  const percent = percentStyles(part('xl/styles.xml') ?? '');
+  const styles = cellStyles(part('xl/styles.xml') ?? '');
 
   const rows: TableRow[] = [];
   let line = 0;
@@ -267,7 +298,9 @@ function readSheet(buf: Buffer): TableRow[] {
           value = s ?? '';
         } else if (cell.type === 'inlineStr') value = cell.inline;
         else if (cell.type === 'b') value = cell.value === '1' ? 'TRUE' : 'FALSE';
-        else if (cell.type === 'n') value = numberText(cell.value, percent.has(cell.style));
+        else if (cell.type === 'd') value = cell.value && DATE_CELL;
+        else if (cell.type === 'n' && cell.value && styles.date.has(cell.style)) value = DATE_CELL;
+        else if (cell.type === 'n') value = numberText(cell.value, styles.percent.has(cell.style));
         else value = cell.value;
         // Empty formatted cells far to the right are common and ignored.
         if (value !== '') {
@@ -279,7 +312,10 @@ function readSheet(buf: Buffer): TableRow[] {
       }
     } else if (cell && !t.open) {
       if (t.name === 'v') cell.value = before;
-      else if (t.name === 't' && !phonetic) cell.inline += before;
+      else if (t.name === 't' && !phonetic) {
+        cell.inline += before;
+        if (cell.inline.length > MAX_TEXT) throw new MenuFileError(CELL_TOO_LONG);
+      }
     }
     if (t.name === 'rPh') phonetic = !t.close;
   });

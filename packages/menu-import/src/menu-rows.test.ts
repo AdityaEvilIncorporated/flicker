@@ -124,6 +124,57 @@ Chef's special of the day 2`);
     ]);
   });
 
+  it('takes neither of two columns that could be the price', () => {
+    for (const header of [
+      ['Item', 'Price', 'Price'],
+      ['Item', 'MRP', 'Selling Price'],
+      ['Item', 'Amount', 'Rate'],
+    ]) {
+      expect(guessMapping(header).price).toBeNull();
+    }
+    expect(guessMapping(['Item', 'Price per 100g']).price).toBeNull();
+    expect(guessMapping(['Item', 'Rs']).price).toBe(1);
+  });
+
+  it('refuses a row with more cells than the header', () => {
+    const [bad] = fromFile(Buffer.from('Category,Item,Price\nMains,Dal,1,250\n'));
+    expect(bad?.entry).toBeNull();
+    expect(bad?.issues[0]?.text).toContain('more cells than the header');
+  });
+
+  it('leaves the price empty when a typed line could mean two things', () => {
+    const lines = [
+      'Tea 10-20',
+      'Paneer 250/300',
+      'Dal 1,50',
+      'Dal 12.345',
+      'Combo 1+1',
+      'Tea ₹10 - ₹20',
+      'Tea 10 to 20',
+      'Paneer 150 260',
+    ];
+    for (const text of lines) {
+      expect(parseList(text).map((r) => [r.item, r.price])).toEqual([[text, '']]);
+    }
+    expect(parseList('Burgers 120\nThali ₹1,250').map((r) => [r.item, r.price])).toEqual([
+      ['Burgers', '120'],
+      ['Thali', '1250'],
+    ]);
+    expect(texts(check(parseList('Dal ₹200\nChicken 65'))[1])).toEqual([
+      'warn:Check that 65 is the price and not part of the name.',
+    ]);
+    expect(() => parseList('Dal ₹20\n'.repeat(1001))).toThrow('too many rows');
+  });
+
+  it('refuses a date cell, and a veg cell that names something built in', () => {
+    const rows = check([row({ item: '(a date)' }), row({ item: 'B', veg: 'constructor' })]);
+    expect(rows.map((r) => r.entry)).toEqual([null, null]);
+  });
+
+  it('says an empty file is empty, whichever kind it is', () => {
+    expect(() => readMenuFile(writeSheet('M', []))).toThrow('The file is empty');
+  });
+
   it('reads CSV files, also UTF-16, and refuses what it cannot read', () => {
     const text = 'Category,Item,Price\nMains,Dal,₹200\n';
     for (const bytes of [Buffer.from(text), Buffer.from(`\uFEFF${text}`, 'utf16le')]) {
@@ -191,6 +242,7 @@ describe('row checks', () => {
       row({ item: 'Naan', price: '40' }),
       row({ item: 'Roti', price: '12.345' }),
     ]);
+    expect(texts(rows[0])).toEqual(['error:Same as row 3. Remove one or change the name.']);
     expect(texts(rows[1])).toEqual(['error:Same as row 2. Remove one or change the name.']);
     expect(texts(rows[2])).toEqual(['error:Price: The price is 0. Type the real price.']);
     expect(texts(rows[3])).toEqual(['error:Price: The price is above ₹1,00,000. Check it.']);
