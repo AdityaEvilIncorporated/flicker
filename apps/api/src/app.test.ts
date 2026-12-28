@@ -499,8 +499,14 @@ describe('api base integration', () => {
       expect(await setOwnerPin('8520')).toBe(401);
       const setup = await call('POST', '/api/auth/two-factor/setup', {});
       const key = new URL(String(setup.body['totpURI'])).searchParams.get('secret') ?? '';
-      const code = generateTotpCode(decodeBase32(key), computeTotpStep(Date.now(), 30));
+      const step = computeTotpStep(Date.now(), 30);
+      const code = generateTotpCode(decodeBase32(key), step);
+      const nextCode = generateTotpCode(decodeBase32(key), step + 1n);
       expect((await call('POST', '/api/auth/two-factor/confirm', { code })).status).toBe(200);
+      expect(await chooseTenant()).toBe(200);
+      expect(await setOwnerPin('8520')).toBe(401);
+      const verified = await call('POST', '/api/auth/two-factor/verify-totp', { code: nextCode });
+      expect(verified.status).toBe(200);
       expect(await chooseTenant()).toBe(200);
       expect(await setOwnerPin('8520')).toBe(401);
 

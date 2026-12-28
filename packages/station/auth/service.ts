@@ -693,9 +693,9 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         userAgent: oldSession.userAgent,
         twoFactorVerified: true,
         activeTenantId: null,
-        // Adding an authenticator does not prove who is there: anyone at a forgotten sign-in can
-        // add their own. Only a code from one already set up counts as signing in again.
-        createdAt: mode === 'confirm' ? oldSession.createdAt : expiryNow,
+        // Keeps the time of the email code. Anyone at a forgotten sign-in can add their own
+        // authenticator and use it, so its codes do not make the sign-in new.
+        createdAt: oldSession.createdAt,
         updatedAt: expiryNow,
       });
       await tx
