@@ -23,11 +23,12 @@ export default function Signup() {
     call<State>('signup').then(
       (state) => setLoaded({ kind: 'ready', state }),
       (e: unknown) =>
-        setLoaded(
-          e instanceof ServerError && e.code === 'UNAUTHORIZED'
-            ? { kind: 'signed_out' }
-            : { kind: 'failed', words: wordsFor(e) },
-        ),
+        setLoaded((now) => {
+          if (e instanceof ServerError && e.code === 'UNAUTHORIZED') return { kind: 'signed_out' };
+          // What is showing stays: a code or a filled-in form must survive a lost connection.
+          if (now.kind === 'ready' || now.kind === 'signed_out') return now;
+          return { kind: 'failed', words: wordsFor(e) };
+        }),
     );
   }, []);
   useEffect(() => {

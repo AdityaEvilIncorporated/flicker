@@ -17,7 +17,7 @@ import type { StationEnv } from '../src/app';
 import { AppError, classifyError } from '../src/errors';
 import { createLogger, type SafeLogger } from '../src/logger';
 import { parseAllowedOrigins } from '../src/origin';
-import { createRateLimiter, type RateLimitOptions } from '../src/rate-limit';
+import { clientAddress, createRateLimiter, type RateLimitOptions } from '../src/rate-limit';
 import { readJson } from '../src/record-id';
 import {
   assertHostSetCookieHeader,
@@ -96,6 +96,8 @@ export interface AuthRateLimitConfig {
   readonly otpSendIp?: RateLimitOptions;
   readonly otpSendEmail?: { readonly limit?: number; readonly windowMs?: number };
   readonly signupSendAll?: { readonly limit?: number; readonly windowMs?: number };
+  readonly signupSendNetwork?: { readonly limit?: number; readonly windowMs?: number };
+  readonly signupSendAddress?: { readonly limit?: number; readonly windowMs?: number };
   readonly otpVerifyIp?: RateLimitOptions;
   readonly otpVerifyEmail?: { readonly limit?: number; readonly windowMs?: number };
   readonly totpSetupIp?: RateLimitOptions;
@@ -969,36 +971,65 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       windowMs: rl?.otpVerifyEmail?.windowMs ?? 300_000,
       now: monotonicNow,
     });
-    const signupSendLimiter = createKeyedLimiter({
-      prefix: 'auth:signup_send_all',
-      limit: rl?.signupSendAll?.limit ?? 150,
-      windowMs: rl?.signupSendAll?.windowMs ?? 24 * 60 * 60_000,
-      now: monotonicNow,
-    });
+    // Signup sends mail to any address, so it has limits of its own for each day.
+    const signupDay = (prefix: string, set: RateLimitOptions | undefined, limit: number) =>
+      createKeyedLimiter({
+        prefix,
+        limit: set?.limit ?? limit,
+        windowMs: set?.windowMs ?? 24 * 60 * 60_000,
+        now: monotonicNow,
+      });
+    const signupByNetwork = signupDay('auth:signup_day_ip', rl?.signupSendNetwork, 10);
+    const signupByAddress = signupDay('auth:signup_day_email', rl?.signupSendAddress, 10);
+    const signupAll = signupDay('auth:signup_day_all', rl?.signupSendAll, 150);
 
-    const sendCode = (instance: typeof auth) => async (c: Context<StationEnv>) => {
-      const body = await readJson(c, emailBodySchema);
-      const emailCheck = otpSendEmailLimiter(body.email);
-      if (!emailCheck.allowed) {
-        throw new AppError('RATE_LIMITED', { retryAfterSeconds: emailCheck.retryAfterSeconds });
+    /**
+     * Only a code that is about to be sent is counted, so that refused calls use up nothing. The
+     * total comes last: what one network or one address was refused does not count towards it.
+     */
+    const countSignupMail = (c: Context<StationEnv>, email: string): void => {
+      for (const check of [
+        () => signupByNetwork(clientAddress(c)),
+        () => signupByAddress(email),
+        () => {
+          const all = signupAll('all');
+          // Said, so that the team learns that signup is closed to everyone until tomorrow.
+          if (!all.allowed) {
+            c.get('logger').warn('auth.signup_limit_reached', { requestId: c.get('requestId') });
+          }
+          return all;
+        },
+      ]) {
+        const { allowed, retryAfterSeconds } = check();
+        if (!allowed) throw new AppError('RATE_LIMITED', { retryAfterSeconds });
       }
-      const logger = c.get('logger');
-      const requestId = c.get('requestId');
-      logger.info('auth.otp_send_requested', { requestId, status: 200 });
-      try {
-        await instance.api.sendVerificationOTP({
-          body: { email: body.email, type: 'sign-in' },
-          headers: c.req.raw.headers,
-        });
-      } catch {
-        // Never differentiate known vs unknown emails, even on mail provider errors (L-069).
-        logger.error('auth.otp_send_failed', {
-          requestId,
-          errorCode: 'SERVICE_UNAVAILABLE',
-        });
-      }
-      return c.json({ ok: true }, 200);
     };
+
+    const sendCode =
+      (instance: typeof auth, count?: typeof countSignupMail) => async (c: Context<StationEnv>) => {
+        const body = await readJson(c, emailBodySchema);
+        const emailCheck = otpSendEmailLimiter(body.email);
+        if (!emailCheck.allowed) {
+          throw new AppError('RATE_LIMITED', { retryAfterSeconds: emailCheck.retryAfterSeconds });
+        }
+        count?.(c, body.email);
+        const logger = c.get('logger');
+        const requestId = c.get('requestId');
+        logger.info('auth.otp_send_requested', { requestId, status: 200 });
+        try {
+          await instance.api.sendVerificationOTP({
+            body: { email: body.email, type: 'sign-in' },
+            headers: c.req.raw.headers,
+          });
+        } catch {
+          // Never differentiate known vs unknown emails, even on mail provider errors (L-069).
+          logger.error('auth.otp_send_failed', {
+            requestId,
+            errorCode: 'SERVICE_UNAVAILABLE',
+          });
+        }
+        return c.json({ ok: true }, 200);
+      };
 
     const verifyCode = (instance: typeof auth) => async (c: Context<StationEnv>) => {
       const body = await readJson(c, verifyOtpBodySchema);
@@ -1100,19 +1131,11 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       verifyCode(auth),
     );
     // Signup: the same, and an address nobody has gets a sign-in once it shows the code. Anyone can
-    // make these send mail to any address, so all of them together have a limit of their own and
-    // cannot use up what sign-in may send in a day.
+    // make these send mail to any address, so they cannot use up what sign-in may send in a day.
     app.post(
       '/api/auth/signup/send',
       ipLimiter('auth:signup_send_ip', 5, rl?.otpSendIp),
-      async (c, next) => {
-        const all = signupSendLimiter('all');
-        if (!all.allowed) {
-          throw new AppError('RATE_LIMITED', { retryAfterSeconds: all.retryAfterSeconds });
-        }
-        await next();
-      },
-      sendCode(signupAuth),
+      sendCode(signupAuth, countSignupMail),
     );
     app.post(
       '/api/auth/signup/verify',

@@ -17,8 +17,15 @@ export function Waiting({
   const asked = restaurant.state === 'question' && restaurant.answer === null;
   const send = () =>
     run(async () => {
-      await call('signup/answer', { method: 'POST', body: { answer } });
-      onChange();
+      try {
+        await call('signup/answer', {
+          method: 'POST',
+          body: { question: restaurant.question, answer },
+        });
+      } finally {
+        // Also after a refusal, which means there is something newer to see.
+        onChange();
+      }
     });
 
   return (

@@ -15,7 +15,7 @@ export function Page({
   children: ReactNode;
 }) {
   return (
-    <main className="mx-auto flex w-full max-w-md flex-col gap-4 p-4 py-6">
+    <main className="mx-auto flex w-full max-w-md flex-col gap-4 p-4 py-6 wrap-anywhere">
       <div>
         {step && <p className="text-label text-primary">{step}</p>}
         <h1 className="text-headline">{title}</h1>

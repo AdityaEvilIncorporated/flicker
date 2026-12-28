@@ -243,6 +243,19 @@ describe('signing up', () => {
     await browser.refused('POST', 'signup/request', ask({ agreed: false }), 'VALIDATION_FAILED');
   });
 
+  test('refuses words that cannot be seen or that mislead, in any language', async () => {
+    let browser = await enter(address());
+    for (const bad of ['a\u0000b', '\u200B\u200B', '\u3164', 'Cafe \u202Eevorppa', 'a\nb']) {
+      // A new person each time: one person may only send so many requests an hour.
+      browser = await enter(address());
+      for (const field of ['restaurantName', 'city', 'contactName']) {
+        await browser.refused('POST', 'signup/request', ask({ [field]: bad }), 'VALIDATION_FAILED');
+      }
+    }
+    // Joiners are part of ordinary spelling in Indian languages.
+    await browser.ok('POST', 'signup/request', ask({ restaurantName: 'क्\u200Dष भोजनालय 2' }));
+  });
+
   test('needs an owner’s own sign-in', async () => {
     await new Browser().refused('GET', 'signup', undefined, 'UNAUTHORIZED');
     await new Browser().refused('POST', 'signup/request', ask(), 'UNAUTHORIZED');
@@ -254,7 +267,12 @@ describe('signing up', () => {
     const b = await owner({ restaurantName: 'Cafe B' });
     expect((await a.browser.ok('GET', 'signup')).restaurant.name).toBe('Cafe A');
     await boss.ok('POST', `admin/requests/${b.id}/ask`, { question: 'How many tables?' });
-    await a.browser.refused('POST', 'signup/answer', { answer: 'Ten' }, 'CHANGED_MEANWHILE');
+    await a.browser.refused(
+      'POST',
+      'signup/answer',
+      { question: 'How many tables?', answer: 'Ten' },
+      'CHANGED_MEANWHILE',
+    );
     expect((await a.browser.ok('GET', 'signup')).restaurant.question).toBeNull();
   });
 
@@ -275,7 +293,17 @@ describe('signing up', () => {
       state: 'question',
       question: question.question,
     });
-    await browser.ok('POST', 'signup/answer', { answer: 'Ten tables' });
+    // The team asked again while the owner was reading the first question.
+    const newer = { question: 'And how many seats?' };
+    await boss.ok('POST', `admin/requests/${id}/ask`, newer);
+    await browser.refused(
+      'POST',
+      'signup/answer',
+      { ...question, answer: 'Ten tables' },
+      'CHANGED_MEANWHILE',
+    );
+    expect((await boss.ok('GET', `admin/requests/${id}`)).answer).toBeNull();
+    await browser.ok('POST', 'signup/answer', { ...newer, answer: 'Ten tables' });
     expect((await boss.ok('GET', `admin/requests/${id}`)).answer).toBe('Ten tables');
   });
 

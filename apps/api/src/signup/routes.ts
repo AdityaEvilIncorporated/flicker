@@ -21,12 +21,26 @@ const { tenants, tenantMembers, signupRequests, priceList, authUsers } = control
 /** A person who was declined may ask again, but not for ever. */
 const MAX_PER_PERSON = 5;
 
-const name = z.string().trim().min(1).max(120);
+/**
+ * Words a person typed, as others will read them: no control characters (Postgres refuses a zero
+ * byte), nothing that turns the direction of the text round, and something that can be seen.
+ */
+const typed = (max: number, visible: RegExp, lines = false) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .refine((text) => !(lines ? /[^\P{Cc}\n\r\t]/u : /\p{Cc}/u).test(text))
+    .refine((text) => !/\p{Bidi_Control}/u.test(text))
+    .refine((text) => visible.test(text));
+const NAMED = /(?!\p{Default_Ignorable_Code_Point})[\p{L}\p{N}]/u;
+const SAID = /(?!\p{Default_Ignorable_Code_Point})[\p{L}\p{N}\p{P}\p{S}]/u;
+const name = typed(120, NAMED);
 const requestBody = z.strictObject({
   /** Becomes the restaurant's id, so a request sent twice makes one restaurant. */
   id: recordId,
   restaurantName: name,
-  city: z.string().trim().min(1).max(80),
+  city: typed(80, NAMED),
   contactName: name,
   contactPhone: z
     .string()
@@ -38,7 +52,11 @@ const requestBody = z.strictObject({
   /** The terms of service and the privacy policy. */
   agreed: z.literal(true),
 });
-const answerBody = z.strictObject({ answer: z.string().trim().min(1).max(1000) });
+const answerBody = z.strictObject({
+  /** The question the owner read, so that the answer cannot end up under a newer one. */
+  question: z.string().max(500),
+  answer: typed(1000, SAID, true),
+});
 
 export interface SignupOptions {
   readonly databases: {
@@ -209,16 +227,25 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
 
   app.post('/api/signup/answer', limit, async (c) => {
     const { userId } = await owner(c);
-    const { answer } = await readJson(c, answerBody);
+    const { question, answer } = await readJson(c, answerBody);
     await databases.signup.withUser({ userId }, async (tx) => {
       const row = await newest(tx, userId);
       if (row?.state !== 'question' || row.status !== 'pending') {
         throw new AppError('CHANGED_MEANWHILE');
       }
-      await tx
+      // One statement, so that a new question or a decision at this moment is not written over.
+      const saved = await tx
         .update(signupRequests)
         .set({ answer, updatedAt: new Date(now()) })
-        .where(eq(signupRequests.tenantId, row.id));
+        .where(
+          and(
+            eq(signupRequests.tenantId, row.id),
+            eq(signupRequests.state, 'question'),
+            eq(signupRequests.question, question),
+          ),
+        )
+        .returning({ tenantId: signupRequests.tenantId });
+      if (saved.length === 0) throw new AppError('CHANGED_MEANWHILE');
     });
     return c.json({ ok: true });
   });
