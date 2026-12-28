@@ -529,10 +529,24 @@ describe('api base integration', () => {
       );
       expect(await chooseTenant()).toBe(200);
       expect(await setOwnerPin('8520')).toBe(401);
-      expect((await call('POST', '/api/auth/two-factor/setup', {})).status).toBe(401);
+      expect((await call('POST', '/api/auth/two-factor/setup', {})).status).toBe(403);
+
+      // Nor can a new sign-in on the till, where the next person could add their own authenticator.
+      await call('POST', '/api/auth/sign-out', {});
+      await emailSignIn();
+      const twoStep = async (step: string, body = {}) =>
+        (await call('POST', `/api/auth/two-factor/${step}`, body)).status;
+      expect((await call('GET', '/api/auth/session')).body['twoFactorOffered']).toBe(false);
+      expect(await twoStep('setup')).toBe(403);
+      expect(await twoStep('confirm', { code: '123456' })).toBe(403);
+      jar.delete(DEVICE);
+      expect(await twoStep('setup')).toBe(403);
+      expect(await twoStep('confirm', { code: '123456' })).toBe(403);
+      jar.set(DEVICE, deviceCookie);
 
       // Passing the second step does not make an old sign-in new either.
       await call('POST', '/api/auth/sign-out', {});
+      jar.delete(DEVICE);
       await emailSignIn();
       const setup = await call('POST', '/api/auth/two-factor/setup', {});
       const key = new URL(String(setup.body['totpURI'])).searchParams.get('secret') ?? '';
@@ -540,6 +554,7 @@ describe('api base integration', () => {
       const code = generateTotpCode(decodeBase32(key), step);
       const nextCode = generateTotpCode(decodeBase32(key), step + 1n);
       expect((await call('POST', '/api/auth/two-factor/confirm', { code })).status).toBe(200);
+      jar.set(DEVICE, deviceCookie);
       await withClient(cluster.url('postgres', 'control'), (c) =>
         c.query(
           `UPDATE auth_sessions SET created_at = created_at - interval '2 hours'

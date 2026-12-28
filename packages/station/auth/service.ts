@@ -238,6 +238,16 @@ function isSessionFullyVerified(session: AuthSessionInfo): boolean {
   return session.twoFactorVerified && !isAdminSetupRequired(session);
 }
 
+/**
+ * Whoever turns on the second step decides who can sign in from then on. A stranger at a forgotten
+ * sign-in, or at a till the owner just used, could add their own authenticator and keep the owner
+ * out for good. So it takes a new sign-in, on a browser that is not a shared device.
+ */
+function assertMayTurnOnTwoStep(session: AuthSessionInfo, nowMs: number): void {
+  if (session.sharedDevice) throw new AppError('FORBIDDEN');
+  if (!isFreshSignIn(session, nowMs)) throw new AppError('UNAUTHORIZED');
+}
+
 function buildTotpUri(issuer: string, email: string, encodedKey: string): string {
   const params = new URLSearchParams({
     secret: encodedKey,
@@ -599,9 +609,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     }
 
     const requestNowMs = wallNow();
-    if (mode === 'confirm' && !isFreshSignIn(session, requestNowMs)) {
-      throw new AppError('UNAUTHORIZED');
-    }
+    if (mode === 'confirm') assertMayTurnOnTwoStep(session, requestNowMs);
     const requestNow = new Date(requestNowMs);
     const expiryNow = new Date(Math.max(Date.now(), requestNowMs));
     const newExpiresAt = new Date(expiryNow.getTime() + sessionExpiresInSeconds * 1000);
@@ -1020,7 +1028,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         return c.json({
           status: 'signed_in',
           twoFactorEnabled: false,
-          twoFactorOffered: true,
+          twoFactorOffered: !isSharedDevice(c),
           user: { id: verifyOutcome.id, accountKind: verifyOutcome.accountKind },
           tenants,
         });
@@ -1040,11 +1048,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         }
 
         const requestNowMs = wallNow();
-        // Otherwise a stranger at a forgotten sign-in could add their own authenticator, and the
-        // owner could never sign in again.
-        if (!isFreshSignIn(session, requestNowMs)) {
-          throw new AppError('UNAUTHORIZED');
-        }
+        assertMayTurnOnTwoStep(session, requestNowMs);
         const requestNow = new Date(requestNowMs);
         const logger = c.get('logger');
         const requestId = c.get('requestId');
@@ -1208,7 +1212,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         twoFactorVerified: true,
         status: 'signed_in',
         twoFactorEnabled: session.twoFactorEnabled,
-        twoFactorOffered: !session.twoFactorEnabled,
+        twoFactorOffered: !session.twoFactorEnabled && !session.sharedDevice,
         activeTenantId: session.activeTenantId,
         user: { id: session.userId, accountKind: session.accountKind },
         tenants,
