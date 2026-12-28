@@ -66,11 +66,21 @@ describe('classifyError', () => {
       message: 'Service temporarily unavailable',
       pgCode: '08006',
     });
-    expect(classifyError(wrapped('99999'))).toEqual({
+    expect(classifyError(wrapped('42P01'))).toEqual({
       code: 'DATABASE_ERROR',
       status: 500,
       message: 'Internal server error',
-      pgCode: '99999',
+      pgCode: '42P01',
+    });
+    expect(classifyError(Object.assign(new Error(MARKER), { code: 'EPIPE' }))).toEqual({
+      code: 'INTERNAL_ERROR',
+      status: 500,
+      message: 'Internal server error',
+    });
+    expect(classifyError(new SyntaxError(`bad regexp ${MARKER}`))).toEqual({
+      code: 'INTERNAL_ERROR',
+      status: 500,
+      message: 'Internal server error',
     });
   });
 
@@ -234,7 +244,7 @@ describe('safe error responses and logs', () => {
     expect(logs.some((l) => l.includes('"route":"/api/boom/:id"'))).toBe(true);
   });
 
-  test('safe logger drops disallowed route strings, pg codes, and issue codes', () => {
+  test('safe logger drops disallowed route strings, pg codes, issue codes, errorCode, and replay', () => {
     const logs: string[] = [];
     const logger = createLogger({
       write: (line) => logs.push(line),
@@ -245,6 +255,8 @@ describe('safe error responses and logs', () => {
       route: `/api/foo?phone=${SAMPLE_PHONE}`,
       pgCode: MARKER,
       issueCodes: ['invalid_type', MARKER],
+      errorCode: MARKER as 'INTERNAL_ERROR',
+      replay: MARKER as unknown as boolean,
       status: 200,
     });
     expect(logs).toHaveLength(1);
@@ -254,6 +266,29 @@ describe('safe error responses and logs', () => {
     expect(parsed['route']).toBe('/api/foo');
     expect(parsed['pgCode']).toBeUndefined();
     expect(parsed['issueCodes']).toEqual(['invalid_type']);
+    expect(parsed['errorCode']).toBeUndefined();
+    expect(parsed['replay']).toBeUndefined();
     assertNoLeak(first);
+  });
+
+  test('readJson rejects invalid UTF-8 bytes as INVALID_JSON', async () => {
+    const app = createStationApp({
+      allowedOrigins: ALLOWED,
+      logger: createLogger({ write: () => undefined }),
+    });
+    app.post('/api/utf8', async (c) =>
+      c.json(await readJson(c, z.strictObject({ ok: z.boolean() }))),
+    );
+    const res = await app.request('/api/utf8', {
+      method: 'POST',
+      headers: {
+        origin: 'https://app.flicker.example.com',
+        'content-type': 'application/json',
+        'x-record-id': '11111111-1111-4111-8111-111111111111',
+      },
+      body: new Uint8Array([0x7b, 0xff, 0x7d]),
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe('INVALID_JSON');
   });
 });

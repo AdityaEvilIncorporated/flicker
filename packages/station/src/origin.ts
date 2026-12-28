@@ -4,11 +4,20 @@ import { AppError } from './errors';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+export interface ParseOriginsOptions {
+  readonly allowLoopbackHttp?: boolean;
+}
+
 /**
  * Validates configured browser origins and returns a canonical exact-match set.
- * Rejects wildcards, paths, trailing slashes, queries, hashes, and non-loopback http:// origins.
+ * Rejects wildcards, paths, trailing slashes, queries, hashes, trailing dots, port 0,
+ * and non-loopback http:// origins (loopback http:// can be disabled in production).
  */
-export function parseAllowedOrigins(origins: readonly string[]): ReadonlySet<string> {
+export function parseAllowedOrigins(
+  origins: readonly string[],
+  options: ParseOriginsOptions = {},
+): ReadonlySet<string> {
+  const allowLoopbackHttp = options.allowLoopbackHttp ?? true;
   const set = new Set<string>();
   for (const raw of origins) {
     if (raw.length === 0 || /\s/.test(raw) || raw.includes('*')) {
@@ -20,11 +29,12 @@ export function parseAllowedOrigins(origins: readonly string[]): ReadonlySet<str
     } catch {
       throw new Error('Invalid allowed origin configuration');
     }
-    if (url.origin !== raw) {
+    if (url.origin !== raw || url.hostname.endsWith('.') || url.port === '0') {
       throw new Error('Invalid allowed origin configuration');
     }
     const isHttps = url.protocol === 'https:';
-    const isLocalHttp = url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
+    const isLocalHttp =
+      allowLoopbackHttp && url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
     if (!isHttps && !isLocalHttp) {
       throw new Error('Invalid allowed origin configuration');
     }
@@ -34,14 +44,17 @@ export function parseAllowedOrigins(origins: readonly string[]): ReadonlySet<str
 }
 
 /** Splits a comma-separated environment value into validated allowed origin strings. */
-export function parseAllowedOriginsEnv(raw: string | undefined): readonly string[] {
+export function parseAllowedOriginsEnv(
+  raw: string | undefined,
+  options: ParseOriginsOptions = {},
+): readonly string[] {
   if (raw === undefined) return [];
   const list = raw
     .split(',')
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0);
   // Validate upfront so bad config fails at startup.
-  return [...parseAllowedOrigins(list)];
+  return [...parseAllowedOrigins(list, options)];
 }
 
 /**

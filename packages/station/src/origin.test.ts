@@ -66,6 +66,8 @@ describe('originCheckMiddleware', () => {
       ['https://*.example.com'],
       ['https://app.example.com/'],
       ['https://app.example.com/path'],
+      ['https://app.example.com.'],
+      ['https://app.example.com:0'],
       ['http://app.example.com'],
       ['not-a-url'],
     ];
@@ -73,5 +75,11 @@ describe('originCheckMiddleware', () => {
       expect(() => createStationApp({ allowedOrigins: list })).toThrow();
     }
     expect(() => createStationApp({ allowedOrigins: ['http://localhost:5173'] })).not.toThrow();
+    expect(() =>
+      createStationApp({
+        allowedOrigins: ['http://localhost:5173'],
+        allowLoopbackHttp: false,
+      }),
+    ).toThrow();
   });
 });

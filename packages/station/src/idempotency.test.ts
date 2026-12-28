@@ -119,4 +119,151 @@ describe('record id and idempotency', () => {
       insertIdempotent({ insert: async () => [], find: async () => undefined }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
   });
+
+  test('normalizes UUID case and keeps parameterized and middleware paths distinct', async () => {
+    const store = createMemoryIdempotencyStore();
+    let count = 0;
+    const app = createStationApp({
+      allowedOrigins: ALLOWED,
+      logger: createLogger({ write: () => undefined }),
+    });
+    const schema = z.strictObject({ id: z.uuid() });
+    app.post('/api/items/:target', async (c) => {
+      const body = await readJson(c, schema);
+      return runIdempotent(c, {
+        scope: TENANT_A,
+        store,
+        run: async () => ({
+          status: 201,
+          body: { target: c.req.param('target'), id: body.id.toLowerCase(), n: ++count },
+        }),
+      });
+    });
+
+    let mwCount = 0;
+    app.use('/api/mw/*', async (c) =>
+      runIdempotent(c, {
+        scope: TENANT_A,
+        store,
+        run: async () => ({ status: 201, body: { path: c.req.path, n: ++mwCount } }),
+      }),
+    );
+
+    const upper = ID_1.toUpperCase();
+    const first = await app.request('/api/items/one', {
+      method: 'POST',
+      headers: {
+        origin: 'https://app.flicker.example.com',
+        'content-type': 'application/json',
+        'x-record-id': upper,
+      },
+      body: JSON.stringify({ id: ID_1 }),
+    });
+    expect(first.status).toBe(201);
+    expect(first.headers.get('x-record-id')).toBe(ID_1);
+
+    const replay = await app.request('/api/items/one', {
+      method: 'POST',
+      headers: {
+        origin: 'https://app.flicker.example.com',
+        'content-type': 'application/json',
+        'x-record-id': ID_1,
+      },
+      body: JSON.stringify({ id: upper }),
+    });
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get('x-idempotent-replay')).toBe('true');
+    expect(count).toBe(1);
+
+    // Different resolved path with the same record id must not collide.
+    const otherTarget = await app.request('/api/items/two', {
+      method: 'POST',
+      headers: {
+        origin: 'https://app.flicker.example.com',
+        'content-type': 'application/json',
+        'x-record-id': ID_1,
+      },
+      body: JSON.stringify({ id: ID_1 }),
+    });
+    expect(otherTarget.status).toBe(201);
+    expect(count).toBe(2);
+    expect(((await otherTarget.json()) as { target: string }).target).toBe('two');
+
+    // Middleware pattern routes must also use c.req.path instead of wildcard routePath.
+    const mwA = await app.request('/api/mw/a', {
+      method: 'POST',
+      headers: { origin: 'https://app.flicker.example.com', 'x-record-id': ID_2 },
+    });
+    const mwB = await app.request('/api/mw/b', {
+      method: 'POST',
+      headers: { origin: 'https://app.flicker.example.com', 'x-record-id': ID_2 },
+    });
+    expect(mwA.status).toBe(201);
+    expect(mwB.status).toBe(201);
+    expect(mwCount).toBe(2);
+  });
+
+  test('does not mark concurrent non-2xx responses as replays and validates scope', async () => {
+    const store = createMemoryIdempotencyStore();
+    const app = createStationApp({
+      allowedOrigins: ALLOWED,
+      logger: createLogger({ write: () => undefined }),
+    });
+    let calls = 0;
+    app.post('/api/fail', async (c) =>
+      runIdempotent(c, {
+        scope: TENANT_A,
+        store,
+        run: async () => {
+          calls += 1;
+          await new Promise((r) => setTimeout(r, 15));
+          return { status: 409, body: { error: { code: 'CONFLICT' } } };
+        },
+      }),
+    );
+    app.post('/api/bad-scope', async (c) =>
+      runIdempotent(c, {
+        scope: 'bad\0scope',
+        store,
+        run: async () => ({ status: 201, body: { ok: true } }),
+      }),
+    );
+    const sendFail = () =>
+      app.request('/api/fail', {
+        method: 'POST',
+        headers: { origin: 'https://app.flicker.example.com', 'x-record-id': ID_1 },
+      });
+    const [r1, r2] = await Promise.all([sendFail(), sendFail()]);
+    expect(r1.status).toBe(409);
+    expect(r2.status).toBe(409);
+    expect(r1.headers.get('x-idempotent-replay')).toBeNull();
+    expect(r2.headers.get('x-idempotent-replay')).toBeNull();
+    expect(calls).toBe(1);
+
+    const retry = await sendFail();
+    expect(retry.status).toBe(409);
+    expect(calls).toBe(2);
+
+    const badScope = await app.request('/api/bad-scope', {
+      method: 'POST',
+      headers: { origin: 'https://app.flicker.example.com', 'x-record-id': ID_1 },
+    });
+    expect(badScope.status).toBe(500);
+  });
+
+  test('memory store enforces maxEntryBytes and maxTotalBytes', () => {
+    const store = createMemoryIdempotencyStore({
+      maxEntries: 10,
+      maxEntryBytes: 30,
+      maxTotalBytes: 40,
+    });
+    store.set('huge', { status: 201, body: { text: 'x'.repeat(50) } });
+    expect(store.get('huge')).toBeUndefined();
+
+    store.set('a', { status: 201, body: { v: '123456789012345' } });
+    store.set('b', { status: 201, body: { v: '123456789012345' } });
+    // Second entry evicts the first to stay within 40 bytes.
+    expect(store.get('a')).toBeUndefined();
+    expect(store.get('b')).toBeDefined();
+  });
 });

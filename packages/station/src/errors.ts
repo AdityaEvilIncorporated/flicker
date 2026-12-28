@@ -64,7 +64,9 @@ export interface ClassifiedError {
   readonly retryAfterSeconds?: number;
 }
 
-const PG_CODE_RE = /^[0-9A-Z]{5}$/;
+// Real PostgreSQL SQLSTATE classes (avoids matching 5-char Node.js errno codes like EPIPE/EPERM).
+const PG_SQLSTATE_RE =
+  /^(?:0[0-9ABDEFKLMPZ]|2[0-9BF]|3[489BD]|4[024]|5[34578]|F0|HV|P0|XX)[0-9A-Z]{3}$/;
 const ISSUE_CODE_RE = /^[a-z_]{1,40}$/;
 
 /** Walks an error and its cause chain (Drizzle wraps pg errors in cause) for a SQLSTATE code. */
@@ -75,7 +77,7 @@ export function extractPgCode(err: unknown): string | undefined {
     if (seen.has(current)) return undefined;
     seen.add(current);
     const code = (current as { code?: unknown }).code;
-    if (typeof code === 'string' && PG_CODE_RE.test(code)) return code;
+    if (typeof code === 'string' && PG_SQLSTATE_RE.test(code)) return code;
     current = (current as { cause?: unknown }).cause;
   }
   return undefined;
@@ -162,11 +164,6 @@ export function classifyError(err: unknown): ClassifiedError {
     return issueCodes.length > 0
       ? { code: 'VALIDATION_FAILED', status: spec.status, message: spec.message, issueCodes }
       : { code: 'VALIDATION_FAILED', status: spec.status, message: spec.message };
-  }
-
-  if (err instanceof SyntaxError) {
-    const spec = ERROR_CATALOG.INVALID_JSON;
-    return { code: 'INVALID_JSON', status: spec.status, message: spec.message };
   }
 
   const pgCode = extractPgCode(err);

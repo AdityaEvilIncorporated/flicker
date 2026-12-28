@@ -5,11 +5,11 @@ import { AppError } from './errors';
 /** Default request body limit: 64 KiB. */
 export const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
 
-const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const SAFE_METHODS = new Set(['GET', 'HEAD']);
 const DIGITS_ONLY_RE = /^\d+$/;
 
-function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
-  const combined = new Uint8Array(totalBytes);
+function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array<ArrayBuffer> {
+  const combined = new Uint8Array(new ArrayBuffer(totalBytes));
   let offset = 0;
   for (const chunk of chunks) {
     combined.set(chunk, offset);
@@ -20,7 +20,8 @@ function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8A
 
 /**
  * Bounds incoming request bodies for both declared Content-Length and chunked streams.
- * Cancels the stream immediately if bytes exceed maxBytes and caches the bounded body for handlers.
+ * Cancels the stream immediately if bytes exceed maxBytes, rejects mismatched Content-Length,
+ * and preserves the request AbortSignal when reconstructing c.req.raw.
  */
 export function bodyLimitMiddleware(
   maxBytes: number = DEFAULT_MAX_BODY_BYTES,
@@ -35,12 +36,20 @@ export function bodyLimitMiddleware(
     }
 
     const declaredLength = c.req.header('content-length');
+    const hasTransferEncoding = c.req.header('transfer-encoding') !== undefined;
+    if (declaredLength !== undefined && hasTransferEncoding) {
+      // RFC 9112: reject ambiguous framing carrying both headers.
+      throw new AppError('BAD_REQUEST');
+    }
+
+    let expectedLength: number | undefined;
     if (declaredLength !== undefined) {
       const trimmed = declaredLength.trim();
       if (!DIGITS_ONLY_RE.test(trimmed)) {
         throw new AppError('BAD_REQUEST');
       }
-      if (Number(trimmed) > maxBytes) {
+      expectedLength = Number(trimmed);
+      if (expectedLength > maxBytes) {
         throw new AppError('PAYLOAD_TOO_LARGE');
       }
     }
@@ -60,13 +69,19 @@ export function bodyLimitMiddleware(
         }
         chunks.push(value);
       }
+      if (expectedLength !== undefined && totalBytes !== expectedLength) {
+        throw new AppError('BAD_REQUEST');
+      }
       const bytes = concatChunks(chunks, totalBytes);
       c.set('rawBody', bytes);
       c.req.raw = new Request(c.req.raw.url, {
         method: c.req.raw.method,
         headers: c.req.raw.headers,
-        body: new Uint8Array(bytes),
+        body: bytes,
+        signal: c.req.raw.signal,
       });
+    } else if (expectedLength !== undefined && expectedLength > 0) {
+      throw new AppError('BAD_REQUEST');
     }
 
     await next();

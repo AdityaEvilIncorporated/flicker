@@ -211,4 +211,36 @@ describe('api base integration', () => {
       expect(line).not.toContain('/tmp/');
     }
   });
+
+  test('exhausting global local rate limit does not block GET /api/health', async () => {
+    const app = createApp({
+      databases: { control: controlDb, data: dataDb },
+      allowedOrigins: ALLOWED,
+      logger: createLogger({ write: () => undefined }),
+      rateLimit: { limit: 1, windowMs: 60_000 },
+    });
+    expect((await app.request('/api/nothing')).status).toBe(404);
+    expect((await app.request('/api/nothing')).status).toBe(429);
+    expect((await app.request('/api/health')).status).toBe(200);
+  });
+
+  test('concurrent health checks coalesce per database', async () => {
+    let calls = 0;
+    const countingControl: Database = {
+      ...controlDb,
+      withoutTenant: async (work) => {
+        calls += 1;
+        await new Promise((r) => setTimeout(r, 25));
+        return controlDb.withoutTenant(work);
+      },
+    };
+    const app = makeApp({ control: countingControl, data: dataDb });
+    const [r1, r2, r3] = await Promise.all([
+      app.request('/api/health'),
+      app.request('/api/health'),
+      app.request('/api/health'),
+    ]);
+    expect([r1.status, r2.status, r3.status]).toEqual([200, 200, 200]);
+    expect(calls).toBe(1);
+  });
 });

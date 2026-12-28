@@ -4,6 +4,7 @@ import { serve } from '@hono/node-server';
 import { createApp } from './app';
 
 const logger = createLogger();
+const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -22,9 +23,15 @@ function parsePort(raw: string | undefined): number {
 }
 
 function main() {
+  const allowLoopbackHttp = process.env['NODE_ENV'] !== 'production';
   const controlUrl = requiredEnv('FLICKER_CONTROL_URL');
   const dataUrl = requiredEnv('FLICKER_DATA_URL');
-  const allowedOrigins = parseAllowedOriginsEnv(requiredEnv('FLICKER_ALLOWED_ORIGINS'));
+  const allowedOrigins = parseAllowedOriginsEnv(requiredEnv('FLICKER_ALLOWED_ORIGINS'), {
+    allowLoopbackHttp,
+  });
+  if (allowedOrigins.length === 0) {
+    throw new Error('Missing FLICKER_ALLOWED_ORIGINS');
+  }
   const port = parsePort(process.env['PORT']);
 
   const control = openDatabase(controlUrl);
@@ -32,6 +39,7 @@ function main() {
   const app = createApp({
     databases: { control, data },
     allowedOrigins,
+    allowLoopbackHttp,
     logger,
   });
 
@@ -45,24 +53,59 @@ function main() {
   if ('keepAliveTimeout' in server) server.keepAliveTimeout = 65_000;
 
   let closing = false;
+  const closeDatabases = async () => {
+    const results = await Promise.allSettled([control.close(), data.close()]);
+    return results.every((r) => r.status === 'fulfilled');
+  };
+
+  server.on('error', () => {
+    if (closing) return;
+    closing = true;
+    logger.error('server.error');
+    void closeDatabases().finally(() => process.exit(1));
+  });
+
   const shutdown = () => {
     if (closing) return;
     closing = true;
+    const forceTimer = setTimeout(() => {
+      if ('closeAllConnections' in server && typeof server.closeAllConnections === 'function') {
+        server.closeAllConnections();
+      }
+      void closeDatabases().finally(() => {
+        logger.error('server.error');
+        process.exit(1);
+      });
+    }, SHUTDOWN_TIMEOUT_MS);
+    forceTimer.unref();
+
     server.close(() => {
-      void Promise.all([control.close(), data.close()])
-        .catch(() => {
+      clearTimeout(forceTimer);
+      void closeDatabases().then((allClean) => {
+        if (!allClean) {
           logger.error('server.error');
-        })
-        .finally(() => {
-          logger.info('server.stopped');
-          process.exit(0);
-        });
+          process.exit(1);
+          return;
+        }
+        logger.info('server.stopped');
+        process.exit(0);
+      });
     });
   };
 
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 }
+
+process.on('unhandledRejection', () => {
+  logger.error('server.error');
+  process.exit(1);
+});
+
+process.on('uncaughtException', () => {
+  logger.error('server.error');
+  process.exit(1);
+});
 
 try {
   main();

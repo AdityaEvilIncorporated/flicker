@@ -1,5 +1,11 @@
 import type { Database } from '@flicker/db';
-import { checkDatabases, createStationApp, type StationOptions } from '@flicker/station';
+import {
+  createRateLimiter,
+  checkDatabases,
+  createStationApp,
+  type RateLimitOptions,
+  type StationOptions,
+} from '@flicker/station';
 
 export interface AppOptions extends StationOptions {
   readonly databases: {
@@ -7,13 +13,29 @@ export interface AppOptions extends StationOptions {
     readonly data: Database;
   };
   readonly healthTimeoutMs?: number;
+  readonly healthRateLimit?: RateLimitOptions;
 }
 
 /** The API without a port, so tests can call it directly. */
 export function createApp(options: AppOptions) {
-  const app = createStationApp(options);
+  const userSkip = options.rateLimit?.skip;
+  const globalRateLimit: RateLimitOptions = {
+    ...options.rateLimit,
+    skip: (c) =>
+      (c.req.method.toUpperCase() === 'GET' && c.req.path === '/api/health') ||
+      (userSkip !== undefined && userSkip(c)),
+  };
+  const app = createStationApp({ ...options, rateLimit: globalRateLimit });
 
-  app.get('/api/health', async (c) => {
+  const healthRateLimit: RateLimitOptions = {
+    keyPrefix: 'health',
+    limit: 60,
+    windowMs: 60_000,
+    ...options.healthRateLimit,
+    ...(options.now !== undefined ? { now: options.now } : {}),
+  };
+
+  app.get('/api/health', createRateLimiter(healthRateLimit), async (c) => {
     const result = await checkDatabases(
       options.databases,
       c.get('logger'),

@@ -6,7 +6,7 @@ import { bodyLimitMiddleware } from './limits';
 import { createLogger, safeMethod, type SafeLogger } from './logger';
 import { originCheckMiddleware, parseAllowedOrigins } from './origin';
 import { createRateLimiter, type RateLimitOptions } from './rate-limit';
-import { recordIdMiddleware } from './record-id';
+import { recordIdMiddleware, type RecordIdSkipRoute } from './record-id';
 
 export interface StationVariables {
   requestId: string;
@@ -19,10 +19,11 @@ export type StationEnv = { Variables: StationVariables };
 
 export interface StationOptions {
   readonly allowedOrigins: readonly string[];
+  readonly allowLoopbackHttp?: boolean;
   readonly logger?: SafeLogger;
   readonly maxBodyBytes?: number;
   readonly rateLimit?: RateLimitOptions;
-  readonly skipRecordIdPaths?: readonly string[];
+  readonly skipRecordIdRoutes?: readonly RecordIdSkipRoute[];
   readonly now?: () => number;
 }
 
@@ -31,6 +32,33 @@ function setSecurityHeaders(c: Context<StationEnv>, requestId: string): void {
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'no-referrer');
   c.header('Cache-Control', 'no-store');
+}
+
+function ensureSecurityHeaders(c: Context<StationEnv>, requestId: string): void {
+  const entries: readonly (readonly [string, string])[] = [
+    ['X-Request-Id', requestId],
+    ['X-Content-Type-Options', 'nosniff'],
+    ['Referrer-Policy', 'no-referrer'],
+    ['Cache-Control', 'no-store'],
+  ];
+  const missing = entries.filter(([name]) => !c.res.headers.has(name));
+  if (missing.length === 0) return;
+  try {
+    for (const [name, value] of missing) {
+      c.res.headers.set(name, value);
+    }
+  } catch {
+    // Handle immutable Response headers once without 4x cloning.
+    const headers = new Headers(c.res.headers);
+    for (const [name, value] of missing) {
+      headers.set(name, value);
+    }
+    c.res = new Response(c.res.body, {
+      status: c.res.status,
+      statusText: c.res.statusText,
+      headers,
+    });
+  }
 }
 
 function matchedRouteTemplate(c: Context<StationEnv>): string {
@@ -47,10 +75,14 @@ function matchedRouteTemplate(c: Context<StationEnv>): string {
 
 /**
  * Builds the hardened Hono base app: request ids, safe structured logging, closed error catalog,
- * rate limiting, exact Origin verification, streaming body limits, and permanent X-Record-Id checks.
+ * rate limiting, exact Origin verification, permanent X-Record-Id checks, and streaming body limits.
  */
 export function createStationApp(options: StationOptions): Hono<StationEnv> {
-  const allowedOriginSet = parseAllowedOrigins(options.allowedOrigins);
+  const originOptions =
+    options.allowLoopbackHttp !== undefined
+      ? { allowLoopbackHttp: options.allowLoopbackHttp }
+      : undefined;
+  const allowedOriginSet = parseAllowedOrigins(options.allowedOrigins, originOptions);
   const logger = options.logger ?? createLogger();
   const now = options.now ?? (() => Date.now());
   const app = new Hono<StationEnv>();
@@ -60,9 +92,8 @@ export function createStationApp(options: StationOptions): Hono<StationEnv> {
     const start = now();
     c.set('requestId', requestId);
     c.set('logger', logger);
-    setSecurityHeaders(c, requestId);
     await next();
-    setSecurityHeaders(c, requestId);
+    ensureSecurityHeaders(c, requestId);
     logger.info('http.request', {
       requestId,
       method: safeMethod(c.req.method),
@@ -118,8 +149,9 @@ export function createStationApp(options: StationOptions): Hono<StationEnv> {
 
   app.use('*', createRateLimiter(options.rateLimit));
   app.use('*', originCheckMiddleware(allowedOriginSet));
+  // Validate X-Record-Id before buffering up to maxBodyBytes.
+  app.use('*', recordIdMiddleware({ skipRoutes: options.skipRecordIdRoutes ?? [] }));
   app.use('*', bodyLimitMiddleware(options.maxBodyBytes));
-  app.use('*', recordIdMiddleware({ skipPaths: options.skipRecordIdPaths ?? [] }));
 
   return app;
 }

@@ -1,5 +1,4 @@
 import type { Context } from 'hono';
-import { routePath } from 'hono/route';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { StationEnv } from './app';
 import { AppError } from './errors';
@@ -40,36 +39,88 @@ export interface IdempotencyStore {
   set(key: string, result: IdempotentResult): void;
 }
 
-const DEFAULT_MAX_ENTRIES = 10_000;
+export interface MemoryIdempotencyStoreOptions {
+  readonly maxEntries?: number;
+  readonly maxTotalBytes?: number;
+  readonly maxEntryBytes?: number;
+}
 
-/** Bounded in-memory cache for request-level idempotent replays. */
+interface StoredEntry {
+  readonly result: IdempotentResult;
+  readonly bytes: number;
+}
+
+const DEFAULT_MAX_ENTRIES = 10_000;
+const DEFAULT_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
+const DEFAULT_MAX_ENTRY_BYTES = 64 * 1024;
+const UTF8_ENCODER = new TextEncoder();
+
+function measureBodyBytes(body: unknown): number | undefined {
+  try {
+    const encoded = JSON.stringify(body);
+    if (encoded === undefined) return 0;
+    return UTF8_ENCODER.encode(encoded).byteLength;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Bounded in-memory cache for request-level idempotent replays.
+ * Optimization and in-process coalescer only — never the sole durability guarantee.
+ * Use insertIdempotent against Postgres PRIMARY KEY (tenant_id, id) for permanent guarantees.
+ */
 export function createMemoryIdempotencyStore(
-  options: { readonly maxEntries?: number } = {},
+  options: MemoryIdempotencyStoreOptions = {},
 ): IdempotencyStore {
   const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
+  const maxTotalBytes = options.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES;
+  const maxEntryBytes = options.maxEntryBytes ?? DEFAULT_MAX_ENTRY_BYTES;
   if (!Number.isInteger(maxEntries) || maxEntries < 1) {
     throw new Error('maxEntries must be a positive integer');
   }
-  const cache = new Map<string, IdempotentResult>();
+  if (!Number.isInteger(maxTotalBytes) || maxTotalBytes < 1) {
+    throw new Error('maxTotalBytes must be a positive integer');
+  }
+  if (!Number.isInteger(maxEntryBytes) || maxEntryBytes < 1) {
+    throw new Error('maxEntryBytes must be a positive integer');
+  }
+
+  const cache = new Map<string, StoredEntry>();
+  let totalBytes = 0;
+
+  const remove = (key: string) => {
+    const existing = cache.get(key);
+    if (existing !== undefined) {
+      totalBytes -= existing.bytes;
+      cache.delete(key);
+    }
+  };
 
   return {
     get(key) {
-      const value = cache.get(key);
-      if (value !== undefined) {
+      const entry = cache.get(key);
+      if (entry !== undefined) {
         // Refresh insertion order for simple LRU eviction.
         cache.delete(key);
-        cache.set(key, value);
+        cache.set(key, entry);
+        return entry.result;
       }
-      return value;
+      return undefined;
     },
     set(key, result) {
-      if (cache.has(key)) {
-        cache.delete(key);
-      } else if (cache.size >= maxEntries) {
-        const oldest = cache.keys().next().value;
-        if (oldest !== undefined) cache.delete(oldest);
+      const bytes = measureBodyBytes(result.body);
+      if (bytes === undefined || bytes > maxEntryBytes || bytes > maxTotalBytes) {
+        return;
       }
-      cache.set(key, result);
+      remove(key);
+      while (cache.size >= maxEntries || totalBytes + bytes > maxTotalBytes) {
+        const oldest = cache.keys().next().value;
+        if (oldest === undefined) break;
+        remove(oldest);
+      }
+      cache.set(key, { result, bytes });
+      totalBytes += bytes;
     },
   };
 }
@@ -78,23 +129,22 @@ export interface RunIdempotentOptions {
   /** Isolation scope (tenant id from session, or explicit non-tenant namespace). */
   readonly scope: string;
   readonly store: IdempotencyStore;
-  readonly inFlight?: Map<string, Promise<IdempotentResult>>;
   readonly run: () => Promise<IdempotentResult>;
 }
 
-const defaultInFlight = new WeakMap<IdempotencyStore, Map<string, Promise<IdempotentResult>>>();
+const inFlightByStore = new WeakMap<IdempotencyStore, Map<string, Promise<IdempotentResult>>>();
 
-function getInFlightMap(
-  store: IdempotencyStore,
-  override?: Map<string, Promise<IdempotentResult>>,
-): Map<string, Promise<IdempotentResult>> {
-  if (override !== undefined) return override;
-  let map = defaultInFlight.get(store);
+function getInFlightMap(store: IdempotencyStore): Map<string, Promise<IdempotentResult>> {
+  let map = inFlightByStore.get(store);
   if (map === undefined) {
     map = new Map();
-    defaultInFlight.set(store, map);
+    inFlightByStore.set(store, map);
   }
   return map;
+}
+
+function isSuccess(status: ContentfulStatusCode): boolean {
+  return status >= 200 && status < 300;
 }
 
 function replayStatus(status: ContentfulStatusCode): ContentfulStatusCode {
@@ -102,36 +152,40 @@ function replayStatus(status: ContentfulStatusCode): ContentfulStatusCode {
 }
 
 function respond(c: Context<StationEnv>, result: IdempotentResult, isReplay: boolean): Response {
-  if (isReplay) {
+  const markReplay = isReplay && isSuccess(result.status);
+  if (markReplay) {
     c.header('X-Idempotent-Replay', 'true');
   }
-  return c.json(result.body, isReplay ? replayStatus(result.status) : result.status);
+  return c.json(result.body, markReplay ? replayStatus(result.status) : result.status);
 }
 
 /**
- * Deduplicates identical state-changing requests by (scope, method, route, X-Record-Id).
- * Concurrent duplicate requests share one execution; only 2xx responses are cached.
+ * Deduplicates identical state-changing requests in-process by (scope, method, path, X-Record-Id).
+ * In-process optimization only: permanent cross-restart durability requires insertIdempotent in Postgres.
  */
 export async function runIdempotent(
   c: Context<StationEnv>,
   options: RunIdempotentOptions,
 ): Promise<Response> {
-  if (options.scope.length === 0) {
+  if (options.scope.trim().length === 0 || options.scope.includes('\0')) {
     throw new AppError('INTERNAL_ERROR');
   }
   const id = c.get('recordId');
   if (id === undefined) {
     throw new AppError('RECORD_ID_REQUIRED');
   }
-  const routeKey = routePath(c) || c.req.path;
-  const key = `${options.scope}\0${c.req.method.toUpperCase()}\0${routeKey}\0${id}`;
+  const normalizedId = id.toLowerCase();
+  const method = c.req.method.toUpperCase();
+  const path = c.req.path;
+  // Length-prefixed encoding prevents collisions across delimiters, middleware patterns, and dynamic paths.
+  const key = `${options.scope.length}:${options.scope}|${method}|${path.length}:${path}|${normalizedId}`;
 
   const cached = options.store.get(key);
   if (cached !== undefined) {
     return respond(c, cached, true);
   }
 
-  const inFlight = getInFlightMap(options.store, options.inFlight);
+  const inFlight = getInFlightMap(options.store);
   const existingPromise = inFlight.get(key);
   if (existingPromise !== undefined) {
     const result = await existingPromise;
@@ -142,7 +196,7 @@ export async function runIdempotent(
   inFlight.set(key, promise);
   try {
     const result = await promise;
-    if (result.status >= 200 && result.status < 300) {
+    if (isSuccess(result.status)) {
       options.store.set(key, result);
     }
     return respond(c, result, false);

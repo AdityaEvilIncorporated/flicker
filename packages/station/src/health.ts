@@ -11,26 +11,57 @@ export interface DatabaseHealth {
 }
 
 const DEFAULT_HEALTH_TIMEOUT_MS = 2_000;
+const inFlightPings = new WeakMap<Database, Promise<boolean>>();
 
-/** Runs SELECT 1 against a database pool within timeoutMs; never throws raw database errors. */
+function validateTimeoutMs(timeoutMs: number): number {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new Error('health timeoutMs must be a positive finite number');
+  }
+  return Math.max(1, Math.min(30_000, Math.ceil(timeoutMs)));
+}
+
+/**
+ * Runs SELECT 1 with a server-side statement_timeout so hung queries are cancelled in Postgres.
+ * Concurrent pings against the same Database instance share one in-flight probe.
+ */
 export async function pingDatabase(
   db: Database,
   timeoutMs: number = DEFAULT_HEALTH_TIMEOUT_MS,
 ): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const safeTimeoutMs = validateTimeoutMs(timeoutMs);
+  const existing = inFlightPings.get(db);
+  if (existing !== undefined) return existing;
+
+  const probe = (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const queryPromise = db.withoutTenant(async (tx) => {
+        await tx.execute(
+          sql`SELECT set_config('statement_timeout', ${String(safeTimeoutMs)}, true)`,
+        );
+        await tx.execute(sql`SELECT 1 AS ok`);
+      });
+      // Prevent unhandled rejection if timeout settles first.
+      queryPromise.catch(() => undefined);
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), safeTimeoutMs);
+      });
+      await Promise.race([queryPromise, timeoutPromise]);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  })();
+
+  inFlightPings.set(db, probe);
   try {
-    const queryPromise = db.withoutTenant((tx) => tx.execute(sql`SELECT 1 AS ok`));
-    // Prevent unhandled rejection if timeout settles first.
-    queryPromise.catch(() => undefined);
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
-    });
-    await Promise.race([queryPromise, timeoutPromise]);
-    return true;
-  } catch {
-    return false;
+    return await probe;
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    if (inFlightPings.get(db) === probe) {
+      inFlightPings.delete(db);
+    }
   }
 }
 
@@ -40,9 +71,10 @@ export async function checkDatabases(
   logger: SafeLogger,
   timeoutMs: number = DEFAULT_HEALTH_TIMEOUT_MS,
 ): Promise<DatabaseHealth> {
+  const safeTimeoutMs = validateTimeoutMs(timeoutMs);
   const [controlOk, dataOk] = await Promise.all([
-    pingDatabase(databases.control, timeoutMs),
-    pingDatabase(databases.data, timeoutMs),
+    pingDatabase(databases.control, safeTimeoutMs),
+    pingDatabase(databases.data, safeTimeoutMs),
   ]);
   if (!controlOk) logger.error('health.db_failed', { check: 'control' });
   if (!dataOk) logger.error('health.db_failed', { check: 'data' });

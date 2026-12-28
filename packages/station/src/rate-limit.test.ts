@@ -75,4 +75,82 @@ describe('createRateLimiter', () => {
       (await app.request('/api/ping', { headers: { 'cf-connecting-ip': '203.0.113.2' } })).status,
     ).toBe(429);
   });
+
+  test('collapses IPv6 to /64, normalizes IPv4-mapped IPv6, and isolates invalid headers', async () => {
+    const app = createStationApp({
+      allowedOrigins: ['https://app.flicker.example.com'],
+      logger: createLogger({ write: () => undefined }),
+      rateLimit: { limit: 1, windowMs: 60_000 },
+    });
+    app.get('/api/ping', (c) => c.json({ ok: true }));
+
+    // Same IPv6 /64 shares one bucket.
+    expect(
+      (await app.request('/api/ping', { headers: { 'cf-connecting-ip': '2001:db8:1:2::1' } }))
+        .status,
+    ).toBe(200);
+    expect(
+      (await app.request('/api/ping', { headers: { 'cf-connecting-ip': '2001:db8:1:2::abcd' } }))
+        .status,
+    ).toBe(429);
+    // Different /64 gets its own bucket.
+    expect(
+      (await app.request('/api/ping', { headers: { 'cf-connecting-ip': '2001:db8:1:3::1' } }))
+        .status,
+    ).toBe(200);
+
+    // IPv4-mapped IPv6 shares bucket with plain IPv4.
+    expect(
+      (await app.request('/api/ping', { headers: { 'cf-connecting-ip': '203.0.113.50' } })).status,
+    ).toBe(200);
+    expect(
+      (await app.request('/api/ping', { headers: { 'cf-connecting-ip': '::ffff:203.0.113.50' } }))
+        .status,
+    ).toBe(429);
+
+    // Invalid/comma-joined header is isolated from missing-header 'local' bucket.
+    expect(
+      (
+        await app.request('/api/ping', {
+          headers: { 'cf-connecting-ip': '203.0.113.1, 203.0.113.2' },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await app.request('/api/ping', { headers: { 'cf-connecting-ip': 'not-an-ip' } })).status,
+    ).toBe(429);
+    expect((await app.request('/api/ping')).status).toBe(200);
+  });
+
+  test('moves reset buckets to the tail so newer buckets are not evicted first', async () => {
+    let clock = 0;
+    const app = createStationApp({
+      allowedOrigins: ['https://app.flicker.example.com'],
+      logger: createLogger({ write: () => undefined }),
+      rateLimit: { limit: 1, windowMs: 100, maxKeys: 2, now: () => clock },
+    });
+    app.get('/api/ping', (c) => c.json({ ok: true }));
+
+    // A inserted at t=0 (expires 100), B inserted at t=50 (expires 150).
+    expect(
+      (await app.request('/api/ping', { headers: { 'cf-connecting-ip': '203.0.113.1' } })).status,
+    ).toBe(200);
+    clock = 50;
+    expect(
+      (await app.request('/api/ping', { headers: { 'cf-connecting-ip': '203.0.113.2' } })).status,
+    ).toBe(200);
+    // At t=110 A resets (new expiry 210), moving behind B (expiry 150).
+    clock = 110;
+    expect(
+      (await app.request('/api/ping', { headers: { 'cf-connecting-ip': '203.0.113.1' } })).status,
+    ).toBe(200);
+    // At t=120 C triggers eviction of B (oldest expiry 150), keeping A active.
+    clock = 120;
+    expect(
+      (await app.request('/api/ping', { headers: { 'cf-connecting-ip': '203.0.113.3' } })).status,
+    ).toBe(200);
+    expect(
+      (await app.request('/api/ping', { headers: { 'cf-connecting-ip': '203.0.113.1' } })).status,
+    ).toBe(429);
+  });
 });

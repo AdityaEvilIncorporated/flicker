@@ -1,4 +1,4 @@
-import type { ErrorCode } from './errors';
+import { ERROR_CATALOG, type ErrorCode } from './errors';
 
 export type SafeLogLevel = 'info' | 'warn' | 'error';
 
@@ -91,7 +91,7 @@ function sanitizeFields(fields: SafeLogFields | undefined): Record<string, unkno
   ) {
     out['durationMs'] = Math.round(fields.durationMs);
   }
-  if (fields.errorCode !== undefined) {
+  if (fields.errorCode !== undefined && Object.hasOwn(ERROR_CATALOG, fields.errorCode)) {
     out['errorCode'] = fields.errorCode;
   }
   if (fields.pgCode !== undefined && PG_CODE_RE.test(fields.pgCode)) {
@@ -112,7 +112,7 @@ function sanitizeFields(fields: SafeLogFields | undefined): Record<string, unkno
   ) {
     out['port'] = fields.port;
   }
-  if (fields.replay !== undefined) {
+  if (typeof fields.replay === 'boolean') {
     out['replay'] = fields.replay;
   }
   return out;
