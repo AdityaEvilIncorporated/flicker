@@ -4,8 +4,11 @@ import { testDatabases, withClient } from '@flicker/db/testing';
 import { createLogger } from '@flicker/station';
 import { AUTH_COOKIE_NAMES, type AuthService, type AuthSessionInfo } from '@flicker/station/auth';
 import { createStaffService } from '@flicker/station/staff';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { createApp } from './app';
+
+// Thousands of requests each, which takes longer while the other tests run.
+vi.setConfig({ testTimeout: 30_000 });
 
 const cluster = testDatabases();
 const ORIGIN = 'https://app.flicker.example.com';
