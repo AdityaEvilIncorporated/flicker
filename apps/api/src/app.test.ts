@@ -7,6 +7,7 @@ import {
   createAuthService,
   createTestEmailAdapter,
 } from '@flicker/station/auth';
+import { createStaffService } from '@flicker/station/staff';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createApp } from './app';
@@ -332,6 +333,109 @@ describe('api base integration', () => {
         user: { id: ownerId, accountKind: 'owner' },
         tenants: [{ id: TENANT_A, name: 'Cafe A', status: 'active' }],
       });
+    } finally {
+      await auth.close();
+    }
+  });
+
+  test('an owner sets up a till with the real sign-in, and staff then use only their PINs', async () => {
+    const ownerEmail = 'till-owner@example.com';
+    const outletId = '77777777-7777-4777-8777-777777777777';
+    await withClient(cluster.url('postgres', 'control'), async (c) => {
+      const { rows } = await c.query<{ id: string }>(
+        `INSERT INTO auth_users (id, email, email_verified, name)
+         VALUES (gen_random_uuid(), $1, true, 'Till Owner') RETURNING id`,
+        [ownerEmail],
+      );
+      await c.query(`INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`, [
+        TENANT_B,
+        rows[0]?.id,
+      ]);
+    });
+    await withClient(cluster.url('postgres', 'data'), (c) =>
+      c.query(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Main')`, [
+        TENANT_B,
+        outletId,
+      ]),
+    );
+
+    const emailAdapter = createTestEmailAdapter();
+    const secret = 'unit-test-placeholder-only-value-not-real';
+    const auth = createAuthService({
+      authDatabaseUrl: cluster.url('flicker_auth', 'control'),
+      secret,
+      baseUrl: ALLOWED_ORIGIN,
+      trustedOrigins: ALLOWED,
+      emailAdapter,
+    });
+    try {
+      const databases = { control: controlDb, data: dataDb };
+      const app = createApp({
+        databases,
+        auth,
+        staff: createStaffService({ databases, auth, secret }),
+        allowedOrigins: ALLOWED,
+        logger: createLogger({ write: () => undefined }),
+      });
+      const jar = new Map<string, string>();
+      const call = async (method: string, path: string, body?: Record<string, unknown>) => {
+        const res = await app.request(path, {
+          method,
+          headers: {
+            origin: ALLOWED_ORIGIN,
+            cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '),
+            'content-type': 'application/json',
+            'x-record-id': String(body?.['id'] ?? crypto.randomUUID()),
+          },
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        });
+        for (const header of res.headers.getSetCookie()) {
+          assertHostSetCookieHeader(header);
+          const [, name = '', value = ''] = /^([^=]+)=([^;]*)/.exec(header) ?? [];
+          if (value === '') jar.delete(name);
+          else jar.set(name, value);
+        }
+        return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+      };
+
+      expect((await call('GET', '/api/staff')).status).toBe(401);
+      await call('POST', '/api/auth/email-otp/send', { email: ownerEmail });
+      await auth.flushBackgroundTasks();
+      const otp = /\b(\d{6})\b/.exec(emailAdapter.lastFor(ownerEmail)?.text ?? '')?.[1];
+      await call('POST', '/api/auth/email-otp/verify', { email: ownerEmail, otp });
+      // Signed in, but no restaurant chosen yet.
+      expect((await call('GET', '/api/staff')).status).toBe(401);
+      expect((await call('POST', '/api/auth/select-tenant', { tenantId: TENANT_B })).status).toBe(
+        200,
+      );
+
+      const owner = { id: crypto.randomUUID(), name: 'Owner', role: 'owner', pin: '2580' };
+      const waiter = { id: crypto.randomUUID(), name: 'Asha', role: 'waiter', pin: '6174' };
+      expect((await call('POST', '/api/staff', owner)).status).toBe(201);
+      expect((await call('POST', '/api/staff', waiter)).status).toBe(201);
+      const till = { id: crypto.randomUUID(), name: 'Till', outletId };
+      const beforeTill = new Map(jar);
+      const made = await call('POST', '/api/devices', till);
+      expect([made.status, made.body['billSeries']]).toEqual([201, 'A']);
+
+      // The email sign-in is over on the server, not only in this browser.
+      expect((await call('GET', '/api/auth/session')).status).toBe(401);
+      const tillCookies = new Map(jar);
+      jar.clear();
+      for (const [k, v] of beforeTill) jar.set(k, v);
+      expect((await call('GET', '/api/staff')).status).toBe(401);
+      jar.clear();
+      for (const [k, v] of tillCookies) jar.set(k, v);
+
+      expect((await call('GET', '/api/staff')).status).toBe(401);
+      const signIn = (person: { id: string; pin: string }) =>
+        call('POST', '/api/staff-session', { staffId: person.id, pin: person.pin });
+      expect((await signIn(waiter)).status).toBe(201);
+      expect((await call('GET', '/api/staff')).status).toBe(403);
+      expect((await signIn(owner)).status).toBe(201);
+      expect((await call('GET', '/api/staff')).status).toBe(200);
+      expect((await call('POST', `/api/devices/${till.id}/remove`)).status).toBe(200);
+      expect((await call('GET', '/api/staff')).status).toBe(401);
     } finally {
       await auth.close();
     }

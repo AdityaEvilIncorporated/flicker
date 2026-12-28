@@ -1,0 +1,298 @@
+import { randomUUID } from 'node:crypto';
+import { data, type Tx } from '@flicker/db';
+import { recordId } from '@flicker/schemas';
+import { and, asc, eq, isNull, ne } from 'drizzle-orm';
+import type { Context, Hono } from 'hono';
+import { z } from 'zod';
+import {
+  clearStaffCookie,
+  hashToken,
+  newToken,
+  renewDeviceCookie,
+  setStaffCookie,
+} from '../devices/credentials';
+import type { StationEnv } from '../src/app';
+import { AppError } from '../src/errors';
+import { insertIdempotent } from '../src/idempotency';
+import { readJson } from '../src/record-id';
+import { lockTenant, type Access, type ActiveDevice, type Principal } from './access';
+import { clearTries, withPin } from './attempts';
+import { assertPinNotEasy, hashPin, pinSchema } from './pin';
+import { canManageRole, ROLE_PERMISSIONS, STAFF_ROLES } from './roles';
+
+type StaffRow = typeof data.staff.$inferSelect;
+
+const staffName = z.string().trim().min(1).max(60);
+const role = z.enum(STAFF_ROLES);
+const createBody = z.strictObject({ id: recordId, name: staffName, role, pin: pinSchema });
+const changeBody = z
+  .strictObject({ name: staffName, role, active: z.boolean(), pin: pinSchema })
+  .partial()
+  .refine((body) => Object.keys(body).length > 0);
+const pinBody = z.strictObject({ staffId: recordId, pin: pinSchema });
+const ownPinBody = z.strictObject({ currentPin: pinSchema, newPin: pinSchema });
+
+const view = (row: StaffRow) => ({
+  id: row.id,
+  name: row.name,
+  role: row.role,
+  active: row.active,
+});
+
+/** Ends every open sign-in of this person, apart from the one named. */
+async function endSessions(
+  tx: Tx,
+  tenantId: string,
+  staffId: string,
+  at: Date,
+  except?: string,
+): Promise<void> {
+  const s = data.staffSessions;
+  await tx
+    .update(s)
+    .set({ endedAt: at })
+    .where(
+      and(
+        eq(s.tenantId, tenantId),
+        eq(s.staffId, staffId),
+        isNull(s.endedAt),
+        ...(except !== undefined ? [ne(s.id, except)] : []),
+      ),
+    );
+}
+
+export function mountStaff(app: Hono<StationEnv>, access: Access): void {
+  const { dataDb } = access;
+  const log = (c: Context<StationEnv>, event: 'staff.changed' | 'staff.signed_in') =>
+    c.get('logger').info(event, { requestId: c.get('requestId') });
+
+  app.get('/api/staff', access.requireStaff('staff.manage'), async (c) => {
+    const { tenantId } = await access.resolvePrincipal(c);
+    const rows = await dataDb.withTenant({ tenantId }, (tx) =>
+      tx
+        .select()
+        .from(data.staff)
+        .where(eq(data.staff.tenantId, tenantId))
+        .orderBy(asc(data.staff.name), asc(data.staff.id)),
+    );
+    return c.json({ staff: rows.map(view) });
+  });
+
+  app.post('/api/staff', access.requireStaff('staff.manage'), async (c) => {
+    const actor = await access.resolvePrincipal(c);
+    const { tenantId } = actor;
+    const body = await readJson(c, createBody);
+    if (!canManageRole(actor.role, body.role)) throw new AppError('FORBIDDEN');
+    assertPinNotEasy(body.pin);
+    const pinHash = await hashPin(access.pinKey, body.id, body.pin);
+    const { record, replay } = await dataDb.withTenant({ tenantId }, (tx) =>
+      insertIdempotent({
+        insert: () =>
+          tx
+            .insert(data.staff)
+            .values({ tenantId, id: body.id, name: body.name, role: body.role, pinHash })
+            .onConflictDoNothing()
+            .returning(),
+        find: async () => {
+          const rows = await tx
+            .select()
+            .from(data.staff)
+            .where(and(eq(data.staff.tenantId, tenantId), eq(data.staff.id, body.id)));
+          return rows[0];
+        },
+      }),
+    );
+    if (replay) c.header('X-Idempotent-Replay', 'true');
+    else log(c, 'staff.changed');
+    return c.json(view(record), replay ? 200 : 201);
+  });
+
+  app.patch('/api/staff/:id', access.requireStaff('staff.manage'), async (c) => {
+    const actor = await access.resolvePrincipal(c);
+    const { tenantId } = actor;
+    const staffId = recordId.parse(c.req.param('id')).toLowerCase();
+    const body = await readJson(c, changeBody);
+    if (body.pin !== undefined) assertPinNotEasy(body.pin);
+    const pinHash =
+      body.pin !== undefined ? await hashPin(access.pinKey, staffId, body.pin) : undefined;
+    const at = new Date(access.now());
+
+    const saved = await dataDb.withTenant({ tenantId }, async (tx) => {
+      // One change at a time, so two owners cannot remove each other and leave none.
+      await lockTenant(tx, tenantId, 'staff');
+      const isPerson = and(eq(data.staff.tenantId, tenantId), eq(data.staff.id, staffId));
+      const [person] = await tx.select().from(data.staff).where(isPerson).for('update');
+      if (person === undefined) throw new AppError('NOT_FOUND');
+      if (!canManageRole(actor.role, person.role)) throw new AppError('FORBIDDEN');
+      if (body.role !== undefined && !canManageRole(actor.role, body.role)) {
+        throw new AppError('FORBIDDEN');
+      }
+      const next = { role: body.role ?? person.role, active: body.active ?? person.active };
+      const stopsBeingOwner =
+        person.role === 'owner' && person.active && (next.role !== 'owner' || !next.active);
+      if (stopsBeingOwner && !(await hasActiveOwner(tx, tenantId, staffId))) {
+        throw new AppError('LAST_OWNER');
+      }
+      const [changed] = await tx
+        .update(data.staff)
+        .set({
+          ...next,
+          ...(body.name !== undefined ? { name: body.name } : {}),
+          ...(pinHash !== undefined ? { pinHash } : {}),
+          updatedAt: at,
+        })
+        .where(isPerson)
+        .returning();
+      if (changed === undefined) throw new AppError('NOT_FOUND');
+      if (pinHash !== undefined) await clearTries(tx, tenantId, staffId);
+      if (pinHash !== undefined || !changed.active) await endSessions(tx, tenantId, staffId, at);
+      return changed;
+    });
+    log(c, 'staff.changed');
+    return c.json(view(saved));
+  });
+
+  /**
+   * The way back in when an owner forgets their PIN and has no other browser. It is the one thing
+   * an email sign-in can do on a shared device, and it ends that sign-in.
+   */
+  app.post('/api/staff/owner-pin', async (c) => {
+    await access.findDevice(c); // Refuses a removed device.
+    const owner = await access.findEmailOwner(c);
+    if (owner === undefined) throw new AppError('UNAUTHORIZED');
+    const tenantId = owner.activeTenantId;
+    const body = await readJson(c, pinBody);
+    assertPinNotEasy(body.pin);
+    const staffId = body.staffId.toLowerCase();
+    const pinHash = await hashPin(access.pinKey, staffId, body.pin);
+    const at = new Date(access.now());
+    await dataDb.withTenant({ tenantId }, async (tx) => {
+      const changed = await tx
+        .update(data.staff)
+        .set({ pinHash, updatedAt: at })
+        .where(
+          and(
+            eq(data.staff.tenantId, tenantId),
+            eq(data.staff.id, staffId),
+            eq(data.staff.role, 'owner'),
+            data.staff.active,
+          ),
+        )
+        .returning({ id: data.staff.id });
+      if (changed.length === 0) throw new AppError('NOT_FOUND');
+      await clearTries(tx, tenantId, staffId);
+      await endSessions(tx, tenantId, staffId, at);
+    });
+    await access.auth.endSession(c);
+    log(c, 'staff.changed');
+    return c.json({ ok: true });
+  });
+
+  /** Signing in also ends the last person's sign-in on this device, so it is how staff switch. */
+  app.post('/api/staff-session', async (c) => {
+    const device = await access.requireDevice(c);
+    const body = await readJson(c, pinBody);
+    const { tenantId } = device;
+    const sessionId = randomUUID();
+    const token = newToken();
+    const person = await withPin(access, c, device, body, async (tx, found) => {
+      const at = new Date(access.now());
+      const s = data.staffSessions;
+      await tx
+        .update(s)
+        .set({ endedAt: at })
+        .where(and(eq(s.tenantId, tenantId), eq(s.deviceId, device.id), isNull(s.endedAt)));
+      await tx.insert(s).values({
+        tenantId,
+        id: sessionId,
+        deviceId: device.id,
+        staffId: found.id,
+        tokenHash: hashToken(token),
+        lastSeenAt: at,
+      });
+      return found;
+    });
+    setStaffCookie(c, sessionId, token);
+    renewDeviceCookie(c);
+    log(c, 'staff.signed_in');
+    return c.json(sessionView(person, device), 201);
+  });
+
+  // Asking who is signed in is something screens do by themselves, so it is not activity.
+  app.get('/api/staff-session', access.requireStaff(undefined, { activity: false }), async (c) => {
+    const principal = await access.resolvePrincipal(c);
+    return c.json(principalView(principal));
+  });
+
+  /** Sent at most once a minute while someone is touching the screen without saving anything. */
+  app.post('/api/staff-session/touch', access.requireStaff(), (c) => c.json({ ok: true }));
+
+  /** Locks the device now. Also the answer to "sign out": the next person enters their own PIN. */
+  app.post('/api/staff-session/lock', async (c) => {
+    const device = await access.requireDevice(c);
+    const s = data.staffSessions;
+    await dataDb.withTenant({ tenantId: device.tenantId }, (tx) =>
+      tx
+        .update(s)
+        .set({ endedAt: new Date(access.now()) })
+        .where(and(eq(s.tenantId, device.tenantId), eq(s.deviceId, device.id), isNull(s.endedAt))),
+    );
+    clearStaffCookie(c);
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/staff-session/pin', access.requireStaff(), async (c) => {
+    const principal = await access.resolvePrincipal(c);
+    if (principal.kind !== 'staff') throw new AppError('DEVICE_REQUIRED');
+    const { tenantId, staffId } = principal;
+    const body = await readJson(c, ownPinBody);
+    assertPinNotEasy(body.newPin);
+    const pinHash = await hashPin(access.pinKey, staffId, body.newPin);
+    const at = new Date(access.now());
+    const input = { staffId, pin: body.currentPin };
+    await withPin(access, c, principal.device, input, async (tx) => {
+      await tx
+        .update(data.staff)
+        .set({ pinHash, updatedAt: at })
+        .where(and(eq(data.staff.tenantId, tenantId), eq(data.staff.id, staffId)));
+      await clearTries(tx, tenantId, staffId);
+      await endSessions(tx, tenantId, staffId, at, principal.sessionId);
+    });
+    log(c, 'staff.changed');
+    return c.json({ ok: true });
+  });
+}
+
+/** Whether an active owner exists, leaving out one person if named. */
+export async function hasActiveOwner(tx: Tx, tenantId: string, except?: string): Promise<boolean> {
+  const rows = await tx
+    .select({ id: data.staff.id })
+    .from(data.staff)
+    .where(
+      and(
+        eq(data.staff.tenantId, tenantId),
+        eq(data.staff.role, 'owner'),
+        data.staff.active,
+        ...(except !== undefined ? [ne(data.staff.id, except)] : []),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+function sessionView(person: Pick<StaffRow, 'id' | 'name' | 'role'>, device: ActiveDevice) {
+  return {
+    kind: 'staff' as const,
+    staff: { id: person.id, name: person.name, role: person.role },
+    permissions: [...ROLE_PERMISSIONS[person.role]].sort(),
+    idleLockMinutes: device.idleLockMinutes,
+  };
+}
+
+function principalView(principal: Principal) {
+  if (principal.kind === 'staff') {
+    const { staffId: id, name, role: staffRole, device } = principal;
+    return sessionView({ id, name, role: staffRole }, device);
+  }
+  return { kind: 'owner' as const, permissions: [...ROLE_PERMISSIONS.owner].sort() };
+}

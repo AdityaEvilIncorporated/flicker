@@ -7,6 +7,7 @@ import {
   type StationOptions,
 } from '@flicker/station';
 import { AUTH_SKIP_RECORD_ID_ROUTES, type AuthService } from '@flicker/station/auth';
+import type { StaffService } from '@flicker/station/staff';
 
 export interface AppOptions extends StationOptions {
   readonly databases: {
@@ -14,6 +15,7 @@ export interface AppOptions extends StationOptions {
     readonly data: Database;
   };
   readonly auth?: AuthService;
+  readonly staff?: StaffService;
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
 }
@@ -54,6 +56,7 @@ export function createApp(options: AppOptions) {
   if (options.auth !== undefined) {
     options.auth.mount(app);
   }
+  options.staff?.mount(app);
 
   return app;
 }
