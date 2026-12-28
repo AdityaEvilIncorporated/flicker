@@ -1,0 +1,126 @@
+import { FEATURES, featuresNeededBy } from '@flicker/schemas';
+import type { Kind, Line, ListPrice, Me } from './types';
+import { plainRupees, readPrice } from './words';
+
+/** One feature in the form. Text stays as typed until it is sent. */
+export type Choice = {
+  chosen: boolean;
+  kind: Kind;
+  price: string;
+  /** Length of a new trial. Empty keeps a running one as it is. */
+  days: string;
+};
+export type Choices = Record<string, Choice>;
+
+type Known = {
+  lines: readonly Pick<Line, 'dockId' | 'kind' | 'pricePaise'>[];
+  list: readonly ListPrice[];
+  asked: readonly string[];
+};
+
+const isSuperadmin = (me: Me) => me.level === 'superadmin';
+
+/** Whether this person may add the feature, by its release. */
+export function mayAdd(me: Me, listed: ListPrice | undefined): boolean {
+  if (listed === undefined || listed.release === 'soon') return false;
+  return listed.release === 'live' || isSuperadmin(me);
+}
+
+/** The form as it opens: what the restaurant has, or what it asked for at the set prices. */
+export function startChoices(me: Me, { lines, list, asked }: Known): Choices {
+  const choices: Choices = {};
+  for (const { dockId } of FEATURES) {
+    const line = lines.find((l) => l.dockId === dockId);
+    const listed = list.find((l) => l.dockId === dockId);
+    choices[dockId] = {
+      chosen: line !== undefined || (asked.includes(dockId) && mayAdd(me, listed)),
+      kind: line?.kind ?? 'paid',
+      price: plainRupees(
+        line !== undefined && line.kind !== 'free' ? line.pricePaise : (listed?.pricePaise ?? 0),
+      ),
+      days: '',
+    };
+  }
+  // QR ordering is no use without Menu, so asking for one asks for both.
+  for (const { dockId } of FEATURES) {
+    if (choices[dockId]?.chosen) Object.assign(choices, choose(choices, dockId, true));
+  }
+  return choices;
+}
+
+/** Ticks or unticks a feature, together with what it needs or what needs it (D-013). */
+export function choose(choices: Choices, dockId: string, chosen: boolean): Choices {
+  const next = { ...choices };
+  const set = (id: string) => {
+    const old = next[id];
+    if (old !== undefined) next[id] = { ...old, chosen };
+  };
+  set(dockId);
+  if (chosen) featuresNeededBy(dockId).forEach(set);
+  else FEATURES.filter((f) => f.needs?.includes(dockId)).forEach((f) => set(f.dockId));
+  return next;
+}
+
+export type SentLine =
+  | { dockId: string; kind: 'paid'; pricePaise: number }
+  | { dockId: string; kind: 'free' }
+  | { dockId: string; kind: 'trial'; pricePaise: number; days?: number };
+
+export type Checked = {
+  lines: SentLine[];
+  /** What is wrong, by feature. */
+  errors: Record<string, string>;
+  nowPaise: number;
+  afterTrialsPaise: number;
+};
+
+/** Reads the form. The server checks the same limits again. */
+export function checkChoices(me: Me, choices: Choices, { lines, list }: Known): Checked {
+  const checked: Checked = { lines: [], errors: {}, nowPaise: 0, afterTrialsPaise: 0 };
+  for (const { dockId } of FEATURES) {
+    const choice = choices[dockId];
+    if (!choice?.chosen) continue;
+    if (choice.kind === 'free') {
+      checked.lines.push({ dockId, kind: 'free' });
+      continue;
+    }
+    const before = lines.find((l) => l.dockId === dockId);
+    const listed = list.find((l) => l.dockId === dockId);
+    const pricePaise = readPrice(choice.price);
+    if (pricePaise === null) {
+      checked.errors[dockId] = 'Enter a price in rupees';
+      continue;
+    }
+    const agreed =
+      before !== undefined && before.kind !== 'free' && before.pricePaise === pricePaise;
+    if (!isSuperadmin(me) && !agreed && pricePaise < (listed?.floorPaise ?? 0)) {
+      checked.errors[dockId] = `Not below ₹${plainRupees(listed?.floorPaise ?? 0)}`;
+      continue;
+    }
+    checked.afterTrialsPaise += pricePaise;
+    if (choice.kind === 'paid') {
+      checked.nowPaise += pricePaise;
+      checked.lines.push({ dockId, kind: 'paid', pricePaise });
+      continue;
+    }
+    if (choice.days === '' && before?.kind === 'trial') {
+      checked.lines.push({ dockId, kind: 'trial', pricePaise });
+      continue;
+    }
+    const days = /^\d{1,3}$/.test(choice.days) ? Number(choice.days) : 0;
+    const most = isSuperadmin(me) ? 365 : me.trialDaysMax;
+    if (days < 1 || days > most) checked.errors[dockId] = `Enter 1 to ${most} days`;
+    else checked.lines.push({ dockId, kind: 'trial', pricePaise, days });
+  }
+  return checked;
+}
+
+/** Whether saving would change anything. */
+export function isChanged(lines: Known['lines'], sent: readonly SentLine[]): boolean {
+  if (lines.length !== sent.length) return true;
+  return sent.some((s) => {
+    const old = lines.find((l) => l.dockId === s.dockId);
+    if (old === undefined || old.kind !== s.kind) return true;
+    return s.kind !== 'free' && (old.pricePaise !== s.pricePaise || ('days' in s && !!s.days));
+  });
+}
