@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { MIGRATIONS, migrate, readMigrations } from './migrate';
+import { discoverDockMigrationDirs, MIGRATIONS, migrate, readMigrations } from './migrate';
 import { setup } from './setup';
 import { testDatabases, withClient } from './testing';
 
@@ -100,4 +100,37 @@ test('names and numbers must be clear', () => {
   rmSync(join(dir, '0001_two.sql'));
   file('two.sql', '');
   expect(() => readMigrations(dir)).toThrow('Not a migration name');
+});
+
+test('multi-directory migrations sort by number, ignore .gitkeep, and refuse clashes', async () => {
+  const other = join(dir, 'other');
+  const base = join(dir, 'base');
+  mkdirSync(base);
+  mkdirSync(other);
+  writeFileSync(join(base, '.gitkeep'), '');
+  writeFileSync(join(base, '0002_two.sql'), 'CREATE TABLE two ()');
+  writeFileSync(join(other, '0001_one.sql'), 'CREATE TABLE one ()');
+
+  expect(readMigrations([base, other]).map((m) => m.name)).toEqual([
+    '0001_one.sql',
+    '0002_two.sql',
+  ]);
+  expect(await migrate(owner(), [base, other])).toEqual(['0001_one.sql', '0002_two.sql']);
+
+  writeFileSync(join(other, '0002_clash.sql'), '');
+  expect(() => readMigrations([base, other])).toThrow('Two migrations are numbered 0002');
+  rmSync(join(other, '0002_clash.sql'));
+
+  writeFileSync(join(other, '0002_two.sql'), '');
+  expect(() => readMigrations([base, other])).toThrow('Two migrations are named 0002_two.sql');
+});
+
+test('discoverDockMigrationDirs finds sorted dock migration folders and skips fixtures', () => {
+  const alpha = join(dir, 'docks', 'alpha', 'db', 'migrations');
+  const beta = join(dir, 'docks', 'beta', 'db', 'migrations');
+  const fixture = join(dir, 'docks', '__fixtures__', 'db', 'migrations');
+  mkdirSync(alpha, { recursive: true });
+  mkdirSync(beta, { recursive: true });
+  mkdirSync(fixture, { recursive: true });
+  expect(discoverDockMigrationDirs(dir)).toEqual([alpha, beta]);
 });

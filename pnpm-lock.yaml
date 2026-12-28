@@ -66,6 +66,9 @@ importers:
       '@flicker/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@flicker/dock-sdk':
+        specifier: workspace:*
+        version: link:../../packages/dock-sdk
       '@flicker/schemas':
         specifier: workspace:*
         version: link:../../packages/schemas
@@ -179,6 +182,46 @@ importers:
         specifier: 8.4.6
         version: 8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)
 
+  docks/hello:
+    dependencies:
+      '@flicker/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@flicker/dock-sdk':
+        specifier: workspace:*
+        version: link:../../packages/dock-sdk
+      '@flicker/schemas':
+        specifier: workspace:*
+        version: link:../../packages/schemas
+      '@flicker/station':
+        specifier: workspace:*
+        version: link:../../packages/station
+      '@flicker/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      hono:
+        specifier: 5.0.6
+        version: 5.0.6
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@flicker/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
+
   packages/config:
     dependencies:
       '@tailwindcss/vite':
@@ -228,6 +271,31 @@ importers:
       '@embedded-postgres/linux-x64':
         specifier: 16.16.0-beta.19
         version: 16.16.0-beta.19
+
+  packages/dock-sdk:
+    dependencies:
+      '@flicker/db':
+        specifier: workspace:*
+        version: link:../db
+      '@flicker/schemas':
+        specifier: workspace:*
+        version: link:../schemas
+      '@flicker/station':
+        specifier: workspace:*
+        version: link:../station
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      hono:
+        specifier: 5.0.6
+        version: 5.0.6
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@flicker/config':
+        specifier: workspace:*
+        version: link:../config
 
   packages/money:
     devDependencies:
@@ -294,6 +362,16 @@ importers:
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
+
+  tools/create-dock: {}
+
+  tools/dock-matrix-test: {}
+
+  tools/manifest-lint:
+    devDependencies:
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
 
 packages:
 

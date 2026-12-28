@@ -1,4 +1,4 @@
-import { MIGRATIONS, migrate } from './migrate';
+import { dataMigrationDirs, MIGRATIONS, migrate } from './migrate';
 import { setup } from './setup';
 
 /** Addresses come from the environment, because command arguments are visible to other programs. */
@@ -14,11 +14,11 @@ try {
     await setup(env('FLICKER_SETUP_URL'));
     process.stdout.write('Roles and databases are ready\n');
   } else if (command === 'migrate') {
-    for (const [name, url] of [
-      ['control', env('FLICKER_CONTROL_OWNER_URL')],
-      ['data', env('FLICKER_DATA_OWNER_URL')],
+    for (const [name, url, dirs] of [
+      ['control', env('FLICKER_CONTROL_OWNER_URL'), MIGRATIONS.control],
+      ['data', env('FLICKER_DATA_OWNER_URL'), dataMigrationDirs()],
     ] as const) {
-      const done = await migrate(url, MIGRATIONS[name]);
+      const done = await migrate(url, dirs);
       process.stdout.write(`${name}: ${done.length ? done.join(', ') : 'nothing to apply'}\n`);
     }
   } else {

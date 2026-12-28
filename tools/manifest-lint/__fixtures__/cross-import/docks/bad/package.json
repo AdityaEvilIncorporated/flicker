@@ -1,0 +1,7 @@
+{
+  "name": "@flicker/dock-bad",
+  "private": true,
+  "dependencies": {
+    "@flicker/dock-peer": "workspace:*"
+  }
+}

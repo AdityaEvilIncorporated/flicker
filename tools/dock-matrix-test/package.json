@@ -1,0 +1,8 @@
+{
+  "name": "@flicker/dock-matrix-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:dock": "node run.mjs"
+  }
+}

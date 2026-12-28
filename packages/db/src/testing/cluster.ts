@@ -78,14 +78,22 @@ export async function startCluster(): Promise<TestCluster> {
   }
 }
 
+export interface TestDatabasesOptions {
+  readonly extraDataMigrationDirs?: readonly string[];
+}
+
 /** For a test file: a cluster with both databases migrated, removed when the file ends. */
-export function testDatabases(): TestCluster {
+export function testDatabases(options: TestDatabasesOptions = {}): TestCluster {
   let cluster: TestCluster | undefined;
+  const dataDirs =
+    options.extraDataMigrationDirs && options.extraDataMigrationDirs.length > 0
+      ? [MIGRATIONS.data, ...options.extraDataMigrationDirs]
+      : MIGRATIONS.data;
   beforeAll(async () => {
     cluster = await startCluster();
     await setup(cluster.url('provider', 'postgres'));
     await migrate(cluster.url('flicker_owner', 'control'), MIGRATIONS.control);
-    await migrate(cluster.url('flicker_owner', 'data'), MIGRATIONS.data);
+    await migrate(cluster.url('flicker_owner', 'data'), dataDirs);
   }, 60_000);
   afterAll(async () => cluster?.stop(), 30_000);
   return {

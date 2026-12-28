@@ -4,7 +4,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**'] },
+  { ignores: ['**/dist/**', '**/node_modules/**', 'tools/manifest-lint/__fixtures__/**'] },
   js.configs.recommended,
   ...tseslint.configs.strict,
   { files: ['**/*.mjs'], languageOptions: { globals: globals.node } },
@@ -19,6 +19,27 @@ export default tseslint.config(
     rules: {
       '@typescript-eslint/no-non-null-assertion': 'off',
       '@typescript-eslint/no-unused-vars': 'off',
+    },
+  },
+  // A dock may never import another dock (Rule 2). AST check in tools/manifest-lint also catches relative paths.
+  {
+    files: ['docks/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@flicker/dock-*', '!@flicker/dock-sdk', '!@flicker/dock-sdk/*'],
+              message: 'A dock must never import another dock (Rule 2).',
+            },
+            {
+              group: ['**/docks/**'],
+              message: 'A dock must never import another dock by path (Rule 2).',
+            },
+          ],
+        },
+      ],
     },
   },
   // Raw console output can leak what people typed (L-039). Use the safe logger from T-005.

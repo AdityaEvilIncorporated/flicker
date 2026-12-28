@@ -1,11 +1,14 @@
-import type { Database } from '@flicker/db';
+import type { Database, TenantSession } from '@flicker/db';
+import { mountDocks, type DockDefinition } from '@flicker/dock-sdk';
 import {
   createRateLimiter,
   checkDatabases,
   createStationApp,
   type RateLimitOptions,
+  type StationEnv,
   type StationOptions,
 } from '@flicker/station';
+import type { Context } from 'hono';
 
 export interface AppOptions extends StationOptions {
   readonly databases: {
@@ -14,6 +17,9 @@ export interface AppOptions extends StationOptions {
   };
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
+  readonly docks?: readonly DockDefinition[];
+  readonly resolveTenantSession?: (c: Context<StationEnv>) => Promise<TenantSession | undefined>;
+  readonly baseCapabilities?: readonly string[];
 }
 
 /** The API without a port, so tests can call it directly. */
@@ -43,6 +49,20 @@ export function createApp(options: AppOptions) {
     );
     return c.json(result, result.ok ? 200 : 503);
   });
+
+  if (options.docks && options.docks.length > 0) {
+    if (options.resolveTenantSession === undefined) {
+      throw new Error('resolveTenantSession is required when docks are mounted');
+    }
+    mountDocks(app, options.docks, {
+      controlDb: options.databases.control,
+      dataDb: options.databases.data,
+      resolveSession: options.resolveTenantSession,
+      ...(options.baseCapabilities !== undefined
+        ? { baseCapabilities: options.baseCapabilities }
+        : {}),
+    });
+  }
 
   // Register feature routes here (one line per task).
 
