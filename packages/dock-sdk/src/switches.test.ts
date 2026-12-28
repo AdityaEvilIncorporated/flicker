@@ -38,6 +38,12 @@ describe('dock manifest validation', () => {
     expect(() => dockManifestSchema.parse(validManifest({ name }))).toThrow();
   });
 
+  test('refuses reserved dock id switches', () => {
+    expect(() => dockManifestSchema.parse(validManifest({ id: 'switches', tables: [] }))).toThrow(
+      'reserved',
+    );
+  });
+
   test('refuses tables without dk_<id>_ prefix', () => {
     expect(() => dockManifestSchema.parse(validManifest({ tables: ['items'] }))).toThrow();
     expect(() => dockManifestSchema.parse(validManifest({ tables: ['dk_beta_items'] }))).toThrow();

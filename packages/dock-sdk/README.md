@@ -21,7 +21,7 @@ Folders created under `docks/<id>/`:
 
 Every field from `specs/architecture.md` is validated by `dockManifestSchema`:
 
-- `id`: lowercase slug (`^[a-z][a-z0-9-]{0,62}$`), matching the folder name
+- `id`: lowercase slug (`^[a-z][a-z0-9-]{0,62}$`), matching the folder name (`switches` is reserved)
 - `number`: unique positive integer
 - `name`: no `&`, `<`, or `>` (L-053)
 - `tables`: every table starts with `dk_<id_with_underscores>_`
@@ -59,11 +59,14 @@ update `tenant_docks.enabled` and `updated_at`, never `approved` or `dock_contro
 `mountDocks(app, docks, { controlDb, dataDb, resolveSession })` mounts:
 
 - `GET /api/docks/switches` — current resolved snapshot for the session's restaurant
-- `POST /api/docks/:dockId/disable` — calls `dock.openItems(ctx)` first; returns `409` with
-  `{ disabled: false, openItems }` unless `{ confirm: true }` is sent or no items are open
-- `POST /api/docks/:dockId/enable` — sets `enabled = true` only when approved, not stopped, and
-  dependencies are ready (`403` otherwise)
-- `/api/docks/<id>/*` — dock routes behind `dockGuardMiddleware` (`/disable` and `/enable` are reserved)
+- `POST /api/docks/:dockId/disable` — requires approval (`403` otherwise without running `openItems`),
+  checks `dock.openItems(ctx)` first (`409` unless `{ confirm: true }` or none open), and re-checks
+  returning `newlyOpenedItems` if work opened concurrently.
+- `POST /api/docks/:dockId/enable` — atomically checks stopped, approved, and dependencies inside
+  one transaction (`403` otherwise).
+- `/api/docks/<id>/*` — dock routes behind `dockGuardMiddleware` (`/disable` and `/enable` reserved)
+
+Note: `/enable` and `/disable` require owner/manager role gating once T-007 lands.
 
 ## Testing a dock
 

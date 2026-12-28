@@ -1,10 +1,12 @@
 import { defineDock } from '@flicker/dock-sdk';
 import { displayName, recordId } from '@flicker/schemas';
 import { AppError, insertIdempotent, readJson } from '@flicker/station';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { dkHelloNotes } from '../db/schema';
 import { helloManifest } from '../manifest';
+
+const NOTES_LIMIT = 200;
 
 const noteInput = z.strictObject({
   id: recordId,
@@ -26,7 +28,8 @@ export const helloDock = defineDock({
             updatedAt: dkHelloNotes.updatedAt,
           })
           .from(dkHelloNotes)
-          .orderBy(desc(dkHelloNotes.createdAt)),
+          .orderBy(desc(dkHelloNotes.createdAt))
+          .limit(NOTES_LIMIT),
       );
       return c.json({ notes });
     });
@@ -73,21 +76,38 @@ export const helloDock = defineDock({
       const session = deps.getSession(c);
       const parsedId = recordId.safeParse(c.req.param('id'));
       if (!parsedId.success) throw new AppError('INVALID_RECORD_ID');
-      const [updated] = await deps.dataDb.withTenant(session, (tx) =>
-        tx
+      const note = await deps.dataDb.withTenant(session, async (tx) => {
+        const [updated] = await tx
           .update(dkHelloNotes)
           .set({ status: 'closed', updatedAt: new Date() })
           .where(
-            and(eq(dkHelloNotes.tenantId, session.tenantId), eq(dkHelloNotes.id, parsedId.data)),
+            and(
+              eq(dkHelloNotes.tenantId, session.tenantId),
+              eq(dkHelloNotes.id, parsedId.data),
+              ne(dkHelloNotes.status, 'closed'),
+            ),
           )
           .returning({
             id: dkHelloNotes.id,
             title: dkHelloNotes.title,
             status: dkHelloNotes.status,
-          }),
-      );
-      if (updated === undefined) throw new AppError('NOT_FOUND');
-      return c.json({ note: updated });
+          });
+        if (updated !== undefined) return updated;
+
+        const [existing] = await tx
+          .select({
+            id: dkHelloNotes.id,
+            title: dkHelloNotes.title,
+            status: dkHelloNotes.status,
+          })
+          .from(dkHelloNotes)
+          .where(
+            and(eq(dkHelloNotes.tenantId, session.tenantId), eq(dkHelloNotes.id, parsedId.data)),
+          );
+        return existing;
+      });
+      if (note === undefined) throw new AppError('NOT_FOUND');
+      return c.json({ note });
     });
   },
   async openItems(ctx) {
@@ -97,7 +117,9 @@ export const helloDock = defineDock({
         .from(dkHelloNotes)
         .where(
           and(eq(dkHelloNotes.tenantId, ctx.session.tenantId), eq(dkHelloNotes.status, 'open')),
-        ),
+        )
+        .orderBy(desc(dkHelloNotes.createdAt))
+        .limit(NOTES_LIMIT),
     );
     return rows.map((row) => ({ kind: 'note', id: row.id, label: row.title }));
   },

@@ -23,7 +23,7 @@ export default tseslint.config(
   },
   // A dock may never import another dock (Rule 2). AST check in tools/manifest-lint also catches relative paths.
   {
-    files: ['docks/**/*.{ts,tsx}'],
+    files: ['docks/**/*.{ts,tsx,mts,cts,js,mjs,cjs}'],
     rules: {
       'no-restricted-imports': [
         'error',

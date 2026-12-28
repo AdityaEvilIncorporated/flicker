@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -133,4 +133,20 @@ test('discoverDockMigrationDirs finds sorted dock migration folders and skips fi
   mkdirSync(beta, { recursive: true });
   mkdirSync(fixture, { recursive: true });
   expect(discoverDockMigrationDirs(dir)).toEqual([alpha, beta]);
+});
+
+test('rejects symlinked dock migration dirs and symlinked sql files', () => {
+  const outside = join(dir, 'outside');
+  const dockDb = join(dir, 'docks', 'sym', 'db');
+  mkdirSync(outside, { recursive: true });
+  mkdirSync(dockDb, { recursive: true });
+  symlinkSync(outside, join(dockDb, 'migrations'));
+  expect(() => discoverDockMigrationDirs(dir)).toThrow('must not be a symlink');
+
+  const outsideSql = join(outside, '0001_ext.sql');
+  writeFileSync(outsideSql, 'SELECT 1');
+  const realMig = join(dir, 'real-mig');
+  mkdirSync(realMig);
+  symlinkSync(outsideSql, join(realMig, '0001_ext.sql'));
+  expect(() => readMigrations(realMig)).toThrow('not a symlink');
 });

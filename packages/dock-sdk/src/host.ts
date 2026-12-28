@@ -1,6 +1,6 @@
 import { control, type Database, type TenantSession } from '@flicker/db';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { dockManifestSchema, type DockDefinition } from './manifest';
@@ -81,6 +81,7 @@ export function mountDocks(
   validateDockSet(docks, baseCaps);
 
   const dockById = new Map(docks.map((d) => [d.manifest.id, d]));
+  const dockIds = docks.map((d) => d.manifest.id);
   const resolveOpts: ResolveStatesOptions =
     deps.baseCapabilities !== undefined ? { baseCapabilities: deps.baseCapabilities } : {};
 
@@ -98,12 +99,28 @@ export function mountDocks(
     if (dock === undefined) throw new AppError('NOT_FOUND');
     const body = await readOptionalDisableBody(c);
     const result = await requestDisableDock(
-      { controlDb: deps.controlDb, dataDb: deps.dataDb },
+      {
+        controlDb: deps.controlDb,
+        dataDb: deps.dataDb,
+        docks,
+        ...(deps.baseCapabilities !== undefined ? { baseCapabilities: deps.baseCapabilities } : {}),
+      },
       session,
       dock,
       body.confirm !== undefined ? { confirm: body.confirm } : {},
     );
-    return c.json(result, result.disabled ? 200 : 409);
+    if (result.forbidden) {
+      return forbiddenDockResponse(c, result.state);
+    }
+    c.header(DOCK_STATE_HEADER, result.state);
+    return c.json(
+      {
+        disabled: result.disabled,
+        openItems: result.openItems,
+        newlyOpenedItems: result.newlyOpenedItems,
+      },
+      result.disabled ? 200 : 409,
+    );
   });
 
   app.post('/api/docks/:dockId/enable', async (c) => {
@@ -113,47 +130,74 @@ export function mountDocks(
     const dock = dockById.get(dockId);
     if (dock === undefined) throw new AppError('NOT_FOUND');
 
-    const snapshot = await loadTenantDockStates(deps.controlDb, session, docks, resolveOpts);
-    const current = snapshot.docks.find((entry) => entry.dockId === dockId);
-    if (current === undefined) throw new AppError('NOT_FOUND');
+    const outcome = await deps.controlDb.withTenant(session, async (tx) => {
+      // Read dock_controls without FOR SHARE (flicker_app has SELECT only); lock only tenant rows.
+      const controlRows = await tx
+        .select({
+          dockId: control.dockControls.dockId,
+          emergencyStopped: control.dockControls.emergencyStopped,
+        })
+        .from(control.dockControls)
+        .where(inArray(control.dockControls.dockId, dockIds));
+      const tenantRows = await tx
+        .select({
+          dockId: control.tenantDocks.dockId,
+          approved: control.tenantDocks.approved,
+          enabled: control.tenantDocks.enabled,
+        })
+        .from(control.tenantDocks)
+        .where(
+          and(
+            eq(control.tenantDocks.tenantId, session.tenantId),
+            inArray(control.tenantDocks.dockId, dockIds),
+          ),
+        )
+        .for('update');
 
-    if (current.emergencyStopped) {
-      return forbiddenDockResponse(c, 'stopped');
-    }
-    if (!current.approved) {
-      return forbiddenDockResponse(c, 'unapproved');
-    }
+      const snapshot = resolveAllDockStates(docks, controlRows, tenantRows, resolveOpts);
+      const current = snapshot.docks.find((entry) => entry.dockId === dockId);
+      if (current === undefined) {
+        return { ok: false as const, state: 'unapproved' as const };
+      }
+      if (current.emergencyStopped) {
+        return { ok: false as const, state: 'stopped' as const };
+      }
+      if (!current.approved) {
+        return { ok: false as const, state: 'unapproved' as const };
+      }
 
-    // Re-evaluate dependencies as if this dock were enabled so unmet needs fail closed.
-    const candidate = resolveAllDockStates(
-      docks,
-      snapshot.docks.map((entry) => ({
-        dockId: entry.dockId,
-        emergencyStopped: entry.emergencyStopped,
-      })),
-      snapshot.docks.map((entry) => ({
-        dockId: entry.dockId,
-        approved: entry.approved,
-        enabled: entry.dockId === dockId ? true : entry.enabled,
-      })),
-      resolveOpts,
-    );
-    const nextState = candidate.states[dockId] ?? 'missing_dependency';
-    if (nextState !== 'on') {
-      return forbiddenDockResponse(c, nextState);
-    }
+      // Re-evaluate dependencies as if this dock were enabled so unmet needs fail closed.
+      const candidate = resolveAllDockStates(
+        docks,
+        controlRows,
+        tenantRows.map((entry) => (entry.dockId === dockId ? { ...entry, enabled: true } : entry)),
+        resolveOpts,
+      );
+      const nextState = candidate.states[dockId] ?? 'missing_dependency';
+      if (nextState !== 'on') {
+        return { ok: false as const, state: nextState };
+      }
 
-    await deps.controlDb.withTenant(session, async (tx) => {
-      await tx
+      const [updated] = await tx
         .update(control.tenantDocks)
         .set({ enabled: true, updatedAt: new Date() })
         .where(
           and(
             eq(control.tenantDocks.tenantId, session.tenantId),
             eq(control.tenantDocks.dockId, dockId),
+            eq(control.tenantDocks.approved, true),
           ),
-        );
+        )
+        .returning({ dockId: control.tenantDocks.dockId });
+      if (updated === undefined) {
+        return { ok: false as const, state: 'unapproved' as const };
+      }
+      return { ok: true as const, state: 'on' as const };
     });
+
+    if (!outcome.ok) {
+      return forbiddenDockResponse(c, outcome.state);
+    }
     c.header(DOCK_STATE_HEADER, 'on');
     return c.json({ enabled: true, state: 'on' as const, dockId });
   });

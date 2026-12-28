@@ -1,8 +1,40 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { lintDocks } from './lint.mjs';
 
 const fixture = (name) => fileURLToPath(new URL(`./__fixtures__/${name}`, import.meta.url));
+const tempDirs = [];
+afterEach(() => {
+  while (tempDirs.length) rmSync(tempDirs.pop(), { recursive: true, force: true });
+});
+
+function makeValidDock(root, id, number, extra = {}) {
+  const dockDir = join(root, 'docks', id);
+  mkdirSync(join(dockDir, 'db', 'migrations'), { recursive: true });
+  writeFileSync(join(dockDir, 'package.json'), JSON.stringify({ name: `@flicker/dock-${id}` }));
+  writeFileSync(
+    join(dockDir, 'manifest.ts'),
+    `export const manifest = ${JSON.stringify({
+      id,
+      number,
+      name: `Dock ${id}`,
+      screens: [],
+      tables: [],
+      capabilities: { provides: [], requires: [] },
+      requiresDocks: [],
+      events: { sends: [], consumes: [] },
+      settings: {},
+      setupQuestions: [],
+      offline: { mode: 'none', qrSupported: false },
+      behaviour: { alone: 'Alone.', whenOff: 'Off.' },
+      ...extra,
+    })};`,
+  );
+  return dockDir;
+}
 
 describe('manifest-lint', () => {
   test('valid fixture dock passes', () => {
@@ -11,23 +43,31 @@ describe('manifest-lint', () => {
     expect(result.docks).toEqual([{ id: 'good', name: 'Good Notes' }]);
   });
 
-  test('rejects static, relative, dynamic, require, and package.json cross-dock imports', () => {
+  test('rejects all cross-dock import, package.json, tsconfig, reference, and dynamic bypasses', () => {
     const { problems } = lintDocks(fixture('cross-import'));
-    expect(problems.some((p) => p.includes('forbidden dock dependency "@flicker/dock-peer"'))).toBe(
-      true,
-    );
-    expect(
-      problems.some((p) => p.includes('forbidden cross-dock import "@flicker/dock-peer"')),
-    ).toBe(true);
-    expect(problems.some((p) => p.includes('forbidden relative import into dock "peer"'))).toBe(
-      true,
-    );
-    expect(
-      problems.some((p) => p.includes('forbidden cross-dock import "@flicker/dock-dyn"')),
-    ).toBe(true);
-    expect(
-      problems.some((p) => p.includes('forbidden cross-dock import "@flicker/dock-req"')),
-    ).toBe(true);
+    for (const needle of [
+      'forbidden dock dependency "@flicker/dock-peer"',
+      'forbidden dependency path "file:../peer"',
+      'forbidden imports path "../peer/api/index.ts"',
+      'compilerOptions.baseUrl ".." escapes dock dir',
+      'compilerOptions.paths["@peer/*"] target "../peer/*" escapes dock dir',
+      'reference "../peer" escapes dock dir',
+      'forbidden relative import into dock "peer" via "../../peer/api/index.ts"',
+      'forbidden cross-dock import "@flicker/dock-peer"',
+      'forbidden cross-dock import "@flicker/dock-pkg-type"',
+      'forbidden relative import into dock "peer" via "../../peer/api"',
+      'forbidden cross-dock import "@flicker/dock-dyn"',
+      'forbidden cross-dock import "@flicker/dock-wrap"',
+      'forbidden non-literal dynamic import/require',
+      'forbidden cross-dock import "@flicker/dock-req"',
+      'forbidden createRequire() call',
+      'forbidden import.meta.glob() call',
+    ]) {
+      expect(
+        problems.some((p) => p.includes(needle)),
+        `missing: ${needle}`,
+      ).toBe(true);
+    }
   });
 
   test('rejects unsafe names (&), >3 setup questions, bad table names, and self-dependency', () => {
@@ -42,5 +82,36 @@ describe('manifest-lint', () => {
     const { problems } = lintDocks(fixture('duplicates'));
     expect(problems.some((p) => p.includes('must match folder name "alpha"'))).toBe(true);
     expect(problems.some((p) => p.includes('dock number 50 already used'))).toBe(true);
+  });
+
+  test('rejects reserved id switches, unknown manifest keys, invalid package.json, and cross-dock migration clashes', () => {
+    const root = mkdtempSync(join(tmpdir(), 'lint-extra-'));
+    tempDirs.push(root);
+
+    const baseMig = join(root, 'packages', 'db', 'migrations', 'data');
+    mkdirSync(baseMig, { recursive: true });
+    writeFileSync(join(baseMig, '0002_outlets.sql'), '');
+
+    const d1 = makeValidDock(root, 'one', 1, { extraField: true });
+    writeFileSync(join(d1, 'db', 'migrations', '0002_clash_base.sql'), '');
+    writeFileSync(join(d1, 'db', 'migrations', '0040_shared.sql'), '');
+
+    const d2 = makeValidDock(root, 'two', 2);
+    writeFileSync(join(d2, 'db', 'migrations', '0040_clash_dock.sql'), '');
+
+    const reserved = makeValidDock(root, 'switches', 3);
+    writeFileSync(join(reserved, 'package.json'), '{not-valid-json');
+
+    const ext = join(root, 'outside.sql');
+    writeFileSync(ext, '');
+    symlinkSync(ext, join(d2, 'db', 'migrations', '0041_sym.sql'));
+
+    const { problems } = lintDocks(root);
+    expect(problems.some((p) => p.includes('unknown key "extraField"'))).toBe(true);
+    expect(problems.some((p) => p.includes('duplicate migration number 0002'))).toBe(true);
+    expect(problems.some((p) => p.includes('duplicate migration number 0040'))).toBe(true);
+    expect(problems.some((p) => p.includes('folder name "switches" is reserved'))).toBe(true);
+    expect(problems.some((p) => p.includes('invalid JSON'))).toBe(true);
+    expect(problems.some((p) => p.includes('0041_sym.sql: must be a regular file'))).toBe(true);
   });
 });

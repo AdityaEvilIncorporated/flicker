@@ -94,6 +94,22 @@ describe('hello dock database and isolation', () => {
         change: { status: 'closed' },
       }),
     ).toEqual([]);
+
+    // Confirm flicker_app cannot DELETE from dk_hello_notes (paired with valid SELECT).
+    await withClient(cluster.url('flicker_app', 'data'), async (c) => {
+      await c.query('BEGIN');
+      try {
+        await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [TENANT_A]);
+        await c.query(`SELECT count(*) FROM dk_hello_notes`);
+        await c.query('SAVEPOINT attempt_delete');
+        await expect(c.query(`DELETE FROM dk_hello_notes`)).rejects.toMatchObject({
+          code: '42501',
+        });
+        await c.query('ROLLBACK TO SAVEPOINT attempt_delete');
+      } finally {
+        await c.query('ROLLBACK');
+      }
+    });
   });
 });
 
@@ -155,7 +171,12 @@ describe('hello dock matrix and routes', () => {
       },
     });
     expect(cleanDisable.status).toBe(200);
-    expect(await cleanDisable.json()).toEqual({ disabled: true, openItems: [] });
+    expect(cleanDisable.headers.get('x-dock-state')).toBe('off');
+    expect(await cleanDisable.json()).toEqual({
+      disabled: true,
+      openItems: [],
+      newlyOpenedItems: [],
+    });
 
     // Re-enable for Tenant B.
     const reenable = await appB.request('/api/docks/hello/enable', {
@@ -204,7 +225,7 @@ describe('hello dock matrix and routes', () => {
     });
     expect(crossClose.status).toBe(404);
 
-    // Tenant B closes the note -> no open items left -> clean disable succeeds.
+    // Tenant B closes the note -> second close leaves updated_at unchanged.
     const closed = await appB.request(`/api/docks/hello/notes/${noteId}/close`, {
       method: 'PATCH',
       headers: { origin: ORIGIN, 'x-record-id': randomUUID() },
@@ -214,11 +235,37 @@ describe('hello dock matrix and routes', () => {
       note: { id: noteId, title: 'Morning prep', status: 'closed' },
     });
 
+    const firstClosedAt = await withClient(cluster.url('postgres', 'data'), async (c) => {
+      const { rows } = await c.query<{ updated_at: Date }>(
+        `SELECT updated_at FROM dk_hello_notes WHERE tenant_id = $1 AND id = $2`,
+        [TENANT_B, noteId],
+      );
+      return rows[0]?.updated_at.toISOString();
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    const closedAgain = await appB.request(`/api/docks/hello/notes/${noteId}/close`, {
+      method: 'PATCH',
+      headers: { origin: ORIGIN, 'x-record-id': randomUUID() },
+    });
+    expect(closedAgain.status).toBe(200);
+    const secondClosedAt = await withClient(cluster.url('postgres', 'data'), async (c) => {
+      const { rows } = await c.query<{ updated_at: Date }>(
+        `SELECT updated_at FROM dk_hello_notes WHERE tenant_id = $1 AND id = $2`,
+        [TENANT_B, noteId],
+      );
+      return rows[0]?.updated_at.toISOString();
+    });
+    expect(secondClosedAt).toBe(firstClosedAt);
+
     const afterCloseDisable = await appB.request('/api/docks/hello/disable', {
       method: 'POST',
       headers: { origin: ORIGIN, 'x-record-id': randomUUID() },
     });
     expect(afterCloseDisable.status).toBe(200);
-    expect(await afterCloseDisable.json()).toEqual({ disabled: true, openItems: [] });
+    expect(await afterCloseDisable.json()).toEqual({
+      disabled: true,
+      openItems: [],
+      newlyOpenedItems: [],
+    });
   });
 });

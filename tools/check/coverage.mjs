@@ -29,7 +29,13 @@ const files = execFileSync(
 );
 const missed = files
   .split('\0')
-  .filter((f) => f && existsSync(f) && !f.includes('/__fixtures__/') && !covered.has(resolve(f)));
+  .filter(
+    (f) =>
+      f &&
+      existsSync(f) &&
+      !f.startsWith('tools/manifest-lint/__fixtures__/') &&
+      !covered.has(resolve(f)),
+  );
 if (missed.length) {
   console.error(
     `Not type checked. The package needs "typecheck": "tsc" and a tsconfig.json that includes:\n${missed.join('\n')}`,

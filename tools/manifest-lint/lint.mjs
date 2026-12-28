@@ -1,19 +1,50 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const DOCK_ID_RE = /^[a-z][a-z0-9-]{0,62}$/;
+const RESERVED_DOCK_IDS = new Set(['switches']);
 const TABLE_NAME_RE = /^[a-z][a-z0-9_]*$/;
 const IDENT_TOKEN_RE = /^[a-z][a-z0-9._-]{0,79}$/;
 const SETTING_KEY_RE = /^[a-z][a-zA-Z0-9_]{0,62}$/;
 const UNSAFE_NAME_CHARS_RE = /[&<>]/;
 const MIGRATION_NAME_RE = /^(\d{4})_[a-z0-9_]+\.sql$/;
 const CODE_EXT_RE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const TSCONFIG_NAME_RE = /^tsconfig.*\.json$/;
 const OFFLINE_MODES = new Set(['none', 'read', 'queue', 'full']);
 const SETTING_TYPES = new Set(['boolean', 'string', 'number']);
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.git']);
+const MANIFEST_KEYS = new Set([
+  'id',
+  'number',
+  'name',
+  'screens',
+  'tables',
+  'capabilities',
+  'requiresDocks',
+  'events',
+  'settings',
+  'setupQuestions',
+  'offline',
+  'behaviour',
+]);
+const CAPABILITY_KEYS = new Set(['provides', 'requires']);
+const EVENT_KEYS = new Set(['sends', 'consumes']);
+const SETTING_KEYS = new Set(['label', 'type', 'default']);
+const QUESTION_KEYS = new Set(['key', 'prompt', 'required']);
+const OFFLINE_KEYS = new Set(['mode', 'qrSupported']);
+const BEHAVIOUR_KEYS = new Set(['alone', 'whenOff']);
+
+function byCodeUnit(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function isInsideDir(parentReal, childReal) {
+  const rel = relative(parentReal, childReal);
+  return rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !isAbsolute(rel);
+}
 
 function scriptKindFor(filePath) {
   if (filePath.endsWith('.tsx')) return ts.ScriptKind.TSX;
@@ -24,16 +55,25 @@ function scriptKindFor(filePath) {
   return ts.ScriptKind.TS;
 }
 
-function walkFiles(dir) {
+function walkFiles(rootDir, dockDir, realDockDir, dir, problems) {
   const results = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-    a.name.localeCompare(b.name),
-  )) {
-    if (SKIP_DIRS.has(entry.name)) continue;
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...walkFiles(full));
-    } else if (entry.isFile() && CODE_EXT_RE.test(entry.name)) {
+  const entries = readdirSync(dir).sort(byCodeUnit);
+  for (const name of entries) {
+    if (SKIP_DIRS.has(name)) continue;
+    const full = join(dir, name);
+    const stat = lstatSync(full);
+    const relFile = relative(rootDir, full).replaceAll('\\', '/');
+    if (stat.isSymbolicLink()) {
+      problems.push(`${relFile}: forbidden symlink inside dock directory (Rule 2)`);
+      continue;
+    }
+    if (!isInsideDir(realDockDir, realpathSync(full))) {
+      problems.push(`${relFile}: path escapes dock directory (Rule 2)`);
+      continue;
+    }
+    if (stat.isDirectory()) {
+      results.push(...walkFiles(rootDir, dockDir, realDockDir, full, problems));
+    } else if (stat.isFile() && CODE_EXT_RE.test(name)) {
       results.push(full);
     }
   }
@@ -47,7 +87,8 @@ function unwrapExpr(node) {
     (ts.isAsExpression(current) ||
       ts.isSatisfiesExpression(current) ||
       ts.isParenthesizedExpression(current) ||
-      ts.isTypeAssertionExpression(current))
+      ts.isTypeAssertionExpression(current) ||
+      ts.isNonNullExpression(current))
   ) {
     current = current.expression;
   }
@@ -177,19 +218,30 @@ function isPlainObject(v) {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+function checkUnknownKeys(obj, allowed, label, context, problems) {
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) {
+      problems.push(`${label}: unknown key "${key}" in ${context}`);
+    }
+  }
+}
+
 function validateManifest(folderName, manifest) {
   const problems = [];
   const label = `docks/${folderName}/manifest.ts`;
+  checkUnknownKeys(manifest, MANIFEST_KEYS, label, 'manifest', problems);
 
   if (typeof manifest.id !== 'string' || !DOCK_ID_RE.test(manifest.id)) {
     problems.push(`${label}: id must be a lowercase slug`);
+  } else if (RESERVED_DOCK_IDS.has(manifest.id)) {
+    problems.push(`${label}: id "${manifest.id}" is reserved`);
   } else if (manifest.id !== folderName) {
     problems.push(`${label}: id "${manifest.id}" must match folder name "${folderName}"`);
   }
 
   if (
     typeof manifest.number !== 'number' ||
-    !Number.isInteger(manifest.number) ||
+    !Number.isSafeInteger(manifest.number) ||
     manifest.number < 1
   ) {
     problems.push(`${label}: number must be a positive integer`);
@@ -207,6 +259,13 @@ function validateManifest(folderName, manifest) {
 
   if (!isStringArray(manifest.screens)) {
     problems.push(`${label}: screens must be an array of strings`);
+  } else {
+    for (const screen of manifest.screens) {
+      const trimmed = screen.trim();
+      if (trimmed.length === 0 || trimmed.length > 80) {
+        problems.push(`${label}: screen name must be 1 to 80 chars`);
+      }
+    }
   }
 
   const effectiveId = typeof manifest.id === 'string' ? manifest.id : folderName;
@@ -214,16 +273,22 @@ function validateManifest(folderName, manifest) {
   if (!isStringArray(manifest.tables)) {
     problems.push(`${label}: tables must be an array of strings`);
   } else {
+    const seenTables = new Set();
     for (const table of manifest.tables) {
       if (!TABLE_NAME_RE.test(table) || !table.startsWith(tablePrefix)) {
         problems.push(`${label}: table "${table}" must start with "${tablePrefix}"`);
       }
+      if (seenTables.has(table)) {
+        problems.push(`${label}: duplicate table "${table}"`);
+      }
+      seenTables.add(table);
     }
   }
 
   if (!isPlainObject(manifest.capabilities)) {
     problems.push(`${label}: capabilities must be an object with provides and requires`);
   } else {
+    checkUnknownKeys(manifest.capabilities, CAPABILITY_KEYS, label, 'capabilities', problems);
     const { provides, requires } = manifest.capabilities;
     if (!isStringArray(provides) || !isStringArray(requires)) {
       problems.push(`${label}: capabilities.provides and requires must be string arrays`);
@@ -248,18 +313,28 @@ function validateManifest(folderName, manifest) {
   if (!isStringArray(manifest.requiresDocks)) {
     problems.push(`${label}: requiresDocks must be an array of dock ids`);
   } else {
+    const seenReqs = new Set();
     for (const req of manifest.requiresDocks) {
       if (!DOCK_ID_RE.test(req)) problems.push(`${label}: invalid requiresDocks entry "${req}"`);
       if (req === effectiveId) problems.push(`${label}: dock cannot require itself`);
+      if (seenReqs.has(req)) problems.push(`${label}: duplicate requiresDocks entry "${req}"`);
+      seenReqs.add(req);
     }
   }
 
-  if (
-    !isPlainObject(manifest.events) ||
-    !isStringArray(manifest.events.sends) ||
-    !isStringArray(manifest.events.consumes)
-  ) {
+  if (!isPlainObject(manifest.events)) {
     problems.push(`${label}: events must have sends and consumes string arrays`);
+  } else {
+    checkUnknownKeys(manifest.events, EVENT_KEYS, label, 'events', problems);
+    if (!isStringArray(manifest.events.sends) || !isStringArray(manifest.events.consumes)) {
+      problems.push(`${label}: events must have sends and consumes string arrays`);
+    } else {
+      for (const ev of [...manifest.events.sends, ...manifest.events.consumes]) {
+        if (!IDENT_TOKEN_RE.test(ev)) {
+          problems.push(`${label}: invalid event token "${ev}"`);
+        }
+      }
+    }
   }
 
   if (!isPlainObject(manifest.settings)) {
@@ -267,12 +342,19 @@ function validateManifest(folderName, manifest) {
   } else {
     for (const [key, setting] of Object.entries(manifest.settings)) {
       if (!SETTING_KEY_RE.test(key)) problems.push(`${label}: invalid setting key "${key}"`);
+      if (!isPlainObject(setting)) {
+        problems.push(`${label}: setting "${key}" must have label, type, and matching default`);
+        continue;
+      }
+      checkUnknownKeys(setting, SETTING_KEYS, label, `settings.${key}`, problems);
+      const validNumber = setting.type !== 'number' || Number.isFinite(setting.default);
       if (
-        !isPlainObject(setting) ||
         typeof setting.label !== 'string' ||
         setting.label.trim().length === 0 ||
+        setting.label.trim().length > 120 ||
         !SETTING_TYPES.has(setting.type) ||
-        typeof setting.default !== setting.type
+        typeof setting.default !== setting.type ||
+        !validNumber
       ) {
         problems.push(`${label}: setting "${key}" must have label, type, and matching default`);
       }
@@ -286,41 +368,67 @@ function validateManifest(folderName, manifest) {
       `${label}: at most 3 setup questions allowed (got ${manifest.setupQuestions.length})`,
     );
   } else {
+    const seenKeys = new Set();
     for (const q of manifest.setupQuestions) {
+      if (!isPlainObject(q)) {
+        problems.push(`${label}: each setup question needs a valid key and prompt`);
+        continue;
+      }
+      checkUnknownKeys(q, QUESTION_KEYS, label, 'setupQuestions', problems);
       if (
-        !isPlainObject(q) ||
         typeof q.key !== 'string' ||
         !SETTING_KEY_RE.test(q.key) ||
         typeof q.prompt !== 'string' ||
-        q.prompt.trim().length === 0
+        q.prompt.trim().length === 0 ||
+        q.prompt.trim().length > 200 ||
+        (q.required !== undefined && typeof q.required !== 'boolean')
       ) {
         problems.push(`${label}: each setup question needs a valid key and prompt`);
+      } else if (seenKeys.has(q.key)) {
+        problems.push(`${label}: duplicate setup question key "${q.key}"`);
+      } else {
+        seenKeys.add(q.key);
       }
     }
   }
 
-  if (
-    !isPlainObject(manifest.offline) ||
-    !OFFLINE_MODES.has(manifest.offline.mode) ||
-    typeof manifest.offline.qrSupported !== 'boolean'
-  ) {
+  if (!isPlainObject(manifest.offline)) {
     problems.push(`${label}: offline must have valid mode and boolean qrSupported`);
+  } else {
+    checkUnknownKeys(manifest.offline, OFFLINE_KEYS, label, 'offline', problems);
+    if (
+      !OFFLINE_MODES.has(manifest.offline.mode) ||
+      typeof manifest.offline.qrSupported !== 'boolean'
+    ) {
+      problems.push(`${label}: offline must have valid mode and boolean qrSupported`);
+    }
   }
 
-  if (
-    !isPlainObject(manifest.behaviour) ||
-    typeof manifest.behaviour.alone !== 'string' ||
-    manifest.behaviour.alone.trim().length === 0 ||
-    typeof manifest.behaviour.whenOff !== 'string' ||
-    manifest.behaviour.whenOff.trim().length === 0
-  ) {
+  if (!isPlainObject(manifest.behaviour)) {
     problems.push(`${label}: behaviour must define non-empty alone and whenOff strings`);
+  } else {
+    checkUnknownKeys(manifest.behaviour, BEHAVIOUR_KEYS, label, 'behaviour', problems);
+    if (
+      typeof manifest.behaviour.alone !== 'string' ||
+      manifest.behaviour.alone.trim().length === 0 ||
+      manifest.behaviour.alone.trim().length > 240 ||
+      typeof manifest.behaviour.whenOff !== 'string' ||
+      manifest.behaviour.whenOff.trim().length === 0 ||
+      manifest.behaviour.whenOff.trim().length > 240
+    ) {
+      problems.push(`${label}: behaviour must define non-empty alone and whenOff strings`);
+    }
   }
 
   return problems;
 }
 
-function extractModuleSpecifiers(filePath) {
+function isStringLiteralNode(node) {
+  return node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node));
+}
+
+function extractModuleReferences(rootDir, filePath) {
+  const relFile = relative(rootDir, filePath).replaceAll('\\', '/');
   const sourceText = readFileSync(filePath, 'utf8');
   const sf = ts.createSourceFile(
     filePath,
@@ -330,6 +438,14 @@ function extractModuleSpecifiers(filePath) {
     scriptKindFor(filePath),
   );
   const specifiers = [];
+  const problems = [];
+
+  for (const ref of sf.referencedFiles) {
+    specifiers.push(ref.fileName.startsWith('.') ? ref.fileName : `./${ref.fileName}`);
+  }
+  for (const ref of sf.typeReferenceDirectives) {
+    specifiers.push(ref.fileName);
+  }
 
   const visit = (node) => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
@@ -346,22 +462,49 @@ function extractModuleSpecifiers(filePath) {
       ts.isStringLiteral(node.moduleReference.expression)
     ) {
       specifiers.push(node.moduleReference.expression.text);
-    } else if (ts.isCallExpression(node) && node.arguments.length >= 1) {
-      const arg0 = node.arguments[0];
-      const isImportCall = node.expression.kind === ts.SyntaxKind.ImportKeyword;
-      const isRequireCall = ts.isIdentifier(node.expression) && node.expression.text === 'require';
-      if (
-        (isImportCall || isRequireCall) &&
-        (ts.isStringLiteral(arg0) || ts.isNoSubstitutionTemplateLiteral(arg0))
-      ) {
-        specifiers.push(arg0.text);
+    } else if (ts.isImportTypeNode(node)) {
+      if (ts.isLiteralTypeNode(node.argument) && isStringLiteralNode(node.argument.literal)) {
+        specifiers.push(node.argument.literal.text);
+      } else {
+        problems.push(`${relFile}: forbidden non-literal import() type (Rule 2)`);
+      }
+    } else if (ts.isCallExpression(node)) {
+      const expr = unwrapExpr(node.expression);
+      const isDynamicImport = expr.kind === ts.SyntaxKind.ImportKeyword;
+      const isRequire = ts.isIdentifier(expr) && expr.text === 'require';
+      const isRequireResolve =
+        ts.isPropertyAccessExpression(expr) &&
+        ts.isIdentifier(expr.expression) &&
+        expr.expression.text === 'require' &&
+        expr.name.text === 'resolve';
+      const isCreateRequire =
+        (ts.isIdentifier(expr) && expr.text === 'createRequire') ||
+        (ts.isPropertyAccessExpression(expr) && expr.name.text === 'createRequire');
+      const isImportMetaGlob =
+        ts.isPropertyAccessExpression(expr) &&
+        expr.name.text === 'glob' &&
+        ts.isMetaProperty(expr.expression) &&
+        expr.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+        expr.expression.name.text === 'meta';
+
+      if (isCreateRequire) {
+        problems.push(`${relFile}: forbidden createRequire() call in dock (Rule 2)`);
+      } else if (isImportMetaGlob) {
+        problems.push(`${relFile}: forbidden import.meta.glob() call in dock (Rule 2)`);
+      } else if (isDynamicImport || isRequire || isRequireResolve) {
+        const arg0 = unwrapExpr(node.arguments[0]);
+        if (isStringLiteralNode(arg0)) {
+          specifiers.push(arg0.text);
+        } else {
+          problems.push(`${relFile}: forbidden non-literal dynamic import/require (Rule 2)`);
+        }
       }
     }
     ts.forEachChild(node, visit);
   };
 
   visit(sf);
-  return specifiers;
+  return { specifiers, problems };
 }
 
 function isForbiddenDockPackage(specifier) {
@@ -369,6 +512,10 @@ function isForbiddenDockPackage(specifier) {
     return false;
   }
   return specifier.startsWith('@flicker/dock-');
+}
+
+function escapesDir(baseDir, resolvedTarget) {
+  return !isInsideDir(resolve(baseDir), resolve(resolvedTarget));
 }
 
 function checkCrossDockImport(rootDir, docksDir, dockId, filePath, specifier) {
@@ -394,6 +541,140 @@ function checkCrossDockImport(rootDir, docksDir, dockId, filePath, specifier) {
   return null;
 }
 
+function collectImportMapTargets(value, out) {
+  if (typeof value === 'string') {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectImportMapTargets(item, out);
+  } else if (isPlainObject(value)) {
+    for (const nested of Object.values(value)) collectImportMapTargets(nested, out);
+  }
+}
+
+function checkPackageJson(rootDir, dockDir, dockId, pkgPath, problems) {
+  const relPkg = relative(rootDir, pkgPath).replaceAll('\\', '/');
+  let pkg;
+  try {
+    pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  } catch {
+    problems.push(`${relPkg}: invalid JSON`);
+    return;
+  }
+  if (!isPlainObject(pkg)) {
+    problems.push(`${relPkg}: package.json must contain a JSON object`);
+    return;
+  }
+
+  for (const section of [
+    'dependencies',
+    'devDependencies',
+    'peerDependencies',
+    'optionalDependencies',
+  ]) {
+    const deps = pkg[section];
+    if (!isPlainObject(deps)) continue;
+    for (const [depName, depSpec] of Object.entries(deps)) {
+      if (isForbiddenDockPackage(depName)) {
+        problems.push(`${relPkg}: forbidden dock dependency "${depName}" in ${section} (Rule 2)`);
+      }
+      if (typeof depSpec === 'string') {
+        const localMatch = /^(?:file|link|portal):(.+)$/.exec(depSpec.trim());
+        if (localMatch && localMatch[1]) {
+          const target = resolve(dockDir, localMatch[1]);
+          if (escapesDir(dockDir, target)) {
+            problems.push(
+              `${relPkg}: forbidden dependency path "${depSpec}" escaping dock dir in ${section} (Rule 2)`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  if (isPlainObject(pkg.imports)) {
+    const targets = [];
+    collectImportMapTargets(pkg.imports, targets);
+    for (const target of targets) {
+      if (isForbiddenDockPackage(target)) {
+        problems.push(`${relPkg}: forbidden dock target "${target}" in imports (Rule 2)`);
+      } else if (target.startsWith('.') && escapesDir(dockDir, resolve(dockDir, target))) {
+        problems.push(`${relPkg}: forbidden imports path "${target}" escaping dock dir (Rule 2)`);
+      }
+    }
+  }
+}
+
+function checkTsconfigs(rootDir, dockDir, problems) {
+  for (const name of readdirSync(dockDir).sort(byCodeUnit)) {
+    if (!TSCONFIG_NAME_RE.test(name)) continue;
+    const cfgPath = join(dockDir, name);
+    const relCfg = relative(rootDir, cfgPath).replaceAll('\\', '/');
+    const stat = lstatSync(cfgPath);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      problems.push(`${relCfg}: tsconfig must be a regular file (not a symlink)`);
+      continue;
+    }
+    const read = ts.readConfigFile(cfgPath, ts.sys.readFile);
+    if (read.error || !isPlainObject(read.config)) {
+      problems.push(`${relCfg}: invalid tsconfig JSON`);
+      continue;
+    }
+    const cfg = read.config;
+    const cfgDir = dirname(cfgPath);
+    let baseDir = cfgDir;
+    if (isPlainObject(cfg.compilerOptions)) {
+      const { baseUrl, paths } = cfg.compilerOptions;
+      if (typeof baseUrl === 'string') {
+        const resolvedBase = resolve(cfgDir, baseUrl);
+        if (escapesDir(dockDir, resolvedBase)) {
+          problems.push(
+            `${relCfg}: compilerOptions.baseUrl "${baseUrl}" escapes dock dir (Rule 2)`,
+          );
+        } else {
+          baseDir = resolvedBase;
+        }
+      }
+      if (isPlainObject(paths)) {
+        for (const [alias, targets] of Object.entries(paths)) {
+          if (!isStringArray(targets)) continue;
+          for (const target of targets) {
+            if (isForbiddenDockPackage(target)) {
+              problems.push(
+                `${relCfg}: compilerOptions.paths["${alias}"] targets forbidden dock "${target}" (Rule 2)`,
+              );
+            } else if (escapesDir(dockDir, resolve(baseDir, target))) {
+              problems.push(
+                `${relCfg}: compilerOptions.paths["${alias}"] target "${target}" escapes dock dir (Rule 2)`,
+              );
+            }
+          }
+        }
+      }
+    }
+    if (Array.isArray(cfg.references)) {
+      for (const ref of cfg.references) {
+        if (isPlainObject(ref) && typeof ref.path === 'string') {
+          if (escapesDir(dockDir, resolve(cfgDir, ref.path))) {
+            problems.push(`${relCfg}: reference "${ref.path}" escapes dock dir (Rule 2)`);
+          }
+        }
+      }
+    }
+  }
+}
+
+function recordBaseDataMigrations(rootDir, migrationNumbers) {
+  const baseDataDir = join(rootDir, 'packages', 'db', 'migrations', 'data');
+  if (!existsSync(baseDataDir)) return;
+  for (const file of readdirSync(baseDataDir).sort(byCodeUnit)) {
+    if (file === '.gitkeep') continue;
+    const match = MIGRATION_NAME_RE.exec(file);
+    if (match) {
+      migrationNumbers.set(match[1], `packages/db/migrations/data/${file}`);
+    }
+  }
+}
+
 /** Lints all docks under `<rootDir>/docks` for manifest rules, migrations, and cross-dock imports. */
 export function lintDocks(rootDir = REPO_ROOT) {
   const docksDir = join(rootDir, 'docks');
@@ -401,46 +682,49 @@ export function lintDocks(rootDir = REPO_ROOT) {
   const docks = [];
 
   if (!existsSync(docksDir)) return { problems, docks };
+  const docksStat = lstatSync(docksDir);
+  if (docksStat.isSymbolicLink() || !docksStat.isDirectory()) {
+    problems.push('docks: directory must not be a symlink');
+    return { problems, docks };
+  }
 
-  const entries = readdirSync(docksDir, { withFileTypes: true }).sort((a, b) =>
-    a.name.localeCompare(b.name),
-  );
+  const entries = readdirSync(docksDir).sort(byCodeUnit);
   const seenNumbers = new Map();
   const seenCapabilities = new Map();
+  const migrationNumbers = new Map();
+  recordBaseDataMigrations(rootDir, migrationNumbers);
 
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === '__fixtures__') {
+  for (const dockId of entries) {
+    if (dockId.startsWith('.') || dockId === '__fixtures__') continue;
+    const dockDir = join(docksDir, dockId);
+    const dockStat = lstatSync(dockDir);
+    if (dockStat.isSymbolicLink()) {
+      problems.push(`docks/${dockId}: dock directory must not be a symlink`);
       continue;
     }
-    const dockId = entry.name;
-    const dockDir = join(docksDir, dockId);
+    if (!dockStat.isDirectory()) continue;
+    const realDockDir = realpathSync(dockDir);
+
+    if (RESERVED_DOCK_IDS.has(dockId)) {
+      problems.push(`docks/${dockId}: folder name "${dockId}" is reserved`);
+    }
 
     const pkgPath = join(dockDir, 'package.json');
     if (!existsSync(pkgPath)) {
       problems.push(`docks/${dockId}: missing package.json`);
+    } else if (lstatSync(pkgPath).isSymbolicLink()) {
+      problems.push(`docks/${dockId}/package.json: must not be a symlink`);
     } else {
-      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
-      for (const section of [
-        'dependencies',
-        'devDependencies',
-        'peerDependencies',
-        'optionalDependencies',
-      ]) {
-        const deps = pkg[section];
-        if (!isPlainObject(deps)) continue;
-        for (const depName of Object.keys(deps)) {
-          if (isForbiddenDockPackage(depName)) {
-            problems.push(
-              `docks/${dockId}/package.json: forbidden dock dependency "${depName}" in ${section} (Rule 2)`,
-            );
-          }
-        }
-      }
+      checkPackageJson(rootDir, dockDir, dockId, pkgPath, problems);
     }
+
+    checkTsconfigs(rootDir, dockDir, problems);
 
     const manifestPath = join(dockDir, 'manifest.ts');
     if (!existsSync(manifestPath)) {
       problems.push(`docks/${dockId}: missing manifest.ts`);
+    } else if (lstatSync(manifestPath).isSymbolicLink()) {
+      problems.push(`docks/${dockId}/manifest.ts: must not be a symlink`);
     } else {
       const parsed = extractManifestObject(manifestPath);
       if (parsed.error) {
@@ -449,7 +733,7 @@ export function lintDocks(rootDir = REPO_ROOT) {
         const manifestProblems = validateManifest(dockId, parsed.manifest);
         problems.push(...manifestProblems);
         const { number, name, capabilities } = parsed.manifest;
-        if (typeof number === 'number' && Number.isInteger(number) && number >= 1) {
+        if (typeof number === 'number' && Number.isSafeInteger(number) && number >= 1) {
           const prev = seenNumbers.get(number);
           if (prev) {
             problems.push(
@@ -475,25 +759,56 @@ export function lintDocks(rootDir = REPO_ROOT) {
       }
     }
 
-    const migDir = join(dockDir, 'db', 'migrations');
-    if (existsSync(migDir) && statSync(migDir).isDirectory()) {
-      const numbers = new Set();
-      for (const file of readdirSync(migDir).sort()) {
-        if (file === '.gitkeep') continue;
-        const match = MIGRATION_NAME_RE.exec(file);
-        if (!match) {
-          problems.push(`docks/${dockId}/db/migrations/${file}: invalid migration name`);
-          continue;
+    const dbDir = join(dockDir, 'db');
+    if (existsSync(dbDir)) {
+      const dbStat = lstatSync(dbDir);
+      if (dbStat.isSymbolicLink()) {
+        problems.push(`docks/${dockId}/db: directory must not be a symlink`);
+      } else if (dbStat.isDirectory()) {
+        const migDir = join(dbDir, 'migrations');
+        if (existsSync(migDir)) {
+          const migStat = lstatSync(migDir);
+          if (migStat.isSymbolicLink() || !migStat.isDirectory()) {
+            problems.push(`docks/${dockId}/db/migrations: must be a regular directory`);
+          } else if (!isInsideDir(realDockDir, realpathSync(migDir))) {
+            problems.push(`docks/${dockId}/db/migrations: escapes dock directory`);
+          } else {
+            const realMigDir = realpathSync(migDir);
+            for (const file of readdirSync(migDir).sort(byCodeUnit)) {
+              if (file === '.gitkeep') continue;
+              const migFile = join(migDir, file);
+              const migFileStat = lstatSync(migFile);
+              if (
+                migFileStat.isSymbolicLink() ||
+                !migFileStat.isFile() ||
+                !isInsideDir(realMigDir, realpathSync(migFile))
+              ) {
+                problems.push(`docks/${dockId}/db/migrations/${file}: must be a regular file`);
+                continue;
+              }
+              const match = MIGRATION_NAME_RE.exec(file);
+              if (!match) {
+                problems.push(`docks/${dockId}/db/migrations/${file}: invalid migration name`);
+                continue;
+              }
+              const existing = migrationNumbers.get(match[1]);
+              if (existing) {
+                problems.push(
+                  `docks/${dockId}/db/migrations/${file}: duplicate migration number ${match[1]} (conflicts with ${existing})`,
+                );
+              } else {
+                migrationNumbers.set(match[1], `docks/${dockId}/db/migrations/${file}`);
+              }
+            }
+          }
         }
-        if (numbers.has(match[1])) {
-          problems.push(`docks/${dockId}/db/migrations: duplicate migration number ${match[1]}`);
-        }
-        numbers.add(match[1]);
       }
     }
 
-    for (const filePath of walkFiles(dockDir)) {
-      for (const specifier of extractModuleSpecifiers(filePath)) {
+    for (const filePath of walkFiles(rootDir, dockDir, realDockDir, dockDir, problems)) {
+      const refs = extractModuleReferences(rootDir, filePath);
+      problems.push(...refs.problems);
+      for (const specifier of refs.specifiers) {
         const problem = checkCrossDockImport(rootDir, docksDir, dockId, filePath, specifier);
         if (problem) problems.push(problem);
       }

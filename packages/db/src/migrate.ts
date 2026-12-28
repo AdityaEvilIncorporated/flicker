@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
@@ -11,22 +11,60 @@ export const MIGRATIONS = {
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 
-/** Finds `docks/<id>/db/migrations` folders in sorted order, skipping hidden dirs and fixtures. */
+function byCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function isInsideDir(parentReal: string, childReal: string): boolean {
+  const rel = relative(parentReal, childReal);
+  return rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !isAbsolute(rel);
+}
+
+/** Finds `docks/<id>/db/migrations` folders in sorted order, rejecting symlinks and escapes. */
 export function discoverDockMigrationDirs(root: string = REPO_ROOT): string[] {
   const docksDir = join(root, 'docks');
   if (!existsSync(docksDir)) return [];
+  const docksStat = lstatSync(docksDir);
+  if (docksStat.isSymbolicLink() || !docksStat.isDirectory()) {
+    throw new Error('docks directory must not be a symlink');
+  }
   const entries = readdirSync(docksDir, { withFileTypes: true }).sort((a, b) =>
-    a.name.localeCompare(b.name),
+    byCodeUnit(a.name, b.name),
   );
   const dirs: string[] = [];
   for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === '__fixtures__') {
-      continue;
+    if (entry.name.startsWith('.') || entry.name === '__fixtures__') continue;
+    const dockDir = join(docksDir, entry.name);
+    const dockStat = lstatSync(dockDir);
+    if (dockStat.isSymbolicLink()) {
+      throw new Error(`Dock directory must not be a symlink: docks/${entry.name}`);
     }
-    const migDir = join(docksDir, entry.name, 'db', 'migrations');
-    if (existsSync(migDir) && statSync(migDir).isDirectory()) {
-      dirs.push(migDir);
+    if (!dockStat.isDirectory()) continue;
+
+    const dbDir = join(dockDir, 'db');
+    if (!existsSync(dbDir)) continue;
+    const dbStat = lstatSync(dbDir);
+    if (dbStat.isSymbolicLink()) {
+      throw new Error(`Dock db directory must not be a symlink: docks/${entry.name}/db`);
     }
+    if (!dbStat.isDirectory()) continue;
+
+    const migDir = join(dbDir, 'migrations');
+    if (!existsSync(migDir)) continue;
+    const migStat = lstatSync(migDir);
+    if (migStat.isSymbolicLink()) {
+      throw new Error(
+        `Dock migrations directory must not be a symlink: docks/${entry.name}/db/migrations`,
+      );
+    }
+    if (!migStat.isDirectory()) continue;
+
+    const realDock = realpathSync(dockDir);
+    const realMig = realpathSync(migDir);
+    if (!isInsideDir(realDock, realMig)) {
+      throw new Error(`Dock migrations directory escapes dock: docks/${entry.name}/db/migrations`);
+    }
+    dirs.push(migDir);
   }
   return dirs;
 }
@@ -36,7 +74,7 @@ export function dataMigrationDirs(root: string = REPO_ROOT): string[] {
   return [MIGRATIONS.data, ...discoverDockMigrationDirs(root)];
 }
 
-/** Reads `0001_name.sql` files in number order and refuses names or numbers that could clash. */
+/** Reads `0001_name.sql` files in number order and refuses symlinks, bad names, or clashes. */
 export function readMigrations(dirs: string | readonly string[]) {
   const list = typeof dirs === 'string' ? [dirs] : dirs;
   const numbers = new Map<string, string>();
@@ -44,7 +82,12 @@ export function readMigrations(dirs: string | readonly string[]) {
   const found: { name: string; sql: string; checksum: string }[] = [];
 
   for (const dir of list) {
-    const entries = readdirSync(dir).sort();
+    const dirStat = lstatSync(dir);
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+      throw new Error(`Migration directory must not be a symlink: ${dir}`);
+    }
+    const realDir = realpathSync(dir);
+    const entries = readdirSync(dir).sort(byCodeUnit);
     for (const name of entries) {
       if (name === '.gitkeep') continue;
       const number = /^(\d{4})_[a-z0-9_]+\.sql$/.exec(name)?.[1];
@@ -54,14 +97,22 @@ export function readMigrations(dirs: string | readonly string[]) {
       if (existing !== undefined) {
         throw new Error(`Two migrations are numbered ${number}`);
       }
+      const filePath = join(dir, name);
+      const fileStat = lstatSync(filePath);
+      if (fileStat.isSymbolicLink() || !fileStat.isFile()) {
+        throw new Error(`Migration file must be a regular file (not a symlink): ${name}`);
+      }
+      if (!isInsideDir(realDir, realpathSync(filePath))) {
+        throw new Error(`Migration file escapes its directory: ${name}`);
+      }
       names.add(name);
       numbers.set(number, name);
-      const sql = readFileSync(join(dir, name), 'utf8');
+      const sql = readFileSync(filePath, 'utf8');
       found.push({ name, sql, checksum: createHash('sha256').update(sql).digest('hex') });
     }
   }
 
-  return found.sort((a, b) => a.name.localeCompare(b.name));
+  return found.sort((a, b) => byCodeUnit(a.name, b.name));
 }
 
 /**

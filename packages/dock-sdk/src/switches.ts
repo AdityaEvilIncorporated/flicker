@@ -152,28 +152,26 @@ export async function loadTenantDockStates(
   if (docks.length === 0) return { docks: [], states: {} };
   const ids = docks.map((d) => d.manifest.id);
   const { controlRows, tenantRows } = await controlDb.withTenant(session, async (tx) => {
-    const [controls, tenants] = await Promise.all([
-      tx
-        .select({
-          dockId: control.dockControls.dockId,
-          emergencyStopped: control.dockControls.emergencyStopped,
-        })
-        .from(control.dockControls)
-        .where(inArray(control.dockControls.dockId, ids)),
-      tx
-        .select({
-          dockId: control.tenantDocks.dockId,
-          approved: control.tenantDocks.approved,
-          enabled: control.tenantDocks.enabled,
-        })
-        .from(control.tenantDocks)
-        .where(
-          and(
-            eq(control.tenantDocks.tenantId, session.tenantId),
-            inArray(control.tenantDocks.dockId, ids),
-          ),
+    const controls = await tx
+      .select({
+        dockId: control.dockControls.dockId,
+        emergencyStopped: control.dockControls.emergencyStopped,
+      })
+      .from(control.dockControls)
+      .where(inArray(control.dockControls.dockId, ids));
+    const tenants = await tx
+      .select({
+        dockId: control.tenantDocks.dockId,
+        approved: control.tenantDocks.approved,
+        enabled: control.tenantDocks.enabled,
+      })
+      .from(control.tenantDocks)
+      .where(
+        and(
+          eq(control.tenantDocks.tenantId, session.tenantId),
+          inArray(control.tenantDocks.dockId, ids),
         ),
-    ]);
+      );
     return { controlRows: controls, tenantRows: tenants };
   });
   return resolveAllDockStates(docks, controlRows, tenantRows, options);
@@ -271,16 +269,26 @@ export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandle
 export interface RequestDisableDeps {
   readonly controlDb: Database;
   readonly dataDb: Database;
+  readonly docks?: readonly DockDefinition[];
+  readonly baseCapabilities?: readonly string[];
 }
 
 export interface RequestDisableResult {
   readonly disabled: boolean;
+  readonly forbidden?: boolean;
+  readonly state: DockState;
   readonly openItems: readonly DockOpenItem[];
+  readonly newlyOpenedItems: readonly DockOpenItem[];
 }
 
 /**
- * Lists open items before disabling a dock. When open items exist and confirm is not true,
- * leaves `enabled` unchanged so staff must explicitly confirm.
+ * Checks approval first (returning forbidden without calling openItems when unapproved/missing),
+ * lists open items before disabling, and leaves `enabled` unchanged unless confirm is true.
+ *
+ * Because dataDb and controlDb are separate databases, L-067 forbids holding a transaction on one
+ * while querying the other. A new item can therefore open during the window between checking
+ * openItems and committing enabled = false. We re-check openItems immediately after disabling and
+ * return any newlyOpenedItems so staff are warned right away.
  */
 export async function requestDisableDock(
   deps: RequestDisableDeps,
@@ -288,24 +296,79 @@ export async function requestDisableDock(
   dock: DockDefinition,
   options: { readonly confirm?: boolean } = {},
 ): Promise<RequestDisableResult> {
-  const openItems = await dock.openItems({
-    session,
-    dataDb: deps.dataDb,
-    controlDb: deps.controlDb,
-  });
-  if (openItems.length > 0 && options.confirm !== true) {
-    return { disabled: false, openItems };
+  const dockId = dock.manifest.id;
+  const allDocks = deps.docks ?? [dock];
+  const resolveOpts: ResolveStatesOptions =
+    deps.baseCapabilities !== undefined ? { baseCapabilities: deps.baseCapabilities } : {};
+
+  const initial = await loadTenantDockStates(deps.controlDb, session, allDocks, resolveOpts);
+  const current = initial.docks.find((entry) => entry.dockId === dockId);
+  const currentState = current?.state ?? 'unapproved';
+  if (current === undefined || !current.approved) {
+    return {
+      disabled: false,
+      forbidden: true,
+      state: currentState,
+      openItems: [],
+      newlyOpenedItems: [],
+    };
   }
-  await deps.controlDb.withTenant(session, async (tx) => {
-    await tx
+
+  const ctx = { session, dataDb: deps.dataDb, controlDb: deps.controlDb };
+  const openItems = await dock.openItems(ctx);
+  if (openItems.length > 0 && options.confirm !== true) {
+    return {
+      disabled: false,
+      state: currentState,
+      openItems,
+      newlyOpenedItems: [],
+    };
+  }
+
+  const outcome = await deps.controlDb.withTenant(session, async (tx) => {
+    const controls = await tx
+      .select({
+        dockId: control.dockControls.dockId,
+        emergencyStopped: control.dockControls.emergencyStopped,
+      })
+      .from(control.dockControls)
+      .where(eq(control.dockControls.dockId, dockId));
+    const [updated] = await tx
       .update(control.tenantDocks)
       .set({ enabled: false, updatedAt: new Date() })
       .where(
         and(
           eq(control.tenantDocks.tenantId, session.tenantId),
-          eq(control.tenantDocks.dockId, dock.manifest.id),
+          eq(control.tenantDocks.dockId, dockId),
+          eq(control.tenantDocks.approved, true),
         ),
-      );
+      )
+      .returning({ dockId: control.tenantDocks.dockId });
+    if (updated === undefined) {
+      return { ok: false as const, state: 'unapproved' as const };
+    }
+    const stopped = controls[0]?.emergencyStopped === true;
+    return { ok: true as const, state: (stopped ? 'stopped' : 'off') as DockState };
   });
-  return { disabled: true, openItems };
+
+  if (!outcome.ok) {
+    return {
+      disabled: false,
+      forbidden: true,
+      state: outcome.state,
+      openItems: [],
+      newlyOpenedItems: [],
+    };
+  }
+
+  const afterOpenItems = await dock.openItems(ctx);
+  const seen = new Set(openItems.map((item) => `${item.kind}:${item.id}`));
+  const newlyOpenedItems = afterOpenItems.filter((item) => !seen.has(`${item.kind}:${item.id}`));
+
+  return {
+    disabled: true,
+    state: outcome.state,
+    openItems,
+    newlyOpenedItems,
+  };
 }

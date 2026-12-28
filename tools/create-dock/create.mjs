@@ -1,10 +1,19 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const DOCK_ID_RE = /^[a-z][a-z0-9-]{0,62}$/;
+const RESERVED_DOCK_IDS = new Set(['switches']);
 const UNSAFE_NAME_CHARS_RE = /[&<>]/;
+
+function hasControlChars(text) {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
 
 function toPascal(id) {
   return id
@@ -18,18 +27,60 @@ function toCamel(id) {
   return pascal ? pascal[0].toLowerCase() + pascal.slice(1) : id;
 }
 
+function readJsonFile(path) {
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+function pinnedVersions() {
+  const rootPkg = readJsonFile(join(REPO_ROOT, 'package.json'));
+  const sdkPkg = readJsonFile(join(REPO_ROOT, 'packages/dock-sdk/package.json'));
+  const uiPkg = readJsonFile(join(REPO_ROOT, 'packages/ui/package.json'));
+  return {
+    drizzleOrm: sdkPkg.dependencies['drizzle-orm'],
+    hono: sdkPkg.dependencies.hono,
+    zod: sdkPkg.dependencies.zod,
+    react: uiPkg.peerDependencies.react,
+    typesReact: uiPkg.devDependencies['@types/react'],
+    vitest: rootPkg.devDependencies.vitest,
+  };
+}
+
+function findDockWithNumber(rootDir, targetNumber) {
+  const docksDir = join(rootDir, 'docks');
+  if (!existsSync(docksDir)) return null;
+  for (const entry of readdirSync(docksDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === '__fixtures__') {
+      continue;
+    }
+    const manifestPath = join(docksDir, entry.name, 'manifest.ts');
+    if (!existsSync(manifestPath)) continue;
+    const text = readFileSync(manifestPath, 'utf8');
+    const match = /^\s*number\s*:\s*(\d+)\s*,?\s*$/m.exec(text);
+    if (match && Number(match[1]) === targetNumber) {
+      return entry.name;
+    }
+  }
+  return null;
+}
+
 /** Validates dock generator arguments and returns normalized values. */
 export function validateArgs({ id, number, name }) {
   if (typeof id !== 'string' || !DOCK_ID_RE.test(id)) {
     throw new Error('Dock id must be a lowercase slug (e.g. table-map)');
   }
+  if (RESERVED_DOCK_IDS.has(id)) {
+    throw new Error(`Dock id "${id}" is reserved`);
+  }
   const num =
     typeof number === 'string' ? (/^[1-9]\d*$/.test(number) ? Number(number) : NaN) : number;
-  if (!Number.isInteger(num) || num < 1) {
+  if (!Number.isSafeInteger(num) || num < 1) {
     throw new Error('Dock number must be a positive integer');
   }
   if (typeof name !== 'string') {
     throw new Error('Dock name is required');
+  }
+  if (hasControlChars(name)) {
+    throw new Error('Dock name must not contain control characters or newlines');
   }
   const trimmed = name.trim();
   if (trimmed.length === 0 || trimmed.length > 80) {
@@ -48,7 +99,12 @@ export function createDock({ rootDir = REPO_ROOT, id, number, name }) {
   if (existsSync(dockDir)) {
     throw new Error(`Dock already exists: docks/${valid.id}`);
   }
+  const existingNumberDock = findDockWithNumber(rootDir, valid.number);
+  if (existingNumberDock) {
+    throw new Error(`Dock number ${valid.number} is already used by docks/${existingNumberDock}`);
+  }
 
+  const versions = pinnedVersions();
   const camel = toCamel(valid.id);
   const pascal = toPascal(valid.id);
   const escapedName = JSON.stringify(valid.name);
@@ -75,18 +131,18 @@ export function createDock({ rootDir = REPO_ROOT, id, number, name }) {
       '@flicker/schemas': 'workspace:*',
       '@flicker/station': 'workspace:*',
       '@flicker/ui': 'workspace:*',
-      'drizzle-orm': '0.45.4',
-      hono: '5.0.6',
-      zod: '4.6.7',
+      'drizzle-orm': versions.drizzleOrm,
+      hono: versions.hono,
+      zod: versions.zod,
     },
     peerDependencies: {
-      react: '19.3.1',
+      react: versions.react,
     },
     devDependencies: {
       '@flicker/config': 'workspace:*',
-      '@types/react': '19.3.4',
-      react: '19.3.1',
-      vitest: '5.1.2',
+      '@types/react': versions.typesReact,
+      react: versions.react,
+      vitest: versions.vitest,
     },
   };
 
@@ -175,7 +231,7 @@ export const ${camel}Dock = defineDock({
     `import { Empty } from '@flicker/ui';
 
 export function ${pascal}View() {
-  return <Empty title=${escapedName}>Dock screen ready to build.</Empty>;
+  return <Empty title={${escapedName}}>Dock screen ready to build.</Empty>;
 }
 `,
   );

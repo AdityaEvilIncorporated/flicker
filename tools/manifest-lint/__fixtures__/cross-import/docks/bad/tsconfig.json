@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "baseUrl": "..",
+    "paths": {
+      "@peer/*": ["../peer/*"]
+    }
+  },
+  "references": [{ "path": "../peer" }]
+}

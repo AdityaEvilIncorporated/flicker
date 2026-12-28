@@ -2,6 +2,10 @@
   "name": "@flicker/dock-bad",
   "private": true,
   "dependencies": {
-    "@flicker/dock-peer": "workspace:*"
+    "@flicker/dock-peer": "workspace:*",
+    "peer-local": "file:../peer"
+  },
+  "imports": {
+    "#peer": "../peer/api/index.ts"
   }
 }

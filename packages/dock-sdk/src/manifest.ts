@@ -4,6 +4,7 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 
 export const DOCK_ID_RE = /^[a-z][a-z0-9-]{0,62}$/;
+export const RESERVED_DOCK_IDS = new Set(['switches']);
 const TABLE_NAME_RE = /^[a-z][a-z0-9_]*$/;
 const IDENT_TOKEN_RE = /^[a-z][a-z0-9._-]{0,79}$/;
 const SETTING_KEY_RE = /^[a-z][a-zA-Z0-9_]{0,62}$/;
@@ -42,7 +43,10 @@ export type SetupQuestion = z.infer<typeof setupQuestionSchema>;
 
 export const dockManifestSchema = z
   .strictObject({
-    id: z.string().regex(DOCK_ID_RE, 'Dock id must be a lowercase slug'),
+    id: z
+      .string()
+      .regex(DOCK_ID_RE, 'Dock id must be a lowercase slug')
+      .refine((v) => !RESERVED_DOCK_IDS.has(v), 'Dock id is reserved'),
     number: z.number().int().positive(),
     name: z
       .string()

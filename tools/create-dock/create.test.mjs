@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -17,13 +17,13 @@ function makeRoot() {
 }
 
 describe('create-dock', () => {
-  test('generates a complete dock that passes manifest-lint', () => {
+  test('generates a complete dock that passes manifest-lint and escapes JSX title', () => {
     const root = makeRoot();
     const dockDir = createDock({
       rootDir: root,
       id: 'table-notes',
       number: '42',
-      name: 'Table Notes',
+      name: 'Table "Notes"',
     });
     for (const file of [
       'package.json',
@@ -38,10 +38,13 @@ describe('create-dock', () => {
     ]) {
       expect(existsSync(join(dockDir, file))).toBe(true);
     }
+    expect(readFileSync(join(dockDir, 'ui/index.tsx'), 'utf8')).toContain(
+      'title={"Table \\"Notes\\""}',
+    );
     expect(lintDocks(root).problems).toEqual([]);
   });
 
-  test('rejects invalid args and existing directories', () => {
+  test('rejects invalid args, reserved id, duplicate numbers, and existing directories', () => {
     const root = makeRoot();
     expect(() => createDock({ rootDir: root, id: 'a', number: '1', name: 'Food & Drink' })).toThrow(
       'must not contain &, <, or >',
@@ -49,18 +52,30 @@ describe('create-dock', () => {
     expect(() => createDock({ rootDir: root, id: 'a', number: '1', name: 'Bad < Name' })).toThrow(
       'must not contain &, <, or >',
     );
+    expect(() => createDock({ rootDir: root, id: 'a', number: '1', name: 'Line\nBreak' })).toThrow(
+      'control characters',
+    );
+    expect(() => createDock({ rootDir: root, id: 'switches', number: '1', name: 'Ok' })).toThrow(
+      'reserved',
+    );
     expect(() => createDock({ rootDir: root, id: 'Bad_Id', number: '1', name: 'Ok' })).toThrow(
       'lowercase slug',
     );
     expect(() => createDock({ rootDir: root, id: 'ok', number: '0', name: 'Ok' })).toThrow(
       'positive integer',
     );
+    expect(() =>
+      createDock({ rootDir: root, id: 'ok', number: '999999999999999999999', name: 'Ok' }),
+    ).toThrow('positive integer');
     expect(() => createDock({ rootDir: root, id: 'ok', number: 'abc', name: 'Ok' })).toThrow(
       'positive integer',
     );
     createDock({ rootDir: root, id: 'ok', number: '1', name: 'Ok' });
     expect(() => createDock({ rootDir: root, id: 'ok', number: '2', name: 'Dup' })).toThrow(
       'already exists',
+    );
+    expect(() => createDock({ rootDir: root, id: 'other', number: '1', name: 'DupNum' })).toThrow(
+      'already used by docks/ok',
     );
   });
 });
