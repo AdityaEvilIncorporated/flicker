@@ -4,6 +4,8 @@
 
 **The screens are not in this repo.** They use real restaurant names and phone numbers as sample content, and the repo is public. They are in the Claude project's Library: the first 229 in `flicker-screens-1.zip` and `flicker-screens-2.zip`, and 45 more, with names starting `a`, `b00` or `d`, in `screens/flicker-screens-3-new-45.zip`; other agents ask the owner for a copy. Open only the folders your task names. Replace sample names and numbers with made-up ones in anything you build.
 
+**The screens are design examples only (D-011).** Take the layout and look from them, never the wording, legal terms, promises, prices or facts.
+
 The rules for using them:
 
 The screens are already designed in Google Stitch and are added by the owner to `design/` in the repo (or to the chat context).

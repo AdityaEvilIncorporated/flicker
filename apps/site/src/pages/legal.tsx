@@ -88,31 +88,19 @@ export function Terms({ name }: Settings) {
         },
         {
           heading: '4. Law',
-          text: 'These terms follow the laws of India. Disputes go to the courts of Bengaluru, Karnataka.',
+          text: 'These terms follow the laws of India.',
         },
       ]}
     />
   );
 }
 
-export function Refunds(settings: Settings) {
+export function Refunds() {
   return (
     <Draft
       title="Refund policy"
       parts={[
-        {
-          heading: '14-day full refund',
-          text: (
-            <>
-              If {settings.name} does not suit your shifts, ask within 14 days of your first paid
-              bill for a full refund. Write to <Write {...settings} />.
-            </>
-          ),
-        },
-        {
-          heading: 'Cancelling a yearly plan',
-          text: 'Unused full months are refunded in proportion to the original payment method within 7 working days.',
-        },
+        { heading: 'Refunds', text: 'Refund terms have not been set yet.' },
         {
           heading: 'Removing features',
           text: 'You can remove optional features at any time. The change applies from the next billing date.',

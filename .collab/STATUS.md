@@ -3,13 +3,13 @@
 Updated 28 December 2026 by Claude (cloud lead).
 
 **Now:** the base up to staff is merged: skeleton and checks, money/tax/receipt code, shared look, databases, API base, sign-in, staff with PINs, roles and devices, the dock kit with switches, and messages between docks (T-001 to T-010). `pnpm check` passes on `dev`. The public site pages are built, with the legal pages marked draft (T-020). No app screens yet, no dock is mounted in the server, and nothing is deployed.
-**Open:** no pull request is waiting.
+**Open:** PR #14 (`T-018` dock kit follow-ups) and PR #16 (`T-014` activity log, backup, export) are being reviewed.
 **Broken:** nothing known. The databases are not tested through PgBouncer or on a Mac.
 
 ## What to do first
 
 1. Review and merge what comes in from the tasks below.
-2. T-011, T-013, T-014, T-018 and T-021 are being built. Next, as places free up: T-019, T-030, T-037, and T-012 after T-011.
+2. T-011, T-013, T-019 and T-021 are being built. Next, as places free up: T-032 after T-018, T-030, T-037, and T-012 after T-011.
 3. The features have task files, T-030 to T-059 (D-009). None starts before T-010 and T-018, except T-030 and T-037.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
