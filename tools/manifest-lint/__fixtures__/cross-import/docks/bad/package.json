@@ -1,0 +1,17 @@
+{
+  "name": "@flicker/dock-bad",
+  "private": true,
+  "dependencies": {
+    "@flicker/dock-peer": "workspace:*",
+    "peer-local": "file:../peer",
+    "peer-alias": "npm:@flicker/dock-alias@workspace:*",
+    "peer-ws": "workspace:@flicker/dock-ws@*"
+  },
+  "imports": {
+    "#peer": "../peer/api/index.ts",
+    "#abs": "/repo/docks/peer/api/index.ts",
+    "#escape": "/outside/secret.ts",
+    "#file": "file:///repo/docks/peer/api/index.ts",
+    "#named": "pkg/docks/peer/api/index.ts"
+  }
+}

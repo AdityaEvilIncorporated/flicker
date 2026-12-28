@@ -1,0 +1,13 @@
+{
+  "name": "@flicker/dock-matrix-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:dock": "node run.mjs"
+  },
+  "devDependencies": {
+    "@flicker/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "vitest": "5.1.2"
+  }
+}

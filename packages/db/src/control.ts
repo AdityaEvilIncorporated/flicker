@@ -81,3 +81,17 @@ export const authTwoFactors = pgTable('auth_two_factors', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const dockControls = pgTable('dock_controls', {
+  dockId: text('dock_id').notNull(),
+  emergencyStopped: boolean('emergency_stopped').notNull().default(false),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const tenantDocks = pgTable('tenant_docks', {
+  tenantId: uuid('tenant_id').notNull(),
+  dockId: text('dock_id').notNull(),
+  approved: boolean('approved').notNull().default(false),
+  enabled: boolean('enabled').notNull().default(false),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

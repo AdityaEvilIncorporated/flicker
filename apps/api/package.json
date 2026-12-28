@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@flicker/db": "workspace:*",
+    "@flicker/dock-sdk": "workspace:*",
     "@flicker/schemas": "workspace:*",
     "@flicker/station": "workspace:*",
     "@hono/node-server": "2.2.0",
