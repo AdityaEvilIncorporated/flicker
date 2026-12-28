@@ -17,7 +17,7 @@ Updated 28 December 2026 at 21:13 UTC by Antigravity (lead). Taken back at the o
 ## What to do first
 
 1. Review, fix if needed, and merge PR #38 (`T-064`), PR #40 (`T-024`), PR #39 (`T-033`), PR #37 (`T-016`), then PR #41 (`T-048`), PR #43 (`T-052`), and PR #44 (`T-056`).
-2. After open PRs clear, resume the 5 preserved local worktrees (`T-036-screens`, `T-042`, `T-060`, `T-061`, `T-062`) plus `T-017` once stage 0 merges (owner requested maximum swarm speed). Then `T-066`, `T-039`, `T-034`, `T-063`, `T-049`/`T-053`/`T-057`.
+2. At most 4 tasks in parallel (D-020, owner confirmed max 4). After open PRs clear, resume the 5 preserved local worktrees (`T-036-screens`, `T-042`, `T-060`, `T-061`, `T-062`) and `T-017` once stage 0 merges, then `T-066`, `T-039`, `T-034`, `T-063`, `T-049`/`T-053`/`T-057` in batches of at most 4.
 3. The features have task files, T-030 to T-067 (D-009). The owner asked for the first five to start now, next to stage 0.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
