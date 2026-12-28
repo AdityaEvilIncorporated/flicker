@@ -320,6 +320,8 @@ describe('the real databases', () => {
         dock_id: 'kitchen',
         change_id: randomUUID(),
         request: '0'.repeat(64),
+        // Only old ones may be deleted.
+        created_at: new Date('2020-01-01'),
       }),
       change: { answer: { ok: true } },
     },

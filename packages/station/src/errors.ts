@@ -106,6 +106,8 @@ function fromPgCode(pgCode: string): ErrorCode {
     return 'VALIDATION_FAILED';
   }
   if (pgCode === '42501') return 'FORBIDDEN';
+  // Two requests waited for each other and Postgres stopped this one. Nothing of it was saved.
+  if (pgCode === '40P01' || pgCode === '40001') return 'SERVICE_UNAVAILABLE';
   if (pgCode === '57P01' || pgCode === '57P03' || pgCode.startsWith('08')) {
     return 'SERVICE_UNAVAILABLE';
   }
