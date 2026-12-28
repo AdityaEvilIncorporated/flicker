@@ -2,6 +2,11 @@ import { data, openDatabase, type Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { outletInput } from '@flicker/schemas';
 import { createLogger, insertIdempotent, readJson } from '@flicker/station';
+import {
+  assertHostSetCookieHeader,
+  createAuthService,
+  createTestEmailAdapter,
+} from '@flicker/station/auth';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createApp } from './app';
@@ -242,5 +247,92 @@ describe('api base integration', () => {
     ]);
     expect([r1.status, r2.status, r3.status]).toEqual([200, 200, 200]);
     expect(calls).toBe(1);
+  });
+
+  test('mounts auth routes without X-Record-Id while enforcing Origin and allowlist', async () => {
+    const ownerId = '44444444-4444-4444-8444-444444444444';
+    const ownerEmail = 'api-owner@example.com';
+    await withClient(cluster.url('postgres', 'control'), async (c) => {
+      await c.query(
+        `INSERT INTO auth_users (id, email, email_verified, name, account_kind, two_factor_enabled)
+         VALUES ($1, $2, true, 'API Owner', 'owner', false)`,
+        [ownerId, ownerEmail],
+      );
+      await c.query(`INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`, [
+        TENANT_A,
+        ownerId,
+      ]);
+    });
+
+    const emailAdapter = createTestEmailAdapter();
+    const auth = createAuthService({
+      authDatabaseUrl: cluster.url('flicker_auth', 'control'),
+      secret: 'unit-test-placeholder-only-value-not-real',
+      baseUrl: ALLOWED_ORIGIN,
+      trustedOrigins: ALLOWED,
+      emailAdapter,
+    });
+    try {
+      const app = createApp({
+        databases: { control: controlDb, data: dataDb },
+        auth,
+        allowedOrigins: ALLOWED,
+        logger: createLogger({ write: () => undefined }),
+      });
+
+      const noOrigin = await app.request('/api/auth/email-otp/send', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: ownerEmail }),
+      });
+      expect(noOrigin.status).toBe(403);
+
+      const unallowlistedNoId = await app.request('/api/auth/sign-up/email', {
+        method: 'POST',
+        headers: { origin: ALLOWED_ORIGIN, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: ownerEmail }),
+      });
+      expect(unallowlistedNoId.status).toBe(400);
+
+      const unallowlistedWithId = await app.request('/api/auth/sign-up/email', {
+        method: 'POST',
+        headers: {
+          origin: ALLOWED_ORIGIN,
+          'content-type': 'application/json',
+          'x-record-id': '55555555-5555-4555-8555-555555555555',
+        },
+        body: JSON.stringify({ email: ownerEmail }),
+      });
+      expect(unallowlistedWithId.status).toBe(404);
+
+      const sendRes = await app.request('/api/auth/email-otp/send', {
+        method: 'POST',
+        headers: { origin: ALLOWED_ORIGIN, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: ownerEmail }),
+      });
+      expect(sendRes.status).toBe(200);
+      expect(await sendRes.json()).toEqual({ ok: true });
+
+      const otpMatch = /\b(\d{6})\b/.exec(emailAdapter.lastFor(ownerEmail)?.text ?? '');
+      const otp = otpMatch?.[1] ?? '';
+      const verifyRes = await app.request('/api/auth/email-otp/verify', {
+        method: 'POST',
+        headers: { origin: ALLOWED_ORIGIN, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: ownerEmail, otp }),
+      });
+      expect(verifyRes.status).toBe(200);
+      for (const header of verifyRes.headers.getSetCookie()) {
+        assertHostSetCookieHeader(header);
+      }
+      expect(await verifyRes.json()).toEqual({
+        status: 'signed_in',
+        twoFactorEnabled: false,
+        twoFactorOffered: true,
+        user: { id: ownerId, accountKind: 'owner' },
+        tenants: [{ id: TENANT_A, name: 'Cafe A', status: 'active' }],
+      });
+    } finally {
+      await auth.close();
+    }
   });
 });
