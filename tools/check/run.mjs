@@ -5,6 +5,7 @@ const STEPS = [
   ['secrets', ['secrets']],
   ['format', ['format:check']],
   ['types', ['typecheck']],
+  ['type coverage', ['typecheck:coverage']],
   ['lint', ['lint']],
   ['tests', ['test', '--reporter=agent']],
   ['build', ['build']],
@@ -20,12 +21,18 @@ function run([name, args]) {
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
     child.on('error', (e) => resolve({ name, ok: false, out: String(e) }));
-    child.on('close', (code) => resolve({ name, ok: code === 0, out }));
+    child.on('close', (code) =>
+      resolve({
+        name,
+        ok: code === 0,
+        out: out.trim() || `pnpm ${args.join(' ')} exited with ${code}`,
+      }),
+    );
   });
 }
 
 const results = await Promise.all(STEPS.map(run));
 const failed = results.filter((r) => !r.ok);
-for (const r of failed) console.error(`\n--- ${r.name} failed ---\n${r.out.trim()}`);
+for (const r of failed) console.error(`\n--- ${r.name} failed ---\n${r.out}`);
 if (failed.length) process.exit(1);
 console.log(`All checks passed: ${results.map((r) => r.name).join(', ')}`);

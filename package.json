@@ -14,7 +14,9 @@
     "typecheck": "pnpm -r --parallel typecheck",
     "test": "vitest run",
     "build": "pnpm -r build",
-    "secrets": "node tools/check/secrets.mjs"
+    "secrets": "node tools/check/secrets.mjs",
+    "typecheck:coverage": "node tools/check/coverage.mjs",
+    "prepare": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

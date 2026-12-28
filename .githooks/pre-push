@@ -1,0 +1,3 @@
+#!/bin/sh
+# This repo is public: stop a secret before it leaves the machine.
+exec node tools/check/secrets.mjs --range origin/dev..HEAD

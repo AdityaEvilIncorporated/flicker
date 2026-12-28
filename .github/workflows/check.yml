@@ -22,10 +22,16 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+      - name: Look for secrets in every commit
+        run: node tools/check/secrets.mjs --range "$BASE..$HEAD"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm check

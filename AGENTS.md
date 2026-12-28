@@ -39,6 +39,8 @@ Orchestrating: hold `LEASE.md` on the `coord` branch; only the orchestrator edit
 ## Commands
 - `corepack enable && pnpm install --frozen-lockfile`: set up. Needs Node 24. In a cloud session first run `export PATH=/opt/node24/bin:$PATH`.
 - `pnpm check`: secrets, format, types, lint, tests and build. Prints only what fails.
+- Every package needs `"typecheck": "tsc"` and a `tsconfig.json` covering all its files. Tests are named `*.test.ts`; browser tests go in `e2e/`.
+- Pushing first scans your commits for secrets. If a real one is found, replace the secret; removing the line is not enough.
 - `pnpm format`: fix formatting. `pnpm test <path>`: some tests only.
 - `pnpm --filter @flicker/web dev`: one app. Ports: web 5173, order 5174, admin 5175, site 5176, API 3000.
 
