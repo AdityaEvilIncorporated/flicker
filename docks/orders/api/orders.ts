@@ -1,0 +1,592 @@
+import type { TenantSession, Tx } from '@flicker/db';
+import { lockSittings } from '@flicker/dock-sdk';
+import {
+  MAX_LINES,
+  type Channel,
+  type OrderLine,
+  type OrderPlace,
+  type OrderStage,
+  type TablesCalls,
+} from '@flicker/schemas';
+import type { Activity } from '@flicker/station/activity';
+import { sendEvent } from '@flicker/station/events';
+import { tellScreens } from '@flicker/station/live';
+import { AppError } from '@flicker/station';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import * as t from '../db/schema';
+import { ordersManifest } from '../manifest';
+import { amountPaise } from './input';
+import { claimNumber, keepNumber } from './numbers';
+import {
+  areSameLines,
+  FINISHED,
+  IN_KITCHEN,
+  isPaid,
+  isSameLine,
+  mayStep,
+  paidPaise,
+  type SentLine,
+  type TokenNumber,
+} from './rules';
+import { findOrder, hasEnded, isOpen, lockOrder, refuse, type Order } from './store';
+
+type EventType = (typeof ordersManifest)['events']['sends'][number];
+
+/** One change to one order, whoever asked for it and however it arrived. */
+export interface Act {
+  readonly tx: Tx;
+  readonly session: TenantSession;
+  /** The same one when it is sent again. */
+  readonly changeId: string;
+  /** When the person did it. Offline that was earlier than now. */
+  readonly at: Date;
+  readonly source: t.OrderSource;
+  readonly staffId: string | null;
+  readonly deviceId: string | null;
+  readonly offline: boolean;
+  /** Left out when Tables cannot be asked: an order from an offline device. */
+  readonly tables?: Pick<TablesCalls, 'readSitting'>;
+  /** Adds to the activity log for the person. There is none for diners and events. */
+  readonly log: (activity: Omit<Activity, 'approvedBy'>, approvedBy?: string) => Promise<void>;
+}
+
+/** Says who allowed it, refuses with `needs_approval`, or answers undefined if nobody else had to. */
+export type Approve = (about: {
+  readonly recordId: string;
+  readonly amountPaise: number;
+}) => Promise<string | undefined>;
+
+const by = ({ staffId, deviceId }: Act) => ({ staffId, deviceId });
+
+const tell = (act: Act, order: Order, type: EventType) =>
+  sendEvent(act.tx, act.session, ordersManifest, {
+    type,
+    recordId: order.row.id,
+    changeId: act.changeId,
+  });
+
+/**
+ * Where the party is now, or a refusal if it has left. Call it before locking any order: whoever
+ * frees a table holds the sitting while asking about its orders (D-019).
+ */
+export async function confirmPlace(act: Act, place: OrderPlace): Promise<OrderPlace> {
+  const { tx, session, tables } = act;
+  let { sittingId } = place;
+  // After a merge the answer names another sitting, which may be merged or freed just now too.
+  for (let round = 0; round < 5; round++) {
+    await lockSittings(tx, session, [sittingId]);
+    if (place.kind === 'table' && tables !== undefined) {
+      const answer = await tables.readSitting({ by: { kind: 'sitting', sittingId } });
+      if (answer.ok) {
+        const { sitting } = answer.value;
+        if (sitting === null || sitting.endedAt !== null) refuse('table_closed');
+        if (sitting.sittingId !== sittingId) {
+          sittingId = sitting.sittingId;
+          continue;
+        }
+        const [main] = sitting.tables;
+        if (main === undefined) refuse('table_closed');
+        return { kind: 'table', placeId: main.tableId, name: main.name, sittingId };
+      }
+      const { reason } = answer.refusal;
+      if (reason === 'not_allowed') throw new AppError('FORBIDDEN');
+      if (reason === 'not_found') refuse('table_closed');
+      // Tables is not approved any more. What it said before is all there is.
+    }
+    if (await hasEnded(tx, session, sittingId)) refuse('table_closed');
+    return { ...place, sittingId };
+  }
+  throw new AppError('SERVICE_UNAVAILABLE');
+}
+
+async function saveLines(
+  act: Act,
+  orderId: string,
+  addedWith: string,
+  from: number,
+  added: readonly OrderLine[],
+): Promise<void> {
+  const { tx, session, at } = act;
+  const saved = await tx
+    .insert(t.lines)
+    .values(
+      added.map((line, i) => ({
+        tenantId: session.tenantId,
+        id: line.lineId,
+        orderId,
+        position: from + i + 1,
+        addedWith,
+        itemId: line.itemId,
+        categoryId: line.categoryId,
+        name: line.name,
+        variantName: line.variantName,
+        choices: line.choices,
+        parts: line.parts,
+        unit: line.amount.unit,
+        quantity: line.amount.unit === 'piece' ? line.amount.count : line.amount.grams,
+        unitPaise: line.unitPaise,
+        linePaise: line.linePaise,
+        taxClass: line.taxClass,
+        note: line.note,
+        course: line.course,
+        hold: line.hold,
+        ...by(act),
+        addedAt: at,
+      })),
+    )
+    .onConflictDoNothing()
+    .returning({ id: t.lines.id });
+  // A line belongs to one order for ever.
+  if (saved.length !== added.length) refuse('id_used');
+}
+
+async function reach(act: Act, order: Order, stage: OrderStage): Promise<void> {
+  const { tx, session } = act;
+  await tx
+    .update(t.orders)
+    .set({ stage })
+    .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, order.row.id)));
+  await addStage(act, order.row.id, stage);
+}
+
+const addStage = (act: Act, orderId: string, stage: OrderStage) =>
+  act.tx
+    .insert(t.stages)
+    .values({ tenantId: act.session.tenantId, orderId, stage, ...by(act), reachedAt: act.at });
+
+/** After any change: closes the order if nothing is left to do, and tells docks and screens. */
+async function finish(act: Act, before: Order | undefined, id: string): Promise<Order> {
+  const { tx, session } = act;
+  const order = await findOrder(tx, session, id);
+  if (order === undefined) throw new Error('The order that was just saved is not there');
+  if (!amountPaise.safeParse(order.totalPaise).success) refuse('total_too_large');
+  if (isPaid(order) && (before === undefined || !isPaid(before))) {
+    await tell(act, order, 'orders.order.marked_paid');
+  }
+  await tx
+    .update(t.orders)
+    .set({
+      updatedAt: sql`now()`,
+      ...(order.row.closedAt === null && !isOpen(order) ? { closedAt: sql`now()` } : {}),
+    })
+    .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, id)));
+  tellScreens(session, ordersManifest, id);
+  return order;
+}
+
+export interface Beginning {
+  readonly orderId: string;
+  readonly channel: Channel;
+  readonly phone: { readonly customerId: string | null; readonly pickupAt: string | null } | null;
+  readonly place: OrderPlace | null;
+  readonly note: string | null;
+  readonly lines: readonly OrderLine[];
+  readonly draft: boolean;
+  readonly remindAt: string | null;
+  readonly token: TokenNumber | null;
+  /** Someone has already accepted it, or it was already made, so it does not wait for payment. */
+  readonly accepted: boolean;
+}
+export interface PayRules {
+  readonly counterPayFirst: boolean;
+  readonly kitchenAfterPayment: boolean;
+}
+
+/**
+ * The order that is already there, if the same one was sent before, by this device or another. An
+ * order id that was used for something else is refused.
+ */
+export async function findSent(
+  act: Pick<Act, 'tx' | 'session'>,
+  orderId: string,
+  sent: readonly SentLine[],
+): Promise<Order | undefined> {
+  const order = await findOrder(act.tx, act.session, orderId);
+  if (order !== undefined && !areSameLines(sent, order.firstLines)) refuse('id_used');
+  return order;
+}
+
+/** Whether a customer pays before the food is made. Never at a table or on the phone. */
+function paysFirst(order: { atTable: boolean; phoned: boolean }, rules: PayRules): boolean {
+  return rules.counterPayFirst && !order.atTable && !order.phoned;
+}
+
+/** Call `findSent` first, and `confirmPlace` if it has a place. */
+export async function beginOrder(
+  act: Act,
+  start: Beginning,
+  rules: PayRules,
+): Promise<{ order: Order; repeat: boolean; tokenDoubtful: boolean }> {
+  const { tx, session, at } = act;
+  const { place, phone, draft } = start;
+  const payFirst =
+    !draft &&
+    !start.accepted &&
+    paysFirst({ atTable: place !== null, phoned: phone !== null }, rules);
+  const stage = draft ? 'draft' : payFirst && rules.kitchenAfterPayment ? 'waiting' : 'accepted';
+
+  let number: TokenNumber | null = null;
+  let doubtful = false;
+  if (!draft && place === null) {
+    if (act.offline && act.deviceId !== null) {
+      number = start.token;
+      if (number !== null) ({ doubtful } = await keepNumber(tx, session, number, act.deviceId));
+    } else {
+      // Only this dock's own screens know the numbers of their device.
+      const deviceId = start.accepted ? null : act.deviceId;
+      number = await claimNumber(tx, session, start.token, { deviceId, at });
+    }
+  }
+  const saved = await tx
+    .insert(t.orders)
+    .values({
+      tenantId: session.tenantId,
+      id: start.orderId,
+      channel: start.channel,
+      phoned: phone !== null,
+      customerId: phone?.customerId ?? null,
+      pickupAt: phone?.pickupAt != null ? new Date(phone.pickupAt) : null,
+      remindAt: start.remindAt !== null ? new Date(start.remindAt) : null,
+      placeKind: place?.kind ?? null,
+      placeId: place?.placeId ?? null,
+      placeName: place?.name ?? null,
+      sittingId: place?.sittingId ?? null,
+      note: start.note,
+      stage,
+      payFirst,
+      ...numberColumns(number),
+      numberDoubtful: doubtful,
+      source: act.source,
+      madeOffline: act.offline,
+      ...by(act),
+      placedAt: at,
+    })
+    .onConflictDoNothing({ target: [t.orders.tenantId, t.orders.id] })
+    .returning({ id: t.orders.id });
+  if (saved.length === 0) {
+    // The same order came from two sides at once, and the other was a moment earlier.
+    const order = await findSent(act, start.orderId, start.lines);
+    if (order === undefined) throw new AppError('CONFLICT');
+    return { order, repeat: true, tokenDoubtful: false };
+  }
+  await saveLines(act, start.orderId, start.orderId, 0, start.lines);
+  await addStage(act, start.orderId, stage);
+  const order = await finish(act, undefined, start.orderId);
+  if (stage === 'accepted') await tell(act, order, 'orders.order.accepted');
+  return { order, repeat: false, tokenDoubtful: doubtful };
+}
+
+const numberColumns = (n: TokenNumber | null) => ({
+  numberDay: n?.day ?? null,
+  numberLetter: n?.letter ?? null,
+  number: n?.number ?? null,
+});
+
+/** Sends a held order. The prices stay as they were when it was taken. */
+export async function placeDraft(
+  act: Act,
+  orderId: string,
+  token: TokenNumber | null,
+  rules: PayRules,
+): Promise<{ order: Order; repeat: boolean }> {
+  const { tx, session, at } = act;
+  const place = await placeNow(act, orderId);
+  const order = await lockOrder(tx, session, orderId);
+  const { row } = order;
+  if (row.stage === 'cancelled') refuse('order_closed');
+  if (row.stage !== 'draft') return { order, repeat: true };
+  if (place !== null && token !== null) refuse('no_token_at_table');
+
+  await savePlace(act, order, place);
+  const payFirst = paysFirst({ atTable: place !== null, phoned: row.phoned }, rules);
+  const number =
+    place === null ? await claimNumber(tx, session, token, { deviceId: act.deviceId, at }) : null;
+  await tx
+    .update(t.orders)
+    .set({ payFirst, ...numberColumns(number), placedAt: at })
+    .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, orderId)));
+  const stage = payFirst && rules.kitchenAfterPayment ? 'waiting' : 'accepted';
+  await reach(act, order, stage);
+  const placed = await finish(act, order, orderId);
+  if (stage === 'accepted') await tell(act, placed, 'orders.order.accepted');
+  return { order: placed, repeat: false };
+}
+
+/** Locks the order's sitting and says where the party is. Null when it has no table. */
+async function placeNow(act: Act, orderId: string): Promise<OrderPlace | null> {
+  const order = await findOrder(act.tx, act.session, orderId);
+  if (order === undefined) refuse('not_found');
+  // Nothing will be saved on it, so whether the table is free by now does not matter.
+  if (order.place === null || FINISHED.has(order.row.stage)) return order.place;
+  return confirmPlace(act, order.place);
+}
+
+/** The party moved, and the message about it has not arrived here yet. */
+async function savePlace(act: Act, order: Order, place: OrderPlace | null): Promise<boolean> {
+  if (place === null || order.place === null) return false;
+  if (
+    order.place.placeId === place.placeId &&
+    order.place.sittingId === place.sittingId &&
+    order.place.name === place.name
+  ) {
+    return false;
+  }
+  await act.tx
+    .update(t.orders)
+    .set({ placeId: place.placeId, placeName: place.name, sittingId: place.sittingId })
+    .where(and(eq(t.orders.tenantId, act.session.tenantId), eq(t.orders.id, order.row.id)));
+  if (order.row.stage !== 'draft') await tell(act, order, 'orders.order.moved');
+  return true;
+}
+
+/**
+ * Adds lines and changes none. `makeLines` works out the prices, and is not asked when the same
+ * lines are already there.
+ */
+export async function addLines(
+  act: Act,
+  orderId: string,
+  sent: readonly SentLine[],
+  makeLines: (order: Order) => Promise<readonly OrderLine[]>,
+): Promise<{ order: Order; repeat: boolean }> {
+  const { tx, session } = act;
+  const already = async (order: Order): Promise<boolean> => {
+    const known = sent.map((s) => order.lines.find((l) => l.lineId === s.lineId));
+    if (known.every((l) => l === undefined)) return false;
+    if (!sent.every((s, i) => known[i] !== undefined && isSameLine(s, known[i]))) refuse('id_used');
+    return true;
+  };
+  // First, so that a repeat is a yes even when the table is free by now.
+  const seen = await findOrder(tx, session, orderId);
+  if (seen === undefined) refuse('not_found');
+  if (await already(seen)) return { order: seen, repeat: true };
+
+  const place = await placeNow(act, orderId);
+  const order = await lockOrder(tx, session, orderId);
+  if (await already(order)) return { order, repeat: true };
+  const { stage } = order.row;
+  if (FINISHED.has(stage)) refuse('order_closed');
+  if (order.lines.length + sent.length > MAX_LINES) refuse('order_full');
+
+  await savePlace(act, order, place);
+  await saveLines(act, orderId, act.changeId, order.lines.length, await makeLines(order));
+  // The new lines still have to be made, so the whole order is not ready.
+  if (stage === 'ready') await reach(act, order, 'preparing');
+  const now = await finish(act, order, orderId);
+  // Before it is accepted no other dock has it. They then get all of it.
+  if (IN_KITCHEN.has(stage)) await tell(act, now, 'orders.order.lines_added');
+  if (stage === 'ready') await tell(act, now, 'orders.order.stage_changed');
+  return { order: now, repeat: false };
+}
+
+async function cancel(
+  act: Act,
+  order: Order,
+  lineIds: readonly string[],
+  reason: string,
+  approvedBy: string | undefined,
+): Promise<Order> {
+  const { tx, session, at } = act;
+  await tx.insert(t.cancelledLines).values(
+    lineIds.map((lineId) => ({
+      tenantId: session.tenantId,
+      orderId: order.row.id,
+      lineId,
+      reason,
+      ...by(act),
+      approvedBy: approvedBy ?? null,
+      cancelledAt: at,
+    })),
+  );
+  const nothingLeft = order.lines.every((l) => l.cancelled !== null || lineIds.includes(l.lineId));
+  if (nothingLeft) await reach(act, order, 'cancelled');
+  const now = await finish(act, order, order.row.id);
+  if (IN_KITCHEN.has(order.row.stage)) {
+    await tell(act, now, 'orders.order.line_cancelled');
+    if (nothingLeft) await tell(act, now, 'orders.order.cancelled');
+  }
+  return now;
+}
+
+/** Adds a record that this line is not wanted. The last one takes the order with it. */
+export async function cancelLine(
+  act: Act,
+  { orderId, lineId, reason }: { orderId: string; lineId: string; reason: string },
+  approve: Approve,
+): Promise<{ order: Order; repeat: boolean }> {
+  const order = await lockOrder(act.tx, act.session, orderId);
+  const line = order.lines.find((l) => l.lineId === lineId);
+  if (line === undefined) refuse('not_found');
+  if (line.cancelled !== null) return { order, repeat: true };
+  const { stage } = order.row;
+  if (FINISHED.has(stage)) refuse('order_closed');
+  const { linePaise } = line;
+  const approvedBy = IN_KITCHEN.has(stage)
+    ? await approve({ recordId: lineId, amountPaise: linePaise })
+    : undefined;
+  const now = await cancel(act, order, [lineId], reason, approvedBy);
+  if (stage !== 'draft') {
+    await act.log(
+      {
+        action: 'orders.line_cancelled',
+        recordId: orderId,
+        amountPaise: linePaise,
+        details: { line: lineId, stage },
+      },
+      approvedBy,
+    );
+  }
+  return { order: now, repeat: false };
+}
+
+/** Cancels every line that is left, with one reason and one approval for the whole amount. */
+export async function cancelOrder(
+  act: Act,
+  { orderId, reason }: { orderId: string; reason: string },
+  approve: Approve,
+): Promise<{ order: Order; repeat: boolean }> {
+  const order = await lockOrder(act.tx, act.session, orderId);
+  const { stage } = order.row;
+  if (stage === 'cancelled') return { order, repeat: true };
+  if (FINISHED.has(stage)) refuse('order_closed');
+  const { totalPaise } = order;
+  const approvedBy = IN_KITCHEN.has(stage)
+    ? await approve({ recordId: orderId, amountPaise: totalPaise })
+    : undefined;
+  const left = order.lines.filter((l) => l.cancelled === null).map((l) => l.lineId);
+  const now = await cancel(act, order, left, reason, approvedBy);
+  if (stage !== 'draft') {
+    await act.log(
+      {
+        action: 'orders.cancelled',
+        recordId: orderId,
+        amountPaise: totalPaise,
+        details: { lines: left.length, stage },
+      },
+      approvedBy,
+    );
+  }
+  return { order: now, repeat: false };
+}
+
+/**
+ * Staff say that the customer paid at the counter. `seenPaise` is the amount on their screen, which
+ * is what they took. A paid order that waited for it is accepted.
+ *
+ * Offline, money that was really taken is always kept, and `review` says what staff should look at.
+ */
+export async function markPaid(
+  act: Act,
+  { orderId, seenPaise }: { orderId: string; seenPaise: number },
+): Promise<{ order: Order; repeat: boolean; review?: string }> {
+  const { tx, session, at } = act;
+  const order = await lockOrder(tx, session, orderId);
+  const { stage } = order.row;
+  if (order.marks.some((m) => m.id === act.changeId)) return { order, repeat: true };
+  const due = order.totalPaise - paidPaise(order);
+  let review: string | undefined;
+  if (isPaid(order)) review = 'paid_twice';
+  else if (stage === 'cancelled') review = 'paid_cancelled';
+  else if (act.offline ? seenPaise !== due : seenPaise !== order.totalPaise)
+    review = 'other_amount';
+  if (!act.offline) {
+    if (stage === 'draft') refuse('not_placed');
+    if (review === 'paid_twice') return { order, repeat: true };
+    if (review === 'paid_cancelled') refuse('order_closed');
+    if (review === 'other_amount') refuse('total_changed', { totalPaise: order.totalPaise });
+  }
+  const amount = act.offline ? seenPaise : due;
+  const saved = await tx
+    .insert(t.paidMarks)
+    .values({
+      tenantId: session.tenantId,
+      id: act.changeId,
+      orderId,
+      amountPaise: amount,
+      ...by(act),
+      markedAt: at,
+    })
+    .onConflictDoNothing()
+    .returning({ id: t.paidMarks.id });
+  if (saved.length === 0) refuse('id_used');
+  await act.log({ action: 'orders.marked_paid', recordId: orderId, amountPaise: amount });
+  const settled = isPaid({
+    totalPaise: order.totalPaise,
+    marks: [...order.marks, { amountPaise: amount }],
+  });
+  const accepts = stage === 'waiting' && settled;
+  if (accepts) await reach(act, order, 'accepted');
+  const now = await finish(act, order, orderId);
+  if (accepts) await tell(act, now, 'orders.order.accepted');
+  return { order: now, repeat: false, ...(review !== undefined ? { review } : {}) };
+}
+
+/** Staff tap the next stage. */
+export async function setStage(
+  act: Act,
+  { orderId, stage }: { orderId: string; stage: OrderStage },
+): Promise<{ order: Order; repeat: boolean }> {
+  const order = await lockOrder(act.tx, act.session, orderId);
+  const { row } = order;
+  if (row.stage === stage) return { order, repeat: true };
+  if (row.stage === 'waiting' && stage === 'accepted') refuse('not_paid');
+  if (!mayStep(row.stage, stage, order.place !== null)) refuse('wrong_step', { stage: row.stage });
+  if (FINISHED.has(stage) && row.payFirst && !isPaid(order)) refuse('not_paid');
+  await reach(act, order, stage);
+  const now = await finish(act, order, orderId);
+  await tell(act, now, 'orders.order.stage_changed');
+  return { order: now, repeat: false };
+}
+
+/** The kitchen's own progress. It never moves an order that is not being made. */
+export async function followKitchen(act: Act, order: Order, stage: OrderStage): Promise<void> {
+  if (!IN_KITCHEN.has(order.row.stage) || order.row.stage === stage) return;
+  await reach(act, order, stage);
+  const now = await finish(act, order, order.row.id);
+  await tell(act, now, 'orders.order.stage_changed');
+}
+
+/** Everything still open at this sitting goes with the party. */
+export async function movePlace(act: Act, sittingId: string, place: OrderPlace): Promise<void> {
+  const { tx, session } = act;
+  const rows = await tx
+    .select({ id: t.orders.id })
+    .from(t.orders)
+    .where(
+      and(
+        eq(t.orders.tenantId, session.tenantId),
+        eq(t.orders.sittingId, sittingId),
+        isNull(t.orders.closedAt),
+      ),
+    )
+    .orderBy(t.orders.id);
+  for (const { id } of rows) {
+    const order = await lockOrder(tx, session, id);
+    if (order.place?.sittingId !== sittingId) continue;
+    if (await savePlace(act, order, place)) tellScreens(session, ordersManifest, id);
+  }
+}
+
+/**
+ * The party has left, so nothing more can be added. Whoever closed the table has dealt with what was
+ * open, with a manager if it was unpaid: those orders leave the open list as they are.
+ */
+export async function endSitting(act: Act, sittingId: string): Promise<void> {
+  const { tx, session } = act;
+  const { tenantId } = session;
+  // An order that is being saved for this party right now is then seen here, or sees this.
+  await lockSittings(tx, session, [sittingId]);
+  await tx.insert(t.endedSittings).values({ tenantId, id: sittingId }).onConflictDoNothing();
+  const closed = await tx
+    .update(t.orders)
+    .set({ closedAt: sql`now()`, updatedAt: sql`now()` })
+    .where(
+      and(
+        eq(t.orders.tenantId, tenantId),
+        eq(t.orders.sittingId, sittingId),
+        isNull(t.orders.closedAt),
+      ),
+    )
+    .returning({ id: t.orders.id });
+  for (const { id } of closed) tellScreens(session, ordersManifest, id);
+}

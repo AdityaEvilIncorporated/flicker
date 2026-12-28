@@ -5,6 +5,12 @@ import { AppError } from './errors';
 /** Default request body limit: 64 KiB. */
 export const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
 
+/** One exact address that may receive more than the default, such as a menu from a file. */
+export interface LargerBody {
+  readonly path: string;
+  readonly maxBytes: number;
+}
+
 const SAFE_METHODS = new Set(['GET', 'HEAD']);
 const DIGITS_ONLY_RE = /^\d+$/;
 
@@ -24,10 +30,14 @@ function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8A
  * and preserves the request AbortSignal when reconstructing c.req.raw.
  */
 export function bodyLimitMiddleware(
-  maxBytes: number = DEFAULT_MAX_BODY_BYTES,
+  defaultMaxBytes: number = DEFAULT_MAX_BODY_BYTES,
+  largerBodies: readonly LargerBody[] = [],
 ): MiddlewareHandler<StationEnv> {
-  if (!Number.isInteger(maxBytes) || maxBytes < 1) {
-    throw new Error('maxBodyBytes must be a positive integer');
+  const larger = new Map(largerBodies.map(({ path, maxBytes }) => [path, maxBytes]));
+  for (const limit of [defaultMaxBytes, ...larger.values()]) {
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new Error('maxBodyBytes must be a positive integer');
+    }
   }
   return async (c, next) => {
     if (SAFE_METHODS.has(c.req.method.toUpperCase())) {
@@ -35,6 +45,7 @@ export function bodyLimitMiddleware(
       return;
     }
 
+    const maxBytes = larger.get(c.req.path) ?? defaultMaxBytes;
     const declaredLength = c.req.header('content-length');
     const hasTransferEncoding = c.req.header('transfer-encoding') !== undefined;
     if (declaredLength !== undefined && hasTransferEncoding) {

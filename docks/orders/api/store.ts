@@ -1,0 +1,217 @@
+import type { TenantSession, Tx } from '@flicker/db';
+import {
+  isOpenOrder,
+  type OrderLine,
+  type OrderLineView,
+  type OrderPlace,
+  type OrderView,
+} from '@flicker/schemas';
+import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
+import * as t from '../db/schema';
+import { formatNumber, isPaid, paidPaise } from './rules';
+
+/** Why nothing was saved. Throwing undoes the transaction. */
+export type Refusal = { readonly reason: string } & Readonly<Record<string, unknown>>;
+export class Refused extends Error {
+  readonly refusal: Refusal;
+  constructor(refusal: Refusal) {
+    super('The change was refused');
+    this.name = 'Refused';
+    this.refusal = refusal;
+  }
+}
+export function refuse(reason: string, details: Readonly<Record<string, unknown>> = {}): never {
+  throw new Refused({ reason, ...details });
+}
+
+type Row = typeof t.orders.$inferSelect;
+
+export interface Order {
+  readonly row: Row;
+  readonly place: OrderPlace | null;
+  readonly lines: readonly OrderLineView[];
+  /** The lines it began with. */
+  readonly firstLines: readonly OrderLineView[];
+  readonly totalPaise: number;
+  readonly marks: readonly { readonly id: string; readonly amountPaise: number }[];
+}
+
+function toLine(row: typeof t.lines.$inferSelect): OrderLine {
+  return {
+    lineId: row.id,
+    itemId: row.itemId,
+    categoryId: row.categoryId,
+    name: row.name,
+    variantName: row.variantName,
+    choices: row.choices,
+    parts: row.parts,
+    amount:
+      row.unit === 'piece'
+        ? { unit: 'piece', count: row.quantity }
+        : { unit: 'gram', grams: row.quantity },
+    unitPaise: row.unitPaise,
+    linePaise: row.linePaise,
+    taxClass: row.taxClass,
+    note: row.note,
+    course: row.course,
+    hold: row.hold,
+  };
+}
+
+function toPlace(row: Row): OrderPlace | null {
+  const { placeKind, placeId, placeName, sittingId } = row;
+  if (placeKind === null || placeId === null || placeName === null || sittingId === null) {
+    return null;
+  }
+  return { kind: placeKind, placeId, name: placeName, sittingId };
+}
+
+/** Whole orders, in the order of `rows`. */
+export async function withContents(
+  tx: Tx,
+  { tenantId }: TenantSession,
+  rows: readonly Row[],
+): Promise<Order[]> {
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.id);
+  const found = await tx
+    .select({
+      line: t.lines,
+      reason: t.cancelledLines.reason,
+      cancelledAt: t.cancelledLines.cancelledAt,
+    })
+    .from(t.lines)
+    .leftJoin(
+      t.cancelledLines,
+      and(eq(t.cancelledLines.tenantId, t.lines.tenantId), eq(t.cancelledLines.lineId, t.lines.id)),
+    )
+    .where(and(eq(t.lines.tenantId, tenantId), inArray(t.lines.orderId, ids)))
+    .orderBy(asc(t.lines.position));
+  const marks = await tx
+    .select()
+    .from(t.paidMarks)
+    .where(and(eq(t.paidMarks.tenantId, tenantId), inArray(t.paidMarks.orderId, ids)))
+    .orderBy(asc(t.paidMarks.createdAt), asc(t.paidMarks.id));
+
+  const linesOf = Map.groupBy(found, (f) => f.line.orderId);
+  const marksOf = Map.groupBy(marks, (m) => m.orderId);
+  return rows.map((row) => {
+    const all = (linesOf.get(row.id) ?? []).map(({ line, reason, cancelledAt }) => ({
+      isFirst: line.addedWith === row.id,
+      view: {
+        ...toLine(line),
+        cancelled:
+          reason === null || cancelledAt === null
+            ? null
+            : { at: cancelledAt.toISOString(), reason },
+      },
+    }));
+    const lines = all.map((l) => l.view);
+    return {
+      row,
+      place: toPlace(row),
+      lines,
+      firstLines: all.filter((l) => l.isFirst).map((l) => l.view),
+      totalPaise: lines.reduce((sum, l) => sum + (l.cancelled === null ? l.linePaise : 0), 0),
+      marks: (marksOf.get(row.id) ?? []).map(({ id, amountPaise }) => ({ id, amountPaise })),
+    };
+  });
+}
+
+export async function findOrders(tx: Tx, session: TenantSession, which: SQL): Promise<Order[]> {
+  const rows = await tx
+    .select()
+    .from(t.orders)
+    .where(and(eq(t.orders.tenantId, session.tenantId), which))
+    .orderBy(asc(t.orders.createdAt), asc(t.orders.id));
+  return withContents(tx, session, rows);
+}
+
+export async function findOrder(
+  tx: Tx,
+  session: TenantSession,
+  id: string,
+): Promise<Order | undefined> {
+  return (await findOrders(tx, session, eq(t.orders.id, id)))[0];
+}
+
+/** Changes to one order take turns from here on. Lock its sitting first, if that is needed. */
+export async function lockOrder(tx: Tx, session: TenantSession, id: string): Promise<Order> {
+  const [row] = await tx
+    .select()
+    .from(t.orders)
+    .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, id)))
+    .for('update');
+  if (row === undefined) refuse('not_found');
+  // Read after the lock, so that everything saved by whoever had it before is seen.
+  const [order] = await withContents(tx, session, [row]);
+  if (order === undefined) refuse('not_found');
+  return order;
+}
+
+/** What other docks see. */
+export function toView(order: Order): OrderView {
+  const { row } = order;
+  return {
+    orderId: row.id,
+    channel: row.channel,
+    place: order.place,
+    stage: row.stage,
+    token: tokenOf(row),
+    markedPaid: isPaid(order),
+    note: row.note,
+    placedAt: row.placedAt.toISOString(),
+    lines: [...order.lines],
+    totalPaise: order.totalPaise,
+  };
+}
+
+export function tokenOf(row: Pick<Row, 'number' | 'numberLetter'>): string | null {
+  if (row.number === null || row.numberLetter === null) return null;
+  return formatNumber({ letter: row.numberLetter, number: row.number });
+}
+
+export const isOpen = (order: Order): boolean =>
+  isOpenOrder({ stage: order.row.stage, markedPaid: isPaid(order) });
+
+const kindOf = (row: Row) => {
+  if (row.sittingId !== null) return 'table';
+  if (row.phoned) return 'phone';
+  return row.channel === 'dine_in' ? 'counter' : row.channel;
+};
+
+/** What this dock's own screens see. */
+export function toStaffView(order: Order) {
+  const { row } = order;
+  return {
+    ...toView(order),
+    kind: kindOf(row),
+    tokenDay: row.numberDay,
+    /** Made without internet, and the same token was already in use. */
+    tokenDoubtful: row.numberDoubtful,
+    payFirst: row.payFirst,
+    /** More than the total if something was cancelled after paying. */
+    markedPaidPaise: paidPaise(order),
+    customerId: row.customerId,
+    pickupAt: row.pickupAt?.toISOString() ?? null,
+    remindAt: row.remindAt?.toISOString() ?? null,
+    source: row.source,
+    madeOffline: row.madeOffline,
+    staffId: row.staffId,
+    createdAt: row.createdAt.toISOString(),
+    closedAt: row.closedAt?.toISOString() ?? null,
+  };
+}
+export type StaffView = ReturnType<typeof toStaffView>;
+
+export async function hasEnded(
+  tx: Tx,
+  { tenantId }: TenantSession,
+  sittingId: string,
+): Promise<boolean> {
+  const rows = await tx
+    .select({ id: t.endedSittings.id })
+    .from(t.endedSittings)
+    .where(and(eq(t.endedSittings.tenantId, tenantId), eq(t.endedSittings.id, sittingId)));
+  return rows.length > 0;
+}
