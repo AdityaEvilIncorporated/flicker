@@ -1,0 +1,125 @@
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import { MIGRATIONS, migrate, setup } from '@flicker/db';
+import { startCluster, withClient } from '@flicker/db/testing';
+import { createLogger } from '@flicker/station';
+import { createTestEmailAdapter } from '@flicker/station/auth';
+import { startApi } from '../src/start';
+
+/**
+ * The real server for apps/admin/e2e, on a throwaway Postgres. The second port does what happens
+ * elsewhere: a team member is made on the server, a restaurant signs up, a code is read in an email.
+ */
+const PORT = 3000;
+const TEST_PORT = 3002;
+const ORIGIN = 'http://localhost:4175';
+
+const cluster = await startCluster();
+await setup(cluster.url('provider', 'postgres'));
+await migrate(cluster.url('flicker_owner', 'control'), MIGRATIONS.control);
+await migrate(cluster.url('flicker_owner', 'data'), MIGRATIONS.data);
+
+const control = (text: string, values: unknown[]) =>
+  withClient(cluster.url('postgres', 'control'), (c) => c.query(text, values));
+const data = (text: string, values: unknown[]) =>
+  withClient(cluster.url('postgres', 'data'), (c) => c.query(text, values));
+
+/** The first superadmin, as the server's own command makes one. */
+async function addSuperadmin(url: URL) {
+  const id = randomUUID();
+  const name = url.searchParams.get('name') ?? 'Superadmin';
+  const email = `${id}@example.com`;
+  await control(
+    `INSERT INTO auth_users (id, email, email_verified, name, account_kind)
+     VALUES ($1, $2, true, $3, 'admin')`,
+    [id, email, name],
+  );
+  await control(`INSERT INTO admin_members (user_id, level) VALUES ($1, 'superadmin')`, [id]);
+  return { id, email };
+}
+
+/** A restaurant that has signed up and waits, with a little data of its own. */
+async function addRequest(url: URL) {
+  const [id, userId, outletId] = [randomUUID(), randomUUID(), randomUUID()];
+  const name = url.searchParams.get('name') ?? 'Cafe';
+  const email = `owner-${userId.slice(0, 8)}@example.com`;
+  await control(`INSERT INTO tenants (id, name, city) VALUES ($1, $2, 'Pune')`, [id, name]);
+  await control(
+    `INSERT INTO auth_users (id, email, email_verified, name) VALUES ($1, $2, true, 'Owner')`,
+    [userId, email],
+  );
+  await control(`INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`, [id, userId]);
+  await control(
+    `INSERT INTO signup_requests (tenant_id, contact_name, contact_email, dock_ids)
+     VALUES ($1, 'Test Owner', $2, $3)`,
+    [id, email, (url.searchParams.get('docks') ?? 'menu').split(',')],
+  );
+  await data(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Main outlet')`, [
+    id,
+    outletId,
+  ]);
+  await data(
+    `INSERT INTO devices (tenant_id, id, outlet_id, name, bill_series, token_hash)
+     VALUES ($1, gen_random_uuid(), $2, 'Front till', 'A', 'x')`,
+    [id, outletId],
+  );
+  await data(
+    `INSERT INTO staff (tenant_id, id, name, role, pin_hash)
+     VALUES ($1, gen_random_uuid(), 'Test Waiter', 'waiter', 'x')`,
+    [id],
+  );
+  return { id, email };
+}
+
+const emailAdapter = createTestEmailAdapter();
+const api = await startApi({
+  urls: {
+    control: cluster.url('flicker_app', 'control'),
+    data: cluster.url('flicker_app', 'data'),
+    auth: cluster.url('flicker_auth', 'control'),
+    admin: cluster.url('flicker_admin', 'control'),
+    jobs: cluster.url('flicker_jobs', 'control'),
+  },
+  secret: 'unit-test-placeholder-only-value-not-real',
+  baseUrl: ORIGIN,
+  allowedOrigins: [ORIGIN],
+  allowLoopbackHttp: true,
+  emailAdapter,
+  logger: createLogger({ write: () => undefined }),
+  port: PORT,
+});
+
+const answers: Record<string, (url: URL) => Promise<unknown>> = {
+  '/ready': async () => true,
+  '/superadmin': addSuperadmin,
+  '/request': addRequest,
+  '/otp': async (url) => {
+    const text = emailAdapter.lastFor(url.searchParams.get('email') ?? '')?.text ?? '';
+    return /\b(\d{6})\b/.exec(text)?.[1] ?? null;
+  },
+};
+const helper = createServer((req, res) => {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  const answer = answers[url.pathname];
+  if (answer === undefined) return void res.writeHead(404).end();
+  answer(url).then(
+    (body) => res.end(JSON.stringify(body)),
+    (error: unknown) => {
+      process.stderr.write(`${String(error)}\n`);
+      res.writeHead(500).end();
+    },
+  );
+});
+helper.listen(TEST_PORT, '127.0.0.1');
+
+let stopping = false;
+async function stop() {
+  if (stopping) return;
+  stopping = true;
+  helper.close();
+  await api.stop();
+  await cluster.stop();
+  process.exit(0);
+}
+process.on('SIGTERM', () => void stop());
+process.on('SIGINT', () => void stop());
