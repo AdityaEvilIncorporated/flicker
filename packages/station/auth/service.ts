@@ -1,0 +1,1198 @@
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { control, openDatabase, type Database } from '@flicker/db';
+import { recordId } from '@flicker/schemas';
+import { betterAuth } from 'better-auth';
+import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { makeSignature, symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
+import { emailOTP } from 'better-auth/plugins/email-otp';
+import { twoFactor } from 'better-auth/plugins/two-factor';
+import { and, eq, gt } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import type { Context, Hono, MiddlewareHandler } from 'hono';
+import pg from 'pg';
+import { z } from 'zod';
+import type { StationEnv } from '../src/app';
+import { AppError } from '../src/errors';
+import { createLogger, type SafeLogger } from '../src/logger';
+import { parseAllowedOrigins } from '../src/origin';
+import { createRateLimiter, type RateLimitOptions } from '../src/rate-limit';
+import { readJson } from '../src/record-id';
+import {
+  assertHostSetCookieHeader,
+  AUTH_COOKIE_NAMES,
+  buildClearCookieHeader,
+  buildSessionSetCookieHeader,
+  copyVerifiedSetCookies,
+  HOST_COOKIE_ATTRIBUTES,
+} from './cookies';
+import type { EmailAdapter } from './email';
+import { encodeBase32, matchTotpStep } from './totp';
+
+const MIN_SECRET_LENGTH = 32;
+const DEFAULT_ISSUER = 'Flicker';
+const DEFAULT_OTP_EXPIRES_IN_SECONDS = 300;
+const DEFAULT_OTP_ALLOWED_ATTEMPTS = 3;
+const DEFAULT_SESSION_EXPIRES_IN_SECONDS = 7 * 24 * 60 * 60;
+const DEFAULT_TWO_FACTOR_MAX_FAILED_ATTEMPTS = 10;
+const DEFAULT_TWO_FACTOR_LOCKOUT_SECONDS = 900;
+const DEFAULT_MAX_LIMIT_KEYS = 10_000;
+const TOTP_PERIOD_SECONDS = 30;
+const TOTP_DIGITS = 6;
+const TOTP_WINDOW = 1;
+const TOTP_SECRET_BYTES = 20;
+
+const normalizedEmailSchema = z
+  .string()
+  .trim()
+  .normalize('NFC')
+  .toLowerCase()
+  .max(320)
+  .pipe(z.email());
+
+const emailBodySchema = z.strictObject({
+  email: normalizedEmailSchema,
+});
+
+const verifyOtpBodySchema = z.strictObject({
+  email: normalizedEmailSchema,
+  otp: z.string().regex(/^\d{6}$/),
+});
+
+const totpCodeBodySchema = z.strictObject({
+  code: z.string().regex(/^\d{6}$/),
+});
+
+const selectTenantBodySchema = z.strictObject({
+  tenantId: recordId,
+});
+
+export interface AuthRateLimitConfig {
+  readonly otpSendIp?: RateLimitOptions;
+  readonly otpSendEmail?: { readonly limit?: number; readonly windowMs?: number };
+  readonly otpVerifyIp?: RateLimitOptions;
+  readonly otpVerifyEmail?: { readonly limit?: number; readonly windowMs?: number };
+  readonly totpSetupIp?: RateLimitOptions;
+  readonly totpConfirmIp?: RateLimitOptions;
+  readonly totpVerifyIp?: RateLimitOptions;
+  readonly selectTenantIp?: RateLimitOptions;
+  readonly signOutIp?: RateLimitOptions;
+}
+
+export interface AuthServiceOptions {
+  /** Postgres URL for role `flicker_auth` on `flicker_control`. Better Auth gets its own Pool (L-043). */
+  readonly authDatabaseUrl: string;
+  /** Optional separate Database handle for `flicker_auth` (if omitted, one is opened and closed). */
+  readonly authDb?: Database;
+  /** High-entropy signing and encryption key (minimum 32 characters). */
+  readonly secret: string;
+  /** Canonical origin URL of the app serving `/api/auth/*` (e.g. `https://app.flicker.example.com`). */
+  readonly baseUrl: string;
+  readonly trustedOrigins: readonly string[];
+  readonly allowLoopbackHttp?: boolean;
+  readonly emailAdapter: EmailAdapter;
+  readonly logger?: SafeLogger;
+  readonly issuer?: string;
+  readonly otpExpiresInSeconds?: number;
+  readonly otpAllowedAttempts?: number;
+  readonly sessionExpiresInSeconds?: number;
+  readonly twoFactorMaxFailedAttempts?: number;
+  readonly twoFactorLockoutSeconds?: number;
+  readonly poolMax?: number;
+  readonly now?: () => number;
+  readonly rateLimits?: AuthRateLimitConfig;
+}
+
+export interface AuthTenantSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly status: string;
+}
+
+export interface AuthSessionInfo {
+  readonly sessionId: string;
+  readonly userId: string;
+  readonly accountKind: control.AccountKind;
+  readonly twoFactorEnabled: boolean;
+  readonly twoFactorVerified: boolean;
+  readonly activeTenantId: string | null;
+}
+
+export interface AuthService {
+  /** Exposes Better Auth's API key list strictly for the L-068 manifest test. */
+  listBetterAuthApiKeys(): readonly string[];
+  /** Waits for queued background mail deliveries (used by tests and shutdown). */
+  flushBackgroundTasks(): Promise<void>;
+  /** Middleware requiring a valid session whose second factor step is complete. */
+  readonly requireAuthSession: MiddlewareHandler<StationEnv>;
+  /** Mounts only the explicit allowlisted `/api/auth/*` routes and blocks all others with 404. */
+  mount(app: Hono<StationEnv>): void;
+  close(): Promise<void>;
+}
+
+const sessionStore = new WeakMap<Request, AuthSessionInfo>();
+
+/** Reads the verified session placed on the request by `requireAuthSession`. */
+export function getAuthSession(c: Context<StationEnv>): AuthSessionInfo | undefined {
+  return sessionStore.get(c.req.raw);
+}
+
+interface KeyedBucket {
+  count: number;
+  resetAt: number;
+}
+
+function createKeyedLimiter(options: {
+  readonly prefix: string;
+  readonly limit: number;
+  readonly windowMs: number;
+  readonly now: () => number;
+  readonly maxKeys?: number;
+}) {
+  const maxKeys = options.maxKeys ?? DEFAULT_MAX_LIMIT_KEYS;
+  const buckets = new Map<string, KeyedBucket>();
+
+  const prune = (timestamp: number) => {
+    while (buckets.size >= maxKeys) {
+      const first = buckets.entries().next();
+      if (first.done) break;
+      const [k, b] = first.value;
+      buckets.delete(k);
+      if (b.resetAt > timestamp) break;
+    }
+    for (const [k, b] of buckets) {
+      if (b.resetAt <= timestamp) buckets.delete(k);
+      else break;
+    }
+  };
+
+  return (rawIdentifier: string): { allowed: boolean; retryAfterSeconds: number } => {
+    const timestamp = options.now();
+    const digest = createHash('sha256').update(rawIdentifier).digest('hex');
+    const key = `${options.prefix}:${digest}`;
+    let bucket = buckets.get(key);
+    if (bucket === undefined || timestamp >= bucket.resetAt) {
+      if (bucket !== undefined) buckets.delete(key);
+      else prune(timestamp);
+      bucket = { count: 0, resetAt: timestamp + options.windowMs };
+      buckets.set(key, bucket);
+    }
+    bucket.count += 1;
+    if (bucket.count > options.limit) {
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.max(1, Math.ceil((bucket.resetAt - timestamp) / 1000)),
+      };
+    }
+    return { allowed: true, retryAfterSeconds: 0 };
+  };
+}
+
+function clearAuthCookies(c: Context<StationEnv>): void {
+  for (const cookieName of Object.values(AUTH_COOKIE_NAMES)) {
+    c.header('Set-Cookie', buildClearCookieHeader(cookieName), { append: true });
+  }
+}
+
+function normalizeAccountKind(raw: string): control.AccountKind {
+  return raw === 'admin' ? 'admin' : 'owner';
+}
+
+function isAdminSetupRequired(
+  session: Pick<AuthSessionInfo, 'accountKind' | 'twoFactorEnabled'>,
+): boolean {
+  return session.accountKind === 'admin' && !session.twoFactorEnabled;
+}
+
+function isSessionFullyVerified(session: AuthSessionInfo): boolean {
+  return session.twoFactorVerified && !isAdminSetupRequired(session);
+}
+
+function buildTotpUri(issuer: string, email: string, encodedKey: string): string {
+  const params = new URLSearchParams({
+    secret: encodedKey,
+    issuer,
+    digits: String(TOTP_DIGITS),
+    period: String(TOTP_PERIOD_SECONDS),
+  });
+  return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(email)}?${params.toString()}`;
+}
+
+/**
+ * Builds the sign-in service backed by Better Auth (`emailOTP` + `twoFactor`),
+ * dedicated `flicker_auth` Postgres pool (L-043), `__Host-` cookies (D-005),
+ * mandatory post-OTP second factor enforcement (L-047, L-140), and strict allowlist (L-068).
+ */
+export function createAuthService(options: AuthServiceOptions): AuthService {
+  const secret = options.secret.trim();
+  if (secret.length < MIN_SECRET_LENGTH) {
+    throw new Error('Auth secret must be at least 32 characters');
+  }
+
+  const allowLoopbackHttp = options.allowLoopbackHttp ?? false;
+  parseAllowedOrigins([options.baseUrl], { allowLoopbackHttp });
+  const trustedOrigins = [...parseAllowedOrigins(options.trustedOrigins, { allowLoopbackHttp })];
+
+  const issuer = (options.issuer ?? DEFAULT_ISSUER).trim();
+  const otpExpiresInSeconds = options.otpExpiresInSeconds ?? DEFAULT_OTP_EXPIRES_IN_SECONDS;
+  const otpAllowedAttempts = options.otpAllowedAttempts ?? DEFAULT_OTP_ALLOWED_ATTEMPTS;
+  const sessionExpiresInSeconds =
+    options.sessionExpiresInSeconds ?? DEFAULT_SESSION_EXPIRES_IN_SECONDS;
+  const twoFactorMaxFailedAttempts =
+    options.twoFactorMaxFailedAttempts ?? DEFAULT_TWO_FACTOR_MAX_FAILED_ATTEMPTS;
+  const twoFactorLockoutSeconds =
+    options.twoFactorLockoutSeconds ?? DEFAULT_TWO_FACTOR_LOCKOUT_SECONDS;
+  const wallNow = options.now ?? (() => Date.now());
+  const monotonicNow = options.now ?? (() => Math.trunc(performance.now()));
+  const poolMax = options.poolMax ?? 5;
+  const serviceLogger = options.logger ?? createLogger();
+
+  const pendingBackground = new Set<Promise<unknown>>();
+  const trackBackgroundTask = (promise: Promise<unknown>): void => {
+    const tracked = promise
+      .catch(() => undefined)
+      .finally(() => {
+        pendingBackground.delete(tracked);
+      });
+    pendingBackground.add(tracked);
+  };
+
+  async function flushBackgroundTasks(): Promise<void> {
+    while (pendingBackground.size > 0) {
+      await Promise.allSettled([...pendingBackground]);
+    }
+  }
+
+  // Better Auth gets its own pg.Pool and Drizzle instance (L-043).
+  const betterAuthPool = new pg.Pool({
+    connectionString: options.authDatabaseUrl,
+    max: poolMax,
+    connectionTimeoutMillis: 5_000,
+  });
+  betterAuthPool.on('error', () => undefined);
+  betterAuthPool.on('connect', (client) => void client.on('error', () => undefined));
+
+  const ownsAuthDb = options.authDb === undefined;
+  let authDb: Database | undefined;
+  let auth: ReturnType<typeof createBetterAuthInstance>;
+
+  const createBetterAuthInstance = (baDb: ReturnType<typeof drizzle>) =>
+    betterAuth({
+      secret,
+      baseURL: options.baseUrl,
+      trustedOrigins,
+      database: drizzleAdapter(baDb, {
+        provider: 'pg',
+        usePlural: false,
+        schema: {
+          user: control.authUsers,
+          session: control.authSessions,
+          account: control.authAccounts,
+          verification: control.authVerifications,
+          twoFactor: control.authTwoFactors,
+        },
+      }),
+      user: {
+        additionalFields: {
+          accountKind: {
+            type: 'string',
+            required: false,
+            defaultValue: 'owner',
+            input: false,
+          },
+        },
+      },
+      session: {
+        expiresIn: sessionExpiresInSeconds,
+        additionalFields: {
+          twoFactorVerified: {
+            type: 'boolean',
+            required: false,
+            defaultValue: false,
+            input: false,
+          },
+          activeTenantId: {
+            type: 'string',
+            required: false,
+            input: false,
+          },
+        },
+      },
+      advanced: {
+        database: { generateId: () => randomUUID() },
+        // Read visitor IP only from Cloudflare's header, never spoofable x-forwarded-for (L-132).
+        ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
+        // Send outbound OTP emails asynchronously so latency does not distinguish accounts (L-069).
+        backgroundTasks: { handler: trackBackgroundTask },
+        // Disable Better Auth's __Secure- prefix so exact __Host- names are preserved without doubling.
+        useSecureCookies: false,
+        crossSubDomainCookies: { enabled: false },
+        defaultCookieAttributes: HOST_COOKIE_ATTRIBUTES,
+        cookies: {
+          session_token: {
+            name: AUTH_COOKIE_NAMES.sessionToken,
+            attributes: HOST_COOKIE_ATTRIBUTES,
+          },
+          session_data: {
+            name: AUTH_COOKIE_NAMES.sessionData,
+            attributes: HOST_COOKIE_ATTRIBUTES,
+          },
+          dont_remember: {
+            name: AUTH_COOKIE_NAMES.dontRemember,
+            attributes: HOST_COOKIE_ATTRIBUTES,
+          },
+          two_factor: {
+            name: AUTH_COOKIE_NAMES.twoFactor,
+            attributes: HOST_COOKIE_ATTRIBUTES,
+          },
+          trust_device: {
+            name: AUTH_COOKIE_NAMES.trustDevice,
+            attributes: HOST_COOKIE_ATTRIBUTES,
+          },
+          account_data: {
+            name: AUTH_COOKIE_NAMES.accountData,
+            attributes: HOST_COOKIE_ATTRIBUTES,
+          },
+        },
+      },
+      plugins: [
+        emailOTP({
+          disableSignUp: true,
+          // Keyed HMAC-SHA256 instead of unsalted SHA-256 for stored OTP codes.
+          storeOTP: {
+            hash: async (otp) => createHmac('sha256', secret).update(otp).digest('base64url'),
+          },
+          otpLength: 6,
+          expiresIn: otpExpiresInSeconds,
+          allowedAttempts: otpAllowedAttempts,
+          async sendVerificationOTP({ email, otp, type }) {
+            if (type !== 'sign-in') return;
+            const minutes = Math.max(1, Math.round(otpExpiresInSeconds / 60));
+            try {
+              await options.emailAdapter.send({
+                to: email,
+                subject: 'Your Flicker sign-in code',
+                text: `Your Flicker sign-in code is ${otp}. It expires in ${minutes} minutes.`,
+              });
+            } catch {
+              // Never differentiate known vs unknown emails or leak mail details (L-039, L-069).
+              serviceLogger.error('auth.otp_send_failed', {
+                errorCode: 'SERVICE_UNAVAILABLE',
+              });
+            }
+          },
+        }),
+        twoFactor({
+          allowPasswordless: true,
+          issuer,
+          totpOptions: { digits: TOTP_DIGITS, period: TOTP_PERIOD_SECONDS },
+          accountLockout: {
+            enabled: true,
+            maxFailedAttempts: twoFactorMaxFailedAttempts,
+            durationSeconds: twoFactorLockoutSeconds,
+          },
+        }),
+      ],
+      // Better Auth's built-in logger can print emails/messages; keep it completely off (L-039).
+      logger: { disabled: true },
+      // Enforce per-route rate limits using cf-connecting-ip (L-132).
+      rateLimit: { enabled: false },
+    });
+
+  try {
+    authDb = options.authDb ?? openDatabase(options.authDatabaseUrl, { max: poolMax });
+    const betterAuthDb = drizzle(betterAuthPool);
+    auth = createBetterAuthInstance(betterAuthDb);
+  } catch (err) {
+    void betterAuthPool.end().catch(() => undefined);
+    if (ownsAuthDb && authDb !== undefined) {
+      void authDb.close().catch(() => undefined);
+    }
+    throw err;
+  }
+
+  const db = authDb;
+
+  async function loadUserTenants(userId: string): Promise<readonly AuthTenantSummary[]> {
+    return db.withUser({ userId }, async (tx) => {
+      const rows = await tx
+        .select({
+          id: control.tenants.id,
+          name: control.tenants.name,
+          status: control.tenants.status,
+        })
+        .from(control.tenants)
+        .innerJoin(control.tenantMembers, eq(control.tenantMembers.tenantId, control.tenants.id))
+        .where(and(eq(control.tenantMembers.userId, userId), eq(control.tenants.status, 'active')));
+      return rows;
+    });
+  }
+
+  async function resolveSession(c: Context<StationEnv>): Promise<AuthSessionInfo | null> {
+    let rawSession: Awaited<ReturnType<typeof auth.api.getSession>>;
+    try {
+      rawSession = await auth.api.getSession({
+        headers: c.req.raw.headers,
+        query: { disableRefresh: true },
+      });
+    } catch {
+      return null;
+    }
+    if (rawSession === null) return null;
+
+    const nowMs = wallNow();
+    // Re-read authoritative flags from Postgres on every request.
+    const row = await db.withoutTenant(async (tx) => {
+      const rows = await tx
+        .select({
+          sessionId: control.authSessions.id,
+          userId: control.authUsers.id,
+          accountKind: control.authUsers.accountKind,
+          twoFactorEnabled: control.authUsers.twoFactorEnabled,
+          twoFactorVerified: control.authSessions.twoFactorVerified,
+          activeTenantId: control.authSessions.activeTenantId,
+          expiresAt: control.authSessions.expiresAt,
+        })
+        .from(control.authSessions)
+        .innerJoin(control.authUsers, eq(control.authSessions.userId, control.authUsers.id))
+        .where(eq(control.authSessions.id, rawSession.session.id))
+        .limit(1);
+      return rows[0];
+    });
+    if (row === undefined) return null;
+    if (row.expiresAt.getTime() <= nowMs) return null;
+
+    let verifiedActiveTenantId: string | null = null;
+    if (row.activeTenantId !== null) {
+      const activeTenantId = row.activeTenantId;
+      const validTenant = await db.withUser({ userId: row.userId }, async (tx) => {
+        const rows = await tx
+          .select({ id: control.tenants.id })
+          .from(control.tenants)
+          .innerJoin(control.tenantMembers, eq(control.tenantMembers.tenantId, control.tenants.id))
+          .where(
+            and(
+              eq(control.tenantMembers.userId, row.userId),
+              eq(control.tenants.id, activeTenantId),
+              eq(control.tenants.status, 'active'),
+            ),
+          )
+          .limit(1);
+        return rows[0]?.id ?? null;
+      });
+      verifiedActiveTenantId = validTenant;
+    }
+
+    return {
+      sessionId: row.sessionId,
+      userId: row.userId,
+      accountKind: normalizeAccountKind(row.accountKind),
+      twoFactorEnabled: row.twoFactorEnabled,
+      twoFactorVerified: row.twoFactorVerified,
+      activeTenantId: verifiedActiveTenantId,
+    };
+  }
+
+  const requireAuthSession: MiddlewareHandler<StationEnv> = async (c, next) => {
+    const session = await resolveSession(c);
+    if (session === null) {
+      throw new AppError('UNAUTHORIZED');
+    }
+    if (!isSessionFullyVerified(session)) {
+      throw new AppError('FORBIDDEN');
+    }
+    sessionStore.set(c.req.raw, session);
+    await next();
+  };
+
+  async function issueRotatedSessionCookie(
+    c: Context<StationEnv>,
+    newToken: string,
+  ): Promise<void> {
+    const signature = await makeSignature(newToken, secret);
+    const cookieHeader = buildSessionSetCookieHeader(
+      `${newToken}.${encodeURIComponent(signature)}`,
+      sessionExpiresInSeconds,
+    );
+    assertHostSetCookieHeader(cookieHeader);
+    c.header('Set-Cookie', cookieHeader, { append: true });
+  }
+
+  async function verifyAndRotateTotp(
+    c: Context<StationEnv>,
+    mode: 'confirm' | 'verify',
+  ): Promise<Response> {
+    const body = await readJson(c, totpCodeBodySchema);
+    const session = await resolveSession(c);
+    if (session === null) {
+      throw new AppError('UNAUTHORIZED');
+    }
+    if (mode === 'confirm' && session.twoFactorEnabled) {
+      throw new AppError('FORBIDDEN');
+    }
+    if (mode === 'verify' && !session.twoFactorEnabled) {
+      throw new AppError('FORBIDDEN');
+    }
+
+    const requestNowMs = wallNow();
+    const requestNow = new Date(requestNowMs);
+    const expiryNow = new Date(Math.max(Date.now(), requestNowMs));
+    const newExpiresAt = new Date(expiryNow.getTime() + sessionExpiresInSeconds * 1000);
+    const logger = c.get('logger');
+    const requestId = c.get('requestId');
+
+    type TotpOutcome =
+      | { readonly ok: true; readonly newToken: string }
+      | {
+          readonly ok: false;
+          readonly reason: 'forbidden' | 'missing' | 'replay' | 'invalid' | 'locked';
+          readonly retryAfterSeconds?: number;
+        };
+
+    const outcome: TotpOutcome = await db.withoutTenant(async (tx) => {
+      // Consistent lock order everywhere: auth_users -> auth_two_factors -> auth_sessions.
+      const userQuery = tx
+        .select({
+          id: control.authUsers.id,
+          twoFactorEnabled: control.authUsers.twoFactorEnabled,
+        })
+        .from(control.authUsers)
+        .where(eq(control.authUsers.id, session.userId));
+      const userRows =
+        mode === 'confirm' ? await userQuery.for('update') : await userQuery.for('share');
+      const userRow = userRows[0];
+      if (userRow === undefined) {
+        return { ok: false, reason: 'invalid' };
+      }
+      if (mode === 'confirm' && userRow.twoFactorEnabled) {
+        return { ok: false, reason: 'forbidden' };
+      }
+      if (mode === 'verify' && !userRow.twoFactorEnabled) {
+        return { ok: false, reason: 'forbidden' };
+      }
+
+      // Lock the user's two-factor row before checking attempts or step (L-076).
+      const rows = await tx
+        .select({
+          id: control.authTwoFactors.id,
+          secret: control.authTwoFactors.secret,
+          verified: control.authTwoFactors.verified,
+          failedVerificationCount: control.authTwoFactors.failedVerificationCount,
+          lockedUntil: control.authTwoFactors.lockedUntil,
+          lastUsedStep: control.authTwoFactors.lastUsedStep,
+        })
+        .from(control.authTwoFactors)
+        .where(eq(control.authTwoFactors.userId, session.userId))
+        .for('update');
+
+      const record = rows[0];
+      if (record === undefined) {
+        return { ok: false, reason: 'missing' };
+      }
+      if (mode === 'confirm' && record.verified) {
+        return { ok: false, reason: 'forbidden' };
+      }
+      if (mode === 'verify' && !record.verified) {
+        return { ok: false, reason: 'missing' };
+      }
+
+      let currentFailures = record.failedVerificationCount;
+      if (record.lockedUntil !== null) {
+        if (record.lockedUntil.getTime() > requestNowMs) {
+          const retryAfterSeconds = Math.max(
+            1,
+            Math.ceil((record.lockedUntil.getTime() - requestNowMs) / 1000),
+          );
+          return { ok: false, reason: 'locked', retryAfterSeconds };
+        }
+        // Expired lock: reset counter before counting this attempt.
+        currentFailures = 0;
+        await tx
+          .update(control.authTwoFactors)
+          .set({ failedVerificationCount: 0, lockedUntil: null, updatedAt: requestNow })
+          .where(eq(control.authTwoFactors.id, record.id));
+      }
+
+      let decryptedSecret: string;
+      try {
+        decryptedSecret = await symmetricDecrypt({ key: secret, data: record.secret });
+      } catch {
+        return { ok: false, reason: 'invalid' };
+      }
+
+      const matchedStep = matchTotpStep(decryptedSecret, body.code, {
+        nowMs: requestNowMs,
+        periodSeconds: TOTP_PERIOD_SECONDS,
+        digits: TOTP_DIGITS,
+        window: TOTP_WINDOW,
+      });
+
+      if (matchedStep === null) {
+        const nextFailures = currentFailures + 1;
+        const shouldLock = nextFailures >= twoFactorMaxFailedAttempts;
+        await tx
+          .update(control.authTwoFactors)
+          .set({
+            failedVerificationCount: nextFailures,
+            lockedUntil: shouldLock
+              ? new Date(requestNowMs + twoFactorLockoutSeconds * 1000)
+              : null,
+            updatedAt: requestNow,
+          })
+          .where(eq(control.authTwoFactors.id, record.id));
+        return shouldLock
+          ? { ok: false, reason: 'locked', retryAfterSeconds: twoFactorLockoutSeconds }
+          : { ok: false, reason: 'invalid' };
+      }
+
+      // Reject codes from the current or any earlier already-used time step.
+      if (record.lastUsedStep !== null && matchedStep <= record.lastUsedStep) {
+        return { ok: false, reason: 'replay' };
+      }
+
+      // Delete the current session first so signed-out or expired sessions are never resurrected.
+      const deletedCurrent = await tx
+        .delete(control.authSessions)
+        .where(
+          and(
+            eq(control.authSessions.id, session.sessionId),
+            gt(control.authSessions.expiresAt, expiryNow),
+          ),
+        )
+        .returning({
+          ipAddress: control.authSessions.ipAddress,
+          userAgent: control.authSessions.userAgent,
+        });
+      const oldSession = deletedCurrent[0];
+      if (oldSession === undefined) {
+        return { ok: false, reason: 'invalid' };
+      }
+
+      // When enabling 2FA, revoke all pre-existing sessions for this user.
+      if (mode === 'confirm') {
+        await tx
+          .delete(control.authSessions)
+          .where(eq(control.authSessions.userId, session.userId));
+      }
+
+      const newToken = randomBytes(24).toString('base64url');
+      await tx.insert(control.authSessions).values({
+        id: randomUUID(),
+        userId: session.userId,
+        token: newToken,
+        expiresAt: newExpiresAt,
+        ipAddress: oldSession.ipAddress,
+        userAgent: oldSession.userAgent,
+        twoFactorVerified: true,
+        activeTenantId: null,
+        createdAt: expiryNow,
+        updatedAt: expiryNow,
+      });
+      await tx
+        .update(control.authTwoFactors)
+        .set({
+          verified: true,
+          failedVerificationCount: 0,
+          lockedUntil: null,
+          lastUsedStep: matchedStep,
+          updatedAt: requestNow,
+        })
+        .where(eq(control.authTwoFactors.id, record.id));
+      if (mode === 'confirm') {
+        await tx
+          .update(control.authUsers)
+          .set({ twoFactorEnabled: true, updatedAt: expiryNow })
+          .where(eq(control.authUsers.id, session.userId));
+      }
+
+      return { ok: true, newToken };
+    });
+
+    if (!outcome.ok) {
+      if (outcome.reason === 'forbidden') {
+        throw new AppError('FORBIDDEN');
+      }
+      if (outcome.reason === 'locked') {
+        logger.warn('auth.totp_locked', { requestId, status: 429 });
+        throw new AppError('RATE_LIMITED', {
+          retryAfterSeconds: outcome.retryAfterSeconds ?? twoFactorLockoutSeconds,
+        });
+      }
+      if (outcome.reason === 'replay') {
+        logger.warn('auth.totp_replay_blocked', { requestId, status: 401 });
+        throw new AppError('UNAUTHORIZED');
+      }
+      logger.warn(mode === 'confirm' ? 'auth.totp_confirm_failed' : 'auth.totp_verify_failed', {
+        requestId,
+        status: 401,
+      });
+      throw new AppError('UNAUTHORIZED');
+    }
+
+    await issueRotatedSessionCookie(c, outcome.newToken);
+    const tenants = await loadUserTenants(session.userId);
+    logger.info(mode === 'confirm' ? 'auth.totp_confirm_succeeded' : 'auth.totp_verify_succeeded', {
+      requestId,
+      status: 200,
+    });
+    return c.json({
+      status: 'signed_in',
+      twoFactorEnabled: true,
+      user: {
+        id: session.userId,
+        accountKind: session.accountKind,
+      },
+      tenants,
+    });
+  }
+
+  function ipLimiter(prefix: string, defaultLimit: number, override?: RateLimitOptions) {
+    return createRateLimiter({
+      keyPrefix: prefix,
+      limit: defaultLimit,
+      windowMs: 60_000,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+      ...override,
+    });
+  }
+
+  function mount(app: Hono<StationEnv>): void {
+    const rl = options.rateLimits;
+    const otpSendEmailLimiter = createKeyedLimiter({
+      prefix: 'auth:otp_send_email',
+      limit: rl?.otpSendEmail?.limit ?? 3,
+      windowMs: rl?.otpSendEmail?.windowMs ?? 300_000,
+      now: monotonicNow,
+    });
+    const otpVerifyEmailLimiter = createKeyedLimiter({
+      prefix: 'auth:otp_verify_email',
+      limit: rl?.otpVerifyEmail?.limit ?? 5,
+      windowMs: rl?.otpVerifyEmail?.windowMs ?? 300_000,
+      now: monotonicNow,
+    });
+
+    app.post(
+      '/api/auth/email-otp/send',
+      ipLimiter('auth:otp_send_ip', 5, rl?.otpSendIp),
+      async (c) => {
+        const body = await readJson(c, emailBodySchema);
+        const emailCheck = otpSendEmailLimiter(body.email);
+        if (!emailCheck.allowed) {
+          throw new AppError('RATE_LIMITED', { retryAfterSeconds: emailCheck.retryAfterSeconds });
+        }
+        const logger = c.get('logger');
+        const requestId = c.get('requestId');
+        logger.info('auth.otp_send_requested', { requestId, status: 200 });
+        try {
+          await auth.api.sendVerificationOTP({
+            body: { email: body.email, type: 'sign-in' },
+            headers: c.req.raw.headers,
+          });
+        } catch {
+          // Never differentiate known vs unknown emails, even on mail provider errors (L-069).
+          logger.error('auth.otp_send_failed', {
+            requestId,
+            errorCode: 'SERVICE_UNAVAILABLE',
+          });
+        }
+        return c.json({ ok: true }, 200);
+      },
+    );
+
+    app.post(
+      '/api/auth/email-otp/verify',
+      ipLimiter('auth:otp_verify_ip', 10, rl?.otpVerifyIp),
+      async (c) => {
+        const body = await readJson(c, verifyOtpBodySchema);
+        const emailCheck = otpVerifyEmailLimiter(body.email);
+        if (!emailCheck.allowed) {
+          throw new AppError('RATE_LIMITED', { retryAfterSeconds: emailCheck.retryAfterSeconds });
+        }
+        const logger = c.get('logger');
+        const requestId = c.get('requestId');
+
+        let result: { headers: Headers; response: { token: string } };
+        try {
+          result = await auth.api.signInEmailOTP({
+            body: { email: body.email, otp: body.otp },
+            headers: c.req.raw.headers,
+            returnHeaders: true,
+          });
+        } catch {
+          logger.warn('auth.otp_verify_failed', { requestId, status: 401 });
+          throw new AppError('UNAUTHORIZED');
+        }
+
+        const verifyOutcome = await db.withoutTenant(async (tx) => {
+          // Share-lock auth_users and update two_factor_verified in one transaction so a
+          // concurrent two-factor/confirm cannot race with owner passwordless auto-verification.
+          const rows = await tx
+            .select({
+              id: control.authUsers.id,
+              accountKind: control.authUsers.accountKind,
+              twoFactorEnabled: control.authUsers.twoFactorEnabled,
+              sessionId: control.authSessions.id,
+            })
+            .from(control.authSessions)
+            .innerJoin(control.authUsers, eq(control.authSessions.userId, control.authUsers.id))
+            .where(eq(control.authSessions.token, result.response.token))
+            .for('share', { of: control.authUsers })
+            .limit(1);
+          const userRecord = rows[0];
+          if (userRecord === undefined) return null;
+
+          const accountKind = normalizeAccountKind(userRecord.accountKind);
+          if (accountKind === 'admin' && !userRecord.twoFactorEnabled) {
+            return { state: 'two_factor_setup_required' as const, id: userRecord.id, accountKind };
+          }
+          if (userRecord.twoFactorEnabled) {
+            return { state: 'two_factor_required' as const, id: userRecord.id, accountKind };
+          }
+          await tx
+            .update(control.authSessions)
+            .set({ twoFactorVerified: true, updatedAt: new Date(Math.max(Date.now(), wallNow())) })
+            .where(eq(control.authSessions.id, userRecord.sessionId));
+          return { state: 'signed_in' as const, id: userRecord.id, accountKind };
+        });
+
+        if (verifyOutcome === null) {
+          logger.warn('auth.otp_verify_failed', { requestId, status: 401 });
+          throw new AppError('UNAUTHORIZED');
+        }
+
+        // Only emit verified __Host- Set-Cookie headers after authoritative DB state is committed.
+        copyVerifiedSetCookies(result.headers, (name, value) =>
+          c.header(name, value, { append: true }),
+        );
+        logger.info('auth.otp_verify_succeeded', { requestId, status: 200 });
+
+        // L-047, L-140: enforce authenticator step after email-code sign-in.
+        if (verifyOutcome.state === 'two_factor_setup_required') {
+          return c.json({
+            status: 'two_factor_setup_required',
+            twoFactorSetupRequired: true,
+          });
+        }
+        if (verifyOutcome.state === 'two_factor_required') {
+          return c.json({
+            status: 'two_factor_required',
+            twoFactorRedirect: true,
+          });
+        }
+
+        const tenants = await loadUserTenants(verifyOutcome.id);
+        return c.json({
+          status: 'signed_in',
+          twoFactorEnabled: false,
+          twoFactorOffered: true,
+          user: { id: verifyOutcome.id, accountKind: verifyOutcome.accountKind },
+          tenants,
+        });
+      },
+    );
+
+    app.post(
+      '/api/auth/two-factor/setup',
+      ipLimiter('auth:totp_setup_ip', 5, rl?.totpSetupIp),
+      async (c) => {
+        const session = await resolveSession(c);
+        if (session === null) {
+          throw new AppError('UNAUTHORIZED');
+        }
+        if (session.twoFactorEnabled) {
+          throw new AppError('FORBIDDEN');
+        }
+
+        const requestNowMs = wallNow();
+        const requestNow = new Date(requestNowMs);
+        const logger = c.get('logger');
+        const requestId = c.get('requestId');
+
+        type SetupOutcome =
+          | { readonly ok: true; readonly totpURI: string }
+          | {
+              readonly ok: false;
+              readonly reason: 'forbidden' | 'locked';
+              readonly retryAfterSeconds?: number;
+            };
+
+        const setupOutcome: SetupOutcome = await db.withoutTenant(async (tx) => {
+          // Lock auth_users -> auth_two_factors so setup cannot bypass lockout or race confirm.
+          const userRows = await tx
+            .select({
+              id: control.authUsers.id,
+              email: control.authUsers.email,
+              twoFactorEnabled: control.authUsers.twoFactorEnabled,
+            })
+            .from(control.authUsers)
+            .where(eq(control.authUsers.id, session.userId))
+            .for('update');
+          const userRow = userRows[0];
+          if (userRow === undefined || userRow.twoFactorEnabled) {
+            return { ok: false, reason: 'forbidden' };
+          }
+
+          const existingRows = await tx
+            .select({
+              id: control.authTwoFactors.id,
+              verified: control.authTwoFactors.verified,
+              lockedUntil: control.authTwoFactors.lockedUntil,
+            })
+            .from(control.authTwoFactors)
+            .where(eq(control.authTwoFactors.userId, session.userId))
+            .for('update');
+          const existing = existingRows[0];
+
+          if (existing !== undefined) {
+            if (existing.verified) {
+              return { ok: false, reason: 'forbidden' };
+            }
+            if (existing.lockedUntil !== null && existing.lockedUntil.getTime() > requestNowMs) {
+              const retryAfterSeconds = Math.max(
+                1,
+                Math.ceil((existing.lockedUntil.getTime() - requestNowMs) / 1000),
+              );
+              return { ok: false, reason: 'locked', retryAfterSeconds };
+            }
+          }
+
+          const base32Secret = encodeBase32(randomBytes(TOTP_SECRET_BYTES));
+          const encryptedSecret = await symmetricEncrypt({
+            key: secret,
+            data: `base32:${base32Secret}`,
+          });
+          // Store encrypted empty list until a backup-code verification endpoint is added.
+          const encryptedBackupCodes = await symmetricEncrypt({
+            key: secret,
+            data: '[]',
+          });
+
+          if (existing !== undefined) {
+            const lockExpired =
+              existing.lockedUntil !== null && existing.lockedUntil.getTime() <= requestNowMs;
+            // Preserve failedVerificationCount and lockedUntil across re-setup unless lock expired.
+            await tx
+              .update(control.authTwoFactors)
+              .set({
+                secret: encryptedSecret,
+                backupCodes: encryptedBackupCodes,
+                verified: false,
+                lastUsedStep: null,
+                ...(lockExpired ? { failedVerificationCount: 0, lockedUntil: null } : {}),
+                updatedAt: requestNow,
+              })
+              .where(eq(control.authTwoFactors.id, existing.id));
+          } else {
+            await tx.insert(control.authTwoFactors).values({
+              id: randomUUID(),
+              userId: session.userId,
+              secret: encryptedSecret,
+              backupCodes: encryptedBackupCodes,
+              verified: false,
+              failedVerificationCount: 0,
+              lockedUntil: null,
+              lastUsedStep: null,
+              createdAt: requestNow,
+              updatedAt: requestNow,
+            });
+          }
+
+          return { ok: true, totpURI: buildTotpUri(issuer, userRow.email, base32Secret) };
+        });
+
+        if (!setupOutcome.ok) {
+          if (setupOutcome.reason === 'locked') {
+            logger.warn('auth.totp_locked', { requestId, status: 429 });
+            throw new AppError('RATE_LIMITED', {
+              retryAfterSeconds: setupOutcome.retryAfterSeconds ?? twoFactorLockoutSeconds,
+            });
+          }
+          throw new AppError('FORBIDDEN');
+        }
+
+        logger.info('auth.totp_setup', { requestId, status: 200 });
+        // Omit backupCodes from the response until a backup-code verify endpoint is built.
+        return c.json({ totpURI: setupOutcome.totpURI });
+      },
+    );
+
+    app.post(
+      '/api/auth/two-factor/confirm',
+      ipLimiter('auth:totp_confirm_ip', 10, rl?.totpConfirmIp),
+      (c) => verifyAndRotateTotp(c, 'confirm'),
+    );
+
+    app.post(
+      '/api/auth/two-factor/verify-totp',
+      ipLimiter('auth:totp_verify_ip', 10, rl?.totpVerifyIp),
+      (c) => verifyAndRotateTotp(c, 'verify'),
+    );
+
+    app.get('/api/auth/session', async (c) => {
+      const session = await resolveSession(c);
+      if (session === null) {
+        throw new AppError('UNAUTHORIZED');
+      }
+      if (!isSessionFullyVerified(session)) {
+        const pendingStatus = isAdminSetupRequired(session)
+          ? 'two_factor_setup_required'
+          : 'two_factor_required';
+        return c.json({
+          authenticated: true,
+          twoFactorVerified: false,
+          status: pendingStatus,
+          twoFactorEnabled: session.twoFactorEnabled,
+          user: { id: session.userId, accountKind: session.accountKind },
+        });
+      }
+      const tenants = await loadUserTenants(session.userId);
+      return c.json({
+        authenticated: true,
+        twoFactorVerified: true,
+        status: 'signed_in',
+        twoFactorEnabled: session.twoFactorEnabled,
+        twoFactorOffered: !session.twoFactorEnabled,
+        activeTenantId: session.activeTenantId,
+        user: { id: session.userId, accountKind: session.accountKind },
+        tenants,
+      });
+    });
+
+    app.post(
+      '/api/auth/select-tenant',
+      ipLimiter('auth:select_tenant_ip', 20, rl?.selectTenantIp),
+      async (c) => {
+        const body = await readJson(c, selectTenantBodySchema);
+        const session = await resolveSession(c);
+        if (session === null) {
+          throw new AppError('UNAUTHORIZED');
+        }
+        if (!isSessionFullyVerified(session)) {
+          throw new AppError('FORBIDDEN');
+        }
+
+        // Verify membership + active status and update auth_sessions in one withUser transaction.
+        const tenant = await db.withUser({ userId: session.userId }, async (tx) => {
+          const rows = await tx
+            .select({
+              id: control.tenants.id,
+              name: control.tenants.name,
+              status: control.tenants.status,
+            })
+            .from(control.tenants)
+            .innerJoin(
+              control.tenantMembers,
+              eq(control.tenantMembers.tenantId, control.tenants.id),
+            )
+            .where(
+              and(
+                eq(control.tenantMembers.userId, session.userId),
+                eq(control.tenants.id, body.tenantId),
+                eq(control.tenants.status, 'active'),
+              ),
+            )
+            .limit(1);
+          const found = rows[0];
+          if (found === undefined) return null;
+
+          const updated = await tx
+            .update(control.authSessions)
+            .set({ activeTenantId: found.id, updatedAt: new Date(Math.max(Date.now(), wallNow())) })
+            .where(
+              and(
+                eq(control.authSessions.id, session.sessionId),
+                eq(control.authSessions.userId, session.userId),
+              ),
+            )
+            .returning({ id: control.authSessions.id });
+          if (updated.length === 0) return 'session_missing' as const;
+          return found;
+        });
+
+        if (tenant === 'session_missing') {
+          throw new AppError('UNAUTHORIZED');
+        }
+        if (tenant === null) {
+          throw new AppError('FORBIDDEN');
+        }
+
+        c.get('logger').info('auth.tenant_selected', {
+          requestId: c.get('requestId'),
+          status: 200,
+        });
+        return c.json({ activeTenantId: tenant.id, tenant });
+      },
+    );
+
+    app.post('/api/auth/sign-out', ipLimiter('auth:sign_out_ip', 20, rl?.signOutIp), async (c) => {
+      const session = await resolveSession(c);
+      if (session !== null) {
+        await db.withoutTenant(async (tx) => {
+          await tx
+            .delete(control.authSessions)
+            .where(eq(control.authSessions.id, session.sessionId));
+        });
+      }
+      try {
+        const res = await auth.api.signOut({
+          headers: c.req.raw.headers,
+          returnHeaders: true,
+        });
+        const setCookies = res.headers.getSetCookie();
+        if (setCookies.length > 0) {
+          copyVerifiedSetCookies(res.headers, (name, value) =>
+            c.header(name, value, { append: true }),
+          );
+          const clearedNames = new Set(setCookies.map((h) => h.split('=', 1)[0] ?? ''));
+          for (const cookieName of Object.values(AUTH_COOKIE_NAMES)) {
+            if (!clearedNames.has(cookieName)) {
+              c.header('Set-Cookie', buildClearCookieHeader(cookieName), { append: true });
+            }
+          }
+        } else {
+          clearAuthCookies(c);
+        }
+      } catch {
+        clearAuthCookies(c);
+      }
+      c.get('logger').info('auth.sign_out', {
+        requestId: c.get('requestId'),
+        status: 200,
+      });
+      return c.json({ ok: true });
+    });
+
+    // Block every unallowlisted /api/auth/* route (L-068).
+    app.all('/api/auth', () => {
+      throw new AppError('NOT_FOUND');
+    });
+    app.all('/api/auth/*', () => {
+      throw new AppError('NOT_FOUND');
+    });
+  }
+
+  return {
+    listBetterAuthApiKeys: () => Object.keys(auth.api).sort(),
+    flushBackgroundTasks,
+    requireAuthSession,
+    mount,
+    close: async () => {
+      await flushBackgroundTasks();
+      const errors: unknown[] = [];
+      try {
+        await betterAuthPool.end();
+      } catch (err) {
+        errors.push(err);
+      }
+      if (ownsAuthDb) {
+        try {
+          await db.close();
+        } catch (err) {
+          errors.push(err);
+        }
+      }
+      if (errors.length > 0) {
+        throw new Error('Failed to close auth resources', { cause: errors[0] });
+      }
+    },
+  };
+}

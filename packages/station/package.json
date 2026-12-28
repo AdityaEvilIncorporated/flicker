@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./auth": "./auth/index.ts"
   },
   "scripts": {
     "typecheck": "tsc"
@@ -11,11 +12,14 @@
   "dependencies": {
     "@flicker/db": "workspace:*",
     "@flicker/schemas": "workspace:*",
+    "better-auth": "1.7.32",
     "drizzle-orm": "0.45.4",
     "hono": "5.0.6",
+    "pg": "8.23.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@flicker/config": "workspace:*"
+    "@flicker/config": "workspace:*",
+    "@types/pg": "8.23.1"
   }
 }
