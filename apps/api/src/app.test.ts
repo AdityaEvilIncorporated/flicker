@@ -493,6 +493,31 @@ describe('api base integration', () => {
       expect(await setOwnerPin('3690')).toBe(200);
       expect((await call('GET', '/api/auth/session')).status).toBe(401);
 
+      // Left on the till, that email sign-in gives no rights, also when the till's cookie is
+      // deleted, whether it was there from the start or passed the second step later.
+      const DEVICE = '__Host-flicker.device';
+      const deviceCookie = jar.get(DEVICE) ?? '';
+      expect(deviceCookie).not.toBe('');
+      const withoutDevice = async (path: string) => {
+        jar.delete(DEVICE);
+        const { status } = await call('GET', path);
+        jar.set(DEVICE, deviceCookie);
+        return status;
+      };
+      await emailSignIn();
+      expect(await chooseTenant()).toBe(200);
+      expect(await withoutDevice('/api/docks/sample/who')).toBe(401);
+      expect((await call('GET', '/api/auth/session')).status).toBe(401);
+
+      // Signed in just before the till's cookie arrived: the next request there marks it.
+      jar.delete(DEVICE);
+      await emailSignIn();
+      expect(await chooseTenant()).toBe(200);
+      expect((await call('GET', '/api/staff')).status).toBe(200);
+      jar.set(DEVICE, deviceCookie);
+      expect((await call('GET', '/api/auth/session')).status).toBe(200);
+      expect(await withoutDevice('/api/staff')).toBe(401);
+
       // An old sign-in cannot, and nor can it add an authenticator that locks the owner out.
       await emailSignIn();
       await withClient(cluster.url('postgres', 'control'), (c) =>
@@ -526,6 +551,7 @@ describe('api base integration', () => {
       expect(verified.status).toBe(200);
       expect(await chooseTenant()).toBe(200);
       expect(await setOwnerPin('8520')).toBe(401);
+      expect(await withoutDevice('/api/staff')).toBe(401);
 
       expect((await signIn({ ...owner, pin: '3690' })).status).toBe(201);
       expect((await call('POST', `/api/devices/${till.id}/remove`)).status).toBe(200);

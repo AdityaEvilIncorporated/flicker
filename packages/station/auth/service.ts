@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { control, openDatabase, type Database } from '@flicker/db';
+import { control, openDatabase, type Database, type Tx } from '@flicker/db';
 import { recordId } from '@flicker/schemas';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
@@ -11,7 +11,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import pg from 'pg';
 import { z } from 'zod';
-import { deriveKey, sameHash } from '../devices/credentials';
+import { deriveKey, readDeviceCookie, sameHash } from '../devices/credentials';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { createLogger, type SafeLogger } from '../src/logger';
@@ -132,6 +132,8 @@ export interface AuthSessionInfo {
   readonly activeTenantId: string | null;
   /** When this person signed in, not when the session was last used. */
   readonly createdAt: Date;
+  /** It was used on a shared device, so it must not give an owner's rights anywhere. */
+  readonly sharedDevice: boolean;
 }
 
 export interface AuthService {
@@ -257,6 +259,10 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     throw new Error('Auth secret must be at least 32 characters');
   }
 
+  // The staff service signs device cookies with this key, made from the secret exactly as given.
+  const deviceCookieKey = deriveKey(options.secret, 'device-cookie');
+  const isSharedDevice = (c: Context<StationEnv>) =>
+    readDeviceCookie(c, deviceCookieKey) !== undefined;
   const emailCodeKey = deriveKey(secret, 'email-code');
   const recoveryCodeKey = deriveKey(secret, 'recovery-code');
   const hashRecoveryCode = (userId: string, code: string) =>
@@ -461,6 +467,13 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     });
   }
 
+  async function markShared(tx: Tx, sessionId: string): Promise<void> {
+    await tx
+      .update(control.authSessions)
+      .set({ sharedDevice: true })
+      .where(eq(control.authSessions.id, sessionId));
+  }
+
   async function resolveSession(c: Context<StationEnv>): Promise<AuthSessionInfo | null> {
     let rawSession: Awaited<ReturnType<typeof auth.api.getSession>>;
     try {
@@ -486,6 +499,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
           activeTenantId: control.authSessions.activeTenantId,
           expiresAt: control.authSessions.expiresAt,
           createdAt: control.authSessions.createdAt,
+          sharedDevice: control.authSessions.sharedDevice,
         })
         .from(control.authSessions)
         .innerJoin(control.authUsers, eq(control.authSessions.userId, control.authUsers.id))
@@ -495,6 +509,12 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     });
     if (row === undefined) return null;
     if (row.expiresAt.getTime() <= nowMs) return null;
+
+    // Remembered on the server, because anyone at the device can delete its cookie.
+    const sharedDevice = row.sharedDevice || isSharedDevice(c);
+    if (sharedDevice && !row.sharedDevice) {
+      await db.withoutTenant((tx) => markShared(tx, row.sessionId));
+    }
 
     let verifiedActiveTenantId: string | null = null;
     if (row.activeTenantId !== null) {
@@ -525,6 +545,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       twoFactorVerified: row.twoFactorVerified,
       activeTenantId: verifiedActiveTenantId,
       createdAt: row.createdAt,
+      sharedDevice,
     };
   }
 
@@ -721,6 +742,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
           ipAddress: control.authSessions.ipAddress,
           userAgent: control.authSessions.userAgent,
           createdAt: control.authSessions.createdAt,
+          sharedDevice: control.authSessions.sharedDevice,
         });
       const oldSession = deletedCurrent[0];
       if (oldSession === undefined) {
@@ -747,6 +769,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         // Keeps the time of the email code. Anyone at a forgotten sign-in can add their own
         // authenticator and use it, so its codes do not make the sign-in new.
         createdAt: oldSession.createdAt,
+        sharedDevice: oldSession.sharedDevice,
         updatedAt: expiryNow,
       });
       if (mode === 'recover') {
@@ -952,6 +975,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
             .limit(1);
           const userRecord = rows[0];
           if (userRecord === undefined) return null;
+          if (isSharedDevice(c)) await markShared(tx, userRecord.sessionId);
 
           const accountKind = normalizeAccountKind(userRecord.accountKind);
           if (accountKind === 'admin' && !userRecord.twoFactorEnabled) {
