@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync, type Stats } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -15,6 +15,15 @@ function byCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function lstatOrNull(path: string): Stats | null {
+  try {
+    return lstatSync(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
 function isInsideDir(parentReal: string, childReal: string): boolean {
   const rel = relative(parentReal, childReal);
   return rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !isAbsolute(rel);
@@ -23,8 +32,8 @@ function isInsideDir(parentReal: string, childReal: string): boolean {
 /** Finds `docks/<id>/db/migrations` folders in sorted order, rejecting symlinks and escapes. */
 export function discoverDockMigrationDirs(root: string = REPO_ROOT): string[] {
   const docksDir = join(root, 'docks');
-  if (!existsSync(docksDir)) return [];
-  const docksStat = lstatSync(docksDir);
+  const docksStat = lstatOrNull(docksDir);
+  if (docksStat === null) return [];
   if (docksStat.isSymbolicLink() || !docksStat.isDirectory()) {
     throw new Error('docks directory must not be a symlink');
   }
@@ -35,23 +44,24 @@ export function discoverDockMigrationDirs(root: string = REPO_ROOT): string[] {
   for (const entry of entries) {
     if (entry.name.startsWith('.') || entry.name === '__fixtures__') continue;
     const dockDir = join(docksDir, entry.name);
-    const dockStat = lstatSync(dockDir);
+    const dockStat = lstatOrNull(dockDir);
+    if (dockStat === null) continue;
     if (dockStat.isSymbolicLink()) {
       throw new Error(`Dock directory must not be a symlink: docks/${entry.name}`);
     }
     if (!dockStat.isDirectory()) continue;
 
     const dbDir = join(dockDir, 'db');
-    if (!existsSync(dbDir)) continue;
-    const dbStat = lstatSync(dbDir);
+    const dbStat = lstatOrNull(dbDir);
+    if (dbStat === null) continue;
     if (dbStat.isSymbolicLink()) {
       throw new Error(`Dock db directory must not be a symlink: docks/${entry.name}/db`);
     }
     if (!dbStat.isDirectory()) continue;
 
     const migDir = join(dbDir, 'migrations');
-    if (!existsSync(migDir)) continue;
-    const migStat = lstatSync(migDir);
+    const migStat = lstatOrNull(migDir);
+    if (migStat === null) continue;
     if (migStat.isSymbolicLink()) {
       throw new Error(
         `Dock migrations directory must not be a symlink: docks/${entry.name}/db/migrations`,

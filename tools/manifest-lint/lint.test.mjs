@@ -48,20 +48,36 @@ describe('manifest-lint', () => {
     for (const needle of [
       'forbidden dock dependency "@flicker/dock-peer"',
       'forbidden dependency path "file:../peer"',
+      'forbidden dock dependency alias "npm:@flicker/dock-alias@workspace:*"',
+      'forbidden dock dependency alias "workspace:@flicker/dock-ws@*"',
       'forbidden imports path "../peer/api/index.ts"',
+      'forbidden cross-dock target "/repo/docks/peer/api/index.ts"',
+      'forbidden imports path "/outside/secret.ts"',
+      'forbidden cross-dock target "file:///repo/docks/peer/api/index.ts"',
+      'forbidden cross-dock target "pkg/docks/peer/api/index.ts"',
+      'extends "../peer/tsconfig.json" escapes dock dir',
+      'include entry "../peer/**/*.ts" escapes dock dir',
+      'files entry "../peer/api/index.ts" escapes dock dir',
       'compilerOptions.baseUrl ".." escapes dock dir',
       'compilerOptions.paths["@peer/*"] target "../peer/*" escapes dock dir',
       'reference "../peer" escapes dock dir',
-      'forbidden relative import into dock "peer" via "../../peer/api/index.ts"',
+      'forbidden cross-dock path into dock "peer" via "../../peer/api/index.ts"',
+      'forbidden cross-dock import "/repo/docks/peer/api/index.ts"',
       'forbidden cross-dock import "@flicker/dock-peer"',
       'forbidden cross-dock import "@flicker/dock-pkg-type"',
-      'forbidden relative import into dock "peer" via "../../peer/api"',
+      'forbidden cross-dock path into dock "peer" via "../../peer/api"',
       'forbidden cross-dock import "@flicker/dock-dyn"',
       'forbidden cross-dock import "@flicker/dock-wrap"',
       'forbidden non-literal dynamic import/require',
       'forbidden cross-dock import "@flicker/dock-req"',
+      'forbidden cross-dock import "@flicker/dock-global-req"',
+      'forbidden cross-dock import "@flicker/dock-bracket-req"',
+      'forbidden cross-dock import "@flicker/dock-resolve"',
+      'forbidden createRequire import',
+      'forbidden createRequire access',
       'forbidden createRequire() call',
       'forbidden import.meta.glob() call',
+      'forbidden import.meta.globEager() call',
     ]) {
       expect(
         problems.some((p) => p.includes(needle)),
@@ -84,7 +100,7 @@ describe('manifest-lint', () => {
     expect(problems.some((p) => p.includes('dock number 50 already used'))).toBe(true);
   });
 
-  test('rejects reserved id switches, unknown manifest keys, invalid package.json, and cross-dock migration clashes', () => {
+  test('rejects reserved id switches, unknown manifest keys, invalid package.json, dangling symlinks, and cross-dock migration clashes', () => {
     const root = mkdtempSync(join(tmpdir(), 'lint-extra-'));
     tempDirs.push(root);
 
@@ -102,9 +118,7 @@ describe('manifest-lint', () => {
     const reserved = makeValidDock(root, 'switches', 3);
     writeFileSync(join(reserved, 'package.json'), '{not-valid-json');
 
-    const ext = join(root, 'outside.sql');
-    writeFileSync(ext, '');
-    symlinkSync(ext, join(d2, 'db', 'migrations', '0041_sym.sql'));
+    symlinkSync(join(root, 'nonexistent.sql'), join(d2, 'db', 'migrations', '0041_sym.sql'));
 
     const { problems } = lintDocks(root);
     expect(problems.some((p) => p.includes('unknown key "extraField"'))).toBe(true);

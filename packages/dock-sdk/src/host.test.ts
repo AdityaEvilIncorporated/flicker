@@ -248,4 +248,25 @@ describe('dock host HTTP switch enforcement', () => {
       newlyOpenedItems: [{ kind: 'order', id: 'late-1', label: 'Late order' }],
     });
   });
+
+  test('requestDisableDock tolerates post-disable openItems error after commit', async () => {
+    let calls = 0;
+    const dock = makeDock('post-err', 41, {
+      openItems: async () => {
+        calls += 1;
+        if (calls === 1) return [];
+        throw new Error('transient data db error');
+      },
+    });
+    await setDockControl('post-err', false);
+    await setTenantDock(TENANT_A, 'post-err', { approved: true, enabled: true });
+
+    const result = await requestDisableDock({ controlDb, dataDb }, { tenantId: TENANT_A }, dock);
+    expect(result).toEqual({
+      disabled: true,
+      state: 'off',
+      openItems: [],
+      newlyOpenedItems: [],
+    });
+  });
 });

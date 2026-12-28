@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
@@ -39,6 +39,15 @@ const BEHAVIOUR_KEYS = new Set(['alone', 'whenOff']);
 
 function byCodeUnit(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function lstatOrNull(path) {
+  try {
+    return lstatSync(path);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null;
+    throw err;
+  }
 }
 
 function isInsideDir(parentReal, childReal) {
@@ -427,6 +436,26 @@ function isStringLiteralNode(node) {
   return node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node));
 }
 
+function staticMemberName(node) {
+  if (ts.isPropertyAccessExpression(node)) {
+    return node.name.text;
+  }
+  if (ts.isElementAccessExpression(node)) {
+    const arg = unwrapExpr(node.argumentExpression);
+    if (isStringLiteralNode(arg)) return arg.text;
+  }
+  return null;
+}
+
+function isImportMetaNode(node) {
+  const unwrapped = unwrapExpr(node);
+  return (
+    ts.isMetaProperty(unwrapped) &&
+    unwrapped.keywordToken === ts.SyntaxKind.ImportKeyword &&
+    unwrapped.name.text === 'meta'
+  );
+}
+
 function extractModuleReferences(rootDir, filePath) {
   const relFile = relative(rootDir, filePath).replaceAll('\\', '/');
   const sourceText = readFileSync(filePath, 'utf8');
@@ -441,7 +470,9 @@ function extractModuleReferences(rootDir, filePath) {
   const problems = [];
 
   for (const ref of sf.referencedFiles) {
-    specifiers.push(ref.fileName.startsWith('.') ? ref.fileName : `./${ref.fileName}`);
+    specifiers.push(
+      ref.fileName.startsWith('.') || isAbsolute(ref.fileName) ? ref.fileName : `./${ref.fileName}`,
+    );
   }
   for (const ref of sf.typeReferenceDirectives) {
     specifiers.push(ref.fileName);
@@ -450,6 +481,11 @@ function extractModuleReferences(rootDir, filePath) {
   const visit = (node) => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       specifiers.push(node.moduleSpecifier.text);
+    } else if (ts.isImportSpecifier(node)) {
+      const importedName = (node.propertyName ?? node.name).text;
+      if (importedName === 'createRequire') {
+        problems.push(`${relFile}: forbidden createRequire import in dock (Rule 2)`);
+      }
     } else if (
       ts.isExportDeclaration(node) &&
       node.moduleSpecifier &&
@@ -468,30 +504,36 @@ function extractModuleReferences(rootDir, filePath) {
       } else {
         problems.push(`${relFile}: forbidden non-literal import() type (Rule 2)`);
       }
+    } else if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      if (staticMemberName(node) === 'createRequire') {
+        problems.push(`${relFile}: forbidden createRequire access in dock (Rule 2)`);
+      }
     } else if (ts.isCallExpression(node)) {
       const expr = unwrapExpr(node.expression);
       const isDynamicImport = expr.kind === ts.SyntaxKind.ImportKeyword;
-      const isRequire = ts.isIdentifier(expr) && expr.text === 'require';
+      const isBareRequire = ts.isIdentifier(expr) && expr.text === 'require';
+      const isMemberExpr =
+        ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr);
+      const memberName = isMemberExpr ? staticMemberName(expr) : null;
+      const memberTarget = isMemberExpr ? unwrapExpr(expr.expression) : null;
+      const isMemberRequire = memberName === 'require';
       const isRequireResolve =
-        ts.isPropertyAccessExpression(expr) &&
-        ts.isIdentifier(expr.expression) &&
-        expr.expression.text === 'require' &&
-        expr.name.text === 'resolve';
+        memberName === 'resolve' &&
+        memberTarget !== null &&
+        ts.isIdentifier(memberTarget) &&
+        memberTarget.text === 'require';
       const isCreateRequire =
-        (ts.isIdentifier(expr) && expr.text === 'createRequire') ||
-        (ts.isPropertyAccessExpression(expr) && expr.name.text === 'createRequire');
+        (ts.isIdentifier(expr) && expr.text === 'createRequire') || memberName === 'createRequire';
       const isImportMetaGlob =
-        ts.isPropertyAccessExpression(expr) &&
-        expr.name.text === 'glob' &&
-        ts.isMetaProperty(expr.expression) &&
-        expr.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
-        expr.expression.name.text === 'meta';
+        (memberName === 'glob' || memberName === 'globEager') &&
+        memberTarget !== null &&
+        isImportMetaNode(memberTarget);
 
       if (isCreateRequire) {
         problems.push(`${relFile}: forbidden createRequire() call in dock (Rule 2)`);
       } else if (isImportMetaGlob) {
-        problems.push(`${relFile}: forbidden import.meta.glob() call in dock (Rule 2)`);
-      } else if (isDynamicImport || isRequire || isRequireResolve) {
+        problems.push(`${relFile}: forbidden import.meta.${memberName}() call in dock (Rule 2)`);
+      } else if (isDynamicImport || isBareRequire || isMemberRequire || isRequireResolve) {
         const arg0 = unwrapExpr(node.arguments[0]);
         if (isStringLiteralNode(arg0)) {
           specifiers.push(arg0.text);
@@ -518,25 +560,41 @@ function escapesDir(baseDir, resolvedTarget) {
   return !isInsideDir(resolve(baseDir), resolve(resolvedTarget));
 }
 
+function resolveLocalFileSpec(baseDir, spec) {
+  if (spec.startsWith('file://')) {
+    try {
+      return fileURLToPath(spec);
+    } catch {
+      return null;
+    }
+  }
+  return resolve(baseDir, spec);
+}
+
 function checkCrossDockImport(rootDir, docksDir, dockId, filePath, specifier) {
   const relFile = relative(rootDir, filePath).replaceAll('\\', '/');
   if (isForbiddenDockPackage(specifier)) {
     return `${relFile}: forbidden cross-dock import "${specifier}" (Rule 2)`;
   }
-  if (specifier.startsWith('.')) {
-    const resolved = resolve(dirname(filePath), specifier);
-    const relToDocks = relative(docksDir, resolved).replaceAll('\\', '/');
-    if (relToDocks && !relToDocks.startsWith('..')) {
-      const targetDock = relToDocks.split('/')[0];
-      if (targetDock && targetDock !== dockId) {
-        return `${relFile}: forbidden relative import into dock "${targetDock}" via "${specifier}" (Rule 2)`;
+  if (specifier.startsWith('.') || isAbsolute(specifier) || specifier.startsWith('file://')) {
+    const resolved = specifier.startsWith('file://')
+      ? resolveLocalFileSpec(dirname(filePath), specifier)
+      : isAbsolute(specifier)
+        ? resolve(specifier)
+        : resolve(dirname(filePath), specifier);
+    if (resolved !== null) {
+      const relToDocks = relative(docksDir, resolved).replaceAll('\\', '/');
+      if (relToDocks && !relToDocks.startsWith('..') && !isAbsolute(relToDocks)) {
+        const targetDock = relToDocks.split('/')[0];
+        if (targetDock && targetDock !== dockId) {
+          return `${relFile}: forbidden cross-dock path into dock "${targetDock}" via "${specifier}" (Rule 2)`;
+        }
       }
     }
-  } else {
-    const match = /(?:^|\/)docks\/([a-z0-9-]+)(?:\/|$)/.exec(specifier);
-    if (match && match[1] !== dockId) {
-      return `${relFile}: forbidden cross-dock import "${specifier}" (Rule 2)`;
-    }
+  }
+  const match = /(?:^|\/)docks\/([a-z0-9-]+)(?:\/|$)/.exec(specifier);
+  if (match && match[1] !== dockId) {
+    return `${relFile}: forbidden cross-dock import "${specifier}" (Rule 2)`;
   }
   return null;
 }
@@ -578,10 +636,19 @@ function checkPackageJson(rootDir, dockDir, dockId, pkgPath, problems) {
         problems.push(`${relPkg}: forbidden dock dependency "${depName}" in ${section} (Rule 2)`);
       }
       if (typeof depSpec === 'string') {
-        const localMatch = /^(?:file|link|portal):(.+)$/.exec(depSpec.trim());
+        const trimmedSpec = depSpec.trim();
+        const aliasMatch = /^(?:npm|workspace):(@[^@\s/]+\/[^@\s/]+|[^@\s/]+)/.exec(trimmedSpec);
+        if (aliasMatch && aliasMatch[1] && isForbiddenDockPackage(aliasMatch[1])) {
+          problems.push(
+            `${relPkg}: forbidden dock dependency alias "${depSpec}" in ${section} (Rule 2)`,
+          );
+        }
+        const localMatch = /^(?:file|link|portal):(.+)$/.exec(trimmedSpec);
         if (localMatch && localMatch[1]) {
-          const target = resolve(dockDir, localMatch[1]);
-          if (escapesDir(dockDir, target)) {
+          const target = trimmedSpec.startsWith('file://')
+            ? resolveLocalFileSpec(dockDir, trimmedSpec)
+            : resolve(dockDir, localMatch[1]);
+          if (target === null || escapesDir(dockDir, target)) {
             problems.push(
               `${relPkg}: forbidden dependency path "${depSpec}" escaping dock dir in ${section} (Rule 2)`,
             );
@@ -597,8 +664,24 @@ function checkPackageJson(rootDir, dockDir, dockId, pkgPath, problems) {
     for (const target of targets) {
       if (isForbiddenDockPackage(target)) {
         problems.push(`${relPkg}: forbidden dock target "${target}" in imports (Rule 2)`);
-      } else if (target.startsWith('.') && escapesDir(dockDir, resolve(dockDir, target))) {
-        problems.push(`${relPkg}: forbidden imports path "${target}" escaping dock dir (Rule 2)`);
+        continue;
+      }
+      const match = /(?:^|\/)docks\/([a-z0-9-]+)(?:\/|$)/.exec(target);
+      if (match && match[1] !== dockId) {
+        problems.push(`${relPkg}: forbidden cross-dock target "${target}" in imports (Rule 2)`);
+        continue;
+      }
+      if (target.startsWith('.') || isAbsolute(target) || target.startsWith('file:')) {
+        const resolved = target.startsWith('file://')
+          ? resolveLocalFileSpec(dockDir, target)
+          : target.startsWith('file:')
+            ? resolve(dockDir, target.slice('file:'.length))
+            : isAbsolute(target)
+              ? resolve(target)
+              : resolve(dockDir, target);
+        if (resolved === null || escapesDir(dockDir, resolved)) {
+          problems.push(`${relPkg}: forbidden imports path "${target}" escaping dock dir (Rule 2)`);
+        }
       }
     }
   }
@@ -609,8 +692,8 @@ function checkTsconfigs(rootDir, dockDir, problems) {
     if (!TSCONFIG_NAME_RE.test(name)) continue;
     const cfgPath = join(dockDir, name);
     const relCfg = relative(rootDir, cfgPath).replaceAll('\\', '/');
-    const stat = lstatSync(cfgPath);
-    if (stat.isSymbolicLink() || !stat.isFile()) {
+    const stat = lstatOrNull(cfgPath);
+    if (stat === null || stat.isSymbolicLink() || !stat.isFile()) {
       problems.push(`${relCfg}: tsconfig must be a regular file (not a symlink)`);
       continue;
     }
@@ -651,6 +734,31 @@ function checkTsconfigs(rootDir, dockDir, problems) {
         }
       }
     }
+    for (const field of ['include', 'files']) {
+      if (Array.isArray(cfg[field])) {
+        for (const entry of cfg[field]) {
+          if (typeof entry === 'string' && escapesDir(dockDir, resolve(cfgDir, entry))) {
+            problems.push(`${relCfg}: ${field} entry "${entry}" escapes dock dir (Rule 2)`);
+          }
+        }
+      }
+    }
+    const extendsList =
+      typeof cfg.extends === 'string'
+        ? [cfg.extends]
+        : Array.isArray(cfg.extends)
+          ? cfg.extends
+          : [];
+    for (const ext of extendsList) {
+      if (typeof ext !== 'string') continue;
+      if (ext.startsWith('.') || isAbsolute(ext)) {
+        if (escapesDir(dockDir, resolve(cfgDir, ext))) {
+          problems.push(`${relCfg}: extends "${ext}" escapes dock dir (Rule 2)`);
+        }
+      } else if (isForbiddenDockPackage(ext)) {
+        problems.push(`${relCfg}: extends targets forbidden dock "${ext}" (Rule 2)`);
+      }
+    }
     if (Array.isArray(cfg.references)) {
       for (const ref of cfg.references) {
         if (isPlainObject(ref) && typeof ref.path === 'string') {
@@ -665,7 +773,8 @@ function checkTsconfigs(rootDir, dockDir, problems) {
 
 function recordBaseDataMigrations(rootDir, migrationNumbers) {
   const baseDataDir = join(rootDir, 'packages', 'db', 'migrations', 'data');
-  if (!existsSync(baseDataDir)) return;
+  const baseStat = lstatOrNull(baseDataDir);
+  if (baseStat === null || !baseStat.isDirectory()) return;
   for (const file of readdirSync(baseDataDir).sort(byCodeUnit)) {
     if (file === '.gitkeep') continue;
     const match = MIGRATION_NAME_RE.exec(file);
@@ -681,8 +790,8 @@ export function lintDocks(rootDir = REPO_ROOT) {
   const problems = [];
   const docks = [];
 
-  if (!existsSync(docksDir)) return { problems, docks };
-  const docksStat = lstatSync(docksDir);
+  const docksStat = lstatOrNull(docksDir);
+  if (docksStat === null) return { problems, docks };
   if (docksStat.isSymbolicLink() || !docksStat.isDirectory()) {
     problems.push('docks: directory must not be a symlink');
     return { problems, docks };
@@ -697,7 +806,8 @@ export function lintDocks(rootDir = REPO_ROOT) {
   for (const dockId of entries) {
     if (dockId.startsWith('.') || dockId === '__fixtures__') continue;
     const dockDir = join(docksDir, dockId);
-    const dockStat = lstatSync(dockDir);
+    const dockStat = lstatOrNull(dockDir);
+    if (dockStat === null) continue;
     if (dockStat.isSymbolicLink()) {
       problems.push(`docks/${dockId}: dock directory must not be a symlink`);
       continue;
@@ -710,10 +820,11 @@ export function lintDocks(rootDir = REPO_ROOT) {
     }
 
     const pkgPath = join(dockDir, 'package.json');
-    if (!existsSync(pkgPath)) {
+    const pkgStat = lstatOrNull(pkgPath);
+    if (pkgStat === null) {
       problems.push(`docks/${dockId}: missing package.json`);
-    } else if (lstatSync(pkgPath).isSymbolicLink()) {
-      problems.push(`docks/${dockId}/package.json: must not be a symlink`);
+    } else if (pkgStat.isSymbolicLink() || !pkgStat.isFile()) {
+      problems.push(`docks/${dockId}/package.json: must be a regular file (not a symlink)`);
     } else {
       checkPackageJson(rootDir, dockDir, dockId, pkgPath, problems);
     }
@@ -721,10 +832,11 @@ export function lintDocks(rootDir = REPO_ROOT) {
     checkTsconfigs(rootDir, dockDir, problems);
 
     const manifestPath = join(dockDir, 'manifest.ts');
-    if (!existsSync(manifestPath)) {
+    const manifestStat = lstatOrNull(manifestPath);
+    if (manifestStat === null) {
       problems.push(`docks/${dockId}: missing manifest.ts`);
-    } else if (lstatSync(manifestPath).isSymbolicLink()) {
-      problems.push(`docks/${dockId}/manifest.ts: must not be a symlink`);
+    } else if (manifestStat.isSymbolicLink() || !manifestStat.isFile()) {
+      problems.push(`docks/${dockId}/manifest.ts: must be a regular file (not a symlink)`);
     } else {
       const parsed = extractManifestObject(manifestPath);
       if (parsed.error) {
@@ -760,14 +872,14 @@ export function lintDocks(rootDir = REPO_ROOT) {
     }
 
     const dbDir = join(dockDir, 'db');
-    if (existsSync(dbDir)) {
-      const dbStat = lstatSync(dbDir);
+    const dbStat = lstatOrNull(dbDir);
+    if (dbStat !== null) {
       if (dbStat.isSymbolicLink()) {
         problems.push(`docks/${dockId}/db: directory must not be a symlink`);
       } else if (dbStat.isDirectory()) {
         const migDir = join(dbDir, 'migrations');
-        if (existsSync(migDir)) {
-          const migStat = lstatSync(migDir);
+        const migStat = lstatOrNull(migDir);
+        if (migStat !== null) {
           if (migStat.isSymbolicLink() || !migStat.isDirectory()) {
             problems.push(`docks/${dockId}/db/migrations: must be a regular directory`);
           } else if (!isInsideDir(realDockDir, realpathSync(migDir))) {
@@ -777,8 +889,9 @@ export function lintDocks(rootDir = REPO_ROOT) {
             for (const file of readdirSync(migDir).sort(byCodeUnit)) {
               if (file === '.gitkeep') continue;
               const migFile = join(migDir, file);
-              const migFileStat = lstatSync(migFile);
+              const migFileStat = lstatOrNull(migFile);
               if (
+                migFileStat === null ||
                 migFileStat.isSymbolicLink() ||
                 !migFileStat.isFile() ||
                 !isInsideDir(realMigDir, realpathSync(migFile))

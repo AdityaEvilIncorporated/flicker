@@ -344,10 +344,10 @@ export async function requestDisableDock(
         ),
       )
       .returning({ dockId: control.tenantDocks.dockId });
-    if (updated === undefined) {
-      return { ok: false as const, state: 'unapproved' as const };
-    }
     const stopped = controls[0]?.emergencyStopped === true;
+    if (updated === undefined) {
+      return { ok: false as const, state: (stopped ? 'stopped' : 'unapproved') as DockState };
+    }
     return { ok: true as const, state: (stopped ? 'stopped' : 'off') as DockState };
   });
 
@@ -361,9 +361,17 @@ export async function requestDisableDock(
     };
   }
 
-  const afterOpenItems = await dock.openItems(ctx);
-  const seen = new Set(openItems.map((item) => `${item.kind}:${item.id}`));
-  const newlyOpenedItems = afterOpenItems.filter((item) => !seen.has(`${item.kind}:${item.id}`));
+  let newlyOpenedItems: readonly DockOpenItem[];
+  try {
+    const afterOpenItems = await dock.openItems(ctx);
+    const seen = new Set(openItems.map((item) => JSON.stringify([item.kind, item.id])));
+    newlyOpenedItems = afterOpenItems.filter(
+      (item) => !seen.has(JSON.stringify([item.kind, item.id])),
+    );
+  } catch {
+    // enabled = false has already committed; do not fail the request with 500.
+    newlyOpenedItems = [];
+  }
 
   return {
     disabled: true,

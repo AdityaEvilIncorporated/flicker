@@ -1,4 +1,7 @@
 {
+  "extends": "../peer/tsconfig.json",
+  "include": ["../peer/**/*.ts"],
+  "files": ["../peer/api/index.ts"],
   "compilerOptions": {
     "baseUrl": "..",
     "paths": {

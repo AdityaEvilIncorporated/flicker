@@ -1,6 +1,6 @@
 import { control, type Database, type TenantSession } from '@flicker/db';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { dockManifestSchema, type DockDefinition } from './manifest';
@@ -152,6 +152,7 @@ export function mountDocks(
             inArray(control.tenantDocks.dockId, dockIds),
           ),
         )
+        .orderBy(asc(control.tenantDocks.dockId))
         .for('update');
 
       const snapshot = resolveAllDockStates(docks, controlRows, tenantRows, resolveOpts);
