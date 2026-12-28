@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./activity": "./activity/index.ts",
     "./auth": "./auth/index.ts",
+    "./customers": "./customers/index.ts",
     "./events": "./events/index.ts",
     "./devices": "./devices/index.ts",
     "./export": "./export/index.ts",

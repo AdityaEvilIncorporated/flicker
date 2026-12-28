@@ -9,6 +9,7 @@ import {
 } from '@flicker/station';
 import { logDockSwitch, mountActivity } from '@flicker/station/activity';
 import { AUTH_SKIP_RECORD_ID_ROUTES, type AuthService } from '@flicker/station/auth';
+import { mountCustomers } from '@flicker/station/customers';
 import type { EventDispatcher } from '@flicker/station/events';
 import { mountExport } from '@flicker/station/export';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
@@ -100,6 +101,7 @@ export function createApp(options: AppOptions) {
     const { staff } = options;
     staff.mount(app);
     mountActivity(app, { dataDb: options.databases.data, staff });
+    mountCustomers(app, { dataDb: options.databases.data, staff });
     mountExport(app, { databases: options.databases, staff });
   }
 

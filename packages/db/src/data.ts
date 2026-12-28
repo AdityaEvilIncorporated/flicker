@@ -125,3 +125,24 @@ export const activityLog = pgTable('activity_log', {
   amountPaise: bigint('amount_paise', { mode: 'number' }),
   details: jsonb('details').$type<ActivityDetails>().notNull().default({}),
 });
+
+export const customers = pgTable('customers', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  name: text('name'),
+  phone: text('phone'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+});
+
+export const customerConsents = pgTable('customer_consents', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  customerId: uuid('customer_id').notNull(),
+  agreed: boolean('agreed').notNull(),
+  outletId: uuid('outlet_id'),
+  at: timestamp('at', { withTimezone: true })
+    .notNull()
+    .default(sql`clock_timestamp()`),
+});

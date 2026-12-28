@@ -505,9 +505,16 @@ describe('api base integration', () => {
         // Email sign-in belongs to a person and not to one restaurant.
         .filter((r) => !r.includes(' /api/auth/'));
       expect([...new Set(changing)].sort()).toEqual([
+        'PATCH /api/customers/:id',
         'PATCH /api/devices/:id',
         'PATCH /api/staff/:id',
         'POST /api/approvals',
+        'POST /api/customers',
+        'POST /api/customers/:id/consent',
+        'POST /api/customers/:id/delete',
+        'POST /api/customers/:id/phone',
+        // Changes nothing: what is typed must stay out of the address (L-151).
+        'POST /api/customers/search',
         'POST /api/devices',
         'POST /api/devices/:id/remove',
         'POST /api/docks/:dockId/disable',
