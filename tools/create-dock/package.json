@@ -1,0 +1,8 @@
+{
+  "name": "@flicker/create-dock",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "create": "node create.mjs"
+  }
+}

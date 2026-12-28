@@ -7,6 +7,7 @@ const STEPS = [
   ['types', ['typecheck']],
   ['type coverage', ['typecheck:coverage']],
   ['lint', ['lint']],
+  ['docks', ['docks:lint']],
   ['tests', ['test', '--reporter=agent']],
   ['build', ['build']],
 ];

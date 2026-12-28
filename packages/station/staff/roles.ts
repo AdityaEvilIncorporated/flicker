@@ -33,6 +33,7 @@ const MANAGER = [
   'menu.manage',
   'staff.manage',
   'devices.manage',
+  'docks.manage',
   'reports.view',
 ] as const;
 const OWNER = [...MANAGER, 'subscription.manage'] as const;

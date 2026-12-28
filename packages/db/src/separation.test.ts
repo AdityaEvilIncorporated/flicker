@@ -20,6 +20,7 @@ const CONTROL_EXCEPTIONS = {
   shared: [
     'app.schema_migrations',
     'public.tenants',
+    'public.dock_controls',
     'public.auth_users',
     'public.auth_sessions',
     'public.auth_accounts',
@@ -93,6 +94,99 @@ describe('the real databases', () => {
                 WHERE oid = 'tenants'::regclass`),
     );
     expect(rows).toEqual([{ forced: true }]);
+  });
+
+  test('tenant_docks isolates restaurants and blocks self-approval', async () => {
+    await withClient(db.url('postgres', 'control'), async (c) => {
+      await c.query(
+        `INSERT INTO tenants (id, name, status) VALUES ($1, 'A', 'active'), ($2, 'B', 'active')`,
+        tenants,
+      );
+      await c.query(
+        `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
+         VALUES ($1, 'hello', true, true), ($2, 'hello', true, true)`,
+        tenants,
+      );
+    });
+    await withClient(db.url('flicker_app', 'control'), async (c) => {
+      await c.query('BEGIN');
+      try {
+        await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenants[0]]);
+        const visible = await c.query<{ tenant_id: string }>(`SELECT tenant_id FROM tenant_docks`);
+        expect(visible.rows).toEqual([{ tenant_id: tenants[0] }]);
+
+        const toggleOwn = await c.query(
+          `UPDATE tenant_docks SET enabled = false WHERE dock_id = 'hello'`,
+        );
+        expect(toggleOwn.rowCount).toBe(1);
+
+        const toggleOther = await c.query(
+          `UPDATE tenant_docks SET enabled = false WHERE tenant_id = $1`,
+          [tenants[1]],
+        );
+        expect(toggleOther.rowCount).toBe(0);
+
+        await c.query('SAVEPOINT attempt_approve');
+        await expect(
+          c.query(`UPDATE tenant_docks SET approved = false WHERE dock_id = 'hello'`),
+        ).rejects.toMatchObject({ code: '42501' });
+        await c.query('ROLLBACK TO SAVEPOINT attempt_approve');
+
+        await c.query('SAVEPOINT attempt_insert');
+        await expect(
+          c.query(
+            `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
+             VALUES ($1, 'other', true, true)`,
+            [tenants[0]],
+          ),
+        ).rejects.toMatchObject({ code: '42501' });
+        await c.query('ROLLBACK TO SAVEPOINT attempt_insert');
+
+        await c.query('SAVEPOINT attempt_delete');
+        await expect(
+          c.query(`DELETE FROM tenant_docks WHERE dock_id = 'hello'`),
+        ).rejects.toMatchObject({ code: '42501' });
+        await c.query('ROLLBACK TO SAVEPOINT attempt_delete');
+
+        await c.query('SAVEPOINT attempt_move');
+        await expect(
+          c.query(`UPDATE tenant_docks SET tenant_id = $1 WHERE dock_id = 'hello'`, [tenants[1]]),
+        ).rejects.toMatchObject({ code: '42501' });
+        await c.query('ROLLBACK TO SAVEPOINT attempt_move');
+
+        await c.query('SAVEPOINT attempt_stop');
+        await expect(
+          c.query(`INSERT INTO dock_controls (dock_id, emergency_stopped) VALUES ('hello', true)`),
+        ).rejects.toMatchObject({ code: '42501' });
+        await c.query('ROLLBACK TO SAVEPOINT attempt_stop');
+
+        await c.query('SAVEPOINT attempt_update_stop');
+        await expect(
+          c.query(`UPDATE dock_controls SET emergency_stopped = true WHERE dock_id = 'hello'`),
+        ).rejects.toMatchObject({ code: '42501' });
+        await c.query('ROLLBACK TO SAVEPOINT attempt_update_stop');
+
+        await c.query(`SELECT set_config('app.tenant_id', '', true)`);
+        const noTenant = await c.query(`SELECT tenant_id FROM tenant_docks`);
+        expect(noTenant.rowCount).toBe(0);
+      } finally {
+        await c.query('ROLLBACK');
+      }
+    });
+
+    await withClient(db.url('flicker_jobs', 'control'), async (c) => {
+      await c.query('BEGIN');
+      try {
+        const noTenant = await c.query(`SELECT tenant_id FROM tenant_docks`);
+        expect(noTenant.rowCount).toBe(0);
+
+        await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenants[1]]);
+        const visible = await c.query<{ tenant_id: string }>(`SELECT tenant_id FROM tenant_docks`);
+        expect(visible.rows).toEqual([{ tenant_id: tenants[1] }]);
+      } finally {
+        await c.query('ROLLBACK');
+      }
+    });
   });
 
   /** One entry per table with restaurant data. A new table without one fails below. */

@@ -16,6 +16,8 @@
     "build": "pnpm -r build",
     "secrets": "node tools/check/secrets.mjs",
     "typecheck:coverage": "node tools/check/coverage.mjs",
+    "docks:lint": "node tools/manifest-lint/lint.mjs",
+    "create:dock": "node tools/create-dock/create.mjs",
     "prepare": "git config core.hooksPath .githooks"
   },
   "devDependencies": {

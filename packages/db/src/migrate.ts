@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync, type Stats } from 'node:fs';
+import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
@@ -8,18 +9,120 @@ export const MIGRATIONS = {
   data: fileURLToPath(new URL('../migrations/data', import.meta.url)),
 };
 
-/** Reads `0001_name.sql` files in number order and refuses names or numbers that could clash. */
-export function readMigrations(dir: string) {
-  const files = readdirSync(dir).sort();
-  const numbers = new Set<string>();
-  return files.map((name) => {
-    const number = /^(\d{4})_[a-z0-9_]+\.sql$/.exec(name)?.[1];
-    if (!number) throw new Error(`Not a migration name: ${name}`);
-    if (numbers.has(number)) throw new Error(`Two migrations are numbered ${number}`);
-    numbers.add(number);
-    const sql = readFileSync(`${dir}/${name}`, 'utf8');
-    return { name, sql, checksum: createHash('sha256').update(sql).digest('hex') };
-  });
+const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+
+function byCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function lstatOrNull(path: string): Stats | null {
+  try {
+    return lstatSync(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+function isInsideDir(parentReal: string, childReal: string): boolean {
+  const rel = relative(parentReal, childReal);
+  return rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !isAbsolute(rel);
+}
+
+/** Finds `docks/<id>/db/migrations` folders in sorted order, rejecting symlinks and escapes. */
+export function discoverDockMigrationDirs(root: string = REPO_ROOT): string[] {
+  const docksDir = join(root, 'docks');
+  const docksStat = lstatOrNull(docksDir);
+  if (docksStat === null) return [];
+  if (docksStat.isSymbolicLink() || !docksStat.isDirectory()) {
+    throw new Error('docks directory must not be a symlink');
+  }
+  const entries = readdirSync(docksDir, { withFileTypes: true }).sort((a, b) =>
+    byCodeUnit(a.name, b.name),
+  );
+  const dirs: string[] = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') || entry.name === '__fixtures__') continue;
+    const dockDir = join(docksDir, entry.name);
+    const dockStat = lstatOrNull(dockDir);
+    if (dockStat === null) continue;
+    if (dockStat.isSymbolicLink()) {
+      throw new Error(`Dock directory must not be a symlink: docks/${entry.name}`);
+    }
+    if (!dockStat.isDirectory()) continue;
+
+    const dbDir = join(dockDir, 'db');
+    const dbStat = lstatOrNull(dbDir);
+    if (dbStat === null) continue;
+    if (dbStat.isSymbolicLink()) {
+      throw new Error(`Dock db directory must not be a symlink: docks/${entry.name}/db`);
+    }
+    if (!dbStat.isDirectory()) continue;
+
+    const migDir = join(dbDir, 'migrations');
+    const migStat = lstatOrNull(migDir);
+    if (migStat === null) continue;
+    if (migStat.isSymbolicLink()) {
+      throw new Error(
+        `Dock migrations directory must not be a symlink: docks/${entry.name}/db/migrations`,
+      );
+    }
+    if (!migStat.isDirectory()) continue;
+
+    const realDock = realpathSync(dockDir);
+    const realMig = realpathSync(migDir);
+    if (!isInsideDir(realDock, realMig)) {
+      throw new Error(`Dock migrations directory escapes dock: docks/${entry.name}/db/migrations`);
+    }
+    dirs.push(migDir);
+  }
+  return dirs;
+}
+
+/** Returns base restaurant-data migrations followed by all discovered dock migration folders. */
+export function dataMigrationDirs(root: string = REPO_ROOT): string[] {
+  return [MIGRATIONS.data, ...discoverDockMigrationDirs(root)];
+}
+
+/** Reads `0001_name.sql` files in number order and refuses symlinks, bad names, or clashes. */
+export function readMigrations(dirs: string | readonly string[]) {
+  const list = typeof dirs === 'string' ? [dirs] : dirs;
+  const numbers = new Map<string, string>();
+  const names = new Set<string>();
+  const found: { name: string; sql: string; checksum: string }[] = [];
+
+  for (const dir of list) {
+    const dirStat = lstatSync(dir);
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+      throw new Error(`Migration directory must not be a symlink: ${dir}`);
+    }
+    const realDir = realpathSync(dir);
+    const entries = readdirSync(dir).sort(byCodeUnit);
+    for (const name of entries) {
+      if (name === '.gitkeep') continue;
+      const number = /^(\d{4})_[a-z0-9_]+\.sql$/.exec(name)?.[1];
+      if (!number) throw new Error(`Not a migration name: ${name}`);
+      if (names.has(name)) throw new Error(`Two migrations are named ${name}`);
+      const existing = numbers.get(number);
+      if (existing !== undefined) {
+        throw new Error(`Two migrations are numbered ${number}`);
+      }
+      const filePath = join(dir, name);
+      const fileStat = lstatSync(filePath);
+      if (fileStat.isSymbolicLink() || !fileStat.isFile()) {
+        throw new Error(`Migration file must be a regular file (not a symlink): ${name}`);
+      }
+      if (!isInsideDir(realDir, realpathSync(filePath))) {
+        throw new Error(`Migration file escapes its directory: ${name}`);
+      }
+      names.add(name);
+      numbers.set(number, name);
+      const sql = readFileSync(filePath, 'utf8');
+      found.push({ name, sql, checksum: createHash('sha256').update(sql).digest('hex') });
+    }
+  }
+
+  return found.sort((a, b) => byCodeUnit(a.name, b.name));
 }
 
 /**
@@ -27,8 +130,8 @@ export function readMigrations(dir: string) {
  * A lower number may arrive after a higher one, because tasks run side by side.
  * Connect as flicker_owner straight to Postgres, not through PgBouncer: it holds a session lock.
  */
-export async function migrate(url: string, dir: string): Promise<string[]> {
-  const files = readMigrations(dir);
+export async function migrate(url: string, dirs: string | readonly string[]): Promise<string[]> {
+  const files = readMigrations(dirs);
   const client = new pg.Client({ connectionString: url });
   await client.connect();
   try {

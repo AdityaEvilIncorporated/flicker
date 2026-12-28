@@ -1,4 +1,5 @@
 import type { Database } from '@flicker/db';
+import { mountDocks, type DockDefinition } from '@flicker/dock-sdk';
 import {
   createRateLimiter,
   checkDatabases,
@@ -18,6 +19,8 @@ export interface AppOptions extends StationOptions {
   readonly staff?: StaffService;
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
+  readonly docks?: readonly DockDefinition[];
+  readonly baseCapabilities?: readonly string[];
 }
 
 /** The API without a port, so tests can call it directly. */
@@ -51,6 +54,24 @@ export function createApp(options: AppOptions) {
     );
     return c.json(result, result.ok ? 200 : 503);
   });
+
+  if (options.docks && options.docks.length > 0) {
+    const { staff } = options;
+    if (staff === undefined) throw new Error('staff is required when docks are mounted');
+    // Screens ask for the switches by themselves, so that does not keep a device unlocked.
+    app.get('/api/docks/switches', staff.requireStaff(undefined, { activity: false }));
+    for (const change of ['enable', 'disable']) {
+      app.post(`/api/docks/:dockId/${change}`, staff.requireStaff('docks.manage'));
+    }
+    mountDocks(app, options.docks, {
+      controlDb: options.databases.control,
+      dataDb: options.databases.data,
+      resolveSession: staff.resolveTenantSession,
+      ...(options.baseCapabilities !== undefined
+        ? { baseCapabilities: options.baseCapabilities }
+        : {}),
+    });
+  }
 
   // Register feature routes here (one line per task).
   if (options.auth !== undefined) {

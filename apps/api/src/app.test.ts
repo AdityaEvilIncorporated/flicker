@@ -1,5 +1,6 @@
 import { data, openDatabase, type Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
+import { defineDock } from '@flicker/dock-sdk';
 import { outletInput } from '@flicker/schemas';
 import { createLogger, insertIdempotent, readJson } from '@flicker/station';
 import {
@@ -370,10 +371,38 @@ describe('api base integration', () => {
     });
     try {
       const databases = { control: controlDb, data: dataDb };
+      const dock = defineDock({
+        manifest: {
+          id: 'sample',
+          number: 900,
+          name: 'Sample',
+          screens: [],
+          tables: [],
+          capabilities: { provides: [], requires: [] },
+          requiresDocks: [],
+          events: { sends: [], consumes: [] },
+          settings: {},
+          setupQuestions: [],
+          offline: { mode: 'none', qrSupported: false },
+          behaviour: { alone: 'Works', whenOff: 'Stops' },
+        },
+        registerRoutes(dockApp, deps) {
+          dockApp.get('/who', (c) => c.json({ tenantId: deps.getSession(c).tenantId }));
+        },
+        openItems: async () => [],
+      });
+      await withClient(cluster.url('postgres', 'control'), (c) =>
+        c.query(
+          `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
+           VALUES ($1, 'sample', true, true)`,
+          [TENANT_B],
+        ),
+      );
       const app = createApp({
         databases,
         auth,
         staff: createStaffService({ databases, auth, secret }),
+        docks: [dock],
         allowedOrigins: ALLOWED,
         logger: createLogger({ write: () => undefined }),
       });
@@ -384,7 +413,7 @@ describe('api base integration', () => {
           headers: {
             origin: ALLOWED_ORIGIN,
             cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '),
-            'content-type': 'application/json',
+            ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
             'x-record-id': String(body?.['id'] ?? crypto.randomUUID()),
           },
           ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -432,8 +461,15 @@ describe('api base integration', () => {
         call('POST', '/api/staff-session', { staffId: person.id, pin: person.pin });
       expect((await signIn(waiter)).status).toBe(201);
       expect((await call('GET', '/api/staff')).status).toBe(403);
+      // A dock knows the restaurant, and a waiter cannot switch it off or on.
+      expect((await call('GET', '/api/docks/sample/who')).body).toEqual({ tenantId: TENANT_B });
+      expect((await call('GET', '/api/docks/switches')).status).toBe(200);
+      expect((await call('POST', '/api/docks/sample/disable')).status).toBe(403);
+      expect((await call('POST', '/api/docks/sample/enable')).status).toBe(403);
       expect((await signIn(owner)).status).toBe(201);
       expect((await call('GET', '/api/staff')).status).toBe(200);
+      expect((await call('POST', '/api/docks/sample/disable')).status).toBe(200);
+      expect((await call('POST', '/api/docks/sample/enable')).status).toBe(200);
       expect((await call('POST', `/api/devices/${till.id}/remove`)).status).toBe(200);
       expect((await call('GET', '/api/staff')).status).toBe(401);
     } finally {

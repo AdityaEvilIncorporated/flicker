@@ -1,15 +1,21 @@
 # Status
 
-Updated 28 December 2026 by Antigravity (remote lead).
+Updated 28 December 2026 by Claude (cloud lead).
 
-**Now:** the project skeleton and checks, money/tax/receipt code, shared look, databases, API base (`@flicker/station`, `@flicker/api`), and sign-in (`@flicker/station/auth`, `0010_auth.sql`) are merged (T-001 to T-006, T-008). `pnpm check` passes on `dev`. No product screens yet, and nothing is deployed.
-**Open:** PR #7 (`T-009` dock kit and switches) is finishing final review fixes.
+**Now:** the project skeleton and checks, money/tax/receipt code, shared look, databases, API base, sign-in, and the dock kit with switches and a sample dock are merged (T-001 to T-006, T-008, T-009). `pnpm check` passes on `dev`. No product screens yet, no dock is mounted in the server, and nothing is deployed.
+**Open:** PR #9 (`T-007` staff, PINs, roles, devices) is being reviewed.
 **Broken:** nothing known. The databases are not tested through PgBouncer or on a Mac.
 
 ## What to do first
 
-1. Finish reviewing and merging PR #7 (`T-009` dock kit and switches).
-2. Then do T-007 (staff, PINs, roles, devices) and T-010 (messages between docks) side by side.
+1. Build T-010 (messages between docks).
+2. Review and merge PR #9 (T-007). It needs `dev` merged in first, to connect the dock kit to staff sessions.
+3. Then run T-011, T-013 and T-014 side by side, with T-018 when a thread is free.
+
+## Loose ends
+
+- No task covers "sign out everywhere" for an owner's email sign-in, for a lost phone that was never set up as a shared device. Decide where it goes before T-016.
+- Small sign-in follow-ups are listed in `tasks/T-006.md`.
 
 ## The address (O-3)
 
