@@ -55,15 +55,15 @@ update `tenant_docks.enabled` and `updated_at`, never `approved` or `dock_contro
 | `unapproved` | `403 FORBIDDEN` | `403 FORBIDDEN` |
 
 A search by name or phone uses `POST`, so what people type stays out of addresses and logs (L-151).
-Mark that route as a read, first in line, and it keeps working when the dock is off:
+Mark that route as a read and it keeps working when the dock is off:
 
 ```ts
-app.post('/notes/search', asRead, requirePermission('...'), handler);
+app.post('/notes/search', asRead(requirePermission('...'), handler));
 ```
 
-Only `POST` can be marked, and only a route that changes nothing. If an unmarked route such as
-`/notes/:id` also fits the address, the request still counts as a write. Like every `POST`, a search
-sends `X-Record-Id`.
+Only `POST` can be marked, and only a route that changes nothing. If any other route also fits the
+address, such as `/notes/:id` or an `app.all`, the request still counts as a write. Like every
+`POST`, a search sends `X-Record-Id`.
 
 ## Host endpoints
 
@@ -103,8 +103,13 @@ A list never stops early without saying so. `docks/hello` shows how:
 
 ## Migrations
 
-A migration may name only its own `dk_<id>_*` tables, and may not use `COMMIT`, `BEGIN` or other
-transaction commands: each file already runs in one transaction.
+The lint lets a dock migration do only this, and only to its own `dk_<id>_*` tables and functions:
+create or alter a table, create an index, trigger or function, `UPDATE`, grant or revoke, and
+`SELECT app.protect('...')`. `DO` blocks, `EXECUTE` and `SECURITY DEFINER` are refused. For anything
+else, ask for a base migration.
+
+`COMMIT`, `BEGIN` and other transaction commands are refused too: each file already runs in one
+transaction.
 
 ## Testing a dock
 

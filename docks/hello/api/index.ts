@@ -67,10 +67,13 @@ export const helloDock = defineDock({
     });
 
     // What people search for stays out of the address and so out of logs (L-151).
-    app.post('/notes/search', asRead, async (c) => {
-      const search = await readJson(c, searchInput);
-      return c.json(await listNotes(deps.dataDb, deps.getSession(c), search));
-    });
+    app.post(
+      '/notes/search',
+      asRead(async (c) => {
+        const search = await readJson(c, searchInput);
+        return c.json(await listNotes(deps.dataDb, deps.getSession(c), search));
+      }),
+    );
 
     app.post('/notes', async (c) => {
       const session = deps.getSession(c);

@@ -14,6 +14,7 @@ import {
   readSwitchRows,
   requestDisableDock,
   resolveAllDockStates,
+  trackMiddleware,
   withSwitch,
   type ResolveStatesOptions,
 } from './switches';
@@ -196,6 +197,7 @@ export function mountDocks(
       ...(deps.baseCapabilities !== undefined ? { baseCapabilities: deps.baseCapabilities } : {}),
     };
     dockApp.use('*', dockGuardMiddleware(guardOpts));
+    trackMiddleware(dockApp);
     dock.registerRoutes(dockApp, {
       dataDb: deps.dataDb,
       getSession: getDockSession,

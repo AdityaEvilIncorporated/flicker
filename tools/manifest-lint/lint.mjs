@@ -847,36 +847,72 @@ function tablePrefix(dockId) {
   return `dk_${dockId.replace(/-/g, '_')}_`;
 }
 
+/** The only statements a dock migration may hold. `OWN` stands for a table or function of the dock. */
+const DOCK_STATEMENTS = [
+  '^create table (?:if not exists )?OWN \\(',
+  '^alter table (?:if exists )?(?:only )?OWN ',
+  '^create (?:unique )?index (?:if not exists )?(?:[a-z0-9_]+ )?on (?:only )?OWN ',
+  '^update (?:only )?OWN set ',
+  '^(?:grant|revoke) (?:(?!on )[a-z0-9_(),]+ )+on (?:table )?OWN (?:, OWN )*(?:to|from) ',
+  '^(?:grant|revoke) execute on function OWN \\([^)]*\\) (?:to|from) ',
+  "^select app \\. protect \\( 'OWN' \\)$",
+  '^create (?:or replace )?function OWN \\(',
+  '^create (?:or replace )?trigger [a-z0-9_]+ (?:(?!on )[a-z0-9_,]+ )+on OWN ',
+];
+
+/** Splits SQL into statements without comments, in lower case, one space between tokens. */
+function sqlStatements(sql) {
+  const statements = [[]];
+  for (const { kind, text } of sqlTokens(sql)) {
+    if (kind === 'symbol' && text === ';') {
+      statements.push([]);
+    } else {
+      const plain = /^"([a-z_][a-z0-9_]*)"$/.exec(text)?.[1];
+      statements.at(-1).push(plain ?? (kind === 'string' ? plainSql(text) : text));
+    }
+  }
+  return statements.filter((s) => s.length > 0).map((s) => s.join(' ').toLowerCase());
+}
+
 /**
- * A dock's SQL may name only its own `dk_<id>_*` tables, in statements, strings and function bodies
- * alike. With docks `table` and `table-map`, `dk_table_map_x` belongs to `table-map`.
+ * A dock's SQL may name only its own `dk_<id>_*` tables, and may only do what is on the list above.
+ * With docks `table` and `table-map`, `dk_table_map_x` belongs to `table-map`.
  */
 function checkDockSql(label, dockId, dockIds, sql, problems) {
   const own = tablePrefix(dockId);
   const longer = dockIds.map(tablePrefix).filter((p) => p !== own && p.startsWith(own));
-  const tokens = sqlTokens(sql);
+  const allowed = DOCK_STATEMENTS.map(
+    (pattern) => new RegExp(pattern.replaceAll('OWN', `(?:public \\. )?${own}[a-z0-9_]+`)),
+  );
   const foreign = new Set();
-  for (const { text } of tokens) {
-    // A body in `$$` is one token, so drop the comments inside it too.
-    const code = text.startsWith('$') ? stripBody(text) : text;
-    for (const [name] of code.toLowerCase().matchAll(/(?<![a-z0-9$])dk_[a-z0-9_]*/g)) {
+  for (const statement of sqlStatements(sql)) {
+    for (const [name] of statement.matchAll(/(?<![a-z0-9$])dk_[a-z0-9_]*/g)) {
       if (!name.startsWith(own) || longer.some((p) => name.startsWith(p))) foreign.add(name);
+    }
+    const start = statement.split(' ').slice(0, 6).join(' ');
+    if (!allowed.some((pattern) => pattern.test(statement))) {
+      problems.push(`${label}: "${start}" is not something a dock migration may do (Rule 2)`);
+    } else if (/(?:^| )u & ['"]/.test(statement)) {
+      problems.push(`${label}: "${start}" has escaped text the lint cannot read (Rule 2)`);
+    } else if (/^create (?:or replace )?function /.test(statement)) {
+      // Such a function could run a hidden statement, or run with the owner's rights.
+      if (/\bexecute\b|\bsecurity definer\b/.test(statement)) {
+        problems.push(`${label}: "${start}" uses EXECUTE or SECURITY DEFINER (Rule 2)`);
+      }
     }
   }
   for (const name of foreign) {
     problems.push(`${label}: names "${name}", which is not this dock's table (Rule 2)`);
   }
-  const words = tokens.map((t) => t.text).join(' ');
-  if (/\ball (?:tables|sequences) in schema\b/.test(words)) {
-    problems.push(`${label}: "ALL ... IN SCHEMA" reaches the tables of other docks (Rule 2)`);
-  }
 }
 
-function stripBody(text) {
+/** Text in quotes as it is; a `$$` body without its marks and comments. */
+function plainSql(text) {
+  if (!text.startsWith('$')) return text;
   const tag = text.slice(0, text.indexOf('$', 1) + 1);
   const body = text.slice(tag.length, text.endsWith(tag) ? -tag.length : undefined);
   return sqlTokens(body)
-    .map((t) => (t.text.startsWith('$') ? stripBody(t.text) : t.text))
+    .map((t) => (t.kind === 'string' ? plainSql(t.text) : t.text))
     .join(' ');
 }
 

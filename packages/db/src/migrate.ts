@@ -91,6 +91,9 @@ export interface SqlToken {
 
 const DOLLAR_QUOTE_RE = /\$(?:[a-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/iy;
 
+/** A quoted string goes on in the next quotes when only a line break and comments lie between. */
+const CONTINUED_RE = /(?:[ \t\f\v]|--[^\r\n]*(?=[\r\n]))*[\r\n](?:\s|--[^\r\n]*[\r\n])*'/y;
+
 /** Splits SQL into tokens and drops comments. Text in quotes, `$$` bodies included, is one token. */
 export function sqlTokens(sql: string): SqlToken[] {
   const tokens: SqlToken[] = [];
@@ -118,7 +121,7 @@ export function sqlTokens(sql: string): SqlToken[] {
       continue;
     }
     if (rest.startsWith('--')) {
-      i = endOf('\n', i);
+      while (i < sql.length && !/[\r\n]/.test(sql.charAt(i))) i += 1;
       continue;
     }
     if (rest.startsWith('/*')) {
@@ -141,6 +144,12 @@ export function sqlTokens(sql: string): SqlToken[] {
     } else if (char === "'" || /^e'/i.test(rest)) {
       const start = char === "'" ? i + 1 : i + 2;
       end = endOfQuote("'", start, char !== "'");
+      for (;;) {
+        CONTINUED_RE.lastIndex = end;
+        const gap = CONTINUED_RE.exec(sql)?.[0];
+        if (gap === undefined) break;
+        end = endOfQuote("'", end + gap.length, char !== "'");
+      }
       tokens.push({ kind: 'string', text: sql.slice(i, end) });
     } else if (char === '"') {
       end = endOfQuote('"', i + 1, false);
@@ -170,6 +179,7 @@ const TRANSACTION_COMMANDS = new Set([
 /** Finds a command that would end or split the transaction each migration runs in. */
 export function transactionCommand(sql: string): string | undefined {
   let first = true;
+  let routine = false;
   // Inside `BEGIN ATOMIC ... END`, the body of a function, semicolons do not end the statement.
   let depth = 0;
   const tokens = sqlTokens(sql);
@@ -184,11 +194,15 @@ export function transactionCommand(sql: string): string | undefined {
       first = true;
       continue;
     }
+    if (first) {
+      const start = tokens.slice(i, i + 4).map((t) => t.text);
+      routine = /^create (?:or replace )?(?:function|procedure)\b/.test(start.join(' '));
+    }
     if (first && kind === 'word') {
       if (TRANSACTION_COMMANDS.has(text)) return text.toUpperCase();
       if (text === 'prepare' && next === 'transaction') return 'PREPARE TRANSACTION';
     }
-    if (!first && kind === 'word' && text === 'begin' && next === 'atomic') depth = 1;
+    if (routine && kind === 'word' && text === 'begin' && next === 'atomic') depth = 1;
     first = false;
   }
   return undefined;

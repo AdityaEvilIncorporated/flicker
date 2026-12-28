@@ -1,7 +1,7 @@
 import { control, type Database, type TenantSession, type Tx } from '@flicker/db';
 import { AppError, ERROR_CATALOG, type StationEnv } from '@flicker/station';
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import type { Context, MiddlewareHandler } from 'hono';
+import type { Context, Handler, Hono, MiddlewareHandler } from 'hono';
 import { matchedRoutes } from 'hono/route';
 import type { DockContext, DockDefinition, DockOpenItem, DockState } from './manifest';
 
@@ -259,28 +259,52 @@ export interface DockGuardOptions {
   readonly baseCapabilities?: readonly string[];
 }
 
-/**
- * Marks a POST route that changes nothing, such as a search by name or phone (L-151), so it keeps
- * working when the dock is off. Put it first: `app.post('/notes/search', asRead, handler)`.
- */
-export const asRead: MiddlewareHandler<StationEnv> = async (_c, next) => {
-  await next();
-};
+type RouteStep = Handler<StationEnv> | MiddlewareHandler<StationEnv>;
+
+const readHandlers = new WeakSet<object>();
+const middlewareHandlers = new WeakSet<object>();
 
 /**
- * True when every POST route this address can reach starts with `asRead`. If an unmarked route such
- * as `/notes/:id` also fits, the request counts as a write, because that route may be the one to run.
+ * Marks a POST route that changes nothing, such as a search by name or phone (L-151), so it keeps
+ * working when the dock is off: `app.post('/notes/search', asRead(handler))`. Checks for the route
+ * go inside too, before the handler. The request never passes on to another route.
+ */
+export function asRead(...steps: readonly RouteStep[]): MiddlewareHandler<StationEnv> {
+  const read: MiddlewareHandler<StationEnv> = async (c) => {
+    const run = async (index: number): Promise<Response | undefined> => {
+      const step = steps[index];
+      if (step === undefined) throw new AppError('NOT_FOUND');
+      const answer: unknown = await step(c, async () => {
+        const inner = await run(index + 1);
+        if (inner !== undefined) c.res = inner;
+      });
+      return answer instanceof Response ? answer : undefined;
+    };
+    return (await run(0)) ?? c.res;
+  };
+  readHandlers.add(read);
+  return read;
+}
+
+/** Remembers what a dock adds with `use`, because Hono lists `use` and `all` alike. */
+export function trackMiddleware(app: Hono<StationEnv>): void {
+  const use = app.use.bind(app) as (...args: unknown[]) => unknown;
+  app.use = ((...args: unknown[]) => {
+    for (const arg of args) if (typeof arg === 'function') middlewareHandlers.add(arg);
+    return use(...args);
+  }) as typeof app.use;
+}
+
+/**
+ * True when nothing but middleware and `asRead` routes can run after the guard. Anything else that
+ * fits the address, such as `/notes/:id` or an `all` route, makes the request count as a write.
  */
 function isMarkedRead(c: Context<StationEnv>): boolean {
   if (c.req.method !== 'POST') return false;
-  const firstByPath = new Map<string, unknown>();
-  for (const route of matchedRoutes(c)) {
-    // `ALL` is middleware, including the guard itself.
-    if (route.method === 'POST' && !firstByPath.has(route.path)) {
-      firstByPath.set(route.path, route.handler);
-    }
-  }
-  return firstByPath.size > 0 && [...firstByPath.values()].every((first) => first === asRead);
+  const routes = matchedRoutes(c)
+    .slice(c.req.routeIndex + 1)
+    .filter((route) => !middlewareHandlers.has(route.handler));
+  return routes.length > 0 && routes.every((route) => readHandlers.has(route.handler));
 }
 
 /**
@@ -471,8 +495,13 @@ export async function requestDisableDock(
   const after = await readOpenItems(dock, ctx);
   const openItems = before?.items ?? [];
   const seen = new Set(openItems.map((item) => JSON.stringify([item.kind, item.id])));
-  const newlyOpenedItems = (after?.items ?? []).filter(
-    (item) => !seen.has(JSON.stringify([item.kind, item.id])),
+  const isSeen = (item: DockOpenItem) => seen.has(JSON.stringify([item.kind, item.id]));
+  const listed = after?.items ?? [];
+  // If the first list was cut off, an unseen item below a seen one is older, not new.
+  const cutOff = before !== undefined && before.total > before.items.length;
+  const firstSeen = cutOff ? listed.findIndex(isSeen) : -1;
+  const newlyOpenedItems = (firstSeen === -1 ? listed : listed.slice(0, firstSeen)).filter(
+    (item) => !isSeen(item),
   );
   return {
     disabled: true,

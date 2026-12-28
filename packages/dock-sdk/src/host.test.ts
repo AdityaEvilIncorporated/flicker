@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { openDatabase, type Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
-import { createLogger, createStationApp } from '@flicker/station';
+import { AppError, createLogger, createStationApp } from '@flicker/station';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { mountDocks } from './host';
 import { defineDock, type DockOpenItems } from './manifest';
@@ -260,6 +260,24 @@ describe('dock host HTTP switch enforcement', () => {
     });
   });
 
+  test('an old item that moves up into a cut-off list is not reported as new', async () => {
+    const item = (id: string) => ({ kind: 'order', id, label: id });
+    const lists = [
+      { items: [item('d'), item('c'), item('b')], total: 4 },
+      { items: [item('e'), item('d'), item('b'), item('a')], total: 4 },
+    ];
+    const dock = makeDock('cut-off', 43, { openItems: async () => lists.shift() ?? [] });
+    await setDockControl('cut-off', false);
+    await setTenantDock(TENANT_A, 'cut-off', { approved: true, enabled: true });
+    const result = await requestDisableDock(
+      { controlDb, dataDb, docks: [dock] },
+      { tenantId: TENANT_A },
+      dock,
+      { confirm: true },
+    );
+    expect(result.newlyOpenedItems).toEqual([item('e')]);
+  });
+
   test('requestDisableDock tolerates post-disable openItems error after commit', async () => {
     let calls = 0;
     const dock = makeDock('post-err', 41, {
@@ -416,12 +434,28 @@ describe('dock host HTTP switch enforcement', () => {
         const ok = (c: { json: (body: object) => Response }) => c.json({ ok: true });
         // Middleware for the whole dock must not count as a route.
         app.use('*', async (_c, next) => next());
-        app.post('/search', asRead, async (_c, next) => next(), ok);
-        app.post('/late-mark', async (_c, next) => next(), asRead, ok);
+        app.post(
+          '/search',
+          asRead(async (_c, next) => next(), ok),
+        );
+        app.post('/late-mark', async (_c, next) => next(), asRead(ok));
         app.post('/plain', ok);
-        app.put('/search', asRead, ok);
+        app.put('/search', asRead(ok));
         app.post('/things/:id', ok);
-        app.post('/things/search', asRead, ok);
+        app.post('/things/search', asRead(ok));
+        app.all('/any/clear', ok);
+        app.post('/any/:name', asRead(ok));
+        app.post(
+          '/twice',
+          asRead(async (_c, next) => next()),
+        );
+        app.post('/twice', ok);
+        app.post(
+          '/refused',
+          asRead(() => {
+            throw new AppError('APPROVAL_REQUIRED');
+          }, ok),
+        );
       },
     });
     await setDockControl('reads', false);
@@ -448,19 +482,24 @@ describe('dock host HTTP switch enforcement', () => {
       ['PUT', '/search'],
       // `/things/:id` is not a read and is the one that would run.
       ['POST', '/things/search'],
+      // An `all` route and a second route on the same address may write.
+      ['POST', '/any/clear'],
+      ['POST', '/twice'],
+      ['POST', '/any/read'],
       ['POST', '/missing'],
     ] as const;
     const statuses = () => Promise.all(all.map(([method, path]) => send(method, path)));
 
     await setTenantDock(TENANT_A, 'reads', { approved: true, enabled: true });
-    expect(await statuses()).toEqual([200, 200, 200, 200, 200, 404]);
+    expect(await statuses()).toEqual([200, 200, 200, 200, 200, 200, 404, 200, 404]);
     await setTenantDock(TENANT_A, 'reads', { approved: true, enabled: false });
-    expect(await statuses()).toEqual([200, 403, 403, 403, 403, 403]);
+    expect(await send('POST', '/refused')).toBe(403);
+    expect(await statuses()).toEqual([200, 403, 403, 403, 403, 403, 403, 200, 403]);
     await setTenantDock(TENANT_A, 'reads', { approved: true, enabled: true });
     await setDockControl('reads', true);
-    expect(await statuses()).toEqual([200, 403, 403, 403, 403, 403]);
+    expect(await statuses()).toEqual([200, 403, 403, 403, 403, 403, 403, 200, 403]);
     await setDockControl('reads', false);
     await setTenantDock(TENANT_A, 'reads', { approved: false, enabled: true });
-    expect(await statuses()).toEqual([403, 403, 403, 403, 403, 403]);
+    expect(await statuses()).toEqual([403, 403, 403, 403, 403, 403, 403, 403, 403]);
   });
 });

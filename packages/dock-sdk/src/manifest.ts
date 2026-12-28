@@ -124,7 +124,7 @@ export interface DockOpenItem {
 }
 
 /**
- * What is open in a dock right now. `items` may stop at the newest ones; `total` counts all of them.
+ * What is open in a dock right now. `items` is newest first and may stop early; `total` counts all of them.
  * A bare list is accepted only when it is empty, so a cut-off list can never pass as complete.
  */
 export type DockOpenItems =

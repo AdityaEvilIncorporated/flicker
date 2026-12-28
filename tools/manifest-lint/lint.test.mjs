@@ -194,48 +194,81 @@ describe('manifest-lint', () => {
     expect(problems.some((p) => p.includes('0041_sym.sql: must be a regular file'))).toBe(true);
   });
 
-  test('refuses a migration that names a table of another dock', () => {
+  test('a dock migration may only do what is on the list, to its own tables', () => {
     const root = mkdtempSync(join(tmpdir(), 'lint-sql-'));
     tempDirs.push(root);
-    const own = makeValidDock(root, 'table', 1);
-    const map = makeValidDock(root, 'table-map', 2);
-    const migration = (dir, name, sql) => writeFileSync(join(dir, 'db', 'migrations', name), sql);
+    const dirs = {
+      table: makeValidDock(root, 'table', 1),
+      'table-map': makeValidDock(root, 'table-map', 2),
+    };
+    const problemsFor = (sql, dock = 'table') => {
+      const file = join(dirs[dock], 'db', 'migrations', '0050_x.sql');
+      writeFileSync(file, sql);
+      const { problems } = lintDocks(root);
+      rmSync(file);
+      return problems;
+    };
 
-    migration(
-      own,
-      '0050_ok.sql',
+    for (const sql of [
       `-- Unlike dk_table_map_x and dk_other_x
        CREATE TABLE dk_table_seats (tenant_id uuid, FOREIGN KEY (tenant_id) REFERENCES outlets);
-       CREATE INDEX idx_dk_table_seats ON dk_table_seats (tenant_id);
+       CREATE UNIQUE INDEX seats ON dk_table_seats (tenant_id);
        SELECT app.protect('dk_table_seats');
-       DO $$ BEGIN /* not dk_other_x */ PERFORM 1 FROM "dk_table_seats"; END $$;`,
-    );
-    migration(map, '0051_ok.sql', 'CREATE TABLE dk_table_map_x ()');
-    expect(lintDocks(root).problems).toEqual([]);
-
-    const bad = {
-      '0052_a.sql': ['ALTER TABLE public.DK_OTHER_a ADD COLUMN b int', 'dk_other_a'],
-      '0053_b.sql': ['GRANT SELECT ON "dk_other_b" TO flicker_app', 'dk_other_b'],
-      '0054_c.sql': [`SELECT app.protect('dk_other_c')`, 'dk_other_c'],
-      '0055_d.sql': [`DO $$ BEGIN EXECUTE 'DROP TABLE dk_other_d'; END $$`, 'dk_other_d'],
-      '0056_e.sql': [`DO $$ BEGIN EXECUTE 'DROP TABLE dk_' || 'other'; END $$`, 'dk_'],
-      // The longer dock name wins, though this also starts with dk_table_.
-      '0057_f.sql': ['DROP TABLE dk_table_map_x', 'dk_table_map_x'],
-    };
-    for (const [name, [sql]] of Object.entries(bad)) migration(own, name, sql);
-    migration(own, '0058_all.sql', 'GRANT SELECT ON ALL /* */ TABLES\nIN SCHEMA public TO x');
-    migration(map, '0059_g.sql', 'DROP TABLE dk_table_seats');
-    const { problems } = lintDocks(root);
-    for (const [file, name] of [
-      ...Object.entries(bad).map(([file, [, name]]) => [`table/db/migrations/${file}`, name]),
-      ['table-map/db/migrations/0059_g.sql', 'dk_table_seats'],
+       GRANT SELECT, INSERT, UPDATE (a, b) ON dk_table_seats, public."dk_table_b" TO flicker_app;`,
+      'ALTER TABLE ONLY dk_table_seats ADD COLUMN b int',
+      'UPDATE dk_table_seats SET b = 1',
+      `CREATE OR REPLACE FUNCTION dk_table_f() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN /* not dk_other_x */ NEW.b := 1; RETURN NEW; END $$;
+       REVOKE EXECUTE ON FUNCTION dk_table_f() FROM PUBLIC;
+       CREATE TRIGGER t BEFORE INSERT OR UPDATE ON dk_table_seats
+         FOR EACH ROW EXECUTE FUNCTION dk_table_f();`,
     ]) {
-      expect(problems).toContain(
-        `docks/${file}: names "${name}", which is not this dock's table (Rule 2)`,
+      expect(problemsFor(sql)).toEqual([]);
+    }
+    expect(problemsFor('CREATE TABLE dk_table_map_x ()', 'table-map')).toEqual([]);
+
+    // Names of other docks, wherever they are written.
+    for (const [sql, name, dock] of [
+      ['ALTER TABLE public.DK_OTHER_a ADD COLUMN b int', 'dk_other_a'],
+      ['GRANT SELECT ON "dk_other_b" TO flicker_app', 'dk_other_b'],
+      [`SELECT app.protect('dk_other_c')`, 'dk_other_c'],
+      ['UPDATE dk_table_a SET b = (SELECT max(b) FROM dk_other_d)', 'dk_other_d'],
+      [
+        `CREATE FUNCTION dk_table_f() RETURNS void LANGUAGE sql AS $$ TABLE dk_other_e $$`,
+        'dk_other_e',
+      ],
+      ['-- note\rDROP TABLE dk_other_f;', 'dk_other_f'],
+      // The longer dock name wins, though this also starts with dk_table_.
+      ['ALTER TABLE dk_table_map_x ADD COLUMN b int', 'dk_table_map_x'],
+      ['ALTER TABLE dk_table_x ADD COLUMN b int', 'dk_table_x', 'table-map'],
+    ]) {
+      expect(problemsFor(sql, dock)).toContain(
+        `docks/${dock ?? 'table'}/db/migrations/0050_x.sql: names "${name}", which is not this dock's table (Rule 2)`,
       );
     }
-    expect(problems.filter((p) => p.includes('ALL ... IN SCHEMA'))).toHaveLength(1);
-    expect(problems).toHaveLength(8);
+
+    // Everything else is refused, whether or not it names a table.
+    for (const sql of [
+      'DO $$ BEGIN GRANT SELECT ON ALL TABLES IN SCHEMA public TO flicker_app; END $$',
+      'GRANT SELECT ON ALL TABLES IN SCHEMA public TO flicker_app',
+      'GRANT SELECT ON outlets TO flicker_app; -- ON dk_table_a TO x',
+      'GRANT SELECT ON dk_table_a, outlets TO flicker_app',
+      'GRANT flicker_owner TO flicker_app',
+      'ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO flicker_app',
+      'ALTER TABLE outlets DISABLE ROW LEVEL SECURITY',
+      'CREATE INDEX dk_table_i ON outlets (id)',
+      'CREATE TRIGGER t AFTER INSERT ON outlets FOR EACH ROW WHEN (a ON dk_table_a ) EXECUTE FUNCTION f()',
+      'CREATE TABLE orders ()',
+      'UPDATE outlets SET name = 1',
+      'DROP OWNED BY flicker_owner',
+      'DROP TABLE dk_table_a',
+      `SELECT app.protect('dk_table_a'), set_config('a', 'b', false)`,
+      `CREATE FUNCTION dk_table_f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE a; END $$`,
+      `CREATE FUNCTION dk_table_f() RETURNS int LANGUAGE sql SECURITY /**/ DEFINER AS 'SELECT 1'`,
+      `UPDATE dk_table_a SET b = (SELECT 1 FROM U&"\\0064k_other_x")`,
+    ]) {
+      expect(problemsFor(sql), sql).toHaveLength(1);
+    }
   });
 
   test('refuses a stylesheet that reaches another dock', () => {

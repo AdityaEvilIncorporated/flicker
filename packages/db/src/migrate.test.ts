@@ -182,6 +182,10 @@ test.each([
   ['SELECT 1 AS a$b$; COMMIT; SELECT 2 AS c$b$', 'COMMIT'],
   ['SELECT $a$ $$ $a$; COMMIT', 'COMMIT'],
   ['CREATE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT 1; END; COMMIT', 'COMMIT'],
+  ['SELECT 1; -- note\rCOMMIT', 'COMMIT'],
+  [`SELECT E'a' -- note\n -- more\n '\\''; COMMIT; --'`, 'COMMIT'],
+  ['SELECT begin atomic FROM one; COMMIT', 'COMMIT'],
+  ['CREATE TABLE two AS SELECT begin atomic FROM one; COMMIT', 'COMMIT'],
 ])('finds the transaction command in %j', (sql, command) => {
   expect(transactionCommand(sql)).toBe(command);
 });
@@ -192,6 +196,8 @@ test.each([
   `INSERT INTO one VALUES ('a; COMMIT; b'); -- ; COMMIT;`,
   'SELECT 1 AS "x; COMMIT; y"; /* ; COMMIT; */',
   'PREPARE p AS SELECT 1',
+  'CREATE OR REPLACE PROCEDURE f() BEGIN ATOMIC SELECT 1; END',
+  `SELECT 'a'\n'; COMMIT; '`,
   'CREATE TABLE one (a int); ALTER TABLE one ADD COLUMN "commit" int',
   'CREATE FUNCTION f(a int) RETURNS int BEGIN ATOMIC SELECT CASE a WHEN 1 THEN 2 END; SELECT 3; END;',
 ])('allows %j', (sql) => {
