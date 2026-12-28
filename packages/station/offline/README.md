@@ -1,0 +1,72 @@
+# Offline storage and sync
+
+A record is saved on the device first, always, and then sent. It leaves the waiting list only when the server says it has it. `client/` runs in the browser, `server/` in the API, `wire.ts` is what they say to each other.
+
+## In a dock: the server
+
+```ts
+export const addOrder = defineSyncKind({
+  kind: 'orders.order.add', // starts with the dock's id
+  dockId: 'orders',
+  permission: 'orders.take', // checked again on arrival
+  body: orderInput, // z.strictObject, no restaurant field
+  approval: (body) => (body.discountPaise ? 'discounts.give' : undefined),
+  async save({ tx, session, record, staffId, approvedBy, accepted }, body) {
+    // Insert with record.id. Use record.id as the changeId of sendEvent.
+    return tableAlreadyPaid ? { review: 'paid_twice' } : undefined;
+  },
+});
+```
+
+Pass it to the server beside the dock: `syncKinds: [addOrder]`.
+
+- Work only through `tx`, and only add rows. The work and the mark "arrived" are saved together, so a record has one effect however often it is sent.
+- Money that was really taken is saved, with `review`. Never refuse it.
+- `throw new SyncHold('sold_out')` when a manager must decide first. With `accepted: true` a manager already has, so let it through.
+- Changing something that exists is a new entry too ("price changed to"), with its own id. Voids and refunds need the internet and use normal routes.
+
+## In a screen: the browser
+
+One client for the app: `apps/web/src/offline/client.ts`.
+
+| Need | Use |
+|---|---|
+| Right after `POST /api/staff-session` said yes | `signedIn({ staffId, pin })` |
+| No internet: names, then PIN | `people()`, `signInOffline({ staffId, pin })` |
+| Who is using the device, touch, lock | `person()`, `touch()`, `lock()` |
+| Save a record | `save(kind, body, { id?, approval? })` |
+| A manager's PIN on this screen | `approve({ staffId, pin, action })`, then pass it to `save` |
+| This device's own records | `records(kind?)` |
+| Show the menu or floor offline | `saveCopy(name, value)`, `readCopy(name)` |
+| Badge and warnings | `status()`, `subscribe()` |
+
+When `save` resolves the record is on the disk. When it rejects nothing was saved: say so. Make the `id` when the form opens, so that a double tap saves once.
+
+Only a device set up by the owner works offline. An owner's email sign-in on another browser does not.
+
+## What the server does with a record
+
+| Status | Meaning |
+|---|---|
+| `saved` | Done |
+| `review` | Done, and staff should look |
+| `held` | Kept, not applied, until a manager decides |
+| `dismissed` | A manager decided against it. Kept |
+
+It is held, never dropped, if the person left, lost the right or has a new PIN; if the device was removed; if the dock is off; if the time is impossible; or if the dock's code failed. `GET /api/sync/records` lists what is open. `POST /api/sync/records/:id/decide` takes `accept`, `dismiss` or `seen` from whoever may cancel a bill.
+
+A busy database is different: the record and all later ones stay on the device and are sent again, in order.
+
+## PINs without the internet
+
+- Works for people who entered their PIN on this device with internet in the last 14 days. Five wrong tries lock for 5, 15, then 60 minutes.
+- The device keeps one of 256 values made from the PIN, on purpose. About 39 PINs share each value, so copying the browser's files does not give a manager's PIN away. The price: a wrong PIN has a 1 in 256 chance to pass, only offline.
+- Each record carries a pass that the server signed when the PIN was right. The server checks it, and the person's rights as they are now.
+- The limit: someone with programming tools on an unlocked till can write records in the name of anyone who used that till in the last 14 days, and approve with a manager's pass. The server still checks rights, and every record names its device.
+- A new PIN, a new role or leaving takes effect on a device when it next has internet. Until then the old PIN works there, and what it makes is held on arrival.
+
+## Two restaurants, one browser
+
+Everything on the device is sealed with a key for each restaurant, which the server gives after a PIN sign-in and the browser will not read out. When another restaurant signs in, or the device is removed, the key, copies and people are deleted. Unsent records stay, sealed, and are sent if the first restaurant sets this browser up again. Without that they cannot be opened, so check `status().waiting` before removing or handing over a device.
+
+Changing `FLICKER_AUTH_SECRET` makes old passes unreadable: records still waiting on devices are then held as `person_unknown`.
