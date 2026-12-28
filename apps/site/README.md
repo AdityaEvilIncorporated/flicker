@@ -21,4 +21,5 @@ Set in the build environment or in `apps/site/.env.local` (not committed).
 - Call something ready only when it exists. Until then it says "Coming soon".
 - No prices, customer counts or dates that the owner has not set.
 - Forms stay switched off until T-016 connects them.
-- Privacy, terms and refund keep the draft mark until the owner approves the words.
+- Design screens are layout examples. Never take wording, legal or otherwise, from them.
+- Privacy, terms and refund stay unwritten and marked draft until the owner gives the words.
