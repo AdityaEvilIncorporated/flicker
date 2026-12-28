@@ -1,8 +1,8 @@
 # Screens
 
-229 folders were exported from Stitch, one per screen, each with `screen.png` and `code.html`.
+274 folders were exported from Stitch, one per screen, each with `screen.png` and `code.html`.
 
-**The screens are not in this repo.** They use real restaurant names and phone numbers as sample content, and the repo is public. They are in the Claude project's Library as `stitch_tabula_restaurant_design_system.zip`; other agents ask the owner for a copy. Open only the folders your task names. Replace sample names and numbers with made-up ones in anything you build.
+**The screens are not in this repo.** They use real restaurant names and phone numbers as sample content, and the repo is public. They are in the Claude project's Library: the first 229 in `flicker-screens-1.zip` and `flicker-screens-2.zip`, and 45 more, with names starting `a`, `b00` or `d`, in `screens/flicker-screens-3-new-45.zip`; other agents ask the owner for a copy. Open only the folders your task names. Replace sample names and numbers with made-up ones in anything you build.
 
 The rules for using them:
 
@@ -83,7 +83,7 @@ Colours, type, spacing, corners and motion are in `tabula_by_anatomlabs_design_s
 - Read-Only Mode: `b12_read_only_mode_mobile`
 - Trial Days Left: `b12_trial_days_left_mobile`
 
-### Admin panel (21)
+### Admin panel (26)
 
 - Announcements: `b13_admin_announcements_desktop`
 - Maker-Checker Approval Queue: `b13_admin_approval_queue_desktop`
@@ -106,8 +106,13 @@ Colours, type, spacing, corners and motion are in `tabula_by_anatomlabs_design_s
 - Restaurant History: `b13_restaurant_tab_history_desktop`
 - Restaurant Overview: `b13_restaurant_tab_overview_desktop`
 - Restaurant Price: `b13_restaurant_tab_price_desktop`
+- Restaurants List: `a03_restaurants_list_desktop_1440`
+- Record Payment: `a06_record_payment_desktop_1440`
+- View Private Data: `a03_view_private_data_desktop_1440`
+- Member Limits: `a10_member_limits_desktop_1440`
+- Admin Two-Step Setup: `a10_admin_two_step_setup_desktop_1440`
 
-### B00 Base (21)
+### B00 Base (31)
 
 - Activity Log: `b3_activity_log_desktop_1440`
 - Camera Permission: `b3_camera_permission_mobile_390`
@@ -130,8 +135,18 @@ Colours, type, spacing, corners and motion are in `tabula_by_anatomlabs_design_s
 - Switch Staff: `b3_staff_switch_mobile_390`
 - Sync Queue: `b3_sync_queue_mobile_390`
 - Update Available: `b3_update_available_mobile_390`
+- Owner Home: `b00_owner_home_mobile_390`
+- Features: `b00_features_mobile_390`
+- Switch Off Feature: `b00_switch_off_feature_mobile_390`
+- Security: `b00_security_mobile_390`
+- Backup: `b00_backup_mobile_390`
+- Two-Step Setup: `b00_two_step_setup_mobile_390`
+- Recovery Codes: `b00_recovery_codes_mobile_390`
+- Two-Step Sign-in: `b00_two_step_sign_in_mobile_390`
+- Received by QR: `b00_received_by_qr_mobile_390`
+- Customer Details: `b00_customer_details_mobile_390`
 
-### D01 Menu (8)
+### D01 Menu (10)
 
 - Combos: `b4_combos_mobile_390`
 - Edit Menu Item: `b4_item_editor_mobile_390`
@@ -141,8 +156,10 @@ Colours, type, spacing, corners and motion are in `tabula_by_anatomlabs_design_s
 - Timed Menus: `b4_timed_menus_mobile_390`
 - Menu Upload Preview: `b4_upload_preview_with_errors_desktop_1440`
 - Variants & Add-ons: `b4_variants_add_ons_mobile_390`
+- Item Prices: `d01_item_prices_mobile_390`
+- Weigh and Add: `d01_weigh_and_add_mobile_390`
 
-### D02 Orders (14)
+### D02 Orders (15)
 
 - Cancel Item with Manager PIN: `b4_cancel_with_manager_pin_mobile_390`
 - Cart: `b4_cart_mobile_390`
@@ -158,8 +175,9 @@ Colours, type, spacing, corners and motion are in `tabula_by_anatomlabs_design_s
 - Self-Order Kiosk: `b4_self_order_kiosk_tablet_1024`
 - Tokens: `b4_tokens_mobile_390`
 - Order Pad: `staff_order_taking_mobile_390`
+- Token Status: `d02_token_status_mobile_390`
 
-### D03 Billing and GST (10)
+### D03 Billing and GST (11)
 
 - Bill Preview: `b5_bill_preview_mobile_390`
 - Discount with PIN: `b5_discount_with_pin_mobile_390`
@@ -171,6 +189,7 @@ Colours, type, spacing, corners and motion are in `tabula_by_anatomlabs_design_s
 - Split Bill: `b5_split_bill_mobile_390`
 - Tax Settings: `b5_tax_settings_mobile_390`
 - Void & Refund: `b5_void_refund_mobile_390`
+- Customer GSTIN: `d03_customer_gstin_mobile_390`
 
 ### D04 Payments (11)
 
@@ -214,7 +233,7 @@ Colours, type, spacing, corners and motion are in `tabula_by_anatomlabs_design_s
 - Kitchen Ticket Board: `b7_ticket_board_tablet_1024`
 - Kitchen Display (KDS): `staff_kitchen_display_kds_tablet_1024`
 
-### D07 Printing (6)
+### D07 Printing (7)
 
 - 58mm & 80mm Receipt Layouts: `b7_58mm_80mm_bill_kot_layouts_desktop_1440`
 - Print Helper: `b7_print_helper_download_pairing_desktop_1440`
@@ -222,8 +241,9 @@ Colours, type, spacing, corners and motion are in `tabula_by_anatomlabs_design_s
 - Printer List: `b7_printer_list_mobile_390`
 - Printer Setup: `b7_printer_setup_mobile_390`
 - Test Print: `b7_test_print_mobile_390`
+- Print Settings: `d07_print_settings_mobile_390`
 
-### D08 QR ordering (20)
+### D08 QR ordering (22)
 
 - Table Calls: `b6_table_calls_i_ve_got_it_mobile_390`
 - Order Accepted & Rejected: `b8_accepted_rejected_mobile_390`
@@ -245,14 +265,19 @@ Colours, type, spacing, corners and motion are in `tabula_by_anatomlabs_design_s
 - Shared Table Cart: `b8_shared_table_cart_mobile_390`
 - Waiting for Staff: `b8_waiting_for_staff_mobile_390`
 - WhatsApp Order: `b8_whatsapp_order_mobile_390`
+- New QR Order: `d08_new_qr_order_mobile_390`
+- QR Ordering Settings: `d08_qr_ordering_settings_mobile_390`
 
-### D09 Shifts and cash (5)
+### D09 Shifts and cash (8)
 
 - Blind Shift Close: `b9_blind_close_mobile_390`
 - Petty Cash: `b9_petty_cash_mobile_390`
 - Shift Open: `b9_shift_open_mobile_390`
 - Waiter Handover: `b9_waiter_handover_mobile_390`
 - Shift Console: `staff_shift_console_desktop_1440`
+- Before You Close: `d09_before_you_close_mobile_390`
+- Shift Result: `d09_shift_result_mobile_390`
+- Event Totals: `d09_event_totals_mobile_390`
 
 ### D10 Stock and recipes (1)
 
@@ -262,13 +287,26 @@ Colours, type, spacing, corners and motion are in `tabula_by_anatomlabs_design_s
 
 None yet. Design these before building the dock.
 
-### D12 Staff (0)
+### D12 Staff (9)
 
-None yet. Design these before building the dock.
+- Check In: `d12_check_in_mobile_390`
+- Who Is Here: `d12_who_is_here_mobile_390`
+- Add or Fix Entry: `d12_add_or_fix_entry_mobile_390`
+- My Shifts: `d12_my_shifts_mobile_390`
+- Tips: `d12_tips_mobile_390`
+- Check-in QR: `d12_check_in_qr_tablet_1024`
+- PIN Check-in: `d12_pin_check_in_tablet_1024`
+- Roster: `d12_roster_desktop_1440`
+- Attendance Upload: `d12_attendance_upload_desktop_1440`
 
-### D13 Reports (0)
+### D13 Reports (6)
 
-None yet. Design these before building the dock.
+- Day Summary: `d13_day_summary_mobile_390`
+- Sales: `d13_sales_mobile_390`
+- Items and Busy Hours: `d13_items_and_busy_hours_mobile_390`
+- Busy Hours: `d13_busy_hours_mobile_390`
+- Tax and Changes: `d13_tax_and_changes_mobile_390`
+- Reports: `d13_reports_desktop_1440`
 
 ### D14 Multi-outlet (3)
 
@@ -276,7 +314,7 @@ None yet. Design these before building the dock.
 - Outlets: `b11_outlets_desktop`
 - Shared Menu Publish Preview: `b11_shared_menu_publish_preview_desktop`
 
-### D15 Punch card (6)
+### D15 Punch card (9)
 
 - At-Home Loyalty Card: `b10_at_home_card_mobile_390`
 - Birthday Reward: `b10_birthday_reward_mobile_390`
@@ -284,16 +322,20 @@ None yet. Design these before building the dock.
 - Punch Card Stamping (4 Frames): `b10_punch_card_stamping_4_frames`
 - Reward Unlocked: `b10_reward_unlock_confetti_mobile_390`
 - Staff Stamp & Redeem: `b10_staff_stamp_redeem_mobile_390`
+- Join Card: `d15_join_card_mobile_390`
+- Verify Phone: `d15_verify_phone_mobile_390`
+- My Details: `d15_my_details_mobile_390`
 
-### D16 Rewards (5)
+### D16 Rewards (6)
 
 - Coupons: `b10_coupons_mobile_390`
 - Happy Hour: `b10_happy_hour_mobile_390`
 - Points Wallet: `b10_points_wallet_mobile_390`
 - Prepaid Credit: `b10_prepaid_credit_mobile_390`
 - Reward Rules: `b10_reward_rules_mobile_390`
+- Points Rules: `d16_points_rules_mobile_390`
 
-### D17 Follow-ups (6)
+### D17 Follow-ups (7)
 
 - Diner Feedback: `b10_diner_feedback_mobile_390`
 - Feedback Results: `b10_feedback_results_mobile_390`
@@ -301,6 +343,7 @@ None yet. Design these before building the dock.
 - WhatsApp Opt-Out List: `b10_opt_out_mobile_390`
 - Message Send Queue: `b10_send_queue_mobile_390`
 - WhatsApp Connect: `b10_whatsapp_connect_mobile_390`
+- Message Rules: `d17_message_rules_mobile_390`
 
 ### D18 Games (4)
 
@@ -336,16 +379,26 @@ None yet. Design these before building the dock.
 - Catering Event Sheet: `b11_catering_event_sheet_mobile`
 - Catering Quote: `b11_catering_quote_mobile`
 
+## Mistakes in the 45 newer screens
+
+Do not copy these:
+
+- Sales and Reports: the chart bars are not to scale. Draw them in proportion to the figures.
+- Member Limits and Switch Off Feature: some toggles have no knob. Use the shared toggle.
+- Tick boxes are drawn as circles. Use square checkboxes.
+- Customer GSTIN: "Format is right" shows on an empty field. Show it only after a valid entry.
+- Owner Home: it has a back arrow. A home screen needs none.
+- The D12 tablet screens are 768 wide, and the D12 and D13 desktop ones 1280, not what their names say.
+- New QR Order (D08) has only `code.html`, no picture.
+
 ## Missing
 
-The fuller list, 65 screens with a ready prompt for each, is in `missing-screen-prompts.md`. None are back yet.
+Prompts 1 to 9 in `missing-screen-prompts.md` are done. Prompts 10 to 13 are not made yet, 20 screens marked "later":
 
-- B00: Backup status and owner two-step sign-in have no screen.
-- D10: Only one stock screen exists. Missing: purchases, counts, recipes, wastage, upload.
-- D11: No screens exist for this dock.
-- D12: No screens exist for this dock.
-- D13: No screens exist for this dock.
-- D14: Desktop only; the branch manager view on a phone is missing.
-- D19: Dispatch and payout matching are desktop only.
+- D10: purchases, counts, recipes, wastage, upload. Only one stock screen exists.
+- D11: no screens exist for this dock.
+- D01: menu upload changes. D17: follow-up results.
+- D14: outlet prices, and the branch manager view on a phone.
+- D19: dispatch and payout matching on a phone. D20: bar rules, and the food and bar bill.
 
 Most phone screens have no tablet or desktop version. Where a spec lists differences between a screen and the plan, the plan wins.

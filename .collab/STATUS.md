@@ -37,4 +37,4 @@ These projects were made by direct upload and cannot be switched to Git builds, 
 | O-5 | Start Meta business and payment gateway verification | Follow-ups, online payment |
 | O-6 | Ask a CA about bill number series per device and the service charge wording | Billing |
 | O-7 | Pick a pilot cafe | First release |
-| O-8 | Run the missing screen prompts (`design/missing-screen-prompts.md`, 1 to 3 first) in Google Stitch | T-015 and the owner's home screens |
+| O-8 | Later: run screen prompts 10 to 13 (`design/missing-screen-prompts.md`) in Google Stitch. Prompts 1 to 9 are done | D10, D11 and parts of D14, D17, D19, D20 |
