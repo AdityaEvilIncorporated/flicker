@@ -1,0 +1,155 @@
+import { STAFF_ROLES } from '@flicker/station/staff';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import {
+  dockNotice,
+  findDinerScreen,
+  findScreen,
+  landing,
+  menuEntries,
+  navEntries,
+  pastEntries,
+  slotParts,
+} from './registry';
+import { callServer, onServerNews, ServerError } from './server';
+import { ROLES, type DockState, type DockSwitch, type DockUi } from './types';
+
+const Nothing = () => null;
+const load = async () => ({ default: Nothing });
+const ui = (id: string, landsFor: DockUi['screens'][number]['landsFor'] = []): DockUi => ({
+  id,
+  screens: [
+    {
+      path: 'board',
+      title: id,
+      icon: Nothing,
+      roles: ['owner', 'kitchen'],
+      nav: true,
+      landsFor,
+      load,
+    },
+    { path: 'setup', title: `${id} setup`, icon: Nothing, roles: ['owner'], load },
+  ],
+  parts: [{ slot: 'table.card', roles: ['owner', 'waiter'], load }],
+});
+const dock = (dockId: string, state: DockState, missingDocks: string[] = []): DockSwitch => ({
+  dockId,
+  name: dockId.toUpperCase(),
+  state,
+  missingDocks,
+});
+
+const uis = [ui('a'), ui('b', ['kitchen']), ui('c'), ui('d'), ui('e')];
+const switches = [
+  dock('a', 'on'),
+  dock('b', 'on'),
+  dock('c', 'stopped'),
+  dock('d', 'off'),
+  dock('e', 'unapproved'),
+];
+
+describe('what each role sees', () => {
+  test('the roles are the roles of the server', () => {
+    expect([...ROLES]).toEqual([...STAFF_ROLES]);
+  });
+
+  test('switched-off and unapproved docks leave the menu, stopped ones stay', () => {
+    expect(menuEntries(uis, switches, 'kitchen').map((e) => e.dock.dockId)).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
+    expect(menuEntries(uis, switches, 'waiter')).toEqual([]);
+    expect(pastEntries(uis, switches, 'owner').map((e) => e.screen.title)).toEqual([
+      'd',
+      'd setup',
+    ]);
+  });
+
+  test('the bar holds three screens and a role can start on its own', () => {
+    const all = menuEntries(uis, switches, 'owner');
+    expect(navEntries(all).map((e) => e.href)).toEqual([
+      '#/d/a/board',
+      '#/d/b/board',
+      '#/d/c/board',
+    ]);
+    expect(landing(menuEntries(uis, switches, 'kitchen'), 'kitchen')?.href).toBe('#/d/b/board');
+    expect(landing(all, 'owner')).toBeUndefined();
+  });
+
+  test('an address opens past records but not another role’s or an unapproved screen', () => {
+    expect(findScreen(uis, switches, 'owner', '#/d/d/board/42')).toMatchObject({
+      kind: 'screen',
+      rest: '42',
+    });
+    expect(findScreen(uis, switches, 'kitchen', '#/d/a/setup').kind).toBe('none');
+    // Past records of a switched-off dock are for the owner and managers.
+    expect(findScreen(uis, switches, 'kitchen', '#/d/d/board').kind).toBe('none');
+    expect(findScreen(uis, switches, 'owner', '#/d/e/board').kind).toBe('none');
+    expect(findScreen(uis, switches, 'owner', '#/nonsense').kind).toBe('none');
+  });
+
+  test('a dock that takes no new work says why', () => {
+    expect(dockNotice(dock('a', 'on'), switches)).toBeUndefined();
+    expect(dockNotice(dock('c', 'stopped'), switches)).toContain('stopped');
+    expect(dockNotice(dock('d', 'off'), switches)).toContain('switched off');
+    expect(dockNotice(dock('x', 'missing_dependency', ['a']), switches)).toContain('needs A');
+  });
+
+  test('only working docks put parts in another screen', () => {
+    expect(slotParts(uis, switches, 'waiter', 'table.card').map((p) => p.dockId)).toEqual([
+      'a',
+      'b',
+    ]);
+    expect(slotParts(uis, switches, 'kitchen', 'table.card')).toEqual([]);
+  });
+
+  test('a diner opens only the docks named as open', () => {
+    const diner = [{ id: 'a', screens: [{ path: 'menu', load }] }];
+    expect(findDinerScreen(diner, ['a'], '#/d/a/menu')).toBeDefined();
+    expect(findDinerScreen(diner, [], '#/d/a/menu')).toBeUndefined();
+  });
+});
+
+describe('calling the server', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const answer = (status: number, body: unknown, headers: Record<string, string> = {}) => {
+    const request = vi.fn<typeof fetch>(async () => Response.json(body, { status, headers }));
+    vi.stubGlobal('fetch', request);
+    return request;
+  };
+  const sent = (request: ReturnType<typeof answer>) =>
+    request.mock.calls[0]?.[1]?.headers as Record<string, string>;
+
+  test('a write carries the record id of its body, a read carries none', async () => {
+    const write = answer(201, {});
+    await callServer('/api/x', { method: 'POST', body: { id: 'record-1' } });
+    expect(sent(write)['X-Record-Id']).toBe('record-1');
+    expect(sent(write)['X-Background']).toBeUndefined();
+
+    const read = answer(200, {});
+    await callServer('/api/x', { background: true });
+    expect(sent(read)).toEqual({ 'X-Background': '1' });
+  });
+
+  test('tells the app when the sign-in ended or a dock is off', async () => {
+    const news: string[] = [];
+    const stop = onServerNews((n) => news.push(n));
+    answer(401, { error: { code: 'PIN_INCORRECT' } });
+    await expect(callServer('/api/x')).rejects.toBeInstanceOf(ServerError);
+    expect(news).toEqual([]);
+    answer(401, { error: { code: 'UNAUTHORIZED' } });
+    await expect(callServer('/api/x')).rejects.toMatchObject({ status: 401 });
+    answer(403, { error: { code: 'FORBIDDEN' } }, { 'X-Dock-State': 'off' });
+    await expect(callServer('/api/x')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(news).toEqual(['signed_out', 'switches']);
+    stop();
+  });
+
+  test('no connection has its own code', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('network');
+    });
+    await expect(callServer('/api/x')).rejects.toMatchObject({ code: 'OFFLINE' });
+  });
+});

@@ -187,6 +187,7 @@ export const ${camel}Manifest = {
     requires: [],
   },
   requiresDocks: [],
+  usesDocks: [],
   events: {
     sends: [],
     consumes: [],

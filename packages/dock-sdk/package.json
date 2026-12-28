@@ -4,10 +4,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./ui": "./ui/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc"
+    "typecheck": "tsc && tsc -p tsconfig.ui.json"
   },
   "dependencies": {
     "@flicker/db": "workspace:*",
@@ -18,6 +19,11 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@flicker/config": "workspace:*"
+    "@flicker/config": "workspace:*",
+    "@types/react": "19.3.4",
+    "react": "19.3.1"
+  },
+  "peerDependencies": {
+    "react": "19.3.1"
   }
 }

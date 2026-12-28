@@ -9,6 +9,7 @@
     "events",
     "export",
     "live",
+    "public",
     "offline/server",
     "offline/wire.ts",
     "settings",

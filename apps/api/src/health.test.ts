@@ -75,7 +75,8 @@ describe('counting faults', () => {
   test('the pages of one restaurant cannot set off the alarm, those of several can', () => {
     const { watch } = setup();
     const report = (tenantId: string) => {
-      for (let i = 0; i < 30; i++) watch.screenFault(tenantId, { eventType: 'crash' });
+      for (let i = 0; i < 30; i++)
+        watch.screenFault({ tenantId, personId: `owner-of-${tenantId}` }, { eventType: 'crash' });
     };
     report('a');
     expect(watch.report()).toMatchObject({
@@ -84,6 +85,16 @@ describe('counting faults', () => {
     });
     for (const tenantId of ['b', 'c', 'd']) report(tenantId);
     expect(watch.report().ok).toBe(false);
+  });
+
+  test('one person with several restaurants cannot set off the alarm', () => {
+    const { watch } = setup();
+    for (const tenantId of ['a', 'b', 'c', 'd', 'e']) {
+      for (let i = 0; i < 30; i++) {
+        watch.screenFault({ tenantId, personId: 'one-owner' }, { eventType: 'crash' });
+      }
+    }
+    expect(watch.report().ok).toBe(true);
   });
 
   test('does not grow without end', () => {

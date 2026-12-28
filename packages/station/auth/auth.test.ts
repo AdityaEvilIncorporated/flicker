@@ -1206,6 +1206,42 @@ describe('the restaurants’ activity log', () => {
     }
   });
 
+  test('one restaurant whose log cannot be written does not leave the others without', async () => {
+    const real = openDatabase(cluster.url('flicker_app', 'data'));
+    try {
+      const { id, email } = await newPerson();
+      const [broken, fine] = [randomUUID(), randomUUID()];
+      await withClient(cluster.url('postgres', 'control'), async (c) => {
+        await c.query(
+          `INSERT INTO tenants (id, name, status)
+           VALUES ($1, 'Broken', 'active'), ($2, 'Fine', 'active')`,
+          [broken, fine],
+        );
+        await c.query('INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $3), ($2, $3)', [
+          broken,
+          fine,
+          id,
+        ]);
+      });
+      const dataDb: Database = {
+        ...real,
+        withTenant: (session, work) =>
+          session.tenantId === broken
+            ? Promise.reject(new Error('This log cannot be written'))
+            : real.withTenant(session, work),
+      };
+      const harness = createHarness({ dataDb });
+      await changeEverything(harness, email);
+      const { rows } = await withClient(cluster.url('postgres', 'data'), (c) =>
+        c.query('SELECT tenant_id FROM activity_log WHERE user_id = $1', [id]),
+      );
+      expect(rows).toEqual([{ tenant_id: fine }, { tenant_id: fine }, { tenant_id: fine }]);
+      expect(harness.logs.filter((line) => line.includes('INTERNAL_ERROR'))).toHaveLength(3);
+    } finally {
+      await real.close();
+    }
+  });
+
   test('a log that cannot be written does not stop an owner, and shows in the server’s log', async () => {
     const dataDb = openDatabase(cluster.url('flicker_app', 'data'));
     await dataDb.close();
@@ -1253,7 +1289,14 @@ describe('recovery codes', () => {
     expect(next.recoveryCodes).not.toContain(unused);
     const later = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
     expect((await recover(harness, later, unused)).status).toBe(401);
-    for (const line of harness.logs) expect(line).not.toContain(code);
+    const events = harness.logs.map((line) => (JSON.parse(line) as { event: string }).event);
+    expect(events.filter((e) => e === 'auth.recovery_code_used')).toHaveLength(1);
+    expect(events.filter((e) => e === 'auth.recovery_code_failed')).toHaveLength(2);
+    for (const line of harness.logs) {
+      expect(line).not.toContain(code);
+      expect(line).not.toContain(code.replaceAll('-', ''));
+      expect(line).not.toContain(email);
+    }
   });
 
   test('an admin who uses one must set up a new authenticator before anything else', async () => {

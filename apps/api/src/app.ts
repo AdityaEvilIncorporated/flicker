@@ -6,6 +6,7 @@ import {
   checkDatabases,
   createStationApp,
   type RateLimitOptions,
+  type StationEnv,
   type StationOptions,
 } from '@flicker/station';
 import { logDockSwitch, mountActivity } from '@flicker/station/activity';
@@ -14,9 +15,12 @@ import { mountCustomers } from '@flicker/station/customers';
 import type { EventDispatcher } from '@flicker/station/events';
 import { mountExport } from '@flicker/station/export';
 import { createLiveHub, liveMiddleware, mountLive, type LiveHub } from '@flicker/station/live';
+import { DINER_ADDRESS_LIMIT, findVisit, type DinerService } from '@flicker/station/public';
 import type { OfflineService } from '@flicker/station/offline/server';
 import { mountSettings } from '@flicker/station/settings';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
+import type { MiddlewareHandler } from 'hono';
+import { createCallerKey, isDinerAddress, isSignedInCaller } from './caller';
 import { mountHealthReports, type FaultWatch } from './health';
 
 export interface AppOptions extends StationOptions {
@@ -26,7 +30,11 @@ export interface AppOptions extends StationOptions {
   };
   readonly auth?: AuthService;
   readonly staff?: StaffService;
+  /** Printed codes and diner visits. */
+  readonly diners?: DinerService;
   readonly offline?: OfflineService;
+  /** Requests a minute for each signed-in device or person. */
+  readonly signedInLimit?: number;
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
   readonly docks?: readonly DockDefinition[];
@@ -40,10 +48,28 @@ export interface AppOptions extends StationOptions {
 
 const READ_METHODS = new Set(['GET', 'HEAD']);
 
+/** A till sends more than one person browsing: every change makes each open screen load again. */
+const SIGNED_IN_LIMIT = 300;
+/**
+ * Where a PIN is tried or chosen. Requests from a shared device are also counted here by address,
+ * however many devices ask.
+ */
+const PIN_ROUTES = [
+  '/api/staff-session',
+  '/api/staff-session/pin',
+  '/api/staff/owner-pin',
+  '/api/approvals',
+];
+
 /** The API without a port, so tests can call it directly. */
 export function createApp(options: AppOptions) {
   const userSkip = options.rateLimit?.skip;
   const globalRateLimit: RateLimitOptions = {
+    keyGenerator: createCallerKey(options),
+    limitFor: (key) => {
+      if (isSignedInCaller(key)) return options.signedInLimit ?? SIGNED_IN_LIMIT;
+      return isDinerAddress(key) ? DINER_ADDRESS_LIMIT : undefined;
+    },
     ...options.rateLimit,
     skip: (c) =>
       (c.req.method.toUpperCase() === 'GET' && c.req.path === '/api/health') ||
@@ -113,26 +139,67 @@ export function createApp(options: AppOptions) {
         },
       );
     }
-    app.use('/api/docks/*', async (c, next) => {
+    const wakeEvents: MiddlewareHandler<StationEnv> = async (c, next) => {
       await next();
-      const principal = getPrincipal(c);
-      if (principal !== undefined && c.res.ok && !READ_METHODS.has(c.req.method)) {
-        options.events?.wake(principal.tenantId);
+      const tenantId = (getPrincipal(c) ?? findVisit(c))?.tenantId;
+      if (tenantId !== undefined && c.res.ok && !READ_METHODS.has(c.req.method)) {
+        options.events?.wake(tenantId);
       }
-    });
+    };
+    app.use('/api/docks/*', wakeEvents);
+    app.use('/api/visits/*', wakeEvents);
     mountDocks(app, options.docks, {
       controlDb: options.databases.control,
       dataDb: options.databases.data,
       resolveSession: staff.resolveTenantSession,
+      ...(options.diners !== undefined ? { diners: options.diners } : {}),
       ...(options.baseCapabilities !== undefined
         ? { baseCapabilities: options.baseCapabilities }
         : {}),
     });
   }
 
+  const pinRateLimit = createRateLimiter({
+    ...(options.now !== undefined ? { now: options.now } : {}),
+    ...options.rateLimit,
+    keyPrefix: 'pin',
+  });
+  const { staff: known } = options;
+  // Only a device can try a PIN, so a guest on the same Wi-Fi cannot use up the tills' count.
+  const pinLimit: typeof pinRateLimit = async (c, next) => {
+    let fromDevice = true;
+    try {
+      fromDevice = known === undefined || (await known.identifyDevice(c)) !== undefined;
+    } catch {
+      // Still counted if the database does not answer.
+    }
+    if (!fromDevice) return next();
+    return pinRateLimit(c, next);
+  };
+  for (const path of PIN_ROUTES) app.post(path, pinLimit);
+
   // Register feature routes here (one line per task).
   if (options.auth !== undefined) {
     options.auth.mount(app);
+  }
+  if (options.diners !== undefined) {
+    const { docks = [], databases, baseCapabilities } = options;
+    options.diners.mount(app, {
+      async openDocks(session) {
+        const { states } = await loadTenantDockStates(
+          databases.control,
+          session,
+          docks,
+          baseCapabilities !== undefined ? { baseCapabilities } : {},
+        );
+        return docks
+          .filter(
+            (d) => d.registerPublicRoutes !== undefined || d.registerDinerRoutes !== undefined,
+          )
+          .map((d) => d.manifest.id)
+          .filter((id) => states[id] === 'on');
+      },
+    });
   }
   if (options.staff !== undefined) {
     const { staff, docks = [], databases, baseCapabilities } = options;

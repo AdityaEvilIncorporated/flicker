@@ -28,6 +28,7 @@ const MANIFEST_KEYS = new Set([
   'tables',
   'capabilities',
   'requiresDocks',
+  'usesDocks',
   'events',
   'settings',
   'setupQuestions',
@@ -323,15 +324,26 @@ function validateManifest(folderName, manifest) {
     }
   }
 
-  if (!isStringArray(manifest.requiresDocks)) {
-    problems.push(`${label}: requiresDocks must be an array of dock ids`);
-  } else {
-    const seenReqs = new Set();
-    for (const req of manifest.requiresDocks) {
-      if (!DOCK_ID_RE.test(req)) problems.push(`${label}: invalid requiresDocks entry "${req}"`);
-      if (req === effectiveId) problems.push(`${label}: dock cannot require itself`);
-      if (seenReqs.has(req)) problems.push(`${label}: duplicate requiresDocks entry "${req}"`);
-      seenReqs.add(req);
+  for (const [key, verb] of [
+    ['requiresDocks', 'require'],
+    ['usesDocks', 'use'],
+  ]) {
+    const named = manifest[key] ?? (key === 'usesDocks' ? [] : undefined);
+    if (!isStringArray(named)) {
+      problems.push(`${label}: ${key} must be an array of dock ids`);
+      continue;
+    }
+    const seen = new Set();
+    for (const id of named) {
+      if (!DOCK_ID_RE.test(id)) problems.push(`${label}: invalid ${key} entry "${id}"`);
+      if (id === effectiveId) problems.push(`${label}: dock cannot ${verb} itself`);
+      if (seen.has(id)) problems.push(`${label}: duplicate ${key} entry "${id}"`);
+      seen.add(id);
+    }
+  }
+  if (isStringArray(manifest.requiresDocks) && isStringArray(manifest.usesDocks)) {
+    for (const id of manifest.usesDocks.filter((used) => manifest.requiresDocks.includes(used))) {
+      problems.push(`${label}: "${id}" is in requiresDocks, so leave it out of usesDocks`);
     }
   }
 
@@ -860,18 +872,33 @@ const DOCK_STATEMENTS = [
   '^create (?:or replace )?trigger [a-z0-9_]+ (?:(?!on )[a-z0-9_,]+ )+on OWN ',
 ];
 
-/** Splits SQL into statements without comments, in lower case, one space between tokens. */
+/** They change the database itself. A function doing so later would get past the list above. */
+const STRUCTURE_COMMANDS = new Set(['grant', 'revoke', 'alter', 'drop', 'create']);
+
+/**
+ * Splits SQL into statements without comments, in lower case, one space between tokens. `words` are
+ * the commands and names in it, also those in a function's body, but no text such as an error message.
+ */
 function sqlStatements(sql) {
-  const statements = [[]];
+  const statements = [{ parts: [], words: [] }];
   for (const { kind, text } of sqlTokens(sql)) {
     if (kind === 'symbol' && text === ';') {
-      statements.push([]);
-    } else {
-      const plain = /^"([a-z_][a-z0-9_]*)"$/.exec(text)?.[1];
-      statements.at(-1).push(plain ?? (kind === 'string' ? plainSql(text) : text));
+      statements.push({ parts: [], words: [] });
+      continue;
+    }
+    const { parts, words } = statements.at(-1);
+    const plain = /^"([a-z_][a-z0-9_]*)"$/.exec(text)?.[1];
+    parts.push(plain ?? (kind === 'string' ? plainSql(text) : text));
+    if (kind === 'word') words.push(text);
+    if (kind === 'string' && text.startsWith('$')) {
+      for (const token of sqlTokens(dollarBody(text))) {
+        if (token.kind === 'word') words.push(token.text);
+      }
     }
   }
-  return statements.filter((s) => s.length > 0).map((s) => s.join(' ').toLowerCase());
+  return statements
+    .filter((s) => s.parts.length > 0)
+    .map((s) => ({ statement: s.parts.join(' ').toLowerCase(), words: s.words }));
 }
 
 /**
@@ -885,7 +912,7 @@ function checkDockSql(label, dockId, dockIds, sql, problems) {
     (pattern) => new RegExp(pattern.replaceAll('OWN', `(?:public \\. )?${own}[a-z0-9_]+`)),
   );
   const foreign = new Set();
-  for (const statement of sqlStatements(sql)) {
+  for (const { statement, words } of sqlStatements(sql)) {
     for (const [name] of statement.matchAll(/(?<![a-z0-9$])dk_[a-z0-9_]*/g)) {
       if (!name.startsWith(own) || longer.some((p) => name.startsWith(p))) foreign.add(name);
     }
@@ -898,6 +925,13 @@ function checkDockSql(label, dockId, dockIds, sql, problems) {
       // Such a function could run a hidden statement, or run with the owner's rights.
       if (/\bexecute\b|\bsecurity definer\b/.test(statement)) {
         problems.push(`${label}: "${start}" uses EXECUTE or SECURITY DEFINER (Rule 2)`);
+      } else if (/ as e?'/.test(statement)) {
+        // In plain quotes a word can be split or escaped, so that it is not seen below.
+        problems.push(`${label}: "${start}" must have its body between $$ (Rule 2)`);
+      }
+      const command = words.slice(1).find((word) => STRUCTURE_COMMANDS.has(word));
+      if (command !== undefined) {
+        problems.push(`${label}: "${start}" uses ${command.toUpperCase()} inside (Rule 2)`);
       }
     }
   }
@@ -906,12 +940,15 @@ function checkDockSql(label, dockId, dockIds, sql, problems) {
   }
 }
 
+function dollarBody(text) {
+  const tag = text.slice(0, text.indexOf('$', 1) + 1);
+  return text.slice(tag.length, text.endsWith(tag) ? -tag.length : undefined);
+}
+
 /** Text in quotes as it is; a `$$` body without its marks and comments. */
 function plainSql(text) {
   if (!text.startsWith('$')) return text;
-  const tag = text.slice(0, text.indexOf('$', 1) + 1);
-  const body = text.slice(tag.length, text.endsWith(tag) ? -tag.length : undefined);
-  return sqlTokens(body)
+  return sqlTokens(dollarBody(text))
     .map((t) => (t.kind === 'string' ? plainSql(t.text) : t.text))
     .join(' ');
 }
