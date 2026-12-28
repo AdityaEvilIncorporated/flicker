@@ -46,7 +46,9 @@ export function makeFake<S extends DockCallSet>(contract: S, behaviour: Behaviou
       const earlier = done.get(changeId);
       if (earlier !== undefined) {
         return reply(
-          earlier.request === request ? earlier.answer : { ok: false, refusal: { reason: 'id_used' } },
+          earlier.request === request
+            ? earlier.answer
+            : { ok: false, refusal: { reason: 'id_used' } },
         );
       }
       const answer = reply(behaviour[key](input));

@@ -61,11 +61,12 @@ export const tablesCalls = {
   ),
 
   /**
-   * Starts a sitting when an order is accepted at a table nobody marked as seated. Never for a scan or
-   * an order still waiting, or a photo of the code could fill the floor: a diner cannot call it.
-   * `event` is for an order accepted because its online payment was confirmed. A later order that is
-   * accepted by itself joins the open sitting. If there is one already, by a
-   * waiter or another phone a moment earlier, the answer is that one: use the id in the answer.
+   * Starts a sitting when the first order is accepted at a table nobody marked as seated. A later
+   * order joins the open one. If a waiter or another phone was a moment earlier, the answer is
+   * theirs: use the id in the answer.
+   *
+   * Never for a scan or an order still waiting, or a photo of the code could fill the floor, so a
+   * diner cannot call it. `event` is for an order accepted by its confirmed online payment.
    */
   openSitting: change(
     ['staff', 'event'],

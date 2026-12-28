@@ -140,9 +140,9 @@ test('a repeat has one effect and gets the first answer', async () => {
   expect(fake.asked).toHaveLength(5);
 
   // Also refused in another call of the same dock.
-  expect(
-    await fake.calls.addLines({ ...add, changeId: take.changeId }),
-  ).toMatchObject({ refusal: { reason: 'id_used' } });
+  expect(await fake.calls.addLines({ ...add, changeId: take.changeId })).toMatchObject({
+    refusal: { reason: 'id_used' },
+  });
 
   const reused = { ...take, note: 'Something else' };
   expect(await fake.calls.takeOrder(reused)).toMatchObject({ refusal: { reason: 'id_used' } });
