@@ -1,7 +1,8 @@
+import { ServerError } from '@flicker/dock-sdk/ui';
 import { Button, Checkbox, cx, Field } from '@flicker/ui';
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
-import { call, rupees, type Feature, type Kind, type Signup } from './api';
+import { call, rupees, wordsFor, type Feature, type Kind, type Signup } from './api';
 import { Form, Page, Problem, useAction } from './parts';
 
 /** The public site, for the pages the owner agrees to. Set when the app is built. */
@@ -27,13 +28,26 @@ function withNeeded(picked: ReadonlySet<string>, features: readonly Feature[]): 
   return all;
 }
 
-export function Ask({ signup, onSent }: { signup: Signup; onSent: () => void }) {
+export function Ask({
+  signup,
+  onSent,
+  onReload,
+}: {
+  signup: Signup;
+  onSent: () => void;
+  onReload: () => void;
+}) {
   const { features, kinds } = signup;
   const [step, setStep] = useState<'kind' | 'features' | 'details'>('kind');
   const [kind, setKind] = useState<Kind>();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [form, setForm] = useState({ restaurantName: '', city: '', contactName: '', phone: '' });
   const [agreed, setAgreed] = useState(false);
+  // Keep the versions the owner actually viewed so background refreshes cannot swap them silently.
+  const [seenLegal, setSeenLegal] = useState({
+    terms: signup.termsVersion,
+    privacy: signup.privacyVersion,
+  });
   // Kept, so that sending again after a lost answer asks for the same restaurant.
   const [id] = useState(() => crypto.randomUUID());
   const { busy, error, run } = useAction();
@@ -150,27 +164,49 @@ export function Ask({ signup, onSent }: { signup: Signup; onSent: () => void }) 
     );
   }
 
+  const legalReady = seenLegal.terms !== null && seenLegal.privacy !== null;
   const field = (key: keyof typeof form) => ({
     value: form[key],
     onChange: (e: { target: { value: string } }) =>
       setForm((now) => ({ ...now, [key]: e.target.value })),
   });
+  const legalWords = (e: unknown) =>
+    e instanceof ServerError && e.code === 'CHANGED_MEANWHILE'
+      ? 'The terms of service or privacy policy changed. Review them and agree again.'
+      : wordsFor(e);
   const send = () =>
     run(async () => {
+      if (seenLegal.terms === null || seenLegal.privacy === null) return;
       const { phone, ...rest } = form;
-      await call('signup/request', {
-        method: 'POST',
-        body: {
-          id,
-          ...rest,
-          ...(phone.trim() ? { contactPhone: phone.trim() } : {}),
-          businessType: kind?.id,
-          dockIds: chosen.map((f) => f.dockId),
-          agreed,
-        },
-      });
-      onSent();
-    });
+      try {
+        await call('signup/request', {
+          method: 'POST',
+          body: {
+            id,
+            ...rest,
+            ...(phone.trim() ? { contactPhone: phone.trim() } : {}),
+            businessType: kind?.id,
+            dockIds: chosen.map((f) => f.dockId),
+            agreed,
+            termsVersion: seenLegal.terms,
+            privacyVersion: seenLegal.privacy,
+          },
+        });
+        onSent();
+      } catch (e) {
+        if (e instanceof ServerError && e.code === 'CHANGED_MEANWHILE') {
+          setAgreed(false);
+          try {
+            const fresh = await call<Signup>('signup');
+            setSeenLegal({ terms: fresh.termsVersion, privacy: fresh.privacyVersion });
+          } catch {
+            // Keep showing the change error; parent reload refreshes when back online.
+          }
+          onReload();
+        }
+        throw e;
+      }
+    }, legalWords);
   const page = (path: string, words: string) =>
     SITE_URL ? (
       <a className="underline" href={`${SITE_URL}/${path}`} target="_blank" rel="noreferrer">
@@ -183,7 +219,7 @@ export function Ask({ signup, onSent }: { signup: Signup; onSent: () => void }) 
   return (
     <Page step="Step 4 of 4" title="Your restaurant">
       <Back onClick={() => setStep('features')} />
-      <Form submit="Send request" busy={busy} disabled={!agreed} onSubmit={send}>
+      <Form submit="Send request" busy={busy} disabled={!agreed || !legalReady} onSubmit={send}>
         <Field
           label="Restaurant name"
           required
@@ -212,11 +248,18 @@ export function Ask({ signup, onSent }: { signup: Signup; onSent: () => void }) 
           autoComplete="tel"
           {...field('phone')}
         />
+        {!legalReady && (
+          <p className="text-caption text-on-surface-variant">
+            The terms of service and privacy policy are not published yet. Please check back later.
+          </p>
+        )}
         <Checkbox
           label={
             <>
-              I agree to the {page('terms', 'terms of service')} and the{' '}
+              I agree to the {page('terms', 'terms of service')}
+              {seenLegal.terms !== null && ` (v${seenLegal.terms})`} and the{' '}
               {page('privacy', 'privacy policy')}
+              {seenLegal.privacy !== null && ` (v${seenLegal.privacy})`}
             </>
           }
           checked={agreed}

@@ -106,6 +106,24 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
     }
     return true;
   },
+  // Published terms and privacy pages, with made-up placeholder wording (D-017).
+  '/legal': async () => {
+    const found = await control(
+      `SELECT user_id FROM admin_members WHERE level = 'superadmin' LIMIT 1`,
+      [],
+    );
+    const publisher =
+      (found.rows[0] as { user_id: string } | undefined)?.user_id ??
+      (await addSuperadmin(new URL('http://localhost/?name=Legal%20Helper'))).id;
+    for (const page of ['terms', 'privacy']) {
+      await control(
+        `INSERT INTO site_versions (page, number, body, published_by)
+         VALUES ($1, 1, $2, $3) ON CONFLICT (page, number) DO NOTHING`,
+        [page, `Placeholder ${page} text for tests.`, publisher],
+      );
+    }
+    return true;
+  },
   '/otp': async (url) => {
     const text = emailAdapter.lastFor(url.searchParams.get('email') ?? '')?.text ?? '';
     return /\b(\d{6})\b/.exec(text)?.[1] ?? null;

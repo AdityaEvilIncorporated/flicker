@@ -30,6 +30,8 @@ export interface Signup {
   readonly kinds: readonly Kind[];
   readonly features: readonly Feature[];
   readonly canAskAgain: boolean;
+  readonly termsVersion: string | null;
+  readonly privacyVersion: string | null;
 }
 export interface SetupStep {
   readonly dockId: string;
@@ -53,6 +55,7 @@ const WORDS: Record<string, string> = {
   CONFLICT: 'You already have a request waiting.',
   CHANGED_MEANWHILE: 'This changed in the meantime. Load the page again.',
   FORBIDDEN: 'This sign-in cannot do that.',
+  SERVICE_UNAVAILABLE: 'Temporarily unavailable. Try again later.',
 };
 export const wordsFor = (error: unknown) =>
   (error instanceof ServerError && WORDS[error.code]) || 'Something went wrong. Try again.';

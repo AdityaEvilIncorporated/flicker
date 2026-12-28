@@ -65,6 +65,7 @@ export default function Signup() {
       {!restaurant || (restaurant.state === 'declined' && again && state.canAskAgain) ? (
         <Ask
           signup={state}
+          onReload={load}
           onSent={() => {
             setAgain(false);
             load();

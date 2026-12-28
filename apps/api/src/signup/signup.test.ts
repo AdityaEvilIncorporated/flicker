@@ -103,6 +103,8 @@ async function enter(
 }
 
 const address = () => `person-${randomUUID()}@example.com`;
+let termsVersion = '1';
+let privacyVersion = '1';
 const ask = (over: object = {}) => ({
   id: randomUUID(),
   restaurantName: 'Test Cafe',
@@ -111,6 +113,8 @@ const ask = (over: object = {}) => ({
   businessType: 'cafe',
   dockIds: ['menu'],
   agreed: true,
+  termsVersion,
+  privacyVersion,
   ...over,
 });
 
@@ -176,7 +180,37 @@ afterAll(async () => {
   await api.stop();
 });
 
+describe('before legal pages are published', () => {
+  test('refuses signup clearly when terms or privacy is unpublished', async () => {
+    const email = address();
+    const browser = await enter(email);
+    expect(await browser.ok('GET', 'signup')).toMatchObject({
+      termsVersion: null,
+      privacyVersion: null,
+    });
+    const first = ask();
+    await browser.refused('POST', 'signup/request', first, 'SERVICE_UNAVAILABLE');
+    expect(await sql(`SELECT id FROM tenants WHERE id = $1`, [first.id])).toEqual([]);
+
+    // Only terms published: still refused until privacy is published too.
+    await boss.ok('POST', 'admin/site/terms', { body: 'Placeholder terms v1.', seen: 0 });
+    expect(await browser.ok('GET', 'signup')).toMatchObject({
+      termsVersion: '1',
+      privacyVersion: null,
+    });
+    const second = ask();
+    await browser.refused('POST', 'signup/request', second, 'SERVICE_UNAVAILABLE');
+    expect(await sql(`SELECT id FROM tenants WHERE id = $1`, [second.id])).toEqual([]);
+  });
+});
+
 describe('signing up', () => {
+  beforeAll(async () => {
+    await boss.ok('POST', 'admin/site/privacy', { body: 'Placeholder privacy v1.', seen: 0 });
+    termsVersion = '1';
+    privacyVersion = '1';
+  });
+
   test('a new address gets a sign-in only once it shows the code', async () => {
     const email = address();
     const browser = new Browser();
@@ -212,15 +246,24 @@ describe('signing up', () => {
     });
     const seen = await browser.ok('GET', 'signup');
     expect(seen.restaurant).toMatchObject({ id, state: 'new', status: 'pending' });
+    expect(seen).toMatchObject({ termsVersion: '1', privacyVersion: '1' });
     // QR ordering cannot work without Menu.
     expect(seen.restaurant.dockIds).toEqual(['menu', 'qr']);
     expect(
       await sql(
-        `SELECT contact_email, agreed_at IS NOT NULL AS agreed FROM signup_requests
+        `SELECT contact_email, agreed_at IS NOT NULL AS agreed, terms_version, privacy_version
+           FROM signup_requests
           WHERE tenant_id = $1`,
         [id],
       ),
-    ).toEqual([{ contact_email: email, agreed: true }]);
+    ).toEqual([
+      {
+        contact_email: email,
+        agreed: true,
+        terms_version: '1',
+        privacy_version: '1',
+      },
+    ]);
     await browser.refused('POST', 'auth/select-tenant', { tenantId: id }, 'FORBIDDEN');
     await browser.refused('GET', 'signup/setup', undefined, 'UNAUTHORIZED');
     // The same request again is the same one; another is refused while this one waits.
@@ -391,6 +434,42 @@ describe('signing up', () => {
       await a.refused('POST', 'signup/answer', { question: 'Q', answer: 'A' }, 'CHANGED_MEANWHILE');
     }
     await a.refused('POST', 'signup/answer', { question: 'Q', answer: 'A' }, 'RATE_LIMITED');
+  });
+
+  test('rejects stale legal versions published mid-form and records confirmed ones', async () => {
+    const email = address();
+    const browser = await enter(email);
+    expect(await browser.ok('GET', 'signup')).toMatchObject({
+      termsVersion: '1',
+      privacyVersion: '1',
+    });
+    // A newer terms version is published while the owner fills in the form.
+    await boss.ok('POST', 'admin/site/terms', { body: 'Placeholder terms v2.', seen: 1 });
+    termsVersion = '2';
+
+    const stale = ask({ termsVersion: '1', privacyVersion: '1' });
+    await browser.refused('POST', 'signup/request', stale, 'CHANGED_MEANWHILE');
+    expect(await sql(`SELECT id FROM tenants WHERE id = $1`, [stale.id])).toEqual([]);
+    expect(
+      await sql(`SELECT tenant_id FROM signup_requests WHERE tenant_id = $1`, [stale.id]),
+    ).toEqual([]);
+
+    expect(await browser.ok('GET', 'signup')).toMatchObject({
+      termsVersion: '2',
+      privacyVersion: '1',
+    });
+    const fresh = ask({ termsVersion: '2', privacyVersion: '1' });
+    await browser.ok('POST', 'signup/request', fresh);
+    expect(
+      await sql(`SELECT terms_version, privacy_version FROM signup_requests WHERE tenant_id = $1`, [
+        fresh.id,
+      ]),
+    ).toEqual([{ terms_version: '2', privacy_version: '1' }]);
+
+    // Retrying an already-saved request still replays idempotently after another publish.
+    await boss.ok('POST', 'admin/site/privacy', { body: 'Placeholder privacy v2.', seen: 1 });
+    privacyVersion = '2';
+    await browser.ok('POST', 'signup/request', fresh);
   });
 
   test('the logs name nobody', () => {

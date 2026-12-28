@@ -11,12 +11,12 @@ import {
 import type { AuthService } from '@flicker/station/auth';
 import { readAllChosen, withDefaults } from '@flicker/station/settings';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import { BUSINESS_KINDS, KIND_IDS } from './kinds';
 
-const { tenants, tenantMembers, signupRequests, priceList, authUsers } = control;
+const { tenants, tenantMembers, signupRequests, priceList, authUsers, siteVersions } = control;
 
 /** A person who was declined may ask again, but not for ever. */
 const MAX_PER_PERSON = 5;
@@ -51,6 +51,14 @@ const requestBody = z.strictObject({
   dockIds: z.array(z.string().max(63)).max(FEATURES.length),
   /** The terms of service and the privacy policy. */
   agreed: z.literal(true),
+  termsVersion: z
+    .string()
+    .regex(/^[1-9][0-9]*$/)
+    .max(60),
+  privacyVersion: z
+    .string()
+    .regex(/^[1-9][0-9]*$/)
+    .max(60),
 });
 const answerBody = z.strictObject({
   /** The question the owner read, so that the answer cannot end up under a newer one. */
@@ -81,6 +89,27 @@ async function onSale(tx: Tx): Promise<Map<string, number>> {
     .from(priceList)
     .where(eq(priceList.release, 'live'));
   return new Map(rows.map((r) => [r.dockId, r.pricePaise]));
+}
+
+/** Newest published version numbers for terms and privacy, reading only the granted columns. */
+async function latestLegalVersions(
+  tx: Tx,
+): Promise<{ termsVersion: string | null; privacyVersion: string | null }> {
+  const rows = await tx
+    .select({
+      page: siteVersions.page,
+      number: sql<number>`max(${siteVersions.number})::int`,
+    })
+    .from(siteVersions)
+    .where(inArray(siteVersions.page, ['terms', 'privacy']))
+    .groupBy(siteVersions.page);
+  const byPage = new Map(rows.map((r) => [r.page, r.number]));
+  const terms = byPage.get('terms');
+  const privacy = byPage.get('privacy');
+  return {
+    termsVersion: terms !== undefined ? String(terms) : null,
+    privacyVersion: privacy !== undefined ? String(privacy) : null,
+  };
 }
 
 /** The newest restaurant this person asked for or belongs to, with the request if it has one. */
@@ -140,6 +169,7 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
         row: await newest(tx, userId),
         sale: await onSale(tx),
         count: counted?.count ?? 0,
+        legal: await latestLegalVersions(tx),
       };
     });
     const { row } = found;
@@ -163,6 +193,8 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
       email: found.email,
       restaurant,
       canAskAgain: found.count < MAX_PER_PERSON,
+      termsVersion: found.legal.termsVersion,
+      privacyVersion: found.legal.privacyVersion,
       kinds: BUSINESS_KINDS,
       features: FEATURES.map((f) => ({
         dockId: f.dockId,
@@ -233,6 +265,17 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
       if (mine.some((t) => t.status === 'pending')) throw new AppError('CONFLICT');
       if (mine.length >= MAX_PER_PERSON) throw new AppError('FORBIDDEN');
 
+      const legal = await latestLegalVersions(tx);
+      if (legal.termsVersion === null || legal.privacyVersion === null) {
+        throw new AppError('SERVICE_UNAVAILABLE');
+      }
+      if (
+        body.termsVersion !== legal.termsVersion ||
+        body.privacyVersion !== legal.privacyVersion
+      ) {
+        throw new AppError('CHANGED_MEANWHILE');
+      }
+
       const sale = await onSale(tx);
       const wanted = new Set(body.dockIds);
       for (const dockId of body.dockIds) {
@@ -259,10 +302,10 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
       await tx.execute(
         sql`INSERT INTO signup_requests
               (tenant_id, contact_name, contact_email, contact_phone, business_type, dock_ids,
-               agreed_at)
+               agreed_at, terms_version, privacy_version)
             VALUES (${id}, ${body.contactName}, ${user.email}, ${body.contactPhone ?? null},
                     ${body.businessType}, ${sql.param(docksAsked)}::text[],
-                    ${new Date(now()).toISOString()})`,
+                    ${new Date(now()).toISOString()}, ${legal.termsVersion}, ${legal.privacyVersion})`,
       );
       return false;
     });
