@@ -159,6 +159,7 @@ const keepDock = defineDock({
     file: {
       staff: 'orders.take',
       async answer({ tx, session, caller }, input) {
+        if (stuck.has(input.noteId)) await new Promise(() => undefined);
         // No unique note, so filing one twice would show.
         await tx.execute(
           sql`INSERT INTO dk_test_keep_files (tenant_id, id, note_id)
@@ -182,6 +183,8 @@ const keepDock = defineDock({
   }),
 });
 
+/** Notes that Keep never answers for. */
+const stuck = new Set<string>();
 /** What the next deliveries do wrong, one each. */
 const slips: ('forget' | 'second_connection')[] = [];
 let slipped = 0;
@@ -333,7 +336,7 @@ beforeAll(async () => {
     port: 0,
     docks: [notesDock, keepDock],
     eventConsumers: [notesEvents],
-    eventTiming: { sweepMs: 50, retryDelayMs: () => 50 },
+    eventTiming: { sweepMs: 50, retryDelayMs: () => 50, handlerTimeoutMs: 1_000 },
   });
 });
 afterAll(() => api.stop());
@@ -413,6 +416,30 @@ describe('calls between docks on the running server', () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect((await owner.lists()).filed).toEqual(yes([id]));
   });
+
+  test.each([['awaited'], ['forgotten']])(
+    'a call that never ends, %s, does not hold up another restaurant',
+    async (how) => {
+      const [a, b] = [await restaurant(), await restaurant()];
+      const id = randomUUID();
+      stuck.add(id);
+      const before = slipped;
+      if (how === 'forgotten') slips.push('forget');
+      await a.owner.note({ id, later: true });
+      if (how === 'forgotten') await vi.waitFor(() => expect(slipped).toBe(before + 1));
+      const theirs = await b.owner.note({ later: true });
+      await vi.waitFor(
+        async () => expect((await b.owner.lists()).filed).toEqual(yes([theirs.id])),
+        { timeout: 4_000 },
+      );
+      expect((await a.owner.lists()).filed).toEqual(yes([]));
+      stuck.delete(id);
+      await vi.waitFor(async () => expect((await a.owner.lists()).filed).toEqual(yes([id])), {
+        timeout: 4_000,
+      });
+    },
+    15_000,
+  );
 
   test('two restaurants stay apart, with the same ids and at the same moment', async () => {
     const [a, b] = [await restaurant(), await restaurant()];

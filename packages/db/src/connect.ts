@@ -132,11 +132,15 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
     const parts = partsOfOneTransaction();
     const guarded = {
       query: async (query: string | pg.QueryConfig, values?: unknown[]) => {
+        const text = (typeof query === 'string' ? query : query.text).toLowerCase();
+        if (text === 'rollback') {
+          // Undoing everything is always right. What is still running may send nothing after it.
+          open = false;
+          return client.query(query, values);
+        }
         // Sent now, it could land in another restaurant's transaction.
         if (!open) throw new Error('This transaction has already ended');
-        const text = (typeof query === 'string' ? query : query.text).toLowerCase();
-        // Undoing everything is always right.
-        if (text !== 'rollback') parts.check();
+        parts.check();
         if (text === 'commit' && parts.isMixed()) {
           throw new Error('Nothing was saved, because a query ran beside an inner transaction');
         }
