@@ -10,6 +10,8 @@
 
 Roles: Owner (all, incl. subscription), Manager (menu, staff, reports, voids, unpaid tables), Cashier (orders, bills, payments, shifts), Waiter (tables, orders, calls, collecting), Kitchen (tickets, status, stock-out).
 
+**Added by D-008:** managers also manage devices and switch approved docks on and off.
+
 ## Reuse from `tableos-fresh`
 
 Permissions table, PIN hashing, India day and financial year, tenant transaction pattern and the feature resolver. Sign-in, offline storage, QR sync and live updates are new. See the audit, "Base".

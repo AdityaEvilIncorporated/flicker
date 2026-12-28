@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { data, openDatabase, type Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
+import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { createLogger } from '../src/logger';
 import {
@@ -52,6 +53,8 @@ const addOutlet: EventHandler = async ({ tx, session, event }) => {
     tenantId: session.tenantId,
     id: randomUUID(),
     name: `${event.type} ${event.recordId}`,
+    // Not now(): that is when the transaction began, perhaps before it waited for another server.
+    createdAt: sql`clock_timestamp()`,
   });
 };
 

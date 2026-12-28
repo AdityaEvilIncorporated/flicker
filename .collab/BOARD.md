@@ -19,6 +19,8 @@ A task may start as soon as everything it needs is merged. Tasks on one line run
 9. T-017
 
 T-018 was split off from T-009. It can run any time after T-007, and must be done before D01.
+T-019 comes from the sign-in and staff reviews. It can run any time after T-007, and must be done before T-016.
+T-020 was split off from T-016 and can start now.
 
 **To avoid clashes:** each task uses only its own migration numbers, and adds one line where the server registers routes. If the lockfile clashes, take the one from `dev` and run `pnpm install` again.
 
@@ -42,10 +44,10 @@ T-018 was split off from T-009. It can run any time after T-007, and must be don
 | [T-004](tasks/T-004.md) | Databases and restaurant separation | T-002 | Strongest | Done |
 | [T-005](tasks/T-005.md) | API base with safe errors | T-004 | Strongest | Done |
 | [T-006](tasks/T-006.md) | Sign-in | T-005 | Strongest | Done |
-| [T-007](tasks/T-007.md) | Staff, PINs, roles and devices | T-006 | Strongest | In review (PR 9) |
+| [T-007](tasks/T-007.md) | Staff, PINs, roles and devices | T-006 | Strongest | Done |
 | [T-008](tasks/T-008.md) | Shared look and app shells | T-002 | Mid | Done |
 | [T-009](tasks/T-009.md) | Dock kit and switches | T-005, T-008 | Strongest | Done |
-| [T-010](tasks/T-010.md) | Messages between docks | T-009 | Strongest | Open |
+| [T-010](tasks/T-010.md) | Messages between docks | T-009 | Strongest | In review (PR 10) |
 | [T-011](tasks/T-011.md) | Offline storage and sync | T-007, T-010 | Strongest | Open |
 | [T-012](tasks/T-012.md) | QR send and scan | T-011 | Strongest | Open |
 | [T-013](tasks/T-013.md) | Live updates, settings and health | T-007, T-010 | Strongest | Open |
@@ -54,7 +56,15 @@ T-018 was split off from T-009. It can run any time after T-007, and must be don
 | [T-016](tasks/T-016.md) | Public site, signup and setup | T-015 | Mid, with strongest review | Open |
 | [T-017](tasks/T-017.md) | Stage 0 check | T-012, T-016 | Strongest | Open |
 | [T-018](tasks/T-018.md) | Dock kit follow-ups | T-007, T-009 | Strongest | Open |
+| [T-019](tasks/T-019.md) | Sign-in follow-ups | T-007 | Strongest | Open |
+| [T-020](tasks/T-020.md) | Public site pages | T-008 | Mid | Open |
+| T-021 | Get ready to go live, without deploying | | Strongest | Being written |
 
-## After stage 0
+## Going live and features (D-009)
 
-Docks in the order in `specs/release.md`, starting with D01 Menu. Their tasks are written when stage 0 is nearly done. D11, D12 and D13 have no screens yet, so those need designing first.
+The site goes live as soon as stage 0 is complete (T-017). Features are built alongside it, in the order in `specs/release.md`, starting with D01 Menu. At most 4 build threads run at once, and a stage 0 task always goes first.
+
+- Feature tasks are numbered from T-030.
+- Base migrations use 0001 to 0099. A dock uses the hundred of its own number: D01 has 0100 to 0199, D02 has 0200 to 0299, and so on to D22.
+- No dock starts before T-010 and T-018 are merged.
+- D11 has no screens and D10 has only one, so those need designing first.

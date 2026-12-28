@@ -46,6 +46,28 @@ const event = (tenantId: string) => ({
 });
 let deliveries = 0;
 
+/** Rows that the staff tables point to, made once for each restaurant. */
+const deviceId = randomUUID();
+const staffIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+const [staffId] = staffIds;
+const outletId = randomUUID();
+let made = 0;
+const device = (tenantId: string) => ({
+  tenant_id: tenantId,
+  id: randomUUID(),
+  outlet_id: outletId,
+  name: randomUUID(),
+  bill_series: `Z${'ABCDEFGH'[made++ % 8]}`,
+  token_hash: 'x',
+});
+const person = (tenantId: string) => ({
+  tenant_id: tenantId,
+  id: randomUUID(),
+  name: 'Asha',
+  role: 'waiter',
+  pin_hash: 'x',
+});
+
 beforeAll(() =>
   withClient(db.url('postgres', 'data'), async (c) => {
     for (const t of tenants) {
@@ -54,6 +76,21 @@ beforeAll(() =>
          VALUES ($1, $2, 'orders.order.created', $2, $2)`,
         [t, eventId],
       );
+      await c.query(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Main')`, [
+        t,
+        outletId,
+      ]);
+      await c.query(
+        `INSERT INTO devices (tenant_id, id, outlet_id, name, bill_series, token_hash)
+         VALUES ($1, $2, $3, 'Till', 'A', 'x')`,
+        [t, deviceId, outletId],
+      );
+      for (const id of staffIds) {
+        await c.query(
+          `INSERT INTO staff (tenant_id, id, name, role, pin_hash) VALUES ($1, $2, 'Ravi', 'manager', 'x')`,
+          [t, id],
+        );
+      }
     }
   }),
 );
@@ -179,6 +216,42 @@ describe('the real databases', () => {
         dock_id: `kitchen-${deliveries++}`,
       }),
       change: { failures: 1 },
+    },
+    devices: { row: device, change: { name: 'New' } },
+    staff: { row: person, change: { name: 'New' } },
+    staff_sessions: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        device_id: deviceId,
+        staff_id: staffId,
+        token_hash: 'x',
+        last_seen_at: new Date(),
+        ended_at: new Date(),
+      }),
+      change: { last_seen_at: new Date() },
+    },
+    pin_attempts: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        device_id: deviceId,
+        staff_id: staffIds[made++ % staffIds.length],
+      }),
+      change: { failed: 1 },
+    },
+    staff_approvals: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        device_id: deviceId,
+        requested_by: staffId,
+        approved_by: staffId,
+        action: 'bills.void',
+        record_id: randomUUID(),
+        expires_at: new Date(),
+      }),
+      change: { used_at: new Date() },
     },
   };
   const tableNames = (name: 'control' | 'data') =>

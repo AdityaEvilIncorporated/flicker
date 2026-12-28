@@ -13,6 +13,11 @@ const ORIGIN = 'https://app.flicker.example.com';
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
 const TENANT_B = '22222222-2222-4222-8222-222222222222';
 
+const OWNERS = [
+  [TENANT_A, 'owner-a@example.com'],
+  [TENANT_B, 'owner-b@example.com'],
+] as const;
+
 /** Two made-up docks. Neither knows the other: they share only the name of an event. */
 const common: Omit<DockManifest, 'id' | 'number' | 'name' | 'tables' | 'events'> = {
   screens: [],
@@ -90,6 +95,7 @@ const brokenTickets = defineEventConsumer(ticketManifest, {
   },
 });
 
+const emailAdapter = createTestEmailAdapter();
 let api: RunningApi | undefined;
 
 async function start(
@@ -106,20 +112,48 @@ async function start(
     secret: 'unit-test-placeholder-only-value-not-real',
     baseUrl: ORIGIN,
     allowedOrigins: [ORIGIN],
-    emailAdapter: createTestEmailAdapter(),
+    emailAdapter,
     logger: createLogger({ write: () => undefined }),
     port: 0,
     docks: [orderDock, ticketDock],
     eventConsumers: [consumer],
     eventTiming,
-    resolveTenantSession: async (c) => {
-      const tenantId = c.req.header('x-test-restaurant');
-      return tenantId !== undefined ? { tenantId } : undefined;
-    },
   });
 }
 
-const headers = (tenantId: string) => ({ origin: ORIGIN, 'x-test-restaurant': tenantId });
+/** The cookies of each restaurant's owner. */
+const signedIn = new Map<string, string>();
+const headers = (tenantId: string) => ({ origin: ORIGIN, cookie: signedIn.get(tenantId) ?? '' });
+
+/** The real sign-in: a code by email, then the restaurant. */
+async function signIn(tenantId: string, email: string): Promise<void> {
+  const jar = new Map<string, string>();
+  const post = async (path: string, body: Record<string, string>) => {
+    const res = await fetch(`http://127.0.0.1:${api?.port}/api/auth/${path}`, {
+      method: 'POST',
+      headers: {
+        origin: ORIGIN,
+        'content-type': 'application/json',
+        cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '),
+      },
+      body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(200);
+    for (const header of res.headers.getSetCookie()) {
+      const [, name = '', value = ''] = /^([^=]+)=([^;]*)/.exec(header) ?? [];
+      jar.set(name, value);
+    }
+  };
+  await post('email-otp/send', { email });
+  const otp = await vi.waitFor(() => {
+    const code = /\b(\d{6})\b/.exec(emailAdapter.lastFor(email)?.text ?? '')?.[1];
+    if (code === undefined) throw new Error('No code yet');
+    return code;
+  });
+  await post('email-otp/verify', { email, otp });
+  await post('select-tenant', { tenantId });
+  signedIn.set(tenantId, [...jar].map(([k, v]) => `${k}=${v}`).join('; '));
+}
 
 async function order(tenantId: string, id: string = randomUUID()): Promise<string> {
   const res = await fetch(`http://127.0.0.1:${api?.port}/api/docks/test-orders/orders`, {
@@ -156,6 +190,17 @@ beforeAll(async () => {
       `INSERT INTO tenants (id, name, status) VALUES ($1, 'Cafe A', 'active'), ($2, 'Cafe B', 'active')`,
       [TENANT_A, TENANT_B],
     );
+    for (const [tenantId, email] of OWNERS) {
+      const { rows } = await c.query<{ id: string }>(
+        `INSERT INTO auth_users (id, email, email_verified, name)
+         VALUES (gen_random_uuid(), $1, true, 'Owner') RETURNING id`,
+        [email],
+      );
+      await c.query(`INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`, [
+        tenantId,
+        rows[0]?.id,
+      ]);
+    }
     for (const dock of ['test-orders', 'test-tickets']) {
       await c.query(`INSERT INTO dock_controls (dock_id) VALUES ($1)`, [dock]);
       await c.query(
@@ -177,6 +222,9 @@ beforeAll(async () => {
       SELECT app.protect('dk_test_tickets_tickets');
       GRANT SELECT, INSERT ON dk_test_tickets_tickets TO flicker_app;`),
   );
+  await start();
+  for (const [tenantId, email] of OWNERS) await signIn(tenantId, email);
+  await api?.stop();
 });
 
 afterEach(async () => {

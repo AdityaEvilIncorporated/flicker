@@ -3,6 +3,7 @@ import type { DockDefinition } from '@flicker/dock-sdk';
 import type { SafeLogger } from '@flicker/station';
 import { createAuthService, type EmailAdapter } from '@flicker/station/auth';
 import type { EventConsumer } from '@flicker/station/events';
+import { createStaffService } from '@flicker/station/staff';
 import { serve } from '@hono/node-server';
 import { createApp, type AppOptions } from './app';
 import { createApiEvents, type ApiEventsOptions } from './events';
@@ -11,7 +12,7 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 export interface StartOptions extends Pick<
   AppOptions,
-  'allowedOrigins' | 'allowLoopbackHttp' | 'baseCapabilities' | 'resolveTenantSession'
+  'allowedOrigins' | 'allowLoopbackHttp' | 'baseCapabilities'
 > {
   readonly urls: {
     /** `flicker_app` on the control database. */
@@ -70,6 +71,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       logger,
     });
     opened.push(auth);
+    const staff = createStaffService({ databases, auth, secret: options.secret });
     const events =
       docks.length > 0
         ? createApiEvents({
@@ -86,6 +88,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
     const app = createApp({
       databases,
       auth,
+      staff,
       docks,
       ...(events !== undefined ? { events } : {}),
       allowedOrigins: options.allowedOrigins,
@@ -94,9 +97,6 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
         : {}),
       ...(options.baseCapabilities !== undefined
         ? { baseCapabilities: options.baseCapabilities }
-        : {}),
-      ...(options.resolveTenantSession !== undefined
-        ? { resolveTenantSession: options.resolveTenantSession }
         : {}),
       logger,
     });

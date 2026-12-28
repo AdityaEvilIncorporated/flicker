@@ -2,20 +2,17 @@
 
 Updated 28 December 2026 by Claude (cloud lead).
 
-**Now:** the project skeleton and checks, money/tax/receipt code, shared look, databases, API base, sign-in, and the dock kit with switches and a sample dock are merged (T-001 to T-006, T-008, T-009). `pnpm check` passes on `dev`. No product screens yet, no dock is mounted in the server, and nothing is deployed.
-**Open:** PR #9 (`T-007` staff, PINs, roles, devices) is being reviewed.
+**Now:** the base up to staff is merged: skeleton and checks, money/tax/receipt code, shared look, databases, API base, sign-in, staff with PINs, roles and devices, and the dock kit with switches (T-001 to T-009). `pnpm check` passes on `dev`. No product screens yet, no dock is mounted in the server, and nothing is deployed.
+**Open:** PR #10 (`T-010` messages between docks) is fixing its review findings.
 **Broken:** nothing known. The databases are not tested through PgBouncer or on a Mac.
 
 ## What to do first
 
-1. Build T-010 (messages between docks).
-2. Review and merge PR #9 (T-007). It needs `dev` merged in first, to connect the dock kit to staff sessions.
-3. Then run T-011, T-013 and T-014 side by side, with T-018 when a thread is free.
+1. Merge PR #10 (T-010) once its review approves it.
+2. T-014, T-020 and T-021 can run now. Start T-011, then T-013, as soon as T-010 is merged.
+3. Do T-018 and T-019 when a thread is free. The first features start after T-018 (D-009).
 
-## Loose ends
-
-- No task covers "sign out everywhere" for an owner's email sign-in, for a lost phone that was never set up as a shared device. Decide where it goes before T-016.
-- Small sign-in follow-ups are listed in `tasks/T-006.md`.
+The server needs a new setting once T-010 is merged: `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
 
 ## The address (O-3)
 
@@ -42,4 +39,4 @@ These projects were made by direct upload and cannot be switched to Git builds, 
 | O-5 | Start Meta business and payment gateway verification | Follow-ups, online payment |
 | O-6 | Ask a CA about bill number series per device and the service charge wording | Billing |
 | O-7 | Pick a pilot cafe | First release |
-| O-8 | Run the missing screen prompts (`design/missing-screen-prompts.md`, 1 to 3 first) in Google Stitch | T-015 and the owner's home screens |
+| O-8 | Later: run screen prompts 10 to 13 (`design/missing-screen-prompts.md`) in Google Stitch. Prompts 1 to 9 are done | D10, D11 and parts of D14, D17, D19, D20 |

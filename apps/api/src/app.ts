@@ -1,16 +1,15 @@
-import type { Database, TenantSession } from '@flicker/db';
+import type { Database } from '@flicker/db';
 import { mountDocks, type DockDefinition } from '@flicker/dock-sdk';
 import {
   createRateLimiter,
   checkDatabases,
   createStationApp,
   type RateLimitOptions,
-  type StationEnv,
   type StationOptions,
 } from '@flicker/station';
 import { AUTH_SKIP_RECORD_ID_ROUTES, type AuthService } from '@flicker/station/auth';
 import type { EventDispatcher } from '@flicker/station/events';
-import type { Context } from 'hono';
+import { getPrincipal, type StaffService } from '@flicker/station/staff';
 
 export interface AppOptions extends StationOptions {
   readonly databases: {
@@ -18,12 +17,12 @@ export interface AppOptions extends StationOptions {
     readonly data: Database;
   };
   readonly auth?: AuthService;
+  readonly staff?: StaffService;
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
   readonly docks?: readonly DockDefinition[];
   /** Told about each change a dock makes, so that its messages leave at once. */
   readonly events?: Pick<EventDispatcher, 'wake'>;
-  readonly resolveTenantSession?: (c: Context<StationEnv>) => Promise<TenantSession | undefined>;
   readonly baseCapabilities?: readonly string[];
 }
 
@@ -62,26 +61,24 @@ export function createApp(options: AppOptions) {
   });
 
   if (options.docks && options.docks.length > 0) {
-    const { resolveTenantSession, events } = options;
-    if (resolveTenantSession === undefined) {
-      throw new Error('resolveTenantSession is required when docks are mounted');
+    const { staff } = options;
+    if (staff === undefined) throw new Error('staff is required when docks are mounted');
+    // Screens ask for the switches by themselves, so that does not keep a device unlocked.
+    app.get('/api/docks/switches', staff.requireStaff(undefined, { activity: false }));
+    for (const change of ['enable', 'disable']) {
+      app.post(`/api/docks/:dockId/${change}`, staff.requireStaff('docks.manage'));
     }
-    const sessions = new WeakMap<Request, TenantSession>();
     app.use('/api/docks/*', async (c, next) => {
       await next();
-      const session = sessions.get(c.req.raw);
-      if (session !== undefined && c.res.ok && !READ_METHODS.has(c.req.method)) {
-        events?.wake(session.tenantId);
+      const principal = getPrincipal(c);
+      if (principal !== undefined && c.res.ok && !READ_METHODS.has(c.req.method)) {
+        options.events?.wake(principal.tenantId);
       }
     });
     mountDocks(app, options.docks, {
       controlDb: options.databases.control,
       dataDb: options.databases.data,
-      async resolveSession(c) {
-        const session = await resolveTenantSession(c);
-        if (session !== undefined) sessions.set(c.req.raw, session);
-        return session;
-      },
+      resolveSession: staff.resolveTenantSession,
       ...(options.baseCapabilities !== undefined
         ? { baseCapabilities: options.baseCapabilities }
         : {}),
@@ -92,6 +89,7 @@ export function createApp(options: AppOptions) {
   if (options.auth !== undefined) {
     options.auth.mount(app);
   }
+  options.staff?.mount(app);
 
   return app;
 }
