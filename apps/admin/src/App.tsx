@@ -8,6 +8,7 @@ import { Prices } from './pages/Prices';
 import { Request, Requests } from './pages/Requests';
 import { Restaurant } from './pages/Restaurant';
 import { Restaurants } from './pages/Restaurants';
+import { Site } from './pages/Site';
 import { Member, Team } from './pages/Team';
 import { useRoute } from './route';
 import { SignIn, useSignIn, Waiting } from './SignIn';
@@ -70,6 +71,9 @@ function pageFor([first = '', second, third]: string[], me: Me): Page | undefine
   }
   if (first === 'prices') return { title: 'Price list', under: first, body: <Prices me={me} /> };
   if (first === 'health') return { title: 'Health', under: '', body: <Health /> };
+  if (first === 'site' && boss) {
+    return { title: 'Site pages', under: '', body: <Site page={second} /> };
+  }
   if (first === 'team' && boss) {
     return second === undefined
       ? { title: 'Team', under: first, body: <Team /> }

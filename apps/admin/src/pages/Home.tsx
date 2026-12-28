@@ -105,6 +105,17 @@ export function Home({ me }: { me: Me }) {
                 <Rows>{todo}</Rows>
               )}
             </Panel>
+            {boss && (
+              <Panel title="Public site">
+                <Rows>
+                  <Row
+                    title="Legal pages and business details"
+                    text="Privacy, terms and refunds, as visitors read them"
+                    end={link('site', 'legal pages', 'Edit')}
+                  />
+                </Rows>
+              </Panel>
+            )}
           </div>
         );
       }}
