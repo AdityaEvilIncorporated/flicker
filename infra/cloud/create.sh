@@ -2,18 +2,21 @@
 # Makes the server and the backup bucket in Google Cloud, Mumbai. This starts costs, so the owner
 # runs it. Safe to run again: what exists is left as it is.
 # Usage: FLICKER_PROJECT=<project id> bash infra/cloud/create.sh
+# FLICKER_MACHINE picks another size. A bigger one is worth using while the free credit lasts.
 set -euo pipefail
 
 : "${FLICKER_PROJECT:?Set FLICKER_PROJECT to the Google Cloud project id}"
 REGION=asia-south1
 ZONE=asia-south1-a
+MACHINE=${FLICKER_MACHINE:-e2-micro}
 BUCKET="$FLICKER_PROJECT-backup"
 SERVER_ACCOUNT="flicker-server@$FLICKER_PROJECT.iam.gserviceaccount.com"
 gc() { gcloud --project "$FLICKER_PROJECT" --quiet "$@"; }
 
 [ -t 0 ] || { echo 'Only the owner runs this, by hand' >&2; exit 1; }
-echo "This makes one e2-micro server and one bucket in Mumbai, about Rs 1,300 a month with tax"
-echo "(nothing while the free credit lasts), in the project $FLICKER_PROJECT."
+echo "This makes one $MACHINE server and one bucket in Mumbai, in the project $FLICKER_PROJECT."
+echo "The free credit pays while it lasts. After that an e2-micro is about Rs 1,300 a month with"
+echo "tax, and bigger ones cost more."
 read -r -p 'Type "create" to continue: ' answer
 [ "$answer" = create ] || { echo 'Nothing was made'; exit 1; }
 
@@ -43,7 +46,7 @@ gc storage buckets add-iam-policy-binding "gs://$BUCKET" \
   --member "serviceAccount:$SERVER_ACCOUNT" --role roles/storage.objectCreator >/dev/null
 
 gc compute instances describe flicker --zone "$ZONE" >/dev/null 2>&1 ||
-  gc compute instances create flicker --zone "$ZONE" --machine-type e2-micro \
+  gc compute instances create flicker --zone "$ZONE" --machine-type "$MACHINE" \
     --image-family ubuntu-2404-lts-amd64 --image-project ubuntu-os-cloud \
     --boot-disk-size 20GB --boot-disk-type pd-standard --no-boot-disk-auto-delete \
     --network flicker --subnet flicker \

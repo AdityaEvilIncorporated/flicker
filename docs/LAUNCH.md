@@ -43,6 +43,8 @@ The price is an estimate from list prices: server $7.34, its address $3.65, 20 G
 
 Settings the scripts need, none of them secret: `FLICKER_PROJECT`, `FLICKER_LINK_PRODUCTION`, `SITE_NAME`, `SITE_URL`, `SITE_APP_URL`, and `SITE_EMAIL` and `SITE_PHONE` when there are any.
 
+**Getting the most from the trial.** The 90 days run out long before the $300 does, so start it only when the server is needed: when T-016 is in review, a few days before launch, in case the payment method is refused. Until it ends, use an `e2-medium` (`FLICKER_MACHINE=e2-medium`) and do the load test then. Before day 80, change to the smallest size the test allows: stop the server, `gcloud compute instances set-machine-type`, start it.
+
 ## C. Launch
 
 The owner runs these, outside meal hours. Each asks for the words "go live".
