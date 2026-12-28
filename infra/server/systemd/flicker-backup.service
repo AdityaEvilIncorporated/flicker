@@ -1,0 +1,17 @@
+[Unit]
+Description=Flicker encrypted backup
+After=postgresql@16-main.service network-online.target
+Wants=network-online.target
+# The backup itself is T-014. It reads FLICKER_BACKUP_BUCKET and FLICKER_BACKUP_PASSPHRASE.
+ConditionPathExists=/opt/flicker/current/infra/backup/run.sh
+ConditionPathExists=/etc/flicker/backup.env
+
+[Service]
+Type=oneshot
+User=postgres
+EnvironmentFile=/etc/flicker/backup.env
+ExecStart=/bin/bash /opt/flicker/current/infra/backup/run.sh
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=yes
+NoNewPrivileges=yes
