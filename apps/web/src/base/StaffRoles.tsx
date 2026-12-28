@@ -1,0 +1,191 @@
+import { callServer, ROLES, useServer, type Role } from '@flicker/dock-sdk/ui';
+import { Button, Chip, cx, Field, Sheet, useToast } from '@flicker/ui';
+import { UserPlus } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import type { Person } from '../session';
+import { Failure, LIST, Page, ROW, RowText, useSend, Waiting } from './parts';
+import { canManageRole, ROLE_NAMES } from './roles';
+
+interface Member {
+  id: string;
+  name: string;
+  role: Role;
+  active: boolean;
+}
+
+export function StaffRoles({ person }: { person: Person }) {
+  const { data, error, reload } = useServer<{ staff: Member[] }>('/api/staff');
+  const [filter, setFilter] = useState<Role>();
+  // A member to change, or `new` with the id it will be saved under, so a double tap adds one.
+  const [open, setOpen] = useState<Member | { id: string; new: true }>();
+  const staff = data?.staff;
+  const shown = staff?.filter((m) => !filter || m.role === filter);
+  const roles = ROLES.filter((r) => staff?.some((m) => m.role === r));
+
+  return (
+    <Page>
+      <Button
+        icon={<UserPlus aria-hidden className="size-5" />}
+        onClick={() => setOpen({ id: crypto.randomUUID(), new: true })}
+      >
+        Add person
+      </Button>
+      {!shown ? (
+        <Waiting error={error} retry={reload} />
+      ) : (
+        <>
+          {roles.length > 1 && (
+            <div role="group" aria-label="Role" className="flex flex-wrap gap-2">
+              {[undefined, ...roles].map((r) => (
+                <button
+                  key={r ?? 'all'}
+                  type="button"
+                  aria-pressed={filter === r}
+                  onClick={() => setFilter(r)}
+                  className={cx(
+                    'min-h-touch rounded-md border px-3 text-label-lg',
+                    filter === r
+                      ? 'border-primary bg-primary text-on-primary'
+                      : 'border-outline-variant bg-surface-bright',
+                  )}
+                >
+                  {r ? ROLE_NAMES[r] : 'All'}
+                </button>
+              ))}
+            </div>
+          )}
+          {shown.length === 0 && <p>No one yet. Add yourself first, as an owner.</p>}
+          <ul aria-label="Staff" className={cx(LIST, shown.length === 0 && 'hidden')}>
+            {shown.map((m) => {
+              const text = <RowText title={m.name} note={ROLE_NAMES[m.role]} />;
+              const status = !m.active && <Chip status="offline" label="Paused" />;
+              return (
+                <li key={m.id}>
+                  {canManageRole(person.role, m.role) ? (
+                    <button type="button" className={ROW} onClick={() => setOpen(m)}>
+                      {text}
+                      {status}
+                    </button>
+                  ) : (
+                    <div className={ROW}>
+                      {text}
+                      {status}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      <Sheet
+        open={open !== undefined}
+        onClose={() => setOpen(undefined)}
+        title={open && !('new' in open) ? 'Change person' : 'Add person'}
+      >
+        {open && (
+          <MemberForm
+            key={open.id}
+            member={open}
+            actor={person.role}
+            onSaved={() => {
+              setOpen(undefined);
+              reload();
+            }}
+          />
+        )}
+      </Sheet>
+    </Page>
+  );
+}
+
+function MemberForm({
+  member,
+  actor,
+  onSaved,
+}: {
+  member: Member | { id: string; new: true };
+  actor: Role;
+  onSaved: () => void;
+}) {
+  const existing = 'new' in member ? undefined : member;
+  const allowed = ROLES.filter((r) => canManageRole(actor, r));
+  const [name, setName] = useState(existing?.name ?? '');
+  const [role, setRole] = useState<Role>(existing?.role ?? 'waiter');
+  const [pin, setPin] = useState('');
+  const [active, setActive] = useState(existing?.active ?? true);
+  const { busy, error, send } = useSend();
+  const toast = useToast();
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    void send(async () => {
+      if (existing) {
+        await callServer(`/api/staff/${existing.id}`, {
+          method: 'PATCH',
+          body: { name, role, active, ...(pin ? { pin } : {}) },
+        });
+      } else {
+        await callServer('/api/staff', {
+          method: 'POST',
+          body: { id: member.id, name, role, pin },
+        });
+      }
+      toast('Saved');
+      onSaved();
+    });
+  };
+
+  return (
+    <form onSubmit={save} className="flex flex-col gap-4">
+      <Field
+        label="Name"
+        required
+        maxLength={60}
+        autoComplete="off"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <label className="flex flex-col gap-1 text-label">
+        Role
+        <select
+          className="min-h-touch rounded-md border border-outline bg-surface-bright px-3 text-body-lg"
+          value={role}
+          onChange={(e) => setRole(e.target.value as Role)}
+        >
+          {allowed.map((r) => (
+            <option key={r} value={r}>
+              {ROLE_NAMES[r]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Field
+        label={existing ? 'New PIN (leave empty to keep)' : '4-digit PIN'}
+        type="password"
+        inputMode="numeric"
+        autoComplete="off"
+        pattern="[0-9]{4}"
+        maxLength={4}
+        required={!existing}
+        value={pin}
+        onChange={(e) => setPin(e.target.value)}
+      />
+      {existing && (
+        <label className="flex min-h-touch items-center gap-3">
+          <input
+            type="checkbox"
+            className="size-5 accent-primary"
+            checked={active}
+            onChange={(e) => setActive(e.target.checked)}
+          />
+          Can sign in
+        </label>
+      )}
+      <Failure>{error}</Failure>
+      <Button type="submit" block busy={busy}>
+        Save
+      </Button>
+    </form>
+  );
+}
