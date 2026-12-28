@@ -42,6 +42,7 @@ const MANAGER = [
   ...CASHIER,
   ...APPROVABLE,
   'menu.manage',
+  'tables.manage',
   'staff.manage',
   'devices.manage',
   'docks.manage',
