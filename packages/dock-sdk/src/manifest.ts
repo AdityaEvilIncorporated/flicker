@@ -1,6 +1,6 @@
 import type { Database, TenantSession, Tx } from '@flicker/db';
 import type { Callable, DockCallSet } from '@flicker/schemas';
-import type { StationEnv } from '@flicker/station';
+import type { LargerBody, StationEnv } from '@flicker/station';
 import type { DinerVisit, OpenPlace } from '@flicker/station/public';
 import type { Context, Handler, Hono } from 'hono';
 import { z } from 'zod';
@@ -200,6 +200,11 @@ export interface DockDefinition {
   /** At `/api/visits/:visitId/docks/<id>`, for a phone with an open visit. */
   readonly registerDinerRoutes?: (app: Hono<StationEnv>, deps: DinerRouteDeps) => void;
   readonly openItems: (ctx: DockContext) => Promise<DockOpenItems>;
+  /**
+   * Routes that take more than 64 KB, such as `/import`. Anyone can send that much before the server
+   * knows who they are, so keep it as small as the route allows.
+   */
+  readonly largerBodies?: readonly LargerBody[];
   /** What other docks may ask this one, made with `answerCalls`. */
   readonly offers?: DockOffer;
 }
@@ -217,6 +222,7 @@ export function defineDock(definition: DockDefinition): DockDefinition {
       ? { registerDinerRoutes: definition.registerDinerRoutes }
       : {}),
     openItems: definition.openItems,
+    ...(definition.largerBodies !== undefined ? { largerBodies: definition.largerBodies } : {}),
     ...(definition.offers !== undefined ? { offers: definition.offers } : {}),
   });
 }

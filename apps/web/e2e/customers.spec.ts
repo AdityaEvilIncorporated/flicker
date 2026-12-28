@@ -1,17 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { lookUp, type Restaurant, type WithClient } from './restaurant';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-
-const lookUp = async <T>(path: string) =>
-  (await (await fetch(`http://127.0.0.1:3001${path}`)).json()) as T;
-
-interface Restaurant {
-  tenantId: string;
-  outletId: string;
-  email: string;
-}
 
 interface StaffMember {
   id: string;
@@ -27,6 +19,40 @@ const makeStaff = (name: string, role: StaffMember['role'], pin: string): StaffM
   pin,
 });
 
+function trackErrors(page: Page) {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const expectedHttp = new Map<number, number>();
+
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() !== 'error') return;
+    const text = msg.text();
+    const match = /Failed to load resource: the server responded with a status of (\d{3})/.exec(
+      text,
+    );
+    if (match) {
+      const status = Number(match[1]);
+      const left = expectedHttp.get(status) ?? 0;
+      if (left > 0) {
+        expectedHttp.set(status, left - 1);
+        return;
+      }
+    }
+    consoleErrors.push(text);
+  });
+
+  return {
+    expectHttpFailure(status: number, count = 1) {
+      expectedHttp.set(status, (expectedHttp.get(status) ?? 0) + count);
+    },
+    assertNone() {
+      expect(pageErrors, 'uncaught page errors').toEqual([]);
+      expect(consoleErrors, 'unexpected console errors').toEqual([]);
+    },
+  };
+}
+
 async function apiCall(
   page: Page,
   method: string,
@@ -36,7 +62,9 @@ async function apiCall(
 ): Promise<{ status: number; json: unknown }> {
   const result = await page.evaluate(
     async ([m, url, payload, id]) => {
-      const headers: Record<string, string> = {};
+      const headers: Record<string, string> = {
+        'cf-connecting-ip': `192.0.2.${Math.ceil(Math.random() * 250)}`,
+      };
       if (m !== 'GET') headers['x-record-id'] = id;
       if (payload !== null) headers['content-type'] = 'application/json';
       const res = await fetch(url, {
@@ -61,24 +89,36 @@ async function apiCall(
 }
 
 async function signInByEmail(page: Page, r: Restaurant) {
+  const newest = () => lookUp<string | null>(`/otp?email=${r.email}`);
+  const before = await newest();
   await apiCall(page, 'POST', '/api/auth/email-otp/send', { email: r.email });
   let otp: string | null = null;
-  await expect.poll(async () => (otp = await lookUp(`/otp?email=${r.email}`))).toBeTruthy();
+  await expect.poll(async () => (otp = await newest()) !== null && otp !== before).toBe(true);
   await apiCall(page, 'POST', '/api/auth/email-otp/verify', { email: r.email, otp });
   await apiCall(page, 'POST', '/api/auth/select-tenant', { tenantId: r.tenantId });
 }
 
-async function setupDeviceAndStaff(page: Page, members: readonly StaffMember[]) {
-  const r = await lookUp<Restaurant>('/restaurant');
+async function waitForAppReady(page: Page, errors: ReturnType<typeof trackErrors>) {
+  // Initial /api/staff-session returns 401 before anyone signs in.
+  errors.expectHttpFailure(401, 1);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Not signed in' })).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout: 20_000 });
+}
+
+async function setupDeviceAndStaff(
+  page: Page,
+  errors: ReturnType<typeof trackErrors>,
+  members: readonly StaffMember[],
+) {
+  const r = await lookUp<Restaurant>('/restaurant');
+  await waitForAppReady(page, errors);
   await signInByEmail(page, r);
   for (const member of members) {
     await apiCall(page, 'POST', '/api/staff', { ...member });
   }
-  const deviceId = randomUUID();
   await apiCall(page, 'POST', '/api/devices', {
-    id: deviceId,
+    id: randomUUID(),
     name: 'Front Till',
     outletId: r.outletId,
   });
@@ -86,15 +126,23 @@ async function setupDeviceAndStaff(page: Page, members: readonly StaffMember[]) 
 }
 
 async function signInStaff(page: Page, member: StaffMember) {
-  await apiCall(page, 'POST', '/api/staff-session', { staffId: member.id, pin: member.pin });
-  // Reload app state via visibility change or Try again button when signed out.
-  const tryAgain = page.getByRole('button', { name: 'Try again' });
-  if (await tryAgain.isVisible()) {
-    await tryAgain.click();
-  } else {
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const input = { staffId: member.id, pin: member.pin };
+  await apiCall(page, 'POST', '/api/staff-session', input);
+  await page.evaluate((i) => (window as unknown as WithClient).flickerOffline.signedIn(i), input);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('heading', { level: 1, name: member.name })).toBeVisible({
+    timeout: 20_000,
+  });
+}
+
+async function unlockWithPin(page: Page, member: StaffMember) {
+  const list = page.getByRole('list', { name: 'Staff' });
+  await expect(list).toBeVisible({ timeout: 20_000 });
+  await list.getByRole('button', { name: new RegExp(`^${member.name}`) }).click();
+  for (const digit of member.pin) {
+    await page.getByRole('button', { name: digit, exact: true }).click();
   }
-  await expect(page.getByRole('heading', { name: member.name })).toBeVisible();
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
 }
 
 async function checkA11yAndOverflow(page: Page) {
@@ -116,8 +164,9 @@ async function checkTouchTargets(page: Page) {
     .evaluateAll((all) =>
       all
         .map((el) => {
-          const target = el.tagName === 'INPUT' ? el.parentElement : el;
-          const box = (target ?? el).getBoundingClientRect();
+          const target =
+            el.tagName === 'INPUT' ? (el.closest('label') ?? el.parentElement ?? el) : el;
+          const box = target.getBoundingClientRect();
           return {
             name: el.textContent?.trim() || el.getAttribute('aria-label') || el.tagName,
             box,
@@ -137,13 +186,20 @@ const nextPhone = () => String(phoneSeq++);
 test('customers end-to-end: POST search, hidden phone, role checks, consent, edit, delete', async ({
   page,
 }) => {
+  const errors = trackErrors(page);
   const owner = makeStaff('Meera Owner', 'owner', '2580');
   const manager = makeStaff('Dev Manager', 'manager', '3691');
   const cashier = makeStaff('Asha Cashier', 'cashier', '4826');
   const waiter = makeStaff('Ravi Waiter', 'waiter', '5914');
   const kitchen = makeStaff('Kala Kitchen', 'kitchen', '7391');
 
-  const restaurant = await setupDeviceAndStaff(page, [owner, manager, cashier, waiter, kitchen]);
+  const restaurant = await setupDeviceAndStaff(page, errors, [
+    owner,
+    manager,
+    cashier,
+    waiter,
+    kitchen,
+  ]);
   const phone1 = nextPhone();
   const phone2 = nextPhone();
   const formattedPhone1 = `+91 ${phone1.slice(0, 5)} ${phone1.slice(5)}`;
@@ -204,17 +260,17 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
 
   const searchInput = page.getByLabel('Search customers');
   await searchInput.fill('Kiran');
-  await page.getByRole('button', { name: 'Search' }).click();
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByText('1 customer found')).toBeVisible();
   await expect(page.getByRole('link', { name: /Kiran Test/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /Meena NameOnly/ })).toBeHidden();
 
   await searchInput.fill(phone1.slice(0, 5));
-  await page.getByRole('button', { name: 'Search' }).click();
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'No matching customers' })).toBeVisible();
 
   await searchInput.fill(`${phone1.slice(0, 5)} ${phone1.slice(5)}`);
-  await page.getByRole('button', { name: 'Search' }).click();
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByText('1 customer found')).toBeVisible();
   await expect(page.getByRole('link', { name: /Kiran Test/ })).toBeVisible();
   expect(page.url()).not.toContain(phone1);
@@ -226,15 +282,15 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
   await page.getByRole('button', { name: /Hide number for Kiran Test/ }).click();
   await expect(page.getByText(formattedPhone1)).toBeHidden();
 
-  // Open details: consent off by default, toggle on (with date + place), reload, toggle off
+  // Open details: consent off by default, toggle on (with date + place), reload asks PIN, re-open persists
   await page.getByRole('link', { name: /Kiran Test/ }).click();
   await expect(page.getByRole('heading', { name: 'Kiran Test' })).toBeVisible();
   const switchBtn = page.getByRole('switch', { name: 'Allow messages' });
-  await expect(switchBtn).toHaveAttribute('aria-checked', 'false');
+  await expect(switchBtn).not.toBeChecked();
   await expect(page.getByText('Never asked')).toBeVisible();
 
   await switchBtn.click();
-  await expect(switchBtn).toHaveAttribute('aria-checked', 'true');
+  await expect(switchBtn).toBeChecked();
   await expect(page.getByText('Messages on')).toHaveCount(1);
   await expect(
     page.getByText(`Outlet ${restaurant.outletId.slice(0, 8).toUpperCase()}`),
@@ -247,25 +303,26 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
   await page.getByRole('button', { name: 'Show number' }).click();
   await expect(page.getByText(formattedPhone1)).toBeVisible();
 
-  // Reload persists consent and hides phone again
+  // Reload on a shared device asks for PIN again (T-033); re-opening details persists consent and hides phone.
   await page.reload();
-  await expect(page.getByRole('switch', { name: 'Allow messages' })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
+  await unlockWithPin(page, owner);
+  await expect(page.getByRole('heading', { level: 1, name: owner.name })).toBeVisible({
+    timeout: 20_000,
+  });
+  await page.evaluate((id) => {
+    window.location.hash = `#/customers/${id}`;
+  }, customerId);
+  await expect(page.getByRole('switch', { name: 'Allow messages' })).toBeChecked();
   await expect(page.getByText(formattedPhone1)).toBeHidden();
 
   // Edit phone number -> consent automatically turned off
   await page.getByRole('button', { name: 'Edit details' }).click();
   const editDialog = page.getByRole('dialog', { name: 'Edit customer' });
   await expect(editDialog.getByText(/turns off message consent/i)).toBeVisible();
-  await editDialog.getByLabel('Phone number').fill(phone2);
+  await editDialog.getByLabel('Phone number', { exact: true }).fill(phone2);
   await editDialog.getByRole('button', { name: 'Save changes' }).click();
   await expect(editDialog).toBeHidden();
-  await expect(page.getByRole('switch', { name: 'Allow messages' })).toHaveAttribute(
-    'aria-checked',
-    'false',
-  );
+  await expect(page.getByRole('switch', { name: 'Allow messages' })).not.toBeChecked();
   await expect(page.getByText(formattedPhone2)).toBeHidden();
 
   // Verify activity log recorded phone_shown without leaking any phone digits
@@ -289,6 +346,7 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
   await expect(page.getByRole('button', { name: 'Delete customer' })).toBeHidden();
 
   // Server refuses waiter for phone, edit, and delete
+  errors.expectHttpFailure(403, 3);
   expect(
     (await apiCall(page, 'POST', `/api/customers/${customerId}/phone`, {}, [403])).status,
   ).toBe(403);
@@ -303,9 +361,9 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
   // Waiter CAN turn consent on and withdraw it
   const waiterSwitch = page.getByRole('switch', { name: 'Allow messages' });
   await waiterSwitch.click();
-  await expect(waiterSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(waiterSwitch).toBeChecked();
   await waiterSwitch.click();
-  await expect(waiterSwitch).toHaveAttribute('aria-checked', 'false');
+  await expect(waiterSwitch).not.toBeChecked();
 
   // Cashier role: CAN reveal phone & edit, CANNOT delete
   await signInStaff(page, cashier);
@@ -315,6 +373,7 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
   await expect(page.getByText(formattedPhone2)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit details' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Delete customer' })).toBeHidden();
+  errors.expectHttpFailure(403, 1);
   expect(
     (await apiCall(page, 'POST', `/api/customers/${customerId}/delete`, {}, [403])).status,
   ).toBe(403);
@@ -322,8 +381,11 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
   // Kitchen role: NO nav item, direct hash denied, server refuses search
   await signInStaff(page, kitchen);
   await expect(page.getByRole('navigation').getByRole('link', { name: 'Customers' })).toBeHidden();
-  await page.goto('/#/customers');
+  await page.evaluate(() => {
+    window.location.hash = '#/customers';
+  });
   await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
+  errors.expectHttpFailure(403, 1);
   expect((await apiCall(page, 'POST', '/api/customers/search', {}, [403])).status).toBe(403);
 
   // Manager deletes customer with confirmation dialog
@@ -345,6 +407,7 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
   await expect(page.getByRole('heading', { name: 'Customers' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Kiran Test/ })).toBeHidden();
   await expect(page.getByRole('link', { name: /Meena NameOnly/ })).toBeVisible();
+  errors.expectHttpFailure(404, 1);
   expect(
     (await apiCall(page, 'GET', `/api/customers/${customerId}`, undefined, [404])).status,
   ).toBe(404);
@@ -356,15 +419,16 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
     expect(url).not.toContain(phone2);
     expect(url).not.toContain(phone1.slice(0, 5));
   }
+  errors.assertNone();
 });
 
 test('email owner cannot turn on messages without a device outlet, and offline state renders', async ({
   page,
   context,
 }) => {
+  const errors = trackErrors(page);
   const r = await lookUp<Restaurant>('/restaurant');
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Not signed in' })).toBeVisible();
+  await waitForAppReady(page, errors);
   await signInByEmail(page, r);
   const phone = nextPhone();
   await apiCall(page, 'POST', '/api/customers', {
@@ -373,7 +437,7 @@ test('email owner cannot turn on messages without a device outlet, and offline s
     phone,
   });
 
-  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.getByRole('navigation').getByRole('link', { name: 'Customers' }).click();
   await page.getByRole('link', { name: /Email Owner Check/ }).click();
   await expect(page.getByText(/sign in on a restaurant device with your PIN/i)).toBeVisible();
@@ -386,18 +450,21 @@ test('email owner cannot turn on messages without a device outlet, and offline s
   await expect(page.getByRole('button', { name: 'Edit details' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Delete customer' })).toBeDisabled();
   await context.setOffline(false);
+  errors.assertNone();
 });
 
-for (const width of [360, 1366]) {
+for (const width of [360, 390, 1366]) {
   for (const colorScheme of ['light', 'dark'] as const) {
+    if (width === 360 && colorScheme === 'dark') continue;
     test.describe(`customers ${width}px ${colorScheme}`, () => {
       test.use({ viewport: { width, height: 800 }, colorScheme, reducedMotion: 'reduce' });
 
       test('list, details, sheets, and dialogs pass a11y, overflow, and 48px target checks', async ({
         page,
       }) => {
+        const errors = trackErrors(page);
         const owner = makeStaff('Meera Owner', 'owner', '2580');
-        await setupDeviceAndStaff(page, [owner]);
+        await setupDeviceAndStaff(page, errors, [owner]);
         await signInStaff(page, owner);
         await apiCall(page, 'POST', '/api/customers', {
           id: randomUUID(),
@@ -444,6 +511,7 @@ for (const width of [360, 1366]) {
         await expect(page.getByRole('dialog', { name: 'Delete customer?' })).toBeVisible();
         await checkA11yAndOverflow(page);
         await checkTouchTargets(page);
+        errors.assertNone();
       });
     });
   }

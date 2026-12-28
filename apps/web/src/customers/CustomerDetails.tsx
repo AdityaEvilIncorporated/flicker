@@ -1,15 +1,15 @@
 import {
   Button,
-  cx,
   Dialog,
   Empty,
   ErrorState,
   Loading,
   OfflineBanner,
+  Toggle,
   useToast,
 } from '@flicker/ui';
 import { ArrowLeft, Eye, EyeOff, Lock, Pencil, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   customerErrorMessage,
   deleteCustomerRecord,
@@ -48,7 +48,6 @@ export function CustomerDetails({
   online,
 }: CustomerDetailsProps) {
   const toast = useToast();
-  const consentHintId = useId();
   const [customer, setCustomer] = useState<Customer>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>();
@@ -64,10 +63,12 @@ export function CustomerDetails({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const deleteRecordIdRef = useRef<string>(crypto.randomUUID());
+  const loadAbortRef = useRef<AbortController>(undefined);
 
   const validId = isRecordId(customerId);
 
   const load = useCallback(async () => {
+    loadAbortRef.current?.abort();
     if (!validId) {
       setLoading(false);
       setCustomer(undefined);
@@ -77,6 +78,7 @@ export function CustomerDetails({
     setLoading(true);
     setError(undefined);
     const abort = new AbortController();
+    loadAbortRef.current = abort;
     try {
       const found = await getCustomer(customerId, abort.signal);
       if (abort.signal.aborted) return;
@@ -95,6 +97,7 @@ export function CustomerDetails({
     deleteRecordIdRef.current = crypto.randomUUID();
     consentRecordIdRef.current = undefined;
     void load();
+    return () => loadAbortRef.current?.abort();
   }, [load]);
 
   async function handleTogglePhone() {
@@ -327,45 +330,21 @@ export function CustomerDetails({
         aria-labelledby="customer-consent-heading"
         className="flex flex-col gap-4 rounded-md border border-outline-variant bg-surface-bright p-4"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h2 id="customer-consent-heading" className="text-title text-on-surface">
-              Messages
-            </h2>
-            <p id={consentHintId} className="mt-1 text-body text-on-surface-variant">
-              Off by default. Record a yes only after the customer agrees.
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={agreed}
-            aria-label="Allow messages"
-            aria-describedby={consentHintId}
-            aria-busy={savingConsent || undefined}
+        <div className="flex flex-col gap-1">
+          <h2 id="customer-consent-heading" className="text-title text-on-surface">
+            Messages
+          </h2>
+          <Toggle
+            label="Allow messages"
+            hint={
+              savingConsent
+                ? 'Saving…'
+                : 'Off by default. Record a yes only after the customer agrees.'
+            }
+            checked={agreed}
             disabled={toggleDisabled || savingConsent}
-            onClick={() => void handleToggleConsent()}
-            className={cx(
-              'inline-flex min-h-touch min-w-touch shrink-0 items-center gap-2.5 rounded-full border border-outline bg-surface-bright px-3 py-2 text-label text-on-surface',
-              'transition-transform duration-150 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100',
-            )}
-          >
-            <span
-              aria-hidden
-              className={cx(
-                'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors',
-                agreed ? 'border-primary bg-primary' : 'border-outline bg-surface-high',
-              )}
-            >
-              <span
-                className={cx(
-                  'size-4 rounded-full transition-transform',
-                  agreed ? 'translate-x-5 bg-on-primary' : 'translate-x-1 bg-on-surface-variant',
-                )}
-              />
-            </span>
-            <span>{savingConsent ? 'Saving…' : agreed ? 'On' : 'Off'}</span>
-          </button>
+            onChange={() => void handleToggleConsent()}
+          />
         </div>
 
         <dl className="grid grid-cols-1 gap-3 border-t border-outline-variant pt-4 sm:grid-cols-2">

@@ -41,3 +41,34 @@ export async function sendEvent<const M extends EventManifest>(
     .returning({ id: data.events.id });
   return { repeat: saved.length === 0 };
 }
+
+/** The same event about many records, for one change that touches them all. */
+export async function sendEvents<const M extends EventManifest>(
+  tx: Tx,
+  session: TenantSession,
+  manifest: M,
+  event: {
+    readonly type: M['events']['sends'][number];
+    readonly recordIds: readonly string[];
+    readonly changeId: string;
+  },
+): Promise<void> {
+  const { type, changeId } = event;
+  if (!manifest.events.sends.includes(type)) {
+    throw new Error(`${manifest.id} does not declare that it sends this event`);
+  }
+  if (event.recordIds.length === 0) return;
+  await tx
+    .insert(data.events)
+    .values(
+      event.recordIds.map((id) => ({
+        tenantId: session.tenantId,
+        type,
+        recordId: recordId.parse(id),
+        changeId: recordId.parse(changeId),
+      })),
+    )
+    .onConflictDoNothing({
+      target: [data.events.tenantId, data.events.type, data.events.recordId, data.events.changeId],
+    });
+}

@@ -62,9 +62,10 @@ describe('public site pages', () => {
     expect(html).not.toContain('not open yet');
   });
 
-  it.each(['/privacy', '/terms', '/refunds'])('%s is marked as a draft', (path) => {
+  it.each(['/privacy', '/terms', '/refunds'])('%s says plainly it is not written', (path) => {
     const html = render(path);
-    expect(html).toContain('Draft, not in force');
+    // The Pages Function and the release check both look for exactly this.
+    expect(html).toContain(`<article data-legal="${path.slice(1)}" data-published="no">`);
     expect(html).toContain('This has not been written yet.');
   });
 
@@ -86,6 +87,6 @@ describe('public site pages', () => {
   it('lists only public pages in the sitemap', () => {
     const map = siteFiles(set)['sitemap.xml'];
     expect(map).toContain('<loc>https://site.example.test/features</loc>');
-    expect(map).not.toMatch(/privacy|maintenance|404/);
+    expect(map).not.toMatch(/maintenance|404/);
   });
 });

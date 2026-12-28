@@ -1,4 +1,4 @@
-import { Button, Field, Sheet } from '@flicker/ui';
+import { Button, Checkbox, Field, Sheet } from '@flicker/ui';
 import { CircleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
@@ -184,20 +184,17 @@ export function CustomerFormSheet(props: Props) {
         />
 
         {mode === 'edit' && hadName && (
-          <label className="flex min-h-touch cursor-pointer items-center gap-3 rounded-md border border-outline-variant bg-surface-low px-3 py-2 text-body">
-            <input
-              type="checkbox"
-              className="size-5 shrink-0 accent-primary"
-              checked={removeName}
-              disabled={busy}
-              onChange={(e) => {
-                resetRequestId();
-                setRemoveName(e.target.checked);
-                if (formError) setFormError(undefined);
-              }}
-            />
-            Remove name
-          </label>
+          <Checkbox
+            label="Remove name"
+            checked={removeName}
+            disabled={busy}
+            className="rounded-md border border-outline-variant bg-surface-low px-3"
+            onChange={(checked) => {
+              resetRequestId();
+              setRemoveName(checked);
+              if (formError) setFormError(undefined);
+            }}
+          />
         )}
 
         <Field
@@ -229,20 +226,17 @@ export function CustomerFormSheet(props: Props) {
         />
 
         {mode === 'edit' && hasExistingPhone && (
-          <label className="flex min-h-touch cursor-pointer items-center gap-3 rounded-md border border-outline-variant bg-surface-low px-3 py-2 text-body">
-            <input
-              type="checkbox"
-              className="size-5 shrink-0 accent-primary"
-              checked={removePhone}
-              disabled={busy}
-              onChange={(e) => {
-                resetRequestId();
-                setRemovePhone(e.target.checked);
-                if (formError) setFormError(undefined);
-              }}
-            />
-            Remove phone number
-          </label>
+          <Checkbox
+            label="Remove phone number"
+            checked={removePhone}
+            disabled={busy}
+            className="rounded-md border border-outline-variant bg-surface-low px-3"
+            onChange={(checked) => {
+              resetRequestId();
+              setRemovePhone(checked);
+              if (formError) setFormError(undefined);
+            }}
+          />
         )}
 
         {mode === 'add' ? (

@@ -1,16 +1,16 @@
 # Status
 
-Updated 28 December 2026 by Antigravity (lead).
+Updated 28 December 2026 at 23:51 UTC by Antigravity (lead).
 
-**Now:** stage 0 has T-001 to T-011, T-013, T-014, T-018 to T-023 and T-032 merged: accounts, staff, roles and devices, the dock kit, live updates, offline storage and sync, activity log, backup, export, the site pages, the launch kit and the frame that shows feature screens. For the features, the contracts between docks (T-030), calls between docks (T-031), menu file reading (T-037), public codes and diner visits (T-035) and the server part of customers (T-036) are merged. `pnpm check` passes on `dev`. The staff app has no sign-in screen yet, and no dock is mounted in the server. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
-**Open:** PR #33 (`T-015` admin panel) is fixing review findings and resolving a merge conflict in `apps/api/src/app.ts`. PR #35 (`T-012` QR send and scan) is being reviewed.
-**Broken:** nothing known. The databases are not tested on a Mac.
+**Now:** all Stage 0 build tasks are merged (T-001 to T-016, T-018 to T-024, T-032, T-033 and T-067): accounts, staff, roles and devices, the staff sign-in and settings screens, public signup and restaurant setup, the dock kit, live updates, offline storage and sync, passing records by QR, activity log, backup, export, the site pages and editable legal pages, the launch kit, the admin panel, the frame that shows feature screens and the pre-deploy page check (`pnpm pages`). `T-017` (Stage 0 check) is now claimed. For the features, the contracts between docks (T-030), calls between docks (T-031) and their follow-ups (T-064), Menu records (T-038), menu file reading (T-037), Orders records (T-048), Tables records (T-052), Kitchen records (T-056), public codes and diner visits (T-035) and the server part of customers (T-036) are merged. `pnpm check` and `pnpm pages` pass on `dev` (ESLint is now scoped per workspace in `tools/check/lint.mjs`). No dock is mounted in the server yet. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
+**Open:** 0 PRs open; 4/4 active builds (Wave 2A, max 4 per D-020): `T-017`, `T-042`, `T-036` (screens), `T-060`.
+
+**Broken:** nothing known (`T-067` fixed `scripts/release/pages-check.mjs`). The databases are not tested on a Mac.
 
 ## What to do first
 
-1. Review and merge PR #35 (`T-012`) and PR #33 (`T-015`), then auto-chain `T-034`, `T-016`, and `T-063`.
-2. Scaled to 12 parallel build sessions at the owner's request (full `pnpm check` / Playwright runs serialized with `flock /tmp/flicker-check.lock`): `T-012` fixes, `T-015` fixes, `T-033`, `T-038`, `T-042`, `T-048`, `T-052`, `T-056`, `T-060`, `T-061`, `T-062`, and `T-036` screens. Next as dependencies merge: `T-034`, `T-016`, `T-063`, `T-039`/`T-040`, `T-043`/`T-044`, `T-049`/`T-050`, `T-053`/`T-054`, `T-057`; `T-024` waits on owner approval of its undrawn edit screen.
-3. The features have task files, T-030 to T-063 (D-009). The owner asked for the first five to start now, next to stage 0.
+1. Finish, review, and merge Wave 2A (`T-017`, `T-042`, `T-036-screens`, `T-060`), then start Batch 2B (`T-061`, `T-062`, `T-066`, `T-039`, `T-034`, `T-063`, `T-049`/`T-053`/`T-057`).
+2. The features have task files, T-030 to T-067 (D-009). The owner asked for the first five to start now, next to stage 0.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
 
@@ -24,10 +24,10 @@ These projects were made by direct upload and cannot be switched to Git builds, 
 
 ## Waiting for the owner
 
+Resolved on 28 December 2026: **O-2** (screens zip saved on the Mac as `stitch_tabula_restaurant_design_system (2).zip`; stays out of this public repo per D-004) and **O-6** (CA approved bill number series per device and the service charge wording; Rule 4 still holds — service charge is never added by default).
+
 | No. | What | Needed before |
 |---|---|---|
 | O-1 | See whether Google Cloud billing accepts your payment method. Do not start the free trial yet | A test server |
-| O-2 | Save the screens zip to `~/Flicker/start/design/` on the Mac | Screens in T-006 onwards |
 | O-5 | Start Meta business and payment gateway verification | Follow-ups, online payment |
-| O-6 | Ask a CA about bill number series per device and the service charge wording | Billing |
 | O-7 | Pick a pilot cafe | First release |
