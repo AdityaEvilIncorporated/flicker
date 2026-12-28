@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { data, openDatabase } from '@flicker/db';
 import { withClient, type TestCluster } from '@flicker/db/testing';
 import type { AuthSessionInfo } from '../auth';
-import { createStationApp } from '../src/app';
+import { createStationApp, type StationOptions } from '../src/app';
 import { createLogger } from '../src/logger';
 import { createStaffService } from '../staff/service';
 
@@ -10,11 +10,15 @@ const ORIGIN = 'https://app.flicker.example.com';
 const PINS = { owner: '2580', manager: '7391', waiter: '6174' } as const;
 
 /** Restaurants with people signed in, for tests of the activity log and the download. */
-export function createTestRestaurants(cluster: TestCluster) {
+export function createTestRestaurants(
+  cluster: TestCluster,
+  options: Pick<StationOptions, 'largerBodies'> = {},
+) {
   const control = openDatabase(cluster.url('flicker_app', 'control'));
   const dataDb = openDatabase(cluster.url('flicker_app', 'data'));
   const sessions = new Map<string, AuthSessionInfo>();
   const app = createStationApp({
+    ...options,
     allowedOrigins: [ORIGIN],
     logger: createLogger({ write: () => undefined }),
     rateLimit: { limit: 100_000 },
@@ -32,17 +36,20 @@ export function createTestRestaurants(cluster: TestCluster) {
 
   function browser(emailSession?: string) {
     const jar = new Map<string, string>();
-    const send = async (method: string, path: string, body?: unknown) => {
+    /** Give the same `recordId` twice to send something again, as a device does. */
+    const send = async (method: string, path: string, body?: unknown, recordId?: string) => {
       const res = await app.request(path, {
         method,
         headers: {
           origin: ORIGIN,
           cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '),
-          'x-record-id': (body as { id?: string } | undefined)?.id ?? randomUUID(),
-          ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+          'x-record-id': recordId ?? (body as { id?: string } | undefined)?.id ?? randomUUID(),
+          ...(body !== undefined
+            ? { 'content-type': body instanceof Blob ? body.type : 'application/json' }
+            : {}),
           ...(emailSession !== undefined ? { 'x-email-session': emailSession } : {}),
         },
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        ...(body !== undefined ? { body: body instanceof Blob ? body : JSON.stringify(body) } : {}),
       });
       for (const header of res.headers.getSetCookie()) {
         const [, name = '', value = ''] = /^([^=]+)=([^;]*)/.exec(header) ?? [];
@@ -65,8 +72,7 @@ export function createTestRestaurants(cluster: TestCluster) {
     await dataDb.withTenant({ tenantId }, async (tx) => {
       await tx.insert(data.outlets).values({ tenantId, id: outletId, name: 'Main' });
     });
-    const byEmail = (): Browser => {
-      const key = randomUUID();
+    const byEmail = (key: string = randomUUID()): Browser => {
       sessions.set(key, {
         sessionId: key,
         userId,
@@ -78,7 +84,9 @@ export function createTestRestaurants(cluster: TestCluster) {
       });
       return browser(key);
     };
-    const owner = byEmail();
+    /** The header `x-email-session` with this signs in as the owner. */
+    const ownerKey = randomUUID();
+    const owner = byEmail(ownerKey);
     const people = { owner: randomUUID(), manager: randomUUID(), waiter: randomUUID() };
     const must = async (work: Promise<Response>) => {
       const res = await work;
@@ -104,7 +112,7 @@ export function createTestRestaurants(cluster: TestCluster) {
       );
       return { ...device, id };
     };
-    return { tenantId, userId, outletId, people, owner, byEmail, till };
+    return { tenantId, userId, outletId, people, owner, ownerKey, byEmail, till };
   }
 
   return {
