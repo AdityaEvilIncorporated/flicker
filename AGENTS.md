@@ -30,9 +30,10 @@ You may create and enter project secrets, only through `scripts/secret.sh` and t
 ## Working ("continue" means this)
 1. `git fetch`. Stop if `.collab/PAUSE` exists on `dev`.
 2. Claim an open task by pushing `task/T-000` from `dev` with a claim commit. Rejected push: it is taken.
-3. Push after each working step (at least every 30 minutes) and update Done / Next / Broken.
-4. No push for 2 hours: another agent may take over. If your push is rejected, stop. Never force-push.
-5. Run `pnpm check`, open one pull request into `dev`. The orchestrator merges it once checks pass; risky work (security, data, money, sync) first gets a review by an agent that did not write it. After 3 failed full runs, stop and report.
+3. Stay inside the task's files in scope. If it needs others, edit them and list them in the pull request (D-014). Never locked tests, golden bills, secrets or production.
+4. Push after each working step (at least every 30 minutes) and update Done / Next / Broken.
+5. No push for 2 hours: another agent may take over. If your push is rejected, stop. Never force-push.
+6. Run `pnpm check`, open one pull request into `dev`. The orchestrator merges it once checks pass; risky work (security, data, money, sync) first gets a review by an agent that did not write it. After 3 failed full runs, stop and report.
 
 Orchestrating: hold `LEASE.md` on the `coord` branch; only the orchestrator edits the board, status and decisions, and merges into `dev`.
 

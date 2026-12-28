@@ -43,6 +43,12 @@ const read = async (who: Sender, query = '') => {
   return (await res.json()) as { entries: Entry[]; next: string | null };
 };
 const ok = async (work: Promise<Response>) => expect((await work).ok).toBe(true);
+/** Rows as text, without ids and times: their digits are random and may happen to match a PIN. */
+const withoutChance = (rows: Record<string, unknown>[]) =>
+  JSON.stringify(rows.map((row) => ({ ...row, at: null }))).replace(
+    /"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"/g,
+    '"id"',
+  );
 const superuser = (sql: string, values: unknown[] = []) =>
   withClient(cluster.url('postgres', 'data'), async (c) => (await c.query(sql, values)).rows);
 
@@ -191,7 +197,12 @@ describe('what is logged', () => {
 
     // Nothing that somebody typed is in the table itself, and the email owner is known by id.
     const rows = await superuser('SELECT * FROM activity_log WHERE tenant_id = $1', [tenantId]);
-    expect(JSON.stringify(rows)).not.toMatch(/Typed Name|Bar|8264|9143|5938|3690/);
+    const typed = /Typed Name|Bar|8264|9143|5938|3690/;
+    expect(withoutChance(rows)).not.toMatch(typed);
+    // The check itself still sees a PIN, alone or inside other text.
+    for (const details of [{ pin: '8264' }, { note: 'x8264y' }, { pin: 8264 }]) {
+      expect(withoutChance([...rows, { ...rows[0], details }])).toMatch(typed);
+    }
     expect(rows.filter((r) => r.actor_kind === 'owner').every((r) => r.user_id === userId)).toBe(
       true,
     );

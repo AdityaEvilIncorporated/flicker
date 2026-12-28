@@ -146,3 +146,12 @@ export const customerConsents = pgTable('customer_consents', {
     .notNull()
     .default(sql`clock_timestamp()`),
 });
+
+export const dockSettings = pgTable('dock_settings', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull().defaultRandom(),
+  dockId: text('dock_id').notNull(),
+  chosen: jsonb('chosen').$type<Readonly<Record<string, unknown>>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

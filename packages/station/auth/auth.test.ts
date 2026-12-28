@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { openDatabase, type Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { createStationApp } from '../src/app';
@@ -124,6 +125,7 @@ afterEach(async () => {
 });
 
 function createHarness(overrides?: {
+  dataDb?: Database;
   emailAdapter?: EmailAdapter;
   now?: () => number;
   twoFactorMaxFailedAttempts?: number;
@@ -145,6 +147,7 @@ function createHarness(overrides?: {
     trustedOrigins: [ALLOWED_ORIGIN],
     emailAdapter,
     logger,
+    ...(overrides?.dataDb !== undefined ? { dataDb: overrides.dataDb } : {}),
     ...(overrides?.now !== undefined ? { now: overrides.now } : {}),
     ...(overrides?.twoFactorMaxFailedAttempts !== undefined
       ? { twoFactorMaxFailedAttempts: overrides.twoFactorMaxFailedAttempts }
@@ -557,7 +560,7 @@ describe('sign-in security invariants', () => {
     expect(sessionBody['tenants']).toBeUndefined();
   });
 
-  test('owner can opt into passwordless TOTP, omits backupCodes, rotates session, blocks replay, and requires TOTP after email code (L-047, L-140)', async () => {
+  test('owner can opt into passwordless TOTP, rotates session, blocks replay, and requires TOTP after email code (L-047, L-140)', async () => {
     let clockMs = Math.floor(Date.now() / 30_000) * 30_000 + 10_000;
     const harness = createHarness({ now: () => clockMs });
 
@@ -567,7 +570,6 @@ describe('sign-in security invariants', () => {
     );
     const initialCookie = readVerifiedCookiePair(firstVerify);
 
-    // Passwordless TOTP setup omits backupCodes until a verify endpoint exists.
     const setupRes = await postJson(
       harness.app,
       '/api/auth/two-factor/setup',
@@ -577,7 +579,6 @@ describe('sign-in security invariants', () => {
     expect(setupRes.status).toBe(200);
     const setupBody = (await setupRes.json()) as Record<string, unknown>;
     expect(typeof setupBody['totpURI']).toBe('string');
-    expect(setupBody['backupCodes']).toBeUndefined();
     const totpUri = String(setupBody['totpURI']);
     const totpKey = extractSecretFromTotpUri(totpUri);
     const rawUriSecret = new URL(totpUri).searchParams.get('secret') ?? '';
@@ -1002,5 +1003,321 @@ describe('sign-in security invariants', () => {
     expect(known2.status).toBe(429);
     expect(unknown1.status).toBe(200);
     expect(unknown2.status).toBe(429);
+  });
+});
+
+/** A new person with their own sign-ins, so that tests do not disturb each other. */
+async function newPerson(kind: 'owner' | 'admin' = 'owner') {
+  const id = randomUUID();
+  const email = `${id}@example.com`;
+  await withClient(cluster.url('postgres', 'control'), (c) =>
+    c.query(
+      `INSERT INTO auth_users (id, email, email_verified, name, account_kind)
+       VALUES ($1, $2, true, 'Person', $3)`,
+      [id, email, kind],
+    ),
+  );
+  return { id, email };
+}
+
+/** Time that starts now, because Better Auth stamps each sign-in with the real time. */
+function movableClock() {
+  let ahead = 0;
+  return {
+    now: () => Date.now() + ahead,
+    forward: (minutes: number) => void (ahead += minutes * 60_000),
+  };
+}
+
+const statusOf = async (harness: ReturnType<typeof createHarness>, cookie: string) =>
+  (await harness.app.request('/api/protected', { headers: { cookie } })).status;
+
+async function turnOnTwoStep(
+  harness: ReturnType<typeof createHarness>,
+  cookie: string,
+  now: () => number,
+) {
+  const setup = await postJson(harness.app, '/api/auth/two-factor/setup', {}, { cookie });
+  expect(setup.status).toBe(200);
+  const body = (await setup.json()) as { totpURI: string; recoveryCodes: string[] };
+  const code = generateTotpCode(extractSecretFromTotpUri(body.totpURI), computeTotpStep(now()));
+  const confirm = await postJson(harness.app, '/api/auth/two-factor/confirm', { code }, { cookie });
+  expect(confirm.status).toBe(200);
+  return { cookie: readVerifiedCookiePair(confirm), recoveryCodes: body.recoveryCodes };
+}
+
+describe('a forgotten or lost sign-in', () => {
+  test('cannot turn on two-step sign-in, and a new email code can', async () => {
+    const clock = movableClock();
+    const harness = createHarness({ now: clock.now });
+    const { id, email } = await newPerson();
+    const cookie = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+
+    clock.forward(9);
+    const setup = await postJson(harness.app, '/api/auth/two-factor/setup', {}, { cookie });
+    const { totpURI } = (await setup.json()) as { totpURI: string };
+    clock.forward(2);
+    // The code is right, but it was on a screen that somebody may have walked away from.
+    const code = generateTotpCode(extractSecretFromTotpUri(totpURI), computeTotpStep(clock.now()));
+    for (const [path, body] of [
+      ['confirm', { code }],
+      ['setup', {}],
+    ] as const) {
+      const res = await postJson(harness.app, `/api/auth/two-factor/${path}`, body, { cookie });
+      expect([path, res.status]).toEqual([path, 401]);
+    }
+    const stored = await withClient(cluster.url('postgres', 'control'), (c) =>
+      c.query('SELECT two_factor_enabled FROM auth_users WHERE id = $1', [id]),
+    );
+    expect(stored.rows).toEqual([{ two_factor_enabled: false }]);
+    expect(await statusOf(harness, cookie)).toBe(200);
+
+    // Signing in again is all it takes. The new sign-in is stamped with the real time.
+    const today = createHarness();
+    const again = readVerifiedCookiePair((await signInWithOtp(today, email)).verifyRes);
+    await turnOnTwoStep(today, again, Date.now);
+  });
+
+  test('sign out everywhere ends every sign-in of that person and nobody else’s', async () => {
+    const harness = createHarness();
+    const [owner, other] = [await newPerson(), await newPerson()];
+    const signIn = async (email: string) =>
+      readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const lost = await signIn(owner.email);
+    const here = await signIn(owner.email);
+    const others = await signIn(other.email);
+
+    expect((await postJson(harness.app, '/api/auth/sign-out-everywhere', {})).status).toBe(401);
+    expect(await statusOf(harness, lost)).toBe(200);
+
+    const res = await postJson(harness.app, '/api/auth/sign-out-everywhere', {}, { cookie: here });
+    expect(res.status).toBe(200);
+    for (const header of res.headers.getSetCookie()) {
+      assertHostSetCookieHeader(header);
+      expect(header).toContain('Max-Age=0');
+    }
+    expect(await statusOf(harness, lost)).toBe(401);
+    expect(await statusOf(harness, here)).toBe(401);
+    expect(await statusOf(harness, others)).toBe(200);
+  });
+
+  test('sign out everywhere works without the authenticator, which may be on the lost phone', async () => {
+    const harness = createHarness();
+    const { email } = await newPerson();
+    const first = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const { cookie: lost } = await turnOnTwoStep(harness, first, Date.now);
+    const pending = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    expect(await statusOf(harness, pending)).toBe(403);
+    const res = await postJson(
+      harness.app,
+      '/api/auth/sign-out-everywhere',
+      {},
+      { cookie: pending },
+    );
+    expect(res.status).toBe(200);
+    expect(await statusOf(harness, lost)).toBe(401);
+  });
+
+  test('a code entered on the lost phone during sign out everywhere does not save it', async () => {
+    const harness = createHarness();
+    const { id, email } = await newPerson();
+    const signIn = async () =>
+      readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const lost = await signIn();
+    const here = await signIn();
+    const setup = await postJson(harness.app, '/api/auth/two-factor/setup', {}, { cookie: lost });
+    const { totpURI } = (await setup.json()) as { totpURI: string };
+    const code = generateTotpCode(extractSecretFromTotpUri(totpURI), computeTotpStep(Date.now()));
+
+    const waiting = async (c: { query: (sql: string) => Promise<{ rows: unknown[] }> }) =>
+      (await c.query(`SELECT 1 FROM pg_locks WHERE NOT granted`)).rows.length;
+    const [out, confirm] = await withClient(cluster.url('postgres', 'control'), async (c) => {
+      // Hold the person, so that both requests are under way before either can finish.
+      await c.query('BEGIN');
+      await c.query('SELECT 1 FROM auth_users WHERE id = $1 FOR UPDATE', [id]);
+      const first = postJson(harness.app, '/api/auth/sign-out-everywhere', {}, { cookie: here });
+      await expect.poll(() => waiting(c)).toBe(1);
+      const second = postJson(
+        harness.app,
+        '/api/auth/two-factor/confirm',
+        { code },
+        { cookie: lost },
+      );
+      await expect.poll(() => waiting(c)).toBe(2);
+      await c.query('COMMIT');
+      return Promise.all([first, second]);
+    });
+    expect([out.status, confirm.status]).toEqual([200, 401]);
+    const left = await withClient(cluster.url('postgres', 'control'), (c) =>
+      c.query('SELECT 1 FROM auth_sessions WHERE user_id = $1', [id]),
+    );
+    expect(left.rows).toEqual([]);
+  });
+});
+
+describe('the restaurants’ activity log', () => {
+  /** Turns two-step on, off with a recovery code, and signs out everywhere. */
+  async function changeEverything(harness: ReturnType<typeof createHarness>, email: string) {
+    const first = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const { recoveryCodes } = await turnOnTwoStep(harness, first, Date.now);
+    const pending = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const code = recoveryCodes[0] ?? '';
+    const send = (path: string, body: unknown, cookie: string) =>
+      postJson(harness.app, `/api/auth/${path}`, body, { cookie });
+    expect((await send('two-factor/recover', { code: 'A'.repeat(16) }, pending)).status).toBe(401);
+    const recovered = await send('two-factor/recover', { code }, pending);
+    expect(recovered.status).toBe(200);
+    const cookie = readVerifiedCookiePair(recovered);
+    expect((await send('sign-out-everywhere', {}, cookie)).status).toBe(200);
+  }
+
+  test('says so in each of the owner’s restaurants and in no other', async () => {
+    const dataDb = openDatabase(cluster.url('flicker_app', 'data'));
+    try {
+      const { id, email } = await newPerson();
+      const [one, two, foreign] = [randomUUID(), randomUUID(), randomUUID()];
+      await withClient(cluster.url('postgres', 'control'), async (c) => {
+        await c.query(
+          `INSERT INTO tenants (id, name, status)
+           VALUES ($1, 'One', 'active'), ($2, 'Two', 'active'), ($3, 'Foreign', 'active')`,
+          [one, two, foreign],
+        );
+        await c.query('INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $3), ($2, $3)', [
+          one,
+          two,
+          id,
+        ]);
+      });
+      await changeEverything(createHarness({ dataDb }), email);
+      const { rows } = await withClient(cluster.url('postgres', 'data'), (c) =>
+        c.query(
+          `SELECT tenant_id, action FROM activity_log
+            WHERE user_id = $1 OR tenant_id = $2 ORDER BY at`,
+          [id, foreign],
+        ),
+      );
+      const actions = ['sign_in.two_step_on', 'sign_in.two_step_off', 'sign_in.ended_everywhere'];
+      for (const tenantId of [one, two]) {
+        expect(rows.filter((r) => r.tenant_id === tenantId).map((r) => r.action)).toEqual(actions);
+      }
+      expect(rows).toHaveLength(6);
+    } finally {
+      await dataDb.close();
+    }
+  });
+
+  test('a log that cannot be written does not stop an owner, and shows in the server’s log', async () => {
+    const dataDb = openDatabase(cluster.url('flicker_app', 'data'));
+    await dataDb.close();
+    const { id, email } = await newPerson();
+    await withClient(cluster.url('postgres', 'control'), (c) =>
+      c.query('INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)', [TENANT_A, id]),
+    );
+    const harness = createHarness({ dataDb });
+    await changeEverything(harness, email);
+    expect(harness.logs.filter((line) => line.includes('INTERNAL_ERROR'))).toHaveLength(3);
+  });
+});
+
+describe('recovery codes', () => {
+  const recover = (harness: ReturnType<typeof createHarness>, cookie: string, code: string) =>
+    postJson(harness.app, '/api/auth/two-factor/recover', { code }, { cookie });
+
+  test('one gets an owner in, and turns off the lost authenticator and its sign-ins', async () => {
+    const harness = createHarness();
+    const { id, email } = await newPerson();
+    const first = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const { cookie: lost, recoveryCodes } = await turnOnTwoStep(harness, first, Date.now);
+    expect(new Set(recoveryCodes).size).toBe(8);
+    const [code = '', unused = ''] = recoveryCodes;
+    expect(code).toMatch(/^([A-Z2-7]{4}-){3}[A-Z2-7]{4}$/);
+    const stored = await withClient(cluster.url('postgres', 'control'), (c) =>
+      c.query('SELECT backup_codes FROM auth_two_factors WHERE user_id = $1', [id]),
+    );
+    expect(JSON.stringify(stored.rows)).not.toContain(code.replaceAll('-', ''));
+
+    const pending = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    expect((await recover(harness, pending, 'AAAA-AAAA-AAAA-AAAA')).status).toBe(401);
+    expect((await recover(harness, pending, 'short')).status).toBe(400);
+    const res = await recover(harness, pending, ` ${code.toLowerCase().replaceAll('-', ' ')}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: 'signed_in', twoFactorEnabled: false });
+    const cookie = readVerifiedCookiePair(res);
+    expect(await statusOf(harness, cookie)).toBe(200);
+    expect(await statusOf(harness, lost)).toBe(401);
+    expect(await statusOf(harness, pending)).toBe(401);
+    expect((await recover(harness, cookie, unused)).status).toBe(403);
+
+    // A new authenticator brings new codes, and the old ones stay dead.
+    const next = await turnOnTwoStep(harness, cookie, Date.now);
+    expect(next.recoveryCodes).not.toContain(unused);
+    const later = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    expect((await recover(harness, later, unused)).status).toBe(401);
+    for (const line of harness.logs) expect(line).not.toContain(code);
+  });
+
+  test('an admin who uses one must set up a new authenticator before anything else', async () => {
+    const harness = createHarness();
+    const { email } = await newPerson('admin');
+    const first = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const { recoveryCodes } = await turnOnTwoStep(harness, first, Date.now);
+    const pending = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const res = await recover(harness, pending, recoveryCodes[7] ?? '');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      status: 'two_factor_setup_required',
+      twoFactorSetupRequired: true,
+    });
+    const cookie = readVerifiedCookiePair(res);
+    expect(await statusOf(harness, cookie)).toBe(403);
+    await turnOnTwoStep(harness, cookie, Date.now);
+  });
+
+  test('do not work before the authenticator is confirmed, or for somebody else', async () => {
+    const harness = createHarness();
+    const [one, two] = [await newPerson(), await newPerson()];
+    const cookies = [];
+    for (const { email } of [one, two]) {
+      cookies.push(readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes));
+    }
+    const [a = '', b = ''] = cookies;
+    const setup = await postJson(harness.app, '/api/auth/two-factor/setup', {}, { cookie: a });
+    const early = ((await setup.json()) as { recoveryCodes: string[] }).recoveryCodes[0] ?? '';
+    expect((await recover(harness, a, early)).status).toBe(403);
+    const { recoveryCodes } = await turnOnTwoStep(harness, a, Date.now);
+    await turnOnTwoStep(harness, b, Date.now);
+    const pending = readVerifiedCookiePair((await signInWithOtp(harness, two.email)).verifyRes);
+    expect((await recover(harness, pending, recoveryCodes[0] ?? '')).status).toBe(401);
+  });
+
+  test('wrong ones share the count and the lock with wrong authenticator codes', async () => {
+    const harness = createHarness({ twoFactorMaxFailedAttempts: 3 });
+    const { email } = await newPerson();
+    const first = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const { recoveryCodes } = await turnOnTwoStep(harness, first, Date.now);
+    const pending = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const wrong = 'AAAA-AAAA-AAAA-AAAA';
+    const totp = await postJson(
+      harness.app,
+      '/api/auth/two-factor/verify-totp',
+      { code: '000000' },
+      { cookie: pending },
+    );
+    expect(totp.status).toBe(401);
+    expect((await recover(harness, pending, wrong)).status).toBe(401);
+    expect((await recover(harness, pending, wrong)).status).toBe(429);
+    expect((await recover(harness, pending, recoveryCodes[0] ?? '')).status).toBe(429);
+  });
+
+  test('one code sent twice together works once', async () => {
+    const harness = createHarness();
+    const { email } = await newPerson();
+    const first = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const { recoveryCodes } = await turnOnTwoStep(harness, first, Date.now);
+    const a = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const b = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const code = recoveryCodes[0] ?? '';
+    const both = await Promise.all([recover(harness, a, code), recover(harness, b, code)]);
+    expect(both.filter((res) => res.status === 200)).toHaveLength(1);
   });
 });

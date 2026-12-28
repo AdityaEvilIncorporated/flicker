@@ -1,6 +1,7 @@
 import type { Database } from '@flicker/db';
-import { mountDocks, type DockDefinition } from '@flicker/dock-sdk';
+import { loadTenantDockStates, mountDocks, type DockDefinition } from '@flicker/dock-sdk';
 import {
+  createLogger,
   createRateLimiter,
   checkDatabases,
   createStationApp,
@@ -12,7 +13,10 @@ import { AUTH_SKIP_RECORD_ID_ROUTES, type AuthService } from '@flicker/station/a
 import { mountCustomers } from '@flicker/station/customers';
 import type { EventDispatcher } from '@flicker/station/events';
 import { mountExport } from '@flicker/station/export';
+import { createLiveHub, liveMiddleware, mountLive, type LiveHub } from '@flicker/station/live';
+import { mountSettings } from '@flicker/station/settings';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
+import { mountHealthReports, type FaultWatch } from './health';
 
 export interface AppOptions extends StationOptions {
   readonly databases: {
@@ -27,6 +31,9 @@ export interface AppOptions extends StationOptions {
   /** Told about each change a dock makes, so that its messages leave at once. */
   readonly events?: Pick<EventDispatcher, 'wake'>;
   readonly baseCapabilities?: readonly string[];
+  readonly live?: LiveHub;
+  /** Its logger must be the one in `logger`, or it counts nothing. */
+  readonly faults?: FaultWatch;
 }
 
 const READ_METHODS = new Set(['GET', 'HEAD']);
@@ -46,6 +53,9 @@ export function createApp(options: AppOptions) {
       : (options.skipRecordIdRoutes ?? []);
   const app = createStationApp({ ...options, skipRecordIdRoutes, rateLimit: globalRateLimit });
 
+  const live = options.live ?? createLiveHub();
+  app.use('/api/*', liveMiddleware(live));
+
   const healthRateLimit: RateLimitOptions = {
     keyPrefix: 'health',
     limit: 60,
@@ -63,6 +73,15 @@ export function createApp(options: AppOptions) {
     return c.json(result, result.ok ? 200 : 503);
   });
 
+  if (options.faults !== undefined) {
+    mountHealthReports(app, {
+      watch: options.faults,
+      staff: options.staff,
+      docks: options.docks ?? [],
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    });
+  }
+
   if (options.docks && options.docks.length > 0) {
     const { staff } = options;
     if (staff === undefined) throw new Error('staff is required when docks are mounted');
@@ -74,6 +93,14 @@ export function createApp(options: AppOptions) {
         `/api/docks/:dockId/${change}`,
         staff.requireStaff('docks.manage'),
         logDockSwitch(options.databases.data, dockIds, change === 'enable'),
+        // Inside the log, so that pages hear of a switch even if logging its result fails.
+        async (c, next) => {
+          await next();
+          const principal = getPrincipal(c);
+          if (principal !== undefined && c.res.ok) {
+            live.publish(principal.tenantId, { kind: 'switches' });
+          }
+        },
       );
     }
     app.use('/api/docks/*', async (c, next) => {
@@ -98,11 +125,27 @@ export function createApp(options: AppOptions) {
     options.auth.mount(app);
   }
   if (options.staff !== undefined) {
-    const { staff } = options;
+    const { staff, docks = [], databases, baseCapabilities } = options;
     staff.mount(app);
-    mountActivity(app, { dataDb: options.databases.data, staff });
-    mountCustomers(app, { dataDb: options.databases.data, staff });
-    mountExport(app, { databases: options.databases, staff });
+    mountLive(app, { hub: live, staff, logger: options.logger ?? createLogger() });
+    mountSettings(app, {
+      dataDb: databases.data,
+      staff,
+      manifests: docks.map((d) => d.manifest),
+      async approvedDocks(session) {
+        const found = await loadTenantDockStates(
+          databases.control,
+          session,
+          docks,
+          baseCapabilities !== undefined ? { baseCapabilities } : {},
+        );
+        return new Set(found.docks.filter((d) => d.approved).map((d) => d.dockId));
+      },
+      onChange: (tenantId, dockId) => live.publish(tenantId, { kind: 'settings', dockId }),
+    });
+    mountActivity(app, { dataDb: databases.data, staff });
+    mountCustomers(app, { dataDb: databases.data, staff });
+    mountExport(app, { databases, staff });
   }
 
   return app;

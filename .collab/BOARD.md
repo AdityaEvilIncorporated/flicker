@@ -59,7 +59,7 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-016](tasks/T-016.md) | Public site, signup and setup | T-015 | Mid, with strongest review | Open |
 | [T-017](tasks/T-017.md) | Stage 0 check | T-012, T-016, T-018 to T-022, T-032, T-033 | Strongest | Open |
 | [T-018](tasks/T-018.md) | Dock kit follow-ups | T-007, T-009 | Strongest | Done |
-| [T-019](tasks/T-019.md) | Sign-in follow-ups | T-007 | Strongest | In review (PR 19) |
+| [T-019](tasks/T-019.md) | Sign-in follow-ups | T-007 | Strongest | Done |
 | [T-020](tasks/T-020.md) | Public site pages | T-008 | Mid | Done |
 | [T-021](tasks/T-021.md) | Get ready to go live, without deploying | | Strongest | In review (PR 18) |
 | [T-022](tasks/T-022.md) | Request limits for a busy restaurant | T-013, T-019 | Mid, with strongest review | Open |
@@ -84,7 +84,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-031](tasks/T-031.md) | Calls between docks | T-010, T-018, T-030 | Strongest | Open |
 | [T-035](tasks/T-035.md) | Public codes and diner visits | T-007, T-010 | Strongest | Open |
 | [T-036](tasks/T-036.md) | Customer records | T-007, T-010 | Strongest | Claimed |
-| [T-037](tasks/T-037.md) | Menu file reading | T-003 | Mid, with strongest review | Claimed |
+| [T-037](tasks/T-037.md) | Menu file reading | T-003 | Mid, with strongest review | In review (PR 22) |
 | [T-038](tasks/T-038.md) | Menu records and rules | T-031 | Strongest | Open |
 | [T-039](tasks/T-039.md) | Menu screens for staff | T-032, T-037, T-038 | Mid | Open |
 | [T-040](tasks/T-040.md) | Public menu and WhatsApp order | T-032, T-035, T-038 | Mid, with strongest review | Open |
