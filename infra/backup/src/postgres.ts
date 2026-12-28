@@ -40,6 +40,18 @@ export async function withClient<T>(url: string, work: (c: pg.Client) => Promise
   }
 }
 
+/**
+ * From version 17 on, `pg_restore` first sets something that Postgres 16 does not know, and calls
+ * the refusal an error. It changes nothing that is restored.
+ */
+const HARMLESS = 'unrecognized configuration parameter "transaction_timeout"';
+
+/** Whether a tool that ended badly complained about nothing else. Unsure counts as no. */
+export function onlyHarmless(said: string): boolean {
+  const errors = said.split('\n').filter((line) => /\b(error|fatal|panic):/i.test(line));
+  return errors.length > 0 && errors.every((line) => line.trimEnd().endsWith(HARMLESS));
+}
+
 /** Starts a Postgres tool. `done` rejects unless it ends well, with what it said about why. */
 export function startTool(
   name: 'pg_dump' | 'pg_restore',
@@ -49,11 +61,13 @@ export function startTool(
 ): { child: ChildProcess; done: Promise<void> } {
   const child = spawn(name, args, { env, stdio: [input, 'pipe', 'pipe'] });
   let said = '';
-  child.stderr?.on('data', (d) => (said = (said + d).slice(-2000)));
+  child.stderr?.on('data', (d) => (said += d));
   const done = new Promise<void>((resolve, reject) => {
     child.once('error', (cause) => reject(new Error(`${name} could not start`, { cause })));
     child.once('close', (code) =>
-      code === 0 ? resolve() : reject(new Error(`${name} failed: ${said.trim() || code}`)),
+      code === 0 || (code === 1 && name === 'pg_restore' && onlyHarmless(said))
+        ? resolve()
+        : reject(new Error(`${name} failed: ${said.trim().slice(0, 2000) || code}`)),
     );
   });
   // Whoever started it also waits for its output, which may fail first.

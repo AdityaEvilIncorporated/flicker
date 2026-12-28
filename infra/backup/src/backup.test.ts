@@ -14,7 +14,7 @@ import { generateX25519Identity, identityToRecipient } from 'age-encryption';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { dumpFile, folderTime, outdated, prune, runBackup, type BackupOptions } from './backup';
 import { differences, readFingerprint } from './fingerprint';
-import { withClient } from './postgres';
+import { onlyHarmless, withClient } from './postgres';
 import { restoreBackup } from './restore';
 import { createBackupRole } from './role';
 
@@ -42,6 +42,20 @@ describe('which backups are kept', () => {
     const [newest, old] = [name(now - 400 * DAY), name(now - 401 * DAY)];
     expect(outdated(['notes', '.copied', newest, old, '2026-01-01'], now)).toEqual([old]);
   });
+});
+
+test('only the one harmless complaint of a newer pg_restore is let through', () => {
+  const known =
+    'pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "transaction_timeout"\n' +
+    'Command was: SET transaction_timeout = 0;\n';
+  const ending = 'pg_restore: warning: errors ignored on restore: 1\n';
+  expect(onlyHarmless(known + ending)).toBe(true);
+  expect(onlyHarmless(`${known}pg_restore: error: could not execute query: ERROR:  x\n`)).toBe(
+    false,
+  );
+  expect(onlyHarmless(`${known}pg_restore: error: connection lost\n`)).toBe(false);
+  expect(onlyHarmless(ending)).toBe(false);
+  expect(onlyHarmless('')).toBe(false);
 });
 
 /** GitHub's machines have it. A Mac needs `brew install libpq`; without it these are skipped. */

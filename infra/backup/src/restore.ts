@@ -68,7 +68,9 @@ async function refuseUnlessEmpty(url: string): Promise<void> {
 async function load(name: DatabaseName, options: RestoreOptions): Promise<void> {
   const { child, done } = startTool(
     'pg_restore',
-    ['--create', '--clean', '--if-exists', '--exit-on-error', '--no-password', '--dbname=postgres'],
+    // Not --exit-on-error, which would stop at the one error that does not matter (see startTool).
+    // Any other error still fails the restore, and the copy is compared with the original after it.
+    ['--create', '--clean', '--if-exists', '--no-password', '--dbname=postgres'],
     toolEnv(options.url, 'postgres'),
     'pipe',
   );
