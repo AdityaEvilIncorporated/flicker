@@ -473,7 +473,7 @@ async function findItems({ tx, session }: Work, itemIds: readonly string[]) {
 export type MoveAnswer =
   | 'moved'
   | 'not_found'
-  | { readonly refused: 'held'; readonly itemIds: string[] }
+  | { readonly refused: 'held' | 'station_gone'; readonly itemIds: string[] }
   | {
       readonly refused: 'moved_by_someone';
       readonly items: { readonly itemId: string; readonly state: ItemState }[];
@@ -503,6 +503,13 @@ export async function moveItems(
   const held = change.filter((i) => i.held);
   if (held.length > 0) return { refused: 'held', itemIds: held.map((i) => i.id) };
   if (change.length === 0) return 'moved';
+  // Back on the board of a station that was removed since, nobody would see it.
+  const recalled = change.filter((i) => i.state === 'served');
+  if (recalled.length > 0) {
+    const inUse = new Set((await loadStations(work.tx, work.session)).map((s) => s.id));
+    const gone = recalled.filter((i) => !inUse.has(i.stationId));
+    if (gone.length > 0) return { refused: 'station_gone', itemIds: gone.map((i) => i.id) };
+  }
   await changing(work, [...new Set(change.map((i) => i.orderId))], async () => {
     await setState(
       work,

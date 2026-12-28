@@ -212,7 +212,11 @@ describe('stations', () => {
     const ticket = { id: randomUUID(), to: { label: 'T2' }, note: null, lines };
     expect(await kitchen.call('POST', '/tickets', ticket)).toMatchObject(refusal('station_gone'));
     // Its old ticket still says where it was made.
-    expect((await kitchen.ok('GET', '/done')).tickets).toMatchObject([{ stationName: 'Dosa' }]);
+    const { tickets } = await kitchen.ok('GET', '/done');
+    expect(tickets).toMatchObject([{ stationName: 'Dosa' }]);
+    expect(await kitchen.move('preparing', tickets[0].items)).toMatchObject(
+      refusal('station_gone'),
+    );
   });
 });
 
