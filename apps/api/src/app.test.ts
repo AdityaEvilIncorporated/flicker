@@ -5,8 +5,11 @@ import { outletInput } from '@flicker/schemas';
 import { createLogger, insertIdempotent, readJson } from '@flicker/station';
 import {
   assertHostSetCookieHeader,
+  computeTotpStep,
   createAuthService,
   createTestEmailAdapter,
+  decodeBase32,
+  generateTotpCode,
 } from '@flicker/station/auth';
 import { createStaffService } from '@flicker/station/staff';
 import { and, eq } from 'drizzle-orm';
@@ -428,15 +431,19 @@ describe('api base integration', () => {
       };
 
       expect((await call('GET', '/api/staff')).status).toBe(401);
-      await call('POST', '/api/auth/email-otp/send', { email: ownerEmail });
-      await auth.flushBackgroundTasks();
-      const otp = /\b(\d{6})\b/.exec(emailAdapter.lastFor(ownerEmail)?.text ?? '')?.[1];
-      await call('POST', '/api/auth/email-otp/verify', { email: ownerEmail, otp });
+      const emailSignIn = async () => {
+        await call('POST', '/api/auth/email-otp/send', { email: ownerEmail });
+        await auth.flushBackgroundTasks();
+        const otp = /\b(\d{6})\b/.exec(emailAdapter.lastFor(ownerEmail)?.text ?? '')?.[1];
+        const res = await call('POST', '/api/auth/email-otp/verify', { email: ownerEmail, otp });
+        expect(res.status).toBe(200);
+      };
+      const chooseTenant = async () =>
+        (await call('POST', '/api/auth/select-tenant', { tenantId: TENANT_B })).status;
+      await emailSignIn();
       // Signed in, but no restaurant chosen yet.
       expect((await call('GET', '/api/staff')).status).toBe(401);
-      expect((await call('POST', '/api/auth/select-tenant', { tenantId: TENANT_B })).status).toBe(
-        200,
-      );
+      expect(await chooseTenant()).toBe(200);
 
       const owner = { id: crypto.randomUUID(), name: 'Owner', role: 'owner', pin: '2580' };
       const waiter = { id: crypto.randomUUID(), name: 'Asha', role: 'waiter', pin: '6174' };
@@ -470,6 +477,34 @@ describe('api base integration', () => {
       expect((await call('GET', '/api/staff')).status).toBe(200);
       expect((await call('POST', '/api/docks/sample/disable')).status).toBe(200);
       expect((await call('POST', '/api/docks/sample/enable')).status).toBe(200);
+
+      // An owner who forgot their PIN signs in by email on the till and sets a new one.
+      const setOwnerPin = async (pin: string) =>
+        (await call('POST', '/api/staff/owner-pin', { staffId: owner.id, pin })).status;
+      await emailSignIn();
+      expect(await chooseTenant()).toBe(200);
+      expect(await setOwnerPin('3690')).toBe(200);
+      expect((await call('GET', '/api/auth/session')).status).toBe(401);
+
+      // An old sign-in cannot, not even after someone adds their own authenticator to it.
+      await emailSignIn();
+      await withClient(cluster.url('postgres', 'control'), (c) =>
+        c.query(
+          `UPDATE auth_sessions SET created_at = created_at - interval '2 hours'
+            WHERE user_id = (SELECT id FROM auth_users WHERE email = $1)`,
+          [ownerEmail],
+        ),
+      );
+      expect(await chooseTenant()).toBe(200);
+      expect(await setOwnerPin('8520')).toBe(401);
+      const setup = await call('POST', '/api/auth/two-factor/setup', {});
+      const key = new URL(String(setup.body['totpURI'])).searchParams.get('secret') ?? '';
+      const code = generateTotpCode(decodeBase32(key), computeTotpStep(Date.now(), 30));
+      expect((await call('POST', '/api/auth/two-factor/confirm', { code })).status).toBe(200);
+      expect(await chooseTenant()).toBe(200);
+      expect(await setOwnerPin('8520')).toBe(401);
+
+      expect((await signIn({ ...owner, pin: '3690' })).status).toBe(201);
       expect((await call('POST', `/api/devices/${till.id}/remove`)).status).toBe(200);
       expect((await call('GET', '/api/staff')).status).toBe(401);
     } finally {

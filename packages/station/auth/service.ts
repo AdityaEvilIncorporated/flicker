@@ -669,6 +669,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         .returning({
           ipAddress: control.authSessions.ipAddress,
           userAgent: control.authSessions.userAgent,
+          createdAt: control.authSessions.createdAt,
         });
       const oldSession = deletedCurrent[0];
       if (oldSession === undefined) {
@@ -692,7 +693,9 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         userAgent: oldSession.userAgent,
         twoFactorVerified: true,
         activeTenantId: null,
-        createdAt: expiryNow,
+        // Adding an authenticator does not prove who is there: anyone at a forgotten sign-in can
+        // add their own. Only a code from one already set up counts as signing in again.
+        createdAt: mode === 'confirm' ? oldSession.createdAt : expiryNow,
         updatedAt: expiryNow,
       });
       await tx
