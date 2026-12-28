@@ -1,0 +1,80 @@
+/** The one way a screen talks to the server. */
+
+export class ServerError extends Error {
+  constructor(
+    /** A code of the server, `OFFLINE`, or `FAILED` when the answer was not understood. */
+    readonly code: string,
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ServerError';
+  }
+}
+
+export interface CallOptions {
+  readonly method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  readonly body?: unknown;
+  /**
+   * The record being written. Send the same one when a write is tried again, so that it happens
+   * once. Taken from `body.id` when there is one, else made up for this call.
+   */
+  readonly recordId?: string;
+  /** The screen asked by itself. Without this the device never locks. */
+  readonly background?: boolean;
+  /** Do not tell the app about a refusal. For its own check of who is signed in. */
+  readonly quiet?: boolean;
+  readonly signal?: AbortSignal;
+}
+
+/** Nobody is signed in any more, or a dock turned out to be off. */
+export type ServerNews = 'signed_out' | 'switches';
+
+const listeners = new Set<(news: ServerNews) => void>();
+
+export function onServerNews(listener: (news: ServerNews) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+const tell = (news: ServerNews) => listeners.forEach((listener) => listener(news));
+
+/** Not `PIN_INCORRECT` and the like, which are answers to what someone just typed. */
+const SIGNED_OUT = new Set(['UNAUTHORIZED', 'PIN_REQUIRED', 'DEVICE_REQUIRED', 'DEVICE_REMOVED']);
+
+export async function callServer<T>(path: string, options: CallOptions = {}): Promise<T> {
+  const { method = 'GET', body, background, quiet, signal } = options;
+  const headers: Record<string, string> = {};
+  if (background) headers['X-Background'] = '1';
+  if (method !== 'GET') {
+    const inBody = (body as { id?: unknown } | null | undefined)?.id;
+    headers['X-Record-Id'] =
+      options.recordId ?? (typeof inBody === 'string' ? inBody : crypto.randomUUID());
+  }
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(signal ? { signal } : {}),
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ServerError('OFFLINE', 0, 'No connection');
+  }
+
+  const answer: unknown = await res.json().catch(() => undefined);
+  if (res.ok && answer !== undefined) return answer as T;
+
+  const error = (answer as { error?: { code?: string; message?: string } } | undefined)?.error;
+  const code = error?.code ?? 'FAILED';
+  if (!quiet && SIGNED_OUT.has(code)) tell('signed_out');
+  const state = res.headers.get('X-Dock-State');
+  if (!quiet && res.status === 403 && state !== null && state !== 'on') tell('switches');
+  throw new ServerError(code, res.status, error?.message ?? 'Something went wrong');
+}

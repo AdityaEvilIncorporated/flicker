@@ -211,6 +211,7 @@ export async function loadTenantDockStates(
 
 const sessionByContext = new WeakMap<Context<StationEnv>, TenantSession>();
 const stateByContext = new WeakMap<Context<StationEnv>, DockState>();
+const statesByContext = new WeakMap<Context<StationEnv>, DockSwitchSnapshot['states']>();
 
 export function getDockSession(c: Context<StationEnv>): TenantSession {
   const session = sessionByContext.get(c);
@@ -222,6 +223,13 @@ export function getDockState(c: Context<StationEnv>): DockState {
   const state = stateByContext.get(c);
   if (state === undefined) throw new AppError('FORBIDDEN');
   return state;
+}
+
+/** The state of every dock, as the guard read it for this request. */
+export function getAllDockStates(c: Context<StationEnv>): DockSwitchSnapshot['states'] {
+  const states = statesByContext.get(c);
+  if (states === undefined) throw new AppError('FORBIDDEN');
+  return states;
 }
 
 export function setDockStateHeader(c: Context<StationEnv>, state: DockState): void {
@@ -260,6 +268,8 @@ export interface DockGuardOptions {
   readonly controlDb: Database;
   readonly resolveSession: (c: Context<StationEnv>) => Promise<TenantSession | undefined>;
   readonly baseCapabilities?: readonly string[];
+  /** For public pages: a dock that is off shows strangers nothing, not even old records. */
+  readonly onlyWhenOn?: boolean;
 }
 
 type RouteStep = Handler<StationEnv> | MiddlewareHandler<StationEnv>;
@@ -332,9 +342,10 @@ export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandle
     const state = snapshot.states[options.dockId] ?? 'unapproved';
     sessionByContext.set(c, session);
     stateByContext.set(c, state);
+    statesByContext.set(c, snapshot.states);
     c.header(DOCK_STATE_HEADER, state);
 
-    if (state === 'unapproved') {
+    if (state === 'unapproved' || (options.onlyWhenOn === true && state !== 'on')) {
       return forbiddenDockResponse(c, state);
     }
     if (state !== 'on' && !READ_METHODS.has(c.req.method.toUpperCase()) && !isMarkedRead(c)) {

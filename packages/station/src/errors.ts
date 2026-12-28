@@ -29,6 +29,7 @@ export const ERROR_CATALOG = {
   PRICE_NOT_ALLOWED: { status: 403, message: 'This price is outside your limit' },
   TRIAL_NOT_ALLOWED: { status: 403, message: 'This trial is outside your limit' },
   APPROVAL_REQUIRED: { status: 403, message: 'A manager must approve this' },
+  VISIT_ENDED: { status: 401, message: 'This visit has ended. Scan the code again' },
   FORBIDDEN: { status: 403, message: 'Action not allowed' },
   INVALID_ORIGIN: { status: 403, message: 'Request origin is not allowed' },
   NOT_FOUND: { status: 404, message: 'Not found' },
