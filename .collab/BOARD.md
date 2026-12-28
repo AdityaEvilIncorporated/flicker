@@ -6,24 +6,48 @@ Only the orchestrator edits this file. Each task is one branch and one pull requ
 
 ## Stage 0: the base
 
-Built one at a time, in this order. T-003 and T-008 share no files with the others and may run alongside.
+A task may start as soon as everything it needs is merged. Tasks on one line run side by side, 3 at most, which leaves a thread for reviews.
+
+1. T-002
+2. T-003, T-004, T-008
+3. T-005
+4. T-006, T-009
+5. T-007, T-010
+6. T-011, T-013, T-014
+7. T-012, T-015
+8. T-016
+9. T-017
+
+**To avoid clashes:** each task uses only its own migration numbers, and adds one line where the server registers routes. If the lockfile clashes, take the one from `dev` and run `pnpm install` again.
+
+| Task | Migration numbers |
+|---|---|
+| T-004 | 0001 to 0009 |
+| T-006 | 0010 to 0019 |
+| T-007 | 0020 to 0029 |
+| T-009 | 0030 to 0039 |
+| T-010 | 0040 to 0049 |
+| T-011 | 0050 to 0059 |
+| T-013 | 0060 to 0069 |
+| T-014 | 0070 to 0079 |
+| T-015 | 0080 to 0089 |
 
 | Task | What | Needs | Model | State |
 |---|---|---|---|---|
 | [T-001](tasks/T-001.md) | First setup | | Strongest | Done |
-| [T-002](tasks/T-002.md) | Repo skeleton and checks | T-001 | Mid | Open |
+| [T-002](tasks/T-002.md) | Repo skeleton and checks | T-001 | Mid | In progress |
 | [T-003](tasks/T-003.md) | Money, tax and receipts | T-002 | Strongest | Open |
 | [T-004](tasks/T-004.md) | Databases and restaurant separation | T-002 | Strongest | Open |
 | [T-005](tasks/T-005.md) | API base with safe errors | T-004 | Strongest | Open |
 | [T-006](tasks/T-006.md) | Sign-in | T-005 | Strongest | Open |
 | [T-007](tasks/T-007.md) | Staff, PINs, roles and devices | T-006 | Strongest | Open |
 | [T-008](tasks/T-008.md) | Shared look and app shells | T-002 | Mid | Open |
-| [T-009](tasks/T-009.md) | Dock kit and switches | T-007, T-008 | Strongest | Open |
+| [T-009](tasks/T-009.md) | Dock kit and switches | T-005, T-008 | Strongest | Open |
 | [T-010](tasks/T-010.md) | Messages between docks | T-009 | Strongest | Open |
-| [T-011](tasks/T-011.md) | Offline storage and sync | T-010 | Strongest | Open |
+| [T-011](tasks/T-011.md) | Offline storage and sync | T-007, T-010 | Strongest | Open |
 | [T-012](tasks/T-012.md) | QR send and scan | T-011 | Strongest | Open |
-| [T-013](tasks/T-013.md) | Live updates, settings and health | T-010 | Strongest | Open |
-| [T-014](tasks/T-014.md) | Activity log, backup and export | T-009 | Strongest | Open |
+| [T-013](tasks/T-013.md) | Live updates, settings and health | T-007, T-010 | Strongest | Open |
+| [T-014](tasks/T-014.md) | Activity log, backup and export | T-007, T-010 | Strongest | Open |
 | [T-015](tasks/T-015.md) | Admin essentials | T-013, T-014 | Strongest | Open |
 | [T-016](tasks/T-016.md) | Public site, signup and setup | T-015 | Mid, with strongest review | Open |
 | [T-017](tasks/T-017.md) | Stage 0 check | T-012, T-016 | Strongest | Open |

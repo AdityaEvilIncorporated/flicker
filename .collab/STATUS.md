@@ -3,7 +3,7 @@
 Updated 28 December 2026 by the orchestrator.
 
 **Now:** first setup (T-001) is done. Nothing is built or running yet.
-**Next:** T-002, then T-003 and T-008 alongside T-004.
+**Next:** T-002 is being built. Then T-003, T-004 and T-008 side by side.
 **Broken:** nothing.
 
 ## T-001 checklist
@@ -14,14 +14,13 @@ Updated 28 December 2026 by the orchestrator.
 - [x] Audit of `tableos-fresh`
 - [x] Stage 0 task files
 - [ ] Google payment method tried on the owner's account (O-1)
-- [ ] One blank page on the final address (O-3, after O-2)
+- [ ] One blank page on the final address (O-3)
 
 ## Waiting for the owner
 
 | No. | What | Needed before |
 |---|---|---|
 | O-1 | See whether Google Cloud billing accepts your payment method. Do not start the free trial yet | A test server |
-| O-2 | Choose the web address (D-005) | Any online site |
 | O-3 | Allow one blank page on that address, to prove it works | Printing any QR |
 | O-4 | Agree how the old acceptance tests carry over (D-006) | First dock |
 | O-5 | Start Meta business and payment gateway verification | Follow-ups, online payment |
