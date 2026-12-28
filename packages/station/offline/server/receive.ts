@@ -65,6 +65,12 @@ export function isPassing(err: unknown): boolean {
 /** Stopped for taking too long: a busy moment, or a record that will always be too slow. */
 const isTooSlow = (err: unknown) => extractPgCode(err) === '57014';
 
+/**
+ * A second device may bring what the first copy lacked: the manager's PIN, or the record that this
+ * one belongs to, which came just before it. Then nobody has to decide by hand.
+ */
+const MAY_BE_SETTLED_BY_A_COPY: readonly (string | null)[] = ['approval_missing', 'missing_record'];
+
 const fingerprint = (r: SyncRecord) =>
   createHash('sha256')
     .update(JSON.stringify([r.kind, r.madeAt, r.body]))
@@ -165,6 +171,7 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
   async function check(
     tx: Tx,
     session: TenantSession,
+    senderId: string,
     record: SyncRecord,
     claims: PassClaims | undefined,
     docks: DockStates,
@@ -194,13 +201,18 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
       else {
         const approval =
           record.approvalPass !== undefined ? passes.read(record.approvalPass) : undefined;
+        // Later than the record when the PIN was entered on the device that took it in by QR.
+        const approvedAt = record.approvedAt !== undefined ? Date.parse(record.approvedAt) : madeAt;
         if (
           approval?.tenantId !== session.tenantId ||
-          approval.deviceId !== claims.deviceId ||
+          // Given where the record was made, or on the device that sends it now.
+          (approval.deviceId !== claims.deviceId && approval.deviceId !== senderId) ||
           (approval.approves !== undefined &&
             (approval.approves.action !== action || approval.approves.recordId !== record.id)) ||
-          madeAt < approval.issuedAt - CLOCK_SLACK_MS ||
-          madeAt > approval.expiresAt
+          approvedAt < madeAt - CLOCK_SLACK_MS ||
+          approvedAt > now() + CLOCK_SLACK_MS ||
+          approvedAt < approval.issuedAt - CLOCK_SLACK_MS ||
+          approvedAt > approval.expiresAt
         ) {
           return held('approval_missing');
         }
@@ -256,17 +268,39 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
         .returning({ id: t.id });
       if (added.length === 0) {
         const [earlier] = await tx.select().from(t).where(isRecord);
-        if (earlier?.fingerprint !== hash) return { id: record.id, status: 'refused' };
-        return answer(record.id, earlier);
+        if (earlier?.fingerprint !== hash) {
+          if (record.fromRequest === true && earlier?.kind === record.kind) {
+            return { id: record.id, status: 'dismissed', reason: 'already_accepted' };
+          }
+          return { id: record.id, status: 'refused' };
+        }
+        if (!isUnsettled(earlier)) return answer(record.id, earlier);
+        // Again under the lock: a manager may be deciding about it right now (L-073).
+        const [latest = earlier] = await tx.select().from(t).where(isRecord).for('update');
+        if (
+          !isUnsettled(latest) ||
+          latest.staffId !== claims?.staffId ||
+          latest.deviceId !== claims.deviceId
+        ) {
+          return answer(record.id, latest);
+        }
+        const outcome = await decide(tx);
+        if (outcome.status === 'held') return answer(record.id, latest);
+        await tx.update(t).set(finish(outcome)).where(isRecord);
+        return answer(record.id, outcome);
       }
       const outcome = await decide(tx);
-      await tx
-        .update(t)
-        .set({ ...outcome, ...(outcome.status === 'saved' ? { body: null } : {}) })
-        .where(isRecord);
+      await tx.update(t).set(finish(outcome)).where(isRecord);
       return answer(record.id, outcome);
     });
   }
+
+  const isUnsettled = (row: { status: StoredStatus; reason: string | null }) =>
+    row.status === 'held' && MAY_BE_SETTLED_BY_A_COPY.includes(row.reason);
+  const finish = (outcome: Outcome) => ({
+    ...outcome,
+    ...(outcome.status === 'saved' ? { body: null } : {}),
+  });
 
   const answer = (id: string, { status, reason }: Outcome): SyncResult => ({
     id,
@@ -286,7 +320,7 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
       docks: DockStates,
     ): Promise<SyncResult> {
       const record = { ...sent, id: sent.id.toLowerCase() };
-      const read = passes.read(record.pass);
+      const read = passes.readFor(record);
       if (read !== undefined && read.tenantId !== session.tenantId) {
         return { id: sent.id, status: 'refused' };
       }
@@ -296,7 +330,7 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
         store(session, deviceId, record, claims, decide);
       const key = `${session.tenantId}/${record.id}`;
       try {
-        const result = await run((tx) => check(tx, session, record, claims, docks));
+        const result = await run((tx) => check(tx, session, deviceId, record, claims, docks));
         slowTries.delete(key);
         return { ...result, id: sent.id };
       } catch (err) {

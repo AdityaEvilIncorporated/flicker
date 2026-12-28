@@ -18,9 +18,25 @@ export interface SyncRecord {
   readonly pass: string;
   /** The pass of the manager whose PIN allowed this. */
   readonly approvalPass?: string;
+  /** When that PIN was entered, if that was later: on the device that took the record in by QR. */
+  readonly approvedAt?: string;
+  /** Staff accepted a diner's code. The id is the diner's, so the first acceptance is the only one. */
+  readonly fromRequest?: true;
   /** JSON text, kept as text so that both sides compare exactly the same bytes. */
   readonly body: string;
 }
+
+/** What the proof below covers. Both sides must build exactly the same text. */
+export const proofText = (r: Pick<SyncRecord, 'id' | 'kind' | 'madeAt' | 'body'>) =>
+  JSON.stringify([r.id, r.kind, r.madeAt, r.body]);
+
+/**
+ * A pass is good for any record, so it never leaves its device in a QR code. A record handed to
+ * another device carries this instead: the pass without its signature, and a proof for this one
+ * record made with that signature. `r1.<claims>.<proof>`, from `v1.<claims>.<signature>`.
+ */
+export const PROOF_VERSION = 'r1';
+export const PASS_VERSION = 'v1';
 
 /**
  * saved: done. review: done, and staff should look at it. held: safe on the server, not applied
