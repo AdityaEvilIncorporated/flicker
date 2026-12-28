@@ -2,7 +2,7 @@
 
 What to do, in order, once stage 0 is approved. Real names, addresses and ids are in the password vault, never here. Commands run on the owner's Mac, in `~/Flicker/repo`, on the commit to be released.
 
-**Tried so far:** the server setup, installing, going back, restarts and the way from all four sites to the server, on a throwaway Ubuntu 24.04 machine and Cloudflare's local tools. **Not tried, because it needs real accounts:** the private link through the tunnel, the Google Cloud commands, and copying a backup to the real bucket. Part A tries the link for free.
+**Tried so far:** the server setup, installing, going back, restarts, making a backup, and the way from all four sites to the server, on a throwaway Ubuntu 24.04 machine and Cloudflare's local tools. **Not tried, because it needs real accounts:** the private link through the tunnel, the Google Cloud commands, and copying a backup to the real bucket. Part A tries the link for free.
 
 ## How it fits together
 
@@ -58,7 +58,7 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 6. Sign in with a real email, once on a phone and once on a computer.
 7. `bash scripts/release/server.sh status` after the first backup. "Last backup" must say success, and the bucket must hold a new folder.
 8. Restore that backup on the Mac, as `infra/backup/README.md` says. No real restaurant before this has worked once.
-9. UptimeRobot: watch `/api/health` on the staff app every 5 minutes, and the site's first page. Check first that its free plan still allows business use; reports differ.
+9. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), and the site's first page. Check first that its free plan still allows business use; reports differ.
 
 ## Later releases
 
