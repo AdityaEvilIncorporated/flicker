@@ -1,11 +1,8 @@
-import { openDatabase } from '@flicker/db';
 import { createLogger, parseAllowedOriginsEnv } from '@flicker/station';
-import { createAuthService, createBrevoEmailAdapter } from '@flicker/station/auth';
-import { serve } from '@hono/node-server';
-import { createApp } from './app';
+import { createBrevoEmailAdapter } from '@flicker/station/auth';
+import { startApi } from './start';
 
 const logger = createLogger();
-const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -23,11 +20,12 @@ function parsePort(raw: string | undefined): number {
   return value;
 }
 
-function main() {
+async function main() {
   const allowLoopbackHttp = process.env['NODE_ENV'] !== 'production';
   const controlUrl = requiredEnv('FLICKER_CONTROL_URL');
   const dataUrl = requiredEnv('FLICKER_DATA_URL');
   const authUrl = requiredEnv('FLICKER_AUTH_URL');
+  const jobsUrl = requiredEnv('FLICKER_JOBS_URL');
   const authBaseUrl = requiredEnv('FLICKER_AUTH_BASE_URL');
   const authSigningValue = requiredEnv('FLICKER_AUTH_SECRET');
   const brevoKey = requiredEnv('BREVO_API_KEY');
@@ -42,82 +40,38 @@ function main() {
   }
   const port = parsePort(process.env['PORT']);
 
-  const control = openDatabase(controlUrl);
-  const data = openDatabase(dataUrl);
-  const emailAdapter = createBrevoEmailAdapter({
-    apiKey: brevoKey,
-    senderEmail: brevoSenderEmail,
-    senderName: brevoSenderName,
-  });
-  const auth = createAuthService({
-    authDatabaseUrl: authUrl,
+  let closing = false;
+  const api = await startApi({
+    urls: { control: controlUrl, data: dataUrl, auth: authUrl, jobs: jobsUrl },
     secret: authSigningValue,
     baseUrl: authBaseUrl,
-    trustedOrigins: allowedOrigins,
-    allowLoopbackHttp,
-    emailAdapter,
-    logger,
-  });
-  const app = createApp({
-    databases: { control, data },
-    auth,
     allowedOrigins,
     allowLoopbackHttp,
+    emailAdapter: createBrevoEmailAdapter({
+      apiKey: brevoKey,
+      senderEmail: brevoSenderEmail,
+      senderName: brevoSenderName,
+    }),
     logger,
+    port,
+    onError: () => {
+      logger.error('server.error');
+      shutdown(1);
+    },
   });
 
-  // Local only: in production the tunnel reaches it on this machine.
-  const server = serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }, () => {
-    logger.info('server.started', { port });
-  });
-
-  if ('requestTimeout' in server) server.requestTimeout = 30_000;
-  if ('headersTimeout' in server) server.headersTimeout = 10_000;
-  if ('keepAliveTimeout' in server) server.keepAliveTimeout = 65_000;
-
-  let closing = false;
-  const closeDatabases = async () => {
-    const results = await Promise.allSettled([auth.close(), control.close(), data.close()]);
-    return results.every((r) => r.status === 'fulfilled');
-  };
-
-  server.on('error', () => {
+  function shutdown(exitCode: number) {
     if (closing) return;
     closing = true;
-    logger.error('server.error');
-    void closeDatabases().finally(() => process.exit(1));
-  });
-
-  const shutdown = () => {
-    if (closing) return;
-    closing = true;
-    const forceTimer = setTimeout(() => {
-      if ('closeAllConnections' in server && typeof server.closeAllConnections === 'function') {
-        server.closeAllConnections();
-      }
-      void closeDatabases().finally(() => {
-        logger.error('server.error');
-        process.exit(1);
-      });
-    }, SHUTDOWN_TIMEOUT_MS);
-    forceTimer.unref();
-
-    server.close(() => {
-      clearTimeout(forceTimer);
-      void closeDatabases().then((allClean) => {
-        if (!allClean) {
-          logger.error('server.error');
-          process.exit(1);
-          return;
-        }
-        logger.info('server.stopped');
-        process.exit(0);
-      });
+    void api.stop().then((clean) => {
+      if (clean) logger.info('server.stopped');
+      else logger.error('server.error');
+      process.exit(clean ? exitCode : 1);
     });
-  };
+  }
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', () => shutdown(0));
+  process.on('SIGTERM', () => shutdown(0));
 }
 
 process.on('unhandledRejection', () => {
@@ -130,10 +84,8 @@ process.on('uncaughtException', () => {
   process.exit(1);
 });
 
-try {
-  main();
-} catch {
+main().catch(() => {
   // Never print env values or raw startup errors.
   logger.error('server.error');
   process.exit(1);
-}
+});

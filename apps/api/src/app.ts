@@ -9,6 +9,7 @@ import {
   type StationOptions,
 } from '@flicker/station';
 import { AUTH_SKIP_RECORD_ID_ROUTES, type AuthService } from '@flicker/station/auth';
+import type { EventDispatcher } from '@flicker/station/events';
 import type { Context } from 'hono';
 
 export interface AppOptions extends StationOptions {
@@ -20,9 +21,13 @@ export interface AppOptions extends StationOptions {
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
   readonly docks?: readonly DockDefinition[];
+  /** Told about each change a dock makes, so that its messages leave at once. */
+  readonly events?: Pick<EventDispatcher, 'wake'>;
   readonly resolveTenantSession?: (c: Context<StationEnv>) => Promise<TenantSession | undefined>;
   readonly baseCapabilities?: readonly string[];
 }
+
+const READ_METHODS = new Set(['GET', 'HEAD']);
 
 /** The API without a port, so tests can call it directly. */
 export function createApp(options: AppOptions) {
@@ -57,13 +62,26 @@ export function createApp(options: AppOptions) {
   });
 
   if (options.docks && options.docks.length > 0) {
-    if (options.resolveTenantSession === undefined) {
+    const { resolveTenantSession, events } = options;
+    if (resolveTenantSession === undefined) {
       throw new Error('resolveTenantSession is required when docks are mounted');
     }
+    const sessions = new WeakMap<Request, TenantSession>();
+    app.use('/api/docks/*', async (c, next) => {
+      await next();
+      const session = sessions.get(c.req.raw);
+      if (session !== undefined && c.res.ok && !READ_METHODS.has(c.req.method)) {
+        events?.wake(session.tenantId);
+      }
+    });
     mountDocks(app, options.docks, {
       controlDb: options.databases.control,
       dataDb: options.databases.data,
-      resolveSession: options.resolveTenantSession,
+      async resolveSession(c) {
+        const session = await resolveTenantSession(c);
+        if (session !== undefined) sessions.set(c.req.raw, session);
+        return session;
+      },
       ...(options.baseCapabilities !== undefined
         ? { baseCapabilities: options.baseCapabilities }
         : {}),

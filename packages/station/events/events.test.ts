@@ -48,13 +48,11 @@ function send(
 
 /** A visible effect: an outlet named after the record, with a new id each time. */
 const addOutlet: EventHandler = async ({ tx, session, event }) => {
-  await tx
-    .insert(data.outlets)
-    .values({
-      tenantId: session.tenantId,
-      id: randomUUID(),
-      name: `${event.type} ${event.recordId}`,
-    });
+  await tx.insert(data.outlets).values({
+    tenantId: session.tenantId,
+    id: randomUUID(),
+    name: `${event.type} ${event.recordId}`,
+  });
 };
 
 async function effects(tenant = tenantId): Promise<string[]> {
