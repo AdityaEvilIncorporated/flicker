@@ -2,15 +2,15 @@
 
 Updated 28 December 2026 by Claude (cloud lead).
 
-**Now:** merged so far: skeleton and checks, money/tax/receipt code, shared look, databases, API base, sign-in, staff with PINs, roles and devices, the dock kit with switches, messages between docks, live updates with settings and health, the activity log with backup and export, the public site pages with unwritten legal pages, and the launch kit (T-001 to T-010, T-013, T-014, T-018 to T-021). `pnpm check` passes on `dev`. No app screens yet, no dock is mounted in the server, and nothing is deployed.
-**Open:** PR #20 (`T-011` offline storage and sync) has its findings fixed and is in its second review. PR #22 (`T-037` menu file reading) is fixing its review findings. PR #24 (`T-030` contracts between docks) and PR #25 (`T-032` dock screens) are being reviewed. PR #26 (`T-036` customers, server part only) waits for a review; its two screens come after T-032, so T-036 stays open after that merge.
+**Now:** stage 0 has T-001 to T-011, T-013, T-014, T-018 to T-021 and T-023 merged: accounts, staff, roles and devices, the dock kit, live updates, offline storage and sync, activity log, backup, export, the site pages and the launch kit. For the features, the contracts between docks (T-030), menu file reading (T-037) and the server part of customers (T-036) are merged. `pnpm check` passes on `dev`. No app screens yet and no dock is mounted in the server. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
+**Open:** PR #25 (`T-032` dock screens) is approved and is taking in the offline work. PR #29 (`T-022` request limits) is in its second review, then PR #30 (`T-035` public codes), which must merge after it.
 **Broken:** nothing known. The databases are not tested on a Mac.
 
 ## What to do first
 
 1. Review and merge what comes in from the tasks below.
-2. T-015 is being built. PR #28 (`T-023`) and PR #29 (`T-022` request limits) are in review. Next, as places free up: T-012 after T-011, T-033 after T-032, T-031 after T-030, T-016 after T-015.
-3. The features have task files, T-030 to T-059 (D-009). The docks themselves wait for T-031, calls between docks.
+2. T-015, T-012, T-031 and T-038 are being built, 4 at most. Next, as places free up: T-033 after T-032, then T-016 and T-024 after T-015, then T-048, T-052, T-056, T-042, T-060 and T-061.
+3. The features have task files, T-030 to T-061 (D-009). The owner asked for the first five to start now, next to stage 0.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
 

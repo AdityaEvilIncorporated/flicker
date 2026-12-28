@@ -14,6 +14,7 @@ import { mountCustomers } from '@flicker/station/customers';
 import type { EventDispatcher } from '@flicker/station/events';
 import { mountExport } from '@flicker/station/export';
 import { createLiveHub, liveMiddleware, mountLive, type LiveHub } from '@flicker/station/live';
+import type { OfflineService } from '@flicker/station/offline/server';
 import { mountSettings } from '@flicker/station/settings';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
 import { mountHealthReports, type FaultWatch } from './health';
@@ -25,6 +26,7 @@ export interface AppOptions extends StationOptions {
   };
   readonly auth?: AuthService;
   readonly staff?: StaffService;
+  readonly offline?: OfflineService;
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
   readonly docks?: readonly DockDefinition[];
@@ -147,6 +149,7 @@ export function createApp(options: AppOptions) {
     mountCustomers(app, { dataDb: databases.data, staff });
     mountExport(app, { databases, staff });
   }
+  options.offline?.mount(app);
 
   return app;
 }
