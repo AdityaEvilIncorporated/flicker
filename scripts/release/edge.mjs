@@ -130,6 +130,12 @@ async function main(target) {
   const linkName = target === 'build' ? undefined : TARGETS[target].link;
   const linkId = linkName ? process.env[linkName] : '00000000-0000-0000-0000-000000000000';
   if (!/^[0-9a-f-]{32,36}$/.test(linkId ?? '')) throw new Error(`${linkName} is not set`);
+  if (target === 'production') {
+    // The repo is public and names neither, so a forgotten one would only show on the live site.
+    for (const name of ['SITE_NAME', 'SITE_URL', 'SITE_APP_URL']) {
+      if (!process.env[name]?.trim()) throw new Error(`${name} is not set`);
+    }
+  }
   if (target !== 'build') refuseUnsaved();
   const version = commitVersion();
   if (target === 'production') await confirmProduction(version);

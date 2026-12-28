@@ -34,7 +34,13 @@ describe('release settings', () => {
   });
 
   it('does not deploy to production without a person at the keyboard', () => {
-    const env = { ...process.env, FLICKER_LINK_PRODUCTION: '0'.repeat(32) };
+    const env = {
+      ...process.env,
+      FLICKER_LINK_PRODUCTION: '0'.repeat(32),
+      SITE_NAME: 'x',
+      SITE_URL: 'x',
+      SITE_APP_URL: 'x',
+    };
     // A copy without changes, so the test also reaches this step while work is unsaved.
     const dirty = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }) !== '';
     const result = spawnSync('node', [script, 'production'], { env, input: 'go live\n' });
