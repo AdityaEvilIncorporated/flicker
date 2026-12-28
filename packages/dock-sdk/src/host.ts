@@ -1,6 +1,6 @@
 import { control, type Database, type TenantSession } from '@flicker/db';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { dockManifestSchema, type DockDefinition } from './manifest';
@@ -11,8 +11,10 @@ import {
   getDockSession,
   getDockState,
   loadTenantDockStates,
+  readSwitchRows,
   requestDisableDock,
   resolveAllDockStates,
+  withSwitch,
   type ResolveStatesOptions,
 } from './switches';
 
@@ -116,7 +118,9 @@ export function mountDocks(
     return c.json(
       {
         disabled: result.disabled,
+        affectedDocks: result.affectedDocks,
         openItems: result.openItems,
+        openItemsTotal: result.openItemsTotal,
         newlyOpenedItems: result.newlyOpenedItems,
         ...(result.openItemsUnreadable ? { openItemsUnreadable: true } : {}),
       },
@@ -132,31 +136,8 @@ export function mountDocks(
     if (dock === undefined) throw new AppError('NOT_FOUND');
 
     const outcome = await deps.controlDb.withTenant(session, async (tx) => {
-      // Read dock_controls without FOR SHARE (flicker_app has SELECT only); lock only tenant rows.
-      const controlRows = await tx
-        .select({
-          dockId: control.dockControls.dockId,
-          emergencyStopped: control.dockControls.emergencyStopped,
-        })
-        .from(control.dockControls)
-        .where(inArray(control.dockControls.dockId, dockIds));
-      const tenantRows = await tx
-        .select({
-          dockId: control.tenantDocks.dockId,
-          approved: control.tenantDocks.approved,
-          enabled: control.tenantDocks.enabled,
-        })
-        .from(control.tenantDocks)
-        .where(
-          and(
-            eq(control.tenantDocks.tenantId, session.tenantId),
-            inArray(control.tenantDocks.dockId, dockIds),
-          ),
-        )
-        .orderBy(asc(control.tenantDocks.dockId))
-        .for('update');
-
-      const snapshot = resolveAllDockStates(docks, controlRows, tenantRows, resolveOpts);
+      const rows = await readSwitchRows(tx, session, dockIds, { lock: true });
+      const snapshot = resolveAllDockStates(docks, rows.controlRows, rows.tenantRows, resolveOpts);
       const current = snapshot.docks.find((entry) => entry.dockId === dockId);
       if (current === undefined) {
         return { ok: false as const, state: 'unapproved' as const };
@@ -169,10 +150,11 @@ export function mountDocks(
       }
 
       // Re-evaluate dependencies as if this dock were enabled so unmet needs fail closed.
+      const turnedOn = withSwitch(rows, dockId, true);
       const candidate = resolveAllDockStates(
         docks,
-        controlRows,
-        tenantRows.map((entry) => (entry.dockId === dockId ? { ...entry, enabled: true } : entry)),
+        turnedOn.controlRows,
+        turnedOn.tenantRows,
         resolveOpts,
       );
       const nextState = candidate.states[dockId] ?? 'missing_dependency';

@@ -84,7 +84,120 @@ export function dataMigrationDirs(root: string = REPO_ROOT): string[] {
   return [MIGRATIONS.data, ...discoverDockMigrationDirs(root)];
 }
 
-/** Reads `0001_name.sql` files in number order and refuses symlinks, bad names, or clashes. */
+export interface SqlToken {
+  readonly kind: 'word' | 'name' | 'string' | 'symbol';
+  readonly text: string;
+}
+
+const DOLLAR_QUOTE_RE = /\$(?:[a-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/iy;
+
+/** Splits SQL into tokens and drops comments. Text in quotes, `$$` bodies included, is one token. */
+export function sqlTokens(sql: string): SqlToken[] {
+  const tokens: SqlToken[] = [];
+  const endOf = (close: string, from: number) => {
+    const at = sql.indexOf(close, from);
+    return at === -1 ? sql.length : at + close.length;
+  };
+  const endOfQuote = (quote: string, from: number, backslash: boolean) => {
+    let i = from;
+    while (i < sql.length) {
+      if (backslash && sql[i] === '\\') i += 2;
+      else if (sql[i] !== quote) i += 1;
+      else if (sql[i + 1] === quote) i += 2;
+      else return i + 1;
+    }
+    return sql.length;
+  };
+  let i = 0;
+  while (i < sql.length) {
+    const rest = sql.slice(i, i + 2);
+    const char = sql.charAt(i);
+    let end = i + 1;
+    if (/\s/.test(char)) {
+      i = end;
+      continue;
+    }
+    if (rest.startsWith('--')) {
+      i = endOf('\n', i);
+      continue;
+    }
+    if (rest.startsWith('/*')) {
+      // Postgres lets one comment hold another.
+      let depth = 1;
+      i += 2;
+      while (i < sql.length && depth > 0) {
+        const pair = sql.slice(i, i + 2);
+        if (pair === '/*') depth += 1;
+        if (pair === '*/') depth -= 1;
+        i += pair === '/*' || pair === '*/' ? 2 : 1;
+      }
+      continue;
+    }
+    DOLLAR_QUOTE_RE.lastIndex = i;
+    const dollar = DOLLAR_QUOTE_RE.exec(sql)?.[0];
+    if (dollar !== undefined) {
+      end = endOf(dollar, i + dollar.length);
+      tokens.push({ kind: 'string', text: sql.slice(i, end) });
+    } else if (char === "'" || /^e'/i.test(rest)) {
+      const start = char === "'" ? i + 1 : i + 2;
+      end = endOfQuote("'", start, char !== "'");
+      tokens.push({ kind: 'string', text: sql.slice(i, end) });
+    } else if (char === '"') {
+      end = endOfQuote('"', i + 1, false);
+      tokens.push({ kind: 'name', text: sql.slice(i, end) });
+    } else if (/[\w\u0080-\uffff]/.test(char)) {
+      while (end < sql.length && /[\w$\u0080-\uffff]/.test(sql.charAt(end))) end += 1;
+      tokens.push({ kind: 'word', text: sql.slice(i, end).toLowerCase() });
+    } else {
+      tokens.push({ kind: 'symbol', text: char });
+    }
+    i = end;
+  }
+  return tokens;
+}
+
+const TRANSACTION_COMMANDS = new Set([
+  'abort',
+  'begin',
+  'commit',
+  'end',
+  'release',
+  'rollback',
+  'savepoint',
+  'start',
+]);
+
+/** Finds a command that would end or split the transaction each migration runs in. */
+export function transactionCommand(sql: string): string | undefined {
+  let first = true;
+  // Inside `BEGIN ATOMIC ... END`, the body of a function, semicolons do not end the statement.
+  let depth = 0;
+  const tokens = sqlTokens(sql);
+  for (const [i, { kind, text }] of tokens.entries()) {
+    const next = tokens[i + 1]?.text;
+    if (depth > 0) {
+      if (kind === 'word' && text === 'case') depth += 1;
+      if (kind === 'word' && text === 'end') depth -= 1;
+      continue;
+    }
+    if (kind === 'symbol' && text === ';') {
+      first = true;
+      continue;
+    }
+    if (first && kind === 'word') {
+      if (TRANSACTION_COMMANDS.has(text)) return text.toUpperCase();
+      if (text === 'prepare' && next === 'transaction') return 'PREPARE TRANSACTION';
+    }
+    if (!first && kind === 'word' && text === 'begin' && next === 'atomic') depth = 1;
+    first = false;
+  }
+  return undefined;
+}
+
+/**
+ * Reads `0001_name.sql` files in number order. Refuses symlinks, bad names, clashes, and commands
+ * such as COMMIT, which would leave half a migration behind when the other half fails.
+ */
 export function readMigrations(dirs: string | readonly string[]) {
   const list = typeof dirs === 'string' ? [dirs] : dirs;
   const numbers = new Map<string, string>();
@@ -118,6 +231,10 @@ export function readMigrations(dirs: string | readonly string[]) {
       names.add(name);
       numbers.set(number, name);
       const sql = readFileSync(filePath, 'utf8');
+      const command = transactionCommand(sql);
+      if (command !== undefined) {
+        throw new Error(`Migration ${name} must not use ${command}: it already runs in one step`);
+      }
       found.push({ name, sql, checksum: createHash('sha256').update(sql).digest('hex') });
     }
   }

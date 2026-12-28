@@ -193,4 +193,95 @@ describe('manifest-lint', () => {
     expect(problems.some((p) => p.includes('invalid JSON'))).toBe(true);
     expect(problems.some((p) => p.includes('0041_sym.sql: must be a regular file'))).toBe(true);
   });
+
+  test('refuses a migration that names a table of another dock', () => {
+    const root = mkdtempSync(join(tmpdir(), 'lint-sql-'));
+    tempDirs.push(root);
+    const own = makeValidDock(root, 'table', 1);
+    const map = makeValidDock(root, 'table-map', 2);
+    const migration = (dir, name, sql) => writeFileSync(join(dir, 'db', 'migrations', name), sql);
+
+    migration(
+      own,
+      '0050_ok.sql',
+      `-- Unlike dk_table_map_x and dk_other_x
+       CREATE TABLE dk_table_seats (tenant_id uuid, FOREIGN KEY (tenant_id) REFERENCES outlets);
+       CREATE INDEX idx_dk_table_seats ON dk_table_seats (tenant_id);
+       SELECT app.protect('dk_table_seats');
+       DO $$ BEGIN /* not dk_other_x */ PERFORM 1 FROM "dk_table_seats"; END $$;`,
+    );
+    migration(map, '0051_ok.sql', 'CREATE TABLE dk_table_map_x ()');
+    expect(lintDocks(root).problems).toEqual([]);
+
+    const bad = {
+      '0052_a.sql': ['ALTER TABLE public.DK_OTHER_a ADD COLUMN b int', 'dk_other_a'],
+      '0053_b.sql': ['GRANT SELECT ON "dk_other_b" TO flicker_app', 'dk_other_b'],
+      '0054_c.sql': [`SELECT app.protect('dk_other_c')`, 'dk_other_c'],
+      '0055_d.sql': [`DO $$ BEGIN EXECUTE 'DROP TABLE dk_other_d'; END $$`, 'dk_other_d'],
+      '0056_e.sql': [`DO $$ BEGIN EXECUTE 'DROP TABLE dk_' || 'other'; END $$`, 'dk_'],
+      // The longer dock name wins, though this also starts with dk_table_.
+      '0057_f.sql': ['DROP TABLE dk_table_map_x', 'dk_table_map_x'],
+    };
+    for (const [name, [sql]] of Object.entries(bad)) migration(own, name, sql);
+    migration(own, '0058_all.sql', 'GRANT SELECT ON ALL /* */ TABLES\nIN SCHEMA public TO x');
+    migration(map, '0059_g.sql', 'DROP TABLE dk_table_seats');
+    const { problems } = lintDocks(root);
+    for (const [file, name] of [
+      ...Object.entries(bad).map(([file, [, name]]) => [`table/db/migrations/${file}`, name]),
+      ['table-map/db/migrations/0059_g.sql', 'dk_table_seats'],
+    ]) {
+      expect(problems).toContain(
+        `docks/${file}: names "${name}", which is not this dock's table (Rule 2)`,
+      );
+    }
+    expect(problems.filter((p) => p.includes('ALL ... IN SCHEMA'))).toHaveLength(1);
+    expect(problems).toHaveLength(8);
+  });
+
+  test('refuses a stylesheet that reaches another dock', () => {
+    const root = mkdtempSync(join(tmpdir(), 'lint-css-'));
+    tempDirs.push(root);
+    makeValidDock(root, 'peer', 1);
+    const own = makeValidDock(root, 'own', 2);
+    mkdirSync(join(own, 'ui'));
+    const css = (text) => writeFileSync(join(own, 'ui', 'style.css'), text);
+
+    css(`/* @import '../../peer/ui/a.css'; */
+      @import 'tailwindcss';
+      @import "@flicker/ui/theme.css";
+      @import url(./other.css);
+      @source '../api';
+      .a { background: url(data:image/png;base64,AA/../..), url('/logo.svg') } .b::after { content: '/*' }`);
+    expect(lintDocks(root).problems).toEqual([]);
+
+    css(`.b::after { content: '/*' }
+      @import '../../peer/ui/a.css';
+      @IMPORT/**/"../../peer/ui/b.css" layer(x);
+      @import url(../../peer/ui/c.css);
+      @import url( "../../peer/ui/d.css" );
+      @import '@flicker/dock-peer/e.css';
+      @source '../../peer/ui';
+      .c { composes: x from '../../peer/ui/f.css'; background: url(x/../../../peer/g.png) }
+      @import '../../../packages/ui/src/theme.css';
+      @import '/docks/peer/ui/h.css';`);
+    const { problems } = lintDocks(root);
+    for (const needle of [
+      '../../peer/ui/a.css',
+      '../../peer/ui/b.css',
+      '../../peer/ui/c.css',
+      '../../peer/ui/d.css',
+      '@flicker/dock-peer/e.css',
+      '../../peer/ui"',
+      '../../peer/ui/f.css',
+      './x/../../../peer/g.png',
+      '../../../packages/ui/src/theme.css',
+      '/docks/peer/ui/h.css',
+    ]) {
+      expect(
+        problems.some((p) => p.startsWith('docks/own/ui/style.css: ') && p.includes(needle)),
+        `missing: ${needle}`,
+      ).toBe(true);
+    }
+    expect(problems).toHaveLength(10);
+  });
 });

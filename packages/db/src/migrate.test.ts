@@ -2,7 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { discoverDockMigrationDirs, MIGRATIONS, migrate, readMigrations } from './migrate';
+import {
+  discoverDockMigrationDirs,
+  MIGRATIONS,
+  migrate,
+  readMigrations,
+  transactionCommand,
+} from './migrate';
 import { setup } from './setup';
 import { testDatabases, withClient } from './testing';
 
@@ -149,4 +155,45 @@ test('rejects symlinked dock migration dirs and symlinked sql files', () => {
   mkdirSync(realMig);
   symlinkSync(outsideSql, join(realMig, '0001_ext.sql'));
   expect(() => readMigrations(realMig)).toThrow('not a symlink');
+});
+
+test('a file that would end its own transaction is refused before anything runs', async () => {
+  file('0001_one.sql', 'CREATE TABLE one ()');
+  file('0002_two.sql', 'CREATE TABLE two (); COMMIT; SELECT 1 / 0');
+  await expect(migrate(owner(), dir)).rejects.toThrow('0002_two.sql must not use COMMIT');
+  file('0002_two.sql', 'CREATE TABLE two ()');
+  expect(await migrate(owner(), dir)).toEqual(['0001_one.sql', '0002_two.sql']);
+});
+
+test.each([
+  ['commit', 'COMMIT'],
+  ['SELECT 1;\n-- note\n/* a /* nested */ note */ Rollback;', 'ROLLBACK'],
+  ['BEGIN; SELECT 1', 'BEGIN'],
+  ['START TRANSACTION', 'START'],
+  ['SELECT 1; END', 'END'],
+  ['ABORT', 'ABORT'],
+  ['SAVEPOINT a', 'SAVEPOINT'],
+  ['RELEASE a', 'RELEASE'],
+  [`PREPARE TRANSACTION 'x'`, 'PREPARE TRANSACTION'],
+  // Text that seems to hide the command, but does not.
+  [`SELECT 'it''s'; COMMIT`, 'COMMIT'],
+  [`SELECT '\\'; COMMIT; --'`, 'COMMIT'],
+  [`SELECT E'\\''; COMMIT; --'`, 'COMMIT'],
+  ['SELECT 1 AS a$b$; COMMIT; SELECT 2 AS c$b$', 'COMMIT'],
+  ['SELECT $a$ $$ $a$; COMMIT', 'COMMIT'],
+  ['CREATE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT 1; END; COMMIT', 'COMMIT'],
+])('finds the transaction command in %j', (sql, command) => {
+  expect(transactionCommand(sql)).toBe(command);
+});
+
+test.each([
+  'DO $$ BEGIN PERFORM 1; END $$;',
+  'DO $do$ BEGIN PERFORM $$x$$; END $do$;',
+  `INSERT INTO one VALUES ('a; COMMIT; b'); -- ; COMMIT;`,
+  'SELECT 1 AS "x; COMMIT; y"; /* ; COMMIT; */',
+  'PREPARE p AS SELECT 1',
+  'CREATE TABLE one (a int); ALTER TABLE one ADD COLUMN "commit" int',
+  'CREATE FUNCTION f(a int) RETURNS int BEGIN ATOMIC SELECT CASE a WHEN 1 THEN 2 END; SELECT 3; END;',
+])('allows %j', (sql) => {
+  expect(transactionCommand(sql)).toBeUndefined();
 });

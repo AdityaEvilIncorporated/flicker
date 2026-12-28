@@ -4,8 +4,8 @@ import { testDatabases, withClient } from '@flicker/db/testing';
 import { createLogger, createStationApp } from '@flicker/station';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { mountDocks } from './host';
-import { defineDock, type DockOpenItem } from './manifest';
-import { requestDisableDock } from './switches';
+import { defineDock, type DockOpenItems } from './manifest';
+import { asRead, requestDisableDock } from './switches';
 
 const cluster = testDatabases();
 const ORIGIN = 'https://app.flicker.example.com';
@@ -48,7 +48,9 @@ function makeDock(
   number: number,
   options: {
     requiresDocks?: string[];
-    openItems?: () => Promise<readonly DockOpenItem[]>;
+    openItems?: () => Promise<DockOpenItems>;
+    requiresCapabilities?: string[];
+    provides?: string[];
   } = {},
 ) {
   return defineDock({
@@ -58,7 +60,10 @@ function makeDock(
       name: `Dock ${id}`,
       screens: [],
       tables: [],
-      capabilities: { provides: [], requires: [] },
+      capabilities: {
+        provides: options.provides ?? [],
+        requires: options.requiresCapabilities ?? [],
+      },
       requiresDocks: options.requiresDocks ?? [],
       events: { sends: [], consumes: [] },
       settings: {},
@@ -234,17 +239,23 @@ describe('dock host HTTP switch enforcement', () => {
       openItems: async () => {
         calls += 1;
         if (calls === 1) return [];
-        return [{ kind: 'order', id: 'late-1', label: 'Late order' }];
+        return { items: [{ kind: 'order', id: 'late-1', label: 'Late order' }], total: 1 };
       },
     });
     await setDockControl('race', false);
     await setTenantDock(TENANT_A, 'race', { approved: true, enabled: true });
 
-    const result = await requestDisableDock({ controlDb, dataDb }, { tenantId: TENANT_A }, dock);
+    const result = await requestDisableDock(
+      { controlDb, dataDb, docks: [dock] },
+      { tenantId: TENANT_A },
+      dock,
+    );
     expect(result).toEqual({
       disabled: true,
       state: 'off',
+      affectedDocks: [],
       openItems: [],
+      openItemsTotal: 1,
       newlyOpenedItems: [{ kind: 'order', id: 'late-1', label: 'Late order' }],
     });
   });
@@ -261,11 +272,17 @@ describe('dock host HTTP switch enforcement', () => {
     await setDockControl('post-err', false);
     await setTenantDock(TENANT_A, 'post-err', { approved: true, enabled: true });
 
-    const result = await requestDisableDock({ controlDb, dataDb }, { tenantId: TENANT_A }, dock);
+    const result = await requestDisableDock(
+      { controlDb, dataDb, docks: [dock] },
+      { tenantId: TENANT_A },
+      dock,
+    );
     expect(result).toEqual({
       disabled: true,
       state: 'off',
+      affectedDocks: [],
       openItems: [],
+      openItemsTotal: 0,
       newlyOpenedItems: [],
       openItemsUnreadable: true,
     });
@@ -277,12 +294,18 @@ describe('dock host HTTP switch enforcement', () => {
         throw new Error('broken list');
       },
     });
-    const deps = { controlDb, dataDb };
+    const deps = { controlDb, dataDb, docks: [dock] };
     const session = { tenantId: TENANT_A };
     await setDockControl('broken', false);
     await setTenantDock(TENANT_A, 'broken', { approved: true, enabled: true });
 
-    const lists = { openItems: [], newlyOpenedItems: [], openItemsUnreadable: true };
+    const lists = {
+      affectedDocks: [],
+      openItems: [],
+      openItemsTotal: null,
+      newlyOpenedItems: [],
+      openItemsUnreadable: true,
+    };
     expect(await requestDisableDock(deps, session, dock)).toEqual({
       disabled: false,
       state: 'on',
@@ -293,5 +316,151 @@ describe('dock host HTTP switch enforcement', () => {
       state: 'off',
       ...lists,
     });
+  });
+
+  test('turning a dock off names the docks that need it, and asks first', async () => {
+    // needs-cap needs `menu`, which menu-dock provides; needs-both needs needs-cap.
+    const menu = makeDock('menu-dock', 50, { provides: ['menu.items'] });
+    const direct = makeDock('needs-cap', 51, { requiresCapabilities: ['menu.items'] });
+    const indirect = makeDock('needs-both', 52, { requiresDocks: ['needs-cap'] });
+    const off = makeDock('already-off', 53, { requiresDocks: ['menu-dock'] });
+    const alone = makeDock('stands-alone', 54);
+    const docks = [menu, direct, indirect, off, alone];
+    for (const { manifest } of docks) {
+      await setDockControl(manifest.id, false);
+      await setTenantDock(TENANT_A, manifest.id, {
+        approved: true,
+        enabled: manifest.id !== 'already-off',
+      });
+    }
+    const app = createStationApp({
+      allowedOrigins: [ORIGIN],
+      logger: createLogger({ write: () => undefined }),
+    });
+    mountDocks(app, docks, {
+      controlDb,
+      dataDb,
+      resolveSession: async () => ({ tenantId: TENANT_A }),
+    });
+    const disable = async (id: string, body: object) => {
+      const res = await app.request(`/api/docks/${id}/disable`, {
+        method: 'POST',
+        headers: {
+          origin: ORIGIN,
+          'content-type': 'application/json',
+          'x-record-id': randomUUID(),
+        },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: await res.json() };
+    };
+    const affectedDocks = [
+      { dockId: 'needs-cap', name: 'Dock needs-cap' },
+      { dockId: 'needs-both', name: 'Dock needs-both' },
+    ];
+    const lists = { openItems: [], openItemsTotal: 0, newlyOpenedItems: [] };
+
+    expect(await disable('menu-dock', {})).toEqual({
+      status: 409,
+      body: { disabled: false, affectedDocks, ...lists },
+    });
+    expect((await app.request('/api/docks/menu-dock/items')).headers.get('x-dock-state')).toBe(
+      'on',
+    );
+    expect(await disable('menu-dock', { confirm: true })).toEqual({
+      status: 200,
+      body: { disabled: true, affectedDocks, ...lists },
+    });
+    expect((await app.request('/api/docks/needs-both/items')).headers.get('x-dock-state')).toBe(
+      'missing_dependency',
+    );
+    // Nothing that works depends on these, so there is nothing to ask.
+    for (const id of ['needs-cap', 'stands-alone']) {
+      expect(await disable(id, {})).toEqual({
+        status: 200,
+        body: { disabled: true, affectedDocks: [], ...lists },
+      });
+    }
+  });
+
+  test('a dock that needs this one and is turned on in between is not cut off unannounced', async () => {
+    const late = makeDock('late-need', 61, { requiresDocks: ['needed'] });
+    const needed = makeDock('needed', 60, {
+      openItems: async () => {
+        await setTenantDock(TENANT_A, 'late-need', { approved: true, enabled: true });
+        return [];
+      },
+    });
+    for (const id of ['needed', 'late-need']) await setDockControl(id, false);
+    await setTenantDock(TENANT_A, 'needed', { approved: true, enabled: true });
+    await setTenantDock(TENANT_A, 'late-need', { approved: true, enabled: false });
+
+    const result = await requestDisableDock(
+      { controlDb, dataDb, docks: [needed, late] },
+      { tenantId: TENANT_A },
+      needed,
+    );
+    expect(result).toMatchObject({
+      disabled: false,
+      state: 'on',
+      affectedDocks: [{ dockId: 'late-need', name: 'Dock late-need' }],
+    });
+  });
+
+  test('only a POST marked as a read works while the dock is off, and never when unapproved', async () => {
+    const base = makeDock('reads', 70);
+    const dock = defineDock({
+      manifest: base.manifest,
+      openItems: base.openItems,
+      registerRoutes(app) {
+        const ok = (c: { json: (body: object) => Response }) => c.json({ ok: true });
+        // Middleware for the whole dock must not count as a route.
+        app.use('*', async (_c, next) => next());
+        app.post('/search', asRead, async (_c, next) => next(), ok);
+        app.post('/late-mark', async (_c, next) => next(), asRead, ok);
+        app.post('/plain', ok);
+        app.put('/search', asRead, ok);
+        app.post('/things/:id', ok);
+        app.post('/things/search', asRead, ok);
+      },
+    });
+    await setDockControl('reads', false);
+    const app = createStationApp({
+      allowedOrigins: [ORIGIN],
+      logger: createLogger({ write: () => undefined }),
+    });
+    mountDocks(app, [dock], {
+      controlDb,
+      dataDb,
+      resolveSession: async () => ({ tenantId: TENANT_A }),
+    });
+    const send = async (method: string, path: string) =>
+      (
+        await app.request(`/api/docks/reads${path}`, {
+          method,
+          headers: { origin: ORIGIN, 'x-record-id': randomUUID() },
+        })
+      ).status;
+    const all = [
+      ['POST', '/search'],
+      ['POST', '/late-mark'],
+      ['POST', '/plain'],
+      ['PUT', '/search'],
+      // `/things/:id` is not a read and is the one that would run.
+      ['POST', '/things/search'],
+      ['POST', '/missing'],
+    ] as const;
+    const statuses = () => Promise.all(all.map(([method, path]) => send(method, path)));
+
+    await setTenantDock(TENANT_A, 'reads', { approved: true, enabled: true });
+    expect(await statuses()).toEqual([200, 200, 200, 200, 200, 404]);
+    await setTenantDock(TENANT_A, 'reads', { approved: true, enabled: false });
+    expect(await statuses()).toEqual([200, 403, 403, 403, 403, 403]);
+    await setTenantDock(TENANT_A, 'reads', { approved: true, enabled: true });
+    await setDockControl('reads', true);
+    expect(await statuses()).toEqual([200, 403, 403, 403, 403, 403]);
+    await setDockControl('reads', false);
+    await setTenantDock(TENANT_A, 'reads', { approved: false, enabled: true });
+    expect(await statuses()).toEqual([403, 403, 403, 403, 403, 403]);
   });
 });

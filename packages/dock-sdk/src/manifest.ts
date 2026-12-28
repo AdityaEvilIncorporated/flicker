@@ -123,6 +123,13 @@ export interface DockOpenItem {
   readonly label: string;
 }
 
+/**
+ * What is open in a dock right now. `items` may stop at the newest ones; `total` counts all of them.
+ * A bare list is accepted only when it is empty, so a cut-off list can never pass as complete.
+ */
+export type DockOpenItems =
+  readonly [] | { readonly items: readonly DockOpenItem[]; readonly total: number };
+
 export interface DockContext {
   readonly session: TenantSession;
   readonly dataDb: Database;
@@ -142,7 +149,7 @@ export interface DockRouteDeps {
 export interface DockDefinition {
   readonly manifest: DockManifest;
   readonly registerRoutes: (app: Hono<StationEnv>, deps: DockRouteDeps) => void;
-  readonly openItems: (ctx: DockContext) => Promise<readonly DockOpenItem[]>;
+  readonly openItems: (ctx: DockContext) => Promise<DockOpenItems>;
 }
 
 /** Validates a dock manifest and returns a frozen dock definition. */
