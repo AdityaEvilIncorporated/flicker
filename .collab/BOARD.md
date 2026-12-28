@@ -44,10 +44,10 @@ T-020 was split off from T-016 and can start now.
 | [T-004](tasks/T-004.md) | Databases and restaurant separation | T-002 | Strongest | Done |
 | [T-005](tasks/T-005.md) | API base with safe errors | T-004 | Strongest | Done |
 | [T-006](tasks/T-006.md) | Sign-in | T-005 | Strongest | Done |
-| [T-007](tasks/T-007.md) | Staff, PINs, roles and devices | T-006 | Strongest | In review (PR 9) |
+| [T-007](tasks/T-007.md) | Staff, PINs, roles and devices | T-006 | Strongest | Done |
 | [T-008](tasks/T-008.md) | Shared look and app shells | T-002 | Mid | Done |
 | [T-009](tasks/T-009.md) | Dock kit and switches | T-005, T-008 | Strongest | Done |
-| [T-010](tasks/T-010.md) | Messages between docks | T-009 | Strongest | Open |
+| [T-010](tasks/T-010.md) | Messages between docks | T-009 | Strongest | In review (PR 10) |
 | [T-011](tasks/T-011.md) | Offline storage and sync | T-007, T-010 | Strongest | Open |
 | [T-012](tasks/T-012.md) | QR send and scan | T-011 | Strongest | Open |
 | [T-013](tasks/T-013.md) | Live updates, settings and health | T-007, T-010 | Strongest | Open |
@@ -65,6 +65,6 @@ T-020 was split off from T-016 and can start now.
 The site goes live as soon as stage 0 is complete (T-017). Features are built alongside it, in the order in `specs/release.md`, starting with D01 Menu. At most 4 build threads run at once, and a stage 0 task always goes first.
 
 - Feature tasks are numbered from T-030.
-- A dock's migrations use ten numbers of its own: D01 has 0110 to 0119, D02 has 0120 to 0129, and so on to D22 with 0320 to 0329.
+- Base migrations use 0001 to 0099. A dock uses the hundred of its own number: D01 has 0100 to 0199, D02 has 0200 to 0299, and so on to D22.
 - No dock starts before T-010 and T-018 are merged.
 - D11 has no screens and D10 has only one, so those need designing first.
