@@ -1,8 +1,9 @@
-import { control, type Database, type TenantSession } from '@flicker/db';
+import { control, type Database, type TenantSession, type Tx } from '@flicker/db';
 import { AppError, ERROR_CATALOG, type StationEnv } from '@flicker/station';
-import { and, eq, inArray } from 'drizzle-orm';
-import type { Context, MiddlewareHandler } from 'hono';
-import type { DockDefinition, DockOpenItem, DockState } from './manifest';
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import type { Context, Handler, Hono, MiddlewareHandler } from 'hono';
+import { matchedRoutes } from 'hono/route';
+import type { DockContext, DockDefinition, DockOpenItem, DockState } from './manifest';
 
 export const DOCK_STATE_HEADER = 'X-Dock-State';
 const READ_METHODS = new Set(['GET', 'HEAD']);
@@ -142,6 +143,54 @@ export function resolveAllDockStates(
   return { docks: entries, states };
 }
 
+export interface SwitchRows {
+  readonly controlRows: readonly DockControlRow[];
+  readonly tenantRows: readonly TenantDockRow[];
+}
+
+/**
+ * Reads the switches of one restaurant. With `lock`, no other switch of that restaurant can change
+ * until this transaction ends. `dock_controls` is never locked: flicker_app may only read it.
+ */
+export async function readSwitchRows(
+  tx: Tx,
+  session: TenantSession,
+  dockIds: readonly string[],
+  options: { readonly lock?: boolean } = {},
+): Promise<SwitchRows> {
+  const controlRows = await tx
+    .select({
+      dockId: control.dockControls.dockId,
+      emergencyStopped: control.dockControls.emergencyStopped,
+    })
+    .from(control.dockControls)
+    .where(inArray(control.dockControls.dockId, [...dockIds]));
+  const query = tx
+    .select({
+      dockId: control.tenantDocks.dockId,
+      approved: control.tenantDocks.approved,
+      enabled: control.tenantDocks.enabled,
+    })
+    .from(control.tenantDocks)
+    .where(
+      and(
+        eq(control.tenantDocks.tenantId, session.tenantId),
+        inArray(control.tenantDocks.dockId, [...dockIds]),
+      ),
+    )
+    .orderBy(asc(control.tenantDocks.dockId));
+  const tenantRows = options.lock === true ? await query.for('update') : await query;
+  return { controlRows, tenantRows };
+}
+
+/** The same rows, as if this restaurant had just turned one dock on or off. */
+export function withSwitch(rows: SwitchRows, dockId: string, enabled: boolean): SwitchRows {
+  return {
+    controlRows: rows.controlRows,
+    tenantRows: rows.tenantRows.map((row) => (row.dockId === dockId ? { ...row, enabled } : row)),
+  };
+}
+
 /** Loads fresh switch state from the control database for one restaurant (never cached). */
 export async function loadTenantDockStates(
   controlDb: Database,
@@ -151,29 +200,9 @@ export async function loadTenantDockStates(
 ): Promise<DockSwitchSnapshot> {
   if (docks.length === 0) return { docks: [], states: {} };
   const ids = docks.map((d) => d.manifest.id);
-  const { controlRows, tenantRows } = await controlDb.withTenant(session, async (tx) => {
-    const controls = await tx
-      .select({
-        dockId: control.dockControls.dockId,
-        emergencyStopped: control.dockControls.emergencyStopped,
-      })
-      .from(control.dockControls)
-      .where(inArray(control.dockControls.dockId, ids));
-    const tenants = await tx
-      .select({
-        dockId: control.tenantDocks.dockId,
-        approved: control.tenantDocks.approved,
-        enabled: control.tenantDocks.enabled,
-      })
-      .from(control.tenantDocks)
-      .where(
-        and(
-          eq(control.tenantDocks.tenantId, session.tenantId),
-          inArray(control.tenantDocks.dockId, ids),
-        ),
-      );
-    return { controlRows: controls, tenantRows: tenants };
-  });
+  const { controlRows, tenantRows } = await controlDb.withTenant(session, (tx) =>
+    readSwitchRows(tx, session, ids),
+  );
   return resolveAllDockStates(docks, controlRows, tenantRows, options);
 }
 
@@ -230,11 +259,59 @@ export interface DockGuardOptions {
   readonly baseCapabilities?: readonly string[];
 }
 
+type RouteStep = Handler<StationEnv> | MiddlewareHandler<StationEnv>;
+
+const readHandlers = new WeakSet<object>();
+const middlewareHandlers = new WeakSet<object>();
+
+/**
+ * Marks a POST route that changes nothing, such as a search by name or phone (L-151), so it keeps
+ * working when the dock is off: `app.post('/notes/search', asRead(handler))`. Checks for the route
+ * go inside too, before the handler. The request never passes on to another route.
+ */
+export function asRead(...steps: readonly RouteStep[]): MiddlewareHandler<StationEnv> {
+  const read: MiddlewareHandler<StationEnv> = async (c) => {
+    const run = async (index: number): Promise<Response | undefined> => {
+      const step = steps[index];
+      if (step === undefined) throw new AppError('NOT_FOUND');
+      const answer: unknown = await step(c, async () => {
+        const inner = await run(index + 1);
+        if (inner !== undefined) c.res = inner;
+      });
+      return answer instanceof Response ? answer : undefined;
+    };
+    return (await run(0)) ?? c.res;
+  };
+  readHandlers.add(read);
+  return read;
+}
+
+/** Remembers what a dock adds with `use`, because Hono lists `use` and `all` alike. */
+export function trackMiddleware(app: Hono<StationEnv>): void {
+  const use = app.use.bind(app) as (...args: unknown[]) => unknown;
+  app.use = ((...args: unknown[]) => {
+    for (const arg of args) if (typeof arg === 'function') middlewareHandlers.add(arg);
+    return use(...args);
+  }) as typeof app.use;
+}
+
+/**
+ * True when nothing but middleware and `asRead` routes can run after the guard. Anything else that
+ * fits the address, such as `/notes/:id` or an `all` route, makes the request count as a write.
+ */
+function isMarkedRead(c: Context<StationEnv>): boolean {
+  if (c.req.method !== 'POST') return false;
+  const routes = matchedRoutes(c)
+    .slice(c.req.routeIndex + 1)
+    .filter((route) => !middlewareHandlers.has(route.handler));
+  return routes.length > 0 && routes.every((route) => readHandlers.has(route.handler));
+}
+
 /**
  * Checks dock switch state fresh on every request.
  * - unapproved: 403 on all methods.
- * - off / stopped / missing_dependency: GET and HEAD allowed (old records stay readable);
- *   all other methods blocked with 403.
+ * - off / stopped / missing_dependency: GET, HEAD and routes marked `asRead` allowed (old records
+ *   stay readable); everything else blocked with 403.
  * - on: all methods allowed.
  */
 export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandler<StationEnv> {
@@ -257,7 +334,7 @@ export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandle
     if (state === 'unapproved') {
       return forbiddenDockResponse(c, state);
     }
-    if (state !== 'on' && !READ_METHODS.has(c.req.method.toUpperCase())) {
+    if (state !== 'on' && !READ_METHODS.has(c.req.method.toUpperCase()) && !isMarkedRead(c)) {
       return forbiddenDockResponse(c, state);
     }
 
@@ -269,28 +346,70 @@ export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandle
 export interface RequestDisableDeps {
   readonly controlDb: Database;
   readonly dataDb: Database;
-  readonly docks?: readonly DockDefinition[];
+  /** Every mounted dock, so the ones that need this dock can be named. */
+  readonly docks: readonly DockDefinition[];
   readonly baseCapabilities?: readonly string[];
+}
+
+export interface AffectedDock {
+  readonly dockId: string;
+  readonly name: string;
 }
 
 export interface RequestDisableResult {
   readonly disabled: boolean;
   readonly forbidden?: boolean;
   readonly state: DockState;
+  /** Docks that work now and stop taking new work without this one, directly or through another. */
+  readonly affectedDocks: readonly AffectedDock[];
   readonly openItems: readonly DockOpenItem[];
+  /** How many are open by the latest count, listed above or not. Null when it could not be read. */
+  readonly openItemsTotal: number | null;
   readonly newlyOpenedItems: readonly DockOpenItem[];
   /** The dock failed to list its open items, so the lists here may be incomplete. */
   readonly openItemsUnreadable?: true;
 }
 
+/** Docks that are on in `rows` and would not be if `dockId` were off. */
+function docksThatNeed(
+  dockId: string,
+  docks: readonly DockDefinition[],
+  rows: SwitchRows,
+  options: ResolveStatesOptions,
+): AffectedDock[] {
+  const without = withSwitch(rows, dockId, false);
+  const now = resolveAllDockStates(docks, rows.controlRows, rows.tenantRows, options);
+  const then = resolveAllDockStates(docks, without.controlRows, without.tenantRows, options);
+  return now.docks
+    .filter((d) => d.dockId !== dockId && d.state === 'on' && then.states[d.dockId] !== 'on')
+    .map((d) => ({ dockId: d.dockId, name: d.name }));
+}
+
+async function readOpenItems(
+  dock: DockDefinition,
+  ctx: DockContext,
+): Promise<{ items: readonly DockOpenItem[]; total: number } | undefined> {
+  try {
+    const open = await dock.openItems(ctx);
+    if (!('items' in open)) return { items: open, total: open.length };
+    // Items can open between a dock's list and its count.
+    return { items: open.items, total: Math.max(open.total, open.items.length) };
+  } catch {
+    // A broken dock must still be possible to turn off, but only knowingly.
+    return undefined;
+  }
+}
+
 /**
  * Checks approval first (returning forbidden without calling openItems when unapproved/missing),
- * lists open items before disabling, and leaves `enabled` unchanged unless confirm is true.
+ * then lists open items and the docks that need this one, and leaves `enabled` unchanged if there
+ * are any, unless confirm is true.
  *
  * Because dataDb and controlDb are separate databases, L-067 forbids holding a transaction on one
  * while querying the other. A new item can therefore open during the window between checking
  * openItems and committing enabled = false. We re-check openItems immediately after disabling and
- * return any newlyOpenedItems so staff are warned right away.
+ * return any newlyOpenedItems so staff are warned right away. The docks that need this one are
+ * checked again under lock, so one turned on in that window is not cut off unannounced.
  */
 export async function requestDisableDock(
   deps: RequestDisableDeps,
@@ -299,96 +418,98 @@ export async function requestDisableDock(
   options: { readonly confirm?: boolean } = {},
 ): Promise<RequestDisableResult> {
   const dockId = dock.manifest.id;
-  const allDocks = deps.docks ?? [dock];
+  const { docks } = deps;
+  const dockIds = docks.map((d) => d.manifest.id);
+  const confirmed = options.confirm === true;
   const resolveOpts: ResolveStatesOptions =
     deps.baseCapabilities !== undefined ? { baseCapabilities: deps.baseCapabilities } : {};
+  const stateIn = (rows: SwitchRows): DockSwitchEntry | undefined =>
+    resolveAllDockStates(docks, rows.controlRows, rows.tenantRows, resolveOpts).docks.find(
+      (entry) => entry.dockId === dockId,
+    );
+  const forbidden = (state: DockState): RequestDisableResult => ({
+    disabled: false,
+    forbidden: true,
+    state,
+    affectedDocks: [],
+    openItems: [],
+    openItemsTotal: null,
+    newlyOpenedItems: [],
+  });
 
-  const initial = await loadTenantDockStates(deps.controlDb, session, allDocks, resolveOpts);
-  const current = initial.docks.find((entry) => entry.dockId === dockId);
-  const currentState = current?.state ?? 'unapproved';
+  const initial = await deps.controlDb.withTenant(session, (tx) =>
+    readSwitchRows(tx, session, dockIds),
+  );
+  const current = stateIn(initial);
   if (current === undefined || !current.approved) {
-    return {
-      disabled: false,
-      forbidden: true,
-      state: currentState,
-      openItems: [],
-      newlyOpenedItems: [],
-    };
+    return forbidden(current?.state ?? 'unapproved');
   }
 
   const ctx = { session, dataDb: deps.dataDb, controlDb: deps.controlDb };
-  let openItems: readonly DockOpenItem[] = [];
-  let unreadable = false;
-  try {
-    openItems = await dock.openItems(ctx);
-  } catch {
-    // A broken dock must still be possible to turn off, but only knowingly.
-    unreadable = true;
-  }
-  if ((openItems.length > 0 || unreadable) && options.confirm !== true) {
-    return {
-      disabled: false,
-      state: currentState,
-      openItems,
-      newlyOpenedItems: [],
-      ...(unreadable ? { openItemsUnreadable: true } : {}),
-    };
+  const before = await readOpenItems(dock, ctx);
+  const refused = (
+    state: DockState,
+    affectedDocks: readonly AffectedDock[],
+  ): RequestDisableResult => ({
+    disabled: false,
+    state,
+    affectedDocks,
+    openItems: before?.items ?? [],
+    openItemsTotal: before?.total ?? null,
+    newlyOpenedItems: [],
+    ...(before === undefined ? { openItemsUnreadable: true } : {}),
+  });
+
+  const affectedBefore = docksThatNeed(dockId, docks, initial, resolveOpts);
+  const nothingOpen = before !== undefined && before.total === 0;
+  if (!confirmed && (!nothingOpen || affectedBefore.length > 0)) {
+    return refused(current.state, affectedBefore);
   }
 
   const outcome = await deps.controlDb.withTenant(session, async (tx) => {
-    const controls = await tx
-      .select({
-        dockId: control.dockControls.dockId,
-        emergencyStopped: control.dockControls.emergencyStopped,
-      })
-      .from(control.dockControls)
-      .where(eq(control.dockControls.dockId, dockId));
-    const [updated] = await tx
+    const rows = await readSwitchRows(tx, session, dockIds, { lock: true });
+    const locked = stateIn(rows);
+    if (locked === undefined || !locked.approved) {
+      return { kind: 'forbidden' as const, state: locked?.state ?? 'unapproved' };
+    }
+    const affectedDocks = docksThatNeed(dockId, docks, rows, resolveOpts);
+    if (!confirmed && affectedDocks.length > 0) {
+      return { kind: 'refused' as const, state: locked.state, affectedDocks };
+    }
+    await tx
       .update(control.tenantDocks)
       .set({ enabled: false, updatedAt: new Date() })
       .where(
         and(
           eq(control.tenantDocks.tenantId, session.tenantId),
           eq(control.tenantDocks.dockId, dockId),
-          eq(control.tenantDocks.approved, true),
         ),
-      )
-      .returning({ dockId: control.tenantDocks.dockId });
-    const stopped = controls[0]?.emergencyStopped === true;
-    if (updated === undefined) {
-      return { ok: false as const, state: (stopped ? 'stopped' : 'unapproved') as DockState };
-    }
-    return { ok: true as const, state: (stopped ? 'stopped' : 'off') as DockState };
+      );
+    const state: DockState = locked.emergencyStopped ? 'stopped' : 'off';
+    return { kind: 'disabled' as const, state, affectedDocks };
   });
+  if (outcome.kind === 'forbidden') return forbidden(outcome.state);
+  if (outcome.kind === 'refused') return refused(outcome.state, outcome.affectedDocks);
 
-  if (!outcome.ok) {
-    return {
-      disabled: false,
-      forbidden: true,
-      state: outcome.state,
-      openItems: [],
-      newlyOpenedItems: [],
-    };
-  }
-
-  let newlyOpenedItems: readonly DockOpenItem[];
-  try {
-    const afterOpenItems = await dock.openItems(ctx);
-    const seen = new Set(openItems.map((item) => JSON.stringify([item.kind, item.id])));
-    newlyOpenedItems = afterOpenItems.filter(
-      (item) => !seen.has(JSON.stringify([item.kind, item.id])),
-    );
-  } catch {
-    // enabled = false has already committed; do not fail the request with 500.
-    newlyOpenedItems = [];
-    unreadable = true;
-  }
-
+  // enabled = false has already committed; a failure here must not fail the request with 500.
+  const after = await readOpenItems(dock, ctx);
+  const openItems = before?.items ?? [];
+  const seen = new Set(openItems.map((item) => JSON.stringify([item.kind, item.id])));
+  const isSeen = (item: DockOpenItem) => seen.has(JSON.stringify([item.kind, item.id]));
+  const listed = after?.items ?? [];
+  // If the first list was cut off, an unseen item below a seen one is older, not new.
+  const cutOff = before !== undefined && before.total > before.items.length;
+  const firstSeen = cutOff ? listed.findIndex(isSeen) : -1;
+  const newlyOpenedItems = (firstSeen === -1 ? listed : listed.slice(0, firstSeen)).filter(
+    (item) => !isSeen(item),
+  );
   return {
     disabled: true,
     state: outcome.state,
+    affectedDocks: outcome.affectedDocks,
     openItems,
+    openItemsTotal: (after ?? before)?.total ?? null,
     newlyOpenedItems,
-    ...(unreadable ? { openItemsUnreadable: true } : {}),
+    ...(before === undefined || after === undefined ? { openItemsUnreadable: true } : {}),
   };
 }

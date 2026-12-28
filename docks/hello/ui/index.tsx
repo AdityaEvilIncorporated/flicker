@@ -8,11 +8,20 @@ export interface HelloNoteRow {
 
 export interface HelloNotesViewProps {
   readonly notes: readonly HelloNoteRow[];
+  /** How many there are in all, which may be more than `notes` holds. */
+  readonly total: number;
   readonly readOnly?: boolean;
   readonly onClose?: (id: string) => void;
+  readonly onMore?: () => void;
 }
 
-export function HelloNotesView({ notes, readOnly = false, onClose }: HelloNotesViewProps) {
+export function HelloNotesView({
+  notes,
+  total,
+  readOnly = false,
+  onClose,
+  onMore,
+}: HelloNotesViewProps) {
   if (notes.length === 0) {
     return <Empty title="No notes yet">Add a quick note when the dock is switched on.</Empty>;
   }
@@ -41,6 +50,20 @@ export function HelloNotesView({ notes, readOnly = false, onClose }: HelloNotesV
   ];
 
   return (
-    <Table caption="Hello notes" columns={columns} rows={[...notes]} rowKey={(row) => row.id} />
+    <div className="grid gap-3">
+      <Table caption="Hello notes" columns={columns} rows={[...notes]} rowKey={(row) => row.id} />
+      {notes.length < total && (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-on-surface-variant">
+            Showing {notes.length} of {total}
+          </p>
+          {onMore && (
+            <Button look="secondary" onClick={onMore}>
+              Show more
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

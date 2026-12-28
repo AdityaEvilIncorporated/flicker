@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { openDatabase, type Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { createStationApp } from '../src/app';
@@ -124,6 +125,7 @@ afterEach(async () => {
 });
 
 function createHarness(overrides?: {
+  dataDb?: Database;
   emailAdapter?: EmailAdapter;
   now?: () => number;
   twoFactorMaxFailedAttempts?: number;
@@ -145,6 +147,7 @@ function createHarness(overrides?: {
     trustedOrigins: [ALLOWED_ORIGIN],
     emailAdapter,
     logger,
+    ...(overrides?.dataDb !== undefined ? { dataDb: overrides.dataDb } : {}),
     ...(overrides?.now !== undefined ? { now: overrides.now } : {}),
     ...(overrides?.twoFactorMaxFailedAttempts !== undefined
       ? { twoFactorMaxFailedAttempts: overrides.twoFactorMaxFailedAttempts }
@@ -1149,6 +1152,70 @@ describe('a forgotten or lost sign-in', () => {
       c.query('SELECT 1 FROM auth_sessions WHERE user_id = $1', [id]),
     );
     expect(left.rows).toEqual([]);
+  });
+});
+
+describe('the restaurants’ activity log', () => {
+  /** Turns two-step on, off with a recovery code, and signs out everywhere. */
+  async function changeEverything(harness: ReturnType<typeof createHarness>, email: string) {
+    const first = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const { recoveryCodes } = await turnOnTwoStep(harness, first, Date.now);
+    const pending = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    const code = recoveryCodes[0] ?? '';
+    const send = (path: string, body: unknown, cookie: string) =>
+      postJson(harness.app, `/api/auth/${path}`, body, { cookie });
+    expect((await send('two-factor/recover', { code: 'A'.repeat(16) }, pending)).status).toBe(401);
+    const recovered = await send('two-factor/recover', { code }, pending);
+    expect(recovered.status).toBe(200);
+    const cookie = readVerifiedCookiePair(recovered);
+    expect((await send('sign-out-everywhere', {}, cookie)).status).toBe(200);
+  }
+
+  test('says so in each of the owner’s restaurants and in no other', async () => {
+    const dataDb = openDatabase(cluster.url('flicker_app', 'data'));
+    try {
+      const { id, email } = await newPerson();
+      const [one, two, foreign] = [randomUUID(), randomUUID(), randomUUID()];
+      await withClient(cluster.url('postgres', 'control'), async (c) => {
+        await c.query(
+          `INSERT INTO tenants (id, name, status)
+           VALUES ($1, 'One', 'active'), ($2, 'Two', 'active'), ($3, 'Foreign', 'active')`,
+          [one, two, foreign],
+        );
+        await c.query('INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $3), ($2, $3)', [
+          one,
+          two,
+          id,
+        ]);
+      });
+      await changeEverything(createHarness({ dataDb }), email);
+      const { rows } = await withClient(cluster.url('postgres', 'data'), (c) =>
+        c.query(
+          `SELECT tenant_id, action FROM activity_log
+            WHERE user_id = $1 OR tenant_id = $2 ORDER BY at`,
+          [id, foreign],
+        ),
+      );
+      const actions = ['sign_in.two_step_on', 'sign_in.two_step_off', 'sign_in.ended_everywhere'];
+      for (const tenantId of [one, two]) {
+        expect(rows.filter((r) => r.tenant_id === tenantId).map((r) => r.action)).toEqual(actions);
+      }
+      expect(rows).toHaveLength(6);
+    } finally {
+      await dataDb.close();
+    }
+  });
+
+  test('a log that cannot be written does not stop an owner, and shows in the server’s log', async () => {
+    const dataDb = openDatabase(cluster.url('flicker_app', 'data'));
+    await dataDb.close();
+    const { id, email } = await newPerson();
+    await withClient(cluster.url('postgres', 'control'), (c) =>
+      c.query('INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)', [TENANT_A, id]),
+    );
+    const harness = createHarness({ dataDb });
+    await changeEverything(harness, email);
+    expect(harness.logs.filter((line) => line.includes('INTERNAL_ERROR'))).toHaveLength(3);
   });
 });
 

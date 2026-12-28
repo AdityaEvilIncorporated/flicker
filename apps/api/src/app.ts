@@ -7,8 +7,10 @@ import {
   type RateLimitOptions,
   type StationOptions,
 } from '@flicker/station';
+import { logDockSwitch, mountActivity } from '@flicker/station/activity';
 import { AUTH_SKIP_RECORD_ID_ROUTES, type AuthService } from '@flicker/station/auth';
 import type { EventDispatcher } from '@flicker/station/events';
+import { mountExport } from '@flicker/station/export';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
 
 export interface AppOptions extends StationOptions {
@@ -65,8 +67,13 @@ export function createApp(options: AppOptions) {
     if (staff === undefined) throw new Error('staff is required when docks are mounted');
     // Screens ask for the switches by themselves, so that does not keep a device unlocked.
     app.get('/api/docks/switches', staff.requireStaff(undefined, { activity: false }));
+    const dockIds = options.docks.map((d) => d.manifest.id);
     for (const change of ['enable', 'disable']) {
-      app.post(`/api/docks/:dockId/${change}`, staff.requireStaff('docks.manage'));
+      app.post(
+        `/api/docks/:dockId/${change}`,
+        staff.requireStaff('docks.manage'),
+        logDockSwitch(options.databases.data, dockIds, change === 'enable'),
+      );
     }
     app.use('/api/docks/*', async (c, next) => {
       await next();
@@ -89,7 +96,12 @@ export function createApp(options: AppOptions) {
   if (options.auth !== undefined) {
     options.auth.mount(app);
   }
-  options.staff?.mount(app);
+  if (options.staff !== undefined) {
+    const { staff } = options;
+    staff.mount(app);
+    mountActivity(app, { dataDb: options.databases.data, staff });
+    mountExport(app, { databases: options.databases, staff });
+  }
 
   return app;
 }

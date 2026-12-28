@@ -11,9 +11,10 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import pg from 'pg';
 import { z } from 'zod';
+import { recordActivity } from '../activity/record';
 import { deriveKey, readDeviceCookie, sameHash } from '../devices/credentials';
 import type { StationEnv } from '../src/app';
-import { AppError } from '../src/errors';
+import { AppError, classifyError } from '../src/errors';
 import { createLogger, type SafeLogger } from '../src/logger';
 import { parseAllowedOrigins } from '../src/origin';
 import { createRateLimiter, type RateLimitOptions } from '../src/rate-limit';
@@ -98,6 +99,8 @@ export interface AuthServiceOptions {
   readonly authDatabaseUrl: string;
   /** Optional separate Database handle for `flicker_auth` (if omitted, one is opened and closed). */
   readonly authDb?: Database;
+  /** `flicker_app` on the restaurant data, for the activity log. Left out, nothing is logged there. */
+  readonly dataDb?: Database;
   /** High-entropy signing and encryption key (minimum 32 characters). */
   readonly secret: string;
   /** Canonical origin URL of the app serving `/api/auth/*` (e.g. `https://app.flicker.example.com`). */
@@ -132,8 +135,8 @@ export interface AuthSessionInfo {
   readonly activeTenantId: string | null;
   /** When this person signed in, not when the session was last used. */
   readonly createdAt: Date;
-  /** It was used on a shared device, so it must not give an owner's rights anywhere. */
-  readonly sharedDevice: boolean;
+  /** True if it was used on a shared device, so it must not give an owner's rights anywhere. */
+  readonly sharedDevice?: boolean;
 }
 
 export interface AuthService {
@@ -475,6 +478,33 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         .where(and(eq(control.tenantMembers.userId, userId), eq(control.tenants.status, 'active')));
       return rows;
     });
+  }
+
+  /**
+   * Tells each of the owner's restaurants, in its activity log. That log is in the other database,
+   * so one transaction cannot hold both (L-067). The change is already made and its answer holds
+   * the only copy of the new sign-in, so a log that cannot be written must not lose it.
+   */
+  async function logForOwner(
+    c: Context<StationEnv>,
+    session: Pick<AuthSessionInfo, 'userId' | 'accountKind'>,
+    action: 'sign_in.ended_everywhere' | 'sign_in.two_step_on' | 'sign_in.two_step_off',
+  ): Promise<void> {
+    const { dataDb } = options;
+    if (dataDb === undefined || session.accountKind !== 'owner') return;
+    const { userId } = session;
+    try {
+      for (const { id: tenantId } of await loadUserTenants(userId)) {
+        await dataDb.withTenant({ tenantId }, (tx) =>
+          recordActivity(tx, { kind: 'owner', tenantId, role: 'owner', userId }, { action }),
+        );
+      }
+    } catch (err) {
+      c.get('logger').error('http.error', {
+        requestId: c.get('requestId'),
+        errorCode: classifyError(err).code,
+      });
+    }
   }
 
   async function markShared(tx: Tx, sessionId: string): Promise<void> {
@@ -831,6 +861,13 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       status: 200,
     });
     const twoFactorEnabled = mode !== 'recover';
+    if (mode !== 'verify') {
+      await logForOwner(
+        c,
+        session,
+        twoFactorEnabled ? 'sign_in.two_step_on' : 'sign_in.two_step_off',
+      );
+    }
     if (isAdminSetupRequired({ accountKind: session.accountKind, twoFactorEnabled })) {
       return c.json({ status: 'two_factor_setup_required', twoFactorSetupRequired: true });
     }
@@ -1302,6 +1339,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         const session = await resolveSession(c);
         if (session === null) throw new AppError('UNAUTHORIZED');
         await endAllSessions(session.userId);
+        await logForOwner(c, session, 'sign_in.ended_everywhere');
         clearAuthCookies(c);
         c.get('logger').info('auth.sign_out', { requestId: c.get('requestId'), status: 200 });
         return c.json({ ok: true });
