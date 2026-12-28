@@ -6,4 +6,5 @@ export * from './limits';
 export * from './logger';
 export * from './origin';
 export * from './rate-limit';
+export * from './recent';
 export * from './record-id';
