@@ -72,6 +72,9 @@ update `tenant_docks.enabled` and `updated_at`, never `approved` or `dock_contro
 `/disable`. A dock checks its own routes with `requirePermission('bills.void')` from
 `@flicker/station/staff`, and spends a manager's approval with `useApproval`.
 
+A screen that refreshes by itself sends `X-Background: 1` with those requests. Without it, they count
+as someone using the device and it never locks.
+
 ## Testing a dock
 
 List every table in `manifest.ts` and give it a case in `tests/isolation.ts`. `pnpm check` finds all

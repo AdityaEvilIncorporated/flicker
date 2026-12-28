@@ -15,12 +15,14 @@ import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { insertIdempotent } from '../src/idempotency';
 import { readJson } from '../src/record-id';
-import { lockTenant, type Access, type ActiveDevice, type Principal } from './access';
+import { confirmActor, type Access, type ActiveDevice, type Principal } from './access';
 import { clearTries, withPin } from './attempts';
 import { assertPinNotEasy, hashPin, pinSchema } from './pin';
 import { canManageRole, ROLE_PERMISSIONS, STAFF_ROLES } from './roles';
 
 type StaffRow = typeof data.staff.$inferSelect;
+
+const FRESH_SIGN_IN_MINUTES = 10;
 
 const staffName = z.string().trim().min(1).max(60);
 const role = z.enum(STAFF_ROLES);
@@ -85,8 +87,10 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
     if (!canManageRole(actor.role, body.role)) throw new AppError('FORBIDDEN');
     assertPinNotEasy(body.pin);
     const pinHash = await hashPin(access.pinKey, body.id, body.pin);
-    const { record, replay } = await dataDb.withTenant({ tenantId }, (tx) =>
-      insertIdempotent({
+    const { record, replay } = await dataDb.withTenant({ tenantId }, async (tx) => {
+      const actorRole = await confirmActor(tx, actor, 'staff.manage');
+      if (!canManageRole(actorRole, body.role)) throw new AppError('FORBIDDEN');
+      return insertIdempotent({
         insert: () =>
           tx
             .insert(data.staff)
@@ -100,8 +104,8 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
             .where(and(eq(data.staff.tenantId, tenantId), eq(data.staff.id, body.id)));
           return rows[0];
         },
-      }),
-    );
+      });
+    });
     if (replay) c.header('X-Idempotent-Replay', 'true');
     else log(c, 'staff.changed');
     return c.json(view(record), replay ? 200 : 201);
@@ -119,12 +123,12 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
 
     const saved = await dataDb.withTenant({ tenantId }, async (tx) => {
       // One change at a time, so two owners cannot remove each other and leave none.
-      await lockTenant(tx, tenantId, 'staff');
+      const actorRole = await confirmActor(tx, actor, 'staff.manage');
       const isPerson = and(eq(data.staff.tenantId, tenantId), eq(data.staff.id, staffId));
       const [person] = await tx.select().from(data.staff).where(isPerson).for('update');
       if (person === undefined) throw new AppError('NOT_FOUND');
-      if (!canManageRole(actor.role, person.role)) throw new AppError('FORBIDDEN');
-      if (body.role !== undefined && !canManageRole(actor.role, body.role)) {
+      if (!canManageRole(actorRole, person.role)) throw new AppError('FORBIDDEN');
+      if (body.role !== undefined && !canManageRole(actorRole, body.role)) {
         throw new AppError('FORBIDDEN');
       }
       const next = { role: body.role ?? person.role, active: body.active ?? person.active };
@@ -154,12 +158,18 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
 
   /**
    * The way back in when an owner forgets their PIN and has no other browser. It is the one thing
-   * an email sign-in can do on a shared device, and it ends that sign-in.
+   * an email sign-in can do on a shared device, and it ends that sign-in. The sign-in must be new:
+   * one the owner forgot on the till must not let the next person choose the owner's PIN.
    */
   app.post('/api/staff/owner-pin', async (c) => {
     await access.findDevice(c); // Refuses a removed device.
     const owner = await access.findEmailOwner(c);
-    if (owner === undefined) throw new AppError('UNAUTHORIZED');
+    if (
+      owner === undefined ||
+      access.now() - owner.createdAt.getTime() > FRESH_SIGN_IN_MINUTES * 60_000
+    ) {
+      throw new AppError('UNAUTHORIZED');
+    }
     const tenantId = owner.activeTenantId;
     const body = await readJson(c, pinBody);
     assertPinNotEasy(body.pin);
@@ -212,6 +222,8 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
       });
       return found;
     });
+    // An owner's email sign-in left on this device ends as soon as staff use it.
+    if ((await access.auth.readSession(c)) !== null) await access.auth.endSession(c);
     setStaffCookie(c, sessionId, token);
     renewDeviceCookie(c);
     log(c, 'staff.signed_in');

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { readJson } from '../src/record-id';
-import { lockTenant, type Access } from '../staff/access';
+import { confirmActor, lockTenant, type Access } from '../staff/access';
 import { hasActiveOwner } from '../staff/routes';
 import { clearStaffCookie, hashToken, newToken, setDeviceCookie } from './credentials';
 import { billSeries } from './series';
@@ -139,11 +139,13 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
   });
 
   app.patch('/api/devices/:id', access.requireStaff('devices.manage'), async (c) => {
-    const { tenantId } = await access.resolvePrincipal(c);
+    const actor = await access.resolvePrincipal(c);
+    const { tenantId } = actor;
     const id = recordId.parse(c.req.param('id'));
     const body = await readJson(c, changeBody);
-    const [changed] = await dataDb.withTenant({ tenantId }, (tx) =>
-      tx
+    const [changed] = await dataDb.withTenant({ tenantId }, async (tx) => {
+      await confirmActor(tx, actor, 'devices.manage');
+      return tx
         .update(d)
         .set({
           ...(body.name !== undefined ? { name: body.name } : {}),
@@ -151,18 +153,20 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
           updatedAt: new Date(access.now()),
         })
         .where(and(eq(d.tenantId, tenantId), eq(d.id, id), isNull(d.revokedAt)))
-        .returning(),
-    );
+        .returning();
+    });
     if (changed === undefined) throw new AppError('NOT_FOUND');
     return c.json(view(changed));
   });
 
   /** Every request looks the device up, so it stops working at once. Its bill series stays used. */
   app.post('/api/devices/:id/remove', access.requireStaff('devices.manage'), async (c) => {
-    const { tenantId } = await access.resolvePrincipal(c);
+    const actor = await access.resolvePrincipal(c);
+    const { tenantId } = actor;
     const id = recordId.parse(c.req.param('id'));
     const at = new Date(access.now());
     await dataDb.withTenant({ tenantId }, async (tx) => {
+      await confirmActor(tx, actor, 'devices.manage');
       const isDevice = and(eq(d.tenantId, tenantId), eq(d.id, id));
       const [device] = await tx.select().from(d).where(isDevice).for('update');
       if (device === undefined) throw new AppError('NOT_FOUND');

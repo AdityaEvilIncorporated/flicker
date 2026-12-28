@@ -115,6 +115,8 @@ export interface AuthSessionInfo {
   readonly twoFactorEnabled: boolean;
   readonly twoFactorVerified: boolean;
   readonly activeTenantId: string | null;
+  /** When this person signed in, not when the session was last used. */
+  readonly createdAt: Date;
 }
 
 export interface AuthService {
@@ -455,6 +457,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
           twoFactorVerified: control.authSessions.twoFactorVerified,
           activeTenantId: control.authSessions.activeTenantId,
           expiresAt: control.authSessions.expiresAt,
+          createdAt: control.authSessions.createdAt,
         })
         .from(control.authSessions)
         .innerJoin(control.authUsers, eq(control.authSessions.userId, control.authUsers.id))
@@ -493,6 +496,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       twoFactorEnabled: row.twoFactorEnabled,
       twoFactorVerified: row.twoFactorVerified,
       activeTenantId: verifiedActiveTenantId,
+      createdAt: row.createdAt,
     };
   }
 

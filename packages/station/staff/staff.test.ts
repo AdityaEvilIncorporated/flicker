@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { openDatabase, type Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
+import type { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { AuthSessionInfo } from '../auth';
 import { assertHostSetCookieHeader } from '../auth';
@@ -45,6 +46,15 @@ beforeEach(() => {
 
 const superuser = (sql: string, values: unknown[] = []) =>
   withClient(cluster.url('postgres', 'data'), async (c) => (await c.query(sql, values)).rows);
+
+/** How many transactions are waiting for a lock of this kind. */
+const waitingLocks = async (c: Client, kind: 'advisory' | 'transactionid') => {
+  const { rows } = await c.query<{ n: number }>(
+    'SELECT count(*)::int AS n FROM pg_locks WHERE locktype = $1 AND NOT granted',
+    [kind],
+  );
+  return rows[0]?.n;
+};
 
 /** Email sign-ins, stood in for by a header. The real ones are used in apps/api. */
 const emailSessions = new Map<string, AuthSessionInfo>();
@@ -96,7 +106,12 @@ function setUp(logs: string[] = []) {
   /** One browser with its own cookies. */
   function browser(emailSession?: string) {
     const jar = new Map<string, string>();
-    const call = async (method: string, path: string, body?: unknown): Promise<Answer> => {
+    const call = async (
+      method: string,
+      path: string,
+      body?: unknown,
+      extra: Record<string, string> = {},
+    ): Promise<Answer> => {
       const id = (body as { id?: string } | undefined)?.id ?? randomUUID();
       const res = await app.request(path, {
         method,
@@ -106,6 +121,7 @@ function setUp(logs: string[] = []) {
           ...(method === 'GET' ? {} : { 'x-record-id': id }),
           ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
           ...(emailSession !== undefined ? { 'x-email-session': emailSession } : {}),
+          ...extra,
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
@@ -121,6 +137,7 @@ function setUp(logs: string[] = []) {
     return {
       jar,
       get: (path: string) => call('GET', path),
+      getInBackground: (path: string) => call('GET', path, undefined, { 'x-background': '1' }),
       post: (path: string, body?: unknown) => call('POST', path, body),
       patch: (path: string, body?: unknown) => call('PATCH', path, body),
       signIn: (staffId: string, pin: string) =>
@@ -145,6 +162,7 @@ function emailOwner(
     twoFactorEnabled: false,
     twoFactorVerified: true,
     activeTenantId: tenantId,
+    createdAt: new Date(clock),
   });
   return { ...app.browser(key), signedIn: () => emailSessions.has(key) };
 }
@@ -241,6 +259,44 @@ describe('roles', () => {
     expect((await till.get('/api/test/bills.issue')).status).toBe(403);
     await owner.patch(`/api/staff/${staff.waiter}`, { role: 'cashier' });
     expect((await till.get('/api/test/bills.issue')).status).toBe(200);
+  });
+
+  test.each([
+    ['demoted', `role = 'waiter'`, 'FORBIDDEN'],
+    ['deactivated', 'active = false', 'PIN_REQUIRED'],
+  ])('an owner %s while their own request waits changes nothing', async (_, change, code) => {
+    const { till, staff, tenantId, addDevice, signIn } = await restaurant();
+    const other = await addDevice('Other');
+    await signIn('owner');
+    const added = randomUUID();
+    const requests = [
+      () => till.patch(`/api/staff/${staff.owner}`, { role: 'owner', active: true, pin: '3690' }),
+      () => till.post('/api/staff', { id: added, name: 'New', role: 'owner', pin: '3690' }),
+      () => till.patch(`/api/devices/${other.id}`, { name: 'Mine' }),
+      () => till.post(`/api/devices/${other.id}/remove`),
+    ];
+    // Hold the lock that changes to staff take, so all four pass their first check and then wait.
+    const answers = await withClient(cluster.url('postgres', 'data'), async (c) => {
+      await c.query('BEGIN');
+      await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`staff:${tenantId}`]);
+      const waiting = requests.map((send) => send());
+      await expect
+        .poll(() => waitingLocks(c, 'advisory'), { timeout: 10_000 })
+        .toBe(requests.length);
+      await c.query(`UPDATE staff SET ${change} WHERE id = $1`, [staff.owner]);
+      await c.query('COMMIT');
+      return Promise.all(waiting);
+    });
+    expect(answers.map((r) => r.code)).toEqual(requests.map(() => code));
+    const owners = await superuser(
+      `SELECT id FROM staff WHERE tenant_id = $1 AND role = 'owner' AND active`,
+      [tenantId],
+    );
+    expect(owners).toEqual([]);
+    const [device] = await superuser('SELECT name, revoked_at FROM devices WHERE id = $1', [
+      other.id,
+    ]);
+    expect(device).toEqual({ name: 'Other', revoked_at: null });
   });
 
   test('the last owner stays, also when two owners remove each other together', async () => {
@@ -370,6 +426,22 @@ describe('PIN lockout', () => {
     expect((await till.get('/api/staff-session')).code).toBe('PIN_REQUIRED');
   });
 
+  test('a PIN changed while the old one is being checked wins', async () => {
+    const { till, staff, tenantId } = await restaurant();
+    const answer = await withClient(cluster.url('postgres', 'data'), async (c) => {
+      await c.query('BEGIN');
+      await c.query(`UPDATE staff SET pin_hash = 'v1$new$new' WHERE id = $1`, [staff.waiter]);
+      const waiting = till.signIn(staff.waiter, PINS.waiter);
+      await expect.poll(() => waitingLocks(c, 'transactionid'), { timeout: 10_000 }).toBe(1);
+      await c.query('COMMIT');
+      return waiting;
+    });
+    expect(answer.code).toBe('PIN_INCORRECT');
+    expect(await superuser('SELECT 1 FROM staff_sessions WHERE tenant_id = $1', [tenantId])).toEqual(
+      [],
+    );
+  });
+
   test('someone who left is signed out and cannot sign in', async () => {
     const { till, owner, staff, signIn } = await restaurant();
     await signIn('waiter');
@@ -419,6 +491,43 @@ describe('manager approval', () => {
     expect(twice.map((r) => r.status).sort()).toEqual([200, 403]);
     expect(twice.find((r) => r.status === 200)?.body).toEqual({ approvedBy: staff.manager });
   });
+
+  test('sent twice together gives one approval and two good answers', async () => {
+    const { till, staff, signIn } = await restaurant();
+    await signIn('waiter');
+    const ask = {
+      id: randomUUID(),
+      staffId: staff.manager,
+      pin: PINS.manager,
+      action: 'bills.void',
+      recordId: randomUUID(),
+    };
+    const both = await Promise.all([
+      till.post('/api/approvals', ask),
+      till.post('/api/approvals', ask),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 201]);
+    expect(both[0]?.body).toEqual(both[1]?.body);
+  });
+
+  test.each([{ active: false }, { role: 'waiter' }])(
+    'ends when the approver changes to %o',
+    async (change) => {
+      const { till, owner, staff, signIn } = await restaurant();
+      await signIn('waiter');
+      const wanted = { approvalId: randomUUID(), action: 'bills.void', recordId: randomUUID() };
+      const given = await till.post('/api/approvals', {
+        id: wanted.approvalId,
+        staffId: staff.manager,
+        pin: PINS.manager,
+        action: wanted.action,
+        recordId: wanted.recordId,
+      });
+      expect(given.status).toBe(201);
+      await owner.patch(`/api/staff/${staff.manager}`, change);
+      expect((await till.post('/api/test-void', wanted)).code).toBe('APPROVAL_REQUIRED');
+    },
+  );
 
   test('runs out after five minutes', async () => {
     const { till, staff, signIn } = await restaurant();
@@ -476,6 +585,7 @@ describe('idle lock', () => {
     await signIn('waiter');
     clock += 3 * MINUTE;
     expect((await till.get('/api/staff-session')).status).toBe(200);
+    expect((await till.getInBackground('/api/test/orders.take')).status).toBe(200);
     clock += 2 * MINUTE;
     expect((await till.get('/api/staff-session')).code).toBe('PIN_REQUIRED');
   });
@@ -644,6 +754,21 @@ describe('devices', () => {
     expect(device.signedIn()).toBe(false);
     expect((await device.post('/api/staff/owner-pin', reset)).code).toBe('UNAUTHORIZED');
     expect((await device.signIn(staff.owner, '3690')).status).toBe(201);
+  });
+
+  test('an email sign-in forgotten on the till cannot choose the owner’s PIN', async () => {
+    const { app, till, tenantId, staff } = await restaurant();
+    const forgotten = emailOwner(app, tenantId);
+    for (const [k, v] of till.jar) forgotten.jar.set(k, v);
+    const reset = { staffId: staff.owner, pin: '3690' };
+    clock += 10 * MINUTE + 1;
+    expect((await forgotten.post('/api/staff/owner-pin', reset)).code).toBe('UNAUTHORIZED');
+    expect((await forgotten.signIn(staff.owner, '3690')).code).toBe('PIN_INCORRECT');
+    // The next person's PIN ends it for good, even while it is still new.
+    const recent = emailOwner(app, tenantId);
+    for (const [k, v] of till.jar) recent.jar.set(k, v);
+    expect((await recent.signIn(staff.waiter, PINS.waiter)).status).toBe(201);
+    expect(recent.signedIn()).toBe(false);
   });
 
   test('a closed restaurant’s devices stop', async () => {

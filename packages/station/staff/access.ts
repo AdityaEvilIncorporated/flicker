@@ -53,7 +53,11 @@ export interface OwnerPrincipal {
 export type Principal = StaffPrincipal | OwnerPrincipal;
 
 export interface AccessOptions {
-  /** False for requests a screen makes by itself: they must not keep an unattended device open. */
+  /**
+   * False for requests a screen makes by itself: they must not keep an unattended device open.
+   * Left out, the screen says so with the header `X-Background: 1`. That is safe to believe,
+   * because it can only lock the device sooner.
+   */
   readonly activity?: boolean;
 }
 
@@ -83,6 +87,42 @@ export async function lockTenant(
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${what}:${tenantId}`}, 0))`,
   );
+}
+
+/**
+ * Checks the person again inside the transaction that makes the change. Rights read earlier may be
+ * gone by now, and a request that waited must not undo the change that took them (L-073).
+ * Returns the role they have now. Changes to staff and devices take turns from here on.
+ */
+export async function confirmActor(
+  tx: Tx,
+  actor: Principal,
+  permission: Permission,
+): Promise<StaffRole> {
+  const { tenantId } = actor;
+  await lockTenant(tx, tenantId, 'staff');
+  // Email owners are not in the staff table; their sign-in was just checked in the other database.
+  if (actor.kind === 'owner') return actor.role;
+  const s = data.staffSessions;
+  const [found] = await tx
+    .select({ role: data.staff.role })
+    .from(s)
+    .innerJoin(
+      data.staff,
+      and(eq(data.staff.tenantId, s.tenantId), eq(data.staff.id, s.staffId), data.staff.active),
+    )
+    .innerJoin(
+      data.devices,
+      and(
+        eq(data.devices.tenantId, s.tenantId),
+        eq(data.devices.id, s.deviceId),
+        isNull(data.devices.revokedAt),
+      ),
+    )
+    .where(and(eq(s.tenantId, tenantId), eq(s.id, actor.sessionId), isNull(s.endedAt)));
+  if (found === undefined) throw new AppError('PIN_REQUIRED');
+  if (!can(found.role, permission)) throw new AppError('FORBIDDEN');
+  return found.role;
 }
 
 export type Access = ReturnType<typeof createAccess>;
@@ -213,7 +253,7 @@ export function createAccess(options: StaffServiceOptions) {
    */
   async function resolvePrincipal(
     c: Context<StationEnv>,
-    { activity = true }: AccessOptions = {},
+    { activity = c.req.header('x-background') !== '1' }: AccessOptions = {},
   ): Promise<Principal> {
     const known = getPrincipal(c);
     if (known !== undefined) return known;

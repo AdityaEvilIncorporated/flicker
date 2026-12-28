@@ -1,6 +1,6 @@
 import { data, type Tx } from '@flicker/db';
 import { recordId } from '@flicker/schemas';
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { StationEnv } from '../src/app';
@@ -9,7 +9,7 @@ import { readJson } from '../src/record-id';
 import type { Access, StaffPrincipal } from './access';
 import { withPin } from './attempts';
 import { pinSchema } from './pin';
-import { APPROVABLE, can, type ApprovalAction } from './roles';
+import { APPROVABLE, can, STAFF_ROLES, type ApprovalAction } from './roles';
 
 export const APPROVAL_MINUTES = 5;
 
@@ -35,13 +35,12 @@ export function mountApprovals(app: Hono<StationEnv>, access: Access): void {
     const t = data.staffApprovals;
 
     // The answer to an earlier, identical request got lost: give it again, without a second PIN.
-    const [earlier] = await access.dataDb.withTenant({ tenantId }, (tx) =>
-      tx
+    const findEarlier = async (tx: Tx) => {
+      const [earlier] = await tx
         .select()
         .from(t)
-        .where(and(eq(t.tenantId, tenantId), eq(t.id, body.id))),
-    );
-    if (earlier !== undefined) {
+        .where(and(eq(t.tenantId, tenantId), eq(t.id, body.id)));
+      if (earlier === undefined) return undefined;
       const same =
         earlier.requestedBy === principal.staffId &&
         earlier.deviceId === device.id &&
@@ -50,12 +49,14 @@ export function mountApprovals(app: Hono<StationEnv>, access: Access): void {
         earlier.recordId === body.recordId.toLowerCase() &&
         earlier.amountPaise === (body.amountPaise ?? null);
       if (!same) throw new AppError('CONFLICT');
-      c.header('X-Idempotent-Replay', 'true');
-      return c.json({ id: earlier.id, expiresAt: earlier.expiresAt.toISOString() });
-    }
+      return { id: earlier.id, expiresAt: earlier.expiresAt.toISOString(), replay: true };
+    };
 
-    const approval = await withPin(access, c, device, body, async (tx, approver) => {
+    const give = async (tx: Tx, approver: typeof data.staff.$inferSelect) => {
       if (!can(approver.role, body.action)) return undefined;
+      // Two copies sent together both get here, one after the other.
+      const earlier = await findEarlier(tx);
+      if (earlier !== undefined) return earlier;
       const expiresAt = new Date(access.now() + APPROVAL_MINUTES * 60_000);
       await tx.insert(t).values({
         tenantId,
@@ -68,17 +69,23 @@ export function mountApprovals(app: Hono<StationEnv>, access: Access): void {
         amountPaise: body.amountPaise ?? null,
         expiresAt,
       });
-      return { id: body.id, expiresAt: expiresAt.toISOString() };
-    });
+      return { id: body.id, expiresAt: expiresAt.toISOString(), replay: false };
+    };
+    const approval =
+      (await access.dataDb.withTenant({ tenantId }, findEarlier)) ??
+      (await withPin(access, c, device, body, give));
     if (approval === undefined) throw new AppError('FORBIDDEN');
-    c.get('logger').info('staff.approval_given', { requestId: c.get('requestId') });
-    return c.json(approval, 201);
+    const { replay, ...answer } = approval;
+    if (replay) c.header('X-Idempotent-Replay', 'true');
+    else c.get('logger').info('staff.approval_given', { requestId: c.get('requestId') });
+    return c.json(answer, replay ? 200 : 201);
   });
 }
 
 /**
  * Spends an approval inside the transaction that does the work, so both are saved or neither is.
- * Returns who approved, for the record. Refuses one that is used, expired or for anything else.
+ * Returns who approved, for the record. Refuses one that is used, expired or for anything else,
+ * and one from somebody who has since left or lost the right to approve it.
  */
 export async function useApproval(
   tx: Tx,
@@ -94,6 +101,19 @@ export async function useApproval(
 ): Promise<{ approvedBy: string }> {
   const t = data.staffApprovals;
   const { tenantId } = principal;
+  const approvers = tx
+    .select({ id: data.staff.id })
+    .from(data.staff)
+    .where(
+      and(
+        eq(data.staff.tenantId, tenantId),
+        data.staff.active,
+        inArray(
+          data.staff.role,
+          STAFF_ROLES.filter((role) => can(role, wanted.action)),
+        ),
+      ),
+    );
   const [used] = await tx
     .update(t)
     .set({ usedAt: now })
@@ -110,6 +130,7 @@ export async function useApproval(
           : eq(t.amountPaise, wanted.amountPaise),
         isNull(t.usedAt),
         gt(t.expiresAt, now),
+        inArray(t.approvedBy, approvers),
       ),
     )
     .returning({ approvedBy: t.approvedBy });
