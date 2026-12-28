@@ -4,6 +4,7 @@ import { recordId } from '@flicker/schemas';
 import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
+import { isFreshSignIn } from '../auth/service';
 import {
   clearStaffCookie,
   hashToken,
@@ -21,8 +22,6 @@ import { assertPinNotEasy, hashPin, pinSchema } from './pin';
 import { canManageRole, ROLE_PERMISSIONS, STAFF_ROLES } from './roles';
 
 type StaffRow = typeof data.staff.$inferSelect;
-
-const FRESH_SIGN_IN_MINUTES = 10;
 
 const staffName = z.string().trim().min(1).max(60);
 const role = z.enum(STAFF_ROLES);
@@ -164,10 +163,7 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
   app.post('/api/staff/owner-pin', async (c) => {
     await access.findDevice(c); // Refuses a removed device.
     const owner = await access.findEmailOwner(c);
-    if (
-      owner === undefined ||
-      access.now() - owner.createdAt.getTime() > FRESH_SIGN_IN_MINUTES * 60_000
-    ) {
+    if (owner === undefined || !isFreshSignIn(owner, access.now())) {
       throw new AppError('UNAUTHORIZED');
     }
     const tenantId = owner.activeTenantId;

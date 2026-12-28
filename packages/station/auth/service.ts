@@ -11,6 +11,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import pg from 'pg';
 import { z } from 'zod';
+import { deriveKey, sameHash } from '../devices/credentials';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { createLogger, type SafeLogger } from '../src/logger';
@@ -40,6 +41,10 @@ const TOTP_PERIOD_SECONDS = 30;
 const TOTP_DIGITS = 6;
 const TOTP_WINDOW = 1;
 const TOTP_SECRET_BYTES = 20;
+const FRESH_SIGN_IN_MINUTES = 10;
+const RECOVERY_CODES = 8;
+/** 80 bits: 16 letters and digits, shown in groups of four. */
+const RECOVERY_CODE_BYTES = 10;
 
 const normalizedEmailSchema = z
   .string()
@@ -62,6 +67,15 @@ const totpCodeBodySchema = z.strictObject({
   code: z.string().regex(/^\d{6}$/),
 });
 
+const recoveryCodeBodySchema = z.strictObject({
+  // Typed from paper, so small letters, spaces and dashes are fine.
+  code: z
+    .string()
+    .max(40)
+    .transform((typed) => typed.replace(/[\s-]/g, '').toUpperCase())
+    .pipe(z.string().regex(/^[A-Z2-7]{16}$/)),
+});
+
 const selectTenantBodySchema = z.strictObject({
   tenantId: recordId,
 });
@@ -74,6 +88,7 @@ export interface AuthRateLimitConfig {
   readonly totpSetupIp?: RateLimitOptions;
   readonly totpConfirmIp?: RateLimitOptions;
   readonly totpVerifyIp?: RateLimitOptions;
+  readonly recoverIp?: RateLimitOptions;
   readonly selectTenantIp?: RateLimitOptions;
   readonly signOutIp?: RateLimitOptions;
 }
@@ -133,6 +148,14 @@ export interface AuthService {
   /** Mounts only the explicit allowlisted `/api/auth/*` routes and blocks all others with 404. */
   mount(app: Hono<StationEnv>): void;
   close(): Promise<void>;
+}
+
+/**
+ * Whether the email code was entered in the last few minutes. Anything that could lock the owner
+ * out needs this, because a sign-in may have been left open for someone else to find.
+ */
+export function isFreshSignIn(session: Pick<AuthSessionInfo, 'createdAt'>, nowMs: number): boolean {
+  return nowMs - session.createdAt.getTime() <= FRESH_SIGN_IN_MINUTES * 60_000;
 }
 
 const sessionStore = new WeakMap<Request, AuthSessionInfo>();
@@ -233,6 +256,11 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   if (secret.length < MIN_SECRET_LENGTH) {
     throw new Error('Auth secret must be at least 32 characters');
   }
+
+  const emailCodeKey = deriveKey(secret, 'email-code');
+  const recoveryCodeKey = deriveKey(secret, 'recovery-code');
+  const hashRecoveryCode = (userId: string, code: string) =>
+    createHmac('sha256', recoveryCodeKey).update(`${userId}.${code}`).digest('base64url');
 
   const allowLoopbackHttp = options.allowLoopbackHttp ?? false;
   parseAllowedOrigins([options.baseUrl], { allowLoopbackHttp });
@@ -363,9 +391,9 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       plugins: [
         emailOTP({
           disableSignUp: true,
-          // Keyed HMAC-SHA256 instead of unsalted SHA-256 for stored OTP codes.
+          // Keyed, because a plain hash of six digits is guessed in a moment.
           storeOTP: {
-            hash: async (otp) => createHmac('sha256', secret).update(otp).digest('base64url'),
+            hash: async (otp) => createHmac('sha256', emailCodeKey).update(otp).digest('base64url'),
           },
           otpLength: 6,
           expiresIn: otpExpiresInSeconds,
@@ -525,11 +553,19 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     c.header('Set-Cookie', cookieHeader, { append: true });
   }
 
-  async function verifyAndRotateTotp(
+  /**
+   * The second step: `confirm` turns it on, `verify` passes it with the authenticator, and
+   * `recover` passes it with a recovery code. A recovery code means the authenticator is lost, so
+   * it also turns that authenticator off; an admin must then set up a new one straight away.
+   */
+  async function verifyAndRotate(
     c: Context<StationEnv>,
-    mode: 'confirm' | 'verify',
+    mode: 'confirm' | 'verify' | 'recover',
   ): Promise<Response> {
-    const body = await readJson(c, totpCodeBodySchema);
+    const { code } = await readJson(
+      c,
+      mode === 'recover' ? recoveryCodeBodySchema : totpCodeBodySchema,
+    );
     const session = await resolveSession(c);
     if (session === null) {
       throw new AppError('UNAUTHORIZED');
@@ -537,11 +573,14 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     if (mode === 'confirm' && session.twoFactorEnabled) {
       throw new AppError('FORBIDDEN');
     }
-    if (mode === 'verify' && !session.twoFactorEnabled) {
+    if (mode !== 'confirm' && !session.twoFactorEnabled) {
       throw new AppError('FORBIDDEN');
     }
 
     const requestNowMs = wallNow();
+    if (mode === 'confirm' && !isFreshSignIn(session, requestNowMs)) {
+      throw new AppError('UNAUTHORIZED');
+    }
     const requestNow = new Date(requestNowMs);
     const expiryNow = new Date(Math.max(Date.now(), requestNowMs));
     const newExpiresAt = new Date(expiryNow.getTime() + sessionExpiresInSeconds * 1000);
@@ -566,7 +605,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         .from(control.authUsers)
         .where(eq(control.authUsers.id, session.userId));
       const userRows =
-        mode === 'confirm' ? await userQuery.for('update') : await userQuery.for('share');
+        mode === 'verify' ? await userQuery.for('share') : await userQuery.for('update');
       const userRow = userRows[0];
       if (userRow === undefined) {
         return { ok: false, reason: 'invalid' };
@@ -574,7 +613,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       if (mode === 'confirm' && userRow.twoFactorEnabled) {
         return { ok: false, reason: 'forbidden' };
       }
-      if (mode === 'verify' && !userRow.twoFactorEnabled) {
+      if (mode !== 'confirm' && !userRow.twoFactorEnabled) {
         return { ok: false, reason: 'forbidden' };
       }
 
@@ -583,6 +622,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         .select({
           id: control.authTwoFactors.id,
           secret: control.authTwoFactors.secret,
+          recoveryHashes: control.authTwoFactors.backupCodes,
           verified: control.authTwoFactors.verified,
           failedVerificationCount: control.authTwoFactors.failedVerificationCount,
           lockedUntil: control.authTwoFactors.lockedUntil,
@@ -599,7 +639,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       if (mode === 'confirm' && record.verified) {
         return { ok: false, reason: 'forbidden' };
       }
-      if (mode === 'verify' && !record.verified) {
+      if (mode !== 'confirm' && !record.verified) {
         return { ok: false, reason: 'missing' };
       }
 
@@ -620,21 +660,28 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
           .where(eq(control.authTwoFactors.id, record.id));
       }
 
-      let decryptedSecret: string;
-      try {
-        decryptedSecret = await symmetricDecrypt({ key: secret, data: record.secret });
-      } catch {
-        return { ok: false, reason: 'invalid' };
+      let matchedStep: bigint | null = null;
+      let correct: boolean;
+      if (mode === 'recover') {
+        const hash = hashRecoveryCode(session.userId, code);
+        correct = record.recoveryHashes.split(' ').some((known) => sameHash(known, hash));
+      } else {
+        let decryptedSecret: string;
+        try {
+          decryptedSecret = await symmetricDecrypt({ key: secret, data: record.secret });
+        } catch {
+          return { ok: false, reason: 'invalid' };
+        }
+        matchedStep = matchTotpStep(decryptedSecret, code, {
+          nowMs: requestNowMs,
+          periodSeconds: TOTP_PERIOD_SECONDS,
+          digits: TOTP_DIGITS,
+          window: TOTP_WINDOW,
+        });
+        correct = matchedStep !== null;
       }
 
-      const matchedStep = matchTotpStep(decryptedSecret, body.code, {
-        nowMs: requestNowMs,
-        periodSeconds: TOTP_PERIOD_SECONDS,
-        digits: TOTP_DIGITS,
-        window: TOTP_WINDOW,
-      });
-
-      if (matchedStep === null) {
+      if (!correct) {
         const nextFailures = currentFailures + 1;
         const shouldLock = nextFailures >= twoFactorMaxFailedAttempts;
         await tx
@@ -653,7 +700,11 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       }
 
       // Reject codes from the current or any earlier already-used time step.
-      if (record.lastUsedStep !== null && matchedStep <= record.lastUsedStep) {
+      if (
+        matchedStep !== null &&
+        record.lastUsedStep !== null &&
+        matchedStep <= record.lastUsedStep
+      ) {
         return { ok: false, reason: 'replay' };
       }
 
@@ -676,8 +727,8 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         return { ok: false, reason: 'invalid' };
       }
 
-      // When enabling 2FA, revoke all pre-existing sessions for this user.
-      if (mode === 'confirm') {
+      // Turning the second step on or off ends every other sign-in of this person.
+      if (mode !== 'verify') {
         await tx
           .delete(control.authSessions)
           .where(eq(control.authSessions.userId, session.userId));
@@ -698,20 +749,24 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         createdAt: oldSession.createdAt,
         updatedAt: expiryNow,
       });
-      await tx
-        .update(control.authTwoFactors)
-        .set({
-          verified: true,
-          failedVerificationCount: 0,
-          lockedUntil: null,
-          lastUsedStep: matchedStep,
-          updatedAt: requestNow,
-        })
-        .where(eq(control.authTwoFactors.id, record.id));
-      if (mode === 'confirm') {
+      if (mode === 'recover') {
+        await tx.delete(control.authTwoFactors).where(eq(control.authTwoFactors.id, record.id));
+      } else {
+        await tx
+          .update(control.authTwoFactors)
+          .set({
+            verified: true,
+            failedVerificationCount: 0,
+            lockedUntil: null,
+            lastUsedStep: matchedStep,
+            updatedAt: requestNow,
+          })
+          .where(eq(control.authTwoFactors.id, record.id));
+      }
+      if (mode !== 'verify') {
         await tx
           .update(control.authUsers)
-          .set({ twoFactorEnabled: true, updatedAt: expiryNow })
+          .set({ twoFactorEnabled: mode === 'confirm', updatedAt: expiryNow })
           .where(eq(control.authUsers.id, session.userId));
       }
 
@@ -740,19 +795,35 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     }
 
     await issueRotatedSessionCookie(c, outcome.newToken);
-    const tenants = await loadUserTenants(session.userId);
     logger.info(mode === 'confirm' ? 'auth.totp_confirm_succeeded' : 'auth.totp_verify_succeeded', {
       requestId,
       status: 200,
     });
+    const twoFactorEnabled = mode !== 'recover';
+    if (isAdminSetupRequired({ accountKind: session.accountKind, twoFactorEnabled })) {
+      return c.json({ status: 'two_factor_setup_required', twoFactorSetupRequired: true });
+    }
     return c.json({
       status: 'signed_in',
-      twoFactorEnabled: true,
+      twoFactorEnabled,
       user: {
         id: session.userId,
         accountKind: session.accountKind,
       },
-      tenants,
+      tenants: await loadUserTenants(session.userId),
+    });
+  }
+
+  /** For a lost phone: ends every email sign-in of this person, on every browser. */
+  async function endAllSessions(userId: string): Promise<void> {
+    await db.withoutTenant(async (tx) => {
+      // The same lock as the second step takes, so a code entered right now cannot save a sign-in.
+      await tx
+        .select({ id: control.authUsers.id })
+        .from(control.authUsers)
+        .where(eq(control.authUsers.id, userId))
+        .for('update');
+      await tx.delete(control.authSessions).where(eq(control.authSessions.userId, userId));
     });
   }
 
@@ -945,12 +1016,21 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         }
 
         const requestNowMs = wallNow();
+        // Otherwise a stranger at a forgotten sign-in could add their own authenticator, and the
+        // owner could never sign in again.
+        if (!isFreshSignIn(session, requestNowMs)) {
+          throw new AppError('UNAUTHORIZED');
+        }
         const requestNow = new Date(requestNowMs);
         const logger = c.get('logger');
         const requestId = c.get('requestId');
 
         type SetupOutcome =
-          | { readonly ok: true; readonly totpURI: string }
+          | {
+              readonly ok: true;
+              readonly totpURI: string;
+              readonly recoveryCodes: readonly string[];
+            }
           | {
               readonly ok: false;
               readonly reason: 'forbidden' | 'locked';
@@ -1002,11 +1082,12 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
             key: secret,
             data: `base32:${base32Secret}`,
           });
-          // Store encrypted empty list until a backup-code verification endpoint is added.
-          const encryptedBackupCodes = await symmetricEncrypt({
-            key: secret,
-            data: '[]',
-          });
+          const recoveryCodes = Array.from({ length: RECOVERY_CODES }, () =>
+            encodeBase32(randomBytes(RECOVERY_CODE_BYTES)),
+          );
+          const recoveryHashes = recoveryCodes
+            .map((code) => hashRecoveryCode(session.userId, code))
+            .join(' ');
 
           if (existing !== undefined) {
             const lockExpired =
@@ -1016,7 +1097,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
               .update(control.authTwoFactors)
               .set({
                 secret: encryptedSecret,
-                backupCodes: encryptedBackupCodes,
+                backupCodes: recoveryHashes,
                 verified: false,
                 lastUsedStep: null,
                 ...(lockExpired ? { failedVerificationCount: 0, lockedUntil: null } : {}),
@@ -1028,7 +1109,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
               id: randomUUID(),
               userId: session.userId,
               secret: encryptedSecret,
-              backupCodes: encryptedBackupCodes,
+              backupCodes: recoveryHashes,
               verified: false,
               failedVerificationCount: 0,
               lockedUntil: null,
@@ -1038,7 +1119,11 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
             });
           }
 
-          return { ok: true, totpURI: buildTotpUri(issuer, userRow.email, base32Secret) };
+          return {
+            ok: true,
+            totpURI: buildTotpUri(issuer, userRow.email, base32Secret),
+            recoveryCodes: recoveryCodes.map((code) => code.replace(/(.{4})(?=.)/g, '$1-')),
+          };
         });
 
         if (!setupOutcome.ok) {
@@ -1052,21 +1137,28 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         }
 
         logger.info('auth.totp_setup', { requestId, status: 200 });
-        // Omit backupCodes from the response until a backup-code verify endpoint is built.
-        return c.json({ totpURI: setupOutcome.totpURI });
+        // Shown once. They start to work when the authenticator is confirmed.
+        return c.json({
+          totpURI: setupOutcome.totpURI,
+          recoveryCodes: setupOutcome.recoveryCodes,
+        });
       },
     );
 
     app.post(
       '/api/auth/two-factor/confirm',
       ipLimiter('auth:totp_confirm_ip', 10, rl?.totpConfirmIp),
-      (c) => verifyAndRotateTotp(c, 'confirm'),
+      (c) => verifyAndRotate(c, 'confirm'),
     );
 
     app.post(
       '/api/auth/two-factor/verify-totp',
       ipLimiter('auth:totp_verify_ip', 10, rl?.totpVerifyIp),
-      (c) => verifyAndRotateTotp(c, 'verify'),
+      (c) => verifyAndRotate(c, 'verify'),
+    );
+
+    app.post('/api/auth/two-factor/recover', ipLimiter('auth:recover_ip', 10, rl?.recoverIp), (c) =>
+      verifyAndRotate(c, 'recover'),
     );
 
     app.get('/api/auth/session', async (c) => {
@@ -1174,6 +1266,20 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       return c.json({ ok: true });
     });
 
+    // Works before the second step too, because the authenticator may be on the lost phone.
+    app.post(
+      '/api/auth/sign-out-everywhere',
+      ipLimiter('auth:sign_out_everywhere_ip', 20, rl?.signOutIp),
+      async (c) => {
+        const session = await resolveSession(c);
+        if (session === null) throw new AppError('UNAUTHORIZED');
+        await endAllSessions(session.userId);
+        clearAuthCookies(c);
+        c.get('logger').info('auth.sign_out', { requestId: c.get('requestId'), status: 200 });
+        return c.json({ ok: true });
+      },
+    );
+
     // Block every unallowlisted /api/auth/* route (L-068).
     app.all('/api/auth', () => {
       throw new AppError('NOT_FOUND');
@@ -1209,7 +1315,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         }
       }
       if (errors.length > 0) {
-        throw new Error('Failed to close auth resources', { cause: errors[0] });
+        throw new AggregateError(errors, 'Failed to close auth resources');
       }
     },
   };

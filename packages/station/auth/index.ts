@@ -23,6 +23,7 @@ export {
 export {
   createAuthService,
   getAuthSession,
+  isFreshSignIn,
   type AuthRateLimitConfig,
   type AuthService,
   type AuthServiceOptions,

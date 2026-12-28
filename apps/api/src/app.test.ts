@@ -371,6 +371,13 @@ describe('api base integration', () => {
       baseUrl: ALLOWED_ORIGIN,
       trustedOrigins: ALLOWED,
       emailAdapter,
+      // This owner signs in more often than the limits allow.
+      rateLimits: {
+        otpSendIp: { limit: 50, windowMs: 60_000 },
+        otpSendEmail: { limit: 50 },
+        otpVerifyEmail: { limit: 50 },
+        otpVerifyIp: { limit: 50, windowMs: 60_000 },
+      },
     });
     try {
       const databases = { control: controlDb, data: dataDb };
@@ -486,7 +493,7 @@ describe('api base integration', () => {
       expect(await setOwnerPin('3690')).toBe(200);
       expect((await call('GET', '/api/auth/session')).status).toBe(401);
 
-      // An old sign-in cannot, not even after someone adds their own authenticator to it.
+      // An old sign-in cannot, and nor can it add an authenticator that locks the owner out.
       await emailSignIn();
       await withClient(cluster.url('postgres', 'control'), (c) =>
         c.query(
@@ -497,14 +504,24 @@ describe('api base integration', () => {
       );
       expect(await chooseTenant()).toBe(200);
       expect(await setOwnerPin('8520')).toBe(401);
+      expect((await call('POST', '/api/auth/two-factor/setup', {})).status).toBe(401);
+
+      // Passing the second step does not make an old sign-in new either.
+      await call('POST', '/api/auth/sign-out', {});
+      await emailSignIn();
       const setup = await call('POST', '/api/auth/two-factor/setup', {});
       const key = new URL(String(setup.body['totpURI'])).searchParams.get('secret') ?? '';
       const step = computeTotpStep(Date.now(), 30);
       const code = generateTotpCode(decodeBase32(key), step);
       const nextCode = generateTotpCode(decodeBase32(key), step + 1n);
       expect((await call('POST', '/api/auth/two-factor/confirm', { code })).status).toBe(200);
-      expect(await chooseTenant()).toBe(200);
-      expect(await setOwnerPin('8520')).toBe(401);
+      await withClient(cluster.url('postgres', 'control'), (c) =>
+        c.query(
+          `UPDATE auth_sessions SET created_at = created_at - interval '2 hours'
+            WHERE user_id = (SELECT id FROM auth_users WHERE email = $1)`,
+          [ownerEmail],
+        ),
+      );
       const verified = await call('POST', '/api/auth/two-factor/verify-totp', { code: nextCode });
       expect(verified.status).toBe(200);
       expect(await chooseTenant()).toBe(200);
