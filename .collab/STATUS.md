@@ -9,7 +9,7 @@ Updated 28 December 2026 at 20:25 UTC by Claude (cloud lead). The owner asked Cl
 ## What to do first
 
 1. Get PR #33 through first: T-016 and T-024 wait for it. Then PR #35 and PR #36.
-2. At most 4 builds at once; the owner confirmed this limit on 28 December. Running: T-016 and T-024 (both on top of the T-015 branch), T-033 and T-048. Next, as places free up: T-052, T-056, T-042, the T-036 screens, T-060, T-062, T-061 and T-063. The branches of T-036 screens (`task/T-036-screens`), T-042, T-052, T-056, T-060, T-061 and T-062 hold only an old claim and no work. Those tasks are open: merge `dev` into the branch and build on it.
+2. At most 4 builds at once; the owner confirmed this limit on 28 December. Running: T-016 and T-024 (both on top of the T-015 branch), T-033 and T-064. Next, as places free up: T-048 (paused), T-052, T-056, T-042, the T-036 screens, T-060, T-062, T-061 and T-063. The branches of T-036 screens (`task/T-036-screens`), T-042, T-052, T-056, T-060, T-061 and T-062 hold only an old claim and no work. Those tasks are open: merge `dev` into the branch and build on it.
 3. The features have task files, T-030 to T-064 (D-009). The owner asked for the first five to start now, next to stage 0.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
