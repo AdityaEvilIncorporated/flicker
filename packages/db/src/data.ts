@@ -198,3 +198,13 @@ export const dinerVisits = pgTable('diner_visits', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   endedAt: timestamp('ended_at', { withTimezone: true }),
 });
+
+export const dockChanges = pgTable('dock_changes', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull().defaultRandom(),
+  dockId: text('dock_id').notNull(),
+  changeId: uuid('change_id').notNull(),
+  request: text('request').notNull(),
+  answer: jsonb('answer').$type<Readonly<Record<string, unknown>>>(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});

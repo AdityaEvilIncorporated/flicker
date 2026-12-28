@@ -1,4 +1,5 @@
 import type { TenantSession, Tx } from '@flicker/db';
+import type { Callable, DockCallSet } from '@flicker/schemas';
 
 /** The parts of a dock's manifest that messages need. */
 export interface EventManifest {
@@ -17,12 +18,21 @@ export interface DockEvent {
   readonly sentAt: Date;
 }
 
+/** Gives the calls of another dock, which the asking dock's manifest must name. */
+export type CallDock = <S extends DockCallSet>(dockId: string, contract: S) => Callable<S>;
+
 export interface EventHandlerContext {
   /** Everything done through this is saved together with "delivered", or not at all. */
   readonly tx: Tx;
   /** The restaurant the event belongs to. */
   readonly session: TenantSession;
   readonly event: DockEvent;
+  /**
+   * Asks another dock, for the restaurant and not for a person. What it changes is saved with the
+   * rest of this delivery. If you need an answer and get `not_available`, throw: the event is then
+   * tried again.
+   */
+  readonly callDock: CallDock;
 }
 
 /** Works only through `tx`. Never call an outside service or open a second connection (L-067). */

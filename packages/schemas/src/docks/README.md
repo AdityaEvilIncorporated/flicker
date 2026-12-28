@@ -1,6 +1,6 @@
 # What docks say to each other
 
-The shapes of every call and event between the first five docks. No server code: T-031 makes the calls work. Five docks are built against this, so a change here needs the lead's agreement.
+The shapes of every call and event between the first five docks. No server code: how to answer and make these calls is in `packages/dock-sdk/README.md`. Five docks are built against this, so a change here needs the lead's agreement.
 
 - One file per dock: `menu`, `orders`, `tables`, `kitchen`, `qr`. Each has `<dock>Calls`, a type for the caller (`MenuCalls`) and `<dock>Events`.
 - `common.ts` has order lines, amounts and prices. `call.ts` has the rules every call shares.
