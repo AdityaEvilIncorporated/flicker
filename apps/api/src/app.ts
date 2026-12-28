@@ -23,6 +23,7 @@ import type { MiddlewareHandler } from 'hono';
 import { mountAdmin } from './admin';
 import { createCallerKey, isDinerAddress, isSignedInCaller } from './caller';
 import { mountHealthReports, type FaultWatch } from './health';
+import { mountSitePages } from './site';
 
 export interface AppOptions extends StationOptions {
   readonly databases: {
@@ -174,6 +175,7 @@ export function createApp(options: AppOptions) {
   for (const path of PIN_ROUTES) app.post(path, pinLimit);
 
   // Register feature routes here (one line per task).
+  mountSitePages(app, options.databases.control);
   if (options.auth !== undefined) {
     options.auth.mount(app);
     const { admin } = options.databases;

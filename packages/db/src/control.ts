@@ -1,4 +1,4 @@
-import type { TenantStatus } from '@flicker/schemas';
+import type { SitePage, TenantStatus } from '@flicker/schemas';
 import {
   bigint,
   boolean,
@@ -177,4 +177,12 @@ export const adminLog = pgTable('admin_log', {
   path: text('path'),
   details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
   note: text('note'),
+});
+
+export const siteVersions = pgTable('site_versions', {
+  page: text('page').$type<SitePage>().notNull(),
+  number: integer('number').notNull(),
+  body: text('body').notNull(),
+  publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow(),
+  publishedBy: uuid('published_by').notNull(),
 });
