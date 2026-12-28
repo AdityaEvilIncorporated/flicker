@@ -3,7 +3,7 @@
 Updated 28 December 2026 by Claude (cloud lead).
 
 **Now:** merged so far: skeleton and checks, money/tax/receipt code, shared look, databases, API base, sign-in, staff with PINs, roles and devices, the dock kit with switches, messages between docks, live updates with settings and health, the activity log with backup and export, the public site pages with unwritten legal pages, and the launch kit (T-001 to T-010, T-013, T-014, T-018 to T-021). `pnpm check` passes on `dev`. No app screens yet, no dock is mounted in the server, and nothing is deployed.
-**Open:** PR #20 (`T-011` offline storage and sync) is fixing its review findings. PR #22 (`T-037` menu file reading), PR #24 (`T-030` contracts between docks) and PR #25 (`T-032` dock screens) are being reviewed. PR #26 (`T-036` customers, server part only) waits for a review; its two screens come after T-032, so T-036 stays open after that merge.
+**Open:** PR #20 (`T-011` offline storage and sync) has its findings fixed and is in its second review. PR #22 (`T-037` menu file reading) is fixing its review findings. PR #24 (`T-030` contracts between docks) and PR #25 (`T-032` dock screens) are being reviewed. PR #26 (`T-036` customers, server part only) waits for a review; its two screens come after T-032, so T-036 stays open after that merge.
 **Broken:** nothing known. The databases are not tested on a Mac.
 
 ## What to do first
