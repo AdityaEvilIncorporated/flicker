@@ -69,7 +69,11 @@ const tell = (act: Act, order: Order, type: EventType) =>
  * Where the party is now, or a refusal if it has left. Call it before locking any order: whoever
  * frees a table holds the sitting while asking about its orders (D-019).
  */
-export async function confirmPlace(act: Act, place: OrderPlace): Promise<OrderPlace> {
+export async function confirmPlace(
+  act: Act,
+  place: OrderPlace,
+  { allowClosedTable = false }: { readonly allowClosedTable?: boolean } = {},
+): Promise<OrderPlace> {
   const { tx, session, tables } = act;
   let { sittingId } = place;
   // After a merge the answer names another sitting, which may be merged or freed just now too.
@@ -93,7 +97,9 @@ export async function confirmPlace(act: Act, place: OrderPlace): Promise<OrderPl
       if (reason === 'not_found') refuse('table_closed');
       // Tables is not approved any more. What it said before is all there is.
     }
-    if (await hasEnded(tx, session, sittingId)) refuse('table_closed');
+    if (!(act.offline && allowClosedTable) && (await hasEnded(tx, session, sittingId))) {
+      refuse('table_closed');
+    }
     return { ...place, sittingId };
   }
   throw new AppError('SERVICE_UNAVAILABLE');
@@ -160,7 +166,14 @@ async function finish(act: Act, before: Order | undefined, id: string): Promise<
   const order = await findOrder(tx, session, id);
   if (order === undefined) throw new Error('The order that was just saved is not there');
   if (!amountPaise.safeParse(order.totalPaise).success) refuse('total_too_large');
-  if (isPaid(order) && (before === undefined || !isPaid(before))) {
+  const wasDraft = before?.row.stage === 'draft';
+  const isDraft = order.row.stage === 'draft';
+  if (
+    !isDraft &&
+    !(wasDraft && order.row.stage === 'cancelled') &&
+    isPaid(order) &&
+    (before === undefined || wasDraft || !isPaid(before))
+  ) {
     await tell(act, order, 'orders.order.marked_paid');
   }
   const [row = order.row] = await tx
@@ -175,14 +188,22 @@ async function finish(act: Act, before: Order | undefined, id: string): Promise<
   return { ...order, row };
 }
 
-export interface Beginning {
+export interface SentOrder {
   readonly orderId: string;
   readonly channel: Channel;
+  readonly place:
+    | OrderPlace
+    | { readonly kind: OrderPlace['kind']; readonly placeId: string; readonly sittingId: string }
+    | null;
   readonly phone: { readonly customerId: string | null; readonly pickupAt: string | null } | null;
-  readonly place: OrderPlace | null;
   readonly note: string | null;
-  readonly lines: readonly OrderLine[];
   readonly draft: boolean;
+  readonly lines: readonly SentLine[];
+}
+
+export interface Beginning extends SentOrder {
+  readonly place: OrderPlace | null;
+  readonly lines: readonly OrderLine[];
   readonly remindAt: string | null;
   readonly token: TokenNumber | null;
   /** Someone has already accepted it, or it was already made, so it does not wait for payment. */
@@ -193,17 +214,65 @@ export interface PayRules {
   readonly kitchenAfterPayment: boolean;
 }
 
+const samePlace = (sent: SentOrder['place'], saved: OrderPlace | null): boolean => {
+  if (sent === null || saved === null) return sent === saved;
+  return (
+    sent.kind === saved.kind &&
+    sent.placeId === saved.placeId &&
+    sent.sittingId === saved.sittingId &&
+    (!('name' in sent) || sent.name === saved.name)
+  );
+};
+
+const samePhone = (sent: SentOrder['phone'], row: Order['row']): boolean => {
+  if (sent === null) return !row.phoned && row.customerId === null && row.pickupAt === null;
+  const samePickup =
+    sent.pickupAt === null
+      ? row.pickupAt === null
+      : row.pickupAt !== null && new Date(sent.pickupAt).getTime() === row.pickupAt.getTime();
+  return row.phoned && row.customerId === sent.customerId && samePickup;
+};
+
+async function startedAsDraft(
+  { tx, session }: Pick<Act, 'tx' | 'session'>,
+  orderId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: t.stages.id })
+    .from(t.stages)
+    .where(
+      and(
+        eq(t.stages.tenantId, session.tenantId),
+        eq(t.stages.orderId, orderId),
+        eq(t.stages.stage, 'draft'),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
 /**
  * The order that is already there, if the same one was sent before, by this device or another. An
  * order id that was used for something else is refused.
  */
 export async function findSent(
   act: Pick<Act, 'tx' | 'session'>,
-  orderId: string,
-  sent: readonly SentLine[],
+  sent: SentOrder,
 ): Promise<Order | undefined> {
-  const order = await findOrder(act.tx, act.session, orderId);
-  if (order !== undefined && !areSameLines(sent, order.firstLines)) refuse('id_used');
+  const order = await findOrder(act.tx, act.session, sent.orderId);
+  if (order === undefined) return undefined;
+  const { row } = order;
+  const wasDraft = row.stage === 'draft' || (await startedAsDraft(act, sent.orderId));
+  if (
+    wasDraft !== sent.draft ||
+    row.channel !== sent.channel ||
+    row.note !== sent.note ||
+    !samePlace(sent.place, order.place) ||
+    !samePhone(sent.phone, row) ||
+    !areSameLines(sent.lines, order.firstLines)
+  ) {
+    refuse('id_used');
+  }
   return order;
 }
 
@@ -224,7 +293,7 @@ export async function beginOrder(
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtextextended(${`order:${session.tenantId}:${start.orderId}`}, 0))`,
   );
-  const earlier = await findSent(act, start.orderId, start.lines);
+  const earlier = await findSent(act, start);
   if (earlier !== undefined) return { order: earlier, repeat: true, tokenDoubtful: false };
 
   const payFirst =
@@ -288,6 +357,12 @@ export async function placeDraft(
   rules: PayRules,
 ): Promise<{ order: Order; repeat: boolean }> {
   const { tx, session, at } = act;
+  // First, so that a repeat is a yes even when the table is free by now.
+  const seen = await findOrder(tx, session, orderId);
+  if (seen === undefined) refuse('not_found');
+  if (seen.row.stage === 'cancelled') refuse('order_closed');
+  if (seen.row.stage !== 'draft') return { order: seen, repeat: true };
+
   const place = await placeNow(act, orderId);
   const order = await lockOrder(tx, session, orderId);
   const { row } = order;
@@ -303,7 +378,7 @@ export async function placeDraft(
     .update(t.orders)
     .set({ payFirst, ...numberColumns(number), placedAt: at })
     .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, orderId)));
-  const stage = payFirst && rules.kitchenAfterPayment ? 'waiting' : 'accepted';
+  const stage = payFirst && rules.kitchenAfterPayment && !isPaid(order) ? 'waiting' : 'accepted';
   await reach(act, order, stage);
   const placed = await finish(act, order, orderId);
   if (stage === 'accepted') await tell(act, placed, 'orders.order.accepted');
@@ -311,12 +386,16 @@ export async function placeDraft(
 }
 
 /** Locks the order's sitting and says where the party is. Null when it has no table. */
-async function placeNow(act: Act, orderId: string): Promise<OrderPlace | null> {
+async function placeNow(
+  act: Act,
+  orderId: string,
+  options: { readonly allowClosedTable?: boolean } = {},
+): Promise<OrderPlace | null> {
   const order = await findOrder(act.tx, act.session, orderId);
   if (order === undefined) refuse('not_found');
   // Nothing will be saved on it, so whether the table is free by now does not matter.
   if (order.place === null || FINISHED.has(order.row.stage)) return order.place;
-  return confirmPlace(act, order.place);
+  return confirmPlace(act, order.place, options);
 }
 
 /** The party moved, and the message about it has not arrived here yet. */
@@ -346,6 +425,7 @@ export async function addLines(
   orderId: string,
   sent: readonly SentLine[],
   makeLines: (order: Order) => Promise<readonly OrderLine[]>,
+  { allowClosedTable = false }: { readonly allowClosedTable?: boolean } = {},
 ): Promise<{ order: Order; repeat: boolean }> {
   const { tx, session } = act;
   const already = async (order: Order): Promise<boolean> => {
@@ -359,7 +439,7 @@ export async function addLines(
   if (seen === undefined) refuse('not_found');
   if (await already(seen)) return { order: seen, repeat: true };
 
-  const place = await placeNow(act, orderId);
+  const place = await placeNow(act, orderId, { allowClosedTable });
   const order = await lockOrder(tx, session, orderId);
   if (await already(order)) return { order, repeat: true };
   const { stage } = order.row;
@@ -397,11 +477,22 @@ async function cancel(
     })),
   );
   const nothingLeft = order.lines.every((l) => l.cancelled !== null || lineIds.includes(l.lineId));
+  const remainingPaise = order.lines.reduce(
+    (sum, l) => sum + (l.cancelled === null && !lineIds.includes(l.lineId) ? l.linePaise : 0),
+    0,
+  );
+  const accepts =
+    order.row.stage === 'waiting' &&
+    !nothingLeft &&
+    isPaid({ totalPaise: remainingPaise, marks: order.marks });
   if (nothingLeft) await reach(act, order, 'cancelled');
+  else if (accepts) await reach(act, order, 'accepted');
   const now = await finish(act, order, order.row.id);
   if (IN_KITCHEN.has(order.row.stage)) {
     await tell(act, now, 'orders.order.line_cancelled');
     if (nothingLeft) await tell(act, now, 'orders.order.cancelled');
+  } else if (accepts) {
+    await tell(act, now, 'orders.order.accepted');
   }
   return now;
 }
@@ -480,7 +571,19 @@ export async function markPaid(
   const { tx, session, at } = act;
   const order = await lockOrder(tx, session, orderId);
   const { stage } = order.row;
-  if (order.marks.some((m) => m.id === act.changeId)) return { order, repeat: true };
+  const existingIndex = order.marks.findIndex((m) => m.id === act.changeId);
+  if (existingIndex !== -1) {
+    const existing = order.marks[existingIndex];
+    const priorPaise = order.marks
+      .slice(0, existingIndex)
+      .reduce((sum, m) => sum + m.amountPaise, 0);
+    const matches =
+      existing !== undefined &&
+      (existing.amountPaise === seenPaise ||
+        (!act.offline && priorPaise + existing.amountPaise === seenPaise));
+    if (!matches) refuse('id_used');
+    return { order, repeat: true };
+  }
   const due = order.totalPaise - paidPaise(order);
   let review: string | undefined;
   if (isPaid(order)) review = 'paid_twice';

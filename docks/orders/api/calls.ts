@@ -95,7 +95,15 @@ export const ordersOffer = (now: () => Date) =>
         answered(['id_used', 'table_closed'], async () => {
           const act = actFor(context, input.changeId, now());
           const { orderId, place } = input;
-          const earlier = await findSent(act, orderId, input.lines);
+          const earlier = await findSent(act, {
+            orderId,
+            channel: input.channel,
+            place,
+            phone: null,
+            note: input.note,
+            draft: false,
+            lines: input.lines,
+          });
           const { order } =
             earlier !== undefined
               ? { order: earlier }

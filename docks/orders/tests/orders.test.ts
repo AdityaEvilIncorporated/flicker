@@ -234,6 +234,18 @@ describe('lines are added and never changed', () => {
         expect(await attempt(`DELETE FROM ${table}`), table).toBe('42501');
       }
     });
+    const other = await till.take();
+    const otherLine = other.lines[0]?.lineId;
+    const first = (await till.call('GET', '/orders')).body.orders.find(
+      (o: { orderId: string }) => o.orderId !== other.orderId,
+    );
+    await expect(
+      world.superuser(
+        `INSERT INTO dk_orders_cancelled_lines (tenant_id, order_id, line_id, reason, cancelled_at)
+         VALUES ($1, $2, $3, 'Wrong order', now())`,
+        [shop.tenantId, first.orderId, otherLine],
+      ),
+    ).rejects.toMatchObject({ code: '23503' });
   });
 
   test('an order is full at 200 lines', async () => {
@@ -436,28 +448,58 @@ describe('sent twice', () => {
       [typed('Coffee')],
       [{ ...line, amount: { unit: 'piece', count: 2 } }],
       [line, typed('Coffee', 0)],
+      [{ ...line, course: 2 }],
+      [{ ...line, course: 2, hold: true }],
+      [{ ...line, typed: { name: 'Tea', unitPaise: 5_000, taxClass: 'gst_5' } }],
     ]) {
       const other = { ...input, lines };
       expect((await one.refused('/orders', other)).reason).toBe('id_used');
     }
+    for (const different of [
+      { channel: 'parcel' },
+      { note: 'Different note' },
+      { phone: { customerId: null, pickupAt: null } },
+      { draft: true, token: null },
+    ]) {
+      expect((await one.refused('/orders', { ...input, ...different })).reason).toBe('id_used');
+    }
+
+    // A held order retried after being placed still replays for draft: true and refuses draft: false.
+    const held = orderInput({ draft: true });
+    await one.ok('/orders', held);
+    await one.ok(`/orders/${held.id}/place`, { token: await one.token() });
+    const draftReplay = await one.call('POST', '/orders', held);
+    expect(draftReplay.status).toBe(200);
+    expect(draftReplay.headers.get('x-idempotent-replay')).toBe('true');
+    expect((await one.refused('/orders', { ...held, draft: false })).reason).toBe('id_used');
   });
 
   test('the same lines, payment or step sent again changes nothing', async () => {
     const shop = await world.restaurant();
     const till = await shop.till();
     const order = await till.take();
-    const bun = { lines: [typed('Bun', 2_500)], totalPaise: 2_500 };
+    const bunLine = typed('Bun', 2_500, { course: 1, hold: true });
+    const bun = { lines: [bunLine], totalPaise: 2_500 };
     const path = `/orders/${order.orderId}`;
     await Promise.all([till.ok(`${path}/lines`, bun), till.ok(`${path}/lines`, bun)]);
     expect((await till.read(order.orderId)).lines).toHaveLength(2);
+    for (const changed of [
+      { ...bunLine, course: 2 },
+      { ...bunLine, hold: false },
+      { ...bunLine, typed: { name: 'Bun', unitPaise: 2_500, taxClass: 'gst_5' } },
+    ]) {
+      expect(
+        (await till.refused(`${path}/lines`, { lines: [changed], totalPaise: 2_500 })).reason,
+      ).toBe('id_used');
+    }
 
     const changeId = randomUUID();
     const total = { totalPaise: 7_500 };
-    await Promise.all([
-      till.ok(`${path}/paid`, total, changeId),
-      till.ok(`${path}/paid`, total, changeId),
-      till.ok(`${path}/paid`, total),
-    ]);
+    await till.ok(`${path}/paid`, total, changeId);
+    expect((await till.refused(`${path}/paid`, { totalPaise: 7_000 }, changeId)).reason).toBe(
+      'id_used',
+    );
+    await Promise.all([till.ok(`${path}/paid`, total, changeId), till.ok(`${path}/paid`, total)]);
     expect((await till.read(order.orderId)).markedPaidPaise).toBe(7_500);
     await Promise.all([till.step(order, 'ready'), till.step(order, 'ready')]);
     const { body } = await till.call('GET', path);
@@ -556,6 +598,13 @@ describe('with Menu', () => {
       totalPaise: 12_000,
     });
     expect((await till.refused('/orders', dosa)).reason).toBe('menu_is_off');
+
+    await shop.turn('menu', true);
+    vi.spyOn(world.fakes().menu.calls, 'priceItems').mockResolvedValueOnce({
+      ok: false,
+      refusal: { reason: 'not_allowed' },
+    });
+    expect((await till.call('POST', '/orders', dosa)).status).toBe(403);
   });
 });
 

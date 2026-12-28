@@ -146,6 +146,7 @@ export const offlineOrder = z
     place: orderPlace.nullable(),
     lines: linesOf(orderLine),
   })
+  .refine((o) => o.place === null || o.channel === 'dine_in', 'An order at a table is eaten there')
   .refine((o) => o.place === null || (o.token === null && o.phone === null))
   .refine((o) => o.place !== null || o.token !== null, 'An order without a table has a token');
 export const offlineLines = z.strictObject({ orderId: id, lines: linesOf(orderLine) });

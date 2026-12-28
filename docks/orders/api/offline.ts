@@ -58,7 +58,19 @@ export const ordersSyncKinds = [
         const act = actFor(context);
         const orderId = context.record.id;
         // The same order may have arrived by another way, such as from the other device.
-        if ((await findSent(act, orderId, body.lines)) !== undefined) return undefined;
+        if (
+          (await findSent(act, {
+            orderId,
+            channel: body.channel,
+            place: body.place,
+            phone: body.phone,
+            note: body.note,
+            draft: false,
+            lines: body.lines,
+          })) !== undefined
+        ) {
+          return undefined;
+        }
         await checkTable(context, body.place);
         const rules = await readSettings(context.tx, context.session, ordersManifest);
         const { tokenDoubtful } = await beginOrder(
@@ -76,7 +88,9 @@ export const ordersSyncKinds = [
     body: offlineLines,
     save: (context, { orderId, lines }) =>
       orHold(async () => {
-        await addLines(actFor(context), orderId, lines, async () => lines);
+        await addLines(actFor(context), orderId, lines, async () => lines, {
+          allowClosedTable: context.accepted,
+        });
         return undefined;
       }),
   }),

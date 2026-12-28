@@ -105,6 +105,7 @@ CREATE TABLE dk_orders_lines (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id),
   UNIQUE (tenant_id, order_id, position),
+  UNIQUE (tenant_id, order_id, id),
   CHECK (NOT hold OR course IS NOT NULL),
   CHECK (CASE unit WHEN 'piece' THEN line_paise = unit_paise * quantity
                    ELSE abs(line_paise * 1000 - unit_paise * quantity) <= 500 END),
@@ -128,9 +129,7 @@ CREATE TABLE dk_orders_cancelled_lines (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id),
   UNIQUE (tenant_id, line_id),
-  FOREIGN KEY (tenant_id, order_id) REFERENCES dk_orders_orders (tenant_id, id)
-    DEFERRABLE INITIALLY DEFERRED,
-  FOREIGN KEY (tenant_id, line_id) REFERENCES dk_orders_lines (tenant_id, id)
+  FOREIGN KEY (tenant_id, order_id, line_id) REFERENCES dk_orders_lines (tenant_id, order_id, id)
     DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX dk_orders_cancelled_lines_order ON dk_orders_cancelled_lines (tenant_id, order_id);

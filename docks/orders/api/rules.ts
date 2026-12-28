@@ -54,10 +54,41 @@ export const MAX_NUMBER = 9999;
 export const formatNumber = (n: Pick<TokenNumber, 'letter' | 'number'>) =>
   `${n.letter}-${n.number}`;
 
-export type SentLine = Pick<OrderLine, 'lineId' | 'itemId' | 'amount' | 'note'> &
-  Partial<Pick<OrderLine, 'name' | 'linePaise'>>;
+export type SentLine = Pick<
+  OrderLine,
+  'lineId' | 'itemId' | 'amount' | 'note' | 'course' | 'hold'
+> &
+  Partial<
+    Pick<
+      OrderLine,
+      | 'categoryId'
+      | 'name'
+      | 'variantName'
+      | 'choices'
+      | 'parts'
+      | 'unitPaise'
+      | 'linePaise'
+      | 'taxClass'
+    >
+  >;
 
 const quantity = (a: OrderLine['amount']) => (a.unit === 'piece' ? a.count : a.grams);
+
+const sameChoices = (a: OrderLine['choices'], b: OrderLine['choices']) =>
+  a.length === b.length &&
+  a.every(
+    (c, i) => c.name === b[i]?.name && c.count === b[i]?.count && c.unitPaise === b[i]?.unitPaise,
+  );
+
+const sameParts = (a: OrderLine['parts'], b: OrderLine['parts']) =>
+  a.length === b.length &&
+  a.every(
+    (p, i) =>
+      p.itemId === b[i]?.itemId &&
+      p.categoryId === b[i]?.categoryId &&
+      p.name === b[i]?.name &&
+      p.count === b[i]?.count,
+  );
 
 /** Whether a line that was sent is the one already on the order, and not another with its id. */
 export function isSameLine(sent: SentLine, saved: OrderLine): boolean {
@@ -67,8 +98,16 @@ export function isSameLine(sent: SentLine, saved: OrderLine): boolean {
     sent.amount.unit === saved.amount.unit &&
     quantity(sent.amount) === quantity(saved.amount) &&
     sent.note === saved.note &&
+    sent.course === saved.course &&
+    sent.hold === saved.hold &&
+    (sent.categoryId === undefined || sent.categoryId === saved.categoryId) &&
     (sent.name === undefined || sent.name === saved.name) &&
-    (sent.linePaise === undefined || sent.linePaise === saved.linePaise)
+    (sent.variantName === undefined || sent.variantName === saved.variantName) &&
+    (sent.choices === undefined || sameChoices(sent.choices, saved.choices)) &&
+    (sent.parts === undefined || sameParts(sent.parts, saved.parts)) &&
+    (sent.unitPaise === undefined || sent.unitPaise === saved.unitPaise) &&
+    (sent.linePaise === undefined || sent.linePaise === saved.linePaise) &&
+    (sent.taxClass === undefined || sent.taxClass === saved.taxClass)
   );
 }
 

@@ -119,6 +119,11 @@ describe('an order taken without internet', () => {
     await expect(shop.sync('add_lines', till.deviceId, more)).rejects.toMatchObject(
       held('table_closed'),
     );
+    expect(await shop.sync('add_lines', till.deviceId, more, { accepted: true })).toBe('saved');
+    expect((await till.read(id)).lines).toHaveLength(2);
+
+    const wrongChannel = { ...body, channel: 'parcel' };
+    await expect(shop.sync('add', till.deviceId, wrongChannel)).rejects.toThrow();
   });
 });
 
@@ -131,6 +136,7 @@ describe('money and steps saved without internet', () => {
     const id = randomUUID();
     expect(await pay(order.orderId, 4_000, id)).toBe('other_amount');
     expect(await pay(order.orderId, 4_000, id)).toBe('saved');
+    await expect(pay(order.orderId, 3_000, id)).rejects.toMatchObject(held('id_used'));
     expect(await till.read(order.orderId)).toMatchObject({
       markedPaid: false,
       markedPaidPaise: 4_000,
@@ -145,6 +151,77 @@ describe('money and steps saved without internet', () => {
     await till.ok(`/orders/${gone.orderId}/cancel`, { reason: 'Left' });
     expect(await pay(gone.orderId, 5_000)).toBe('paid_cancelled');
     expect((await till.read(gone.orderId)).stage).toBe('cancelled');
+  });
+
+  test('pay-first order moves to accepted when cancellation or placement leaves it paid', async () => {
+    const { shop, till } = await shopWithTill();
+    const pay = (orderId: string, amountPaise: number, id = randomUUID()) =>
+      shop.sync('mark_paid', till.deviceId, { orderId, amountPaise }, { id });
+
+    // Waiting with partial payment, then remaining balance is cancelled.
+    const two = await till.take({
+      lines: [
+        {
+          lineId: randomUUID(),
+          typed: { name: 'Tea', unitPaise: 5_000, taxClass: 'gst_5' },
+          amount: { unit: 'piece', count: 1 },
+          note: null,
+        },
+        {
+          lineId: randomUUID(),
+          typed: { name: 'Bun', unitPaise: 2_500, taxClass: 'gst_5' },
+          amount: { unit: 'piece', count: 1 },
+          note: null,
+        },
+      ],
+      totalPaise: 7_500,
+    });
+    expect(await pay(two.orderId, 5_000)).toBe('other_amount');
+    expect((await till.read(two.orderId)).stage).toBe('waiting');
+    const cancelled = await till.ok(`/orders/${two.orderId}/lines/${two.lines[1]?.lineId}/cancel`, {
+      reason: 'Sold out',
+    });
+    expect(cancelled).toMatchObject({ stage: 'accepted', markedPaid: true, totalPaise: 5_000 });
+    expect(await shop.events(two.orderId)).toEqual(['marked_paid', 'accepted']);
+    expect((await till.step(cancelled, 'collected')).stage).toBe('collected');
+
+    // Draft paid offline stays quiet until placed, then goes straight to accepted.
+    const held = await till.ok('/orders', orderInput({ draft: true }));
+    expect(await pay(held.orderId, 5_000)).toBe('saved');
+    expect(await till.read(held.orderId)).toMatchObject({ stage: 'draft', markedPaid: true });
+    expect(await shop.events(held.orderId)).toEqual([]);
+    const placed = await till.ok(`/orders/${held.orderId}/place`, { token: await till.token() });
+    expect(placed).toMatchObject({ stage: 'accepted', markedPaid: true });
+    expect(await shop.events(held.orderId)).toEqual(['marked_paid', 'accepted']);
+    expect((await till.step(placed, 'collected')).stage).toBe('collected');
+
+    // Cancelling a draft with a partial offline payment emits no marked_paid event.
+    const abandoned = await till.ok('/orders', orderInput({ draft: true }));
+    expect(await pay(abandoned.orderId, 2_000)).toBe('other_amount');
+    await till.ok(`/orders/${abandoned.orderId}/cancel`, { reason: 'Changed mind' });
+    expect(await shop.events(abandoned.orderId)).toEqual([]);
+  });
+
+  test('online balance retry after partial offline payment replays only with matching total', async () => {
+    const { shop, till } = await shopWithTill();
+    const order = await till.take();
+    expect(
+      await shop.sync('mark_paid', till.deviceId, { orderId: order.orderId, amountPaise: 4_000 }),
+    ).toBe('other_amount');
+    const changeId = randomUUID();
+    const paid = await till.ok(`/orders/${order.orderId}/paid`, { totalPaise: 5_000 }, changeId);
+    expect(paid).toMatchObject({ stage: 'accepted', markedPaid: true, markedPaidPaise: 5_000 });
+    const replay = await till.call(
+      'POST',
+      `/orders/${order.orderId}/paid`,
+      { totalPaise: 5_000 },
+      changeId,
+    );
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get('x-idempotent-replay')).toBe('true');
+    expect(
+      (await till.refused(`/orders/${order.orderId}/paid`, { totalPaise: 6_000 }, changeId)).reason,
+    ).toBe('id_used');
   });
 
   test('what no longer fits is held for a manager', async () => {

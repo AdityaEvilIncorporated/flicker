@@ -81,8 +81,8 @@ function principalOf(c: Ctx): Principal {
 /** A line as it was sent, to tell a repeat from another line. A menu item has no price yet. */
 function asSent(line: MenuLine | TypedLine): SentLine {
   if ('typed' in line) return toTypedOrderLine(line);
-  const { lineId, itemId, amount, note } = line;
-  return { lineId, itemId, amount, note };
+  const { lineId, itemId, amount, note, course, hold } = line;
+  return { lineId, itemId, amount, note, course, hold };
 }
 
 function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {
@@ -152,8 +152,9 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       const found = await menu.priceItems({ channel, items, agreed: [] });
       if (!found.ok) {
         const { refusal } = found;
+        if (refusal.reason === 'not_allowed') throw new AppError('FORBIDDEN');
         if (refusal.reason === 'items_refused') refuse(refusal.reason, { ...refusal });
-        refuse(refusal.reason === 'not_available' ? 'menu_is_off' : refusal.reason);
+        refuse('menu_is_off');
       }
       const extras = new Map(chosen.map((l) => [l.lineId, l]));
       for (const line of found.value.lines) {
@@ -297,7 +298,18 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const input = await readJson(c, newOrder);
     return save(c, async (act, principal) => {
       const { id: orderId, table, ...rest } = input;
-      const earlier = await findSent(act, orderId, input.lines.map(asSent));
+      const earlier = await findSent(act, {
+        orderId,
+        channel: input.channel,
+        place:
+          table === null
+            ? null
+            : { kind: 'table', placeId: table.tableId, sittingId: table.sittingId },
+        phone: input.phone,
+        note: input.note,
+        draft: input.draft,
+        lines: input.lines.map(asSent),
+      });
       if (earlier !== undefined) return { order: earlier, repeat: true };
       await requireCustomer(act.tx, act.session, principal, input.phone?.customerId ?? null);
       const place = table === null ? null : await placeAt(c, act, table);

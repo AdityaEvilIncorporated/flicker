@@ -117,7 +117,41 @@ describe('asked by another dock', () => {
         lines: [orderLine({ name: 'Coffee' })],
       }),
     ).toEqual(no('id_used'));
-    expect(await saved(shop)).toEqual({ orders: 1, lines: 1, events: 1 });
+    const itemId = randomUUID();
+    const categoryId = randomUUID();
+    const baseLine = orderLine({
+      itemId,
+      categoryId,
+      variantName: 'Large',
+      choices: [{ name: 'Cheese', count: 1, unitPaise: 1_000 }],
+      parts: [{ itemId, categoryId, name: 'Dosa', count: 1 }],
+      unitPaise: 5_000,
+      linePaise: 5_000,
+    });
+    const rich = parcel({ lines: [baseLine] });
+    expect((await orders.takeOrder(rich)).ok).toBe(true);
+    for (const different of [
+      { channel: 'dine_in' as const },
+      { note: 'Different note' },
+      {
+        place: {
+          kind: 'spot' as const,
+          placeId: randomUUID(),
+          name: 'S1',
+          sittingId: randomUUID(),
+        },
+      },
+      { lines: [{ ...baseLine, variantName: 'Small' }] },
+      { lines: [{ ...baseLine, choices: [{ name: 'Butter', count: 1, unitPaise: 1_000 }] }] },
+      { lines: [{ ...baseLine, parts: [{ itemId, categoryId, name: 'Idli', count: 1 }] }] },
+      { lines: [{ ...baseLine, unitPaise: 6_000, linePaise: 6_000 }] },
+      { lines: [{ ...baseLine, categoryId: randomUUID() }] },
+    ]) {
+      expect(await orders.takeOrder({ ...rich, changeId: randomUUID(), ...different })).toEqual(
+        no('id_used'),
+      );
+    }
+    expect(await saved(shop)).toEqual({ orders: 2, lines: 2, events: 2 });
   });
 
   test('lines are added until the order is finished', async () => {
@@ -336,6 +370,10 @@ describe('at a table', () => {
     world.fakes().tables.move(held.place?.sittingId ?? '', sampleTables.t2);
     const placed = await till.ok(`/orders/${held.orderId}/place`, {});
     expect(placed).toMatchObject({ stage: 'accepted', token: null, place: { name: 'T2' } });
+    world.fakes().tables.free(placed.place?.sittingId ?? '');
+    const replay = await till.call('POST', `/orders/${held.orderId}/place`, {});
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get('x-idempotent-replay')).toBe('true');
 
     const second = await till.ok('/orders', at({ draft: true }));
     world.fakes().tables.free(second.place?.sittingId ?? '');
