@@ -164,12 +164,14 @@ export function planImport(
       problem('rows_disagree');
     }
     const diet = givenDiet ?? item?.diet ?? defaults.diet;
-    if (diet === null) problem('no_diet');
+    if (diet === null && givenDiet !== undefined) problem('no_diet');
     const taxId =
       percent === null || percent === undefined
         ? (item?.taxId ?? defaults.taxId)
         : taxFor(percent, item);
-    if (taxId === undefined) problem('unclear_tax');
+    if (percent === undefined) {
+      // The rows disagree, which is said above.
+    } else if (taxId === undefined) problem('unclear_tax');
     else if (taxId === null || !taxClasses.has(taxId)) problem('no_tax');
 
     const extras = new Map<string, { name: string; pricePaise: number }>();

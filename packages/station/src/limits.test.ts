@@ -54,6 +54,20 @@ describe('bodyLimitMiddleware', () => {
     );
   });
 
+  test('one exact address may take more, and no other', async () => {
+    const app = new Hono<StationEnv>();
+    app.use('*', bodyLimitMiddleware(10, [{ path: '/import', maxBytes: 20 }]));
+    app.onError((err, c) => c.json({}, classifyError(err).status));
+    app.post('*', (c) => c.json({ ok: true }));
+    const status = async (path: string, size: number) =>
+      (await app.request(path, { method: 'POST', body: 'x'.repeat(size) })).status;
+    expect(await status('/import', 20)).toBe(200);
+    expect(await status('/import', 21)).toBe(413);
+    expect(await status('/import/', 11)).toBe(413);
+    expect(await status('/other', 11)).toBe(413);
+    expect(() => bodyLimitMiddleware(10, [{ path: '/import', maxBytes: 0 }])).toThrow();
+  });
+
   test('rejects non-numeric Content-Length', async () => {
     const app = makeApp(64);
     const res = await app.request('/api/echo', {

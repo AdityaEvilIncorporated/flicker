@@ -1,0 +1,341 @@
+import { randomUUID } from 'node:crypto';
+import { describe, expect, test, vi } from 'vitest';
+import type { ImportRow } from '../api/input';
+import { line, menuWorld, rupees } from './world';
+
+vi.setConfig({ testTimeout: 30_000 });
+const world = menuWorld();
+
+let lines = 1;
+const row = (category: string, item: string, pricePaise: number, more: Partial<ImportRow> = {}) =>
+  ({
+    line: ++lines,
+    category,
+    item,
+    variant: '',
+    soldBy: 'piece',
+    pricePaise,
+    parcelPaise: null,
+    deliveryPaise: null,
+    diet: 'veg',
+    gstPercent: 5,
+    addons: [],
+    ...more,
+  }) satisfies ImportRow;
+
+async function place() {
+  const made = await world.restaurant();
+  const { menu } = made;
+  const none = { taxId: null, diet: null };
+  const preview = (rows: ImportRow[], more: object = {}) =>
+    menu.ok('POST', '/import/preview', { rows, defaults: none, leftOut: [], ...more });
+  /** What the person does: looks at the changes, then agrees. */
+  const upload = async (rows: ImportRow[], more: object = {}) => {
+    const { revision } = await preview(rows);
+    const id = randomUUID();
+    return menu.call('POST', '/import', {
+      id,
+      rows,
+      defaults: none,
+      revision,
+      archive: [],
+      ...more,
+    });
+  };
+  const named = async (name: string) => {
+    const found = (await menu.menu()).items.filter((i) => i.name === name);
+    expect(found, name).toHaveLength(1);
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    return found[0]!;
+  };
+  return { ...made, preview, upload, named };
+}
+const problems = (...list: [number, string][]) =>
+  list.map(([at, problem]) => ({ line: at, problem }));
+
+describe('a menu from a file', () => {
+  test('makes categories, taxes, sizes and add-ons, in the order of the file', async () => {
+    const { menu, upload, named, tenantId } = await place();
+    const res = await upload([
+      row('Starters', 'Paneer Tikka', 18_000, { variant: 'Half', parcelPaise: 19_000 }),
+      row('Starters', 'Paneer Tikka', 32_000, { variant: 'Full' }),
+      row('Mains', 'Dal', 26_000, { addons: [{ name: 'Extra butter', pricePaise: 1_500 }] }),
+      row('Mains', 'Chicken Curry', 34_000, { diet: 'non_veg' }),
+      row('Sweets', 'Kaju Katli', 90_000, { soldBy: 'weight', gstPercent: 18 }),
+    ]);
+    expect(res).toMatchObject({ status: 200, body: { categories: 3, items: 4, added: 5 } });
+    const now = await menu.menu();
+    expect(now.categories.map((c) => c.name)).toEqual(['Mains', 'Starters', 'Sweets']);
+    expect(now.items.map((i) => i.name)).toEqual([
+      'Paneer Tikka',
+      'Dal',
+      'Chicken Curry',
+      'Kaju Katli',
+    ]);
+    // The tax that was there is used. The other one is new.
+    expect(now.taxes.map((x) => [x.name, x.taxClass])).toEqual([
+      ['GST 5%', 'gst_5'],
+      ['GST 18%', 'gst_18'],
+    ]);
+    expect(await named('Paneer Tikka')).toMatchObject({
+      prices: null,
+      variants: [
+        { name: 'Half', pricePaise: 18_000, parcelPaise: 19_000, deliveryPaise: null },
+        { name: 'Full', pricePaise: 32_000 },
+      ],
+    });
+    expect((await named('Dal')).groups).toMatchObject([
+      { name: 'Add-ons', min: 0, max: 1, choices: [{ name: 'Extra butter', pricePaise: 1_500 }] },
+    ]);
+    const sent = await world.superuser(
+      `SELECT 1 FROM events WHERE tenant_id = $1 AND type = 'menu.item.changed'`,
+      [tenantId],
+    );
+    expect(sent).toHaveLength(4);
+  });
+
+  test('saves all rows or none', async () => {
+    const { menu, upload, addItem } = await place();
+    await addItem({ name: 'Dal' });
+    const before = await menu.menu();
+    const bad = row('New', 'No diet', 5_000, { diet: null });
+    const res = await upload([row('Mains', 'Dal', 1_000), row('New', 'Fine', 5_000), bad]);
+    expect(res.status).toBe(409);
+    expect(res.body.refusal).toEqual({
+      reason: 'rows_refused',
+      problems: problems([bad.line, 'no_diet']),
+    });
+    expect(await menu.menu()).toEqual(before);
+  });
+
+  test('every mistake is pointed at, and none is guessed away', async () => {
+    const { menu, preview, addItem, input } = await place();
+    const sized = [{ id: randomUUID(), name: 'Half', ...rupees(5_000) }];
+    await addItem({ name: 'Biryani', prices: null, variants: sized });
+    const idli = await addItem({ name: 'Idli' });
+    await addItem({ name: 'Tiffin', parts: [{ itemId: idli, count: 2 }] });
+    await menu.add('/taxes', { name: 'With 18%', taxClass: 'gst_18_incl' });
+    await menu.add('/taxes', { name: 'GST 18%', taxClass: 'gst_18' });
+    const rows = {
+      same: [row('A', 'Tea', 1_000), row('a ', ' TEA', 2_000)],
+      mixed: [row('A', 'Dal', 1_000), row('A', 'Dal', 2_000, { variant: 'Full' })],
+      onMenu: [row('Mains', 'Biryani', 9_000)],
+      disagree: [
+        row('A', 'Rice', 1_000, { variant: 'S' }),
+        row('A', 'Rice', 1_000, { variant: 'L', gstPercent: 18 }),
+      ],
+      combo: [row('Mains', 'Tiffin', 9_000)],
+      tax: [row('A', 'Cola', 4_000, { gstPercent: 18 })],
+      noTax: [row('A', 'Water', 2_000, { gstPercent: null })],
+      weight: [
+        row('A', 'Sweet', 9_000, {
+          soldBy: 'weight',
+          addons: [{ name: 'Box', pricePaise: 500 }],
+        }),
+      ],
+      part: [row('Mains', 'Idli', 9_000, { soldBy: 'weight' })],
+    };
+    const at = (list: ImportRow[], problem: string) =>
+      list.map((r): [number, string] => [r.line, problem]);
+    const found = await preview(Object.values(rows).flat());
+    expect(found.problems).toEqual(
+      problems(
+        ...at(rows.same, 'repeated'),
+        ...at(rows.mixed.slice(0, 1), 'needs_size'),
+        ...at(rows.onMenu, 'needs_size'),
+        ...at(rows.disagree, 'rows_disagree'),
+        ...at(rows.combo, 'is_combo'),
+        ...at(rows.tax, 'unclear_tax'),
+        ...at(rows.noTax, 'no_tax'),
+        ...at(rows.weight, 'paid_addon_by_weight'),
+        ...at(rows.part, 'used_in_combo'),
+      ),
+    );
+    expect(found).not.toHaveProperty('drafts');
+    expect((await menu.item(idli)).prices).toEqual(input().prices);
+  });
+
+  test('blanks use what the person chose, for new items only', async () => {
+    const { menu, taxId, named, upload, addItem } = await place();
+    const old = await addItem({ name: 'Omelette', diet: 'egg' });
+    const blank = { diet: null, gstPercent: null };
+    const defaults = { taxId, diet: 'veg' };
+    const rows = [row('Mains', 'Omelette', 6_000, blank), row('Mains', 'Poha', 4_000, blank)];
+    expect((await upload(rows, { defaults })).status).toBe(200);
+    expect(await menu.item(old)).toMatchObject({ diet: 'egg', prices: rupees(6_000) });
+    expect(await named('Poha')).toMatchObject({ diet: 'veg', taxId });
+  });
+
+  test('uploading again shows the changes first, then makes exactly those', async () => {
+    const { menu, preview, upload, addItem, categoryId } = await place();
+    const cheese = { id: randomUUID(), name: 'Cheese', pricePaise: 3_000 };
+    const dosa = await addItem({
+      name: 'Dosa',
+      description: 'Crisp',
+      prices: { pricePaise: 12_000, parcelPaise: 13_000, deliveryPaise: null },
+      groups: [{ id: randomUUID(), name: 'Extras', min: 0, max: 1, choices: [cheese] }],
+    });
+    const tea = await addItem({ name: 'Tea', prices: rupees(1_500) });
+    const pongal = await addItem({ name: 'Pongal' });
+    const lassi = { id: randomUUID(), name: 'Large', ...rupees(6_000) };
+    const small = { id: randomUUID(), name: 'Small', ...rupees(4_000) };
+    const drink = await addItem({ name: 'Lassi', prices: null, variants: [small, lassi] });
+    await menu.mark(dosa, true);
+
+    const rows = [
+      row('mains', 'DOSA', 14_000, {
+        addons: [
+          { name: 'cheese', pricePaise: 3_500 },
+          { name: 'Ghee', pricePaise: 2_000 },
+        ],
+      }),
+      row('Mains', 'Tea', 1_500),
+      row('Mains', 'Lassi', 4_000, { variant: 'small' }),
+      row('Mains', 'Uttapam', 13_000),
+    ];
+    const seen = await preview(rows);
+    const facts = { soldBy: 'piece', diet: 'veg', taxClass: 'gst_5' };
+    expect(seen).toMatchObject({
+      problems: [],
+      newCategories: [],
+      newTaxes: [],
+      unchanged: 2,
+      added: [{ item: 'Uttapam', now: { pricePaise: 13_000 } }],
+      changed: [
+        {
+          itemId: dosa,
+          item: 'Dosa',
+          // A blank parcel price is not a change.
+          was: { pricePaise: 12_000, parcelPaise: 13_000, ...facts },
+          now: { pricePaise: 14_000, parcelPaise: 13_000, ...facts },
+        },
+      ],
+      addons: [
+        { itemId: dosa, name: 'Cheese', wasPaise: 3_000, nowPaise: 3_500 },
+        { itemId: dosa, name: 'Ghee', wasPaise: null, nowPaise: 2_000 },
+      ],
+      notInFile: [
+        { itemId: pongal, variantId: null, item: 'Pongal' },
+        { itemId: drink, variantId: lassi.id, variant: 'Large', pricePaise: 6_000 },
+      ],
+    });
+    const archive = [pongal, lassi.id];
+    expect((await upload(rows, { archive })).body).toMatchObject({
+      added: 1,
+      changed: 1,
+      archived: 2,
+    });
+
+    // The same records, with what a file does not hold left alone.
+    expect(await menu.item(dosa)).toMatchObject({
+      name: 'Dosa',
+      description: 'Crisp',
+      categoryId,
+      soldOut: true,
+      version: 2,
+      prices: { pricePaise: 14_000, parcelPaise: 13_000, deliveryPaise: null },
+      groups: [
+        { name: 'Extras', max: 1, choices: [{ id: cheese.id, pricePaise: 3_500 }] },
+        { name: 'Add-ons', choices: [{ name: 'Ghee', pricePaise: 2_000 }] },
+      ],
+    });
+    expect((await menu.item(tea)).version).toBe(1);
+    expect((await menu.item(drink)).variants.map((v) => v.id)).toEqual([small.id]);
+    expect((await menu.menu()).items.some((i) => i.id === pongal)).toBe(false);
+    expect((await menu.ok('GET', '/archive')).items.map((i: { id: string }) => i.id)).toEqual([
+      pongal,
+    ]);
+    const after = await preview(rows);
+    expect(after).toMatchObject({
+      added: [],
+      changed: [],
+      addons: [],
+      notInFile: [],
+      unchanged: 4,
+    });
+  });
+
+  test('a row with a mistake is in the file, so its item is not offered for archiving', async () => {
+    const { preview, addItem } = await place();
+    await addItem({ name: 'Dal' });
+    const leftOut = [{ category: 'mains', item: 'dal', variant: '' }];
+    const seen = await preview([row('Mains', 'Rice', 9_000)], { leftOut });
+    expect(seen.notInFile).toEqual([]);
+  });
+
+  test('a menu that changed after the preview is not overwritten', async () => {
+    const { menu, preview, addItem, input } = await place();
+    const dal = await addItem({ name: 'Dal' });
+    const rows = [row('Mains', 'Dal', 9_000)];
+    const { revision } = await preview(rows);
+    const send = {
+      id: randomUUID(),
+      rows,
+      defaults: { taxId: null, diet: null },
+      revision,
+      archive: [],
+    };
+    await menu.mark(dal, true);
+    const record = input({ name: 'Dal', prices: rupees(20_000) });
+    await menu.ok('PUT', `/items/${dal}`, { version: 1, record });
+    expect((await menu.call('POST', '/import', send)).body).toEqual({
+      refusal: { reason: 'changed_by_someone' },
+    });
+    expect((await menu.item(dal)).prices?.pricePaise).toBe(20_000);
+
+    // Marking something sold out is not a change to the menu. A repeat saves nothing twice.
+    const again = { ...send, revision: (await preview(rows)).revision };
+    await menu.mark(dal, false);
+    const [first, second] = [
+      await menu.call('POST', '/import', again),
+      await menu.call('POST', '/import', again),
+    ];
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect(second.body).toEqual(first.body);
+    expect((await menu.item(dal)).version).toBe(3);
+  });
+
+  test('what cannot be archived stops the whole upload', async () => {
+    const { menu, upload, addItem } = await place();
+    const [size, part] = [randomUUID(), await addItem({ name: 'Part' })];
+    const combo = await addItem({ name: 'Combo', parts: [{ itemId: part, count: 1 }] });
+    const sized = await addItem({
+      name: 'Sized',
+      prices: null,
+      variants: [{ id: size, name: 'One', ...rupees(5_000) }],
+    });
+    const before = await menu.menu();
+    const rows = [row('Mains', 'New', 9_000)];
+    const reason = async (archive: string[]) =>
+      (await upload(rows, { archive })).body.refusal.reason;
+    expect(await reason([part])).toBe('used_in_combo');
+    expect(await reason([combo])).toBe('not_on_menu');
+    expect(await reason([size])).toBe('no_size_left');
+    expect(await reason([randomUUID()])).toBe('not_on_menu');
+    expect(await menu.menu()).toEqual(before);
+    expect((await upload(rows, { archive: [sized] })).status).toBe(200);
+  });
+
+  test('a file of 1,000 rows is saved and priced', async () => {
+    const { menu, upload } = await place();
+    const rows = Array.from({ length: 1_000 }, (_, n) =>
+      row(`Category ${n % 40}`, `A dish with a rather long name, number ${n}`, 5_000 + n, {
+        addons: [
+          { name: 'Extra butter', pricePaise: 1_500 },
+          { name: 'Extra cheese', pricePaise: 3_000 },
+        ],
+      }),
+    );
+    expect(JSON.stringify(rows).length).toBeGreaterThan(200_000);
+    expect((await upload(rows)).body).toMatchObject({ categories: 40, items: 1_000, added: 1_000 });
+    const { items } = await menu.menu();
+    expect(items).toHaveLength(1_000);
+    expect(new Set(items.map((i) => i.id)).size).toBe(1_000);
+    expect(items[999]?.name).toContain('number 999');
+    const id = items[999]?.id ?? '';
+    expect((await menu.price([line(id)])).value.totalPaise).toBe(5_999);
+    // Every price changes at once.
+    const dearer = rows.map((r) => ({ ...r, pricePaise: r.pricePaise + 500 }));
+    expect((await upload(dearer)).body).toMatchObject({ added: 0, changed: 1_000 });
+  });
+});

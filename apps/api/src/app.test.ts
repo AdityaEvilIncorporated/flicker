@@ -403,6 +403,7 @@ describe('api base integration', () => {
           dockApp.get('/who', (c) => c.json({ tenantId: deps.getSession(c).tenantId }));
         },
         openItems: async () => [],
+        largerBodies: [{ path: '/import', maxBytes: 100_000 }],
       });
       await withClient(cluster.url('postgres', 'control'), (c) =>
         c.query(
