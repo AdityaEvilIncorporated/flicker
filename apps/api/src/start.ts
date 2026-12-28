@@ -23,6 +23,8 @@ export interface StartOptions extends Pick<
     readonly data: string;
     /** `flicker_auth` on the control database. */
     readonly auth: string;
+    /** `flicker_admin` on the control database. Left out, there is no admin panel. */
+    readonly admin?: string;
     /** `flicker_jobs` on the control database. */
     readonly jobs: string;
   };
@@ -64,7 +66,11 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
   };
 
   try {
-    const databases = { control: open(urls.control), data: open(urls.data) };
+    const databases = {
+      control: open(urls.control),
+      data: open(urls.data),
+      ...(urls.admin !== undefined ? { admin: open(urls.admin, 2) } : {}),
+    };
     const auth = createAuthService({
       authDatabaseUrl: urls.auth,
       dataDb: databases.data,

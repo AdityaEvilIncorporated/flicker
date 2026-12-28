@@ -165,7 +165,7 @@ GRANT UPDATE (state, question, answer, decline_reason, decided_at, updated_at)
 GRANT INSERT, UPDATE (price_paise, floor_paise, release, updated_at) ON price_list TO flicker_admin;
 GRANT INSERT ON tenant_prices, admin_log TO flicker_admin;
 GRANT SELECT (id, email, name, account_kind, two_factor_enabled),
-  INSERT (id, email, name, account_kind) ON auth_users TO flicker_admin;
+  INSERT (id, email, email_verified, name, account_kind) ON auth_users TO flicker_admin;
 
 -- Team, default prices and emergency stops belong to a superadmin, also if the API has a mistake.
 CREATE FUNCTION app.superadmin_only() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$

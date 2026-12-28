@@ -19,7 +19,10 @@ export async function makeSuperadmin(
   try {
     await client.query('BEGIN');
     await client.query(
-      `INSERT INTO auth_users (id, email, name, account_kind) VALUES ($1, $2, $3, 'admin')
+      // Better Auth cannot sign in an address it calls unverified: it makes a row with an id that is
+      // no uuid. The code sent to the address proves it anyway, at every sign-in.
+      `INSERT INTO auth_users (id, email, email_verified, name, account_kind)
+       VALUES ($1, $2, true, $3, 'admin')
        ON CONFLICT (email) DO NOTHING`,
       [randomUUID(), email, name],
     );

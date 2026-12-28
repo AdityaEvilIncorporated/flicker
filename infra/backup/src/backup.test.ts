@@ -182,7 +182,7 @@ describe.skipIf(!hasTools && !needed)('backup and restore', () => {
 
     // Sign-ins are left out on purpose, and the person is not.
     expect(await admin(empty, 'control', 'SELECT 1 FROM auth_sessions')).toEqual([]);
-    expect(await admin(empty, 'control', 'SELECT email FROM auth_users')).toHaveLength(1);
+    expect(await admin(empty, 'control', 'SELECT email FROM auth_users')).toHaveLength(2);
 
     // The same check the real databases pass. The backup login is the one known exception.
     const found = await withClient(empty.url('postgres', 'data'), (c) =>
