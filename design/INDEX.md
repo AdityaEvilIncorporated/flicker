@@ -2,7 +2,7 @@
 
 229 folders were exported from Stitch, one per screen, each with `screen.png` and `code.html`.
 
-**The screens are not in this repo.** They use real restaurant names and phone numbers as sample content, and the repo is public. They are in the project's shared files as `stitch_tabula_restaurant_design_system.zip`. Open only the folders your task names. Replace sample names and numbers with made-up ones in anything you build.
+**The screens are not in this repo.** They use real restaurant names and phone numbers as sample content, and the repo is public. They are in the Claude project's Library as `stitch_tabula_restaurant_design_system.zip`; other agents ask the owner for a copy. Open only the folders your task names. Replace sample names and numbers with made-up ones in anything you build.
 
 The rules for using them:
 
@@ -337,6 +337,8 @@ None yet. Design these before building the dock.
 - Catering Quote: `b11_catering_quote_mobile`
 
 ## Missing
+
+The fuller list, 65 screens with a ready prompt for each, is in `missing-screen-prompts.md`. None are back yet.
 
 - B00: Backup status and owner two-step sign-in have no screen.
 - D10: Only one stock screen exists. Missing: purchases, counts, recipes, wastage, upload.

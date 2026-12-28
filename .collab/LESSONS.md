@@ -100,6 +100,7 @@ L numbers come from an earlier AnatomLabs project; only entries that apply here 
 - **L-026** A restore refuses to start → its connection limits must be at least the live server's.
 - **L-056** Data left out of a backup must be listed, and checked to be empty after a restore.
 - **L-127** A check that hides its error answers "no" when it could not ask → before deleting, accept only a clear answer.
+- **L-081** Workers VPC fails although the tunnel looks healthy → run the tunnel on QUIC, not HTTP/2.
 - **L-120** An outside company's webhook uses the site's address, not the server's.
 
 ## Flicker

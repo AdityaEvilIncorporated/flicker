@@ -37,11 +37,11 @@ A task may start as soon as everything it needs is merged. Tasks on one line run
 | [T-001](tasks/T-001.md) | First setup | | Strongest | Done |
 | [T-002](tasks/T-002.md) | Repo skeleton and checks | T-001 | Mid | Done |
 | [T-003](tasks/T-003.md) | Money, tax and receipts | T-002 | Strongest | Done |
-| [T-004](tasks/T-004.md) | Databases and restaurant separation | T-002 | Strongest | In progress |
+| [T-004](tasks/T-004.md) | Databases and restaurant separation | T-002 | Strongest | In review, PR 5 |
 | [T-005](tasks/T-005.md) | API base with safe errors | T-004 | Strongest | Open |
 | [T-006](tasks/T-006.md) | Sign-in | T-005 | Strongest | Open |
 | [T-007](tasks/T-007.md) | Staff, PINs, roles and devices | T-006 | Strongest | Open |
-| [T-008](tasks/T-008.md) | Shared look and app shells | T-002 | Mid | In progress |
+| [T-008](tasks/T-008.md) | Shared look and app shells | T-002 | Mid | Done |
 | [T-009](tasks/T-009.md) | Dock kit and switches | T-005, T-008 | Strongest | Open |
 | [T-010](tasks/T-010.md) | Messages between docks | T-009 | Strongest | Open |
 | [T-011](tasks/T-011.md) | Offline storage and sync | T-007, T-010 | Strongest | Open |
