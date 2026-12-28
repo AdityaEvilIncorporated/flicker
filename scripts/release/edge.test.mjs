@@ -1,0 +1,44 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { headersFor, SITES, siteConfig, TARGETS, workerConfig } from './edge.mjs';
+
+const script = fileURLToPath(new URL('./edge.mjs', import.meta.url));
+
+describe('release settings', () => {
+  it('gives the Worker no public address', () => {
+    for (const target of Object.keys(TARGETS)) {
+      const config = workerConfig(target, 'id');
+      expect(config.workers_dev).toBe(false);
+      expect(config.preview_urls).toBe(false);
+      expect(config).not.toHaveProperty('routes');
+    }
+  });
+
+  it('never lets a preview reach the real server', () => {
+    for (const project of Object.values(SITES)) {
+      const { env, services } = siteConfig(project);
+      expect(env.production.services[0].service).toBe('flicker-api');
+      expect(env.preview.services[0].service).toBe('flicker-api-preview');
+      expect(services[0].service).toBe('flicker-api-preview');
+    }
+  });
+
+  it('allows no scripts at all on a site that has none', () => {
+    const all = readFileSync(new URL('../../infra/edge/_headers', import.meta.url), 'utf8');
+    const strict = headersFor(all, ['<p>one</p>', '<p>two</p>']);
+    expect(strict).toContain("default-src 'none'");
+    expect(strict).not.toMatch(/script-src|connect-src|camera=\(self\)/);
+    expect(headersFor(all, ['<p>one</p>', '<script src="/a.js"></script>'])).toBe(all);
+  });
+
+  it('does not deploy to production without a person at the keyboard', () => {
+    const env = { ...process.env, FLICKER_LINK_PRODUCTION: '0'.repeat(32) };
+    // A copy without changes, so the test also reaches this step while work is unsaved.
+    const dirty = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }) !== '';
+    const result = spawnSync('node', [script, 'production'], { env, input: 'go live\n' });
+    expect(result.status).toBe(1);
+    expect(String(result.stderr)).toContain(dirty ? 'Commit' : 'only deployed by the owner');
+  });
+});

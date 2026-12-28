@@ -90,7 +90,11 @@ save_settings() {
     write_private backup.env "$backup"
   fi
   [ -z "$token" ] || write_private tunnel-token "$token"
-  echo 'Settings saved. Restart to use them: systemctl restart flicker-api flicker-tunnel'
+  echo 'Settings saved'
+  [ -e "$ROOT/current" ] || return 0
+  systemctl restart flicker-api flicker-tunnel
+  healthy || die 'The server is not healthy with these settings. Look at: journalctl -u flicker-api -n 50'
+  echo 'Restarted with the new settings'
 }
 
 write_private() {

@@ -1,0 +1,76 @@
+#!/bin/bash
+# The real server, from the owner's Mac. Every command that changes it asks first.
+#   server.sh setup      prepare an empty server, or bring its setup up to date
+#   server.sh settings   send the settings from the password vault
+#   server.sh install    build this commit and install it
+#   server.sh rollback   go back to the release before
+#   server.sh status     what is running
+# Needs FLICKER_PROJECT, and gcloud signed in to Flicker's own Google account.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+: "${FLICKER_PROJECT:?Set FLICKER_PROJECT to the Google Cloud project id}"
+ZONE=asia-south1-a
+
+on_server() {
+  gcloud compute ssh flicker --project "$FLICKER_PROJECT" --zone "$ZONE" --tunnel-through-iap \
+    --quiet --command "$1"
+}
+send() {
+  gcloud compute scp --project "$FLICKER_PROJECT" --zone "$ZONE" --tunnel-through-iap --quiet \
+    --recurse "$1" "flicker:$2"
+}
+confirm() {
+  [ -t 0 ] || { echo 'Only the owner runs this, by hand' >&2; exit 1; }
+  local answer
+  read -r -p "$1 Type \"go live\" to continue: " answer
+  [ "$answer" = 'go live' ] || { echo 'Nothing was changed'; exit 1; }
+}
+
+# Prints the settings. Only ever goes into a pipe, never to the screen or a file.
+settings() {
+  local base secret
+  base=$(sh scripts/secret.sh get flicker/public)
+  secret() { sh scripts/secret.sh get "$1"; }
+  echo "FLICKER_AUTH_SECRET=$(secret flicker/auth)"
+  echo "FLICKER_AUTH_BASE_URL=https://app.$base"
+  echo "FLICKER_ALLOWED_ORIGINS=https://$base,https://app.$base,https://order.$base,https://admin.$base"
+  echo "BREVO_API_KEY=$(secret flicker/brevo-key)"
+  echo "BREVO_SENDER_EMAIL=$(secret flicker/brevo-sender)"
+  echo "TUNNEL_TOKEN=$(secret flicker/tunnel)"
+  echo "FLICKER_BACKUP_BUCKET=$FLICKER_PROJECT-backup"
+  echo "FLICKER_BACKUP_PASSPHRASE=$(secret flicker/backup)"
+}
+
+case "${1:-}" in
+  setup)
+    confirm 'This prepares the real server.'
+    on_server 'rm -rf ~/flicker-setup'
+    send infra/server '~/flicker-setup'
+    on_server 'sudo bash ~/flicker-setup/setup.sh && rm -rf ~/flicker-setup'
+    ;;
+  settings)
+    confirm 'This replaces the settings on the real server.'
+    # Read them all first: a missing one must stop here, not leave half of them on the server.
+    all=$(set -e; settings)
+    printf '%s\n' "$all" | on_server 'sudo flicker settings'
+    ;;
+  install)
+    confirm "This installs $(git log -1 --format='%h %s') on the real server. Do it outside meal hours."
+    made=$(node scripts/release/pack.mjs)
+    file=$(printf '%s\n' "$made" | sed -n 1p)
+    sha=$(printf '%s\n' "$made" | sed -n 2p)
+    [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo 'The release was not built' >&2; exit 1; }
+    send "$file" '~/flicker-release.tar.gz'
+    on_server "sudo flicker install ~/flicker-release.tar.gz $sha; code=\$?; rm -f ~/flicker-release.tar.gz; exit \$code"
+    ;;
+  rollback)
+    confirm 'This goes back to the release before.'
+    on_server 'sudo flicker rollback'
+    ;;
+  status) on_server 'sudo flicker status' ;;
+  *)
+    echo 'Usage: server.sh setup | settings | install | rollback | status' >&2
+    exit 2
+    ;;
+esac
