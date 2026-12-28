@@ -1,0 +1,400 @@
+import { randomUUID } from 'node:crypto';
+import { data, openDatabase, type Database, type Tx } from '@flicker/db';
+import { testDatabases } from '@flicker/db/testing';
+import { menuCalls, type DockCall, type DockCallSet } from '@flicker/schemas';
+import { fakeMenu } from '@flicker/schemas/testing';
+import type { Principal, StaffRole } from '@flicker/station/staff';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { z } from 'zod';
+import {
+  answerCalls,
+  createDockCalls,
+  oneTransactionAtATime,
+  type AnswerContext,
+  type CallerIdentity,
+  type DockOffer,
+} from './calls';
+import { defineDock, type DockDefinition, type DockState } from './manifest';
+import { standInDock } from './testing';
+
+const cluster = testDatabases();
+/** One connection: a call that took a second one inside a transaction would wait until it fails. */
+let single: Database;
+let db: Database;
+beforeAll(() => {
+  single = openDatabase(cluster.url('flicker_app', 'data'), { max: 1 });
+  db = openDatabase(cluster.url('flicker_app', 'data'));
+});
+afterAll(() => Promise.all([single.close(), db.close()]));
+
+const answerOf = <V extends z.ZodType>(value: V) =>
+  z.union([
+    z.strictObject({ ok: z.literal(true), value }),
+    z.strictObject({
+      ok: z.literal(false),
+      refusal: z.strictObject({
+        reason: z.enum(['not_available', 'not_allowed', 'id_used', 'full']),
+      }),
+    }),
+  ]);
+const everyone = ['staff', 'diner', 'event'] as const;
+const addInput = z.strictObject({ changeId: z.uuid(), name: z.string() });
+const added = z.strictObject({ id: z.uuid() });
+
+const keepCalls = {
+  add: {
+    changes: true,
+    whenOff: 'refuses',
+    callers: everyone,
+    input: addInput,
+    answer: answerOf(added),
+  },
+  managersOnly: {
+    changes: true,
+    whenOff: 'refuses',
+    callers: ['staff'],
+    input: addInput,
+    answer: answerOf(added),
+  },
+  list: {
+    changes: false,
+    whenOff: 'answers',
+    callers: everyone,
+    input: z.strictObject({}),
+    answer: answerOf(z.array(z.string())),
+  },
+  listNew: {
+    changes: false,
+    whenOff: 'refuses',
+    callers: everyone,
+    input: z.strictObject({}),
+    answer: answerOf(z.array(z.string())),
+  },
+  careless: {
+    changes: false,
+    whenOff: 'answers',
+    callers: everyone,
+    input: z.strictObject({ do: z.enum(['write', 'wrong_answer', 'call_back', 'third']) }),
+    answer: answerOf(z.array(z.string())),
+  },
+} as const satisfies DockCallSet;
+const thirdCalls = { add: keepCalls.add } as const satisfies DockCallSet;
+
+/** Outlets stand in for a dock's own table. */
+async function insert(tx: Tx, tenantId: string, name: string): Promise<string> {
+  const id = randomUUID();
+  await tx.insert(data.outlets).values({ tenantId, id, name });
+  return id;
+}
+/** Writes first and refuses after, as a dock that finds a problem late. */
+async function add({ tx, session }: AnswerContext, input: z.infer<typeof addInput>) {
+  const id = await insert(tx, session.tenantId, input.name);
+  if (input.name === 'broken') await tx.execute('SELECT 1 / 0');
+  if (input.name === 'too many') return { ok: false, refusal: { reason: 'full' } } as const;
+  return { ok: true, value: { id } } as const;
+}
+async function list({ tx }: AnswerContext) {
+  const rows = await tx.select({ name: data.outlets.name }).from(data.outlets);
+  return { ok: true as const, value: rows.map((r) => r.name).sort() };
+}
+
+function dock(id: string, number: number, usesDocks: string[], offers?: DockOffer): DockDefinition {
+  return defineDock({
+    manifest: {
+      id,
+      number,
+      name: id,
+      screens: [],
+      tables: [],
+      capabilities: { provides: [], requires: [] },
+      requiresDocks: [],
+      usesDocks,
+      events: { sends: [], consumes: [] },
+      settings: {},
+      setupQuestions: [],
+      offline: { mode: 'none', qrSupported: false },
+      behaviour: { alone: 'Works.', whenOff: 'Refuses changes.' },
+    },
+    registerRoutes: () => undefined,
+    openItems: async () => [],
+    ...(offers !== undefined ? { offers } : {}),
+  });
+}
+
+const calls = createDockCalls([
+  dock('ask', 1, ['keep', 'silent', 'gone']),
+  dock(
+    'keep',
+    2,
+    ['ask', 'third'],
+    answerCalls(keepCalls, {
+      add: { staff: 'any_role', answer: add },
+      managersOnly: { staff: 'menu.manage', answer: add },
+      list: { staff: 'any_role', answer: list },
+      listNew: { staff: 'any_role', answer: list },
+      careless: {
+        staff: 'any_role',
+        async answer(context, input) {
+          if (input.do === 'write') await insert(context.tx, context.session.tenantId, 'careless');
+          if (input.do === 'call_back') context.callDock('ask', keepCalls);
+          if (input.do === 'third') {
+            await context.callDock('third', thirdCalls).add({ changeId: randomUUID(), name: 'x' });
+          }
+          const value: string[] = input.do === 'wrong_answer' ? [1 as never] : [];
+          return { ok: true, value };
+        },
+      },
+    }),
+  ),
+  dock('third', 3, [], answerCalls(thirdCalls, { add: { staff: 'any_role', answer: add } })),
+  dock('silent', 4, []),
+]);
+
+const staff = (role: StaffRole): CallerIdentity => ({
+  kind: 'staff',
+  principal: { kind: 'staff', role } as Principal,
+});
+const diner = (tenantId: string): CallerIdentity => ({
+  kind: 'diner',
+  visit: { tenantId, visitId: randomUUID(), placeId: randomUUID() },
+});
+
+function asking(
+  tenantId: string,
+  more: { caller?: CallerIdentity; state?: DockState | undefined; tx?: Tx; on?: Database } = {},
+) {
+  const state = 'state' in more ? more.state : 'on';
+  return calls.from('ask', {
+    session: { tenantId },
+    states: { ask: 'on', third: 'on', silent: 'on', ...(state !== undefined && { keep: state }) },
+    caller: more.caller ?? staff('waiter'),
+    db: more.on ?? db,
+    ...(more.tx !== undefined ? { tx: more.tx } : {}),
+  });
+}
+const names = (tenantId: string) =>
+  db.withTenant({ tenantId }, async (tx) =>
+    (await tx.select({ name: data.outlets.name }).from(data.outlets)).map((r) => r.name).sort(),
+  );
+const change = (name: string, changeId: string = randomUUID()) => ({ changeId, name });
+const no = (reason: string) => ({ ok: false, refusal: { reason } });
+
+describe('who may ask, and when', () => {
+  test('the state of the other dock decides which calls it answers', async () => {
+    const t = randomUUID();
+    await asking(t)('keep', keepCalls).add(change('old'));
+    for (const [state, lookup, rest] of [
+      ['on', true, true],
+      ['off', true, false],
+      ['stopped', true, false],
+      ['missing_dependency', true, false],
+      ['unapproved', false, false],
+      [undefined, false, false],
+    ] as const) {
+      const keep = asking(t, { state })('keep', keepCalls);
+      const old = { ok: true, value: ['old'] };
+      expect(await keep.list({}), `${state}`).toEqual(lookup ? old : no('not_available'));
+      expect(await keep.listNew({}), `${state}`).toEqual(rest ? old : no('not_available'));
+      if (!rest) expect(await keep.add(change('new'))).toEqual(no('not_available'));
+    }
+    expect(await names(t)).toEqual(['old']);
+  });
+
+  test('a dock that is not there, or answers nothing, is not available', async () => {
+    const ask = asking(randomUUID());
+    expect(await ask('gone', keepCalls).list({})).toEqual(no('not_available'));
+    expect(await ask('silent', keepCalls).add(change('x'))).toEqual(no('not_available'));
+  });
+
+  test('a role without the right, a diner and an event are refused', async () => {
+    const t = randomUUID();
+    for (const caller of [
+      staff('waiter'),
+      staff('kitchen'),
+      diner(t),
+      { kind: 'event' } as const,
+    ]) {
+      const keep = asking(t, { caller })('keep', keepCalls);
+      expect(await keep.managersOnly(change('x'))).toEqual(no('not_allowed'));
+      expect(await keep.list({})).toEqual({ ok: true, value: [] });
+    }
+    const manager = asking(t, { caller: staff('manager') })('keep', keepCalls);
+    expect(await manager.managersOnly(change('y'))).toMatchObject({ ok: true });
+    expect(await names(t)).toEqual(['y']);
+  });
+});
+
+describe('saving together', () => {
+  test('both are saved, or neither, on one connection', async () => {
+    const t = randomUUID();
+    const work = (fail: boolean) =>
+      single.withTenant({ tenantId: t }, async (tx) => {
+        await insert(tx, t, 'mine');
+        expect(
+          await asking(t, { tx, on: single })('keep', keepCalls).add(change('theirs')),
+        ).toMatchObject({ ok: true });
+        if (fail) throw new Error('changed my mind');
+      });
+    await expect(work(true)).rejects.toThrow('changed my mind');
+    expect(await names(t)).toEqual([]);
+    await work(false);
+    expect(await names(t)).toEqual(['mine', 'theirs']);
+  });
+
+  test('a refusal or an error undoes only what the other dock did', async () => {
+    const t = randomUUID();
+    await db.withTenant({ tenantId: t }, async (tx) => {
+      const keep = asking(t, { tx })('keep', keepCalls);
+      await insert(tx, t, 'before');
+      expect(await keep.add(change('too many'))).toEqual(no('full'));
+      await expect(keep.add(change('broken'))).rejects.toThrow();
+      // The transaction is writable again after a lookup.
+      expect(await keep.list({})).toEqual({ ok: true, value: ['before'] });
+      await insert(tx, t, 'after');
+    });
+    expect(await names(t)).toEqual(['after', 'before']);
+  });
+
+  test('calls sent side by side in one transaction do not undo each other', async () => {
+    const t = randomUUID();
+    await db.withTenant({ tenantId: t }, async (tx) => {
+      const keep = asking(t, { tx })('keep', keepCalls);
+      const answers = await Promise.all(
+        ['too many', 'a', 'too many', 'b', 'too many'].map((name) => keep.add(change(name))),
+      );
+      expect(answers.map((a) => a.ok)).toEqual([false, true, false, true, false]);
+    });
+    expect(await names(t)).toEqual(['a', 'b']);
+  });
+
+  test('a transaction inside another is refused', async () => {
+    const t = randomUUID();
+    const guarded = oneTransactionAtATime(single);
+    const session = { tenantId: t };
+    let later: Promise<unknown> | undefined;
+    await guarded.withTenant(session, async (tx) => {
+      const forgotten = asking(t, { on: guarded })('keep', keepCalls);
+      await expect(forgotten.list({})).rejects.toThrow('already open');
+      await expect(guarded.withTenant(session, async () => 1)).rejects.toThrow('already open');
+      later = new Promise((r) => setTimeout(r, 50)).then(() =>
+        guarded.withTenant(session, async () => 'fine'),
+      );
+      await insert(tx, t, 'kept');
+    });
+    // Work that merely began in there may use the database once the transaction has ended.
+    expect(await later).toBe('fine');
+    expect(await names(t)).toEqual(['kept']);
+  });
+});
+
+describe('repeats', () => {
+  test('the same change is made once and gets the first answer', async () => {
+    const t = randomUUID();
+    const keep = asking(t)('keep', keepCalls);
+    const wanted = change('once');
+    const first = await keep.add(wanted);
+    expect(first.ok).toBe(true);
+    // Another person and another order of keys: still the same change.
+    const again = asking(t, { caller: { kind: 'event' } })('keep', keepCalls);
+    expect(await again.add({ name: wanted.name, changeId: wanted.changeId })).toEqual(first);
+    expect(await names(t)).toEqual(['once']);
+  });
+
+  test('copies sent together are one change', async () => {
+    const t = randomUUID();
+    const wanted = change('together');
+    const answers = await Promise.all(
+      Array.from({ length: 8 }, () => asking(t)('keep', keepCalls).add(wanted)),
+    );
+    expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+    expect(await names(t)).toEqual(['together']);
+  });
+
+  test('an id used for something else in that dock is refused, elsewhere it is free', async () => {
+    const [t, other] = [randomUUID(), randomUUID()];
+    const wanted = change('first');
+    const keep = asking(t, { caller: staff('manager') })('keep', keepCalls);
+    await keep.add(wanted);
+    expect(await keep.add({ ...wanted, name: 'second' })).toEqual(no('id_used'));
+    expect(await keep.managersOnly(wanted)).toEqual(no('id_used'));
+    expect(await asking(other)('keep', keepCalls).add(wanted)).toMatchObject({ ok: true });
+    const third = calls.from('keep', {
+      session: { tenantId: t },
+      states: { third: 'on' },
+      caller: staff('waiter'),
+      db,
+    });
+    expect(await third('third', thirdCalls).add(wanted)).toMatchObject({ ok: true });
+    expect(await names(t)).toEqual(['first', 'first']);
+    expect(await names(other)).toEqual(['first']);
+  });
+
+  test('a refused or undone change can be tried again with the same id', async () => {
+    const t = randomUUID();
+    const wanted = change('later');
+    expect(await asking(t, { state: 'off' })('keep', keepCalls).add(wanted)).toEqual(
+      no('not_available'),
+    );
+    await expect(
+      db.withTenant({ tenantId: t }, async (tx) => {
+        await asking(t, { tx })('keep', keepCalls).add(wanted);
+        throw new Error('undone');
+      }),
+    ).rejects.toThrow('undone');
+    expect(await asking(t)('keep', keepCalls).add(wanted)).toMatchObject({ ok: true });
+    expect(await names(t)).toEqual(['later']);
+    const full = change('too many');
+    for (let i = 0; i < 2; i++) {
+      expect(await asking(t)('keep', keepCalls).add(full)).toEqual(no('full'));
+    }
+    const kept = await db.withTenant({ tenantId: t }, (tx) =>
+      tx.select().from(data.dockChanges).where(eq(data.dockChanges.changeId, full.changeId)),
+    );
+    expect(kept).toEqual([]);
+  });
+});
+
+describe('mistakes in a dock are found, and are not blamed on the person', () => {
+  const t = randomUUID();
+  const careless = (what: 'write' | 'wrong_answer' | 'call_back' | 'third') =>
+    asking(t)('keep', keepCalls).careless({ do: what });
+
+  test('a lookup cannot change anything, also not through a third dock', async () => {
+    await expect(careless('write')).rejects.toMatchObject({ cause: { code: '25006' } });
+    await expect(careless('third')).rejects.toMatchObject({ cause: { code: '25006' } });
+    expect(await names(t)).toEqual([]);
+  });
+
+  test('wrong input, a wrong answer, a call back, a dock not named, another contract', async () => {
+    const keep = asking(t)('keep', keepCalls);
+    const wrong = keep.add({ changeId: 'x', name: 'y' });
+    await expect(wrong).rejects.toThrow('not in the contract');
+    await expect(wrong).rejects.not.toBeInstanceOf(z.ZodError);
+    await expect(careless('wrong_answer')).rejects.toThrow('not in the contract');
+    await expect(careless('call_back')).rejects.toThrow('while it waits');
+    expect(() => asking(t)('third', thirdCalls)).toThrow('must name third');
+    expect(() => asking(t)('keep', thirdCalls)).toThrow('contract of another dock');
+  });
+
+  test('a contract needs an answer for each call, with a right where staff may ask', () => {
+    const one = { list: keepCalls.list } satisfies Record<string, DockCall>;
+    expect(() => answerCalls(one, {} as never)).toThrow('Nothing answers list');
+    expect(() => answerCalls(one, { list: { answer: list } })).toThrow('staff right');
+  });
+});
+
+test('a pretend dock from the contracts can stand in for a real one', async () => {
+  const menu = fakeMenu();
+  const standIn = createDockCalls([
+    dock('ask', 1, ['menu']),
+    standInDock({ id: 'menu', number: 2, contract: menuCalls, calls: menu.calls }),
+  ]);
+  const source = { session: { tenantId: randomUUID() }, caller: staff('waiter'), db };
+  const ask = (state: DockState) =>
+    standIn.from('ask', { ...source, states: { menu: state } })('menu', menuCalls);
+  expect(await ask('on').readMenu({ channel: 'dine_in' })).toMatchObject({ ok: true });
+  expect(await ask('off').readMenu({ channel: 'dine_in' })).toEqual(no('not_available'));
+  menu.answerNext('readMenu', { ok: false, refusal: { reason: 'not_allowed' } });
+  expect(await ask('on').readMenu({ channel: 'dine_in' })).toEqual(no('not_allowed'));
+});

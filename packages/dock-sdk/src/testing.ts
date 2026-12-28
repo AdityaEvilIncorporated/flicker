@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Database, TenantSession } from '@flicker/db';
+import type { Callable, DockCallSet } from '@flicker/schemas';
 import { createLogger, createStationApp, type StationEnv } from '@flicker/station';
 import type { Hono } from 'hono';
+import { answerCalls, type CallAnswerer } from './calls';
 import { mountDocks } from './host';
 import { defineDock, type DockDefinition } from './manifest';
 
@@ -37,6 +39,42 @@ export interface DockMatrixOptions {
   readonly readContains: (res: Response, recordId: string) => Promise<boolean>;
   readonly peerDock?: DockDefinition;
   readonly baseCapabilities?: readonly string[];
+}
+
+/**
+ * A dock that answers with the pretend one from `@flicker/schemas/testing`, so that your dock can be
+ * tested through the real base before the other is built. Its switch is set in the database, as for
+ * any dock.
+ */
+export function standInDock<S extends DockCallSet>(options: {
+  readonly id: string;
+  readonly number: number;
+  readonly contract: S;
+  readonly calls: Callable<S>;
+}): DockDefinition {
+  const { id, number, contract, calls } = options;
+  const answers = Object.entries(contract).map(([name, call]) => [
+    name,
+    {
+      ...(call.callers.includes('staff') ? { staff: 'any_role' } : {}),
+      answer: (_: unknown, input: never) => calls[name as keyof S](input),
+    },
+  ]);
+  const peer = makePeerDock();
+  return defineDock({
+    ...peer,
+    manifest: {
+      ...peer.manifest,
+      id,
+      number,
+      name: `Stand-in ${id}`,
+      capabilities: { provides: [], requires: [] },
+    },
+    offers: answerCalls(
+      contract,
+      Object.fromEntries(answers) as { [K in keyof S]: CallAnswerer<S[K]> },
+    ),
+  });
 }
 
 function makePeerDock(): DockDefinition {

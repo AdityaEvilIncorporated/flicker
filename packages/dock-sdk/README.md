@@ -9,13 +9,8 @@ never imports another dock, and runs behind per-request switch checks.
 pnpm create:dock <id> <number> "<Name>"
 ```
 
-Folders created under `docks/<id>/`:
-
-- `manifest.ts` — validated via `defineDock(...)`
-- `db/migrations/` — numbered SQL migrations (`NNNN_name.sql`), discovered by `db:migrate`
-- `api/index.ts` — Hono routes using `deps.getSession(c)` and `deps.dataDb.withTenant(...)`
-- `ui/index.tsx` — React components built with `@flicker/ui`
-- `tests/dock.test.ts` — schema, two-restaurant isolation, and dock matrix tests
+It makes `docks/<id>/` with `manifest.ts`, `api/`, `ui/`, `tests/` and `db/migrations/`, whose numbered
+files (`NNNN_name.sql`) `db:migrate` finds by itself.
 
 ## Manifest rules
 
@@ -26,7 +21,8 @@ Every field from `specs/architecture.md` is validated by `dockManifestSchema`:
 - `name`: no `&`, `<`, or `>` (L-053)
 - `tables`: every table starts with `dk_<id_with_underscores>_`
 - `capabilities`: `{ provides, requires }`; no self-require, no duplicate provider across docks
-- `requiresDocks`: slugs only; no self-dependency
+- `requiresDocks`: docks it cannot work without. It is `missing_dependency` until they are on
+- `usesDocks`: docks it asks when they are there. Without them it works, with less. May be left out
 - `events`: `{ sends, consumes }` (ids only, never personal data)
 - `settings`: typed `{ label, type, default }` entries
 - `setupQuestions`: at most 3
@@ -91,6 +87,34 @@ address, such as `/notes/:id` or an `app.all`, the request still counts as a wri
 A screen that refreshes by itself sends `X-Background: 1` with those requests. Without it, they count
 as someone using the device and it never locks.
 
+## Calls between docks
+
+What docks say to each other is in `packages/schemas/src/docks`. Answer your own contract:
+
+```ts
+offers: answerCalls(ordersCalls, {
+  takeOrder: { staff: 'orders.take', answer: async ({ tx, session, caller }, input) => { ... } },
+```
+
+Ask another dock, which `requiresDocks` or `usesDocks` must name:
+
+```ts
+const orders = deps.callDock(c, 'orders', ordersCalls, tx); // in a route
+const orders = callDock('orders', ordersCalls); // in an event handler, from its context
+const answer = await orders.takeOrder({ changeId, ... });
+if (!answer.ok) // your choice: go on without it, or throw to undo everything
+```
+
+- In a transaction, pass its `tx`: both docks' changes are saved together or not at all. Without one,
+  leave it out. Forgetting it throws, and so does `withTenant` inside `withTenant` (L-067)
+- A refusal or an error undoes what the other dock did and nothing of yours. `await` each call before
+  your next query, or that query may be undone too
+- The base answers `not_available` and `not_allowed`, from the switches, the kind of caller and the
+  right in `staff`. Check anything finer in `answer`, and refuse there rather than throw
+- The base remembers each `changeId`, so `answer` runs once for a repeat. A lookup cannot write
+- Public pages cannot ask other docks. Diner routes can, as `diner`
+- Until the other dock exists, test with `standInDock` from `@flicker/dock-sdk/testing` and its `fakeMenu`
+
 ## Pages for diners
 
 `registerRoutes` is for signed-in staff only. A dock offers anything else through two more functions,
@@ -121,8 +145,9 @@ A list never stops early without saying so. `docks/hello` shows how:
 
 The lint lets a dock migration do only this, and only to its own `dk_<id>_*` tables and functions:
 create or alter a table, create an index, trigger or function, `UPDATE`, grant or revoke, and
-`SELECT app.protect('...')`. `DO` blocks, `EXECUTE` and `SECURITY DEFINER` are refused. For anything
-else, ask for a base migration.
+`SELECT app.protect('...')`. `DO` blocks are refused. A function has its body between `$$`, without
+`EXECUTE`, `SECURITY DEFINER`, `GRANT`, `REVOKE`, `ALTER`, `DROP` or `CREATE`. For anything else, ask
+for a base migration.
 
 `COMMIT`, `BEGIN` and other transaction commands are refused too: each file already runs in one
 transaction.
@@ -135,14 +160,8 @@ docks by itself, checks their row rules, and proves two restaurants stay apart i
 Use `testDatabases({ extraDataMigrationDirs: [migrationsDir] })` from `@flicker/db/testing` for your
 own tests, and check your Drizzle tables with `schemaDrift`.
 
-Use `runDockMatrix` from `@flicker/dock-sdk/testing` to prove your dock passes:
-
-- alone and alongside a peer dock (with the peer off)
-- unapproved (`403` on reads, writes, and enable)
-- emergency stopped (`403` writes, `200` reads)
-- open items listed before turning off (`409` without confirm, `200` with `{ confirm: true }`)
-- switched off (`403` writes, `200` reads of existing records) and re-enabled
-- searchable in every state but unapproved, if you pass `probeSearch`
+`runDockMatrix` from `@flicker/dock-sdk/testing` proves that your dock works alone and beside a peer that
+is off, and that it behaves as in the table above in every state. Pass `probeSearch` if it has a search.
 
 ## Checks
 
