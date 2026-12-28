@@ -3,7 +3,7 @@
 Updated 28 December 2026 by the orchestrator.
 
 **Now:** first setup (T-001) is done. Nothing is built or running yet.
-**Next:** the owner approves the stage 0 plan in `BOARD.md`. Then T-002.
+**Next:** T-002, then T-003 and T-008 alongside T-004.
 **Broken:** nothing.
 
 ## T-001 checklist
@@ -20,7 +20,6 @@ Updated 28 December 2026 by the orchestrator.
 
 | No. | What | Needed before |
 |---|---|---|
-| O-0 | Approve the stage 0 plan | T-002 |
 | O-1 | See whether Google Cloud billing accepts your payment method. Do not start the free trial yet | A test server |
 | O-2 | Choose the web address (D-005) | Any online site |
 | O-3 | Allow one blank page on that address, to prove it works | Printing any QR |
