@@ -13,7 +13,9 @@ export const RESTAURANT_GST_RATES: readonly { from: string; percents: readonly n
 
 /** The rates to offer on an India date (YYYY-MM-DD). */
 export function gstRatesOn(date: string): readonly number[] {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new RangeError(`Not a date: ${date}`);
+  const ms = Date.parse(date);
+  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== date)
+    throw new RangeError(`Not a date: ${date}`);
   const entry = RESTAURANT_GST_RATES.findLast((r) => r.from <= date);
   if (!entry) throw new RangeError(`GST did not exist on ${date}`);
   return entry.percents;

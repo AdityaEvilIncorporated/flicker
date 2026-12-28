@@ -22,8 +22,9 @@ describe('rates', () => {
   });
 
   test('refuses a bad or impossible date', () => {
-    expect(() => gstRatesOn('28-12-2026')).toThrow(RangeError);
-    expect(() => gstRatesOn('2017-06-30')).toThrow(RangeError);
+    for (const bad of ['28-12-2026', '2017-06-30', '2026-02-31', '2026-99-99', '']) {
+      expect(() => gstRatesOn(bad), bad).toThrow(RangeError);
+    }
   });
 
   test('an old 12% bill can still be read', () => {
@@ -49,13 +50,47 @@ describe('rates', () => {
 
   test('a tax-inclusive price at any rate still adds up to the printed price', () => {
     for (let percent = 1; percent <= 50; percent++) {
+      expect(cls(`gst_${percent}`).rateBp).toBe(percent * 100);
       for (let amount = 1; amount < 20_000; amount += 97) {
         const line = { amount, taxClass: cls(`gst_${percent}_incl`) };
         const bill = withoutRounding(computeTaxBill([line], null));
         expect(bill.total, `${percent}% of ${amount}`).toBe(amount);
+        const tax = (amount * percent) / (100 + percent);
+        expect(Math.abs(bill.cgst + bill.sgst - tax)).toBeLessThanOrEqual(1);
       }
     }
   });
+});
+
+describe('impossible bills are refused', () => {
+  const item = (amount: number) => [{ amount, taxClass: cls('gst_5') }];
+
+  test.each([
+    ['more off than the bill', 10000, { type: 'amount', value: 10001 }],
+    ['over 100% off', 10000, { type: 'percent', value: 101 }],
+    ['a negative discount', 10000, { type: 'amount', value: -1 }],
+    ['part of a paisa off', 10000, { type: 'amount', value: 50.5 }],
+    ['a discount on nothing', 0, { type: 'amount', value: 1 }],
+    ['part of a paisa', 100.5, null],
+    ['a negative amount', -100, null],
+  ] as const)('%s', (_name, amount, discount) => {
+    expect(() => computeTaxBill(item(amount), discount)).toThrow(RangeError);
+  });
+
+  test('the whole bill off is allowed', () => {
+    expect(computeTaxBill(item(10000), { type: 'percent', value: 100 }).total).toBe(0);
+    expect(computeTaxBill(item(10000), { type: 'amount', value: 10000 }).total).toBe(0);
+  });
+});
+
+test('VAT inside a price is rounded half up', () => {
+  // 101 / 1.2 = 84.17, 105 / 1.2 = 87.5
+  const vat = (amount: number) => {
+    const b = computeTaxBill([{ amount, taxClass: cls('vat_2000_incl') }]);
+    return [b.taxable, b.vat];
+  };
+  expect(vat(101)).toEqual([84, 17]);
+  expect(vat(105)).toEqual([88, 17]);
 });
 
 describe('splitting', () => {

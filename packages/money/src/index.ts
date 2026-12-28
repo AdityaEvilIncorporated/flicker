@@ -8,9 +8,7 @@ export {
   billTitle,
   charges,
   COMPOSITION_NOTE,
-  computeTaxBill,
   isTaxRegime,
-  lineTax,
   TAX_REGIMES,
   taxClassLabel,
   type TaxBill,
@@ -21,6 +19,7 @@ export {
   type TaxRegime,
 } from './carried/core/tax.ts';
 export type { Discount } from './carried/core/gst.ts';
+export { computeTaxBill } from './bill.ts';
 export { gstRatesOn, readTaxClass, RESTAURANT_GST_RATES } from './rates.ts';
 export { splitEqually } from './split.ts';
 export { withoutRounding } from './rounding.ts';
