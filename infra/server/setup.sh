@@ -48,7 +48,8 @@ fi
 
 echo '3 of 6: users and folders'
 # flicker runs the server. flicker-migrate changes the tables, only while a release is installed.
-for user in flicker flicker-migrate; do
+# flicker-backup reads everything and changes nothing.
+for user in flicker flicker-migrate flicker-backup; do
   id "$user" >/dev/null 2>&1 ||
     useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$user"
 done

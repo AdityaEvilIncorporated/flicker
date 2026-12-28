@@ -2,13 +2,14 @@
 Description=Flicker private link to Cloudflare
 After=network-online.target
 Wants=network-online.target
-ConditionPathExists=/etc/flicker/tunnel-token
+ConditionPathExists=/etc/flicker/tunnel.env
 
 [Service]
 DynamicUser=yes
-LoadCredential=token:/etc/flicker/tunnel-token
+# Holds TUNNEL_TOKEN, which cloudflared reads by itself.
+EnvironmentFile=/etc/flicker/tunnel.env
 # QUIC only: the private link fails on HTTP/2 although the tunnel looks healthy (L-081).
-ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --protocol quic run --token-file %d/token
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --protocol quic run
 Restart=always
 RestartSec=5
 TimeoutStopSec=35

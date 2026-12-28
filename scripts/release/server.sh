@@ -39,7 +39,7 @@ settings() {
   echo "BREVO_SENDER_EMAIL=$(secret flicker/brevo-sender)"
   echo "TUNNEL_TOKEN=$(secret flicker/tunnel)"
   echo "FLICKER_BACKUP_BUCKET=$FLICKER_PROJECT-backup"
-  echo "FLICKER_BACKUP_PASSPHRASE=$(secret flicker/backup)"
+  echo "FLICKER_BACKUP_PUBLIC_KEY=$(secret flicker/backup-public-key)"
 }
 
 case "${1:-}" in

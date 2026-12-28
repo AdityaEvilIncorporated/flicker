@@ -11,7 +11,7 @@ SETTINGS=/etc/flicker
 SOCKET=%2Frun%2Fpostgresql
 HEALTH=http://127.0.0.1:3000/api/health
 API_NAMES='FLICKER_AUTH_SECRET FLICKER_AUTH_BASE_URL FLICKER_ALLOWED_ORIGINS BREVO_API_KEY BREVO_SENDER_EMAIL BREVO_SENDER_NAME'
-BACKUP_NAMES='FLICKER_BACKUP_BUCKET FLICKER_BACKUP_PASSPHRASE'
+BACKUP_NAMES='FLICKER_BACKUP_BUCKET FLICKER_BACKUP_PUBLIC_KEY'
 
 die() {
   echo "$1" >&2
@@ -89,7 +89,7 @@ save_settings() {
     for name in $BACKUP_NAMES; do [[ "$seen" == *" $name "* ]] || die "$name is missing"; done
     write_private backup.env "$backup"
   fi
-  [ -z "$token" ] || write_private tunnel-token "$token"
+  [ -z "$token" ] || write_private tunnel.env "TUNNEL_TOKEN=$token"
   echo 'Settings saved'
   [ -e "$ROOT/current" ] || return 0
   systemctl restart flicker-api flicker-tunnel
@@ -121,7 +121,7 @@ install_release() {
 
   if [ -n "$previous" ] && [ -f "$SETTINGS/backup.env" ]; then
     echo 'Backing up first'
-    [ -f "$ROOT/current/infra/backup/run.sh" ] || die 'Backups are set up but the running release has none'
+    [ -f "$ROOT/current/infra/backup/src/cli.mjs" ] || die 'Backups are set up but the running release has none'
     systemctl start flicker-backup || die 'The backup failed, so nothing was changed'
   fi
 
@@ -130,6 +130,10 @@ install_release() {
   local node="$ROOT/node/bin/node" cli="$dir/packages/db/src/cli.mjs"
   (cd / && runuser -u postgres -- env FLICKER_SETUP_URL="postgresql://postgres@$SOCKET/postgres" \
     "$node" "$cli" setup)
+  if [ -f "$dir/infra/backup/src/cli.mjs" ]; then
+    (cd / && runuser -u postgres -- env FLICKER_SUPERUSER_URL="postgresql://postgres@$SOCKET/postgres" \
+      "$node" "$dir/infra/backup/src/cli.mjs" role)
+  fi
   (cd / && runuser -u flicker-migrate -- env \
     FLICKER_CONTROL_OWNER_URL="postgresql://flicker_owner@$SOCKET/flicker_control" \
     FLICKER_DATA_OWNER_URL="postgresql://flicker_owner@$SOCKET/flicker_data" \
