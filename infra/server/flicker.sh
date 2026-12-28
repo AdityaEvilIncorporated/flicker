@@ -4,6 +4,8 @@
 #   flicker install FILE SHA    install a release file, and go back by itself if it is not healthy
 #                               add without-backup only to repair the backup itself
 #   flicker rollback            go back to the release before this one
+#   flicker superadmin          make someone a superadmin of the admin panel: reads their email
+#                               address and their name from stdin, on two lines
 #   flicker status              what is running
 set -euo pipefail
 
@@ -225,6 +227,15 @@ remove_old() {
   done
 }
 
+superadmin() {
+  local release
+  release="$ROOT/releases/$(running)"
+  [ -f "$release/packages/db/src/cli.mjs" ] || die 'Install a release first'
+  (cd / && runuser -u flicker-migrate -- env \
+    FLICKER_CONTROL_OWNER_URL="postgresql://flicker_owner@$SOCKET/flicker_control" \
+    "$ROOT/node/bin/node" "$release/packages/db/src/cli.mjs" superadmin)
+}
+
 status() {
   echo "Release: $(running)"
   for unit in flicker-api flicker-tunnel postgresql@16-main flicker-backup.timer; do
@@ -242,6 +253,7 @@ case "${1:-}" in
   settings) lock; save_settings ;;
   install) lock; install_release "${2:-}" "${3:-}" "${4:-}" ;;
   rollback) lock; rollback ;;
+  superadmin) lock; superadmin ;;
   status) status ;;
-  *) die 'Usage: flicker settings | install FILE SHA256 | rollback | status' ;;
+  *) die 'Usage: flicker settings | install FILE SHA256 | rollback | superadmin | status' ;;
 esac

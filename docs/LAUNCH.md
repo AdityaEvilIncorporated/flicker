@@ -60,9 +60,10 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 4. `node scripts/release/edge.mjs production`. The question names the Cloudflare account: check that it is Flicker's. A5 checked the production branch.
 5. `node scripts/release/smoke.mjs <the four real addresses>`.
 6. Sign in with a real email, once on a phone and once on a computer.
-7. `bash scripts/release/server.sh status` after the first backup. "Last backup" must say success, and the bucket must hold a new folder.
-8. Restore that backup on the Mac, as `infra/backup/README.md` says. No real restaurant before this has worked once.
-9. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), and the site's first page. Check first that its free plan still allows business use; reports differ.
+7. `bash scripts/release/server.sh superadmin`, with an email address no restaurant uses. Then sign in on the admin site, set up the authenticator and write the recovery codes on paper. Add a second superadmin under Team soon. Someone who loses both the phone and all recovery codes cannot get back in with that address: a superadmin takes them off the team and adds them with another address. If no superadmin is left who can sign in, run this command again with a new address.
+8. `bash scripts/release/server.sh status` after the first backup. "Last backup" must say success, and the bucket must hold a new folder.
+9. Restore that backup on the Mac, as `infra/backup/README.md` says. No real restaurant before this has worked once.
+10. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), and the site's first page. Check first that its free plan still allows business use; reports differ.
 
 ## Later releases
 
