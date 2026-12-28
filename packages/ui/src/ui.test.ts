@@ -5,6 +5,7 @@ import { Chip, STATUSES, type Status } from './Chip';
 import { Field } from './Field';
 import { pinKey } from './pin';
 import { qrPath } from './qr';
+import { addToast, type Toast } from './toasts';
 
 describe('PIN keys', () => {
   const type = (keys: string[]) => keys.reduce(pinKey, '');
@@ -48,5 +49,13 @@ describe('QR code', () => {
     const points = [...path.matchAll(/M(\d+) (\d+)/g)].flatMap((m) => [Number(m[1]), Number(m[2])]);
     expect(Math.min(...points)).toBe(4);
     expect(Math.max(...points)).toBe(size - 5);
+  });
+});
+
+describe('toasts', () => {
+  it('never pushes out an unread failure', () => {
+    const toast = (id: number, failed = false): Toast => ({ id, message: 'x', failed });
+    const all = [toast(1, true), toast(2), toast(3), toast(4)].reduce(addToast, []);
+    expect(all.map((t) => t.id)).toEqual([1, 3, 4]);
   });
 });

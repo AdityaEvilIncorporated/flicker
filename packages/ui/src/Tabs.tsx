@@ -3,15 +3,30 @@ import { cx } from './cx';
 
 export type Tab = { id: string; label: string; content: ReactNode };
 
+export type TabsProps = {
+  label: string;
+  tabs: Tab[];
+  /** Give both to keep the chosen tab outside, for example in the address. */
+  value?: string;
+  onChange?: (id: string) => void;
+};
+
 /** Arrow keys, Home and End move between tabs, as screen reader users expect. */
-export function Tabs({ label, tabs }: { label: string; tabs: Tab[] }) {
+export function Tabs({ label, tabs, value, onChange }: TabsProps) {
   const base = useId();
-  const [chosen, setChosen] = useState(tabs[0]?.id);
+  const [own, setOwn] = useState(tabs[0]?.id);
+  const chosen = value ?? own;
+  const choose = (id: string) => {
+    setOwn(id);
+    onChange?.(id);
+  };
   // The chosen tab can disappear, for example when a dock is switched off.
   const current = tabs.find((t) => t.id === chosen) ?? tabs[0];
   if (!current) return null;
 
   const move = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Alt+Left is the browser's back.
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const at = tabs.indexOf(current);
     const to = {
       ArrowRight: (at + 1) % tabs.length,
@@ -22,7 +37,7 @@ export function Tabs({ label, tabs }: { label: string; tabs: Tab[] }) {
     const next = to === undefined ? undefined : tabs[to];
     if (!next) return;
     e.preventDefault();
-    setChosen(next.id);
+    choose(next.id);
     document.getElementById(`${base}-tab-${next.id}`)?.focus();
   };
 
@@ -45,7 +60,7 @@ export function Tabs({ label, tabs }: { label: string; tabs: Tab[] }) {
               aria-selected={on}
               aria-controls={`${base}-panel`}
               tabIndex={on ? 0 : -1}
-              onClick={() => setChosen(t.id)}
+              onClick={() => choose(t.id)}
               className={cx(
                 'min-h-touch grow border-b-2 px-4 text-label-lg whitespace-nowrap -outline-offset-2',
                 on ? 'border-primary text-primary' : 'border-transparent text-on-surface-variant',
@@ -57,6 +72,7 @@ export function Tabs({ label, tabs }: { label: string; tabs: Tab[] }) {
         })}
       </div>
       <div
+        key={current.id}
         role="tabpanel"
         id={`${base}-panel`}
         aria-labelledby={`${base}-tab-${current.id}`}

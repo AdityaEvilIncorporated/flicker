@@ -202,7 +202,7 @@ export default function Gallery() {
         onClose={close}
         title="Table T4"
         actions={
-          <Button block onClick={close}>
+          <Button block onClick={() => toast('Could not print the bill', { failed: true })}>
             Print bill
           </Button>
         }

@@ -42,13 +42,20 @@ export function AppShell({ title, subtitle, status, nav = [], children }: AppShe
               href={item.href}
               aria-current={item.current ? 'page' : undefined}
               className={cx(
-                'flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded text-caption -outline-offset-2',
+                'relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded text-caption -outline-offset-2',
                 'lg:min-h-touch lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-label-lg',
                 item.current
                   ? 'text-primary lg:bg-primary-container lg:text-on-primary-container'
                   : 'text-on-surface-variant',
               )}
             >
+              {/* A bar as well as the colour marks the current page on a phone. */}
+              {item.current && (
+                <span
+                  aria-hidden
+                  className="absolute inset-x-6 top-0 h-1 rounded-b-full bg-primary lg:hidden"
+                />
+              )}
               {item.icon}
               {item.label}
             </a>

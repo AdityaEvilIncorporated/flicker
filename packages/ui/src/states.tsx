@@ -1,8 +1,8 @@
 import { CircleAlert, CloudOff, Inbox, LockKeyhole, RefreshCw } from 'lucide-react';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Button } from './Button';
 import { cx } from './cx';
-import { useClearToasts } from './Toast';
+import { useToastLayer } from './Toast';
 
 /** Grey shapes in the place of the content, so nothing jumps when it arrives. */
 export function Loading({ rows = 3, label = 'Loading' }: { rows?: number; label?: string }) {
@@ -89,7 +89,7 @@ export function ErrorState(props: StateProps) {
 export function OfflineBanner({ queued = 0, onRetry }: { queued?: number; onRetry?: () => void }) {
   return (
     <div
-      role="status"
+      role="alert"
       className="flex flex-col gap-3 rounded-md border border-secondary bg-secondary-container p-4 text-on-secondary-container"
     >
       <div className="flex gap-2">
@@ -115,15 +115,20 @@ export function OfflineBanner({ queued = 0, onRetry }: { queued?: number; onRetr
 
 /** Fill the screen with this and remove what was behind it, so nothing can be read while locked. */
 export function Locked({ title = 'Screen locked', children, action }: Partial<StateProps>) {
-  const clearToasts = useClearToasts();
-  useEffect(() => clearToasts(), [clearToasts]);
+  const { hide } = useToastLayer();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => hide(), [hide]);
+  // Moves screen readers and keyboards to the lock screen.
+  useEffect(() => heading.current?.focus(), []);
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-surface p-6 text-center">
       <span aria-hidden className={cx(BADGE, 'bg-primary-container text-on-primary-container')}>
         <LockKeyhole className="size-7" />
       </span>
-      <h1 className="text-headline">{title}</h1>
+      <h1 ref={heading} tabIndex={-1} className="text-headline outline-none">
+        {title}
+      </h1>
       {children && <p className="max-w-sm text-on-surface-variant">{children}</p>}
       {action && <div className="mt-3 flex w-full max-w-xs flex-col gap-2">{action}</div>}
     </main>

@@ -2,7 +2,7 @@ import { CircleAlert } from 'lucide-react';
 import { useId, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { cx } from './cx';
 
-export type FieldProps = ComponentPropsWithRef<'input'> & {
+export type FieldProps = Omit<ComponentPropsWithRef<'input'>, 'prefix'> & {
   label: string;
   hint?: string;
   error?: string | undefined;
@@ -10,12 +10,13 @@ export type FieldProps = ComponentPropsWithRef<'input'> & {
   prefix?: ReactNode;
 };
 
-export function Field({ label, hint, error, prefix, className, id, ...rest }: FieldProps) {
+export function Field(props: FieldProps) {
+  const { label, hint, error, prefix, className, id, ...rest } = props;
   const auto = useId();
   const inputId = id ?? auto;
   const hintId = `${inputId}-hint`;
   const errorId = `${inputId}-error`;
-  const described = cx(hint && hintId, error && errorId);
+  const described = cx(rest['aria-describedby'], hint && hintId, error && errorId);
   return (
     <div className={cx('flex flex-col gap-1', className)}>
       <label htmlFor={inputId} className="text-label">
@@ -32,10 +33,10 @@ export function Field({ label, hint, error, prefix, className, id, ...rest }: Fi
         {/* 16px text stops iPhones zooming on focus. */}
         <input
           id={inputId}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={described || undefined}
           className="h-touch w-full min-w-0 bg-transparent text-body-lg outline-none"
           {...rest}
+          aria-invalid={error ? true : rest['aria-invalid']}
+          aria-describedby={described || undefined}
         />
       </div>
       {hint && (
@@ -44,7 +45,7 @@ export function Field({ label, hint, error, prefix, className, id, ...rest }: Fi
         </p>
       )}
       {error && (
-        <p id={errorId} className="flex items-center gap-1 text-label text-on-surface">
+        <p id={errorId} role="alert" className="flex items-center gap-1 text-label text-on-surface">
           <CircleAlert aria-hidden className="size-4 shrink-0 text-error" />
           {error}
         </p>

@@ -9,5 +9,5 @@ export { PinPad, type PinPadProps } from './PinPad';
 export { QrDisplay, type QrDisplayProps } from './QrDisplay';
 export { Empty, ErrorState, Loading, Locked, OfflineBanner } from './states';
 export { Table, type Column, type TableProps } from './Table';
-export { Tabs, type Tab } from './Tabs';
+export { Tabs, type Tab, type TabsProps } from './Tabs';
 export { ToastProvider, useToast } from './Toast';

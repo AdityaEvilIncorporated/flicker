@@ -19,13 +19,20 @@ export function PinPad({ onSubmit, error, disabled = false }: PinPadProps) {
   const box = useRef<HTMLDivElement>(null);
   const full = pin.length === PIN_LENGTH;
 
-  // Ready for a keyboard, without moving the page.
-  useEffect(() => box.current?.focus({ preventScroll: true }), []);
+  // A new message box for each try, so the same error is read out again.
+  const [tries, setTries] = useState(0);
+  // Ready for a keyboard, without moving the page. Again after the keys were switched off.
+  useEffect(() => {
+    if (!disabled) box.current?.focus({ preventScroll: true });
+  }, [disabled]);
 
   const press = (key: string) => setPin((now) => pinKey(now, key));
   const submit = () => {
     if (!full || disabled) return;
     setPin('');
+    setTries((n) => n + 1);
+    // The Unlock key switches off now, which would drop the keyboard's place.
+    box.current?.focus({ preventScroll: true });
     onSubmit(pin);
   };
 
@@ -33,10 +40,13 @@ export function PinPad({ onSubmit, error, disabled = false }: PinPadProps) {
     <div
       ref={box}
       tabIndex={-1}
+      data-autofocus
       role="group"
       aria-label="PIN pad"
       className="mx-auto flex w-full max-w-72 flex-col items-center gap-4 outline-none"
       onKeyDown={(e) => {
+        // Browser shortcuts such as Ctrl+1 are not PIN digits.
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
         // Enter on a focused key presses that key, not submit.
         if (e.key === 'Enter' && e.target === e.currentTarget) submit();
         else if (!disabled) press(e.key);
@@ -57,7 +67,7 @@ export function PinPad({ onSubmit, error, disabled = false }: PinPadProps) {
         ))}
       </div>
       {error && (
-        <p role="alert" className="flex items-center gap-1 text-label-lg">
+        <p key={tries} role="alert" className="flex items-center gap-1 text-label-lg">
           <CircleAlert aria-hidden className="size-4 shrink-0 text-error" />
           {error}
         </p>

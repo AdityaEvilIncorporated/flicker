@@ -81,3 +81,39 @@ test('keyboard: tabs, PIN pad and dialog', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeVisible();
 });
+
+test('dialogs, lock screen and PIN keep their place', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await page.goto('/#gallery');
+
+  // Only a sheet closes on a tap outside, and not on a tap on its own empty space.
+  await page.getByRole('button', { name: 'Open sheet' }).click();
+  await page.mouse.click(1300, 600);
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.mouse.click(100, 400);
+  await expect(page.getByRole('dialog')).toBeHidden();
+  // A failure raised inside a sheet shows in it, within reach.
+  await page.getByRole('button', { name: 'Open sheet' }).click();
+  await page.getByRole('button', { name: 'Print bill' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Dismiss' }).click();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Open dialog' }).click();
+  await page.mouse.click(100, 400);
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // A tap on Unlock leaves the keyboard on the pad.
+  const pad = page.getByRole('group', { name: 'PIN pad' });
+  for (const digit of ['1', '2', '3', '4']) await pad.getByRole('button', { name: digit }).click();
+  await pad.getByRole('button', { name: 'Unlock' }).click();
+  await expect(pad).toBeFocused();
+
+  // A failure hidden by the lock is still there after unlocking.
+  await page.getByRole('button', { name: 'Show failure' }).click();
+  await page.getByRole('button', { name: 'Lock screen' }).click();
+  await expect(page.getByRole('heading', { name: 'Screen locked' })).toBeFocused();
+  await expect(page.getByText('Could not print the bill')).toBeHidden();
+  await page.getByRole('button', { name: 'Unlock with PIN' }).click();
+  await expect(page.getByText('Could not print the bill')).toBeVisible();
+});
