@@ -4,7 +4,7 @@
 
 **Corrections found in T-001**
 - `tableos-fresh` does not use Kysely. It uses hand-written SQL through `pg`. The database code is still rewritten in Drizzle.
-- The Cloudflare Tunnel cannot serve an address in `anatomlabs.in` while that domain sits in another Cloudflare account. See D-006.
+- The Cloudflare Tunnel cannot serve an address in `anatomlabs.in` while that domain sits in another Cloudflare account. See D-005.
 
 The stack is the one Soma ran live. **No Supabase.** Flicker has its own accounts and billing.
 

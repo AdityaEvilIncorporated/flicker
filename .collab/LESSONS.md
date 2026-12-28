@@ -1,0 +1,108 @@
+# Lessons
+
+Check this before debugging. Add only. Format: **symptom or trap → what to do**.
+
+L numbers come from an earlier AnatomLabs project; only entries that apply here were copied. New Flicker lessons get F numbers.
+
+## Working method
+
+- **L-010** Tests fail and the wrong thing gets blamed → read the failing test's own error. Launch, connection and version errors are the environment. Assertion errors are the code.
+- **L-011** Retries burn the budget → after 3 failed full runs, stop and report. No automatic step up to a bigger model.
+- **L-012** Fixing the tools instead of building the product → if tooling breaks twice, take the simpler path.
+- **L-005** A protection blocks the person meant to do the work → every protection names who may write the files.
+- **L-006, L-007** Agents' chat replies fail to parse, long prompts fail as arguments → pass work through files.
+- **L-019** The stack changes after code is merged → search the repo for the old names first, then add small follow-up tasks. Keep each outside service behind one adapter.
+- **L-034, L-038** A provider needs a credit card, or its free plan does not let you choose the region → check both at signup before writing tasks against it.
+- **L-088** Test minutes run out → run checks once, on a finished pull request.
+- **L-136** A guide looks complete → follow it word for word on an empty copy.
+- **L-146** A cloud session cannot push a tag → merge there, and give the owner the tag command.
+
+## Setup and tools
+
+- **L-001** Browser tests: "Executable doesn't exist" → pin the exact Playwright version and install the matching browser.
+- **L-002** Installs differ between machines → one root `package.json`, one lockfile, frozen installs.
+- **L-003, L-025** Paths break depending on where a command runs → resolve from the file's own location, also in Tailwind and Vite config.
+- **L-008** Model names go stale → never hard-code them.
+- **L-009** Colour codes break output parsing → `CI=1 NO_COLOR=1` in scripts.
+- **L-013** A service is started twice → scripts check before starting.
+- **L-015** pnpm skips install scripts of packages such as esbuild → list them under `onlyBuiltDependencies` in the same pull request.
+- **L-016** Check that typescript-eslint supports a new TypeScript version before upgrading.
+- **L-017** Lint examples that are wrong on purpose fail the main lint run → keep them in their own ignored folder with their own test.
+- **L-021** `node file.ts` cannot find extensionless imports → run TypeScript scripts with `tsx`.
+- **L-036** A command that reads input inside a `while read` loop swallows the rest → add `< /dev/null`.
+- **L-141** Compiled `.js` files get committed beside `.ts` → look at `git status` before `git add -A`.
+- **L-153** Cloud sessions start on Node 22 → `/opt/node24/bin` is there; put it first on `PATH`.
+
+## Database
+
+- **L-042, L-107** Works as superuser, fails in production → migrate and test as a non-superuser with public rights removed.
+- **L-024, L-083** "It was refused" passes for the wrong reason → isolation tests send a valid row and expect error 42501. Every refusal test has a matching success.
+- **L-031** An update that marks a row done is refused → the read rule also applies to the new row. Test the change itself, not only reads.
+- **L-032, L-030** The isolation test must find new tables by itself → every table with `tenant_id` has forced row rules, checked by one structural test.
+- **L-103, L-098** Row rules run once per row → wrap session functions as `(SELECT ...)`, and `coalesce` values that can be null.
+- **L-062** A background job's function can be called by any signed-in user → give the job its own narrow role and check the restaurant inside the function.
+- **L-072** A numbering rule copied into routes gives two people the same number → one database rule, read back with `RETURNING`.
+- **L-076** Five PIN tries become many when sent together → count first under a lock, then check.
+- **L-079, L-130** `ON CONFLICT` surprises → a second unique key still raises an error, and BEFORE INSERT triggers still run.
+- **L-067, L-070, L-097, L-117** Requests hang → never call storage, an outside service or a second connection inside a transaction.
+- **L-073** Another request changes the row while a file is being saved → check again under the lock before saving.
+- **L-029, L-084, L-099** Drizzle and lists or JSON → test by reading the stored value back. Store objects, never bare strings.
+- **L-043** Drizzle changes the database client it is given → give it its own.
+- **L-033, L-044** Drizzle wraps errors → test `err.cause.code`, and never pass its message on, because it holds the values.
+- **L-045** "Drizzle schema mismatch" → two copies of drizzle-orm are installed. Keep one.
+- **L-077, L-126** Search is slow under row rules → use a function that returns ids only, and compare ranges instead of `LIKE x || '%'`.
+- **L-113** `DELETE` leaves bytes behind → decide how personal data is really erased.
+- **L-119** Migrating and testing at the same time collide → run one after the other.
+
+## Sign-in and privacy
+
+- **L-039, L-046, L-066** Errors from JSON, Zod, Drizzle and Better Auth quote what the user typed → log a safe summary only, in every Hono app. A test sends a marker value and checks the logs.
+- **L-047, L-140** Better Auth's authenticator step does not cover email-code sign-in by itself → add it, and make every sign-in page handle that answer.
+- **L-068** A Better Auth plugin or upgrade adds addresses nobody guards → compare its list with ours each time.
+- **L-069** A public form shows who is a customer → same reply for known and unknown phone numbers.
+- **L-151** Names and numbers end up in logs → search with POST, never in the address.
+- **L-108** Data loaded before sign-in stays empty after it → load it again. Test sign-in without a refresh.
+- **L-132** Take a visitor's address from `cf-connecting-ip`, never `x-forwarded-for`.
+- **L-134** A mark that protects real data must not be one click in the admin panel.
+
+## Docks
+
+- **L-095** Events are never delivered by themselves → build and test delivery before a dock relies on it.
+- **L-094** A switch in the control database does not reach diner pages → send it as part of the change.
+- **L-104** Reading old records when a dock is off needs both database access and a readable route.
+- **L-082** One dock needs another → go through the base, and let a refusal not undo the caller's work.
+- **L-052, L-060** Tests that list all docks break with each new one → test only the dock in question.
+- **L-053** No `&`, `<` or `>` in a dock's name.
+- **L-144** A new kind of record must join the owner's data download.
+
+## Money
+
+- **L-078** Day totals do not match the drawer → count money on the India day it moved, and take a refund off the method it was paid out by.
+- **L-093** A new start date must not make old payments count again.
+
+## Screens and browser tests
+
+- **L-110** Green tests with a pretend server hide broken hand-overs → a flow between two people needs one browser test with two accounts on the real API.
+- **L-143** Small samples hide search faults → test with lists of real size and near matches.
+- **L-075, L-091, L-102** Speed limits fail at random → measure the built app, and set limits between two frame counts.
+- **L-092, L-106** A mock of `**/api/**` also catches the dev server's own files → let other paths through.
+- **L-059** Browser launch options go at the top of a test file, one file per set.
+- **L-087** `hidden` does nothing beside a Tailwind display class → put it on a wrapper.
+- **L-086** An absolutely placed control lands wrong → a transform on a parent moves its frame.
+- **L-114** `getByText` also matches longer sentences → use `{ exact: true }`.
+- **L-131** A new outside script, font or address is refused in production only → allow it in the site's `_headers` file.
+
+## Server, backups and release
+
+- **L-089** Live updates are missed after a restart → number events from the clock.
+- **L-090, L-101, L-135** "Healthy" is not healthy → a new version must answer for some seconds, and checks must use more than `/health`.
+- **L-037, L-111, L-125** A restore has the right row counts and is still broken → compare rights and settings too, and run an update on the copy.
+- **L-026** A restore refuses to start → its connection limits must be at least the live server's.
+- **L-056** Data left out of a backup must be listed, and checked to be empty after a restore.
+- **L-127** A check that hides its error answers "no" when it could not ask → before deleting, accept only a clear answer.
+- **L-120** An outside company's webhook uses the site's address, not the server's.
+
+## Flicker
+
+- **F-001** (2026-12-28) A Cloudflare Tunnel does not work for an address whose domain is in another Cloudflare account → see D-005.
+- **F-002** (2026-12-28) The plan described the old code from memory and got the database library wrong → check the code before writing a task that depends on it.
