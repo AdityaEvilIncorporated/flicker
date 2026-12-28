@@ -13,6 +13,9 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-008 | 2026-12-28 | Managers may also manage devices (name, remove, idle lock) and switch approved docks on and off, so that the manager on duty can stop a lost device. Approving a dock stays with the platform. | Agent, can be changed |
 | D-009 | 2026-12-28 | The site goes live once stage 0 is complete, and features are built at the same time. The production deploy itself stays with the owner. | Owner |
 | D-010 | 2026-12-28 | The staff app's own screens (T-032 dock screens, T-033 sign-in and settings) count as stage 0, because a restaurant that signs up would otherwise have nothing to open. T-034 (offline, backup and alert screens) may follow after going live. | Agent, can be changed |
+| D-011 | 2026-12-28 | The screens are design examples only. Follow them for layout and look, never for wording, legal terms, promises, prices or facts. Legal terms come from the owner. | Owner |
+| D-012 | 2026-12-28 | Launch without PgBouncer, which the plan names. One API process with a fixed number of connections does not need it, and it is one less thing to run. Add it if a second process is ever needed. | Agent, can be changed |
+| D-013 | 2026-12-28 | QR ordering (D08) needs Menu (D01). It is the only feature that needs another. Switching on QR ordering also switches on Menu. | Owner |
 
 ## Waiting for the owner
 

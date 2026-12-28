@@ -107,6 +107,12 @@ describe('hello dock matrix and routes', () => {
           body: JSON.stringify({ id, title: 'Check inventory' }),
         }),
       probeRead: (app) => app.request('/api/docks/hello/notes'),
+      probeSearch: (app, origin, id) =>
+        app.request('/api/docks/hello/notes/search', {
+          method: 'POST',
+          headers: { origin, 'content-type': 'application/json', 'x-record-id': id },
+          body: JSON.stringify({ text: 'inventory' }),
+        }),
       readContains: async (res, id) => {
         const body = (await res.json()) as { notes: readonly { id: string }[] };
         return body.notes.some((n) => n.id === id);
@@ -148,7 +154,9 @@ describe('hello dock matrix and routes', () => {
     expect(cleanDisable.headers.get('x-dock-state')).toBe('off');
     expect(await cleanDisable.json()).toEqual({
       disabled: true,
+      affectedDocks: [],
       openItems: [],
+      openItemsTotal: 0,
       newlyOpenedItems: [],
     });
 
@@ -238,8 +246,102 @@ describe('hello dock matrix and routes', () => {
     expect(afterCloseDisable.status).toBe(200);
     expect(await afterCloseDisable.json()).toEqual({
       disabled: true,
+      affectedDocks: [],
       openItems: [],
+      openItemsTotal: 0,
       newlyOpenedItems: [],
     });
+  });
+
+  test('pages reach every note once, search works when off, and every open note is counted', async () => {
+    const tenantId = randomUUID();
+    await withClient(cluster.url('postgres', 'control'), (c) =>
+      c.query(`INSERT INTO tenants (id, name, status) VALUES ($1, 'Cafe C', 'active')`, [tenantId]),
+    );
+    await setDockControl('hello', false);
+    await setTenantDock(tenantId, 'hello', { approved: true, enabled: true });
+    // Three notes share each moment and the moments are a microsecond apart, finer than a
+    // JavaScript date can hold.
+    await withClient(cluster.url('postgres', 'data'), (c) =>
+      c.query(
+        `INSERT INTO dk_hello_notes (tenant_id, id, title, status, created_at)
+         SELECT $1, gen_random_uuid(), CASE WHEN n % 10 = 0 THEN '100% Rice ' ELSE 'Oil ' END || n,
+                CASE WHEN n <= 205 THEN 'open' ELSE 'closed' END,
+                timestamptz '2026-01-01' + (n / 3) * interval '1 microsecond'
+           FROM generate_series(1, 230) n`,
+        [tenantId],
+      ),
+    );
+    // Another restaurant's notes must not be counted.
+    await withClient(cluster.url('postgres', 'data'), (c) =>
+      c.query(
+        `INSERT INTO dk_hello_notes (tenant_id, id, title)
+         VALUES ($1, gen_random_uuid(), '100% Rice')`,
+        [TENANT_A],
+      ),
+    );
+    const app = createStationApp({
+      allowedOrigins: [ORIGIN],
+      logger: createLogger({ write: () => undefined }),
+    });
+    mountDocks(app, [helloDock], { controlDb, dataDb, resolveSession: async () => ({ tenantId }) });
+    interface Notes {
+      notes: { id: string; title: string }[];
+      total: number;
+      next: string | null;
+    }
+    const post = (path: string, body: object) =>
+      app.request(`/api/docks/hello${path}`, {
+        method: 'POST',
+        headers: {
+          origin: ORIGIN,
+          'content-type': 'application/json',
+          'x-record-id': randomUUID(),
+        },
+        body: JSON.stringify(body),
+      });
+    const readAll = async (load: (after: string | null) => Response | Promise<Response>) => {
+      const pages: Notes[] = [];
+      let after: string | null = null;
+      do {
+        const res = await load(after);
+        expect(res.status).toBe(200);
+        const page = (await res.json()) as Notes;
+        pages.push(page);
+        after = page.next;
+      } while (after !== null && pages.length < 20);
+      return pages;
+    };
+
+    const pages = await readAll((after) =>
+      app.request(`/api/docks/hello/notes${after ? `?after=${after}` : ''}`),
+    );
+    expect(pages.map((p) => p.notes.length)).toEqual([50, 50, 50, 50, 30]);
+    expect(pages.every((p) => p.total === 230)).toBe(true);
+    expect(new Set(pages.flatMap((p) => p.notes.map((n) => n.id))).size).toBe(230);
+
+    for (const query of ['limit=0', 'limit=201', 'after=x', 'page=2']) {
+      expect((await app.request(`/api/docks/hello/notes?${query}`)).status).toBe(400);
+    }
+    expect((await app.request(`/api/docks/hello/notes?after=${randomUUID()}`)).status).toBe(404);
+
+    // All 205 open notes are counted, though only the newest are listed.
+    const refused = await post('/disable', {});
+    expect(refused.status).toBe(409);
+    const open = (await refused.json()) as { openItems: unknown[]; openItemsTotal: number };
+    expect([open.openItems.length, open.openItemsTotal]).toEqual([50, 205]);
+    expect((await post('/disable', { confirm: true })).status).toBe(200);
+
+    // Off: searching still works, `%` is an ordinary character, and new notes are refused.
+    const found = await readAll((after) =>
+      post('/notes/search', { text: '100% rice', limit: 10, ...(after ? { after } : {}) }),
+    );
+    expect(found.map((p) => [p.notes.length, p.total])).toEqual([
+      [10, 23],
+      [10, 23],
+      [3, 23],
+    ]);
+    const id = randomUUID();
+    expect((await post('/notes', { id, title: 'Too late' })).status).toBe(403);
   });
 });
