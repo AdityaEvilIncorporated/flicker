@@ -340,6 +340,17 @@ describe('api base integration', () => {
         user: { id: ownerId, accountKind: 'owner' },
         tenants: [{ id: TENANT_A, name: 'Cafe A', status: 'active' }],
       });
+
+      // A real email sign-in is counted on its own once the address has used up its requests.
+      const cookie = verifyRes.headers
+        .getSetCookie()
+        .map((header) => header.split(';')[0])
+        .join('; ');
+      for (let i = 0; i < 120; i++) await app.request('/api/nothing');
+      expect((await app.request('/api/nothing')).status).toBe(429);
+      expect((await app.request('/api/nothing', { headers: { cookie } })).status).toBe(404);
+      const forged = cookie.replace(/session_token=[^.]+/, 'session_token=made-up');
+      expect((await app.request('/api/nothing', { headers: { cookie: forged } })).status).toBe(429);
     } finally {
       await auth.close();
     }

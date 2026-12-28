@@ -162,3 +162,23 @@ export const dockSettings = pgTable('dock_settings', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const publicCodes = pgTable('public_codes', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  placeId: uuid('place_id').notNull(),
+  code: text('code').notNull(),
+  retiredAt: timestamp('retired_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const dinerVisits = pgTable('diner_visits', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  codeId: uuid('code_id').notNull(),
+  placeId: uuid('place_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+});

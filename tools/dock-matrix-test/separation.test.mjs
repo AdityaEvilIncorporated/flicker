@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { data, discoverDockMigrationDirs } from '@flicker/db';
 import {
   isolationProblems,
+  DATA_EXCEPTIONS,
   separationProblems,
   testDatabases,
   withClient,
@@ -30,7 +31,7 @@ beforeAll(async () => {
 describe('all docks together', () => {
   test('every table has forced row rules and the right grants', async () => {
     const found = await withClient(db.url('postgres', 'data'), (c) =>
-      separationProblems(c, { shared: ['app.schema_migrations'] }),
+      separationProblems(c, DATA_EXCEPTIONS),
     );
     expect(found).toEqual([]);
   });

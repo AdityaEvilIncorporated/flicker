@@ -257,6 +257,8 @@ export interface DockGuardOptions {
   readonly controlDb: Database;
   readonly resolveSession: (c: Context<StationEnv>) => Promise<TenantSession | undefined>;
   readonly baseCapabilities?: readonly string[];
+  /** For public pages: a dock that is off shows strangers nothing, not even old records. */
+  readonly onlyWhenOn?: boolean;
 }
 
 type RouteStep = Handler<StationEnv> | MiddlewareHandler<StationEnv>;
@@ -331,7 +333,7 @@ export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandle
     stateByContext.set(c, state);
     c.header(DOCK_STATE_HEADER, state);
 
-    if (state === 'unapproved') {
+    if (state === 'unapproved' || (options.onlyWhenOn === true && state !== 'on')) {
       return forbiddenDockResponse(c, state);
     }
     if (state !== 'on' && !READ_METHODS.has(c.req.method.toUpperCase()) && !isMarkedRead(c)) {

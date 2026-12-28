@@ -1,5 +1,6 @@
 import { control, type Database, type TenantSession } from '@flicker/db';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
+import { getPublicPlace, getVisit, type DinerService } from '@flicker/station/public';
 import { and, eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
@@ -16,6 +17,7 @@ import {
   resolveAllDockStates,
   trackMiddleware,
   withSwitch,
+  type DockGuardOptions,
   type ResolveStatesOptions,
 } from './switches';
 
@@ -24,6 +26,8 @@ export interface MountDocksDeps {
   readonly dataDb: Database;
   readonly resolveSession: (c: Context<StationEnv>) => Promise<TenantSession | undefined>;
   readonly baseCapabilities?: readonly string[];
+  /** Without it, the public and diner routes of docks are not there at all. */
+  readonly diners?: Pick<DinerService, 'openPlace' | 'openVisit'>;
 }
 
 const disableBodySchema = z.strictObject({
@@ -68,6 +72,56 @@ function validateDockSet(
       }
       seenCapabilities.add(cap);
     }
+  }
+}
+
+/**
+ * The routes a dock offers to people without a login, on addresses of their own. A staff route
+ * cannot be reached from here by mistake: the dock has to register it a second time.
+ */
+function mountDinerRoutes(
+  app: Hono<StationEnv>,
+  dock: DockDefinition,
+  { dataDb }: MountDocksDeps,
+  diners: Pick<DinerService, 'openPlace' | 'openVisit'>,
+  guardOpts: Omit<DockGuardOptions, 'resolveSession' | 'onlyWhenOn'>,
+): void {
+  const { id } = dock.manifest;
+  if (dock.registerPublicRoutes !== undefined) {
+    const publicApp = new Hono<StationEnv>();
+    publicApp.use('*', diners.openPlace);
+    publicApp.use(
+      '*',
+      dockGuardMiddleware({
+        ...guardOpts,
+        onlyWhenOn: true,
+        resolveSession: async (c) => ({ tenantId: getPublicPlace(c).tenantId }),
+      }),
+    );
+    dock.registerPublicRoutes(
+      { get: (path, handler) => void publicApp.get(path, handler) },
+      { dataDb, getSession: getDockSession, getPlace: getPublicPlace },
+    );
+    app.route(`/api/public/:code/docks/${id}`, publicApp);
+  }
+  if (dock.registerDinerRoutes !== undefined) {
+    const dinerApp = new Hono<StationEnv>();
+    dinerApp.use('*', diners.openVisit);
+    dinerApp.use(
+      '*',
+      dockGuardMiddleware({
+        ...guardOpts,
+        resolveSession: async (c) => ({ tenantId: getVisit(c).tenantId }),
+      }),
+    );
+    trackMiddleware(dinerApp);
+    dock.registerDinerRoutes(dinerApp, {
+      dataDb,
+      getSession: getDockSession,
+      getState: getDockState,
+      getVisit,
+    });
+    app.route(`/api/visits/:visitId/docks/${id}`, dinerApp);
   }
 }
 
@@ -204,5 +258,6 @@ export function mountDocks(
       getState: getDockState,
     });
     app.route(`/api/docks/${dock.manifest.id}`, dockApp);
+    if (deps.diners !== undefined) mountDinerRoutes(app, dock, deps, deps.diners, guardOpts);
   }
 }
