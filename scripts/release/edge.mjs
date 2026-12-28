@@ -20,6 +20,8 @@ import { commitVersion, refuseUnsaved } from './pack.mjs';
  *   node scripts/release/edge.mjs production   the real addresses. The owner runs this
  * Needs CLOUDFLARE_ACCOUNT_ID, so that a login to another account is never used by mistake, and
  * FLICKER_LINK_PREVIEW or FLICKER_LINK_PRODUCTION: the id of the private link (VPC service).
+ * FLICKER_STORE_PREVIEW or FLICKER_STORE_PRODUCTION: the id of the KV store where the public site
+ * keeps a copy of its legal pages (docs/LAUNCH.md).
  */
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const OUT = join(ROOT, 'tmp/release/edge');
@@ -33,9 +35,22 @@ export const SITES = {
   admin: 'flicker-admin',
 };
 export const TARGETS = {
-  preview: { worker: 'flicker-api-preview', branch: 'preview', link: 'FLICKER_LINK_PREVIEW' },
-  production: { worker: 'flicker-api', branch: 'main', link: 'FLICKER_LINK_PRODUCTION' },
+  preview: {
+    worker: 'flicker-api-preview',
+    branch: 'preview',
+    link: 'FLICKER_LINK_PREVIEW',
+    store: 'FLICKER_STORE_PREVIEW',
+  },
+  production: {
+    worker: 'flicker-api',
+    branch: 'main',
+    link: 'FLICKER_LINK_PRODUCTION',
+    store: 'FLICKER_STORE_PRODUCTION',
+  },
 };
+/** The public site's pages whose words are published from the admin panel. */
+const LEGAL_PAGES = ['privacy', 'terms', 'refunds'];
+const NO_ID = '00000000000000000000000000000000';
 
 export function workerConfig(target, linkId) {
   return {
@@ -55,18 +70,40 @@ export function workerConfig(target, linkId) {
  * Both kinds of deployment are named, so a preview can never reach the real server: a preview
  * without its own binding would take the production one.
  */
-export function siteConfig(project) {
-  const services = (target) => [{ binding: 'API', service: TARGETS[target].worker }];
+export function siteConfig(project, stores = {}) {
+  const bindings = (target) => ({
+    services: [{ binding: 'API', service: TARGETS[target].worker }],
+    ...(project === SITES.site
+      ? { kv_namespaces: [{ binding: 'LEGAL', id: stores[target] ?? NO_ID }] }
+      : {}),
+  });
   return {
     name: project,
     pages_build_output_dir: './public',
     compatibility_date: COMPATIBILITY_DATE,
-    services: services('preview'),
-    env: {
-      preview: { services: services('preview') },
-      production: { services: services('production') },
-    },
+    ...bindings('preview'),
+    env: { preview: bindings('preview'), production: bindings('production') },
   };
+}
+
+/** The headers `_headers` puts on every page, for the pages a Function sends itself. */
+export function pageHeaders(headers) {
+  const everyPage = headers.split('\n\n')[0].split('\n').slice(1);
+  return Object.fromEntries(everyPage.map((line) => /^\s+([\w-]+): (.*)$/.exec(line)?.slice(1)));
+}
+
+function addLegalPages(dir, headers) {
+  cpSync(join(ROOT, 'infra/edge/legal.mjs'), join(dir, 'legal.mjs'));
+  for (const page of LEGAL_PAGES) {
+    writeFileSync(
+      join(dir, `functions/${page}.js`),
+      `import { legalPage } from '../legal.mjs';\n` +
+        `export const onRequest = legalPage('${page}', ${JSON.stringify(pageHeaders(headers))});\n`,
+    );
+  }
+  const routes = JSON.parse(readFileSync(join(dir, 'public/_routes.json'), 'utf8'));
+  routes.include.push(...LEGAL_PAGES.map((page) => `/${page}`));
+  json(join(dir, 'public/_routes.json'), routes);
 }
 
 /**
@@ -90,7 +127,7 @@ function run(command, args, cwd = ROOT) {
   if (status !== 0) throw new Error(`${command} ${args.slice(0, 3).join(' ')} failed`);
 }
 
-export function assembleEdge(target, linkId) {
+export function assembleEdge(target, linkId, stores) {
   rmSync(OUT, { recursive: true, force: true });
   const from = (name) => join(ROOT, 'infra/edge', name);
   mkdirSync(join(OUT, 'worker'), { recursive: true });
@@ -105,13 +142,12 @@ export function assembleEdge(target, linkId) {
     const pages = globSync('**/*.html', { cwd: dist }).map((f) =>
       readFileSync(join(dist, f), 'utf8'),
     );
-    writeFileSync(
-      join(dir, 'public/_headers'),
-      headersFor(readFileSync(from('_headers'), 'utf8'), pages),
-    );
+    const headers = headersFor(readFileSync(from('_headers'), 'utf8'), pages);
+    writeFileSync(join(dir, 'public/_headers'), headers);
     mkdirSync(join(dir, 'functions/api'), { recursive: true });
     cpSync(from('function.mjs'), join(dir, 'functions/api/[[path]].js'));
-    json(join(dir, 'wrangler.json'), siteConfig(project));
+    if (project === SITES.site) addLegalPages(dir, headers);
+    json(join(dir, 'wrangler.json'), siteConfig(project, stores));
   }
 }
 
@@ -136,6 +172,13 @@ async function main(target) {
   if (target !== 'build' && !/^[0-9a-f]{32}$/.test(account ?? '')) {
     throw new Error('CLOUDFLARE_ACCOUNT_ID is not set');
   }
+  const stores = {};
+  if (target !== 'build') {
+    const storeName = TARGETS[target].store;
+    const storeId = process.env[storeName];
+    if (!/^[0-9a-f]{32}$/.test(storeId ?? '')) throw new Error(`${storeName} is not set`);
+    stores[target] = storeId;
+  }
   if (target === 'production') {
     // The repo is public and names neither, so a forgotten one would only show on the live site.
     for (const name of ['SITE_NAME', 'SITE_URL', 'SITE_APP_URL']) {
@@ -147,7 +190,7 @@ async function main(target) {
   if (target === 'production') await confirmProduction(version, account);
 
   run('pnpm', ['-r', '--filter', './apps/*', 'build']);
-  assembleEdge(target === 'build' ? 'preview' : target, linkId);
+  assembleEdge(target === 'build' ? 'preview' : target, linkId, stores);
   run('node', ['scripts/release/pages-check.mjs']);
   if (target === 'build') return;
 
