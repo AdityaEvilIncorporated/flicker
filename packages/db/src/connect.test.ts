@@ -55,6 +55,38 @@ const outletOwners = (tx: Tx) => tx.select({ tenantId: outlets.tenantId }).from(
 const refused = { cause: { code: '42501' } };
 
 describe('transactions', () => {
+  test('a snapshot does not see what is saved meanwhile, and cannot change anything', async () => {
+    const other = openDatabase(cluster.url('flicker_app', 'data'), { max: 1 });
+    const add = (db: Database) =>
+      db.withTenant(a, (tx) =>
+        tx.insert(outlets).values({ ...a, id: randomUUID(), name: 'Added meanwhile' }),
+      );
+    const seen = async (snapshot: boolean) =>
+      app.withTenant(
+        a,
+        async (tx) => {
+          const before = (await outletOwners(tx)).length;
+          await add(other);
+          return (await outletOwners(tx)).length - before;
+        },
+        { snapshot },
+      );
+    try {
+      expect(await seen(true)).toBe(0);
+      expect(await seen(false)).toBe(1);
+      await expect(
+        app.withTenant(a, (tx) => tx.delete(outlets), { snapshot: true }),
+      ).rejects.toMatchObject({ cause: { code: '25006' } });
+      // The next transaction on the same connection can change things again.
+      await add(app);
+    } finally {
+      await other.close();
+      await withClient(cluster.url('postgres', 'data'), (c) =>
+        c.query(`DELETE FROM outlets WHERE name = 'Added meanwhile'`),
+      );
+    }
+  });
+
   test('each one sees only its own restaurant', async () => {
     expect(await app.withTenant(a, outletOwners)).toEqual([a]);
     expect(await app.withTenant(b, outletOwners)).toEqual([b]);

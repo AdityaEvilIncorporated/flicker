@@ -9,8 +9,9 @@ import {
 } from '@flicker/station';
 import { logDockSwitch, mountActivity } from '@flicker/station/activity';
 import { AUTH_SKIP_RECORD_ID_ROUTES, type AuthService } from '@flicker/station/auth';
+import type { EventDispatcher } from '@flicker/station/events';
 import { mountExport } from '@flicker/station/export';
-import type { StaffService } from '@flicker/station/staff';
+import { getPrincipal, type StaffService } from '@flicker/station/staff';
 
 export interface AppOptions extends StationOptions {
   readonly databases: {
@@ -22,8 +23,12 @@ export interface AppOptions extends StationOptions {
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
   readonly docks?: readonly DockDefinition[];
+  /** Told about each change a dock makes, so that its messages leave at once. */
+  readonly events?: Pick<EventDispatcher, 'wake'>;
   readonly baseCapabilities?: readonly string[];
 }
+
+const READ_METHODS = new Set(['GET', 'HEAD']);
 
 /** The API without a port, so tests can call it directly. */
 export function createApp(options: AppOptions) {
@@ -70,6 +75,13 @@ export function createApp(options: AppOptions) {
         logDockSwitch(options.databases.data, dockIds, change === 'enable'),
       );
     }
+    app.use('/api/docks/*', async (c, next) => {
+      await next();
+      const principal = getPrincipal(c);
+      if (principal !== undefined && c.res.ok && !READ_METHODS.has(c.req.method)) {
+        options.events?.wake(principal.tenantId);
+      }
+    });
     mountDocks(app, options.docks, {
       controlDb: options.databases.control,
       dataDb: options.databases.data,
