@@ -49,7 +49,7 @@ export const PAGES: Page[] = [
   page({
     path: '/about',
     title: 'About AnatomLabs',
-    description: 'Who is building it, and what we stand for.',
+    description: 'Who is building it.',
     body: About,
   }),
   page({

@@ -1,35 +1,43 @@
-import { Banknote, CloudOff, Gauge, Printer, QrCode, Upload, MessageCircle } from 'lucide-react';
+import {
+  Blocks,
+  MessageCircle,
+  Printer,
+  Smartphone,
+  ToggleRight,
+  Upload,
+  Wallet,
+  Wrench,
+} from 'lucide-react';
 import { Card, ComingSoon, LinkButton, PageTitle } from '../parts';
 import type { Settings } from '../settings';
 
-const VALUES = [
+const PRINCIPLES = [
   {
-    Icon: Gauge,
-    title: 'Quick on low-cost phones',
-    text: 'A captain should not wait on a spinner in the middle of a Friday dinner rush.',
+    Icon: Blocks,
+    title: 'Each feature works alone',
+    text: 'None of them needs another to be switched on.',
   },
   {
-    Icon: Banknote,
-    title: 'Plain rupee pricing',
-    text: 'Pay only for what your shift uses. No forced hardware bundles.',
+    Icon: ToggleRight,
+    title: 'You stay in control',
+    text: 'Approved features can be switched on and off by the restaurant.',
   },
   {
-    Icon: CloudOff,
-    title: 'Ready for bad internet',
-    text: 'Work saved on a device should never be lost or counted twice.',
+    Icon: Smartphone,
+    title: 'In the browser',
+    text: 'Nothing has to be installed.',
   },
 ];
 
 export function About({ name }: Settings) {
   return (
     <>
-      <PageTitle title="Built for the floor of Indian cafes">
-        AnatomLabs is building {name} for independent coffee houses, darshinis and neighbourhood
-        restaurants in India.
+      <PageTitle title="About AnatomLabs">
+        AnatomLabs is building {name}, a restaurant platform for India made of separate features.
       </PageTitle>
       <section className="flex flex-col gap-2">
-        <h2 className="text-title">What we stand for</h2>
-        {VALUES.map(({ Icon, title, text }) => (
+        <h2 className="text-title">How it is designed</h2>
+        {PRINCIPLES.map(({ Icon, title, text }) => (
           <Card key={title} className="flex gap-3">
             <Icon aria-hidden className="size-5 shrink-0 text-primary" />
             <div className="flex flex-col gap-1">
@@ -39,24 +47,22 @@ export function About({ name }: Settings) {
           </Card>
         ))}
       </section>
-      <LinkButton href="/contact">Talk to us</LinkButton>
+      <LinkButton href="/contact">Contact us</LinkButton>
     </>
   );
 }
 
 const GUIDES = [
-  { Icon: CloudOff, title: 'Taking orders offline', text: 'What happens when the Wi-Fi returns' },
-  { Icon: Upload, title: 'Uploading your menu from Excel', text: 'Matching price and GST columns' },
-  { Icon: Printer, title: 'Thermal printers', text: '58 mm and 80 mm pairing on Android' },
-  { Icon: QrCode, title: 'UPI QR and split bills', text: 'Setting up your UPI ID' },
+  { Icon: Wrench, title: 'Setting up your restaurant', text: 'From signup to the first order' },
+  { Icon: Upload, title: 'Uploading your menu', text: 'Using an Excel or CSV file' },
+  { Icon: Printer, title: 'Printing', text: 'Connecting a printer' },
+  { Icon: Wallet, title: 'Taking payments', text: 'Cash, card and UPI' },
 ];
 
 export function Help() {
   return (
     <>
-      <PageTitle title="Help and shift guides">
-        The guides are written as each feature is released.
-      </PageTitle>
+      <PageTitle title="Help">Each guide is written when its feature is released.</PageTitle>
       <ul className="flex flex-col gap-2">
         {GUIDES.map(({ Icon, title, text }) => (
           <li key={title}>
@@ -72,10 +78,10 @@ export function Help() {
         ))}
       </ul>
       <Card className="flex flex-col gap-3">
-        <h2 className="text-title">Still stuck?</h2>
+        <h2 className="text-title">Need something else?</h2>
         <LinkButton href="/contact">
           <MessageCircle aria-hidden className="size-5" />
-          Contact support
+          Contact us
         </LinkButton>
       </Card>
     </>
