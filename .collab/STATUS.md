@@ -10,12 +10,7 @@ Updated 28 December 2026 by Claude (cloud lead).
 
 1. Build T-010 (messages between docks).
 2. Review and merge PR #9 (T-007). It needs `dev` merged in first, to connect the dock kit to staff sessions.
-3. Then run T-011, T-013 and T-014 side by side, with T-018 when a thread is free.
-
-## Loose ends
-
-- No task covers "sign out everywhere" for an owner's email sign-in, for a lost phone that was never set up as a shared device. Decide where it goes before T-016.
-- Small sign-in follow-ups are listed in `tasks/T-006.md`.
+3. Then run T-011, T-013 and T-014 side by side, with T-018 and T-019 when a thread is free.
 
 ## The address (O-3)
 

@@ -19,6 +19,7 @@ A task may start as soon as everything it needs is merged. Tasks on one line run
 9. T-017
 
 T-018 was split off from T-009. It can run any time after T-007, and must be done before D01.
+T-019 comes from the sign-in and staff reviews. It can run any time after T-007, and must be done before T-016.
 
 **To avoid clashes:** each task uses only its own migration numbers, and adds one line where the server registers routes. If the lockfile clashes, take the one from `dev` and run `pnpm install` again.
 
@@ -54,6 +55,7 @@ T-018 was split off from T-009. It can run any time after T-007, and must be don
 | [T-016](tasks/T-016.md) | Public site, signup and setup | T-015 | Mid, with strongest review | Open |
 | [T-017](tasks/T-017.md) | Stage 0 check | T-012, T-016 | Strongest | Open |
 | [T-018](tasks/T-018.md) | Dock kit follow-ups | T-007, T-009 | Strongest | Open |
+| [T-019](tasks/T-019.md) | Sign-in follow-ups | T-007 | Strongest | Open |
 
 ## After stage 0
 
