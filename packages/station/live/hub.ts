@@ -206,7 +206,7 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
           ? [...(channels.get(which.tenantId)?.connections ?? [])]
           : [...channels.values()]
               .flatMap((channel) => [...channel.connections])
-              .filter((c) => !c.screen.cookies.isDisjointFrom(which.cookies));
+              .filter((c) => [...which.cookies].some((cookie) => c.screen.cookies.has(cookie)));
       for (const connection of inQuestion) connection.recheck();
     },
     stop() {
