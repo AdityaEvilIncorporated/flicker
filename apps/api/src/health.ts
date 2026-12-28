@@ -3,6 +3,7 @@ import {
   AppError,
   createLogger,
   readJson,
+  type SafeLogFields,
   type SafeLogger,
   type StationEnv,
 } from '@flicker/station';
@@ -35,11 +36,15 @@ export interface HealthReport {
 export interface FaultWatch {
   /** Writes to the given log, and counts the faults on the way. */
   readonly logger: SafeLogger;
+  /** A fault that a page reported. One restaurant alone can never set off the alarm. */
+  screenFault(tenantId: string, fields: SafeLogFields): void;
   report(): HealthReport;
 }
 
 const WINDOW_MS = 10 * 60_000;
 const ALARM_AT = 10;
+/** How many of the faults that count towards the alarm may come from one restaurant's pages. */
+const PER_RESTAURANT = 3;
 const MAX_KINDS = 200;
 const KEPT_FIELDS = [
   'event',
@@ -58,7 +63,7 @@ const KEPT_FIELDS = [
 export function createFaultWatch(log: SafeLogger, now: () => number = Date.now): FaultWatch {
   const since = new Date(now()).toISOString();
   const faults = new Map<string, Fault>();
-  let recent: number[] = [];
+  let recent: { readonly at: number; readonly tenantId?: string }[] = [];
 
   function count(line: string): void {
     const entry = JSON.parse(line) as Record<string, unknown>;
@@ -79,7 +84,18 @@ export function createFaultWatch(log: SafeLogger, now: () => number = Date.now):
     });
     const [oldest] = faults.keys();
     if (faults.size > MAX_KINDS && oldest !== undefined) faults.delete(oldest);
-    recent.push(at);
+    if (entry['event'] !== 'health.screen_fault') towardsAlarm();
+  }
+
+  function towardsAlarm(tenantId?: string): void {
+    const at = now();
+    recent = recent.filter((r) => r.at > at - WINDOW_MS);
+    if (tenantId !== undefined) {
+      if (recent.filter((r) => r.tenantId === tenantId).length >= PER_RESTAURANT) return;
+      recent.push({ at, tenantId });
+    } else {
+      recent.push({ at });
+    }
     if (recent.length > ALARM_AT) recent.shift();
   }
   const counter = createLogger({ write: count });
@@ -93,8 +109,13 @@ export function createFaultWatch(log: SafeLogger, now: () => number = Date.now):
         counter.error(event, fields);
       },
     },
+    screenFault(tenantId, fields) {
+      log.error('health.screen_fault', fields);
+      counter.error('health.screen_fault', fields);
+      towardsAlarm(tenantId);
+    },
     report() {
-      recent = recent.filter((at) => at > now() - WINDOW_MS);
+      recent = recent.filter((r) => r.at > now() - WINDOW_MS);
       return { since, ok: recent.length < ALARM_AT, faults: [...faults.values()].reverse() };
     },
   };
@@ -145,7 +166,7 @@ export function mountHealthReports(app: Hono<StationEnv>, options: HealthOptions
     const key = [who, kind, dockId, screen].join(' ');
     if (!reported.has(key)) {
       reported.set(key, at);
-      watch.logger.error('health.screen_fault', {
+      watch.screenFault(principal.tenantId, {
         requestId: c.get('requestId'),
         eventType: kind,
         ...(dockId !== undefined ? { dockId } : {}),

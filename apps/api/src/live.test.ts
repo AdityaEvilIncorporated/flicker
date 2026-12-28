@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import { connect, type AddressInfo } from 'node:net';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { defineDock, type DockManifest } from '@flicker/dock-sdk';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
 import { defineEventConsumer, sendEvent } from '@flicker/station/events';
-import { tellScreens, type LiveNotice } from '@flicker/station/live';
+import { createLiveHub, tellScreens, type LiveNotice } from '@flicker/station/live';
 import { connectLive, type LiveConnection } from '@flicker/station/live/client';
 import { readSettings } from '@flicker/station/settings';
+import { serve } from '@hono/node-server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { startApi, type RunningApi, type StartOptions } from './start';
 
@@ -306,6 +308,16 @@ describe('live updates on the running server', () => {
     await soon(() => expect(a.notices.length).toBeGreaterThan(0));
   });
 
+  test('a changed role connects again and loads everything', async () => {
+    await till.ok('POST', 'staff-session', { staffId: waiter, pin: PIN });
+    const seen = page(till);
+    await soon(() => expect(seen.reloads).toBe(1));
+    await ownerA.ok('PATCH', `staff/${waiter}`, { role: 'kitchen' });
+    await soon(() => expect(seen.reloads).toBe(2));
+    expect(seen.signedOut).toBe(false);
+    await ownerA.ok('PATCH', `staff/${waiter}`, { role: 'waiter' });
+  });
+
   test('a removed person, a locked device and a sign-out end the connection at once', async () => {
     const signIn = () => till.ok('POST', 'staff-session', { staffId: waiter, pin: PIN });
     const other = page(ownerA);
@@ -342,6 +354,50 @@ describe('live updates on the running server', () => {
     );
     await soon(() => expect(seen.signedOut).toBe(true));
   });
+});
+
+test('a screen that has stopped reading does not hold up the stop', async () => {
+  const errors: unknown[] = [];
+  const note = (err: unknown) => errors.push(err);
+  process.on('unhandledRejection', note);
+  const hub = createLiveHub();
+  let stuck: ReadableStream | undefined;
+  const server = serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: () => {
+      stuck = hub.open({
+        tenantId: TENANT_A,
+        signIn: 'x',
+        after: undefined,
+        cookies: new Set(),
+        stillAllowed: async () => true,
+      });
+      return new Response(stuck);
+    },
+  });
+  await new Promise((resolve) => server.once('listening', resolve));
+  const socket = connect((server.address() as AddressInfo).port, '127.0.0.1');
+  try {
+    socket.on('error', () => undefined);
+    socket.pause();
+    socket.write('GET / HTTP/1.1\r\nHost: x\r\n\r\n');
+    await soon(() => expect(stuck).toBeDefined());
+    // Far more than the network inside this machine holds back, a little at a time.
+    for (let sent = 0; sent < 60_000; sent++) {
+      hub.publish(TENANT_A, { kind: 'settings', dockId: 'd'.repeat(60) });
+      if (sent % 100 === 0) await new Promise((resolve) => setImmediate(resolve));
+    }
+    hub.stop();
+    const before = performance.now();
+    await new Promise((resolve) => server.close(resolve));
+    expect(performance.now() - before).toBeLessThan(1_000);
+    await settle();
+    expect(errors).toEqual([]);
+  } finally {
+    process.off('unhandledRejection', note);
+    socket.destroy();
+  }
 });
 
 describe('settings on the running server', () => {

@@ -48,7 +48,8 @@ interface Connection {
   readonly screen: LiveScreen;
   send(text: string): void;
   recheck(): void;
-  end(): void;
+  /** `last` still reaches a screen that is reading. */
+  end(last?: string): void;
 }
 
 interface Channel {
@@ -63,6 +64,9 @@ interface Channel {
   readonly connections: Set<Connection>;
   emptySince: number;
 }
+
+/** No server has given out this id, so a screen that connects again loads everything. */
+const SIGN_IN_ENDED = 'id: ended\nevent: ended\ndata: {}\n\n';
 
 const encoder = new TextEncoder();
 
@@ -132,7 +136,7 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
       do {
         checkAgain = false;
         // Not being able to ask also ends it: the screen then tries again, slower each time.
-        if (!(await screen.stillAllowed().catch(() => false))) connection.end();
+        if (!(await screen.stillAllowed().catch(() => false))) connection.end(SIGN_IN_ENDED);
       } while (checkAgain && connections.has(connection));
     };
     const connection: Connection = {
@@ -151,14 +155,21 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
           checking = false;
         });
       },
-      end() {
+      end(last) {
         if (!connections.has(connection)) return;
         forget();
+        if ((controller.desiredSize ?? 0) < MAX_WAITING_BYTES) {
+          // Something is still waiting to be read. Closing would wait for that, for ever if the
+          // screen has stopped reading, and keep the server from stopping. So cut it off.
+          controller.error(new Error('The screen stopped reading'));
+          return;
+        }
+        if (last !== undefined) controller.enqueue(encoder.encode(last));
         controller.close();
       },
     };
 
-    return new ReadableStream<Uint8Array>(
+    const stream = new ReadableStream<Uint8Array>(
       {
         start(c) {
           controller = c;
@@ -180,6 +191,9 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
       },
       new ByteLengthQueuingStrategy({ highWaterMark: MAX_WAITING_BYTES }),
     );
+    // The sign-in may have ended between the check that let it in and this moment.
+    connection.recheck();
+    return stream;
   }
 
   function publishTo(channel: Channel, notice: LiveNotice): void {

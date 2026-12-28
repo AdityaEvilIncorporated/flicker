@@ -9,7 +9,7 @@ await sendEvent(tx, session, ordersManifest, { ... }); // for other docks
 tellScreens(session, ordersManifest, order.id); // for open screens
 ```
 
-Works in routes and in event handlers. The notice leaves when the request or the delivery is finished, and not at all if a handler fails. Without this call, other people's screens stay as they are.
+Works in routes and in event handlers. The notice leaves when the request or the delivery is finished. A failed delivery sends none. A failed request may still send one, which only makes screens look once for nothing. Without this call, other people's screens stay as they are.
 
 ## In a page
 
@@ -38,6 +38,6 @@ const live = connectLive({
 
 - The hub is in memory, for one server process. It keeps the last 200 notices per restaurant for pages that lost their connection for a moment. After a restart, or a longer gap, a page gets `reload`.
 - Architecture asks for numbers from the clock, so that a restart is noticed (L-089). Here a name made up at each start does that, and also holds if the clock is set back.
-- A lock, sign-out, removed device or changed staff member is checked at once. Every connection is also checked every 30 seconds, which covers the idle lock, a new owner PIN and sign-ins ended from another browser.
+- A lock, sign-out, removed device or changed staff member is checked at once. After a change of role the page connects again and gets `reload`. Every connection is also checked every 30 seconds, which covers the idle lock, a new owner PIN and sign-ins ended from another browser.
 - At most 10 connections per sign-in and 200 per restaurant.
 - Code that changes a switch elsewhere, such as the admin panel, must call `hub.publish(tenantId, { kind: 'switches' })`, or `publishAll` for an emergency stop.

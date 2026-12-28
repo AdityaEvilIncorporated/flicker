@@ -72,6 +72,20 @@ describe('counting faults', () => {
     expect(watch.report().ok).toBe(true);
   });
 
+  test('the pages of one restaurant cannot set off the alarm, those of several can', () => {
+    const { watch } = setup();
+    const report = (tenantId: string) => {
+      for (let i = 0; i < 30; i++) watch.screenFault(tenantId, { eventType: 'crash' });
+    };
+    report('a');
+    expect(watch.report()).toMatchObject({
+      ok: true,
+      faults: [{ event: 'health.screen_fault', eventType: 'crash', count: 30 }],
+    });
+    for (const tenantId of ['b', 'c', 'd']) report(tenantId);
+    expect(watch.report().ok).toBe(false);
+  });
+
   test('does not grow without end', () => {
     const { watch } = setup();
     for (let i = 0; i < 300; i++) {

@@ -154,6 +154,27 @@ describe('the hub', () => {
     hub.stop();
   });
 
+  test('a sign-in that ended while the connection was opening is noticed', async () => {
+    const hub = createLiveHub();
+    const got = reader(hub.open(screen(A, { stillAllowed: async () => false })));
+    await settle();
+    expect(got.ended).toBe(true);
+    // The id it ends with is unknown, so connecting again loads everything.
+    const back = reader(hub.open(screen(A, { after: lastId(got.text) })));
+    await settle();
+    expect(got.text).toContain('event: ended');
+    expect(back.text).toContain('event: reload');
+    hub.stop();
+  });
+
+  test('what a stuck screen has not read is cut off when the server stops', async () => {
+    const hub = createLiveHub();
+    const stuck = hub.open(screen(A));
+    hub.publish(A, settings('menu'));
+    hub.stop();
+    await expect(stuck.getReader().read()).rejects.toThrow('stopped reading');
+  });
+
   test('checks each sign-in by itself, and ends it when it cannot ask', async () => {
     const hub = createLiveHub({ beatMs: 20 });
     const stillAllowed = vi.fn(async () => true);
@@ -169,11 +190,14 @@ describe('the hub', () => {
 
   test('finds the same browser by its cookies', async () => {
     const hub = createLiveHub();
-    const no = async () => false;
+    let signedIn = true;
+    const no = async () => signedIn;
     const mine = reader(
       hub.open(screen(A, { cookies: new Set(['d=1', 's=2']), stillAllowed: no })),
     );
     const other = reader(hub.open(screen(A, { cookies: new Set(['d=9']), stillAllowed: no })));
+    await settle();
+    signedIn = false;
     hub.recheck({ cookies: new Set(['d=1', 's=3']) });
     await settle();
     expect(mine.ended).toBe(true);

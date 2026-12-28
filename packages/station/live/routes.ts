@@ -17,10 +17,10 @@ const cookiesOf = (header: string): ReadonlySet<string> =>
       .filter((cookie) => cookie.length > 0),
   );
 
-/** The same as long as this person's sign-in, here or by email, is the one that connected. */
+/** The same as long as this sign-in, here or by email, is the one that connected, in this role. */
 const signInOf = (principal: Principal): string =>
   principal.kind === 'staff'
-    ? `staff:${principal.tenantId}:${principal.sessionId}`
+    ? `staff:${principal.tenantId}:${principal.sessionId}:${principal.role}`
     : `owner:${principal.tenantId}:${principal.userId}`;
 
 /** Before every other route: passes on what they tell screens, and notices changed sign-ins. */

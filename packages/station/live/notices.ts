@@ -22,7 +22,8 @@ const collecting = new AsyncLocalStorage<TenantNotice[]>();
 /**
  * For a dock: this record changed, so the restaurant's open screens should look again. Works in
  * routes and event handlers, inside a transaction or after it. The notice leaves once the request
- * or the delivery is finished, so a screen never looks before the change is saved.
+ * or the delivery is finished, so a screen never looks before the change is saved. A request that
+ * is refused after this call still sends it: the screen then looks once for nothing.
  */
 export function tellScreens(
   session: TenantSession,
@@ -39,7 +40,8 @@ export function tellScreens(
   });
 }
 
-/** Runs `work` and passes on what it told screens. If it fails, they are told nothing. */
+/** Runs `work` and passes on what it told screens. If it throws, they are told nothing.
+ * An event delivery that fails throws. A request does not: its error has become an answer by then. */
 export async function withNotices<T>(
   work: () => Promise<T>,
   publish: (notices: readonly TenantNotice[]) => void,
