@@ -1,0 +1,21 @@
+{
+  "name": "@flicker/station",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@flicker/db": "workspace:*",
+    "@flicker/schemas": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "hono": "5.0.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@flicker/config": "workspace:*"
+  }
+}

@@ -1,0 +1,187 @@
+import { HTTPException } from 'hono/http-exception';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { ZodError } from 'zod';
+
+export interface ErrorSpec {
+  readonly status: ContentfulStatusCode;
+  readonly message: string;
+}
+
+/** Closed catalog of public error responses. User input never enters these messages. */
+export const ERROR_CATALOG = {
+  BAD_REQUEST: { status: 400, message: 'Bad request' },
+  INVALID_JSON: { status: 400, message: 'Invalid JSON body' },
+  VALIDATION_FAILED: { status: 400, message: 'Invalid request data' },
+  RECORD_ID_REQUIRED: { status: 400, message: 'Record id is required' },
+  INVALID_RECORD_ID: { status: 400, message: 'Invalid record id' },
+  RECORD_ID_MISMATCH: { status: 400, message: 'Record id does not match body' },
+  UNAUTHORIZED: { status: 401, message: 'Sign-in required' },
+  FORBIDDEN: { status: 403, message: 'Action not allowed' },
+  INVALID_ORIGIN: { status: 403, message: 'Request origin is not allowed' },
+  NOT_FOUND: { status: 404, message: 'Not found' },
+  METHOD_NOT_ALLOWED: { status: 405, message: 'Method not allowed' },
+  CONFLICT: { status: 409, message: 'Record already exists' },
+  REFERENCE_INVALID: { status: 409, message: 'Referenced record not found' },
+  PAYLOAD_TOO_LARGE: { status: 413, message: 'Request body is too large' },
+  UNSUPPORTED_MEDIA_TYPE: { status: 415, message: 'Unsupported media type' },
+  RATE_LIMITED: { status: 429, message: 'Too many requests' },
+  DATABASE_ERROR: { status: 500, message: 'Internal server error' },
+  INTERNAL_ERROR: { status: 500, message: 'Internal server error' },
+  SERVICE_UNAVAILABLE: { status: 503, message: 'Service temporarily unavailable' },
+} as const satisfies Record<string, ErrorSpec>;
+
+export type ErrorCode = keyof typeof ERROR_CATALOG;
+
+export interface AppErrorOptions {
+  readonly cause?: unknown;
+  readonly retryAfterSeconds?: number;
+}
+
+/** Safe application error whose message always comes from ERROR_CATALOG. */
+export class AppError extends Error {
+  readonly code: ErrorCode;
+  readonly retryAfterSeconds?: number;
+
+  constructor(code: ErrorCode, options: AppErrorOptions = {}) {
+    super(
+      ERROR_CATALOG[code].message,
+      options.cause !== undefined ? { cause: options.cause } : undefined,
+    );
+    this.name = 'AppError';
+    this.code = code;
+    if (options.retryAfterSeconds !== undefined) {
+      this.retryAfterSeconds = options.retryAfterSeconds;
+    }
+  }
+}
+
+export interface ClassifiedError {
+  readonly code: ErrorCode;
+  readonly status: ContentfulStatusCode;
+  readonly message: string;
+  readonly pgCode?: string;
+  readonly issueCodes?: readonly string[];
+  readonly retryAfterSeconds?: number;
+}
+
+const PG_CODE_RE = /^[0-9A-Z]{5}$/;
+const ISSUE_CODE_RE = /^[a-z_]{1,40}$/;
+
+/** Walks an error and its cause chain (Drizzle wraps pg errors in cause) for a SQLSTATE code. */
+export function extractPgCode(err: unknown): string | undefined {
+  const seen = new Set<unknown>();
+  let current: unknown = err;
+  for (let depth = 0; depth < 4 && current !== null && typeof current === 'object'; depth++) {
+    if (seen.has(current)) return undefined;
+    seen.add(current);
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string' && PG_CODE_RE.test(code)) return code;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
+function fromPgCode(pgCode: string): ErrorCode {
+  if (pgCode === '23505') return 'CONFLICT';
+  if (pgCode === '23503') return 'REFERENCE_INVALID';
+  if (
+    pgCode === '23514' ||
+    pgCode === '23502' ||
+    pgCode === '22P02' ||
+    pgCode === '22001' ||
+    pgCode === '22003'
+  ) {
+    return 'VALIDATION_FAILED';
+  }
+  if (pgCode === '42501') return 'FORBIDDEN';
+  if (pgCode === '57P01' || pgCode === '57P03' || pgCode.startsWith('08')) {
+    return 'SERVICE_UNAVAILABLE';
+  }
+  return 'DATABASE_ERROR';
+}
+
+function fromHttpStatus(status: number): ErrorCode {
+  switch (status) {
+    case 400:
+      return 'BAD_REQUEST';
+    case 401:
+      return 'UNAUTHORIZED';
+    case 403:
+      return 'FORBIDDEN';
+    case 404:
+      return 'NOT_FOUND';
+    case 405:
+      return 'METHOD_NOT_ALLOWED';
+    case 409:
+      return 'CONFLICT';
+    case 413:
+      return 'PAYLOAD_TOO_LARGE';
+    case 415:
+      return 'UNSUPPORTED_MEDIA_TYPE';
+    case 429:
+      return 'RATE_LIMITED';
+    case 503:
+      return 'SERVICE_UNAVAILABLE';
+    default:
+      return 'INTERNAL_ERROR';
+  }
+}
+
+function safeIssueCodes(err: ZodError): readonly string[] {
+  const codes = new Set<string>();
+  for (const issue of err.issues) {
+    if (typeof issue.code === 'string' && ISSUE_CODE_RE.test(issue.code)) {
+      codes.add(issue.code);
+    }
+  }
+  return [...codes];
+}
+
+/**
+ * Maps any thrown value into a static catalog entry and safe metadata for logging.
+ * Never reads err.message, err.stack, err.detail, err.hint, or Zod paths/keys/messages.
+ */
+export function classifyError(err: unknown): ClassifiedError {
+  if (err instanceof AppError) {
+    const spec = ERROR_CATALOG[err.code];
+    const result: {
+      code: ErrorCode;
+      status: ContentfulStatusCode;
+      message: string;
+      retryAfterSeconds?: number;
+    } = { code: err.code, status: spec.status, message: spec.message };
+    if (err.retryAfterSeconds !== undefined) {
+      result.retryAfterSeconds = err.retryAfterSeconds;
+    }
+    return result;
+  }
+
+  if (err instanceof ZodError) {
+    const spec = ERROR_CATALOG.VALIDATION_FAILED;
+    const issueCodes = safeIssueCodes(err);
+    return issueCodes.length > 0
+      ? { code: 'VALIDATION_FAILED', status: spec.status, message: spec.message, issueCodes }
+      : { code: 'VALIDATION_FAILED', status: spec.status, message: spec.message };
+  }
+
+  if (err instanceof SyntaxError) {
+    const spec = ERROR_CATALOG.INVALID_JSON;
+    return { code: 'INVALID_JSON', status: spec.status, message: spec.message };
+  }
+
+  const pgCode = extractPgCode(err);
+  if (pgCode !== undefined) {
+    const code = fromPgCode(pgCode);
+    const spec = ERROR_CATALOG[code];
+    return { code, status: spec.status, message: spec.message, pgCode };
+  }
+
+  if (err instanceof HTTPException) {
+    const code = fromHttpStatus(err.status);
+    const spec = ERROR_CATALOG[code];
+    return { code, status: spec.status, message: spec.message };
+  }
+
+  const spec = ERROR_CATALOG.INTERNAL_ERROR;
+  return { code: 'INTERNAL_ERROR', status: spec.status, message: spec.message };
+}

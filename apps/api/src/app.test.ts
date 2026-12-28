@@ -1,12 +1,214 @@
-import { expect, test } from 'vitest';
+import { data, openDatabase, type Database } from '@flicker/db';
+import { testDatabases, withClient } from '@flicker/db/testing';
+import { outletInput } from '@flicker/schemas';
+import { createLogger, insertIdempotent, readJson } from '@flicker/station';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createApp } from './app';
 
-test('health answers', async () => {
-  const res = await createApp().request('/api/health');
-  expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ ok: true });
+const cluster = testDatabases();
+const ALLOWED_ORIGIN = 'https://app.flicker.example.com';
+const ALLOWED = [ALLOWED_ORIGIN];
+const TENANT_A = '11111111-1111-4111-8111-111111111111';
+const TENANT_B = '22222222-2222-4222-8222-222222222222';
+const OUTLET_ID = '33333333-3333-4333-8333-333333333333';
+const MARKER = 'FLICKER_MARKER_99182';
+const SAMPLE_PHONE = '+919000012345';
+
+let controlDb: Database;
+let dataDb: Database;
+
+beforeAll(async () => {
+  controlDb = openDatabase(cluster.url('flicker_app', 'control'));
+  dataDb = openDatabase(cluster.url('flicker_app', 'data'));
+  await withClient(cluster.url('postgres', 'control'), async (c) => {
+    await c.query(`INSERT INTO tenants (id, name, status) VALUES ($1, 'Cafe A', 'active')`, [
+      TENANT_A,
+    ]);
+    await c.query(`INSERT INTO tenants (id, name, status) VALUES ($1, 'Cafe B', 'active')`, [
+      TENANT_B,
+    ]);
+  });
 });
 
-test('an unknown address is a 404', async () => {
-  expect((await createApp().request('/api/nothing')).status).toBe(404);
+afterAll(async () => {
+  await Promise.allSettled([controlDb.close(), dataDb.close()]);
+});
+
+function makeApp(databases = { control: controlDb, data: dataDb }, logs: string[] = []) {
+  return createApp({
+    databases,
+    allowedOrigins: ALLOWED,
+    logger: createLogger({ write: (line) => logs.push(line) }),
+    healthTimeoutMs: 500,
+  });
+}
+
+describe('api base integration', () => {
+  test('health proves both databases answer', async () => {
+    const res = await makeApp().request('/api/health');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, checks: { control: 'ok', data: 'ok' } });
+  });
+
+  test('unknown address is a safe 404', async () => {
+    const res = await makeApp().request(`/api/nothing?q=${MARKER}`);
+    expect(res.status).toBe(404);
+    const body = await res.text();
+    expect(body).not.toContain(MARKER);
+    expect((JSON.parse(body) as { error: { code: string } }).error.code).toBe('NOT_FOUND');
+  });
+
+  test('real Postgres/Drizzle errors never leak marker values', async () => {
+    const logs: string[] = [];
+    const app = makeApp({ control: controlDb, data: dataDb }, logs);
+
+    app.post('/api/test/dup', async (c) => {
+      const id = c.get('recordId');
+      if (id === undefined) throw new Error('missing recordId');
+      await dataDb.withTenant({ tenantId: TENANT_A }, async (tx) => {
+        await tx.insert(data.outlets).values({ tenantId: TENANT_A, id, name: MARKER });
+        await tx.insert(data.outlets).values({ tenantId: TENANT_A, id, name: SAMPLE_PHONE });
+      });
+      return c.json({ ok: true }, 201);
+    });
+
+    app.post('/api/test/check', async (c) => {
+      const id = c.get('recordId');
+      if (id === undefined) throw new Error('missing recordId');
+      await dataDb.withTenant({ tenantId: TENANT_A }, async (tx) => {
+        // Exceeds CHECK length <= 120 with marker embedded.
+        await tx
+          .insert(data.outlets)
+          .values({ tenantId: TENANT_A, id, name: `${MARKER}_${'x'.repeat(130)}` });
+      });
+      return c.json({ ok: true }, 201);
+    });
+
+    app.post('/api/test/rls', async (c) => {
+      const id = c.get('recordId');
+      if (id === undefined) throw new Error('missing recordId');
+      await dataDb.withTenant({ tenantId: TENANT_A }, async (tx) => {
+        await tx.insert(data.outlets).values({ tenantId: TENANT_B, id, name: SAMPLE_PHONE });
+      });
+      return c.json({ ok: true }, 201);
+    });
+
+    const headers = (id: string) => ({
+      origin: ALLOWED_ORIGIN,
+      'x-record-id': id,
+    });
+
+    const dup = await app.request('/api/test/dup', {
+      method: 'POST',
+      headers: headers('aaaaaaaa-1111-4111-8111-111111111111'),
+    });
+    expect(dup.status).toBe(409);
+    expect(((await dup.json()) as { error: { code: string } }).error.code).toBe('CONFLICT');
+
+    const chk = await app.request('/api/test/check', {
+      method: 'POST',
+      headers: headers('bbbbbbbb-1111-4111-8111-111111111111'),
+    });
+    expect(chk.status).toBe(400);
+    expect(((await chk.json()) as { error: { code: string } }).error.code).toBe(
+      'VALIDATION_FAILED',
+    );
+
+    const rls = await app.request('/api/test/rls', {
+      method: 'POST',
+      headers: headers('cccccccc-1111-4111-8111-111111111111'),
+    });
+    expect(rls.status).toBe(403);
+    expect(((await rls.json()) as { error: { code: string } }).error.code).toBe('FORBIDDEN');
+
+    for (const line of logs) {
+      expect(line).not.toContain(MARKER);
+      expect(line).not.toContain(SAMPLE_PHONE);
+    }
+    expect(logs.some((l) => l.includes('"pgCode":"23505"'))).toBe(true);
+    expect(logs.some((l) => l.includes('"pgCode":"23514"'))).toBe(true);
+    expect(logs.some((l) => l.includes('"pgCode":"42501"'))).toBe(true);
+  });
+
+  test('sending a changing request twice across fresh app instances changes nothing', async () => {
+    const mountOutlets = () => {
+      const app = makeApp();
+      app.post('/api/outlets', async (c) => {
+        const input = await readJson(c, outletInput);
+        const { record, replay } = await dataDb.withTenant({ tenantId: TENANT_A }, (tx) =>
+          insertIdempotent({
+            insert: () =>
+              tx
+                .insert(data.outlets)
+                .values({ tenantId: TENANT_A, id: input.id, name: input.name })
+                .onConflictDoNothing()
+                .returning(),
+            find: async () => {
+              const rows = await tx
+                .select()
+                .from(data.outlets)
+                .where(and(eq(data.outlets.tenantId, TENANT_A), eq(data.outlets.id, input.id)));
+              return rows[0];
+            },
+          }),
+        );
+        if (replay) c.header('X-Idempotent-Replay', 'true');
+        return c.json({ id: record.id, name: record.name }, replay ? 200 : 201);
+      });
+      return app;
+    };
+
+    const headers = {
+      origin: ALLOWED_ORIGIN,
+      'content-type': 'application/json',
+      'x-record-id': OUTLET_ID,
+    };
+
+    // App instance 1 creates the outlet.
+    const first = await mountOutlets().request('/api/outlets', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ id: OUTLET_ID, name: 'Indiranagar' }),
+    });
+    expect(first.status).toBe(201);
+    expect(first.headers.get('x-idempotent-replay')).toBeNull();
+    expect(await first.json()).toEqual({ id: OUTLET_ID, name: 'Indiranagar' });
+
+    // Fresh app instance 2 (simulates restart) receives same record id with a different name.
+    const second = await mountOutlets().request('/api/outlets', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ id: OUTLET_ID, name: 'Changed Name' }),
+    });
+    expect(second.status).toBe(200);
+    expect(second.headers.get('x-idempotent-replay')).toBe('true');
+    expect(await second.json()).toEqual({ id: OUTLET_ID, name: 'Indiranagar' });
+
+    await withClient(cluster.url('postgres', 'data'), async (c) => {
+      const { rows } = await c.query<{ id: string; name: string }>(
+        `SELECT id, name FROM outlets WHERE tenant_id = $1`,
+        [TENANT_A],
+      );
+      expect(rows).toEqual([{ id: OUTLET_ID, name: 'Indiranagar' }]);
+    });
+  });
+
+  test('health returns 503 with safe logs when a database is unreachable', async () => {
+    const closedData = openDatabase(cluster.url('flicker_app', 'data'));
+    await closedData.close();
+    const logs: string[] = [];
+    const app = makeApp({ control: controlDb, data: closedData }, logs);
+    const res = await app.request('/api/health');
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body).toEqual({ ok: false, checks: { control: 'ok', data: 'error' } });
+    expect(logs.some((l) => l.includes('"event":"health.db_failed"') && l.includes('"data"'))).toBe(
+      true,
+    );
+    for (const line of logs) {
+      expect(line).not.toContain('postgres://');
+      expect(line).not.toContain('/tmp/');
+    }
+  });
 });
