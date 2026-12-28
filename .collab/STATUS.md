@@ -2,8 +2,8 @@
 
 Updated 28 December 2026 by Claude (cloud lead).
 
-**Now:** stage 0 has T-001 to T-011, T-013, T-014, T-018 to T-021 and T-023 merged: accounts, staff, roles and devices, the dock kit, live updates, offline storage and sync, activity log, backup, export, the site pages and the launch kit. For the features, the contracts between docks (T-030), menu file reading (T-037) and the server part of customers (T-036) are merged. `pnpm check` passes on `dev`. No app screens yet and no dock is mounted in the server. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
-**Open:** PR #25 (`T-032` dock screens) is approved and is taking in the offline work. PR #29 (`T-022` request limits) is in its second review, then PR #30 (`T-035` public codes), which must merge after it.
+**Now:** stage 0 has T-001 to T-011, T-013, T-014, T-018 to T-023 merged: accounts, staff, roles and devices, the dock kit, live updates, offline storage and sync, activity log, backup, export, the site pages and the launch kit. For the features, the contracts between docks (T-030), menu file reading (T-037) and the server part of customers (T-036) are merged. `pnpm check` passes on `dev`. No app screens yet and no dock is mounted in the server. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
+**Open:** PR #25 (`T-032` dock screens) is approved and is taking in the offline work. PR #30 (`T-035` public codes) is fixing its review findings.
 **Broken:** nothing known. The databases are not tested on a Mac.
 
 ## What to do first
