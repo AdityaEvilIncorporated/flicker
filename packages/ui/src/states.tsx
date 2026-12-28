@@ -1,7 +1,8 @@
 import { CircleAlert, CloudOff, Inbox, LockKeyhole, RefreshCw } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Button } from './Button';
 import { cx } from './cx';
+import { useClearToasts } from './Toast';
 
 /** Grey shapes in the place of the content, so nothing jumps when it arrives. */
 export function Loading({ rows = 3, label = 'Loading' }: { rows?: number; label?: string }) {
@@ -114,6 +115,9 @@ export function OfflineBanner({ queued = 0, onRetry }: { queued?: number; onRetr
 
 /** Fill the screen with this and remove what was behind it, so nothing can be read while locked. */
 export function Locked({ title = 'Screen locked', children, action }: Partial<StateProps>) {
+  const clearToasts = useClearToasts();
+  useEffect(() => clearToasts(), [clearToasts]);
+
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-surface p-6 text-center">
       <span aria-hidden className={cx(BADGE, 'bg-primary-container text-on-primary-container')}>

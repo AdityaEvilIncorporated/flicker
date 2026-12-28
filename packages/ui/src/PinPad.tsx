@@ -19,7 +19,8 @@ export function PinPad({ onSubmit, error, disabled = false }: PinPadProps) {
   const box = useRef<HTMLDivElement>(null);
   const full = pin.length === PIN_LENGTH;
 
-  useEffect(() => box.current?.focus(), []);
+  // Ready for a keyboard, without moving the page.
+  useEffect(() => box.current?.focus({ preventScroll: true }), []);
 
   const press = (key: string) => setPin((now) => pinKey(now, key));
   const submit = () => {

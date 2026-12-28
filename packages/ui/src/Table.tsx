@@ -34,7 +34,7 @@ export function Table<Row>({ caption, columns, rows, rowKey }: TableProps<Row>) 
                 key={c.head}
                 scope="col"
                 className={cx(
-                  'px-3 py-3 text-label text-on-surface-variant',
+                  'px-2 py-3 text-label text-on-surface-variant',
                   c.numeric && 'text-right',
                 )}
               >
@@ -47,7 +47,10 @@ export function Table<Row>({ caption, columns, rows, rowKey }: TableProps<Row>) 
           {rows.map((row) => (
             <tr key={rowKey(row)} className="border-t border-outline-variant">
               {columns.map((c) => (
-                <td key={c.head} className={cx('h-touch px-3 py-2', c.numeric && 'text-right')}>
+                <td
+                  key={c.head}
+                  className={cx('h-touch px-2 py-2 sm:px-3', c.numeric && 'text-right')}
+                >
                   {c.cell(row)}
                 </td>
               ))}

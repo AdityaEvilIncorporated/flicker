@@ -35,6 +35,8 @@ for (const width of [360, 1366]) {
         await page.getByRole('button', { name: 'Show failure' }).click();
         await check(page);
         await page.getByRole('button', { name: 'Lock screen' }).click();
+        // Nothing from before the lock stays readable.
+        await expect(page.getByText('Could not print the bill')).toBeHidden();
         await check(page);
       });
 
