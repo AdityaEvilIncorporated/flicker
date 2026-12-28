@@ -18,7 +18,7 @@ const db = openDatabase(url);
 await db.withTenant(session, (tx) => tx.select().from(outlets));
 ```
 
-`session` is built on the server from the signed-in session, never from the request. There is no way to query outside a transaction. Do not call another service inside one. If a query in it fails, nothing is saved, even if you catch the error; for a failure you expect, use `ON CONFLICT` or an inner `tx.transaction`.
+`session` is built on the server from the signed-in session, never from the request. Add `{ snapshot: true }` to read many tables as they were at one moment; nothing can be changed in it. There is no way to query outside a transaction. Do not call another service inside one. If a query in it fails, nothing is saved, even if you catch the error; for a failure you expect, use `ON CONFLICT` or an inner `tx.transaction`.
 
 ## A new table
 

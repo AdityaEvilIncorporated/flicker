@@ -4,6 +4,7 @@ import { recordId } from '@flicker/schemas';
 import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
+import { recordActivity } from '../activity/record';
 import {
   clearStaffCookie,
   hashToken,
@@ -90,7 +91,7 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
     const { record, replay } = await dataDb.withTenant({ tenantId }, async (tx) => {
       const actorRole = await confirmActor(tx, actor, 'staff.manage');
       if (!canManageRole(actorRole, body.role)) throw new AppError('FORBIDDEN');
-      return insertIdempotent({
+      const added = await insertIdempotent({
         insert: () =>
           tx
             .insert(data.staff)
@@ -105,6 +106,14 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
           return rows[0];
         },
       });
+      if (!added.replay) {
+        await recordActivity(tx, actor, {
+          action: 'staff.added',
+          recordId: body.id,
+          details: { role: body.role },
+        });
+      }
+      return added;
     });
     if (replay) c.header('X-Idempotent-Replay', 'true');
     else log(c, 'staff.changed');
@@ -150,6 +159,16 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
       if (changed === undefined) throw new AppError('NOT_FOUND');
       if (pinHash !== undefined) await clearTries(tx, tenantId, staffId);
       if (pinHash !== undefined || !changed.active) await endSessions(tx, tenantId, staffId, at);
+      await recordActivity(tx, actor, {
+        action: 'staff.changed',
+        recordId: staffId,
+        details: {
+          ...(changed.name !== person.name ? { nameChanged: true } : {}),
+          ...(pinHash !== undefined ? { pinChanged: true } : {}),
+          ...(changed.role !== person.role ? { roleFrom: person.role, roleTo: changed.role } : {}),
+          ...(changed.active !== person.active ? { active: changed.active } : {}),
+        },
+      });
       return changed;
     });
     log(c, 'staff.changed');
@@ -192,6 +211,8 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
       if (changed.length === 0) throw new AppError('NOT_FOUND');
       await clearTries(tx, tenantId, staffId);
       await endSessions(tx, tenantId, staffId, at);
+      const actor = { kind: 'owner', tenantId, role: 'owner', userId: owner.userId } as const;
+      await recordActivity(tx, actor, { action: 'staff.owner_pin_reset', recordId: staffId });
     });
     await access.auth.endSession(c);
     log(c, 'staff.changed');
@@ -269,6 +290,7 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
         .where(and(eq(data.staff.tenantId, tenantId), eq(data.staff.id, staffId)));
       await clearTries(tx, tenantId, staffId);
       await endSessions(tx, tenantId, staffId, at, principal.sessionId);
+      await recordActivity(tx, principal, { action: 'staff.own_pin_changed', recordId: staffId });
     });
     log(c, 'staff.changed');
     return c.json({ ok: true });

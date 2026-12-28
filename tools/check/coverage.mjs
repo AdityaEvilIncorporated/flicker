@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 
 /** Fails when a TypeScript file is in no package's type check, so a new package cannot be forgotten. */
 const covered = new Set();
-for (const manifest of globSync('{apps,packages,docks,tools}/*/package.json')) {
+for (const manifest of globSync('{apps,packages,docks,tools,infra}/*/package.json')) {
   const dir = dirname(manifest);
   const script = JSON.parse(readFileSync(manifest, 'utf8')).scripts?.typecheck;
   // "tsc", or "tsc && tsc -p other.json" for files that need other settings.
