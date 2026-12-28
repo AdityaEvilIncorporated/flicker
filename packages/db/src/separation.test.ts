@@ -36,6 +36,16 @@ const CONTROL_EXCEPTIONS = {
 };
 const DATA_EXCEPTIONS = { shared: ['app.schema_migrations'] };
 
+const eventId = randomUUID();
+const event = (tenantId: string) => ({
+  tenant_id: tenantId,
+  id: randomUUID(),
+  type: 'orders.order.created',
+  record_id: randomUUID(),
+  change_id: randomUUID(),
+});
+let deliveries = 0;
+
 /** Rows that the staff tables point to, made once for each restaurant. */
 const deviceId = randomUUID();
 const staffIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
@@ -61,6 +71,11 @@ const person = (tenantId: string) => ({
 beforeAll(() =>
   withClient(db.url('postgres', 'data'), async (c) => {
     for (const t of tenants) {
+      await c.query(
+        `INSERT INTO events (tenant_id, id, type, record_id, change_id)
+         VALUES ($1, $2, 'orders.order.created', $2, $2)`,
+        [t, eventId],
+      );
       await c.query(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Main')`, [
         t,
         outletId,
@@ -192,6 +207,16 @@ describe('the real databases', () => {
   /** One entry per table with restaurant data. A new table without one fails below. */
   const cases: Record<string, Pick<IsolationCase, 'row' | 'change'>> = {
     outlets: { row: outlet, change: { name: 'New' } },
+    events: { row: event, change: { sorted_at: new Date() } },
+    event_deliveries: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        event_id: eventId,
+        dock_id: `kitchen-${deliveries++}`,
+      }),
+      change: { failures: 1 },
+    },
     devices: { row: device, change: { name: 'New' } },
     staff: { row: person, change: { name: 'New' } },
     staff_sessions: {
