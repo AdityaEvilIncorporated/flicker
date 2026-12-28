@@ -62,7 +62,7 @@ Only a `POST` that changes nothing can be marked. If another route also fits the
     `confirm` still turns it off
 
   A write already running can finish just after the dock is off. Plan for that where money is held.
-- `POST /api/docks/:dockId/enable` — refused with `403` if stopped, not approved, or missing a need
+- `POST /api/docks/:dockId/enable` — also switches on approved, unstopped docks that this one needs (returning `enabledDocks`); refused with `403` if stopped, not approved, or a need is missing, unapproved, or stopped
 - `/api/docks/<id>/*` — the dock's own routes, behind the guard
 
 `mountDocks` does not check roles. `apps/api` lets only owners and managers call `/enable` and

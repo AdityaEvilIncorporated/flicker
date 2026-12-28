@@ -1,0 +1,25 @@
+{
+  "name": "@flicker/dock-qr",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./api/index.ts",
+    "./manifest": "./manifest.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@flicker/db": "workspace:*",
+    "@flicker/dock-sdk": "workspace:*",
+    "@flicker/schemas": "workspace:*",
+    "@flicker/station": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "hono": "5.0.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@flicker/config": "workspace:*",
+    "vitest": "5.1.2"
+  }
+}

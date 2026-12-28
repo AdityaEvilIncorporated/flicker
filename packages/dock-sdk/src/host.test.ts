@@ -152,13 +152,40 @@ describe('dock host HTTP switch enforcement', () => {
       expect(res.headers.get('x-dock-state')).toBe('missing_dependency');
     }
 
+    // Unapproved or stopped dependency refuses enable and changes nothing.
     await setTenantDock(TENANT_A, 'child-dep', { approved: true, enabled: false });
+    await setTenantDock(TENANT_A, 'base-dep', { approved: false, enabled: false });
+    const unapprovedDepEnable = await app.request('/api/docks/child-dep/enable', {
+      method: 'POST',
+      headers: { origin: ORIGIN, 'x-record-id': randomUUID() },
+    });
+    expect(unapprovedDepEnable.status).toBe(403);
+    expect(unapprovedDepEnable.headers.get('x-dock-state')).toBe('missing_dependency');
+
+    await setTenantDock(TENANT_A, 'base-dep', { approved: true, enabled: false });
+    await setDockControl('base-dep', true);
+    const stoppedDepEnable = await app.request('/api/docks/child-dep/enable', {
+      method: 'POST',
+      headers: { origin: ORIGIN, 'x-record-id': randomUUID() },
+    });
+    expect(stoppedDepEnable.status).toBe(403);
+    expect(stoppedDepEnable.headers.get('x-dock-state')).toBe('missing_dependency');
+
+    // Approved, unstopped dependency is switched on together with the dock (D-013).
+    await setDockControl('base-dep', false);
     const enableRes = await app.request('/api/docks/child-dep/enable', {
       method: 'POST',
       headers: { origin: ORIGIN, 'x-record-id': randomUUID() },
     });
-    expect(enableRes.status).toBe(403);
-    expect(enableRes.headers.get('x-dock-state')).toBe('missing_dependency');
+    expect(enableRes.status).toBe(200);
+    expect(enableRes.headers.get('x-dock-state')).toBe('on');
+    expect(await enableRes.json()).toEqual({
+      enabled: true,
+      state: 'on',
+      dockId: 'child-dep',
+      enabledDocks: ['base-dep'],
+    });
+    expect((await app.request('/api/docks/base-dep/items')).headers.get('x-dock-state')).toBe('on');
   });
 
   test('blocks OPTIONS, PUT, and DELETE when off or emergency stopped', async () => {
