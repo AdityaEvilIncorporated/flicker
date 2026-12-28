@@ -38,7 +38,8 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | T-015 | 0080 to 0084 |
 | T-024 | 0085 to 0089 |
 | T-035 | 0090 to 0094 |
-| T-036 | 0095 to 0099 |
+| T-036 | 0095 |
+| T-031 | 0096 to 0099 |
 
 | Task | What | Needs | Model | State |
 |---|---|---|---|---|
