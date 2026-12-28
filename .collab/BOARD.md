@@ -51,7 +51,7 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-008](tasks/T-008.md) | Shared look and app shells | T-002 | Mid | Done |
 | [T-009](tasks/T-009.md) | Dock kit and switches | T-005, T-008 | Strongest | Done |
 | [T-010](tasks/T-010.md) | Messages between docks | T-009 | Strongest | Done |
-| [T-011](tasks/T-011.md) | Offline storage and sync | T-007, T-010 | Strongest | Claimed |
+| [T-011](tasks/T-011.md) | Offline storage and sync | T-007, T-010 | Strongest | In review (PR 20) |
 | [T-012](tasks/T-012.md) | QR send and scan | T-011 | Strongest | Open |
 | [T-013](tasks/T-013.md) | Live updates, settings and health | T-007, T-010 | Strongest | Claimed |
 | [T-014](tasks/T-014.md) | Activity log, backup and export | T-007, T-010 | Strongest | In review (PR 16) |
