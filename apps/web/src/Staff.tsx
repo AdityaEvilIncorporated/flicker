@@ -9,13 +9,16 @@ import {
   type DockUi,
   type Role,
 } from '@flicker/dock-sdk/ui';
-import { AppShell, type NavItem } from '@flicker/ui';
-import { House } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { AppShell, Loading, type NavItem } from '@flicker/ui';
+import { House, Users } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { CUSTOMERS_HASH, parseCustomerRoute } from './customers/format';
 import { DockPage } from './DockPage';
 import { Home } from './Home';
 import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
 import type { Person } from './session';
+
+const CustomersPage = lazy(() => import('./customers/CustomersPage'));
 
 const ROLE_NAMES: Record<Role, string> = {
   owner: 'Owner',
@@ -37,10 +40,13 @@ export function Staff({
   switches: readonly DockSwitch[];
   hash: string;
 }) {
-  const { role } = person;
+  const { role, permissions } = person;
   const entries = menuEntries(uis, switches, role);
   const past = pastEntries(uis, switches, role);
-  const found = findScreen(uis, switches, role, hash);
+  const customerRoute = parseCustomerRoute(hash);
+  const found =
+    customerRoute !== null ? ({ kind: 'none' } as const) : findScreen(uis, switches, role, hash);
+  const canUseCustomers = permissions.includes('customers.use');
 
   // Some roles start on their own work. Only with an empty address, so Home still goes home.
   const [start] = useState(() => (window.location.hash ? undefined : landing(entries, role)));
@@ -53,8 +59,18 @@ export function Staff({
       label: 'Home',
       href: '#/',
       icon: <House aria-hidden className="size-5" />,
-      current: found.kind === 'none',
+      current: customerRoute === null && found.kind === 'none',
     },
+    ...(canUseCustomers
+      ? [
+          {
+            label: 'Customers',
+            href: CUSTOMERS_HASH,
+            icon: <Users aria-hidden className="size-5" />,
+            current: customerRoute !== null,
+          },
+        ]
+      : []),
     ...navEntries(entries).map(({ screen, href }) => ({
       label: screen.title,
       href,
@@ -63,7 +79,14 @@ export function Staff({
     })),
   ];
 
-  const title = found.kind === 'screen' ? found.entry.screen.title : person.name;
+  const title =
+    customerRoute !== null
+      ? customerRoute.kind === 'details'
+        ? 'Customer details'
+        : 'Customers'
+      : found.kind === 'screen'
+        ? found.entry.screen.title
+        : person.name;
   return (
     <DocksProvider value={{ uis, switches, role }}>
       <AppShell
@@ -73,7 +96,11 @@ export function Staff({
         status={<SyncBadge />}
       >
         <OfflineWarnings />
-        {found.kind === 'screen' ? (
+        {customerRoute !== null ? (
+          <Suspense fallback={<Loading />}>
+            <CustomersPage hash={hash} permissions={permissions} kind={person.kind} />
+          </Suspense>
+        ) : found.kind === 'screen' ? (
           <DockPage entry={found.entry} rest={found.rest} switches={switches} />
         ) : (
           <Home entries={entries} past={past} />

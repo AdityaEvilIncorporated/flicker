@@ -13,6 +13,8 @@ export interface Person {
   readonly id: string;
   readonly name: string;
   readonly role: Role;
+  readonly kind: 'staff' | 'owner';
+  readonly permissions: readonly string[];
 }
 
 export type Session =
@@ -21,7 +23,7 @@ export type Session =
   | { readonly kind: 'failed'; readonly offline: boolean }
   | { readonly kind: 'ready'; readonly person: Person; readonly switches: readonly DockSwitch[] };
 
-type Who = { restaurantId: string } & (
+type Who = { restaurantId: string; permissions?: readonly string[] } & (
   { kind: 'staff'; staff: { id: string; name: string; role: Role } } | { kind: 'owner' }
 );
 
@@ -44,7 +46,12 @@ async function load(background: boolean): Promise<Session> {
     const who = await callServer<Who>('/api/staff-session', { background, quiet: true });
     const known =
       who.kind === 'staff' ? who.staff : { id: 'owner', name: 'Owner', role: 'owner' as const };
-    const person: Person = { ...known, id: `${who.restaurantId}/${known.id}` };
+    const person: Person = {
+      ...known,
+      id: `${who.restaurantId}/${known.id}`,
+      kind: who.kind,
+      permissions: who.permissions ?? [],
+    };
     return { kind: 'ready', person, switches: await loadSwitches(background) };
   } catch (error) {
     if (error instanceof ServerError && error.status === 401) return { kind: 'signed_out' };
