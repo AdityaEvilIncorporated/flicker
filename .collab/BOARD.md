@@ -64,7 +64,7 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-020](tasks/T-020.md) | Public site pages | T-008 | Mid | Done |
 | [T-021](tasks/T-021.md) | Get ready to go live, without deploying | | Strongest | Done |
 | [T-022](tasks/T-022.md) | Request limits for a busy restaurant | T-013, T-019 | Mid, with strongest review | Claimed |
-| [T-023](tasks/T-023.md) | Launch kit follow-ups | T-021 | Strongest | Claimed |
+| [T-023](tasks/T-023.md) | Launch kit follow-ups | T-021 | Strongest | In review (PR 28) |
 | [T-024](tasks/T-024.md) | Site pages the owner can edit | T-015, T-020 | Mid, with strongest review | Open |
 | [T-032](tasks/T-032.md) | Dock screens in the apps | T-007, T-018 | Mid | In review (PR 25) |
 | [T-033](tasks/T-033.md) | Staff sign-in and settings screens | T-019, T-032 | Mid, with strongest review | Open |
