@@ -6,7 +6,7 @@ Only the orchestrator edits this file. Each task is one branch and one pull requ
 
 ## Stage 0: the base
 
-A task may start as soon as everything it needs is merged. Tasks on one line run side by side, 3 at most, which leaves a thread for reviews.
+A task may start as soon as everything it needs is merged. At most 4 tasks are being built at once, counted across all agents together (D-020). Claim one at a time, and only when you start it.
 
 1. T-002
 2. T-003, T-004, T-008
@@ -60,14 +60,15 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-014](tasks/T-014.md) | Activity log, backup and export | T-007, T-010 | Strongest | Done |
 | [T-015](tasks/T-015.md) | Admin essentials | T-013, T-014 | Strongest | Done |
 | [T-016](tasks/T-016.md) | Public site, signup and setup | T-015 | Mid, with strongest review | In review (PR 37) |
-| [T-017](tasks/T-017.md) | Stage 0 check | T-012, T-016, T-018 to T-024, T-032, T-033 | Strongest | Open |
+| [T-017](tasks/T-017.md) | Stage 0 check | T-012, T-016, T-018 to T-024, T-032, T-033, T-067 | Strongest | Open |
 | [T-018](tasks/T-018.md) | Dock kit follow-ups | T-007, T-009 | Strongest | Done |
 | [T-019](tasks/T-019.md) | Sign-in follow-ups | T-007 | Strongest | Done |
 | [T-020](tasks/T-020.md) | Public site pages | T-008 | Mid | Done |
 | [T-021](tasks/T-021.md) | Get ready to go live, without deploying | | Strongest | Done |
 | [T-022](tasks/T-022.md) | Request limits for a busy restaurant | T-013, T-019 | Mid, with strongest review | Done |
 | [T-023](tasks/T-023.md) | Launch kit follow-ups | T-021 | Strongest | Done |
-| [T-024](tasks/T-024.md) | Site pages the owner can edit | T-015, T-020 | Mid, with strongest review | Claimed |
+| [T-024](tasks/T-024.md) | Site pages the owner can edit | T-015, T-020 | Mid, with strongest review | In review (PR 40) |
+| [T-067](tasks/T-067.md) | Deploy check works again | T-021 | Mid, with strongest review | Claimed |
 | [T-032](tasks/T-032.md) | Dock screens in the apps | T-007, T-018 | Mid | Done |
 | [T-033](tasks/T-033.md) | Staff sign-in and settings screens | T-019, T-032 | Mid, with strongest review | In review (PR 39) |
 | [T-034](tasks/T-034.md) | Offline, backup and alert screens | T-011, T-012, T-013, T-014, T-032 | Mid | Open |
