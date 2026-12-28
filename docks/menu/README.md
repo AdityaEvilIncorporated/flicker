@@ -19,8 +19,9 @@ changed, and other docks get `not_available`.
 - Choices have one price in every channel. An item sold by weight cannot have paid choices
 - An item in no timed menu is always on. A combo follows its own hours, not those of its parts.
   Archiving a timed menu puts its items back on all day
-- A combo is out while a part is. A part with sizes is out when all its sizes are. An item used in a
-  combo cannot be archived, sold by weight or made a combo itself
+- An item is out when all its sizes are, or when a choice it requires has nothing left to choose. A
+  combo is out while a part is. An item used in a combo cannot be archived, sold by weight or made a
+  combo itself
 - Sold out: the later tap wins, whichever arrives first, and every mark is kept. A clock running ahead
   counts as now
 - Nothing is deleted. Sizes and choices left out of an edit are archived. Only photos that are no
@@ -53,6 +54,8 @@ nothing, then with its `revision` to `POST /import`, which saves all rows or non
 
 - Rows match by category, item and size, ignoring capitals and spaces. An empty cell changes nothing
 - A new item without a diet or tax uses `defaults`, which the person picks. It is never guessed
+- `replaced` lists items whose one price goes away because the file gives them sizes. Show it
+- An add-on's price changes in every group that has its name. Each is listed in `addons`
 - `leftOut` are rows the person skipped, so that their items are not offered for archiving. Items in
   `notInFile` stay unless their ids are sent in `archive`
 - At most 1,000 rows and 1 MB

@@ -14,7 +14,7 @@ import { recordActivity } from '@flicker/station/activity';
 import { sendEvents } from '@flicker/station/events';
 import { tellScreens } from '@flicker/station/live';
 import { getPrincipal, requirePermission, type Principal } from '@flicker/station/staff';
-import { and, count, desc, eq, inArray, isNotNull, lt, notExists, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, notExists, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import * as t from '../db/schema';
 import { menuManifest } from '../manifest';
@@ -581,6 +581,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         newTaxes: plan.newTaxes,
         added: plan.added,
         changed: plan.changed,
+        replaced: plan.replaced,
         addons: plan.addons,
         unchanged: plan.unchanged,
         notInFile: plan.notInFile,
@@ -607,15 +608,23 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
       const drafts = new Map(plan.drafts.map((d) => [d.id, d]));
       const gone: Item[] = [];
-      for (const id of input.archive) {
-        const item = menu.items.find((i) => i.id === id || i.variants.some((v) => v.id === id));
+      const owners = new Map(
+        menu.items.flatMap((i) => [i, ...i.variants].map(({ id }) => [id, i] as const)),
+      );
+      const archive = new Set(input.archive);
+      const missing = new Set(plan.notInFile.map((x) => x.variantId ?? x.itemId));
+      for (const id of archive) {
+        const item = owners.get(id);
         if (item === undefined || item.parts.length > 0) refuse('not_on_menu', { id });
         if (item.id !== id) {
+          // Saving the item without this size would bring the item back.
+          if (archive.has(item.id)) refuse('item_archived_too', { id });
+          if (!missing.has(id) && !missing.has(item.id)) refuse('in_file', { id });
           const draft = drafts.get(item.id) ?? toDraft(item);
           drafts.set(item.id, { ...draft, variants: draft.variants.filter((v) => v.id !== id) });
           continue;
         }
-        if (plan.drafts.some((d) => d.id === id)) refuse('in_file', { id });
+        if (!missing.has(id)) refuse('in_file', { id });
         const comboIds = combosWith(menu, id);
         if (comboIds.length > 0) refuse('used_in_combo', { itemId: id, comboIds });
         gone.push(item);
@@ -675,8 +684,20 @@ async function setTimedItems(
   timedMenuId: string,
   itemIds: readonly string[],
 ): Promise<void> {
-  const own = and(eq(t.timedItems.tenantId, tenantId), eq(t.timedItems.timedMenuId, timedMenuId));
-  await tx.delete(t.timedItems).where(own);
+  // Archived items are not in the editor. They keep their hours for when they come back.
+  const live = tx
+    .select({ id: t.items.id })
+    .from(t.items)
+    .where(and(eq(t.items.tenantId, tenantId), isNull(t.items.archivedAt)));
+  await tx
+    .delete(t.timedItems)
+    .where(
+      and(
+        eq(t.timedItems.tenantId, tenantId),
+        eq(t.timedItems.timedMenuId, timedMenuId),
+        inArray(t.timedItems.itemId, live),
+      ),
+    );
   if (itemIds.length === 0) return;
   await tx
     .insert(t.timedItems)

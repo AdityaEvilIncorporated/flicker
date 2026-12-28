@@ -1,5 +1,5 @@
 import type { TenantSession, Tx } from '@flicker/db';
-import { and, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type AnyColumn } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { MAX_ITEMS, nameKey, type ItemInput } from './input';
 import { refuse, type Item, type Menu } from './store';
@@ -67,6 +67,18 @@ export function toDraft(item: Item): ItemDraft {
   };
 }
 
+/** Postgres takes 65,535 values in one statement. No row here has more than 8. */
+const ROWS_AT_ONCE = 5000;
+function inParts<T>(rows: readonly T[]): T[][] {
+  const parts: T[][] = [];
+  for (let at = 0; at < rows.length; at += ROWS_AT_ONCE)
+    parts.push(rows.slice(at, at + ROWS_AT_ONCE));
+  return parts;
+}
+/** `NOT IN` as one value, however long the list is. */
+const notOneOf = (column: AnyColumn, rows: readonly { readonly id: string }[]) =>
+  sql`${column} <> ALL(${`{${rows.map((r) => r.id).join(',')}}`}::uuid[])`;
+
 /**
  * Saves whole items. A variant, group or choice that is no longer in one is archived, and one that
  * comes back keeps its sold-out mark. Call it with the menu locked, after `checkItem`.
@@ -123,10 +135,10 @@ export async function saveItems(
   const variants = drafts.flatMap((d) =>
     d.variants.map((v, position) => ({ tenantId, itemId: d.id, position, ...v })),
   );
-  if (variants.length > 0) {
+  for (const rows of inParts(variants)) {
     const saved = await tx
       .insert(t.variants)
-      .values(variants)
+      .values(rows)
       .onConflictDoUpdate({
         target: [t.variants.tenantId, t.variants.id],
         set: {
@@ -140,7 +152,7 @@ export async function saveItems(
         setWhere: sql`${t.variants.itemId} = excluded.item_id`,
       })
       .returning({ id: t.variants.id });
-    if (saved.length !== variants.length) refuse('id_used');
+    if (saved.length !== rows.length) refuse('id_used');
   }
   await tx
     .update(t.variants)
@@ -150,10 +162,7 @@ export async function saveItems(
         eq(t.variants.tenantId, tenantId),
         inArray(t.variants.itemId, itemIds),
         isNull(t.variants.archivedAt),
-        notInArray(
-          t.variants.id,
-          variants.map((v) => v.id),
-        ),
+        notOneOf(t.variants.id, variants),
       ),
     );
 
@@ -168,10 +177,10 @@ export async function saveItems(
       max,
     })),
   );
-  if (groups.length > 0) {
+  for (const rows of inParts(groups)) {
     const saved = await tx
       .insert(t.groups)
-      .values(groups)
+      .values(rows)
       .onConflictDoUpdate({
         target: [t.groups.tenantId, t.groups.id],
         set: {
@@ -184,17 +193,17 @@ export async function saveItems(
         setWhere: sql`${t.groups.itemId} = excluded.item_id`,
       })
       .returning({ id: t.groups.id });
-    if (saved.length !== groups.length) refuse('id_used');
+    if (saved.length !== rows.length) refuse('id_used');
   }
   const choices = drafts.flatMap((d) =>
     d.groups.flatMap((g) =>
       g.choices.map((c, position) => ({ tenantId, groupId: g.id, position, ...c })),
     ),
   );
-  if (choices.length > 0) {
+  for (const rows of inParts(choices)) {
     const saved = await tx
       .insert(t.choices)
-      .values(choices)
+      .values(rows)
       .onConflictDoUpdate({
         target: [t.choices.tenantId, t.choices.id],
         set: {
@@ -206,7 +215,7 @@ export async function saveItems(
         setWhere: sql`${t.choices.groupId} = excluded.group_id`,
       })
       .returning({ id: t.choices.id });
-    if (saved.length !== choices.length) refuse('id_used');
+    if (saved.length !== rows.length) refuse('id_used');
   }
   const ownGroups = tx
     .select({ id: t.groups.id })
@@ -220,10 +229,7 @@ export async function saveItems(
         eq(t.choices.tenantId, tenantId),
         inArray(t.choices.groupId, ownGroups),
         isNull(t.choices.archivedAt),
-        notInArray(
-          t.choices.id,
-          choices.map((c) => c.id),
-        ),
+        notOneOf(t.choices.id, choices),
       ),
     );
   await tx
@@ -234,10 +240,7 @@ export async function saveItems(
         eq(t.groups.tenantId, tenantId),
         inArray(t.groups.itemId, itemIds),
         isNull(t.groups.archivedAt),
-        notInArray(
-          t.groups.id,
-          groups.map((g) => g.id),
-        ),
+        notOneOf(t.groups.id, groups),
       ),
     );
 
@@ -247,7 +250,7 @@ export async function saveItems(
   const parts = drafts.flatMap((d) =>
     d.parts.map((p, position) => ({ tenantId, comboId: d.id, position, ...p })),
   );
-  if (parts.length > 0) await tx.insert(t.comboParts).values(parts);
+  for (const rows of inParts(parts)) await tx.insert(t.comboParts).values(rows);
 
   const [live] = await tx
     .select({ count: sql<number>`count(*)::int` })

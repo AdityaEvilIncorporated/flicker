@@ -63,9 +63,11 @@ export function priceOn(prices: PriceSet, channel: Channel): number {
   return prices.pricePaise;
 }
 
-/** Marked itself, or every size of it is. */
+/** Marked itself, or nothing is left of its sizes or of a choice it cannot be ordered without. */
 const isOut = (item: Item) =>
-  item.soldOut || (item.variants.length > 0 && item.variants.every((v) => v.soldOut));
+  item.soldOut ||
+  (item.variants.length > 0 && item.variants.every((v) => v.soldOut)) ||
+  item.groups.some((g) => g.min > 0 && g.choices.every((c) => c.soldOut));
 
 /** The item itself and the parts of a combo that are out. Empty when it can be sold. */
 export function outIds(item: Item, find: LookUp['item']): string[] {

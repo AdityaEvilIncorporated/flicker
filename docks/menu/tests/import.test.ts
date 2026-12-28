@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test, vi } from 'vitest';
+import { planImport } from '../api/import';
 import type { ImportRow } from '../api/input';
 import { line, menuWorld, rupees } from './world';
 
@@ -312,8 +313,97 @@ describe('a menu from a file', () => {
     expect(await reason([combo])).toBe('not_on_menu');
     expect(await reason([size])).toBe('no_size_left');
     expect(await reason([randomUUID()])).toBe('not_on_menu');
+    // An item and one of its sizes: saving the item without that size would bring it back.
+    expect(await reason([sized, size])).toBe('item_archived_too');
+    // What the file itself holds, also when the file changes nothing about it.
+    const inFile = [row('Mains', 'Sized', 5_000, { variant: 'One' })];
+    for (const id of [size, sized]) {
+      const res = await upload(inFile, { archive: [id] });
+      expect(res.body.refusal).toEqual({ reason: 'in_file', id });
+    }
     expect(await menu.menu()).toEqual(before);
     expect((await upload(rows, { archive: [sized] })).status).toBe(200);
+  });
+
+  test('a price that sizes replace is in the preview', async () => {
+    const { menu, preview, upload, addItem } = await place();
+    const prices = { pricePaise: 10_000, parcelPaise: 11_000, deliveryPaise: 12_000 };
+    const dal = await addItem({ name: 'Dal', prices });
+    const rows = [row('Mains', 'Dal', 9_000, { variant: 'Half' })];
+    const seen = await preview(rows);
+    expect(seen.added).toHaveLength(1);
+    expect(seen.replaced).toEqual([
+      { itemId: dal, variantId: null, category: 'Mains', item: 'Dal', variant: '', was: prices },
+    ]);
+    expect((await upload(rows)).status).toBe(200);
+    expect(await menu.item(dal)).toMatchObject({ prices: null, variants: [{ name: 'Half' }] });
+    // Once it has sizes, nothing is replaced any more.
+    expect((await preview(rows)).replaced).toEqual([]);
+  });
+
+  test('an add-on in two groups changes in both, and the preview says so', async () => {
+    const { menu, preview, upload, addItem } = await place();
+    const group = (name: string, pricePaise: number) => {
+      const cheese = { id: randomUUID(), name: 'Cheese', pricePaise };
+      return { id: randomUUID(), name, min: 0, max: 1, choices: [cheese] };
+    };
+    const groups = [group('Base', 100), group('Top', 300), group('Side', 500)];
+    const pizza = await addItem({ name: 'Pizza', groups });
+    const { pricePaise } = (await menu.item(pizza)).prices ?? { pricePaise: 0 };
+    const rows = [
+      row('Mains', 'Pizza', pricePaise, { addons: [{ name: 'cheese', pricePaise: 500 }] }),
+    ];
+    expect((await preview(rows)).addons).toMatchObject([
+      { itemId: pizza, group: 'Base', name: 'Cheese', wasPaise: 100, nowPaise: 500 },
+      { itemId: pizza, group: 'Top', name: 'Cheese', wasPaise: 300, nowPaise: 500 },
+    ]);
+    expect((await upload(rows)).status).toBe(200);
+    const after = (await menu.item(pizza)).groups;
+    expect(after.map((g) => g.choices.map((c) => c.pricePaise))).toEqual([[500], [500], [500]]);
+  });
+
+  test('a file made to be slow is refused quickly', async () => {
+    const { menu } = await place();
+    const rowsWith = (variant: (n: number) => string) =>
+      Array.from({ length: 1_000 }, (_, n) =>
+        row('A', 'Same', 5_000, {
+          variant: variant(n),
+          addons: Array.from({ length: 20 }, (_, k) => ({ name: `a${n}-${k}`, pricePaise: 1 })),
+        }),
+      );
+    const { items, ...rest } = await menu.menu();
+    expect(items).toEqual([]);
+    const defaults = { taxId: null, diet: null };
+    for (const [rows, problem] of [
+      [rowsWith((n) => `v${n}`), 'too_many_sizes_or_addons'],
+      [rowsWith((n) => `v${n % 50}`), 'repeated'],
+    ] as const) {
+      const started = performance.now();
+      const plan = planImport({ ...rest, items }, { rows, defaults });
+      // It took 19 seconds before. Nobody else is served meanwhile.
+      expect(performance.now() - started).toBeLessThan(1_000);
+      expect(plan.problems[0]?.problem).toBe(problem);
+      expect(plan.drafts).toEqual([]);
+    }
+  });
+
+  test('more add-ons than fit in one statement are all saved, and saved again', async () => {
+    const { menu, upload } = await place();
+    const rows = Array.from({ length: 1_000 }, (_, n) =>
+      row('Mains', `D${n}`, 5_000, {
+        addons: Array.from({ length: 25 }, (_, k) => ({ name: `a${k}`, pricePaise: 1 })),
+      }),
+    );
+    const total = async () =>
+      (await menu.menu()).items.reduce(
+        (sum, i) => sum + i.groups.reduce((n, g) => n + g.choices.length, 0),
+        0,
+      );
+    expect((await upload(rows)).status).toBe(200);
+    expect(await total()).toBe(25_000);
+    const dearer = rows.map((r) => ({ ...r, pricePaise: 6_000 }));
+    expect((await upload(dearer)).body).toMatchObject({ changed: 1_000 });
+    expect(await total()).toBe(25_000);
   });
 
   test('a file of 1,000 rows is saved and priced', async () => {

@@ -12,6 +12,9 @@ export const MAX_CATEGORIES = 500;
 export const MAX_TAXES = 50;
 export const MAX_TIMED_MENUS = 100;
 export const MAX_IMPORT_ROWS = 1000;
+export const MAX_SIZES = 50;
+export const MAX_GROUPS = 30;
+export const MAX_CHOICES = 100;
 
 const price = z.int().min(0).max(MAX_PRICE_PAISE);
 const prices = {
@@ -56,7 +59,8 @@ const named = (list: readonly { name: string }[]) =>
   noRepeats(list.map((entry) => nameKey(entry.name)));
 
 /** Two names that differ only in capitals or spaces are the same name to a person. */
-export const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+export const nameKey = (name: string) =>
+  name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 
 const variantInput = z.strictObject({ id, name: displayName, ...prices });
 const choiceInput = z.strictObject({ id, name: displayName, pricePaise: price });
@@ -66,7 +70,11 @@ const groupInput = z
     name: displayName,
     min: z.int().min(0).max(50),
     max: z.int().min(1).max(50),
-    choices: z.array(choiceInput).min(1).max(100).refine(named, 'Two choices have the same name'),
+    choices: z
+      .array(choiceInput)
+      .min(1)
+      .max(MAX_CHOICES)
+      .refine(named, 'Two choices have the same name'),
   })
   .refine((g) => g.min <= g.max, 'A group cannot need more than it allows');
 
@@ -83,8 +91,8 @@ export const itemInput = z
     channels: z.array(channel).min(1).max(3).refine(noRepeats, 'A channel is there twice'),
     /** Null when it has variants, which have their own. */
     prices: priceSet.nullable(),
-    variants: z.array(variantInput).max(50).refine(named, 'Two variants have the same name'),
-    groups: z.array(groupInput).max(30),
+    variants: z.array(variantInput).max(MAX_SIZES).refine(named, 'Two variants have the same name'),
+    groups: z.array(groupInput).max(MAX_GROUPS),
     /** What a combo always contains. */
     parts: z
       .array(z.strictObject({ itemId: id, count: z.int().min(1).max(99) }))

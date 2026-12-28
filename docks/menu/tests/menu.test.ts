@@ -650,6 +650,54 @@ describe('sold out', () => {
     expect(await shown()).toBe(true);
   });
 
+  test('an item is out while a choice it requires has nothing left', async () => {
+    const { menu, addItem, tenantId } = await world.restaurant();
+    const [naan, roti, ghee] = [randomUUID(), randomUUID(), randomUUID()];
+    const choice = (id: string, name: string) => ({ id, name, pricePaise: 0 });
+    const thali = await addItem({
+      name: 'Thali',
+      groups: [
+        {
+          id: randomUUID(),
+          name: 'Bread',
+          min: 1,
+          max: 1,
+          choices: [choice(naan, 'Naan'), choice(roti, 'Roti')],
+        },
+        { id: randomUUID(), name: 'Extras', min: 0, max: 1, choices: [choice(ghee, 'Ghee')] },
+      ],
+    });
+    const combo = await addItem({ name: 'Feast', parts: [{ itemId: thali, count: 1 }] });
+    const out = async () => {
+      const { items } = (await menu.ok('GET', '/now')).value.categories[0];
+      return items.map((i: { soldOut: boolean }) => i.soldOut);
+    };
+    // A choice nobody has to make does not count, and one bread is enough.
+    await menu.mark(ghee, true);
+    await menu.mark(naan, true);
+    expect(await out()).toEqual([false, false]);
+
+    const last = randomUUID();
+    await menu.mark(roti, true, undefined, last);
+    expect(await out()).toEqual([true, true]);
+    expect((await events(tenantId, last)).sort()).toEqual(
+      [
+        ['menu.item.sold_out', thali],
+        ['menu.item.sold_out', combo],
+      ].sort(),
+    );
+    const asked = line(thali, { choices: [{ choiceId: roti, count: 1 }] });
+    expect((await menu.price([asked])).refusal.problems).toEqual([
+      { lineId: asked.lineId, problem: 'sold_out', soldOutId: thali },
+      { lineId: asked.lineId, problem: 'sold_out', soldOutId: roti },
+    ]);
+
+    await menu.mark(naan, false);
+    expect(await out()).toEqual([false, false]);
+    const other = line(thali, { choices: [{ choiceId: naan, count: 1 }] });
+    expect((await menu.price([other])).ok).toBe(true);
+  });
+
   test('a combo is out while a part is, and other docks hear of both', async () => {
     const { menu, addItem, categoryId, tenantId } = await world.restaurant();
     const idli = await addItem({ name: 'Idli' });
@@ -764,6 +812,27 @@ describe('combos and hours', () => {
     // Once its last timed menu is gone, it is on all day.
     await menu.ok('POST', `/timed-menus/${id}/archive`, { version: 1 });
     expect(await names()).toEqual(['Water', 'Kebab']);
+  });
+
+  test('an archived item keeps its hours while its timed menu is edited', async () => {
+    const { menu, addItem } = await world.restaurant();
+    const [kebab, roll] = [await addItem({ name: 'Kebab' }), await addItem({ name: 'Roll' })];
+    const days = [0, 1, 2, 3, 4, 5, 6];
+    const evening = (itemIds: string[]) => ({
+      name: 'Evening',
+      fromMinute: 1140,
+      toMinute: 1380,
+      days,
+      itemIds,
+    });
+    const id = await menu.add('/timed-menus', evening([kebab, roll]));
+    await menu.ok('POST', `/items/${kebab}/archive`, { version: 1 });
+    await menu.ok('PUT', `/timed-menus/${id}`, { version: 1, record: evening([]) });
+    await menu.ok('POST', `/items/${kebab}/restore`, { version: 2 });
+    expect((await menu.price([line(kebab)])).ok).toBe(false);
+    // One that the person took out is on all day.
+    expect((await menu.price([line(roll)])).ok).toBe(true);
+    expect((await menu.menu()).timedMenus[0]?.itemIds).toEqual([kebab]);
   });
 
   test('with two timed menus, one of them is enough', async () => {

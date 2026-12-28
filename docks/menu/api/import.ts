@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { nameKey, type ImportInput, type ImportRow, type PriceSet } from './input';
+import {
+  MAX_CHOICES,
+  MAX_GROUPS,
+  MAX_SIZES,
+  nameKey,
+  type ImportInput,
+  type ImportRow,
+  type PriceSet,
+} from './input';
 import { combosWith, toDraft, type ItemDraft } from './items';
 import type { Item, Menu } from './store';
 
@@ -48,10 +56,13 @@ export interface ImportPlan {
   /** New items, and new sizes of an item that is there: its `itemId` is then on the menu already. */
   readonly added: readonly (ImportLine & { readonly now: Facts })[];
   readonly changed: readonly (ImportLine & { readonly was: Facts; readonly now: Facts })[];
-  /** Items whose add-ons change. Those are not in `changed` unless a price does too. */
+  /** Items whose one price goes away, because the file gives them sizes. */
+  readonly replaced: readonly (ImportLine & { readonly was: PriceSet })[];
+  /** Items whose add-ons change, in each group that has the name. Those are not in `changed` unless a price does too. */
   readonly addons: readonly {
     readonly itemId: string;
     readonly item: string;
+    readonly group: string;
     readonly name: string;
     readonly wasPaise: number | null;
     readonly nowPaise: number;
@@ -95,6 +106,7 @@ export function planImport(
   const newTaxes = new Map<string, { id: string; taxClass: string }>();
   const added: (ImportLine & { now: Facts })[] = [];
   const changed: (ImportLine & { was: Facts; now: Facts })[] = [];
+  const replaced: ImportPlan['replaced'][number][] = [];
   const addons: ImportPlan['addons'][number][] = [];
   const drafts: ItemDraft[] = [];
   let unchanged = 0;
@@ -149,7 +161,14 @@ export function planImport(
     const bySize = new Map<string, ImportRow[]>();
     for (const row of own) {
       const size = nameKey(row.variant);
-      bySize.set(size, [...(bySize.get(size) ?? []), row]);
+      const same = bySize.get(size);
+      if (same === undefined) bySize.set(size, [row]);
+      else same.push(row);
+    }
+    // Said before anything else is worked out, or one file could keep the server busy for long.
+    if (bySize.size > MAX_SIZES) {
+      problem('too_many_sizes_or_addons');
+      continue;
     }
     for (const same of bySize.values()) if (same.length > 1) problem('repeated', same);
     const sized = bySize.size > 1 || !bySize.has('');
@@ -176,13 +195,14 @@ export function planImport(
 
     const extras = new Map<string, { name: string; pricePaise: number }>();
     for (const row of own) {
+      let differs = false;
       for (const addon of row.addons) {
-        const known = extras.get(nameKey(addon.name));
-        if (known !== undefined && known.pricePaise !== addon.pricePaise) {
-          problem('rows_disagree', [row]);
-        }
-        extras.set(nameKey(addon.name), addon);
+        const name = nameKey(addon.name);
+        const known = extras.get(name);
+        if (known !== undefined && known.pricePaise !== addon.pricePaise) differs = true;
+        extras.set(name, addon);
       }
+      if (differs) problem('rows_disagree', [row]);
     }
 
     let categoryId = categoryIds.get(nameKey(first.category));
@@ -220,26 +240,41 @@ export function planImport(
     const groups = (saved?.groups ?? []).map((g) => ({ ...g, choices: [...g.choices] }));
     const id = item?.id ?? randomUUID();
     const changedAddons: ImportPlan['addons'][number][] = [];
-    for (const extra of extras.values()) {
-      const inGroup = groups.find((g) =>
-        g.choices.some((c) => nameKey(c.name) === nameKey(extra.name)),
-      );
-      const at = inGroup?.choices.findIndex((c) => nameKey(c.name) === nameKey(extra.name)) ?? -1;
-      const was = inGroup?.choices[at];
-      if (was?.pricePaise === extra.pricePaise) continue;
-      changedAddons.push({
-        itemId: id,
-        item: item?.name ?? first.item,
-        name: was?.name ?? extra.name,
-        wasPaise: was?.pricePaise ?? null,
-        nowPaise: extra.pricePaise,
-      });
-      if (inGroup !== undefined && was !== undefined) {
-        inGroup.choices[at] = { ...was, pricePaise: extra.pricePaise };
-        continue;
+    const placesOf = new Map<string, { group: (typeof groups)[number]; at: number }[]>();
+    for (const group of groups) {
+      for (const [at, { name }] of group.choices.entries()) {
+        const places = placesOf.get(nameKey(name));
+        if (places === undefined) placesOf.set(nameKey(name), [{ group, at }]);
+        else places.push({ group, at });
       }
+    }
+    const said = { itemId: id, item: item?.name ?? first.item };
+    for (const [key, extra] of extras) {
+      const { pricePaise: nowPaise } = extra;
+      const places = placesOf.get(key) ?? [];
+      // The file does not name a group, so its price is for all that have this add-on.
+      for (const { group, at } of places) {
+        const was = group.choices[at];
+        if (was === undefined || was.pricePaise === nowPaise) continue;
+        changedAddons.push({
+          ...said,
+          group: group.name,
+          name: was.name,
+          wasPaise: was.pricePaise,
+          nowPaise,
+        });
+        group.choices[at] = { ...was, pricePaise: nowPaise };
+      }
+      if (places.length > 0) continue;
       const choice = { id: randomUUID(), ...extra };
       const existing = groups.find((g) => nameKey(g.name) === nameKey(ADDONS));
+      changedAddons.push({
+        ...said,
+        group: existing?.name ?? ADDONS,
+        name: extra.name,
+        wasPaise: null,
+        nowPaise,
+      });
       if (existing === undefined) {
         groups.push({ id: randomUUID(), name: ADDONS, min: 0, max: 1, choices: [choice] });
       } else {
@@ -248,7 +283,11 @@ export function planImport(
         existing.max = Math.min(50, existing.max + 1);
       }
     }
-    if (variants.length > 50 || groups.length > 30 || groups.some((g) => g.choices.length > 100)) {
+    if (
+      variants.length > MAX_SIZES ||
+      groups.length > MAX_GROUPS ||
+      groups.some((g) => g.choices.length > MAX_CHOICES)
+    ) {
       problem('too_many_sizes_or_addons');
       continue;
     }
@@ -319,6 +358,10 @@ export function planImport(
         touched = true;
       }
     }
+    if (sized && saved?.prices) {
+      const category = categoryNames.get(categoryId) ?? first.category;
+      replaced.push({ ...said, category, variantId: null, variant: '', was: saved.prices });
+    }
     addons.push(...changedAddons);
     if (touched) drafts.push(draft);
   }
@@ -367,6 +410,7 @@ export function planImport(
     newTaxes: [...newTaxes.values()].filter((x) => drafts.some((d) => d.taxId === x.id)),
     added,
     changed,
+    replaced,
     addons,
     unchanged,
     notInFile,
