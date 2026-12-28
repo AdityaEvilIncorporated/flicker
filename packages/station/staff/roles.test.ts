@@ -8,18 +8,27 @@ test('each role has the rights in the spec and no others', () => {
   expect(rights('kitchen')).toEqual(['kitchen.status', 'kitchen.tickets', 'stock.mark']);
   expect(rights('waiter')).toEqual([
     'calls.answer',
+    'customers.use',
     'orders.take',
     'payments.collect',
     'tables.serve',
   ]);
   expect(rights('cashier')).toEqual([
     'bills.issue',
+    'customers.phone',
+    'customers.use',
     'orders.take',
     'payments.collect',
     'payments.record',
     'shifts.manage',
   ]);
-  for (const right of ['menu.manage', 'staff.manage', 'reports.view', ...APPROVABLE] as const) {
+  for (const right of [
+    'menu.manage',
+    'staff.manage',
+    'reports.view',
+    'customers.delete',
+    ...APPROVABLE,
+  ] as const) {
     expect(STAFF_ROLES.filter((role) => can(role, right))).toEqual(['owner', 'manager']);
   }
   expect(STAFF_ROLES.filter((role) => can(role, 'subscription.manage'))).toEqual(['owner']);

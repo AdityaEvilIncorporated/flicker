@@ -12,12 +12,14 @@ let google;
 let stored;
 let broken;
 let existing;
+let hiccup;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'copy-'));
   stored = new Map();
   broken = () => false;
   existing = 412;
+  hiccup = () => false;
   google = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname.endsWith('/token')) {
@@ -28,6 +30,7 @@ beforeEach(async () => {
     for await (const part of req) body += part;
     const name = url.searchParams.get('name');
     if (req.headers.authorization !== 'Bearer made-up') res.statusCode = 401;
+    else if (hiccup()) res.statusCode = 403;
     else if (broken(name)) res.statusCode = 503;
     else if (url.searchParams.get('ifGenerationMatch') === '0' && stored.has(name)) {
       res.statusCode = existing;
@@ -106,4 +109,13 @@ it('fails when the account may add nothing', async () => {
   add('2026-12-28T00-00-00Z', 'one');
   stored.set('2026-12-28T00-00-00Z/a.age', 'one');
   expect(await run()).toBe(1);
+});
+
+it('asks again when a refusal was only a hiccup', async () => {
+  add('2026-12-28T00-00-00Z', 'one');
+  add('2026-12-28T06-00-00Z', 'two');
+  let refusals = 1;
+  hiccup = () => refusals-- > 0;
+  expect(await run()).toBe(0);
+  expect(stored.size).toBe(2);
 });

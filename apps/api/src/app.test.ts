@@ -13,8 +13,11 @@ import {
 } from '@flicker/station/auth';
 import { createStaffService } from '@flicker/station/staff';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { createApp } from './app';
+
+// PIN checks are slow on purpose.
+vi.setConfig({ testTimeout: 20_000 });
 
 const cluster = testDatabases();
 const ALLOWED_ORIGIN = 'https://app.flicker.example.com';
@@ -523,10 +526,17 @@ describe('api base integration', () => {
         // Email sign-in belongs to a person and not to one restaurant.
         .filter((r) => !r.includes(' /api/auth/'));
       expect([...new Set(changing)].sort()).toEqual([
+        'PATCH /api/customers/:id',
         'PATCH /api/devices/:id',
         'PATCH /api/settings/:dockId',
         'PATCH /api/staff/:id',
         'POST /api/approvals',
+        'POST /api/customers',
+        'POST /api/customers/:id/consent',
+        'POST /api/customers/:id/delete',
+        'POST /api/customers/:id/phone',
+        // Changes nothing: what is typed must stay out of the address (L-151).
+        'POST /api/customers/search',
         'POST /api/devices',
         'POST /api/devices/:id/remove',
         'POST /api/docks/:dockId/disable',

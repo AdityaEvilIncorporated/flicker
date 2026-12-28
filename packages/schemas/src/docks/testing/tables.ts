@@ -1,0 +1,102 @@
+import { tablesCalls, type Sitting, type TableView } from '../tables';
+import { makeFake, no, yes } from './fake';
+
+export const sampleTables = {
+  t1: 'b1000000-0000-4000-8000-000000000001',
+  t2: 'b1000000-0000-4000-8000-000000000002',
+} as const;
+
+/** A pretend Tables with two free tables, T1 and T2. */
+export function fakeTables() {
+  const tables: TableView[] = [
+    { tableId: sampleTables.t1, name: 'T1', section: 'Hall', seats: 4, sittingId: null },
+    { tableId: sampleTables.t2, name: 'T2', section: 'Hall', seats: 2, sittingId: null },
+  ];
+  const sittings = new Map<string, Sitting>();
+  const mergedInto = new Map<string, string>();
+  const issues = new Set<string>();
+
+  const tableOf = (tableId: string) => tables.find((t) => t.tableId === tableId);
+  const current = (sittingId: string): Sitting | undefined => {
+    const next = mergedInto.get(sittingId);
+    return next === undefined ? sittings.get(sittingId) : current(next);
+  };
+  const open = (sittingId: string): Sitting => {
+    const found = current(sittingId);
+    if (!found || found.endedAt !== null) throw new Error('No such open sitting');
+    return found;
+  };
+  const leaveTables = (sitting: Sitting) => {
+    for (const t of tables) if (t.sittingId === sitting.sittingId) t.sittingId = null;
+  };
+
+  const fake = makeFake(tablesCalls, {
+    listTables: () => yes({ tables: structuredClone(tables) }),
+
+    readSitting: ({ by }) => {
+      if (by.kind === 'sitting') {
+        const found = current(by.sittingId);
+        return found ? yes({ sitting: structuredClone(found) }) : no('not_found');
+      }
+      const table = tableOf(by.tableId);
+      if (!table) return no('not_found');
+      const found = table.sittingId === null ? undefined : current(table.sittingId);
+      return yes({ sitting: found ? structuredClone(found) : null });
+    },
+
+    openSitting: ({ sittingId, tableId }) => {
+      const table = tableOf(tableId);
+      if (!table) return no('not_found');
+      const there = table.sittingId === null ? undefined : current(table.sittingId);
+      if (there) return yes({ sitting: structuredClone(there) });
+      if (sittings.has(sittingId)) return no('id_used');
+      const started: Sitting = {
+        sittingId,
+        tables: [{ tableId, name: table.name }],
+        mergedSittingIds: [],
+        startedAt: new Date().toISOString(),
+        endedAt: null,
+        handlerStaffId: null,
+      };
+      sittings.set(sittingId, started);
+      table.sittingId = sittingId;
+      return yes({ sitting: structuredClone(started) });
+    },
+
+    reportIssue: ({ issueId, sittingId }) => {
+      const found = current(sittingId);
+      if (!found) return no('not_found');
+      if (found.endedAt !== null) return no('table_closed');
+      if (issues.has(issueId)) return no('id_used');
+      issues.add(issueId);
+      return yes({ issueId });
+    },
+  });
+
+  return {
+    ...fake,
+    free(sittingId: string) {
+      const sitting = open(sittingId);
+      sitting.endedAt = new Date().toISOString();
+      leaveTables(sitting);
+    },
+    move(sittingId: string, tableId: string) {
+      const sitting = open(sittingId);
+      const table = tableOf(tableId);
+      if (!table || table.sittingId !== null) throw new Error('That table is not free');
+      leaveTables(sitting);
+      table.sittingId = sitting.sittingId;
+      sitting.tables = [{ tableId, name: table.name }];
+    },
+    /** The first party joins the second, and both tables now belong to the second. */
+    merge(fromSittingId: string, intoSittingId: string) {
+      const from = open(fromSittingId);
+      const into = open(intoSittingId);
+      if (from === into) throw new Error('They are already one party');
+      for (const t of tables) if (t.sittingId === from.sittingId) t.sittingId = into.sittingId;
+      into.tables.push(...from.tables);
+      into.mergedSittingIds.push(from.sittingId, ...from.mergedSittingIds);
+      mergedInto.set(from.sittingId, into.sittingId);
+    },
+  };
+}

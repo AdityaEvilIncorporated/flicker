@@ -1,0 +1,131 @@
+import { z } from 'zod';
+import { change, read, refusal, type Callable } from './call';
+import {
+  amountPaise,
+  channel,
+  id,
+  ids,
+  linesOf,
+  moment,
+  name,
+  note,
+  orderLine,
+  orderLineView,
+  orderStage,
+} from './common';
+
+/**
+ * Where the food goes. A `table` belongs to Tables; a `spot` is a room, outdoor place or table that
+ * QR ordering keeps itself. The sitting is one party's visit, from the dock that owns the place. It
+ * stays the same when they move, so orders follow the sitting and not the table. Orders learns that it
+ * ended from `tables.sitting.ended` or `qr.sitting.ended`.
+ */
+export const orderPlace = z.strictObject({
+  kind: z.enum(['table', 'spot']),
+  placeId: id,
+  name,
+  sittingId: id,
+});
+export type OrderPlace = z.infer<typeof orderPlace>;
+
+export const orderView = z
+  .strictObject({
+    orderId: id,
+    channel,
+    /** Where the party is now. Null for counter, parcel and phone orders. */
+    place: orderPlace.nullable(),
+    stage: orderStage,
+    token: z.string().min(1).max(20).nullable(),
+    /** Staff marked it as paid at the counter. A label, not a payment record. */
+    markedPaid: z.boolean(),
+    note,
+    placedAt: moment,
+    lines: linesOf(orderLineView),
+    /** The lines that are not cancelled, before any tax that comes on top. */
+    totalPaise: amountPaise,
+  })
+  .refine(
+    (o) =>
+      o.totalPaise ===
+      o.lines.reduce((sum, l) => sum + (l.cancelled === null ? l.linePaise : 0), 0),
+    'The total does not match the lines',
+  );
+export type OrderView = z.infer<typeof orderView>;
+
+/** That party has left, or the table is closed. */
+const tableClosed = refusal('table_closed');
+const notFound = refusal('not_found');
+/** Already served, collected or cancelled: nothing can be added or cancelled. It may be unpaid. */
+const orderClosed = refusal('order_closed');
+
+export const ordersCalls = {
+  /**
+   * Takes an accepted order. Lines come from Menu's `priceItems`, unchanged. A diner's request may
+   * lead here when the restaurant only checks the first order of a visit.
+   */
+  takeOrder: change(
+    ['staff', 'diner', 'event'],
+    { orderId: id, channel, place: orderPlace.nullable(), note, lines: linesOf(orderLine) },
+    z.strictObject({
+      orderId: id,
+      stage: orderStage,
+      token: z.string().min(1).max(20).nullable(),
+    }),
+    [tableClosed],
+  ),
+
+  /**
+   * Adds lines. Nothing already on the order changes. `order_full` means that it would pass
+   * `MAX_LINES`: start another order for the same sitting.
+   */
+  addLines: change(
+    ['staff', 'diner', 'event'],
+    { orderId: id, lines: linesOf(orderLine) },
+    z.strictObject({ orderId: id, lineIds: ids }),
+    [notFound, orderClosed, tableClosed, refusal('order_full')],
+  ),
+
+  /**
+   * Cancels one whole line. Once the order is accepted this needs `orders.cancel_accepted`, or a
+   * manager's approval for that action, this line's id and its `linePaise`. A line that is already
+   * cancelled gets a yes, also from a second device. Cancelling the last line cancels the order.
+   */
+  cancelLine: change(
+    ['staff'],
+    { orderId: id, lineId: id, reason: name, approvalId: id.nullable() },
+    z.strictObject({ orderId: id, lineId: id }),
+    [notFound, orderClosed, refusal('needs_approval')],
+  ),
+
+  /**
+   * Every order of these sittings that `isOpenOrder` calls open, so also a served one that is not
+   * paid. None is left out. Ask with the sitting from Tables' own
+   * `readSitting` and its `mergedSittingIds`, or with a spot's sitting.
+   */
+  listOpenOrders: read(
+    ['staff', 'diner', 'event'],
+    z.strictObject({ sittingIds: ids.min(1) }),
+    z.strictObject({ orders: z.array(orderView) }),
+    [],
+  ),
+
+  /** One order in any stage. For a dock that received an event, which holds only the order's id. */
+  readOrder: read(['staff', 'diner', 'event'], z.strictObject({ orderId: id }), orderView, [
+    notFound,
+  ]),
+};
+export type OrdersCalls = Callable<typeof ordersCalls>;
+
+/**
+ * The record is always the order, so one order's events arrive in turn. They do not say which line:
+ * read the order and compare.
+ */
+export const ordersEvents = [
+  'orders.order.accepted',
+  'orders.order.lines_added',
+  'orders.order.line_cancelled',
+  'orders.order.cancelled',
+  'orders.order.stage_changed',
+  'orders.order.moved',
+  'orders.order.marked_paid',
+] as const;

@@ -4,6 +4,7 @@
     "src",
     "activity",
     "auth",
+    "customers",
     "devices",
     "events",
     "export",
