@@ -43,6 +43,7 @@ export const CONTROL_LEFT_OUT: Readonly<Record<string, string>> = {
   auth_verifications: 'Sign-in codes.',
   dock_controls: 'Emergency switches for all of Flicker. They say nothing about a restaurant.',
   price_list: 'Our prices for new restaurants.',
+  site_versions: 'The words of our own public site. They say nothing about a restaurant.',
   signup_requests:
     'Asked and answered before the restaurant opened. The app has no right to read it.',
   tenant_members: 'Which people may sign in by email. The app has no right to read it.',

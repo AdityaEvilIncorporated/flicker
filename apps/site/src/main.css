@@ -1,2 +1,19 @@
 @import 'tailwindcss';
 @import '@flicker/ui/theme.css';
+
+/* The published legal text arrives as plain tags (infra/edge/legal.mjs). */
+article[data-legal] {
+  @apply flex flex-col gap-3 wrap-anywhere;
+  h2 {
+    @apply pt-3 text-title;
+  }
+  ul {
+    @apply list-disc pl-6;
+  }
+  a {
+    @apply underline;
+  }
+  [data-updated] {
+    @apply text-caption text-on-surface-variant;
+  }
+}
