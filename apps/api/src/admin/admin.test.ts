@@ -1,0 +1,763 @@
+import { randomUUID } from 'node:crypto';
+import { data, openDatabase } from '@flicker/db';
+import { testDatabases, withClient } from '@flicker/db/testing';
+import { defineDock, type DockManifest } from '@flicker/dock-sdk';
+import { createLogger } from '@flicker/station';
+import {
+  computeTotpStep,
+  createTestEmailAdapter,
+  decodeBase32,
+  generateTotpCode,
+} from '@flicker/station/auth';
+import type { LiveNotice } from '@flicker/station/live';
+import { connectLive, type LiveConnection } from '@flicker/station/live/client';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { startApi, type RunningApi } from '../start';
+
+const cluster = testDatabases();
+const ORIGIN = 'https://admin.flicker.example.com';
+const MARKER = 'Marker Asha 90000';
+const emailAdapter = createTestEmailAdapter();
+const logs: string[] = [];
+let api: RunningApi;
+
+const manifest: DockManifest = {
+  id: 'menu',
+  number: 1,
+  name: 'Menu',
+  screens: [],
+  tables: [],
+  capabilities: { provides: [], requires: [] },
+  requiresDocks: [],
+  events: { sends: [], consumes: [] },
+  settings: {},
+  setupQuestions: [],
+  offline: { mode: 'none', qrSupported: false },
+  behaviour: { alone: 'Works.', whenOff: 'Stops.' },
+};
+const menu = defineDock({
+  manifest,
+  registerRoutes(app) {
+    app.get('/items', (c) => c.json({ ok: true }));
+    app.post('/items', (c) => c.json({ ok: true }, 201));
+  },
+  openItems: async () => [],
+});
+
+class Browser {
+  readonly jar = new Map<string, string>();
+  readonly ip = `10.0.0.${Math.floor(Math.random() * 250)}`;
+  cookie = () => [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
+  async send(method: string, path: string, body?: object, id: string = randomUUID()) {
+    const res = await fetch(`http://127.0.0.1:${api.port}/api/${path}`, {
+      method,
+      headers: {
+        origin: ORIGIN,
+        cookie: this.cookie(),
+        'cf-connecting-ip': this.ip,
+        ...(method !== 'GET' ? { 'x-record-id': id } : {}),
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    for (const header of res.headers.getSetCookie()) {
+      const [, name = '', value = ''] = /^([^=]+)=([^;]*)/.exec(header) ?? [];
+      if (value === '' || /max-age=0/i.test(header)) this.jar.delete(name);
+      else this.jar.set(name, value);
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return { status: res.status, body: (await res.json()) as any };
+  }
+  async ok(method: string, path: string, body?: object, id?: string) {
+    const res = await this.send(method, path, body, id);
+    expect(res.status, `${method} ${path}: ${JSON.stringify(res.body)}`).toBeLessThan(300);
+    return res.body;
+  }
+  async refused(method: string, path: string, body: object | undefined, code: string) {
+    const res = await this.send(method, path, body);
+    expect([path, res.body.error?.code]).toEqual([path, code]);
+  }
+}
+
+const sql = (text: string, values: unknown[] = []) =>
+  withClient(cluster.url('postgres', 'control'), async (c) => (await c.query(text, values)).rows);
+
+async function signIn(email: string): Promise<Browser> {
+  const browser = new Browser();
+  await browser.ok('POST', 'auth/email-otp/send', { email });
+  const otp = await vi.waitFor(() => {
+    const code = /\b(\d{6})\b/.exec(emailAdapter.lastFor(email)?.text ?? '')?.[1];
+    if (code === undefined) throw new Error('No code yet');
+    return code;
+  });
+  await browser.ok('POST', 'auth/email-otp/verify', { email, otp });
+  return browser;
+}
+
+async function setUpTwoStep(browser: Browser): Promise<void> {
+  const { totpURI } = await browser.ok('POST', 'auth/two-factor/setup');
+  const secret = decodeBase32(new URL(totpURI).searchParams.get('secret') ?? '');
+  await browser.ok('POST', 'auth/two-factor/confirm', {
+    code: generateTotpCode(secret, computeTotpStep(Date.now())),
+  });
+}
+
+interface MemberRow {
+  level?: string;
+  mayApprove?: boolean;
+  mayChangePrices?: boolean;
+  trialDaysMax?: number;
+}
+async function member(name: string, m: MemberRow) {
+  const id = randomUUID();
+  const email = `${name}@example.com`;
+  await sql(
+    `INSERT INTO auth_users (id, email, email_verified, name, account_kind) VALUES ($1, $2, true, $3, 'admin')`,
+    [id, email, name],
+  );
+  await sql(
+    `INSERT INTO admin_members (user_id, level, may_approve, may_change_prices, trial_days_max)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [
+      id,
+      m.level ?? 'admin',
+      m.mayApprove ?? false,
+      m.mayChangePrices ?? false,
+      m.trialDaysMax ?? 0,
+    ],
+  );
+  const browser = await signIn(email);
+  await setUpTwoStep(browser);
+  return { id, email, browser };
+}
+
+/** A restaurant with an open request, and its owner. */
+async function request(name = 'Test Cafe', dockIds = ['menu']) {
+  const [id, userId] = [randomUUID(), randomUUID()];
+  const email = `owner-${userId}@example.com`;
+  await sql(`INSERT INTO tenants (id, name, city) VALUES ($1, $2, 'Pune')`, [id, name]);
+  await sql(
+    `INSERT INTO auth_users (id, email, email_verified, name) VALUES ($1, $2, true, 'Owner')`,
+    [userId, email],
+  );
+  await sql(`INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`, [id, userId]);
+  await sql(
+    `INSERT INTO signup_requests (tenant_id, contact_name, contact_email, dock_ids)
+     VALUES ($1, 'Asha', $2, $3)`,
+    [id, email, dockIds],
+  );
+  return { id, email };
+}
+
+let boss: Awaited<ReturnType<typeof member>>;
+/** Approves at set prices, 14 days of trial. */
+let clerk: Awaited<ReturnType<typeof member>>;
+/** Changes prices down to the lowest. */
+let seller: Awaited<ReturnType<typeof member>>;
+/** No rights beyond looking. */
+let helper: Awaited<ReturnType<typeof member>>;
+
+const paid = (dockId: string, pricePaise: number) => ({ dockId, kind: 'paid', pricePaise });
+const approve = (who: { browser: Browser }, id: string, lines: object[]) =>
+  who.browser.ok('POST', `admin/requests/${id}/approve`, { lines, seen: null });
+const priceOf = (dockId: string, pricePaise: number, floorPaise: number, release = 'live') =>
+  boss.browser.ok('POST', `admin/prices/${dockId}`, { pricePaise, floorPaise, release });
+const assign = (userId: string, id: string) =>
+  sql(`INSERT INTO admin_assignments (tenant_id, user_id) VALUES ($1, $2)`, [id, userId]);
+
+/** What the panel sends to change someone, with these changes to what they have now. */
+async function rights(userId: string, changes: object) {
+  const [now] = await sql(
+    `SELECT active, level, may_approve AS "mayApprove", may_change_prices AS "mayChangePrices",
+            trial_days_max AS "trialDaysMax", updated_at AS seen
+       FROM admin_members WHERE user_id = $1`,
+    [userId],
+  );
+  return { ...now, assigned: [], unassigned: [], ...changes };
+}
+
+beforeAll(async () => {
+  api = await startApi({
+    urls: {
+      control: cluster.url('flicker_app', 'control'),
+      data: cluster.url('flicker_app', 'data'),
+      auth: cluster.url('flicker_auth', 'control'),
+      admin: cluster.url('flicker_admin', 'control'),
+      jobs: cluster.url('flicker_jobs', 'control'),
+    },
+    secret: 'unit-test-placeholder-only-value-not-real',
+    baseUrl: ORIGIN,
+    allowedOrigins: [ORIGIN],
+    emailAdapter,
+    logger: createLogger({ write: (line) => logs.push(line) }),
+    port: 0,
+    docks: [menu],
+  });
+  [boss, clerk, seller, helper] = await Promise.all([
+    member('boss', { level: 'superadmin' }),
+    member('clerk', { mayApprove: true, trialDaysMax: 14 }),
+    member('seller', { mayApprove: true, mayChangePrices: true }),
+    member('helper', {}),
+  ]);
+  await priceOf('menu', 50_000, 30_000);
+  await priceOf('qr', 40_000, 20_000);
+  await priceOf('orders', 60_000, 40_000, 'beta');
+}, 60_000);
+afterAll(() => api?.stop());
+
+describe('who gets in', () => {
+  const pages = ['me', 'home', 'health', 'requests', 'restaurants', 'prices', 'team'];
+
+  test('nobody without an admin sign-in with both steps', async () => {
+    const { email } = await request();
+    const owner = await signIn(email);
+    await sql(
+      `INSERT INTO auth_users (id, email, email_verified, name, account_kind)
+       VALUES (gen_random_uuid(), 'half@example.com', true, 'Half', 'admin')`,
+    );
+    const half = await signIn('half@example.com');
+    for (const page of pages) {
+      await new Browser().refused('GET', `admin/${page}`, undefined, 'UNAUTHORIZED');
+      await owner.refused('GET', `admin/${page}`, undefined, 'FORBIDDEN');
+      // The second step is missing.
+      await half.refused('GET', `admin/${page}`, undefined, 'UNAUTHORIZED');
+    }
+    // With both steps, but not on the team.
+    await setUpTwoStep(half);
+    await half.refused('GET', 'admin/me', undefined, 'FORBIDDEN');
+  });
+
+  test('a sign-in ends the same day, and at once for someone who left', async () => {
+    const old = await member('old', { level: 'admin' });
+    await old.browser.ok('GET', 'admin/me');
+    await sql(
+      `UPDATE auth_sessions SET created_at = now() - interval '13 hours' WHERE user_id = $1`,
+      [old.id],
+    );
+    await old.browser.refused('GET', 'admin/me', undefined, 'UNAUTHORIZED');
+    await sql(`UPDATE auth_sessions SET created_at = now() WHERE user_id = $1`, [old.id]);
+    await old.browser.ok('GET', 'admin/me');
+    await boss.browser.ok('POST', `admin/team/${old.id}`, await rights(old.id, { active: false }));
+    await old.browser.refused('GET', 'admin/me', undefined, 'FORBIDDEN');
+  });
+});
+
+describe('requests', () => {
+  test('an approval at set prices opens the restaurant, and the owner can enter', async () => {
+    const { id, email } = await request('Approved Cafe', ['menu', 'qr']);
+    const found = await clerk.browser.ok('GET', `admin/requests/${id}`);
+    expect(found).toMatchObject({ name: 'Approved Cafe', city: 'Pune', state: 'new', seen: null });
+    await approve(clerk, id, [
+      paid('menu', 50_000),
+      { dockId: 'qr', kind: 'trial', pricePaise: 40_000, days: 14 },
+    ]);
+    const now = await clerk.browser.ok('GET', `admin/restaurants/${id}`);
+    expect(now).toMatchObject({ status: 'active', nowPaise: 50_000, afterTrialsPaise: 90_000 });
+    expect(now.lines.map((l: { on: boolean }) => l.on)).toEqual([true, true]);
+
+    const owner = await signIn(email);
+    await owner.ok('POST', 'auth/select-tenant', { tenantId: id });
+    const { docks } = await owner.ok('GET', 'docks/switches');
+    expect(docks).toMatchObject([{ dockId: 'menu', state: 'on' }]);
+    const { entries } = await owner.ok('GET', 'activity');
+    expect(entries).toMatchObject([{ action: 'platform.approved', by: { kind: 'platform' } }]);
+    // Decided once.
+    await boss.browser.refused(
+      'POST',
+      `admin/requests/${id}/approve`,
+      { lines: [paid('menu', 1)], seen: null },
+      'CHANGED_MEANWHILE',
+    );
+  });
+
+  test('a question and a refusal', async () => {
+    const { id } = await request();
+    await clerk.browser.ok('POST', `admin/requests/${id}/ask`, { question: 'How many tables?' });
+    expect(await seller.browser.ok('GET', `admin/requests/${id}`)).toMatchObject({
+      state: 'question',
+      question: 'How many tables?',
+    });
+    await clerk.browser.ok('POST', `admin/requests/${id}/decline`, { reason: 'Not a restaurant' });
+    const list = await boss.browser.ok('GET', 'admin/requests');
+    expect(list.requests.map((r: { id: string }) => r.id)).not.toContain(id);
+    // It stays with whoever decided, and nobody else on the team but a superadmin.
+    await clerk.browser.ok('GET', `admin/restaurants/${id}/history`);
+    await seller.browser.refused('GET', `admin/requests/${id}`, undefined, 'NOT_FOUND');
+  });
+
+  test('the same request sent twice counts once', async () => {
+    const { id } = await request();
+    const changeId = randomUUID();
+    const body = { lines: [paid('menu', 50_000)], seen: null };
+    await clerk.browser.ok('POST', `admin/requests/${id}/approve`, body, changeId);
+    await clerk.browser.ok('POST', `admin/requests/${id}/approve`, body, changeId);
+    expect(await sql('SELECT 1 FROM tenant_prices WHERE tenant_id = $1', [id])).toHaveLength(1);
+  });
+
+  test('the id of one change is not taken for another', async () => {
+    const [{ id }, other] = [await request(), await request()];
+    await approve(clerk, id, [paid('menu', 50_000)]);
+    await approve(clerk, other.id, [paid('menu', 50_000)]);
+    const [changeId, body] = [randomUUID(), { reason: 'Unpaid for months' }];
+    await boss.browser.ok('POST', `admin/restaurants/${id}/visits`, body, changeId);
+    for (const path of [`${id}/suspend`, `${other.id}/visits`]) {
+      const res = await boss.browser.send('POST', `admin/restaurants/${path}`, body, changeId);
+      expect([path, res.body.error?.code]).toEqual([path, 'CONFLICT']);
+    }
+    expect((await boss.browser.ok('GET', `admin/restaurants/${id}`)).status).toBe('active');
+  });
+
+  test('features that are not ready, or miss what they need, are refused', async () => {
+    const { id } = await request();
+    const path = `admin/requests/${id}/approve`;
+    const lines = (...l: object[]) => ({ lines: l, seen: null });
+    await boss.browser.refused('POST', path, lines(paid('kitchen', 1)), 'VALIDATION_FAILED');
+    await boss.browser.refused('POST', path, lines(paid('qr', 40_000)), 'VALIDATION_FAILED');
+    await boss.browser.refused('POST', path, lines(), 'VALIDATION_FAILED');
+    await clerk.browser.refused('POST', path, lines(paid('orders', 60_000)), 'FORBIDDEN');
+    await boss.browser.ok('POST', path, lines(paid('orders', 60_000)));
+  });
+});
+
+describe('the limits of an admin', () => {
+  test('prices', async () => {
+    const { id } = await request();
+    const path = `admin/requests/${id}/approve`;
+    const at = (pricePaise: number) => ({ lines: [paid('menu', pricePaise)], seen: null });
+    await clerk.browser.refused('POST', path, at(49_900), 'PRICE_NOT_ALLOWED');
+    await clerk.browser.refused(
+      'POST',
+      path,
+      { lines: [{ dockId: 'menu', kind: 'free' }], seen: null },
+      'PRICE_NOT_ALLOWED',
+    );
+    await seller.browser.refused('POST', path, at(29_999), 'PRICE_NOT_ALLOWED');
+    await helper.browser.refused('POST', path, at(50_000), 'FORBIDDEN');
+    await seller.browser.ok('POST', path, at(30_000));
+    // Only a superadmin goes below the lowest price.
+    const { seen } = await boss.browser.ok('GET', `admin/restaurants/${id}`);
+    await boss.browser.ok('POST', `admin/restaurants/${id}/plan`, {
+      lines: [{ dockId: 'menu', kind: 'free' }],
+      seen,
+    });
+  });
+
+  test('what was agreed stays, without the right to change prices', async () => {
+    const { id } = await request();
+    const plan = `admin/restaurants/${id}/plan`;
+    const trial = { dockId: 'menu', kind: 'trial', pricePaise: 50_000 };
+    const seen = async () => (await boss.browser.ok('GET', `admin/restaurants/${id}`)).seen;
+    await approve(boss, id, [paid('menu', 35_000)]);
+    await assign(clerk.id, id);
+    await assign(seller.id, id);
+    for (const agreed of [
+      paid('menu', 35_000),
+      { dockId: 'menu', kind: 'free' },
+      { ...trial, days: 5 },
+    ]) {
+      const now = await seen();
+      if (agreed.kind !== 'paid') {
+        await boss.browser.ok('POST', plan, { lines: [agreed], seen: now });
+      }
+      const toList = { lines: [paid('menu', 50_000)], seen: await seen() };
+      await clerk.browser.refused('POST', plan, toList, 'PRICE_NOT_ALLOWED');
+    }
+    // Nor from paid to a trial. Adding a feature at its set price is still theirs.
+    await boss.browser.ok('POST', plan, { lines: [paid('menu', 50_000)], seen: await seen() });
+    const toTrial = { lines: [{ ...trial, days: 5 }], seen: await seen() };
+    await clerk.browser.refused('POST', plan, toTrial, 'PRICE_NOT_ALLOWED');
+    const more = { lines: [paid('menu', 50_000), paid('qr', 40_000)], seen: await seen() };
+    await clerk.browser.ok('POST', plan, more);
+    // With the right, all of it down to the lowest price.
+    const less = { lines: [paid('menu', 30_000), paid('qr', 40_000)], seen: await seen() };
+    await seller.browser.ok('POST', plan, less);
+  });
+
+  test('trials: a longest length, and one for each feature', async () => {
+    const { id } = await request();
+    const trial = (days: number) => ({ dockId: 'menu', kind: 'trial', pricePaise: 50_000, days });
+    const path = `admin/requests/${id}/approve`;
+    await clerk.browser.refused(
+      'POST',
+      path,
+      { lines: [trial(15)], seen: null },
+      'TRIAL_NOT_ALLOWED',
+    );
+    await seller.browser.refused(
+      'POST',
+      path,
+      { lines: [trial(1)], seen: null },
+      'TRIAL_NOT_ALLOWED',
+    );
+    await approve(clerk, id, [trial(14)]);
+    const { seen } = await clerk.browser.ok('GET', `admin/restaurants/${id}`);
+    const plan = `admin/restaurants/${id}/plan`;
+    await clerk.browser.refused('POST', plan, { lines: [trial(14)], seen }, 'TRIAL_NOT_ALLOWED');
+    await boss.browser.ok('POST', plan, { lines: [trial(30)], seen });
+  });
+
+  test('default prices, stops, suspension and the team', async () => {
+    const { id } = await request();
+    await approve(clerk, id, [paid('menu', 50_000)]);
+    const because = { reason: 'Unpaid for months' };
+    const given = {
+      level: 'superadmin',
+      mayApprove: true,
+      mayChangePrices: true,
+      trialDaysMax: 365,
+      tenantIds: [],
+    };
+    for (const { browser, id: userId } of [clerk, seller, helper]) {
+      for (const [path, body] of [
+        ['prices/menu', { pricePaise: 1, floorPaise: 0, release: 'live' }],
+        ['features/menu/stop', because],
+        ['features/menu/start', because],
+        [`restaurants/${id}/suspend`, because],
+        [`restaurants/${id}/restore`, because],
+        [`team/${userId}`, await rights(userId, { level: 'superadmin' })],
+        ['team', { id: undefined, name: 'New', email: 'new@example.com', ...given }],
+      ] as const) {
+        const recordId = randomUUID();
+        const sent = 'email' in body ? { ...body, id: recordId } : body;
+        const res = await browser.send('POST', `admin/${path}`, sent, recordId);
+        expect([path, res.body.error?.code]).toEqual([path, 'FORBIDDEN']);
+      }
+      await browser.refused('GET', 'admin/team', undefined, 'FORBIDDEN');
+    }
+  });
+
+  test('restaurants of others do not exist for them', async () => {
+    const { id } = await request('Hidden Cafe');
+    await approve(clerk, id, [paid('menu', 50_000)]);
+    const because = { reason: 'Just looking around' };
+    await helper.browser.refused('GET', `admin/restaurants/${id}`, undefined, 'NOT_FOUND');
+    await helper.browser.refused('GET', `admin/restaurants/${id}/history`, undefined, 'NOT_FOUND');
+    await helper.browser.refused('POST', `admin/restaurants/${id}/visits`, because, 'NOT_FOUND');
+    await seller.browser.refused(
+      'POST',
+      `admin/restaurants/${id}/plan`,
+      { lines: [paid('menu', 40_000)], seen: null },
+      'NOT_FOUND',
+    );
+    await seller.browser.refused(
+      'POST',
+      `admin/restaurants/${id}/suspend-advice`,
+      because,
+      'NOT_FOUND',
+    );
+    const list = await helper.browser.ok('GET', 'admin/restaurants');
+    expect(list.restaurants).toEqual([]);
+    expect((await helper.browser.ok('GET', 'admin/home')).totalPaise).toBe(0);
+    await assign(helper.id, id);
+    await helper.browser.ok('GET', `admin/restaurants/${id}`);
+    // Seeing it gives no right to its prices.
+    await helper.browser.refused(
+      'POST',
+      `admin/restaurants/${id}/plan`,
+      { lines: [], seen: null },
+      'FORBIDDEN',
+    );
+  });
+});
+
+describe('prices', () => {
+  test('a changed default price never changes an existing restaurant', async () => {
+    const { id } = await request();
+    await approve(clerk, id, [paid('menu', 50_000)]);
+    const before = await sql('SELECT * FROM tenant_prices WHERE tenant_id = $1', [id]);
+    await priceOf('menu', 90_000, 80_000);
+    try {
+      expect(await sql('SELECT * FROM tenant_prices WHERE tenant_id = $1', [id])).toEqual(before);
+      const now = await clerk.browser.ok('GET', `admin/restaurants/${id}`);
+      expect(now).toMatchObject({ nowPaise: 50_000, lines: [{ pricePaise: 50_000 }] });
+      // Adding a feature leaves the agreed price alone, also below the new lowest one.
+      await clerk.browser.ok('POST', `admin/restaurants/${id}/plan`, {
+        lines: [paid('menu', 50_000), paid('qr', 40_000)],
+        seen: now.seen,
+      });
+      expect(await clerk.browser.ok('GET', `admin/restaurants/${id}`)).toMatchObject({
+        nowPaise: 90_000,
+      });
+    } finally {
+      await priceOf('menu', 50_000, 30_000);
+    }
+  });
+
+  test('changes are dated, and nobody overwrites what they have not seen', async () => {
+    const { id } = await request();
+    await approve(boss, id, [paid('menu', 50_000)]);
+    const { seen } = await boss.browser.ok('GET', `admin/restaurants/${id}`);
+    const plan = (price: number) => ({ lines: [paid('menu', price)], seen });
+    await boss.browser.ok('POST', `admin/restaurants/${id}/plan`, plan(45_000));
+    await boss.browser.refused(
+      'POST',
+      `admin/restaurants/${id}/plan`,
+      plan(35_000),
+      'CHANGED_MEANWHILE',
+    );
+    expect(
+      await sql(
+        'SELECT price_paise::int AS p FROM tenant_prices WHERE tenant_id = $1 ORDER BY created_at',
+        [id],
+      ),
+    ).toEqual([{ p: 50_000 }, { p: 45_000 }]);
+    const { entries } = await boss.browser.ok('GET', `admin/restaurants/${id}/history`);
+    expect(entries[0]).toMatchObject({
+      action: 'plan.changed',
+      by: 'boss',
+      details: { totalPaise: { from: 50_000, to: 45_000 } },
+    });
+  });
+
+  test('a new price leaves a switch as the restaurant has it', async () => {
+    const { id } = await request();
+    await approve(boss, id, [paid('menu', 50_000)]);
+    await sql('UPDATE tenant_docks SET enabled = false WHERE tenant_id = $1', [id]);
+    const { seen } = await boss.browser.ok('GET', `admin/restaurants/${id}`);
+    const plan = { lines: [paid('menu', 45_000)], seen };
+    await boss.browser.ok('POST', `admin/restaurants/${id}/plan`, plan);
+    expect((await boss.browser.ok('GET', `admin/restaurants/${id}`)).lines[0].on).toBe(false);
+  });
+});
+
+describe('open screens of a restaurant', () => {
+  const connections: LiveConnection[] = [];
+  afterAll(() => connections.forEach((c) => c.close()));
+
+  test('hear of a switch, a stop and a suspension at once', async () => {
+    const { id, email } = await request();
+    await approve(boss, id, [paid('menu', 50_000)]);
+    const owner = await signIn(email);
+    await owner.ok('POST', 'auth/select-tenant', { tenantId: id });
+    const seen = { reloads: 0, notices: [] as LiveNotice[], signedOut: false };
+    connections.push(
+      connectLive({
+        url: `http://127.0.0.1:${api.port}/api/live`,
+        onReload: () => seen.reloads++,
+        onChange: (notices) => seen.notices.push(...notices),
+        onSignedOut: () => {
+          seen.signedOut = true;
+        },
+        firstRetryMs: 50,
+        fetch: (_, init) =>
+          fetch(`http://127.0.0.1:${api.port}/api/live`, {
+            ...init,
+            headers: { ...(init?.headers as Record<string, string>), cookie: owner.cookie() },
+          }),
+      }),
+    );
+    const soon = (check: () => void) => vi.waitFor(check, { timeout: 4_000, interval: 10 });
+    await soon(() => expect(seen.reloads).toBe(1));
+    const state = async () => (await owner.ok('GET', 'docks/switches')).docks[0].state;
+
+    // A trial that is over: past records stay readable, nothing new is saved.
+    const page = await boss.browser.ok('GET', `admin/restaurants/${id}`);
+    await boss.browser.ok('POST', `admin/restaurants/${id}/plan`, {
+      lines: [{ dockId: 'menu', kind: 'trial', pricePaise: 50_000, days: 1 }],
+      seen: page.seen,
+    });
+    await soon(() => expect(seen.notices).toEqual([{ kind: 'switches' }]));
+    expect(await state()).toBe('on');
+    await owner.ok('POST', 'docks/menu/items');
+    await sql(`UPDATE tenant_docks SET trial_ends_at = now() WHERE tenant_id = $1`, [id]);
+    expect(await state()).toBe('off');
+    await owner.ok('GET', 'docks/menu/items');
+    expect((await owner.send('POST', 'docks/menu/items')).status).toBe(403);
+    // The restaurant cannot switch it back on by itself.
+    expect((await owner.send('POST', 'docks/menu/enable')).status).toBe(403);
+    await sql(`UPDATE tenant_docks SET trial_ends_at = NULL WHERE tenant_id = $1`, [id]);
+
+    // Taken away: the same, until it is given back.
+    const change = async (lines: object[]) => {
+      const { seen: last } = await boss.browser.ok('GET', `admin/restaurants/${id}`);
+      await boss.browser.ok('POST', `admin/restaurants/${id}/plan`, { lines, seen: last });
+    };
+    await change([]);
+    await soon(() => expect(seen.notices).toHaveLength(2));
+    expect(await state()).toBe('off');
+    await owner.ok('GET', 'docks/menu/items');
+    expect((await owner.send('POST', 'docks/menu/items')).status).toBe(403);
+    expect((await owner.send('POST', 'docks/menu/enable')).status).toBe(403);
+    expect((await boss.browser.ok('GET', `admin/restaurants/${id}`)).lines).toEqual([]);
+    await change([paid('menu', 50_000)]);
+    expect(await state()).toBe('on');
+    await owner.ok('POST', 'docks/menu/items');
+    await soon(() => expect(seen.notices).toHaveLength(3));
+    seen.notices.length = 1;
+
+    const stop = (stopped: boolean) =>
+      boss.browser.ok('POST', `admin/features/menu/${stopped ? 'stop' : 'start'}`, {
+        reason: 'A test of stops',
+      });
+    await stop(true);
+    await soon(() => expect(seen.notices).toHaveLength(2));
+    expect(await state()).toBe('stopped');
+    expect((await boss.browser.ok('GET', 'admin/home')).stopped).toEqual(['menu']);
+    await stop(false);
+    await soon(() => expect(seen.notices).toHaveLength(3));
+    expect(await state()).toBe('on');
+
+    // An admin can only recommend it.
+    await assign(clerk.id, id);
+    const because = { reason: 'Looks like a fake restaurant' };
+    await clerk.browser.ok('POST', `admin/restaurants/${id}/suspend-advice`, because);
+    expect((await boss.browser.ok('GET', 'admin/home')).suspendAdvice).toMatchObject([
+      { restaurantId: id, note: because.reason, by: 'clerk' },
+    ]);
+    await owner.ok('GET', 'docks/switches');
+    await boss.browser.ok('POST', `admin/restaurants/${id}/suspend`, because);
+    await soon(() => expect(seen.signedOut).toBe(true));
+    expect((await owner.send('GET', 'docks/switches')).status).toBe(401);
+    expect((await boss.browser.ok('GET', 'admin/home')).suspendAdvice).toEqual([]);
+    await boss.browser.ok('POST', `admin/restaurants/${id}/restore`, because);
+    await owner.ok('GET', 'docks/switches');
+  });
+});
+
+describe('private data', () => {
+  test('needs a reason, is logged on both sides, and ends', async () => {
+    const [{ id }, other] = [await request(), await request()];
+    await approve(clerk, id, [paid('menu', 50_000)]);
+    await approve(clerk, other.id, [paid('menu', 50_000)]);
+    const dataDb = openDatabase(cluster.url('flicker_app', 'data'));
+    try {
+      for (const [tenantId, name] of [
+        [id, 'Counter'],
+        [other.id, 'Not theirs'],
+      ] as const) {
+        await dataDb.withTenant({ tenantId }, async (tx) => {
+          await tx.insert(data.outlets).values({ tenantId, id: randomUUID(), name });
+        });
+      }
+      const path = `admin/restaurants/${id}`;
+      const view = (visit: string) => clerk.browser.send('GET', `${path}/private/${visit}`);
+      await clerk.browser.refused('POST', `${path}/visits`, { reason: ' ' }, 'VALIDATION_FAILED');
+      expect((await view(randomUUID())).status).toBe(403);
+
+      const visit = randomUUID();
+      const reason = `Owner called: ${MARKER}`;
+      await clerk.browser.ok('POST', `${path}/visits`, { reason }, visit);
+      const seen = await view(visit);
+      expect(seen.body).toMatchObject({ outlets: [{ name: 'Counter' }], devices: [], staff: [] });
+      expect(JSON.stringify(seen.body)).not.toContain('Not theirs');
+
+      // One person's visit to one restaurant.
+      expect((await boss.browser.send('GET', `${path}/private/${visit}`)).status).toBe(403);
+      const elsewhere = `admin/restaurants/${other.id}/private/${visit}`;
+      expect((await clerk.browser.send('GET', elsewhere)).status).toBe(403);
+      // An entry of another kind opens nothing.
+      const advice = randomUUID();
+      await clerk.browser.ok('POST', `${path}/suspend-advice`, { reason }, advice);
+      expect((await view(advice)).status).toBe(403);
+
+      const { entries } = await boss.browser.ok('GET', `${path}/history`);
+      expect(entries).toContainEqual(
+        expect.objectContaining({ action: 'restaurant.viewed', by: 'clerk', note: reason }),
+      );
+      const own = await dataDb.withTenant({ tenantId: id }, (tx) =>
+        tx.select().from(data.activityLog).where(eq(data.activityLog.tenantId, id)),
+      );
+      expect(own.map((a) => [a.actorKind, a.action])).toContainEqual([
+        'platform',
+        'platform.data_viewed',
+      ]);
+
+      await sql(`ALTER TABLE admin_log DISABLE TRIGGER no_change`);
+      await sql(`UPDATE admin_log SET at = now() - interval '31 minutes' WHERE id = $1`, [visit]);
+      await sql(`ALTER TABLE admin_log ENABLE TRIGGER no_change`);
+      expect((await view(visit)).status).toBe(403);
+    } finally {
+      await dataDb.close();
+    }
+    // What people typed is in the history, never in the server's log.
+    expect(logs.join('\n')).not.toContain(MARKER);
+  });
+});
+
+describe('the team', () => {
+  const given = {
+    level: 'admin',
+    mayApprove: true,
+    mayChangePrices: false,
+    trialDaysMax: 7,
+    tenantIds: [] as string[],
+  };
+
+  test('a superadmin adds someone, who signs in and gets exactly those rights', async () => {
+    const { id: restaurant } = await request();
+    await approve(boss, restaurant, [paid('menu', 50_000)]);
+    const id = randomUUID();
+    const body = { id, name: 'Meera', email: 'Meera@Example.com', ...given };
+    await boss.browser.ok('POST', 'admin/team', { ...body, tenantIds: [restaurant] }, id);
+    const meera = await signIn('meera@example.com');
+    await meera.refused('GET', 'admin/me', undefined, 'UNAUTHORIZED');
+    await setUpTwoStep(meera);
+    expect(await meera.ok('GET', 'admin/me')).toMatchObject({
+      name: 'Meera',
+      level: 'admin',
+      mayApprove: true,
+      trialDaysMax: 7,
+    });
+    const { restaurants } = await meera.ok('GET', 'admin/restaurants');
+    expect(restaurants.map((r: { id: string }) => r.id)).toEqual([restaurant]);
+  });
+
+  test('an address that is in use is refused', async () => {
+    const { email } = await request();
+    const id = randomUUID();
+    const res = await boss.browser.send(
+      'POST',
+      'admin/team',
+      { id, name: 'X', email, ...given },
+      id,
+    );
+    expect(res.body.error.code).toBe('CONFLICT');
+  });
+
+  test('a change from an old page undoes nothing', async () => {
+    const someone = await member('someone', { mayApprove: true });
+    const path = `admin/team/${someone.id}`;
+    const old = await rights(someone.id, { trialDaysMax: 3 });
+    // They take on a restaurant while the page is open.
+    const { id } = await request();
+    await approve(someone, id, [paid('menu', 50_000)]);
+    await boss.browser.ok('POST', path, old);
+    await someone.browser.ok('GET', `admin/restaurants/${id}`);
+    await boss.browser.refused('POST', path, old, 'CHANGED_MEANWHILE');
+    const unassign = await rights(someone.id, { unassigned: [id] });
+    await boss.browser.ok('POST', path, unassign);
+    await someone.browser.refused('GET', `admin/restaurants/${id}`, undefined, 'NOT_FOUND');
+  });
+
+  test('the last superadmin stays', async () => {
+    const path = `admin/team/${boss.id}`;
+    const leaving = (changes: object) => rights(boss.id, changes);
+    await boss.browser.refused('POST', path, await leaving({ level: 'admin' }), 'LAST_SUPERADMIN');
+    await boss.browser.refused('POST', path, await leaving({ active: false }), 'LAST_SUPERADMIN');
+    expect((await boss.browser.ok('GET', 'admin/me')).level).toBe('superadmin');
+  });
+
+  test('two superadmins cannot remove each other at once', async () => {
+    const second = await member('second', { level: 'superadmin' });
+    const [one, two] = [
+      await rights(second.id, { active: false }),
+      await rights(boss.id, { active: false }),
+    ];
+    const results = await Promise.all([
+      boss.browser.send('POST', `admin/team/${second.id}`, one),
+      second.browser.send('POST', `admin/team/${boss.id}`, two),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 403]);
+    await sql('UPDATE admin_members SET active = true, level = $2 WHERE user_id = $1', [
+      boss.id,
+      'superadmin',
+    ]);
+  });
+});
+
+test('health shows the fault list, without what anybody typed', async () => {
+  const health = await helper.browser.ok('GET', 'admin/health');
+  expect(health.databases).toEqual({ control: 'ok', data: 'ok' });
+  expect(health.report).toMatchObject({ ok: true, faults: [] });
+});

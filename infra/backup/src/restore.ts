@@ -96,7 +96,8 @@ async function load(name: DatabaseName, options: RestoreOptions): Promise<void> 
 
 /**
  * Changes one row in every table as the app and sign-in do, then undoes it (L-037, L-111). Where a
- * table belongs to restaurants, the same change made as another restaurant must reach nothing.
+ * table belongs to restaurants, the same change made as another restaurant must reach nothing. The
+ * admin panel's role works for a person instead: it is tried as a superadmin, and as a stranger.
  */
 async function tryUpdates(c: pg.Client): Promise<{ tried: number; problems: string[] }> {
   const { rows: targets } = await c.query<{
@@ -117,9 +118,20 @@ async function tryUpdates(c: pg.Client): Promise<{ tried: number; problems: stri
       GROUP BY r.rolname, c.oid ORDER BY 1, 2`,
     [Object.keys(ROLES).filter((role) => role !== 'flicker_owner')],
   );
+  const nobody = '00000000-0000-4000-8000-000000000000';
+  // Only the control database has a team, and a new one has nobody in it yet.
+  const superadmin = targets.some((t) => t.role === 'flicker_admin')
+    ? (
+        await c.query<{ id: string }>(
+          `SELECT user_id AS id FROM admin_members WHERE active AND level = 'superadmin' LIMIT 1`,
+        )
+      ).rows[0]?.id
+    : undefined;
   const problems: string[] = [];
   let tried = 0;
   for (const { role, name, column, tenant } of targets) {
+    const isAdmin = role === 'flicker_admin';
+    if (isAdmin && superadmin === undefined) continue;
     await c.query('BEGIN');
     try {
       const { rows } = await c.query<{ ctid: string; tenant: string }>(
@@ -129,7 +141,10 @@ async function tryUpdates(c: pg.Client): Promise<{ tried: number; problems: stri
       if (row === undefined) continue;
       await c.query(`SET LOCAL ROLE ${pg.escapeIdentifier(role)}`);
       const change = async (as: string) => {
-        await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [as]);
+        await c.query('SELECT set_config($1, $2, true)', [
+          isAdmin ? 'app.user_id' : 'app.tenant_id',
+          as,
+        ]);
         const result = await c.query(
           `UPDATE ${name} SET ${column} = ${column} WHERE ctid = $1::tid`,
           [row.ctid],
@@ -137,10 +152,10 @@ async function tryUpdates(c: pg.Client): Promise<{ tried: number; problems: stri
         return result.rowCount;
       };
       tried += 1;
-      if (tenant && (await change('00000000-0000-4000-8000-000000000000')) !== 0) {
+      if (tenant && (await change(nobody)) !== 0) {
         problems.push(`${name}: ${role} changed another restaurant's row`);
       }
-      if ((await change(row.tenant)) !== 1)
+      if ((await change(isAdmin ? (superadmin ?? nobody) : row.tenant)) !== 1)
         problems.push(`${name}: ${role} could not change a row`);
     } catch (err) {
       const code = err instanceof pg.DatabaseError ? err.code : 'unknown';

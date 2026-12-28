@@ -1,5 +1,7 @@
+import { text } from 'node:stream/consumers';
 import { dataMigrationDirs, MIGRATIONS, migrate } from './migrate';
 import { setup } from './setup';
+import { makeSuperadmin } from './superadmin';
 
 /** Addresses come from the environment, because command arguments are visible to other programs. */
 function env(name: string): string {
@@ -21,8 +23,13 @@ try {
       const done = await migrate(url, dirs);
       process.stdout.write(`${name}: ${done.length ? done.join(', ') : 'nothing to apply'}\n`);
     }
+  } else if (command === 'superadmin') {
+    // From stdin: a line with the email address and one with the name.
+    const [email = '', name = ''] = (await text(process.stdin)).split('\n');
+    await makeSuperadmin(env('FLICKER_CONTROL_OWNER_URL'), { email, name });
+    process.stdout.write('Done. They can sign in to the admin panel with an email code.\n');
   } else {
-    throw new Error('Use setup or migrate');
+    throw new Error('Use setup, migrate or superadmin');
   }
 } catch (e) {
   const cause = e instanceof Error && e.cause instanceof Error ? ` (${e.cause.message})` : '';

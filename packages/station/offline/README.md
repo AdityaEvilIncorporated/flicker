@@ -66,8 +66,10 @@ A request the server cannot read at all (400 or 413) is split, so that one bad r
 - Without an answer it works for people who entered their PIN on this device with internet in the last 14 days. Five wrong tries lock for 5 minutes. After ten wrong tries in all, `PIN_NEEDS_INTERNET`: only a right PIN with internet helps. Moving the clock does not change that.
 - The device keeps one of 256 values made from the PIN, on purpose. The price: a wrong PIN has a 1 in 256 chance to pass, only when the server does not answer. Ten tries find one about 4 times in 100.
 - About 39 PINs share each value. Someone who only copies the browser's files is left with about 39 PINs. Someone who also has the device can try those with internet, five for each lock, and finds the right one within about 5.5 hours. If a device is lost or was in the wrong hands, remove it and set new PINs for those who used it.
+- A record passed on by QR carries a proof for that record instead of the pass. See `../qr/README.md`.
 - Each record carries a pass that the server signed when the PIN was right. The server checks it, and the person's rights as they are now.
 - A pass from an approval that the server checked is good for that action on that record only, for 5 minutes, and never for making records.
+- An approval counts if it was given on the device that made the record or on the one that sends it.
 - The limit: someone with programming tools on an unlocked till can write records in the name of anyone who used that till in the last 14 days, and approve with a manager's pass. The server still checks rights, and every record names its device.
 - A new PIN, a new role or leaving takes effect on a device when it next has internet. Until then the old PIN works there, and what it makes is held on arrival.
 
