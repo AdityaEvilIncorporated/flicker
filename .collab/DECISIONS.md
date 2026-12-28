@@ -16,6 +16,7 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-011 | 2026-12-28 | The screens are design examples only. Follow them for layout and look, never for wording, legal terms, promises, prices or facts. Legal terms come from the owner. | Owner |
 | D-012 | 2026-12-28 | Launch without PgBouncer, which the plan names. One API process with a fixed number of connections does not need it, and it is one less thing to run. Add it if a second process is ever needed. | Agent, can be changed |
 | D-013 | 2026-12-28 | QR ordering (D08) needs Menu (D01). It is the only feature that needs another. Switching on QR ordering also switches on Menu. | Owner |
+| D-014 | 2026-12-28 | Any task may edit the extra files it needs without asking the owner. It lists them in the pull request. Every change is still reviewed by a separate agent before it is merged. Locked tests, golden bills, secrets and production stay off limits. | Owner |
 
 ## Waiting for the owner
 

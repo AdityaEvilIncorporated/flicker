@@ -65,6 +65,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
     const databases = { control: open(urls.control), data: open(urls.data) };
     const auth = createAuthService({
       authDatabaseUrl: urls.auth,
+      dataDb: databases.data,
       secret: options.secret,
       baseUrl: options.baseUrl,
       trustedOrigins: options.allowedOrigins,
