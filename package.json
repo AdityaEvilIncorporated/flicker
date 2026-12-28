@@ -1,0 +1,32 @@
+{
+  "name": "flicker",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "check": "node tools/check/run.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check --log-level warn .",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "test": "vitest run",
+    "build": "pnpm -r build",
+    "secrets": "node tools/check/secrets.mjs",
+    "typecheck:coverage": "node tools/check/coverage.mjs",
+    "prepare": "git config core.hooksPath .githooks"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.5",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.15.1",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  }
+}

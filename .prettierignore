@@ -1,0 +1,4 @@
+pnpm-lock.yaml
+dist/
+# Written by hand or copied word for word
+*.md

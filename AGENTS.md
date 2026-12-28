@@ -36,6 +36,14 @@ You may create and enter project secrets, only through `scripts/secret.sh` and t
 
 Orchestrating: hold `LEASE.md` on the `coord` branch; only the orchestrator edits the board, status and decisions, and merges into `dev`.
 
+## Commands
+- `corepack enable && pnpm install --frozen-lockfile`: set up. Needs Node 24. In a cloud session first run `export PATH=/opt/node24/bin:$PATH`.
+- `pnpm check`: secrets, format, types, lint, tests and build. Prints only what fails.
+- Every package needs `"typecheck": "tsc"` and a `tsconfig.json` covering all its files. Tests are named `*.test.ts`; browser tests go in `e2e/`.
+- Pushing first scans your commits for secrets. If a real one is found, replace the secret; removing the line is not enough.
+- `pnpm format`: fix formatting. `pnpm test <path>`: some tests only.
+- `pnpm --filter @flicker/web dev`: one app. Ports: web 5173, order 5174, admin 5175, site 5176, API 3000.
+
 ## Keep usage low
 At most 4 build threads. No automatic model escalation. Tooling that breaks twice gets replaced by something simpler. One task per session. Read only AGENTS.md, the task file, one spec, the named screens and the dock kit README. Search before opening files. Never read lockfiles, build output or whole logs. Strong model for security, data, money, sync and review; cheaper for the rest.
 
