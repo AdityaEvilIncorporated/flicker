@@ -1,8 +1,11 @@
 import type { TenantSession, Tx } from '@flicker/db';
 import type { z } from 'zod';
+import type { Activity } from '../../activity/record';
 import type { ApprovalAction, Permission } from '../../staff/roles';
 
 export const KIND_RE = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9_-]*){1,3}$/;
+/** The activity log takes codes of this length at most. */
+export const MAX_KIND_LENGTH = 60;
 const REASON_RE = /^[a-z][a-z0-9_]{0,59}$/;
 
 export interface SyncContext {
@@ -16,6 +19,8 @@ export interface SyncContext {
   readonly approvedBy?: string;
   /** A manager saw the conflict and accepted the record: do not hold it for that again. */
   readonly accepted: boolean;
+  /** Adds to the activity log, in the name of the person and device that made the record. */
+  readonly log: (activity: Omit<Activity, 'approvedBy'>) => Promise<void>;
 }
 
 export interface SyncKind<T = unknown> {
@@ -56,7 +61,9 @@ export function checkReason(reason: string): string {
 }
 
 export function defineSyncKind<T>(kind: SyncKind<T>): SyncKind {
-  if (!KIND_RE.test(kind.kind)) throw new Error(`Invalid record kind: ${kind.kind}`);
+  if (!KIND_RE.test(kind.kind) || kind.kind.length > MAX_KIND_LENGTH) {
+    throw new Error(`Invalid record kind: ${kind.kind}`);
+  }
   if (kind.dockId !== undefined && !kind.kind.startsWith(`${kind.dockId}.`)) {
     throw new Error(`Record kind ${kind.kind} must start with ${kind.dockId}.`);
   }

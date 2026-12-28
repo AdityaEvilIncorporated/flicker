@@ -1,5 +1,14 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 // Names and types only. Keys, checks and row rules live in migrations/data.
 
@@ -106,8 +115,29 @@ export const syncRecords = pgTable('sync_records', {
   receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
   status: text('status').$type<'saved' | 'review' | 'held' | 'dismissed'>().notNull(),
   reason: text('reason'),
-  contentHash: text('content_hash').notNull(),
+  fingerprint: text('fingerprint').notNull(),
   body: text('body'),
   decidedBy: uuid('decided_by'),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
+});
+
+export type ActivityDetails = Readonly<
+  Record<string, string | number | boolean | null | readonly string[]>
+>;
+
+export const activityLog = pgTable('activity_log', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull().defaultRandom(),
+  at: timestamp('at', { withTimezone: true })
+    .notNull()
+    .default(sql`clock_timestamp()`),
+  actorKind: text('actor_kind').$type<'staff' | 'owner' | 'platform'>().notNull(),
+  staffId: uuid('staff_id'),
+  userId: uuid('user_id'),
+  deviceId: uuid('device_id'),
+  approvedBy: uuid('approved_by'),
+  action: text('action').notNull(),
+  recordId: uuid('record_id'),
+  amountPaise: bigint('amount_paise', { mode: 'number' }),
+  details: jsonb('details').$type<ActivityDetails>().notNull().default({}),
 });

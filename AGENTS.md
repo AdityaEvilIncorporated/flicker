@@ -10,7 +10,7 @@ The full plan is `docs/PLAN.md` (FLICKER_PLAN.md), split into `specs/` (start at
 
 ## Rules that never bend
 1. No restaurant can see or change another's data. The server takes the restaurant from the session; the database enforces it; every dock has an isolation test.
-2. A dock never imports another dock. Each works alone and when others are off.
+2. A dock never imports another dock. Each works alone and when others are off. The one exception: QR ordering needs Menu (D-013).
 3. Money and tax code is tested code. Never edit golden bill tests or locked acceptance tests. Never delete bills.
 4. Service charge is never added by default. Staff add it after the diner agrees.
 5. Offline records are never lost or duplicated.

@@ -21,7 +21,7 @@ import {
   type SyncRecord,
   type SyncResult,
 } from '../wire';
-import { KIND_RE, type SyncKind } from './kinds';
+import { KIND_RE, MAX_KIND_LENGTH, type SyncKind } from './kinds';
 import { createPasses, storeKey } from './pass';
 import { createReceiver, DECIDE_PERMISSION, DECISIONS, isPassing } from './receive';
 
@@ -47,7 +47,7 @@ const syncBody = z.strictObject({
     .array(
       z.strictObject({
         id: recordId,
-        kind: z.string().max(80).regex(KIND_RE),
+        kind: z.string().max(MAX_KIND_LENGTH).regex(KIND_RE),
         madeAt: z.iso.datetime(),
         pass: passText,
         approvalPass: passText.optional(),

@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { data, type Database, type TenantSession, type Tx } from '@flicker/db';
 import { and, eq, sql } from 'drizzle-orm';
+import { recordActivity } from '../../activity/record';
 import { AppError, extractPgCode } from '../../src/errors';
 import { confirmActor, type StaffPrincipal } from '../../staff/access';
-import { can, type Permission } from '../../staff/roles';
+import { can, type ApprovalAction, type Permission } from '../../staff/roles';
 import type { StoredStatus, SyncRecord, SyncResult } from '../wire';
 import { checkReason, SyncHold, type SyncContext, type SyncKind } from './kinds';
 import type { PassClaims, Passes } from './pass';
@@ -12,6 +13,11 @@ import type { PassClaims, Passes } from './pass';
 export const DECIDE_PERMISSION: Permission = 'bills.void';
 export const DECISIONS = ['accept', 'dismiss', 'seen'] as const;
 export type Decision = (typeof DECISIONS)[number];
+const LOGGED_AS = {
+  accept: 'sync.accepted',
+  dismiss: 'sync.dismissed',
+  seen: 'sync.seen',
+} as const satisfies Record<Decision, string>;
 
 const CLOCK_SLACK_MS = 10 * 60_000;
 const QUERY_TIMEOUT_MS = 5_000;
@@ -35,7 +41,7 @@ export function isPassing(err: unknown): boolean {
   return /^(08|40|53|57P)/.test(code) || code === '55P03';
 }
 
-const contentHash = (r: SyncRecord) =>
+const fingerprint = (r: SyncRecord) =>
   createHash('sha256')
     .update(JSON.stringify([r.kind, r.madeAt, r.body]))
     .digest('hex');
@@ -65,8 +71,9 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
   async function apply(
     kind: SyncKind,
     body: unknown,
-    context: SyncContext,
+    context: Omit<SyncContext, 'log'>,
     docks: DockStates,
+    approval?: ApprovalAction,
   ): Promise<Outcome> {
     if (kind.dockId !== undefined && docks[kind.dockId] !== true) return held('dock_off');
     try {
@@ -74,7 +81,28 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
         await tx.execute(
           sql`SELECT set_config('statement_timeout', ${String(QUERY_TIMEOUT_MS)}, true)`,
         );
-        const answer = await kind.save({ ...context, tx }, body);
+        const { session, record, staffId, approvedBy } = context;
+        // The log reads only who and which device. There is no sign-in to name: it may be long over.
+        const maker = {
+          kind: 'staff',
+          tenantId: session.tenantId,
+          staffId,
+          device: { id: record.deviceId },
+        } as StaffPrincipal;
+        const log: SyncContext['log'] = (activity) =>
+          recordActivity(tx, maker, {
+            ...activity,
+            ...(approvedBy !== undefined ? { approvedBy } : {}),
+          });
+        if (approval !== undefined) {
+          // With internet, POST /api/approvals writes this when the PIN is entered.
+          await log({
+            action: 'staff.approval_given',
+            recordId: record.id,
+            details: { for: approval, offline: true },
+          });
+        }
+        const answer = await kind.save({ ...context, tx, log }, body);
         return answer ? checkReason(answer.review) : undefined;
       });
       return result === undefined
@@ -155,6 +183,7 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
         accepted: false,
       },
       docks,
+      approvedBy !== undefined && approvedBy !== person.id ? action : undefined,
     );
   }
 
@@ -167,7 +196,7 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
   ): Promise<SyncResult> {
     const { tenantId } = session;
     const isRecord = and(eq(t.tenantId, tenantId), eq(t.id, record.id));
-    const hash = contentHash(record);
+    const hash = fingerprint(record);
     return dataDb.withTenant(session, async (tx) => {
       // The key makes two copies sent at once take turns, so the second one finds the first.
       const added = await tx
@@ -182,14 +211,14 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
           receivedAt: new Date(now()),
           status: 'held',
           reason: 'failed',
-          contentHash: hash,
+          fingerprint: hash,
           body: record.body,
         })
         .onConflictDoNothing()
         .returning({ id: t.id });
       if (added.length === 0) {
         const [earlier] = await tx.select().from(t).where(isRecord);
-        if (earlier?.contentHash !== hash) return { id: record.id, status: 'refused' };
+        if (earlier?.fingerprint !== hash) return { id: record.id, status: 'refused' };
         return answer(record.id, earlier);
       }
       const outcome = await decide(tx);
@@ -253,7 +282,7 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
           if (kind === undefined) outcome = held('kind_unknown');
           else if (parsed === undefined) outcome = held('invalid');
           else {
-            const context: SyncContext = {
+            const context = {
               tx,
               session,
               record: { id, madeAt: row.madeAt, deviceId: row.deviceId },
@@ -270,6 +299,16 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
           };
         }
         const decided = outcome.status !== 'held';
+        if (decided) {
+          await recordActivity(tx, actor, {
+            action: LOGGED_AS[decision],
+            recordId: id,
+            details: {
+              ...(kinds.has(row.kind) ? { kind: row.kind } : {}),
+              ...(row.reason !== null ? { reason: row.reason } : {}),
+            },
+          });
+        }
         await tx
           .update(t)
           .set({

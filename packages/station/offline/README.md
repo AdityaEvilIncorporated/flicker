@@ -11,7 +11,7 @@ export const addOrder = defineSyncKind({
   permission: 'orders.take', // checked again on arrival
   body: orderInput, // z.strictObject, no restaurant field
   approval: (body) => (body.discountPaise ? 'discounts.give' : undefined),
-  async save({ tx, session, record, staffId, approvedBy, accepted }, body) {
+  async save({ tx, session, record, staffId, approvedBy, accepted, log }, body) {
     // Insert with record.id. Use record.id as the changeId of sendEvent.
     return tableAlreadyPaid ? { review: 'paid_twice' } : undefined;
   },
@@ -23,6 +23,7 @@ Pass it to the server beside the dock: `syncKinds: [addOrder]`.
 - Work only through `tx`, and only add rows. The work and the mark "arrived" are saved together, so a record has one effect however often it is sent.
 - Money that was really taken is saved, with `review`. Never refuse it.
 - `throw new SyncHold('sold_out')` when a manager must decide first. With `accepted: true` a manager already has, so let it through.
+- `await log({ action: 'orders.discount', recordId: record.id })` adds to the activity log for the person who made the record. The approval itself, and what a manager decides about a held record, are logged already.
 - Changing something that exists is a new entry too ("price changed to"), with its own id. Voids and refunds need the internet and use normal routes.
 
 ## In a screen: the browser

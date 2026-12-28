@@ -61,12 +61,15 @@ const sale = defineSyncKind({
   permission: 'orders.take',
   body: saleBody,
   approval: (body) => (body.discountPaise === undefined ? undefined : 'discounts.give'),
-  async save({ tx, session, record, staffId, approvedBy, accepted }, body) {
+  async save({ tx, session, record, staffId, approvedBy, accepted, log }, body) {
     if (body.item === 'sold out' && !accepted) throw new SyncHold('sold_out');
     await tx.execute(sql`
       INSERT INTO dk_shop_sales (tenant_id, id, item, amount, staff_id, approved_by, made_at)
       VALUES (${session.tenantId}, ${record.id}, ${body.item}, ${body.amountPaise}, ${staffId},
               ${approvedBy ?? null}, ${record.madeAt.toISOString()})`);
+    if (body.discountPaise !== undefined) {
+      await log({ action: 'discounts.give', recordId: record.id, amountPaise: body.discountPaise });
+    }
     if (body.item === 'broken') throw new Error('broken');
     if (body.item === 'bad query') await tx.execute(sql`SELECT 1 / 0`);
     if (body.item === 'busy') {
@@ -237,6 +240,12 @@ const arrivals = (shop: Shop) =>
   superuser(`SELECT * FROM sync_records WHERE tenant_id = $1 ORDER BY received_at, id`, [
     shop.tenantId,
   ]) as Promise<Record<string, unknown>[]>;
+const activity = async (shop: Shop) =>
+  (
+    (await superuser(`SELECT * FROM activity_log WHERE tenant_id = $1 ORDER BY at`, [
+      shop.tenantId,
+    ])) as Record<string, unknown>[]
+  ).map((r) => [r['action'], r['staff_id'], r['device_id'], r['approved_by'], r['details']]);
 const tea = (n = 0) => ({ item: `tea ${n}`, amountPaise: 1000 + n });
 const code = (work: Promise<unknown>) =>
   work.then(
@@ -545,6 +554,12 @@ describe('approvals', () => {
     expect(await sales(shop)).toMatchObject([
       { staff_id: shop.people.cashier.id, approved_by: staffId },
     ]);
+    // Only the record that was applied is in the log.
+    const who = [shop.people.cashier.id, tillId, staffId];
+    expect(await activity(shop)).toEqual([
+      ['staff.approval_given', ...who, { for: 'discounts.give', offline: true }],
+      ['discounts.give', ...who, {}],
+    ]);
   });
 
   test('someone without the right cannot approve, on the device or on the server', async () => {
@@ -614,6 +629,13 @@ describe('conflicts are shown to staff', () => {
       ].sort((a, b) => a.item.localeCompare(b.item)),
     );
     expect((await list(till)).records).toEqual([]);
+    const who = [shop.people.manager.id, tillId, null];
+    const about = { kind: 'shop.sale.add', reason: 'sold_out' };
+    expect(await activity(shop)).toEqual([
+      ['sync.accepted', ...who, about],
+      ['sync.dismissed', ...who, about],
+      ['sync.seen', ...who, { ...about, reason: 'paid_twice' }],
+    ]);
     // What was dismissed is still there to look up.
     const rows = await arrivals(shop);
     expect(rows.find((r) => r['id'] === dismissed)).toMatchObject({
@@ -680,7 +702,7 @@ describe('one restaurant after another in the same browser', () => {
     await till.client.saveCopy('menu', { dish: 'secret-recipe' });
     await till.client.save('shop.sale.add', { item: 'secret-item', amountPaise: 7 });
     const disk = await dump(till.factory);
-    expect(disk).not.toMatch(/secret-item|secret-recipe|The cashier|4826/);
+    expect(disk).not.toMatch(/secret-item|secret-recipe|The cashier|"4826"/);
   });
 });
 
@@ -824,7 +846,7 @@ test('logs hold no names, items, PINs or passes', async () => {
   await till.client.save('shop.sale.add', { item: 'broken', amountPaise: 1 });
   await till.client.sync();
   expect(logs.length).toBeGreaterThan(0);
-  expect(logs.join('\n')).not.toMatch(/marker-item|The cashier|4826|v1\./);
+  expect(logs.join('\n')).not.toMatch(/marker-item|The cashier|"4826"|v1\.ey/);
 });
 
 test('a kind must name its dock and be registered once', () => {

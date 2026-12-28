@@ -264,10 +264,21 @@ describe('the real databases', () => {
         received_at: new Date(),
         status: 'held',
         reason: 'pin_changed',
-        content_hash: 'x',
+        fingerprint: 'x',
         body: '{}',
       }),
       change: { reason: 'person_left' },
+    },
+    activity_log: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        actor_kind: 'staff',
+        staff_id: staffId,
+        device_id: deviceId,
+        action: 'staff.changed',
+      }),
+      change: { action: 'staff.added' },
     },
   };
   const tableNames = (name: 'control' | 'data') =>

@@ -13,13 +13,25 @@ export interface UserSession {
 
 export type Tx = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0];
 
+export interface TenantOptions {
+  /**
+   * Everything read is as it was at one moment, however long `work` takes, and nothing can be
+   * changed. For reading many tables that must agree, such as the owner's download.
+   */
+  readonly snapshot?: boolean;
+}
+
 export interface Database {
   /**
    * Runs `work` in one transaction that sees only this restaurant's rows. If any query in it fails,
    * nothing is saved and this rejects, even if `work` caught the error. For a failure you expect,
    * use `ON CONFLICT` or an inner `tx.transaction`.
    */
-  withTenant<T>(session: TenantSession, work: (tx: Tx) => Promise<T>): Promise<T>;
+  withTenant<T>(
+    session: TenantSession,
+    work: (tx: Tx) => Promise<T>,
+    options?: TenantOptions,
+  ): Promise<T>;
   /** Sign-in only: sees the memberships of this person. */
   withUser<T>(session: UserSession, work: (tx: Tx) => Promise<T>): Promise<T>;
   /** Sees no restaurant's rows, apart from the list of ids that background jobs may read. */
@@ -42,7 +54,12 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
   pool.on('error', () => undefined);
   pool.on('connect', (client) => void client.on('error', () => undefined));
 
-  async function run<T>(tenantId: string, userId: string, work: (tx: Tx) => Promise<T>) {
+  async function run<T>(
+    tenantId: string,
+    userId: string,
+    work: (tx: Tx) => Promise<T>,
+    { snapshot = false }: TenantOptions = {},
+  ) {
     const client = await pool.connect();
     let open = true;
     let clean = false;
@@ -60,12 +77,15 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
       },
     } as unknown as pg.PoolClient;
     try {
-      const result = await drizzle(guarded).transaction(async (tx) => {
-        await tx.execute(
-          sql`SELECT set_config('app.tenant_id', ${tenantId}, true), set_config('app.user_id', ${userId}, true)`,
-        );
-        return work(tx);
-      });
+      const result = await drizzle(guarded).transaction(
+        async (tx) => {
+          await tx.execute(
+            sql`SELECT set_config('app.tenant_id', ${tenantId}, true), set_config('app.user_id', ${userId}, true)`,
+          );
+          return work(tx);
+        },
+        snapshot ? { isolationLevel: 'repeatable read', accessMode: 'read only' } : undefined,
+      );
       clean = true;
       return result;
     } finally {
@@ -76,7 +96,8 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
   }
 
   return {
-    withTenant: async (session, work) => run(recordId.parse(session.tenantId), '', work),
+    withTenant: async (session, work, options) =>
+      run(recordId.parse(session.tenantId), '', work, options),
     withUser: async (session, work) => run('', recordId.parse(session.userId), work),
     withoutTenant: (work) => run('', '', work),
     close: () => pool.end(),

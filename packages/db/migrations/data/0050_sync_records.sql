@@ -15,7 +15,8 @@ CREATE TABLE sync_records (
   status text NOT NULL CHECK (status IN ('saved', 'review', 'held', 'dismissed')),
   -- A code such as pin_changed, never what a person typed.
   reason text CHECK (reason ~ '^[a-z][a-z0-9_]{0,59}$'),
-  content_hash text NOT NULL,
+  -- Of what was sent. Tells a repeat from another record with the same id. Not a key.
+  fingerprint text NOT NULL,
   -- What the device sent, kept only while a person may still need it.
   body text,
   decided_by uuid,

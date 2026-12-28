@@ -2,6 +2,7 @@ import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { sqlTokens } from '../../packages/db/src/migrate.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const DOCK_ID_RE = /^[a-z][a-z0-9-]{0,62}$/;
@@ -12,6 +13,7 @@ const SETTING_KEY_RE = /^[a-z][a-zA-Z0-9_]{0,62}$/;
 const UNSAFE_NAME_CHARS_RE = /[&<>]/;
 const MIGRATION_NAME_RE = /^(\d{4})_[a-z0-9_]+\.sql$/;
 const CODE_EXT_RE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const STYLE_EXT_RE = /\.css$/;
 const TSCONFIG_NAME_RE = /^tsconfig.*\.json$/;
 const OFFLINE_MODES = new Set(['none', 'read', 'queue', 'full']);
 const SETTING_TYPES = new Set(['boolean', 'string', 'number']);
@@ -84,7 +86,7 @@ function walkFiles(rootDir, dockDir, realDockDir, dir, problems) {
     }
     if (stat.isDirectory()) {
       results.push(...walkFiles(rootDir, dockDir, realDockDir, full, problems));
-    } else if (stat.isFile() && CODE_EXT_RE.test(name)) {
+    } else if (stat.isFile() && (CODE_EXT_RE.test(name) || STYLE_EXT_RE.test(name))) {
       results.push(full);
     }
   }
@@ -280,14 +282,14 @@ function validateManifest(folderName, manifest) {
   }
 
   const effectiveId = typeof manifest.id === 'string' ? manifest.id : folderName;
-  const tablePrefix = `dk_${effectiveId.replace(/-/g, '_')}_`;
+  const prefix = tablePrefix(effectiveId);
   if (!isStringArray(manifest.tables)) {
     problems.push(`${label}: tables must be an array of strings`);
   } else {
     const seenTables = new Set();
     for (const table of manifest.tables) {
-      if (!TABLE_NAME_RE.test(table) || !table.startsWith(tablePrefix)) {
-        problems.push(`${label}: table "${table}" must start with "${tablePrefix}"`);
+      if (!TABLE_NAME_RE.test(table) || !table.startsWith(prefix)) {
+        problems.push(`${label}: table "${table}" must start with "${prefix}"`);
       }
       if (seenTables.has(table)) {
         problems.push(`${label}: duplicate table "${table}"`);
@@ -458,9 +460,37 @@ function isImportMetaNode(node) {
   );
 }
 
+/**
+ * Every file a stylesheet names: `@import`, Tailwind's `@source`, `@reference`, `@config` and
+ * `@plugin`, `composes: a from`, and `url()`.
+ */
+function extractStyleReferences(sourceText) {
+  const specifiers = new Set();
+  const add = (text) => {
+    const spec = text.trim();
+    // `url(x/../../peer)` is relative too, even without a leading dot.
+    const bare = !/^(?:\.|\/|@|[a-z][a-z0-9+.-]*:)/i.test(spec);
+    // `/logo.svg` is an address on the site, not a file here.
+    if (spec.startsWith('/') && !/(?:^|\/)(?:docks|\.\.)\//.test(spec)) return;
+    if (spec) specifiers.add(bare && spec.includes('../') ? `./${spec}` : spec);
+  };
+  // Quoted text first, so that `/*` in a string does not start a comment.
+  const tokens = /"((?:\\[^]|[^"\\\n])*)"|'((?:\\[^]|[^'\\\n])*)'|\/\*[^]*?(?:\*\/|$)/g;
+  const unquoted = sourceText.replace(tokens, (_all, double, single) => {
+    const text = double ?? single;
+    if (text !== undefined) add(text.replace(/\\(?:\r\n|\n)/g, ''));
+    return ' ';
+  });
+  for (const match of unquoted.matchAll(/url\(([^)]*)\)/gi)) add(match[1]);
+  return [...specifiers];
+}
+
 function extractModuleReferences(rootDir, filePath) {
   const relFile = relative(rootDir, filePath).replaceAll('\\', '/');
   const sourceText = readFileSync(filePath, 'utf8');
+  if (STYLE_EXT_RE.test(filePath)) {
+    return { specifiers: extractStyleReferences(sourceText), pathLiterals: [], problems: [] };
+  }
   const sf = ts.createSourceFile(
     filePath,
     sourceText,
@@ -813,6 +843,79 @@ function recordBaseDataMigrations(rootDir, migrationNumbers) {
   }
 }
 
+function tablePrefix(dockId) {
+  return `dk_${dockId.replace(/-/g, '_')}_`;
+}
+
+/** The only statements a dock migration may hold. `OWN` stands for a table or function of the dock. */
+const DOCK_STATEMENTS = [
+  '^create table (?:if not exists )?OWN \\(',
+  '^alter table (?:if exists )?(?:only )?OWN ',
+  '^create (?:unique )?index (?:if not exists )?(?:[a-z0-9_]+ )?on (?:only )?OWN ',
+  '^update (?:only )?OWN set ',
+  '^(?:grant|revoke) (?:(?!on )[a-z0-9_(),]+ )+on (?:table )?OWN (?:, OWN )*(?:to|from) ',
+  '^(?:grant|revoke) execute on function OWN \\([^)]*\\) (?:to|from) ',
+  "^select app \\. protect \\( 'OWN' \\)$",
+  '^create (?:or replace )?function OWN \\(',
+  '^create (?:or replace )?trigger [a-z0-9_]+ (?:(?!on )[a-z0-9_,]+ )+on OWN ',
+];
+
+/** Splits SQL into statements without comments, in lower case, one space between tokens. */
+function sqlStatements(sql) {
+  const statements = [[]];
+  for (const { kind, text } of sqlTokens(sql)) {
+    if (kind === 'symbol' && text === ';') {
+      statements.push([]);
+    } else {
+      const plain = /^"([a-z_][a-z0-9_]*)"$/.exec(text)?.[1];
+      statements.at(-1).push(plain ?? (kind === 'string' ? plainSql(text) : text));
+    }
+  }
+  return statements.filter((s) => s.length > 0).map((s) => s.join(' ').toLowerCase());
+}
+
+/**
+ * A dock's SQL may name only its own `dk_<id>_*` tables, and may only do what is on the list above.
+ * With docks `table` and `table-map`, `dk_table_map_x` belongs to `table-map`.
+ */
+function checkDockSql(label, dockId, dockIds, sql, problems) {
+  const own = tablePrefix(dockId);
+  const longer = dockIds.map(tablePrefix).filter((p) => p !== own && p.startsWith(own));
+  const allowed = DOCK_STATEMENTS.map(
+    (pattern) => new RegExp(pattern.replaceAll('OWN', `(?:public \\. )?${own}[a-z0-9_]+`)),
+  );
+  const foreign = new Set();
+  for (const statement of sqlStatements(sql)) {
+    for (const [name] of statement.matchAll(/(?<![a-z0-9$])dk_[a-z0-9_]*/g)) {
+      if (!name.startsWith(own) || longer.some((p) => name.startsWith(p))) foreign.add(name);
+    }
+    const start = statement.split(' ').slice(0, 6).join(' ');
+    if (!allowed.some((pattern) => pattern.test(statement))) {
+      problems.push(`${label}: "${start}" is not something a dock migration may do (Rule 2)`);
+    } else if (/(?:^| )u & ['"]/.test(statement)) {
+      problems.push(`${label}: "${start}" has escaped text the lint cannot read (Rule 2)`);
+    } else if (/^create (?:or replace )?function /.test(statement)) {
+      // Such a function could run a hidden statement, or run with the owner's rights.
+      if (/\bexecute\b|\bsecurity definer\b/.test(statement)) {
+        problems.push(`${label}: "${start}" uses EXECUTE or SECURITY DEFINER (Rule 2)`);
+      }
+    }
+  }
+  for (const name of foreign) {
+    problems.push(`${label}: names "${name}", which is not this dock's table (Rule 2)`);
+  }
+}
+
+/** Text in quotes as it is; a `$$` body without its marks and comments. */
+function plainSql(text) {
+  if (!text.startsWith('$')) return text;
+  const tag = text.slice(0, text.indexOf('$', 1) + 1);
+  const body = text.slice(tag.length, text.endsWith(tag) ? -tag.length : undefined);
+  return sqlTokens(body)
+    .map((t) => (t.kind === 'string' ? plainSql(t.text) : t.text))
+    .join(' ');
+}
+
 /** Names of workspace packages that may load docks, so neither docks nor packages may use them. */
 function unsharedPackageNames(rootDir) {
   const names = new Set();
@@ -969,6 +1072,13 @@ export function lintDocks(rootDir = REPO_ROOT) {
                 problems.push(`docks/${dockId}/db/migrations/${file}: must be a regular file`);
                 continue;
               }
+              checkDockSql(
+                `docks/${dockId}/db/migrations/${file}`,
+                dockId,
+                entries.filter((entry) => DOCK_ID_RE.test(entry)),
+                readFileSync(migFile, 'utf8'),
+                problems,
+              );
               const match = MIGRATION_NAME_RE.exec(file);
               if (!match) {
                 problems.push(`docks/${dockId}/db/migrations/${file}: invalid migration name`);
