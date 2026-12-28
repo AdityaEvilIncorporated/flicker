@@ -1,0 +1,10 @@
+[Unit]
+Description=Flicker backup every 6 hours
+
+[Timer]
+# 04:30, 10:30, 16:30 and 22:30 in India, clear of lunch and most of dinner.
+OnCalendar=*-*-* 05,11,17,23:00:00 UTC
+Persistent=yes
+
+[Install]
+WantedBy=timers.target
