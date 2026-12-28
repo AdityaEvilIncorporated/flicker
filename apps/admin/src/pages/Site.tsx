@@ -17,12 +17,6 @@ type Listed = { pages: { page: SitePage; publishedAt: string | null }[] };
 type Version = { number: number; publishedAt: string; by: string | null };
 type Detail = { page: SitePage; body: string; versions: Version[] };
 
-/** What is typed and not yet published stays while the panel is open, also on another page. */
-const drafts = new Map<SitePage, string>();
-window.addEventListener('beforeunload', (event) => {
-  if (drafts.size > 0) event.preventDefault();
-});
-
 const WIDE = '(min-width: 64rem)';
 const useWide = () =>
   useSyncExternalStore(
@@ -34,7 +28,13 @@ const useWide = () =>
     () => window.matchMedia(WIDE).matches,
   );
 
-export function Site({ page }: { page: string | undefined }) {
+export function Site({
+  page,
+  drafts,
+}: {
+  page: string | undefined;
+  drafts: Map<SitePage, string>;
+}) {
   const list = useLoad<Listed>('site');
   const wide = useWide();
   const chosen = SITE_PAGES.find((p) => p === page) ?? (wide ? 'privacy' : undefined);
@@ -72,7 +72,13 @@ export function Site({ page }: { page: string | undefined }) {
             ) : (
               <BackLink to="site">Site pages</BackLink>
             )}
-            <Editor key={chosen} page={chosen} wide={wide} onPublished={list.reload} />
+            <Editor
+              key={chosen}
+              page={chosen}
+              wide={wide}
+              drafts={drafts}
+              onPublished={list.reload}
+            />
           </div>
         );
       }}
@@ -80,7 +86,12 @@ export function Site({ page }: { page: string | undefined }) {
   );
 }
 
-type EditorProps = { page: SitePage; wide: boolean; onPublished: () => void };
+type EditorProps = {
+  page: SitePage;
+  wide: boolean;
+  drafts: Map<SitePage, string>;
+  onPublished: () => void;
+};
 
 function Editor(props: EditorProps) {
   const detail = useLoad<Detail>(`site/${props.page}`);
@@ -97,6 +108,7 @@ type Pending = { body: string; earlier?: Version };
 function PageEditor({
   page,
   wide,
+  drafts,
   onPublished,
   data,
   detail,
@@ -114,7 +126,7 @@ function PageEditor({
   useEffect(() => {
     if (changed) drafts.set(page, typed);
     else drafts.delete(page);
-  }, [page, typed, changed]);
+  }, [drafts, page, typed, changed]);
 
   const fetchVersion = (version: Version, then: (found: Pending) => void) =>
     send<{ body: string }>('GET', `admin/site/${page}/${version.number}`).then(
@@ -183,7 +195,7 @@ function PageEditor({
                 <span className="flex gap-2">
                   <Button
                     look="secondary"
-                    aria-label={`View the version of ${dayAndTime(version.publishedAt)}`}
+                    aria-label={`View version ${version.number} of ${dayAndTime(version.publishedAt)}`}
                     onClick={() => void fetchVersion(version, setViewing)}
                   >
                     View
@@ -191,7 +203,7 @@ function PageEditor({
                   {at > 0 && (
                     <Button
                       look="secondary"
-                      aria-label={`Publish again the version of ${dayAndTime(version.publishedAt)}`}
+                      aria-label={`Publish again: version ${version.number} of ${dayAndTime(version.publishedAt)}`}
                       onClick={() => void fetchVersion(version, setPending)}
                     >
                       Publish again

@@ -65,7 +65,7 @@ export function parseSiteText(text: string): Block[] {
 
 /** What `GET /api/site/:page` answers. */
 export interface PublicSitePage {
-  published: { publishedAt: string; blocks: Block[] } | null;
+  published: { number: number; publishedAt: string; blocks: Block[] } | null;
   /** The business details, shown under each legal page once they are published. */
   business: Block[];
 }

@@ -40,7 +40,9 @@ function blocks(list) {
 export function legalText(page, { published, business }) {
   const details = business.length > 0 ? `<h2>Business details</h2>${blocks(business)}` : '';
   return (
-    `<article data-legal="${page}" data-published="yes">` +
+    `<article data-legal="${page}" data-published="yes"` +
+    ` data-version="${escape(published.number)}"` +
+    ` data-business="${business.length > 0 ? 'yes' : 'no'}">` +
     `<p data-updated>Last updated ${escape(DATE.format(new Date(published.publishedAt)))}</p>` +
     `${blocks(published.blocks)}${details}</article>`
   );
@@ -73,6 +75,9 @@ async function keep(env, page, text) {
 /** `headers` are the site's own security headers: Cloudflare adds none to what a Function sends. */
 export function legalPage(page, headers) {
   return async ({ request, env, waitUntil }) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, HEAD' } });
+    }
     const built = await env.ASSETS.fetch(new Request(new URL(`/${page}`, request.url)));
     if (!built.ok) return built;
     let html = await built.text();

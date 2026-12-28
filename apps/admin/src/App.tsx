@@ -1,6 +1,7 @@
+import type { SitePage } from '@flicker/schemas';
 import { AppShell, Button, ErrorState, type NavItem } from '@flicker/ui';
 import { House, Inbox, LogOut, Store, Tag, Users } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLoad, whenSignedOut, wordsFor } from './api';
 import { Health } from './pages/Health';
 import { Home } from './pages/Home';
@@ -51,7 +52,11 @@ export function App() {
 type Page = { title: string; under: string; body: ReactNode };
 
 /** Which page an address shows. The server checks every right again. */
-function pageFor([first = '', second, third]: string[], me: Me): Page | undefined {
+function pageFor(
+  [first = '', second, third]: string[],
+  me: Me,
+  drafts: Map<SitePage, string>,
+): Page | undefined {
   const boss = me.level === 'superadmin';
   const mayApprove = boss || me.mayApprove;
   if (first === '') return { title: 'Home', under: '', body: <Home me={me} /> };
@@ -72,7 +77,7 @@ function pageFor([first = '', second, third]: string[], me: Me): Page | undefine
   if (first === 'prices') return { title: 'Price list', under: first, body: <Prices me={me} /> };
   if (first === 'health') return { title: 'Health', under: '', body: <Health /> };
   if (first === 'site' && boss) {
-    return { title: 'Site pages', under: '', body: <Site page={second} /> };
+    return { title: 'Site pages', under: '', body: <Site page={second} drafts={drafts} /> };
   }
   if (first === 'team' && boss) {
     return second === undefined
@@ -85,12 +90,7 @@ function pageFor([first = '', second, third]: string[], me: Me): Page | undefine
 function Panel({ onSignOut }: { onSignOut: () => void }) {
   const me = useLoad<Me>('me');
   const route = useRoute();
-  const page = me.data ? pageFor(route, me.data) : undefined;
-  const title = page?.title ?? 'Not found';
   const address = route.join('/');
-  useEffect(() => {
-    document.title = `${title} · Admin`;
-  }, [title]);
   useEffect(() => {
     // Without the braces React would take what newer browsers return here for a clean-up.
     window.scrollTo(0, 0);
@@ -120,11 +120,41 @@ function Panel({ onSignOut }: { onSignOut: () => void }) {
     );
   }
 
-  const boss = me.data.level === 'superadmin';
+  // Keying by userId ensures unpublished drafts clear on sign-out or account switch.
+  return (
+    <PanelBody key={me.data.userId} me={me.data} route={route} signOutButton={signOutButton} />
+  );
+}
+
+function PanelBody({
+  me,
+  route,
+  signOutButton,
+}: {
+  me: Me;
+  route: string[];
+  signOutButton: ReactNode;
+}) {
+  const [drafts] = useState(() => new Map<SitePage, string>());
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (drafts.size > 0) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [drafts]);
+
+  const page = pageFor(route, me, drafts);
+  const title = page?.title ?? 'Not found';
+  useEffect(() => {
+    document.title = `${title} · Admin`;
+  }, [title]);
+
+  const boss = me.level === 'superadmin';
   const icon = 'size-5';
   const nav: NavItem[] = [
     { label: 'Home', href: '#/', icon: <House aria-hidden className={icon} /> },
-    ...(boss || me.data.mayApprove
+    ...(boss || me.mayApprove
       ? [{ label: 'Requests', href: '#/requests', icon: <Inbox aria-hidden className={icon} /> }]
       : []),
     { label: 'Restaurants', href: '#/restaurants', icon: <Store aria-hidden className={icon} /> },
@@ -137,7 +167,7 @@ function Panel({ onSignOut }: { onSignOut: () => void }) {
   return (
     <AppShell
       title={title}
-      subtitle={`${me.data.name}, ${boss ? 'superadmin' : 'admin'}`}
+      subtitle={`${me.name}, ${boss ? 'superadmin' : 'admin'}`}
       status={signOutButton}
       nav={nav}
     >

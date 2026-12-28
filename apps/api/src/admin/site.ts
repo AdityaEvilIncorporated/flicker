@@ -25,6 +25,8 @@ function pageOf(c: Context<StationEnv>): SitePage {
   return page;
 }
 
+const HISTORY_LIMIT = 100;
+
 /** The public site's legal pages and business details. Every route is for a superadmin. */
 export function mountSiteEditor(
   app: Hono<StationEnv>,
@@ -34,9 +36,9 @@ export function mountSiteEditor(
     c.json(
       await read(c, 'superadmin', async (tx) => {
         const rows = await tx
-          .select({ page: v.page, number: v.number, publishedAt: v.publishedAt })
+          .selectDistinctOn([v.page], { page: v.page, publishedAt: v.publishedAt })
           .from(v)
-          .orderBy(desc(v.number));
+          .orderBy(v.page, desc(v.number));
         return {
           pages: SITE_PAGES.map((page) => ({
             page,
@@ -57,7 +59,8 @@ export function mountSiteEditor(
           .from(v)
           .leftJoin(control.authUsers, eq(control.authUsers.id, v.publishedBy))
           .where(eq(v.page, page))
-          .orderBy(desc(v.number));
+          .orderBy(desc(v.number))
+          .limit(HISTORY_LIMIT);
         const [newest] = await tx
           .select({ body: v.body })
           .from(v)

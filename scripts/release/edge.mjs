@@ -98,7 +98,9 @@ function addLegalPages(dir, headers) {
     writeFileSync(
       join(dir, `functions/${page}.js`),
       `import { legalPage } from '../legal.mjs';\n` +
-        `export const onRequest = legalPage('${page}', ${JSON.stringify(pageHeaders(headers))});\n`,
+        `const handle = legalPage('${page}', ${JSON.stringify(pageHeaders(headers))});\n` +
+        `export const onRequestGet = handle;\n` +
+        `export const onRequestHead = handle;\n`,
     );
   }
   const routes = JSON.parse(readFileSync(join(dir, 'public/_routes.json'), 'utf8'));

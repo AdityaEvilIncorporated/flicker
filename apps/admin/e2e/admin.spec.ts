@@ -332,7 +332,7 @@ test('superadmin: writes a site page, publishes it and brings an old version bac
   await check(boss, 'site-confirm');
   await dialog(boss).getByRole('button', { name: 'Publish now' }).click();
   await expect(dialog(boss)).toBeHidden();
-  await expect(boss.getByRole('button', { name: /^View the version/ })).toHaveCount(3);
+  await expect(boss.getByRole('button', { name: /^View version/ })).toHaveCount(3);
   const shown = await (await boss.request.get('/api/site/privacy')).text();
   expect(shown).toContain('delete it');
   expect(shown).not.toContain('Not published yet');

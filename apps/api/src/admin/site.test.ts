@@ -162,6 +162,7 @@ describe('the legal pages editor', () => {
     expect((await publish('business', 'Made-up Foods, 1 Sample Road', 0)).status).toBe(200);
     expect(await visitor('privacy')).toEqual({
       published: {
+        number: 2,
         publishedAt: expect.any(String),
         blocks: [
           { type: 'heading', text: 'Second' },
@@ -208,7 +209,7 @@ describe('the legal pages editor', () => {
     expect((await publish('refunds', '\u0915'.repeat(20_000), 0)).status).toBe(200);
   });
 
-  test('lets no role that serves requests change or remove a version', async () => {
+  test('lets no role, not even the table owner, change or remove a version', async () => {
     for (const role of ['flicker_app', 'flicker_admin', 'flicker_auth', 'flicker_jobs']) {
       await withClient(cluster.url(role as 'flicker_app', 'control'), async (c) => {
         for (const text of [
@@ -220,17 +221,70 @@ describe('the legal pages editor', () => {
         }
       });
     }
+    await withClient(cluster.url('flicker_owner', 'control'), async (c) => {
+      for (const text of [
+        `UPDATE site_versions SET body = 'x'`,
+        'DELETE FROM site_versions',
+        'TRUNCATE site_versions',
+      ]) {
+        await expect(c.query(text)).rejects.toMatchObject({
+          code: '42501',
+          message: 'This record cannot be changed',
+        });
+      }
+    });
   });
 
-  test('refuses an insert in the database too, unless a superadmin makes it', async () => {
+  test('scopes column reads and refuses spoofed, non-superadmin, or blank inserts in the database', async () => {
     const insert = `INSERT INTO site_versions (page, number, body, published_by)
                     VALUES ('refunds', 99, 'x', $1)`;
-    await withClient(cluster.url('flicker_app', 'control'), (c) =>
-      expect(c.query(insert, [boss.id])).rejects.toThrow('permission denied'),
-    );
+    await withClient(cluster.url('flicker_app', 'control'), async (c) => {
+      const read = await c.query(
+        'SELECT page, number, body, published_at FROM site_versions LIMIT 1',
+      );
+      expect(read.rows).toHaveLength(1);
+      await expect(c.query('SELECT published_by FROM site_versions LIMIT 1')).rejects.toThrow(
+        'permission denied',
+      );
+      await expect(c.query(insert, [boss.id])).rejects.toThrow('permission denied');
+    });
+    await withClient(cluster.url('flicker_auth', 'control'), async (c) => {
+      const read = await c.query('SELECT page, number FROM site_versions LIMIT 1');
+      expect(read.rows).toHaveLength(1);
+      await expect(c.query('SELECT body FROM site_versions LIMIT 1')).rejects.toThrow(
+        'permission denied',
+      );
+      await expect(c.query('SELECT published_by FROM site_versions LIMIT 1')).rejects.toThrow(
+        'permission denied',
+      );
+    });
     await withClient(cluster.url('flicker_admin', 'control'), async (c) => {
       await c.query(`SELECT set_config('app.user_id', $1, false)`, [clerk.id]);
       await expect(c.query(insert, [clerk.id])).rejects.toThrow('Only a superadmin');
+      await expect(c.query(insert, [boss.id])).rejects.toThrow('Only the signed-in superadmin');
+
+      await c.query(`SELECT set_config('app.user_id', $1, false)`, [boss.id]);
+      await expect(c.query(insert, [clerk.id])).rejects.toThrow('Only the signed-in superadmin');
+      await expect(
+        c.query(
+          `INSERT INTO site_versions (page, number, body, published_by)
+           VALUES ('refunds', 99, E' \\t\\r\\n ', $1)`,
+          [boss.id],
+        ),
+      ).rejects.toMatchObject({ code: '23514' });
+
+      await c.query('BEGIN');
+      try {
+        const stamped = await c.query<{ published_at: Date }>(
+          `INSERT INTO site_versions (page, number, body, published_at, published_by)
+           VALUES ('refunds', 99, 'Stamped check', '2020-01-01T00:00:00Z', $1)
+           RETURNING published_at`,
+          [boss.id],
+        );
+        expect(stamped.rows[0]?.published_at.getTime()).toBeGreaterThan(Date.now() - 60_000);
+      } finally {
+        await c.query('ROLLBACK');
+      }
     });
   });
 });

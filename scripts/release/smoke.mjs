@@ -24,13 +24,18 @@ if (!sites.length) {
   console.error('Give one or more addresses');
   process.exit(2);
 }
-// The site cannot go live with a legal page nobody has published. It also fills the site's copy.
+// The site cannot go live with a legal page or business details nobody has published. It also fills
+// the site's copy.
 for (const page of launch ? ['privacy', 'terms', 'refunds'] : []) {
   await check(`${sites[0]} /${page}`, async () => {
     const r = await get(new URL(`/${page}`, sites[0]));
     if (r.status !== 200) return `answered ${r.status}`;
-    if (!(await r.text()).includes('data-published="yes"')) {
+    const html = await r.text();
+    if (!html.includes('data-published="yes"')) {
       return 'has no published text. Publish it in the admin panel, under Site pages';
+    }
+    if (page === 'privacy' && !html.includes('data-business="yes"')) {
+      return 'has no published business details. Publish them in the admin panel, under Site pages';
     }
   });
 }

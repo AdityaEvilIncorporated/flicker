@@ -5,8 +5,8 @@ const BUILT =
   '<h1>Privacy policy</h1><article data-legal="privacy" data-published="no"><p>This has not been written yet.</p></article>';
 
 const text = (words) => ({ type: 'text', parts: [words] });
-const published = (words, business = []) => ({
-  published: { publishedAt: '2026-12-31T20:00:00.000Z', blocks: [text(words)] },
+const published = (words, business = [], number = 3) => ({
+  published: { number, publishedAt: '2026-12-31T20:00:00.000Z', blocks: [text(words)] },
   business,
 });
 
@@ -50,12 +50,14 @@ describe('legal pages on the site', () => {
     let asked;
     const { visit } = site((request) => {
       asked = request;
-      return Response.json(published('Made-up words', [text('Made-up Foods')]));
+      return Response.json(published('Made-up words', [text('Made-up Foods')], 3));
     });
     const { response, html } = await visit();
     expect(response.status).toBe(200);
     expect(response.headers.get('x-frame-options')).toBe('DENY');
     expect(html).toContain('data-published="yes"');
+    expect(html).toContain('data-version="3"');
+    expect(html).toContain('data-business="yes"');
     expect(html).toContain('Last updated 1 January 2027');
     expect(html).toContain('<p>Made-up words</p><h2>Business details</h2><p>Made-up Foods</p>');
     expect(html).not.toContain('not been written');
@@ -63,11 +65,18 @@ describe('legal pages on the site', () => {
     expect([...asked.headers.keys()]).toEqual(['cf-connecting-ip']);
   });
 
+  it('marks when business details have not been published yet', async () => {
+    const { visit } = site(() => Response.json(published('Made-up words')));
+    const { html } = await visit();
+    expect(html).toContain('data-business="no"');
+  });
+
   it('never lets typed words become markup or a script', async () => {
     const nasty = '<script>alert(1)</script> $& <img src=x onerror=alert(1)>';
     const { visit } = site(() =>
       Response.json({
         published: {
+          number: 1,
           publishedAt: '2026-12-31T20:00:00.000Z',
           blocks: [
             { type: 'heading', text: nasty },
@@ -120,5 +129,19 @@ describe('legal pages on the site', () => {
   it('answers HEAD without a body', async () => {
     const { visit } = site(() => Response.json(published('Words')));
     expect((await visit('HEAD')).html).toBe('');
+  });
+
+  it('refuses methods other than GET and HEAD with 405', async () => {
+    let called = false;
+    const { visit } = site(() => {
+      called = true;
+      return Response.json(published('Words'));
+    });
+    const { response, html } = await visit('POST');
+    expect(response.status).toBe(405);
+    expect(response.headers.get('allow')).toBe('GET, HEAD');
+    expect(response.headers.get('x-frame-options')).toBe('DENY');
+    expect(html).toBe('');
+    expect(called).toBe(false);
   });
 });
