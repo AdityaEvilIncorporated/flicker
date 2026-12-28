@@ -3,6 +3,7 @@ export {
   type DockEvent,
   type EventConsumer,
   type EventHandler,
+  type CallDock,
   type EventHandlerContext,
   type EventManifest,
 } from './consumer';

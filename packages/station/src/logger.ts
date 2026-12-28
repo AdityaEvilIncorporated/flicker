@@ -21,6 +21,8 @@ export type SafeLogEvent =
   | 'auth.totp_verify_failed'
   | 'auth.totp_locked'
   | 'auth.totp_replay_blocked'
+  | 'auth.recovery_code_used'
+  | 'auth.recovery_code_failed'
   | 'auth.tenant_selected'
   | 'auth.sign_out'
   | 'events.delivery_failed'

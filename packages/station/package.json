@@ -12,6 +12,7 @@
     "./export": "./export/index.ts",
     "./live": "./live/index.ts",
     "./live/client": "./live/client.ts",
+    "./public": "./public/index.ts",
     "./offline": "./offline/client/index.ts",
     "./offline/server": "./offline/server/index.ts",
     "./settings": "./settings/index.ts",

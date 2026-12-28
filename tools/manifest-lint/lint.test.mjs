@@ -159,6 +159,24 @@ describe('manifest-lint', () => {
     expect(problems.some((p) => p.includes('cannot require itself'))).toBe(true);
   });
 
+  test('checks the docks that a dock uses when they are there', () => {
+    const root = mkdtempSync(join(tmpdir(), 'lint-uses-'));
+    tempDirs.push(root);
+    makeValidDock(root, 'one', 1, { usesDocks: ['two', 'not-built-yet'] });
+    expect(lintDocks(root).problems).toEqual([]);
+    makeValidDock(root, 'two', 2, { requiresDocks: ['one'], usesDocks: ['one', 'two', 'X', 'X'] });
+    makeValidDock(root, 'three', 3, { usesDocks: 'one' });
+    const label = 'docks/two/manifest.ts';
+    expect(lintDocks(root).problems.sort()).toEqual([
+      'docks/three/manifest.ts: usesDocks must be an array of dock ids',
+      `${label}: "one" is in requiresDocks, so leave it out of usesDocks`,
+      `${label}: dock cannot use itself`,
+      `${label}: duplicate usesDocks entry "X"`,
+      `${label}: invalid usesDocks entry "X"`,
+      `${label}: invalid usesDocks entry "X"`,
+    ]);
+  });
+
   test('rejects id/folder mismatch and duplicate dock numbers', () => {
     const { problems } = lintDocks(fixture('duplicates'));
     expect(problems.some((p) => p.includes('must match folder name "alpha"'))).toBe(true);
@@ -222,6 +240,10 @@ describe('manifest-lint', () => {
        REVOKE EXECUTE ON FUNCTION dk_table_f() FROM PUBLIC;
        CREATE TRIGGER t BEFORE INSERT OR UPDATE ON dk_table_seats
          FOR EACH ROW EXECUTE FUNCTION dk_table_f();`,
+      `CREATE FUNCTION dk_table_g() RETURNS trigger LANGUAGE plpgsql AS $body$
+         BEGIN -- never drop a row
+           IF NEW.created_at IS NULL THEN RAISE EXCEPTION 'Cannot alter, drop or create this'; END IF;
+           RETURN NEW; END $body$`,
     ]) {
       expect(problemsFor(sql)).toEqual([]);
     }
@@ -264,6 +286,19 @@ describe('manifest-lint', () => {
       'DROP TABLE dk_table_a',
       `SELECT app.protect('dk_table_a'), set_config('a', 'b', false)`,
       `CREATE FUNCTION dk_table_f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE a; END $$`,
+      ...[
+        'GRANT SELECT ON dk_table_a TO PUBLIC',
+        'revoke all ON dk_table_a FROM flicker_app',
+        'Alter TABLE dk_table_a DISABLE ROW LEVEL SECURITY',
+        'IF a THEN DROP/**/TABLE dk_table_a; END IF',
+        'CREATE TEMP TABLE x ()',
+      ].map(
+        (inside) =>
+          `CREATE FUNCTION dk_table_f() RETURNS void LANGUAGE plpgsql AS $a$ BEGIN ${inside}; END $a$`,
+      ),
+      // Escaped or split over two lines, the word would not be found.
+      `CREATE FUNCTION dk_table_f() RETURNS void LANGUAGE sql AS E'\\x64rop TABLE dk_table_a'`,
+      `CREATE FUNCTION dk_table_f() RETURNS void LANGUAGE sql AS 'DR'\n'OP TABLE dk_table_a'`,
       `CREATE FUNCTION dk_table_f() RETURNS int LANGUAGE sql SECURITY /**/ DEFINER AS 'SELECT 1'`,
       `UPDATE dk_table_a SET b = (SELECT 1 FROM U&"\\0064k_other_x")`,
     ]) {

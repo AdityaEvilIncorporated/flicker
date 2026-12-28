@@ -7,12 +7,18 @@ const TENANT_FUNCTION = `RETURN (NULLIF(current_setting('app.tenant_id'::text, t
 
 export interface RuleExceptions {
   /** Tables that hold no restaurant's data, as `schema.table`. */
-  shared?: string[];
+  shared?: readonly string[];
   /** Sequences that restaurants may share, as `schema.sequence`. Never bill or order numbers. */
-  sequences?: string[];
+  sequences?: readonly string[];
   /** Row rules that are deliberately not the standard one, as `schema.table.policy`. */
-  policies?: string[];
+  policies?: readonly string[];
 }
+
+/** Every exception in the restaurant database, each made on purpose. */
+export const DATA_EXCEPTIONS = {
+  shared: ['app.schema_migrations'],
+  policies: ['public.public_codes.holder_of_code'],
+} as const satisfies RuleExceptions;
 
 /**
  * Looks at every table in the database, so a new one cannot be forgotten, and returns

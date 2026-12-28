@@ -5,7 +5,10 @@ import { createAccess, type Access, type StaffServiceOptions } from './access';
 import { mountApprovals } from './approvals';
 import { mountStaff } from './routes';
 
-export interface StaffService extends Pick<Access, 'requireStaff' | 'resolveTenantSession'> {
+export interface StaffService extends Pick<
+  Access,
+  'requireStaff' | 'resolveTenantSession' | 'identifyDevice'
+> {
   mount(app: Hono<StationEnv>): void;
 }
 
@@ -20,6 +23,7 @@ export function createStaffService(options: StaffServiceOptions): StaffService {
   return {
     requireStaff: access.requireStaff,
     resolveTenantSession: access.resolveTenantSession,
+    identifyDevice: access.identifyDevice,
     mount(app) {
       mountStaff(app, access);
       mountDevices(app, access);

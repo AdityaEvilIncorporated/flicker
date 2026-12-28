@@ -32,21 +32,28 @@ function findTarget(menu: Menu, targetId: string) {
 
 /**
  * Marks an item, variant or choice sold out, or back. The later tap wins whichever arrives first,
- * and both are kept. Answers what holds now, or undefined if there is no such thing on the menu.
+ * and both are kept. Answers what holds now, or why it cannot be done.
  */
 export async function markSoldOut(
   tx: Tx,
   session: TenantSession,
   mark: SoldOutMark,
   now: Date,
-): Promise<{ targetId: string; soldOut: boolean } | undefined> {
+): Promise<{ targetId: string; soldOut: boolean } | 'not_found' | 'id_used'> {
   const { tenantId } = session;
   const { targetId, soldOut, staffId } = mark;
   // One at a time: two parts of a combo coming back together must not each see the other missing.
   await lockMenu(tx, session);
   const before = await loadMenu(tx, session);
   const target = findTarget(before, targetId);
-  if (target === undefined) return undefined;
+  if (target === undefined) return 'not_found';
+  // This menu's own routes and calls from other docks each spot their own repeats. This is an id
+  // that came through both.
+  const earlier = await tx
+    .select({ id: t.soldOutMarks.id })
+    .from(t.soldOutMarks)
+    .where(and(eq(t.soldOutMarks.tenantId, tenantId), eq(t.soldOutMarks.id, mark.id)));
+  if (earlier.length > 0) return 'id_used';
 
   // A device with a fast clock would otherwise block every later mark.
   const markedAt = mark.markedAt > now ? now : mark.markedAt;

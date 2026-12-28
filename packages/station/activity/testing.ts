@@ -81,6 +81,7 @@ export function createTestRestaurants(
         twoFactorVerified: true,
         activeTenantId: tenantId,
         createdAt: new Date(),
+        sharedDevice: false,
       });
       return browser(key);
     };

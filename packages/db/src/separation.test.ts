@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, test } from 'vitest';
 import * as control from './control';
 import * as data from './data';
 import {
+  DATA_EXCEPTIONS,
   isolationProblems,
   type IsolationCase,
   schemaDrift,
@@ -34,7 +35,6 @@ const CONTROL_EXCEPTIONS = {
     'public.tenant_members.auth_own_memberships',
   ],
 };
-const DATA_EXCEPTIONS = { shared: ['app.schema_migrations'] };
 
 const eventId = randomUUID();
 const event = (tenantId: string) => ({
@@ -51,6 +51,8 @@ const deviceId = randomUUID();
 const staffIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
 const [staffId] = staffIds;
 const outletId = randomUUID();
+const codeId = randomUUID();
+const newCode = () => randomUUID().replaceAll('-', '').slice(0, 16);
 const customerId = randomUUID();
 let made = 0;
 const device = (tenantId: string) => ({
@@ -85,6 +87,10 @@ beforeAll(() =>
         `INSERT INTO devices (tenant_id, id, outlet_id, name, bill_series, token_hash)
          VALUES ($1, $2, $3, 'Till', 'A', 'x')`,
         [t, deviceId, outletId],
+      );
+      await c.query(
+        `INSERT INTO public_codes (tenant_id, id, place_id, code) VALUES ($1, $2, $2, $3)`,
+        [t, codeId, newCode()],
       );
       await c.query(`INSERT INTO customers (tenant_id, id, name) VALUES ($1, $2, 'Test')`, [
         t,
@@ -306,6 +312,37 @@ describe('the real databases', () => {
     dock_settings: {
       row: (tenantId) => ({ tenant_id: tenantId, id: randomUUID(), dock_id: `d${randomUUID()}` }),
       change: { chosen: { openLate: true } },
+    },
+    dock_changes: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        dock_id: 'kitchen',
+        change_id: randomUUID(),
+        request: '0'.repeat(64),
+      }),
+      change: { answer: { ok: true } },
+    },
+    public_codes: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        place_id: randomUUID(),
+        code: newCode(),
+      }),
+      change: { retired_at: new Date() },
+    },
+    diner_visits: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        code_id: codeId,
+        place_id: randomUUID(),
+        token_hash: 'x',
+        started_at: new Date(),
+        expires_at: new Date(Date.now() + 1000),
+      }),
+      change: { ended_at: new Date() },
     },
   };
   const tableNames = (name: 'control' | 'data') =>
