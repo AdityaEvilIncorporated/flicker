@@ -35,7 +35,8 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | T-011 | 0050 to 0059 |
 | T-013 | 0060 to 0069 |
 | T-014 | 0070 to 0079 |
-| T-015 | 0080 to 0089 |
+| T-015 | 0080 to 0084 |
+| T-024 | 0085 to 0089 |
 | T-035 | 0090 to 0094 |
 | T-036 | 0095 to 0099 |
 
@@ -57,13 +58,14 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-014](tasks/T-014.md) | Activity log, backup and export | T-007, T-010 | Strongest | Done |
 | [T-015](tasks/T-015.md) | Admin essentials | T-013, T-014 | Strongest | Claimed |
 | [T-016](tasks/T-016.md) | Public site, signup and setup | T-015 | Mid, with strongest review | Open |
-| [T-017](tasks/T-017.md) | Stage 0 check | T-012, T-016, T-018 to T-023, T-032, T-033 | Strongest | Open |
+| [T-017](tasks/T-017.md) | Stage 0 check | T-012, T-016, T-018 to T-024, T-032, T-033 | Strongest | Open |
 | [T-018](tasks/T-018.md) | Dock kit follow-ups | T-007, T-009 | Strongest | Done |
 | [T-019](tasks/T-019.md) | Sign-in follow-ups | T-007 | Strongest | Done |
 | [T-020](tasks/T-020.md) | Public site pages | T-008 | Mid | Done |
 | [T-021](tasks/T-021.md) | Get ready to go live, without deploying | | Strongest | Done |
-| [T-022](tasks/T-022.md) | Request limits for a busy restaurant | T-013, T-019 | Mid, with strongest review | Claimed |
-| [T-023](tasks/T-023.md) | Launch kit follow-ups | T-021 | Strongest | Claimed |
+| [T-022](tasks/T-022.md) | Request limits for a busy restaurant | T-013, T-019 | Mid, with strongest review | In review (PR 29) |
+| [T-023](tasks/T-023.md) | Launch kit follow-ups | T-021 | Strongest | In review (PR 28) |
+| [T-024](tasks/T-024.md) | Site pages the owner can edit | T-015, T-020 | Mid, with strongest review | Open |
 | [T-032](tasks/T-032.md) | Dock screens in the apps | T-007, T-018 | Mid | In review (PR 25) |
 | [T-033](tasks/T-033.md) | Staff sign-in and settings screens | T-019, T-032 | Mid, with strongest review | Open |
 | [T-034](tasks/T-034.md) | Offline, backup and alert screens | T-011, T-012, T-013, T-014, T-032 | Mid | Open |
@@ -77,7 +79,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 - T-031 and T-035 both change the dock kit, so they never run together.
 - Base migrations use 0001 to 0099. A dock uses the hundred of its own number: D01 has 0100 to 0199, D02 has 0200 to 0299, and so on to D22.
 - No dock starts before T-010 and T-018 are merged.
-- D11 has no screens and D10 has only one, so those need designing first.
+- Every listed screen is drawn. See `design/INDEX.md` for mistakes not to copy.
 
 | Task | What | Needs | Model | State |
 |---|---|---|---|---|
