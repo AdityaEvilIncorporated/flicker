@@ -1,14 +1,13 @@
 # Status
 
-Updated 28 December 2026 at 21:44 UTC by Antigravity (lead).
+Updated 28 December 2026 at 21:52 UTC by Antigravity (lead).
 
-**Now:** stage 0 has T-001 to T-015, T-018 to T-024, T-032 and T-067 merged: accounts, staff, roles and devices, the dock kit, live updates, offline storage and sync, passing records by QR, activity log, backup, export, the site pages and editable legal pages, the launch kit, the admin panel, the frame that shows feature screens and the pre-deploy page check (`pnpm pages`). For the features, the contracts between docks (T-030), calls between docks (T-031) and their follow-ups (T-064), Menu records (T-038), menu file reading (T-037), public codes and diner visits (T-035) and the server part of customers (T-036) are merged. `pnpm check` and `pnpm pages` pass on `dev`. The staff app has no sign-in screen yet, and no dock is mounted in the server. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
-**Open:** 5 PRs remain open (all Big, max 4 active subagents):
+**Now:** stage 0 has T-001 to T-015, T-018 to T-024, T-032 and T-067 merged: accounts, staff, roles and devices, the dock kit, live updates, offline storage and sync, passing records by QR, activity log, backup, export, the site pages and editable legal pages, the launch kit, the admin panel, the frame that shows feature screens and the pre-deploy page check (`pnpm pages`). For the features, the contracts between docks (T-030), calls between docks (T-031) and their follow-ups (T-064), Menu records (T-038), menu file reading (T-037), Orders records (T-048), public codes and diner visits (T-035) and the server part of customers (T-036) are merged. `pnpm check` and `pnpm pages` pass on `dev`. The staff app has no sign-in screen yet, and no dock is mounted in the server. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
+**Open:** 4 PRs remain open (all Big, max 4 active subagents):
 
-- PR #43 (`T-052` Tables records): approved on `0cb70c7`, CI green, merging next.
-- PR #37 (`T-016` signup and setup): wiring `T-024` legal version recording (`terms_version`, `privacy_version`).
-- PR #39 (`T-033` staff sign-in and settings screens): fixing review findings.
-- PR #41 (`T-048` Orders records): re-verifying `e766929` (fixes + `T-064`).
+- PR #39 (`T-033` staff sign-in and settings screens): approved on `1162a3f`, CI green, merging next.
+- PR #37 (`T-016` signup and setup): approved on `4a2cc25` (with `T-024` legal versions wired), watching CI.
+- PR #43 (`T-052` Tables records): syncing with `dev` + 4 minor fixes.
 - PR #44 (`T-056` Kitchen records): under independent review.
 - Merge only the exact commit SHA a reviewer approved, once it passes CI together with `dev`.
 
@@ -16,7 +15,7 @@ Updated 28 December 2026 at 21:44 UTC by Antigravity (lead).
 
 ## What to do first
 
-1. Merge PR #43 (`T-052`), then finish/re-verify/merge PR #41 (`T-048`), PR #44 (`T-056`), PR #37 (`T-016`), and PR #39 (`T-033`).
+1. Merge PR #39 (`T-033`), then PR #37 (`T-016`) once CI turns green (completes all Stage 0 build tasks and unblocks `T-017`), then finish/merge PR #43 (`T-052`) and PR #44 (`T-056`).
 2. At most 4 tasks in parallel (D-020, owner confirmed max 4). After open PRs clear, resume the 5 preserved local worktrees (`T-036-screens`, `T-042`, `T-060`, `T-061`, `T-062`) and `T-017` once stage 0 merges, then `T-066`, `T-039`, `T-034`, `T-063`, `T-049`/`T-053`/`T-057` in batches of at most 4.
 3. The features have task files, T-030 to T-067 (D-009). The owner asked for the first five to start now, next to stage 0.
 
