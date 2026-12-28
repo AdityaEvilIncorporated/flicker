@@ -351,6 +351,8 @@ describe('api base integration', () => {
       expect((await app.request('/api/nothing', { headers: { cookie } })).status).toBe(404);
       const forged = cookie.replace(/session_token=[^.]+/, 'session_token=made-up');
       expect((await app.request('/api/nothing', { headers: { cookie: forged } })).status).toBe(429);
+      const twice = `${cookie.replace('=', '="')}x; ${forged}`;
+      expect((await app.request('/api/nothing', { headers: { cookie: twice } })).status).toBe(429);
     } finally {
       await auth.close();
     }
