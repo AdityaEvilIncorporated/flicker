@@ -338,11 +338,10 @@ describe('repeats', () => {
   test('a repeat waits for a first copy that is still being saved, though the dock is off', async () => {
     const t = randomUUID();
     const wanted = change('slow');
-    let saving = () => undefined as void;
-    const begun = new Promise<void>((resolve) => (saving = resolve));
+    const { promise: begun, resolve: saving } = Promise.withResolvers<undefined>();
     const first = db.withTenant({ tenantId: t }, async (tx) => {
       const answer = await asking(t, { tx })('keep', keepCalls).add(wanted);
-      saving();
+      saving(undefined);
       await new Promise((resolve) => setTimeout(resolve, 100));
       return answer;
     });

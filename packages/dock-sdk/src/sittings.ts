@@ -4,7 +4,8 @@ import { sql } from 'drizzle-orm';
 
 /**
  * Makes everyone else who locks one of these sittings wait until this transaction ends. Take it
- * before you change a sitting, or save an order or a request on it, and before you lock any row. Then
+ * before you change a sitting, or save an order or a request on it, and before you lock any row,
+ * `confirmVisit` included. Then
  * read the sitting, because it may have ended while you waited (D-019).
  *
  * Name all the sittings you know in one call: they are locked in a fixed order. A later call for one
