@@ -172,9 +172,7 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     const { tenantId, placeId } = place;
     const held = readVisitCookies(c, key, now()).filter(
       (h) =>
-        h.tenantId === tenantId &&
-        h.placeId === placeId &&
-        h.expiresAt - now() >= REUSE_IF_LEFT_MS,
+        h.tenantId === tenantId && h.placeId === placeId && h.expiresAt - now() >= REUSE_IF_LEFT_MS,
     );
     if (held.length === 0) return undefined;
     const v = data.dinerVisits;
@@ -223,7 +221,12 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
       const { tenantId, placeId, codeId } = place;
       await countStartAtPlace(c, `${tenantId}:${placeId}`);
       const at = now();
-      const visit = { tenantId, placeId, visitId: randomUUID(), expiresAt: at + VISIT_HOURS * HOUR };
+      const visit = {
+        tenantId,
+        placeId,
+        visitId: randomUUID(),
+        expiresAt: at + VISIT_HOURS * HOUR,
+      };
       const token = newToken();
       await dataDb.withTenant({ tenantId }, async (tx) => {
         // Holds the code while the visit is saved, so replacing it also ends this visit.
@@ -231,9 +234,7 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
         const live = await tx
           .select({ id: codes.id })
           .from(codes)
-          .where(
-            and(eq(codes.tenantId, tenantId), eq(codes.id, codeId), isNull(codes.retiredAt)),
-          )
+          .where(and(eq(codes.tenantId, tenantId), eq(codes.id, codeId), isNull(codes.retiredAt)))
           .for('share');
         if (live.length === 0) throw new AppError('NOT_FOUND');
         await tx.insert(data.dinerVisits).values({

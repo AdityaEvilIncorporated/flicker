@@ -4,6 +4,7 @@ import type { SafeLogger } from '@flicker/station';
 import { createAuthService, type EmailAdapter } from '@flicker/station/auth';
 import type { EventConsumer } from '@flicker/station/events';
 import { createLiveHub, type LiveHubOptions } from '@flicker/station/live';
+import { createDinerService } from '@flicker/station/public';
 import { createStaffService } from '@flicker/station/staff';
 import { serve } from '@hono/node-server';
 import { createApp, type AppOptions } from './app';
@@ -79,6 +80,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
     });
     opened.push(auth);
     const staff = createStaffService({ databases, auth, secret: options.secret });
+    const diners = createDinerService({ databases, secret: options.secret });
     const events =
       docks.length > 0
         ? createApiEvents({
@@ -97,6 +99,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       databases,
       auth,
       staff,
+      diners,
       docks,
       ...(events !== undefined ? { events } : {}),
       allowedOrigins: options.allowedOrigins,

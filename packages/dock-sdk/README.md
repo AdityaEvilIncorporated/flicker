@@ -91,6 +91,22 @@ address, such as `/notes/:id` or an `app.all`, the request still counts as a wri
 A screen that refreshes by itself sends `X-Background: 1` with those requests. Without it, they count
 as someone using the device and it never locks.
 
+## Pages for diners
+
+`registerRoutes` is for signed-in staff only. A dock offers anything else through two more functions,
+on addresses of their own, so a staff route cannot be opened to diners by mistake:
+
+```ts
+registerPublicRoutes(app, deps) {}, // anyone with the code: deps.getPlace(c); `app` has only `get`
+registerDinerRoutes(app, deps) {}, // a phone with an open visit: deps.getVisit(c)
+```
+
+- A public answer is kept by phones for a minute, and its route never sees a cookie
+- When the dock is off, public pages answer 403. Diner routes follow the table above
+- Start each transaction that saves something for a diner with `confirmVisit(tx, visit)`
+- Show a diner only what belongs to their visit or place
+- Codes, visits and request limits: `packages/station/public/README.md`
+
 ## Lists
 
 A list never stops early without saying so. `docks/hello` shows how:

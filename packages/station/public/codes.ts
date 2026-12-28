@@ -91,14 +91,20 @@ export async function replaceCode(
     const [made] = await codesForPlaces(tx, actor, [placeId]);
     if (made !== undefined) return made;
   }
-  const [current] = await tx.select(placeCode).from(c).where(inUse(actor, [placeId]));
+  const [current] = await tx
+    .select(placeCode)
+    .from(c)
+    .where(inUse(actor, [placeId]));
   if (current === undefined) throw new AppError('NOT_FOUND');
   return current;
 }
 
 /** For a place that is archived. Its code opens nothing from now on. */
 export async function retireCode(tx: Tx, actor: Principal, placeId: string): Promise<void> {
-  const [current] = await tx.select(placeCode).from(c).where(inUse(actor, [placeId]));
+  const [current] = await tx
+    .select(placeCode)
+    .from(c)
+    .where(inUse(actor, [placeId]));
   if (current !== undefined && (await retire(tx, actor, placeId, current.id))) {
     await recordActivity(tx, actor, { action: 'codes.retired', recordId: placeId });
   }
