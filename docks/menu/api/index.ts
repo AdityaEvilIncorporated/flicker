@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { TenantSession, Tx } from '@flicker/db';
-import { asRead, defineDock, pageInput, toPage, type DockRouteDeps } from '@flicker/dock-sdk';
+import {
+  answerCalls,
+  asRead,
+  defineDock,
+  pageInput,
+  toPage,
+  type DockRouteDeps,
+} from '@flicker/dock-sdk';
 import { channel, menuCalls, recordId } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
@@ -565,8 +572,18 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       const session = deps.getSession(c);
       const input = await readJson(c, importPreviewInput, MAX_IMPORT_BYTES);
       const menu = await deps.dataDb.withTenant(session, (tx) => loadMenu(tx, session));
-      const { drafts: _drafts, ...plan } = planImport(menu, input, input.leftOut);
-      return c.json({ revision: menu.revision, ...plan });
+      const plan = planImport(menu, input, input.leftOut);
+      return c.json({
+        revision: menu.revision,
+        problems: plan.problems,
+        newCategories: plan.newCategories,
+        newTaxes: plan.newTaxes,
+        added: plan.added,
+        changed: plan.changed,
+        addons: plan.addons,
+        unchanged: plan.unchanged,
+        notInFile: plan.notInFile,
+      });
     }),
   );
 
@@ -670,6 +687,36 @@ export function createMenuDock(options: { readonly now?: () => Date } = {}) {
   return defineDock({
     manifest: menuManifest,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
+    offers: answerCalls(menuCalls)({
+      readMenu: {
+        staff: 'any_role',
+        answer: ({ tx, session }, input) => readMenu(tx, session, input, now()),
+      },
+      priceItems: {
+        staff: 'any_role',
+        answer: ({ tx, session }, input) => priceItems(tx, session, input, now()),
+      },
+      markSoldOut: {
+        staff: 'stock.mark',
+        answer: async ({ tx, session, caller }, input) => {
+          const staffId =
+            caller.kind === 'staff' && caller.principal.kind === 'staff'
+              ? caller.principal.staffId
+              : null;
+          const mark = {
+            id: input.changeId,
+            targetId: input.targetId,
+            soldOut: input.soldOut,
+            markedAt: new Date(input.markedAt),
+            staffId,
+          };
+          const value = await markSoldOut(tx, session, mark, now());
+          return value === undefined
+            ? { ok: false, refusal: { reason: 'not_found' } }
+            : { ok: true, value };
+        },
+      },
+    }),
     // Nothing on a menu is left half done when it is turned off.
     openItems: async () => [],
     largerBodies: ['/import', '/import/preview'].map((path) => ({
