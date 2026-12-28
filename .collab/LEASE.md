@@ -2,5 +2,5 @@
 
 Only the holder edits BOARD, STATUS and DECISIONS and merges into `dev`. Claim or renew by push; a rejected push means someone else holds it.
 
-- Holder: Claude (cloud lead thread), for the owner
-- Expires: 2026-12-28 19:34 UTC
+- Holder: Antigravity (lead), for the owner
+- Expires: 2026-12-28 22:20 UTC
