@@ -4,12 +4,13 @@ export const DATABASES = ['flicker_control', 'flicker_data'] as const;
 
 /**
  * owner: runs migrations and owns the tables. app: the API. auth: sign-in.
- * jobs: background work. None can skip row rules, the owner included.
+ * jobs: background work. admin: the admin panel, on the control database only. None can skip row rules, the owner included.
  */
 export const ROLES = {
   flicker_owner: { statement_timeout: '0', idle_in_transaction_session_timeout: '60s' },
   flicker_app: { statement_timeout: '10s', idle_in_transaction_session_timeout: '15s' },
   flicker_auth: { statement_timeout: '10s', idle_in_transaction_session_timeout: '15s' },
+  flicker_admin: { statement_timeout: '10s', idle_in_transaction_session_timeout: '15s' },
   flicker_jobs: { statement_timeout: '60s', idle_in_transaction_session_timeout: '60s' },
 } as const;
 export type RoleName = keyof typeof ROLES;

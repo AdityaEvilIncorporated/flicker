@@ -25,12 +25,16 @@ async function main() {
   const controlUrl = requiredEnv('FLICKER_CONTROL_URL');
   const dataUrl = requiredEnv('FLICKER_DATA_URL');
   const authUrl = requiredEnv('FLICKER_AUTH_URL');
+  const adminUrl = requiredEnv('FLICKER_ADMIN_URL');
   const jobsUrl = requiredEnv('FLICKER_JOBS_URL');
   const authBaseUrl = requiredEnv('FLICKER_AUTH_BASE_URL');
   const authSigningValue = requiredEnv('FLICKER_AUTH_SECRET');
   const brevoKey = requiredEnv('BREVO_API_KEY');
   const brevoSenderEmail = requiredEnv('BREVO_SENDER_EMAIL');
-  const brevoSenderName = process.env['BREVO_SENDER_NAME']?.trim() || 'Flicker';
+  // The name people see in every email. The real one is a setting, never in the code.
+  const name = allowLoopbackHttp
+    ? process.env['BREVO_SENDER_NAME']?.trim() || 'Flicker'
+    : requiredEnv('BREVO_SENDER_NAME');
 
   const allowedOrigins = parseAllowedOriginsEnv(requiredEnv('FLICKER_ALLOWED_ORIGINS'), {
     allowLoopbackHttp,
@@ -42,7 +46,7 @@ async function main() {
 
   let closing = false;
   const api = await startApi({
-    urls: { control: controlUrl, data: dataUrl, auth: authUrl, jobs: jobsUrl },
+    urls: { control: controlUrl, data: dataUrl, auth: authUrl, admin: adminUrl, jobs: jobsUrl },
     secret: authSigningValue,
     baseUrl: authBaseUrl,
     allowedOrigins,
@@ -50,8 +54,9 @@ async function main() {
     emailAdapter: createBrevoEmailAdapter({
       apiKey: brevoKey,
       senderEmail: brevoSenderEmail,
-      senderName: brevoSenderName,
+      senderName: name,
     }),
+    name,
     logger,
     port,
     onError: () => {

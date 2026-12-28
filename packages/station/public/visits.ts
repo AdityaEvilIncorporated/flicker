@@ -36,6 +36,22 @@ export async function endVisits(
   return ended.length;
 }
 
+/** The open visits at these places, for a dock that must know whose they are before it ends some. */
+export async function openVisitsAt(
+  tx: Tx,
+  session: TenantSession,
+  placeIds: readonly string[],
+): Promise<string[]> {
+  if (placeIds.length === 0) return [];
+  const found = await tx
+    .select({ id: v.id })
+    .from(v)
+    .where(
+      and(eq(v.tenantId, session.tenantId), isNull(v.endedAt), inArray(v.placeId, [...placeIds])),
+    );
+  return found.map((row) => row.id);
+}
+
 /**
  * Checks the visit again inside the transaction that saves something for a diner, and holds it
  * open until that is saved. Without this, an order sent while the table is being freed could land

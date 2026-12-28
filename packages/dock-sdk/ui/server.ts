@@ -6,6 +6,8 @@ export class ServerError extends Error {
     readonly code: string,
     readonly status: number,
     message: string,
+    /** The whole answer, for refusals that say more than why, such as what is still open. */
+    readonly body?: unknown,
   ) {
     super(message);
     this.name = 'ServerError';
@@ -76,5 +78,5 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
   if (!quiet && SIGNED_OUT.has(code)) tell('signed_out');
   const state = res.headers.get('X-Dock-State');
   if (!quiet && res.status === 403 && state !== null && state !== 'on') tell('switches');
-  throw new ServerError(code, res.status, error?.message ?? 'Something went wrong');
+  throw new ServerError(code, res.status, error?.message ?? 'Something went wrong', answer);
 }

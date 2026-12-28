@@ -33,8 +33,8 @@ A visit is one phone at one place for up to 12 hours. It holds nothing about the
 
 - Open one when the diner does something, not when the page opens. The opening page then costs no visit and can be kept by the phone.
 - Each visit has its own cookie, signed by the server, and its id in the address. So two restaurants side by side in one browser never mix.
-- `endVisits(tx, session, { placeId })` when a table is freed. For a party that moved, pass `{ visitIds }`.
-- Call `confirmVisit(tx, visit)` first in every transaction that saves something for a diner. Otherwise an order sent while the table is being freed lands on the next guests.
+- `endVisits(tx, session, { placeId })` when a table is freed. For a party that moved, pass `{ visitIds }`. `openVisitsAt` gives the ones at a place.
+- Call `confirmVisit(tx, visit)` first in every transaction that saves something for a diner, or right after `lockSittings` from the dock kit if you take that lock too. The other way round, it and freeing the table can wait for each other. Otherwise an order sent while the table is being freed lands on the next guests.
 
 ## Keeping pages for a minute
 

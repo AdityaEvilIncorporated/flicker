@@ -35,15 +35,9 @@ export function makeFake<S extends DockCallSet>(contract: S, behaviour: Behaviou
     return async (raw: CallInput<S[K]>): Promise<CallAnswer<S[K]>> => {
       const input = call.input.parse(raw) as CallInput<S[K]>;
       asked.push({ call: key, input: structuredClone(input) });
-      if (state === 'not_approved' || (state === 'off' && call.whenOff === 'refuses'))
-        return reply({ ok: false, refusal: { reason: 'not_available' } });
-      const planned = next.get(key)?.shift();
-      if (planned !== undefined) return reply(planned);
-      if (!call.changes) return reply(behaviour[key](input));
-
       const { changeId } = input as { changeId: string };
       const request = `${String(key)} ${JSON.stringify(input)}`;
-      const earlier = done.get(changeId);
+      const earlier = call.changes ? done.get(changeId) : undefined;
       if (earlier !== undefined) {
         return reply(
           earlier.request === request
@@ -51,6 +45,12 @@ export function makeFake<S extends DockCallSet>(contract: S, behaviour: Behaviou
             : { ok: false, refusal: { reason: 'id_used' } },
         );
       }
+      if (state === 'not_approved' || (state === 'off' && call.whenOff === 'refuses'))
+        return reply({ ok: false, refusal: { reason: 'not_available' } });
+      const planned = next.get(key)?.shift();
+      if (planned !== undefined) return reply(planned);
+      if (!call.changes) return reply(behaviour[key](input));
+
       const answer = reply(behaviour[key](input));
       if ((answer as { ok: boolean }).ok) done.set(changeId, { request, answer });
       // A copy, so that a test changing its answer cannot change what a repeat gets.
