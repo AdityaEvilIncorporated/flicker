@@ -13,6 +13,7 @@ import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
 // Every component on one page, with made-up data. Loaded only when asked for.
 const Gallery = lazy(() => import('./Gallery'));
 const EmailSignIn = lazy(() => import('./base/EmailSignIn'));
+const Signup = lazy(() => import('./signup/Signup'));
 const QrTrial = lazy(() => import('./QrTrial'));
 
 function onHashChange(changed: () => void) {
@@ -24,9 +25,15 @@ export function App() {
   const hash = useSyncExternalStore(onHashChange, () => window.location.hash);
   return (
     <ToastProvider>
-      {hash.startsWith('#gallery') ? (
+      {hash.startsWith('#gallery') || hash.startsWith('#signup') ? (
         <Suspense fallback={<Loading />}>
-          {hash === '#gallery/qr' ? <QrTrial /> : <Gallery />}
+          {hash.startsWith('#signup') ? (
+            <Signup />
+          ) : hash === '#gallery/qr' ? (
+            <QrTrial />
+          ) : (
+            <Gallery />
+          )}
         </Suspense>
       ) : (
         <SignedIn hash={hash} />

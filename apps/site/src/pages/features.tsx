@@ -58,8 +58,8 @@ export function Features() {
   return (
     <>
       <PageTitle title="Features">
-        Each feature will work on its own, so you can take only what your outlet needs. None of them
-        is ready yet.
+        Take only what your outlet needs. Each feature will work on its own, except QR ordering,
+        which needs Menu. None of them is ready yet.
       </PageTitle>
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4">
         {DOCKS.map(({ name, Icon, text }) => (

@@ -24,7 +24,7 @@ First, in the same Terminal window: `export CLOUDFLARE_ACCOUNT_ID=<Flicker's>`. 
    `pnpm dlx wrangler@4.177.0 vpc service create flicker-preview --type http --http-port 3000 --ipv4 127.0.0.1 --tunnel-id <tunnel id>`
 3. Start the tunnel: `TUNNEL_TOKEN=$(sh scripts/secret.sh get flicker/tunnel-preview) cloudflared tunnel --metrics 127.0.0.1:20241 --protocol quic run`
    Then `curl -s http://127.0.0.1:20241/ready` must show status 200. It is what the server's own check reads.
-4. Start the server, with the preview addresses of the four sites in `FLICKER_ALLOWED_ORIGINS` (the staff app first) and the Brevo settings:
+4. Start the server, with the preview addresses of the four sites in `FLICKER_ALLOWED_ORIGINS` (the staff app first) and the Brevo settings, `BREVO_SENDER_NAME` among them (the name people see in every email; the server does not start without it):
    `pnpm --filter @flicker/api exec tsx ../../scripts/release/preview-api.mjs`
 5. Look at the four sites with `pnpm dlx wrangler@4.177.0 pages project list`. Each needs `main` as its production branch. If one is missing, make it with `pages project create <name> --production-branch main`. Do not let the first deploy make it: it suggests the current git branch.
 6. Once: `pnpm dlx wrangler@4.177.0 kv namespace create flicker-legal-preview` and note the id it prints. The public site keeps a copy of its legal pages there, so they still show while the server is down.
@@ -57,7 +57,7 @@ Settings the scripts need, none of them secret: `FLICKER_PROJECT`, `CLOUDFLARE_A
 The owner runs these, outside meal hours. Each asks for the words "go live".
 
 1. `bash scripts/release/server.sh setup`. Ends with "Ready".
-2. `bash scripts/release/server.sh settings`. Ends with "Settings saved".
+2. `bash scripts/release/server.sh settings`. Ends with "Settings saved". `SITE_NAME` must be set: it is the name people see in every email.
 3. `bash scripts/release/server.sh install`. Ends with "Running" and the version. If it adds that the tunnel is not connected, the token is wrong or Cloudflare is down: nobody can reach the server yet.
 4. `node scripts/release/edge.mjs production`. The question names the Cloudflare account: check that it is Flicker's. A5 checked the production branch.
 5. `node scripts/release/smoke.mjs <the four real addresses>`.

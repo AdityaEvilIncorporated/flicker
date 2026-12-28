@@ -1,6 +1,12 @@
 {
   "extends": "@flicker/config/tsconfig.web.json",
-  "include": ["src", "e2e", "playwright.config.ts", "playwright.docks.config.ts"],
+  "include": [
+    "src",
+    "e2e",
+    "playwright.config.ts",
+    "playwright.docks.config.ts",
+    "playwright.signup.config.ts"
+  ],
   "exclude": ["src/service-worker.ts"],
   "compilerOptions": { "types": ["vite/client", "node"] }
 }

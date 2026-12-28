@@ -31,6 +31,7 @@ confirm() {
 # Prints the settings. Only ever goes into a pipe, never to the screen or a file.
 settings() {
   local base secret
+  [ -n "${SITE_NAME:-}" ] || { echo 'SITE_NAME is not set' >&2; return 1; }
   base=$(sh scripts/secret.sh get flicker/public)
   secret() { sh scripts/secret.sh get "$1"; }
   echo "FLICKER_AUTH_SECRET=$(secret flicker/auth)"
@@ -38,6 +39,7 @@ settings() {
   echo "FLICKER_ALLOWED_ORIGINS=https://$base,https://app.$base,https://order.$base,https://admin.$base"
   echo "BREVO_API_KEY=$(secret flicker/brevo-key)"
   echo "BREVO_SENDER_EMAIL=$(secret flicker/brevo-sender)"
+  echo "BREVO_SENDER_NAME=$SITE_NAME"
   echo "TUNNEL_TOKEN=$(secret flicker/tunnel)"
   echo "FLICKER_BACKUP_BUCKET=$FLICKER_PROJECT-backup"
   echo "FLICKER_BACKUP_PUBLIC_KEY=$(secret flicker/backup-public-key)"

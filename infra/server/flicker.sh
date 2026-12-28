@@ -101,7 +101,7 @@ save_settings() {
   # Everything is checked before anything is written.
   if [ -n "$api" ]; then
     for name in $API_NAMES; do
-      [ "$name" = BREVO_SENDER_NAME ] || [[ "$seen" == *" $name "* ]] || die "$name is missing"
+      [[ "$seen" == *" $name "* ]] || die "$name is missing"
     done
   fi
   if [ -n "$backup" ]; then

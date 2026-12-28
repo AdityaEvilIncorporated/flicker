@@ -12,6 +12,7 @@ export type SafeLogEvent =
   | 'server.error'
   | 'auth.otp_send_requested'
   | 'auth.otp_send_failed'
+  | 'auth.signup_limit_reached'
   | 'auth.otp_verify_succeeded'
   | 'auth.otp_verify_failed'
   | 'auth.totp_setup'

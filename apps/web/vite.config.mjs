@@ -38,5 +38,9 @@ function serviceWorker() {
 
 export default mergeConfig(appConfig({ url: import.meta.url, port: 5173, firstLoadKb: 130 }), {
   plugins: [serviceWorker()],
-  define: { BROWSER_TEST: JSON.stringify(process.env.FLICKER_BROWSER_TEST === '1') },
+  define: {
+    BROWSER_TEST: JSON.stringify(process.env.FLICKER_BROWSER_TEST === '1'),
+    // The public site, for the links to its terms. The same setting the site itself is built with.
+    SITE_URL: JSON.stringify(process.env.SITE_URL?.trim().replace(/\/+$/, '') ?? ''),
+  },
 });
