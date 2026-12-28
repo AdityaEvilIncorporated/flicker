@@ -9,8 +9,8 @@ Updated 28 December 2026 by Claude (cloud lead).
 ## What to do first
 
 1. Merge PR #10 (T-010) once its review approves it.
-2. T-014, T-020 and T-021 can run now. Start T-011, then T-013, as soon as T-010 is merged.
-3. Do T-018 and T-019 when a thread is free. The first features start after T-018 (D-009).
+2. T-014, T-020 and T-021 are running. When T-010 is merged, start T-011, then T-013, then T-018, T-019 and T-030.
+3. The features have task files, T-030 to T-059 (D-009). None starts before T-010 and T-018, except T-030 and T-037.
 
 The server needs a new setting once T-010 is merged: `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
 
