@@ -233,10 +233,10 @@ test('a till is set up, staff are added, and each role sees only its own', async
   await expect(page.getByRole('list', { name: 'Still open' })).toContainText('lemons');
   await accessible(page, 'switch-off-open-items');
   await button(page, 'Switch off anyway').click();
-  await expect(page.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByRole('switch')).not.toBeChecked();
   await accessible(page, 'features-off');
   await page.getByRole('switch').click();
-  await expect(page.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('switch')).toBeChecked();
 
   // Kitchen and cashier: the same settings as a waiter.
   for (const name of ['Asha', 'Kiran'] as const) {

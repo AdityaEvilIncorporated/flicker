@@ -1,5 +1,5 @@
 import { ServerError } from '@flicker/dock-sdk/ui';
-import { Button, cx, ErrorState, Loading } from '@flicker/ui';
+import { Button, ErrorState, Loading } from '@flicker/ui';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { errorText } from './errors';
@@ -85,38 +85,4 @@ export function useSend() {
     setBusy(false);
   };
   return { busy, error, send, setError };
-}
-
-export function Toggle({
-  label,
-  on,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  on: boolean;
-  disabled?: boolean;
-  onChange: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onChange}
-      className="grid size-touch shrink-0 place-items-center rounded disabled:opacity-50"
-    >
-      <span
-        aria-hidden
-        className={cx(
-          'flex h-6 w-11 items-center rounded-full border-2 px-0.5',
-          on ? 'justify-end border-primary bg-primary' : 'justify-start border-outline',
-        )}
-      >
-        <span className={cx('size-4 rounded-full', on ? 'bg-on-primary' : 'bg-outline')} />
-      </span>
-    </button>
-  );
 }

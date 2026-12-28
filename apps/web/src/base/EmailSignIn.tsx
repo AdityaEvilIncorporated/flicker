@@ -3,6 +3,7 @@ import { Button, Field } from '@flicker/ui';
 import { useState, type FormEvent } from 'react';
 import { isCode } from './sign-in';
 import { Failure, LIST, ROW, useSend } from './parts';
+import { goToSignup, hasNoRestaurantYet, needsSetup } from './signup';
 
 interface Restaurant {
   id: string;
@@ -19,7 +20,14 @@ const post = <T,>(path: string, body: unknown) =>
   callServer<T>(path, { method: 'POST', body, quiet: true });
 
 /** The owner's sign-in: a code by email, then the authenticator if it is on. */
-export default function EmailSignIn({ onSignedIn }: { onSignedIn: () => Promise<unknown> }) {
+export default function EmailSignIn({
+  onSignedIn,
+  offerSignup,
+}: {
+  onSignedIn: () => Promise<unknown>;
+  /** Not on a shared device, where nobody signs up. */
+  offerSignup?: boolean;
+}) {
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -34,12 +42,14 @@ export default function EmailSignIn({ onSignedIn }: { onSignedIn: () => Promise<
 
   const choose = async (tenantId: string) => {
     await post('/api/auth/select-tenant', { tenantId });
+    if (offerSignup && (await needsSetup())) return goToSignup();
     await onSignedIn();
   };
 
   const after = async ({ status, tenants = [] }: Answer) => {
     if (status === 'two_factor_required') return go('two_step');
     if (status === 'two_factor_setup_required') return go('admin');
+    if (offerSignup && (await hasNoRestaurantYet(tenants.length))) return goToSignup();
     const [only, more] = tenants;
     if (only && !more) return choose(only.id);
     setRestaurants(tenants);
@@ -148,6 +158,11 @@ export default function EmailSignIn({ onSignedIn }: { onSignedIn: () => Promise<
         <Button look="quiet" onClick={() => go('recovery')}>
           Use a recovery code
         </Button>
+      )}
+      {offerSignup && step === 'email' && (
+        <a href="#signup" className="flex min-h-touch items-center justify-center underline">
+          New here, or waiting for approval?
+        </a>
       )}
       {step !== 'email' && (
         <Button look="quiet" onClick={() => go('email')}>

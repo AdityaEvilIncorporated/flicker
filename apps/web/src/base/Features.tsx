@@ -1,8 +1,8 @@
 import { callServer, ServerError, type DockSwitch } from '@flicker/dock-sdk/ui';
-import { Button, Chip, Sheet, useToast } from '@flicker/ui';
+import { Button, Chip, Sheet, Toggle, useToast } from '@flicker/ui';
 import { useState, type ReactNode } from 'react';
 import { useOfflineStatus } from '../offline/SyncBadge';
-import { Failure, LIST, Page, ROW, RowText, Toggle, useSend } from './parts';
+import { Failure, LIST, Page, ROW, RowText, useSend } from './parts';
 
 /** What the server answers when it wants a yes before switching off. */
 interface Refusal {
@@ -55,14 +55,30 @@ export function Features({
     ['Waiting for approval', (s) => s.state === 'unapproved'],
   ];
 
-  const control = (dock: DockSwitch): ReactNode => {
-    if (dock.state === 'unapproved') return <Chip status="queued" label="Waiting" />;
-    if (dock.state === 'stopped') return <Chip status="overdue" label="Stopped" />;
+  const row = (dock: DockSwitch): ReactNode => {
+    const note =
+      dock.state === 'missing_dependency' && dock.missingDocks.length > 0
+        ? `Needs ${dock.missingDocks.map(nameOf).join(', ')}`
+        : undefined;
+    if (dock.state === 'unapproved' || dock.state === 'stopped') {
+      return (
+        <>
+          <RowText title={dock.name} />
+          {dock.state === 'stopped' ? (
+            <Chip status="overdue" label="Stopped" />
+          ) : (
+            <Chip status="queued" label="Waiting" />
+          )}
+        </>
+      );
+    }
     const on = dock.state === 'on';
     return (
       <Toggle
+        className="w-full"
         label={dock.name}
-        on={on}
+        hint={note}
+        checked={on}
         disabled={busy || !online}
         onChange={() => {
           setError(undefined);
@@ -88,15 +104,7 @@ export function Features({
             <ul className={LIST}>
               {docks.map((dock) => (
                 <li key={dock.dockId} className={ROW}>
-                  <RowText
-                    title={dock.name}
-                    note={
-                      dock.state === 'missing_dependency' && dock.missingDocks.length > 0
-                        ? `Needs ${dock.missingDocks.map(nameOf).join(', ')}`
-                        : undefined
-                    }
-                  />
-                  {control(dock)}
+                  {row(dock)}
                 </li>
               ))}
             </ul>

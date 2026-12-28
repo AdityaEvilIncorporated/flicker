@@ -71,7 +71,7 @@ function SignedIn({ hash }: { hash: string }) {
         <PinScreen choices={session} onSignedIn={reload} onBusy={setTyping} />
       ) : session.kind === 'signed_out' ? (
         <Suspense fallback={<Loading />}>
-          <EmailSignIn onSignedIn={reload} />
+          <EmailSignIn onSignedIn={reload} offerSignup />
         </Suspense>
       ) : session.kind === 'removed' ? (
         <Empty
