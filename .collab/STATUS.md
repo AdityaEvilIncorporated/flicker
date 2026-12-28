@@ -9,8 +9,8 @@ Updated 28 December 2026 by Claude (cloud lead).
 ## What to do first
 
 1. Review and merge what comes in from the tasks below.
-2. T-015, T-012, T-031 and T-038 are being built, 4 at most. Next, as places free up: T-033 after T-032, then T-016 and T-024 after T-015, then T-048, T-052, T-056, T-042, T-060 and T-061.
-3. The features have task files, T-030 to T-061 (D-009). The owner asked for the first five to start now, next to stage 0.
+2. T-015, T-012, T-031 and T-038 are being built, 4 at most. Next, as places free up: T-033 after T-032, then T-016 and T-024 after T-015, then T-048, T-052, T-056, T-042, T-060, T-061 and T-062.
+3. The features have task files, T-030 to T-062 (D-009). The owner asked for the first five to start now, next to stage 0.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
 
