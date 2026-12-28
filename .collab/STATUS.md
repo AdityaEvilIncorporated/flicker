@@ -14,7 +14,17 @@ Updated 28 December 2026 by the outgoing lead. New lead: read `HANDOVER.md` firs
 
 ## The address (O-3)
 
-Four blank web projects exist in Flicker's Cloudflare. Attaching the four addresses, adding the email domain in Brevo and finishing the DNS prompt for the owner were still under way. Not proven yet: that pages in Flicker's account work on a domain held in Soma's account. This does not block T-005 to T-015.
+**Exists in Flicker's Cloudflare:** four Pages projects, `flicker-site`, `flicker-app`, `flicker-order` and `flicker-admin`, each serving one blank page. Each has its own address attached, waiting for DNS. There is no Worker, private network link, tunnel or API token yet.
+**Exists in Flicker's Brevo:** the sending domain, not verified yet. No sender or API key.
+
+After the owner has run the DNS prompt in Soma:
+
+1. In each Pages project, open Custom domains and use "Check DNS records" if it is not Active. Open all four addresses over https. Error 1014 means Cloudflare refuses the link between the two accounts, and then D-005 must be looked at again.
+2. In Brevo, open the domain settings, verify the records and authenticate the domain. Then add a sender address on it.
+3. Read Soma's report on shared cookies and allowed origins, and act on what concerns Flicker.
+4. The Worker, private link and tunnel come later, with the server.
+
+These projects were made by direct upload and cannot be switched to Git builds, so deploy with Wrangler. None of this blocks T-005 to T-015.
 
 ## Waiting for the owner
 
@@ -22,7 +32,7 @@ Four blank web projects exist in Flicker's Cloudflare. Attaching the four addres
 |---|---|---|
 | O-1 | See whether Google Cloud billing accepts your payment method. Do not start the free trial yet | A test server |
 | O-2 | Save the screens zip to `~/Flicker/start/design/` on the Mac | Screens in T-006 onwards |
-| O-3 | Add the DNS records in Soma's Cloudflare account with the prompt, to prove one blank page works | Printing any QR |
+| O-3 | Paste the finished DNS prompt into Soma's agent (7 records), to prove one blank page works | Printing any QR |
 | O-4 | Agree how the old acceptance tests carry over (D-006) | First dock |
 | O-5 | Start Meta business and payment gateway verification | Follow-ups, online payment |
 | O-6 | Ask a CA about bill number series per device and the service charge wording | Billing |
