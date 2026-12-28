@@ -56,13 +56,15 @@ case "${1:-}" in
     printf '%s\n' "$all" | on_server 'sudo flicker settings'
     ;;
   install)
+    option=${2:-}
+    [ -z "$option" ] || [ "$option" = without-backup ] || { echo 'The only option is without-backup' >&2; exit 2; }
     confirm "This installs $(git log -1 --format='%h %s') on the real server. Do it outside meal hours."
     made=$(node scripts/release/pack.mjs)
     file=$(printf '%s\n' "$made" | sed -n 1p)
     sha=$(printf '%s\n' "$made" | sed -n 2p)
     [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo 'The release was not built' >&2; exit 1; }
     send "$file" '~/flicker-release.tar.gz'
-    on_server "sudo flicker install ~/flicker-release.tar.gz $sha; code=\$?; rm -f ~/flicker-release.tar.gz; exit \$code"
+    on_server "sudo flicker install ~/flicker-release.tar.gz $sha $option; code=\$?; rm -f ~/flicker-release.tar.gz; exit \$code"
     ;;
   rollback)
     confirm 'This goes back to the release before.'

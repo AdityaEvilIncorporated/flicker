@@ -33,10 +33,19 @@ describe('release settings', () => {
     expect(headersFor(all, ['<p>one</p>', '<script src="/a.js"></script>'])).toBe(all);
   });
 
+  it('deploys nowhere without naming the Cloudflare account', () => {
+    const env = { ...process.env, FLICKER_LINK_PREVIEW: '0'.repeat(32) };
+    delete env.CLOUDFLARE_ACCOUNT_ID;
+    const result = spawnSync('node', [script, 'preview'], { env });
+    expect(result.status).toBe(1);
+    expect(String(result.stderr)).toContain('CLOUDFLARE_ACCOUNT_ID');
+  });
+
   it('does not deploy to production without a person at the keyboard', () => {
     const env = {
       ...process.env,
       FLICKER_LINK_PRODUCTION: '0'.repeat(32),
+      CLOUDFLARE_ACCOUNT_ID: '0'.repeat(32),
       SITE_NAME: 'x',
       SITE_URL: 'x',
       SITE_APP_URL: 'x',

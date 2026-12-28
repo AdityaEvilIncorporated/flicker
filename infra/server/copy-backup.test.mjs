@@ -11,11 +11,13 @@ let dir;
 let google;
 let stored;
 let broken;
+let existing;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'copy-'));
   stored = new Map();
-  broken = false;
+  broken = () => false;
+  existing = 412;
   google = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname.endsWith('/token')) {
@@ -26,9 +28,9 @@ beforeEach(async () => {
     for await (const part of req) body += part;
     const name = url.searchParams.get('name');
     if (req.headers.authorization !== 'Bearer made-up') res.statusCode = 401;
-    else if (broken) res.statusCode = 503;
+    else if (broken(name)) res.statusCode = 503;
     else if (url.searchParams.get('ifGenerationMatch') === '0' && stored.has(name)) {
-      res.statusCode = 412;
+      res.statusCode = existing;
     } else stored.set(name, body);
     res.end('{}');
   });
@@ -71,16 +73,37 @@ it('copies each finished backup once, and leaves unfinished ones', async () => {
 
 it('says so when copying fails, and catches up the next time', async () => {
   add('2026-12-28T00-00-00Z', 'one');
-  broken = true;
+  broken = () => true;
   expect(await run()).toBe(1);
-  broken = false;
+  broken = () => false;
   add('2026-12-28T06-00-00Z', 'two');
   expect(await run()).toBe(0);
   expect(stored.size).toBe(2);
 });
 
-it('goes on when a file was already copied before it stopped', async () => {
+it.each([412, 403])('goes on when a file is there and Google says %i', async (status) => {
+  existing = status;
   add('2026-12-28T00-00-00Z', 'one');
   stored.set('2026-12-28T00-00-00Z/a.age', 'one');
+  add('2026-12-28T06-00-00Z', 'two');
   expect(await run()).toBe(0);
+  expect(stored.has('2026-12-28T06-00-00Z/a.age')).toBe(true);
+  stored.clear();
+  expect(await run()).toBe(0);
+  expect(stored.size).toBe(0);
+});
+
+it('copies newer backups although an older one fails', async () => {
+  add('2026-12-28T00-00-00Z', 'one');
+  add('2026-12-28T06-00-00Z', 'two');
+  broken = (name) => name.startsWith('2026-12-28T00');
+  expect(await run()).toBe(1);
+  expect([...stored.keys()]).toEqual(['2026-12-28T06-00-00Z/a.age']);
+});
+
+it('fails when the account may add nothing', async () => {
+  existing = 403;
+  add('2026-12-28T00-00-00Z', 'one');
+  stored.set('2026-12-28T00-00-00Z/a.age', 'one');
+  expect(await run()).toBe(1);
 });

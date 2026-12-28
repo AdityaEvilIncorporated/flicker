@@ -20,7 +20,7 @@ echo "tax, and bigger ones cost more."
 read -r -p 'Type "create" to continue: ' answer
 [ "$answer" = create ] || { echo 'Nothing was made'; exit 1; }
 
-gc services enable compute.googleapis.com iap.googleapis.com storage.googleapis.com
+gc services enable compute.googleapis.com iam.googleapis.com iap.googleapis.com storage.googleapis.com
 
 # Its own network, which lets nothing in except Google's signed-in SSH.
 gc compute networks describe flicker >/dev/null 2>&1 ||

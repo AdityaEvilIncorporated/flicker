@@ -25,8 +25,11 @@ for (const site of sites) {
   await check(`${site} page`, async () => {
     const r = await get(site);
     if (r.status !== 200) return `answered ${r.status}`;
-    if (!r.headers.get('content-security-policy')) return 'has no security headers';
-    if (!(await r.text()).includes('id="root"')) return 'is not our page';
+    // Only our own pages carry this rule, so a parked or wrong page fails here too.
+    if (!r.headers.get('content-security-policy')?.includes("frame-ancestors 'none'")) {
+      return 'does not have our security headers';
+    }
+    if (!/<title>[^<]+<\/title>/.test(await r.text())) return 'has no title';
   });
   await check(`${site} server`, async () => {
     const r = await get(new URL('/api/health', site));

@@ -23,9 +23,10 @@ Made-up data only. The server and an empty database run on the Mac and vanish wh
 3. Start the tunnel: `TUNNEL_TOKEN=$(sh scripts/secret.sh get flicker/tunnel-preview) cloudflared tunnel --protocol quic run`
 4. Start the server, with the preview addresses of the four sites in `FLICKER_ALLOWED_ORIGINS` (the staff app first) and the Brevo settings:
    `pnpm --filter @flicker/api exec tsx ../../scripts/release/preview-api.mjs`
-5. `FLICKER_LINK_PREVIEW=<link id> node scripts/release/edge.mjs preview`
-6. `node scripts/release/smoke.mjs <the four preview addresses>`. Expect "All good on 4 addresses".
-7. **Check the visitor's address.** Run `curl -si <staff preview>/api/none | grep -i remaining` five times on Wi-Fi, then once on a phone's hotspot. The hotspot must start again at 119. If it goes on counting down, the private link hides visitors' addresses and everyone shares one limit. Do not launch; the API must then read the address from another header.
+5. Look at the four sites with `pnpm dlx wrangler@4.177.0 pages project list`. Each needs `main` as its production branch. If one is missing, make it with `pages project create <name> --production-branch main`. Do not let the first deploy make it: it suggests the current git branch.
+6. `CLOUDFLARE_ACCOUNT_ID=<Flicker's> FLICKER_LINK_PREVIEW=<link id> node scripts/release/edge.mjs preview`
+7. `node scripts/release/smoke.mjs <the four preview addresses>`. Expect "All good on 4 addresses".
+8. **Check the visitor's address.** Run `curl -si <staff preview>/api/none | grep -i remaining` five times on Wi-Fi, then once on a phone's hotspot. The hotspot must start again at 119. If it goes on counting down, the private link hides visitors' addresses and everyone shares one limit. Do not launch; the API must then read the address from another header.
 
 ## B. Once, before launch
 
@@ -41,7 +42,7 @@ Made-up data only. The server and an empty database run on the Mac and vanish wh
 
 The price is an estimate from list prices: server $7.34, its address $3.65, 20 GB disk about $1, then 18% GST. Backups are a few rupees.
 
-Settings the scripts need, none of them secret: `FLICKER_PROJECT`, `FLICKER_LINK_PRODUCTION`, `SITE_NAME`, `SITE_URL`, `SITE_APP_URL`, and `SITE_EMAIL` and `SITE_PHONE` when there are any.
+Settings the scripts need, none of them secret: `FLICKER_PROJECT`, `CLOUDFLARE_ACCOUNT_ID`, `FLICKER_LINK_PRODUCTION`, `SITE_NAME`, `SITE_URL`, `SITE_APP_URL`, and `SITE_EMAIL` and `SITE_PHONE` when there are any.
 
 **Getting the most from the trial.** The 90 days run out long before the $300 does, so start it only when the server is needed: when T-016 is in review, a few days before launch, in case the payment method is refused. Until it ends, use an `e2-medium` (`FLICKER_MACHINE=e2-medium`) and do the load test then. Before day 80, change to the smallest size the test allows: stop the server, `gcloud compute instances set-machine-type`, start it.
 
@@ -52,7 +53,7 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 1. `bash scripts/release/server.sh setup`. Ends with "Ready".
 2. `bash scripts/release/server.sh settings`. Ends with "Settings saved".
 3. `bash scripts/release/server.sh install`. Ends with "Running" and the version.
-4. `node scripts/release/edge.mjs production`. First check with `pnpm dlx wrangler@4.177.0 pages project list` that each project's production branch is `main`; if not, the pages go to a preview address and nothing real changes.
+4. `node scripts/release/edge.mjs production`. The question names the Cloudflare account: check that it is Flicker's. A5 checked the production branch.
 5. `node scripts/release/smoke.mjs <the four real addresses>`.
 6. Sign in with a real email, once on a phone and once on a computer.
 7. `bash scripts/release/server.sh status` after the first backup. "Last backup" must say success, and the bucket must hold a new folder.
@@ -64,6 +65,8 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 `server.sh install`, then `edge.mjs production`, then `smoke.mjs`. The server goes first, so new pages never call something that is not there yet. If only the setup files changed, run `server.sh setup` first.
 
 **Going back.** Server: `server.sh rollback`. Pages: Cloudflare, the project, Deployments, "Rollback" on the one before.
+
+**If the backup itself is broken**, it also stops the install that would repair it. Copy the newest backup folder off the server first, then `server.sh install without-backup`.
 
 **If it is down.** `server.sh status` first. `flicker-tunnel` not active: the token or Cloudflare. `flicker-api` not active: the last release or its settings. Both active: Cloudflare's status page.
 

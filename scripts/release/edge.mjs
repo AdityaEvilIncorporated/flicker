@@ -18,7 +18,8 @@ import { commitVersion, refuseUnsaved } from './pack.mjs';
  *   node scripts/release/edge.mjs build        makes the folders only, in tmp/release/edge
  *   node scripts/release/edge.mjs preview      made-up data, on the test addresses
  *   node scripts/release/edge.mjs production   the real addresses. The owner runs this
- * Needs FLICKER_LINK_PREVIEW or FLICKER_LINK_PRODUCTION: the id of the private link (VPC service).
+ * Needs CLOUDFLARE_ACCOUNT_ID, so that a login to another account is never used by mistake, and
+ * FLICKER_LINK_PREVIEW or FLICKER_LINK_PRODUCTION: the id of the private link (VPC service).
  */
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const OUT = join(ROOT, 'tmp/release/edge');
@@ -114,11 +115,11 @@ export function assembleEdge(target, linkId) {
   }
 }
 
-async function confirmProduction(version) {
+async function confirmProduction(version, account) {
   if (!process.stdin.isTTY) throw new Error('Production is only deployed by the owner, by hand');
   const ask = createInterface({ input: process.stdin, output: process.stdout });
   const answer = await ask.question(
-    `This changes the real addresses to ${version}.\nType "go live" to continue: `,
+    `This changes the real addresses to ${version},\nin the Cloudflare account ${account}.\nType "go live" to continue: `,
   );
   ask.close();
   if (answer.trim() !== 'go live') throw new Error('Nothing was deployed');
@@ -130,6 +131,11 @@ async function main(target) {
   const linkName = target === 'build' ? undefined : TARGETS[target].link;
   const linkId = linkName ? process.env[linkName] : '00000000-0000-0000-0000-000000000000';
   if (!/^[0-9a-f-]{32,36}$/.test(linkId ?? '')) throw new Error(`${linkName} is not set`);
+  // Wrangler uses the account of whoever is signed in, unless this names one.
+  const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+  if (target !== 'build' && !/^[0-9a-f]{32}$/.test(account ?? '')) {
+    throw new Error('CLOUDFLARE_ACCOUNT_ID is not set');
+  }
   if (target === 'production') {
     // The repo is public and names neither, so a forgotten one would only show on the live site.
     for (const name of ['SITE_NAME', 'SITE_URL', 'SITE_APP_URL']) {
@@ -138,7 +144,7 @@ async function main(target) {
   }
   if (target !== 'build') refuseUnsaved();
   const version = commitVersion();
-  if (target === 'production') await confirmProduction(version);
+  if (target === 'production') await confirmProduction(version, account);
 
   run('pnpm', ['-r', '--filter', './apps/*', 'build']);
   assembleEdge(target === 'build' ? 'preview' : target, linkId);

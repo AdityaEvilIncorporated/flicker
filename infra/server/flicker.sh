@@ -2,6 +2,7 @@
 # Runs on the server, as root. Installed by setup.sh as /usr/local/sbin/flicker.
 #   flicker settings            read settings from stdin (NAME=value lines) and save them
 #   flicker install FILE SHA    install a release file, and go back by itself if it is not healthy
+#                               add without-backup only to repair the backup itself
 #   flicker rollback            go back to the release before this one
 #   flicker status              what is running
 set -euo pipefail
@@ -26,9 +27,13 @@ lock() {
 
 running() { basename "$(readlink "$ROOT/current" 2>/dev/null || true)"; }
 
+# The release the program was really started from, whatever the link says.
+started() { basename "$(readlink "/proc/$(systemctl show -p MainPID --value flicker-api)/cwd" || true)"; }
+
 # Swaps the link in one step, so there is never a moment without a release.
 point_to() {
-  ln -s "$ROOT/releases/$1" "$ROOT/current.new"
+  # -n and -T: a link left by an install that was cut off is replaced, not followed.
+  ln -sfnT "$ROOT/releases/$1" "$ROOT/current.new"
   mv -T "$ROOT/current.new" "$ROOT/current"
 }
 
@@ -54,14 +59,17 @@ start_release() {
   point_to "$1"
   # A program that failed five times quickly is not started again until this is cleared.
   systemctl reset-failed flicker-api 2>/dev/null || true
-  systemctl restart flicker-api && healthy
+  systemctl restart flicker-api && healthy && [ "$(started)" = "$1" ]
 }
 
 save_settings() {
-  local line name value api='' backup='' token='' seen=' '
+  local line name value api='' backup='' token='' seen=' ' file
   while IFS= read -r line || [ -n "$line" ]; do
     [ -n "$line" ] || continue
+    # The name is checked first, and an unknown one never shown: it could be part of a secret.
     name=${line%%=*}
+    [[ "$line" == *=* && " $API_NAMES $BACKUP_NAMES TUNNEL_TOKEN " == *" $name "* ]] ||
+      die 'A line is not NAME=value with a name this server knows'
     value=${line#*=}
     # Only printable characters without quotes, spaces or $, so that nothing in a value can start
     # a second setting or change its meaning.
@@ -72,29 +80,44 @@ save_settings() {
       api+="$name=$value"$'\n'
     elif [[ " $BACKUP_NAMES " == *" $name "* ]]; then
       backup+="$name=$value"$'\n'
-    elif [ "$name" = TUNNEL_TOKEN ]; then
-      token=$value
     else
-      die 'A setting has a name this server does not know'
+      token=$value
     fi
   done
   [ -n "$api$backup$token" ] || die 'No settings were given'
+  # Everything is checked before anything is written.
   if [ -n "$api" ]; then
     for name in $API_NAMES; do
       [ "$name" = BREVO_SENDER_NAME ] || [[ "$seen" == *" $name "* ]] || die "$name is missing"
     done
-    write_private api.env "$api"
   fi
   if [ -n "$backup" ]; then
     for name in $BACKUP_NAMES; do [[ "$seen" == *" $name "* ]] || die "$name is missing"; done
-    write_private backup.env "$backup"
   fi
+
+  # The old ones are kept until the server is healthy with the new ones.
+  rm -rf /etc/flicker/before
+  mkdir -m 700 /etc/flicker/before
+  for file in api.env backup.env tunnel.env; do
+    [ ! -f "$SETTINGS/$file" ] || cp -p "$SETTINGS/$file" /etc/flicker/before/
+  done
+  [ -z "$api" ] || write_private api.env "$api"
+  [ -z "$backup" ] || write_private backup.env "$backup"
   [ -z "$token" ] || write_private tunnel.env "TUNNEL_TOKEN=$token"
+  if [ -e "$ROOT/current" ] && ! restart_all; then
+    for file in api.env backup.env tunnel.env; do
+      [ ! -f "/etc/flicker/before/$file" ] || mv "/etc/flicker/before/$file" "$SETTINGS/$file"
+    done
+    restart_all || die 'Not healthy with the new settings, nor with the old ones, which are back. Look at: journalctl -u flicker-api -n 50'
+    die 'Not healthy with these settings. The old ones are back.'
+  fi
+  rm -rf /etc/flicker/before
   echo 'Settings saved'
-  [ -e "$ROOT/current" ] || return 0
-  systemctl restart flicker-api flicker-tunnel
-  healthy || die 'The server is not healthy with these settings. Look at: journalctl -u flicker-api -n 50'
-  echo 'Restarted with the new settings'
+}
+
+restart_all() {
+  systemctl reset-failed flicker-api flicker-tunnel 2>/dev/null || true
+  systemctl restart flicker-api flicker-tunnel && healthy
 }
 
 write_private() {
@@ -103,8 +126,9 @@ write_private() {
 }
 
 install_release() {
-  local file=${1:-} sha=${2:-} version previous dir
+  local file=${1:-} sha=${2:-} option=${3:-} version previous dir
   [ -f "$file" ] && [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || die 'Usage: flicker install FILE SHA256'
+  [ -z "$option" ] || [ "$option" = without-backup ] || die 'The only option is without-backup'
   [ -f "$SETTINGS/api.env" ] || die 'Send the settings first'
   echo "$sha  $file" | sha256sum --check --quiet || die 'The file is not the one that was built'
   version=$(tar -xzOf "$file" ./VERSION)
@@ -119,7 +143,7 @@ install_release() {
   chmod -R u=rwX,go=rX "$dir.part"
   mv "$dir.part" "$dir"
 
-  if [ -n "$previous" ] && [ -f "$SETTINGS/backup.env" ]; then
+  if [ -n "$previous" ] && [ -f "$SETTINGS/backup.env" ] && [ -z "$option" ]; then
     echo 'Backing up first'
     [ -f "$ROOT/current/infra/backup/src/cli.mjs" ] || die 'Backups are set up but the running release has none'
     # Several installs in a short time must not run into the limit on starts.
@@ -198,7 +222,7 @@ status() {
 [ "$(id -u)" = 0 ] || die 'Run this with sudo'
 case "${1:-}" in
   settings) lock; save_settings ;;
-  install) lock; install_release "${2:-}" "${3:-}" ;;
+  install) lock; install_release "${2:-}" "${3:-}" "${4:-}" ;;
   rollback) lock; rollback ;;
   status) status ;;
   *) die 'Usage: flicker settings | install FILE SHA256 | rollback | status' ;;
