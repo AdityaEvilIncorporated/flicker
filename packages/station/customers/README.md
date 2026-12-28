@@ -35,6 +35,10 @@ const phone = await showCustomerPhone(tx, principal, id); // checks the right, a
 await setMessageConsent(tx, principal, { id: recordId, customerId, agreed: true });
 ```
 
+Each of these checks the person's right. `getCustomers` does not: it shows names, so check `customers.use` on your address.
+
+Add at most one customer in a transaction. If you also use `confirmActor`, call it first. Two transactions that lock the same things in opposite order stop each other, and one of them fails.
+
 Events carry the id only. Check `messages.agreed` at the moment of sending, not earlier.
 
 ## Messages
@@ -45,6 +49,6 @@ No is the default. Every yes and no is kept with its time and outlet, and the ne
 
 The name and number are emptied at once and the id stays, so bills are kept without them. It cannot be undone. If the person comes back, they are a new record.
 
-- **On the server's disk:** Postgres clears the old copy of the row by itself, usually within minutes. No query can reach it before that. Its bytes stay in the file until something is written over them.
+- **On the server's disk:** Postgres clears the old copy of the row, and the number in the index, by itself, usually within minutes. No query can reach it before that. Its bytes stay in the file until something is written over them.
 - **In backups:** a backup made before the deletion still holds the name and number, encrypted. The last of these is removed after about five weeks. After a restore, see `infra/backup/README.md`.
 - **In downloads:** a file the owner downloaded earlier is theirs to delete.

@@ -209,7 +209,21 @@ describe('messages', () => {
     expect((await say(yes, true)).messages.agreed).toBe(true);
     expect((await say(randomUUID(), false)).messages.agreed).toBe(false);
     expect((await say(yes, true)).messages.agreed).toBe(false);
+    // An id that was used for something else is refused, not quietly dropped.
+    await expect(say(yes, false)).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(await logOf(customerId)).toHaveLength(3);
+
+    // A dock that forgot to check the right is stopped here.
+    const cook = { ...actor, role: 'kitchen' } as const;
+    await world.dataDb.withTenant({ tenantId }, async (tx) => {
+      for (const work of [
+        () => addCustomer(tx, cook, { id: randomUUID(), name: 'Test' }),
+        () => setMessageConsent(tx, cook, { id: randomUUID(), customerId, agreed: false }),
+        () => showCustomerPhone(tx, cook, customerId),
+      ]) {
+        await expect(work()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      }
+    });
   });
 });
 
@@ -289,6 +303,11 @@ test('deleting empties the record, keeps the id and cannot be undone by a repeat
   const phone = newPhone();
   const input = { id: randomUUID(), name: 'Zubeda Testname', phone };
   const { id } = (await add(owner, input)).body;
+  const secondAsk = randomUUID();
+  for (let sent = 0; sent < 2; sent++) {
+    const answer = await add(owner, { ...input, id: secondAsk });
+    expect([answer.status, answer.body.id, answer.body['existing']]).toEqual([200, id, true]);
+  }
   await call(owner, 'POST', `/${id}/consent`, { agreed: true, outletId });
   await call(owner, 'PATCH', `/${id}`, { name: 'Zubeda Testname b' });
   expect((await call(owner, 'POST', `/${id}/delete`)).status).toBe(200);
@@ -314,6 +333,9 @@ test('deleting empties the record, keeps the id and cannot be undone by a repeat
 
   // The device sends its first request again: they stay deleted.
   expect((await add(owner, input)).status).toBe(404);
+  // The same for a request that was answered with them, under an id of its own.
+  expect((await add(owner, { ...input, id: secondAsk })).status).toBe(404);
+  expect((await search(owner)).total).toBe(0);
   // They come back in person: a new record, without the old yes.
   const back = await add(owner, { name: 'Test', phone });
   expect(back.status).toBe(201);
@@ -353,4 +375,16 @@ test('the app cannot remove a customer row or change an answer about messages', 
     attempt((tx) => tx.update(data.customerConsents).set({ agreed: false })),
   ).rejects.toMatchObject(denied);
   await expect(attempt((tx) => tx.delete(data.customerConsents))).rejects.toMatchObject(denied);
+});
+
+test('a clean-up also clears the number from the index', async () => {
+  // Without the setting this fails only on a big table: Postgres skips the index for a few rows.
+  const [table] = await superuser(`SELECT reloptions FROM pg_class WHERE relname = 'customers'`);
+  expect(table?.['reloptions']).toEqual(
+    expect.arrayContaining([
+      'vacuum_index_cleanup=on',
+      'autovacuum_vacuum_threshold=0',
+      'autovacuum_vacuum_scale_factor=0',
+    ]),
+  );
 });

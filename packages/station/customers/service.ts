@@ -12,11 +12,12 @@ import { recordActivity } from '../activity/record';
 import { AppError } from '../src/errors';
 import { insertIdempotent } from '../src/idempotency';
 import { confirmActor, type Principal } from '../staff/access';
-import { can } from '../staff/roles';
+import { can, type Permission } from '../staff/roles';
 
 type CustomerRow = typeof data.customers.$inferSelect;
 const t = data.customers;
 const consents = data.customerConsents;
+const repeats = data.customerRepeats;
 
 /** What screens and docks get. The phone number is not in it: ask for that by itself. */
 export interface Customer {
@@ -33,6 +34,11 @@ export interface Customer {
 }
 /** For a dock's own records. A deleted customer has no name and stays in the list. */
 export type CustomerRef = Customer & { readonly deleted: boolean };
+
+/** Docks call these functions without passing the check on an address. */
+function assertMay(actor: Principal, permission: Permission): void {
+  if (!can(actor.role, permission)) throw new AppError('FORBIDDEN');
+}
 
 const isCustomer = (tenantId: string, id: string) => and(eq(t.tenantId, tenantId), eq(t.id, id));
 
@@ -190,10 +196,20 @@ export async function addCustomer(
   /** Someone else's record: they already had this number. */
   existing: boolean;
 }> {
+  assertMay(actor, 'customers.use');
   const { tenantId } = actor;
   // Checked here too, for docks: Postgres would log the values of a row that it refuses.
   const { id, name = null, phone = null } = customerInput.parse(input);
   if (phone !== null) await lockPhone(tx, tenantId, phone);
+  // Sent before, and answered with somebody else: the same answer again, or none if they are gone.
+  const [repeat] = await tx
+    .select({ customerId: repeats.customerId })
+    .from(repeats)
+    .where(and(eq(repeats.tenantId, tenantId), eq(repeats.id, id)));
+  if (repeat !== undefined) {
+    const customer = await getCustomer(tx, tenantId, repeat.customerId);
+    return { customer, added: false, existing: true };
+  }
   const { record, replay } = await insertIdempotent({
     insert: () =>
       tx.insert(t).values({ tenantId, id, name, phone }).onConflictDoNothing().returning(),
@@ -205,11 +221,9 @@ export async function addCustomer(
   // A repeat that arrives after they were deleted must not bring them back.
   if (record.deletedAt !== null) throw new AppError('NOT_FOUND');
   if (!replay) await recordActivity(tx, actor, { action: 'customer.added', recordId: id });
-  return {
-    customer: await toCustomer(tx, tenantId, record),
-    added: !replay,
-    existing: record.id !== id.toLowerCase(),
-  };
+  const existing = record.id !== id.toLowerCase();
+  if (existing) await tx.insert(repeats).values({ tenantId, id, customerId: record.id });
+  return { customer: await toCustomer(tx, tenantId, record), added: !replay, existing };
 }
 
 /** Changes the name or number. Someone else having the number is a `CONFLICT`. */
@@ -266,7 +280,7 @@ export async function showCustomerPhone(
   actor: Principal,
   id: string,
 ): Promise<string | null> {
-  if (!can(actor.role, 'customers.phone')) throw new AppError('FORBIDDEN');
+  assertMay(actor, 'customers.phone');
   const [row] = await tx.select().from(t).where(isCustomer(actor.tenantId, id));
   if (row === undefined || row.deletedAt !== null) throw new AppError('NOT_FOUND');
   if (row.phone !== null) {
@@ -288,6 +302,7 @@ export async function setMessageConsent(
     readonly outletId?: string | undefined;
   },
 ): Promise<Customer> {
+  assertMay(actor, 'customers.use');
   const { tenantId } = actor;
   const { agreed } = answer;
   const customerId = recordId.parse(answer.customerId).toLowerCase();
@@ -306,6 +321,15 @@ export async function setMessageConsent(
       recordId: customerId,
       ...(outletId !== null ? { details: { outletId } } : {}),
     });
+  } else {
+    // A true repeat says the same. Anything else was not saved, and must not look as if it was.
+    const [earlier] = await tx
+      .select()
+      .from(consents)
+      .where(and(eq(consents.tenantId, tenantId), eq(consents.id, answer.id)));
+    if (earlier?.customerId !== customerId || earlier.agreed !== agreed) {
+      throw new AppError('CONFLICT');
+    }
   }
   return toCustomer(tx, tenantId, row);
 }

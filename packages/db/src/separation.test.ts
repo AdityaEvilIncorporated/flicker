@@ -273,6 +273,10 @@ describe('the real databases', () => {
       row: (tenantId) => ({ tenant_id: tenantId, id: randomUUID(), name: 'Test' }),
       change: { name: 'New' },
     },
+    customer_repeats: {
+      row: (tenantId) => ({ tenant_id: tenantId, id: randomUUID(), customer_id: customerId }),
+      change: { customer_id: randomUUID() },
+    },
     customer_consents: {
       row: (tenantId) => ({
         tenant_id: tenantId,

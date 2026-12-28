@@ -19,10 +19,29 @@ CREATE UNIQUE INDEX customers_phone ON customers (tenant_id, phone);
 CREATE INDEX customers_newest ON customers (tenant_id, created_at DESC, id DESC)
   WHERE deleted_at IS NULL;
 -- A changed row leaves its old copy in the file until it is cleaned up. Here one is enough to start
--- that, instead of a fifth of the table (L-113).
-ALTER TABLE customers SET (autovacuum_vacuum_threshold = 0, autovacuum_vacuum_scale_factor = 0);
+-- that, instead of a fifth of the table (L-113). Without the last setting, a clean-up of few rows
+-- skips the indexes, and customers_phone would keep the whole number.
+ALTER TABLE customers SET (
+  autovacuum_vacuum_threshold = 0,
+  autovacuum_vacuum_scale_factor = 0,
+  vacuum_index_cleanup = on
+);
 SELECT app.protect('customers');
 GRANT SELECT, INSERT, UPDATE ON customers TO flicker_app;
+
+-- Requests to add somebody who was already there, under another id. Without this, such a request sent
+-- again after that customer was deleted would add them once more.
+CREATE TABLE customer_repeats (
+  tenant_id uuid NOT NULL,
+  -- The id that the request brought.
+  id uuid NOT NULL,
+  customer_id uuid NOT NULL,
+  at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id),
+  FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id)
+);
+SELECT app.protect('customer_repeats');
+GRANT SELECT, INSERT ON customer_repeats TO flicker_app;
 
 -- Every yes and no to messages. The newest one counts, and no row means no.
 CREATE TABLE customer_consents (

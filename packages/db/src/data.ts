@@ -136,6 +136,13 @@ export const customers = pgTable('customers', {
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
 });
 
+export const customerRepeats = pgTable('customer_repeats', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  customerId: uuid('customer_id').notNull(),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const customerConsents = pgTable('customer_consents', {
   tenantId: uuid('tenant_id').notNull(),
   id: uuid('id').notNull(),
