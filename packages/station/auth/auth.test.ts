@@ -904,8 +904,21 @@ describe('sign-in security invariants', () => {
       postJson(harness.app, '/api/auth/two-factor/confirm', { code }, { cookie: pendingCookie }),
     ]);
 
-    expect([200, 403]).toContain(concurrentSetup.status);
     expect([200, 401]).toContain(concurrentConfirm.status);
+    if (concurrentConfirm.status === 200) {
+      // Confirming replaces the session, so setup is refused: 403 if it had already read the old
+      // session, 401 if it had not.
+      expect([401, 403]).toContain(concurrentSetup.status);
+      const late = await postJson(
+        harness.app,
+        '/api/auth/two-factor/setup',
+        {},
+        { cookie: pendingCookie },
+      );
+      expect(late.status).toBe(401);
+    } else {
+      expect(concurrentSetup.status).toBe(200);
+    }
 
     await withClient(cluster.url('postgres', 'control'), async (c) => {
       const { rows } = await c.query<{ enabled: boolean; verified: boolean }>(

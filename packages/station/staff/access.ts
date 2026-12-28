@@ -1,0 +1,311 @@
+import { control, data, type Database, type TenantSession, type Tx } from '@flicker/db';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import type { Context, MiddlewareHandler } from 'hono';
+import type { AuthService, AuthSessionInfo } from '../auth/service';
+import {
+  clearDeviceCookies,
+  deriveKey,
+  readDeviceCookie,
+  readStaffCookie,
+  sameHash,
+} from '../devices/credentials';
+import type { StationEnv } from '../src/app';
+import { AppError } from '../src/errors';
+import { can, type Permission, type StaffRole } from './roles';
+
+export interface StaffServiceOptions {
+  readonly databases: { readonly control: Database; readonly data: Database };
+  readonly auth: Pick<AuthService, 'readSession' | 'endSession'>;
+  /**
+   * The sign-in secret. Separate keys for device cookies and PINs are made from it, so changing it
+   * signs out every device and makes every PIN stop working until it is set again.
+   */
+  readonly secret: string;
+  readonly now?: () => number;
+}
+
+export interface ActiveDevice {
+  readonly tenantId: string;
+  readonly id: string;
+  readonly outletId: string;
+  readonly name: string;
+  readonly billSeries: string;
+  readonly idleLockMinutes: number;
+}
+
+/** Someone who entered their PIN on a shared device. */
+export interface StaffPrincipal {
+  readonly kind: 'staff';
+  readonly tenantId: string;
+  readonly role: StaffRole;
+  readonly staffId: string;
+  readonly name: string;
+  readonly sessionId: string;
+  readonly device: ActiveDevice;
+}
+/** An owner signed in by email on a browser that is not a shared device. */
+export interface OwnerPrincipal {
+  readonly kind: 'owner';
+  readonly tenantId: string;
+  readonly role: 'owner';
+  readonly userId: string;
+}
+export type Principal = StaffPrincipal | OwnerPrincipal;
+
+export interface AccessOptions {
+  /**
+   * False for requests a screen makes by itself: they must not keep an unattended device open.
+   * Left out, the screen says so with the header `X-Background: 1`. That is safe to believe,
+   * because it can only lock the device sooner.
+   */
+  readonly activity?: boolean;
+}
+
+const principals = new WeakMap<Request, Principal>();
+
+/** Who is making this request, once `requireStaff` or `resolveTenantSession` has run. */
+export function getPrincipal(c: Context<StationEnv>): Principal | undefined {
+  return principals.get(c.req.raw);
+}
+
+/** For a dock's routes: refuses anyone whose role lacks this right. */
+export function requirePermission(permission: Permission): MiddlewareHandler<StationEnv> {
+  return async (c, next) => {
+    const principal = getPrincipal(c);
+    if (principal === undefined) throw new AppError('UNAUTHORIZED');
+    if (!can(principal.role, permission)) throw new AppError('FORBIDDEN');
+    await next();
+  };
+}
+
+/** Makes other changes with the same lock name wait until this transaction ends. */
+export async function lockTenant(
+  tx: Tx,
+  tenantId: string,
+  what: 'staff' | 'devices',
+): Promise<void> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${what}:${tenantId}`}, 0))`,
+  );
+}
+
+/**
+ * Checks the person again inside the transaction that makes the change. Rights read earlier may be
+ * gone by now, and a request that waited must not undo the change that took them (L-073).
+ * Returns the role they have now. Changes to staff and devices take turns from here on.
+ */
+export async function confirmActor(
+  tx: Tx,
+  actor: Principal,
+  permission: Permission,
+): Promise<StaffRole> {
+  const { tenantId } = actor;
+  await lockTenant(tx, tenantId, 'staff');
+  // Email owners are not in the staff table; their sign-in was just checked in the other database.
+  if (actor.kind === 'owner') return actor.role;
+  const s = data.staffSessions;
+  const [found] = await tx
+    .select({ role: data.staff.role })
+    .from(s)
+    .innerJoin(
+      data.staff,
+      and(eq(data.staff.tenantId, s.tenantId), eq(data.staff.id, s.staffId), data.staff.active),
+    )
+    .innerJoin(
+      data.devices,
+      and(
+        eq(data.devices.tenantId, s.tenantId),
+        eq(data.devices.id, s.deviceId),
+        isNull(data.devices.revokedAt),
+      ),
+    )
+    .where(and(eq(s.tenantId, tenantId), eq(s.id, actor.sessionId), isNull(s.endedAt)));
+  if (found === undefined) throw new AppError('PIN_REQUIRED');
+  if (!can(found.role, permission)) throw new AppError('FORBIDDEN');
+  return found.role;
+}
+
+export type Access = ReturnType<typeof createAccess>;
+
+export function createAccess(options: StaffServiceOptions) {
+  const { control: controlDb, data: dataDb } = options.databases;
+  const cookieKey = deriveKey(options.secret, 'device-cookie');
+  const pinKey = deriveKey(options.secret, 'staff-pin');
+  const now = options.now ?? (() => Date.now());
+
+  async function tenantIsActive(tenantId: string): Promise<boolean> {
+    const rows = await controlDb.withTenant({ tenantId }, (tx) =>
+      tx
+        .select({ status: control.tenants.status })
+        .from(control.tenants)
+        .where(eq(control.tenants.id, tenantId)),
+    );
+    return rows[0]?.status === 'active';
+  }
+
+  /** This browser's device, or undefined if it was never set up as one. */
+  async function findDevice(c: Context<StationEnv>): Promise<ActiveDevice | undefined> {
+    const credential = readDeviceCookie(c, cookieKey);
+    if (credential === undefined) return undefined;
+    const { tenantId, deviceId } = credential;
+    const rows = await dataDb.withTenant({ tenantId }, (tx) =>
+      tx
+        .select()
+        .from(data.devices)
+        .where(
+          and(
+            eq(data.devices.tenantId, tenantId),
+            eq(data.devices.id, deviceId),
+            isNull(data.devices.revokedAt),
+          ),
+        ),
+    );
+    const device = rows[0];
+    if (device === undefined || !sameHash(device.tokenHash, credential.tokenHash)) {
+      // A lost device must not keep an owner's email sign-in either.
+      clearDeviceCookies(c);
+      await options.auth.endSession(c);
+      throw new AppError('DEVICE_REMOVED');
+    }
+    if (!(await tenantIsActive(tenantId))) throw new AppError('FORBIDDEN');
+    return {
+      tenantId,
+      id: device.id,
+      outletId: device.outletId,
+      name: device.name,
+      billSeries: device.billSeries,
+      idleLockMinutes: device.idleLockMinutes,
+    };
+  }
+
+  async function requireDevice(c: Context<StationEnv>): Promise<ActiveDevice> {
+    const device = await findDevice(c);
+    if (device === undefined) throw new AppError('DEVICE_REQUIRED');
+    return device;
+  }
+
+  /** Checks everything again in one statement, so a lock or removal a moment ago still counts. */
+  async function findStaff(
+    c: Context<StationEnv>,
+    device: ActiveDevice,
+    activity: boolean,
+  ): Promise<StaffPrincipal | undefined> {
+    const credential = readStaffCookie(c);
+    if (credential === undefined) return undefined;
+    const { tenantId } = device;
+    const at = new Date(now());
+    const s = data.staffSessions;
+    const open = and(
+      eq(s.tenantId, tenantId),
+      eq(s.id, credential.sessionId),
+      eq(s.deviceId, device.id),
+      eq(s.tokenHash, credential.tokenHash),
+      isNull(s.endedAt),
+      eq(data.staff.tenantId, s.tenantId),
+      eq(data.staff.id, s.staffId),
+      data.staff.active,
+      eq(data.devices.tenantId, s.tenantId),
+      eq(data.devices.id, s.deviceId),
+      isNull(data.devices.revokedAt),
+      sql`${s.lastSeenAt} + make_interval(mins => ${data.devices.idleLockMinutes}) > ${at.toISOString()}::timestamptz`,
+    );
+    const person = { id: data.staff.id, name: data.staff.name, role: data.staff.role };
+    const [found] = await dataDb.withTenant({ tenantId }, (tx) =>
+      activity
+        ? tx
+            .update(s)
+            .set({ lastSeenAt: at })
+            .from(data.staff)
+            .innerJoin(data.devices, eq(data.devices.tenantId, data.staff.tenantId))
+            .where(open)
+            .returning(person)
+        : tx
+            .select(person)
+            .from(s)
+            .innerJoin(data.staff, eq(data.staff.id, s.staffId))
+            .innerJoin(data.devices, eq(data.devices.id, s.deviceId))
+            .where(open),
+    );
+    if (found === undefined) return undefined;
+    return {
+      kind: 'staff',
+      tenantId,
+      role: found.role,
+      staffId: found.id,
+      name: found.name,
+      sessionId: credential.sessionId,
+      device,
+    };
+  }
+
+  /** The owner signed in by email. AnatomLabs admins are refused: their access is separate. */
+  async function findEmailOwner(
+    c: Context<StationEnv>,
+  ): Promise<(AuthSessionInfo & { activeTenantId: string }) | undefined> {
+    const session = await options.auth.readSession(c);
+    if (session?.accountKind !== 'owner' || session.activeTenantId === null) return undefined;
+    return { ...session, activeTenantId: session.activeTenantId };
+  }
+
+  /**
+   * On a shared device only a PIN counts. Otherwise an owner's email sign-in, forgotten on the
+   * till, would give everyone the owner's rights once the device locks.
+   */
+  async function resolvePrincipal(
+    c: Context<StationEnv>,
+    { activity = c.req.header('x-background') !== '1' }: AccessOptions = {},
+  ): Promise<Principal> {
+    const known = getPrincipal(c);
+    if (known !== undefined) return known;
+    const device = await findDevice(c);
+    let principal: Principal | undefined;
+    if (device !== undefined) {
+      principal = await findStaff(c, device, activity);
+      if (principal === undefined) throw new AppError('PIN_REQUIRED');
+    } else {
+      const owner = await findEmailOwner(c);
+      if (owner === undefined) throw new AppError('UNAUTHORIZED');
+      principal = {
+        kind: 'owner',
+        tenantId: owner.activeTenantId,
+        role: 'owner',
+        userId: owner.userId,
+      };
+    }
+    principals.set(c.req.raw, principal);
+    return principal;
+  }
+
+  /** Requires someone signed in, with this right if one is named. */
+  function requireStaff(
+    permission?: Permission,
+    access?: AccessOptions,
+  ): MiddlewareHandler<StationEnv> {
+    return async (c, next) => {
+      const principal = await resolvePrincipal(c, access);
+      if (permission !== undefined && !can(principal.role, permission)) {
+        throw new AppError('FORBIDDEN');
+      }
+      await next();
+    };
+  }
+
+  /** For the dock kit: the restaurant of whoever is signed in. */
+  async function resolveTenantSession(c: Context<StationEnv>): Promise<TenantSession> {
+    return { tenantId: (await resolvePrincipal(c)).tenantId };
+  }
+
+  return {
+    dataDb,
+    auth: options.auth,
+    cookieKey,
+    pinKey,
+    now,
+    findDevice,
+    requireDevice,
+    findEmailOwner,
+    resolvePrincipal,
+    requireStaff,
+    resolveTenantSession,
+  };
+}

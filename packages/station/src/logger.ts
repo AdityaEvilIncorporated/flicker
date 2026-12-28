@@ -21,7 +21,14 @@ export type SafeLogEvent =
   | 'auth.totp_locked'
   | 'auth.totp_replay_blocked'
   | 'auth.tenant_selected'
-  | 'auth.sign_out';
+  | 'auth.sign_out'
+  | 'device.registered'
+  | 'device.removed'
+  | 'staff.changed'
+  | 'staff.signed_in'
+  | 'staff.pin_incorrect'
+  | 'staff.pin_locked'
+  | 'staff.approval_given';
 
 export type SafeHttpMethod =
   'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' | 'OTHER';

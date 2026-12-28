@@ -1,6 +1,7 @@
 import { openDatabase } from '@flicker/db';
 import { createLogger, parseAllowedOriginsEnv } from '@flicker/station';
 import { createAuthService, createBrevoEmailAdapter } from '@flicker/station/auth';
+import { createStaffService } from '@flicker/station/staff';
 import { serve } from '@hono/node-server';
 import { createApp } from './app';
 
@@ -58,9 +59,12 @@ function main() {
     emailAdapter,
     logger,
   });
+  const databases = { control, data };
+  const staff = createStaffService({ databases, auth, secret: authSigningValue });
   const app = createApp({
-    databases: { control, data },
+    databases,
     auth,
+    staff,
     allowedOrigins,
     allowLoopbackHttp,
     logger,

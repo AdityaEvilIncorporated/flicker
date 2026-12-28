@@ -115,6 +115,8 @@ export interface AuthSessionInfo {
   readonly twoFactorEnabled: boolean;
   readonly twoFactorVerified: boolean;
   readonly activeTenantId: string | null;
+  /** When this person signed in, not when the session was last used. */
+  readonly createdAt: Date;
 }
 
 export interface AuthService {
@@ -124,6 +126,10 @@ export interface AuthService {
   flushBackgroundTasks(): Promise<void>;
   /** Middleware requiring a valid session whose second factor step is complete. */
   readonly requireAuthSession: MiddlewareHandler<StationEnv>;
+  /** The signed-in person, or null if there is none or a second step is still missing. */
+  readSession(c: Context<StationEnv>): Promise<AuthSessionInfo | null>;
+  /** Ends this browser's email sign-in and clears its cookies. */
+  endSession(c: Context<StationEnv>): Promise<void>;
   /** Mounts only the explicit allowlisted `/api/auth/*` routes and blocks all others with 404. */
   mount(app: Hono<StationEnv>): void;
   close(): Promise<void>;
@@ -451,6 +457,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
           twoFactorVerified: control.authSessions.twoFactorVerified,
           activeTenantId: control.authSessions.activeTenantId,
           expiresAt: control.authSessions.expiresAt,
+          createdAt: control.authSessions.createdAt,
         })
         .from(control.authSessions)
         .innerJoin(control.authUsers, eq(control.authSessions.userId, control.authUsers.id))
@@ -489,6 +496,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       twoFactorEnabled: row.twoFactorEnabled,
       twoFactorVerified: row.twoFactorVerified,
       activeTenantId: verifiedActiveTenantId,
+      createdAt: row.createdAt,
     };
   }
 
@@ -661,6 +669,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         .returning({
           ipAddress: control.authSessions.ipAddress,
           userAgent: control.authSessions.userAgent,
+          createdAt: control.authSessions.createdAt,
         });
       const oldSession = deletedCurrent[0];
       if (oldSession === undefined) {
@@ -684,7 +693,9 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         userAgent: oldSession.userAgent,
         twoFactorVerified: true,
         activeTenantId: null,
-        createdAt: expiryNow,
+        // Keeps the time of the email code. Anyone at a forgotten sign-in can add their own
+        // authenticator and use it, so its codes do not make the sign-in new.
+        createdAt: oldSession.createdAt,
         updatedAt: expiryNow,
       });
       await tx
@@ -743,6 +754,37 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       },
       tenants,
     });
+  }
+
+  async function endSession(c: Context<StationEnv>): Promise<void> {
+    const session = await resolveSession(c);
+    if (session !== null) {
+      await db.withoutTenant(async (tx) => {
+        await tx.delete(control.authSessions).where(eq(control.authSessions.id, session.sessionId));
+      });
+    }
+    try {
+      const res = await auth.api.signOut({
+        headers: c.req.raw.headers,
+        returnHeaders: true,
+      });
+      const setCookies = res.headers.getSetCookie();
+      if (setCookies.length > 0) {
+        copyVerifiedSetCookies(res.headers, (name, value) =>
+          c.header(name, value, { append: true }),
+        );
+        const clearedNames = new Set(setCookies.map((h) => h.split('=', 1)[0] ?? ''));
+        for (const cookieName of Object.values(AUTH_COOKIE_NAMES)) {
+          if (!clearedNames.has(cookieName)) {
+            c.header('Set-Cookie', buildClearCookieHeader(cookieName), { append: true });
+          }
+        }
+      } else {
+        clearAuthCookies(c);
+      }
+    } catch {
+      clearAuthCookies(c);
+    }
   }
 
   function ipLimiter(prefix: string, defaultLimit: number, override?: RateLimitOptions) {
@@ -1124,36 +1166,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     );
 
     app.post('/api/auth/sign-out', ipLimiter('auth:sign_out_ip', 20, rl?.signOutIp), async (c) => {
-      const session = await resolveSession(c);
-      if (session !== null) {
-        await db.withoutTenant(async (tx) => {
-          await tx
-            .delete(control.authSessions)
-            .where(eq(control.authSessions.id, session.sessionId));
-        });
-      }
-      try {
-        const res = await auth.api.signOut({
-          headers: c.req.raw.headers,
-          returnHeaders: true,
-        });
-        const setCookies = res.headers.getSetCookie();
-        if (setCookies.length > 0) {
-          copyVerifiedSetCookies(res.headers, (name, value) =>
-            c.header(name, value, { append: true }),
-          );
-          const clearedNames = new Set(setCookies.map((h) => h.split('=', 1)[0] ?? ''));
-          for (const cookieName of Object.values(AUTH_COOKIE_NAMES)) {
-            if (!clearedNames.has(cookieName)) {
-              c.header('Set-Cookie', buildClearCookieHeader(cookieName), { append: true });
-            }
-          }
-        } else {
-          clearAuthCookies(c);
-        }
-      } catch {
-        clearAuthCookies(c);
-      }
+      await endSession(c);
       c.get('logger').info('auth.sign_out', {
         requestId: c.get('requestId'),
         status: 200,
@@ -1174,6 +1187,11 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     listBetterAuthApiKeys: () => Object.keys(auth.api).sort(),
     flushBackgroundTasks,
     requireAuthSession,
+    readSession: async (c) => {
+      const session = await resolveSession(c);
+      return session !== null && isSessionFullyVerified(session) ? session : null;
+    },
+    endSession,
     mount,
     close: async () => {
       await flushBackgroundTasks();
