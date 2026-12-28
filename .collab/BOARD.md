@@ -35,7 +35,7 @@ A task may start as soon as everything it needs is merged. Tasks on one line run
 | Task | What | Needs | Model | State |
 |---|---|---|---|---|
 | [T-001](tasks/T-001.md) | First setup | | Strongest | Done |
-| [T-002](tasks/T-002.md) | Repo skeleton and checks | T-001 | Mid | In progress |
+| [T-002](tasks/T-002.md) | Repo skeleton and checks | T-001 | Mid | Done |
 | [T-003](tasks/T-003.md) | Money, tax and receipts | T-002 | Strongest | Open |
 | [T-004](tasks/T-004.md) | Databases and restaurant separation | T-002 | Strongest | Open |
 | [T-005](tasks/T-005.md) | API base with safe errors | T-004 | Strongest | Open |

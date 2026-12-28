@@ -4,7 +4,18 @@
 
 **Corrections found in T-001**
 - `tableos-fresh` does not use Kysely. It uses hand-written SQL through `pg`. The database code is still rewritten in Drizzle.
-- The Cloudflare Tunnel cannot serve an address in `anatomlabs.in` while that domain sits in another Cloudflare account. See D-005.
+- The Cloudflare Tunnel cannot serve an address in `anatomlabs.in` while that domain sits in another Cloudflare account (D-005). The next section replaces the plan's address setup.
+
+## How browsers reach the server
+
+Checked against Cloudflare's guides on 28 December 2026. Not yet proven with a real page.
+
+- `$BASE`, `app.$BASE`, `order.$BASE` and `admin.$BASE` are four Pages projects in Flicker's account. Each address is first added as a custom domain there, then gets one DNS-only CNAME in Soma's zone. The other order gives error 522.
+- Browsers call `/api/*` on the address they are already on. The path is: Pages Function, service binding, a small Worker, Workers VPC, tunnel, server. Workers VPC is in beta. The tunnel must use QUIC (L-081).
+- The free plan allows 100,000 Function and Worker requests a day for the whole account, reset at 05:30 India time. Limit Functions to `/api/*` with `_routes.json`. Use one long live-updates connection, never polling.
+- Fallback if that is outgrown: a DNS record straight to the server with its own certificate. It exposes the server, so ask the owner first.
+- Browsers treat Flicker and Soma as the same site. Cookies use the `__Host-` prefix and no `Domain`. Every change checks the exact `Origin`; `SameSite` alone is not enough.
+- Email is sent from `mail.$BASE`, because a name with a CNAME cannot also hold TXT records.
 
 The stack is the one Soma ran live. **No Supabase.** Flicker has its own accounts and billing.
 

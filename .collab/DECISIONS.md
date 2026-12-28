@@ -8,7 +8,7 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-002 | 2026-12-28 | Flicker is the codename and the repo name. The README keeps the product name. Use Flicker everywhere else. | Owner |
 | D-003 | 2026-12-28 | Agents may create, test and merge pull requests without asking. Production deploys, payments and accepting terms stay with the owner. | Owner |
 | D-004 | 2026-12-28 | The screen files stay out of the repo and are indexed in `design/INDEX.md`, because they show real restaurant names and phone numbers. | Agent, can be changed |
-| D-005 | 2026-12-28 | Flicker keeps an address under `anatomlabs.in` (`$BASE`), not a new domain. A tunnel cannot serve it from Flicker's own Cloudflare account, so browsers call the server through the web pages at the same address, never the tunnel directly. Prove it with one blank page before printing any QR. | Owner chose the address |
+| D-005 | 2026-12-28 | Flicker keeps an address under `anatomlabs.in` (`$BASE`), not a new domain. A tunnel cannot serve it from Flicker's own Cloudflare account, so browsers call the server through the web pages at the same address, never the tunnel directly. Details in `specs/architecture.md`. Prove it with one blank page before printing any QR. | Owner chose the address |
 | D-007 | 2026-12-28 | All 16 stage 0 tasks (T-002 to T-017) are approved to run without stopping, side by side where they do not need each other. Screens are shown to the owner before they are built. | Owner |
 
 ## Waiting for the owner

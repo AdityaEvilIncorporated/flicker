@@ -2,8 +2,8 @@
 
 Updated 28 December 2026 by the orchestrator.
 
-**Now:** first setup (T-001) is done. Nothing is built or running yet.
-**Next:** T-002 is being built. Then T-003, T-004 and T-008 side by side.
+**Now:** the empty project and its checks work (T-001, T-002). No features yet.
+**Next:** T-003, T-004 and T-008 side by side.
 **Broken:** nothing.
 
 ## T-001 checklist
@@ -21,7 +21,7 @@ Updated 28 December 2026 by the orchestrator.
 | No. | What | Needed before |
 |---|---|---|
 | O-1 | See whether Google Cloud billing accepts your payment method. Do not start the free trial yet | A test server |
-| O-3 | Allow one blank page on that address, to prove it works | Printing any QR |
+| O-3 | Add four address records in Soma's Cloudflare account, to prove one blank page works | Printing any QR |
 | O-4 | Agree how the old acceptance tests carry over (D-006) | First dock |
 | O-5 | Start Meta business and payment gateway verification | Follow-ups, online payment |
 | O-6 | Ask a CA about bill number series per device and the service charge wording | Billing |
