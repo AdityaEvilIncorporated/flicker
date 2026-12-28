@@ -14,6 +14,7 @@ const ROWS_AT_A_TIME = 500;
  * database is found there and included, so a new kind of record joins by itself (L-144).
  */
 export const LEFT_OUT: Readonly<Record<string, string>> = {
+  customer_repeats: 'Requests to add a customer who was already there. It holds ids only.',
   event_deliveries: 'Which feature has read which internal message. It holds ids only.',
   events: 'Internal messages between features. They hold ids only.',
   pin_attempts: 'Counts wrong PINs for the lockout. It is not a business record.',

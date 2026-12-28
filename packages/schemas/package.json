@@ -2,7 +2,10 @@
   "name": "@flicker/schemas",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/docks/testing/index.ts"
+  },
   "scripts": {
     "typecheck": "tsc"
   },

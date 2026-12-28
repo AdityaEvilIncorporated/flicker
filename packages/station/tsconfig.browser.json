@@ -1,0 +1,5 @@
+{
+  "extends": "@flicker/config/tsconfig.web.json",
+  "include": ["offline"],
+  "compilerOptions": { "types": ["node"] }
+}

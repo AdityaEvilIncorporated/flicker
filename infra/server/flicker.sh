@@ -13,6 +13,7 @@ ROOT=/opt/flicker
 SETTINGS=/etc/flicker
 SOCKET=%2Frun%2Fpostgresql
 HEALTH=http://127.0.0.1:3000/api/health
+TUNNEL=http://127.0.0.1:20241/ready
 API_NAMES='FLICKER_AUTH_SECRET FLICKER_AUTH_BASE_URL FLICKER_ALLOWED_ORIGINS BREVO_API_KEY BREVO_SENDER_EMAIL BREVO_SENDER_NAME'
 BACKUP_NAMES='FLICKER_BACKUP_BUCKET FLICKER_BACKUP_PUBLIC_KEY'
 
@@ -55,6 +56,16 @@ healthy() {
   [ "$status" = 403 ] || return 1
   after=$(systemctl show -p NRestarts --value flicker-api)
   [ "$before" = "$after" ]
+}
+
+# The tunnel program answers 200 only while it is connected to Cloudflare.
+connected() {
+  local tries
+  for tries in $(seq 30); do
+    [ "$(curl -s -o /dev/null -m 2 -w '%{http_code}' "$TUNNEL" || true)" != 200 ] || return 0
+    [ "$tries" = 30 ] || sleep 1
+  done
+  return 1
 }
 
 start_release() {
@@ -119,7 +130,11 @@ save_settings() {
 
 restart_all() {
   systemctl reset-failed flicker-api flicker-tunnel 2>/dev/null || true
-  systemctl restart flicker-api flicker-tunnel && healthy
+  systemctl restart flicker-api flicker-tunnel && healthy || return 1
+  [ ! -f "$SETTINGS/tunnel.env" ] || connected || {
+    echo 'The tunnel is not connected to Cloudflare' >&2
+    return 1
+  }
 }
 
 write_private() {
@@ -171,9 +186,11 @@ install_release() {
   if start_release "$version"; then
     # What `rollback` returns to. The release that was running, not simply the next newest one.
     [ -z "$previous" ] || printf '%s' "$previous" >"$ROOT/previous"
-    systemctl restart flicker-tunnel 2>/dev/null || true
+    systemctl start flicker-tunnel 2>/dev/null || true
     remove_old
     echo "Running $version"
+    # Not a fault of the release, so it stays. But nobody can reach it yet.
+    connected || die 'But the tunnel is not connected to Cloudflare. Look at: journalctl -u flicker-tunnel -n 50'
     return
   fi
   if [ -n "$previous" ]; then
@@ -224,6 +241,7 @@ status() {
   for unit in flicker-api flicker-tunnel postgresql@16-main flicker-backup.timer; do
     echo "$unit: $(systemctl is-active "$unit" || true)"
   done
+  echo "Tunnel: $(curl -s -m 2 "$TUNNEL" || echo 'no answer')"
   echo "Last backup: $(systemctl show -p ExecMainExitTimestamp --value flicker-backup) ($(systemctl show -p Result --value flicker-backup))"
   echo "Health: $(curl -s -m 5 "$HEALTH" || echo 'no answer')"
   df -h --output=avail / | tail -1 | sed 's/^ */Free disk: /'
