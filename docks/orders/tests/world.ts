@@ -5,6 +5,7 @@ import {
   createDockCalls,
   defineDock,
   mountDocks,
+  oneTransactionAtATime,
   type CallerIdentity,
   type DockDefinition,
   type DockState,
@@ -92,8 +93,11 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
   const allOn = Object.fromEntries(docks.map((d) => [d.manifest.id, 'on' as DockState]));
 
   let world: ReturnType<typeof createTestRestaurants>;
+  /** As docks get it from the base. */
+  let db: ReturnType<typeof oneTransactionAtATime>;
   beforeAll(() => {
     world = createTestRestaurants(cluster);
+    db = oneTransactionAtATime(world.dataDb);
     mountDocks(world.app, docks, {
       controlDb: world.databases.control,
       dataDb: world.dataDb,
@@ -224,18 +228,22 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
     /** Asks Orders as another dock would. */
     const ask = (
       caller: CallerIdentity = { kind: 'event' },
-      { states = {}, tx }: { states?: Record<string, DockState>; tx?: Tx } = {},
+      {
+        states = {},
+        tx,
+        from = 'asker',
+      }: { states?: Record<string, DockState>; tx?: Tx; from?: string } = {},
     ) =>
-      linked.from('asker', {
+      linked.from(from, {
         session,
         states: { ...allOn, ...states },
         caller,
-        db: world.dataDb,
+        db,
         ...(tx !== undefined ? { tx } : {}),
       })('orders', ordersCalls);
     /** Delivers a message from another dock, as the base does. */
     const hear = (type: string, recordId: string, eventId: string = randomUUID()) =>
-      world.dataDb.withTenant(session, async (tx) => {
+      db.withTenant(session, async (tx) => {
         const handler = ordersEventConsumer.handlers.get(type);
         if (handler === undefined) throw new Error(`Nobody listens to ${type}`);
         await handler({
@@ -257,7 +265,7 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
       body: object,
       { id = randomUUID(), accepted = false, madeAt = clock.now } = {},
     ) =>
-      world.dataDb.withTenant(session, async (tx) => {
+      db.withTenant(session, async (tx) => {
         const found = ordersSyncKinds.find((k) => k.kind === `orders.order.${kind}`);
         if (found === undefined) throw new Error(`No such kind: ${kind}`);
         const result = await found.save(
@@ -306,6 +314,7 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
     superuser,
     setSwitch,
     get: () => world,
+    db: () => db,
     fakes: () => fakes,
   };
 }

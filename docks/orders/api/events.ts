@@ -1,7 +1,7 @@
 import { kitchenCalls, tablesCalls } from '@flicker/schemas';
 import { defineEventConsumer, type EventHandlerContext } from '@flicker/station/events';
 import { ordersManifest } from '../manifest';
-import { endSitting, followKitchen, movePlace, type Act } from './orders';
+import { endSittings, followKitchen, movePlace, type Act } from './orders';
 import { stageFromKitchen } from './rules';
 import { findOrder, lockOrder } from './store';
 
@@ -37,8 +37,21 @@ async function followParty(context: EventHandlerContext): Promise<void> {
   });
 }
 
-const partyLeft = (context: EventHandlerContext) =>
-  endSitting(actFor(context), context.event.recordId);
+/**
+ * Parties that had joined this one leave with it. Messages about two sittings can come in any order,
+ * and an order made offline may still name the sitting that joined.
+ */
+async function partyLeft(context: EventHandlerContext): Promise<void> {
+  const sittingId = context.event.recordId;
+  const answer = await context
+    .callDock('tables', tablesCalls)
+    .readSitting({ by: { kind: 'sitting', sittingId } });
+  const joined = answer.ok ? (answer.value.sitting?.mergedSittingIds ?? []) : [];
+  await endSittings(actFor(context), [sittingId, ...joined]);
+}
+
+const spotLeft = (context: EventHandlerContext) =>
+  endSittings(actFor(context), [context.event.recordId]);
 
 /** Reads how far the kitchen is, so messages that come twice or late do no harm. */
 async function readKitchen(context: EventHandlerContext): Promise<void> {
@@ -60,7 +73,7 @@ export const ordersEventConsumer = defineEventConsumer(ordersManifest, {
   'tables.sitting.moved': followParty,
   'tables.sitting.merged': followParty,
   'tables.sitting.ended': partyLeft,
-  'qr.sitting.ended': partyLeft,
+  'qr.sitting.ended': spotLeft,
   'kitchen.order.items_changed': readKitchen,
   'kitchen.order.ready': readKitchen,
 });

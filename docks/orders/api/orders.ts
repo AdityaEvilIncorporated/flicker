@@ -12,7 +12,7 @@ import type { Activity } from '@flicker/station/activity';
 import { sendEvent } from '@flicker/station/events';
 import { tellScreens } from '@flicker/station/live';
 import { AppError } from '@flicker/station';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { ordersManifest } from '../manifest';
 import { amountPaise } from './input';
@@ -569,19 +569,22 @@ export async function movePlace(act: Act, sittingId: string, place: OrderPlace):
  * The party has left, so nothing more can be added. Whoever closed the table has dealt with what was
  * open, with a manager if it was unpaid: those orders leave the open list as they are.
  */
-export async function endSitting(act: Act, sittingId: string): Promise<void> {
+export async function endSittings(act: Act, ids: readonly string[]): Promise<void> {
   const { tx, session } = act;
   const { tenantId } = session;
   // An order that is being saved for this party right now is then seen here, or sees this.
-  await lockSittings(tx, session, [sittingId]);
-  await tx.insert(t.endedSittings).values({ tenantId, id: sittingId }).onConflictDoNothing();
+  await lockSittings(tx, session, ids);
+  await tx
+    .insert(t.endedSittings)
+    .values(ids.map((id) => ({ tenantId, id })))
+    .onConflictDoNothing();
   const closed = await tx
     .update(t.orders)
     .set({ closedAt: sql`now()`, updatedAt: sql`now()` })
     .where(
       and(
         eq(t.orders.tenantId, tenantId),
-        eq(t.orders.sittingId, sittingId),
+        inArray(t.orders.sittingId, ids),
         isNull(t.orders.closedAt),
       ),
     )

@@ -1,0 +1,167 @@
+import { randomUUID } from 'node:crypto';
+import { sampleTables } from '@flicker/schemas/testing';
+import { describe, expect, test, vi } from 'vitest';
+import { orderInput, orderLine, ordersWorld, TODAY } from './world';
+
+vi.setConfig({ testTimeout: 30_000 });
+const world = ordersWorld();
+
+const offline = (changes: object = {}) => ({
+  channel: 'parcel',
+  note: null,
+  place: null,
+  token: { day: TODAY, letter: 'A', number: 1 },
+  lines: [orderLine()],
+  ...changes,
+});
+const held = (reason: string) => ({ reason });
+
+async function shopWithTill(others: readonly string[] = []) {
+  const shop = await world.restaurant(others);
+  const till = await shop.till('waiter', 'One');
+  const token = await till.token();
+  return { shop, till, token };
+}
+
+describe('an order taken without internet', () => {
+  test('keeps its time, token and prices, and waits for its payment', async () => {
+    const { shop, till, token } = await shopWithTill(['menu']);
+    const id = randomUUID();
+    const madeAt = new Date('2026-12-28T05:00:00Z');
+    const line = orderLine({ itemId: randomUUID(), categoryId: randomUUID(), name: 'Gone' });
+    const body = offline({ token: { ...token, number: 7 }, lines: [line] });
+    expect(await shop.sync('add', till.deviceId, body, { id, madeAt })).toBe('saved');
+    expect(await till.read(id)).toMatchObject({
+      stage: 'waiting',
+      token: 'A-7',
+      madeOffline: true,
+      placedAt: madeAt.toISOString(),
+      totalPaise: 5_000,
+    });
+    // With internet again, the device goes on from there.
+    expect((await till.token()).number).toBe(8);
+
+    const extra = { orderId: id, lines: [orderLine({ name: 'Bun' })] };
+    for (let i = 0; i < 2; i++) {
+      expect(await shop.sync('add_lines', till.deviceId, extra)).toBe('saved');
+    }
+    const paid = { orderId: id, amountPaise: 10_000 };
+    expect(await shop.sync('mark_paid', till.deviceId, paid)).toBe('saved');
+    const step = { orderId: id, stage: 'collected' };
+    expect(await shop.sync('set_stage', till.deviceId, step)).toBe('saved');
+    expect(await till.read(id)).toMatchObject({ stage: 'collected', markedPaid: true });
+  });
+
+  test('the same order from two devices, and once more with internet, is one order', async () => {
+    const { shop, till, token } = await shopWithTill();
+    const other = await shop.till('waiter', 'Two');
+    const id = randomUUID();
+    const body = offline({ token });
+    const both = [till.deviceId, other.deviceId, till.deviceId].map((device) =>
+      shop.sync('add', device, body, { id }),
+    );
+    expect(await Promise.all(both)).toEqual(['saved', 'saved', 'saved']);
+    const typedLine = {
+      lineId: body.lines[0]?.lineId,
+      typed: { name: 'Tea', unitPaise: 5_000, taxClass: 'gst_5' },
+      amount: { unit: 'piece', count: 1 },
+      note: null,
+    };
+    const online = orderInput({ id, channel: 'parcel', lines: [typedLine], token });
+    expect((await till.ok('/orders', online)).token).toBe('A-1');
+    expect((await till.call('GET', '/orders')).body.total).toBe(1);
+
+    // Another order with that id is not lost: a manager looks at it.
+    const mistake = shop.sync('add', till.deviceId, offline({ lines: [orderLine()] }), { id });
+    await expect(mistake).rejects.toMatchObject(held('id_used'));
+  });
+
+  test('two devices never give out the same token, and a clash is kept and shown', async () => {
+    const { shop, till, token } = await shopWithTill();
+    const other = await shop.till('waiter', 'Two');
+    const letters = [token.letter, (await other.token()).letter];
+    expect(new Set(letters).size).toBe(2);
+
+    // Only a device whose data was put back from an old copy can do this.
+    const [first, second] = [randomUUID(), randomUUID()];
+    expect(await shop.sync('add', till.deviceId, offline({ token }), { id: first })).toBe('saved');
+    expect(await shop.sync('add', till.deviceId, offline({ token }), { id: second })).toBe(
+      'token_twice',
+    );
+    expect([await till.read(first), await till.read(second)]).toMatchObject([
+      { token: 'A-1', tokenDoubtful: false },
+      { token: 'A-1', tokenDoubtful: true },
+    ]);
+  });
+
+  test('its table was freed: a manager decides, and it can still be saved', async () => {
+    const { shop, till } = await shopWithTill(['tables']);
+    const table = { tableId: sampleTables.t1, sittingId: randomUUID() };
+    const seated = await till.ok('/orders', orderInput({ table }));
+    const { place } = seated;
+    const id = randomUUID();
+    const body = offline({ channel: 'dine_in', token: null, place });
+    expect(await shop.sync('add', till.deviceId, body, { id })).toBe('saved');
+    expect(await till.read(id)).toMatchObject({ stage: 'accepted', kind: 'table', token: null });
+
+    world.fakes().tables.free(table.sittingId);
+    await shop.hear('tables.sitting.ended', table.sittingId);
+    const late = { ...body, lines: [orderLine()] };
+    const lateId = randomUUID();
+    await expect(shop.sync('add', till.deviceId, late, { id: lateId })).rejects.toMatchObject(
+      held('table_closed'),
+    );
+    expect((await till.call('GET', `/orders/${lateId}`)).status).toBe(404);
+    expect(await shop.sync('add', till.deviceId, late, { id: lateId, accepted: true })).toBe(
+      'saved',
+    );
+    const more = { orderId: id, lines: [orderLine()] };
+    await expect(shop.sync('add_lines', till.deviceId, more)).rejects.toMatchObject(
+      held('table_closed'),
+    );
+  });
+});
+
+describe('money and steps saved without internet', () => {
+  test('money that was taken is always kept, and what is odd about it is shown', async () => {
+    const { shop, till } = await shopWithTill();
+    const order = await till.take();
+    const pay = (orderId: string, amountPaise: number, id = randomUUID()) =>
+      shop.sync('mark_paid', till.deviceId, { orderId, amountPaise }, { id });
+    const id = randomUUID();
+    expect(await pay(order.orderId, 4_000, id)).toBe('other_amount');
+    expect(await pay(order.orderId, 4_000, id)).toBe('saved');
+    expect(await till.read(order.orderId)).toMatchObject({
+      markedPaid: false,
+      markedPaidPaise: 4_000,
+      stage: 'waiting',
+    });
+    expect(await pay(order.orderId, 1_000)).toBe('saved');
+    expect(await till.read(order.orderId)).toMatchObject({ markedPaid: true, stage: 'accepted' });
+    expect(await pay(order.orderId, 5_000)).toBe('paid_twice');
+    expect((await till.read(order.orderId)).markedPaidPaise).toBe(10_000);
+
+    const gone = await till.take();
+    await till.ok(`/orders/${gone.orderId}/cancel`, { reason: 'Left' });
+    expect(await pay(gone.orderId, 5_000)).toBe('paid_cancelled');
+    expect((await till.read(gone.orderId)).stage).toBe('cancelled');
+  });
+
+  test('what no longer fits is held for a manager', async () => {
+    const { shop, till } = await shopWithTill();
+    const order = await till.take();
+    const step = (orderId: string, stage: string) =>
+      shop.sync('set_stage', till.deviceId, { orderId, stage });
+    await expect(step(order.orderId, 'collected')).rejects.toMatchObject(held('wrong_step'));
+    await till.pay(order);
+    expect(await step(order.orderId, 'collected')).toBe('saved');
+    expect(await step(order.orderId, 'collected')).toBe('saved');
+    await expect(step(order.orderId, 'ready')).rejects.toMatchObject(held('wrong_step'));
+    // It arrived before its order did.
+    await expect(step(randomUUID(), 'ready')).rejects.toMatchObject(held('missing_record'));
+    const late = { orderId: order.orderId, lines: [orderLine()] };
+    await expect(shop.sync('add_lines', till.deviceId, late)).rejects.toMatchObject(
+      held('order_closed'),
+    );
+  });
+});
