@@ -36,7 +36,7 @@ function serviceWorker() {
   };
 }
 
-export default mergeConfig(appConfig({ url: import.meta.url, port: 5173 }), {
+export default mergeConfig(appConfig({ url: import.meta.url, port: 5173, firstLoadKb: 130 }), {
   plugins: [serviceWorker()],
   define: { BROWSER_TEST: JSON.stringify(process.env.FLICKER_BROWSER_TEST === '1') },
 });

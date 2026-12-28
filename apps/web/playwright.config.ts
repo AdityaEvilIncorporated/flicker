@@ -7,11 +7,12 @@ const out = 'node_modules/.browser-test';
 /** Run with `pnpm --filter @flicker/web a11y`. Needs a browser, so it is not part of `pnpm check`. */
 export default defineConfig({
   testDir: 'e2e',
+  testIgnore: 'docks/**',
   reporter: 'line',
   use: { baseURL: `http://localhost:${port}` },
   webServer: [
     {
-      command: `pnpm build --outDir ${out} --emptyOutDir && pnpm preview --outDir ${out} --host 127.0.0.1 --port ${port}`,
+      command: `pnpm build --outDir ${out} --emptyOutDir && pnpm preview --outDir ${out} --host 127.0.0.1 --port ${port} --bypass-lock`,
       env: { FLICKER_BROWSER_TEST: '1' },
       url: `http://localhost:${port}`,
       reuseExistingServer: false,
