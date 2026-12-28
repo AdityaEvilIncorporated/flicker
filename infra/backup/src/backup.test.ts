@@ -5,6 +5,7 @@ import { cp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  DATA_EXCEPTIONS,
   separationProblems,
   startCluster,
   testDatabases,
@@ -181,7 +182,7 @@ describe.skipIf(!hasTools && !needed)('backup and restore', () => {
 
     // The same check the real databases pass. The backup login is the one known exception.
     const found = await withClient(empty.url('postgres', 'data'), (c) =>
-      separationProblems(c, { shared: ['app.schema_migrations'] }),
+      separationProblems(c, DATA_EXCEPTIONS),
     );
     expect(found).toEqual(['flicker_backup: has too many rights']);
 

@@ -26,7 +26,7 @@ export interface StaffCredential {
   readonly tokenHash: string;
 }
 
-type KeyUse = 'device-cookie' | 'staff-pin' | 'email-code' | 'recovery-code';
+type KeyUse = 'device-cookie' | 'staff-pin' | 'email-code' | 'recovery-code' | 'diner-visit';
 
 /** A separate key for each use, so that one kind of value can never stand in for another. */
 export function deriveKey(secret: string, use: KeyUse): Buffer {
@@ -42,7 +42,7 @@ export function sameHash(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-const sign = (key: Buffer, body: string) =>
+export const sign = (key: Buffer, body: string) =>
   createHmac('sha256', key).update(body).digest('base64url');
 
 /**
