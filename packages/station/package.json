@@ -11,6 +11,7 @@
     "./export": "./export/index.ts",
     "./live": "./live/index.ts",
     "./live/client": "./live/client.ts",
+    "./public": "./public/index.ts",
     "./settings": "./settings/index.ts",
     "./staff": "./staff/index.ts"
   },

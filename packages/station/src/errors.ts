@@ -25,6 +25,7 @@ export const ERROR_CATALOG = {
   OWNER_PIN_REQUIRED: { status: 409, message: 'Set an owner PIN first' },
   LAST_OWNER: { status: 409, message: 'The last owner cannot be removed' },
   APPROVAL_REQUIRED: { status: 403, message: 'A manager must approve this' },
+  VISIT_ENDED: { status: 401, message: 'This visit has ended. Scan the code again' },
   FORBIDDEN: { status: 403, message: 'Action not allowed' },
   INVALID_ORIGIN: { status: 403, message: 'Request origin is not allowed' },
   NOT_FOUND: { status: 404, message: 'Not found' },
