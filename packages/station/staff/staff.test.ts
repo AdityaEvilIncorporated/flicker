@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { openDatabase, type Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { AuthSessionInfo } from '../auth';
 import { assertHostSetCookieHeader } from '../auth';
 import { createStationApp } from '../src/app';
@@ -10,6 +10,9 @@ import { getPrincipal, requirePermission } from './access';
 import { useApproval } from './approvals';
 import { APPROVABLE, ROLE_PERMISSIONS, STAFF_ROLES, type StaffRole } from './roles';
 import { createStaffService } from './service';
+
+// Every PIN check is slow on purpose, and GitHub's machines are several times slower than ours.
+vi.setConfig({ testTimeout: 30_000 });
 
 const cluster = testDatabases();
 const ORIGIN = 'https://app.flicker.example.com';
@@ -159,16 +162,18 @@ async function restaurant(app = setUp()) {
   ]);
   const owner = emailOwner(app, tenantId);
   const staff = {} as Record<StaffRole, string>;
-  for (const role of STAFF_ROLES) {
-    staff[role] = randomUUID();
-    const made = await owner.post('/api/staff', {
-      id: staff[role],
-      name: `The ${role}`,
-      role,
-      pin: PINS[role],
-    });
-    expect(made.status).toBe(201);
-  }
+  await Promise.all(
+    STAFF_ROLES.map(async (role) => {
+      const id = (staff[role] = randomUUID());
+      const made = await owner.post('/api/staff', {
+        id,
+        name: `The ${role}`,
+        role,
+        pin: PINS[role],
+      });
+      expect(made.status).toBe(201);
+    }),
+  );
   const addDevice = async (name: string) => {
     const till = emailOwner(app, tenantId);
     const id = randomUUID();
@@ -192,10 +197,14 @@ describe('roles', () => {
       const signedIn = await signIn(role);
       const rights = ROLE_PERMISSIONS[role];
       expect(signedIn.body.permissions).toEqual([...rights].sort());
-      for (const permission of ROLE_PERMISSIONS.owner) {
-        const res = await till.get(`/api/test/${permission}`);
-        expect([permission, res.status]).toEqual([permission, rights.has(permission) ? 200 : 403]);
-      }
+      const wanted = [...ROLE_PERMISSIONS.owner].map((p) => [p, rights.has(p) ? 200 : 403]);
+      const got = await Promise.all(
+        [...ROLE_PERMISSIONS.owner].map(async (p) => [
+          p,
+          (await till.get(`/api/test/${p}`)).status,
+        ]),
+      );
+      expect(got).toEqual(wanted);
     }
   });
 
