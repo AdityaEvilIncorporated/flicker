@@ -104,15 +104,16 @@ export function Staff({
         {...(title === ROLE_NAMES[role] ? {} : { subtitle: ROLE_NAMES[role] })}
         nav={nav}
         status={
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <SyncBadge />
             {person.staffId !== undefined && (
               <Button
                 look="secondary"
                 icon={<Users aria-hidden className="size-5" />}
+                className="gap-0 px-3 sm:gap-2 sm:px-4"
                 onClick={startSwitching}
               >
-                Switch
+                <span className="sr-only sm:not-sr-only">Switch</span>
               </Button>
             )}
           </div>

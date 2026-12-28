@@ -20,9 +20,14 @@ export function useIdleLock(minutes: number, lock: () => void) {
     const check = () => {
       if (expired()) lock();
     };
-    const used = () => {
-      // A tap on a phone that slept must not count before the time is checked.
-      if (expired()) return lock();
+    const used = (event: Event) => {
+      // A tap on a phone that slept must not count or fire the control under the finger.
+      if (expired()) {
+        event.preventDefault();
+        event.stopPropagation();
+        return lock();
+      }
+      if (event.type === 'click') return;
       const now = Date.now();
       flags.setActive(now);
       offline.touch();
@@ -34,7 +39,7 @@ export function useIdleLock(minutes: number, lock: () => void) {
       }
     };
     const timer = setInterval(check, CHECK_MS);
-    const events = ['pointerdown', 'keydown'] as const;
+    const events = ['pointerdown', 'keydown', 'click'] as const;
     for (const name of events) window.addEventListener(name, used, true);
     document.addEventListener('visibilitychange', check);
     return () => {

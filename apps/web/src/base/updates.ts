@@ -43,6 +43,7 @@ export function useQuietUpdates(quiet: boolean) {
       if (offline.status().waiting > 0) return;
       if (stale) return window.location.reload();
       const registration = await workers.getRegistration();
+      // Note: activating deletes the old cache; another open tab may need a reload before lazy chunks load.
       registration?.waiting?.postMessage('use-new-version');
     };
     workers.addEventListener('controllerchange', changed);

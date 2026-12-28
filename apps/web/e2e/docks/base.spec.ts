@@ -27,6 +27,31 @@ const PINS = {
 } as const;
 type Name = keyof typeof PINS;
 
+async function checkLayout(page: Page, name: string) {
+  const sideways = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(sideways, `${name} horizontal overflow`).toBeLessThanOrEqual(0);
+  const small = await page.locator('button, a, input, select').evaluateAll((all) =>
+    all
+      .filter((el) => {
+        const style = getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+      })
+      .map((el) => {
+        const target = el.tagName === 'INPUT' ? (el.closest('label') ?? el.parentElement) : el;
+        const box = (target ?? el).getBoundingClientRect();
+        return {
+          name: el.textContent?.trim() || el.getAttribute('aria-label') || el.tagName,
+          box,
+        };
+      })
+      .filter(({ box }) => box.width > 0 && box.height > 0 && box.height < 47.5)
+      .map(({ name: label, box }) => `${label} ${Math.round(box.width)}x${Math.round(box.height)}`),
+  );
+  expect(small, `${name} small touch targets`).toEqual([]);
+}
+
 async function accessible(page: Page, name: string) {
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -35,6 +60,7 @@ async function accessible(page: Page, name: string) {
     violations.map((v) => v.id),
     name,
   ).toEqual([]);
+  await checkLayout(page, name);
   await page.screenshot({ path: `test-results/base/${name}.png` });
 }
 
@@ -238,7 +264,7 @@ test('a till is set up, staff are added, and each role sees only its own', async
   await page.getByRole('switch').click();
   await expect(page.getByRole('switch')).toBeChecked();
 
-  // Kitchen and cashier: the same settings as a waiter.
+  // Kitchen and cashier: the same settings and refusals as a waiter.
   for (const name of ['Asha', 'Kiran'] as const) {
     await lockNow(page);
     await pinSignIn(page, name);
@@ -247,6 +273,15 @@ test('a till is set up, staff are added, and each role sees only its own', async
     await expect(link(page, 'Staff and roles')).toBeHidden();
     await expect(link(page, 'Features')).toBeHidden();
     await accessible(page, `${name === 'Asha' ? 'kitchen' : 'cashier'}-settings`);
+    for (const hash of ['staff', 'devices', 'features', 'security', 'device-setup']) {
+      await page.goto(`/#/settings/${hash}`);
+      await expect(link(page, 'Change my PIN')).toBeVisible();
+    }
+    const roleStatuses = await page.evaluate(async () => {
+      const get = async (path: string) => (await fetch(path)).status;
+      return Promise.all(['/api/staff', '/api/devices', '/api/settings', '/api/outlets'].map(get));
+    });
+    expect(roleStatuses, name).toEqual([403, 403, 403, 401]);
   }
 
   // Without the internet: a PIN known here still opens the till.
@@ -373,4 +408,66 @@ test('a forgotten owner PIN, and the idle lock', async ({ page }) => {
   await page.clock.fastForward('02:00');
   await expect(button(page, 'Unlock as Meera')).toBeVisible();
   await accessible(page, 'idle-locked');
+
+  // A waking tap on a sleeping till locks without firing the control underneath.
+  await button(page, 'Unlock as Meera').click();
+  await typePin(page, '8642');
+  await signedInAs(page, 'Meera');
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  await page.clock.setSystemTime(await page.evaluate(() => Date.now() + 6 * 60_000));
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  await expect(button(page, 'Unlock as Meera')).toBeVisible();
+  expect(page.url()).not.toContain('#/settings');
+});
+
+test('360px and 1366px widths, dark mode, touch targets, and role filter reset', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const r = await lookUp<Restaurant>('/restaurant');
+  await fromAddress(page, 5);
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/');
+  await expect(heading(page, 'Sign in')).toBeVisible();
+  await accessible(page, 'email-360-dark');
+
+  await emailCode(page, r.email);
+  await signedInAs(page, 'Owner');
+  await settings(page, 'Devices');
+  await expect(link(page, 'Use this browser for staff')).toBeVisible();
+  await accessible(page, 'devices-away-360-dark');
+
+  await settings(page, 'Staff and roles');
+  await addPerson(page, 'Meera', 'Owner');
+  await addPerson(page, 'Ravi', 'Waiter');
+  await page.getByRole('group', { name: 'Role' }).getByRole('button', { name: 'Waiter' }).click();
+  await page.getByRole('button', { name: /^Ravi/ }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Role').selectOption({ label: 'Cashier' });
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText('No one has this role.')).toBeVisible();
+  await accessible(page, 'staff-empty-filter-360-dark');
+  await button(page, 'Show all').click();
+  await expect(page.getByRole('list', { name: 'Staff' })).toContainText('Ravi');
+
+  // Set up as a shared device so the header carries SyncBadge + Switch button at 360px.
+  await settings(page, /Use this browser for staff/);
+  await button(page, 'Counter').click();
+  await button(page, 'Set up device').click();
+  await pinSignIn(page, 'Meera');
+  await signedInAs(page, 'Meera');
+  await accessible(page, 'staff-home-360-dark');
+  const title360 = await page.getByRole('heading', { level: 1 }).boundingBox();
+  expect(title360?.width ?? 0).toBeGreaterThanOrEqual(40);
+
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await accessible(page, 'staff-home-1366-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await accessible(page, 'staff-home-1366-light');
+  await page.setViewportSize({ width: 360, height: 800 });
+  await accessible(page, 'staff-home-360-light');
+  const title360Light = await page.getByRole('heading', { level: 1 }).boundingBox();
+  expect(title360Light?.width ?? 0).toBeGreaterThanOrEqual(40);
 });

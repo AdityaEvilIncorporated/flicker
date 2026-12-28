@@ -1,5 +1,5 @@
 import { callServer, useServer } from '@flicker/dock-sdk/ui';
-import { Button, Dialog, Field, QrDisplay } from '@flicker/ui';
+import { Button, Checkbox, Dialog, Field, QrDisplay } from '@flicker/ui';
 import { useState, type FormEvent } from 'react';
 import { isCode } from './sign-in';
 import { Failure, LIST, LinkRow, Page, ROW, RowText, useSend, Waiting } from './parts';
@@ -83,7 +83,7 @@ function EmailSecurity({
         setSetup(answer);
         onSettingUp(true);
       } catch (caught) {
-        if (!isCode(caught, 'FORBIDDEN')) throw caught;
+        if (!isCode(caught, 'UNAUTHORIZED')) throw caught;
         sending.setError('Sign out, sign in by email again, then set this up within 10 minutes.');
       }
     });
@@ -150,9 +150,22 @@ function Confirm({ setup, onDone }: { setup: Setup; onDone: () => void }) {
         onDone();
       } catch (caught) {
         if (!isCode(caught, 'UNAUTHORIZED')) throw caught;
-        setError('That code did not work. Check it and try again.');
+        setError(
+          'That code did not work, or more than 10 minutes passed since you signed in by email. Check the code, or sign out and sign in again.',
+        );
       }
     });
+  };
+  const copyKey = () => {
+    if (!navigator.clipboard) {
+      setError('Could not copy the key. Select and copy it yourself.');
+      return;
+    }
+    setError(undefined);
+    void navigator.clipboard
+      .writeText(key)
+      .then(() => setCopied(true))
+      .catch(() => setError('Could not copy the key. Select and copy it yourself.'));
   };
 
   return (
@@ -161,10 +174,7 @@ function Confirm({ setup, onDone }: { setup: Setup; onDone: () => void }) {
       <p>Step 1 of 2. Scan this with an authenticator app, then enter the code it shows.</p>
       <QrDisplay value={setup.totpURI} label="Code for your authenticator app" />
       <p className="text-center font-mono break-all">{key}</p>
-      <Button
-        look="quiet"
-        onClick={() => void navigator.clipboard.writeText(key).then(() => setCopied(true))}
-      >
+      <Button look="quiet" onClick={copyKey}>
         {copied ? 'Copied' : 'Copy key'}
       </Button>
       <Field
@@ -188,13 +198,28 @@ function Confirm({ setup, onDone }: { setup: Setup; onDone: () => void }) {
 function Codes({ codes, onDone }: { codes: readonly string[]; onDone: () => void }) {
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string>();
   const text = codes.join('\n');
   const download = () => {
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([`${text}\n`], { type: 'text/plain' }));
+    const url = URL.createObjectURL(new Blob([`${text}\n`], { type: 'text/plain' }));
+    link.href = url;
     link.download = 'recovery-codes.txt';
     link.click();
-    URL.revokeObjectURL(link.href);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const copyCodes = () => {
+    if (!navigator.clipboard) {
+      setCopyError('Could not copy the codes. Select and copy them, or download them.');
+      return;
+    }
+    setCopyError(undefined);
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => setCopied(true))
+      .catch(() =>
+        setCopyError('Could not copy the codes. Select and copy them, or download them.'),
+      );
   };
 
   return (
@@ -216,23 +241,12 @@ function Codes({ codes, onDone }: { codes: readonly string[]; onDone: () => void
         <Button look="secondary" block onClick={download}>
           Download codes
         </Button>
-        <Button
-          look="secondary"
-          block
-          onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
-        >
+        <Button look="secondary" block onClick={copyCodes}>
           {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>
-      <label className="flex min-h-touch items-center gap-3">
-        <input
-          type="checkbox"
-          className="size-5 accent-primary"
-          checked={saved}
-          onChange={(e) => setSaved(e.target.checked)}
-        />
-        I have saved these codes
-      </label>
+      <Failure>{copyError}</Failure>
+      <Checkbox label="I have saved these codes" checked={saved} onChange={setSaved} />
       <Button block disabled={!saved} onClick={onDone}>
         Done
       </Button>

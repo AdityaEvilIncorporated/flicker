@@ -1,5 +1,5 @@
 import { callServer } from '@flicker/dock-sdk/ui';
-import { Button, Field, useToast } from '@flicker/ui';
+import { Button, Field, Select, useToast } from '@flicker/ui';
 import { useState, type FormEvent } from 'react';
 import EmailSignIn from './EmailSignIn';
 import { Failure, useSend } from './parts';
@@ -48,20 +48,12 @@ export default function OwnerPinReset({
         <form onSubmit={save} className="flex flex-col gap-4">
           <h2 className="text-heading">New owner PIN</h2>
           {owners.length > 1 && (
-            <label className="flex flex-col gap-1 text-label">
-              Who are you?
-              <select
-                className="min-h-touch rounded-md border border-outline bg-surface-bright px-3 text-body-lg"
-                value={staffId}
-                onChange={(e) => setStaffId(e.target.value)}
-              >
-                {owners.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Select
+              label="Who are you?"
+              value={staffId}
+              options={owners.map((o) => ({ value: o.id, label: o.name }))}
+              onChange={setStaffId}
+            />
           )}
           <Field
             label="New PIN"

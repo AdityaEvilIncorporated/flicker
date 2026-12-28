@@ -82,7 +82,14 @@ export default function EmailSignIn({
   };
 
   if (step === 'admin') {
-    return <p>This account cannot be used here. Use the admin panel.</p>;
+    return (
+      <div className="mx-auto flex max-w-sm flex-col gap-4">
+        <p>This account cannot be used here. Use the admin panel.</p>
+        <Button look="quiet" onClick={() => go('email')}>
+          Start again
+        </Button>
+      </div>
+    );
   }
   if (step === 'restaurant') {
     return (

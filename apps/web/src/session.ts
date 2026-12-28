@@ -119,6 +119,7 @@ async function load(background: boolean): Promise<Session> {
     try {
       await timed('/api/staff-session/lock', { method: 'POST', quiet: true, body: {} });
       flags.setUnheard(false);
+      offline.lock();
       return await atThePin();
     } catch (error) {
       if (isNoAnswer(error)) return withoutInternet();
@@ -214,7 +215,8 @@ export function useSession() {
 
   /**
    * A refusal may be a late answer to the person before, so the server is asked who is here now.
-   * Without an answer the screen is not kept.
+   * If the network drops right then, `withoutInternet()` still keeps an offline session on a set-up
+   * device; otherwise the app shows the offline names or a failure screen.
    */
   const confirm = useCallback(() => {
     if (ready.current) void ask(true, false);

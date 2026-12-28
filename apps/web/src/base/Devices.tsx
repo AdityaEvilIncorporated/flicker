@@ -1,9 +1,9 @@
 import { callServer, useServer } from '@flicker/dock-sdk/ui';
-import { Button, Chip, Dialog, Field, Sheet, useToast } from '@flicker/ui';
+import { Button, Chip, Dialog, Field, Select, Sheet, useToast } from '@flicker/ui';
 import { useState, type FormEvent } from 'react';
 import { useOfflineStatus } from '../offline/SyncBadge';
 import { flags } from './flags';
-import { Failure, LIST, Page, ROW, RowText, useSend, Waiting } from './parts';
+import { Failure, LinkRow, LIST, Page, ROW, RowText, useSend, Waiting } from './parts';
 
 interface Device {
   id: string;
@@ -18,6 +18,15 @@ const used = (d: Device) =>
   d.lastUsedAt ? `Last used ${when.format(new Date(d.lastUsedAt))}` : 'Not used yet';
 
 export function Devices({ away }: { away: boolean }) {
+  return away ? <DevicesList away={true} /> : <DevicesWithCurrent />;
+}
+
+function DevicesWithCurrent() {
+  const { data } = useServer<{ device: { id: string } }>('/api/device');
+  return <DevicesList away={false} thisDeviceId={data?.device.id} />;
+}
+
+function DevicesList({ away, thisDeviceId }: { away: boolean; thisDeviceId?: string | undefined }) {
   const { data, error, reload } = useServer<{ devices: Device[] }>('/api/devices');
   const [open, setOpen] = useState<Device>();
   const live = data?.devices.filter((d) => !d.removedAt);
@@ -26,9 +35,9 @@ export function Devices({ away }: { away: boolean }) {
   return (
     <Page>
       {away && (
-        <a href="#/settings/device-setup" className="text-primary">
-          Use this browser for staff
-        </a>
+        <ul className={LIST}>
+          <LinkRow href="#/settings/device-setup" title="Use this browser for staff" />
+        </ul>
       )}
       {!live ? (
         <Waiting error={error} retry={reload} />
@@ -40,7 +49,7 @@ export function Devices({ away }: { away: boolean }) {
             <li key={d.id}>
               <button type="button" className={ROW} onClick={() => setOpen(d)}>
                 <RowText title={d.name} note={used(d)} />
-                <ThisDevice away={away} id={d.id} />
+                {thisDeviceId === d.id && <Chip status="synced" label="This device" />}
               </button>
             </li>
           ))}
@@ -74,17 +83,6 @@ export function Devices({ away }: { away: boolean }) {
       </Sheet>
     </Page>
   );
-}
-
-/** Marks the row of the device in the person's hand, so they do not remove it by mistake. */
-function ThisDevice({ away, id }: { away: boolean; id: string }) {
-  if (away) return null;
-  return <ThisDeviceAsked id={id} />;
-}
-
-function ThisDeviceAsked({ id }: { id: string }) {
-  const { data } = useServer<{ device: { id: string } }>('/api/device');
-  return data?.device.id === id ? <Chip status="synced" label="This device" /> : null;
 }
 
 function DeviceForm({ device, onSaved }: { device: Device; onSaved: () => void }) {
@@ -221,20 +219,12 @@ export function DeviceSetup({ onDone }: { onDone: () => Promise<unknown> }) {
           ))}
         </div>
         {outlets.length > 1 && (
-          <label className="flex flex-col gap-1 text-label">
-            Outlet
-            <select
-              className="min-h-touch rounded-md border border-outline bg-surface-bright px-3 text-body-lg"
-              value={outletId}
-              onChange={(e) => setOutlet(e.target.value)}
-            >
-              {outlets.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            label="Outlet"
+            value={outletId ?? ''}
+            options={outlets.map((o) => ({ value: o.id, label: o.name }))}
+            onChange={setOutlet}
+          />
         )}
         {outlets.length === 0 && <p>This restaurant has no outlet yet.</p>}
         <Failure>{sending.error}</Failure>

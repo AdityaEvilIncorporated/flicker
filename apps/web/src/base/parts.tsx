@@ -3,6 +3,7 @@ import { Button, ErrorState, Loading } from '@flicker/ui';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { errorText } from './errors';
+import { isNoAnswer } from './sign-in';
 
 export const LIST =
   'divide-y divide-outline-variant overflow-hidden rounded-md border border-outline-variant bg-surface-bright';
@@ -53,7 +54,7 @@ export function Waiting({ error, retry }: { error: ServerError | undefined; retr
   if (!error) return <Loading />;
   return (
     <ErrorState
-      title={error.code === 'OFFLINE' ? 'No connection' : 'Could not load'}
+      title={isNoAnswer(error) ? 'No connection' : 'Could not load'}
       action={<Button onClick={retry}>Try again</Button>}
     >
       {errorText(error)}

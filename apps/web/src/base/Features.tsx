@@ -55,11 +55,19 @@ export function Features({
     ['Waiting for approval', (s) => s.state === 'unapproved'],
   ];
 
+  const close = () => {
+    setAsking(undefined);
+    setError(undefined);
+  };
+
   const row = (dock: DockSwitch): ReactNode => {
+    const missing = dock.state === 'missing_dependency';
     const note =
-      dock.state === 'missing_dependency' && dock.missingDocks.length > 0
-        ? `Needs ${dock.missingDocks.map(nameOf).join(', ')}`
-        : undefined;
+      missing && dock.missingDocks.length > 0
+        ? `Needs ${dock.missingDocks.map(nameOf).join(', ')} turned on first`
+        : missing
+          ? 'Turn on the feature it needs first'
+          : undefined;
     if (dock.state === 'unapproved' || dock.state === 'stopped') {
       return (
         <>
@@ -79,7 +87,7 @@ export function Features({
         label={dock.name}
         hint={note}
         checked={on}
-        disabled={busy || !online}
+        disabled={busy || !online || missing}
         onChange={() => {
           setError(undefined);
           if (on) setAsking({ dock });
@@ -114,7 +122,7 @@ export function Features({
       <p className="text-on-surface-variant">Staff, devices and backup are always on.</p>
       <Sheet
         open={asking !== undefined}
-        onClose={() => setAsking(undefined)}
+        onClose={close}
         title={`Switch off ${asking?.dock.name ?? ''}?`}
         actions={
           <>
@@ -125,7 +133,7 @@ export function Features({
             >
               {open ? 'Switch off anyway' : 'Switch off'}
             </Button>
-            <Button look="secondary" onClick={() => setAsking(undefined)}>
+            <Button look="secondary" disabled={busy} onClick={close}>
               Keep on
             </Button>
           </>

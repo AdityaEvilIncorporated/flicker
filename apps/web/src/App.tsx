@@ -79,6 +79,7 @@ function SignedIn({ hash }: { hash: string }) {
           action={
             <Button
               onClick={() => {
+                // `offline.status().device` stays `removed` until reload or re-setup, so SyncBadge still flags it.
                 flags.setDevice(false);
                 flags.setUnheard(false);
                 void reload();

@@ -1,5 +1,5 @@
 import { callServer, ROLES, useServer, type Role } from '@flicker/dock-sdk/ui';
-import { Button, Chip, cx, Field, Sheet, useToast } from '@flicker/ui';
+import { Button, Checkbox, Chip, cx, Field, Select, Sheet, useToast } from '@flicker/ui';
 import { UserPlus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import type { Person } from '../session';
@@ -21,6 +21,8 @@ export function StaffRoles({ person }: { person: Person }) {
   const staff = data?.staff;
   const shown = staff?.filter((m) => !filter || m.role === filter);
   const roles = ROLES.filter((r) => staff?.some((m) => m.role === r));
+  const shownRoles = filter && !roles.includes(filter) ? [...roles, filter] : roles;
+  const empty = staff !== undefined && staff.length === 0;
 
   return (
     <Page>
@@ -34,9 +36,9 @@ export function StaffRoles({ person }: { person: Person }) {
         <Waiting error={error} retry={reload} />
       ) : (
         <>
-          {roles.length > 1 && (
+          {(shownRoles.length > 1 || filter !== undefined) && (
             <div role="group" aria-label="Role" className="flex flex-wrap gap-2">
-              {[undefined, ...roles].map((r) => (
+              {[undefined, ...shownRoles].map((r) => (
                 <button
                   key={r ?? 'all'}
                   type="button"
@@ -54,7 +56,17 @@ export function StaffRoles({ person }: { person: Person }) {
               ))}
             </div>
           )}
-          {shown.length === 0 && <p>No one yet. Add yourself first, as an owner.</p>}
+          {shown.length === 0 &&
+            (empty ? (
+              <p>No one yet. Add yourself first, as an owner.</p>
+            ) : (
+              <div className="flex flex-col items-start gap-2">
+                <p>No one has this role.</p>
+                <Button look="secondary" onClick={() => setFilter(undefined)}>
+                  Show all
+                </Button>
+              </div>
+            ))}
           <ul aria-label="Staff" className={cx(LIST, shown.length === 0 && 'hidden')}>
             {shown.map((m) => {
               const text = <RowText title={m.name} note={ROLE_NAMES[m.role]} />;
@@ -146,20 +158,12 @@ function MemberForm({
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
-      <label className="flex flex-col gap-1 text-label">
-        Role
-        <select
-          className="min-h-touch rounded-md border border-outline bg-surface-bright px-3 text-body-lg"
-          value={role}
-          onChange={(e) => setRole(e.target.value as Role)}
-        >
-          {allowed.map((r) => (
-            <option key={r} value={r}>
-              {ROLE_NAMES[r]}
-            </option>
-          ))}
-        </select>
-      </label>
+      <Select
+        label="Role"
+        value={role}
+        options={allowed.map((r) => ({ value: r, label: ROLE_NAMES[r] }))}
+        onChange={setRole}
+      />
       <Field
         label={existing ? 'New PIN (leave empty to keep)' : '4-digit PIN'}
         type="password"
@@ -171,17 +175,7 @@ function MemberForm({
         value={pin}
         onChange={(e) => setPin(e.target.value)}
       />
-      {existing && (
-        <label className="flex min-h-touch items-center gap-3">
-          <input
-            type="checkbox"
-            className="size-5 accent-primary"
-            checked={active}
-            onChange={(e) => setActive(e.target.checked)}
-          />
-          Can sign in
-        </label>
-      )}
+      {existing && <Checkbox label="Can sign in" checked={active} onChange={setActive} />}
       <Failure>{error}</Failure>
       <Button type="submit" block busy={busy}>
         Save
