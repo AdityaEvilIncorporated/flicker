@@ -17,6 +17,8 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-012 | 2026-12-28 | Launch without PgBouncer, which the plan names. One API process with a fixed number of connections does not need it, and it is one less thing to run. Add it if a second process is ever needed. | Agent, can be changed |
 | D-013 | 2026-12-28 | QR ordering (D08) needs Menu (D01). It is the only feature that needs another. Switching on QR ordering also switches on Menu. | Owner |
 | D-014 | 2026-12-28 | Any task may edit the extra files it needs without asking the owner. It lists them in the pull request. Every change is still reviewed by a separate agent before it is merged. Locked tests, golden bills, secrets and production stay off limits. | Owner |
+| D-016 | 2026-12-28 | Calls between docks (T-030, T-031) have three kinds of caller: signed-in staff, a diner, and the restaurant itself from an event; each call lists who may use it. Reads still answer when a dock is off or stopped. A diner's scan never opens a table's sitting. A combo stops selling when a part it must have is sold out. | Agent, can be changed |
+| D-017 | 2026-12-28 | The owner approved the draft privacy, terms and refund pages for the time being, and wants to edit them and the business details later from the admin panel. They are stored in the database, never in this public repo (T-024). | Owner |
 
 ## Waiting for the owner
 
