@@ -33,13 +33,20 @@ export const CONTROL_TABLES: Readonly<Record<string, Source>> = {
   tenant_docks: { owner: 'tenant_id', orderBy: ['dock_id'] },
 };
 export const CONTROL_LEFT_OUT: Readonly<Record<string, string>> = {
+  admin_assignments: 'Who in our own team looks after which restaurant.',
+  admin_log: "Our own team's work. What touches a restaurant is also in its activity log.",
+  admin_members: 'Our own team.',
   auth_accounts: 'Sign-in belongs to a person, who may have more than one restaurant.',
   auth_sessions: 'The same.',
   auth_two_factors: 'The same, and it holds keys.',
   auth_users: 'The same. The app has no right to read it.',
   auth_verifications: 'Sign-in codes.',
   dock_controls: 'Emergency switches for all of Flicker. They say nothing about a restaurant.',
+  price_list: 'Our prices for new restaurants.',
+  signup_requests:
+    'Asked and answered before the restaurant opened. The app has no right to read it.',
   tenant_members: 'Which people may sign in by email. The app has no right to read it.',
+  tenant_prices: 'Owners are told the total and never the price of one feature.',
 };
 
 /** Keys and codes are never written to a file, the owner's included. */
@@ -54,20 +61,29 @@ Each .csv file holds one kind of record. Open them in Excel, Google Sheets or an
 - Times are India time.
 - Records point to each other by id. For example, outlet_id in devices.csv is the id in outlets.csv.
 - tenants.csv holds your restaurant's name, and tenant_docks.csv which features are switched on.
+- Photos are in the photos folder. A photo's file name is its id.
 - PINs and sign-in keys are never included.
 - A ' in front of a text stops your spreadsheet program from running it as a formula.
 `;
 
 interface Column {
+  /** Bytes, such as a photo. They go into files of their own. */
+  readonly isFile: boolean;
   readonly name: string;
   readonly isText: boolean;
 }
 
 /** The tables in this database and their columns, as they are now. */
 async function listTables(tx: Tx): Promise<Map<string, Column[]>> {
-  const { rows } = await tx.execute<{ table: string; column: string; text: boolean }>(sql`
+  const { rows } = await tx.execute<{
+    table: string;
+    column: string;
+    text: boolean;
+    file: boolean;
+  }>(sql`
     SELECT c.relname AS "table", a.attname AS "column",
-           t.typcategory NOT IN ('N', 'D', 'B') AND t.typname <> 'uuid' AS text
+           t.typcategory NOT IN ('N', 'D', 'B') AND t.typname <> 'uuid' AS text,
+           t.typname = 'bytea' AS file
       FROM pg_class c
       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
       JOIN pg_type t ON t.oid = a.atttypid
@@ -79,7 +95,7 @@ async function listTables(tx: Tx): Promise<Map<string, Column[]>> {
     const columns = tables.get(row.table) ?? [];
     tables.set(row.table, columns);
     if (row.column !== 'tenant_id' && !isSecretColumn(row.column)) {
-      columns.push({ name: row.column, isText: row.text });
+      columns.push({ name: row.column, isText: row.text, isFile: row.file });
     }
   }
   return tables;
@@ -130,7 +146,8 @@ export async function buildExport(
     };
     add('READ ME.txt').push(strToU8(GUIDE), true);
 
-    const writeTable = async (tx: Tx, table: string, columns: Column[], source: Source) => {
+    const writeTable = async (tx: Tx, table: string, all: Column[], source: Source) => {
+      const columns = all.filter((c) => !c.isFile);
       const entry = add(`${table}.csv`);
       entry.push(strToU8(CSV_START + csvLine(columns.map((c) => c.name))));
       // As text, so that amounts and times are written exactly as the database holds them.
@@ -161,6 +178,24 @@ export async function buildExport(
         if (last) break;
       }
       await tx.execute(sql`CLOSE export_rows`);
+      for (const c of all) if (c.isFile) await writeFiles(tx, table, c.name, source);
+    };
+
+    /** One at a time: all of a restaurant's photos would not fit in the server's memory. */
+    const writeFiles = async (tx: Tx, table: string, column: string, source: Source) => {
+      const mine = sql`t.${sql.identifier(source.owner)} = (SELECT app.tenant_id())`;
+      const from = sql`FROM ${sql.identifier(table)} AS t WHERE ${mine}`;
+      const { rows } = await tx.execute<{ id: string }>(sql`SELECT t.id ${from} ORDER BY t.id`);
+      for (const { id } of rows) {
+        const found = await tx.execute<{ bytes: Buffer }>(
+          sql`SELECT t.${sql.identifier(column)} AS bytes ${from} AND t.id = ${id}`,
+        );
+        const bytes = found.rows[0]?.bytes;
+        if (bytes === undefined) continue;
+        // `jpeg` in dk_menu_photos becomes photos/<id>.jpeg.
+        add(`${table.replace(/^dk_[a-z0-9]+_/, '')}/${id}.${column}`).push(bytes, true);
+        await save();
+      }
     };
 
     /** Reads one database as it was at one moment. */

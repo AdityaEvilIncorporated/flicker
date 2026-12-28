@@ -8,11 +8,15 @@ declare const BROWSER_TEST: boolean;
 
 declare global {
   interface Window {
+    flickerQr?: Promise<typeof import('@flicker/station/qr')>;
     /** Only in the build that the browser test uses. */
     flickerOffline?: OfflineClient;
   }
 }
-if (BROWSER_TEST) window.flickerOffline = offline;
+if (BROWSER_TEST) {
+  window.flickerOffline = offline;
+  window.flickerQr = import('@flicker/station/qr');
+}
 
 // The records themselves survive a closed tab. The question makes sure that nobody clears the
 // browser or puts the device away for a week while something is still only here.

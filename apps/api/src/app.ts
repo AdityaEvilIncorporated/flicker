@@ -20,6 +20,7 @@ import type { OfflineService } from '@flicker/station/offline/server';
 import { mountSettings } from '@flicker/station/settings';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
 import type { MiddlewareHandler } from 'hono';
+import { mountAdmin } from './admin';
 import { createCallerKey, isDinerAddress, isSignedInCaller } from './caller';
 import { mountHealthReports, type FaultWatch } from './health';
 
@@ -27,6 +28,8 @@ export interface AppOptions extends StationOptions {
   readonly databases: {
     readonly control: Database;
     readonly data: Database;
+    /** `flicker_admin`. Left out, there is no admin panel. */
+    readonly admin?: Database;
   };
   readonly auth?: AuthService;
   readonly staff?: StaffService;
@@ -79,7 +82,15 @@ export function createApp(options: AppOptions) {
     options.auth !== undefined
       ? [...(options.skipRecordIdRoutes ?? []), ...AUTH_SKIP_RECORD_ID_ROUTES]
       : (options.skipRecordIdRoutes ?? []);
-  const app = createStationApp({ ...options, skipRecordIdRoutes, rateLimit: globalRateLimit });
+  const largerBodies = (options.docks ?? []).flatMap(({ manifest, largerBodies: own = [] }) =>
+    own.map(({ path, maxBytes }) => ({ path: `/api/docks/${manifest.id}${path}`, maxBytes })),
+  );
+  const app = createStationApp({
+    ...options,
+    skipRecordIdRoutes,
+    rateLimit: globalRateLimit,
+    largerBodies: [...(options.largerBodies ?? []), ...largerBodies],
+  });
 
   const live = options.live ?? createLiveHub();
   app.use('/api/*', liveMiddleware(live));
@@ -173,6 +184,17 @@ export function createApp(options: AppOptions) {
   // Register feature routes here (one line per task).
   if (options.auth !== undefined) {
     options.auth.mount(app);
+    const { admin } = options.databases;
+    if (admin !== undefined) {
+      mountAdmin(app, {
+        databases: { ...options.databases, admin },
+        auth: options.auth,
+        live,
+        faults: options.faults,
+        logger: options.logger ?? createLogger(),
+        ...(options.now !== undefined ? { now: options.now } : {}),
+      });
+    }
   }
   if (options.diners !== undefined) {
     const { docks = [], databases, baseCapabilities } = options;

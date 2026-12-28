@@ -13,7 +13,7 @@ it('lets each Linux user act only as its own database roles', () => {
   for (const [, user, role] of lines('./pg_ident.conf')) (allowed[user] ??= []).push(role);
   // The API must never read as flicker_backup, which sees every restaurant, or change tables.
   expect(allowed).toEqual({
-    flicker: ['flicker_app', 'flicker_auth', 'flicker_jobs'],
+    flicker: ['flicker_app', 'flicker_auth', 'flicker_admin', 'flicker_jobs'],
     'flicker-migrate': ['flicker_owner'],
     'flicker-backup': ['flicker_backup'],
   });

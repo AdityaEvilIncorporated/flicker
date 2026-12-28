@@ -8,7 +8,7 @@
 
 .01 sign-in and reset · .02 staff, PINs, roles · .03 restaurants and outlets · .04 customers · .05 activity log · .06 dock switches (checked on every request) · .07 offline and sync · .08 QR send and scan · .09 dock messages · .10 settings · .11 backup and export · .12 devices (name, bill series, revoke) · .13 live updates and alerts · .14 setup engine · .15 security · .16 health reporting
 
-Roles: Owner (all, incl. subscription), Manager (menu, staff, reports, voids, unpaid tables), Cashier (orders, bills, payments, shifts), Waiter (tables, orders, calls, collecting), Kitchen (tickets, status, stock-out).
+Roles: Owner (all, incl. subscription), Manager (menu, staff, reports, voids, unpaid tables), Cashier (orders, bills, payments, shifts), Waiter (tables, orders, calls, collecting, stock-out), Kitchen (tickets, status, stock-out).
 
 **Added by D-008:** managers also manage devices and switch approved docks on and off.
 

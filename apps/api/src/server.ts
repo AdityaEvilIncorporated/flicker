@@ -25,6 +25,7 @@ async function main() {
   const controlUrl = requiredEnv('FLICKER_CONTROL_URL');
   const dataUrl = requiredEnv('FLICKER_DATA_URL');
   const authUrl = requiredEnv('FLICKER_AUTH_URL');
+  const adminUrl = requiredEnv('FLICKER_ADMIN_URL');
   const jobsUrl = requiredEnv('FLICKER_JOBS_URL');
   const authBaseUrl = requiredEnv('FLICKER_AUTH_BASE_URL');
   const authSigningValue = requiredEnv('FLICKER_AUTH_SECRET');
@@ -42,7 +43,7 @@ async function main() {
 
   let closing = false;
   const api = await startApi({
-    urls: { control: controlUrl, data: dataUrl, auth: authUrl, jobs: jobsUrl },
+    urls: { control: controlUrl, data: dataUrl, auth: authUrl, admin: adminUrl, jobs: jobsUrl },
     secret: authSigningValue,
     baseUrl: authBaseUrl,
     allowedOrigins,
