@@ -9,7 +9,7 @@ Updated 28 December 2026 by Claude (cloud lead).
 ## What to do first
 
 1. Review and merge PR #12 (T-020).
-2. T-011, T-013, T-014, T-018 and T-021 are being built. Next, as places free up: T-012 after T-011, T-019, T-030, T-037.
+2. T-011, T-014, T-018 and T-021 are being built. Next, as places free up: T-013, T-019, T-030, T-037, and T-012 after T-011.
 3. The features have task files, T-030 to T-059 (D-009). None starts before T-010 and T-018, except T-030 and T-037.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
