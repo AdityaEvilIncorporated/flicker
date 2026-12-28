@@ -1,0 +1,23 @@
+import { defineConfig } from '@playwright/test';
+
+const port = 4173;
+
+/** Dock screens against the real server with the sample dock. Part of `a11y`. */
+export default defineConfig({
+  testDir: 'e2e/docks',
+  reporter: 'line',
+  use: { baseURL: `http://localhost:${port}`, viewport: { width: 390, height: 844 } },
+  webServer: [
+    {
+      command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${port}`,
+      url: `http://localhost:${port}`,
+      reuseExistingServer: false,
+    },
+    {
+      command: 'pnpm --filter @flicker/api exec tsx e2e/dock-server.ts',
+      url: 'http://127.0.0.1:3000/api/health',
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
+      reuseExistingServer: false,
+    },
+  ],
+});

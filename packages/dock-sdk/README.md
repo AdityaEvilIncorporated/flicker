@@ -14,7 +14,7 @@ Folders created under `docks/<id>/`:
 - `manifest.ts` — validated via `defineDock(...)`
 - `db/migrations/` — numbered SQL migrations (`NNNN_name.sql`), discovered by `db:migrate`
 - `api/index.ts` — Hono routes using `deps.getSession(c)` and `deps.dataDb.withTenant(...)`
-- `ui/index.tsx` — React components built with `@flicker/ui`
+- `ui/index.tsx` — React components built with `@flicker/ui` (see Screens)
 - `tests/dock.test.ts` — schema, two-restaurant isolation, and dock matrix tests
 
 ## Manifest rules
@@ -88,8 +88,21 @@ address, such as `/notes/:id` or an `app.all`, the request still counts as a wri
 `/disable`. A dock checks its own routes with `requirePermission('bills.void')` from
 `@flicker/station/staff`, and spends a manager's approval with `useApproval`.
 
-A screen that refreshes by itself sends `X-Background: 1` with those requests. Without it, they count
-as someone using the device and it never locks.
+## Screens
+
+The apps find a dock's screens by path, so nothing in `apps/` changes. See `docks/hello/ui`.
+
+- `ui/dock.ts` (staff app): `export default defineDockUi({ id, screens, parts })`. Keep it small and
+  import each screen with `load: () => import('./X')`.
+- `ui/diner.ts` (diner app): `defineDinerUi({ id, screens })`.
+- A screen names the `roles` that see it, `nav: true` for the bottom bar (room for three) and
+  `landsFor` for roles that start there. It gets `canChange`, false while the dock is off or stopped:
+  show the records and offer no changes.
+- Talk to the server with `callServer` or `useServer`. They send the record id. Pass
+  `background: true` for a request no person asked for, or the device never locks.
+- `<DockSlot name="table.card" context={{ tableId }} />` shows what other docks registered in
+  `parts` for that name, without an import either way. The home screen has `home.figures` and
+  `home.needs`; a part there renders `<li>` items.
 
 ## Lists
 

@@ -94,6 +94,9 @@ importers:
       '@flicker/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@flicker/dock-hello':
+        specifier: workspace:*
+        version: link:../../docks/hello
 
   apps/order:
     dependencies:

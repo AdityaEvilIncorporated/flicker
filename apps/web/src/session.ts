@@ -5,7 +5,7 @@ import {
   type DockSwitch,
   type Role,
 } from '@flicker/dock-sdk/ui';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface Person {
   /** Changes when someone else signs in, which makes the app load everything again. */
@@ -52,8 +52,13 @@ async function load(background: boolean): Promise<Session> {
 export function useSession() {
   const [session, setSession] = useState<Session>({ kind: 'loading' });
 
+  // Only the newest answer counts, so a slow one cannot bring back the person who has since left.
+  const asked = useRef(0);
+
   const reload = useCallback(async (background = false) => {
+    const mine = ++asked.current;
     const next = await load(background);
+    if (mine !== asked.current) return;
     // A check nobody asked for must not replace a working screen because the network dropped.
     setSession((last) =>
       background && next.kind === 'failed' && last.kind === 'ready' ? last : next,
@@ -68,8 +73,9 @@ export function useSession() {
     document.addEventListener('visibilitychange', check);
     window.addEventListener('online', check);
     const stop = onServerNews((news) => {
-      if (news === 'signed_out') setSession({ kind: 'signed_out' });
-      else void reload(true);
+      if (news !== 'signed_out') return void reload(true);
+      asked.current++;
+      setSession({ kind: 'signed_out' });
     });
     return () => {
       document.removeEventListener('visibilitychange', check);
