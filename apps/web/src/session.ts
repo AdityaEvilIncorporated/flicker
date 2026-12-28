@@ -1,14 +1,17 @@
-import {
-  callServer,
-  onServerNews,
-  ServerError,
-  type DockSwitch,
-  type Role,
-} from '@flicker/dock-sdk/ui';
+import { onServerNews, ServerError, type DockSwitch, type Role } from '@flicker/dock-sdk/ui';
 import { connectLive } from '@flicker/station/live/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flags } from './base/flags';
-import { isCode, namesFromServer, namesOffline, type PinChoices } from './base/sign-in';
+import {
+  isCode,
+  isEntering,
+  isNoAnswer,
+  isUnready,
+  namesFromServer,
+  namesOffline,
+  timed,
+  type PinChoices,
+} from './base/sign-in';
 import { offline } from './offline/client';
 
 export interface Person {
@@ -54,7 +57,7 @@ const DEFAULT_IDLE_MINUTES = 5;
 
 async function loadSwitches(background: boolean): Promise<readonly DockSwitch[]> {
   try {
-    const answer = await callServer<{ docks: DockSwitch[] }>('/api/docks/switches', {
+    const answer = await timed<{ docks: DockSwitch[] }>('/api/docks/switches', {
       background,
       quiet: true,
     });
@@ -67,22 +70,22 @@ async function loadSwitches(background: boolean): Promise<readonly DockSwitch[]>
 }
 
 /** Forgets the restaurant's data on a device that was removed. */
-function removed(): Session {
-  void offline.refresh().catch(() => undefined);
+async function removed(): Promise<Session> {
+  await offline.deviceRemoved().catch(() => undefined);
   return { kind: 'removed' };
 }
 
-function refusal(error: unknown): Session {
+async function refusal(error: unknown): Promise<Session> {
   if (isCode(error, 'DEVICE_REMOVED')) return removed();
   if (error instanceof ServerError && error.status === 401) {
     return flags.wasDevice() ? removed() : { kind: 'signed_out' };
   }
-  return { kind: 'failed', offline: isCode(error, 'OFFLINE') };
+  return { kind: 'failed', offline: isNoAnswer(error) };
 }
 
 async function withoutInternet(): Promise<Session> {
   try {
-    const who = flags.locked() ? undefined : await offline.person();
+    const who = await offline.person();
     const saved = who && (await offline.readCopy<Saved>('session'));
     if (who && saved) {
       const { restaurantId, switches, idleMinutes } = saved;
@@ -105,35 +108,34 @@ async function atThePin(): Promise<Session> {
   try {
     return await namesFromServer();
   } catch (error) {
-    if (isCode(error, 'OFFLINE')) return withoutInternet();
-    if (isCode(error, 'DEVICE_REQUIRED')) return { kind: 'signed_out' };
+    if (isNoAnswer(error)) return withoutInternet();
+    if (isCode(error, 'DEVICE_REQUIRED') && !flags.wasDevice()) return { kind: 'signed_out' };
     return refusal(error);
   }
 }
 
-const lockOnServer = () =>
-  callServer('/api/staff-session/lock', { method: 'POST', quiet: true, body: {} });
-
 async function load(background: boolean): Promise<Session> {
-  if (flags.locked()) {
+  if (flags.unheard()) {
     try {
-      await lockOnServer();
+      await timed('/api/staff-session/lock', { method: 'POST', quiet: true, body: {} });
+      flags.setUnheard(false);
       return await atThePin();
     } catch (error) {
-      if (isCode(error, 'OFFLINE')) return withoutInternet();
+      if (isNoAnswer(error)) return withoutInternet();
       if (!isCode(error, 'DEVICE_REQUIRED')) return refusal(error);
-      flags.setLocked(false);
+      flags.setUnheard(false);
     }
   }
   try {
-    const who = await callServer<Who>('/api/staff-session', { background, quiet: true });
-    const offlineAs = flags.offlineAs();
-    if (who.kind === 'staff' && offlineAs !== undefined && offlineAs !== who.staff.id) {
-      // Someone else entered their PIN while the server was away. Ask again rather than guess.
-      flags.setLocked(true);
-      flags.setOfflineAs(undefined);
-      await lockOnServer();
-      return await atThePin();
+    const who = await timed<Who>('/api/staff-session', { background, quiet: true });
+    if (who.kind === 'staff' && !isUnready(who.staff.id)) {
+      // Records are saved as whoever this tab's PIN said, so that must be who is shown. After a
+      // reload, or a switch in another tab, the PIN is asked for.
+      const here = await offline.person().catch(() => undefined);
+      if (here?.staffId !== who.staff.id) {
+        offline.lock();
+        return await atThePin();
+      }
     }
     const person: Person =
       who.kind === 'staff'
@@ -149,7 +151,7 @@ async function load(background: boolean): Promise<Session> {
     return { kind: 'ready', person, switches, idleMinutes };
   } catch (error) {
     if (isCode(error, 'PIN_REQUIRED')) return atThePin();
-    if (isCode(error, 'OFFLINE')) return withoutInternet();
+    if (isNoAnswer(error)) return withoutInternet();
     return refusal(error);
   }
 }
@@ -178,12 +180,12 @@ export function useSession() {
   const lastNames = useRef<PinChoices>(undefined);
 
   const ask = useCallback(async (background: boolean, keepOnFailure: boolean) => {
+    if (isEntering()) return;
     const mine = ++asked.current;
     const next = await load(background);
     if (mine !== asked.current) return;
     // A check nobody asked for must not replace a working screen because the network dropped.
-    const dropped =
-      (next.kind === 'failed' || (next.kind === 'pin' && next.offline)) && !flags.locked();
+    const dropped = next.kind === 'failed' || (next.kind === 'pin' && next.offline);
     if (dropped && keepOnFailure && ready.current) return;
     const person = next.kind === 'ready' ? next.person.id : undefined;
     const someoneElse =
@@ -200,8 +202,7 @@ export function useSession() {
 
   /** Hides everything at once, then tells the device and the server. */
   const lock = useCallback(() => {
-    flags.setLocked(true);
-    flags.setOfflineAs(undefined);
+    flags.setUnheard(true);
     offline.lock();
     asked.current += 1;
     ready.current = false;

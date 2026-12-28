@@ -1,10 +1,18 @@
 import { useEffect, useRef } from 'react';
+import { offline } from '../offline/client';
 
 /** A till that is never closed still looks for a new version this often. */
 const LOOK_MS = 60 * 60_000;
 /** Nobody has touched a locked screen for this long. */
 const QUIET_MS = 5_000;
 const CHECK_MS = 2_000;
+
+/** Without the internet this fails, and is tried again later. */
+const look = () =>
+  void navigator.serviceWorker
+    ?.getRegistration()
+    .then((r) => r?.update())
+    .catch(() => undefined);
 
 /**
  * Lets a new version of the app take over, but only while the screen is locked and left alone, so
@@ -14,7 +22,7 @@ export function useQuietUpdates(quiet: boolean) {
   const quietNow = useRef(quiet);
   useEffect(() => {
     quietNow.current = quiet;
-    if (quiet) void navigator.serviceWorker?.getRegistration().then((r) => r?.update());
+    if (quiet) look();
   }, [quiet]);
 
   useEffect(() => {
@@ -31,6 +39,8 @@ export function useQuietUpdates(quiet: boolean) {
     };
     const check = async () => {
       if (!quietNow.current || Date.now() - touched < QUIET_MS) return;
+      // Leaving with unsent records makes the browser ask "leave site?", so wait until they left.
+      if (offline.status().waiting > 0) return;
       if (stale) return window.location.reload();
       const registration = await workers.getRegistration();
       registration?.waiting?.postMessage('use-new-version');
@@ -39,16 +49,13 @@ export function useQuietUpdates(quiet: boolean) {
     window.addEventListener('pointerdown', touch, true);
     window.addEventListener('keydown', touch, true);
     const timer = setInterval(() => void check(), CHECK_MS);
-    const look = setInterval(
-      () => void workers.getRegistration().then((r) => r?.update()),
-      LOOK_MS,
-    );
+    const hourly = setInterval(look, LOOK_MS);
     return () => {
       workers.removeEventListener('controllerchange', changed);
       window.removeEventListener('pointerdown', touch, true);
       window.removeEventListener('keydown', touch, true);
       clearInterval(timer);
-      clearInterval(look);
+      clearInterval(hourly);
     };
   }, []);
 }

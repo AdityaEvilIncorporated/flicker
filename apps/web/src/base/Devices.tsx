@@ -183,7 +183,7 @@ export function DeviceSetup({ onDone }: { onDone: () => Promise<unknown> }) {
     void sending.send(async () => {
       await callServer('/api/devices', { method: 'POST', body: { id, name, outletId } });
       flags.setDevice(true);
-      flags.setLocked(false);
+      flags.setUnheard(false);
       window.location.hash = '';
       await onDone();
     });

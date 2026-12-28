@@ -366,6 +366,7 @@ test('a forgotten owner PIN, and the idle lock', async ({ page }) => {
   // Idle for longer than the device allows.
   await page.clock.install();
   await page.reload();
+  await pinSignIn(page, 'Meera', '8642');
   await signedInAs(page, 'Meera');
   await page.clock.fastForward('04:00');
   await signedInAs(page, 'Meera');

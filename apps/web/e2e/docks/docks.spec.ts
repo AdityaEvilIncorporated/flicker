@@ -52,8 +52,20 @@ async function signInByEmail(page: Page, r: Restaurant) {
   await post(page, '/api/auth/select-tenant', { tenantId: r.tenantId });
 }
 
+/** At the PIN screen, as a person does: the app lets nobody in whose PIN this tab has not seen. */
 async function signIn(page: Page, who: typeof OWNER) {
-  await post(page, '/api/staff-session', { staffId: who.id, pin: who.pin });
+  await comeBack(page);
+  const change = page.getByRole('button', { name: 'Switch', exact: true });
+  const names = page.getByRole('list', { name: 'Staff' });
+  await expect(change.or(names)).toBeVisible();
+  if (await change.isVisible()) await change.click();
+  await page
+    .getByRole('list', { name: 'Staff' })
+    .getByRole('button', { name: new RegExp(`^${who.name}`) })
+    .click();
+  for (const digit of who.pin) await page.getByRole('button', { name: digit, exact: true }).click();
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('navigation')).toBeVisible();
 }
 async function lock(page: Page) {
   await post(page, '/api/staff-session/lock', {});
@@ -76,7 +88,9 @@ test('each role gets its own screens, and a switched-off dock keeps its records'
   // Signing in shows the data without a refresh (L-108).
   await signIn(page, OWNER);
   await post(page, '/api/docks/hello/notes', { id: randomUUID(), title: 'Order more lemons' });
-  await comeBack(page);
+  // Home loads its figures when it opens.
+  await page.getByRole('navigation').getByRole('link', { name: 'Notes' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Home' }).click();
   await expect(page.getByRole('list', { name: 'Figures' })).toContainText('Notes1');
   await expect(page.getByRole('link', { name: /Short notes/ })).toBeVisible();
   await accessible(page, 'owner-home');

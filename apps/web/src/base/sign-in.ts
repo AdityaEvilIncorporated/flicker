@@ -1,4 +1,4 @@
-import { callServer, ServerError, type Role } from '@flicker/dock-sdk/ui';
+import { callServer, ServerError, type CallOptions, type Role } from '@flicker/dock-sdk/ui';
 import { offline } from '../offline/client';
 import { flags } from './flags';
 
@@ -31,50 +31,77 @@ export async function namesOffline(): Promise<PinChoices | undefined> {
   }
 }
 
+/** How long a question about who is here may take before it counts as no answer. */
+const ANSWER_MS = 8_000;
+
+export async function timed<T>(path: string, options: CallOptions = {}): Promise<T> {
+  try {
+    return await callServer<T>(path, { ...options, signal: AbortSignal.timeout(ANSWER_MS) });
+  } catch (error) {
+    if (error instanceof ServerError) throw error;
+    throw new ServerError('OFFLINE', 0, 'No connection');
+  }
+}
+
+/** Nothing came back, or not from our server as it should be: go on as without the internet. */
+export const isNoAnswer = (error: unknown) =>
+  error instanceof ServerError &&
+  (error.code === 'OFFLINE' || error.code === 'FAILED' || error.status >= 500);
+
 export async function namesFromServer(): Promise<PinChoices> {
-  const answer = await callServer<{ device: { name: string }; staff: Someone[] }>('/api/device', {
+  const answer = await timed<{ device: { name: string }; staff: Someone[] }>('/api/device', {
     quiet: true,
   });
   flags.setDevice(true);
   return { kind: 'pin', device: answer.device.name, people: answer.staff, offline: false };
 }
 
-/** A message a person can act on, or undefined when they are signed in. */
-export async function enterPin(staffId: string, pin: string): Promise<string | undefined> {
-  // Set before asking, because the app asks who is here as soon as the server says yes.
-  const wasLocked = flags.locked();
-  const wasOfflineAs = flags.offlineAs();
-  flags.setLocked(false);
-  flags.setOfflineAs(undefined);
-  flags.setActive(Date.now());
-  let failure: unknown;
-  try {
-    await offline.signInOffline({ staffId, pin });
-  } catch (error) {
-    failure = error;
-  }
-  const server = await askWhoIsSignedIn();
-  // The server may have said yes and only the preparing for offline failed.
-  const code = (failure as { code?: string } | undefined)?.code ?? '';
-  const refused = ['PIN_INCORRECT', 'PIN_LOCKED', 'PIN_NEEDS_INTERNET', 'NOT_ALLOWED'];
-  if (failure === undefined || (!refused.includes(code) && server === staffId)) {
-    if (server !== staffId) flags.setOfflineAs(staffId);
-    return undefined;
-  }
-  flags.setLocked(wasLocked);
-  flags.setOfflineAs(wasOfflineAs);
-  return pinMessage(failure);
+let entering = false;
+let unready: string | undefined;
+
+/** A PIN is being checked: asking who is here now could undo the answer. */
+export const isEntering = () => entering;
+
+/**
+ * The server accepted this person in this tab, but the device could not be made ready for working
+ * without the internet. They are let in; saving offline asks for the PIN.
+ */
+export const isUnready = (staffId: string) => unready === staffId;
+
+export interface PinResult {
+  /** Why it did not work. Missing: signed in. */
+  readonly message?: string;
+  /** The device itself was refused: ask the server again what this browser is. */
+  readonly recheck?: boolean;
 }
 
-async function askWhoIsSignedIn(): Promise<string | undefined> {
+export async function enterPin(staffId: string, pin: string): Promise<PinResult> {
+  let accepted = false;
+  let failure: unknown;
+  entering = true;
+  unready = undefined;
+  flags.setActive(Date.now());
   try {
-    const who = await callServer<{ staff?: { id: string } }>('/api/staff-session', {
-      quiet: true,
-    });
-    return who.staff?.id;
-  } catch {
-    return undefined;
+    await offline.signInOffline({ staffId, pin, accepted: () => (accepted = true) });
+  } catch (error) {
+    failure = error;
+  } finally {
+    entering = false;
   }
+  if (accepted) {
+    flags.setUnheard(false);
+    if (failure !== undefined) {
+      unready = staffId;
+      offline.lock();
+    }
+    return {};
+  }
+  if (failure === undefined) {
+    flags.setUnheard(true);
+    return {};
+  }
+  const { code } = failure as { code?: string };
+  return { message: pinMessage(failure), recheck: code === 'NOT_SET_UP' };
 }
 
 function pinMessage(error: unknown): string {

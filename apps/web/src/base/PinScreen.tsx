@@ -40,11 +40,9 @@ export function PinScreen({
     if (!chosen) return;
     setChecking(true);
     setError(undefined);
-    const message = await enterPin(chosen.id, pin);
-    if (message === undefined) {
-      onBusy?.(false);
-      await onSignedIn();
-    }
+    const { message, recheck } = await enterPin(chosen.id, pin);
+    if (message === undefined) onBusy?.(false);
+    if (message === undefined || recheck) await onSignedIn();
     setError(message);
     setChecking(false);
   };

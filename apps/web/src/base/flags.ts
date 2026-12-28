@@ -20,12 +20,12 @@ const write = (key: string, value: string | undefined) => {
 };
 
 export const flags = {
-  /** Locked here. The server may not have heard, so it is told again before anyone is let in. */
-  locked: () => read('locked') !== undefined,
-  setLocked: (on: boolean) => write('locked', on ? '1' : undefined),
-  /** Who signed in without the internet. The server may still hold the person before. */
-  offlineAs: () => read('offline-as'),
-  setOfflineAs: (staffId: string | undefined) => write('offline-as', staffId),
+  /**
+   * Locked, or someone signed in without the internet, and the server has not heard. Until it has,
+   * the sign-in it still holds is never used.
+   */
+  unheard: () => read('unheard') !== undefined,
+  setUnheard: (on: boolean) => write('unheard', on ? '1' : undefined),
   /** This browser was one of the restaurant's devices, so a refusal means it was removed. */
   wasDevice: () => read('device') !== undefined,
   setDevice: (on: boolean) => write('device', on ? '1' : undefined),

@@ -80,7 +80,7 @@ function SignedIn({ hash }: { hash: string }) {
             <Button
               onClick={() => {
                 flags.setDevice(false);
-                flags.setLocked(false);
+                flags.setUnheard(false);
                 void reload();
               }}
             >
