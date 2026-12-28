@@ -12,3 +12,5 @@ export const displayName = z.string().trim().min(1).max(120);
 /** Has no restaurant field: the server takes that from the session, so sending one is refused. */
 export const outletInput = z.strictObject({ id: recordId, name: displayName });
 export type OutletInput = z.infer<typeof outletInput>;
+
+export * from './docks';
