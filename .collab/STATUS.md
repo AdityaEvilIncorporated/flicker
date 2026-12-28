@@ -28,7 +28,6 @@ These projects were made by direct upload and cannot be switched to Git builds, 
 |---|---|---|
 | O-1 | See whether Google Cloud billing accepts your payment method. Do not start the free trial yet | A test server |
 | O-2 | Save the screens zip to `~/Flicker/start/design/` on the Mac | Screens in T-006 onwards |
-| O-4 | Agree how the old acceptance tests carry over (D-006) | First dock |
 | O-5 | Start Meta business and payment gateway verification | Follow-ups, online payment |
 | O-6 | Ask a CA about bill number series per device and the service charge wording | Billing |
 | O-7 | Pick a pilot cafe | First release |
