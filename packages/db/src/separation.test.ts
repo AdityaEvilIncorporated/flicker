@@ -51,6 +51,7 @@ const deviceId = randomUUID();
 const staffIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
 const [staffId] = staffIds;
 const outletId = randomUUID();
+const customerId = randomUUID();
 let made = 0;
 const device = (tenantId: string) => ({
   tenant_id: tenantId,
@@ -85,6 +86,10 @@ beforeAll(() =>
          VALUES ($1, $2, $3, 'Till', 'A', 'x')`,
         [t, deviceId, outletId],
       );
+      await c.query(`INSERT INTO customers (tenant_id, id, name) VALUES ($1, $2, 'Test')`, [
+        t,
+        customerId,
+      ]);
       for (const id of staffIds) {
         await c.query(
           `INSERT INTO staff (tenant_id, id, name, role, pin_hash) VALUES ($1, $2, 'Ravi', 'manager', 'x')`,
@@ -263,6 +268,24 @@ describe('the real databases', () => {
         action: 'staff.changed',
       }),
       change: { action: 'staff.added' },
+    },
+    customers: {
+      row: (tenantId) => ({ tenant_id: tenantId, id: randomUUID(), name: 'Test' }),
+      change: { name: 'New' },
+    },
+    customer_repeats: {
+      row: (tenantId) => ({ tenant_id: tenantId, id: randomUUID(), customer_id: customerId }),
+      change: { customer_id: randomUUID() },
+    },
+    customer_consents: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        customer_id: customerId,
+        agreed: true,
+        outlet_id: outletId,
+      }),
+      change: { agreed: false },
     },
     dock_settings: {
       row: (tenantId) => ({ tenant_id: tenantId, id: randomUUID(), dock_id: `d${randomUUID()}` }),
