@@ -1,5 +1,10 @@
-import { control, type Database } from '@flicker/db';
-import { loadTenantDockStates, type DockDefinition, type DockState } from '@flicker/dock-sdk';
+import { control, type Database, type TenantSession } from '@flicker/db';
+import {
+  createDockCalls,
+  loadTenantDockStates,
+  type DockDefinition,
+  type DockState,
+} from '@flicker/dock-sdk';
 import type { SafeLogger } from '@flicker/station';
 import {
   createEventDispatcher,
@@ -63,6 +68,9 @@ function checkDocks(docks: readonly DockDefinition[], consumers: readonly EventC
 export function createApiEvents(options: ApiEventsOptions): EventDispatcher {
   const { databases, docks, consumers, baseCapabilities, live, logger } = options;
   checkDocks(docks, consumers);
+  const calls = createDockCalls(docks);
+  /** The switches as read just before each delivery. A handler's transaction cannot ask for them. */
+  const statesOf = new WeakMap<TenantSession, Readonly<Record<string, DockState>>>();
   return createEventDispatcher({
     dataDb: {
       ...databases.data,
@@ -93,9 +101,15 @@ export function createApiEvents(options: ApiEventsOptions): EventDispatcher {
         docks,
         baseCapabilities !== undefined ? { baseCapabilities } : {},
       );
+      statesOf.set(session, states);
       return Object.fromEntries(
         Object.entries(states).map(([id, state]) => [id, CONSUMER_STATES[state]]),
       );
+    },
+    callsFor(dockId, session, tx) {
+      const states = statesOf.get(session);
+      if (states === undefined) throw new Error('The switches of this restaurant were not read');
+      return calls.from(dockId, { session, states, caller: { kind: 'event' }, tx });
     },
     ...(options.sweepMs !== undefined ? { sweepMs: options.sweepMs } : {}),
     ...(options.retryDelayMs !== undefined ? { retryDelayMs: options.retryDelayMs } : {}),

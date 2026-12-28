@@ -1,15 +1,24 @@
 import { recordId } from '@flicker/schemas';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
+import { publicCodes } from './data';
 
 /** Build this from the signed-in session on the server. Never from anything the browser sent. */
 export interface TenantSession {
   readonly tenantId: string;
 }
+/** What a scanned code opens. */
+export interface PublicPlace extends TenantSession {
+  readonly placeId: string;
+  readonly codeId: string;
+}
 export interface UserSession {
   readonly userId: string;
 }
+
+/** 16 letters and digits, without the ones that look alike (i, l, o, u). */
+export const PUBLIC_CODE_RE = /^[0-9a-hjkmnp-tv-z]{16}$/;
 
 export type Tx = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0];
 
@@ -36,6 +45,11 @@ export interface Database {
   withUser<T>(session: UserSession, work: (tx: Tx) => Promise<T>): Promise<T>;
   /** Sees no restaurant's rows, apart from the list of ids that background jobs may read. */
   withoutTenant<T>(work: (tx: Tx) => Promise<T>): Promise<T>;
+  /**
+   * The only way to find a restaurant for someone who is not signed in. The database shows the row
+   * of this one code and no other. Undefined for a code that is unknown, retired or not a code.
+   */
+  findPublicPlace(code: string): Promise<PublicPlace | undefined>;
   close(): Promise<void>;
 }
 
@@ -100,6 +114,23 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
       run(recordId.parse(session.tenantId), '', work, options),
     withUser: async (session, work) => run('', recordId.parse(session.userId), work),
     withoutTenant: (work) => run('', '', work),
+    findPublicPlace: async (code) => {
+      if (!PUBLIC_CODE_RE.test(code)) return undefined;
+      return run('', '', async (tx) => {
+        // Goes out as a parameter and ends with this transaction, like the restaurant.
+        await tx.execute(sql`SELECT set_config('app.public_code', ${code}, true)`);
+        const found = await tx
+          .select({
+            tenantId: publicCodes.tenantId,
+            placeId: publicCodes.placeId,
+            codeId: publicCodes.id,
+          })
+          .from(publicCodes)
+          .where(eq(publicCodes.code, code))
+          .limit(2);
+        return found.length === 1 ? found[0] : undefined;
+      });
+    },
     close: () => pool.end(),
   };
 }
