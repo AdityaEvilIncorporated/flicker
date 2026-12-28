@@ -1,0 +1,43 @@
+[Unit]
+Description=Flicker API
+After=network-online.target postgresql@16-main.service
+Wants=network-online.target
+Requires=postgresql@16-main.service
+ConditionPathExists=/opt/flicker/current
+ConditionPathExists=/etc/flicker/api.env
+
+[Service]
+User=flicker
+Group=flicker
+EnvironmentFile=/etc/flicker/api.env
+Environment=NODE_ENV=production
+Environment=NODE_OPTIONS=--max-old-space-size=256
+Environment=PORT=3000
+Environment=FLICKER_CONTROL_URL=postgresql://flicker_app@%%2Frun%%2Fpostgresql/flicker_control
+Environment=FLICKER_DATA_URL=postgresql://flicker_app@%%2Frun%%2Fpostgresql/flicker_data
+Environment=FLICKER_AUTH_URL=postgresql://flicker_auth@%%2Frun%%2Fpostgresql/flicker_control
+Environment=FLICKER_JOBS_URL=postgresql://flicker_jobs@%%2Frun%%2Fpostgresql/flicker_control
+WorkingDirectory=/opt/flicker/current
+ExecStart=/opt/flicker/node/bin/node apps/api/src/server.mjs
+Restart=always
+RestartSec=2
+# The server gives itself 10 seconds to finish requests.
+TimeoutStopSec=15
+MemoryMax=450M
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

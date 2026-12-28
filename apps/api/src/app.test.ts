@@ -513,6 +513,7 @@ describe('api base integration', () => {
         .filter((r) => !r.includes(' /api/auth/'));
       expect([...new Set(changing)].sort()).toEqual([
         'PATCH /api/devices/:id',
+        'PATCH /api/settings/:dockId',
         'PATCH /api/staff/:id',
         'POST /api/approvals',
         'POST /api/devices',

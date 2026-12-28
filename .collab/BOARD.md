@@ -35,7 +35,8 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | T-011 | 0050 to 0059 |
 | T-013 | 0060 to 0069 |
 | T-014 | 0070 to 0079 |
-| T-015 | 0080 to 0089 |
+| T-015 | 0080 to 0084 |
+| T-024 | 0085 to 0089 |
 | T-035 | 0090 to 0094 |
 | T-036 | 0095 to 0099 |
 
@@ -53,17 +54,19 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-010](tasks/T-010.md) | Messages between docks | T-009 | Strongest | Done |
 | [T-011](tasks/T-011.md) | Offline storage and sync | T-007, T-010 | Strongest | In review (PR 20) |
 | [T-012](tasks/T-012.md) | QR send and scan | T-011 | Strongest | Open |
-| [T-013](tasks/T-013.md) | Live updates, settings and health | T-007, T-010 | Strongest | In review (PR 21) |
+| [T-013](tasks/T-013.md) | Live updates, settings and health | T-007, T-010 | Strongest | Done |
 | [T-014](tasks/T-014.md) | Activity log, backup and export | T-007, T-010 | Strongest | Done |
-| [T-015](tasks/T-015.md) | Admin essentials | T-013, T-014 | Strongest | Open |
+| [T-015](tasks/T-015.md) | Admin essentials | T-013, T-014 | Strongest | Claimed |
 | [T-016](tasks/T-016.md) | Public site, signup and setup | T-015 | Mid, with strongest review | Open |
-| [T-017](tasks/T-017.md) | Stage 0 check | T-012, T-016, T-018 to T-022, T-032, T-033 | Strongest | Open |
+| [T-017](tasks/T-017.md) | Stage 0 check | T-012, T-016, T-018 to T-024, T-032, T-033 | Strongest | Open |
 | [T-018](tasks/T-018.md) | Dock kit follow-ups | T-007, T-009 | Strongest | Done |
 | [T-019](tasks/T-019.md) | Sign-in follow-ups | T-007 | Strongest | Done |
 | [T-020](tasks/T-020.md) | Public site pages | T-008 | Mid | Done |
-| [T-021](tasks/T-021.md) | Get ready to go live, without deploying | | Strongest | In review (PR 18) |
-| [T-022](tasks/T-022.md) | Request limits for a busy restaurant | T-013, T-019 | Mid, with strongest review | Open |
-| [T-032](tasks/T-032.md) | Dock screens in the apps | T-007, T-018 | Mid | Claimed |
+| [T-021](tasks/T-021.md) | Get ready to go live, without deploying | | Strongest | Done |
+| [T-022](tasks/T-022.md) | Request limits for a busy restaurant | T-013, T-019 | Mid, with strongest review | In review (PR 29) |
+| [T-023](tasks/T-023.md) | Launch kit follow-ups | T-021 | Strongest | In review (PR 28) |
+| [T-024](tasks/T-024.md) | Site pages the owner can edit | T-015, T-020 | Mid, with strongest review | Open |
+| [T-032](tasks/T-032.md) | Dock screens in the apps | T-007, T-018 | Mid | In review (PR 25) |
 | [T-033](tasks/T-033.md) | Staff sign-in and settings screens | T-019, T-032 | Mid, with strongest review | Open |
 | [T-034](tasks/T-034.md) | Offline, backup and alert screens | T-011, T-012, T-013, T-014, T-032 | Mid | Open |
 
@@ -76,14 +79,14 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 - T-031 and T-035 both change the dock kit, so they never run together.
 - Base migrations use 0001 to 0099. A dock uses the hundred of its own number: D01 has 0100 to 0199, D02 has 0200 to 0299, and so on to D22.
 - No dock starts before T-010 and T-018 are merged.
-- D11 has no screens and D10 has only one, so those need designing first.
+- Every listed screen is drawn. See `design/INDEX.md` for mistakes not to copy.
 
 | Task | What | Needs | Model | State |
 |---|---|---|---|---|
-| [T-030](tasks/T-030.md) | Contracts between docks | T-005 | Strongest | Claimed |
+| [T-030](tasks/T-030.md) | Contracts between docks | T-005 | Strongest | In review (PR 24) |
 | [T-031](tasks/T-031.md) | Calls between docks | T-010, T-018, T-030 | Strongest | Open |
 | [T-035](tasks/T-035.md) | Public codes and diner visits | T-007, T-010 | Strongest | Open |
-| [T-036](tasks/T-036.md) | Customer records | T-007, T-010 | Strongest | Claimed |
+| [T-036](tasks/T-036.md) | Customer records | T-007, T-010 | Strongest | In review (PR 26) |
 | [T-037](tasks/T-037.md) | Menu file reading | T-003 | Mid, with strongest review | In review (PR 22) |
 | [T-038](tasks/T-038.md) | Menu records and rules | T-031 | Strongest | Open |
 | [T-039](tasks/T-039.md) | Menu screens for staff | T-032, T-037, T-038 | Mid | Open |

@@ -4,7 +4,15 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', 'tools/manifest-lint/__fixtures__/**'] },
+  {
+    ignores: [
+      'tmp/**',
+      '.wrangler/**',
+      '**/dist/**',
+      '**/node_modules/**',
+      'tools/manifest-lint/__fixtures__/**',
+    ],
+  },
   js.configs.recommended,
   ...tseslint.configs.strict,
   { files: ['**/*.mjs'], languageOptions: { globals: globals.node } },
