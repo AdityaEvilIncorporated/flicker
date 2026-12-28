@@ -43,6 +43,8 @@ const PIN_LOCK_MS = 5 * MINUTE;
  * wrong tries in all, only the server can check this person's PIN here.
  */
 const MAX_WRONG_PINS = 10;
+/** The same as on the server, so that an approval works alike with and without internet. */
+const APPROVAL_MS = 5 * MINUTE;
 const FEATURES = '$features';
 
 export type OfflineErrorCode =
@@ -57,6 +59,8 @@ export type OfflineErrorCode =
   /** This person has not signed in on this device with internet in the last 14 days. */
   | 'NOT_KNOWN_HERE'
   | 'NOT_ALLOWED'
+  /** The manager's PIN was entered more than 5 minutes ago. Ask for it again. */
+  | 'APPROVAL_EXPIRED'
   | 'FEATURES_EXPIRED'
   | 'DOCK_OFF'
   | 'TOO_LARGE'
@@ -86,7 +90,10 @@ export interface SignedInPerson {
 export interface Approval {
   readonly staffId: string;
   readonly action: string;
+  /** The one record it is for. `save` uses this id. */
+  readonly recordId: string;
   readonly pass: string;
+  readonly expiresAt: number;
 }
 export interface LocalRecord {
   readonly id: string;
@@ -159,6 +166,8 @@ const NOTHING: OfflineStatus = {
 };
 
 const bytesOf = (value: string) => new TextEncoder().encode(value).byteLength;
+const isSameRecord = (a: OutboxRow, b: OutboxRow) =>
+  a.tenantId === b.tenantId && a.id === b.id && isSameSeal(a.sealed, b.sealed);
 const place = (tenantId: string, store: string, key: string) => `${tenantId}/${store}/${key}`;
 
 /**
@@ -194,8 +203,21 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   let running: Promise<void> | undefined;
   let again = false;
   let closed = false;
-  /** What the server answered but could not be written down yet, by `seq`: the disk is full. */
-  const unwritten = new Map<number, Pick<OutboxRow, 'state' | 'sentAt' | 'outcome'>>();
+  /**
+   * What the server answered but could not be written down yet: the disk is full. By `seq`, with
+   * the row it is about, because the numbers start again if someone clears the browser meanwhile.
+   */
+  const unwritten = new Map<
+    number,
+    {
+      readonly about: OutboxRow;
+      readonly answer: Pick<OutboxRow, 'state' | 'sentAt' | 'outcome'>;
+    }
+  >();
+  const isAnswered = (row: OutboxRow) => {
+    const about = unwritten.get(row.seq)?.about;
+    return about !== undefined && isSameRecord(about, row);
+  };
   let triedUnreadable = false;
   const listeners = new Set<() => void>();
 
@@ -677,31 +699,38 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   }
 
   /**
-   * A manager's PIN on someone else's screen. Give the answer to `save` with the record. The
+   * A manager's PIN on someone else's screen, for one action on one record. Give the answer to
+   * `save` with that record, within 5 minutes. Pass the record's id if it has one already. The
    * server checks the PIN if it answers, this device otherwise.
    */
   async function approve(input: {
     staffId: string;
     pin: string;
     action: string;
+    recordId?: string;
   }): Promise<Approval> {
     const { staffId, pin, action } = input;
+    const recordId = (input.recordId ?? crypto.randomUUID()).toLowerCase();
     const { tenantId } = await device();
     const answer = await askAboutPin<OfflineApproval>('/api/offline/approve', {
       staffId,
       pin,
       action,
+      recordId,
     });
     if (answer !== undefined) {
       // The PIN was right, so earlier wrong tries no longer matter. Not worth failing for.
       await write((stores) => ask(stores.tries.delete([tenantId, answer.staffId]))).catch(
         () => undefined,
       );
-      return { staffId: answer.staffId, action, pass: answer.pass };
+      const expiresAt = Date.parse(answer.expiresAt);
+      return { staffId: answer.staffId, action, recordId, pass: answer.pass, expiresAt };
     }
-    const found = await checkPin(await deviceNow(), input);
+    const row = await deviceNow();
+    const found = await checkPin(row, input);
     if (!found.permissions.includes(action)) throw new OfflineError('NOT_ALLOWED');
-    return { staffId: found.id, action, pass: found.pass };
+    const expiresAt = timeOn(row) + APPROVAL_MS;
+    return { staffId: found.id, action, recordId, pass: found.pass, expiresAt };
   }
 
   /** Who may sign in without the internet: the names for the PIN screen. */
@@ -767,13 +796,15 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     if (dock === false) throw new OfflineError('DOCK_OFF');
 
     const { tenantId } = row;
-    const id = (extra.id ?? crypto.randomUUID()).toLowerCase();
+    const { approval } = extra;
+    const id = (extra.id ?? approval?.recordId ?? crypto.randomUUID()).toLowerCase();
+    if (approval !== undefined && approval.recordId !== id) throw new OfflineError('NOT_ALLOWED');
     const record: SealedRecord = {
       id,
       kind,
       madeAt: new Date(nowMs).toISOString(),
       pass: who.pass,
-      ...(extra.approval !== undefined ? { approvalPass: extra.approval.pass } : {}),
+      ...(approval !== undefined ? { approvalPass: approval.pass } : {}),
       body: JSON.stringify(body),
       staffId: who.staffId,
     };
@@ -787,6 +818,9 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
         stores.outbox.index('record').get([tenantId, id]),
       );
       if (found !== undefined) return found;
+      if (approval !== undefined && approval.expiresAt < nowMs) {
+        throw new OfflineError('APPROVAL_EXPIRED');
+      }
       const added: Omit<OutboxRow, 'seq'> = { tenantId, id, state: 'waiting', sealed };
       await ask(stores.outbox.add(added));
       const latestMs = Math.max(latest.latestMs, nowMs);
@@ -843,7 +877,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
           .index('state')
           .getAll(IDBKeyRange.only([row.tenantId, 'waiting']), limit + unwritten.size),
       );
-      return { row, rows: waiting.filter(({ seq }) => !unwritten.has(seq)).slice(0, limit) };
+      return { row, rows: waiting.filter((r) => !isAnswered(r)).slice(0, limit) };
     });
     if (found === undefined) return 'done';
     if (found.rows.length === 0) {
@@ -903,14 +937,17 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
 
     const byId = new Map(results.map((r) => [r.id, r]));
     const sentAt = timeOn(row);
-    for (const { seq, id } of rows) {
-      const result = byId.get(id);
+    for (const about of rows) {
+      const result = byId.get(about.id);
       if (result === undefined || result.status === 'retry') continue;
       const { status: answered, reason } = result;
-      unwritten.set(seq, {
-        state: answered === 'refused' ? 'stuck' : 'sent',
-        sentAt,
-        outcome: { status: answered, ...(reason !== undefined ? { reason } : {}) },
+      unwritten.set(about.seq, {
+        about,
+        answer: {
+          state: answered === 'refused' ? 'stuck' : 'sent',
+          sentAt,
+          outcome: { status: answered, ...(reason !== undefined ? { reason } : {}) },
+        },
       });
     }
     await writeAnswers();
@@ -928,9 +965,9 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     const answers = [...unwritten];
     try {
       await write(async (stores) => {
-        for (const [seq, answer] of answers) {
+        for (const [seq, { about, answer }] of answers) {
           const latest = await ask<OutboxRow | undefined>(stores.outbox.get(seq));
-          if (latest?.state !== 'waiting') continue;
+          if (latest?.state !== 'waiting' || !isSameRecord(about, latest)) continue;
           await ask(stores.outbox.put({ ...latest, ...answer } satisfies OutboxRow));
         }
       });

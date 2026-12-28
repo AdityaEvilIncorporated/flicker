@@ -13,6 +13,7 @@ import {
   type StaffPrincipal,
   type StaffServiceOptions,
 } from '../../staff/access';
+import { APPROVAL_MINUTES } from '../../staff/approvals';
 import { withPin } from '../../staff/attempts';
 import { pinSchema } from '../../staff/pin';
 import { APPROVABLE, can, ROLE_PERMISSIONS } from '../../staff/roles';
@@ -64,6 +65,7 @@ const approveBody = z.strictObject({
   staffId: recordId,
   pin: pinSchema,
   action: z.enum(APPROVABLE),
+  recordId,
 });
 const decideBody = z.strictObject({ decision: z.enum(DECISIONS) });
 
@@ -147,16 +149,22 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
         const { tenantId } = device;
         const approver = await withPin(access, c, device, body, async (_tx, person) => person);
         if (!can(approver.role, body.action)) throw new AppError('FORBIDDEN');
-        const { pass } = passes.issue(
+        const { pass, expiresAt } = passes.issue(
           {
             tenantId,
             deviceId: device.id,
             staffId: approver.id,
             pinMark: passes.pinMark(approver.id, approver.pinHash),
+            approves: { action: body.action, recordId: body.recordId.toLowerCase() },
           },
           now(),
+          APPROVAL_MINUTES,
         );
-        return c.json({ staffId: approver.id, pass } satisfies OfflineApproval);
+        return c.json({
+          staffId: approver.id,
+          pass,
+          expiresAt: new Date(expiresAt).toISOString(),
+        } satisfies OfflineApproval);
       });
 
       // The device alone may ask: after the browser was closed nobody has entered a PIN yet.

@@ -478,6 +478,29 @@ describe('nothing is lost or doubled', () => {
     expect(await sales(shop)).toHaveLength(40);
   });
 
+  test('an answer kept in memory is never taken for the answer to another record', async () => {
+    await till.signIn(shop.people.cashier);
+    await till.client.save('shop.sale.add', tea(1));
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    });
+    await till.client.sync();
+    vi.restoreAllMocks();
+    expect(till.client.status().waiting).toBe(1);
+
+    // Someone clears the browser to make room while the app is open, so the numbers start again.
+    await new Promise<void>((resolve, reject) => {
+      const request = till.factory.deleteDatabase('flicker-offline');
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error ?? new Error('Not deleted'));
+    });
+    await till.signIn(shop.people.cashier);
+    await till.client.save('shop.sale.add', tea(2));
+    await till.client.sync();
+    expect((await sales(shop)).map((r) => r['item'])).toEqual(['tea 1', 'tea 2']);
+    expect(await till.client.records()).toMatchObject([{ body: tea(2), state: 'sent' }]);
+  });
+
   test('records that a server could not read for a moment arrive later', async () => {
     await till.signIn(shop.people.cashier);
     let older = true;
@@ -757,6 +780,55 @@ describe('with internet the server checks the PIN', () => {
     expect(await code(till.client.approve({ ...ask, pin: wrong }))).toBe('no error');
   });
 
+  test('an approval is for one action on one record, for minutes, and not a sign-in', async () => {
+    const { id: staffId, pin } = shop.people.manager;
+    await till.signIn(shop.people.cashier);
+    const { pass: own } = (await (await till.post('/api/offline/start', {})).json()) as {
+      pass: string;
+    };
+    const discount = { item: 'thali', amountPaise: 9000, discountPaise: 1000 };
+    const give = (action = 'discounts.give', recordId = randomUUID()) =>
+      till.client.approve({ staffId, pin, action, recordId });
+    const send = async (record: { id: string; pass: string; approvalPass?: string }) => {
+      const madeAt = new Date(clock).toISOString();
+      const whole = { kind: 'shop.sale.add', madeAt, body: JSON.stringify(discount), ...record };
+      const res = await till.post('/api/sync', { tenantId: shop.tenantId, records: [whole] });
+      return ((await res.json()) as { results: { reason?: string; status: string }[] }).results[0];
+    };
+    const approval = await give();
+    const { pass } = approval;
+    expect(await send({ id: randomUUID(), pass })).toMatchObject({ reason: 'person_unknown' });
+    const missing = { status: 'held', reason: 'approval_missing' };
+    expect(await send({ id: randomUUID(), pass: own, approvalPass: pass })).toMatchObject(missing);
+    const other = await give('bills.void');
+    expect(await send({ id: other.recordId, pass: own, approvalPass: other.pass })).toMatchObject(
+      missing,
+    );
+    clock += 6 * MINUTE;
+    const late = await give();
+    clock += 6 * MINUTE;
+    expect(await send({ id: late.recordId, pass: own, approvalPass: late.pass })).toMatchObject(
+      missing,
+    );
+    expect(await sales(shop)).toEqual([]);
+
+    // The app says so before anything is saved.
+    await till.signIn(shop.people.cashier);
+    const save = (extra: object) => code(till.client.save('shop.sale.add', discount, extra));
+    expect(await save({ approval })).toBe('APPROVAL_EXPIRED');
+    expect(await save({ approval, id: randomUUID() })).toBe('NOT_ALLOWED');
+    expect(await till.client.records()).toEqual([]);
+
+    // Made in time and sent days later is fine.
+    const fresh = await give();
+    till.net.up = false;
+    expect(await save({ approval: fresh })).toBe('no error');
+    clock += 3 * DAY;
+    till.net.up = true;
+    await till.client.sync();
+    expect(await sales(shop)).toMatchObject([{ id: fresh.recordId, approved_by: staffId }]);
+  });
+
   test('for a sign-in, which is then a sign-in on the server too', async () => {
     const { id: staffId, pin } = shop.people.manager;
     await till.signIn(shop.people.manager);
@@ -771,7 +843,7 @@ describe('with internet the server checks the PIN', () => {
   test('and a manager removed here, or a wrong device, gets no approval', async () => {
     const { id: staffId, pin } = shop.people.manager;
     await till.signIn(shop.people.cashier);
-    const ask = { staffId, pin, action: 'discounts.give' };
+    const ask = { staffId, pin, action: 'discounts.give', recordId: randomUUID() };
     const other = await makeShop();
     const theirs = { ...ask, staffId: other.people.manager.id };
     expect(await code(till.client.approve(theirs))).toBe('PIN_INCORRECT');

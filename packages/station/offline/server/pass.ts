@@ -11,6 +11,8 @@ const claims = z.strictObject({
   pinMark: z.string(),
   issuedAt: z.int(),
   expiresAt: z.int(),
+  /** Good only for approving this one action on this one record, and never for making records. */
+  approves: z.strictObject({ action: z.string(), recordId }).optional(),
 });
 export type PassClaims = z.infer<typeof claims>;
 
@@ -33,8 +35,12 @@ export function createPasses(secret: string) {
     pinMark: (staffId: string, pinHash: string) =>
       sign(`pin:${staffId.toLowerCase()}:${pinHash}`).slice(0, 16),
 
-    issue(who: Omit<PassClaims, 'issuedAt' | 'expiresAt'>, nowMs: number) {
-      const expiresAt = nowMs + OFFLINE_DAYS * 24 * 60 * 60_000;
+    issue(
+      who: Omit<PassClaims, 'issuedAt' | 'expiresAt'>,
+      nowMs: number,
+      minutes = OFFLINE_DAYS * 24 * 60,
+    ) {
+      const expiresAt = nowMs + minutes * 60_000;
       const body = Buffer.from(JSON.stringify({ ...who, issuedAt: nowMs, expiresAt }));
       const text = `v1.${body.toString('base64url')}`;
       return { pass: `${text}.${sign(text)}`, expiresAt };

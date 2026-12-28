@@ -36,12 +36,12 @@ One client for the app: `apps/web/src/offline/client.ts`.
 | The server may be out of reach: names, then PIN | `people()`, `signInOffline({ staffId, pin })` |
 | Who is using the device, touch, lock | `person()`, `touch()`, `lock()` |
 | Save a record | `save(kind, body, { id?, approval? })` |
-| A manager's PIN on this screen | `approve({ staffId, pin, action })`, then pass it to `save` |
+| A manager's PIN on this screen | `approve({ staffId, pin, action, recordId? })`, then pass it to `save` within 5 minutes |
 | This device's own records | `records(kind?)` |
 | Show the menu or floor offline | `saveCopy(name, value)`, `readCopy(name)` |
 | Badge and warnings | `status()`, `subscribe()` |
 
-When `save` resolves the record is on the disk. When it rejects nothing was saved: say so. Make the `id` when the form opens, so that a double tap saves once.
+When `save` resolves the record is on the disk. When it rejects nothing was saved: say so. Make the `id` when the form opens, so that a double tap saves once. An approval is for one record: give `approve` the same id, or let `save` take the id from the approval.
 
 Only a device set up by the owner works offline. An owner's email sign-in on another browser does not.
 
@@ -67,6 +67,7 @@ A request the server cannot read at all (400 or 413) is split, so that one bad r
 - The device keeps one of 256 values made from the PIN, on purpose. The price: a wrong PIN has a 1 in 256 chance to pass, only when the server does not answer. Ten tries find one about 4 times in 100.
 - About 39 PINs share each value. Someone who only copies the browser's files is left with about 39 PINs. Someone who also has the device can try those with internet, five for each lock, and finds the right one within about 5.5 hours. If a device is lost or was in the wrong hands, remove it and set new PINs for those who used it.
 - Each record carries a pass that the server signed when the PIN was right. The server checks it, and the person's rights as they are now.
+- A pass from an approval that the server checked is good for that action on that record only, for 5 minutes, and never for making records.
 - The limit: someone with programming tools on an unlocked till can write records in the name of anyone who used that till in the last 14 days, and approve with a manager's pass. The server still checks rights, and every record names its device.
 - A new PIN, a new role or leaving takes effect on a device when it next has internet. Until then the old PIN works there, and what it makes is held on arrival.
 

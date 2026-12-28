@@ -197,6 +197,8 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
         if (
           approval?.tenantId !== session.tenantId ||
           approval.deviceId !== claims.deviceId ||
+          (approval.approves !== undefined &&
+            (approval.approves.action !== action || approval.approves.recordId !== record.id)) ||
           madeAt < approval.issuedAt - CLOCK_SLACK_MS ||
           madeAt > approval.expiresAt
         ) {
@@ -284,10 +286,12 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
       docks: DockStates,
     ): Promise<SyncResult> {
       const record = { ...sent, id: sent.id.toLowerCase() };
-      const claims = passes.read(record.pass);
-      if (claims !== undefined && claims.tenantId !== session.tenantId) {
+      const read = passes.read(record.pass);
+      if (read !== undefined && read.tenantId !== session.tenantId) {
         return { id: sent.id, status: 'refused' };
       }
+      // A manager who approved one thing did not sign in to make records.
+      const claims = read?.approves === undefined ? read : undefined;
       const run = (decide: (tx: Tx) => Promise<Outcome>) =>
         store(session, deviceId, record, claims, decide);
       const key = `${session.tenantId}/${record.id}`;

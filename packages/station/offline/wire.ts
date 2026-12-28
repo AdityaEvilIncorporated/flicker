@@ -72,5 +72,7 @@ export interface OfflineStart extends OfflineState {
 /** `POST /api/offline/approve`: the server checked a manager's PIN. */
 export interface OfflineApproval {
   readonly staffId: string;
+  /** Only for this action on this record. The record must be made before `expiresAt`. */
   readonly pass: string;
+  readonly expiresAt: string;
 }
