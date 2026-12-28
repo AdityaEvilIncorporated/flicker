@@ -15,6 +15,7 @@ import { mountExport } from '@flicker/station/export';
 import { createLiveHub, liveMiddleware, mountLive, type LiveHub } from '@flicker/station/live';
 import { mountSettings } from '@flicker/station/settings';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
+import { createCallerKey, isSignedInCaller } from './caller';
 import { mountHealthReports, type FaultWatch } from './health';
 
 export interface AppOptions extends StationOptions {
@@ -24,6 +25,8 @@ export interface AppOptions extends StationOptions {
   };
   readonly auth?: AuthService;
   readonly staff?: StaffService;
+  /** Requests a minute for each signed-in device or person. */
+  readonly signedInLimit?: number;
   readonly healthTimeoutMs?: number;
   readonly healthRateLimit?: RateLimitOptions;
   readonly docks?: readonly DockDefinition[];
@@ -37,10 +40,23 @@ export interface AppOptions extends StationOptions {
 
 const READ_METHODS = new Set(['GET', 'HEAD']);
 
+/** A till sends more than one person browsing: every change makes each open screen load again. */
+const SIGNED_IN_LIMIT = 300;
+/** Where a PIN is tried or chosen. These are also counted by address, however many devices ask. */
+const PIN_ROUTES = [
+  '/api/staff-session',
+  '/api/staff-session/pin',
+  '/api/staff/owner-pin',
+  '/api/approvals',
+];
+
 /** The API without a port, so tests can call it directly. */
 export function createApp(options: AppOptions) {
   const userSkip = options.rateLimit?.skip;
   const globalRateLimit: RateLimitOptions = {
+    keyGenerator: createCallerKey(options),
+    limitFor: (key) =>
+      isSignedInCaller(key) ? (options.signedInLimit ?? SIGNED_IN_LIMIT) : undefined,
     ...options.rateLimit,
     skip: (c) =>
       (c.req.method.toUpperCase() === 'GET' && c.req.path === '/api/health') ||
@@ -118,6 +134,13 @@ export function createApp(options: AppOptions) {
         : {}),
     });
   }
+
+  const pinRateLimit = createRateLimiter({
+    ...(options.now !== undefined ? { now: options.now } : {}),
+    ...options.rateLimit,
+    keyPrefix: 'pin',
+  });
+  for (const path of PIN_ROUTES) app.post(path, pinRateLimit);
 
   // Register feature routes here (one line per task).
   if (options.auth !== undefined) {
