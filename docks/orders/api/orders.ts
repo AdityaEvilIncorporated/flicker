@@ -163,15 +163,16 @@ async function finish(act: Act, before: Order | undefined, id: string): Promise<
   if (isPaid(order) && (before === undefined || !isPaid(before))) {
     await tell(act, order, 'orders.order.marked_paid');
   }
-  await tx
+  const [row = order.row] = await tx
     .update(t.orders)
     .set({
       updatedAt: sql`now()`,
       ...(order.row.closedAt === null && !isOpen(order) ? { closedAt: sql`now()` } : {}),
     })
-    .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, id)));
+    .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, id)))
+    .returning();
   tellScreens(session, ordersManifest, id);
-  return order;
+  return { ...order, row };
 }
 
 export interface Beginning {
@@ -211,7 +212,7 @@ function paysFirst(order: { atTable: boolean; phoned: boolean }, rules: PayRules
   return rules.counterPayFirst && !order.atTable && !order.phoned;
 }
 
-/** Call `findSent` first, and `confirmPlace` if it has a place. */
+/** Call `confirmPlace` first if it has a place. */
 export async function beginOrder(
   act: Act,
   start: Beginning,
@@ -219,6 +220,13 @@ export async function beginOrder(
 ): Promise<{ order: Order; repeat: boolean; tokenDoubtful: boolean }> {
   const { tx, session, at } = act;
   const { place, phone, draft } = start;
+  // The same order may come from two sides at once. The second waits here and finds the first.
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`order:${session.tenantId}:${start.orderId}`}, 0))`,
+  );
+  const earlier = await findSent(act, start.orderId, start.lines);
+  if (earlier !== undefined) return { order: earlier, repeat: true, tokenDoubtful: false };
+
   const payFirst =
     !draft &&
     !start.accepted &&
@@ -237,38 +245,28 @@ export async function beginOrder(
       number = await claimNumber(tx, session, start.token, { deviceId, at });
     }
   }
-  const saved = await tx
-    .insert(t.orders)
-    .values({
-      tenantId: session.tenantId,
-      id: start.orderId,
-      channel: start.channel,
-      phoned: phone !== null,
-      customerId: phone?.customerId ?? null,
-      pickupAt: phone?.pickupAt != null ? new Date(phone.pickupAt) : null,
-      remindAt: start.remindAt !== null ? new Date(start.remindAt) : null,
-      placeKind: place?.kind ?? null,
-      placeId: place?.placeId ?? null,
-      placeName: place?.name ?? null,
-      sittingId: place?.sittingId ?? null,
-      note: start.note,
-      stage,
-      payFirst,
-      ...numberColumns(number),
-      numberDoubtful: doubtful,
-      source: act.source,
-      madeOffline: act.offline,
-      ...by(act),
-      placedAt: at,
-    })
-    .onConflictDoNothing({ target: [t.orders.tenantId, t.orders.id] })
-    .returning({ id: t.orders.id });
-  if (saved.length === 0) {
-    // The same order came from two sides at once, and the other was a moment earlier.
-    const order = await findSent(act, start.orderId, start.lines);
-    if (order === undefined) throw new AppError('CONFLICT');
-    return { order, repeat: true, tokenDoubtful: false };
-  }
+  await tx.insert(t.orders).values({
+    tenantId: session.tenantId,
+    id: start.orderId,
+    channel: start.channel,
+    phoned: phone !== null,
+    customerId: phone?.customerId ?? null,
+    pickupAt: phone?.pickupAt != null ? new Date(phone.pickupAt) : null,
+    remindAt: start.remindAt !== null ? new Date(start.remindAt) : null,
+    placeKind: place?.kind ?? null,
+    placeId: place?.placeId ?? null,
+    placeName: place?.name ?? null,
+    sittingId: place?.sittingId ?? null,
+    note: start.note,
+    stage,
+    payFirst,
+    ...numberColumns(number),
+    numberDoubtful: doubtful,
+    source: act.source,
+    madeOffline: act.offline,
+    ...by(act),
+    placedAt: at,
+  });
   await saveLines(act, start.orderId, start.orderId, 0, start.lines);
   await addStage(act, start.orderId, stage);
   const order = await finish(act, undefined, start.orderId);
