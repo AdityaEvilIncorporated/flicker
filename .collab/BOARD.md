@@ -54,7 +54,7 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-009](tasks/T-009.md) | Dock kit and switches | T-005, T-008 | Strongest | Done |
 | [T-010](tasks/T-010.md) | Messages between docks | T-009 | Strongest | Done |
 | [T-011](tasks/T-011.md) | Offline storage and sync | T-007, T-010 | Strongest | Done |
-| [T-012](tasks/T-012.md) | QR send and scan | T-011 | Strongest | Claimed |
+| [T-012](tasks/T-012.md) | QR send and scan | T-011 | Strongest | In review (PR 35) |
 | [T-013](tasks/T-013.md) | Live updates, settings and health | T-007, T-010 | Strongest | Done |
 | [T-014](tasks/T-014.md) | Activity log, backup and export | T-007, T-010 | Strongest | Done |
 | [T-015](tasks/T-015.md) | Admin essentials | T-013, T-014 | Strongest | In review (PR 33) |
@@ -85,7 +85,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | Task | What | Needs | Model | State |
 |---|---|---|---|---|
 | [T-030](tasks/T-030.md) | Contracts between docks | T-005 | Strongest | Done |
-| [T-031](tasks/T-031.md) | Calls between docks | T-010, T-018, T-030 | Strongest | In review (PR 34) |
+| [T-031](tasks/T-031.md) | Calls between docks | T-010, T-018, T-030 | Strongest | Done |
 | [T-035](tasks/T-035.md) | Public codes and diner visits | T-007, T-010 | Strongest | Done |
 | [T-036](tasks/T-036.md) | Customer records | T-007, T-010 | Strongest | Server part done (PR 26); screens after T-032 |
 | [T-037](tasks/T-037.md) | Menu file reading | T-003 | Mid, with strongest review | Done |
