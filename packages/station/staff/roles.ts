@@ -3,14 +3,24 @@ import type { data } from '@flicker/db';
 export type StaffRole = data.StaffRole;
 export const STAFF_ROLES = ['owner', 'manager', 'cashier', 'waiter', 'kitchen'] as const;
 
+// customers.use: find and add customers and record their yes or no to messages, without seeing a
+// number. customers.phone: see a number, and correct a name or number.
 const KITCHEN = ['kitchen.tickets', 'kitchen.status', 'stock.mark'] as const;
-const WAITER = ['orders.take', 'tables.serve', 'calls.answer', 'payments.collect'] as const;
+const WAITER = [
+  'orders.take',
+  'tables.serve',
+  'calls.answer',
+  'payments.collect',
+  'customers.use',
+] as const;
 const CASHIER = [
   'orders.take',
   'bills.issue',
   'payments.collect',
   'payments.record',
   'shifts.manage',
+  'customers.use',
+  'customers.phone',
 ] as const;
 
 /** What a manager's PIN can approve for someone who may not do it alone. */
@@ -35,6 +45,7 @@ const MANAGER = [
   'devices.manage',
   'docks.manage',
   'reports.view',
+  'customers.delete',
 ] as const;
 const OWNER = [...MANAGER, 'subscription.manage'] as const;
 
