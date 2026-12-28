@@ -40,6 +40,8 @@ export interface AppOptions extends StationOptions {
   };
   /** Sends the answer to a signup request. Left out, the owner only sees it in the app. */
   readonly mail?: EmailAdapter;
+  /** The name those emails carry. */
+  readonly name?: string;
   readonly auth?: AuthService;
   readonly staff?: StaffService;
   /** Printed codes and diner visits. */
@@ -194,6 +196,7 @@ export function createApp(options: AppOptions) {
         faults: options.faults,
         logger: options.logger ?? createLogger(),
         ...(options.mail !== undefined ? { mail: options.mail } : {}),
+        ...(options.name !== undefined ? { name: options.name } : {}),
         ...(options.now !== undefined ? { now: options.now } : {}),
       });
     }

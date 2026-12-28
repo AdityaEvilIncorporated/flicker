@@ -137,6 +137,7 @@ beforeAll(async () => {
     baseUrl: ORIGIN,
     allowedOrigins: [ORIGIN],
     emailAdapter,
+    name: 'Sample Name',
     logger: createLogger({
       write: (line) => (line.includes('pgCode') && process.stderr.write(line), logs.push(line)),
     }),
@@ -266,6 +267,8 @@ describe('signing up', () => {
     await boss.ok('POST', `admin/requests/${id}/ask`, question, change);
     const mail = mailTo(email).slice(before);
     expect(mail).toHaveLength(1);
+    // Every email carries the name from the server's setting, the sign-in code too.
+    expect(mailTo(email).map((m) => m.subject.includes('Sample Name'))).not.toContain(false);
     expect(mail[0]?.subject + ' ' + mail[0]?.text).not.toMatch(/marker|tables/i);
 
     expect((await browser.ok('GET', 'signup')).restaurant).toMatchObject({

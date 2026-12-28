@@ -73,6 +73,7 @@ export interface AdminOptions {
   readonly logger: SafeLogger;
   /** Sends the answer to a signup request. */
   readonly mail?: EmailAdapter;
+  readonly name?: string;
   readonly now?: () => number;
 }
 
@@ -267,10 +268,11 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
    */
   async function writeToOwner(to: string, news: keyof typeof OWNER_NEWS): Promise<void> {
     try {
+      const name = options.name ?? 'Flicker';
       await options.mail?.send({
         to,
-        subject: OWNER_NEWS[news],
-        text: `${OWNER_NEWS[news]}. Open the app and sign in with this email address to read it.`,
+        subject: `${name}: ${OWNER_NEWS[news]}`,
+        text: `${OWNER_NEWS[news]}. Open ${name} and sign in with this email address to read it.`,
       });
     } catch {
       // The answer is saved and shows in the app. The mail service's words may name the address.

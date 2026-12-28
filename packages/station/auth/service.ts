@@ -440,8 +440,8 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
             try {
               await options.emailAdapter.send({
                 to: email,
-                subject: 'Your Flicker sign-in code',
-                text: `Your Flicker sign-in code is ${otp}. It expires in ${minutes} minutes.`,
+                subject: `Your ${issuer} sign-in code`,
+                text: `Your ${issuer} sign-in code is ${otp}. It expires in ${minutes} minutes.`,
               });
             } catch {
               // Never differentiate known vs unknown emails or leak mail details (L-039, L-069).
