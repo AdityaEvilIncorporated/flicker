@@ -13,7 +13,7 @@ import { APPROVABLE, ROLE_PERMISSIONS, STAFF_ROLES, type StaffRole } from './rol
 import { createStaffService } from './service';
 
 // Every PIN check is slow on purpose, and GitHub's machines are several times slower than ours.
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 15_000 });
 
 const cluster = testDatabases();
 const ORIGIN = 'https://app.flicker.example.com';
@@ -437,9 +437,9 @@ describe('PIN lockout', () => {
       return waiting;
     });
     expect(answer.code).toBe('PIN_INCORRECT');
-    expect(await superuser('SELECT 1 FROM staff_sessions WHERE tenant_id = $1', [tenantId])).toEqual(
-      [],
-    );
+    expect(
+      await superuser('SELECT 1 FROM staff_sessions WHERE tenant_id = $1', [tenantId]),
+    ).toEqual([]);
   });
 
   test('someone who left is signed out and cannot sign in', async () => {
