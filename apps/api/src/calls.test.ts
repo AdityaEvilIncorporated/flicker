@@ -704,6 +704,22 @@ describe('calls from records made without internet, on the running server', () =
     expect((await owner.lists()).filed).toEqual(yes([note.id]));
   });
 
+  test('accepting a held record from a deactivated owner uses the manager role, not owner', async () => {
+    const { owner, tills } = await withTills('owner', 'manager');
+    const { owner: formerOwner, manager } = tills;
+    const note = formerOwner.make();
+    await superuser('data', `UPDATE staff SET active = false WHERE id = $1`, [formerOwner.staffId]);
+    expect(await formerOwner.send(note)).toEqual([held(note.id, 'person_left')]);
+    expect(await manager.decide(note.id, 'accept')).toEqual(saved(note.id));
+    expect(await owner.lists()).toEqual({ notes: [note.id], filed: yes([note.id]) });
+    const answers = await superuser(
+      'data',
+      `SELECT answer FROM dock_changes WHERE change_id = $1`,
+      [note.id],
+    );
+    expect(answers.rows).toEqual([{ answer: yes({ by: 'manager' }) }]);
+  });
+
   test('two restaurants stay apart, with the same ids and at the same moment', async () => {
     const [a, b] = [await withTills('waiter'), await withTills('waiter')];
     const id = randomUUID();

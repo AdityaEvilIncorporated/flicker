@@ -214,7 +214,12 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
       .where(and(eq(data.devices.tenantId, row.tenantId), eq(data.devices.id, row.deviceId)));
     // The database keeps both for as long as the record.
     if (person === undefined || device === undefined) throw new Error('The maker is missing');
-    return { maker: makerOf(person, device), acceptedBy };
+    const maker = makerOf(person, device);
+    return {
+      // A deactivated maker's old role must never grant rights on manager accept.
+      maker: person.active ? maker : { ...maker, role: acceptedBy.role },
+      acceptedBy,
+    };
   }
 
   function parseBody(kind: SyncKind, text: string): { body: unknown } | undefined {
