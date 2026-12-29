@@ -2,7 +2,7 @@
 
 What to do, in order, once stage 0 is approved. Real names, addresses and ids are in the password vault, never here. Commands run on the owner's Mac, in `~/Flicker/repo`, on the commit to be released.
 
-**Tried so far:** the server setup, installing, going back, restarts, making a backup, and the way from all four sites to the server, on a throwaway Ubuntu 24.04 machine and Cloudflare's local tools. Part A, for real, on 28 December 2026: all four sites reached a server on the Mac through the private link, and visitors' addresses, cookies and live updates got through, and two networks got separate request limits (A8). **Not tried:** the Google Cloud commands, copying a backup to the real bucket, and the timer that saves who was deleted (`flicker-deleted`).
+**Tried so far:** the server setup, installing, going back, restarts, making a backup, and the way from all four sites to the server, on a throwaway Ubuntu 24.04 machine and Cloudflare's local tools. Part A, for real, on 28 December 2026: all four sites reached a server on the Mac through the private link, and visitors' addresses, cookies and live updates got through, and two networks got separate request limits (A8). **Not tried:** the Google Cloud commands, and copying a backup to the real bucket and fetching it back. The restore onto a server (`infra/server/RESTORE.md`) and the alarm for failed backups were tried on throwaway machines.
 
 ## How it fits together
 
@@ -136,15 +136,15 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 
 1. `bash scripts/release/server.sh setup`. Ends with "Ready".
 2. `bash scripts/release/server.sh settings`. Ends with "Settings saved". It reads the vault and `SITE_NAME`.
-3. `bash scripts/release/server.sh install`. Ends with "Running" and the version. If it adds that the tunnel is not connected, the token is wrong or Cloudflare is down: nobody can reach the server yet.
+3. `bash scripts/release/server.sh install`. Ends with "Running" and the version, and the first time with "Making the first backup". If it adds that the tunnel is not connected, the token is wrong or Cloudflare is down: nobody can reach the server yet.
 4. `node scripts/release/edge.mjs production`. The question names the Cloudflare account: check that it is Flicker's. A4 checked the production branch.
 5. `node scripts/release/smoke.mjs <the four real addresses>`.
 6. Sign in with a real email, once on a phone and once on a computer.
 7. `bash scripts/release/server.sh superadmin`, with an email address no restaurant uses. Then sign in on the admin site, set up the authenticator and write the recovery codes on paper. Add a second superadmin under Team soon. Someone who loses both the phone and all recovery codes cannot get back in with that address: a superadmin takes them off the team and adds them with another address. If no superadmin is left who can sign in, run this command again with a new address.
 8. **Put the legal pages in.** On the admin site, signed in as superadmin, open Home, Public site, Edit. For Business details, Privacy policy, Terms of service and Refund policy: paste the approved text, look at the preview, press Publish and confirm. Plain text: a line that starts with `## ` is a heading, `- ` a list item. Then `node scripts/release/smoke.mjs --launch <the public site first, then the other three>`. It fails while a legal page or the business details have nothing published: do not tell anyone the address before it passes.
-9. `bash scripts/release/server.sh status` after the first backup, at most six hours later. It must show a time: `Last backup: Tue 2026-12-29 06:00:12 UTC (success)`. Without a time, none has run since the server last started, although it says success. The bucket must hold a new folder, and `deleted` with at least one file. The line `Last list of deleted customers` must show a time in the last ten minutes.
+9. `bash scripts/release/server.sh status`, ten minutes after C3, which also makes the first backup. `Last good backup` and `Last good list of deleted customers` must each show a time, not "never", and `Backup alarm` must say `{"ok":true}`. The bucket must hold a new folder, and `deleted` with at least one file.
 10. Restore that backup on the Mac, as `infra/backup/README.md` says. It needs the bucket's folder `deleted` next to the backup, so that deleted customers stay deleted. Without it, the restore stops. No real restaurant before this has worked once.
-11. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), and the site's first page. Add its `/privacy`, `/terms` and `/refunds` too: each visit refreshes the copy the site shows while the server is down. Check first that its free plan still allows business use; reports differ.
+11. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), `/api/health/backups` there as a third one named "Backups" (503 when backups, or the lists of deleted customers, failed several times in a row; `infra/backup/README.md` says what to do), and the site's first page. Add its `/privacy`, `/terms` and `/refunds` too: each visit refreshes the copy the site shows while the server is down. Check first that its free plan still allows business use; reports differ.
 
 ## Later releases
 
@@ -154,7 +154,7 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 
 **If the backup itself is broken**, it also stops the install that would repair it. Copy the newest backup folder off the server first, then `server.sh install without-backup`.
 
-**If a backup has to be restored.** Follow `infra/backup/README.md`. Always take the newest `deleted` folder from the bucket, and open the server only after "The copy is good".
+**If the server or its data is lost.** Follow `infra/server/RESTORE.md`, step by step. It works on a new machine and on the one that is there, and keeps the old databases until the owner drops them by name.
 
 **If it is down.** `server.sh status` first. `flicker-tunnel` not active: the token or Cloudflare. `flicker-api` not active: the last release or its settings. Both active: the daily requests (next), then Cloudflare's status page.
 

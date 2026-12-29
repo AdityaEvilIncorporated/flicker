@@ -33,9 +33,13 @@ A backup made before a customer was deleted still holds them. So the ids of ever
 - **What can still be lost:** if the server is lost, whoever was deleted in its last minutes, before the copy, is back. The restore says until when it knows.
 - **If a customer gets another personal field**, empty it in `deleteAgain` in `src/deleted.ts` too. A test compares the two ways of deleting.
 
+## When backups stop
+
+After a run that worked to the end, the copy to the bucket included, the service notes the time in `/var/lib/flicker-status`. The API reads only that time. `/api/health/backups` answers 503 once the last good backup is older than 13 hours (two turns failed, up to six tries), or the last good list of deleted customers is older than 20 minutes (three or more failed). UptimeRobot then emails the owner. It goes by age, so it also notices a timer that no longer runs. `server.sh status` says which of the two it is, and `journalctl -u flicker-backup -n 50` or `-u flicker-deleted` on the server says why.
+
 ## Restore, and test that it works
 
-The test and the real thing are the same command. Run the test once a month and after every change to the databases, on a computer that is not the server.
+**The real server: follow `infra/server/RESTORE.md`.** This part is the monthly test. Both use the same command underneath, `backup restore`. `backup check` with the same folder only looks whether the key fits and no file is damaged. Run the test once a month and after every change to the databases, on a computer that is not the server.
 
 1. Start an empty Postgres 16. It refuses a server that already holds Flicker data.
 2. Get the backup's folder and the whole folder `deleted`, side by side. From the bucket: `gcloud storage cp -r gs://<bucket>/2026-12-28T12-00-00Z gs://<bucket>/deleted /path/to/`. Take `deleted` from the bucket on the day of the restore, also if you already have the backup.
@@ -44,8 +48,8 @@ The test and the real thing are the same command. Run the test once a month and 
 
 It ends with "The copy is good" only if every row, right, row rule, key and setting is as it was, and a change goes through in every table that the app may change. Anything else is listed as a problem.
 
-Customers deleted after the backup are deleted again, and the activity log gets a new entry for each. The command says how many, and until when deletions are known. From before the first row is loaded until this is done, none of Flicker's logins can sign in, only the superuser. A restore that breaks off leaves it so, and `flicker install` then fails. Drop both databases and restore again: a restore that gets to its end lets them in. If the list is missing, cannot be read or is older than the backup, nothing is restored. Get the folder from the bucket again. If one file there is damaged, take it out of your copy: every newer list repeats what it held.
+Customers deleted after the backup are deleted again, and the activity log gets a new entry for each. The command says how many, and until when deletions are known. From before the first row is loaded until this is done, none of Flicker's logins can sign in, only the superuser. A restore that breaks off leaves it so. Here, throw the test server away and start again. On the real server, `flicker restore` puts the old databases back. If the list is missing, cannot be read or is older than the backup, nothing is restored. Get the folder from the bucket again. If one file there is damaged, take it out of your copy: every newer list repeats what it held.
 
-After a real restore, go through devices and staff before opening: a device removed or a PIN changed after the backup works again as it did then. If the old database can still be read, its activity log lists customers deleted after the time the command showed as `customer.deleted`: delete those again. No database role needs a password: on the server, Postgres asks Linux who is calling. Everybody who signs in by email signs in again: sign-ins and codes are left out, so that one which has ended does not come back. The list is `LEFT_OUT` in `src/backup.ts`.
+No database role needs a password: on the server, Postgres asks Linux who is calling. Everybody who signs in by email signs in again: sign-ins and codes are left out, so that one which has ended does not come back. The list is `LEFT_OUT` in `src/backup.ts`.
 
 If this program is ever lost, the files still open with the standard tools: `age --decrypt -i KEYFILE flicker_data.dump.age | pg_restore --list`.
