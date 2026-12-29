@@ -27,14 +27,13 @@ export interface VisitCredential extends DinerVisit {
  * As with a device, the server signed the restaurant's name when it opened the visit, so a browser
  * cannot pick another. Undefined for a visit that is made up, changed or past its time.
  */
-export function readVisitCookie(
-  c: Context<StationEnv>,
+export function parseVisitCookieValue(
+  value: string | undefined,
   key: Buffer,
   visitId: string,
   now: number,
 ): VisitCredential | undefined {
   if (!recordId.safeParse(visitId).success) return undefined;
-  const value = getCookie(c, PREFIX + visitId, 'host');
   const cut = value?.lastIndexOf('.') ?? -1;
   if (value === undefined || cut < 0) return undefined;
   const body = value.slice(0, cut);
@@ -45,6 +44,20 @@ export function readVisitCookie(
   const expiresAt = Number(until);
   if (id !== visitId || !(expiresAt > now)) return undefined;
   return { tenantId, visitId, placeId, expiresAt, tokenHash: hashToken(token) };
+}
+
+export function getVisitCookieValue(c: Context<StationEnv>, visitId: string): string | undefined {
+  if (!recordId.safeParse(visitId).success) return undefined;
+  return getCookie(c, PREFIX + visitId, 'host');
+}
+
+export function readVisitCookie(
+  c: Context<StationEnv>,
+  key: Buffer,
+  visitId: string,
+  now: number,
+): VisitCredential | undefined {
+  return parseVisitCookieValue(getVisitCookieValue(c, visitId), key, visitId, now);
 }
 
 /** Every visit this browser holds that the server opened and whose time is not over. */

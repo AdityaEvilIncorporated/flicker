@@ -84,6 +84,9 @@ importers:
       '@flicker/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@flicker/dock-menu':
+        specifier: workspace:*
+        version: link:../../docks/menu
       '@flicker/dock-sdk':
         specifier: workspace:*
         version: link:../../packages/dock-sdk
@@ -315,6 +318,9 @@ importers:
       '@flicker/dock-sdk':
         specifier: workspace:*
         version: link:../../packages/dock-sdk
+      '@flicker/menu-import':
+        specifier: workspace:*
+        version: link:../../packages/menu-import
       '@flicker/money':
         specifier: workspace:*
         version: link:../../packages/money
@@ -333,6 +339,9 @@ importers:
       hono:
         specifier: 5.0.6
         version: 5.0.6
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -392,6 +401,40 @@ importers:
       react:
         specifier: 19.3.1
         version: 19.3.1
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
+
+  docks/qr:
+    dependencies:
+      '@flicker/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@flicker/dock-sdk':
+        specifier: workspace:*
+        version: link:../../packages/dock-sdk
+      '@flicker/schemas':
+        specifier: workspace:*
+        version: link:../../packages/schemas
+      '@flicker/station':
+        specifier: workspace:*
+        version: link:../../packages/station
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      hono:
+        specifier: 5.0.6
+        version: 5.0.6
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@flicker/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))

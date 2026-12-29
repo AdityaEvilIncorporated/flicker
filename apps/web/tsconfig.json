@@ -5,6 +5,7 @@
     "e2e",
     "playwright.config.ts",
     "playwright.docks.config.ts",
+    "playwright.live.config.ts",
     "playwright.signup.config.ts",
     "playwright.stage0.config.ts"
   ],

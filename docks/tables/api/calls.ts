@@ -32,6 +32,8 @@ async function partyOfMovedVisit(tx: Tx, { tenantId }: TenantSession, visitId: s
   return moved?.sittingId;
 }
 
+const FOLLOW_TRIES = 5;
+
 async function readSitting(
   { tx, session, caller }: Asked,
   { by }: Input<'readSitting'>,
@@ -40,22 +42,26 @@ async function readSitting(
   if (by.kind === 'sitting') {
     sittingId = by.sittingId;
   } else {
-    // A diner who scanned T4 and moved to T6 still asks about T4, and means their own party.
-    if (caller.kind === 'diner' && caller.visit.placeId === by.tableId) {
-      sittingId = await partyOfMovedVisit(tx, session, caller.visit.visitId);
-    }
+    // A diner who scanned T4 and moved to T6 still asks about T4, and means their own party. Others
+    // name the visit they mean. A diner cannot: another phone is none of their business.
+    const own = caller.kind === 'diner' && caller.visit.placeId === by.tableId;
+    const visitId = caller.kind === 'diner' ? (own ? caller.visit.visitId : undefined) : by.visitId;
+    if (visitId !== undefined) sittingId = await partyOfMovedVisit(tx, session, visitId);
     if (sittingId === undefined) {
       if (!(await areInUse(tx, session, [by.tableId]))) return refused('not_found');
       sittingId = await partyAt(tx, session, by.tableId);
       if (sittingId === undefined) return { ok: true, value: { sitting: null } };
     }
   }
-  const goesOn = await goesOnAs(tx, session, sittingId);
-  if (goesOn === undefined) return refused('not_found');
-  const [party] = await loadParties(tx, session, { sittingId: goesOn });
-  return party === undefined
-    ? refused('not_found')
-    : { ok: true, value: { sitting: toSitting(party) } };
+  // A merge can be saved between these two reads. The party that joined then has no tables: look again.
+  for (let i = 0; i < FOLLOW_TRIES; i++) {
+    const goesOn = await goesOnAs(tx, session, sittingId);
+    if (goesOn === undefined) return refused('not_found');
+    const [party] = await loadParties(tx, session, { sittingId: goesOn });
+    if (party === undefined) return refused('not_found');
+    if (party.tables.length > 0) return { ok: true, value: { sitting: toSitting(party) } };
+  }
+  throw new AppError('SERVICE_UNAVAILABLE');
 }
 
 async function openSitting(
@@ -72,8 +78,6 @@ async function openSitting(
     throw err;
   }
 }
-
-const FOLLOW_TRIES = 5;
 
 async function reportIssue(
   { tx, session, caller }: Asked,

@@ -60,7 +60,7 @@ Only a `POST` that changes nothing can be marked. If another route also fits the
     `confirm` still turns it off
 
   A write already running can finish just after the dock is off. Plan for that where money is held.
-- `POST /api/docks/:dockId/enable` — refused with `403` if stopped, not approved, or missing a need
+- `POST /api/docks/:dockId/enable` — also switches on approved, unstopped docks that this one needs (returning `enabledDocks`); refused with `403` if stopped, not approved, or a need is missing, unapproved, or stopped
 - `/api/docks/<id>/*` — the dock's own routes, behind the guard
 
 `mountDocks` does not check roles. `apps/api` lets only owners and managers call `/enable` and
@@ -101,6 +101,8 @@ if (!answer.ok) // your choice: go on without it, or throw to undo everything
 - Before you change a sitting or save something on it, and before you lock any row, take
   `await lockSittings(tx, session, [sittingId])`. Then read it: it may have ended while you waited.
   If the answer names another sitting, they joined that party: lock that id too and read again
+- A record made without internet asks through `callDock` from its context, as whoever made it. If a
+  manager had to accept it, `caller.acceptedBy` is that manager, and the right of either is enough
 - Public pages cannot ask other docks. Diner routes can, as `diner`. Until the other dock exists, test
   with `standInDock` (`@flicker/dock-sdk/testing`) around `fakeMenu`
 

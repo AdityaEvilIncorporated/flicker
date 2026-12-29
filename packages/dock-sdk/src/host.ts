@@ -209,8 +209,51 @@ export function mountDocks(
         return { ok: false as const, state: 'unapproved' as const };
       }
 
-      // Re-evaluate dependencies as if this dock were enabled so unmet needs fail closed.
-      const turnedOn = withSwitch(rows, dockId, true);
+      // Collect transitive dock dependencies (requiresDocks + mounted capability providers).
+      const providerByCap = new Map<string, string>();
+      for (const candidateDock of docks) {
+        for (const cap of candidateDock.manifest.capabilities.provides) {
+          providerByCap.set(cap, candidateDock.manifest.id);
+        }
+      }
+      const baseCapSet = new Set(deps.baseCapabilities ?? []);
+      const needed = new Set<string>();
+      const queue = [dockId];
+      while (queue.length > 0) {
+        const currentId = queue.shift();
+        if (currentId === undefined) break;
+        const currentDock = dockById.get(currentId);
+        if (currentDock === undefined) continue;
+        const depIds = [...currentDock.manifest.requiresDocks];
+        for (const cap of currentDock.manifest.capabilities.requires) {
+          if (baseCapSet.has(cap)) continue;
+          const providerId = providerByCap.get(cap);
+          if (providerId !== undefined) depIds.push(providerId);
+        }
+        for (const depId of depIds) {
+          if (depId !== dockId && !needed.has(depId)) {
+            needed.add(depId);
+            queue.push(depId);
+          }
+        }
+      }
+
+      const depIdsToEnable: string[] = [];
+      let turnedOn = withSwitch(rows, dockId, true);
+      for (const depId of needed) {
+        const depEntry = snapshot.docks.find((entry) => entry.dockId === depId);
+        if (
+          depEntry !== undefined &&
+          depEntry.approved &&
+          !depEntry.emergencyStopped &&
+          !depEntry.enabled
+        ) {
+          depIdsToEnable.push(depId);
+          turnedOn = withSwitch(turnedOn, depId, true);
+        }
+      }
+
+      // Re-evaluate dependencies as if this dock and its approved, unstopped needs were enabled so unmet needs fail closed.
       const candidate = resolveAllDockStates(
         docks,
         turnedOn.controlRows,
@@ -222,28 +265,36 @@ export function mountDocks(
         return { ok: false as const, state: nextState };
       }
 
-      const [updated] = await tx
-        .update(control.tenantDocks)
-        .set({ enabled: true, updatedAt: new Date() })
-        .where(
-          and(
-            eq(control.tenantDocks.tenantId, session.tenantId),
-            eq(control.tenantDocks.dockId, dockId),
-            eq(control.tenantDocks.approved, true),
-          ),
-        )
-        .returning({ dockId: control.tenantDocks.dockId });
-      if (updated === undefined) {
-        return { ok: false as const, state: 'unapproved' as const };
+      const idsToEnable = [dockId, ...depIdsToEnable].sort();
+      for (const idToEnable of idsToEnable) {
+        const [updated] = await tx
+          .update(control.tenantDocks)
+          .set({ enabled: true, updatedAt: new Date() })
+          .where(
+            and(
+              eq(control.tenantDocks.tenantId, session.tenantId),
+              eq(control.tenantDocks.dockId, idToEnable),
+              eq(control.tenantDocks.approved, true),
+            ),
+          )
+          .returning({ dockId: control.tenantDocks.dockId });
+        if (updated === undefined) {
+          throw new AppError('FORBIDDEN');
+        }
       }
-      return { ok: true as const, state: 'on' as const };
+      return { ok: true as const, state: 'on' as const, enabledDocks: depIdsToEnable.sort() };
     });
 
     if (!outcome.ok) {
       return forbiddenDockResponse(c, outcome.state);
     }
     c.header(DOCK_STATE_HEADER, 'on');
-    return c.json({ enabled: true, state: 'on' as const, dockId });
+    return c.json({
+      enabled: true,
+      state: 'on' as const,
+      dockId,
+      ...(outcome.enabledDocks.length > 0 ? { enabledDocks: outcome.enabledDocks } : {}),
+    });
   });
 
   const calls = createDockCalls(docks);

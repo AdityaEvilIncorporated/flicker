@@ -306,6 +306,26 @@ describe('what other docks may ask', () => {
     expect(read.ok && read.value.sitting?.endedAt).toBeTruthy();
   });
 
+  test('a party that joins another at that moment is read as the one that goes on', async () => {
+    const place = await world.restaurant();
+    const [a = '', b = ''] = await place.add('T1', 'T2');
+    for (let round = 0; round < 15; round++) {
+      const [one, two] = [await place.owner.seat([a]), await place.owner.seat([b])];
+      const by = { kind: 'sitting' as const, sittingId: one };
+      const [, ...answers] = await Promise.all([
+        place.owner.ok('POST', `/sittings/${one}/merge`, { into: two }),
+        ...Array.from({ length: 8 }, async (_, i) => {
+          await new Promise((resolve) => setTimeout(resolve, i * 2));
+          return place.calls().readSitting({ by });
+        }),
+      ]);
+      for (const answer of answers) {
+        expect([one, two]).toContain(answer.ok && answer.value.sitting?.sittingId);
+      }
+      await place.owner.free(two);
+    }
+  });
+
   test('a problem reaches the party that goes on, and none that has left', async () => {
     const place = await world.restaurant();
     const [a = '', b = ''] = await place.add('T1', 'T2');

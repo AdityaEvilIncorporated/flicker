@@ -416,8 +416,8 @@ test('a forgotten owner PIN, and the idle lock', async ({ page }) => {
   // The finger is on the control before the time jumps, so the tap comes first. Otherwise something
   // in the background can notice the time and lock the screen before it.
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).hover();
-  // A little ahead: the clock runs until it is paused, and refuses to stop in the past.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
+  // A little ahead: the clock runs on until it is paused, and cannot be paused in the past.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 2_000));
   await page.clock.setSystemTime(await page.evaluate(() => Date.now() + 6 * 60_000));
   await page.mouse.down();
   await page.mouse.up();
