@@ -14,8 +14,8 @@ import type { Settings } from '../settings';
 const PRINCIPLES = [
   {
     Icon: Blocks,
-    title: 'Each feature works alone',
-    text: 'None of them needs another to be switched on.',
+    title: 'Pick only what you need',
+    text: 'Features stand on their own. The one exception: QR ordering needs Menu.',
   },
   {
     Icon: ToggleRight,

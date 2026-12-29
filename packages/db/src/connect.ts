@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { recordId } from '@flicker/schemas';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -34,7 +35,8 @@ export interface Database {
   /**
    * Runs `work` in one transaction that sees only this restaurant's rows. If any query in it fails,
    * nothing is saved and this rejects, even if `work` caught the error. For a failure you expect,
-   * use `ON CONFLICT` or an inner `tx.transaction`.
+   * use `ON CONFLICT` or an inner `tx.transaction`. While an inner one is open, only its own work may
+   * use the connection: anything beside it would be undone with it. That fails too, and saves nothing.
    */
   withTenant<T>(
     session: TenantSession,
@@ -51,6 +53,56 @@ export interface Database {
    */
   findPublicPlace(code: string): Promise<PublicPlace | undefined>;
   close(): Promise<void>;
+}
+
+/** An inner transaction, or the outer one, and those open on the same connection, innermost last. */
+interface Part {
+  readonly open: Part[];
+}
+const currentPart = new AsyncLocalStorage<Part>();
+
+/**
+ * One connection has one line of inner transactions. A query sent beside one would silently belong
+ * to it, and be undone with it, so it is refused, and so is saving what is left.
+ */
+function partsOfOneTransaction() {
+  const open: Part[] = [];
+  const outer: Part = { open };
+  open.push(outer);
+  let mixed = false;
+
+  const inside = <T>(part: Part, work: () => Promise<T>) => currentPart.run(part, work);
+  const check = () => {
+    const store = currentPart.getStore();
+    if ((store?.open === open ? store : outer) === open.at(-1)) return;
+    mixed = true;
+    throw new Error(
+      'A query ran beside an inner transaction or a call to another dock. Await each one first',
+    );
+  };
+  /** Makes each inner transaction of `tx`, at any depth, a part of its own. */
+  const divide = (tx: Tx): Tx => {
+    const begin = tx.transaction.bind(tx);
+    tx.transaction = async (work) => {
+      check();
+      const part: Part = { open };
+      open.push(part);
+      try {
+        return await inside(part, () => begin((inner) => work(divide(inner))));
+      } finally {
+        // Any that are still open inside it end with it.
+        if (open.at(-1) !== part) mixed = true;
+        const at = open.indexOf(part);
+        if (at > 0) open.splice(at);
+      }
+    };
+    return tx;
+  };
+  return {
+    check,
+    isMixed: () => mixed,
+    run: <T>(tx: Tx, work: (tx: Tx) => Promise<T>) => inside(outer, () => work(divide(tx))),
+  };
 }
 
 /**
@@ -77,14 +129,24 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
     const client = await pool.connect();
     let open = true;
     let clean = false;
+    const parts = partsOfOneTransaction();
     const guarded = {
       query: async (query: string | pg.QueryConfig, values?: unknown[]) => {
+        const text = (typeof query === 'string' ? query : query.text).toLowerCase();
+        if (text === 'rollback') {
+          // Undoing everything is always right. What is still running may send nothing after it.
+          open = false;
+          return client.query(query, values);
+        }
         // Sent now, it could land in another restaurant's transaction.
         if (!open) throw new Error('This transaction has already ended');
+        parts.check();
+        if (text === 'commit' && parts.isMixed()) {
+          throw new Error('Nothing was saved, because a query ran beside an inner transaction');
+        }
         const result = await client.query(query, values);
         // After a failed query Postgres answers COMMIT by undoing everything, without an error.
-        const text = typeof query === 'string' ? query : query.text;
-        if (text.toLowerCase() === 'commit' && result.command !== 'COMMIT') {
+        if (text === 'commit' && result.command !== 'COMMIT') {
           throw new Error('Nothing was saved, because a query in this transaction failed');
         }
         return result;
@@ -96,7 +158,7 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
           await tx.execute(
             sql`SELECT set_config('app.tenant_id', ${tenantId}, true), set_config('app.user_id', ${userId}, true)`,
           );
-          return work(tx);
+          return parts.run(tx, work);
         },
         snapshot ? { isolationLevel: 'repeatable read', accessMode: 'read only' } : undefined,
       );

@@ -2,6 +2,7 @@ import { control, type Database, type TenantSession } from '@flicker/db';
 import {
   createDockCalls,
   loadTenantDockStates,
+  oneTransactionAtATime,
   type DockDefinition,
   type DockState,
 } from '@flicker/dock-sdk';
@@ -29,7 +30,7 @@ export interface ApiEventsOptions extends Pick<
   readonly docks: readonly DockDefinition[];
   readonly consumers: readonly EventConsumer[];
   readonly baseCapabilities?: readonly string[];
-  readonly live: Pick<LiveHub, 'publish'>;
+  readonly live: Pick<LiveHub, 'publish' | 'publishVisit' | 'recheckVisits'>;
   readonly logger: SafeLogger;
 }
 
@@ -69,17 +70,28 @@ export function createApiEvents(options: ApiEventsOptions): EventDispatcher {
   const { databases, docks, consumers, baseCapabilities, live, logger } = options;
   checkDocks(docks, consumers);
   const calls = createDockCalls(docks);
+  const dataDb = oneTransactionAtATime(databases.data);
   /** The switches as read just before each delivery. A handler's transaction cannot ask for them. */
   const statesOf = new WeakMap<TenantSession, Readonly<Record<string, DockState>>>();
   return createEventDispatcher({
     dataDb: {
-      ...databases.data,
-      // What a handler tells screens leaves when its transaction is saved, and not if it fails.
+      ...dataDb,
+      // What a handler tells screens and visits leaves when its transaction is saved, and not if it fails.
       withTenant: (session, ...work) =>
         withNotices(
-          () => databases.data.withTenant(session, ...work),
+          () => dataDb.withTenant(session, ...work),
           (notices) => {
             for (const { tenantId, notice } of notices) live.publish(tenantId, notice);
+          },
+          {
+            publishVisit: (notices) => {
+              for (const { tenantId, visitId, notice } of notices) {
+                live.publishVisit(tenantId, visitId, notice);
+              }
+            },
+            visitsEnded: (ended) => {
+              for (const { tenantId, visitIds } of ended) live.recheckVisits(tenantId, visitIds);
+            },
           },
         ),
     },

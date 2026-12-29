@@ -1,5 +1,10 @@
+import { LiveProvider } from '@flicker/dock-sdk/ui';
 import { AppShell, Button, Empty, ErrorState, Loading, ToastProvider } from '@flicker/ui';
-import { lazy, Suspense, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useState, useSyncExternalStore } from 'react';
+import { useIdleLock } from './base/idle';
+import { PinScreen } from './base/PinScreen';
+import { useQuietUpdates } from './base/updates';
+import { flags } from './base/flags';
 import { dockUis } from './docks';
 import { useSession } from './session';
 import { Splash } from './Splash';
@@ -8,6 +13,9 @@ import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
 
 // Every component on one page, with made-up data. Loaded only when asked for.
 const Gallery = lazy(() => import('./Gallery'));
+const EmailSignIn = lazy(() => import('./base/EmailSignIn'));
+const Signup = lazy(() => import('./signup/Signup'));
+const QrTrial = lazy(() => import('./QrTrial'));
 
 function onHashChange(changed: () => void) {
   window.addEventListener('hashchange', changed);
@@ -18,9 +26,15 @@ export function App() {
   const hash = useSyncExternalStore(onHashChange, () => window.location.hash);
   return (
     <ToastProvider>
-      {hash.startsWith('#gallery') ? (
+      {hash.startsWith('#gallery') || hash.startsWith('#signup') ? (
         <Suspense fallback={<Loading />}>
-          <Gallery />
+          {hash.startsWith('#signup') ? (
+            <Signup />
+          ) : hash === '#gallery/qr' ? (
+            <QrTrial />
+          ) : (
+            <Gallery />
+          )}
         </Suspense>
       ) : (
         <SignedIn hash={hash} />
@@ -30,28 +44,60 @@ export function App() {
 }
 
 function SignedIn({ hash }: { hash: string }) {
-  const { session, reload } = useSession();
+  const { session, reload, lock, liveFeed } = useSession();
+  // Something is being typed on the locked screen, so this is not the moment for a new version.
+  const [typing, setTyping] = useState(false);
+  useQuietUpdates((session.kind === 'pin' && !typing) || session.kind === 'removed');
 
   if (session.kind === 'loading') return <Splash />;
   if (session.kind === 'ready') {
+    const staff = session.person.staffId !== undefined;
     return (
-      <Staff
-        key={session.person.id}
-        uis={dockUis}
-        person={session.person}
-        switches={session.switches}
-        hash={hash}
-      />
+      <LiveProvider value={liveFeed}>
+        {staff && <IdleLock minutes={session.idleMinutes} lock={lock} />}
+        <Staff
+          key={session.person.id}
+          uis={dockUis}
+          person={session.person}
+          switches={session.switches}
+          hash={hash}
+          reload={reload}
+          lock={lock}
+        />
+      </LiveProvider>
     );
   }
 
   const again = <Button onClick={() => void reload()}>Try again</Button>;
   return (
-    <AppShell title="Staff" status={<SyncBadge />}>
+    <AppShell
+      title={session.kind === 'pin' ? (session.device ?? 'Staff') : 'Staff'}
+      status={session.kind === 'removed' ? undefined : <SyncBadge />}
+    >
       <OfflineWarnings />
-      {session.kind === 'signed_out' ? (
-        <Empty title="Not signed in" action={again}>
-          The sign-in screen is not built yet.
+      {session.kind === 'pin' ? (
+        <PinScreen choices={session} onSignedIn={reload} onBusy={setTyping} />
+      ) : session.kind === 'signed_out' ? (
+        <Suspense fallback={<Loading />}>
+          <EmailSignIn onSignedIn={reload} offerSignup />
+        </Suspense>
+      ) : session.kind === 'removed' ? (
+        <Empty
+          title="This device was removed"
+          action={
+            <Button
+              onClick={() => {
+                // `offline.status().device` stays `removed` until reload or re-setup, so SyncBadge still flags it.
+                flags.setDevice(false);
+                flags.setUnheard(false);
+                void reload();
+              }}
+            >
+              Sign in by email
+            </Button>
+          }
+        >
+          Ask the owner to set it up again.
         </Empty>
       ) : (
         <ErrorState title={session.offline ? 'No connection' : 'Could not load'} action={again}>
@@ -62,4 +108,9 @@ function SignedIn({ hash }: { hash: string }) {
       )}
     </AppShell>
   );
+}
+
+function IdleLock({ minutes, lock }: { minutes: number; lock: () => void }) {
+  useIdleLock(minutes, lock);
+  return null;
 }

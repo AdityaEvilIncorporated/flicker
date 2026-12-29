@@ -12,6 +12,8 @@ The one set of components every screen uses. An app needs one line in its CSS, a
 | Page frame: header, phone bottom bar, desktop sidebar | `AppShell` |
 | Actions | `Button` (`primary`, `secondary`, `urgent`, `danger`, `quiet`) |
 | Input | `Field` |
+| Longer text, one of a few choices | `TextArea`, `Select` |
+| Tick any number, or on and off | `Checkbox`, `Toggle` |
 | Secondary actions on a phone | `Sheet` |
 | A decision that blocks | `Dialog` |
 | Status, always icon and word | `Chip` |

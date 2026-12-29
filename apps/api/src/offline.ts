@@ -1,5 +1,10 @@
 import type { TenantSession } from '@flicker/db';
-import { loadTenantDockStates } from '@flicker/dock-sdk';
+import {
+  createDockCalls,
+  loadTenantDockStates,
+  oneTransactionAtATime,
+  type DockState,
+} from '@flicker/dock-sdk';
 import { createOfflineService, type SyncKind } from '@flicker/station/offline/server';
 import type { StaffServiceOptions } from '@flicker/station/staff';
 import type { AppOptions } from './app';
@@ -23,8 +28,12 @@ export function createApiOffline({
       throw new Error(`Record kind ${kind} belongs to a dock that is not mounted`);
     }
   }
+  const calls = createDockCalls(docks);
+  /** The switches as read before the records are saved. Their transactions cannot ask for them. */
+  const statesOf = new WeakMap<TenantSession, Readonly<Record<string, DockState>>>();
   return createOfflineService({
     ...options,
+    databases: { ...options.databases, data: oneTransactionAtATime(options.databases.data) },
     kinds,
     async dockStates(session: TenantSession) {
       const { states } = await loadTenantDockStates(
@@ -33,7 +42,22 @@ export function createApiOffline({
         docks,
         baseCapabilities !== undefined ? { baseCapabilities } : {},
       );
+      statesOf.set(session, states);
       return Object.fromEntries(Object.entries(states).map(([id, state]) => [id, state === 'on']));
+    },
+    callsFor(dockId, session, tx, { maker, acceptedBy }) {
+      const states = statesOf.get(session);
+      if (states === undefined) throw new Error('The switches of this restaurant were not read');
+      return calls.from(dockId, {
+        session,
+        states,
+        caller: {
+          kind: 'staff',
+          principal: maker,
+          ...(acceptedBy !== undefined ? { acceptedBy } : {}),
+        },
+        tx,
+      });
     },
     ...(events !== undefined ? { onSaved: (tenantId) => events.wake(tenantId) } : {}),
   });

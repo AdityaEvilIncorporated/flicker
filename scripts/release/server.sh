@@ -4,6 +4,7 @@
 #   server.sh settings   send the settings from the password vault
 #   server.sh install    build this commit and install it
 #   server.sh rollback   go back to the release before
+#   server.sh superadmin make yourself superadmin of the admin panel
 #   server.sh status     what is running
 # Needs FLICKER_PROJECT, and gcloud signed in to Flicker's own Google account.
 set -euo pipefail
@@ -30,13 +31,20 @@ confirm() {
 # Prints the settings. Only ever goes into a pipe, never to the screen or a file.
 settings() {
   local base secret
+  [ -n "${SITE_NAME:-}" ] || { echo 'SITE_NAME is not set' >&2; return 1; }
   base=$(sh scripts/secret.sh get flicker/public)
+  # The four addresses are made from it, so a wrong one must stop here.
+  [[ "$base" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || {
+    echo 'flicker/public in the vault must be only the name, such as example.com: small letters, no https:// and no slash' >&2
+    return 1
+  }
   secret() { sh scripts/secret.sh get "$1"; }
   echo "FLICKER_AUTH_SECRET=$(secret flicker/auth)"
   echo "FLICKER_AUTH_BASE_URL=https://app.$base"
   echo "FLICKER_ALLOWED_ORIGINS=https://$base,https://app.$base,https://order.$base,https://admin.$base"
   echo "BREVO_API_KEY=$(secret flicker/brevo-key)"
   echo "BREVO_SENDER_EMAIL=$(secret flicker/brevo-sender)"
+  echo "BREVO_SENDER_NAME=$SITE_NAME"
   echo "TUNNEL_TOKEN=$(secret flicker/tunnel)"
   echo "FLICKER_BACKUP_BUCKET=$FLICKER_PROJECT-backup"
   echo "FLICKER_BACKUP_PUBLIC_KEY=$(secret flicker/backup-public-key)"
@@ -70,9 +78,15 @@ case "${1:-}" in
     confirm 'This goes back to the release before.'
     on_server 'sudo flicker rollback'
     ;;
+  superadmin)
+    confirm 'This gives someone every right in the admin panel.'
+    read -r -p 'Their email address: ' email
+    read -r -p 'Their name: ' name
+    printf '%s\n%s\n' "$email" "$name" | on_server 'sudo flicker superadmin'
+    ;;
   status) on_server 'sudo flicker status' ;;
   *)
-    echo 'Usage: server.sh setup | settings | install | rollback | status' >&2
+    echo 'Usage: server.sh setup | settings | install | rollback | superadmin | status' >&2
     exit 2
     ;;
 esac

@@ -1,13 +1,22 @@
 import { Hono, type MiddlewareHandler } from 'hono';
+import { getVisit, type DinerService } from '../public';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import type { SafeLogger } from '../src/logger';
+import { clientAddress } from '../src/rate-limit';
 import { getPrincipal, type Principal } from '../staff/access';
 import type { StaffService } from '../staff/service';
 import type { LiveHub } from './hub';
 import { withNotices } from './notices';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+const SSE_HEADERS = {
+  'Content-Type': 'text/event-stream; charset=utf-8',
+  // Nothing on the way may collect or repack it.
+  'Cache-Control': 'no-store, no-transform',
+  'X-Accel-Buffering': 'no',
+} as const;
 
 const cookiesOf = (header: string): ReadonlySet<string> =>
   new Set(
@@ -23,12 +32,25 @@ const signInOf = (principal: Principal): string =>
     ? `staff:${principal.tenantId}:${principal.sessionId}:${principal.role}`
     : `owner:${principal.tenantId}:${principal.userId}`;
 
-/** Before every other route: passes on what they tell screens, and notices changed sign-ins. */
+/** Before every other route: passes on what they tell screens and visits, and notices changed sign-ins. */
 export function liveMiddleware(hub: LiveHub): MiddlewareHandler<StationEnv> {
   return async (c, next) => {
-    await withNotices(next, (notices) => {
-      for (const { tenantId, notice } of notices) hub.publish(tenantId, notice);
-    });
+    await withNotices(
+      next,
+      (notices) => {
+        for (const { tenantId, notice } of notices) hub.publish(tenantId, notice);
+      },
+      {
+        publishVisit: (notices) => {
+          for (const { tenantId, visitId, notice } of notices) {
+            hub.publishVisit(tenantId, visitId, notice);
+          }
+        },
+        visitsEnded: (ended) => {
+          for (const { tenantId, visitIds } of ended) hub.recheckVisits(tenantId, visitIds);
+        },
+      },
+    );
     if (READ_METHODS.has(c.req.method) || !c.res.ok) return;
     const { path } = c.req;
     if (/^\/api\/(staff|devices)(\/|$)/.test(path)) {
@@ -46,7 +68,7 @@ export interface LiveOptions {
   readonly logger: SafeLogger;
 }
 
-/** `GET /api/live`: one long answer (server-sent events) for as long as the screen is open. */
+/** `GET /api/live`: one long answer (server-sent events) for as long as the staff screen is open. */
 export function mountLive(app: Hono<StationEnv>, { hub, staff, logger }: LiveOptions): void {
   // An open screen is not a person using the device, so it must not keep it unlocked.
   const signedIn = staff.requireStaff(undefined, { activity: false });
@@ -81,11 +103,29 @@ export function mountLive(app: Hono<StationEnv>, { hub, staff, logger }: LiveOpt
         return res.ok && (await res.text()) === signIn;
       },
     });
-    return c.body(stream, 200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      // Nothing on the way may collect or repack it.
-      'Cache-Control': 'no-store, no-transform',
-      'X-Accel-Buffering': 'no',
+    return c.body(stream, 200, SSE_HEADERS);
+  });
+}
+
+export interface DinerLiveOptions {
+  readonly hub: LiveHub;
+  readonly diners: Pick<DinerService, 'openVisit' | 'captureVisitCheck'>;
+}
+
+/** `GET /api/visits/:visitId/live`: one long answer bound strictly to that diner visit. */
+export function mountDinerLive(app: Hono<StationEnv>, { hub, diners }: DinerLiveOptions): void {
+  app.get('/api/visits/:visitId/live', diners.openVisit, (c) => {
+    const visit = getVisit(c);
+    if (c.req.raw.method === 'HEAD') return c.body(null, 204);
+    const stillAllowed = diners.captureVisitCheck(c, visit.visitId);
+    const stream = hub.openVisit({
+      tenantId: visit.tenantId,
+      visitId: visit.visitId,
+      address: clientAddress(c),
+      after: c.req.header('last-event-id'),
+      jitter: true,
+      stillAllowed,
     });
+    return c.body(stream, 200, SSE_HEADERS);
   });
 }

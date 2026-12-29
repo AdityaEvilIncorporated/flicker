@@ -15,6 +15,8 @@ export function fakeTables() {
   const sittings = new Map<string, Sitting>();
   const mergedInto = new Map<string, string>();
   const issues = new Set<string>();
+  /** Whose phone it is, for one that scanned a table its party has left. */
+  const movedVisits = new Map<string, string>();
 
   const tableOf = (tableId: string) => tables.find((t) => t.tableId === tableId);
   const current = (sittingId: string): Sitting | undefined => {
@@ -40,7 +42,9 @@ export function fakeTables() {
       }
       const table = tableOf(by.tableId);
       if (!table) return no('not_found');
-      const found = table.sittingId === null ? undefined : current(table.sittingId);
+      const own = by.visitId === undefined ? undefined : movedVisits.get(by.visitId);
+      const there = own ?? table.sittingId;
+      const found = there === null ? undefined : current(there);
       return yes({ sitting: found ? structuredClone(found) : null });
     },
 
@@ -80,10 +84,12 @@ export function fakeTables() {
       sitting.endedAt = new Date().toISOString();
       leaveTables(sitting);
     },
-    move(sittingId: string, tableId: string) {
+    /** `visitIds` are the phones that scanned the table they leave. */
+    move(sittingId: string, tableId: string, visitIds: readonly string[] = []) {
       const sitting = open(sittingId);
       const table = tableOf(tableId);
       if (!table || table.sittingId !== null) throw new Error('That table is not free');
+      for (const id of visitIds) if (!movedVisits.has(id)) movedVisits.set(id, sittingId);
       leaveTables(sitting);
       table.sittingId = sitting.sittingId;
       sitting.tables = [{ tableId, name: table.name }];

@@ -24,6 +24,10 @@ export const ERROR_CATALOG = {
   PIN_TOO_EASY: { status: 400, message: 'Choose a PIN that is harder to guess' },
   OWNER_PIN_REQUIRED: { status: 409, message: 'Set an owner PIN first' },
   LAST_OWNER: { status: 409, message: 'The last owner cannot be removed' },
+  LAST_SUPERADMIN: { status: 409, message: 'The last superadmin cannot be removed' },
+  CHANGED_MEANWHILE: { status: 409, message: 'Someone else changed this in the meantime' },
+  PRICE_NOT_ALLOWED: { status: 403, message: 'This price is outside your limit' },
+  TRIAL_NOT_ALLOWED: { status: 403, message: 'This trial is outside your limit' },
   APPROVAL_REQUIRED: { status: 403, message: 'A manager must approve this' },
   VISIT_ENDED: { status: 401, message: 'This visit has ended. Scan the code again' },
   FORBIDDEN: { status: 403, message: 'Action not allowed' },
@@ -106,6 +110,8 @@ function fromPgCode(pgCode: string): ErrorCode {
     return 'VALIDATION_FAILED';
   }
   if (pgCode === '42501') return 'FORBIDDEN';
+  // Two requests waited for each other and Postgres stopped this one. Nothing of it was saved.
+  if (pgCode === '40P01' || pgCode === '40001') return 'SERVICE_UNAVAILABLE';
   if (pgCode === '57P01' || pgCode === '57P03' || pgCode.startsWith('08')) {
     return 'SERVICE_UNAVAILABLE';
   }

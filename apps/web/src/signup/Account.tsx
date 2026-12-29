@@ -1,0 +1,106 @@
+import { ServerError } from '@flicker/dock-sdk/ui';
+import { Button, Field } from '@flicker/ui';
+import { useState } from 'react';
+import { call, wordsFor } from './api';
+import { Form, Page, Problem, useAction } from './parts';
+
+type Step = 'email' | 'code' | 'authenticator' | 'admin_setup';
+
+const wrongCode = (e: unknown) =>
+  e instanceof ServerError && ['UNAUTHORIZED', 'VALIDATION_FAILED'].includes(e.code)
+    ? 'That code is not right, or it is too old.'
+    : wordsFor(e);
+
+/** An account is an email address: a code sent to it signs in. There is no password. */
+export function Account({ onDone }: { onDone: () => void }) {
+  const [step, setStep] = useState<Step>('email');
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const { busy, error, run } = useAction();
+
+  const send = () =>
+    run(async () => {
+      await call('auth/signup/send', { method: 'POST', body: { email } });
+      setCode('');
+      setStep('code');
+    });
+  const verify = () =>
+    run(async () => {
+      if (step === 'authenticator') {
+        await call('auth/two-factor/verify-totp', { method: 'POST', body: { code } });
+        return onDone();
+      }
+      const answer = await call<{ status: string }>('auth/signup/verify', {
+        method: 'POST',
+        body: { email, otp: code },
+      });
+      if (answer.status === 'signed_in') return onDone();
+      setCode('');
+      if (answer.status === 'two_factor_setup_required') {
+        setStep('admin_setup');
+        return;
+      }
+      setStep('authenticator');
+    }, wrongCode);
+
+  if (step === 'admin_setup') {
+    return (
+      <Page
+        title="Set up your authenticator first"
+        lead="This is an admin account. Finish setting up two-factor sign-in in the admin panel."
+      >
+        <Button look="quiet" onClick={() => setStep('email')}>
+          Use another address
+        </Button>
+      </Page>
+    );
+  }
+
+  if (step === 'email') {
+    return (
+      <Page
+        step="Step 1 of 4 · Account"
+        title="Create your account"
+        lead="We send a code to your email address. There is no password to remember."
+      >
+        <Form submit="Send code" busy={busy} onSubmit={send}>
+          <Field
+            label="Email address"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <Problem>{error}</Problem>
+        </Form>
+        <p className="text-caption text-on-surface-variant">
+          Already asked for your restaurant? The same code takes you to the answer.
+        </p>
+      </Page>
+    );
+  }
+  return (
+    <Page
+      title={step === 'code' ? 'Enter the code' : 'Enter your authenticator code'}
+      lead={step === 'code' ? `Sent to ${email}. It works for 5 minutes.` : undefined}
+    >
+      <Form submit="Continue" busy={busy} disabled={code.length !== 6} onSubmit={verify}>
+        <Field
+          label="6-digit code"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          autoFocus
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+        />
+        <Problem>{error}</Problem>
+      </Form>
+      {step === 'code' && (
+        <Button look="quiet" onClick={() => setStep('email')}>
+          Use another address or send again
+        </Button>
+      )}
+    </Page>
+  );
+}

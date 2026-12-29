@@ -6,14 +6,24 @@ export class ServerError extends Error {
     readonly code: string,
     readonly status: number,
     message: string,
+    /** The whole answer, for refusals that say more than why, such as what is still open. */
+    readonly body?: unknown,
   ) {
     super(message);
     this.name = 'ServerError';
   }
 }
 
+/**
+ * Whether the same question may well be answered a little later: no connection, a busy or failing
+ * server, or an answer that broke off on the way, which arrives as a success nobody can read.
+ */
+export const mayPass = ({ status }: ServerError): boolean =>
+  status < 400 || status === 429 || status >= 500;
+
 export interface CallOptions {
   readonly method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  /** Sent as JSON. A `Blob`, such as a photo or a file, is sent as it is, with its own type. */
   readonly body?: unknown;
   /**
    * The record being written. Send the same one when a write is tried again, so that it happens
@@ -51,7 +61,10 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
     headers['X-Record-Id'] =
       options.recordId ?? (typeof inBody === 'string' ? inBody : crypto.randomUUID());
   }
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const raw = body instanceof Blob ? body : undefined;
+  if (body !== undefined) {
+    headers['Content-Type'] = raw ? raw.type || 'application/octet-stream' : 'application/json';
+  }
 
   let res: Response;
   try {
@@ -60,7 +73,7 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
       headers,
       credentials: 'same-origin',
       cache: 'no-store',
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(body !== undefined ? { body: raw ?? JSON.stringify(body) } : {}),
       ...(signal ? { signal } : {}),
     });
   } catch (error) {
@@ -76,5 +89,5 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
   if (!quiet && SIGNED_OUT.has(code)) tell('signed_out');
   const state = res.headers.get('X-Dock-State');
   if (!quiet && res.status === 403 && state !== null && state !== 'on') tell('switches');
-  throw new ServerError(code, res.status, error?.message ?? 'Something went wrong');
+  throw new ServerError(code, res.status, error?.message ?? 'Something went wrong', answer);
 }

@@ -1,8 +1,6 @@
 # @flicker/dock-sdk
 
-A dock has a manifest and its own `dk_<id>_*` tables, and never imports another dock.
-
-## Create a dock
+A dock has a manifest and its own `dk_<id>_*` tables, and never imports another dock. To create one:
 
 ```sh
 pnpm create:dock <id> <number> "<Name>"
@@ -21,7 +19,7 @@ Checked by `dockManifestSchema`:
 - `requiresDocks`: docks it cannot work without. It is `missing_dependency` until they are on
 - `usesDocks` (optional): docks it asks when they are there. Without them it works, with less
 - `events`: `{ sends, consumes }` (ids only, never personal data)
-- `settings`: typed `{ label, type, default }` entries. `setupQuestions`: at most 3
+- `settings`: typed `{ label, type, default }` entries. `setupQuestions` (asked at signup; `key` names the setting the answer goes into): at most 3
 - `offline` and `behaviour`: as in `docks/hello/manifest.ts`
 
 ## Switch order and guard rules
@@ -62,18 +60,21 @@ Only a `POST` that changes nothing can be marked. If another route also fits the
     `confirm` still turns it off
 
   A write already running can finish just after the dock is off. Plan for that where money is held.
-- `POST /api/docks/:dockId/enable` — refused with `403` if stopped, not approved, or missing a need
+- `POST /api/docks/:dockId/enable` — also switches on approved, unstopped docks that this one needs (returning `enabledDocks`); refused with `403` if stopped, not approved, or a need is missing, unapproved, or stopped
 - `/api/docks/<id>/*` — the dock's own routes, behind the guard
 
 `mountDocks` does not check roles. `apps/api` lets only owners and managers call `/enable` and
 `/disable`. A dock checks its own routes with `requirePermission('bills.void')` from
 `@flicker/station/staff`, and spends a manager's approval with `useApproval`.
 
+A request may hold 64 KB. A dock lists a route that needs more, and passes the same limit to
+`readJson`: `largerBodies: [{ path: '/import', maxBytes: 1024 * 1024 }]` in `defineDock`.
+
 Screens, and what they show from other docks: `SCREENS.md`.
 
 ## Calls between docks
 
-What docks say to each other is in `packages/schemas/src/docks`. Answer your contract:
+The contracts are in `packages/schemas/src/docks`. Answer your own:
 
 ```ts
 offers: answerCalls(ordersCalls)({
@@ -89,31 +90,36 @@ const answer = await orders.takeOrder({ changeId, ... });
 if (!answer.ok) // your choice: go on without it, or throw to undo everything
 ```
 
-- In a transaction, pass its `tx`: both docks' changes are saved together or not at all. Without one,
-  leave it out. Forgetting it throws, and so does `withTenant` inside `withTenant` (L-067)
+- In a transaction, pass its `tx`: both docks' changes are saved together or not at all. Otherwise
+  leave it out. Forgetting it throws, and so does a second transaction inside the first (L-067)
 - A refusal or an error undoes what the other dock did and nothing of yours. `await` each call before
-  your next query, or that query may be undone too
-- The base answers `not_available` and `not_allowed`, from the switches, the kind of caller and the
-  right in `staff`. Check anything finer in `answer`, and refuse there rather than throw
-- The base remembers each `changeId`, so `answer` runs once for a repeat. A lookup cannot write
-- Public pages cannot ask other docks. Diner routes can, as `diner`
-- Until the other dock exists, test with `standInDock` (`@flicker/dock-sdk/testing`) around `fakeMenu`
+  your next query, and never put your own queries beside it in a `Promise.all`: nothing is saved then
+- The base checks the switches, the kind of caller and the right in `staff`. Check anything finer in
+  `answer`, and refuse there rather than throw. A lookup cannot write
+- The base remembers each `changeId` for 400 days. The same kind of caller asking the same again gets the
+  first answer, also when the dock is off since. Anything else with that id is `id_used`
+- Before you change a sitting or save something on it, and before you lock any row, take
+  `await lockSittings(tx, session, [sittingId])`. Then read it: it may have ended while you waited.
+  If the answer names another sitting, they joined that party: lock that id too and read again
+- A record made without internet asks through `callDock` from its context, as whoever made it. If a
+  manager had to accept it, `caller.acceptedBy` is that manager, and the right of either is enough
+- Public pages cannot ask other docks. Diner routes can, as `diner`. Until the other dock exists, test
+  with `standInDock` (`@flicker/dock-sdk/testing`) around `fakeMenu`
 
 ## Pages for diners
 
 `registerRoutes` is for signed-in staff only. A dock offers anything else through two more functions,
-on addresses of their own, so a staff route cannot be opened to diners by mistake:
+on addresses of their own (more in `packages/station/public/README.md`):
 
 ```ts
 registerPublicRoutes(app, deps) {}, // anyone with the code: deps.getPlace(c); `app` has only `get`
 registerDinerRoutes(app, deps) {}, // a phone with an open visit: deps.getVisit(c)
 ```
 
-- A public answer is kept by phones for a minute, and its route never sees a cookie
-- When the dock is off, public pages answer 403. Diner routes follow the table above
-- Start each transaction that saves something for a diner with `confirmVisit(tx, visit)`, and show them
-  only what belongs to their visit or place
-- Codes, visits and request limits: `packages/station/public/README.md`
+- A public answer is kept by phones for a minute, and its route never sees a cookie. When the dock is
+  off it is 403. Diner routes follow the table above
+- A transaction that saves something for a diner starts with `confirmVisit(tx, visit)`, or with
+  `lockSittings` and then `confirmVisit`. Show a diner only what belongs to their visit or place
 
 ## Lists
 
@@ -130,20 +136,17 @@ The lint lets a dock migration do only this, and only to its own `dk_<id>_*` tab
 create or alter a table, create an index, trigger or function, `UPDATE`, grant or revoke, and
 `SELECT app.protect('...')`. `DO` blocks are refused. A function has its body between `$$`, without
 `EXECUTE`, `SECURITY DEFINER`, `GRANT`, `REVOKE`, `ALTER`, `DROP` or `CREATE`. For anything else, ask
-for a base migration.
-
-`COMMIT` and `BEGIN` are refused too: each file already runs in one transaction.
+for a base migration. `COMMIT` and `BEGIN` are refused too: each file already runs in one transaction.
 
 ## Testing a dock
 
-List every table in `manifest.ts` and give it a case in `tests/isolation.ts`: `pnpm check` then proves
-that two restaurants stay apart in it.
+List every table in `manifest.ts` and give it a case in `tests/isolation.ts`, to prove that two
+restaurants stay apart in it.
 Use `testDatabases({ extraDataMigrationDirs: [migrationsDir] })` from `@flicker/db/testing` for your
 own tests, and check your Drizzle tables with `schemaDrift`.
 `runDockMatrix` from `@flicker/dock-sdk/testing` proves that your dock works alone and beside a peer that
-is off, and that it behaves as in the table above in every state. Pass `probeSearch` if it has a search.
-
-## Checks
+is off, and that it behaves as in the table above in every state. Pass `probeSearch` if it has a search,
+and `hasOpenItems: false` if it never has anything open (it is then turned off without a question).
 
 - `pnpm docks:lint` — validates manifests and refuses any cross-dock import (code or CSS), dependency or table
 - `node tools/dock-matrix-test/run.mjs <dock-id>` — runs one dock's tests
