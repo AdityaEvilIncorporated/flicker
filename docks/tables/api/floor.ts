@@ -294,9 +294,17 @@ export async function archiveTable(
 export async function arrange(doing: StaffDoing, input: LayoutInput): Promise<void> {
   const { tx, session } = doing;
   const { tenantId } = session;
-  const sections = new Set((await loadSections(tx, session)).map((x) => x.id));
-  const before = new Map((await loadTables(tx, session)).map((x) => [x.id, x]));
+  const now = await loadSections(tx, session);
+  const tables = await loadTables(tx, session);
+  const sections = new Set(now.map((x) => x.id));
+  const before = new Map(tables.map((x) => [x.id, x]));
+  const order = (
+    ids: readonly string[],
+    list: readonly { id: string; sectionId: string | null }[],
+  ) => JSON.stringify([ids, list.map((x) => [x.id, x.sectionId])]);
+  const seen = order(input.from.sectionIds, input.from.tables);
   const same =
+    seen === order([...sections], tables) &&
     sections.size === input.sectionIds.length &&
     input.sectionIds.every((id) => sections.has(id)) &&
     before.size === input.tables.length &&

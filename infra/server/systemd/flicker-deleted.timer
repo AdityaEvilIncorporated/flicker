@@ -1,0 +1,10 @@
+[Unit]
+Description=Flicker list of deleted customers every 5 minutes
+
+[Timer]
+# Not at the same minutes as the backup, which copies the lists too.
+OnCalendar=*-*-* *:02/5:00 UTC
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

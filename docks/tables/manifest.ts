@@ -30,7 +30,22 @@ export const tablesManifest = {
       'tables.sitting.ended',
       'tables.issue.reported',
     ],
-    consumes: ['orders.order.marked_paid', 'qr.order.accepted', 'qr.order.marked_paid'],
+    consumes: [
+      'orders.order.marked_paid',
+      'qr.order.accepted',
+      'qr.order.marked_paid',
+      // These only make open floor screens look again.
+      'orders.order.accepted',
+      'orders.order.lines_added',
+      'orders.order.line_cancelled',
+      'orders.order.cancelled',
+      'orders.order.stage_changed',
+      'orders.order.moved',
+      'qr.order.sent',
+      'qr.order.rejected',
+      'qr.order.withdrawn',
+      'qr.order.stage_changed',
+    ],
   },
   settings: {
     callOverdueMinutes: {

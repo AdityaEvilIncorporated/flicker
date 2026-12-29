@@ -84,12 +84,21 @@ importers:
       '@flicker/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@flicker/dock-kitchen':
+        specifier: workspace:*
+        version: link:../../docks/kitchen
       '@flicker/dock-menu':
         specifier: workspace:*
         version: link:../../docks/menu
+      '@flicker/dock-orders':
+        specifier: workspace:*
+        version: link:../../docks/orders
       '@flicker/dock-sdk':
         specifier: workspace:*
         version: link:../../packages/dock-sdk
+      '@flicker/dock-tables':
+        specifier: workspace:*
+        version: link:../../docks/tables
       '@flicker/schemas':
         specifier: workspace:*
         version: link:../../packages/schemas
@@ -293,6 +302,9 @@ importers:
       hono:
         specifier: 5.0.6
         version: 5.0.6
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -462,6 +474,9 @@ importers:
       hono:
         specifier: 5.0.6
         version: 5.0.6
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -500,6 +515,9 @@ importers:
       '@flicker/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@flicker/station':
+        specifier: workspace:*
+        version: link:../../packages/station
       '@types/pg':
         specifier: 8.23.1
         version: 8.23.1
