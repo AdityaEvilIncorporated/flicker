@@ -96,6 +96,16 @@ All twelve tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`
 - `GET /super-waiters` — list super waiters.
 - `PUT /super-waiters/:staffId` — enable or disable a super waiter.
 
+## Staff screens (`ui/staff`)
+
+- `#/d/qr/orders` (accept, edit, reject, and the orders kept here), `calls`, `places` (with `places/print`,
+  the A4 sheet of codes) and `settings`. Also a part on the home screen and one on a table's card.
+- A screen sounds when something new needs the person, only while it is open.
+- `GET /orders` and `GET /orders/:orderId` answer `mayDecide`, and `open=kept` lists the kept orders
+  still open. `sort=oldest` lists the longest waiting first. An edit may say `expectedRevision`.
+- The settings screen reads `tableOrdersOnWhatsapp`, which is not a setting yet (D-021, T-073).
+- Not built: the look of the diners' menu (theme, photos, logo), and saving while offline.
+
 ## Contracts and events
 
 - Answers `qrCalls.listOpen` (open calls, all waiting orders and open kept orders).

@@ -100,8 +100,8 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-042](tasks/T-042.md) | QR ordering records and rules | T-031, T-035, T-064 | Strongest | Done (PR 55) |
 | [T-043](tasks/T-043.md) | Waiter calls and reminders | T-013, T-042 | Mid, with strongest review | Done (PR 68) |
 | [T-044](tasks/T-044.md) | QR ordering screens for diners | T-032, T-042, T-060 | Mid | Done (PR 71, PR 80) |
-| [T-045](tasks/T-045.md) | QR ordering screens for staff | T-032, T-042, T-043 | Mid | In review (PR 77) |
-| [T-046](tasks/T-046.md) | Staff edits, disputes and offline orders | T-012, T-044, T-066 | Strongest | Open |
+| [T-045](tasks/T-045.md) | QR ordering screens for staff | T-032, T-042, T-043 | Mid | Done (PR 77) |
+| [T-046](tasks/T-046.md) | Staff edits, disputes and offline orders | T-012, T-044, T-066 | Strongest | Claimed |
 | [T-047](tasks/T-047.md) | QR ordering release check | T-041, T-045, T-046 | Strongest | Open |
 | [T-048](tasks/T-048.md) | Order records and rules | T-031, T-064 | Strongest | Done |
 | [T-049](tasks/T-049.md) | Order pad and counter screens | T-032, T-048 | Mid | Done (PR 61) |
@@ -110,7 +110,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-052](tasks/T-052.md) | Table records and rules | T-031, T-064 | Strongest | Done |
 | [T-053](tasks/T-053.md) | Floor screens | T-013, T-032, T-052 | Mid | Done (PR 60) |
 | [T-054](tasks/T-054.md) | Waitlist, reservations and table issues | T-032, T-036, T-052 | Mid, with strongest review | Done (PR 76) |
-| [T-055](tasks/T-055.md) | Tables offline and release check | T-011, T-012, T-053, T-054, T-066, T-069 | Strongest | Claimed |
+| [T-055](tasks/T-055.md) | Tables offline and release check | T-011, T-012, T-053, T-054, T-066, T-069 | Strongest | In review (PR 87) |
 | [T-056](tasks/T-056.md) | Kitchen records and rules | T-031, T-064 | Strongest | Done |
 | [T-057](tasks/T-057.md) | Kitchen screens | T-013, T-032, T-056 | Mid | Done (PR 63) |
 | [T-058](tasks/T-058.md) | Kitchen offline and release check | T-011, T-012, T-057, T-066, T-069 | Strongest | Open |
@@ -137,5 +137,5 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-081](tasks/T-081.md) | The owner's agreement page | T-024, T-063, T-080 | Strongest | Open |
 | [T-082](tasks/T-082.md) | Asking again when the terms change | T-081 | Strongest | Open |
 | [T-083](tasks/T-083.md) | Turning off ordering in the app | T-045, T-050, T-073 | Strongest | Open |
-| [T-084](tasks/T-084.md) | Saving the logs after a security incident | T-075, T-079 | Strongest | Open |
+| [T-084](tasks/T-084.md) | Saving the logs after a security incident | T-075, T-079 | Strongest | Claimed |
 | [T-085](tasks/T-085.md) | Words that say the restaurant takes the order | T-044, T-045, T-050 | Mid, with strongest review | Open |

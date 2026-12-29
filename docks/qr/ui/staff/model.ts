@@ -1,0 +1,197 @@
+import { ServerError } from '@flicker/dock-sdk/ui';
+import { formatPaise } from '@flicker/money';
+
+/** What the staff routes of this dock answer, as far as these screens read it. */
+
+export const QR_PATH = '/api/docks/qr';
+export const ORDERS_HREF = '#/d/qr/orders';
+export const CALLS_HREF = '#/d/qr/calls';
+export const PLACES_HREF = '#/d/qr/places';
+export const SETTINGS_HREF = '#/d/qr/settings';
+
+export type Amount =
+  { readonly unit: 'piece'; count: number } | { readonly unit: 'gram'; grams: number };
+
+export interface Line {
+  readonly lineId: string;
+  readonly itemId: string;
+  readonly variantId: string | null;
+  readonly name: string;
+  readonly variantName: string | null;
+  readonly chosenChoices: readonly { readonly choiceId: string; readonly count: number }[];
+  readonly choices: readonly { readonly name: string; readonly count: number }[];
+  readonly amount: Amount;
+  readonly linePaise: number;
+  readonly note: string | null;
+  readonly cancelled: { readonly reason: string } | null;
+}
+
+export type Stage =
+  'draft' | 'waiting' | 'accepted' | 'preparing' | 'ready' | 'served' | 'collected' | 'cancelled';
+
+export interface Order {
+  readonly orderId: string;
+  readonly placeName: string;
+  readonly placeKind: 'table' | 'room' | 'outdoor';
+  readonly sittingId: string | null;
+  readonly status: 'waiting' | 'accepted' | 'rejected' | 'withdrawn';
+  readonly storage: 'waiting' | 'orders_dock' | 'kept' | 'closed';
+  readonly stage: Stage;
+  readonly markedPaid: boolean;
+  readonly note: string | null;
+  readonly totalPaise: number;
+  readonly rejectReason: string | null;
+  readonly sentAt: string;
+  readonly revision: number;
+  readonly lines: readonly Line[];
+}
+
+export interface OrderPage {
+  readonly mayDecide: boolean;
+  readonly orders: readonly Order[];
+  readonly total: number;
+}
+
+export const CALL_REASONS = {
+  water: 'Water',
+  order_help: 'Help with ordering',
+  bill: 'The bill',
+  clean: 'Clean the table',
+  other: 'Something else',
+} as const;
+
+export interface Call {
+  readonly callId: string;
+  readonly placeName: string;
+  readonly sittingId: string | null;
+  readonly reason: keyof typeof CALL_REASONS;
+  readonly note: string | null;
+  readonly openedAt: string;
+  readonly takenByStaffId: string | null;
+  readonly alert: string;
+  readonly ringsForMe: boolean;
+}
+
+export interface Overdue {
+  readonly orderId: string;
+  readonly placeName: string;
+  readonly sentAt: string;
+  readonly ringsForMe: boolean;
+}
+
+export interface Calls {
+  readonly calls: readonly Call[];
+  readonly overdueOrders: readonly Overdue[];
+}
+
+export interface Service {
+  readonly paused: boolean;
+  readonly waitMinutes: number | null;
+}
+
+export interface Place {
+  readonly placeId: string;
+  readonly kind: 'table' | 'room' | 'outdoor';
+  readonly name: string;
+  readonly section: string | null;
+  readonly sittingId: string | null;
+  /** `local` places belong to this dock. The others are the tables of the Tables dock. */
+  readonly source: 'local' | 'tables';
+}
+
+export interface Places {
+  readonly tablesSource: 'tables_dock' | 'local';
+  readonly places: readonly Place[];
+}
+
+export interface Code {
+  readonly id: string;
+  readonly code: string;
+  readonly placeId: string | null;
+}
+
+export const rupees = (paise: number): string => formatPaise(paise);
+
+export const liveLines = (order: Order): readonly Line[] =>
+  order.lines.filter((line) => line.cancelled === null);
+
+export const amountText = (amount: Amount): string =>
+  amount.unit === 'piece' ? `${amount.count} ×` : `${amount.grams} g`;
+
+export const lineTitle = (line: Line): string =>
+  line.variantName === null ? line.name : `${line.name} (${line.variantName})`;
+
+export const choiceText = (line: Line): string =>
+  line.choices.map((c) => (c.count > 1 ? `${c.count} × ${c.name}` : c.name)).join(', ');
+
+/** "just now", "4 min", "2 h 5 min". */
+export function waited(since: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(since)) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+export interface Problem {
+  readonly lineId: string;
+  readonly problem: 'sold_out' | 'price_changed' | 'not_on_now' | 'not_on_menu' | 'bad_choice';
+  readonly wasPaise?: number;
+  readonly nowPaise?: number;
+  readonly wasTaxClass?: string;
+  readonly nowTaxClass?: string;
+}
+
+export const problemsOf = (error: unknown): readonly Problem[] =>
+  error instanceof ServerError
+    ? ((error.body as { problems?: Problem[] } | undefined)?.problems ?? [])
+    : [];
+
+export const reasonOf = (error: unknown): string | undefined =>
+  error instanceof ServerError
+    ? (error.body as { reason?: string } | undefined)?.reason
+    : undefined;
+
+export function problemLine(problem: Problem, name: string): string {
+  switch (problem.problem) {
+    case 'sold_out':
+      return `${name} is sold out.`;
+    case 'price_changed':
+      return problem.wasPaise === problem.nowPaise
+        ? `The tax on ${name} has changed.`
+        : `${name} was ${rupees(problem.wasPaise ?? 0)} and is now ${rupees(problem.nowPaise ?? 0)}.`;
+    case 'not_on_now':
+      return `${name} is not served at this hour.`;
+    case 'not_on_menu':
+      return `${name} is no longer on the menu.`;
+    case 'bad_choice':
+      return `The choices for ${name} have changed on the menu.`;
+  }
+}
+
+const REFUSALS: Record<string, string> = {
+  already_accepted: 'Someone has already accepted this order.',
+  already_rejected: 'This order has already been rejected.',
+  already_withdrawn: 'The guests have taken this order back.',
+  order_changed: 'This order has changed. Check it and try again.',
+  table_closed: 'This table has been freed, so the order cannot be accepted. Reject it.',
+  tables_unavailable: 'Tables is switched off, so this table cannot be opened.',
+  order_empty: 'Nothing is left on this order. Reject it.',
+  busy: 'This table just changed. Try again.',
+  already_taken: 'Someone else has got it.',
+  call_closed: 'This call is over.',
+  pin_needed: 'Sign in with your PIN to take a call.',
+  free_first: 'Free this place first.',
+  tables_dock_active: 'Tables is on. Add and free tables there.',
+};
+
+/** What to tell the person when a change did not go through. */
+export function failureText(error: unknown): string {
+  const reason = reasonOf(error);
+  if (reason !== undefined && REFUSALS[reason]) return REFUSALS[reason];
+  if (!(error instanceof ServerError)) return 'That could not be saved.';
+  if (error.code === 'OFFLINE') {
+    return 'No answer from the server. It may or may not have saved: check before trying again.';
+  }
+  if (error.code === 'FORBIDDEN') return 'You are not allowed to do this.';
+  return error.message;
+}
