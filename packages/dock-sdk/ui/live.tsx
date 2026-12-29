@@ -40,6 +40,9 @@ export function DockLiveScope({ dockId, children }: { dockId: string; children: 
   return <DockScopeContext.Provider value={dockId}>{children}</DockScopeContext.Provider>;
 }
 
+/** The dock whose screen or part this is. Undefined in the app's own screens. */
+export const useDockId = () => useContext(DockScopeContext);
+
 export interface DockLiveOptions {
   /** Only reload when one of these record ids changes. Omit to listen to all of this dock's records. */
   readonly recordIds?: readonly string[];

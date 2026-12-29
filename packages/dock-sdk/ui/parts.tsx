@@ -43,10 +43,32 @@ export interface Docks {
   readonly uis: readonly DockUi[];
   readonly switches: readonly DockSwitch[];
   readonly role: Role;
+  readonly person: DockPerson;
+}
+
+/** Who is signed in, also without the internet. */
+export interface DockPerson {
+  /** Restaurant and person in one, to keep something for them alone. */
+  readonly key: string;
+  /** Missing for an owner on their own computer. */
+  readonly staffId?: string;
+  readonly permissions: readonly string[];
 }
 
 const DocksContext = createContext<Docks | undefined>(undefined);
 export const DocksProvider = DocksContext.Provider;
+
+/** Who is looking at this screen, and which docks take new work. No request, so it works offline. */
+export function useSignedIn() {
+  const docks = useContext(DocksContext);
+  if (!docks) throw new Error('Only inside the staff app');
+  const { person, switches } = docks;
+  return {
+    person,
+    can: (permission: string) => person.permissions.includes(permission),
+    isOn: (dockId: string) => switches.some((d) => d.dockId === dockId && d.state === 'on'),
+  };
+}
 
 /**
  * A place where other docks may show something small, without either side importing the other.

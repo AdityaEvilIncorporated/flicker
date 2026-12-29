@@ -8,6 +8,8 @@ import { kindLabel, plainLines } from './words';
 export interface RecordsModule {
   readonly kinds?: readonly QrKind[];
   readonly requests?: readonly QrRequest[];
+  /** Plain words for the reasons this dock gives for holding a record, by their code. */
+  readonly reasons?: Readonly<Record<string, string>>;
 }
 
 const found = import.meta.glob<RecordsModule>('../../../../docks/*/ui/records.ts');
@@ -39,6 +41,7 @@ export async function loadRecords(): Promise<Required<RecordsModule>> {
   return {
     kinds: modules.flatMap((m) => m.kinds ?? []),
     requests: modules.flatMap((m) => m.requests ?? []),
+    reasons: Object.assign({}, ...modules.map((m) => m.reasons ?? {})) as Record<string, string>,
   };
 }
 

@@ -720,6 +720,27 @@ describe('calls from records made without internet, on the running server', () =
     expect(answers.rows).toEqual([{ answer: yes({ by: 'manager' }) }]);
   });
 
+  test('nor does an owner whose PIN was changed, however often a manager tries', async () => {
+    const { owner, tills } = await withTills('owner', 'manager');
+    const note = tills.owner.make();
+    await superuser('data', `UPDATE staff SET pin_hash = pin_hash || 'x' WHERE id = $1`, [
+      tills.owner.staffId,
+    ]);
+    expect(await tills.owner.send(note)).toEqual([held(note.id, 'pin_changed')]);
+    // Held again for another reason: that must not make it the owner's.
+    await setKeep(true, false);
+    expect(await tills.manager.decide(note.id, 'accept')).toEqual(held(note.id, 'not_available'));
+    await setKeep(true, true);
+    expect(await tills.manager.decide(note.id, 'accept')).toEqual(saved(note.id));
+    expect((await owner.lists()).filed).toEqual(yes([note.id]));
+    const answers = await superuser(
+      'data',
+      `SELECT answer FROM dock_changes WHERE change_id = $1`,
+      [note.id],
+    );
+    expect(answers.rows).toEqual([{ answer: yes({ by: 'manager' }) }]);
+  });
+
   test('two restaurants stay apart, with the same ids and at the same moment', async () => {
     const [a, b] = [await withTills('waiter'), await withTills('waiter')];
     const id = randomUUID();

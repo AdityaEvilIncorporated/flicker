@@ -501,9 +501,14 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
    * Keeps what a screen loaded for this person, to show it to them, and to nobody else, without the
    * internet. Refused if someone else has signed in since it was asked for.
    */
-  async function saveView(staffId: string, name: string, value: unknown): Promise<void> {
+  async function saveView(
+    staffId: string,
+    name: string,
+    value: unknown,
+    savedAt = clock(),
+  ): Promise<void> {
     const { row, who } = await deviceOf(staffId);
-    await putCopy(row, viewName(who, name), { value, savedAt: clock() });
+    await putCopy(row, viewName(who, name), { value, savedAt });
   }
 
   async function readView<T>(

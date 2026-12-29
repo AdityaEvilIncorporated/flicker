@@ -1,28 +1,8 @@
 /** Plain words for the codes that records, refusals and the activity log carry. */
 
-const REASONS: Record<string, string> = {
-  accepted_differently:
-    'Someone else accepted this diner’s order differently. Theirs counts, and this one stays here.',
-  approval_missing: 'It needs a manager’s PIN.',
-  device_removed: 'The device that made it was removed.',
-  dock_off: 'That feature is switched off.',
-  failed: 'The server could not apply it.',
-  invalid: 'The server could not understand it.',
-  kind_unknown: 'The server does not know this kind of record yet.',
-  missing_record: 'What it belongs to is not there.',
-  not_allowed: 'The person is not allowed to do this now.',
-  paid_twice: 'It may have been paid twice.',
-  person_unknown: 'The person has left or has a new PIN.',
-  sold_out: 'Something in it was sold out.',
-  table_closed: 'The table was already closed.',
-  token_twice: 'Two orders got the same token number.',
-  unreadable: 'It could not be read. It is sent again later.',
-  wrong_time: 'The device’s clock was wrong.',
-  a_code: 'It was taken in from a code.',
-};
+import { reasonText } from '@flicker/dock-sdk/ui';
 
-export const reasonText = (reason: string | undefined | null): string =>
-  (reason ? REASONS[reason] : undefined) ?? 'Look at it before going on.';
+export { reasonText };
 
 const KINDS: Record<string, string> = {
   'orders.order.add': 'New order',
@@ -75,9 +55,12 @@ export function actionText(action: string): string {
 }
 
 /** A refusal that came without a reason: nearly always another record under the same id. */
-export const stuckText = (reason: string | undefined): string =>
+export const stuckText = (
+  reason: string | undefined,
+  own?: Readonly<Record<string, string>>,
+): string =>
   reason
-    ? reasonText(reason)
+    ? reasonText(reason, own)
     : 'The server refused it: it has something else saved as this record. Check what is there, and enter this again if it is missing.';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
