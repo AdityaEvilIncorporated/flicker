@@ -125,11 +125,33 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await owner.getByLabel('Restaurant name').fill('Sample Kitchen');
   await owner.getByLabel('City').fill('Pune');
   await owner.getByLabel('Your name').fill('Test Owner');
-  await owner.getByRole('checkbox', { name: /I agree/ }).check();
   await check(owner, '5-details');
+  await owner.getByRole('button', { name: 'Continue' }).click();
+
+  await owner.getByLabel('Legal name').fill('Sample Foods');
+  await owner.getByLabel('Address of the restaurant').fill('1 Sample Road\nPune 411001');
+  await owner.getByRole('radio', { name: 'Registered', exact: true }).check();
+  // Two numbers swapped, and a digit short: said beside each, and nothing is sent.
+  await owner.getByLabel('GSTIN').fill('27ABCDE1243F1Z0');
+  await owner.getByLabel('FSSAI number').fill('1000000000001');
+  await owner.getByRole('checkbox', { name: /I agree/ }).check();
+  await owner.getByRole('button', { name: 'Send request' }).click();
+  await expect(owner.getByText('Check this GSTIN.')).toBeVisible();
+  await expect(owner.getByText('An FSSAI number has 14 digits.')).toBeVisible();
+  await check(owner, '5b-legal-wrong');
+  await owner.getByLabel('GSTIN').fill('27 abcde 1234 f1z0');
+  await owner.getByLabel('FSSAI number').fill('1000 0000 000001');
+  await check(owner, '5b-legal');
   await owner.getByRole('button', { name: 'Send request' }).click();
   await expect(owner.getByRole('heading', { name: 'Request sent' })).toBeVisible();
+  await expect(owner.getByText('1 Sample Road, Pune 411001')).toBeVisible();
+  await expect(owner.getByText('27ABCDE1234F1Z0')).toBeVisible();
   await check(owner, '6-waiting');
+  // Put right while the request waits.
+  await owner.getByRole('button', { name: 'Change' }).click();
+  await owner.getByRole('radio', { name: 'Not registered' }).check();
+  await owner.getByRole('button', { name: 'Save' }).click();
+  await expect(owner.getByText('Not registered')).toBeVisible();
   // A check the owner asks for that fails says so, and keeps the screen.
   await owner.route('**/api/signup', (route) => route.abort());
   await owner.getByRole('button', { name: 'Check again' }).click();
@@ -142,6 +164,9 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   const admin = await adminSignIn(browser);
   await admin.getByRole('link', { name: 'Requests' }).first().click();
   await admin.getByRole('link', { name: 'Open Sample Kitchen' }).click();
+  await expect(admin.getByText('Sample Foods')).toBeVisible();
+  await expect(admin.getByText('Not registered')).toBeVisible();
+  if (SHOTS) await admin.screenshot({ path: `${SHOTS}/11-admin-request.png`, fullPage: true });
   await admin.getByRole('button', { name: 'Ask a question' }).click();
   await admin.getByRole('dialog').getByRole('textbox').fill('How many tables do you have?');
   await admin
@@ -171,6 +196,29 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await check(owner, '9-setup');
   await owner.getByRole('button', { name: 'Go to your restaurant' }).click();
   await expect(owner.getByText('Nothing here yet')).toBeVisible();
+  await expect(owner.getByText('Add your legal details')).toBeHidden();
   await check(owner, '10-home');
+
+  // Later, in the settings.
+  await owner.goto('/#/settings');
+  await owner.getByRole('link', { name: /Legal details/ }).click();
+  await expect(owner.getByLabel('Legal name')).toHaveValue('Sample Foods');
+  await owner.getByLabel('Legal name').fill('Sample Foods and Sons');
+  await check(owner, '12-settings-legal');
+  await owner.getByRole('button', { name: 'Save' }).click();
+  await expect(owner.getByText('Saved', { exact: true })).toBeVisible();
+  await owner.reload();
+  await expect(owner.getByLabel('Legal name')).toHaveValue('Sample Foods and Sons');
+  await admin.reload();
+  await expect(admin.getByText('Sample Foods and Sons')).toBeVisible();
+
+  // A restaurant from before these were asked works on, and its owner is asked on Home.
+  await owner.route('**/api/legal', (route) => route.fulfill({ json: { legal: null } }));
+  await owner.goto('/#/');
+  await owner.reload();
+  await expect(owner.getByText('Nothing here yet')).toBeVisible();
+  await check(owner, '13-home-asks');
+  await owner.getByRole('link', { name: /Add your legal details/ }).click();
+  await expect(owner.getByLabel('Legal name')).toHaveValue('');
   expect(crashes).toEqual([]);
 });

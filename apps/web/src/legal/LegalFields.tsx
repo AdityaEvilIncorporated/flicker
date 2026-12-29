@@ -122,6 +122,11 @@ export function LegalFields({
         error={tried ? fssaiProblem(value) : undefined}
         onChange={(e) => set({ fssai: e.target.value })}
       />
+      {tried && (!value.legalName.trim() || !value.address.trim()) && (
+        <p role="alert" className="text-label">
+          Fill in the legal name and the address.
+        </p>
+      )}
     </>
   );
 }

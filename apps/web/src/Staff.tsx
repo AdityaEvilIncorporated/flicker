@@ -186,7 +186,7 @@ export function Staff({
           ) : found.kind === 'screen' ? (
             <DockPage entry={found.entry} rest={found.rest} switches={switches} />
           ) : (
-            <Home entries={entries} past={past} />
+            <Home entries={entries} past={past} owner={role === 'owner'} />
           )}
         </AppShell>
       </DeviceProvider>
