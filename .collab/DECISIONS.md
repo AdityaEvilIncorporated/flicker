@@ -23,17 +23,12 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-018 | 2026-12-28 | Settles D-006. The old acceptance tests are rewritten dock by dock with the same expected results. A different result is used only where Flicker needs one, and each is listed with its reason in the pull request. Golden bills stay untouched. | Owner |
 | D-019 | 2026-12-28 | Calls between docks, after the review of T-031: freeing a table and saving an order on it both take one lock on the sitting first, through the base. A repeat of a saved change gets its remembered answer even if the other dock has been switched off since. See T-064. | Agent, can be changed |
 | D-020 | 2026-12-28 | At most 4 tasks are being built at once, counted across all agents together, Antigravity included. Finish and merge before claiming more, and never claim tasks in bulk. Only the owner can raise it. | Owner |
+| D-021 | 2026-12-29 | Each restaurant chooses where diners' orders go, apart for table and takeaway: WhatsApp (the basic setup), or straight to the app. The app needs QR ordering for tables, and Orders for takeaway (T-050). A diner is never offered both for one meal, so nothing arrives twice. | Owner |
 
 ## Waiting for the owner
 
 **D-006 Old acceptance tests.** They call the old app's addresses and cannot run on Flicker.
 - Recommended: keep the golden bills exactly as they are. Rewrite the acceptance tests dock by dock with the same expected results, and list each one that is dropped with the reason.
-
-## D-021 Each restaurant chooses where diners' orders go
-
-- Owner, 29 December 2026. WhatsApp is the basic setup.
-- Table orders and takeaway orders are chosen apart: WhatsApp, or straight to the app.
-- Straight to the app needs QR ordering for tables, and Orders for takeaway (T-050). A diner is never offered both for one meal, so nothing arrives twice.
 
 ## Open items from the plan (defaults apply until the owner decides)
 
