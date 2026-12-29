@@ -10,7 +10,7 @@ Needs `pg_dump` and `pg_restore` of the server's version of Postgres or newer (M
 
 1. Make the key, which goes straight into the vault. The public half is shown; it is not a secret.
    `pnpm --silent --filter @flicker/backup backup key | sh scripts/secret.sh put flicker/backup-private-key`
-   Save the public half too, all of it from `age1`:
+   Save the public half too, all of it from `age1`, which is no secret:
    `printf '%s' '<public half>' | sh scripts/secret.sh put flicker/backup-public-key`
 2. The owner writes the private half on paper and keeps it away from the computer. Without it no backup can ever be read.
 3. After `db:setup`, make the login that backups use: `pnpm --filter @flicker/backup backup role`, with `FLICKER_SUPERUSER_URL`. `flicker_backup` can read every restaurant and cannot change a table. The API cannot act as it. Guard it like the superuser: it reads everything, and it could fill the disk with large objects. On the server, installing a release does this.
