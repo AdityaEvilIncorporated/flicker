@@ -173,6 +173,8 @@ test('waiting, sent and held records, the log and the download', async () => {
   }
 
   await switchTo(page, MANAGER);
+  await go(page, '#/data');
+  await expect(page.getByText('You are not allowed to see this.')).toBeVisible();
   await go(page, '#/records/review');
   await expect(page.getByRole('article')).toHaveCount(2);
   await shot(page, '08-review-manager');
