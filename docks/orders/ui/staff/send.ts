@@ -9,7 +9,15 @@ import { useToast } from '@flicker/ui';
 import { useState } from 'react';
 import type { OfflineLines, OfflineOrder } from '../../offline-bodies';
 import { putLines } from './cart';
-import { ANSWER_MS, problemText, refusalOf, send, useSave, type Refusal } from './common';
+import {
+  ANSWER_MS,
+  problemText,
+  refusalOf,
+  send,
+  useRemember,
+  useSave,
+  type Refusal,
+} from './common';
 import {
   ORDERS_PATH,
   orderHref,
@@ -102,6 +110,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
   const toast = useToast();
   const { run, busy } = useSave();
   const device = useDevice();
+  const remember = useRemember();
   /** Why it was not sent. Shown beside the button, not over it. */
   const [problem, setProblem] = useState<string>();
 
@@ -313,12 +322,12 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
       device?.save('orders.order.mark_paid', { orderId, amountPaise: totalPaise }, id);
     try {
       if (!sent) return await here();
-      await callServer(`${ORDERS_PATH}/orders/${orderId}/paid`, {
-        method: 'POST',
+      const { order } = await send(`/orders/${orderId}/paid`, {
         recordId: id,
         body: { totalPaise },
         ...(device ? { timeoutMs: ANSWER_MS } : {}),
       });
+      await remember(order);
     } catch (error) {
       if (sent && device && isNoAnswer(error)) {
         await here()?.catch((e: unknown) => toast(deviceProblem(e), { failed: true }));
@@ -387,6 +396,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
         } else window.location.hash = `${PAD_HREF}/sent/${orderId}`;
         return;
       }
+      await remember(order);
       if (how.paid && !order.markedPaid) await markPaid(order.orderId, order.totalPaise, true);
       if (target.kind === 'add' || how.draft) {
         toast(how.draft ? 'Order held' : 'Added to the order');

@@ -179,6 +179,25 @@ export function useKept<T>(
 }
 
 /**
+ * Puts what the server just answered to a change into what was kept from this address, so that it is
+ * there without internet too, and without asking for the whole of it again. It stays as old as it was.
+ */
+export function useKeptChange<T>(path: string): (change: (now: T) => T) => Promise<void> {
+  const device = useWholeDevice();
+  return useCallback(
+    async (change) => {
+      try {
+        const kept = await device?.kept<T>(path);
+        if (kept?.value !== undefined) await device?.keep(path, change(kept.value), kept.savedAt);
+      } catch {
+        // Only a copy: the next answer replaces it.
+      }
+    },
+    [device, path],
+  );
+}
+
+/**
  * Loads what a screen will need next in the background and keeps it, so that it is there when the
  * internet goes. An address asked for less than `maxAgeMs` ago is left alone: every request counts.
  */

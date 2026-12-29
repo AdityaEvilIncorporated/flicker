@@ -14,6 +14,7 @@ import {
   send,
   StageChip,
   useFresh,
+  useRemember,
   useSave,
   useSteps,
   Waiting,
@@ -41,6 +42,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
   const { pay, toStage: step, busy: stepping } = useSteps(reload);
   const busy = sending || stepping;
   const takeToken = useToken();
+  const remember = useRemember();
   const online = useOnline();
   const toast = useToast();
   // The sum as it was when asked: it must not change under the finger.
@@ -64,7 +66,8 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
     run(async () => {
       try {
         const token = place ? null : await takeToken();
-        await send(`/orders/${orderId}/place`, { body: { token } });
+        const placed = await send(`/orders/${orderId}/place`, { body: { token } });
+        await remember(placed.order);
         toast('Order sent');
       } catch (failure) {
         toast(failure instanceof ServerError ? problemText(failure) : deviceProblem(failure), {

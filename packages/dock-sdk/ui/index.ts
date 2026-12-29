@@ -13,4 +13,11 @@ export {
 export * from './registry';
 export * from './server';
 export * from './types';
-export { useKeepReady, useKept, useServer, type Loaded, type UseServerOptions } from './use-server';
+export {
+  useKeepReady,
+  useKept,
+  useKeptChange,
+  useServer,
+  type Loaded,
+  type UseServerOptions,
+} from './use-server';

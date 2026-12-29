@@ -104,6 +104,30 @@ test('a cashier and a waiter take, change and hand over orders', async ({ page }
   await expect(page.getByRole('status', { name: 'Sync' })).toHaveText('Synced');
   await expect(page.getByText('Not sent yet')).toBeHidden();
   expect(await openOrders(page)).toBe(before + 1);
+  // The device priced it exactly as Menu did, or the server would hold it as another order.
+  expect(await call(page, '/api/sync/records')).toMatchObject({ records: [] });
+
+  // Without internet: quick sell with its money, and a phone order without the customer list.
+  await button(page, 'New order').click();
+  await page.context().setOffline(true);
+  await link(page, 'Quick').click();
+  await button(page, /^Medu vada/).click();
+  await button(page, 'Collect ₹75 before tax').click();
+  await expect(heading(page, 'Order taken')).toBeVisible();
+  await expect(page.getByText('Marked as paid')).toBeVisible();
+  await expect(page.getByText('Not sent yet').first()).toBeVisible();
+  await button(page, 'New order').click();
+  await add(page, 'Masala dosa');
+  await link(page, 'Phone').click();
+  await expect(page.getByLabel("Caller's mobile")).toBeDisabled();
+  await expect(page.getByText('The customer list needs the internet')).toBeVisible();
+  await accessible(page, '07-offline-phone');
+  await button(page, 'Send phone order').click();
+  await expect(heading(page, 'Order taken')).toBeVisible();
+  await page.context().setOffline(false);
+  await expect(page.getByRole('status', { name: 'Sync' })).toHaveText('Synced');
+  await expect(page.getByText('Not sent yet')).toHaveCount(0);
+  expect(await openOrders(page)).toBe(before + 3);
 
   // Held, then sent from Orders.
   await button(page, 'New order').click();

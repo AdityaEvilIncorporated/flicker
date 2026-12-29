@@ -64,11 +64,13 @@ export default function PadScreen({ canChange, rest }: ScreenProps) {
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
-      <OfflineNote>
-        {device
-          ? 'No internet. Orders are saved on this device and sent when it is back. Tell the kitchen yourself.'
-          : 'No internet, so orders cannot be saved. What you pick is kept only while the app stays open.'}
-      </OfflineNote>
+      {page !== 'sent' && (
+        <OfflineNote>
+          {device
+            ? 'No internet. Orders are saved on this device and sent when it is back. Tell the kitchen yourself.'
+            : 'No internet, so orders cannot be saved. What you pick is kept only while the app stays open.'}
+        </OfflineNote>
+      )}
       {page === 'sent' ? (
         <Sent key={pageId} orderId={pageId} can={can} />
       ) : first === 'table' ? (

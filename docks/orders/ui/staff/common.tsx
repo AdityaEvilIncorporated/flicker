@@ -4,6 +4,7 @@ import {
   isNoAnswer,
   ServerError,
   useDevice,
+  useKeptChange,
   useOnline,
   useServer,
   type CallOptions,
@@ -11,7 +12,7 @@ import {
 import { Button, Chip, ErrorState, Loading, useToast, type Status } from '@flicker/ui';
 import { ArrowLeft, CloudOff, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { clockText, ORDERS_PATH, STAGE_WORDS, type Order, type Stage } from './model';
+import { clockText, OPEN_PATH, ORDERS_PATH, STAGE_WORDS, type Order, type Stage } from './model';
 import type { ShownOrder } from './unsent';
 
 /**
@@ -96,6 +97,17 @@ function sinceText(at: number): string {
     timeZone: 'Asia/Kolkata',
   });
   return `on ${day} at ${clockText(iso)}`;
+}
+
+/** An order as the server just answered it goes into the list that is kept for offline. */
+export function useRemember() {
+  const change = useKeptChange<{ orders: Order[]; total: number }>(OPEN_PATH);
+  return (order: Order) =>
+    change((now) => {
+      const others = now.orders.filter((o) => o.orderId !== order.orderId);
+      const orders = order.closedAt === null ? [order, ...others] : others;
+      return { ...now, orders, total: now.total + orders.length - now.orders.length };
+    });
 }
 
 export interface Refusal {
@@ -196,6 +208,7 @@ export const ANSWER_MS = 8_000;
 export function useSteps(reload: () => void) {
   const toast = useToast();
   const device = useDevice();
+  const remember = useRemember();
   const { run, busy } = useSave();
   const ids = useRef(new Map<string, string>());
 
@@ -217,11 +230,12 @@ export function useSteps(reload: () => void) {
         // What is on the device already goes first, or the server would not know the order yet.
         if (!device || (device.online() && !order.unsent)) {
           try {
-            await send(`/orders/${order.orderId}/${path}`, {
+            const answer = await send(`/orders/${order.orderId}/${path}`, {
               body: sent,
               recordId,
               ...(device ? { timeoutMs: ANSWER_MS } : {}),
             });
+            await remember(answer.order);
           } catch (error) {
             if (!device || !isNoAnswer(error)) throw error;
             here = true;

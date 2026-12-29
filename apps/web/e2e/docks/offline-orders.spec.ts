@@ -187,6 +187,10 @@ test('orders taken offline survive a closed browser and arrive once, with their 
 
   await context.setOffline(false);
   await expect(sync(page)).toHaveText('Synced', { timeout: 30_000 });
+  // The PIN was only checked by the device, so the server asks for it again.
+  await signIn(page, WAITER);
+  await page.goto('/#/d/orders/open');
+  await expect(heading(page, 'Open orders (6)')).toBeVisible();
   await expect(page.getByText('Not sent yet')).toHaveCount(0);
   const all = (await listed(page)).map((o) => ({
     name: o.token ?? o.place?.name,

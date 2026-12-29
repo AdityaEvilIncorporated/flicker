@@ -17,5 +17,32 @@ The apps find a dock's screens by path, so nothing in `apps/` changes. See `dock
   `{ live: { recordIds, settings } }`) to `useServer`, or call `useDockLive(onUpdate, options)` for
   custom loading. Both also hear `reload` after a connection gap. `useServer` loads in the background,
   asks once for changes that come close together, and tries again by itself when a load fails.
+- Who is signed in and which docks are on: `useSignedIn()`. It asks nothing, so it works offline.
 - The server side must say what changed: `tellScreens` for staff, `tellVisits` for diners' phones. See
   `packages/station/live/README.md`.
+
+## Without internet
+
+The app gives screens the device it runs on. `useDevice()` is undefined in a browser that is no shared
+device, such as an owner's own computer: there a change still needs the internet. Orders is the
+example (`docks/orders/ui/staff`).
+
+- **Show what was loaded last:** `useServer(path, { keep: true })`, for the few addresses the screen
+  cannot do without. The copy belongs to the person who is signed in, with the role they have, and
+  goes when either changes or the device is removed. Say how old it is with `loadedAt`.
+  `useKeepReady(paths, maxAgeMs)` loads what will be needed next, `useKept(path)` reads a copy, and
+  `useKeptChange(path)` puts the server's answer to a change into one.
+- **Save:** `await device.save(kind, body, id)` with a kind of your own dock from `defineSyncKind`.
+  Make the `id` when the form opens. If it fails, nothing was saved: show `deviceProblem(error)`.
+  Import the kind's schema as a type only, or the screen loads all of Zod.
+- **No answer is not "no".** Give a change `timeoutMs`. When `isNoAnswer(error)`, save the same change
+  on the device under the same id. The server must know it again: the route and `save` of the kind
+  have to give the same record, so compare what they store in a test.
+- **Order matters.** If a record that is still on the device has to go first, save the next one there
+  too, also with internet.
+- **Show it:** `useDeviceRecords()` are this device's records, and `useOpenRecords()` those that the
+  server holds or wants looked at. Lay them over the server's answer, and mark what is not sent yet.
+  `reasonText(reason, own)` gives plain words. Put your dock's words in `ui/records.ts` as `reasons`,
+  with `kinds` for the list of saved records and for passing them on by QR.
+- **What needs the internet** is switched off with `useOnline()` and a line that says why. It is not
+  hidden.
