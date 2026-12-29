@@ -779,6 +779,10 @@ describe('the team', () => {
       boss.id,
       'superadmin',
     ]);
+    // Whoever was taken off is signed out everywhere, and that may have been the boss.
+    boss.browser = await signIn(boss.email);
+    const code = generateTotpCode(boss.secret, computeTotpStep(Date.now()) + 1n);
+    await boss.browser.ok('POST', 'auth/two-factor/verify-totp', { code });
   });
 });
 
