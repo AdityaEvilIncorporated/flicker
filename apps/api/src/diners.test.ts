@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { data, openDatabase, type Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { asRead, defineDock, type DockDefinition } from '@flicker/dock-sdk';
@@ -190,6 +191,7 @@ function makeApp(
     auth,
     staff,
     faults,
+    backupStatus: tmpdir(),
     offline: createApiOffline({ databases, auth, secret: SECRET, docks, kinds: [] }),
     diners: createDinerService({
       databases,
@@ -723,6 +725,7 @@ describe('every route', () => {
   /** Routes that answer someone who is not signed in. Anything new here must be meant. */
   const OPEN = [
     'GET /api/health',
+    'GET /api/health/backups',
     'GET /api/health/faults',
     'GET /api/public/:code',
     // The name and kind of the scanned place.

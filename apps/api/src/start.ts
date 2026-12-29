@@ -21,7 +21,7 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 export interface StartOptions extends Pick<
   AppOptions,
-  'allowedOrigins' | 'allowLoopbackHttp' | 'baseCapabilities'
+  'allowedOrigins' | 'allowLoopbackHttp' | 'baseCapabilities' | 'backupStatus'
 > {
   readonly urls: {
     /** `flicker_app` on the control database. */
@@ -165,6 +165,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
         : {}),
       live,
       faults,
+      ...(options.backupStatus !== undefined ? { backupStatus: options.backupStatus } : {}),
       logger,
     });
 
