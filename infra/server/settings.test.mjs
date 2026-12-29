@@ -64,20 +64,55 @@ describe('values the server accepts', () => {
 describe('settings the owner sends', () => {
   const folder = mkdtempSync(join(tmpdir(), 'flicker-settings-'));
   afterAll(() => rmSync(folder, { recursive: true, force: true }));
-  // Stands in for the password vault: every secret is `made-up`, the address is the one given.
-  const vault = join(folder, 'bw');
+  // Stands in for the password vault. Its search also finds longer names, as the real one does.
   writeFileSync(
-    vault,
-    '#!/bin/sh\n[ "$3" = flicker/public ] && echo "$BASE_NAME" || echo made-up\n',
+    join(folder, 'bw'),
+    `#!/bin/sh
+case "$1 $2" in
+  'list items') jq -c --arg s "$4" 'map(select(.name | contains($s)))' "$VAULT" ;;
+  'get template') echo '{}' ;;
+  'encode ') cat ;;
+  'create item') item=$(cat); jq -c --argjson i "$item" '. + [$i]' "$VAULT" > "$VAULT.new" && mv "$VAULT.new" "$VAULT" ;;
+  *) exit 9 ;;
+esac
+`,
   );
-  chmodSync(vault, 0o755);
-  const settings = (base, name = 'My Cafe') =>
-    bash(`set -euo pipefail\n${take('scripts/release/server.sh', 'settings')}\nsettings`, [], {
-      PATH: `${folder}:${process.env.PATH}`,
-      BW_SESSION: 'made-up',
-      BASE_NAME: base,
-      SITE_NAME: name,
-      FLICKER_PROJECT: 'made-up',
+  chmodSync(join(folder, 'bw'), 0o755);
+  const vaultFile = join(folder, 'vault.json');
+  const fill = (items) =>
+    writeFileSync(
+      vaultFile,
+      JSON.stringify(
+        Object.entries(items).map(([name, password]) => ({ name, login: { password } })),
+      ),
+    );
+  const ALL = {
+    'flicker/auth': 'made-up',
+    'flicker/brevo-key': 'made-up',
+    'flicker/brevo-sender': 'made-up',
+    'flicker/tunnel-preview': 'of-the-preview',
+    'flicker/tunnel': 'of-the-real-one',
+    'flicker/backup-public-key': 'made-up',
+  };
+  const env = {
+    PATH: `${folder}:${process.env.PATH}`,
+    BW_SESSION: 'made-up',
+    VAULT: vaultFile,
+    SITE_NAME: 'My Cafe',
+    FLICKER_PROJECT: 'made-up',
+  };
+  const send = () =>
+    bash(`set -euo pipefail\n${take('scripts/release/server.sh', 'settings')}\nsettings`, [], env);
+  const settings = (base) => {
+    fill({ ...ALL, 'flicker/web-address': base });
+    return send();
+  };
+  const secret = (input, ...args) =>
+    spawnSync('sh', ['scripts/secret.sh', ...args], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      input,
+      env: { ...process.env, ...env },
     });
 
   it('makes the addresses from the bare name, and the server accepts every value', () => {
@@ -86,6 +121,7 @@ describe('settings the owner sends', () => {
     const lines = stdout.trim().split('\n');
     expect(lines).toContain('FLICKER_AUTH_BASE_URL=https://app.example.com');
     expect(lines).toContain('BREVO_SENDER_NAME=My Cafe');
+    expect(lines).toContain('TUNNEL_TOKEN=of-the-real-one');
     const check = `${take('infra/server/flicker.sh', 'allowed')}\nallowed "\${1%%=*}" "\${1#*=}"`;
     expect(lines.filter((line) => bash(check, [line]).status !== 0)).toEqual([]);
   });
@@ -98,11 +134,48 @@ describe('settings the owner sends', () => {
     'a b.com',
     '.com',
     'example.com:443',
-    '',
   ])('refuses %j as the web address, and sends nothing', (base) => {
     const { status, stdout, stderr } = settings(base);
     expect(status).not.toBe(0);
     expect(stdout).toBe('');
-    expect(stderr).toContain('flicker/public in the vault must be only the name');
+    expect(stderr).toContain('flicker/web-address in the vault must be only the name');
+  });
+
+  it.each(Object.keys(ALL).filter((name) => name !== 'flicker/tunnel-preview'))(
+    'sends nothing without %s',
+    (name) => {
+      const all = { ...ALL, 'flicker/web-address': 'example.com' };
+      fill(Object.fromEntries(Object.entries(all).filter(([key]) => key !== name)));
+      const { status, stdout, stderr } = send();
+      expect(status).not.toBe(0);
+      expect(stdout).toBe('');
+      expect(stderr).toContain(`not in the vault: ${name}`);
+    },
+  );
+
+  it('saves next to a longer name, and never over the same one', () => {
+    fill({ 'flicker/tunnel-preview': 'old' });
+    expect(secret('new', 'put', 'flicker/tunnel').status).toBe(0);
+    expect(secret('', 'get', 'flicker/tunnel').stdout.trim()).toBe('new');
+    expect(secret('', 'get', 'flicker/tunnel-preview').stdout.trim()).toBe('old');
+    expect(secret('other', 'put', 'flicker/tunnel').stderr).toContain('exists');
+    expect(secret('', 'get', 'flicker/tunnel').stdout.trim()).toBe('new');
+  });
+
+  it('gives nothing when it cannot be sure', () => {
+    const items = [
+      { name: 'a/note', notes: 'text' },
+      { name: 'a/twice', login: { password: 'one' } },
+      { name: 'a/twice', login: { password: 'two' } },
+    ];
+    writeFileSync(vaultFile, JSON.stringify(items));
+    for (const name of ['a/note', 'a/twice', 'a/missing', 'a/']) {
+      const { status, stdout } = secret('', 'get', name);
+      expect([name, status, stdout]).toEqual([name, 1, '']);
+    }
+    // The vault does not answer: that must not look like "not there yet".
+    rmSync(vaultFile);
+    expect(secret('x', 'put', 'a/new').status).not.toBe(0);
+    expect(secret('', 'put', 'a/new').status).not.toBe(0);
   });
 });
