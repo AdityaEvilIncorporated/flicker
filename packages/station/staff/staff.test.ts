@@ -83,6 +83,7 @@ function setUp(logs: string[] = []) {
     now: () => clock,
   });
   staff.mount(app);
+  app.get('/api/test-locked', async (c) => c.json(await staff.requireLockedScreen(c)));
 
   // Stands in for a dock: one address for each right, and one that spends an approval.
   for (const permission of ROLE_PERMISSIONS.owner) {
@@ -621,6 +622,113 @@ describe('idle lock', () => {
     await till.post('/api/staff-session/lock');
     for (const [k, v] of now) till.jar.set(k, v);
     expect((await till.get('/api/staff-session')).code).toBe('PIN_REQUIRED');
+  });
+});
+
+describe('kitchen screens', () => {
+  const locked = async (till: Browser) => {
+    const res = await till.get('/api/test-locked');
+    return res.code ?? res.body.deviceId;
+  };
+
+  test('owners and managers mark a device and take the mark away; others cannot', async () => {
+    const { till, owner, signIn } = await restaurant();
+    const mark = (by: Browser, kitchenScreen: unknown) =>
+      by.patch(`/api/devices/${till.id}`, { kitchenScreen });
+    expect((await till.get('/api/device')).body.device.kitchenScreen).toBe(false);
+    for (const role of ['cashier', 'waiter', 'kitchen'] as const) {
+      await signIn(role);
+      expect((await mark(till, true)).code).toBe('FORBIDDEN');
+    }
+    await signIn('manager');
+    expect((await mark(till, true)).body.kitchenScreen).toBe(true);
+    expect((await till.get('/api/staff-session')).body.kitchenScreen).toBe(true);
+    expect((await owner.get('/api/devices')).body.devices[0].kitchenScreen).toBe(true);
+    // Other changes leave it alone.
+    expect((await owner.patch(`/api/devices/${till.id}`, { name: 'K' })).body.kitchenScreen).toBe(
+      true,
+    );
+    expect((await mark(owner, 'yes')).code).toBe('VALIDATION_FAILED');
+    expect((await mark(owner, false)).body.kitchenScreen).toBe(false);
+    const logged = await superuser(
+      `SELECT details FROM activity_log WHERE record_id = $1 AND action = 'device.changed'
+        ORDER BY at`,
+      [till.id],
+    );
+    expect(logged.map((l) => l.details)).toEqual([
+      { kitchenScreen: true },
+      { nameChanged: true },
+      { kitchenScreen: false },
+    ]);
+  });
+
+  test('a locked one may show its board and has no other right', async () => {
+    const { till, owner, signIn } = await restaurant();
+    await owner.patch(`/api/devices/${till.id}`, { kitchenScreen: true });
+    // Nobody has signed in on it yet.
+    expect(await locked(till)).toBe('PIN_REQUIRED');
+    expect((await till.get('/api/device')).body.lockedScreen).toBe(false);
+    await signIn('owner');
+    for (const lock of [
+      () => till.post('/api/staff-session/lock'),
+      async () => void (clock += 5 * MINUTE),
+      async () => void (clock += 30 * 24 * 60 * MINUTE),
+    ]) {
+      await signIn('owner');
+      await lock();
+      expect(await locked(till)).toBe(till.id);
+      expect((await till.get('/api/device')).body.lockedScreen).toBe(true);
+      for (const permission of ROLE_PERMISSIONS.owner) {
+        expect((await till.get(`/api/test/${permission}`)).code).toBe('PIN_REQUIRED');
+      }
+      for (const path of ['/api/staff-session', '/api/staff', '/api/devices', '/api/test-dock']) {
+        expect((await till.get(path)).code).toBe('PIN_REQUIRED');
+      }
+      expect((await till.post('/api/staff-session/touch')).code).toBe('PIN_REQUIRED');
+    }
+  });
+
+  test('without the mark, or after it is taken away, nothing is shown', async () => {
+    const { app, till, owner, signIn } = await restaurant();
+    await signIn('kitchen');
+    expect(await locked(till)).toBe('PIN_REQUIRED');
+    await owner.patch(`/api/devices/${till.id}`, { kitchenScreen: true });
+    expect(await locked(till)).toBe(till.id);
+    await owner.patch(`/api/devices/${till.id}`, { kitchenScreen: false });
+    expect(await locked(till)).toBe('PIN_REQUIRED');
+    // A browser that is no device, and an owner on their own computer.
+    expect(await locked(app.browser())).toBe('DEVICE_REQUIRED');
+    expect(await locked(owner)).toBe('DEVICE_REQUIRED');
+  });
+
+  test('stopping whoever signed in last ends it, and so does removing the device', async () => {
+    const { till, owner, staff, signIn } = await restaurant();
+    await owner.patch(`/api/devices/${till.id}`, { kitchenScreen: true });
+    await signIn('waiter');
+    clock += MINUTE;
+    await signIn('kitchen');
+    await till.post('/api/staff-session/lock');
+    await owner.patch(`/api/staff/${staff.waiter}`, { active: false });
+    expect(await locked(till)).toBe(till.id);
+    await owner.patch(`/api/staff/${staff.kitchen}`, { active: false });
+    expect(await locked(till)).toBe('PIN_REQUIRED');
+    clock += MINUTE;
+    await signIn('manager');
+    await till.post('/api/staff-session/lock');
+    expect(await locked(till)).toBe(till.id);
+    await owner.post(`/api/devices/${till.id}/remove`);
+    expect(await locked(till)).toBe('DEVICE_REMOVED');
+  });
+
+  test('a new device can be marked while it is set up', async () => {
+    const { app, tenantId, outletId } = await restaurant();
+    const made = await emailOwner(app, tenantId).post('/api/devices', {
+      id: randomUUID(),
+      name: 'Kitchen',
+      outletId,
+      kitchenScreen: true,
+    });
+    expect(made.body.kitchenScreen).toBe(true);
   });
 });
 

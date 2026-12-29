@@ -55,6 +55,9 @@ export function kitchenWorld() {
       controlDb: world.databases.control,
       dataDb: world.dataDb,
       resolveSession: world.staff.resolveTenantSession,
+      resolveLockedScreen: async (c) => ({
+        tenantId: (await world.staff.requireLockedScreen(c)).tenantId,
+      }),
     });
     mountExport(world.app, world);
   });

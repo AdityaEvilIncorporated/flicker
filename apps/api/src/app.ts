@@ -186,6 +186,9 @@ export function createApp(options: AppOptions) {
       controlDb: options.databases.control,
       dataDb: options.databases.data,
       resolveSession: staff.resolveTenantSession,
+      resolveLockedScreen: async (c) => ({
+        tenantId: (await staff.requireLockedScreen(c)).tenantId,
+      }),
       ...(options.diners !== undefined ? { diners: options.diners } : {}),
       ...(options.baseCapabilities !== undefined
         ? { baseCapabilities: options.baseCapabilities }
@@ -275,7 +278,14 @@ export function createApp(options: AppOptions) {
   if (options.staff !== undefined) {
     const { staff, docks = [], databases, baseCapabilities } = options;
     staff.mount(app);
-    mountLive(app, { hub: live, staff, logger: options.logger ?? createLogger() });
+    mountLive(app, {
+      hub: live,
+      staff,
+      logger: options.logger ?? createLogger(),
+      lockedDocks: docks
+        .filter((d) => d.registerLockedRoutes !== undefined)
+        .map((d) => d.manifest.id),
+    });
     mountSettings(app, {
       dataDb: databases.data,
       staff,

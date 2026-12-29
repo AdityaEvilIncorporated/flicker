@@ -3,6 +3,7 @@ export {
   requirePermission,
   type AccessOptions,
   type ActiveDevice,
+  type LockedScreen,
   type OwnerPrincipal,
   type Principal,
   type StaffPrincipal,

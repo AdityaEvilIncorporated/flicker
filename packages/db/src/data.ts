@@ -52,6 +52,7 @@ export const devices = pgTable('devices', {
   name: text('name').notNull(),
   billSeries: text('bill_series').notNull(),
   idleLockMinutes: integer('idle_lock_minutes').notNull().default(5),
+  kitchenScreen: boolean('kitchen_screen').notNull().default(false),
   tokenHash: text('token_hash').notNull(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
