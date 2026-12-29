@@ -135,6 +135,8 @@ export function createAdminAccess({ adminDb, auth, now }: AdminAccessOptions) {
     need: Need,
     /** Answers nothing when what was asked for is already there. */
     work: (tx: Tx, member: Member, changeId: string) => Promise<Change | undefined>,
+    /** Verifies a replayed X-Record-Id still carries the same request payload. */
+    onReplay?: (tx: Tx, changeId: string) => Promise<void>,
   ): Promise<Response> {
     const signIn = signInOf(c);
     const { userId } = signIn;
@@ -154,6 +156,7 @@ export function createAdminAccess({ adminDb, auth, now }: AdminAccessOptions) {
         .where(and(eq(log.id, changeId), eq(log.userId, userId)));
       if (earlier !== undefined) {
         if (earlier.path !== c.req.path) throw new AppError('CONFLICT');
+        if (onReplay !== undefined) await onReplay(tx, changeId);
         return undefined;
       }
       const made = await work(tx, member, changeId);

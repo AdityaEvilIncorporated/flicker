@@ -16,7 +16,7 @@ END $$;
 CREATE TRIGGER end_sign_ins BEFORE UPDATE ON admin_members
   FOR EACH ROW EXECUTE FUNCTION app.end_sign_ins();
 
-CREATE FUNCTION app.may_record_payments() RETURNS boolean LANGUAGE sql STABLE
+CREATE FUNCTION app.may_record_payments() RETURNS boolean LANGUAGE sql STABLE SET search_path = ''
   RETURN EXISTS (SELECT 1 FROM public.admin_members m
                   WHERE m.user_id = app.user_id() AND m.active
                     AND (m.level = 'superadmin' OR m.may_record_payments));
@@ -33,13 +33,14 @@ CREATE TABLE tenant_payments (
   period_from date NOT NULL,
   period_to date NOT NULL,
   corrects uuid,
-  note text CHECK (length(note) BETWEEN 5 AND 500),
+  note text CHECK (length(btrim(note)) BETWEEN 5 AND 500),
   recorded_by uuid NOT NULL REFERENCES admin_members (user_id),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (tenant_id, id),
   -- One correction of an entry, so two screens cannot both replace it.
   UNIQUE (tenant_id, corrects),
   FOREIGN KEY (tenant_id, corrects) REFERENCES tenant_payments (tenant_id, id),
+  CHECK (corrects IS DISTINCT FROM id),
   CHECK (period_to >= period_from AND period_to - period_from <= 800),
   CHECK (amount_paise > 0 OR corrects IS NOT NULL),
   CHECK (corrects IS NULL OR note IS NOT NULL)

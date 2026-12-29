@@ -86,8 +86,8 @@ class Browser {
     expect(res.status, `${method} ${path}: ${JSON.stringify(res.body)}`).toBeLessThan(300);
     return res.body;
   }
-  async refused(method: string, path: string, body: object | undefined, code: string) {
-    const res = await this.send(method, path, body);
+  async refused(method: string, path: string, body: object | undefined, code: string, id?: string) {
+    const res = await this.send(method, path, body, id);
     expect([path, res.body.error?.code]).toEqual([path, code]);
   }
 }
@@ -911,6 +911,123 @@ describe('payments recorded by hand', () => {
     await assign(helper.id, id);
     await helper.browser.ok('GET', `admin/restaurants/${id}/billing`);
     await helper.browser.refused('POST', path, entry('UTR6666'), 'FORBIDDEN');
+  });
+
+  test('reusing X-Record-Id with a different payment conflicts, same reference works across restaurants, and pending is refused', async () => {
+    const first = await open('Replay One');
+    const second = await open('Replay Two');
+    const pending = await request('Pending Cafe');
+    await boss.browser.refused(
+      'POST',
+      `admin/restaurants/${pending.id}/payments`,
+      entry('UTRPEND1'),
+      'NOT_FOUND',
+    );
+    const key = randomUUID();
+    const payload = entry('UTRSAME1');
+    await boss.browser.ok('POST', first.path, payload, key);
+    await boss.browser.ok('POST', first.path, payload, key);
+    await boss.browser.refused(
+      'POST',
+      first.path,
+      entry('UTRSAME1', { amountPaise: 12_345 }),
+      'CONFLICT',
+      key,
+    );
+    // Same reference on a different restaurant is allowed.
+    await boss.browser.ok('POST', second.path, entry('UTRSAME1'));
+    // Different note on duplicate-reference retry is refused.
+    const fixId = randomUUID();
+    await boss.browser.ok(
+      'POST',
+      first.path,
+      entry('UTRSAME1', { corrects: key, note: 'First reason' }),
+      fixId,
+    );
+    await boss.browser.refused(
+      'POST',
+      first.path,
+      entry('UTRSAME1', { corrects: key, note: 'Other reason' }),
+      'CHANGED_MEANWHILE',
+    );
+    await boss.browser.refused(
+      'POST',
+      first.path,
+      entry('UTRSAME1', { corrects: key, note: 'Other reason' }),
+      'CONFLICT',
+      fixId,
+    );
+  });
+
+  test('tenant_payments RLS and check constraints hold at the database level', async () => {
+    const first = await open('DB Guard One');
+    const second = await open('DB Guard Two');
+    const p1 = randomUUID();
+    await boss.browser.ok('POST', first.path, entry('UTRDB001'), p1);
+
+    // flicker_app cannot read or insert tenant_payments.
+    await withClient(cluster.url('flicker_app', 'control'), async (c) => {
+      await expect(c.query('SELECT * FROM tenant_payments')).rejects.toMatchObject({
+        code: '42501',
+      });
+      await expect(
+        c.query(
+          `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from, period_to, recorded_by)
+           VALUES ($1, $2, 100, '2026-01-01', 'UTRAPP01', '2026-01-01', '2026-01-02', $3)`,
+          [first.id, randomUUID(), boss.id],
+        ),
+      ).rejects.toMatchObject({ code: '42501' });
+    });
+
+    // Assigned admin without may_record_payments cannot INSERT, and recorded_by spoofing is denied.
+    await assign(helper.id, first.id);
+    await withClient(cluster.url('flicker_admin', 'control'), async (c) => {
+      await c.query('BEGIN');
+      await c.query(`SELECT set_config('app.user_id', $1, true)`, [helper.id]);
+      await expect(
+        c.query(
+          `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from, period_to, recorded_by)
+           VALUES ($1, $2, 100, '2026-01-01', 'UTRHLP01', '2026-01-01', '2026-01-02', $3)`,
+          [first.id, randomUUID(), helper.id],
+        ),
+      ).rejects.toMatchObject({ code: '42501' });
+      await c.query('ROLLBACK');
+
+      await c.query('BEGIN');
+      await c.query(`SELECT set_config('app.user_id', $1, true)`, [boss.id]);
+      await expect(
+        c.query(
+          `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from, period_to, recorded_by)
+           VALUES ($1, $2, 100, '2026-01-01', 'UTRSPOOF', '2026-01-01', '2026-01-02', $3)`,
+          [first.id, randomUUID(), helper.id],
+        ),
+      ).rejects.toMatchObject({ code: '42501' });
+      await c.query('ROLLBACK');
+    });
+
+    // Self-correction, cross-tenant corrects FK, and whitespace-only note fail at DB level.
+    const selfId = randomUUID();
+    await expect(
+      sql(
+        `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from, period_to, corrects, note, recorded_by)
+         VALUES ($1, $2, 100, '2026-01-01', 'UTRSELF1', '2026-01-01', '2026-01-02', $2, 'Self fix', $3)`,
+        [first.id, selfId, boss.id],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      sql(
+        `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from, period_to, corrects, note, recorded_by)
+         VALUES ($1, $2, 100, '2026-01-01', 'UTRXTEN1', '2026-01-01', '2026-01-02', $3, 'Cross fix', $4)`,
+        [second.id, randomUUID(), p1, boss.id],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      sql(
+        `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from, period_to, corrects, note, recorded_by)
+         VALUES ($1, $2, 100, '2026-01-01', 'UTRWS001', '2026-01-01', '2026-01-02', $3, '     ', $4)`,
+        [first.id, randomUUID(), p1, boss.id],
+      ),
+    ).rejects.toThrow();
   });
 });
 

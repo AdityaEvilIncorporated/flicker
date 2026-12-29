@@ -102,7 +102,7 @@ export interface AdminOptions {
   readonly live: LiveHub;
   readonly faults: FaultWatch | undefined;
   /** The features the server runs, asked for their unfinished work before one is removed. */
-  readonly docks?: readonly DockDefinition[];
+  readonly docks: readonly DockDefinition[];
   readonly logger: SafeLogger;
   /** Sends the answer to a signup request. */
   readonly mail?: EmailAdapter;
@@ -577,7 +577,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
   function openWork(tenantId: string, dockIds: readonly string[]) {
     return Promise.all(
       dockIds.map(async (id) => {
-        const dock = options.docks?.find((d) => d.manifest.id === id);
+        const dock = options.docks.find((d) => d.manifest.id === id);
         if (dock === undefined) return { dockId: id, open: 0 };
         try {
           const found = await dock.openItems({
@@ -774,57 +774,73 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
       (d) => d < FIRST_PAYMENT_DAY || d > last,
     );
     if (outside || wanted.paidOn > today) throw new AppError('VALIDATION_FAILED');
-    return change(c, 'payments', async (tx, member, changeId) => {
-      // Locked, so that the same payment sent from two screens is looked for one at a time.
-      const restaurant = await findRestaurant(tx, id, true);
-      if (restaurant.status !== 'active' && restaurant.status !== 'suspended') {
-        throw new AppError('NOT_FOUND');
-      }
-      const entries = await tx.select().from(tenantPayments).where(eq(tenantPayments.tenantId, id));
-      const replaced = new Set(entries.map((e) => e.corrects));
-      const same = (e: (typeof entries)[number]) =>
-        e.amountPaise === wanted.amountPaise &&
-        e.paidOn === wanted.paidOn &&
-        e.reference === wanted.reference &&
-        e.periodFrom === wanted.from &&
-        e.periodTo === wanted.to;
-      const counting = (e: (typeof entries)[number]) => e.amountPaise > 0 && !replaced.has(e.id);
-      if (wanted.corrects === undefined) {
-        const found = entries.find((e) => counting(e) && e.reference === wanted.reference);
-        if (found !== undefined) {
-          if (same(found)) return undefined;
-          throw new AppError('REFERENCE_USED');
+    const same = (e: typeof tenantPayments.$inferSelect) =>
+      e.amountPaise === wanted.amountPaise &&
+      e.paidOn === wanted.paidOn &&
+      e.reference === wanted.reference &&
+      e.periodFrom === wanted.from &&
+      e.periodTo === wanted.to &&
+      (e.note ?? null) === (wanted.note ?? null) &&
+      e.corrects === (wanted.corrects ?? null);
+    return change(
+      c,
+      'payments',
+      async (tx, member, changeId) => {
+        // Locked, so that the same payment sent from two screens is looked for one at a time.
+        const restaurant = await findRestaurant(tx, id, true);
+        if (restaurant.status !== 'active' && restaurant.status !== 'suspended') {
+          throw new AppError('NOT_FOUND');
         }
-      } else {
-        if (!entries.some((e) => e.id === wanted.corrects)) throw new AppError('NOT_FOUND');
-        const newer = entries.find((e) => e.corrects === wanted.corrects);
-        if (newer !== undefined) {
-          if (same(newer)) return undefined;
-          throw new AppError('CHANGED_MEANWHILE');
+        const entries = await tx
+          .select()
+          .from(tenantPayments)
+          .where(eq(tenantPayments.tenantId, id));
+        const replaced = new Set(entries.map((e) => e.corrects));
+        const counting = (e: (typeof entries)[number]) => e.amountPaise > 0 && !replaced.has(e.id);
+        if (wanted.corrects === undefined) {
+          const found = entries.find((e) => counting(e) && e.reference === wanted.reference);
+          if (found !== undefined) {
+            if (same(found)) return undefined;
+            throw new AppError('REFERENCE_USED');
+          }
+        } else {
+          if (!entries.some((e) => e.id === wanted.corrects)) throw new AppError('NOT_FOUND');
+          const newer = entries.find((e) => e.corrects === wanted.corrects);
+          if (newer !== undefined) {
+            if (same(newer)) return undefined;
+            throw new AppError('CHANGED_MEANWHILE');
+          }
+          const taken = entries.some(
+            (e) => counting(e) && e.id !== wanted.corrects && e.reference === wanted.reference,
+          );
+          if (taken && wanted.amountPaise > 0) throw new AppError('REFERENCE_USED');
         }
-        const taken = entries.some(
-          (e) => counting(e) && e.id !== wanted.corrects && e.reference === wanted.reference,
-        );
-        if (taken && wanted.amountPaise > 0) throw new AppError('REFERENCE_USED');
-      }
-      const { from, to, note, corrects, ...rest } = wanted;
-      await tx.insert(tenantPayments).values({
-        ...rest,
-        tenantId: id,
-        id: changeId,
-        periodFrom: from,
-        periodTo: to,
-        corrects: corrects ?? null,
-        note: note ?? null,
-        recordedBy: member.userId,
-      });
-      return {
-        action: corrects === undefined ? 'payment.recorded' : 'payment.corrected',
-        restaurantId: id,
-        details: { paise: wanted.amountPaise, paidOn: wanted.paidOn, from, to },
-        ...(note !== undefined ? { note } : {}),
-      };
-    });
+        const { from, to, note, corrects, ...rest } = wanted;
+        await tx.insert(tenantPayments).values({
+          ...rest,
+          tenantId: id,
+          id: changeId,
+          periodFrom: from,
+          periodTo: to,
+          corrects: corrects ?? null,
+          note: note ?? null,
+          recordedBy: member.userId,
+        });
+        return {
+          action: corrects === undefined ? 'payment.recorded' : 'payment.corrected',
+          restaurantId: id,
+          details: { paise: wanted.amountPaise, paidOn: wanted.paidOn, from, to },
+          ...(note !== undefined ? { note } : {}),
+        };
+      },
+      async (tx, changeId) => {
+        const [existing] = await tx
+          .select()
+          .from(tenantPayments)
+          .where(and(eq(tenantPayments.tenantId, id), eq(tenantPayments.id, changeId)));
+        if (existing === undefined || !same(existing)) throw new AppError('CONFLICT');
+      },
+    );
   });
 
   // Private data: everything a restaurant records itself, which is all of flicker_data.

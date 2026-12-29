@@ -118,8 +118,14 @@ function Entry(props: {
 
   // The server's limits: no earlier, and no further ahead.
   const first = '2025-01-01';
-  const last = `${Number(today().slice(0, 4)) + 4}-12-31`;
+  const last = (() => {
+    const [y, m, d] = today().split('-').map(Number) as [number, number, number];
+    const maxDay = new Date(Date.UTC(y, m - 1 + 60 + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(y, m - 1 + 60, Math.min(d, maxDay))).toISOString().slice(0, 10);
+  })();
   const inside = (date: string) => date >= first && date <= last;
+  const tooLong =
+    from !== '' && to !== '' && to >= from && Date.parse(to) - Date.parse(from) > 800 * 86_400_000;
   const paise = readAmount(amount);
   const clean = reference.replace(/\s/g, '').toUpperCase();
   const ready =
@@ -131,6 +137,7 @@ function Entry(props: {
     inside(from) &&
     inside(to) &&
     to >= from &&
+    !tooLong &&
     (correct === undefined || note.trim().length >= 5);
   const save = () =>
     run(`restaurants/${id}/payments`, {
@@ -155,7 +162,7 @@ function Entry(props: {
       title={title}
       actions={
         <>
-          <Button look="secondary" onClick={onClose}>
+          <Button look="secondary" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
           <Button busy={busy} disabled={!ready} onClick={() => void save()}>
@@ -205,7 +212,11 @@ function Entry(props: {
         type="date"
         min={from}
         max={last}
-        hint={`Dates from 2025 to ${last.slice(0, 4)}`}
+        hint={
+          tooLong
+            ? 'At most 800 days in one payment'
+            : `Dates from ${first} to ${last}, at most 800 days`
+        }
         value={to}
         onChange={(e) => setTo(e.target.value)}
       />
