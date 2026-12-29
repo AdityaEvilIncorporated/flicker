@@ -1,7 +1,8 @@
 import { answerCalls } from '@flicker/dock-sdk';
 import { isOpenOrder, qrCalls } from '@flicker/schemas';
 import { and, asc, count, eq, inArray, isNull, or } from 'drizzle-orm';
-import { dkQrOrderLines, dkQrOrders } from '../db/schema';
+import { dkQrOrderLines, dkQrOrders } from '../../db/schema';
+import { callsOf, loadOpenCalls } from './store';
 
 export const qrOffers = answerCalls(qrCalls)({
   listOpen: {
@@ -27,6 +28,17 @@ export const qrOffers = answerCalls(qrCalls)({
           ),
         )
         .orderBy(asc(dkQrOrders.sentAt), asc(dkQrOrders.id));
+
+      const openCalls = await loadOpenCalls(tx, session, callsOf(sittingIds, placeIds));
+      const calls = openCalls.map((call) => ({
+        callId: call.id,
+        placeId: call.placeId,
+        sittingId: call.sittingId,
+        reason: call.reason,
+        note: call.note,
+        openedAt: call.openedAt.toISOString(),
+        takenByStaffId: call.takenByStaffId,
+      }));
 
       const waitingRows = rows.filter((o) => o.status === 'waiting');
       const lineCountByOrder = new Map<string, number>();
@@ -83,7 +95,7 @@ export const qrOffers = answerCalls(qrCalls)({
       return {
         ok: true,
         value: {
-          calls: [],
+          calls,
           waitingOrders,
           keptOrders,
         },

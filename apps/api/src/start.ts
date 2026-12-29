@@ -12,10 +12,12 @@ import {
 import type { SyncKind } from '@flicker/station/offline/server';
 import { createStaffService } from '@flicker/station/staff';
 import { serve } from '@hono/node-server';
+import { ne } from 'drizzle-orm';
 import { createApp, type AppOptions } from './app';
 import { createApiEvents, type ApiEventsOptions } from './events';
 import { createFaultWatch } from './health';
 import { createApiOffline } from './offline';
+import { createDockTicker, type DockTickerOptions } from './ticker';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -55,6 +57,8 @@ export interface StartOptions extends Pick<
     'retentionDays' | 'intervalMs' | 'initialDelayMs' | 'batchSize' | 'maxBatchesPerTenant'
   >;
   readonly live?: LiveHubOptions;
+  /** How often docks look for what fell due, and the clock they go by. */
+  readonly tick?: Pick<DockTickerOptions, 'everyMs' | 'now'>;
   /** The server cannot listen any more. */
   readonly onError?: () => void;
 }
@@ -135,6 +139,25 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
             ...options.visitCleanup,
           })
         : undefined;
+    const ticker =
+      docks.some((d) => d.onTick !== undefined) && jobsControl !== undefined
+        ? createDockTicker({
+            dataDb: databases.data,
+            docks,
+            async listTenants() {
+              const rows = await jobsControl.withoutTenant((tx) =>
+                tx
+                  .select({ id: control.tenants.id })
+                  .from(control.tenants)
+                  .where(ne(control.tenants.status, 'closed')),
+              );
+              return rows.map((r) => r.id);
+            },
+            live,
+            logger,
+            ...options.tick,
+          })
+        : undefined;
     const offline = createApiOffline({
       databases,
       auth,
@@ -184,6 +207,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
     logger.info('server.started', { port });
     events?.start();
     visitCleanup?.start();
+    ticker?.start();
 
     const finish = async (): Promise<boolean> => {
       // Their answers never end by themselves, so the server would wait for them.
@@ -204,6 +228,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
         new Promise<void>((resolve) => server.close(() => resolve())),
         events?.stop(),
         visitCleanup?.stop(),
+        ticker?.stop(),
       ]).then(() => true);
       const inTime = await Promise.race([finished, tooLate]);
       clearTimeout(timer);

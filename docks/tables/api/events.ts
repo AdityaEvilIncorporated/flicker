@@ -113,4 +113,8 @@ export const tablesConsumer = defineEventConsumer(tablesManifest, {
     if (known === undefined) return;
     await remember(tx, session, { orderId: event.recordId, ...known, paid: true });
   },
+
+  'qr.call.opened': lookAgain,
+  'qr.call.taken': lookAgain,
+  'qr.call.closed': lookAgain,
 });

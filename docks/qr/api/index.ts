@@ -1,20 +1,26 @@
 import { defineDock, type DockDefinition } from '@flicker/dock-sdk';
 import { isOpenOrder } from '@flicker/schemas';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
-import { dkQrOrders, dkQrSittings } from '../db/schema';
+import { dkQrCalls, dkQrOrders, dkQrSittings } from '../db/schema';
 import { qrManifest } from '../manifest';
-import { qrOffers } from './calls';
+import { onTick, qrOffers, registerCallDinerRoutes, registerCallStaffRoutes } from './calls';
 import { registerCartDinerRoutes } from './cart';
 import { OPEN_ITEMS_LISTED } from './common';
 import { registerOrderDinerRoutes, registerOrderStaffRoutes } from './orders';
 import { registerPlacePublicRoutes, registerPlaceRoutes } from './places';
 
-export function createQrDock(): DockDefinition {
+export interface QrDockOptions {
+  /** The server's clock, for waiter calls. Tests pass a pretend one. */
+  readonly now?: () => Date;
+}
+
+export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): DockDefinition {
   return defineDock({
     manifest: qrManifest,
     registerRoutes(app, deps) {
       registerPlaceRoutes(app, deps);
       registerOrderStaffRoutes(app, deps);
+      registerCallStaffRoutes(app, deps, now);
     },
     registerPublicRoutes(app, deps) {
       registerPlacePublicRoutes(app, deps);
@@ -22,8 +28,10 @@ export function createQrDock(): DockDefinition {
     registerDinerRoutes(app, deps) {
       registerCartDinerRoutes(app, deps);
       registerOrderDinerRoutes(app, deps);
+      registerCallDinerRoutes(app, deps, now);
     },
     offers: qrOffers,
+    onTick,
     async openItems({ dataDb, session }) {
       const candidates = await dataDb.withTenant(session, (tx) =>
         tx
@@ -55,22 +63,32 @@ export function createQrDock(): DockDefinition {
           )
           .orderBy(desc(dkQrOrders.sentAt), desc(dkQrOrders.id)),
       );
+      const calls = await dataDb.withTenant(session, (tx) =>
+        tx
+          .select({ id: dkQrCalls.id, placeName: dkQrCalls.placeName })
+          .from(dkQrCalls)
+          .where(and(eq(dkQrCalls.tenantId, session.tenantId), isNull(dkQrCalls.closedAt)))
+          .orderBy(desc(dkQrCalls.openedAt), desc(dkQrCalls.id)),
+      );
       const open = candidates.filter(
         (o) =>
           o.status === 'waiting' ||
           (o.storage === 'kept' && isOpenOrder({ stage: o.stage, markedPaid: o.markedPaid })),
       );
       return {
-        items: open.slice(0, OPEN_ITEMS_LISTED).map((o) => ({
-          kind: o.status === 'waiting' ? 'waiting_order' : 'kept_order',
-          id: o.id,
-          label: o.placeName,
-        })),
-        total: open.length,
+        items: [
+          ...open.map((o) => ({
+            kind: o.status === 'waiting' ? 'waiting_order' : 'kept_order',
+            id: o.id,
+            label: o.placeName,
+          })),
+          ...calls.map((call) => ({ kind: 'waiter_call', id: call.id, label: call.placeName })),
+        ].slice(0, OPEN_ITEMS_LISTED),
+        total: open.length + calls.length,
       };
     },
   });
 }
 
 export const qrDock = createQrDock();
-export { qrEventConsumer } from './events';
+export { createQrEventConsumer, qrEventConsumer } from './events';
