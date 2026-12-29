@@ -10,6 +10,10 @@ DynamicUser=yes
 EnvironmentFile=/etc/flicker/tunnel.env
 # QUIC only: the private link fails on HTTP/2 although the tunnel looks healthy (L-081).
 ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --protocol quic --metrics 127.0.0.1:20241 run
+# When a request fails, cloudflared writes its whole address, and that can hold the code printed on a
+# table. It does so at the same level as "the tunnel is down", so a log level cannot tell them apart.
+# journald leaves out these lines only. What went wrong is also in the line before, without an address.
+LogFilterPatterns=~/api/
 Restart=always
 RestartSec=5
 TimeoutStopSec=35
