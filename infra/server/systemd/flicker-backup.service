@@ -23,6 +23,8 @@ ExecStart=/opt/flicker/node/bin/node infra/backup/src/cli.mjs run
 ExecStart=/opt/flicker/node/bin/node infra/server/copy-backup.mjs
 # Only reached when all of it worked. The API sets off an alarm when this gets old.
 ExecStart=-/usr/bin/touch -c /var/lib/flicker-status/backup
+# Runs however the run ended, so that the owners' screen can say which ones failed.
+ExecStopPost=-/opt/flicker/node/bin/node infra/server/note-backup.mjs
 ReadWritePaths=-/var/lib/flicker-status
 Restart=on-failure
 RestartSec=20min

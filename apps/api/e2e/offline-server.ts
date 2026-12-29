@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MIGRATIONS, migrate, openDatabase, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
 import { defineDock, type DockManifest } from '@flicker/dock-sdk';
@@ -88,6 +91,16 @@ async function addRestaurant(email: string) {
   return { tenantId, outletId, email };
 }
 
+/** What the server's backup service would have noted: a good run `hours` ago, and a failed one since. */
+const backupStatus = mkdtempSync(join(tmpdir(), 'flicker-status-'));
+function noteBackups(hours: number): void {
+  const good = Math.floor(Date.now() / 1000) - hours * 3600;
+  writeFileSync(join(backupStatus, 'backup'), '');
+  utimesSync(join(backupStatus, 'backup'), good, good);
+  writeFileSync(join(backupStatus, 'runs'), `${good} ok\n${good + 3600} failed\n`);
+}
+noteBackups(2);
+
 const emailAdapter = createTestEmailAdapter();
 const api = await startApi({
   urls: {
@@ -103,6 +116,7 @@ const api = await startApi({
   emailAdapter,
   logger: createLogger({ write: () => undefined }),
   port: PORT,
+  backupStatus,
   docks: [shop],
   syncKinds: [sale],
 });
@@ -113,6 +127,10 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
   '/otp': async (url) => {
     const text = emailAdapter.lastFor(url.searchParams.get('email') ?? '')?.text ?? '';
     return /\b(\d{6})\b/.exec(text)?.[1] ?? null;
+  },
+  '/backups': async (url) => {
+    noteBackups(Number(url.searchParams.get('hours')));
+    return true;
   },
   '/sales': async (url) => {
     const tenantId = url.searchParams.get('tenant') ?? '';

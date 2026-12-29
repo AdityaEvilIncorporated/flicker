@@ -37,6 +37,10 @@ A backup made before a customer was deleted still holds them. So the ids of ever
 
 After a run that worked to the end, the copy to the bucket included, the service notes the time in `/var/lib/flicker-status`. The API reads only that time. `/api/health/backups` answers 503 once the last good backup is older than 13 hours (two turns failed, up to six tries), or the last good list of deleted customers is older than 20 minutes (three or more failed). UptimeRobot then emails the owner. It goes by age, so it also notices a timer that no longer runs. `server.sh status` says which of the two it is, and `journalctl -u flicker-backup -n 50` or `-u flicker-deleted` on the server says why.
 
+## What the screens show
+
+After every run of `flicker-backup`, failed ones too, `infra/server/note-backup.mjs` adds a line to `/var/lib/flicker-status/runs`: the time and `ok` or `failed`. The last ten are kept. Owners see the last good backup and the last five runs under "Download my data", and the admin panel shows the same under Health. Both say so once the last good one is more than a day old. A server set up before this needs `server.sh setup` once more, or only the last good time is shown.
+
 ## Restore, and test that it works
 
 **The real server: follow `infra/server/RESTORE.md`.** This part is the monthly test. Both use the same command underneath, `backup restore`. `backup check` with the same folder only looks whether the key fits and no file is damaged. Run the test once a month and after every change to the databases, on a computer that is not the server.

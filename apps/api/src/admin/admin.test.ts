@@ -786,6 +786,8 @@ test('health shows the fault list, without what anybody typed', async () => {
   const health = await helper.browser.ok('GET', 'admin/health');
   expect(health.databases).toEqual({ control: 'ok', data: 'ok' });
   expect(health.report).toMatchObject({ ok: true, faults: [] });
+  // This server has no backups to tell of.
+  expect(health.backups).toBeNull();
 });
 
 describe('payments recorded by hand', () => {
