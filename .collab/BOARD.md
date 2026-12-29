@@ -108,8 +108,8 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-051](tasks/T-051.md) | Orders offline and release check | T-011, T-012, T-049, T-050, T-066, T-069 | Strongest | Open |
 | [T-052](tasks/T-052.md) | Table records and rules | T-031, T-064 | Strongest | Done |
 | [T-053](tasks/T-053.md) | Floor screens | T-013, T-032, T-052 | Mid | Done (PR 60) |
-| [T-054](tasks/T-054.md) | Waitlist, reservations and table issues | T-032, T-036, T-052 | Mid, with strongest review | In review (PR 76) |
-| [T-055](tasks/T-055.md) | Tables offline and release check | T-011, T-012, T-053, T-054, T-066, T-069 | Strongest | Open |
+| [T-054](tasks/T-054.md) | Waitlist, reservations and table issues | T-032, T-036, T-052 | Mid, with strongest review | Done (PR 76) |
+| [T-055](tasks/T-055.md) | Tables offline and release check | T-011, T-012, T-053, T-054, T-066, T-069 | Strongest | Claimed |
 | [T-056](tasks/T-056.md) | Kitchen records and rules | T-031, T-064 | Strongest | Done |
 | [T-057](tasks/T-057.md) | Kitchen screens | T-013, T-032, T-056 | Mid | Done (PR 63) |
 | [T-058](tasks/T-058.md) | Kitchen offline and release check | T-011, T-012, T-057, T-066, T-069 | Strongest | Open |
@@ -121,14 +121,14 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-064](tasks/T-064.md) | Follow-ups for calls between docks | T-031 | Strongest | Done |
 | [T-065](tasks/T-065.md) | Setup while waiting and a practice order | T-016, T-049 | Mid, with strongest review | Open |
 | [T-066](tasks/T-066.md) | Calls to other docks from offline records | T-011, T-012, T-064 | Strongest | Done (PR 57) |
-| [T-069](tasks/T-069.md) | Screens save and show work while offline | T-011, T-049, T-066 | Strongest | In review (PR 78) |
+| [T-069](tasks/T-069.md) | Screens save and show work while offline | T-011, T-049, T-066 | Strongest | Done (PR 78) |
 | [T-070](tasks/T-070.md) | Show when the last backup ran | T-014, T-034 | Mid, with strongest review | Done (PR 82) |
 | [T-071](tasks/T-071.md) | Restoring onto the real server, and alarms for backups | T-061, T-068 | Strongest | Done (PR 70) |
-| [T-072](tasks/T-072.md) | A kitchen screen that stays readable | T-033, T-057 | Strongest | Open |
+| [T-072](tasks/T-072.md) | A kitchen screen that stays readable | T-033, T-057 | Strongest | Claimed |
 | [T-073](tasks/T-073.md) | WhatsApp orders from a table | T-040 | Mid, with strongest review | First part done (PR 69), second in review (PR 81) |
 | [T-074](tasks/T-074.md) | Two-step sign-in must not lose the recovery codes (urgent) | T-006, T-033 | Strongest | Done (PR 75) |
 | [T-075](tasks/T-075.md) | Keep logs 180 days, and link the privacy page for diners | T-068 | Strongest | Done (PR 79) |
 | [T-076](tasks/T-076.md) | Close an account and delete its data | T-023, T-061, T-063 | Strongest | Open |
 | [T-077](tasks/T-077.md) | Unpaid restaurants become read-only by themselves | T-063 | Strongest | Open |
 | [T-078](tasks/T-078.md) | The restaurant's own look on its public menu | T-040, T-044, T-045 | Mid | Open |
-| [T-079](tasks/T-079.md) | No table codes in the server's logs | T-075 | Strongest | Open |
+| [T-079](tasks/T-079.md) | No table codes in the server's logs | T-075 | Strongest | In review (PR 85) |
