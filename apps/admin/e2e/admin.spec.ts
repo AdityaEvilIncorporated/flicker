@@ -231,6 +231,35 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await expect(boss.getByText('₹450 to ₹480 a month')).toBeVisible();
   await check(boss, 'history');
 
+  // A payment, recorded and then corrected. Nothing is changed or lost.
+  await boss.getByRole('tab', { name: 'Billing' }).click();
+  await expect(boss.getByText('Nothing paid yet')).toBeVisible();
+  await check(boss, 'billing-empty');
+  await boss.getByRole('button', { name: 'Record payment' }).click();
+  await dialog(boss).getByLabel('Amount').fill('400');
+  await dialog(boss).getByLabel('UPI reference').fill('4123 4567 8901');
+  await check(boss, 'payment');
+  await dialog(boss).getByRole('button', { name: 'Save payment' }).click();
+  await expect(dialog(boss)).toBeHidden();
+  await expect(boss.getByText('₹400 · 412345678901')).toBeVisible();
+  await boss.getByRole('button', { name: 'Correct 412345678901' }).click();
+  await dialog(boss).getByLabel('Amount').fill('480');
+  await dialog(boss).getByLabel('Why').fill('Typed the wrong amount');
+  await dialog(boss).getByRole('button', { name: 'Save payment' }).click();
+  await expect(dialog(boss)).toBeHidden();
+  await expect(boss.getByText('Replaced', { exact: true })).toBeVisible();
+  await expect(boss.getByText('₹480 · 412345678901')).toBeVisible();
+  await expect(boss.getByText('Nothing paid yet')).toBeHidden();
+  await check(boss, 'billing');
+
+  // Removing a feature shows its unfinished work before it can be saved.
+  await boss.getByRole('tab', { name: 'Features and prices' }).click();
+  await boss.getByRole('checkbox', { name: 'QR ordering' }).uncheck();
+  await boss.getByRole('button', { name: 'Save changes' }).click();
+  await expect(dialog(boss).getByRole('list', { name: 'Unfinished work' })).toBeVisible();
+  await check(boss, 'remove');
+  await dialog(boss).getByRole('button', { name: 'Cancel' }).click();
+
   await boss.goto('/#/restaurants');
   await boss.getByLabel('Search').fill('nothing like it');
   await expect(boss.getByText('No restaurant matches.')).toBeVisible();
@@ -260,9 +289,17 @@ test('an admin with rights approves at set prices and no more', async ({ browser
   const clerk = await addMember(browser, 'Test Admin', async (page) => {
     await page.getByRole('switch', { name: 'Approve signups at set prices' }).check();
     await page.getByLabel('Longest trial in days').fill('7');
+    await page.getByRole('switch', { name: 'Record payments' }).check();
     await check(page, 'member');
   });
   await check(boss, 'team');
+  await clerk.goto(`/#/restaurants/${cafe.id}/billing`);
+  await clerk.getByRole('button', { name: 'Record payment' }).click();
+  await dialog(clerk).getByLabel('Amount').fill('480');
+  await dialog(clerk).getByLabel('UPI reference').fill('MADEUP0002');
+  await dialog(clerk).getByRole('button', { name: 'Save payment' }).click();
+  await expect(dialog(clerk)).toBeHidden();
+  await expect(clerk.getByText('₹480 · MADEUP0002')).toBeVisible();
   await expect(clerk.getByRole('link', { name: 'Team' })).toBeHidden();
   await expect(clerk.getByText('Legal pages and business details')).toBeHidden();
   await clerk.goto('/#/site/privacy');
@@ -300,6 +337,12 @@ test('an admin without rights only looks and recommends; a superadmin decides', 
   await expect(looker.getByRole('tab', { name: 'Features and prices' })).toBeHidden();
   await expect(looker.getByRole('button', { name: 'Suspend restaurant' })).toBeHidden();
   await why(looker, 'Recommend to suspend', 'No answer to three calls');
+  // They see what was paid, and cannot add to it.
+  await looker.getByRole('tab', { name: 'Billing' }).click();
+  await expect(looker.getByText('₹480 · MADEUP0002')).toBeVisible();
+  await expect(looker.getByRole('button', { name: 'Record payment' })).toHaveCount(0);
+  await expect(looker.getByRole('button', { name: /^Correct/ })).toHaveCount(0);
+  await check(looker, 'billing-looker');
 
   await boss.goto('/#/');
   await boss.reload();

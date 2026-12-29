@@ -1,3 +1,4 @@
+import { NOT_STORABLE, storable } from '../base';
 import { z } from 'zod';
 import { change, readWhenOn, refusal, type Callable } from './call';
 import {
@@ -35,7 +36,7 @@ export const menuItem = z
   .strictObject({
     itemId: id,
     name,
-    description: z.string().trim().min(1).max(500).nullable(),
+    description: z.string().trim().min(1).max(500).refine(storable, NOT_STORABLE).nullable(),
     photoUrl: z.string().min(1).max(500).nullable(),
     diet: z.enum(['veg', 'egg', 'non_veg']),
     soldBy: z.enum(['piece', 'weight']),

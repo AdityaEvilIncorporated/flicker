@@ -215,6 +215,7 @@ export function createApp(options: AppOptions) {
         auth: options.auth,
         live,
         faults: options.faults,
+        docks: options.docks ?? [],
         logger: options.logger ?? createLogger(),
         ...(options.mail !== undefined ? { mail: options.mail } : {}),
         ...(options.name !== undefined ? { name: options.name } : {}),

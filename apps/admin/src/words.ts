@@ -12,6 +12,31 @@ export function readPrice(typed: string): number | null {
   return paise === null || paise < 0 || paise > 100_000_000 ? null : paise;
 }
 
+/** For a payment, which can be far more than a month's price. */
+export function readAmount(typed: string): number | null {
+  const paise = parseRupees(typed);
+  return paise === null || paise < 0 || paise > 10_000_000_000 ? null : paise;
+}
+
+/** Today in India, as a date box wants it: 2027-01-31. */
+export const today = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const partsOf = (date: string) => date.split('-').map(Number) as [number, number, number];
+
+export function dayAfter(date: string): string {
+  const [y, m, d] = partsOf(date);
+  return isoDay(Date.UTC(y, m - 1, d + 1));
+}
+
+/** The last day of the month of service that starts on `date`: from 1 May, 31 May. */
+export function monthEnd(date: string): string {
+  const [y, m, d] = partsOf(date);
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  // A month without that date ends with it: from 31 January, the end of February.
+  return isoDay(Date.UTC(y, m, d > last ? last : d - 1));
+}
+
 export const featureName = (dockId: string) =>
   FEATURES.find((f) => f.dockId === dockId)?.name ?? dockId;
 
@@ -39,6 +64,8 @@ const ACTIONS: Record<string, string> = {
   'restaurant.suspend_advised': 'Recommended to suspend it',
   'restaurant.advice_closed': 'Decided not to suspend it',
   'restaurant.viewed': 'Viewed private data',
+  'payment.recorded': 'Recorded a payment',
+  'payment.corrected': 'Corrected a payment',
   'site.published': 'Published a site page',
   // As the restaurant's own activity log names them.
   'platform.approved': 'Approved the restaurant',

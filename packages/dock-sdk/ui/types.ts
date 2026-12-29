@@ -10,6 +10,8 @@ export type DockState = 'on' | 'off' | 'stopped' | 'unapproved' | 'missing_depen
 
 /** One dock, as `GET /api/docks/switches` answers it. */
 export interface DockSwitch {
+  /** Switched on by the restaurant, whether or not it can work now. */
+  readonly enabled?: boolean;
   readonly dockId: string;
   readonly name: string;
   readonly state: DockState;

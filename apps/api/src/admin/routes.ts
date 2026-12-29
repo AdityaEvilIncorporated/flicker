@@ -1,5 +1,5 @@
 import { control, data, type Database, type Tx } from '@flicker/db';
-import { recordId } from '@flicker/schemas';
+import { recordId, NOT_STORABLE, storable } from '@flicker/schemas';
 import {
   AppError,
   checkDatabases,
@@ -8,6 +8,7 @@ import {
   type SafeLogger,
   type StationEnv,
 } from '@flicker/station';
+import type { DockDefinition } from '@flicker/dock-sdk';
 import { recordActivity, type Activity } from '@flicker/station/activity';
 import type { AuthService, EmailAdapter } from '@flicker/station/auth';
 import type { LiveHub } from '@flicker/station/live';
@@ -16,6 +17,7 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { FaultWatch } from '../health';
 import { createAdminAccess, type Member } from './access';
+import { account, addMonths, dayInIndia } from './billing';
 import { mountSiteEditor } from './site';
 import {
   dockId,
@@ -29,11 +31,15 @@ import {
 } from './plan';
 
 const { tenants, tenantDocks, dockControls, signupRequests, tenantPrices, priceList } = control;
+const { tenantPayments } = control;
 const { adminLog, adminMembers, adminAssignments, authUsers } = control;
 
 /** How long one reason opens a restaurant's private data. */
 export const VISIT_MINUTES = 30;
 const DAY_MS = 24 * 60 * 60_000;
+/** No payment is from before this, and none pays for more than this far ahead. */
+const FIRST_PAYMENT_DAY = '2025-01-01';
+const PAID_AHEAD_MONTHS = 60;
 const HISTORY = 100;
 const LIST_MAX = 1000;
 const OPEN = ['new', 'question'] as const;
@@ -50,16 +56,40 @@ const OWNER_NEWS = {
   question: 'We have a question about your restaurant request',
 } as const;
 
-const reason = z.string().trim().min(5).max(500);
+const reason = z.string().trim().min(5).max(500).refine(storable, NOT_STORABLE);
 const reasonBody = z.strictObject({ reason });
 const limits = {
   level: z.enum(['superadmin', 'admin']),
   mayApprove: z.boolean(),
   mayChangePrices: z.boolean(),
+  mayRecordPayments: z.boolean().optional(),
   trialDaysMax: z.int().min(0).max(365),
 };
 /** Restaurants an admin looks after. */
 const someRestaurants = z.array(recordId).max(LIST_MAX);
+/** A change of an existing restaurant's features. */
+const planChange = plan.extend({
+  /** How many unfinished things the admin was shown for each feature being removed. */
+  openSeen: z.record(z.string().max(63), z.int().min(0)).optional(),
+});
+const payment = z
+  .strictObject({
+    amountPaise: z.int().min(0).max(10_000_000_000),
+    paidOn: z.iso.date(),
+    reference: z
+      .string()
+      .max(60)
+      .transform((r) => r.replace(/\s/g, '').toUpperCase())
+      .pipe(z.string().regex(/^[A-Z0-9-]{4,40}$/)),
+    from: z.iso.date(),
+    to: z.iso.date(),
+    /** The entry this one replaces. An amount of 0 then cancels it. */
+    corrects: recordId.optional(),
+    note: reason.optional(),
+  })
+  .refine((p) => p.from <= p.to && Date.parse(p.to) - Date.parse(p.from) <= 800 * DAY_MS)
+  .refine((p) => p.corrects !== undefined || p.amountPaise > 0)
+  .refine((p) => p.corrects === undefined || p.note !== undefined);
 
 export interface AdminOptions {
   readonly databases: {
@@ -71,6 +101,8 @@ export interface AdminOptions {
   readonly auth: Pick<AuthService, 'readSession'>;
   readonly live: LiveHub;
   readonly faults: FaultWatch | undefined;
+  /** The features the server runs, asked for their unfinished work before one is removed. */
+  readonly docks: readonly DockDefinition[];
   readonly logger: SafeLogger;
   /** Sends the answer to a signup request. */
   readonly mail?: EmailAdapter;
@@ -537,9 +569,73 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
     );
   });
 
+  /**
+   * How much is unfinished in each of these features, asked of the feature itself. Null when it
+   * cannot be read. A feature the server does not run has nothing to finish. Only numbers, because
+   * the items themselves are the restaurant's private data.
+   */
+  function openWork(tenantId: string, dockIds: readonly string[]) {
+    return Promise.all(
+      dockIds.map(async (id) => {
+        const dock = options.docks.find((d) => d.manifest.id === id);
+        if (dock === undefined) return { dockId: id, open: 0 };
+        try {
+          const found = await dock.openItems({
+            session: { tenantId },
+            dataDb: databases.data,
+            controlDb: databases.control,
+          });
+          const open = 'items' in found ? Math.max(found.total, found.items.length) : found.length;
+          return { dockId: id, open };
+        } catch (err) {
+          logger.error('http.error', { errorCode: classifyError(err).code });
+          return { dockId: id, open: null };
+        }
+      }),
+    );
+  }
+
+  /** The restaurant's features, for someone who may remove one. */
+  function removable(c: Context<StationEnv>, tenantId: string) {
+    return read(c, 'any', async (tx, member) => {
+      await findRestaurant(tx, tenantId);
+      return {
+        may: member.level === 'superadmin' || member.mayChangePrices,
+        dockIds: (await newestPrices(tx, tenantId))
+          .filter((l) => l.kind !== 'removed')
+          .map((l) => l.dockId),
+      };
+    });
+  }
+
+  app.get('/api/admin/restaurants/:id/open-work', async (c) => {
+    const id = restaurantId(c);
+    const asked = c.req.queries('dock') ?? [];
+    const { may, dockIds } = await removable(c, id);
+    if (!may) throw new AppError('FORBIDDEN');
+    return c.json({
+      docks: await openWork(
+        id,
+        dockIds.filter((d) => asked.includes(d)),
+      ),
+    });
+  });
+
   app.post('/api/admin/restaurants/:id/plan', async (c) => {
     const id = restaurantId(c);
-    const wanted = await readJson(c, plan);
+    const { openSeen = {}, ...wanted } = await readJson(c, planChange);
+    // Asked before the change, because no transaction may be held on one database while the other
+    // is read (L-067). Something opened in between becomes read-only with the rest.
+    const { may, dockIds } = await removable(c, id);
+    const removed = dockIds.filter((d) => !wanted.lines.some((l) => l.dockId === d));
+    if (may && removed.length > 0) {
+      const found = await openWork(id, removed);
+      if (found.some((f) => f.open === null)) throw new AppError('OPEN_WORK_UNREADABLE');
+      // Refused unless the admin was shown at least as much as there is now.
+      if (found.some((f) => (f.open ?? 0) > (openSeen[f.dockId] ?? 0))) {
+        throw new AppError('OPEN_WORK');
+      }
+    }
     return change(c, 'any', async (tx, member) => {
       if (member.level !== 'superadmin' && !member.mayApprove && !member.mayChangePrices) {
         throw new AppError('FORBIDDEN');
@@ -630,6 +726,121 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           .limit(HISTORY);
       }),
     });
+  });
+
+  // Payments recorded by hand
+
+  app.get('/api/admin/restaurants/:id/billing', async (c) => {
+    const id = restaurantId(c);
+    return c.json(
+      await read(c, 'any', async (tx) => {
+        await findRestaurant(tx, id);
+        const entries = await tx
+          .select({
+            id: tenantPayments.id,
+            amountPaise: tenantPayments.amountPaise,
+            paidOn: tenantPayments.paidOn,
+            reference: tenantPayments.reference,
+            from: tenantPayments.periodFrom,
+            to: tenantPayments.periodTo,
+            corrects: tenantPayments.corrects,
+            note: tenantPayments.note,
+            by: authUsers.name,
+            at: tenantPayments.createdAt,
+          })
+          .from(tenantPayments)
+          .leftJoin(authUsers, eq(authUsers.id, tenantPayments.recordedBy))
+          .where(eq(tenantPayments.tenantId, id))
+          .orderBy(desc(tenantPayments.paidOn), desc(tenantPayments.createdAt));
+        const replaced = new Set(entries.map((e) => e.corrects));
+        const counts = (e: (typeof entries)[number]) => e.amountPaise > 0 && !replaced.has(e.id);
+        const prices = await tx.select().from(tenantPrices).where(eq(tenantPrices.tenantId, id));
+        return {
+          ...account(prices, entries.filter(counts), dayInIndia(now())),
+          monthPaise: totals(await newestPrices(tx, id)).nowPaise,
+          payments: entries.map((e) => ({ ...e, replaced: replaced.has(e.id) })),
+        };
+      }),
+    );
+  });
+
+  app.post('/api/admin/restaurants/:id/payments', async (c) => {
+    const id = restaurantId(c);
+    const wanted = await readJson(c, payment);
+    const today = dayInIndia(now());
+    const last = addMonths(today, PAID_AHEAD_MONTHS);
+    // A slip in the year would make "paid until" wrong for good, or no date at all.
+    const outside = [wanted.paidOn, wanted.from, wanted.to].some(
+      (d) => d < FIRST_PAYMENT_DAY || d > last,
+    );
+    if (outside || wanted.paidOn > today) throw new AppError('VALIDATION_FAILED');
+    const same = (e: typeof tenantPayments.$inferSelect) =>
+      e.amountPaise === wanted.amountPaise &&
+      e.paidOn === wanted.paidOn &&
+      e.reference === wanted.reference &&
+      e.periodFrom === wanted.from &&
+      e.periodTo === wanted.to &&
+      (e.note ?? null) === (wanted.note ?? null) &&
+      e.corrects === (wanted.corrects ?? null);
+    return change(
+      c,
+      'payments',
+      async (tx, member, changeId) => {
+        // Locked, so that the same payment sent from two screens is looked for one at a time.
+        const restaurant = await findRestaurant(tx, id, true);
+        if (restaurant.status !== 'active' && restaurant.status !== 'suspended') {
+          throw new AppError('NOT_FOUND');
+        }
+        const entries = await tx
+          .select()
+          .from(tenantPayments)
+          .where(eq(tenantPayments.tenantId, id));
+        const replaced = new Set(entries.map((e) => e.corrects));
+        const counting = (e: (typeof entries)[number]) => e.amountPaise > 0 && !replaced.has(e.id);
+        if (wanted.corrects === undefined) {
+          const found = entries.find((e) => counting(e) && e.reference === wanted.reference);
+          if (found !== undefined) {
+            if (same(found)) return undefined;
+            throw new AppError('REFERENCE_USED');
+          }
+        } else {
+          if (!entries.some((e) => e.id === wanted.corrects)) throw new AppError('NOT_FOUND');
+          const newer = entries.find((e) => e.corrects === wanted.corrects);
+          if (newer !== undefined) {
+            if (same(newer)) return undefined;
+            throw new AppError('CHANGED_MEANWHILE');
+          }
+          const taken = entries.some(
+            (e) => counting(e) && e.id !== wanted.corrects && e.reference === wanted.reference,
+          );
+          if (taken && wanted.amountPaise > 0) throw new AppError('REFERENCE_USED');
+        }
+        const { from, to, note, corrects, ...rest } = wanted;
+        await tx.insert(tenantPayments).values({
+          ...rest,
+          tenantId: id,
+          id: changeId,
+          periodFrom: from,
+          periodTo: to,
+          corrects: corrects ?? null,
+          note: note ?? null,
+          recordedBy: member.userId,
+        });
+        return {
+          action: corrects === undefined ? 'payment.recorded' : 'payment.corrected',
+          restaurantId: id,
+          details: { paise: wanted.amountPaise, paidOn: wanted.paidOn, from, to },
+          ...(note !== undefined ? { note } : {}),
+        };
+      },
+      async (tx, changeId) => {
+        const [existing] = await tx
+          .select()
+          .from(tenantPayments)
+          .where(and(eq(tenantPayments.tenantId, id), eq(tenantPayments.id, changeId)));
+        if (existing === undefined || !same(existing)) throw new AppError('CONFLICT');
+      },
+    );
   });
 
   // Private data: everything a restaurant records itself, which is all of flicker_data.
@@ -811,6 +1022,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
             active: adminMembers.active,
             mayApprove: adminMembers.mayApprove,
             mayChangePrices: adminMembers.mayChangePrices,
+            mayRecordPayments: adminMembers.mayRecordPayments,
             trialDaysMax: adminMembers.trialDaysMax,
             seen: adminMembers.updatedAt,
           })
@@ -839,7 +1051,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
       c,
       z.strictObject({
         id: recordId,
-        name: z.string().trim().min(1).max(60),
+        name: z.string().trim().min(1).max(60).refine(storable, NOT_STORABLE),
         email: z.string().trim().normalize('NFC').toLowerCase().max(320).pipe(z.email()),
         tenantIds: someRestaurants,
         ...limits,
