@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import {
   CASHIER,
@@ -217,4 +218,68 @@ test('a device removed while locked says so at the next PIN', async ({ page, con
   });
   await pin(page, CASHIER.name, CASHIER.pin);
   await expect(removedHeading(page)).toBeVisible();
+});
+
+test('a person the owner stopped does not get back in when the internet drops', async ({
+  page,
+  context,
+  browser,
+}) => {
+  const r = await till(page);
+  await switchTo(page, CASHIER);
+  await signedInAs(page, CASHIER.name);
+  const other = await browser.newContext();
+  const second = await other.newPage();
+  await second.goto('/');
+  await setUpSecondDevice(second, r);
+  await second.reload();
+  await pin(second, OWNER.name, OWNER.pin);
+  await signedInAs(second, OWNER.name);
+  await second.evaluate(async (id) => {
+    await fetch(`/api/staff/${id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', 'x-record-id': id },
+      body: '{"active":false}',
+    });
+  }, CASHIER.id);
+  await expect(names(page)).toBeVisible({ timeout: 15_000 });
+
+  await context.setOffline(true);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  // Long enough for the app to have answered, had it been going to let them in.
+  await page.waitForTimeout(2_000);
+  await expect(names(page)).toBeVisible();
+  await expect(page.getByRole('navigation')).toBeHidden();
+  await other.close();
+});
+
+test('without the internet a person has their own menu, not the last one’s', async ({
+  page,
+  context,
+}) => {
+  await till(page);
+  const cook = { id: randomUUID(), name: 'Kito', role: 'kitchen', pin: '1593' };
+  await page.evaluate(async (person) => {
+    await fetch('/api/staff', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-record-id': person.id },
+      body: JSON.stringify(person),
+    });
+  }, cook);
+  const customers = page.getByRole('navigation').getByRole('link', { name: 'Customers' });
+  await page.reload();
+  await pin(page, cook.name, cook.pin);
+  await signedInAs(page, cook.name);
+  await expect(customers).toBeHidden();
+  await switchTo(page, OWNER);
+  await signedInAs(page, OWNER.name);
+  await expect(customers).toBeVisible();
+
+  await context.setOffline(true);
+  await switchTo(page, cook);
+  await signedInAs(page, cook.name);
+  await expect(customers).toBeHidden();
+  await switchTo(page, OWNER);
+  await signedInAs(page, OWNER.name);
+  await expect(customers).toBeVisible();
 });
