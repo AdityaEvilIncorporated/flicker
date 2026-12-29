@@ -16,22 +16,11 @@ interface Found {
   name: string | null;
 }
 
-/**
- * The caller goes on the customer list, and the order keeps only their id. People who may not use
- * the list take the order without a name.
- */
-export function PhoneOrder(props: PageProps) {
-  const { base, cart, lines, can } = props;
-  const [phone, setPhone] = useState('');
-  const [name, setName] = useState('');
-  const [pickup, setPickup] = useState('20');
-  const [looking, setLooking] = useState(false);
-  const { busy, sendOrder, problem } = useSend(props);
+/** Finds or saves who is calling, and answers their id. Nobody, if neither name nor number. */
+export function useCaller(usesList: boolean, phone: string, name: string) {
   const toast = useToast();
   const newId = useRef<{ for: string; id: string }>(undefined);
-  const usesList = can('customers.use');
   const digits = phone.replace(/\D/g, '');
-  const blocked = lines.length === 0 || lines.some((l) => l.paise === undefined);
 
   async function caller(): Promise<string | null> {
     if (!usesList || (digits === '' && name.trim() === '')) return null;
@@ -58,19 +47,41 @@ export function PhoneOrder(props: PageProps) {
     return added.id;
   }
 
+  const failed = (error: unknown, what: string) => {
+    const offline = error instanceof ServerError && error.code === 'OFFLINE';
+    toast(
+      offline
+        ? `No connection, so the ${what} was not sent.`
+        : 'Could not save the caller. Check the number.',
+      { failed: true },
+    );
+  };
+
+  return { caller, failed };
+}
+
+/**
+ * The caller goes on the customer list, and the order keeps only their id. People who may not use
+ * the list take the order without a name.
+ */
+export function PhoneOrder(props: PageProps) {
+  const { base, cart, lines, can } = props;
+  const [phone, setPhone] = useState('');
+  const [name, setName] = useState('');
+  const [pickup, setPickup] = useState('20');
+  const [looking, setLooking] = useState(false);
+  const { busy, sendOrder, problem } = useSend(props);
+  const { caller, failed } = useCaller(can('customers.use'), phone, name);
+  const usesList = can('customers.use');
+  const blocked = lines.length === 0 || lines.some((l) => l.paise === undefined);
+
   async function confirm() {
     setLooking(true);
     let customerId: string | null;
     try {
       customerId = await caller();
     } catch (error) {
-      const offline = error instanceof ServerError && error.code === 'OFFLINE';
-      toast(
-        offline
-          ? 'No connection, so the order was not sent.'
-          : 'Could not save the caller. Check the number.',
-        { failed: true },
-      );
+      failed(error, 'order');
       return;
     } finally {
       setLooking(false);

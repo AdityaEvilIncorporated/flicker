@@ -13,11 +13,15 @@ import {
   type Order,
 } from './model';
 import type { PageProps } from './Pad';
+import { PREORDERS_HREF } from '../preorders/model';
 
 export interface SendHow {
   draft?: boolean;
   remindAt?: string | null;
   phone?: { customerId: string | null; pickupAt: string | null };
+  channel?: 'dine_in' | 'parcel';
+  /** A pre-order: back to their list, not to the order. */
+  preorder?: boolean;
   /** The money was taken with the order, as in quick sell. */
   paid?: boolean;
 }
@@ -161,7 +165,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
           recordId: orderId,
           body: {
             id: orderId,
-            channel: table ? 'dine_in' : how.phone ? 'parcel' : channel,
+            channel: table ? 'dine_in' : (how.channel ?? (how.phone ? 'parcel' : channel)),
             phone: how.phone ?? null,
             note: null,
             table,
@@ -222,7 +226,10 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
           toast(problemText(error), { failed: true });
         }
       }
-      if (target.kind === 'add' || how.draft) {
+      if (how.preorder) {
+        toast('Pre-order saved');
+        window.location.hash = PREORDERS_HREF;
+      } else if (target.kind === 'add' || how.draft) {
         toast(how.draft ? 'Order held' : 'Added to the order');
         window.location.hash = orderHref(order.orderId);
       } else {

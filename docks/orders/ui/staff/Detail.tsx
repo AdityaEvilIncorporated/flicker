@@ -1,6 +1,7 @@
 import { Button, Dialog, useToast } from '@flicker/ui';
 import { X } from 'lucide-react';
 import { useState } from 'react';
+import { StatusLink } from '../preorders/links';
 import { myToken } from './cart';
 import {
   CARD,
@@ -131,6 +132,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
             : `${rupees(-due)} more was paid than is now on the order.`}
         </p>
       )}
+      {takes && !place && stage !== 'cancelled' && <StatusLink orderId={orderId} />}
       {canChange && (
         <div className="flex flex-col gap-2">
           {takes && stage === 'draft' && (

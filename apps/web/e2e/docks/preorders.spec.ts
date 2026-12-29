@@ -1,0 +1,234 @@
+import { randomUUID } from 'node:crypto';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+/** Pre-orders, an order's status page and the pickup screen, against the real server. */
+
+const lookUp = async <T>(path: string) =>
+  (await (await fetch(`http://127.0.0.1:3001${path}`)).json()) as T;
+
+const person = (name: string, role: string, pin: string) => ({ id: randomUUID(), name, role, pin });
+const OWNER = person('Meera', 'owner', '2580');
+const MANAGER = person('Farah', 'manager', '8642');
+const WAITER = person('Ravi', 'waiter', '4826');
+const CASHIER = person('Kiran', 'cashier', '1593');
+const KITCHEN = person('Asha', 'kitchen', '7391');
+
+async function post(page: Page, path: string, body: Record<string, unknown>) {
+  const status = await page.evaluate(
+    async ([to, json, id]) => {
+      const res = await fetch(to, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-record-id': id },
+        body: json,
+      });
+      return res.status;
+    },
+    [path, JSON.stringify(body), String(body['id'] ?? randomUUID())] as const,
+  );
+  expect([200, 201], path).toContain(status);
+}
+
+async function accessible(page: Page, name: string) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(
+    violations.map((v) => `${v.id} ${v.nodes[0]?.html ?? ''}`),
+    name,
+  ).toEqual([]);
+  const sideways = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(sideways, `${name} horizontal overflow`).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: `test-results/preorders/${name}.png` });
+}
+
+const comeBack = (page: Page) =>
+  page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+async function signIn(page: Page, who: typeof OWNER) {
+  await comeBack(page);
+  const change = page.getByRole('button', { name: 'Switch', exact: true });
+  const names = page.getByRole('list', { name: 'Staff' });
+  await expect(change.or(names)).toBeVisible();
+  if (await change.isVisible()) await change.click();
+  await names.getByRole('button', { name: new RegExp(`^${who.name}`) }).click();
+  for (const digit of who.pin) await page.getByRole('button', { name: digit, exact: true }).click();
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+}
+
+async function setUp(page: Page, docks: string) {
+  const r = await lookUp<{ tenantId: string; outletId: string; email: string }>(
+    `/restaurant?dock=${docks}`,
+  );
+  // Its own address, so that the sign-in limit counts each test alone.
+  await page.setExtraHTTPHeaders({
+    'cf-connecting-ip': `198.51.100.${Math.ceil(Math.random() * 250)}`,
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await post(page, '/api/auth/email-otp/send', { email: r.email });
+  let otp: string | null = null;
+  await expect.poll(async () => (otp = await lookUp(`/otp?email=${r.email}`))).toBeTruthy();
+  await post(page, '/api/auth/email-otp/verify', { email: r.email, otp });
+  await post(page, '/api/auth/select-tenant', { tenantId: r.tenantId });
+  for (const who of [OWNER, MANAGER, WAITER, CASHIER, KITCHEN]) {
+    await post(page, '/api/staff', who);
+  }
+  await post(page, '/api/devices', { id: randomUUID(), name: 'Till', outletId: r.outletId });
+  await signIn(page, OWNER);
+}
+
+const item = (categoryId: string, taxId: string, name: string, extra: object) => ({
+  categoryId,
+  taxId,
+  photoId: null,
+  name,
+  description: null,
+  diet: 'veg',
+  soldBy: 'piece',
+  channels: ['dine_in', 'parcel'],
+  prices: { pricePaise: 5000, parcelPaise: null, deliveryPaise: null },
+  variants: [],
+  groups: [],
+  parts: [],
+  ...extra,
+});
+
+const price = (pricePaise: number, parcelPaise: number | null = null) => ({
+  prices: { pricePaise, parcelPaise, deliveryPaise: null },
+});
+
+async function addMenu(page: Page) {
+  const [dosa, drinks, taxId] = [randomUUID(), randomUUID(), randomUUID()];
+  await post(page, '/api/docks/menu/categories', { id: dosa, record: { name: 'Tiffin' } });
+  await post(page, '/api/docks/menu/categories', { id: drinks, record: { name: 'Drinks' } });
+  await post(page, '/api/docks/menu/taxes', {
+    id: taxId,
+    record: { name: 'GST 5%', taxClass: 'gst_5' },
+  });
+  const items = [
+    item(dosa, taxId, 'Masala dosa', price(14000)),
+    item(dosa, taxId, 'Medu vada', price(7500)),
+    item(dosa, taxId, 'Kaju sweet', { ...price(90000), soldBy: 'weight' }),
+    item(dosa, taxId, 'Burfi', {
+      soldBy: 'weight',
+      prices: null,
+      variants: [
+        { id: randomUUID(), name: 'Plain', ...price(50000).prices },
+        { id: randomUUID(), name: 'Pista', ...price(120000).prices },
+      ],
+    }),
+    item(drinks, taxId, 'Filter coffee', price(4500, 5000)),
+    item(drinks, taxId, 'Lassi', {
+      prices: null,
+      variants: [
+        { id: randomUUID(), name: 'Small', ...price(6000).prices },
+        { id: randomUUID(), name: 'Large', ...price(9000).prices },
+      ],
+      groups: [
+        {
+          id: randomUUID(),
+          name: 'Flavour',
+          min: 1,
+          max: 1,
+          choices: ['Sweet', 'Salted'].map((name) => ({ id: randomUUID(), name, pricePaise: 0 })),
+        },
+      ],
+    }),
+  ];
+  for (const record of items) {
+    await post(page, '/api/docks/menu/items', { id: randomUUID(), record });
+  }
+}
+
+const diner = (link: string) => link.replace('http://localhost:5174', 'http://127.0.0.1:4174');
+
+async function open(page: Page, hash: string) {
+  await page.evaluate((to) => (window.location.hash = to), hash);
+}
+
+test('a pre-order, its status page and the pickup screen', async ({ page, browser }) => {
+  await setUp(page, 'orders,menu');
+  await addMenu(page);
+  await signIn(page, CASHIER);
+
+  await open(page, '#/d/orders/preorders');
+  await expect(page.getByRole('heading', { name: 'Pre-orders (0)' })).toBeVisible();
+  await accessible(page, 'preorders-empty');
+  await page.getByRole('link', { name: 'New', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'New pre-order' })).toBeVisible();
+  await page.getByLabel('Customer').fill('Asha');
+  await page.getByLabel('Mobile').fill('9000012345');
+  await page.getByRole('button', { name: 'Add item' }).click();
+  await page.getByRole('button', { name: 'Add Masala dosa' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'One more Masala dosa' }).click();
+  await accessible(page, 'preorder-new');
+  await page.getByRole('button', { name: 'Save pre-order' }).click();
+
+  const card = page.getByRole('article', { name: 'Asha' });
+  await expect(card).toContainText('2 × Masala dosa');
+  await accessible(page, 'preorders');
+
+  // The TV opens its address once, with no sign-in.
+  await page.getByRole('button', { name: 'Pickup screen for a TV' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Pickup screen' });
+  const tvLink = await sheet.getByRole('link').getAttribute('href');
+  await page.keyboard.press('Escape');
+  const tvContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const tv = await tvContext.newPage();
+  await tv.goto(diner(tvLink ?? ''));
+  await expect(tv.getByRole('region', { name: 'Preparing' })).toBeVisible();
+
+  await card.getByRole('button', { name: 'Send to kitchen' }).click();
+  await expect(page.getByRole('heading', { name: 'Pre-orders (0)' })).toBeVisible();
+  await expect(tv.getByRole('region', { name: 'Preparing' }).getByRole('listitem')).toHaveCount(1);
+  const token = await tv
+    .getByRole('region', { name: 'Preparing' })
+    .getByRole('listitem')
+    .innerText();
+  await expect(tv.getByText('Asha')).toHaveCount(0);
+
+  await open(page, '#/d/orders/open');
+  await page.getByRole('link', { name: /Phone/ }).first().click();
+  await page.getByRole('button', { name: 'Show status code to customer' }).click();
+  const link = await page
+    .getByRole('dialog', { name: 'Order status' })
+    .getByRole('link')
+    .getAttribute('href');
+  await accessible(page, 'status-code');
+  await page.keyboard.press('Escape');
+
+  const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const phone = await phoneContext.newPage();
+  await phone.goto(diner(link ?? ''));
+  await expect(phone.getByRole('status')).toHaveText('Accepted');
+  await expect(phone.getByText(token)).toBeVisible();
+  await expect(phone.getByText('Asha')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Mark ready' }).click();
+  await expect(phone.getByRole('status')).toHaveText('Ready to collect');
+  await expect(
+    tv.getByRole('region', { name: 'Ready to collect' }).getByRole('listitem'),
+  ).toHaveText(token);
+  await accessible(phone, 'status-ready');
+  await accessible(tv, 'pickup-screen');
+
+  await open(page, '#/d/orders/pad');
+  await expect(page.getByRole('list', { name: 'Alerts' })).toContainText(`Ready: ${token}`);
+  await accessible(page, 'ready-alert');
+  await open(page, '#/');
+  await expect(page.getByRole('link', { name: `Ready: ${token}` })).toBeVisible();
+
+  // Without internet the TV keeps what it showed, and the phone page says nothing false.
+  await tvContext.setOffline(true);
+  await expect(tv.getByRole('region', { name: 'Ready to collect' })).toContainText(token);
+  await tvContext.setOffline(false);
+  await phone.goto(diner(link ?? '').replace(/\/[0-9a-z]{16}$/, `/${'0'.repeat(16)}`));
+  await expect(phone.getByText('This order is not here')).toBeVisible();
+  await tvContext.close();
+  await phoneContext.close();
+});

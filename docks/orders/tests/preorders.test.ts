@@ -17,7 +17,7 @@ async function phoneAt(code: string) {
   });
   expect(res.status, await res.clone().text()).toBeLessThan(300);
   const { visitId } = (await res.json()) as { visitId: string };
-  const cookie = res.headers.get('set-cookie')!.split(';')[0]!;
+  const cookie = res.headers.get('set-cookie')?.split(';')[0] ?? '';
   return async (method: string, path: string, body?: object) => {
     const answer = await app.request(`/api/visits/${visitId}/docks/orders${path}`, {
       method,

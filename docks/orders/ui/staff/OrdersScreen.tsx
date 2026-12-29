@@ -1,6 +1,7 @@
 import type { ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, Empty } from '@flicker/ui';
 import { useState } from 'react';
+import { Alerts } from '../preorders/ready';
 import { Cancel } from './Cancel';
 import { Detail } from './Detail';
 import {
@@ -33,7 +34,10 @@ export default function OrdersScreen({ canChange, rest }: ScreenProps) {
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
       <OfflineNote />
       {!orderId ? (
-        <List canChange={canChange} />
+        <>
+          <Alerts />
+          <List canChange={canChange} />
+        </>
       ) : page === 'cancel' && canChange ? (
         <Cancel key={rest} orderId={orderId} lineId={lineId} />
       ) : (

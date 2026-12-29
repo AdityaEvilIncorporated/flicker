@@ -1,5 +1,6 @@
 import type { ScreenProps } from '@flicker/dock-sdk/ui';
 import { useState } from 'react';
+import { Alerts } from '../preorders/ready';
 import { handOver } from './cart';
 import { OfflineNote, useDocks, useFresh, useMe, Waiting } from './common';
 import { Pad } from './Pad';
@@ -49,6 +50,7 @@ export default function PadScreen({ canChange, rest }: ScreenProps) {
       <OfflineNote>
         No internet, so orders cannot be saved. What you pick is kept only while the app stays open.
       </OfflineNote>
+      {page === '' && !aimed && <Alerts />}
       {page === 'sent' ? (
         <Sent key={pageId} orderId={pageId} can={me.can} />
       ) : first === 'table' ? (

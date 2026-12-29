@@ -10,7 +10,7 @@ import { getCustomers } from '@flicker/station/customers';
 import { tellScreens } from '@flicker/station/live';
 import { codesForPlaces, newPublicCode } from '@flicker/station/public';
 import { can, getPrincipal, requirePermission } from '@flicker/station/staff';
-import { and, asc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import * as t from '../db/schema';
@@ -31,7 +31,7 @@ const held = ({ tenantId }: TenantSession) =>
     eq(t.orders.tenantId, tenantId),
     eq(t.orders.stage, 'draft'),
     or(isNotNull(t.orders.pickupAt), eq(t.orders.source, 'diner')),
-  )!;
+  ) as SQL;
 
 /** The code in an order's own address, made the first time it is asked for. */
 export async function statusCodeOf(tx: Tx, { tenantId }: TenantSession, orderId: string) {
