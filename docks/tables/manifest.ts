@@ -13,6 +13,7 @@ export const tablesManifest = {
     'dk_tables_moved_visits',
     'dk_tables_orders',
     'dk_tables_issues',
+    'dk_tables_guests',
     'dk_tables_changes',
   ],
   capabilities: {
@@ -29,6 +30,7 @@ export const tablesManifest = {
       'tables.sitting.merged',
       'tables.sitting.ended',
       'tables.issue.reported',
+      'tables.issue.closed',
     ],
     consumes: [
       'orders.order.marked_paid',

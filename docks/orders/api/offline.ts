@@ -1,19 +1,28 @@
 import { lockSittings } from '@flicker/dock-sdk';
-import type { OrderPlace } from '@flicker/schemas';
+import { tablesCalls, type OrderPlace } from '@flicker/schemas';
+import { AppError } from '@flicker/station';
 import { defineSyncKind, SyncHold, type SyncContext } from '@flicker/station/offline/server';
 import { readSettings } from '@flicker/station/settings';
 import { ordersManifest } from '../manifest';
 import { offlineLines, offlineOrder, offlinePaid, offlineStage } from './input';
-import { addLines, beginOrder, findSent, markPaid, setStage, type Act } from './orders';
-import { hasEnded, Refused } from './store';
+import {
+  addLines,
+  beginOrder,
+  confirmPlace,
+  findSent,
+  markPaid,
+  setStage,
+  type Act,
+} from './orders';
+import { Refused, refuse } from './store';
 
 /**
  * What a device may save without internet and send later. The record's id is the order's id, or the
- * id of the change. Other docks are not asked here yet (T-051), so the lines keep the price that the device
- * worked out from its copy of the menu, and a table is only known to be free once Tables' message
- * about it has arrived.
+ * id of the change. Tables is asked where the party is now. Menu is not asked yet (T-051), so the
+ * lines keep the price that the device worked out from its copy of the menu.
  */
-const actFor = ({ tx, session, record, staffId, log }: SyncContext): Act => ({
+type OfflineAct = Act & { readonly tables: NonNullable<Act['tables']> };
+const actFor = ({ tx, session, record, staffId, log, callDock }: SyncContext): OfflineAct => ({
   tx,
   session,
   changeId: record.id,
@@ -22,6 +31,7 @@ const actFor = ({ tx, session, record, staffId, log }: SyncContext): Act => ({
   staffId,
   deviceId: record.deviceId,
   offline: true,
+  tables: callDock('tables', tablesCalls),
   log,
 });
 
@@ -38,13 +48,39 @@ async function orHold<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Its table may have been freed meanwhile. A manager then decides, and can still accept it. */
-async function checkTable({ tx, session, accepted }: SyncContext, place: OrderPlace | null) {
-  if (place === null) return;
-  await lockSittings(tx, session, [place.sittingId]);
-  if (!accepted && (await hasEnded(tx, session, place.sittingId))) {
-    throw new SyncHold('table_closed');
+/**
+ * Where the party is now. The device could not tell Tables about a party that it seated itself, so
+ * that happens here, as with internet. If others were seated there meanwhile, the order joins theirs
+ * and staff are told to look. If the table was freed, a manager decides, and can still accept it.
+ */
+async function seat(
+  act: OfflineAct,
+  place: OrderPlace,
+  accepted: boolean,
+): Promise<{ place: OrderPlace; taken: boolean }> {
+  if (place.kind === 'table') {
+    const { sittingId, placeId: tableId } = place;
+    const known = await act.tables.readSitting({ by: { kind: 'sitting', sittingId } });
+    if (!known.ok && known.refusal.reason === 'not_found') {
+      const opened = await act.tables.openSitting({ changeId: act.changeId, sittingId, tableId });
+      if (opened.ok) {
+        const { sitting } = opened.value;
+        const main = sitting.tables[0];
+        if (main === undefined) refuse('table_closed');
+        const there = { placeId: main.tableId, name: main.name, sittingId: sitting.sittingId };
+        return {
+          place: await confirmPlace(act, { kind: 'table', ...there }),
+          taken: sitting.sittingId !== sittingId,
+        };
+      }
+      const { reason } = opened.refusal;
+      if (reason === 'not_allowed') throw new AppError('FORBIDDEN');
+      if (accepted) return { place, taken: false };
+      // Without Tables there is nobody to tell. The order keeps its table.
+      if (reason !== 'not_available') refuse(reason === 'not_found' ? 'table_not_found' : reason);
+    }
   }
+  return { place: await confirmPlace(act, place, { allowClosedTable: accepted }), taken: false };
 }
 
 export const ordersSyncKinds = [
@@ -76,13 +112,22 @@ export const ordersSyncKinds = [
         ) {
           return undefined;
         }
-        await checkTable(context, body.place);
+        const seated =
+          body.place === null ? undefined : await seat(act, body.place, context.accepted);
         const rules = await readSettings(context.tx, context.session, ordersManifest);
         const { tokenDoubtful } = await beginOrder(
           act,
-          { ...body, orderId, draft: false, remindAt: null, accepted: false },
+          {
+            ...body,
+            place: seated?.place ?? null,
+            orderId,
+            draft: false,
+            remindAt: null,
+            accepted: false,
+          },
           rules,
         );
+        if (seated?.taken === true) return { review: 'table_taken' };
         return tokenDoubtful ? { review: 'token_twice' } : undefined;
       }),
   }),

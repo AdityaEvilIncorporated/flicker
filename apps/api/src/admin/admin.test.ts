@@ -638,7 +638,8 @@ describe('open screens of a restaurant', () => {
     expect((await boss.browser.ok('GET', 'admin/home')).suspendAdvice).toEqual([]);
     await boss.browser.ok('POST', `admin/restaurants/${id}/restore`, because);
     await owner.ok('GET', 'docks/switches');
-  });
+    // Many waits in a row, each with its own limit: a busy machine needs more than 5 seconds.
+  }, 30_000);
 });
 
 describe('private data', () => {
@@ -779,6 +780,10 @@ describe('the team', () => {
       boss.id,
       'superadmin',
     ]);
+    // Whoever was taken off is signed out everywhere, and that may have been the boss.
+    boss.browser = await signIn(boss.email);
+    const code = generateTotpCode(boss.secret, computeTotpStep(Date.now()) + 1n);
+    await boss.browser.ok('POST', 'auth/two-factor/verify-totp', { code });
   });
 });
 
@@ -786,6 +791,8 @@ test('health shows the fault list, without what anybody typed', async () => {
   const health = await helper.browser.ok('GET', 'admin/health');
   expect(health.databases).toEqual({ control: 'ok', data: 'ok' });
   expect(health.report).toMatchObject({ ok: true, faults: [] });
+  // This server has no backups to tell of.
+  expect(health.backups).toBeNull();
 });
 
 describe('payments recorded by hand', () => {

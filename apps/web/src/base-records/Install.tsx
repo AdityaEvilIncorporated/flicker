@@ -1,7 +1,7 @@
 import { Button } from '@flicker/ui';
 import { CircleCheck, Smartphone } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
-import { installOffer } from './install';
+import { installOffer } from './install-offer';
 import { CARD } from './parts';
 
 const installed = () =>

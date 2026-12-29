@@ -18,7 +18,8 @@ function lookOf(order: Order): Look {
     return { word: 'Waiting for your waiter', icon: Hourglass, tone: WAIT };
   }
   if (order.status === 'rejected') return { word: 'Not accepted', icon: CircleX, tone: BAD };
-  if (order.status === 'withdrawn') return { word: 'You cancelled it', icon: CircleX, tone: BAD };
+  if (order.status === 'withdrawn')
+    return { word: 'Cancelled by your table', icon: CircleX, tone: BAD };
   switch (order.stage) {
     case 'preparing':
       return { word: 'Being made', icon: CookingPot, tone: GOOD };

@@ -13,6 +13,9 @@ import { Suspense, useSyncExternalStore } from 'react';
 import { dinerUis } from './docks';
 import { useVisitLive } from './visit-live';
 
+/** Set in `vite.config.mjs`. Empty in a build that does not know the public site. */
+declare const SITE_URL: string;
+
 function onHashChange(changed: () => void) {
   window.addEventListener('hashchange', changed);
   return () => window.removeEventListener('hashchange', changed);
@@ -43,7 +46,7 @@ export function App({
   const Screen = found && lazyOnce<ScreenProps>(found.screen.load);
 
   return (
-    <main className="mx-auto min-h-dvh w-full max-w-lg p-4">
+    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col p-4">
       {ended ? (
         <Empty title="Visit ended">This visit has ended. Scan the code again.</Empty>
       ) : found && Screen ? (
@@ -63,6 +66,19 @@ export function App({
         </LiveProvider>
       ) : (
         <Empty title="Scan the code">Scan the code at your table or counter to begin.</Empty>
+      )}
+      {SITE_URL && (
+        // The room below it is for the bar that some screens keep at the bottom of the phone.
+        <footer className="mt-auto flex justify-center pt-4 [main:has(.fixed.bottom-0)_&]:pb-20">
+          <a
+            className="flex min-h-touch items-center px-3 text-caption text-on-surface-variant underline"
+            href={`${SITE_URL}/privacy`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Privacy
+          </a>
+        </footer>
       )}
     </main>
   );

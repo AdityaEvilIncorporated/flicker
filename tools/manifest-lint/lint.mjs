@@ -868,6 +868,7 @@ const DOCK_STATEMENTS = [
   '^(?:grant|revoke) (?:(?!on )[a-z0-9_(),]+ )+on (?:table )?OWN (?:, OWN )*(?:to|from) ',
   '^(?:grant|revoke) execute on function OWN \\([^)]*\\) (?:to|from) ',
   "^select app \\. protect \\( 'OWN' \\)$",
+  "^select app \\. forget_with_customer \\( 'OWN' , '[a-z0-9_]+' \\)$",
   '^create (?:or replace )?function OWN \\(',
   '^create (?:or replace )?trigger [a-z0-9_]+ (?:(?!on )[a-z0-9_,]+ )+on OWN ',
 ];

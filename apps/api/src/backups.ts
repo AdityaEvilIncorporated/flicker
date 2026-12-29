@@ -19,10 +19,20 @@ const ALLOWED = {
 /** A time in the future says that the clock was wrong, not that all is well. */
 const CLOCK_SLACK = 5 * MINUTE;
 
-/** Whether both ran lately. Anything but a clear yes counts as no (L-127). */
-export async function backupsOnTime(directory: string, now: number): Promise<boolean> {
+/**
+ * How old the last check may be that found room for 180 days of logs. It runs every hour, and leaves
+ * the file alone when there is too little (`flicker check-logs` on the server).
+ */
+const LOGS_ALLOWED = { logs: 150 * MINUTE } as const;
+
+/** Whether all of them ran lately. Anything but a clear yes counts as no (L-127). */
+async function onTime(
+  directory: string,
+  limits: Readonly<Record<string, number>>,
+  now: number,
+): Promise<boolean> {
   const each = await Promise.all(
-    Object.entries(ALLOWED).map(async ([name, allowed]) => {
+    Object.entries(limits).map(async ([name, allowed]) => {
       try {
         const age = now - (await stat(join(directory, name))).mtimeMs;
         return age <= allowed && age >= -CLOCK_SLACK;
@@ -36,15 +46,21 @@ export async function backupsOnTime(directory: string, now: number): Promise<boo
 
 /**
  * For the outside alarm, beside `/api/health/faults` and apart from it: a backup that fails for
- * days must not hide a new fault. It says only whether someone should look.
+ * days must not hide a new fault. The logs are apart from both for the same reason. Each says only
+ * whether someone should look.
  */
 export function mountBackupAlarm(
   app: Hono<StationEnv>,
   directory: string,
   now: () => number = Date.now,
 ): void {
-  app.get('/api/health/backups', async (c) => {
-    const ok = await backupsOnTime(directory, now());
-    return c.json({ ok }, ok ? 200 : 503);
-  });
+  for (const [name, limits] of [
+    ['backups', ALLOWED],
+    ['logs', LOGS_ALLOWED],
+  ] as const) {
+    app.get(`/api/health/${name}`, async (c) => {
+      const ok = await onTime(directory, limits, now());
+      return c.json({ ok }, ok ? 200 : 503);
+    });
+  }
 }

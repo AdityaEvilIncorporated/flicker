@@ -1,3 +1,4 @@
+import { OfflineError } from './errors';
 import type { Sealed, StoreKeys } from './seal';
 
 const NAME = 'flicker-offline';
@@ -20,8 +21,13 @@ export interface OutboxRow {
   readonly seq: number;
   readonly tenantId: string;
   readonly id: string;
-  /** stuck: the server refused it, which should never happen. Kept until someone looks. */
-  readonly state: 'waiting' | 'sent' | 'stuck';
+  /**
+   * stuck: the server refused it, which should never happen. Kept until someone looks. seen: refused
+   * too, and someone has looked. It stays here, and no longer counts as something to do.
+   */
+  readonly state: 'waiting' | 'sent' | 'stuck' | 'seen';
+  /** Someone has looked at it, so it goes back to `seen` if it is refused once more. */
+  readonly seen?: true;
   readonly sentAt?: number;
   readonly outcome?: { readonly status: string; readonly reason?: string };
   readonly sealed: Sealed;
@@ -103,6 +109,17 @@ function open(factory: IDBFactory, onClosed: () => void): Promise<IDBDatabase> {
   });
 }
 
+const isNamed = (err: unknown, name: string) => err instanceof Error && err.name === name;
+
+/**
+ * A full disk shows in three ways: a write that fails, a transaction that ends by itself, whose
+ * waiting requests then say only `AbortError`, and a database that does not open any more.
+ */
+const plainly = (err: unknown, ended?: unknown): unknown =>
+  [err, ended].some((e) => isNamed(e, 'QuotaExceededError'))
+    ? new OfflineError('STORAGE_FULL')
+    : err;
+
 export function createStore(factory: IDBFactory): Store {
   let opened: Promise<IDBDatabase> | undefined;
   const reset = () => (opened = undefined);
@@ -115,9 +132,19 @@ export function createStore(factory: IDBFactory): Store {
 
   return {
     async run(mode, work) {
-      const db = await connect();
       // strict: wait for the disk, so that a power cut a moment later loses nothing.
-      const tx = db.transaction(names, mode, { durability: 'strict' });
+      const begin = async () =>
+        (await connect()).transaction(names, mode, { durability: 'strict' });
+      const tx = await begin()
+        .catch((err: unknown) => {
+          // The browser closed the database under us, as it may after a full disk. Open it again.
+          if (!isNamed(err, 'InvalidStateError')) throw err;
+          reset();
+          return begin();
+        })
+        .catch((err: unknown) => {
+          throw plainly(err);
+        });
       const done = new Promise<void>((resolve, reject) => {
         tx.oncomplete = () => resolve();
         tx.onabort = () => reject(tx.error ?? new Error('Not saved'));
@@ -135,10 +162,15 @@ export function createStore(factory: IDBFactory): Store {
         } catch {
           // Already ended by the failure itself.
         }
-        await done.catch(() => undefined);
-        throw err;
+        const ended = await done.then(
+          () => undefined,
+          (reason: unknown) => reason,
+        );
+        throw plainly(err, ended);
       }
-      await done;
+      await done.catch((err: unknown) => {
+        throw plainly(err);
+      });
       return result;
     },
     close() {

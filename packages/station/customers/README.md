@@ -32,6 +32,8 @@ Keep the customer's id in your own table, with a link to `customers (tenant_id, 
 const { customer } = await addCustomer(tx, principal, { id, name, phone });
 const people = await getCustomers(tx, tenantId, ids); // deleted ones have deleted: true and no name
 const phone = await showCustomerPhone(tx, principal, id); // checks the right, and is logged
+await nameCustomer(tx, principal, id, name); // only if the record has no name yet
+await holdCustomer(tx, tenantId, id); // before writing free text about them: not deleted meanwhile
 await setMessageConsent(tx, principal, { id: recordId, customerId, agreed: true });
 ```
 

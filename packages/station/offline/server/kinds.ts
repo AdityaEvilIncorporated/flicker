@@ -26,13 +26,17 @@ export interface SyncContext {
   /**
    * Asks another dock, for the person who made the record. What it changes is saved with the record
    * or not at all. Use `record.id` as the `changeId`, as the route does that works with internet.
+   * Await one call before the next: two at once are refused, and the record is held as `failed`.
    */
   readonly callDock: CallDock;
 }
 
 /** For whom a record asks other docks. The base sets it from what it checked. */
 export interface SyncCaller {
-  /** Who made the record, on which device, with the role they have now. */
+  /**
+   * Who made the record, on which device, with the role they have now. If they have left, have
+   * another PIN by now or the device was removed, it has the accepting manager's role instead.
+   */
   readonly maker: StaffPrincipal;
   /** The manager who accepted it after it was held. Their rights count too. */
   readonly acceptedBy?: StaffPrincipal;

@@ -144,15 +144,27 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 8. **Put the legal pages in.** On the admin site, signed in as superadmin, open Home, Public site, Edit. For Business details, Privacy policy, Terms of service and Refund policy: paste the approved text, look at the preview, press Publish and confirm. Plain text: a line that starts with `## ` is a heading, `- ` a list item. Then `node scripts/release/smoke.mjs --launch <the public site first, then the other three>`. It fails while a legal page or the business details have nothing published: do not tell anyone the address before it passes.
 9. `bash scripts/release/server.sh status`, ten minutes after C3, which also makes the first backup. `Last good backup` and `Last good list of deleted customers` must each show a time, not "never", and `Backup alarm` must say `{"ok":true}`. The bucket must hold a new folder, and `deleted` with at least one file.
 10. Restore a backup on the Mac that was made after step 6: one from before anybody signed in has nothing to try and is refused. Do it as `infra/backup/README.md` says. It needs the bucket's folder `deleted` next to the backup, so that deleted customers stay deleted. Without it, the restore stops. No real restaurant before this has worked once.
-11. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), `/api/health/backups` there as a third one named "Backups" (503 when backups, or the lists of deleted customers, failed several times in a row; `infra/backup/README.md` says what to do), and the site's first page. Add its `/privacy`, `/terms` and `/refunds` too: each visit refreshes the copy the site shows while the server is down. Check first that its free plan still allows business use; reports differ.
+11. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), `/api/health/backups` there as a third one named "Backups" (503 when backups, or the lists of deleted customers, failed several times in a row; `infra/backup/README.md` says what to do), `/api/health/logs` as a fourth one named "Logs" (503 when the logs run out of room; see below), and the site's first page. Add its `/privacy`, `/terms` and `/refunds` too: each visit refreshes the copy the site shows while the server is down. Check first that its free plan still allows business use; reports differ.
 
 ## Later releases
 
-`server.sh install`, then `edge.mjs production`, then `smoke.mjs --launch`. The server goes first, so new pages never call something that is not there yet. If only the setup files changed, run `server.sh setup` first.
+`server.sh install`, then `edge.mjs production`, then `smoke.mjs --launch`. The server goes first, so new pages never call something that is not there yet. If the setup files changed (`infra/server`), run `server.sh setup` first.
+
+**Running setup again** on a server in use changes only what is new in the setup files. The API and the database keep running, unless a changed database setting needs a restart, Ubuntu has a newer Postgres, or the tunnel program has a new version. So do it outside meal hours.
 
 **Going back.** Server: `server.sh rollback`. Pages: Cloudflare, the project, Deployments, "Rollback" on the one before.
 
 **If the backup itself is broken**, it also stops the install that would repair it. Copy the newest backup folder off the server first, then `server.sh install without-backup`.
+
+**If the logs run out of room.** The server keeps every log for 180 days, up to 6 GB, and leaves the last 4 GB of the disk to the database. That is enough for 50,000 requests on every day of the half year. The "Logs" check goes off before anything is lost, once less than half a GB is left. `server.sh status` shows how far back the logs go, how much they use and the free disk. Then make the disk bigger, which needs no stop and costs about Rs 5 a month for each GB (an estimate). A disk cannot be made smaller again. The disk's name is in the first command's answer:
+
+```bash
+gcloud compute instances describe flicker --project "$FLICKER_PROJECT" --zone asia-south1-a --format='value(disks[0].source.basename())'
+gcloud compute disks resize <disk name> --size 30GB --project "$FLICKER_PROJECT" --zone asia-south1-a
+gcloud compute ssh flicker --project "$FLICKER_PROJECT" --zone asia-south1-a --tunnel-through-iap --command 'sudo growpart /dev/sda 1; sudo resize2fs /dev/sda1; df -h /'
+```
+
+If the 6 GB are full and not the disk, raise `SystemMaxUse` in `infra/server/journald.conf` as well and run `server.sh setup`. Not tried on Google. If the disk still fills up to its last 2 GB, the server deletes its oldest logs so that the database can go on.
 
 **If the server or its data is lost.** Follow `infra/server/RESTORE.md`, step by step. It works on a new machine and on the one that is there, and keeps the old databases until the owner drops them by name.
 

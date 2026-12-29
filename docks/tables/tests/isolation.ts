@@ -41,6 +41,15 @@ export const isolationCases: IsolationCases = {
     row: (tenantId) => ({ ...ids(tenantId), sitting_id: randomUUID(), kind: 'late' }),
     change: { closed_at: new Date() },
   },
+  dk_tables_guests: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      customer_id: randomUUID(),
+      guests: 2,
+      arrived_at: new Date(),
+    }),
+    change: { guests: 3 },
+  },
   dk_tables_changes: {
     row: (tenantId) => ({ ...ids(tenantId), request_hash: 'x' }),
     change: { answer: JSON.stringify({}) },

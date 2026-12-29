@@ -44,8 +44,8 @@ export interface Act {
   readonly staffId: string | null;
   readonly deviceId: string | null;
   readonly offline: boolean;
-  /** Left out when Tables cannot be asked: an order from an offline device. */
-  readonly tables?: Pick<TablesCalls, 'readSitting'>;
+  /** Left out when Tables cannot be asked. */
+  readonly tables?: Pick<TablesCalls, 'readSitting' | 'openSitting'>;
   /** Adds to the activity log for the person. There is none for diners and events. */
   readonly log: (activity: Omit<Activity, 'approvedBy'>, approvedBy?: string) => Promise<void>;
 }
@@ -83,7 +83,12 @@ export async function confirmPlace(
       const answer = await tables.readSitting({ by: { kind: 'sitting', sittingId } });
       if (answer.ok) {
         const { sitting } = answer.value;
-        if (sitting === null || sitting.endedAt !== null) refuse('table_closed');
+        if (sitting === null) refuse('table_closed');
+        if (sitting.endedAt !== null) {
+          // A manager accepts what was ordered before the party left.
+          if (act.offline && allowClosedTable) return { ...place, sittingId: sitting.sittingId };
+          refuse('table_closed');
+        }
         if (sitting.sittingId !== sittingId) {
           sittingId = sitting.sittingId;
           continue;
@@ -94,7 +99,7 @@ export async function confirmPlace(
       }
       const { reason } = answer.refusal;
       if (reason === 'not_allowed') throw new AppError('FORBIDDEN');
-      if (reason === 'not_found') refuse('table_closed');
+      if (reason === 'not_found' && !(act.offline && allowClosedTable)) refuse('table_closed');
       // Tables is not approved any more. What it said before is all there is.
     }
     if (!(act.offline && allowClosedTable) && (await hasEnded(tx, session, sittingId))) {
@@ -146,19 +151,24 @@ async function saveLines(
   if (saved.length !== added.length) refuse('id_used');
 }
 
-async function reach(act: Act, order: Order, stage: OrderStage): Promise<void> {
+async function reach(act: Act, order: Order, stage: OrderStage, id?: string): Promise<void> {
   const { tx, session } = act;
   await tx
     .update(t.orders)
     .set({ stage })
     .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, order.row.id)));
-  await addStage(act, order.row.id, stage);
+  await addStage(act, order.row.id, stage, id);
 }
 
-const addStage = (act: Act, orderId: string, stage: OrderStage) =>
-  act.tx
-    .insert(t.stages)
-    .values({ tenantId: act.session.tenantId, orderId, stage, ...by(act), reachedAt: act.at });
+const addStage = (act: Act, orderId: string, stage: OrderStage, id?: string) =>
+  act.tx.insert(t.stages).values({
+    tenantId: act.session.tenantId,
+    ...(id === undefined ? {} : { id }),
+    orderId,
+    stage,
+    ...by(act),
+    reachedAt: act.at,
+  });
 
 /** After any change: closes the order if nothing is left to do, and tells docks and screens. */
 async function finish(
@@ -621,18 +631,32 @@ export async function markPaid(
   return { order: now, repeat: false, ...(review !== undefined ? { review } : {}) };
 }
 
-/** Staff tap the next stage. */
+/**
+ * Staff tap the next stage. The tap is remembered by its id, also when the order was there already:
+ * a copy of it that arrives later, after the order was moved back, changes nothing.
+ */
 export async function setStage(
   act: Act,
   { orderId, stage }: { orderId: string; stage: OrderStage },
 ): Promise<{ order: Order; repeat: boolean }> {
   const order = await lockOrder(act.tx, act.session, orderId);
   const { row } = order;
-  if (row.stage === stage) return { order, repeat: true };
+  const [earlier] = await act.tx
+    .select({ orderId: t.stages.orderId, stage: t.stages.stage })
+    .from(t.stages)
+    .where(and(eq(t.stages.tenantId, act.session.tenantId), eq(t.stages.id, act.changeId)));
+  if (earlier !== undefined) {
+    if (earlier.orderId !== orderId || earlier.stage !== stage) refuse('id_used');
+    return { order, repeat: true };
+  }
+  if (row.stage === stage) {
+    await addStage(act, orderId, stage, act.changeId);
+    return { order, repeat: true };
+  }
   if (row.stage === 'waiting' && stage === 'accepted') refuse('not_paid');
   if (!mayStep(row.stage, stage, order.place !== null)) refuse('wrong_step', { stage: row.stage });
   if (FINISHED.has(stage) && row.payFirst && !isPaid(order)) refuse('not_paid');
-  await reach(act, order, stage);
+  await reach(act, order, stage, act.changeId);
   const now = await finish(act, order, orderId);
   await tell(act, now, 'orders.order.stage_changed');
   return { order: now, repeat: false };

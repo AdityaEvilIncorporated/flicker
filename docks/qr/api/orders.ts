@@ -19,13 +19,14 @@ import {
   type ChosenItem,
   type ItemState,
   type OrderStage,
+  type OrderView,
   type PricedLine,
   type TablesCalls,
 } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import type { CallDock } from '@flicker/station/events';
-import { confirmVisit } from '@flicker/station/public';
+import { confirmVisit, type DinerVisit } from '@flicker/station/public';
 import { can, requirePermission, useApproval } from '@flicker/station/staff';
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
@@ -84,6 +85,7 @@ import {
   findLocalPlace,
   isSittingEnded,
   resolvePlaceForDiner,
+  type ResolvedPlace,
   senderHasLeft,
   tableOf,
   unseatedAt,
@@ -282,17 +284,16 @@ async function withProgress(
   orders: readonly ReturnType<typeof serializeForDiner>[],
 ) {
   const accepted = orders.filter((o) => o.status === 'accepted');
-  const stages = new Map<string, OrderStage>();
+  const held = new Map<string, OrderView>();
   for (const order of accepted) {
     if (order.storage !== 'orders_dock') continue;
-    if (order.stage === 'cancelled' || order.stage === 'collected') continue;
     const answer = await callDock('orders', ordersCalls).readOrder({ orderId: order.orderId });
-    if (answer.ok) stages.set(order.orderId, answer.value.stage);
+    if (answer.ok) held.set(order.orderId, answer.value);
   }
   const states = new Map<string, ItemState>();
   const kitchenIds = accepted
     .filter((o) => {
-      const stage = stages.get(o.orderId) ?? o.stage;
+      const stage = held.get(o.orderId)?.stage ?? o.stage;
       return stage !== 'cancelled' && stage !== 'collected';
     })
     .map((o) => o.orderId);
@@ -302,11 +303,76 @@ async function withProgress(
     });
     if (answer.ok) for (const item of answer.value.items) states.set(item.lineId, item.state);
   }
-  return orders.map((order) => ({
-    ...order,
-    stage: stages.get(order.orderId) ?? order.stage,
-    lines: order.lines.map((line) => ({ ...line, state: states.get(line.lineId) ?? null })),
-  }));
+  return orders.map((order) => {
+    const saved = held.get(order.orderId);
+    // Staff may have added or cancelled dishes there since this dock saved the order.
+    const lines =
+      saved?.lines.map((line) => ({
+        lineId: line.lineId,
+        name: line.name,
+        variantName: line.variantName,
+        amount: line.amount,
+        linePaise: line.linePaise,
+        taxClass: line.taxClass ?? '',
+        // Why staff cancelled it is theirs, so only when.
+        cancelled: line.cancelled && { at: line.cancelled.at },
+      })) ?? order.lines;
+    return {
+      ...order,
+      stage: saved?.stage ?? order.stage,
+      totalPaise: saved?.totalPaise ?? order.totalPaise,
+      lines: lines.map((line) => ({ ...line, state: states.get(line.lineId) ?? null })),
+    };
+  });
+}
+
+/** The orders that this phone may see. */
+export async function readOrders(
+  tx: Tx,
+  visit: DinerVisit,
+  callDock: CallDock,
+  resolved: ResolvedPlace,
+) {
+  const sittingScope =
+    resolved.sittingId !== null ? [resolved.sittingId, ...resolved.mergedSittingIds] : [];
+  const orderRows = await tx
+    .select()
+    .from(dkQrOrders)
+    .where(
+      and(
+        eq(dkQrOrders.tenantId, visit.tenantId),
+        or(
+          inArray(dkQrOrders.sittingId, sittingScope),
+          // Sent before a waiter seated them: by this phone, or by others at the same table.
+          and(isNull(dkQrOrders.sittingId), eq(dkQrOrders.sentByVisitId, visit.visitId)),
+          ...(resolved.moved
+            ? []
+            : [and(eq(dkQrOrders.status, 'waiting'), await unseatedAt(tx, visit, visit.placeId))]),
+        ),
+      ),
+    )
+    .orderBy(desc(dkQrOrders.sentAt), desc(dkQrOrders.id))
+    .limit(200);
+
+  if (orderRows.length === 0) return [];
+  const lineRows = await tx
+    .select()
+    .from(dkQrOrderLines)
+    .where(
+      and(
+        eq(dkQrOrderLines.tenantId, visit.tenantId),
+        inArray(
+          dkQrOrderLines.orderId,
+          orderRows.map((o) => o.id),
+        ),
+      ),
+    )
+    .orderBy(asc(dkQrOrderLines.createdAt), asc(dkQrOrderLines.id));
+  const byOrder = serializeLinesByOrder(lineRows);
+  return withProgress(
+    callDock,
+    orderRows.map((o) => serializeForDiner(o, byOrder.get(o.id) ?? [])),
+  );
 }
 
 export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteDeps): void {
@@ -318,51 +384,7 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
       const resolved = await resolvePlaceForDiner(tx, visit, callDock);
       await assertVisitSittingOpen(tx, visit, callDock, resolved);
 
-      const sittingScope =
-        resolved.sittingId !== null ? [resolved.sittingId, ...resolved.mergedSittingIds] : [];
-      const orderRows = await tx
-        .select()
-        .from(dkQrOrders)
-        .where(
-          and(
-            eq(dkQrOrders.tenantId, visit.tenantId),
-            or(
-              inArray(dkQrOrders.sittingId, sittingScope),
-              // Sent before a waiter seated them: by this phone, or by others at the same table.
-              and(isNull(dkQrOrders.sittingId), eq(dkQrOrders.sentByVisitId, visit.visitId)),
-              ...(resolved.moved
-                ? []
-                : [
-                    and(
-                      eq(dkQrOrders.status, 'waiting'),
-                      await unseatedAt(tx, visit, visit.placeId),
-                    ),
-                  ]),
-            ),
-          ),
-        )
-        .orderBy(desc(dkQrOrders.sentAt), desc(dkQrOrders.id))
-        .limit(200);
-
-      if (orderRows.length === 0) return [];
-      const lineRows = await tx
-        .select()
-        .from(dkQrOrderLines)
-        .where(
-          and(
-            eq(dkQrOrderLines.tenantId, visit.tenantId),
-            inArray(
-              dkQrOrderLines.orderId,
-              orderRows.map((o) => o.id),
-            ),
-          ),
-        )
-        .orderBy(asc(dkQrOrderLines.createdAt), asc(dkQrOrderLines.id));
-      const byOrder = serializeLinesByOrder(lineRows);
-      return withProgress(
-        callDock,
-        orderRows.map((o) => serializeForDiner(o, byOrder.get(o.id) ?? [])),
-      );
+      return readOrders(tx, visit, callDock, resolved);
     });
     return c.json({ orders });
   });

@@ -1,0 +1,9 @@
+[Unit]
+Description=Flicker check of the logs every hour
+
+[Timer]
+OnCalendar=*-*-* *:20:00 UTC
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

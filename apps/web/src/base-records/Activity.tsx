@@ -39,7 +39,7 @@ const detail = (e: Entry) =>
 /** Pages of the log, newest first. */
 function useLog(group: string) {
   const [state, setState] = useState<
-    Omit<Loaded<Answer>, 'reload'> & { group: string; more: boolean }
+    Omit<Loaded<Answer>, 'reload' | 'loadedAt'> & { group: string; more: boolean }
   >({ group, data: undefined, error: undefined, more: false });
   const newest = useRef(0);
 

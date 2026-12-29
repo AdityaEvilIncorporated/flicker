@@ -46,7 +46,7 @@ export interface SetupStep {
 
 /** This page shows its own sign-in, so the rest of the app is not told about a refusal. */
 export const call = <T>(path: string, options: Omit<CallOptions, 'quiet'> = {}) =>
-  callServer<T>(`/api/${path}`, { ...options, quiet: true });
+  callServer<T>(`/api/${path}`, { ...options, quiet: true, signInStep: true });
 
 const WORDS: Record<string, string> = {
   OFFLINE: 'No connection. Try again.',

@@ -3,7 +3,8 @@ import { businessDate } from '@flicker/money';
 import { billSeries } from '@flicker/station/devices';
 import { and, desc, eq, isNotNull, isNull, max, ne, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
-import { MAX_NUMBER, type TokenNumber } from './rules';
+import { MAX_NUMBER } from '../offline-bodies';
+import type { TokenNumber } from './rules';
 import { refuse } from './store';
 
 /** The first choice for orders that no device numbers. It is a letter like any other. */

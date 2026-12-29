@@ -1,26 +1,28 @@
-import { callServer, ServerError, useServer, type CallOptions } from '@flicker/dock-sdk/ui';
+import {
+  callServer,
+  deviceProblem,
+  isNoAnswer,
+  ServerError,
+  useDevice,
+  useKeptChange,
+  useOnline,
+  useServer,
+  type CallOptions,
+} from '@flicker/dock-sdk/ui';
 import { Button, Chip, ErrorState, Loading, useToast, type Status } from '@flicker/ui';
 import { ArrowLeft, CloudOff, RefreshCw } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ORDERS_PATH, type Order } from './model';
-
-function subscribeOnline(changed: () => void) {
-  window.addEventListener('online', changed);
-  window.addEventListener('offline', changed);
-  return () => {
-    window.removeEventListener('online', changed);
-    window.removeEventListener('offline', changed);
-  };
-}
-export const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine);
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { clockText, OPEN_PATH, ORDERS_PATH, STAGE_WORDS, type Order, type Stage } from './model';
+import type { ShownOrder } from './unsent';
 
 /**
  * Loads, and keeps it fresh. Orders' own records arrive as they change. Another feature's answer,
- * such as the menu, is asked again when the person comes back or the internet returns.
+ * such as the menu, is asked again when the person comes back or the internet returns. With `keep`
+ * the last answer is there without internet too.
  */
-export function useFresh<T>(path: string) {
+export function useFresh<T>(path: string, { keep = false }: { keep?: boolean } = {}) {
   const live = path.startsWith(`${ORDERS_PATH}/`);
-  const loaded = useServer<T>(path, { live });
+  const loaded = useServer<T>(path, { live, keep });
   const { reload } = loaded;
   useEffect(() => {
     if (live) return;
@@ -35,30 +37,6 @@ export function useFresh<T>(path: string) {
     };
   }, [live, reload]);
   return loaded;
-}
-
-export interface Me {
-  kind: 'staff' | 'owner';
-  restaurantId: string;
-  permissions?: string[];
-  staff?: { id: string; name: string };
-}
-export function useMe() {
-  const { data, error, reload } = useServer<Me>('/api/staff-session');
-  const can = (permission: string) => data?.permissions?.includes(permission) === true;
-  return { me: data, can, error, reload };
-}
-
-/** Whether another feature takes new work now. Undefined while still asking. */
-export function useDocks() {
-  const { data, error, reload } = useFresh<{ docks: { dockId: string; state: string }[] }>(
-    '/api/docks/switches',
-  );
-  return {
-    isOn: data && ((id: string) => data.docks.some((d) => d.dockId === id && d.state === 'on')),
-    error,
-    reload,
-  };
 }
 
 export function Waiting({
@@ -81,16 +59,55 @@ export function Waiting({
   );
 }
 
-export function OfflineNote({ children }: { children?: ReactNode }) {
+/** Said on every screen while there is no internet, with the age of what it shows. */
+export function OfflineNote({
+  since,
+  children,
+}: {
+  since?: number | undefined;
+  children?: ReactNode;
+}) {
   return useOnline() ? null : (
     <p
       role="status"
       className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
     >
       <CloudOff aria-hidden className="size-5 shrink-0" />
-      {children ?? 'No internet. You can look, but a change needs a connection.'}
+      <span>
+        {children ?? 'No internet. You can look, but a change needs a connection.'}
+        {since !== undefined && ` Last updated ${sinceText(since)}.`}
+      </span>
     </p>
   );
+}
+
+/** Prices and what is sold out may have changed since. */
+export function OldMenu({ since }: { since: number | undefined }) {
+  return useOnline() || since === undefined ? null : (
+    <p className="text-on-surface-variant">The menu was last updated {sinceText(since)}.</p>
+  );
+}
+
+function sinceText(at: number): string {
+  const iso = new Date(at).toISOString();
+  if (Date.now() - at < 12 * 3_600_000) return `at ${clockText(iso)}`;
+  const day = new Date(at).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'Asia/Kolkata',
+  });
+  return `on ${day} at ${clockText(iso)}`;
+}
+
+/** An order as the server just answered it goes into the list that is kept for offline. */
+export function useRemember() {
+  const change = useKeptChange<{ orders: Order[]; total: number }>(OPEN_PATH);
+  return (order: Order) =>
+    change((now) => {
+      const others = now.orders.filter((o) => o.orderId !== order.orderId);
+      const orders = order.closedAt === null ? [order, ...others] : others;
+      return { ...now, orders, total: now.total + orders.length - now.orders.length };
+    });
 }
 
 export interface Refusal {
@@ -181,6 +198,71 @@ export function useSave() {
   return { run, change, busy };
 }
 
+/** How long to wait for the server before a change is kept on the device instead. */
+export const ANSWER_MS = 8_000;
+
+/**
+ * A payment or the next status of an order. Without internet, or when the server does not answer,
+ * the same change is saved on the device under the same id, so it happens once whatever arrived.
+ */
+export function useSteps(reload: () => void) {
+  const toast = useToast();
+  const device = useDevice();
+  const remember = useRemember();
+  const { run, busy } = useSave();
+  const ids = useRef(new Map<string, string>());
+
+  function step(
+    order: ShownOrder,
+    path: 'paid' | 'stage',
+    sent: object,
+    kind: 'mark_paid' | 'set_stage',
+    record: object,
+    onRefused?: () => void,
+  ) {
+    return run(async () => {
+      const body = { orderId: order.orderId, ...record };
+      const key = `${kind} ${JSON.stringify(body)}`;
+      const recordId = ids.current.get(key) ?? crypto.randomUUID();
+      ids.current.set(key, recordId);
+      let here = false;
+      try {
+        // What is on the device already goes first, or the server would not know the order yet.
+        if (!device || (device.online() && !order.unsent)) {
+          try {
+            const answer = await send(`/orders/${order.orderId}/${path}`, {
+              body: sent,
+              recordId,
+              ...(device ? { timeoutMs: ANSWER_MS } : {}),
+            });
+            await remember(answer.order);
+          } catch (error) {
+            if (!device || !isNoAnswer(error)) throw error;
+            here = true;
+          }
+        } else here = true;
+        if (here) await device?.save(`orders.order.${kind}`, body, recordId);
+        ids.current.delete(key);
+      } catch (error) {
+        toast(here ? deviceProblem(error) : problemText(error), { failed: true });
+        if (refusalOf(error)) onRefused?.();
+        return false;
+      }
+      if (!here) reload();
+      return true;
+    });
+  }
+
+  return {
+    busy,
+    /** `duePaise` is what was taken, and `totalPaise` what the person saw as the whole. */
+    pay: (order: ShownOrder, totalPaise: number, duePaise: number, onRefused = reload) =>
+      step(order, 'paid', { totalPaise }, 'mark_paid', { amountPaise: duePaise }, onRefused),
+    toStage: (order: ShownOrder, stage: Stage) =>
+      step(order, 'stage', { stage }, 'set_stage', { stage }, reload),
+  };
+}
+
 export const send = (path: string, options: CallOptions) =>
   callServer<{ order: Order }>(`${ORDERS_PATH}${path}`, { method: 'POST', ...options });
 
@@ -224,19 +306,60 @@ export function Refresh({ onClick }: { onClick: () => void }) {
   );
 }
 
-const STAGES: Record<Order['stage'], [Status, string]> = {
-  draft: ['queued', 'Held'],
-  waiting: ['billDue', 'Waiting for payment'],
-  accepted: ['newOrder', 'Sent'],
-  preparing: ['seated', 'Preparing'],
-  ready: ['ready', 'Ready'],
-  served: ['paid', 'Served'],
-  collected: ['paid', 'Handed over'],
-  cancelled: ['overdue', 'Cancelled'],
+const STAGES: Record<Stage, Status> = {
+  draft: 'queued',
+  waiting: 'billDue',
+  accepted: 'newOrder',
+  preparing: 'seated',
+  ready: 'ready',
+  served: 'paid',
+  collected: 'paid',
+  cancelled: 'overdue',
 };
-export function StageChip({ stage }: { stage: Order['stage'] }) {
-  const [status, label] = STAGES[stage];
-  return <Chip status={status} label={label} />;
+const WHERE = {
+  device: ['queued', 'Not sent yet'],
+  held: ['billDue', 'For a manager'],
+  refused: ['overdue', 'Refused'],
+} as const;
+
+/** Where the order is, and first of all whether the server has it. */
+export function StageChip({ order }: { order: Order | ShownOrder }) {
+  const { where = undefined, unsent = false } = order as Partial<ShownOrder>;
+  if (where) return <Chip status={WHERE[where][0]} label={WHERE[where][1]} />;
+  return (
+    <span className="flex flex-col items-end gap-1">
+      <Chip status={STAGES[order.stage]} label={STAGE_WORDS[order.stage]} />
+      {unsent && <Chip status="queued" label="Not sent yet" />}
+    </span>
+  );
+}
+
+/** Why a button beside it is off. */
+export function Reason({ id, children }: { id?: string; children: ReactNode }) {
+  return (
+    <p id={id} className="text-on-surface-variant">
+      {children}
+    </p>
+  );
+}
+
+/** What staff should look at on this order, in plain words. */
+export function Notes({ order }: { order: ShownOrder }) {
+  if (order.notes.length === 0) return null;
+  return (
+    <div className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container">
+      {order.where === 'held' && <p>A manager has to decide before this order counts.</p>}
+      {order.notes.map((note) => (
+        <p key={note}>{note}</p>
+      ))}
+      <a
+        href={order.where === 'refused' ? '#/records' : '#/records/review'}
+        className="flex min-h-touch items-center underline"
+      >
+        {order.where === 'refused' ? 'See what is on this device' : 'See what to check'}
+      </a>
+    </div>
+  );
 }
 
 export const CARD =
