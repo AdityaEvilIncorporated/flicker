@@ -38,7 +38,9 @@ async function addRestaurant(url?: URL) {
   const asked = url?.searchParams.get('dock');
   // QR ordering needs Menu, so it brings it along.
   const dock = asked === 'menu' || asked === 'tables' || asked === 'kitchen' ? asked : 'hello';
-  const docks = asked === 'qr' ? ['menu', 'qr'] : [dock];
+  // `qr-floor` is QR ordering with Tables, and so with Orders.
+  const docks =
+    asked === 'qr' ? ['menu', 'qr'] : asked === 'qr-floor' ? ['menu', 'qr', 'tables'] : [dock];
   const [tenantId, outletId, userId] = [randomUUID(), randomUUID(), randomUUID()];
   const email = `owner-${userId}@example.com`;
   await withClient(cluster.url('postgres', 'control'), async (c) => {

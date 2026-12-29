@@ -519,9 +519,15 @@ describe('Orders on/off, freeing tables, events, history, isolation, and export'
       expect(openBefore.value.keptOrders).toEqual([]);
     }
 
+    // The screens offer Accept by this, and list what is still open by `open=kept`.
+    const listed = await waiter.ok('GET', '/orders?status=waiting');
+    expect(listed.mayDecide).toBe(true);
+    expect((await waiter.ok('GET', '/orders?open=kept')).orders).toEqual([]);
+
     const accepted = await waiter.ok('POST', `/orders/${o1}/accept`, {});
     const sittingId: string = accepted.order.sittingId;
     expect(accepted.order.storage).toBe('kept');
+    expect((await waiter.ok('GET', '/orders?open=kept')).total).toBe(1);
 
     const openAfter = await shop.calls().listOpen({ sittingIds: [sittingId], placeIds: [] });
     expect(openAfter.ok).toBe(true);
@@ -561,6 +567,7 @@ describe('Orders on/off, freeing tables, events, history, isolation, and export'
     await waiter.ok('POST', `/orders/${o1}/mark-paid`, {});
     const openPaid = await shop.calls().listOpen({ sittingIds: [sittingId], placeIds: [] });
     expect(openPaid.ok && openPaid.value.keptOrders).toEqual([]);
+    expect((await waiter.ok('GET', '/orders?open=kept')).orders).toEqual([]);
   });
 
   test('handles tables.sitting.merged and tables.sitting.ended events', async () => {
