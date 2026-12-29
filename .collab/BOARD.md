@@ -125,10 +125,10 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-070](tasks/T-070.md) | Show when the last backup ran | T-014, T-034 | Mid, with strongest review | Done (PR 82) |
 | [T-071](tasks/T-071.md) | Restoring onto the real server, and alarms for backups | T-061, T-068 | Strongest | Done (PR 70) |
 | [T-072](tasks/T-072.md) | A kitchen screen that stays readable | T-033, T-057 | Strongest | Claimed |
-| [T-073](tasks/T-073.md) | WhatsApp orders from a table | T-040 | Mid, with strongest review | First part done (PR 69), second in review (PR 81) |
+| [T-073](tasks/T-073.md) | WhatsApp orders from a table | T-040 | Mid, with strongest review | Done (PR 69, PR 81) |
 | [T-074](tasks/T-074.md) | Two-step sign-in must not lose the recovery codes (urgent) | T-006, T-033 | Strongest | Done (PR 75) |
 | [T-075](tasks/T-075.md) | Keep logs 180 days, and link the privacy page for diners | T-068 | Strongest | Done (PR 79) |
 | [T-076](tasks/T-076.md) | Close an account and delete its data | T-023, T-061, T-063 | Strongest | Open |
 | [T-077](tasks/T-077.md) | Unpaid restaurants become read-only by themselves | T-063 | Strongest | Open |
 | [T-078](tasks/T-078.md) | The restaurant's own look on its public menu | T-040, T-044, T-045 | Mid | Open |
-| [T-079](tasks/T-079.md) | No table codes in the server's logs | T-075 | Strongest | In review (PR 85) |
+| [T-079](tasks/T-079.md) | No table codes in the server's logs | T-075 | Strongest | Done (PR 85) |

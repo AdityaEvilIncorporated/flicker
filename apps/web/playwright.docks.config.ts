@@ -6,6 +6,8 @@ const port = 4173;
 export default defineConfig({
   testDir: 'e2e/docks',
   reporter: 'line',
+  // One server for all. An emergency stop is for every restaurant, so two tests must not overlap.
+  workers: 1,
   use: { baseURL: `http://localhost:${port}`, viewport: { width: 390, height: 844 } },
   webServer: [
     {
