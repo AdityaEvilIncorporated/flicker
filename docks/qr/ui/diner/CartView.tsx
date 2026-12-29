@@ -1,0 +1,187 @@
+import { Button, Empty, Field, Stepper } from '@flicker/ui';
+import { Trash2, Users } from 'lucide-react';
+import { useRef, useState } from 'react';
+import {
+  GRAM_STEP,
+  grams,
+  MAX_GRAMS,
+  MAX_PIECES,
+  money,
+  taxWord,
+  type Cart,
+  type CartItem,
+} from './data';
+
+type Change = (
+  path: string,
+  method: 'POST' | 'PATCH' | 'DELETE',
+  body?: unknown,
+  recordId?: string,
+) => Promise<string | undefined>;
+
+/** The one cart that everyone at the table adds to. */
+export function CartView({
+  cart,
+  paused,
+  change,
+  onSent,
+  onMenu,
+}: {
+  cart: Cart;
+  paused: boolean;
+  change: Change;
+  onSent: () => void;
+  onMenu: () => void;
+}) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  // The same ids when the same cart is sent again, so a lost answer makes no second order.
+  const attempt = useRef<{ version: number; orderId: string; requestId: string }>(undefined);
+
+  const act = async (work: () => Promise<string | undefined>) => {
+    setBusy(true);
+    setProblem(undefined);
+    const failed = await work();
+    setBusy(false);
+    setProblem(failed);
+    return failed === undefined;
+  };
+
+  const send = async () => {
+    if (attempt.current?.version !== cart.version) {
+      attempt.current = {
+        version: cart.version,
+        orderId: crypto.randomUUID(),
+        requestId: crypto.randomUUID(),
+      };
+    }
+    const { orderId, requestId } = attempt.current;
+    const sent = await act(() =>
+      change(
+        '/cart/send',
+        'POST',
+        { orderId, cartVersion: cart.version, ...(note.trim() ? { note: note.trim() } : {}) },
+        requestId,
+      ),
+    );
+    if (sent) onSent();
+  };
+
+  if (cart.items.length === 0) {
+    return (
+      <Empty title="The cart is empty" action={<Button onClick={onMenu}>Go to the menu</Button>}>
+        Dishes that anyone at your table adds are shown here.
+      </Empty>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="flex gap-2 rounded-md border border-primary-container bg-primary-container p-3 text-on-primary-container">
+        <Users aria-hidden className="size-5 shrink-0" />
+        Everyone at your table can see and change this cart before it is sent.
+      </p>
+      <ul className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright">
+        {cart.items.map((item) => (
+          <Line
+            key={item.lineId}
+            item={item}
+            disabled={busy}
+            set={(amount) =>
+              void act(() => change(`/cart/items/${item.lineId}`, 'PATCH', { amount }))
+            }
+            remove={() => void act(() => change(`/cart/items/${item.lineId}`, 'DELETE'))}
+          />
+        ))}
+      </ul>
+      <p className="flex items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright p-3 text-title">
+        <span>
+          Total, {taxWord(cart.items.flatMap((i) => (i.price ? [i.price.taxClass] : [])))}
+        </span>
+        <span>{money(cart.totalPaise)}</span>
+      </p>
+      <Field
+        label="Note for your waiter"
+        value={note}
+        maxLength={300}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      {problem && (
+        <p role="alert" className="text-error">
+          {problem}
+        </p>
+      )}
+      <Button block busy={busy} disabled={paused} onClick={() => void send()}>
+        Send to your waiter
+      </Button>
+      <Button block look="secondary" onClick={onMenu}>
+        Add more
+      </Button>
+    </div>
+  );
+}
+
+function Line({
+  item,
+  disabled,
+  set,
+  remove,
+}: {
+  item: CartItem;
+  disabled: boolean;
+  set: (amount: CartItem['amount']) => void;
+  remove: () => void;
+}) {
+  const { price, amount } = item;
+  const weighed = amount.unit === 'gram';
+  const quantity = (weighed ? amount.grams : amount.count) ?? 1;
+  const step = weighed ? GRAM_STEP : 1;
+  const to = (q: number): CartItem['amount'] =>
+    weighed ? { unit: 'gram', grams: q } : { unit: 'piece', count: q };
+  const name = price
+    ? price.variantName
+      ? `${price.name} (${price.variantName})`
+      : price.name
+    : 'No longer available';
+  const extras = price?.choices.map((c) => (c.count > 1 ? `${c.count} × ${c.name}` : c.name));
+
+  return (
+    <li className="flex flex-col gap-2 p-3">
+      <div className="flex justify-between gap-3">
+        <span className="min-w-0 break-words text-body-lg font-semibold">{name}</span>
+        {price && <span className="shrink-0 text-label-lg">{money(price.linePaise)}</span>}
+      </div>
+      {extras && extras.length > 0 && <p className="break-words">{extras.join(', ')}</p>}
+      {item.note && <p className="break-words">Note: {item.note}</p>}
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-caption text-on-surface-variant">
+          {item.addedByMe ? 'Added by you' : 'Added by someone at your table'}
+        </span>
+        <div className="flex items-center gap-1">
+          {price && (
+            <Stepper
+              label={name}
+              text={weighed ? grams(quantity) : String(quantity)}
+              less={!disabled && quantity > step ? () => set(to(quantity - step)) : undefined}
+              more={
+                !disabled && quantity < (weighed ? MAX_GRAMS : MAX_PIECES)
+                  ? () => set(to(quantity + step))
+                  : undefined
+              }
+            />
+          )}
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={remove}
+            aria-label={`Remove ${name}`}
+            className="grid size-touch shrink-0 place-items-center rounded-full"
+          >
+            <Trash2 aria-hidden className="size-4" />
+          </button>
+        </div>
+      </div>
+    </li>
+  );
+}

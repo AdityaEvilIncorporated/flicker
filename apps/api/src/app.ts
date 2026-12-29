@@ -33,6 +33,7 @@ import type { MiddlewareHandler } from 'hono';
 import { mountAdmin } from './admin';
 import { mountSignup } from './signup';
 import { createCallerKey, isDinerAddress, isSignedInCaller } from './caller';
+import { mountBackupAlarm } from './backups';
 import { mountHealthReports, type FaultWatch } from './health';
 import { mountSitePages } from './site';
 
@@ -65,6 +66,8 @@ export interface AppOptions extends StationOptions {
   readonly live?: LiveHub;
   /** Its logger must be the one in `logger`, or it counts nothing. */
   readonly faults?: FaultWatch;
+  /** Where the server's backups note their last good run. Left out, there is no alarm for them. */
+  readonly backupStatus?: string;
 }
 
 const READ_METHODS = new Set(['GET', 'HEAD']);
@@ -139,6 +142,8 @@ export function createApp(options: AppOptions) {
     });
   }
 
+  if (options.backupStatus !== undefined) mountBackupAlarm(app, options.backupStatus, options.now);
+
   if (options.docks && options.docks.length > 0) {
     const { staff } = options;
     if (staff === undefined) throw new Error('staff is required when docks are mounted');
@@ -210,6 +215,7 @@ export function createApp(options: AppOptions) {
         auth: options.auth,
         live,
         faults: options.faults,
+        docks: options.docks ?? [],
         logger: options.logger ?? createLogger(),
         ...(options.mail !== undefined ? { mail: options.mail } : {}),
         ...(options.name !== undefined ? { name: options.name } : {}),

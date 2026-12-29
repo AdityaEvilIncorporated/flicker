@@ -48,6 +48,7 @@ import {
   uniqueIds,
 } from './common';
 import { readService } from './calls/store';
+import { tellPhones } from './phones';
 import {
   findLocalPlace,
   isSittingEnded,
@@ -470,6 +471,19 @@ async function serializeCart(
   };
 }
 
+/** The others at the table see the same cart. */
+async function tellCartPhones(
+  tx: Tx,
+  session: TenantSession,
+  resolved: ResolvedPlace,
+  cart: CartRow,
+): Promise<void> {
+  await tellPhones(tx, session, cart.id, {
+    placeIds: [resolved.placeId],
+    sittingIds: [cart.sittingId, resolved.sittingId, ...resolved.mergedSittingIds],
+  });
+}
+
 async function priceOrThrow(callDock: CallDock, items: readonly ChosenItem[]) {
   const answer = await callDock('menu', menuCalls).priceItems({
     channel: 'dine_in',
@@ -622,6 +636,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
             .where(and(eq(dkQrCarts.tenantId, visit.tenantId), eq(dkQrCarts.id, cart.id)))
             .returning();
           await recordVisitLink(tx, visit, cart.sittingId ?? resolved.sittingId, cart.id);
+          await tellCartPhones(tx, visit, resolved, cart);
           return {
             replay: false,
             cart: await serializeCart(tx, visit, callDock, visit, resolved, bumped ?? cart),
@@ -700,6 +715,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
             .where(and(eq(dkQrCarts.tenantId, visit.tenantId), eq(dkQrCarts.id, openCart.id)))
             .returning();
           await recordVisitLink(tx, visit, openCart.sittingId ?? resolved.sittingId, openCart.id);
+          await tellCartPhones(tx, visit, resolved, openCart);
           return serializeCart(tx, visit, callDock, visit, resolved, bumped ?? openCart);
         }),
       );
@@ -747,6 +763,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
             .where(and(eq(dkQrCarts.tenantId, visit.tenantId), eq(dkQrCarts.id, openCart.id)))
             .returning();
           await recordVisitLink(tx, visit, openCart.sittingId ?? resolved.sittingId, openCart.id);
+          await tellCartPhones(tx, visit, resolved, openCart);
           return serializeCart(tx, visit, callDock, visit, resolved, bumped ?? openCart);
         }),
       );

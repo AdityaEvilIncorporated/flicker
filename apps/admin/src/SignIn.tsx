@@ -8,6 +8,9 @@ type Answer = { status: string; user?: { accountKind: string } };
 const stepFor = (status: string): Step =>
   status === 'two_factor_setup_required' ? 'setup' : 'authenticator';
 
+const ALREADY_ON =
+  'The connection dropped, but your authenticator is on. Enter the next code it shows.';
+
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="flex min-h-dvh items-center justify-center p-4">
@@ -36,10 +39,10 @@ export function SignIn({ pending, notice, onDone, onRestart }: SignInProps) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
-  const go = (next: Step) => {
+  const go = (next: Step, why?: string) => {
     setStep(next);
     setTyped('');
-    setError(undefined);
+    setError(why);
   };
   const submit = (path: string, body: object, wrong: string, then: (answer: Answer) => void) => {
     setBusy(true);
@@ -125,7 +128,9 @@ export function SignIn({ pending, notice, onDone, onRestart }: SignInProps) {
   }
 
   if (step === 'setup') {
-    return <Setup onDone={onDone} onRestart={onRestart} />;
+    return (
+      <Setup onDone={onDone} onRestart={onRestart} onLost={() => go('authenticator', ALREADY_ON)} />
+    );
   }
 
   const recovery = step === 'recovery';
@@ -170,7 +175,14 @@ export function SignIn({ pending, notice, onDone, onRestart }: SignInProps) {
   );
 }
 
-function Setup({ onDone, onRestart }: Pick<SignInProps, 'onDone' | 'onRestart'>) {
+function Setup({
+  onDone,
+  onRestart,
+  onLost,
+}: Pick<SignInProps, 'onDone' | 'onRestart'> & {
+  /** It was turned on, but the answer with the new sign-in never arrived. */
+  onLost: () => void;
+}) {
   const [codes, setCodes] = useState<{ totpURI: string; recoveryCodes: string[] }>();
   const [failed, setFailed] = useState<unknown>();
   const [saved, setSaved] = useState(false);
@@ -238,13 +250,19 @@ function Setup({ onDone, onRestart }: Pick<SignInProps, 'onDone' | 'onRestart'>)
           setBusy(true);
           setError(undefined);
           send('POST', 'auth/two-factor/confirm', { code: typed })
-            .then(onDone, (err: unknown) =>
-              setError(
-                err instanceof ServerError && err.code === 'UNAUTHORIZED'
-                  ? 'This code is wrong. Wait for the next one.'
-                  : wordsFor(err),
-              ),
-            )
+            .then(onDone, async (err: unknown) => {
+              const code = err instanceof ServerError ? err.code : '';
+              if (code === 'UNAUTHORIZED') {
+                return setError('This code is wrong. Wait for the next one.');
+              }
+              // No answer, or refused because an earlier answer was lost: it may be on already.
+              if (code === 'OFFLINE' || code === 'FORBIDDEN' || code === 'UNKNOWN') {
+                const now = await send<Answer>('GET', 'auth/session').catch(() => undefined);
+                if (now?.status === 'signed_in') return onDone();
+                if (now?.status === 'two_factor_required') return onLost();
+              }
+              setError(wordsFor(err));
+            })
             .finally(() => setBusy(false));
         }}
       >

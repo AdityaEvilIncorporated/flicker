@@ -5,6 +5,7 @@ import { useIdleLock } from './base/idle';
 import { PinScreen } from './base/PinScreen';
 import { useQuietUpdates } from './base/updates';
 import { flags } from './base/flags';
+import { isHeld } from './base/hold';
 import { dockUis } from './docks';
 import { useSession } from './session';
 import { Splash } from './Splash';
@@ -17,13 +18,24 @@ const EmailSignIn = lazy(() => import('./base/EmailSignIn'));
 const Signup = lazy(() => import('./signup/Signup'));
 const QrTrial = lazy(() => import('./QrTrial'));
 
+let shownHash = window.location.hash;
+/** Stays the same while the screen is held, whatever the back button does to the address. */
+const currentHash = () => (isHeld() ? shownHash : (shownHash = window.location.hash));
+
 function onHashChange(changed: () => void) {
-  window.addEventListener('hashchange', changed);
-  return () => window.removeEventListener('hashchange', changed);
+  const check = () => {
+    if (isHeld()) {
+      const { pathname, search } = window.location;
+      window.history.replaceState(null, '', pathname + search + shownHash);
+    }
+    changed();
+  };
+  window.addEventListener('hashchange', check);
+  return () => window.removeEventListener('hashchange', check);
 }
 
 export function App() {
-  const hash = useSyncExternalStore(onHashChange, () => window.location.hash);
+  const hash = useSyncExternalStore(onHashChange, currentHash);
   return (
     <ToastProvider>
       {hash.startsWith('#gallery') || hash.startsWith('#signup') ? (

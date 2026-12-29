@@ -9,6 +9,7 @@ import {
 import { connectLive } from '@flicker/station/live/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flags } from './base/flags';
+import { isHeld, onHoldChange } from './base/hold';
 import {
   isCode,
   isEntering,
@@ -207,10 +208,11 @@ export function useSession() {
   const lastNames = useRef<PinChoices>(undefined);
 
   const ask = useCallback(async (background: boolean, keepOnFailure: boolean) => {
-    if (isEntering()) return;
+    // Whoever holds the screen has the server asked again on letting go.
+    if (isEntering() || isHeld()) return;
     const mine = ++asked.current;
     const next = await load(background);
-    if (mine !== asked.current) return;
+    if (mine !== asked.current || isHeld()) return;
     // A check nobody asked for must not replace a working screen because the network dropped.
     const dropped = next.kind === 'failed' || (next.kind === 'pin' && next.offline);
     if (dropped && keepOnFailure && ready.current) return;
@@ -263,6 +265,18 @@ export function useSession() {
     };
   }, [reload, confirm]);
 
+  // What came in meanwhile was left out, and the connection may have ended with the old sign-in.
+  const [line, setLine] = useState(0);
+  useEffect(
+    () =>
+      onHoldChange(() => {
+        if (isHeld()) return;
+        setLine((n) => n + 1);
+        void reload(true);
+      }),
+    [reload],
+  );
+
   // One connection per sign-in, shared by the shell and every open dock screen.
   const person = session.kind === 'ready' ? session.person.id : undefined;
   useEffect(() => {
@@ -283,7 +297,7 @@ export function useSession() {
       release();
       live.close();
     };
-  }, [person, reload, confirm, liveFeed]);
+  }, [person, line, reload, confirm, liveFeed]);
 
   return { session, reload, lock, liveFeed };
 }

@@ -54,10 +54,11 @@ gc storage buckets update "gs://$BUCKET" --lifecycle-file "$lifecycle"
 gc storage buckets add-iam-policy-binding "gs://$BUCKET" \
   --member "serviceAccount:$SERVER_ACCOUNT" --role roles/storage.objectCreator >/dev/null
 
+# The disk has a name of its own. Named after the server, Google would give a new server the disk of
+# the one before it, if that still exists.
 gc compute instances describe flicker --zone "$ZONE" >/dev/null 2>&1 ||
   gc compute instances create flicker --zone "$ZONE" --machine-type "$MACHINE" \
-    --image-family ubuntu-2404-lts-amd64 --image-project ubuntu-os-cloud \
-    --boot-disk-size 20GB --boot-disk-type pd-standard --no-boot-disk-auto-delete \
+    --create-disk "boot=yes,name=flicker-$(date -u +%Y%m%d%H%M%S),image-family=ubuntu-2404-lts-amd64,image-project=ubuntu-os-cloud,size=20GB,type=pd-standard,auto-delete=no" \
     --network flicker --subnet flicker \
     --service-account "$SERVER_ACCOUNT" \
     --scopes https://www.googleapis.com/auth/devstorage.read_write \

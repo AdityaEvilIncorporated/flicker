@@ -1,0 +1,144 @@
+import {
+  callServer,
+  connectLive,
+  createLiveFeed,
+  keepConnected,
+  LiveProvider,
+  ServerError,
+  type ScreenProps,
+} from '@flicker/dock-sdk/ui';
+import { Button, Empty, ErrorState, Loading } from '@flicker/ui';
+import { useCallback, useEffect, useState } from 'react';
+import { Ordering } from './Ordering';
+
+interface Place {
+  readonly name: string | null;
+  readonly kind: 'table' | 'room' | 'outdoor';
+  readonly restaurantName: string;
+}
+
+type Opened =
+  | { readonly state: 'loading' }
+  | { readonly state: 'ready'; readonly place: Place; readonly visitId: string }
+  | { readonly state: 'gone' | 'off' | 'busy' | 'failed' };
+
+const problemOf = (error: unknown): 'gone' | 'off' | 'busy' | 'failed' => {
+  if (!(error instanceof ServerError)) return 'failed';
+  if (error.status === 404) return 'gone';
+  if (error.status === 403) return 'off';
+  return error.status === 429 ? 'busy' : 'failed';
+};
+
+/** A table's, room's or spot's printed code. What follows `view/` in the address is the code. */
+export default function QrScreen({ rest }: ScreenProps) {
+  return <Visit key={rest} code={rest} />;
+}
+
+function Visit({ code }: { code: string }) {
+  const [opened, setOpened] = useState<Opened>({ state: 'loading' });
+  const [ended, setEnded] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [feed] = useState(() => createLiveFeed());
+  const onEnded = useCallback(() => setEnded(true), []);
+
+  useEffect(() => {
+    const stop = new AbortController();
+    void (async () => {
+      try {
+        const signal = stop.signal;
+        const place = await callServer<Place>(
+          `/api/public/${encodeURIComponent(code)}/docks/qr/place`,
+          { signal, quiet: true },
+        );
+        // Opens a visit, or carries on with the one this phone has here.
+        const { visitId } = await callServer<{ visitId: string }>('/api/visits', {
+          method: 'POST',
+          body: { code },
+          signal,
+          quiet: true,
+        });
+        document.title = place.restaurantName;
+        setOpened({ state: 'ready', place, visitId });
+      } catch (error) {
+        if (!stop.signal.aborted) setOpened({ state: problemOf(error) });
+      }
+    })();
+    return () => stop.abort();
+  }, [code, attempt]);
+
+  const visitId = opened.state === 'ready' ? opened.visitId : undefined;
+  useEffect(() => {
+    if (visitId === undefined) return;
+    const live = connectLive({
+      url: `/api/visits/${encodeURIComponent(visitId)}/live`,
+      onReload: () => feed.emitReload(),
+      onChange: (notices) => feed.emitChange(notices),
+      onSignedOut: onEnded,
+    });
+    const release = keepConnected(live);
+    return () => {
+      release();
+      live.close();
+    };
+  }, [visitId, feed, onEnded]);
+
+  if (ended) {
+    return (
+      <Empty
+        title="This visit has ended"
+        action={
+          <a
+            href={`#/d/menu/view/${encodeURIComponent(code)}`}
+            className="inline-flex min-h-touch items-center justify-center rounded border border-outline px-4 text-label-lg"
+          >
+            See the menu
+          </a>
+        }
+      >
+        To order again, scan the code on your table.
+      </Empty>
+    );
+  }
+  switch (opened.state) {
+    case 'loading':
+      return <Loading />;
+    case 'gone':
+      return <Empty title="This code does not work">Ask your waiter for help.</Empty>;
+    case 'off':
+      return (
+        <Empty title="Ordering from here is not available">Please order with your waiter.</Empty>
+      );
+    case 'busy':
+    case 'failed':
+      return (
+        <ErrorState
+          title="Could not open the menu"
+          action={
+            <Button
+              onClick={() => {
+                setOpened({ state: 'loading' });
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </Button>
+          }
+        >
+          {opened.state === 'busy'
+            ? 'Too many tries just now. Wait a minute.'
+            : 'Check your internet, or order with your waiter.'}
+        </ErrorState>
+      );
+    case 'ready':
+      return (
+        <LiveProvider value={feed}>
+          <Ordering
+            visitId={opened.visitId}
+            restaurant={opened.place.restaurantName}
+            placeName={opened.place.name}
+            onEnded={onEnded}
+          />
+        </LiveProvider>
+      );
+  }
+}

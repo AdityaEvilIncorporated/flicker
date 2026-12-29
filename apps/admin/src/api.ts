@@ -19,6 +19,9 @@ const WORDS: Record<string, string> = {
   PRICE_NOT_ALLOWED: 'This price is outside your limit.',
   TRIAL_NOT_ALLOWED: 'This trial is outside your limit.',
   LAST_SUPERADMIN: 'At least one superadmin with two-step sign-in must stay.',
+  REFERENCE_USED: 'This UPI reference is already recorded for this restaurant.',
+  OPEN_WORK: 'There is unfinished work you have not seen yet. Look again.',
+  OPEN_WORK_UNREADABLE: 'The unfinished work could not be read, so nothing was removed.',
   VALIDATION_FAILED: 'Something is missing or not right. Check what you entered.',
 };
 export const wordsFor = (error: unknown) =>

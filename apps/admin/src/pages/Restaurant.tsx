@@ -6,6 +6,7 @@ import type { SentLine } from '../plan';
 import { goTo } from '../route';
 import type { Entry, Me, PrivateData, RestaurantPage } from '../types';
 import { actionWords, clock, day, dayAndTime, featureName, rupees } from '../words';
+import { Billing } from './Billing';
 import { PlanEditor } from './PlanEditor';
 
 export function Restaurant({ id, tab, me }: { id: string; tab: string | undefined; me: Me }) {
@@ -22,8 +23,8 @@ export function Restaurant({ id, tab, me }: { id: string; tab: string | undefine
           const mayPlan =
             (boss || me.mayApprove || me.mayChangePrices) &&
             (r.status === 'active' || r.status === 'suspended');
-          const save = (lines: SentLine[]) =>
-            run(`restaurants/${id}/plan`, { lines, seen: r.seen }).then(
+          const save = (lines: SentLine[], openSeen: Record<string, number>) =>
+            run(`restaurants/${id}/plan`, { lines, seen: r.seen, openSeen }).then(
               () => {
                 toast('Saved');
                 page.reload();
@@ -71,12 +72,26 @@ export function Restaurant({ id, tab, me }: { id: string; tab: string | undefine
                               stopped={r.stopped}
                               action="Save changes"
                               busy={busy}
+                              restaurantId={id}
                               onSave={save}
                             />
                           ),
                         },
                       ]
                     : []),
+                  {
+                    id: 'billing',
+                    label: 'Billing',
+                    content: (
+                      <Billing
+                        id={id}
+                        mayRecord={
+                          (boss || me.mayRecordPayments) &&
+                          (r.status === 'active' || r.status === 'suspended')
+                        }
+                      />
+                    ),
+                  },
                   {
                     id: 'private',
                     label: 'Private data',
@@ -265,6 +280,10 @@ type PlanDetails = {
   totalPaise?: { from: number; to: number };
 };
 function priceWords({ details }: Entry): string {
+  const paid = details as { paise?: number; from?: string; to?: string };
+  if (paid.paise !== undefined && paid.from && paid.to) {
+    return `${rupees(paid.paise)} for ${day(paid.from)} to ${day(paid.to)}`;
+  }
   const { lines, totalPaise } = details as PlanDetails;
   if (!lines || !totalPaise) return '';
   const each = lines.map(({ dock, kind, paise }) => {
