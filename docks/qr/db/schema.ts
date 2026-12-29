@@ -27,6 +27,7 @@ export type QrHistoryAction =
   | 'withdrawn'
   | 'stage_changed'
   | 'marked_paid'
+  | 'seated'
   | 'sitting_merged';
 export type QrHistoryActorKind = 'diner' | 'staff' | 'owner' | 'system';
 

@@ -1,6 +1,6 @@
 import { answerCalls } from '@flicker/dock-sdk';
 import { isOpenOrder, qrCalls } from '@flicker/schemas';
-import { and, asc, count, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, or } from 'drizzle-orm';
 import { dkQrOrderLines, dkQrOrders } from '../db/schema';
 
 export const qrOffers = answerCalls(qrCalls)({
@@ -11,12 +11,10 @@ export const qrOffers = answerCalls(qrCalls)({
         return { ok: true, value: { calls: [], waitingOrders: [], keptOrders: [] } };
       }
 
-      const scope =
-        sittingIds.length > 0 && placeIds.length > 0
-          ? sql`(${dkQrOrders.sittingId} = ANY (${sittingIds}::uuid[]) OR (${dkQrOrders.sittingId} IS NULL AND ${dkQrOrders.placeId} = ANY (${placeIds}::uuid[])))`
-          : sittingIds.length > 0
-            ? inArray(dkQrOrders.sittingId, [...sittingIds])
-            : and(isNull(dkQrOrders.sittingId), inArray(dkQrOrders.placeId, [...placeIds]));
+      const scope = or(
+        inArray(dkQrOrders.sittingId, [...sittingIds]),
+        and(isNull(dkQrOrders.sittingId), inArray(dkQrOrders.placeId, [...placeIds])),
+      );
 
       const rows = await tx
         .select()

@@ -1,10 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import type { TenantSession, Tx } from '@flicker/db';
-import type { ChosenItem, LineProblem, OrderLine, OrderStage, PricedLine } from '@flicker/schemas';
+import {
+  kitchenCalls,
+  toTicketLine,
+  type ChosenItem,
+  type LineProblem,
+  type OrderLine,
+  type OrderStage,
+  type PricedLine,
+} from '@flicker/schemas';
 import { AppError, type StationEnv } from '@flicker/station';
+import { sendEvent, type CallDock } from '@flicker/station/events';
 import { readSettings } from '@flicker/station/settings';
 import { can, getPrincipal, type Principal } from '@flicker/station/staff';
-import { and, asc, eq } from 'drizzle-orm';
+import { tellScreens } from '@flicker/station/live';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import {
@@ -16,6 +26,21 @@ import {
   type QrHistoryActorKind,
 } from '../db/schema';
 import { qrManifest } from '../manifest';
+
+/** An array for Postgres. Drizzle would turn a plain one into a list of values. */
+export const uuids = (ids: readonly string[]) => sql`${`{${ids.join(',')}}`}::uuid[]`;
+
+/** Tells the other docks, and the open screens of staff. */
+export async function tellOrder(
+  tx: Tx,
+  session: TenantSession,
+  type: `qr.order.${'sent' | 'accepted' | 'rejected' | 'withdrawn' | 'stage_changed' | 'marked_paid'}`,
+  orderId: string,
+  changeId: string,
+): Promise<void> {
+  await sendEvent(tx, session, qrManifest, { type, recordId: orderId, changeId });
+  tellScreens(session, qrManifest, orderId);
+}
 
 export const qrId = z.uuid().toLowerCase();
 export const qrName = z.string().trim().min(1).max(120);
@@ -374,12 +399,21 @@ export class RetryLockError extends Error {
 
 const MAX_LOCK_RETRIES = 5;
 
+/** Postgres stopped this one of two that waited for each other. Nothing of it was saved. */
+function wasDeadlock(err: unknown): boolean {
+  for (let e = err, i = 0; e instanceof Error && i < 4; e = e.cause, i++) {
+    if ((e as { code?: unknown }).code === '40P01') return true;
+  }
+  return false;
+}
+
 export async function runWithLockRetry<T>(work: () => Promise<T>): Promise<T> {
   for (let attempt = 1; attempt <= MAX_LOCK_RETRIES; attempt++) {
     try {
       return await work();
     } catch (err) {
-      if (err instanceof RetryLockError && attempt < MAX_LOCK_RETRIES) continue;
+      const again = err instanceof RetryLockError || wasDeadlock(err);
+      if (again && attempt < MAX_LOCK_RETRIES) continue;
       if (err instanceof RetryLockError) {
         throw new DockConflictError('busy', 'This table just changed; please try again');
       }
@@ -391,4 +425,28 @@ export async function runWithLockRetry<T>(work: () => Promise<T>): Promise<T> {
 
 export function uniqueIds(values: readonly (string | null | undefined)[]): string[] {
   return [...new Set(values.filter((v): v is string => typeof v === 'string' && v.length > 0))];
+}
+
+/** Orders tells the kitchen of its own orders. One that is kept here goes there from here. */
+export async function sendToKitchen(
+  callDock: CallDock,
+  order: {
+    readonly orderId: string;
+    readonly label: string;
+    readonly note: string | null;
+    readonly lines: readonly PricedLine[];
+  },
+): Promise<void> {
+  const { orderId, label, note, lines } = order;
+  const answer = await callDock('kitchen', kitchenCalls).takeTicket({
+    changeId: orderId,
+    ticketId: orderId,
+    orderId,
+    label,
+    note,
+    lines: lines.map((line) => toTicketLine(pricedToOrderLine(line))),
+  });
+  if (!answer.ok && answer.refusal.reason !== 'not_available') {
+    throw new DockConflictError(answer.refusal.reason, 'The kitchen could not take this order');
+  }
 }

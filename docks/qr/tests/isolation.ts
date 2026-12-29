@@ -3,55 +3,9 @@ import type { IsolationCases } from '@flicker/db/testing';
 
 const ids = (tenantId: string) => ({ tenant_id: tenantId, id: randomUUID() });
 
-const parentIds = new Map<
-  string,
-  { cartId: string; orderId: string; placeId: string; visitId: string }
->();
-function getParents(tenantId: string) {
-  let existing = parentIds.get(tenantId);
-  if (existing === undefined) {
-    existing = {
-      cartId: randomUUID(),
-      orderId: randomUUID(),
-      placeId: randomUUID(),
-      visitId: randomUUID(),
-    };
-    parentIds.set(tenantId, existing);
-  }
-  return existing;
-}
-
 let sendSeq = 0;
 
-function cartParent(tenantId: string) {
-  const p = getParents(tenantId);
-  return {
-    table: 'dk_qr_carts',
-    row: { tenant_id: tenantId, id: p.cartId, place_id: p.placeId, status: 'open', version: 1 },
-  };
-}
-
-function orderParent(tenantId: string) {
-  const p = getParents(tenantId);
-  return {
-    table: 'dk_qr_orders',
-    row: {
-      tenant_id: tenantId,
-      id: p.orderId,
-      place_id: p.placeId,
-      place_kind: 'room',
-      place_name: 'Room 101',
-      place_owner: 'spot',
-      sent_by_visit_id: p.visitId,
-      channel: 'dine_in',
-      status: 'waiting',
-      storage: 'waiting',
-      stage: 'waiting',
-      total_paise: 10000,
-    },
-  };
-}
-
+/** Links are checked when a transaction is saved and these never are, so what a row points to need not exist. */
 export const isolationCases: IsolationCases = {
   dk_qr_places: {
     row: (tenantId) => ({
@@ -80,20 +34,18 @@ export const isolationCases: IsolationCases = {
     change: { version: 2 },
   },
   dk_qr_visit_links: {
-    parents: (tenantId) => [cartParent(tenantId)],
     row: (tenantId) => ({
       ...ids(tenantId),
       visit_id: randomUUID(),
-      place_id: getParents(tenantId).placeId,
-      cart_id: getParents(tenantId).cartId,
+      place_id: randomUUID(),
+      cart_id: randomUUID(),
     }),
     change: { sitting_id: randomUUID() },
   },
   dk_qr_cart_items: {
-    parents: (tenantId) => [cartParent(tenantId)],
     row: (tenantId) => ({
       ...ids(tenantId),
-      cart_id: getParents(tenantId).cartId,
+      cart_id: randomUUID(),
       item_id: randomUUID(),
       choices: '[]',
       amount: JSON.stringify({ unit: 'piece', count: 1 }),
@@ -119,10 +71,9 @@ export const isolationCases: IsolationCases = {
     change: { note: 'Less spicy' },
   },
   dk_qr_order_lines: {
-    parents: (tenantId) => [orderParent(tenantId)],
     row: (tenantId) => ({
       ...ids(tenantId),
-      order_id: getParents(tenantId).orderId,
+      order_id: randomUUID(),
       item_id: randomUUID(),
       category_id: randomUUID(),
       name: 'Masala Dosa',
@@ -138,21 +89,19 @@ export const isolationCases: IsolationCases = {
   },
   // Append-only: SELECT and INSERT only.
   dk_qr_send_requests: {
-    parents: (tenantId) => [cartParent(tenantId), orderParent(tenantId)],
     row: (tenantId) => ({
       ...ids(tenantId),
-      cart_id: getParents(tenantId).cartId,
+      cart_id: randomUUID(),
       cart_version: ++sendSeq,
-      order_id: getParents(tenantId).orderId,
+      order_id: randomUUID(),
     }),
     change: {},
   },
   // Append-only: SELECT and INSERT only.
   dk_qr_order_history: {
-    parents: (tenantId) => [orderParent(tenantId)],
     row: (tenantId) => ({
       ...ids(tenantId),
-      order_id: getParents(tenantId).orderId,
+      order_id: randomUUID(),
       action: 'sent',
       actor_kind: 'diner',
       actor_id: randomUUID(),

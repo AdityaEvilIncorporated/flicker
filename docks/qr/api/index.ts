@@ -1,7 +1,7 @@
 import { defineDock, type DockDefinition } from '@flicker/dock-sdk';
 import { isOpenOrder } from '@flicker/schemas';
-import { and, desc, eq, inArray } from 'drizzle-orm';
-import { dkQrOrders } from '../db/schema';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
+import { dkQrOrders, dkQrSittings } from '../db/schema';
 import { qrManifest } from '../manifest';
 import { qrOffers } from './calls';
 import { registerCartDinerRoutes } from './cart';
@@ -36,10 +36,21 @@ export function createQrDock(): DockDefinition {
             placeName: dkQrOrders.placeName,
           })
           .from(dkQrOrders)
+          .leftJoin(
+            dkQrSittings,
+            and(
+              eq(dkQrSittings.tenantId, dkQrOrders.tenantId),
+              eq(dkQrSittings.id, dkQrOrders.sittingId),
+            ),
+          )
           .where(
             and(
               eq(dkQrOrders.tenantId, session.tenantId),
-              inArray(dkQrOrders.status, ['waiting', 'accepted']),
+              // Of a party that left without paying, only the record stays.
+              or(
+                eq(dkQrOrders.status, 'waiting'),
+                and(eq(dkQrOrders.storage, 'kept'), isNull(dkQrSittings.endedAt)),
+              ),
             ),
           )
           .orderBy(desc(dkQrOrders.sentAt), desc(dkQrOrders.id)),

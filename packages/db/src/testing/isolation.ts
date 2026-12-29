@@ -8,8 +8,6 @@ export interface IsolationCase {
   table: string;
   /** Two restaurants. Rows that `row` points to must already exist for both. */
   tenants: [string, string];
-  /** Optional rows inserted inside the rolled-back transaction so foreign keys succeed. */
-  parents?: (tenantId: string) => readonly { readonly table: string; readonly row: Row }[];
   /** A complete, valid new row for this restaurant, with a new id each time. */
   row: (tenantId: string) => Row & { id: string };
   /** A valid change to one column. */
@@ -17,7 +15,7 @@ export interface IsolationCase {
 }
 
 /** A dock's cases by table name, exported from its `tests/isolation.ts`. */
-export type IsolationCases = Record<string, Pick<IsolationCase, 'row' | 'change' | 'parents'>>;
+export type IsolationCases = Record<string, Pick<IsolationCase, 'row' | 'change'>>;
 
 /**
  * Tries to read, add, change, move and delete across two restaurants, in a transaction that is
@@ -25,7 +23,7 @@ export type IsolationCases = Record<string, Pick<IsolationCase, 'row' | 'change'
  * refusal for some other reason does not count (L-024). Returns what went wrong; empty is a pass.
  */
 export async function isolationProblems(test: IsolationCase): Promise<string[]> {
-  const { table, tenants, parents, row, change } = test;
+  const { table, tenants, row, change } = test;
   const [a, b] = tenants;
   const problems: string[] = [];
   const name = pg.escapeIdentifier(table);
@@ -48,15 +46,11 @@ export async function isolationProblems(test: IsolationCase): Promise<string[]> 
     const result = await got;
     if (result !== wanted) problems.push(`${table}: ${what}: expected ${wanted}, got ${result}`);
   };
-  const insertInto = (target: string, r: Row) => {
+  const insert = (r: Row) => {
     const columns = Object.keys(r).map((c) => pg.escapeIdentifier(c));
     const marks = columns.map((_, i) => `$${i + 1}`);
-    return attempt(
-      `INSERT INTO ${pg.escapeIdentifier(target)} (${columns}) VALUES (${marks})`,
-      Object.values(r),
-    );
+    return attempt(`INSERT INTO ${name} (${columns}) VALUES (${marks})`, Object.values(r));
   };
-  const insert = (r: Row) => insertInto(table, r);
   const read = (id: string) => attempt(`SELECT 1 FROM ${name} WHERE id = $1`, [id]);
   const update = (id: string, set: Row) => {
     const columns = Object.keys(set).map((c, i) => `${pg.escapeIdentifier(c)} = $${i + 2}`);
@@ -69,14 +63,6 @@ export async function isolationProblems(test: IsolationCase): Promise<string[]> 
 
   try {
     await client.query('BEGIN');
-    if (parents !== undefined) {
-      await enter(a);
-      for (const p of parents(a))
-        await expect(`seed parent ${p.table}`, 1, insertInto(p.table, p.row));
-      await enter(b);
-      for (const p of parents(b))
-        await expect(`seed parent ${p.table}`, 1, insertInto(p.table, p.row));
-    }
     const mine = row(a);
     const theirs = row(b);
 

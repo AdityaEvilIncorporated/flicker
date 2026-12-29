@@ -10,9 +10,18 @@ import { isOpenOrder, ordersCalls, recordId, tablesCalls, type Sitting } from '@
 import { AppError, insertIdempotent, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { sendEvent, type CallDock } from '@flicker/station/events';
-import { codesForPlaces, replaceCode, retireCode, endVisits } from '@flicker/station/public';
-import { can, requirePermission, useApproval } from '@flicker/station/staff';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { tellScreens } from '@flicker/station/live';
+import {
+  codesForPlaces,
+  endVisits,
+  openVisitsAt,
+  replaceCode,
+  retireCode,
+  VISIT_HOURS,
+  type DinerVisit,
+} from '@flicker/station/public';
+import { requirePermission, useApproval } from '@flicker/station/staff';
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import {
@@ -39,11 +48,16 @@ import {
   requireActor,
   RetryLockError,
   runWithLockRetry,
+  tellOrder,
   uniqueIds,
+  uuids,
 } from './common';
 
 export interface ResolvedPlace {
+  /** Where they sit now. After a move that is not the place they scanned. */
   readonly placeId: string;
+  /** The party left the table this phone scanned. */
+  readonly moved: boolean;
   readonly kind: QrPlaceKind;
   readonly owner: QrPlaceOwner;
   readonly name: string;
@@ -192,21 +206,171 @@ export async function upsertSittingMirror(
     });
 }
 
+/** The table of a party that something belongs to: the one it came from, or their main one. */
+export const tableOf = (sitting: Sitting, tableId: string) =>
+  sitting.tables.find((t) => t.tableId === tableId) ?? sitting.tables[0];
+
+/**
+ * Whether the phone that sent this has left: its table was freed, its code replaced, or its visit ran
+ * out. What it sent before it had a sitting must not reach the next guests.
+ */
+export async function senderHasLeft(
+  tx: Tx,
+  session: TenantSession,
+  order: Pick<typeof dkQrOrders.$inferSelect, 'placeId' | 'sentByVisitId' | 'sentAt'>,
+): Promise<boolean> {
+  if (Date.now() - order.sentAt.getTime() > VISIT_HOURS * 3_600_000) return true;
+  return !(await openVisitsAt(tx, session, [order.placeId])).includes(order.sentByVisitId);
+}
+
+/**
+ * Gives a party's sitting to what its phones sent before a waiter seated them, so that it follows them
+ * when they move. Tables says whose each phone is: by the time this runs they may have moved on, and
+ * other guests may sit at the table they scanned. Lock the sitting first.
+ */
+export async function attachUnseated(
+  tx: Tx,
+  session: TenantSession,
+  callDock: CallDock,
+  sitting: Sitting,
+  changeId: string,
+): Promise<void> {
+  const tables = callDock('tables', tablesCalls);
+  const partyOf = async (visitId: string, tableId: string) => {
+    const answer = await tables.readSitting({ by: { kind: 'table', tableId, visitId } });
+    if (answer.ok) return answer.value.sitting?.sittingId;
+    if (answer.refusal.reason === 'not_found') return undefined;
+    throw new Error(`Tables did not say whose phone it is: ${answer.refusal.reason}`);
+  };
+
+  // One that is locked is being accepted, withdrawn or edited right now. Accepting asks Tables itself.
+  const orders = await tx
+    .select()
+    .from(dkQrOrders)
+    .where(
+      and(
+        eq(dkQrOrders.tenantId, session.tenantId),
+        eq(dkQrOrders.status, 'waiting'),
+        eq(dkQrOrders.placeOwner, 'table'),
+        isNull(dkQrOrders.sittingId),
+      ),
+    )
+    .orderBy(asc(dkQrOrders.sentAt), asc(dkQrOrders.id))
+    .for('update', { skipLocked: true });
+  for (const order of orders) {
+    if (await senderHasLeft(tx, session, order)) continue;
+    if ((await partyOf(order.sentByVisitId, order.placeId)) !== sitting.sittingId) continue;
+    const table = tableOf(sitting, order.placeId);
+    const [updated] = await tx
+      .update(dkQrOrders)
+      .set({
+        sittingId: sitting.sittingId,
+        ...(table !== undefined ? { placeId: table.tableId, placeName: table.name } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(dkQrOrders.tenantId, session.tenantId), eq(dkQrOrders.id, order.id)))
+      .returning();
+    if (updated === undefined) continue;
+    await appendHistory(tx, session, {
+      orderId: order.id,
+      action: 'seated',
+      actorKind: 'system',
+      actorId: changeId,
+      order: updated,
+    });
+    tellScreens(session, qrManifest, order.id);
+  }
+
+  const c = dkQrCarts;
+  const [theirs] = await tx
+    .select({ id: c.id })
+    .from(c)
+    .where(
+      and(
+        eq(c.tenantId, session.tenantId),
+        eq(c.sittingId, sitting.sittingId),
+        eq(c.status, 'open'),
+      ),
+    );
+  if (theirs !== undefined) return;
+  const carts = await tx
+    .select({ id: c.id, placeId: c.placeId })
+    .from(c)
+    .where(
+      and(
+        eq(c.tenantId, session.tenantId),
+        eq(c.status, 'open'),
+        isNull(c.sittingId),
+        inArray(
+          c.placeId,
+          sitting.tables.map((t) => t.tableId),
+        ),
+      ),
+    )
+    .orderBy(desc(c.updatedAt), asc(c.id));
+  for (const cart of carts) {
+    const open = await openVisitsAt(tx, session, [cart.placeId]);
+    const [last] = await tx
+      .select({ visitId: dkQrVisitLinks.visitId })
+      .from(dkQrVisitLinks)
+      .where(
+        and(
+          eq(dkQrVisitLinks.tenantId, session.tenantId),
+          eq(dkQrVisitLinks.cartId, cart.id),
+          inArray(dkQrVisitLinks.visitId, open),
+        ),
+      )
+      .orderBy(desc(dkQrVisitLinks.updatedAt))
+      .limit(1);
+    if (last === undefined) continue;
+    if ((await partyOf(last.visitId, cart.placeId)) !== sitting.sittingId) continue;
+    await tx
+      .update(c)
+      .set({ sittingId: sitting.sittingId, updatedAt: new Date() })
+      .where(and(eq(c.tenantId, session.tenantId), eq(c.id, cart.id)));
+    return;
+  }
+}
+
+/** Shows the orders of a party that moved at the table where they sit now. Lock the sitting first. */
+export async function followMovedParty(
+  tx: Tx,
+  session: TenantSession,
+  sitting: Sitting,
+): Promise<void> {
+  const main = sitting.tables[0];
+  if (main === undefined) return;
+  const moved = await tx
+    .update(dkQrOrders)
+    .set({ placeId: main.tableId, placeName: main.name, updatedAt: new Date() })
+    .where(
+      and(
+        eq(dkQrOrders.tenantId, session.tenantId),
+        inArray(dkQrOrders.sittingId, [sitting.sittingId, ...sitting.mergedSittingIds]),
+        inArray(dkQrOrders.status, ['waiting', 'accepted']),
+        sql`${dkQrOrders.placeId} <> ALL (${uuids(sitting.tables.map((t) => t.tableId))})`,
+      ),
+    )
+    .returning({ id: dkQrOrders.id });
+  for (const { id } of moved) tellScreens(session, qrManifest, id);
+}
+
 /**
  * Resolves a place for a diner route. Local places (rooms, outdoor spots, and tables when Tables
  * is off) live in `dk_qr_places`; otherwise Tables owns the place and its sitting.
  */
 export async function resolvePlaceForDiner(
   tx: Tx,
-  session: TenantSession,
+  visit: DinerVisit,
   callDock: CallDock,
-  placeId: string,
   options: { readonly lockLocal?: boolean } = {},
 ): Promise<ResolvedPlace> {
-  const local = await findLocalPlace(tx, session, placeId, { lock: options.lockLocal === true });
+  const { placeId, visitId } = visit;
+  const local = await findLocalPlace(tx, visit, placeId, { lock: options.lockLocal === true });
   if (local !== undefined) {
     return {
       placeId: local.id,
+      moved: false,
       kind: local.kind,
       owner: 'spot',
       name: local.name,
@@ -217,14 +381,15 @@ export async function resolvePlaceForDiner(
     };
   }
   const tables = callDock('tables', tablesCalls);
-  const answer = await tables.readSitting({ by: { kind: 'table', tableId: placeId } });
+  const answer = await tables.readSitting({ by: { kind: 'table', tableId: placeId, visitId } });
   if (!answer.ok) {
     throw new AppError('NOT_FOUND');
   }
   const sitting: Sitting | null = answer.value.sitting;
-  const tableEntry = sitting?.tables.find((t) => t.tableId === placeId) ?? sitting?.tables[0];
+  const tableEntry = sitting === null ? undefined : tableOf(sitting, placeId);
   return {
-    placeId,
+    placeId: tableEntry?.tableId ?? placeId,
+    moved: tableEntry !== undefined && tableEntry.tableId !== placeId,
     kind: 'table',
     owner: 'table',
     name: tableEntry?.name ?? 'Table',
@@ -286,8 +451,8 @@ export async function ensureSpotSitting(
   return proposedSittingId;
 }
 
-/** Attaches an open pre-sitting cart and pre-sitting visit links at this place to the new sitting. */
-export async function attachOpenCartAndVisitsToSitting(
+/** The cart people here filled before their first order was accepted belongs to their new sitting. */
+export async function attachOpenCart(
   tx: Tx,
   session: TenantSession,
   placeId: string,
@@ -317,17 +482,14 @@ export async function attachOpenCartAndVisitsToSitting(
         ),
       );
   }
-  await tx
-    .update(dkQrVisitLinks)
-    .set({ sittingId, updatedAt: now })
-    .where(
-      and(
-        eq(dkQrVisitLinks.tenantId, session.tenantId),
-        eq(dkQrVisitLinks.placeId, placeId),
-        isNull(dkQrVisitLinks.sittingId),
-      ),
-    );
 }
+
+/** What waits here, and what this party ordered. Not what an earlier party left unpaid. */
+const ofThisParty = (place: typeof dkQrPlaces.$inferSelect) =>
+  or(
+    and(eq(dkQrOrders.placeId, place.id), eq(dkQrOrders.status, 'waiting')),
+    place.sittingId !== null ? eq(dkQrOrders.sittingId, place.sittingId) : undefined,
+  );
 
 /** Closes a QR-owned place's sitting, carts, waiting orders, and all active visits there. */
 async function freeLocalPlace(
@@ -412,11 +574,7 @@ async function freeLocalPlace(
         order: updated,
         lines,
       });
-      await sendEvent(tx, session, qrManifest, {
-        type: 'qr.order.rejected',
-        recordId: order.id,
-        changeId,
-      });
+      await tellOrder(tx, session, 'qr.order.rejected', order.id, changeId);
     }
   }
 
@@ -469,6 +627,24 @@ export async function closeTableSittingRecords(
       );
   }
 
+  // What had no sitting yet is known by its phone: freeing the table ended their visits, and only theirs.
+  const unseated = await tx
+    .select()
+    .from(dkQrOrders)
+    .where(
+      and(
+        eq(dkQrOrders.tenantId, session.tenantId),
+        eq(dkQrOrders.status, 'waiting'),
+        eq(dkQrOrders.placeOwner, 'table'),
+        isNull(dkQrOrders.sittingId),
+      ),
+    );
+  const left: string[] = [];
+  for (const order of unseated) {
+    if (await senderHasLeft(tx, session, order)) left.push(order.id);
+  }
+  const stillHere = await openVisitsAt(tx, session, tableIds);
+
   await tx
     .update(dkQrCarts)
     .set({ status: 'closed', updatedAt: new Date() })
@@ -476,9 +652,12 @@ export async function closeTableSittingRecords(
       and(
         eq(dkQrCarts.tenantId, session.tenantId),
         eq(dkQrCarts.status, 'open'),
-        tableIds.length > 0
-          ? sql`(${dkQrCarts.sittingId} = ANY (${allSittingIds}::uuid[]) OR (${dkQrCarts.placeId} = ANY (${tableIds}::uuid[]) AND ${dkQrCarts.sittingId} IS NULL AND ${dkQrCarts.createdAt} <= ${endedAt.toISOString()}::timestamptz))`
-          : inArray(dkQrCarts.sittingId, allSittingIds),
+        sql`(${dkQrCarts.sittingId} = ANY (${uuids(allSittingIds)})
+          OR (${dkQrCarts.sittingId} IS NULL AND ${dkQrCarts.placeId} = ANY (${uuids(tableIds)})
+            AND NOT EXISTS (SELECT 1 FROM ${dkQrVisitLinks}
+              WHERE ${dkQrVisitLinks.tenantId} = ${session.tenantId}
+                AND ${dkQrVisitLinks.cartId} = ${dkQrCarts.id}
+                AND ${dkQrVisitLinks.visitId} = ANY (${uuids(stillHere)}))))`,
       ),
     );
 
@@ -489,9 +668,7 @@ export async function closeTableSittingRecords(
       and(
         eq(dkQrOrders.tenantId, session.tenantId),
         eq(dkQrOrders.status, 'waiting'),
-        tableIds.length > 0
-          ? sql`(${dkQrOrders.sittingId} = ANY (${allSittingIds}::uuid[]) OR (${dkQrOrders.placeId} = ANY (${tableIds}::uuid[]) AND ${dkQrOrders.sittingId} IS NULL AND ${dkQrOrders.sentAt} <= ${endedAt.toISOString()}::timestamptz))`
-          : inArray(dkQrOrders.sittingId, allSittingIds),
+        sql`(${dkQrOrders.sittingId} = ANY (${uuids(allSittingIds)}) OR ${dkQrOrders.id} = ANY (${uuids(left)}))`,
       ),
     )
     .for('update');
@@ -522,11 +699,7 @@ export async function closeTableSittingRecords(
         order: updated,
         lines,
       });
-      await sendEvent(tx, session, qrManifest, {
-        type: 'qr.order.rejected',
-        recordId: order.id,
-        changeId,
-      });
+      await tellOrder(tx, session, 'qr.order.rejected', order.id, changeId);
     }
   }
 
@@ -602,13 +775,13 @@ export async function mergeTableSittingRecords(
     .for('update');
 
   for (const order of ordersToMove) {
+    const table = tableOf(target, order.placeId);
     const [updated] = await tx
       .update(dkQrOrders)
       .set({
         sittingId: target.sittingId,
-        placeId: targetPlace?.tableId ?? order.placeId,
-        placeName: targetPlace?.name ?? order.placeName,
-        revision: order.revision + 1,
+        placeId: table?.tableId ?? order.placeId,
+        placeName: table?.name ?? order.placeName,
         updatedAt: now,
       })
       .where(and(eq(dkQrOrders.tenantId, session.tenantId), eq(dkQrOrders.id, order.id)))
@@ -624,6 +797,7 @@ export async function mergeTableSittingRecords(
         order: updated,
         lines,
       });
+      tellScreens(session, qrManifest, order.id);
     }
   }
 
@@ -751,7 +925,9 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
     );
 
     const localPlaces = localRows
-      .filter((row) => includeArchived || !tablesOn || row.kind !== 'table')
+      .filter(
+        (row) => includeArchived || !tablesOn || row.kind !== 'table' || row.sittingId !== null,
+      )
       .map(serializeLocalPlace);
 
     const externalTables = tablesOn
@@ -963,9 +1139,7 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
               and(
                 eq(dkQrOrders.tenantId, session.tenantId),
                 inArray(dkQrOrders.status, ['waiting', 'accepted']),
-                place.sittingId !== null
-                  ? sql`(${dkQrOrders.placeId} = ${place.id}::uuid OR ${dkQrOrders.sittingId} = ${place.sittingId}::uuid)`
-                  : eq(dkQrOrders.placeId, place.id),
+                ofThisParty(place),
               ),
             );
           const openLocalCount = openWaitingOrKept.filter(
@@ -981,6 +1155,16 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
             if (ordersAnswer.ok) openOrdersDockCount = ordersAnswer.value.orders.length;
           }
           const openCount = openLocalCount + openOrdersDockCount;
+          const unpaid = openWaitingOrKept.some(
+            (o) => o.storage === 'kept' && !o.markedPaid && o.stage !== 'cancelled',
+          );
+          if (openOrdersDockCount > 0 || (place.sittingId !== null && unpaid)) {
+            // Freeing asks for a manager's PIN when food is unpaid. This is no way around it.
+            throw new DockConflictError('free_first', 'Free this place first', {
+              openOrders: openCount,
+              sittingId: place.sittingId,
+            });
+          }
           if ((place.sittingId !== null || openCount > 0) && input.confirm !== true) {
             throw new DockConflictError(
               'place_has_open_work',
@@ -1058,9 +1242,7 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
               and(
                 eq(dkQrOrders.tenantId, session.tenantId),
                 inArray(dkQrOrders.status, ['waiting', 'accepted']),
-                place.sittingId !== null
-                  ? sql`(${dkQrOrders.placeId} = ${place.id}::uuid OR ${dkQrOrders.sittingId} = ${place.sittingId}::uuid)`
-                  : eq(dkQrOrders.placeId, place.id),
+                ofThisParty(place),
               ),
             );
           const waitingCount = localOrders.filter((o) => o.status === 'waiting').length;
@@ -1103,8 +1285,8 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
             );
           }
           // Only accepted unpaid orders require a manager's approval (waiting orders are rejected on free).
-          if (unpaidCount > 0 && !can(actor.role, 'tables.close_unpaid')) {
-            if (actor.kind !== 'staff') throw new AppError('FORBIDDEN');
+          // On a device of the restaurant that is always a PIN, also for a manager, as in Tables.
+          if (unpaidCount > 0 && actor.kind === 'staff') {
             if (input.approvalId === undefined || input.approvalId === null) {
               throw new AppError('APPROVAL_REQUIRED');
             }

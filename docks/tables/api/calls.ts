@@ -40,10 +40,11 @@ async function readSitting(
   if (by.kind === 'sitting') {
     sittingId = by.sittingId;
   } else {
-    // A diner who scanned T4 and moved to T6 still asks about T4, and means their own party.
-    if (caller.kind === 'diner' && caller.visit.placeId === by.tableId) {
-      sittingId = await partyOfMovedVisit(tx, session, caller.visit.visitId);
-    }
+    // A diner who scanned T4 and moved to T6 still asks about T4, and means their own party. Others
+    // name the visit they mean. A diner cannot: another phone is none of their business.
+    const own = caller.kind === 'diner' && caller.visit.placeId === by.tableId;
+    const visitId = caller.kind === 'diner' ? (own ? caller.visit.visitId : undefined) : by.visitId;
+    if (visitId !== undefined) sittingId = await partyOfMovedVisit(tx, session, visitId);
     if (sittingId === undefined) {
       if (!(await areInUse(tx, session, [by.tableId]))) return refused('not_found');
       sittingId = await partyAt(tx, session, by.tableId);

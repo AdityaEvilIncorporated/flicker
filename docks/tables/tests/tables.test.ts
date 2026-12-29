@@ -490,6 +490,18 @@ describe("diners' phones", () => {
     expect(await ask(next, a)).toBe(second);
     expect(await ask(friend, b)).toBe(first);
 
+    // Staff and events may name a phone. A diner is told about their own, whatever they name.
+    const askFor = async (visitId: string, caller?: Parameters<typeof calls>[0]) => {
+      const by = { kind: 'table' as const, tableId: a, visitId };
+      const answer = await calls(caller).readSitting({ by });
+      return answer.ok ? answer.value.sitting?.sittingId : answer.refusal.reason;
+    };
+    expect(await askFor(moved)).toBe(first);
+    expect(await askFor(next)).toBe(second);
+    expect(await askFor(randomUUID())).toBe(second);
+    expect(await askFor(moved, diner(next, a))).toBe(second);
+    expect(await askFor(moved, diner(friend, b))).toBe(second);
+
     // The next guests leave. The first party's phone goes on.
     expect((await owner.free(second)).status).toBe(200);
     expect((await visitsOpen()).sort()).toEqual([moved, friend].sort());

@@ -286,10 +286,9 @@ describe('shared cart, concurrency, and server pricing', () => {
     expect(checkOut.changed).toBe(true);
     expect(checkOut.problems[0].problem).toBe('sold_out');
 
-    // Accept refuses sold-out item even with confirmPriceChanges: true
-    const acceptOut = await waiter.call('POST', `/orders/${orderId}/accept`, {
-      confirmPriceChanges: true,
-    });
+    // Accept refuses a sold-out item, whatever staff agreed to
+    const seen = [{ lineId, linePaise: 24_000, taxClass: 'gst_5' }];
+    const acceptOut = await waiter.call('POST', `/orders/${orderId}/accept`, { agreed: seen });
     expect(acceptOut.status).toBe(409);
     expect(acceptOut.body.error.code).toBe('ITEMS_REFUSED');
     expect(acceptOut.body.problems[0].problem).toBe('sold_out');
@@ -324,10 +323,15 @@ describe('shared cart, concurrency, and server pricing', () => {
     expect(unconfirmed.status).toBe(409);
     expect(unconfirmed.body.problems[0].problem).toBe('price_changed');
 
-    // Accept with confirmPriceChanges updates line and order totals to the server price
-    const accepted = await waiter.ok('POST', `/orders/${orderId}/accept`, {
-      confirmPriceChanges: true,
+    // A price that staff did not see is refused, also when they agreed to another one
+    const { nowTaxClass: taxClass } = checkPrice.problems[0];
+    const other = await waiter.call('POST', `/orders/${orderId}/accept`, {
+      agreed: [{ lineId, linePaise: 22_000, taxClass }],
     });
+    expect(other.body.problems[0]).toMatchObject({ problem: 'price_changed', nowPaise: 24_000 });
+
+    // Accept with the price they saw updates line and order totals to the server price
+    const accepted = await waiter.ok('POST', `/orders/${orderId}/accept`, { agreed: seen });
     expect(accepted.order.status).toBe('accepted');
     expect(accepted.order.totalPaise).toBe(24_000);
     expect(accepted.order.storage).toBe('kept');
@@ -541,7 +545,7 @@ describe('Orders on/off, freeing tables, events, history, isolation, and export'
     });
     expect(needsApproval.status).toBe(403);
 
-    const approvalId = await shop.approveUnpaid(waiter, place.placeId, 12_000);
+    const approvalId = await shop.approve(waiter, 'tables.close_unpaid', place.placeId, 12_000);
     const freed = await waiter.ok('POST', `/places/${place.placeId}/free`, {
       confirm: true,
       approvalId,

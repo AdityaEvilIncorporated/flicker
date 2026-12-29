@@ -71,6 +71,7 @@ CREATE TABLE dk_qr_visit_links (
   PRIMARY KEY (tenant_id, id),
   UNIQUE (tenant_id, visit_id),
   FOREIGN KEY (tenant_id, cart_id) REFERENCES dk_qr_carts (tenant_id, id)
+    DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX dk_qr_visit_links_sitting_idx
   ON dk_qr_visit_links (tenant_id, sitting_id)
@@ -97,7 +98,8 @@ CREATE TABLE dk_qr_cart_items (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id),
-  FOREIGN KEY (tenant_id, cart_id) REFERENCES dk_qr_carts (tenant_id, id),
+  FOREIGN KEY (tenant_id, cart_id) REFERENCES dk_qr_carts (tenant_id, id)
+    DEFERRABLE INITIALLY DEFERRED,
   CHECK ((state = 'sent') = (sent_order_id IS NOT NULL)),
   CHECK ((state = 'removed') = (removed_at IS NOT NULL))
 );
@@ -155,6 +157,9 @@ CREATE INDEX dk_qr_orders_sitting_status_idx
   WHERE sitting_id IS NOT NULL;
 CREATE INDEX dk_qr_orders_sent_idx
   ON dk_qr_orders (tenant_id, sent_at DESC, id DESC);
+CREATE INDEX dk_qr_orders_unseated_idx
+  ON dk_qr_orders (tenant_id, sent_at)
+  WHERE status = 'waiting' AND place_owner = 'table' AND sitting_id IS NULL;
 SELECT app.protect('dk_qr_orders');
 GRANT SELECT, INSERT, UPDATE ON dk_qr_orders TO flicker_app;
 
@@ -181,6 +186,7 @@ CREATE TABLE dk_qr_order_lines (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id),
   FOREIGN KEY (tenant_id, order_id) REFERENCES dk_qr_orders (tenant_id, id)
+    DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX dk_qr_order_lines_order_idx
   ON dk_qr_order_lines (tenant_id, order_id, created_at, id);
@@ -196,8 +202,10 @@ CREATE TABLE dk_qr_send_requests (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id),
   UNIQUE (tenant_id, cart_id, cart_version),
-  FOREIGN KEY (tenant_id, cart_id) REFERENCES dk_qr_carts (tenant_id, id),
+  FOREIGN KEY (tenant_id, cart_id) REFERENCES dk_qr_carts (tenant_id, id)
+    DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY (tenant_id, order_id) REFERENCES dk_qr_orders (tenant_id, id)
+    DEFERRABLE INITIALLY DEFERRED
 );
 SELECT app.protect('dk_qr_send_requests');
 GRANT SELECT, INSERT ON dk_qr_send_requests TO flicker_app;
@@ -206,7 +214,7 @@ CREATE TABLE dk_qr_order_history (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
   order_id uuid NOT NULL,
-  action text NOT NULL CHECK (action IN ('sent', 'edited', 'accepted', 'auto_accepted', 'rejected', 'withdrawn', 'stage_changed', 'marked_paid', 'sitting_merged')),
+  action text NOT NULL CHECK (action IN ('sent', 'edited', 'accepted', 'auto_accepted', 'rejected', 'withdrawn', 'stage_changed', 'marked_paid', 'seated', 'sitting_merged')),
   actor_kind text NOT NULL CHECK (actor_kind IN ('diner', 'staff', 'owner', 'system')),
   actor_id uuid,
   reason text CHECK (reason IS NULL OR length(btrim(reason)) BETWEEN 1 AND 120),
@@ -214,6 +222,7 @@ CREATE TABLE dk_qr_order_history (
   at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id),
   FOREIGN KEY (tenant_id, order_id) REFERENCES dk_qr_orders (tenant_id, id)
+    DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX dk_qr_order_history_order_idx
   ON dk_qr_order_history (tenant_id, order_id, at, id);

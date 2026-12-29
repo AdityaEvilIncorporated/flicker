@@ -3,17 +3,19 @@ import type { TenantSession, Tx } from '@flicker/db';
 import { lockSittings, type DinerRouteDeps } from '@flicker/dock-sdk';
 import {
   chosenItem,
+  MAX_LINES,
   menuCalls,
   ordersCalls,
   recordId,
   tablesCalls,
   type ChosenItem,
+  type OrderStage,
   type PricedLine,
 } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
-import { sendEvent, type CallDock } from '@flicker/station/events';
+import type { CallDock } from '@flicker/station/events';
 import { confirmVisit, type DinerVisit } from '@flicker/station/public';
-import { and, asc, count, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import {
@@ -25,7 +27,6 @@ import {
   dkQrSendRequests,
   dkQrVisitLinks,
 } from '../db/schema';
-import { qrManifest } from '../manifest';
 import {
   appendHistory,
   conflictWithProblems,
@@ -41,7 +42,9 @@ import {
   readQrSettings,
   RetryLockError,
   runWithLockRetry,
+  sendToKitchen,
   serializeOrder,
+  tellOrder,
   uniqueIds,
 } from './common';
 import {
@@ -112,9 +115,7 @@ export async function recordVisitLink(
     .onConflictDoUpdate({
       target: [dkQrVisitLinks.tenantId, dkQrVisitLinks.visitId],
       set: {
-        ...(sittingId !== null
-          ? { sittingId: sql`COALESCE(${dkQrVisitLinks.sittingId}, ${sittingId}::uuid)` }
-          : {}),
+        ...(sittingId !== null ? { sittingId } : {}),
         ...(cartId !== null ? { cartId } : {}),
         updatedAt: new Date(),
       },
@@ -142,13 +143,6 @@ export async function assertVisitSittingOpen(
     );
   if (link?.sittingId != null) {
     if (await isSittingEnded(tx, visit, callDock, link.sittingId, resolved.owner)) {
-      throw closedError();
-    }
-    if (
-      resolved.sittingId !== null &&
-      resolved.sittingId !== link.sittingId &&
-      !resolved.mergedSittingIds.includes(link.sittingId)
-    ) {
       throw closedError();
     }
   }
@@ -181,7 +175,9 @@ export async function lockAndConfirmDinerPlace(
   ];
   if (localUnlocked === undefined) {
     const tables = callDock('tables', tablesCalls);
-    const byTable = await tables.readSitting({ by: { kind: 'table', tableId: visit.placeId } });
+    const byTable = await tables.readSitting({
+      by: { kind: 'table', tableId: visit.placeId, visitId: visit.visitId },
+    });
     const tableSittingId = byTable.ok ? byTable.value.sitting?.sittingId : undefined;
     if (byTable.ok && byTable.value.sitting !== null) {
       discovered.push(byTable.value.sitting.sittingId, ...byTable.value.sitting.mergedSittingIds);
@@ -204,7 +200,7 @@ export async function lockAndConfirmDinerPlace(
 
   await confirmVisit(tx, visit);
 
-  const resolved = await resolvePlaceForDiner(tx, visit, callDock, visit.placeId, {
+  const resolved = await resolvePlaceForDiner(tx, visit, callDock, {
     lockLocal: true,
   });
   if (resolved.sittingId !== null && !lockedSet.has(resolved.sittingId)) {
@@ -223,85 +219,80 @@ export async function lockAndConfirmDinerPlace(
   return resolved;
 }
 
-/** Finds or atomically creates the single open shared cart for a place or sitting, locked FOR UPDATE. */
-export async function getOrCreateOpenCart(
+/** A cart that nobody touched for this long, at a table without a party, was left by someone else. */
+const LEFT_BEHIND_MS = 2 * 3_600_000;
+
+type CartUse =
+  /** Only looks, and changes nothing. */
+  | 'read'
+  /** Locks it, and takes over what was filled before the party was seated. */
+  | 'change'
+  /** As `change`, and makes one if there is none. */
+  | 'create';
+
+/** The one open cart that a party shares. Those who are not seated yet share one for each place. */
+export async function findOpenCart(
   tx: Tx,
-  session: TenantSession,
-  placeId: string,
-  sittingId: string | null,
-  options: { readonly create?: boolean; readonly lock?: boolean } = {},
+  visit: DinerVisit,
+  { sittingId, moved }: Pick<ResolvedPlace, 'sittingId' | 'moved'>,
+  use: CartUse,
 ): Promise<CartRow | undefined> {
-  const selectCart = async (whereSitting: string | null) => {
+  const c = dkQrCarts;
+  const { tenantId, placeId, visitId } = visit;
+  const find = async (which: SQL | undefined) => {
     const query = tx
       .select()
-      .from(dkQrCarts)
-      .where(
-        and(
-          eq(dkQrCarts.tenantId, session.tenantId),
-          eq(dkQrCarts.status, 'open'),
-          whereSitting !== null
-            ? eq(dkQrCarts.sittingId, whereSitting)
-            : and(eq(dkQrCarts.placeId, placeId), isNull(dkQrCarts.sittingId)),
-        ),
-      );
-    const rows = options.lock === true ? await query.for('update') : await query;
-    return rows[0];
+      .from(c)
+      .where(and(eq(c.tenantId, tenantId), eq(c.status, 'open'), which));
+    return (use === 'read' ? await query : await query.for('update'))[0];
   };
+  const unseated = and(eq(c.placeId, placeId), isNull(c.sittingId));
 
   if (sittingId !== null) {
-    const bySitting = await selectCart(sittingId);
-    if (bySitting !== undefined) return bySitting;
-    // Claim an open pre-sitting cart at this place when its first sitting just started.
-    const preSitting = await selectCart(null);
-    if (preSitting !== undefined) {
-      const [claimed] = await tx
-        .update(dkQrCarts)
-        .set({ sittingId, updatedAt: new Date() })
-        .where(
-          and(
-            eq(dkQrCarts.tenantId, session.tenantId),
-            eq(dkQrCarts.id, preSitting.id),
-            eq(dkQrCarts.status, 'open'),
-            isNull(dkQrCarts.sittingId),
-          ),
-        )
-        .returning();
-      if (claimed !== undefined) {
-        await tx
-          .update(dkQrVisitLinks)
-          .set({ sittingId, updatedAt: new Date() })
-          .where(
-            and(
-              eq(dkQrVisitLinks.tenantId, session.tenantId),
-              eq(dkQrVisitLinks.cartId, claimed.id),
-              isNull(dkQrVisitLinks.sittingId),
-            ),
-          );
-        return claimed;
-      }
-      const retry = await selectCart(sittingId);
-      if (retry !== undefined) return retry;
-    }
-  } else {
-    const existing = await selectCart(null);
-    if (existing !== undefined) return existing;
+    const theirs = await find(eq(c.sittingId, sittingId));
+    if (theirs !== undefined) return theirs;
   }
 
-  if (options.create !== true) return undefined;
+  let before = await find(unseated);
+  if (before !== undefined && Date.now() - before.updatedAt.getTime() > LEFT_BEHIND_MS) {
+    if (use !== 'read') {
+      await tx
+        .update(c)
+        .set({ status: 'closed', updatedAt: new Date() })
+        .where(and(eq(c.tenantId, tenantId), eq(c.id, before.id)));
+    }
+    before = undefined;
+  }
+  if (before !== undefined && moved) {
+    // They left this table. The cart there is theirs only if this phone used it.
+    const [mine] = await tx
+      .select({ id: dkQrVisitLinks.id })
+      .from(dkQrVisitLinks)
+      .where(
+        and(
+          eq(dkQrVisitLinks.tenantId, tenantId),
+          eq(dkQrVisitLinks.visitId, visitId),
+          eq(dkQrVisitLinks.cartId, before.id),
+        ),
+      );
+    if (mine === undefined) before = undefined;
+  }
+  if (before !== undefined) {
+    if (sittingId === null || use === 'read') return before;
+    const [claimed] = await tx
+      .update(c)
+      .set({ sittingId, updatedAt: new Date() })
+      .where(and(eq(c.tenantId, tenantId), eq(c.id, before.id)))
+      .returning();
+    return claimed;
+  }
 
+  if (use !== 'create') return undefined;
   await tx
-    .insert(dkQrCarts)
-    .values({
-      tenantId: session.tenantId,
-      id: randomUUID(),
-      placeId,
-      sittingId,
-      version: 1,
-      status: 'open',
-    })
+    .insert(c)
+    .values({ tenantId, id: randomUUID(), placeId, sittingId })
     .onConflictDoNothing();
-
-  return (sittingId !== null ? await selectCart(sittingId) : undefined) ?? (await selectCart(null));
+  return find(sittingId !== null ? eq(c.sittingId, sittingId) : unseated);
 }
 
 async function loadActiveCartItems(
@@ -320,6 +311,21 @@ async function loadActiveCartItems(
       ),
     )
     .orderBy(asc(dkQrCartItems.createdAt), asc(dkQrCartItems.id));
+}
+
+/** One order holds this many lines, so a cart does too. */
+export async function keepRoom(
+  tx: Tx,
+  session: TenantSession,
+  cartId: string,
+  more: number,
+): Promise<void> {
+  const there = await loadActiveCartItems(tx, session, cartId);
+  if (there.length + more > MAX_LINES) {
+    throw new DockConflictError('cart_full', 'The cart is full. Send it first', {
+      limit: MAX_LINES,
+    });
+  }
 }
 
 async function serializeCart(
@@ -348,7 +354,8 @@ async function serializeCart(
   let totalPaise = 0;
   let problems: readonly unknown[] = [];
 
-  if (items.length > 0) {
+  // Two full carts of parties that joined can be more than one order holds. Then sending says so.
+  if (items.length > 0 && items.length <= MAX_LINES) {
     const menuAnswer = await callDock('menu', menuCalls).priceItems({
       channel: 'dine_in',
       items: items.map(cartItemToChosen),
@@ -458,11 +465,8 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
     // Keep anonymous visit link fresh when reading menu at this place.
     await deps.dataDb.withTenant(visit, async (tx) => {
       await confirmVisit(tx, visit);
-      const resolved = await resolvePlaceForDiner(
-        tx,
-        visit,
-        (dockId, contract) => deps.callDock(c, dockId, contract, tx),
-        visit.placeId,
+      const resolved = await resolvePlaceForDiner(tx, visit, (dockId, contract) =>
+        deps.callDock(c, dockId, contract, tx),
       );
       await assertVisitSittingOpen(
         tx,
@@ -480,9 +484,9 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
     const cart = await deps.dataDb.withTenant(visit, async (tx) => {
       await confirmVisit(tx, visit);
       const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
-      const resolved = await resolvePlaceForDiner(tx, visit, callDock, visit.placeId);
+      const resolved = await resolvePlaceForDiner(tx, visit, callDock);
       await assertVisitSittingOpen(tx, visit, callDock, resolved);
-      const openCart = await getOrCreateOpenCart(tx, visit, resolved.placeId, resolved.sittingId);
+      const openCart = await findOpenCart(tx, visit, resolved, 'read');
       await recordVisitLink(tx, visit, resolved.sittingId, openCart?.id ?? null);
       return serializeCart(tx, visit, callDock, visit, resolved, openCart);
     });
@@ -498,10 +502,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
         deps.dataDb.withTenant(visit, async (tx) => {
           const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
           const resolved = await lockAndConfirmDinerPlace(tx, visit, callDock);
-          const cart = await getOrCreateOpenCart(tx, visit, resolved.placeId, resolved.sittingId, {
-            create: true,
-            lock: true,
-          });
+          const cart = await findOpenCart(tx, visit, resolved, 'create');
           if (cart === undefined) throw new AppError('CONFLICT');
 
           // Idempotent replay check before version check so a retry after add returns 200.
@@ -530,6 +531,8 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
               currentVersion: cart.version,
             });
           }
+
+          await keepRoom(tx, visit, cart.id, 1);
 
           // Validate against Menu so invalid choices or sold-out items are caught immediately.
           await priceOrThrow(callDock, [input.item]);
@@ -582,15 +585,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
         deps.dataDb.withTenant(visit, async (tx) => {
           const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
           const resolved = await lockAndConfirmDinerPlace(tx, visit, callDock);
-          const openCart = await getOrCreateOpenCart(
-            tx,
-            visit,
-            resolved.placeId,
-            resolved.sittingId,
-            {
-              lock: true,
-            },
-          );
+          const openCart = await findOpenCart(tx, visit, resolved, 'change');
           if (openCart === undefined) throw new AppError('NOT_FOUND');
 
           if (input.expectedVersion !== undefined && input.expectedVersion !== openCart.version) {
@@ -663,15 +658,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
         deps.dataDb.withTenant(visit, async (tx) => {
           const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
           const resolved = await lockAndConfirmDinerPlace(tx, visit, callDock);
-          const openCart = await getOrCreateOpenCart(
-            tx,
-            visit,
-            resolved.placeId,
-            resolved.sittingId,
-            {
-              lock: true,
-            },
-          );
+          const openCart = await findOpenCart(tx, visit, resolved, 'change');
           if (openCart === undefined) throw new AppError('NOT_FOUND');
 
           const [updated] = await tx
@@ -740,9 +727,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
             return { order: existingOrder, replay: true, alreadySent: true };
           }
 
-          const cart = await getOrCreateOpenCart(tx, visit, resolved.placeId, resolved.sittingId, {
-            lock: true,
-          });
+          const cart = await findOpenCart(tx, visit, resolved, 'change');
           if (cart === undefined) {
             throw new DockConflictError('cart_empty', 'The cart is empty');
           }
@@ -774,6 +759,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
           if (activeItems.length === 0) {
             throw new DockConflictError('cart_empty', 'The cart is empty');
           }
+          await keepRoom(tx, visit, cart.id, 0);
 
           const [orderIdUsed] = await tx
             .select({ id: dkQrOrders.id })
@@ -793,9 +779,10 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
               and(
                 eq(dkQrOrders.tenantId, visit.tenantId),
                 eq(dkQrOrders.status, 'waiting'),
-                sittingScope.length > 0
-                  ? sql`(${dkQrOrders.placeId} = ${resolved.placeId}::uuid OR ${dkQrOrders.sittingId} = ANY (${sittingScope}::uuid[]))`
-                  : eq(dkQrOrders.placeId, resolved.placeId),
+                or(
+                  inArray(dkQrOrders.sittingId, sittingScope),
+                  and(isNull(dkQrOrders.sittingId), eq(dkQrOrders.placeId, visit.placeId)),
+                ),
               ),
             );
           const autoAccept = await shouldAutoAccept(tx, visit, settings.acceptMode, resolved);
@@ -811,15 +798,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
           const priced = await priceOrThrow(callDock, activeItems.map(cartItemToChosen));
           const now = new Date();
           let storage: 'waiting' | 'orders_dock' | 'kept' = 'waiting';
-          let stage:
-            | 'waiting'
-            | 'accepted'
-            | 'preparing'
-            | 'ready'
-            | 'served'
-            | 'collected'
-            | 'cancelled'
-            | 'draft' = 'waiting';
+          let stage: OrderStage = 'waiting';
           let acceptedAt: Date | null = null;
 
           if (autoAccept && resolved.sittingId !== null) {
@@ -862,6 +841,12 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
             } else if (ordersAnswer.refusal.reason === 'not_available') {
               storage = 'kept';
               stage = 'accepted';
+              await sendToKitchen(callDock, {
+                orderId: input.orderId,
+                label: resolved.name,
+                note: input.note ?? cart.note ?? null,
+                lines: priced.lines,
+              });
             } else if (ordersAnswer.refusal.reason === 'table_closed') {
               throw new DockConflictError('table_closed', 'This table session has ended');
             } else {
@@ -962,11 +947,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
             order,
             lines: insertedLines,
           });
-          await sendEvent(tx, visit, qrManifest, {
-            type: 'qr.order.sent',
-            recordId: order.id,
-            changeId: requestRecordId,
-          });
+          await tellOrder(tx, visit, 'qr.order.sent', order.id, requestRecordId);
 
           if (autoAccept) {
             await appendHistory(tx, visit, {
@@ -977,11 +958,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
               order,
               lines: insertedLines,
             });
-            await sendEvent(tx, visit, qrManifest, {
-              type: 'qr.order.accepted',
-              recordId: order.id,
-              changeId: requestRecordId,
-            });
+            await tellOrder(tx, visit, 'qr.order.accepted', order.id, requestRecordId);
           }
 
           return { order: serializeOrder(order, insertedLines), replay: false, alreadySent: false };

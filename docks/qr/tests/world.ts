@@ -11,13 +11,21 @@ import {
   type DockState,
 } from '@flicker/dock-sdk';
 import { standInDock } from '@flicker/dock-sdk/testing';
-import { menuCalls, ordersCalls, qrCalls, tablesCalls } from '@flicker/schemas';
-import { fakeMenu, fakeOrders, fakeTables } from '@flicker/schemas/testing';
+import {
+  kitchenCalls,
+  menuCalls,
+  ordersCalls,
+  qrCalls,
+  tablesCalls,
+  type Callable,
+  type DockCallSet,
+} from '@flicker/schemas';
+import { fakeKitchen, fakeMenu, fakeOrders, fakeTables } from '@flicker/schemas/testing';
 import { mountExport } from '@flicker/station/export';
 import { createDinerService } from '@flicker/station/public';
 import { createTestRestaurants } from '@flicker/station/testing';
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, expect } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect } from 'vitest';
 import { createQrDock, qrEventConsumer } from '../api/index';
 
 const ORIGIN = 'https://app.flicker.example.com';
@@ -53,17 +61,50 @@ export function qrWorld(
 ) {
   const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
   const qr = createQrDock();
-  const menu = fakeMenu();
-  const tables = fakeTables();
-  const orders = fakeOrders();
+  const pretend = () => ({
+    menu: fakeMenu(),
+    tables: fakeTables(),
+    orders: fakeOrders(),
+    kitchen: fakeKitchen(),
+  });
+  let fakes = pretend();
+  /** Always the pretend dock of the test that runs now. */
+  const callsOf = <S extends DockCallSet>(contract: S, id: keyof typeof fakes) =>
+    Object.fromEntries(
+      Object.keys(contract).map((name) => [
+        name,
+        (input: never) => (fakes[id].calls as Record<string, (i: never) => unknown>)[name]?.(input),
+      ]),
+    ) as Callable<S>;
   const docks = [
     qr,
     options.menuDock ??
-      standInDock({ id: 'menu', number: 1, contract: menuCalls, calls: menu.calls }),
+      standInDock({
+        id: 'menu',
+        number: 1,
+        contract: menuCalls,
+        calls: callsOf(menuCalls, 'menu'),
+      }),
     options.tablesDock ??
-      standInDock({ id: 'tables', number: 5, contract: tablesCalls, calls: tables.calls }),
+      standInDock({
+        id: 'tables',
+        number: 5,
+        contract: tablesCalls,
+        calls: callsOf(tablesCalls, 'tables'),
+      }),
     options.ordersDock ??
-      standInDock({ id: 'orders', number: 2, contract: ordersCalls, calls: orders.calls }),
+      standInDock({
+        id: 'orders',
+        number: 2,
+        contract: ordersCalls,
+        calls: callsOf(ordersCalls, 'orders'),
+      }),
+    standInDock({
+      id: 'kitchen',
+      number: 6,
+      contract: kitchenCalls,
+      calls: callsOf(kitchenCalls, 'kitchen'),
+    }),
     callerDock,
   ];
 
@@ -99,6 +140,9 @@ export function qrWorld(
     });
     mountExport(world.app, world);
   });
+  beforeEach(() => {
+    fakes = pretend();
+  });
   afterAll(async () => {
     await world.close();
   });
@@ -132,9 +176,9 @@ export function qrWorld(
   const setSetting = (tenantId: string, key: string, value: unknown) =>
     withClient(cluster.url('postgres', 'data'), (c) =>
       c.query(
-        `INSERT INTO dock_settings (tenant_id, dock_id, key, value)
-         VALUES ($1, 'qr', $2, $3::jsonb)
-         ON CONFLICT (tenant_id, dock_id, key) DO UPDATE SET value = $3::jsonb`,
+        `INSERT INTO dock_settings (tenant_id, dock_id, chosen)
+         VALUES ($1, 'qr', jsonb_build_object($2::text, $3::jsonb))
+         ON CONFLICT (tenant_id, dock_id) DO UPDATE SET chosen = dock_settings.chosen || excluded.chosen`,
         [tenantId, key, JSON.stringify(value)],
       ),
     );
@@ -209,11 +253,12 @@ export function qrWorld(
     return { request, openVisit, readPublic };
   }
 
-  async function restaurant(on: readonly ('menu' | 'tables' | 'orders')[] = ['menu']) {
+  async function restaurant(on: readonly ('menu' | 'tables' | 'orders' | 'kitchen')[] = ['menu']) {
     const place = await world.restaurant();
     await setSwitch(place.tenantId, 'menu', on.includes('menu') ? 'on' : 'off');
     await setSwitch(place.tenantId, 'tables', on.includes('tables') ? 'on' : 'off');
     await setSwitch(place.tenantId, 'orders', on.includes('orders') ? 'on' : 'off');
+    await setSwitch(place.tenantId, 'kitchen', on.includes('kitchen') ? 'on' : 'off');
     await setSwitch(place.tenantId, 'qr', 'on');
     await setSwitch(place.tenantId, 'caller', 'on');
 
@@ -271,14 +316,19 @@ export function qrWorld(
       };
     };
 
-    const approveUnpaid = async (person: Sender, placeId: string, amountPaise: number) => {
+    const approve = async (
+      person: Sender,
+      action: 'tables.close_unpaid' | 'orders.cancel_accepted',
+      recordId: string,
+      amountPaise: number,
+    ) => {
       const id = randomUUID();
       const res = await person.send('POST', '/api/approvals', {
         id,
         staffId: place.people.manager,
         pin: world.pins.manager,
-        action: 'tables.close_unpaid',
-        recordId: placeId,
+        action,
+        recordId,
         amountPaise,
       });
       expect(res.status).toBe(201);
@@ -297,7 +347,7 @@ export function qrWorld(
       })('qr', qrCalls);
 
     const deliver = async (
-      type: 'tables.sitting.ended' | 'tables.sitting.merged',
+      type: `tables.sitting.${'started' | 'moved' | 'merged' | 'ended'}`,
       recordId: string,
       states: Readonly<Record<string, DockState>> = {
         qr: 'on',
@@ -343,7 +393,7 @@ export function qrWorld(
       extraPeople,
       till,
       createPlace,
-      approveUnpaid,
+      approve,
       calls,
       deliver,
       events,
@@ -355,9 +405,18 @@ export function qrWorld(
 
   return {
     cluster,
-    menu,
-    tables,
-    orders,
+    get menu() {
+      return fakes.menu;
+    },
+    get tables() {
+      return fakes.tables;
+    },
+    get orders() {
+      return fakes.orders;
+    },
+    get kitchen() {
+      return fakes.kitchen;
+    },
     docks,
     app: () => world.app,
     db: () => world.dataDb,

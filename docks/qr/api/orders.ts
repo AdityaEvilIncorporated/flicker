@@ -9,6 +9,8 @@ import {
 } from '@flicker/dock-sdk';
 import {
   chosenItem,
+  kitchenCalls,
+  MAX_LINES,
   menuCalls,
   ordersCalls,
   orderStage,
@@ -17,13 +19,15 @@ import {
   type ChosenItem,
   type OrderStage,
   type PricedLine,
+  type TablesCalls,
 } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
-import { sendEvent, type CallDock } from '@flicker/station/events';
+import type { CallDock } from '@flicker/station/events';
+import { tellScreens } from '@flicker/station/live';
 import { confirmVisit } from '@flicker/station/public';
-import { can, requirePermission } from '@flicker/station/staff';
-import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { can, requirePermission, useApproval } from '@flicker/station/staff';
+import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import {
@@ -32,13 +36,12 @@ import {
   dkQrOrderLines,
   dkQrOrders,
   dkQrSuperWaiters,
-  type QrOrderStatus,
-  type QrOrderStorage,
 } from '../db/schema';
 import { qrManifest } from '../manifest';
 import {
   assertVisitSittingOpen,
-  getOrCreateOpenCart,
+  findOpenCart,
+  keepRoom,
   lockAndConfirmDinerPlace,
   recordVisitLink,
 } from './cart';
@@ -65,17 +68,21 @@ import {
   requireActor,
   RetryLockError,
   runWithLockRetry,
+  sendToKitchen,
   serializeOrder,
+  tellOrder,
   uniqueIds,
   type OrderLineRow,
   type OrderRow,
 } from './common';
 import {
-  attachOpenCartAndVisitsToSitting,
+  attachOpenCart,
   ensureSpotSitting,
   findLocalPlace,
   isSittingEnded,
   resolvePlaceForDiner,
+  senderHasLeft,
+  tableOf,
   upsertSittingMirror,
 } from './places';
 
@@ -97,7 +104,11 @@ const editOrderBody = z.strictObject({
 });
 
 const acceptOrderBody = z.strictObject({
-  confirmPriceChanges: z.boolean().optional(),
+  /** New prices that staff have seen, from `check-prices` or a refusal. Without it: as it was sent. */
+  agreed: z
+    .array(z.strictObject({ lineId: idSchema, linePaise: z.int().min(0), taxClass: nameSchema }))
+    .max(MAX_LINES)
+    .optional(),
   expectedRevision: z.int().min(1).optional(),
 });
 
@@ -105,15 +116,20 @@ const rejectOrderBody = z.strictObject({
   reason: nameSchema,
 });
 
-const stageBody = z.strictObject({
-  stage: orderStage,
-});
+/** Cancelling food the kitchen may be making needs a reason, and a manager's yes from most roles. */
+const stageBody = z
+  .strictObject({
+    stage: orderStage,
+    reason: nameSchema.optional(),
+    approvalId: idSchema.nullable().optional(),
+  })
+  .refine((b) => b.stage !== 'cancelled' || b.reason !== undefined, 'Cancelling needs a reason');
 
 const superWaiterBody = z.strictObject({
   active: z.boolean(),
 });
 
-const listOrdersQuery = z.object({
+const listOrdersQuery = pageInput.extend({
   status: z.enum(['waiting', 'accepted', 'rejected', 'withdrawn']).optional(),
   storage: z.enum(['waiting', 'orders_dock', 'kept', 'closed']).optional(),
   placeId: idSchema.optional(),
@@ -136,6 +152,7 @@ async function lockOrderForStaff(
       placeId: dkQrOrders.placeId,
       placeOwner: dkQrOrders.placeOwner,
       sittingId: dkQrOrders.sittingId,
+      sentByVisitId: dkQrOrders.sentByVisitId,
     })
     .from(dkQrOrders)
     .where(and(eq(dkQrOrders.tenantId, session.tenantId), eq(dkQrOrders.id, orderId)));
@@ -161,7 +178,7 @@ async function lockOrderForStaff(
       }
     } else {
       const byTable = await tables.readSitting({
-        by: { kind: 'table', tableId: unlocked.placeId },
+        by: { kind: 'table', tableId: unlocked.placeId, visitId: unlocked.sentByVisitId },
       });
       if (byTable.ok && byTable.value.sitting !== null) {
         discovered.push(byTable.value.sitting.sittingId, ...byTable.value.sitting.mergedSittingIds);
@@ -203,6 +220,19 @@ async function lockOrderForStaff(
   return { order: lockedOrder, localPlace, lockedSittingIds: lockedSet };
 }
 
+/** A diner may not ask for the name of a table where nobody is seated yet, so staff's request does. */
+async function nameUnseated(tables: TablesCalls, orders: readonly OrderRow[]): Promise<void> {
+  if (!orders.some((o) => o.placeOwner === 'table' && o.sittingId === null)) return;
+  const answer = await tables.listTables({});
+  if (!answer.ok) return;
+  const names = new Map(answer.value.tables.map((t) => [t.tableId, t.name]));
+  for (const o of orders) {
+    if (o.placeOwner === 'table' && o.sittingId === null) {
+      o.placeName = names.get(o.placeId) ?? o.placeName;
+    }
+  }
+}
+
 function serializeHistory(row: {
   readonly id: string;
   readonly action: string;
@@ -239,7 +269,7 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
     const orders = await deps.dataDb.withTenant(visit, async (tx) => {
       await confirmVisit(tx, visit);
       const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
-      const resolved = await resolvePlaceForDiner(tx, visit, callDock, visit.placeId);
+      const resolved = await resolvePlaceForDiner(tx, visit, callDock);
       await assertVisitSittingOpen(tx, visit, callDock, resolved);
 
       const sittingScope =
@@ -250,9 +280,19 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
         .where(
           and(
             eq(dkQrOrders.tenantId, visit.tenantId),
-            sittingScope.length > 0
-              ? sql`(${dkQrOrders.sittingId} = ANY (${sittingScope}::uuid[]) OR (${dkQrOrders.placeId} = ${resolved.placeId}::uuid AND ${dkQrOrders.sittingId} IS NULL AND (${dkQrOrders.status} = 'waiting' OR ${dkQrOrders.sentByVisitId} = ${visit.visitId}::uuid)))`
-              : sql`(${dkQrOrders.placeId} = ${resolved.placeId}::uuid AND ${dkQrOrders.sittingId} IS NULL AND (${dkQrOrders.status} = 'waiting' OR ${dkQrOrders.sentByVisitId} = ${visit.visitId}::uuid))`,
+            or(
+              inArray(dkQrOrders.sittingId, sittingScope),
+              // Sent before a waiter seated them: by this phone, or by others at the same table.
+              and(
+                isNull(dkQrOrders.sittingId),
+                or(
+                  eq(dkQrOrders.sentByVisitId, visit.visitId),
+                  resolved.moved
+                    ? undefined
+                    : and(eq(dkQrOrders.placeId, visit.placeId), eq(dkQrOrders.status, 'waiting')),
+                ),
+              ),
+            ),
           ),
         )
         .orderBy(desc(dkQrOrders.sentAt), desc(dkQrOrders.id));
@@ -310,7 +350,8 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
           const belongsHere =
             order.sittingId !== null
               ? sittingScope.includes(order.sittingId)
-              : order.placeId === resolved.placeId;
+              : order.sentByVisitId === visit.visitId ||
+                (!resolved.moved && order.placeId === visit.placeId);
           if (!belongsHere) throw new AppError('NOT_FOUND');
 
           if (order.status === 'withdrawn') {
@@ -352,14 +393,9 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
           if (input.restoreToCart === true) {
             const activeLines = lines.filter((l) => l.cancelledAt === null);
             if (activeLines.length > 0) {
-              const cart = await getOrCreateOpenCart(
-                tx,
-                visit,
-                resolved.placeId,
-                resolved.sittingId,
-                { create: true, lock: true },
-              );
+              const cart = await findOpenCart(tx, visit, resolved, 'create');
               if (cart !== undefined) {
+                await keepRoom(tx, visit, cart.id, activeLines.length);
                 await tx.insert(dkQrCartItems).values(
                   activeLines.map((line) => ({
                     tenantId: visit.tenantId,
@@ -392,11 +428,7 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
             order: updated,
             lines,
           });
-          await sendEvent(tx, visit, qrManifest, {
-            type: 'qr.order.withdrawn',
-            recordId: updated.id,
-            changeId,
-          });
+          await tellOrder(tx, visit, 'qr.order.withdrawn', updated.id, changeId);
 
           return {
             replay: false,
@@ -422,16 +454,16 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
 
   app.get('/orders', mayRead, async (c) => {
     const session = deps.getSession(c);
-    const paging = pageInput.parse(c.req.query());
-    const filter = listOrdersQuery.parse(c.req.query());
+    const { after, limit, ...filter } = listOrdersQuery.parse(c.req.query());
+    const paging = { after, limit };
 
     const page = await deps.dataDb.withTenant(session, async (tx) => {
       const filters = [eq(dkQrOrders.tenantId, session.tenantId)];
       if (filter.status !== undefined) {
-        filters.push(eq(dkQrOrders.status, filter.status as QrOrderStatus));
+        filters.push(eq(dkQrOrders.status, filter.status));
       }
       if (filter.storage !== undefined) {
-        filters.push(eq(dkQrOrders.storage, filter.storage as QrOrderStorage));
+        filters.push(eq(dkQrOrders.storage, filter.storage));
       }
       if (filter.placeId !== undefined) {
         filters.push(eq(dkQrOrders.placeId, filter.placeId));
@@ -476,6 +508,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
               .orderBy(asc(dkQrOrderLines.createdAt), asc(dkQrOrderLines.id))
           : [];
       const byOrder = serializeLinesByOrder(lineRows);
+      await nameUnseated(deps.callDock(c, 'tables', tablesCalls, tx), rows);
       return {
         orders: rows.map((o) => serializeOrder(o, byOrder.get(o.id) ?? [])),
         total: counted?.total ?? 0,
@@ -498,6 +531,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
       if (order === undefined) throw new AppError('NOT_FOUND');
       const lines = await loadOrderLines(tx, session, order.id);
       const history = await loadOrderHistory(tx, session, order.id);
+      await nameUnseated(deps.callDock(c, 'tables', tablesCalls, tx), [order]);
       return {
         order: serializeOrder(order, lines),
         history: history.map(serializeHistory),
@@ -730,6 +764,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             recordId: updated.id,
             amountPaise: updated.totalPaise,
           });
+          tellScreens(session, qrManifest, updated.id);
           return serializeOrder(updated, updatedLines);
         }),
       );
@@ -804,7 +839,11 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             ) {
               throw new DockConflictError('table_closed', 'This table session has ended');
             }
-          } else if (order.sittingId !== null) {
+          } else if (order.sittingId === null) {
+            if (await senderHasLeft(tx, session, order)) {
+              throw new DockConflictError('table_closed', 'The guests who sent this have left');
+            }
+          } else {
             if (await isSittingEnded(tx, session, callDock, order.sittingId, 'table')) {
               throw new DockConflictError('table_closed', 'This table session has ended');
             }
@@ -817,14 +856,10 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           }
 
           // Server re-computes prices on accept; changed price or sold-out item blocks until resolved.
-          const agreed =
-            input.confirmPriceChanges === true
-              ? []
-              : activeLines.map((l) => ({
-                  lineId: l.id,
-                  linePaise: l.linePaise,
-                  taxClass: l.taxClass,
-                }));
+          const seen = new Map(input.agreed?.map((a) => [a.lineId, a]));
+          const agreed = activeLines.map(
+            (l) => seen.get(l.id) ?? { lineId: l.id, linePaise: l.linePaise, taxClass: l.taxClass },
+          );
           const menuAnswer = await callDock('menu', menuCalls).priceItems({
             channel: order.channel,
             items: activeLines.map(chosenFromLine),
@@ -873,6 +908,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           }
 
           let sittingId: string;
+          let placeId = order.placeId;
           let placeName = order.placeName;
           if (order.placeOwner === 'spot') {
             if (localPlace === undefined) {
@@ -885,60 +921,63 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
               localPlace,
               localPlace.sittingId ?? order.sittingId ?? randomUUID(),
             );
-            await attachOpenCartAndVisitsToSitting(tx, session, localPlace.id, sittingId);
+            await attachOpenCart(tx, session, localPlace.id, sittingId);
           } else {
             const tables = callDock('tables', tablesCalls);
-            if (order.sittingId !== null) {
-              const check = await tables.readSitting({
-                by: { kind: 'sitting', sittingId: order.sittingId },
-              });
-              if (check.ok && check.value.sitting !== null) {
-                if (check.value.sitting.endedAt !== null) {
-                  throw new DockConflictError('table_closed', 'This table session has ended');
-                }
-                sittingId = check.value.sitting.sittingId;
-                if (!lockedSittingIds.has(sittingId)) {
-                  throw new RetryLockError();
-                }
-                placeName = check.value.sitting.tables[0]?.name ?? order.placeName;
-              } else {
-                sittingId = order.sittingId;
-              }
-            } else {
+            // Sent before they were seated: Tables knows whose phone it is, also after they moved.
+            const found = await tables.readSitting({
+              by:
+                order.sittingId !== null
+                  ? { kind: 'sitting', sittingId: order.sittingId }
+                  : { kind: 'table', tableId: order.placeId, visitId: order.sentByVisitId },
+            });
+            if (!found.ok && found.refusal.reason === 'not_found') {
+              throw new DockConflictError('table_closed', 'This table is no longer open');
+            }
+            let party = found.ok ? found.value.sitting : null;
+            if (party === null && order.sittingId === null) {
               const opened = await tables.openSitting({
                 changeId: order.id,
                 sittingId: randomUUID(),
                 tableId: order.placeId,
               });
               if (!opened.ok) {
-                if (opened.refusal.reason === 'not_available') {
+                const { reason } = opened.refusal;
+                if (reason === 'not_available') {
                   throw new DockConflictError(
                     'tables_unavailable',
                     'Tables dock is off, so this table cannot open a sitting',
                   );
                 }
-                if (opened.refusal.reason === 'not_found') {
+                if (reason === 'not_found') {
                   throw new DockConflictError('table_closed', 'This table is no longer open');
                 }
-                throw new DockConflictError(
-                  opened.refusal.reason,
-                  'Could not open a sitting for this table',
-                );
+                throw new DockConflictError(reason, 'Could not open a sitting for this table');
               }
-              const s = opened.value.sitting;
-              if (s.endedAt !== null) {
+              party = opened.value.sitting;
+            } else if (party !== null && !lockedSittingIds.has(party.sittingId)) {
+              throw new RetryLockError();
+            }
+            if (party !== null) {
+              if (party.endedAt !== null) {
                 throw new DockConflictError('table_closed', 'This table session has ended');
               }
-              sittingId = s.sittingId;
-              placeName = s.tables[0]?.name ?? order.placeName;
+              const table = tableOf(party, order.placeId);
+              sittingId = party.sittingId;
+              placeId = table?.tableId ?? order.placeId;
+              placeName = table?.name ?? order.placeName;
+            } else if (order.sittingId !== null) {
+              // Tables is not there any more. What it said before is all there is.
+              sittingId = order.sittingId;
+            } else {
+              throw new RetryLockError();
             }
             await upsertSittingMirror(tx, session, {
               sittingId,
               ownerKind: 'table',
-              placeId: order.placeId,
+              placeId,
               placeName,
             });
-            await attachOpenCartAndVisitsToSitting(tx, session, order.placeId, sittingId);
           }
 
           let storage: 'orders_dock' | 'kept';
@@ -949,7 +988,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             channel: order.channel,
             place: {
               kind: order.placeOwner,
-              placeId: order.placeId,
+              placeId,
               name: placeName,
               sittingId,
             },
@@ -962,6 +1001,12 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           } else if (ordersAnswer.refusal.reason === 'not_available') {
             storage = 'kept';
             stage = 'accepted';
+            await sendToKitchen(callDock, {
+              orderId: order.id,
+              label: placeName,
+              note: order.note,
+              lines: menuAnswer.value.lines,
+            });
           } else if (ordersAnswer.refusal.reason === 'table_closed') {
             throw new DockConflictError('table_closed', 'This table session has ended');
           } else {
@@ -975,6 +1020,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             .update(dkQrOrders)
             .set({
               sittingId,
+              placeId,
               placeName,
               status: 'accepted',
               storage,
@@ -999,11 +1045,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             order: updated,
             lines: finalLines,
           });
-          await sendEvent(tx, session, qrManifest, {
-            type: 'qr.order.accepted',
-            recordId: updated.id,
-            changeId,
-          });
+          await tellOrder(tx, session, 'qr.order.accepted', updated.id, changeId);
           await recordActivity(tx, actor, {
             action: 'qr.order_accepted',
             recordId: updated.id,
@@ -1088,11 +1130,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             order: updated,
             lines,
           });
-          await sendEvent(tx, session, qrManifest, {
-            type: 'qr.order.rejected',
-            recordId: updated.id,
-            changeId,
-          });
+          await tellOrder(tx, session, 'qr.order.rejected', updated.id, changeId);
           await recordActivity(tx, actor, {
             action: 'qr.order_rejected',
             recordId: updated.id,
@@ -1145,6 +1183,41 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             );
           }
 
+          if (input.stage === 'cancelled') {
+            const reason = input.reason ?? 'cancelled';
+            let approvedBy: string | undefined;
+            if (!can(actor.role, 'orders.cancel_accepted')) {
+              if (actor.kind !== 'staff') throw new AppError('FORBIDDEN');
+              if (input.approvalId == null) throw new AppError('APPROVAL_REQUIRED');
+              ({ approvedBy } = await useApproval(tx, actor, {
+                approvalId: input.approvalId,
+                action: 'orders.cancel_accepted',
+                recordId: order.id,
+                amountPaise: order.totalPaise,
+              }));
+            }
+            const lines = await loadOrderLines(tx, session, order.id);
+            const stopped = await callDock('kitchen', kitchenCalls).cancelLines({
+              changeId,
+              orderId: order.id,
+              lineIds: lines.filter((l) => l.cancelledAt === null).map((l) => l.id),
+              reason,
+            });
+            if (!stopped.ok && stopped.refusal.reason !== 'not_available') {
+              throw new DockConflictError(
+                stopped.refusal.reason,
+                'The kitchen could not stop this',
+              );
+            }
+            await recordActivity(tx, actor, {
+              action: 'qr.order_cancelled',
+              recordId: order.id,
+              amountPaise: order.totalPaise,
+              ...(approvedBy !== undefined ? { approvedBy } : {}),
+              details: { was: order.stage },
+            });
+          }
+
           const now = new Date();
           const [updated] = await tx
             .update(dkQrOrders)
@@ -1159,15 +1232,11 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             action: 'stage_changed',
             actorKind: actorKindOf(actor),
             actorId: actorStaffIdOf(actor),
-            reason: null,
+            reason: input.reason ?? null,
             order: updated,
             lines,
           });
-          await sendEvent(tx, session, qrManifest, {
-            type: 'qr.order.stage_changed',
-            recordId: updated.id,
-            changeId,
-          });
+          await tellOrder(tx, session, 'qr.order.stage_changed', updated.id, changeId);
           return { replay: false, order: serializeOrder(updated, lines) };
         }),
       );
@@ -1199,6 +1268,9 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
               'This order is managed in the Orders dock',
             );
           }
+          if (order.stage === 'cancelled') {
+            throw new DockConflictError('order_closed', 'This order was cancelled');
+          }
           if (order.markedPaid) {
             const lines = await loadOrderLines(tx, session, order.id);
             return { replay: true, order: serializeOrder(order, lines) };
@@ -1221,11 +1293,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             order: updated,
             lines,
           });
-          await sendEvent(tx, session, qrManifest, {
-            type: 'qr.order.marked_paid',
-            recordId: updated.id,
-            changeId,
-          });
+          await tellOrder(tx, session, 'qr.order.marked_paid', updated.id, changeId);
           await recordActivity(tx, actor, {
             action: 'qr.order_marked_paid',
             recordId: updated.id,

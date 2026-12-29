@@ -5,11 +5,20 @@ Dock number 8. Table prefix: `dk_qr_`. Requires `menu` (D-013); optionally uses 
 ## Behaviour
 
 - **With Menu:** reads the dine-in menu and computes all prices on the server when an order is sent and again when staff accept. Diners never send prices (`chosenItem` strict schema).
-- **With Tables on:** tables come from Tables via `tablesCalls`. Rooms and outdoor spots are kept in `dk_qr_places`. Reacts to `tables.sitting.ended` and `tables.sitting.merged`.
+- **With Tables on:** tables come from Tables. Rooms and outdoor spots are kept in `dk_qr_places`, and so
+  is an own table whose party is still there. Tables says which party a phone belongs to, also after it
+  moved. The four `tables.sitting.*` events (started, moved, merged, ended) keep orders and carts right
 - **With Tables off:** table, room and outdoor places are all kept in `dk_qr_places`, and freeing a place ends its sitting, closes its cart, rejects waiting orders, calls `endVisits`, and sends `qr.sitting.ended`.
 - **With Orders on:** accepted orders are sent via `ordersCalls.takeOrder`.
-- **With Orders off:** accepted orders are kept in `dk_qr_orders` (`storage = 'kept'`) and listed by both staff routes and `qrCalls.listOpen`.
+- **With Orders off:** accepted orders are kept in `dk_qr_orders` (`storage = 'kept'`), sent to the kitchen when it is on, and listed by both staff routes and `qrCalls.listOpen`.
 - **Switched off:** writes return `403`, public pages return `403`; past orders, history and `qrCalls.listOpen` remain readable.
+
+## Orders sent before anyone is seated
+
+They have no sitting, and a diner cannot open one. `attachUnseated` gives them their party's sitting when
+a waiter seats, moves or merges it, and accepting asks Tables again, so a late event does no harm. Both ask
+by the phone that sent the order, never by the table alone: other guests may sit there by now. If that
+phone's visit has ended, accepting is refused as `table_closed`.
 
 ## Settings (`data.dock_settings`)
 
@@ -40,17 +49,17 @@ All ten tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`, `
 - `GET /places` — active places (`dk_qr_places` + Tables when on).
 - `POST /places` — create room, outdoor spot, or local table (when Tables is off).
 - `PATCH /places/:placeId` — rename or update section of a local place.
-- `POST /places/:placeId/archive` — archive a local place and retire its code.
+- `POST /places/:placeId/archive` — archive a local place and retire its code. Refused as `free_first` while this party has unpaid food.
 - `POST /places/codes` — get or create printed codes for places.
 - `POST /places/:placeId/code/replace` — replace a leaked code and end visits at that place.
-- `POST /places/:placeId/free` — free a local place and end all visits there.
+- `POST /places/:placeId/free` — free a local place and end all visits there. Unpaid food needs an approval for `tables.close_unpaid`; only an owner signed in by email needs none.
 - `GET /orders` — paged orders list (newest first).
 - `GET /orders/:orderId` — order details, lines (including cancelled edit lines), and immutable history.
 - `GET /orders/:orderId/check-prices` — check a waiting order's prices and availability against Menu.
 - `PATCH /orders/:orderId` — edit a waiting order before accepting (re-priced via Menu).
-- `POST /orders/:orderId/accept` — re-price via Menu, open sitting if needed, send to Orders or keep locally.
+- `POST /orders/:orderId/accept` — re-price via Menu (a new price needs `agreed`, the prices staff saw), open sitting if needed, send to Orders or keep locally.
 - `POST /orders/:orderId/reject` — reject a waiting order with a reason.
-- `PATCH /orders/:orderId/stage` — move a kept order through `orderStage`.
+- `PATCH /orders/:orderId/stage` — move a kept order through `orderStage`. Cancelling needs `reason`, and an approval for `orders.cancel_accepted`.
 - `POST /orders/:orderId/mark-paid` — mark a kept order paid at the counter (label only).
 - `GET /super-waiters` — list super waiters.
 - `PUT /super-waiters/:staffId` — enable or disable a super waiter.
@@ -58,4 +67,5 @@ All ten tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`, `
 ## Contracts and events
 
 - Answers `qrCalls.listOpen` (`calls: []` until T-043, plus all waiting orders and open kept orders).
-- Exports `qrEvents` consuming `tables.sitting.ended` and `tables.sitting.merged`.
+- `qrEventConsumer` goes to the server beside the dock.
+- Not here yet: following the kitchen's progress for kept orders. Staff move their stage by hand.

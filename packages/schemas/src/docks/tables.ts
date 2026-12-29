@@ -47,12 +47,16 @@ export const tablesCalls = {
   /**
    * The sitting at a table now (null when it is free), or one sitting by id, also after it ended.
    * Asking for a merged sitting gives the one it became part of.
+   *
+   * A diner who asks about the table they scanned gets their own party, also after it moved. `visitId`
+   * gives staff and events that same answer about a diner's visit, for something it sent before it had
+   * a sitting. A diner is always answered about their own phone, whatever they name.
    */
   readSitting: read(
     ['staff', 'diner', 'event'],
     z.strictObject({
       by: z.discriminatedUnion('kind', [
-        z.strictObject({ kind: z.literal('table'), tableId: id }),
+        z.strictObject({ kind: z.literal('table'), tableId: id, visitId: id.optional() }),
         z.strictObject({ kind: z.literal('sitting'), sittingId: id }),
       ]),
     }),

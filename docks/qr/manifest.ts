@@ -29,7 +29,7 @@ export const qrManifest = {
     requires: [],
   },
   requiresDocks: ['menu'],
-  usesDocks: ['tables', 'orders'],
+  usesDocks: ['tables', 'orders', 'kitchen'],
   events: {
     sends: [
       'qr.order.sent',
@@ -40,7 +40,12 @@ export const qrManifest = {
       'qr.order.marked_paid',
       'qr.sitting.ended',
     ],
-    consumes: ['tables.sitting.ended', 'tables.sitting.merged'],
+    consumes: [
+      'tables.sitting.started',
+      'tables.sitting.moved',
+      'tables.sitting.merged',
+      'tables.sitting.ended',
+    ],
   },
   settings: {
     acceptMode: {
