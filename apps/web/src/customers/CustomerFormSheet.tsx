@@ -31,15 +31,18 @@ type Props =
 export function CustomerFormSheet(props: Props) {
   const { open, onClose, mode } = props;
   const formId = useId();
-  const initialName = mode === 'edit' ? (props.customer.name ?? '') : '';
-  const initialPhone = mode === 'edit' ? (props.revealedPhone ?? '') : '';
+  const currentName = mode === 'edit' ? props.customer.name : null;
+  const currentPhone = mode === 'edit' ? props.revealedPhone : null;
+  // What the form started from. The page behind it can change while someone is typing, for example
+  // when a number that was asked for arrives late, and that must not change the form.
+  const [startedWith, setStartedWith] = useState({ name: currentName, phone: currentPhone });
   const hasExistingPhone = mode === 'edit' && props.customer.hasPhone;
-  const hadName = mode === 'edit' && props.customer.name !== null;
-  const phoneWasRevealed = mode === 'edit' && props.revealedPhone !== null;
+  const hadName = startedWith.name !== null;
+  const phoneWasRevealed = startedWith.phone !== null;
   const messagesWereAgreed = mode === 'edit' && props.customer.messages.agreed;
 
-  const [name, setName] = useState(initialName);
-  const [phone, setPhone] = useState(initialPhone);
+  const [name, setName] = useState(currentName ?? '');
+  const [phone, setPhone] = useState(currentPhone ?? '');
   const [removeName, setRemoveName] = useState(false);
   const [removePhone, setRemovePhone] = useState(false);
   const [nameError, setNameError] = useState<string>();
@@ -59,21 +62,25 @@ export function CustomerFormSheet(props: Props) {
   }, []);
 
   const editId = mode === 'edit' ? props.customer.id : 'add';
-  const editName = mode === 'edit' ? (props.customer.name ?? '') : '';
-  const editPhone = mode === 'edit' ? (props.revealedPhone ?? '') : '';
+  const openFor = open ? editId : null;
+  const startedForRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    // Only when it opens, or opens for someone else.
+    if (startedForRef.current === openFor) return;
+    startedForRef.current = openFor;
+    if (openFor === null) return;
     requestIdRef.current = crypto.randomUUID();
-    setName(editName);
-    setPhone(editPhone);
+    setStartedWith({ name: currentName, phone: currentPhone });
+    setName(currentName ?? '');
+    setPhone(currentPhone ?? '');
     setRemoveName(false);
     setRemovePhone(false);
     setNameError(undefined);
     setPhoneError(undefined);
     setFormError(undefined);
     setBusy(false);
-  }, [open, editId, editName, editPhone]);
+  }, [openFor, currentName, currentPhone]);
 
   function resetRequestId() {
     requestIdRef.current = crypto.randomUUID();
@@ -117,9 +124,9 @@ export function CustomerFormSheet(props: Props) {
 
       const change: { name?: string | null; phone?: string | null } = {};
       if (removeName) {
-        if (props.customer.name !== null) change.name = null;
+        if (hadName) change.name = null;
       } else if (checked.normalizedName !== undefined) {
-        if (checked.normalizedName !== props.customer.name) change.name = checked.normalizedName;
+        if (checked.normalizedName !== startedWith.name) change.name = checked.normalizedName;
       } else if (hadName) {
         change.name = null;
       }
@@ -131,7 +138,7 @@ export function CustomerFormSheet(props: Props) {
           phoneChanged = true;
         }
       } else if (checked.normalizedPhone !== undefined) {
-        if (checked.normalizedPhone !== props.revealedPhone) {
+        if (checked.normalizedPhone !== startedWith.phone) {
           change.phone = checked.normalizedPhone;
           phoneChanged = true;
         }
