@@ -356,3 +356,23 @@ describe('what other docks may ask', () => {
     expect(await report(randomUUID())).toEqual({ ok: false, refusal: { reason: 'not_found' } });
   });
 });
+
+test('an unseated table is named only to its own diner', async () => {
+  const one = await world.restaurant();
+  const two = await world.restaurant();
+  const [a = '', b = ''] = await one.add('T1', 'Secret T2');
+  const [x = ''] = await two.add('Other T9');
+  const ask = (p: typeof one, placeId: string, tableId: string, visitId?: string) =>
+    p
+      .calls(p.diner(randomUUID(), placeId))
+      .readSitting({ by: { kind: 'table', tableId, ...(visitId && { visitId }) } });
+  expect(await ask(one, a, a)).toEqual({ ok: true, value: { sitting: null, tableName: 'T1' } });
+  expect(await ask(one, a, b)).toEqual({ ok: true, value: { sitting: null } });
+  expect(await ask(one, a, b, randomUUID())).toEqual({ ok: true, value: { sitting: null } });
+  expect(await ask(one, a, x)).toEqual({ ok: false, refusal: { reason: 'not_found' } });
+  expect(await ask(one, x, x)).toEqual({ ok: false, refusal: { reason: 'not_found' } });
+  expect(await one.calls().readSitting({ by: { kind: 'table', tableId: a } })).toEqual({
+    ok: true,
+    value: { sitting: null },
+  });
+});

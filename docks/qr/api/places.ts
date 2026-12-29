@@ -21,6 +21,7 @@ import {
 } from '@flicker/station/public';
 import { requirePermission, useApproval } from '@flicker/station/staff';
 import { tellScreens } from '@flicker/station/live';
+import { readSettings } from '@flicker/station/settings';
 import { and, asc, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
@@ -511,7 +512,8 @@ export async function resolvePlaceForDiner(
     moved: tableEntry !== undefined && tableEntry.tableId !== placeId,
     kind: 'table',
     owner: 'table',
-    name: tableEntry?.name ?? 'Table',
+    // Before the party is seated there is no sitting to name the table.
+    name: tableEntry?.name ?? answer.value.tableName ?? 'Table',
     section: null,
     sittingId: sitting?.sittingId ?? null,
     mergedSittingIds: sitting?.mergedSittingIds ?? [],
@@ -1015,9 +1017,10 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
   app.get('/place', async (c) => {
     const session = deps.getSession(c);
     const openPlace = deps.getPlace(c);
-    const local = await deps.dataDb.withTenant(session, (tx) =>
-      findLocalPlace(tx, session, openPlace.placeId),
-    );
+    const { local, whatsapp } = await deps.dataDb.withTenant(session, async (tx) => ({
+      local: await findLocalPlace(tx, session, openPlace.placeId),
+      whatsapp: (await readSettings(tx, session, qrManifest)).tableOrdersOnWhatsapp,
+    }));
     if (local !== undefined) {
       return c.json({
         placeId: local.id,
@@ -1025,6 +1028,7 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
         name: local.name,
         section: local.section,
         restaurantName: openPlace.restaurantName,
+        whatsapp,
       });
     }
     return c.json({
@@ -1033,6 +1037,7 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
       name: null,
       section: null,
       restaurantName: openPlace.restaurantName,
+      whatsapp,
     });
   });
 }

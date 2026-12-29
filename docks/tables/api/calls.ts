@@ -48,7 +48,12 @@ async function readSitting(
     if (sittingId === undefined) {
       if (!(await areInUse(tx, session, [by.tableId]))) return refused('not_found');
       sittingId = await partyAt(tx, session, by.tableId);
-      if (sittingId === undefined) return { ok: true, value: { sitting: null } };
+      if (sittingId === undefined) {
+        const table = own
+          ? (await listTables(tx, session)).find((found) => found.tableId === by.tableId)
+          : undefined;
+        return { ok: true, value: { sitting: null, ...(table && { tableName: table.name }) } };
+      }
     }
   }
   // A merge can be saved between these two reads. The party that joined then has no tables: look again.
