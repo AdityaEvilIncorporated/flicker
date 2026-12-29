@@ -1,0 +1,148 @@
+import { callServer, ServerError } from '@flicker/dock-sdk/ui';
+import { Button, Field } from '@flicker/ui';
+import { useRef, useState } from 'react';
+import type { PublicMenu } from '../../client/public-menu';
+import { findItem, type Order } from './order';
+
+const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+
+const REFUSALS: Record<string, string> = {
+  app_off: 'The restaurant has changed how it takes orders. Reload this page.',
+  total_changed: 'A price has changed. Reload this page and check your order.',
+  items_refused: 'Something in your order is no longer available. Reload this page.',
+  menu_is_off: 'Orders cannot be taken just now. Please ask at the counter.',
+  wrong_time: 'Pick a time that is still to come.',
+  too_many: 'Orders are waiting for an answer. Please call or ask at the counter.',
+};
+
+/**
+ * A takeaway order sent to the restaurant's own screens. It is asked for by address: no dock
+ * imports another. The restaurant must accept it, and the diner watches that on its status page.
+ */
+export function SendHere({
+  menu,
+  code,
+  order,
+  onSent,
+}: {
+  menu: PublicMenu;
+  code: string;
+  order: Order;
+  onSent: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [time, setTime] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  /** The same order tried again has the same ids, so it is never taken twice. */
+  const tried = useRef<{ for: string; id: string; lineIds: string[] }>(undefined);
+  const ready = name.trim() !== '' && phone.replace(/\D/g, '').length >= 10;
+
+  async function send() {
+    // Times are the restaurant's, in India, whatever this phone's clock zone is.
+    const pickupAt =
+      time === '' ? null : new Date(`${day.format(new Date())}T${time}:00+05:30`).toISOString();
+    const content = JSON.stringify([order.lines.map((l) => l.line), name, phone, time]);
+    if (tried.current?.for !== content) {
+      tried.current = {
+        for: content,
+        id: crypto.randomUUID(),
+        lineIds: order.lines.map(() => crypto.randomUUID()),
+      };
+    }
+    const { id, lineIds } = tried.current;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      const { visitId } = await callServer<{ visitId: string }>('/api/visits', {
+        method: 'POST',
+        body: { code },
+        quiet: true,
+      });
+      const { status } = await callServer<{ status: string }>(
+        `/api/visits/${encodeURIComponent(visitId)}/docks/orders/preorders`,
+        {
+          method: 'POST',
+          recordId: id,
+          quiet: true,
+          body: {
+            id,
+            name: name.trim(),
+            phone: phone.trim(),
+            pickupAt,
+            totalPaise: order.totalPaise,
+            lines: order.lines.map(({ line }, i) => ({
+              lineId: lineIds[i],
+              itemId: line.itemId,
+              variantId: line.variantId,
+              choices: line.choices.map(([choiceId, count]) => ({ choiceId, count })),
+              amount:
+                findItem(menu, line.itemId)?.unit === 'weight'
+                  ? { unit: 'gram', grams: line.quantity }
+                  : { unit: 'piece', count: line.quantity },
+              note: null,
+            })),
+          },
+        },
+      );
+      onSent();
+      window.location.hash = `#/d/orders/view/${encodeURIComponent(code)}/${status}`;
+    } catch (error) {
+      const reason =
+        error instanceof ServerError
+          ? (error.body as { refusal?: { reason?: string } } | undefined)?.refusal?.reason
+          : undefined;
+      setProblem(
+        (reason && REFUSALS[reason]) ??
+          (error instanceof ServerError && error.status === 400
+            ? 'Check your mobile number.'
+            : 'Not sent. Check your internet and try again.'),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Field
+        label="Your name"
+        value={name}
+        maxLength={40}
+        autoComplete="name"
+        onChange={(e) => setName(e.target.value)}
+      />
+      <Field
+        label="Mobile number"
+        type="tel"
+        inputMode="tel"
+        value={phone}
+        maxLength={20}
+        autoComplete="tel"
+        onChange={(e) => setPhone(e.target.value)}
+      />
+      <Field
+        label="Pickup time (optional)"
+        type="time"
+        value={time}
+        onChange={(e) => setTime(e.target.value)}
+      />
+      <p className="text-caption text-on-surface-variant">
+        These are takeaway prices. You pay when you collect. The restaurant keeps your name and
+        number for this order.
+      </p>
+      {problem && (
+        <p
+          role="alert"
+          className="rounded-md border border-error bg-error-container p-3 text-on-error-container"
+        >
+          {problem}
+        </p>
+      )}
+      <Button busy={busy} disabled={!ready || order.lines.length === 0} onClick={() => void send()}>
+        Send order
+      </Button>
+    </>
+  );
+}

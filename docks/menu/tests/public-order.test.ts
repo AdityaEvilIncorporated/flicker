@@ -23,7 +23,7 @@ const item = (id: string, changes: Partial<PublicItem> = {}): PublicItem => ({
 const menu = (...items: PublicItem[]): PublicMenu => ({
   restaurant: 'Test Cafe',
   whatsapp: '919000000001',
-  orders: { takeaway: true, table: true },
+  orders: { takeaway: true, takeawayInApp: false, table: true },
   categories: [{ id: 'c', name: 'Mains', items }],
 });
 const line = (itemId: string, changes: Partial<Line> = {}): Line => ({

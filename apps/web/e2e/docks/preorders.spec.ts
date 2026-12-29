@@ -229,6 +229,77 @@ test('a pre-order, its status page and the pickup screen', async ({ page, browse
   await tvContext.setOffline(false);
   await phone.goto(diner(link ?? '').replace(/\/[0-9a-z]{16}$/, `/${'0'.repeat(16)}`));
   await expect(phone.getByText('This order is not here')).toBeVisible();
+
+  // The other roles see the same list. The kitchen has no way to it.
+  for (const who of [WAITER, MANAGER]) {
+    await signIn(page, who);
+    await open(page, '#/d/orders/preorders');
+    await expect(page.getByRole('heading', { name: 'Pre-orders (0)' })).toBeVisible();
+  }
+  await signIn(page, KITCHEN);
+  await open(page, '#/');
+  await expect(page.getByRole('link', { name: /Pre-orders/ })).toHaveCount(0);
+
+  await signIn(page, OWNER);
+  await open(page, '#/d/orders/preorders');
+  await expect(page.getByRole('heading', { name: 'Pre-orders (0)' })).toBeVisible();
+  await page.context().setOffline(true);
+  await expect(page.getByText('No internet. You can look')).toBeVisible();
+  await accessible(page, 'preorders-offline');
+  await page.context().setOffline(false);
+
+  // Switched off: nothing new, and the customers' pages say so.
+  await post(page, '/api/docks/orders/disable', { confirm: true });
+  await tv.reload();
+  await expect(tv.getByText('The pickup screen is switched off.')).toBeVisible();
+  await phone.reload();
+  await expect(phone.getByText('Order status is not available')).toBeVisible();
+  await accessible(phone, 'status-off');
+  await page.reload();
+  await open(page, '#/d/orders/preorders');
+  await expect(page.getByRole('link', { name: 'New', exact: true })).toHaveCount(0);
+  await accessible(page, 'preorders-off');
   await tvContext.close();
   await phoneContext.close();
+});
+
+test('a takeaway order sent in the app waits for the restaurant', async ({ page, browser }) => {
+  await setUp(page, 'orders,menu');
+  await addMenu(page);
+  await open(page, '#/d/menu/public');
+  await page.getByLabel("Restaurant's WhatsApp number").fill('9000000002');
+  await page.getByRole('button', { name: 'Save number' }).click();
+  await expect(page.getByText('Number saved')).toBeVisible();
+  const choice = page.getByLabel('Takeaway orders go to');
+  await expect(choice).toHaveValue('whatsapp');
+  await choice.selectOption('app');
+  await expect(choice).toHaveValue('app');
+  await accessible(page, 'where-orders-go');
+  const address = await page.getByText(/#\/d\/menu\/view\//).textContent();
+  const printed = `http://127.0.0.1:4174/${address?.slice(address.indexOf('#')) ?? ''}`;
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const phone = await context.newPage();
+  await phone.goto(printed);
+  await phone.getByRole('button', { name: /^Veg Masala dosa/ }).click();
+  await phone.getByRole('button', { name: /^Add to order/ }).click();
+  await phone.getByRole('button', { name: /^View order/ }).click();
+  await expect(phone.getByRole('link', { name: 'Open WhatsApp' })).toHaveCount(0);
+  await phone.getByLabel('Your name').fill('Asha');
+  await phone.getByLabel('Mobile number').fill('9000012345');
+  await accessible(phone, 'takeaway-send');
+  await phone.getByRole('button', { name: 'Send order' }).click();
+  await expect(phone.getByRole('status')).toHaveText('Waiting for the restaurant to accept');
+
+  await signIn(page, WAITER);
+  await expect(page.getByRole('link', { name: '1 order from a phone to accept' })).toBeVisible();
+  await page.getByRole('link', { name: '1 order from a phone to accept' }).click();
+  const card = page.getByRole('article', { name: 'Asha' });
+  await accessible(page, 'preorder-to-accept');
+  await card.getByRole('button', { name: 'Accept' }).click();
+  await expect(phone.getByRole('status')).toHaveText('Accepted');
+  await card.getByRole('button', { name: 'Send to kitchen' }).click();
+  await expect(phone.getByRole('list', { name: 'Progress' })).toBeVisible();
+  await expect(phone.getByText(/^[A-Z]-\d+$/)).toBeVisible();
+  await context.close();
 });

@@ -38,7 +38,7 @@ export default function MenuScreen({ rest }: ScreenProps) {
 }
 
 function CodeMenu({ code, table }: { code: string; table: string }) {
-  const { menu, at, inApp, problem, reload } = usePublicMenu(code, table !== '');
+  const { menu, at, inApp, takeawayInApp, problem, reload } = usePublicMenu(code, table !== '');
   useEffect(() => {
     if (menu) document.title = menu.restaurant;
   }, [menu]);
@@ -68,6 +68,7 @@ function CodeMenu({ code, table }: { code: string; table: string }) {
       table={table}
       menu={menu}
       inApp={inApp}
+      takeawayInApp={takeawayInApp}
       savedAt={problem === 'failed' ? at : undefined}
       reload={() => void reload()}
     />
@@ -79,6 +80,7 @@ function Menu({
   table,
   menu,
   inApp,
+  takeawayInApp,
   savedAt,
   reload,
 }: {
@@ -87,6 +89,7 @@ function Menu({
   table: string;
   menu: PublicMenu;
   inApp: boolean | undefined;
+  takeawayInApp: boolean | undefined;
   savedAt: number | undefined;
   reload: () => void;
 }) {
@@ -110,7 +113,10 @@ function Menu({
   const order = priceOrder(menu, lines, atTable);
   // Where this page's order goes. A table waits to hear that QR ordering does not take it.
   const wanted = atTable ? menu.orders.table && inApp === false : menu.orders.takeaway;
-  const digits = wanted ? menu.whatsapp : null;
+  // Takeaway sent in the app is never offered on WhatsApp too.
+  const sendsHere = !atTable && takeawayInApp === true;
+  const digits = wanted && !sendsHere ? menu.whatsapp : null;
+  const orders = sendsHere || digits !== null;
 
   const add = (line: Line) => {
     const weighed = findItem(menu, line.itemId)?.unit === 'weight';
@@ -260,7 +266,7 @@ function Menu({
         </p>
       )}
 
-      {lines.length > 0 && digits !== null && (
+      {lines.length > 0 && orders && (
         <div className="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-lg border-t border-outline-variant bg-surface p-4">
           <Button block onClick={() => setReviewing(true)}>
             View order{order.lines.length > 0 && ` · ${money(order.totalPaise)}`}
@@ -273,17 +279,18 @@ function Menu({
           key={open.id}
           code={code}
           item={open}
-          ordering={digits !== null && canOrder(open, atTable)}
+          ordering={orders && canOrder(open, atTable)}
           atTable={atTable}
           full={order.lines.length >= MAX_LINES}
           onAdd={add}
           onClose={() => setOpen(undefined)}
         />
       )}
-      {reviewing && digits !== null && (
+      {reviewing && orders && (
         <OrderSheet
           menu={menu}
           table={table}
+          code={code}
           digits={digits}
           order={order}
           onQuantity={(line, quantity) =>
