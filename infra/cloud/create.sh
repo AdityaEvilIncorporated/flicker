@@ -41,9 +41,11 @@ lifecycle=$(mktemp)
 trap 'rm -f "$lifecycle"' EXIT
 # Backup folders start with the year. The lists of deleted customers stay longer than any backup,
 # because an old backup may be restored only with a list newer than itself.
+# Google keeps what is deleted for 7 more days (soft delete), so 28 days here are 35 in all: the five
+# weeks that customers are told.
 cat >"$lifecycle" <<'RULES'
 {"rule":[
-  {"action":{"type":"Delete"},"condition":{"age":35,"matchesPrefix":["2"]}},
+  {"action":{"type":"Delete"},"condition":{"age":28,"matchesPrefix":["2"]}},
   {"action":{"type":"Delete"},"condition":{"age":60,"matchesPrefix":["deleted/"]}}
 ]}
 RULES

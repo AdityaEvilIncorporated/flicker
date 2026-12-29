@@ -54,7 +54,7 @@ The first line keeps Flicker's Cloudflare login apart from any other. The second
 | Step | Who | Cost |
 |---|---|---|
 | 1. Start Google Cloud's free trial on Flicker's account, make a project, and set a budget alert (Billing, Budgets & alerts) | Owner | Free for 90 days or $300, whichever ends first. It asks for a way to pay. If it wants a payment before the trial is active, stop |
-| 2. `brew install --cask gcloud-cli`, `gcloud auth login` with Flicker's Google account, `gcloud auth list` to see that it is the active one (`*`), then `FLICKER_PROJECT=<id> FLICKER_MACHINE=e2-medium bash infra/cloud/create.sh` makes the server and the backup bucket | Owner | From the credit, then about Rs 1,300 a month with tax |
+| 2. `brew install --cask gcloud-cli`, `gcloud auth login` with Flicker's Google account, `gcloud auth list` to see that it is the active one (`*`), then `FLICKER_PROJECT=<id> FLICKER_MACHINE=e2-medium bash infra/cloud/create.sh` makes the server and the backup bucket. If the bucket was made before T-061 was merged, run it once more: the old rule also deletes the lists of deleted customers after 35 days. What exists stays, and the rule is replaced | Owner | From the credit, then about Rs 1,300 a month with tax |
 | 3. In Cloudflare, tunnel `flicker` as in A1, its token saved as `flicker/tunnel`. Then `pnpm dlx wrangler@4.177.0 vpc service create flicker --type http --http-port 3000 --ipv4 127.0.0.1 --tunnel-id <tunnel id>`, and note the id | Agent, with the owner | Free |
 | 4. Brevo: a sender address and a key. Save both as below | Agent, with the owner | Free, 300 emails a day |
 | 5. `sh scripts/secret.sh new flicker/auth`, and the backup key as in `infra/backup/README.md`. Public half: `flicker/backup-public-key` | Agent | Free |

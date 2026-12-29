@@ -1,6 +1,6 @@
 # Backup and restore
 
-Every six hours both databases are saved into one new folder, encrypted before anything reaches the disk. The server holds only the public half of the key, so it can make backups and cannot read them. All are kept for a week, then the last of each India day for five weeks.
+Every six hours both databases are saved into one new folder, encrypted before anything reaches the disk. The server holds only the public half of the key, so it can make backups and cannot read them. All are kept for a week, then the last of each India day for five weeks. That is the server's disk. The bucket keeps every backup for 28 days, and Google can bring a deleted one back for 7 more, so there too the last trace is gone after five weeks.
 
 `infra/server` (T-021) runs this on the server: the timer, the Linux user, signing in to Postgres without a password, and copying finished folders to the cloud bucket. It has not run on a real server yet, and the bucket waits for the owner's Google account. Until the copying works, a backup is lost together with its machine.
 

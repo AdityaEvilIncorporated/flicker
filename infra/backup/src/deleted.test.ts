@@ -216,9 +216,12 @@ describe.skipIf(!hasTools && !needed)('deleted customers', () => {
     await writeFile(
       join(tools, 'pg_restore'),
       `#!/bin/sh
-'${real.stdout.trim()}' "$@" || exit
+# A newer version ends with 1 over something harmless, so its own answer is passed on.
+'${real.stdout.trim()}' "$@"
+code=$?
 [ -e '${tools}/first' ] && { echo 'pg_restore: error: made up' >&2; exit 1; }
 touch '${tools}/first'
+exit $code
 `,
       { mode: 0o755 },
     );
