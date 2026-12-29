@@ -5,6 +5,7 @@ import { MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
 import { helloDock } from '@flicker/dock-hello';
 import { menuDock } from '@flicker/dock-menu';
+import { qrDock, qrEventConsumer } from '@flicker/dock-qr';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
 import { startApi } from '../src/start';
@@ -23,11 +24,14 @@ await migrate(cluster.url('flicker_owner', 'data'), [
   MIGRATIONS.data,
   fileURLToPath(new URL('../../../docks/hello/db/migrations', import.meta.url)),
   fileURLToPath(new URL('../../../docks/menu/db/migrations', import.meta.url)),
+  fileURLToPath(new URL('../../../docks/qr/db/migrations', import.meta.url)),
 ]);
 
 /** One dock for each restaurant, `hello` unless the test asks for another. */
 async function addRestaurant(url?: URL) {
-  const dock = url?.searchParams.get('dock') === 'menu' ? 'menu' : 'hello';
+  const asked = url?.searchParams.get('dock');
+  // QR ordering needs Menu, so it brings it along.
+  const docks = asked === 'qr' ? ['menu', 'qr'] : [asked === 'menu' ? 'menu' : 'hello'];
   const [tenantId, outletId, userId] = [randomUUID(), randomUUID(), randomUUID()];
   const email = `owner-${userId}@example.com`;
   await withClient(cluster.url('postgres', 'control'), async (c) => {
@@ -42,11 +46,13 @@ async function addRestaurant(url?: URL) {
       tenantId,
       userId,
     ]);
-    await c.query(
-      `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
-       VALUES ($1, $2, true, true)`,
-      [tenantId, dock],
-    );
+    for (const dock of docks) {
+      await c.query(
+        `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
+         VALUES ($1, $2, true, true)`,
+        [tenantId, dock],
+      );
+    }
   });
   await withClient(cluster.url('postgres', 'data'), (c) =>
     c.query(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Main')`, [
@@ -80,12 +86,13 @@ const api = await startApi({
   },
   secret: 'unit-test-placeholder-only-value-not-real',
   baseUrl: 'http://localhost:4173',
-  allowedOrigins: ['http://localhost:4173'],
+  allowedOrigins: ['http://localhost:4173', 'http://127.0.0.1:4174'],
   allowLoopbackHttp: true,
   emailAdapter,
   logger: createLogger({ write: () => undefined }),
   port: PORT,
-  docks: [helloDock, menuDock],
+  docks: [helloDock, menuDock, qrDock],
+  eventConsumers: [qrEventConsumer],
 });
 
 const answers: Record<string, (url: URL) => Promise<unknown>> = {

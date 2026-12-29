@@ -45,6 +45,14 @@ export const qrManifest = {
       'tables.sitting.moved',
       'tables.sitting.merged',
       'tables.sitting.ended',
+      // Only to tell the diners' phones to look again.
+      'orders.order.lines_added',
+      'orders.order.line_cancelled',
+      'orders.order.cancelled',
+      'orders.order.stage_changed',
+      'orders.order.marked_paid',
+      'kitchen.order.items_changed',
+      'kitchen.order.ready',
     ],
   },
   settings: {

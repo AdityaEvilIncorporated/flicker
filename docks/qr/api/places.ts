@@ -10,7 +10,6 @@ import { isOpenOrder, ordersCalls, recordId, tablesCalls, type Sitting } from '@
 import { AppError, insertIdempotent, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { sendEvent, type CallDock } from '@flicker/station/events';
-import { tellScreens } from '@flicker/station/live';
 import {
   codesForPlaces,
   endVisits,
@@ -52,6 +51,7 @@ import {
   uniqueIds,
   uuids,
 } from './common';
+import { orderChanged } from './phones';
 
 export interface ResolvedPlace {
   /** Where they sit now. After a move that is not the place they scanned. */
@@ -288,7 +288,7 @@ export async function attachUnseated(
       actorId: changeId,
       order: updated,
     });
-    tellScreens(session, qrManifest, order.id);
+    await orderChanged(tx, session, order.id);
   }
 
   await attachUnseatedDishes(tx, session, sitting, partyOf);
@@ -430,7 +430,7 @@ export async function followMovedParty(
       ),
     )
     .returning({ id: dkQrOrders.id });
-  for (const { id } of moved) tellScreens(session, qrManifest, id);
+  for (const { id } of moved) await orderChanged(tx, session, id);
 }
 
 /**
@@ -875,7 +875,7 @@ export async function mergeTableSittingRecords(
         order: updated,
         lines,
       });
-      tellScreens(session, qrManifest, order.id);
+      await orderChanged(tx, session, order.id);
     }
   }
 

@@ -1,0 +1,163 @@
+import { ServerError } from '@flicker/dock-sdk/ui';
+import { formatPaise, priceForWeight } from '@flicker/money';
+import type { MenuCategory, MenuItem, OrderStage, ItemState } from '@flicker/schemas';
+
+/** What the diner routes of this dock answer. Prices are in paise and come from the server. */
+export interface DinerMenu {
+  readonly categories: readonly MenuCategory[];
+}
+
+export interface Amount {
+  readonly unit: 'piece' | 'gram';
+  readonly count?: number;
+  readonly grams?: number;
+}
+
+export interface CartItem {
+  readonly lineId: string;
+  readonly itemId: string;
+  readonly amount: Amount;
+  readonly note: string | null;
+  readonly addedByMe: boolean;
+  readonly price: {
+    readonly name: string;
+    readonly variantName: string | null;
+    readonly choices: readonly { readonly name: string; readonly count: number }[];
+    readonly linePaise: number;
+    readonly taxClass: string;
+  } | null;
+}
+
+export interface Cart {
+  readonly placeName: string | null;
+  readonly version: number;
+  readonly items: readonly CartItem[];
+  readonly totalPaise: number;
+}
+
+export interface OrderLine {
+  readonly lineId: string;
+  readonly name: string;
+  readonly variantName: string | null;
+  readonly amount: Amount;
+  readonly linePaise: number;
+  readonly taxClass: string;
+  readonly cancelledAt: string | null;
+  readonly state: ItemState | null;
+}
+
+export interface Order {
+  readonly orderId: string;
+  readonly status: 'waiting' | 'accepted' | 'rejected' | 'withdrawn';
+  readonly stage: OrderStage;
+  readonly totalPaise: number;
+  readonly rejectReason: string | null;
+  readonly sentAt: string;
+  readonly lines: readonly OrderLine[];
+}
+
+/** Whether new orders are stopped for now, and how long food takes, if the restaurant says. */
+export interface Service {
+  readonly paused: boolean;
+  readonly waitMinutes: number | null;
+}
+
+export const CALL_REASONS = {
+  water: 'Water',
+  order_help: 'Help with ordering',
+  bill: 'The bill',
+  clean: 'Clean the table',
+  other: 'Something else',
+} as const;
+export type CallReason = keyof typeof CALL_REASONS;
+
+export interface Call {
+  readonly callId: string;
+  readonly reason: CallReason;
+  readonly note: string | null;
+  readonly openedAt: string;
+  readonly taken: boolean;
+}
+
+export const GRAM_STEP = 250;
+export const MAX_PIECES = 50;
+export const MAX_GRAMS = 10_000;
+
+/** Rupees without ".00", which a menu does not need. */
+export const money = (paise: number) => formatPaise(paise).replace(/\.00$/, '');
+
+export const grams = (g: number) => (g >= 1000 ? `${g / 1000} kg` : `${g} g`);
+
+export const amountText = (a: Amount) =>
+  a.unit === 'gram' ? grams(a.grams ?? 0) : `${a.count ?? 1} ×`;
+
+/** Until there is billing, a price says whether tax is in it. */
+export function taxWord(classes: readonly string[]): string {
+  const included = classes.filter((c) => c.endsWith('_incl')).length;
+  if (classes.length > 0 && included === classes.length) return 'tax included';
+  return included > 0 ? 'some tax not included' : 'before tax';
+}
+
+export function priceText(item: MenuItem): string {
+  const prices =
+    item.variants.length > 0
+      ? item.variants.map((v) => v.unitPaise)
+      : item.unitPaise === null
+        ? []
+        : [item.unitPaise];
+  if (prices.length === 0) return '';
+  const low = Math.min(...prices);
+  const from = prices.some((p) => p !== low) ? 'From ' : '';
+  return `${from}${money(low)}${item.soldBy === 'weight' ? ' a kg' : ''}`;
+}
+
+/** What the sheet shows before adding. The server works the price out again. */
+export function sheetTotal(
+  item: MenuItem,
+  unitPaise: number,
+  extras: number,
+  quantity: number,
+): number {
+  return item.soldBy === 'weight'
+    ? priceForWeight(unitPaise, quantity)
+    : (unitPaise + extras) * quantity;
+}
+
+export const clock = new Intl.DateTimeFormat('en-IN', {
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZone: 'Asia/Kolkata',
+});
+
+/** The reason the dock gave for refusing, if it gave one. */
+export const reasonOf = (error: unknown): string | undefined =>
+  error instanceof ServerError
+    ? (error.body as { reason?: string } | undefined)?.reason
+    : undefined;
+
+export function problemText(error: unknown): string {
+  if (!(error instanceof ServerError)) return 'That did not work. Try again.';
+  if (error.status === 0) return 'No internet. Try again, or tell your waiter.';
+  if (error.code === 'ITEMS_REFUSED') {
+    return 'Something here is sold out or has changed. Remove it and choose again.';
+  }
+  switch (reasonOf(error)) {
+    case 'cart_changed':
+      return 'The cart changed just now. Check it, then try again.';
+    case 'cart_empty':
+      return 'The cart is empty. It may already have been sent.';
+    case 'cart_full':
+      return 'The cart is full. Send it first.';
+    case 'waiting_limit_reached':
+      return 'Orders are already waiting for your waiter. Please wait for them.';
+    case 'already_taken':
+      return 'Your waiter is already on the way.';
+    case 'orders_paused':
+      return 'Ordering is paused just now. Call your waiter.';
+    case 'already_accepted':
+      return 'Your waiter has already accepted this order.';
+  }
+  if (error.status === 429) return 'Too many tries. Wait a minute.';
+  if (error.status === 403) return 'Ordering from the table is not available. Ask your waiter.';
+  return 'That did not work. Try again.';
+}
