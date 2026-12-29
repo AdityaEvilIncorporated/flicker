@@ -14,6 +14,7 @@
 #   flicker drop-old            drop set-aside databases: reads their names from stdin
 #   flicker superadmin          make someone a superadmin of the admin panel: reads their email
 #                               address and their name from stdin, on two lines
+#   flicker check-logs          whether the logs have room for 180 days. A timer runs it every hour
 #   flicker status              what is running
 set -euo pipefail
 
@@ -480,9 +481,41 @@ when() {
   if [ "$at" = 0 ]; then echo never; else date -u -d "@$at" '+%a %F %T UTC'; fi
 }
 
+JOURNAL=/var/log/journal
+JOURNAL_CONF=/etc/systemd/journald.conf.d/zz-flicker.conf
+GB=$((1024 * 1024 * 1024))
+
+journal_used() { du -s -B1 "$JOURNAL" | cut -f1; }
+journal_limit() { sed -n "s/^$1=//p" "$JOURNAL_CONF" | numfmt --from=iec; }
+
+# The API sets off an alarm when the file this touches gets old. So it also notices a check that no
+# longer runs. It goes off before the oldest lines are lost, with time to make the disk bigger.
+check_logs() {
+  local used free room most keep
+  used=$(journal_used)
+  free=$(df --output=avail -B1 "$JOURNAL" | tail -1)
+  most=$(journal_limit SystemMaxUse)
+  keep=$(journal_limit SystemKeepFree)
+  # journald stops growing on a full disk, but gives nothing back. The database must go on, so in
+  # the last 2 GB the oldest logs go first. The alarm rang long before.
+  if [ "$free" -lt $((2 * GB)) ]; then
+    room=$((used - 2 * GB + free))
+    [ "$room" -gt 0 ] || room=1
+    journalctl -q --rotate --vacuum-size="$room" || true
+  fi
+  room=$((most - used))
+  [ $((free - keep)) -ge "$room" ] || room=$((free - keep))
+  # Nearly at its limit, journald deletes 64 MB at a time. So this stays on until there is room.
+  [ "$room" -ge $((GB / 2)) ] ||
+    die 'The logs are close to their limit, so the oldest go before 180 days. See docs/LAUNCH.md, "If the logs run out of room"'
+  touch -c /var/lib/flicker-status/logs
+}
+
+logs_since() { journalctl -q -o short-iso --no-pager -n +1 | cut -d' ' -f1 || true; }
+
 status() {
   echo "Release: $(running)"
-  for unit in flicker-api flicker-tunnel postgresql@16-main flicker-backup.timer flicker-deleted.timer; do
+  for unit in flicker-api flicker-tunnel postgresql@16-main flicker-backup.timer flicker-deleted.timer flicker-logs.timer; do
     echo "$unit: $(systemctl is-active "$unit" || true)"
   done
   echo "Tunnel: $(curl -s -m 2 "$TUNNEL" || echo 'no answer')"
@@ -491,6 +524,9 @@ status() {
   echo "Backup alarm: $(curl -s -m 5 "$HEALTH/backups" || echo 'no answer')"
   echo "Last backup: $(systemctl show -p ExecMainExitTimestamp --value flicker-backup) ($(systemctl show -p Result --value flicker-backup))"
   echo "Last list of deleted customers: $(systemctl show -p ExecMainExitTimestamp --value flicker-deleted) ($(systemctl show -p Result --value flicker-deleted))"
+  echo "Logs: since $(logs_since), $(journal_used | numfmt --to=iec) of $(journal_limit SystemMaxUse | numfmt --to=iec) used"
+  echo "Last check that the logs have room: $(when logs)"
+  echo "Logs alarm: $(curl -s -m 5 "$HEALTH/logs" || echo 'no answer')"
   echo "Health: $(curl -s -m 5 "$HEALTH" || echo 'no answer')"
   [ ! -f "$RESTORE_LOG" ] || echo "Last restore, $(date -u -r "$RESTORE_LOG" '+%F %T UTC'): $(tail -2 "$RESTORE_LOG" | paste -sd ' ')"
   names_set_aside | sed 's/^/Set aside by a restore: /' || true
@@ -507,6 +543,7 @@ case "${1:-}" in
   databases) databases "${2:-}" ;;
   drop-old) lock; drop_old ;;
   superadmin) lock; superadmin ;;
+  check-logs) check_logs ;;
   status) status ;;
-  *) die 'Usage: flicker settings | install FILE SHA256 | rollback | restore | databases [old] | drop-old | superadmin | status' ;;
+  *) die 'Usage: flicker settings | install FILE SHA256 | rollback | restore | databases [old] | drop-old | superadmin | check-logs | status' ;;
 esac

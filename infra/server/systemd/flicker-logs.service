@@ -1,0 +1,17 @@
+[Unit]
+Description=Flicker check that the logs have room for 180 days
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/flicker check-logs
+TimeoutStartSec=5min
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/log/journal /var/lib/flicker-status
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=

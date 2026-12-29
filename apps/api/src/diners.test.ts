@@ -727,6 +727,7 @@ describe('every route', () => {
     'GET /api/health',
     'GET /api/health/backups',
     'GET /api/health/faults',
+    'GET /api/health/logs',
     'GET /api/public/:code',
     // The menu behind a printed code, and the photos on it (T-040).
     'GET /api/public/:code/docks/menu',
