@@ -82,7 +82,7 @@ if [ -d /run/systemd/system ]; then
   systemctl daemon-reload
   systemctl restart systemd-journald postgresql@16-main
   systemctl enable -q flicker-api flicker-tunnel
-  systemctl enable -q --now flicker-backup.timer
+  systemctl enable -q --now flicker-backup.timer flicker-deleted.timer
 else
   pg_ctlcluster 16 main restart
 fi

@@ -49,9 +49,14 @@ function add(folder, text) {
   writeFileSync(join(dir, folder, 'a.age'), text);
 }
 
-function run() {
+function addList(name, text) {
+  mkdirSync(join(dir, 'deleted'), { recursive: true });
+  writeFileSync(join(dir, 'deleted', name), text);
+}
+
+function run(...args) {
   const address = `http://127.0.0.1:${google.address().port}`;
-  const child = spawn('node', [script], {
+  const child = spawn('node', [script, ...args], {
     stdio: 'ignore',
     env: {
       PATH: process.env.PATH,
@@ -118,4 +123,39 @@ it('asks again when a refusal was only a hiccup', async () => {
   hiccup = () => refusals-- > 0;
   expect(await run()).toBe(0);
   expect(stored.size).toBe(2);
+});
+
+const LIST = '2026-12-28T00-05-00Z-0a1b2c3d.age';
+
+it('copies new lists of deleted customers by themselves, each once', async () => {
+  add('2026-12-28T00-00-00Z', 'one');
+  addList(LIST, 'list');
+  addList(`.unfinished-${LIST}`, 'half');
+  addList('.last', 'fingerprint');
+  expect(await run('deleted')).toBe(0);
+  expect([...stored]).toEqual([[`deleted/${LIST}`, 'list']]);
+  // Still known after a full run, which copies the rest.
+  expect(await run()).toBe(0);
+  expect([...stored.keys()]).toEqual([`deleted/${LIST}`, '2026-12-28T00-00-00Z/a.age']);
+  stored.clear();
+  expect(await run('deleted')).toBe(0);
+  expect(await run()).toBe(0);
+  expect(stored.size).toBe(0);
+});
+
+it('copies the lists before the backups', async () => {
+  add('2026-12-28T00-00-00Z', 'one');
+  addList(LIST, 'list');
+  expect(await run()).toBe(0);
+  expect([...stored.keys()]).toEqual([`deleted/${LIST}`, '2026-12-28T00-00-00Z/a.age']);
+});
+
+it('says so when a list cannot be copied, and has nothing to do without one', async () => {
+  expect(await run('deleted')).toBe(0);
+  addList(LIST, 'list');
+  broken = () => true;
+  expect(await run('deleted')).toBe(1);
+  broken = () => false;
+  expect(await run('deleted')).toBe(0);
+  expect(stored.size).toBe(1);
 });

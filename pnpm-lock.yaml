@@ -500,6 +500,9 @@ importers:
       '@flicker/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@flicker/station':
+        specifier: workspace:*
+        version: link:../../packages/station
       '@types/pg':
         specifier: 8.23.1
         version: 8.23.1
