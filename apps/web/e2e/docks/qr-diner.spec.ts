@@ -115,6 +115,13 @@ async function accessible(page: Page, name: string) {
   await page.screenshot({ path: `test-results/qr-diner/${name}.png` });
 }
 
+/** The link at the bottom can be pressed, also where a bar covers the end of the screen. */
+async function privacyLink(page: Page) {
+  const link = page.getByRole('link', { name: 'Privacy' });
+  await expect(link).toHaveAttribute('href', 'https://site.example.test/privacy');
+  await link.click({ trial: true, timeout: 5000 });
+}
+
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
 
 /** What staff do at the till, until their screens are built. */
@@ -202,6 +209,7 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await button(second, /Add to the cart/).click();
   for (const each of [first, second, third]) {
     await expect(button(each, /2 dishes in the cart/)).toBeVisible({ timeout: 4000 });
+    await privacyLink(each);
   }
   await button(third, /2 dishes in the cart/).click();
   await expect(third.getByText('Added by someone at your table')).toHaveCount(2);
