@@ -133,7 +133,7 @@ async function staff(page: Page, method: string, path: string, body?: unknown): 
       path,
       body === undefined ? '' : JSON.stringify(body),
       (body as { id?: string })?.id ?? randomUUID(),
-    ],
+    ] as const,
   );
   expect(answer.status, `${method} ${path} ${JSON.stringify(answer.body)}`).toBeLessThan(300);
   return answer.body;
@@ -251,20 +251,55 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await third.goBack();
   await expect(third.getByRole('heading', { name: 'Dosa', exact: true })).toBeVisible();
 
+  // A call reaches the waiter, and the phone hears that someone is coming.
+  await button(second, 'Call waiter').click();
+  await button(second, 'Water').click();
+  await expect(second.getByRole('status').filter({ hasText: 'Water' })).toContainText('Called');
+  await accessible(second, '08-call-waiter');
+  const { calls } = (await staff(page, 'GET', '/api/docks/qr/calls')) as {
+    calls: { callId: string }[];
+  };
+  await staff(page, 'POST', `/api/docks/qr/calls/${calls[0]?.callId}/take`, {});
+  await expect(second.getByText('Your waiter is coming')).toBeVisible({ timeout: 4000 });
+  await button(second, 'Close').click();
+
+  // Paused: the menu stays, adding does not.
+  await staff(page, 'PUT', '/api/docks/qr/service', { paused: true, waitMinutes: 20 });
+  await expect(second.getByRole('heading', { name: 'Dosa', exact: true })).toBeVisible();
+  await second.reload();
+  await expect(second.getByText('Ordering is paused right now')).toBeVisible();
+  await second.getByRole('button', { name: /Masala dosa/ }).click();
+  await expect(button(second, /Add to the cart/)).toBeHidden();
+  await button(second, 'Close').click();
+  await accessible(second, '09-paused');
+  await staff(page, 'PUT', '/api/docks/qr/service', { paused: false });
+
   // No internet.
   await first.context().setOffline(true);
   await expect(first.getByText(/No internet/)).toBeVisible();
-  await accessible(first, '09-offline');
+  await accessible(first, '10-offline');
   await first.context().setOffline(false);
 
-  // The table is freed: every phone is told at once.
+  // Switched off: an open phone is told when it next asks, a new one at once.
+  await lookUp('/stop?dock=qr&on=true');
+  await second.reload();
+  await expect(
+    second.getByRole('heading', { name: 'Ordering from here is not available' }),
+  ).toBeVisible();
+  await accessible(second, '11-switched-off');
+  await lookUp('/stop?dock=qr&on=false');
+  await second.reload();
+  await expect(second.getByRole('heading', { name: 'Dosa', exact: true })).toBeVisible();
+
+  // Paid at the counter and the table freed: every phone is told at once.
+  await staff(page, 'POST', `/api/docks/qr/orders/${order?.orderId}/mark-paid`, {});
   await staff(page, 'POST', `/api/docks/qr/places/${placeId}/free`, {});
   for (const each of [first, second, third]) {
     await expect(each.getByRole('heading', { name: 'This visit has ended' })).toBeVisible({
       timeout: 6000,
     });
   }
-  await accessible(first, '10-ended');
+  await accessible(first, '12-ended');
 
   for (const each of [first, second, third]) await each.context().close();
 });
@@ -272,5 +307,5 @@ test('three phones at one table order together', async ({ page, browser }) => {
 test('a code that opens nothing says so', async ({ page }) => {
   await page.goto(`${DINER}/#/d/qr/view/0000000000000000`);
   await expect(page.getByRole('heading', { name: 'This code does not work' })).toBeVisible();
-  await accessible(page, '11-bad-code');
+  await accessible(page, '13-bad-code');
 });

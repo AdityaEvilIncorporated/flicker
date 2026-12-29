@@ -105,9 +105,9 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
   '/stop': async (url) => {
     await withClient(cluster.url('postgres', 'control'), (c) =>
       c.query(
-        `INSERT INTO dock_controls (dock_id, emergency_stopped) VALUES ('hello', $1)
+        `INSERT INTO dock_controls (dock_id, emergency_stopped) VALUES ($2, $1)
          ON CONFLICT (dock_id) DO UPDATE SET emergency_stopped = excluded.emergency_stopped`,
-        [url.searchParams.get('on') === 'true'],
+        [url.searchParams.get('on') === 'true', url.searchParams.get('dock') ?? 'hello'],
       ),
     );
     return true;

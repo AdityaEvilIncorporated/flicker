@@ -1,7 +1,7 @@
 import { callServer, ServerError, useServer } from '@flicker/dock-sdk/ui';
 import { Button, Empty, ErrorState, Loading } from '@flicker/ui';
 import { ArrowLeft, ConciergeBell, CloudOff } from 'lucide-react';
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Call, Cart, DinerMenu, Order, Service } from './data';
 import { money, problemText } from './data';
 import { CallSheet } from './CallSheet';
@@ -66,6 +66,13 @@ export function Ordering({
   const service = useServer<Service>(`${base}/service`, { live: true });
   const calls = useServer<{ calls: readonly Call[] }>(`${base}/calls`, { live: true });
   const [calling, setCalling] = useState(false);
+  // A change to the cart answers with the cart. It is shown until the next look at the server, so
+  // that "Send" never goes out with the cart as it was before the last change.
+  const [changed, setChanged] = useState<{ before: unknown; cart: Cart }>();
+  const loaded = useRef(cart.data);
+  useEffect(() => {
+    loaded.current = cart.data;
+  }, [cart.data]);
   const { page, go, home } = usePage();
   const online = useOnline();
 
@@ -96,12 +103,13 @@ export function Ordering({
       recordId?: string,
     ): Promise<string | undefined> => {
       try {
-        await callServer(`${base}${path}`, {
+        const answer = await callServer<{ cart?: Cart }>(`${base}${path}`, {
           method,
           quiet: true,
           ...(body === undefined ? {} : { body }),
           ...(recordId === undefined ? {} : { recordId }),
         });
+        if (answer.cart) setChanged({ before: loaded.current, cart: answer.cart });
         return undefined;
       } catch (error) {
         if (error instanceof ServerError && error.code === 'VISIT_ENDED') onEnded();
@@ -144,7 +152,7 @@ export function Ordering({
     );
   }
 
-  const theCart = cart.data.cart;
+  const theCart = changed && changed.before === cart.data ? changed.cart : cart.data.cart;
   const list = orders.data?.orders ?? [];
   const name = theCart.placeName ?? placeName;
   const paused = service.data?.paused === true;
