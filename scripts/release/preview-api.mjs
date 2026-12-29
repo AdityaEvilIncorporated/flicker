@@ -41,6 +41,7 @@ try {
       FLICKER_AUTH_URL: db.url('flicker_auth', 'control'),
       FLICKER_ADMIN_URL: db.url('flicker_admin', 'control'),
       FLICKER_JOBS_URL: db.url('flicker_jobs', 'control'),
+      FLICKER_JOBS_DATA_URL: db.url('flicker_jobs', 'data'),
       FLICKER_AUTH_SECRET: randomBytes(32).toString('hex'),
       FLICKER_AUTH_BASE_URL: origins.split(',')[0].trim(),
     },
