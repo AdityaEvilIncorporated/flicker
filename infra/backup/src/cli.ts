@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { generateX25519Identity, identityToRecipient } from 'age-encryption';
 import { prune, runBackup } from './backup';
 import { listsFolder, listTime, saveDeleted } from './deleted';
-import { restoreBackup } from './restore';
+import { checkBackup, restoreBackup } from './restore';
 import { createBackupRole } from './role';
 
 /** Addresses and keys come from the environment, because arguments are visible to other programs. */
@@ -49,6 +49,13 @@ try {
     await prune(lists.directory, Date.now(), listTime);
   } else if (command === 'deleted') {
     if ((await saveDeleted(deletedOptions())) !== undefined) say('Saved who was deleted');
+  } else if (command === 'check' && argument) {
+    const { manifest, deleted } = await checkBackup({
+      identity: env('FLICKER_BACKUP_PRIVATE_KEY'),
+      folder: argument,
+      lists: listsFolder(argument),
+    });
+    say(`Backup from ${manifest.takenAt}. Known are deletions until ${deleted.takenAt}`);
   } else if (command === 'restore' && argument) {
     const report = await restoreBackup({
       url: env('FLICKER_RESTORE_URL'),
@@ -64,7 +71,7 @@ try {
     say(report.problems.length === 0 ? 'The copy is good' : 'Do not use this copy');
     if (report.problems.length > 0) process.exitCode = 1;
   } else {
-    throw new Error('Use key, role, run, deleted or restore FOLDER');
+    throw new Error('Use key, role, run, deleted, check FOLDER or restore FOLDER');
   }
 } catch (e) {
   const cause = e instanceof Error && e.cause instanceof Error ? ` (${e.cause.message})` : '';

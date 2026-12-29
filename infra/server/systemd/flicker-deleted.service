@@ -16,6 +16,9 @@ Environment=FLICKER_BACKUP_DIR=/var/lib/flicker-backup
 WorkingDirectory=/opt/flicker/current
 ExecStart=/opt/flicker/node/bin/node infra/backup/src/cli.mjs deleted
 ExecStart=/opt/flicker/node/bin/node infra/server/copy-backup.mjs deleted
+# Only reached when all of it worked. The API sets off an alarm when this gets old.
+ExecStart=-/usr/bin/touch -c /var/lib/flicker-status/deleted
+ReadWritePaths=-/var/lib/flicker-status
 TimeoutStartSec=5min
 StateDirectory=flicker-backup
 StateDirectoryMode=0700

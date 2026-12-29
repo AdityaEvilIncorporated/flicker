@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { schemaDrift, withClient } from '@flicker/db/testing';
 import { sample, sampleTables } from '@flicker/schemas/testing';
 import { unzipSync } from 'fflate';
+import { withNotices, type VisitNotice } from '@flicker/station/live';
+import { endVisits, openVisits } from '@flicker/station/public';
 import { describe, expect, test, vi } from 'vitest';
+import { tellPhonesOfOrder } from '../api/phones';
 import { qrSchemaTables } from '../db/schema';
 import { qrDock } from '../api/index';
 import { qrWorld } from './world';
@@ -692,5 +695,135 @@ describe('Orders on/off, freeing tables, events, history, isolation, and export'
           .listOpen({ sittingIds: [], placeIds: [placeA.placeId] })
       ).ok,
     ).toBe(true);
+  });
+
+  test('diner GET /orders falls back cleanly when Orders or Kitchen are unavailable and exposes cancelled shape without staff IDs', async () => {
+    const shop = await world.restaurant(['menu', 'tables', 'kitchen']);
+    const waiter = await shop.till('waiter');
+    const { codes } = await shop.owner.ok('POST', '/places/codes', { placeIds: [sampleTables.t1] });
+    const phone = await shop.phone().openVisit(codes[0].code);
+
+    const dosaId = randomUUID();
+    const coffeeId = randomUUID();
+    await phone.ok('POST', '/cart/items', { item: dosa(1, dosaId) });
+    await phone.ok('POST', '/cart/items', { item: coffee(sample.coffeeSmall, 1, coffeeId) });
+    const orderId = randomUUID();
+    await phone.ok('POST', '/cart/send', { orderId });
+
+    // Staff edits out coffee before accepting so it stays soft-cancelled.
+    await waiter.ok('PATCH', `/orders/${orderId}`, { items: [dosa(1, dosaId)] });
+    await waiter.ok('POST', `/orders/${orderId}/accept`, {});
+
+    // Kitchen on (orders off, so QR sends straight to Kitchen): dish state comes from Kitchen.
+    const liveOrders = await phone.ok('GET', '/orders');
+    expect(liveOrders.orders).toHaveLength(1);
+    const first = liveOrders.orders[0];
+    expect(first.acceptedByStaffId).toBeUndefined();
+    expect(first.cancelledByStaffId).toBeUndefined();
+    const kept = first.lines.find((l: { lineId: string }) => l.lineId === dosaId);
+    const dropped = first.lines.find((l: { lineId: string }) => l.lineId === coffeeId);
+    expect(kept.cancelled).toBeNull();
+    expect(kept.state).toBe('new');
+    expect(dropped.cancelled).toMatchObject({ reason: expect.any(String) });
+    expect(dropped.cancelled.at).toEqual(expect.any(String));
+
+    // Kitchen not approved / unavailable: GET /orders still returns 200 with saved stage and null dish states.
+    await shop.switchDock('kitchen', 'not_approved');
+    const fallback = await phone.ok('GET', '/orders');
+    expect(fallback.orders).toHaveLength(1);
+    expect(fallback.orders[0].stage).toBe(first.stage);
+    expect(fallback.orders[0].lines.every((l: { state: unknown }) => l.state === null)).toBe(true);
+
+    // Orders on: stage comes from Orders for orders_dock rows, and falls back when Orders is unavailable.
+    await shop.switchDock('orders', 'on');
+    const dockedId = randomUUID();
+    await phone.ok('POST', '/cart/items', { item: dosa(1) });
+    await phone.ok('POST', '/cart/send', { orderId: dockedId });
+    await waiter.ok('POST', `/orders/${dockedId}/accept`, {});
+    const ordersCalls = world.orders.calls as {
+      -readonly [K in keyof typeof world.orders.calls]: (typeof world.orders.calls)[K];
+    };
+    const origReadOrder = ordersCalls.readOrder;
+    ordersCalls.readOrder = async (input) => {
+      const answer = await origReadOrder(input);
+      if (answer.ok) return { ok: true, value: { ...answer.value, stage: 'preparing' } };
+      return answer;
+    };
+    const withOrders = await phone.ok('GET', '/orders');
+    expect(withOrders.orders.find((o: { orderId: string }) => o.orderId === dockedId).stage).toBe(
+      'preparing',
+    );
+    await shop.switchDock('orders', 'not_approved');
+    const withoutOrders = await phone.ok('GET', '/orders');
+    expect(
+      withoutOrders.orders.find((o: { orderId: string }) => o.orderId === dockedId).stage,
+    ).toBe('accepted');
+  });
+
+  test('openVisits and tellPhonesOfOrder stay scoped to open visits of the calling tenant and sitting', async () => {
+    const a = await world.restaurant(['menu', 'tables']);
+    const b = await world.restaurant(['menu', 'tables']);
+    const waiterA = await a.till('waiter');
+    const { codes: codesA } = await a.owner.ok('POST', '/places/codes', {
+      placeIds: [sampleTables.t1],
+    });
+    const { codes: codesB } = await b.owner.ok('POST', '/places/codes', {
+      placeIds: [sampleTables.t1],
+    });
+    const seat1 = randomUUID();
+    await world.tables.calls.openSitting({
+      changeId: randomUUID(),
+      sittingId: seat1,
+      tableId: sampleTables.t1,
+    });
+    const party1 = await a.phone().openVisit(codesA[0].code);
+    const ended = await a.phone().openVisit(codesA[0].code);
+    const otherTenant = await b.phone().openVisit(codesB[0].code);
+
+    const orderId = randomUUID();
+    await party1.ok('POST', '/cart/items', { item: dosa(1) });
+    await party1.ok('POST', '/cart/send', { orderId });
+    await waiterA.ok('POST', `/orders/${orderId}/accept`, {});
+
+    await world
+      .db()
+      .withTenant({ tenantId: a.tenantId }, (tx) =>
+        endVisits(tx, { tenantId: a.tenantId }, { visitIds: [ended.visitId] }),
+      );
+    // Free table and seat a brand-new party at the same table (t1).
+    world.tables.free(seat1);
+    const seat2 = randomUUID();
+    await world.tables.calls.openSitting({
+      changeId: randomUUID(),
+      sittingId: seat2,
+      tableId: sampleTables.t1,
+    });
+    const party2 = await a.phone().openVisit(codesA[0].code);
+
+    const openA = await world
+      .db()
+      .withTenant({ tenantId: a.tenantId }, (tx) => openVisits(tx, { tenantId: a.tenantId }));
+    expect(openA).toContain(party1.visitId);
+    expect(openA).toContain(party2.visitId);
+    expect(openA).not.toContain(ended.visitId);
+    expect(openA).not.toContain(otherTenant.visitId);
+
+    // Updates for party1's order notify active visits of tenant A only, never ended visits or tenant B.
+    const sent: VisitNotice[] = [];
+    await withNotices(
+      () =>
+        world
+          .db()
+          .withTenant({ tenantId: a.tenantId }, (tx) =>
+            tellPhonesOfOrder(tx, { tenantId: a.tenantId }, orderId),
+          ),
+      () => undefined,
+      { publishVisit: (list) => sent.push(...list) },
+    );
+    const ids = sent.map((n) => n.visitId);
+    expect(ids).toContain(party1.visitId);
+    expect(ids).not.toContain(ended.visitId);
+    expect(ids).not.toContain(otherTenant.visitId);
+    expect(sent.every((n) => n.tenantId === a.tenantId)).toBe(true);
   });
 });

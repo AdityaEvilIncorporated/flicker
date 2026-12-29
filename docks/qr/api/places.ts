@@ -10,7 +10,6 @@ import { isOpenOrder, ordersCalls, recordId, tablesCalls, type Sitting } from '@
 import { AppError, insertIdempotent, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { sendEvent, type CallDock } from '@flicker/station/events';
-import { tellScreens } from '@flicker/station/live';
 import {
   codesForPlaces,
   endVisits,
@@ -21,6 +20,7 @@ import {
   type DinerVisit,
 } from '@flicker/station/public';
 import { requirePermission, useApproval } from '@flicker/station/staff';
+import { tellScreens } from '@flicker/station/live';
 import { and, asc, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
@@ -54,6 +54,7 @@ import {
   uuids,
 } from './common';
 import { callsOf, closeCalls, closeLeftCalls, loadOpenCalls, moveCalls } from './calls/store';
+import { orderChanged } from './phones';
 
 export interface ResolvedPlace {
   /** Where they sit now. After a move that is not the place they scanned. */
@@ -291,7 +292,7 @@ export async function attachUnseated(
       actorId: changeId,
       order: updated,
     });
-    tellScreens(session, qrManifest, order.id);
+    await orderChanged(tx, session, order.id);
   }
 
   const unseatedCalls = await loadOpenCalls(tx, session, isNull(dkQrCalls.sittingId));
@@ -456,7 +457,7 @@ export async function followMovedParty(
       ),
     )
     .returning({ id: dkQrOrders.id });
-  for (const { id } of moved) tellScreens(session, qrManifest, id);
+  for (const { id } of moved) await orderChanged(tx, session, id);
 
   const movedCalls = await tx
     .update(dkQrCalls)
@@ -951,7 +952,7 @@ export async function mergeTableSittingRecords(
         order: updated,
         lines,
       });
-      tellScreens(session, qrManifest, order.id);
+      await orderChanged(tx, session, order.id);
     }
   }
 

@@ -48,6 +48,8 @@ async function main() {
     throw new Error('Missing FLICKER_ALLOWED_ORIGINS');
   }
   const port = parsePort(process.env['PORT']);
+  // Only the real server has backups. Elsewhere there is nothing to watch.
+  const backupStatus = process.env['FLICKER_BACKUP_STATUS_DIR'];
 
   let closing = false;
   const api = await startApi({
@@ -71,6 +73,7 @@ async function main() {
     name,
     logger,
     port,
+    ...(backupStatus ? { backupStatus } : {}),
     // Each feature joins here when its screens are built.
     docks: [menuDock, ordersDock, tablesDock, kitchenDock],
     eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer],

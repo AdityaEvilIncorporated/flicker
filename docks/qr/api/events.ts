@@ -8,6 +8,7 @@ import {
   followMovedParty,
   mergeTableSittingRecords,
 } from './places';
+import { tellPhones, tellPhonesOfOrder } from './phones';
 
 const TRIES = 5;
 
@@ -50,6 +51,16 @@ async function partyChanged(context: EventHandlerContext, now: Date): Promise<vo
   if (party.endedAt !== null) return;
   await attachUnseated(tx, session, callDock, party, event.id, now);
   await followMovedParty(tx, session, party);
+  // Their cart may have moved or been joined, with or without an order.
+  await tellPhones(tx, session, party.sittingId, {
+    placeIds: party.tables.map((t) => t.tableId),
+    sittingIds: [party.sittingId, ...party.mergedSittingIds],
+  });
+}
+
+/** Orders or the kitchen moved one of our orders on: the party's phones look again. */
+async function progressed({ tx, session, event }: EventHandlerContext): Promise<void> {
+  await tellPhonesOfOrder(tx, session, event.recordId);
 }
 
 /** The clock says whether a taken call is still being seen to. Tests pass a pretend one. */
@@ -64,6 +75,13 @@ export function createQrEventConsumer({ now = () => new Date() }: { now?: () => 
       if (party === undefined || party.endedAt === null) return;
       await closeTableSittingRecords(context.tx, context.session, party, context.event.id);
     },
+    'orders.order.lines_added': progressed,
+    'orders.order.line_cancelled': progressed,
+    'orders.order.cancelled': progressed,
+    'orders.order.stage_changed': progressed,
+    'orders.order.marked_paid': progressed,
+    'kitchen.order.items_changed': progressed,
+    'kitchen.order.ready': progressed,
   });
 }
 
