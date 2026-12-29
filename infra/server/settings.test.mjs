@@ -144,8 +144,9 @@ esac
   it.each(Object.keys(ALL).filter((name) => name !== 'flicker/tunnel-preview'))(
     'sends nothing without %s',
     (name) => {
-      const { [name]: _, ...rest } = { ...ALL, 'flicker/web-address': 'example.com' };
-      fill(rest);
+      const items = { ...ALL, 'flicker/web-address': 'example.com' };
+      delete items[name];
+      fill(items);
       const { status, stdout, stderr } = send();
       expect(status).not.toBe(0);
       expect(stdout).toBe('');
