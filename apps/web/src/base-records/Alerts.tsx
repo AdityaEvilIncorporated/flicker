@@ -4,7 +4,7 @@ import { Empty } from '@flicker/ui';
 import { ChevronRight } from 'lucide-react';
 import { LIST, ROW, RowText, Waiting } from '../base/parts';
 import { useOfflineStatus, warnings } from '../offline/SyncBadge';
-import { useNewVersion } from './update';
+import { useNewVersion } from './new-version';
 
 interface Alert {
   title: string;

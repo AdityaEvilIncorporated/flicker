@@ -2,7 +2,7 @@ import { Button } from '@flicker/ui';
 import { CircleCheck, Download } from 'lucide-react';
 import { useState } from 'react';
 import { useOfflineStatus } from '../offline/SyncBadge';
-import { takeNewVersion, useNewVersion } from './update';
+import { takeNewVersion, useNewVersion } from './new-version';
 
 export default function Update() {
   const version = useNewVersion();
