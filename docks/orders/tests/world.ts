@@ -276,6 +276,9 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
             staffId: place.people.waiter,
             accepted,
             log: () => Promise.resolve(),
+            callDock: () => {
+              throw new Error('Orders does not ask other docks here yet');
+            },
           },
           found.body.parse(body),
         );

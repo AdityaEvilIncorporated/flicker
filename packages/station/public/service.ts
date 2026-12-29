@@ -8,7 +8,14 @@ import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { clientAddress, createRateLimiter } from '../src/rate-limit';
 import { readJson } from '../src/record-id';
-import { readVisitCookie, readVisitCookies, setVisitCookie } from './cookies';
+import {
+  getVisitCookieValue,
+  parseVisitCookieValue,
+  readVisitCookie,
+  readVisitCookies,
+  setVisitCookie,
+  type VisitCredential,
+} from './cookies';
 import type { DinerVisit } from './visits';
 
 const HOUR = 60 * 60 * 1000;
@@ -64,6 +71,11 @@ export interface DinerService {
   readonly openPlace: MiddlewareHandler<StationEnv>;
   /** Checks the visit named by `:visitId` against this browser's cookie. */
   readonly openVisit: MiddlewareHandler<StationEnv>;
+  /**
+   * Captures only the named visit's cookie value and returns a rate-limit-free check for live
+   * streams. Returns false when ended/invalid; throws on transient database errors.
+   */
+  readonly captureVisitCheck: (c: Context<StationEnv>, visitId: string) => () => Promise<boolean>;
   mount(app: Hono<StationEnv>, options: DinerRoutesOptions): void;
 }
 
@@ -165,11 +177,9 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     c.res.headers.set('Cache-Control', `public, max-age=${PUBLIC_CACHE_SECONDS}`);
   };
 
-  const openVisit: MiddlewareHandler<StationEnv> = async (c, next) => {
-    const credential = readVisitCookie(c, key, c.req.param('visitId') ?? '', now());
-    if (credential === undefined) throw new AppError('VISIT_ENDED');
-    const { tenantId, visitId, placeId } = credential;
-    await countVisit(c, visitId);
+  /** The visit behind this cookie, or undefined once it has ended. */
+  async function findVisitOf(credential: VisitCredential): Promise<PlaceId | undefined> {
+    const { tenantId, visitId } = credential;
     const v = data.dinerVisits;
     const [found] = await dataDb.withTenant({ tenantId }, (tx) =>
       tx
@@ -184,9 +194,18 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
           ),
         ),
     );
-    if (found === undefined || !sameHash(found.tokenHash, credential.tokenHash)) {
-      throw new AppError('VISIT_ENDED');
-    }
+    return found !== undefined && sameHash(found.tokenHash, credential.tokenHash)
+      ? found
+      : undefined;
+  }
+
+  const openVisit: MiddlewareHandler<StationEnv> = async (c, next) => {
+    const credential = readVisitCookie(c, key, c.req.param('visitId') ?? '', now());
+    if (credential === undefined) throw new AppError('VISIT_ENDED');
+    const { tenantId, visitId, placeId } = credential;
+    await countVisit(c, visitId);
+    const found = await findVisitOf(credential);
+    if (found === undefined) throw new AppError('VISIT_ENDED');
     // Only now: phones whose visit has ended must not use up what the next guests need.
     await countVisitAtPlace(c, { tenantId, placeId });
     if ((await activeName({ tenantId })) === undefined) throw new AppError('VISIT_ENDED');
@@ -284,5 +303,16 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     );
   }
 
-  return { openPlace, openVisit, mount };
+  const captureVisitCheck = (c: Context<StationEnv>, visitId: string): (() => Promise<boolean>) => {
+    // Capture only this visit's cookie value (never the full request/context or other visits).
+    const cookieValue = getVisitCookieValue(c, visitId);
+    return async () => {
+      const credential = parseVisitCookieValue(cookieValue, key, visitId, now());
+      if (credential === undefined) return false;
+      if ((await findVisitOf(credential)) === undefined) return false;
+      return (await activeName(credential)) !== undefined;
+    };
+  };
+
+  return { openPlace, openVisit, captureVisitCheck, mount };
 }

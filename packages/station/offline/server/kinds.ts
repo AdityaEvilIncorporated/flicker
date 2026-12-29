@@ -1,6 +1,8 @@
 import type { TenantSession, Tx } from '@flicker/db';
 import type { z } from 'zod';
 import type { Activity } from '../../activity/record';
+import type { CallDock } from '../../events/consumer';
+import type { StaffPrincipal } from '../../staff/access';
 import type { ApprovalAction, Permission } from '../../staff/roles';
 
 export const KIND_RE = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9_-]*){1,3}$/;
@@ -21,7 +23,28 @@ export interface SyncContext {
   readonly accepted: boolean;
   /** Adds to the activity log, in the name of the person and device that made the record. */
   readonly log: (activity: Omit<Activity, 'approvedBy'>) => Promise<void>;
+  /**
+   * Asks another dock, for the person who made the record. What it changes is saved with the record
+   * or not at all. Use `record.id` as the `changeId`, as the route does that works with internet.
+   */
+  readonly callDock: CallDock;
 }
+
+/** For whom a record asks other docks. The base sets it from what it checked. */
+export interface SyncCaller {
+  /** Who made the record, on which device, with the role they have now. */
+  readonly maker: StaffPrincipal;
+  /** The manager who accepted it after it was held. Their rights count too. */
+  readonly acceptedBy?: StaffPrincipal;
+}
+
+/** Connects a dock's record to the other docks, in the transaction that saves it. */
+export type CallsFor = (
+  dockId: string,
+  session: TenantSession,
+  tx: Tx,
+  caller: SyncCaller,
+) => CallDock;
 
 export interface SyncKind<T = unknown> {
   readonly kind: string;

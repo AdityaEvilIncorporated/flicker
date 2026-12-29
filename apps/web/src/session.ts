@@ -1,4 +1,11 @@
-import { onServerNews, ServerError, type DockSwitch, type Role } from '@flicker/dock-sdk/ui';
+import {
+  createLiveFeed,
+  keepConnected,
+  onServerNews,
+  ServerError,
+  type DockSwitch,
+  type Role,
+} from '@flicker/dock-sdk/ui';
 import { connectLive } from '@flicker/station/live/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flags } from './base/flags';
@@ -191,6 +198,7 @@ function clearAddress() {
  */
 export function useSession() {
   const [session, setSession] = useState<Session>({ kind: 'loading' });
+  const [liveFeed] = useState(() => createLiveFeed());
   // Only the newest answer counts, so a slow one cannot bring back the person who has since left.
   const asked = useRef(0);
   const lastPerson = useRef<string>(undefined);
@@ -255,23 +263,27 @@ export function useSession() {
     };
   }, [reload, confirm]);
 
-  // One connection per sign-in, so that a switch changed elsewhere shows at once.
+  // One connection per sign-in, shared by the shell and every open dock screen.
   const person = session.kind === 'ready' ? session.person.id : undefined;
   useEffect(() => {
     if (person === undefined) return;
     const live = connectLive({
-      onReload: () => void reload(true),
+      onReload: () => {
+        void reload(true);
+        liveFeed.emitReload();
+      },
       onChange: (notices) => {
         if (notices.some((n) => n.kind === 'switches')) void reload(true);
+        liveFeed.emitChange(notices);
       },
       onSignedOut: confirm,
     });
-    window.addEventListener('online', live.retryNow);
+    const release = keepConnected(live);
     return () => {
-      window.removeEventListener('online', live.retryNow);
+      release();
       live.close();
     };
-  }, [person, reload, confirm]);
+  }, [person, reload, confirm, liveFeed]);
 
-  return { session, reload, lock };
+  return { session, reload, lock, liveFeed };
 }
