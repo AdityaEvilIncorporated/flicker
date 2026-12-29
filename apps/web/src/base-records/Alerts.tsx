@@ -1,0 +1,67 @@
+import { DockSlot, useServer } from '@flicker/dock-sdk/ui';
+import { Empty } from '@flicker/ui';
+import { ChevronRight } from 'lucide-react';
+import { LIST, ROW, RowText } from '../base/parts';
+import { useOfflineStatus, warnings } from '../offline/SyncBadge';
+import { useNewVersion } from './update';
+
+interface Alert {
+  title: string;
+  note?: string;
+  href?: string;
+}
+
+export default function Alerts() {
+  const status = useOfflineStatus();
+  const version = useNewVersion();
+  // The device's own count covers only what it heard last, and an owner by email has none.
+  const { data } = useServer<{ records: unknown[] }>('/api/sync/records');
+  const toCheck = (data?.records.length ?? status.attention) + status.stuck;
+
+  const alerts: Alert[] = warnings(status).map((title) => ({ title }));
+  if (status.device === 'needs_setup') {
+    alerts.push({ title: 'This device must be set up again', note: 'Ask the owner.' });
+  }
+  if (toCheck > 0) {
+    alerts.push({
+      title: toCheck === 1 ? '1 record needs a look' : `${toCheck} records need a look`,
+      href: '#/records/review',
+    });
+  }
+  if (status.waiting > 0) {
+    alerts.push({
+      title: `${status.waiting} waiting to be sent`,
+      note: status.online ? 'Sending now.' : 'They send when the internet is back.',
+      href: '#/records',
+    });
+  }
+  if (version) alerts.push({ title: 'A new version is ready', href: '#/update' });
+
+  return (
+    <>
+      <ul aria-label="Alerts" className={`${LIST} hidden has-[li]:block`}>
+        {alerts.map((alert) => (
+          <li key={alert.title}>
+            {alert.href ? (
+              <a href={alert.href} className={ROW}>
+                <RowText title={alert.title} note={alert.note} />
+                <ChevronRight aria-hidden className="size-5 shrink-0 text-on-surface-variant" />
+              </a>
+            ) : (
+              <div className={ROW}>
+                <RowText title={alert.title} note={alert.note} />
+              </div>
+            )}
+          </li>
+        ))}
+        {/* Features add their own, such as an order that is ready. */}
+        <DockSlot name="alerts" />
+      </ul>
+      {alerts.length === 0 && (
+        <div className="[ul:has(li)~&]:hidden">
+          <Empty title="Nothing needs you" />
+        </div>
+      )}
+    </>
+  );
+}
