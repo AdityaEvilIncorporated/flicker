@@ -10,6 +10,7 @@ import {
   recordId,
   tablesCalls,
   type ItemState,
+  type OrdersCalls,
   type OrderStage,
   type OrderView,
   type PricedLine,
@@ -213,6 +214,28 @@ async function withProgress(callDock: CallDock, orders: Awaited<ReturnType<typeo
       lines: lines.map((line) => ({ ...line, state: states.get(line.lineId) ?? null })),
     };
   });
+}
+
+/** An order that went to Orders is shown as it is there: staff may have added or cancelled dishes. */
+async function asOrdersHasIt(
+  orders: OrdersCalls,
+  order: Awaited<ReturnType<typeof showOneForStaff>>,
+) {
+  if (order.storage !== 'orders_dock') return order;
+  const held = await orders.readOrder({ orderId: order.orderId });
+  if (!held.ok) return order;
+  const own = new Map(order.lines.map((l) => [l.lineId, l]));
+  return {
+    ...order,
+    stage: held.value.stage,
+    markedPaid: held.value.markedPaid,
+    totalPaise: held.value.totalPaise,
+    lines: held.value.lines.map((line) => ({
+      ...line,
+      variantId: own.get(line.lineId)?.variantId ?? null,
+      chosenChoices: own.get(line.lineId)?.chosenChoices ?? [],
+    })),
+  };
 }
 
 /** The orders that this phone may see. */
@@ -497,7 +520,10 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
       const { approverMode } = await readQrSettings(tx, session);
       return {
         mayDecide: await mayApproveOrder(tx, requireActor(c), approverMode),
-        order: await showOneForStaff(tx, session, order, lines),
+        order: await asOrdersHasIt(
+          deps.callDock(c, 'orders', ordersCalls, tx),
+          await showOneForStaff(tx, session, order, lines),
+        ),
         history: history.map(serializeHistory),
       };
     });

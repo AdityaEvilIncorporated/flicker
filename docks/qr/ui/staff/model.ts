@@ -1,5 +1,7 @@
 import { ServerError } from '@flicker/dock-sdk/ui';
 import { formatPaise } from '@flicker/money';
+import type { MenuCategory } from '@flicker/schemas';
+import type { Change, Dispute } from '../changes';
 
 /** What the staff routes of this dock answer, as far as these screens read it. */
 
@@ -44,6 +46,9 @@ export interface Order {
   readonly sentAt: string;
   readonly revision: number;
   readonly lines: readonly Line[];
+  /** What was asked of the guests about this order, and what they answered. */
+  readonly changes: readonly Change[];
+  readonly disputes: readonly Dispute[];
 }
 
 export interface OrderPage {
@@ -79,10 +84,26 @@ export interface Overdue {
   readonly ringsForMe: boolean;
 }
 
+export interface OpenDispute {
+  readonly disputeId: string;
+  readonly orderId: string;
+  readonly placeName: string;
+  readonly lineName: string;
+  readonly openedAt: string;
+}
+
 export interface Calls {
   readonly calls: readonly Call[];
   readonly overdueOrders: readonly Overdue[];
+  readonly disputes: readonly OpenDispute[];
 }
+
+/** What a device needs to read a diner's code, and the menu to add a dish from. */
+export interface ScanData {
+  readonly places: readonly { readonly code: string; readonly name: string }[];
+  readonly categories: readonly MenuCategory[];
+}
+export const SCAN_PATH = '/api/docks/qr/scan';
 
 export interface Service {
   readonly paused: boolean;
@@ -176,6 +197,12 @@ const REFUSALS: Record<string, string> = {
   table_closed: 'This table has been freed, so the order cannot be accepted. Reject it.',
   tables_unavailable: 'Tables is switched off, so this table cannot be opened.',
   order_empty: 'Nothing is left on this order. Reject it.',
+  change_waiting: 'The guests have not answered your change yet.',
+  nothing_changed: 'Nothing is different. Change something first.',
+  guests_must_agree: 'The price has changed. Ask the guests first.',
+  order_closed: 'This order is finished. Take a new one.',
+  order_full: 'This order is full. Take a new one.',
+  orders_unavailable: 'Orders did not answer. Try again.',
   busy: 'This table just changed. Try again.',
   already_taken: 'Someone else has got it.',
   call_closed: 'This call is over.',
@@ -187,6 +214,14 @@ const REFUSALS: Record<string, string> = {
 /** What to tell the person when a change did not go through. */
 export function failureText(error: unknown): string {
   const reason = reasonOf(error);
+  if (reason === 'already_decided') {
+    const { decision } = (error as ServerError).body as { decision?: string };
+    return decision === 'agreed'
+      ? 'The guests said OK a moment ago.'
+      : decision === 'declined'
+        ? 'The guests said no a moment ago.'
+        : 'Someone else answered this first.';
+  }
   if (reason !== undefined && REFUSALS[reason]) return REFUSALS[reason];
   if (!(error instanceof ServerError)) return 'That could not be saved.';
   if (error.code === 'OFFLINE') {

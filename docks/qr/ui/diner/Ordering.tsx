@@ -1,8 +1,9 @@
 import { callServer, ServerError, useServer } from '@flicker/dock-sdk/ui';
 import type { ChosenItem } from '@flicker/schemas';
-import { Button, Empty, ErrorState, Loading } from '@flicker/ui';
+import { Button, cx, Empty, ErrorState, Loading } from '@flicker/ui';
 import { ArrowLeft, ConciergeBell, CloudOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { waitingChange } from '../changes';
 import type { Cart, DinerMenu, DinerState } from './data';
 import { money, problemText, reasonOf } from './data';
 import { CallSheet } from './CallSheet';
@@ -151,7 +152,7 @@ export function Ordering({
         if (next) setChanged((last) => (last ? newerCart(next, last) : next));
         // The notice of this change brings the new state. Look only if none comes.
         clearTimeout(lateLook.current);
-        if (path === '/cart/send' || path.endsWith('/withdraw')) reloadState({ background: true });
+        if (path === '/cart/send' || path.startsWith('/orders/')) reloadState({ background: true });
         else lateLook.current = setTimeout(() => reloadState({ background: true }), 4000);
         return undefined;
       } catch (error) {
@@ -203,6 +204,7 @@ export function Ordering({
     mayCallAgain: call.againInSeconds === 0 || askAgain.includes(call.callId),
   }));
   const waiting = list.filter((o) => o.status === 'waiting').length;
+  const asked = list.some((o) => waitingChange(o) !== undefined);
   const title = page === 'cart' ? 'Table cart' : page === 'orders' ? 'Your orders' : restaurant;
 
   return (
@@ -261,10 +263,19 @@ export function Ordering({
         <button
           type="button"
           onClick={() => go('orders')}
-          className="flex min-h-touch items-center justify-between gap-3 rounded-md border border-primary bg-primary-container px-3 py-2 text-left text-on-primary-container"
+          className={cx(
+            'flex min-h-touch items-center justify-between gap-3 rounded-md border px-3 py-2 text-left',
+            asked
+              ? 'border-secondary bg-secondary-container text-on-secondary-container'
+              : 'border-primary bg-primary-container text-on-primary-container',
+          )}
         >
           <span aria-live="polite">
-            {waiting > 0 ? 'Sent. Waiting for your waiter' : 'Your orders'}
+            {asked
+              ? 'Your waiter changed your order. Please check'
+              : waiting > 0
+                ? 'Sent. Waiting for your waiter'
+                : 'Your orders'}
           </span>
           <span className="text-label-lg">See</span>
         </button>
@@ -296,6 +307,7 @@ export function Ordering({
           change={change}
           onMenu={home}
           onCart={() => go('cart')}
+          onCall={() => setCalling(true)}
         />
       )}
       {calling && <CallSheet calls={open} change={change} onClose={() => setCalling(false)} />}

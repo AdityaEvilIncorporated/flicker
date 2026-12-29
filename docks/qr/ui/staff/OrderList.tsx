@@ -1,6 +1,7 @@
 import { callServer, useServer } from '@flicker/dock-sdk/ui';
 import { Button, Empty, useToast } from '@flicker/ui';
 import { BellRing, ChevronRight, Clock, Pause } from 'lucide-react';
+import { waitingChange } from '../changes';
 import { Header, Rows, Stale, useAction, useMe, useNow, useOnline, Waiting } from './common';
 import {
   amountText,
@@ -14,6 +15,7 @@ import {
   SETTINGS_HREF,
   waited,
   type Calls,
+  type OpenDispute,
   type Order,
   type OrderPage,
   type Service,
@@ -75,6 +77,23 @@ function Paused({ link }: { link: boolean }) {
   );
 }
 
+/** What guests say they did not order, until someone has sorted it out with them. */
+export function Disputes({ disputes }: { disputes: readonly OpenDispute[] }) {
+  return disputes.map((d) => (
+    <a
+      key={d.disputeId}
+      href={`${ORDERS_HREF}/${d.orderId}`}
+      className="flex min-h-touch items-center gap-2 rounded-md border border-error bg-surface-bright px-3 py-2"
+    >
+      <span className="min-w-0 grow break-words">
+        <span className="block text-label-lg">{d.placeName}</span>
+        They did not order {d.lineName}
+      </span>
+      <ChevronRight aria-hidden className="size-5 shrink-0" />
+    </a>
+  ));
+}
+
 /** What waits for a yes, oldest first. One tap accepts. */
 export function OrderList({ canChange }: { canChange: boolean }) {
   const waiting = useServer<OrderPage>(`${QR_PATH}/orders?status=waiting&sort=oldest&limit=50`, {
@@ -95,6 +114,7 @@ export function OrderList({ canChange }: { canChange: boolean }) {
   };
   const { run, busy } = useAction(reload);
 
+  const disputes = calls.data?.disputes ?? [];
   const openCalls = calls.data?.calls.filter((c) => c.takenByStaffId === null) ?? [];
   useRing([
     ...(waiting.data?.mayDecide ? waiting.data.orders.map((o) => o.orderId) : []),
@@ -147,6 +167,7 @@ export function OrderList({ canChange }: { canChange: boolean }) {
           <ChevronRight aria-hidden className="size-5" />
         </a>
       )}
+      <Disputes disputes={disputes.filter((d) => !orders.some((o) => o.orderId === d.orderId))} />
       {!waiting.data.mayDecide && orders.length > 0 && (
         <p role="status" className="text-on-surface-variant">
           You are not one of those who accept orders here.
@@ -171,13 +192,20 @@ export function OrderList({ canChange }: { canChange: boolean }) {
                   <WaitingChip since={order.sentAt} now={now} />
                 </span>
                 <span>{summary(order)}</span>
+                {order.disputes.map((d) => (
+                  <span key={d.disputeId} className="text-error">
+                    They did not order: {d.lineName}
+                  </span>
+                ))}
                 {order.note !== null && (
                   <span className="text-on-surface-variant">Note: {order.note}</span>
                 )}
               </a>
               <div className="flex items-center justify-between gap-3">
                 <span className="text-label-lg">{rupees(order.totalPaise)} before tax</span>
-                {mayAccept && (
+                {waitingChange(order) ? (
+                  <span className="text-label">Waiting for the guests’ OK</span>
+                ) : mayAccept ? (
                   <Button
                     aria-label={`Accept the order of ${order.placeName}`}
                     disabled={busy}
@@ -185,7 +213,7 @@ export function OrderList({ canChange }: { canChange: boolean }) {
                   >
                     Accept
                   </Button>
-                )}
+                ) : null}
               </div>
             </li>
           ))}

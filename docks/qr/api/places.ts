@@ -6,12 +6,20 @@ import {
   type PublicRoutes,
   type PublicRouteDeps,
 } from '@flicker/dock-sdk';
-import { isOpenOrder, ordersCalls, recordId, tablesCalls, type Sitting } from '@flicker/schemas';
+import {
+  isOpenOrder,
+  menuCalls,
+  ordersCalls,
+  recordId,
+  tablesCalls,
+  type Sitting,
+} from '@flicker/schemas';
 import { AppError, insertIdempotent, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { sendEvent, type CallDock } from '@flicker/station/events';
 import {
   codesForPlaces,
+  codesInUse,
   endVisits,
   openVisitsAt,
   replaceCode,
@@ -1123,6 +1131,35 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
     return c.json({
       tablesSource: tablesOn ? ('tables_dock' as const) : ('local' as const),
       places: [...externalTables, ...localPlaces],
+    });
+  });
+
+  /**
+   * What a device keeps, to read a diner's order from its phone without internet: which code is which
+   * place, and the menu. The same menu is for adding a dish to an order.
+   */
+  app.get('/scan', requirePermission('orders.take'), async (c) => {
+    const session = deps.getSession(c);
+    const tables = await deps.callDock(c, 'tables', tablesCalls).listTables({});
+    const menu = await deps.callDock(c, 'menu', menuCalls).readMenu({ channel: 'dine_in' });
+    if (!menu.ok) throw new AppError('SERVICE_UNAVAILABLE');
+    const { codes, spots } = await deps.dataDb.withTenant(session, async (tx) => ({
+      codes: await codesInUse(tx, session),
+      spots: await tx
+        .select({ id: dkQrPlaces.id, name: dkQrPlaces.name })
+        .from(dkQrPlaces)
+        .where(and(eq(dkQrPlaces.tenantId, session.tenantId), eq(dkQrPlaces.active, true))),
+    }));
+    const names = new Map([
+      ...(tables.ok ? tables.value.tables.map((t) => [t.tableId, t.name] as const) : []),
+      ...spots.map((s) => [s.id, s.name] as const),
+    ]);
+    return c.json({
+      places: codes.flatMap(({ placeId, code }) => {
+        const name = names.get(placeId);
+        return name === undefined ? [] : [{ code, name }];
+      }),
+      categories: menu.value.categories,
     });
   });
 

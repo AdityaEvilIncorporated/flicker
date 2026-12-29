@@ -64,6 +64,17 @@ export async function codesForPlaces(
   });
 }
 
+/** Every code of this restaurant that works now, for a device that has to know a table by its code. */
+export async function codesInUse(
+  tx: Tx,
+  session: TenantSession,
+): Promise<readonly { readonly placeId: string; readonly code: string }[]> {
+  return tx
+    .select({ placeId: c.placeId, code: c.code })
+    .from(c)
+    .where(and(eq(c.tenantId, session.tenantId), isNull(c.retiredAt)));
+}
+
 /** Stops this code and ends the visits at its place. False if it was not in use any more. */
 async function retire(tx: Tx, session: TenantSession, placeId: string, codeId: string) {
   const retired = await tx
