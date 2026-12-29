@@ -1,0 +1,87 @@
+/** What the Kitchen routes answer, as far as the screens use it. */
+
+export const KITCHEN_PATH = '/api/docks/kitchen';
+
+export type ItemState = 'new' | 'preparing' | 'ready' | 'served' | 'cancelled';
+
+export interface Item {
+  itemId: string;
+  lineId: string;
+  number: number;
+  name: string;
+  variantName: string | null;
+  comboName: string | null;
+  choices: readonly { name: string }[];
+  note: string | null;
+  unit: 'piece' | 'gram';
+  quantity: number;
+  course: number | null;
+  held: boolean;
+  state: ItemState;
+  cancelledFrom: ItemState | null;
+  menuItemId: string | null;
+  startAt: string | null;
+  dueAt: string | null;
+  problem: { at: string | null; note: string | null } | null;
+}
+
+export interface Ticket {
+  ticketId: string;
+  batchId: string;
+  number: number;
+  mark: 'new' | 'added' | 'cancelled' | 'held' | 'released';
+  orderId: string;
+  label: string;
+  typedHere: boolean;
+  stationId: string;
+  stationName: string;
+  note: string | null;
+  reason: string | null;
+  sentAt: string;
+  toTell: boolean;
+  doneAt: string | null;
+  items: readonly Item[];
+}
+
+export interface Station {
+  id: string;
+  name: string;
+  targetMinutes: number;
+  screen: boolean;
+  slip: boolean;
+  spoken: boolean;
+  main: boolean;
+  openTickets?: number;
+}
+
+export interface TicketPage {
+  now: string;
+  tickets: Ticket[];
+  total: number;
+  next: string | null;
+  stations?: Station[];
+  today?: { done: number; averageSeconds: number | null };
+}
+
+export const amount = ({ unit, quantity }: Pick<Item, 'unit' | 'quantity'>) =>
+  unit === 'piece' ? `${quantity} ×` : `${quantity} g`;
+
+export const itemName = (i: Pick<Item, 'name' | 'variantName'>) =>
+  i.variantName ? `${i.name} (${i.variantName})` : i.name;
+
+export const minutes = (since: string, now: number) =>
+  Math.max(0, Math.floor((now - Date.parse(since)) / 60_000));
+
+export const cooking = (i: Item) => i.state === 'new' || i.state === 'preparing';
+export const open = (i: Item) => cooking(i) || i.state === 'ready';
+
+export const isLate = (i: Item, now: number) =>
+  cooking(i) && !i.held && i.dueAt !== null && Date.parse(i.dueAt) < now;
+
+export const outputs = (s: Station) =>
+  [s.screen && 'Screen', s.slip && 'Printed slip', s.spoken && 'Told by waiter']
+    .filter(Boolean)
+    .join(', ');
+
+/** Only slips on: nothing prints yet, so such a station hears nothing. */
+export const hearsNothing = (s: Station) => s.slip && !s.screen && !s.spoken;

@@ -33,7 +33,15 @@ once is safe: a line is made once. Mount it with `docks: [kitchenDock], eventCon
   has no `startAt` until its course is released
 - The parts of one message share `batchId` and `number`. Numbers start at 1 each day in India
 
+## Screens (`ui/`)
+
+`board` (with `done`, `new` and `order/<id>` under it), `tell` and `stations`, and a `home.needs` part
+for what has not been said aloud. Nothing is saved without internet. The device's idle lock also
+covers a kitchen tablet, so give that device a long lock time.
+
 ## Known limits
+
+- Food put back before Orders' first "served" event arrives is still cleared by that event
 
 - **Nothing prints yet** (D07). Slips wait in `/slips`. A station with only slips hears nothing until then,
   so its screen has to warn about that

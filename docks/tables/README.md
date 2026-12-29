@@ -54,7 +54,7 @@ owner) changes the floor plan. The bodies are in `api/input.ts`. Send the same `
   `bill`, `free`
 - `move` takes `from`, the tables the screen showed, and `to`, all tables they have afterwards. With one
   more or one fewer it adds a table or gives one back
-- `POST /tables` adds sections and tables, `PUT /layout` puts all of them in place, then `/tables/:id`,
+- `POST /tables` adds sections and tables, `PUT /layout` puts all of them in place (`from` is the order the screen showed) (`from` is the order the screen showed), then `/tables/:id`,
   `/sections/:id`, their `/archive`, `POST /codes` and `POST /tables/:id/code`
 
 ## Asking it from another dock

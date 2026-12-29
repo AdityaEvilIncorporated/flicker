@@ -19,6 +19,7 @@ Environment=FLICKER_BACKUP_DATA_URL=postgresql://flicker_backup@%%2Frun%%2Fpostg
 Environment=FLICKER_BACKUP_DIR=/var/lib/flicker-backup
 WorkingDirectory=/opt/flicker/current
 ExecStart=/opt/flicker/node/bin/node infra/backup/src/cli.mjs run
+# Also what flicker-deleted.service could not copy.
 ExecStart=/opt/flicker/node/bin/node infra/server/copy-backup.mjs
 Restart=on-failure
 RestartSec=20min

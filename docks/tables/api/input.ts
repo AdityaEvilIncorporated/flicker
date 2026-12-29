@@ -54,8 +54,14 @@ export const tableInput = z.strictObject({
 });
 export const versionOnly = z.strictObject({ version });
 
-/** The whole floor: every section and table in use, in the order people see them. */
+const inOrder = z.array(z.strictObject({ id, sectionId: id.nullable() })).max(MAX_TABLES);
+
+/**
+ * The whole floor: every section and table in use, in the order people see them. `from` is what the
+ * screen showed when the person began, so that somebody else's change is not undone.
+ */
 export const layoutInput = z.strictObject({
+  from: z.strictObject({ sectionIds: z.array(id).max(MAX_SECTIONS), tables: inOrder }),
   sectionIds: z
     .array(id)
     .max(MAX_SECTIONS)

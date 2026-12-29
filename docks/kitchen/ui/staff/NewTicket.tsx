@@ -1,0 +1,193 @@
+import { useServer } from '@flicker/dock-sdk/ui';
+import { Button, Checkbox, Field, Select, useToast } from '@flicker/ui';
+import { useState } from 'react';
+import { BOARD, ConnectionNote, Header, Waiting } from './common';
+import { useOnline, useSave } from './data';
+import { KITCHEN_PATH, type Station, type Ticket } from './model';
+
+interface Line {
+  lineId: string;
+  name: string;
+  quantity: string;
+  note: string;
+  stationId: string;
+  course: string;
+  hold: boolean;
+}
+
+const emptyLine = (): Line => ({
+  lineId: crypto.randomUUID(),
+  name: '',
+  quantity: '1',
+  note: '',
+  stationId: '',
+  course: '',
+  hold: false,
+});
+
+const COURSES = [
+  { value: '', label: 'No course' },
+  ...[1, 2, 3, 4].map((n) => ({ value: String(n), label: `Course ${n}` })),
+];
+
+/** For when the kitchen is used alone, or an order comes in some other way. */
+export default function NewTicket({
+  canChange,
+  orderId,
+}: {
+  canChange: boolean;
+  orderId: string | undefined;
+}) {
+  const stations = useServer<{ stations: Station[] }>(`${KITCHEN_PATH}/stations`, { live: true });
+  const order = useServer<{ tickets: Ticket[] }>(
+    orderId ? `${KITCHEN_PATH}/orders/${orderId}` : `${KITCHEN_PATH}/stations`,
+  );
+  const [ticketId, setTicketId] = useState(() => crypto.randomUUID());
+  const [label, setLabel] = useState('');
+  const [note, setNote] = useState('');
+  const [lines, setLines] = useState<Line[]>([emptyLine()]);
+  const online = useOnline();
+  const toast = useToast();
+  const { save, busy } = useSave(() => undefined);
+  const found = stations.data?.stations;
+  const to = orderId ? order.data?.tickets?.[0]?.label : label.trim();
+  if (!found || (orderId && to === undefined))
+    return (
+      <Waiting
+        error={stations.error ?? order.error}
+        reload={() => {
+          stations.reload();
+          order.reload();
+        }}
+      />
+    );
+
+  const change = (lineId: string, part: Partial<Line>) =>
+    setLines(lines.map((l) => (l.lineId === lineId ? { ...l, ...part } : l)));
+
+  async function send() {
+    const sent = await save('/tickets', {
+      id: ticketId,
+      to: orderId ? { orderId } : { label: to },
+      note: note.trim() || null,
+      lines: lines.map((l) => ({
+        lineId: l.lineId,
+        name: l.name.trim(),
+        amount: { unit: 'piece', count: Number(l.quantity) },
+        note: l.note.trim() || null,
+        stationId: l.stationId || null,
+        course: l.course ? Number(l.course) : null,
+        hold: l.course !== '' && l.hold,
+      })),
+    });
+    if (!sent) return;
+    toast('Sent to the kitchen');
+    setTicketId(crypto.randomUUID());
+    window.location.hash = BOARD;
+  }
+
+  return (
+    <form
+      className="mx-auto flex w-full max-w-md flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <Header back={BOARD} title={orderId ? `Add to ${to}` : 'New ticket'} />
+      <ConnectionNote error={undefined} />
+      {!orderId && (
+        <Field
+          label="Table or name"
+          value={label}
+          required
+          maxLength={80}
+          onChange={(e) => setLabel(e.target.value)}
+        />
+      )}
+      {lines.map((line, i) => (
+        <fieldset
+          key={line.lineId}
+          className="flex flex-col gap-2 rounded-md border border-outline-variant bg-surface-bright p-3"
+        >
+          <legend className="sr-only">Item {i + 1}</legend>
+          <div className="flex gap-2">
+            <div className="grow">
+              <Field
+                label="Item"
+                value={line.name}
+                required
+                maxLength={80}
+                onChange={(e) => change(line.lineId, { name: e.target.value })}
+              />
+            </div>
+            <div className="w-24">
+              <Field
+                label="How many"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={999}
+                required
+                value={line.quantity}
+                onChange={(e) => change(line.lineId, { quantity: e.target.value })}
+              />
+            </div>
+          </div>
+          <Field
+            label="Note"
+            value={line.note}
+            maxLength={300}
+            onChange={(e) => change(line.lineId, { note: e.target.value })}
+          />
+          <div className="grid grid-cols-2 gap-2">
+            {found.length > 1 && (
+              <Select
+                label="Station"
+                value={line.stationId}
+                options={[
+                  { value: '', label: 'Main' },
+                  ...found.filter((s) => !s.main).map((s) => ({ value: s.id, label: s.name })),
+                ]}
+                onChange={(stationId) => change(line.lineId, { stationId })}
+              />
+            )}
+            <Select
+              label="Course"
+              value={line.course}
+              options={COURSES}
+              onChange={(course) => change(line.lineId, { course })}
+            />
+          </div>
+          {line.course !== '' && (
+            <Checkbox
+              label="Hold until asked"
+              checked={line.hold}
+              onChange={(hold) => change(line.lineId, { hold })}
+            />
+          )}
+          {lines.length > 1 && (
+            <Button
+              look="quiet"
+              onClick={() => setLines(lines.filter((l) => l.lineId !== line.lineId))}
+            >
+              Remove item
+            </Button>
+          )}
+        </fieldset>
+      ))}
+      <Button look="secondary" onClick={() => setLines([...lines, emptyLine()])}>
+        Add another item
+      </Button>
+      <Field
+        label="Note for the whole ticket"
+        value={note}
+        maxLength={300}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      <Button type="submit" busy={busy} disabled={!canChange || !online}>
+        Send to kitchen
+      </Button>
+    </form>
+  );
+}
