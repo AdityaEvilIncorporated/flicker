@@ -40,25 +40,31 @@ async function lockParty(context: EventHandlerContext): Promise<Sitting | undefi
 }
 
 /** Seated, moved or joined another party. Events about two parties can come in any order. */
-async function partyChanged(context: EventHandlerContext): Promise<void> {
+async function partyChanged(context: EventHandlerContext, now: Date): Promise<void> {
   const { tx, session, event, callDock } = context;
   const party = await lockParty(context);
   if (party === undefined) return;
   if (party.sittingId !== event.recordId) {
-    await mergeTableSittingRecords(tx, session, event.recordId, party);
+    await mergeTableSittingRecords(tx, session, event.recordId, party, now);
   }
   if (party.endedAt !== null) return;
-  await attachUnseated(tx, session, callDock, party, event.id);
+  await attachUnseated(tx, session, callDock, party, event.id, now);
   await followMovedParty(tx, session, party);
 }
 
-export const qrEventConsumer = defineEventConsumer(qrManifest, {
-  'tables.sitting.started': partyChanged,
-  'tables.sitting.moved': partyChanged,
-  'tables.sitting.merged': partyChanged,
-  'tables.sitting.ended': async (context) => {
-    const party = await lockParty(context);
-    if (party === undefined || party.endedAt === null) return;
-    await closeTableSittingRecords(context.tx, context.session, party, context.event.id);
-  },
-});
+/** The clock says whether a taken call is still being seen to. Tests pass a pretend one. */
+export function createQrEventConsumer({ now = () => new Date() }: { now?: () => Date } = {}) {
+  const changed = (context: EventHandlerContext) => partyChanged(context, now());
+  return defineEventConsumer(qrManifest, {
+    'tables.sitting.started': changed,
+    'tables.sitting.moved': changed,
+    'tables.sitting.merged': changed,
+    'tables.sitting.ended': async (context) => {
+      const party = await lockParty(context);
+      if (party === undefined || party.endedAt === null) return;
+      await closeTableSittingRecords(context.tx, context.session, party, context.event.id);
+    },
+  });
+}
+
+export const qrEventConsumer = createQrEventConsumer();

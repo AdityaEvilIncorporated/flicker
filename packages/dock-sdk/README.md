@@ -121,6 +121,13 @@ registerDinerRoutes(app, deps) {}, // a phone with an open visit: deps.getVisit(
 - A transaction that saves something for a diner starts with `confirmVisit(tx, visit)`, or with
   `lockSittings` and then `confirmVisit`. Show a diner only what belongs to their visit or place
 
+## Work by the clock
+
+For what falls due (a call nobody answered), give `defineDock` an `onTick({ tx, session, now })`. The
+server runs it every 5 seconds for each restaurant, also after a restart, so tell what is due from the
+database, never from memory. `tellScreens` works in it. It runs for every restaurant whatever its
+switches say, so keep it to cheap, harmless work.
+
 ## Lists
 
 A list never stops early without saying so. `docks/hello` shows how:

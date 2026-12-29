@@ -47,6 +47,7 @@ import {
   tellOrder,
   uniqueIds,
 } from './common';
+import { readService } from './calls/store';
 import {
   findLocalPlace,
   isSittingEnded,
@@ -790,6 +791,10 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
             const existingOrder = await loadOrderWithLines(tx, visit, priorReq.orderId);
             if (existingOrder === undefined) throw new AppError('CONFLICT');
             return { order: existingOrder, replay: true, alreadySent: true };
+          }
+
+          if ((await readService(tx, visit)).paused) {
+            throw new DockConflictError('orders_paused', 'QR orders are paused. Please tell staff');
           }
 
           const cart = await findOpenCart(tx, visit, resolved, 'change');

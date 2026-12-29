@@ -45,6 +45,9 @@ export const tablesManifest = {
       'qr.order.rejected',
       'qr.order.withdrawn',
       'qr.order.stage_changed',
+      'qr.call.opened',
+      'qr.call.taken',
+      'qr.call.closed',
     ],
   },
   settings: {
