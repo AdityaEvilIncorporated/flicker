@@ -46,6 +46,17 @@ describe('the menu behind a printed code', () => {
     ]);
   });
 
+  test('says which orders come on WhatsApp, both unless the restaurant says no', async () => {
+    const place = await withCode();
+    expect((await menuAt(place.code)).orders).toEqual({ takeaway: true, table: true });
+    await world.superuser(
+      `INSERT INTO dock_settings (tenant_id, dock_id, chosen)
+       VALUES ($1, 'menu', '{"whatsappTakeaway": false}')`,
+      [place.tenantId],
+    );
+    expect((await menuAt(place.code)).orders).toEqual({ takeaway: false, table: true });
+  });
+
   test('two restaurants never mix', async () => {
     const one = await withCode();
     const two = await withCode();

@@ -63,3 +63,37 @@ it('gives the last of the disk to the database', () => {
   expect([Number(removed), quiet]).toEqual([2.5 * GB, false]);
   expect(check(0.5, 1).removed).toBe('1');
 });
+
+/** Whether journald keeps a line of the tunnel program. The pattern after ~ is one to leave out. */
+const keeps = (line) => {
+  const patterns = [
+    ...read('./systemd/flicker-tunnel.service').matchAll(/^LogFilterPatterns=(.*)$/gm),
+  ];
+  expect(patterns.map(([, pattern]) => pattern[0])).toEqual(['~']);
+  return !new RegExp(patterns[0][1].slice(1)).test(line);
+};
+
+// Real lines of the tunnel program, from a practice machine, with a made-up code.
+it('leaves out the address of a failed request, which can hold a table code', () => {
+  const at = 'http://flicker.internal/api/public/TESTCODE1';
+  expect(
+    keeps(`ERR Request failed error="Unable to reach" connIndex=0 dest=${at}/docks/menu type=http`),
+  ).toBe(false);
+  expect(
+    keeps(`ERR Request failed error="Incoming request ended" connIndex=0 dest=${at} type=ws`),
+  ).toBe(false);
+  expect(
+    keeps(`ERR Request failed error="parse \\"${at}/%zz\\": invalid URL escape" type=http`),
+  ).toBe(false);
+});
+
+it.each([
+  'ERR  error="Unable to reach the origin service. The service may be down or it may not be responding to traffic from cloudflared: dial tcp 127.0.0.1:3000: connect: connection refused" connIndex=0 originService=http://127.0.0.1:3000',
+  'ERR Request failed error="unable to dial tcp to origin 127.0.0.1:3000" connIndex=0 dest=127.0.0.1:3000 type=tcp',
+  'ERR Serve tunnel error error="accept stream listener error: failed to accept QUIC stream: timeout: no recent network activity" connIndex=0',
+  'ERR Failed to dial a quic connection error="failed to dial to edge with quic: timeout: no recent network activity"',
+  'INF Registered tunnel connection connIndex=0 location=practice protocol=quic',
+  'INF precheck component="Cloudflare API" status=fail target=api.cloudflare.com:443',
+])('keeps what says that something is wrong: %s', (line) => {
+  expect(keeps(line)).toBe(true);
+});

@@ -154,7 +154,7 @@ export function orderMessage(
       : `Takeaway order for ${plain(restaurant)}`,
     ...order.lines.map((l) => `${l.quantity} ${plain(l.label)}: ${money(l.paise)}`),
     `Total: ${money(order.totalPaise)}${order.plusTax ? ' plus tax' : ''}`,
-    ...(who.time ? [`Pickup time: ${plain(who.time)}`] : []),
+    ...(!table && who.time ? [`Pickup time: ${plain(who.time)}`] : []),
     ...(name ? [`Name: ${name}`] : []),
   ].join('\n');
 }
