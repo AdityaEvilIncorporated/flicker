@@ -71,9 +71,11 @@ export async function isolationProblems(test: IsolationCase): Promise<string[]> 
     await client.query('BEGIN');
     if (parents !== undefined) {
       await enter(a);
-      for (const p of parents(a)) await expect(`seed parent ${p.table}`, 1, insertInto(p.table, p.row));
+      for (const p of parents(a))
+        await expect(`seed parent ${p.table}`, 1, insertInto(p.table, p.row));
       await enter(b);
-      for (const p of parents(b)) await expect(`seed parent ${p.table}`, 1, insertInto(p.table, p.row));
+      for (const p of parents(b))
+        await expect(`seed parent ${p.table}`, 1, insertInto(p.table, p.row));
     }
     const mine = row(a);
     const theirs = row(b);

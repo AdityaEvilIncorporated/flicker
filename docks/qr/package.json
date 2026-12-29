@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "@flicker/config": "workspace:*",
+    "fflate": "0.8.4",
     "vitest": "5.1.2"
   }
 }

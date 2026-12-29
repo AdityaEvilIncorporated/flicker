@@ -1,33 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import type { TenantSession, Tx } from '@flicker/db';
-import type { DockRouteDeps, PublicRoutes, PublicRouteDeps } from '@flicker/dock-sdk';
 import {
-  id as idSchema,
-  isOpenOrder,
-  name as nameSchema,
-  ordersCalls,
-  recordId,
-  tablesCalls,
-  type Sitting,
-} from '@flicker/schemas';
+  lockSittings,
+  type DockRouteDeps,
+  type PublicRoutes,
+  type PublicRouteDeps,
+} from '@flicker/dock-sdk';
+import { isOpenOrder, ordersCalls, recordId, tablesCalls, type Sitting } from '@flicker/schemas';
 import { AppError, insertIdempotent, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { sendEvent, type CallDock } from '@flicker/station/events';
-import {
-  codesForPlaces,
-  replaceCode,
-  retireCode,
-  endVisits,
-} from '@flicker/station/public';
+import { codesForPlaces, replaceCode, retireCode, endVisits } from '@flicker/station/public';
 import { can, requirePermission, useApproval } from '@flicker/station/staff';
-import { and, asc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import {
+  dkQrCartItems,
   dkQrCarts,
   dkQrOrders,
   dkQrPlaces,
   dkQrSittings,
+  dkQrVisitLinks,
   type QrPlaceKind,
   type QrPlaceOwner,
 } from '../db/schema';
@@ -39,7 +33,13 @@ import {
   conflictWithReason,
   DockConflictError,
   loadOrderLines,
+  noRepeats,
+  qrId as idSchema,
+  qrName as nameSchema,
   requireActor,
+  RetryLockError,
+  runWithLockRetry,
+  uniqueIds,
 } from './common';
 
 export interface ResolvedPlace {
@@ -70,7 +70,14 @@ const archiveBody = z.strictObject({
 });
 
 const codesBody = z.strictObject({
-  placeIds: z.array(idSchema).min(1).max(200),
+  placeIds: z
+    .array(idSchema)
+    .min(1)
+    .max(200)
+    .refine(
+      noRepeats((v: string) => v),
+      'The same place id is there twice',
+    ),
 });
 
 const replaceCodeBody = z.strictObject({
@@ -116,6 +123,32 @@ export async function findLocalPlace(
   return rows[0];
 }
 
+/**
+ * Locks the local place's sitting BEFORE locking the place row (D-019). If another transaction
+ * started or ended a sitting between the unlocked read and acquiring locks, retries cleanly.
+ */
+export async function lockLocalPlaceWithSitting(
+  tx: Tx,
+  session: TenantSession,
+  placeId: string,
+  options: { readonly includeArchived?: boolean } = {},
+) {
+  const unlocked = await findLocalPlace(tx, session, placeId, {
+    includeArchived: options.includeArchived === true,
+  });
+  if (unlocked?.sittingId != null) {
+    await lockSittings(tx, session, [unlocked.sittingId]);
+  }
+  const locked = await findLocalPlace(tx, session, placeId, {
+    lock: true,
+    includeArchived: options.includeArchived === true,
+  });
+  if ((locked?.sittingId ?? null) !== (unlocked?.sittingId ?? null)) {
+    throw new RetryLockError();
+  }
+  return locked;
+}
+
 export async function upsertSittingMirror(
   tx: Tx,
   session: TenantSession,
@@ -147,7 +180,9 @@ export async function upsertSittingMirror(
         placeId: input.placeId,
         placeName: input.placeName,
         ...(input.endedAt !== undefined && input.endedAt !== null
-          ? { endedAt: sql`COALESCE(${dkQrSittings.endedAt}, ${input.endedAt.toISOString()}::timestamptz)` }
+          ? {
+              endedAt: sql`COALESCE(${dkQrSittings.endedAt}, ${input.endedAt.toISOString()}::timestamptz)`,
+            }
           : {}),
         ...(input.mergedIntoSittingId !== undefined
           ? { mergedIntoSittingId: input.mergedIntoSittingId }
@@ -219,11 +254,11 @@ export async function isSittingEnded(
     const tables = callDock('tables', tablesCalls);
     const answer = await tables.readSitting({ by: { kind: 'sitting', sittingId } });
     if (answer.ok && answer.value.sitting !== null) {
-      if (answer.value.sitting.endedAt !== null) {
-        return true;
-      }
-      return false;
+      return answer.value.sitting.endedAt !== null;
     }
+  }
+  if (mirror !== undefined && mirror.mergedInto !== null) {
+    return isSittingEnded(tx, session, callDock, mirror.mergedInto, ownerKind);
   }
   return false;
 }
@@ -249,6 +284,49 @@ export async function ensureSpotSitting(
     .set({ sittingId: proposedSittingId, sittingStartedAt: startedAt, updatedAt: startedAt })
     .where(and(eq(dkQrPlaces.tenantId, session.tenantId), eq(dkQrPlaces.id, place.id)));
   return proposedSittingId;
+}
+
+/** Attaches an open pre-sitting cart and pre-sitting visit links at this place to the new sitting. */
+export async function attachOpenCartAndVisitsToSitting(
+  tx: Tx,
+  session: TenantSession,
+  placeId: string,
+  sittingId: string,
+): Promise<void> {
+  const now = new Date();
+  const [existingForSitting] = await tx
+    .select({ id: dkQrCarts.id })
+    .from(dkQrCarts)
+    .where(
+      and(
+        eq(dkQrCarts.tenantId, session.tenantId),
+        eq(dkQrCarts.sittingId, sittingId),
+        eq(dkQrCarts.status, 'open'),
+      ),
+    );
+  if (existingForSitting === undefined) {
+    await tx
+      .update(dkQrCarts)
+      .set({ sittingId, updatedAt: now })
+      .where(
+        and(
+          eq(dkQrCarts.tenantId, session.tenantId),
+          eq(dkQrCarts.placeId, placeId),
+          eq(dkQrCarts.status, 'open'),
+          isNull(dkQrCarts.sittingId),
+        ),
+      );
+  }
+  await tx
+    .update(dkQrVisitLinks)
+    .set({ sittingId, updatedAt: now })
+    .where(
+      and(
+        eq(dkQrVisitLinks.tenantId, session.tenantId),
+        eq(dkQrVisitLinks.placeId, placeId),
+        isNull(dkQrVisitLinks.sittingId),
+      ),
+    );
 }
 
 /** Closes a QR-owned place's sitting, carts, waiting orders, and all active visits there. */
@@ -452,9 +530,177 @@ export async function closeTableSittingRecords(
     }
   }
 
-  // Silence unused lint if lte is kept? Remove unused imports cleanly below.
-  void lte;
-  return { endedVisits: 0, rejectedWaiting: waiting.length };
+  // Safety net: ensure any visits linked to these sittings are ended too.
+  const linkedVisits = await tx
+    .select({ visitId: dkQrVisitLinks.visitId })
+    .from(dkQrVisitLinks)
+    .where(
+      and(
+        eq(dkQrVisitLinks.tenantId, session.tenantId),
+        inArray(dkQrVisitLinks.sittingId, allSittingIds),
+      ),
+    );
+  const linkedVisitIds = uniqueIds(linkedVisits.map((v) => v.visitId));
+  const endedVisits =
+    linkedVisitIds.length > 0 ? await endVisits(tx, session, { visitIds: linkedVisitIds }) : 0;
+
+  return { endedVisits, rejectedWaiting: waiting.length };
+}
+
+/** Moves waiting/kept orders, visit links, and open cart from a merged sitting into the surviving one. */
+export async function mergeTableSittingRecords(
+  tx: Tx,
+  session: TenantSession,
+  oldSittingId: string,
+  target: Sitting,
+): Promise<void> {
+  if (oldSittingId === target.sittingId) return;
+  const now = new Date();
+  const targetPlace = target.tables[0];
+
+  await upsertSittingMirror(tx, session, {
+    sittingId: target.sittingId,
+    ownerKind: 'table',
+    placeId: targetPlace?.tableId ?? target.sittingId,
+    placeName: targetPlace?.name ?? 'Table',
+    startedAt: new Date(target.startedAt),
+    endedAt: target.endedAt !== null ? new Date(target.endedAt) : null,
+  });
+
+  await tx
+    .insert(dkQrSittings)
+    .values({
+      tenantId: session.tenantId,
+      id: oldSittingId,
+      ownerKind: 'table',
+      placeId: targetPlace?.tableId ?? target.sittingId,
+      placeName: targetPlace?.name ?? 'Table',
+      startedAt: new Date(target.startedAt),
+      endedAt: now,
+      mergedIntoSittingId: target.sittingId,
+    })
+    .onConflictDoUpdate({
+      target: [dkQrSittings.tenantId, dkQrSittings.id],
+      set: {
+        endedAt: sql`COALESCE(${dkQrSittings.endedAt}, ${now.toISOString()}::timestamptz)`,
+        mergedIntoSittingId: target.sittingId,
+        updatedAt: now,
+      },
+    });
+
+  // Move waiting and kept orders to the surviving sitting, preserving history.
+  const ordersToMove = await tx
+    .select()
+    .from(dkQrOrders)
+    .where(
+      and(
+        eq(dkQrOrders.tenantId, session.tenantId),
+        eq(dkQrOrders.sittingId, oldSittingId),
+        inArray(dkQrOrders.status, ['waiting', 'accepted']),
+      ),
+    )
+    .for('update');
+
+  for (const order of ordersToMove) {
+    const [updated] = await tx
+      .update(dkQrOrders)
+      .set({
+        sittingId: target.sittingId,
+        placeId: targetPlace?.tableId ?? order.placeId,
+        placeName: targetPlace?.name ?? order.placeName,
+        revision: order.revision + 1,
+        updatedAt: now,
+      })
+      .where(and(eq(dkQrOrders.tenantId, session.tenantId), eq(dkQrOrders.id, order.id)))
+      .returning();
+    if (updated !== undefined) {
+      const lines = await loadOrderLines(tx, session, order.id);
+      await appendHistory(tx, session, {
+        orderId: order.id,
+        action: 'sitting_merged',
+        actorKind: 'system',
+        actorId: null,
+        reason: null,
+        order: updated,
+        lines,
+      });
+    }
+  }
+
+  // Merge open carts cleanly.
+  const [oldCart] = await tx
+    .select()
+    .from(dkQrCarts)
+    .where(
+      and(
+        eq(dkQrCarts.tenantId, session.tenantId),
+        eq(dkQrCarts.sittingId, oldSittingId),
+        eq(dkQrCarts.status, 'open'),
+      ),
+    )
+    .for('update');
+
+  const [targetCart] = await tx
+    .select()
+    .from(dkQrCarts)
+    .where(
+      and(
+        eq(dkQrCarts.tenantId, session.tenantId),
+        eq(dkQrCarts.sittingId, target.sittingId),
+        eq(dkQrCarts.status, 'open'),
+      ),
+    )
+    .for('update');
+
+  let survivingCartId: string | null = targetCart?.id ?? null;
+  if (oldCart !== undefined) {
+    if (targetCart === undefined) {
+      await tx
+        .update(dkQrCarts)
+        .set({
+          sittingId: target.sittingId,
+          placeId: targetPlace?.tableId ?? oldCart.placeId,
+          version: oldCart.version + 1,
+          updatedAt: now,
+        })
+        .where(and(eq(dkQrCarts.tenantId, session.tenantId), eq(dkQrCarts.id, oldCart.id)));
+      survivingCartId = oldCart.id;
+    } else {
+      await tx
+        .update(dkQrCartItems)
+        .set({ cartId: targetCart.id, updatedAt: now })
+        .where(
+          and(
+            eq(dkQrCartItems.tenantId, session.tenantId),
+            eq(dkQrCartItems.cartId, oldCart.id),
+            eq(dkQrCartItems.state, 'active'),
+          ),
+        );
+      await tx
+        .update(dkQrCarts)
+        .set({ status: 'closed', updatedAt: now })
+        .where(and(eq(dkQrCarts.tenantId, session.tenantId), eq(dkQrCarts.id, oldCart.id)));
+      await tx
+        .update(dkQrCarts)
+        .set({ version: targetCart.version + 1, updatedAt: now })
+        .where(and(eq(dkQrCarts.tenantId, session.tenantId), eq(dkQrCarts.id, targetCart.id)));
+      survivingCartId = targetCart.id;
+    }
+  }
+
+  await tx
+    .update(dkQrVisitLinks)
+    .set({
+      sittingId: target.sittingId,
+      ...(survivingCartId !== null ? { cartId: survivingCartId } : {}),
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(dkQrVisitLinks.tenantId, session.tenantId),
+        eq(dkQrVisitLinks.sittingId, oldSittingId),
+      ),
+    );
 }
 
 export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDeps): void {
@@ -650,17 +896,40 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
     if (!placeId.success) throw new AppError('INVALID_RECORD_ID');
     const input = await readJson(c, replaceCodeBody);
 
-    const code = await deps.dataDb.withTenant(session, async (tx) => {
-      const local = await findLocalPlace(tx, session, placeId.data, { lock: true });
-      if (local === undefined) {
-        const answer = await deps
-          .callDock(c, 'tables', tablesCalls, tx)
-          .readSitting({ by: { kind: 'table', tableId: placeId.data } });
-        if (!answer.ok) throw new AppError('NOT_FOUND');
+    try {
+      const code = await runWithLockRetry(() =>
+        deps.dataDb.withTenant(session, async (tx) => {
+          const local = await lockLocalPlaceWithSitting(tx, session, placeId.data);
+          if (local === undefined) {
+            const first = await deps
+              .callDock(c, 'tables', tablesCalls, tx)
+              .readSitting({ by: { kind: 'table', tableId: placeId.data } });
+            if (!first.ok) throw new AppError('NOT_FOUND');
+            const firstSitting = first.value.sitting;
+            if (firstSitting !== null) {
+              await lockSittings(tx, session, [
+                firstSitting.sittingId,
+                ...firstSitting.mergedSittingIds,
+              ]);
+              const again = await deps
+                .callDock(c, 'tables', tablesCalls, tx)
+                .readSitting({ by: { kind: 'table', tableId: placeId.data } });
+              if (!again.ok) throw new AppError('NOT_FOUND');
+              if ((again.value.sitting?.sittingId ?? null) !== firstSitting.sittingId) {
+                throw new RetryLockError();
+              }
+            }
+          }
+          return replaceCode(tx, actor, { placeId: placeId.data, codeId: input.codeId });
+        }),
+      );
+      return c.json({ code });
+    } catch (err) {
+      if (err instanceof DockConflictError) {
+        return conflictWithReason(c, err.reason, err.publicMessage, err.extra);
       }
-      return replaceCode(tx, actor, { placeId: placeId.data, codeId: input.codeId });
-    });
-    return c.json({ code });
+      throw err;
+    }
   });
 
   app.post('/places/:placeId/archive', requirePermission('docks.manage'), async (c) => {
@@ -672,55 +941,72 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
     const changeId = c.get('recordId') ?? randomUUID();
 
     try {
-      const result = await deps.dataDb.withTenant(session, async (tx) => {
-        const place = await findLocalPlace(tx, session, placeId.data, {
-          lock: true,
-          includeArchived: true,
-        });
-        if (place === undefined) throw new AppError('NOT_FOUND');
-        if (!place.active) {
-          return { place, alreadyArchived: true };
-        }
-        const openWaitingOrKept = await tx
-          .select({ id: dkQrOrders.id, status: dkQrOrders.status, stage: dkQrOrders.stage, markedPaid: dkQrOrders.markedPaid, storage: dkQrOrders.storage })
-          .from(dkQrOrders)
-          .where(
-            and(
-              eq(dkQrOrders.tenantId, session.tenantId),
-              eq(dkQrOrders.placeId, place.id),
-              inArray(dkQrOrders.status, ['waiting', 'accepted']),
-            ),
+      const result = await runWithLockRetry(() =>
+        deps.dataDb.withTenant(session, async (tx) => {
+          const place = await lockLocalPlaceWithSitting(tx, session, placeId.data, {
+            includeArchived: true,
+          });
+          if (place === undefined) throw new AppError('NOT_FOUND');
+          if (!place.active) {
+            return { place, alreadyArchived: true };
+          }
+          const openWaitingOrKept = await tx
+            .select({
+              id: dkQrOrders.id,
+              status: dkQrOrders.status,
+              stage: dkQrOrders.stage,
+              markedPaid: dkQrOrders.markedPaid,
+              storage: dkQrOrders.storage,
+            })
+            .from(dkQrOrders)
+            .where(
+              and(
+                eq(dkQrOrders.tenantId, session.tenantId),
+                inArray(dkQrOrders.status, ['waiting', 'accepted']),
+                place.sittingId !== null
+                  ? sql`(${dkQrOrders.placeId} = ${place.id}::uuid OR ${dkQrOrders.sittingId} = ${place.sittingId}::uuid)`
+                  : eq(dkQrOrders.placeId, place.id),
+              ),
+            );
+          const openLocalCount = openWaitingOrKept.filter(
+            (o) =>
+              o.status === 'waiting' ||
+              (o.storage === 'kept' && isOpenOrder({ stage: o.stage, markedPaid: o.markedPaid })),
+          ).length;
+          let openOrdersDockCount = 0;
+          if (place.sittingId !== null) {
+            const ordersAnswer = await deps
+              .callDock(c, 'orders', ordersCalls, tx)
+              .listOpenOrders({ sittingIds: [place.sittingId] });
+            if (ordersAnswer.ok) openOrdersDockCount = ordersAnswer.value.orders.length;
+          }
+          const openCount = openLocalCount + openOrdersDockCount;
+          if ((place.sittingId !== null || openCount > 0) && input.confirm !== true) {
+            throw new DockConflictError(
+              'place_has_open_work',
+              'This place still has an open visit or order',
+              { openOrders: openCount, sittingId: place.sittingId },
+            );
+          }
+          await freeLocalPlace(
+            tx,
+            session,
+            place,
+            { kind: actorKindOf(actor), staffId: actorStaffIdOf(actor) },
+            changeId,
           );
-        const openCount = openWaitingOrKept.filter(
-          (o) =>
-            o.status === 'waiting' ||
-            (o.storage === 'kept' && isOpenOrder({ stage: o.stage, markedPaid: o.markedPaid })),
-        ).length;
-        if ((place.sittingId !== null || openCount > 0) && input.confirm !== true) {
-          throw new DockConflictError(
-            'place_has_open_work',
-            'This place still has an open visit or order',
-            { openOrders: openCount, sittingId: place.sittingId },
-          );
-        }
-        await freeLocalPlace(
-          tx,
-          session,
-          place,
-          { kind: actorKindOf(actor), staffId: actorStaffIdOf(actor) },
-          changeId,
-        );
-        await retireCode(tx, actor, place.id);
-        const [archived] = await tx
-          .update(dkQrPlaces)
-          .set({ active: false, sittingId: null, sittingStartedAt: null, updatedAt: new Date() })
-          .where(and(eq(dkQrPlaces.tenantId, session.tenantId), eq(dkQrPlaces.id, place.id)))
-          .returning();
-        if (archived !== undefined) {
-          await recordActivity(tx, actor, { action: 'qr.place_archived', recordId: archived.id });
-        }
-        return { place: archived ?? place, alreadyArchived: false };
-      });
+          await retireCode(tx, actor, place.id);
+          const [archived] = await tx
+            .update(dkQrPlaces)
+            .set({ active: false, sittingId: null, sittingStartedAt: null, updatedAt: new Date() })
+            .where(and(eq(dkQrPlaces.tenantId, session.tenantId), eq(dkQrPlaces.id, place.id)))
+            .returning();
+          if (archived !== undefined) {
+            await recordActivity(tx, actor, { action: 'qr.place_archived', recordId: archived.id });
+          }
+          return { place: archived ?? place, alreadyArchived: false };
+        }),
+      );
       return c.json({
         place: serializeLocalPlace(result.place),
         alreadyArchived: result.alreadyArchived,
@@ -742,95 +1028,116 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
     const changeId = c.get('recordId') ?? randomUUID();
 
     try {
-      const outcome = await deps.dataDb.withTenant(session, async (tx) => {
-        const place = await findLocalPlace(tx, session, placeId.data, { lock: true });
-        if (place === undefined) {
-          const tablesAnswer = await deps
-            .callDock(c, 'tables', tablesCalls, tx)
-            .readSitting({ by: { kind: 'table', tableId: placeId.data } });
-          if (tablesAnswer.ok) {
-            throw new DockConflictError(
-              'tables_dock_active',
-              'Free this table from the Tables dock',
-            );
+      const outcome = await runWithLockRetry(() =>
+        deps.dataDb.withTenant(session, async (tx) => {
+          const place = await lockLocalPlaceWithSitting(tx, session, placeId.data);
+          if (place === undefined) {
+            const tablesAnswer = await deps
+              .callDock(c, 'tables', tablesCalls, tx)
+              .readSitting({ by: { kind: 'table', tableId: placeId.data } });
+            if (tablesAnswer.ok) {
+              throw new DockConflictError(
+                'tables_dock_active',
+                'Free this table from the Tables dock',
+              );
+            }
+            throw new AppError('NOT_FOUND');
           }
-          throw new AppError('NOT_FOUND');
-        }
 
-        const localOrders = await tx
-          .select({
-            id: dkQrOrders.id,
-            status: dkQrOrders.status,
-            storage: dkQrOrders.storage,
-            stage: dkQrOrders.stage,
-            markedPaid: dkQrOrders.markedPaid,
-          })
-          .from(dkQrOrders)
-          .where(
-            and(
-              eq(dkQrOrders.tenantId, session.tenantId),
-              inArray(dkQrOrders.status, ['waiting', 'accepted']),
-              place.sittingId !== null
-                ? sql`(${dkQrOrders.placeId} = ${place.id}::uuid OR ${dkQrOrders.sittingId} = ${place.sittingId}::uuid)`
-                : eq(dkQrOrders.placeId, place.id),
-            ),
+          const localOrders = await tx
+            .select({
+              id: dkQrOrders.id,
+              status: dkQrOrders.status,
+              storage: dkQrOrders.storage,
+              stage: dkQrOrders.stage,
+              markedPaid: dkQrOrders.markedPaid,
+              totalPaise: dkQrOrders.totalPaise,
+            })
+            .from(dkQrOrders)
+            .where(
+              and(
+                eq(dkQrOrders.tenantId, session.tenantId),
+                inArray(dkQrOrders.status, ['waiting', 'accepted']),
+                place.sittingId !== null
+                  ? sql`(${dkQrOrders.placeId} = ${place.id}::uuid OR ${dkQrOrders.sittingId} = ${place.sittingId}::uuid)`
+                  : eq(dkQrOrders.placeId, place.id),
+              ),
+            );
+          const waitingCount = localOrders.filter((o) => o.status === 'waiting').length;
+          const unpaidKept = localOrders.filter(
+            (o) =>
+              o.status === 'accepted' &&
+              o.storage === 'kept' &&
+              isOpenOrder({ stage: o.stage, markedPaid: o.markedPaid }) &&
+              !o.markedPaid,
           );
-        const openLocalCount = localOrders.filter(
-          (o) =>
-            o.status === 'waiting' ||
-            (o.storage === 'kept' && isOpenOrder({ stage: o.stage, markedPaid: o.markedPaid })),
-        ).length;
 
-        let openOrdersDockCount = 0;
-        if (place.sittingId !== null) {
-          const ordersAnswer = await deps
-            .callDock(c, 'orders', ordersCalls, tx)
-            .listOpenOrders({ sittingIds: [place.sittingId] });
-          if (ordersAnswer.ok) openOrdersDockCount = ordersAnswer.value.orders.length;
-        }
-        const totalOpen = openLocalCount + openOrdersDockCount;
+          let unpaidOrdersDock: readonly { readonly totalPaise: number }[] = [];
+          if (place.sittingId !== null) {
+            const ordersAnswer = await deps
+              .callDock(c, 'orders', ordersCalls, tx)
+              .listOpenOrders({ sittingIds: [place.sittingId] });
+            if (ordersAnswer.ok) {
+              unpaidOrdersDock = ordersAnswer.value.orders.filter(
+                (o) => o.stage !== 'draft' && o.stage !== 'waiting' && !o.markedPaid,
+              );
+            }
+          }
+          const unpaidCount = unpaidKept.length + unpaidOrdersDock.length;
+          const unpaidPaise =
+            unpaidKept.reduce((sum, o) => sum + o.totalPaise, 0) +
+            unpaidOrdersDock.reduce((sum, o) => sum + o.totalPaise, 0);
+          const totalOpen = waitingCount + unpaidCount;
 
-        let approvedBy: string | undefined;
-        if (totalOpen > 0) {
-          if (input.confirm !== true) {
+          let approvedBy: string | undefined;
+          if (totalOpen > 0 && input.confirm !== true) {
             throw new DockConflictError(
               'open_orders',
               'This place still has open or unpaid orders',
-              { openOrders: totalOpen },
+              {
+                openOrders: totalOpen,
+                waitingOrders: waitingCount,
+                unpaidOrders: unpaidCount,
+                unpaidPaise,
+              },
             );
           }
-          if (!can(actor.role, 'tables.close_unpaid')) {
+          // Only accepted unpaid orders require a manager's approval (waiting orders are rejected on free).
+          if (unpaidCount > 0 && !can(actor.role, 'tables.close_unpaid')) {
+            if (actor.kind !== 'staff') throw new AppError('FORBIDDEN');
             if (input.approvalId === undefined || input.approvalId === null) {
               throw new AppError('APPROVAL_REQUIRED');
             }
             const approval = await useApproval(tx, actor, {
-              id: input.approvalId,
+              approvalId: input.approvalId,
               action: 'tables.close_unpaid',
               recordId: place.id,
+              amountPaise: unpaidPaise,
             });
             approvedBy = approval.approvedBy;
           }
-        }
 
-        const freed = await freeLocalPlace(
-          tx,
-          session,
-          place,
-          { kind: actorKindOf(actor), staffId: actorStaffIdOf(actor) },
-          changeId,
-        );
-        await recordActivity(tx, actor, {
-          action: 'qr.place_freed',
-          recordId: place.id,
-          ...(approvedBy !== undefined ? { approvedBy } : {}),
-          details: {
-            endedVisits: freed.endedVisits,
-            rejectedWaiting: freed.rejectedWaiting,
-            ...(freed.endedSittingId !== null ? { sittingId: freed.endedSittingId } : {}),
-          },
-        });
-        return freed;
-      });
+          const freed = await freeLocalPlace(
+            tx,
+            session,
+            place,
+            { kind: actorKindOf(actor), staffId: actorStaffIdOf(actor) },
+            changeId,
+          );
+          await recordActivity(tx, actor, {
+            action: 'qr.place_freed',
+            recordId: place.id,
+            ...(approvedBy !== undefined ? { approvedBy } : {}),
+            ...(unpaidPaise > 0 ? { amountPaise: unpaidPaise } : {}),
+            details: {
+              endedVisits: freed.endedVisits,
+              rejectedWaiting: freed.rejectedWaiting,
+              ...(freed.endedSittingId !== null ? { sittingId: freed.endedSittingId } : {}),
+            },
+          });
+          return freed;
+        }),
+      );
 
       return c.json({ freed: true, ...outcome });
     } catch (err) {

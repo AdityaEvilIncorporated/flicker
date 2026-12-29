@@ -242,7 +242,12 @@ export function mountDocks(
       let turnedOn = withSwitch(rows, dockId, true);
       for (const depId of needed) {
         const depEntry = snapshot.docks.find((entry) => entry.dockId === depId);
-        if (depEntry !== undefined && depEntry.approved && !depEntry.emergencyStopped && !depEntry.enabled) {
+        if (
+          depEntry !== undefined &&
+          depEntry.approved &&
+          !depEntry.emergencyStopped &&
+          !depEntry.enabled
+        ) {
           depIdsToEnable.push(depId);
           turnedOn = withSwitch(turnedOn, depId, true);
         }

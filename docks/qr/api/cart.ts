@@ -1,13 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { TenantSession, Tx } from '@flicker/db';
-import type { DinerRouteDeps } from '@flicker/dock-sdk';
+import { lockSittings, type DinerRouteDeps } from '@flicker/dock-sdk';
 import {
-  amount as amountSchema,
   chosenItem,
-  id as idSchema,
   menuCalls,
-  noRepeats,
-  note as noteSchema,
   ordersCalls,
   recordId,
   tablesCalls,
@@ -37,11 +33,19 @@ import {
   DockConflictError,
   ItemsRefusedError,
   MenuUnavailableError,
+  noRepeats,
   pricedToOrderLine,
+  qrAmount as amountSchema,
+  qrId as idSchema,
+  qrNote as noteSchema,
   readQrSettings,
+  RetryLockError,
+  runWithLockRetry,
   serializeOrder,
+  uniqueIds,
 } from './common';
 import {
+  findLocalPlace,
   isSittingEnded,
   resolvePlaceForDiner,
   upsertSittingMirror,
@@ -123,24 +127,100 @@ export async function assertVisitSittingOpen(
   visit: DinerVisit,
   callDock: CallDock,
   resolved: ResolvedPlace,
+  options: { readonly asTableClosed?: boolean } = {},
 ): Promise<void> {
-  if (resolved.sittingEnded) throw new AppError('VISIT_ENDED');
+  const closedError = () =>
+    options.asTableClosed === true
+      ? new DockConflictError('table_closed', 'This table session has ended')
+      : new AppError('VISIT_ENDED');
+  if (resolved.sittingEnded) throw closedError();
   const [link] = await tx
     .select({ sittingId: dkQrVisitLinks.sittingId })
     .from(dkQrVisitLinks)
-    .where(and(eq(dkQrVisitLinks.tenantId, visit.tenantId), eq(dkQrVisitLinks.visitId, visit.visitId)));
+    .where(
+      and(eq(dkQrVisitLinks.tenantId, visit.tenantId), eq(dkQrVisitLinks.visitId, visit.visitId)),
+    );
   if (link?.sittingId != null) {
     if (await isSittingEnded(tx, visit, callDock, link.sittingId, resolved.owner)) {
-      throw new AppError('VISIT_ENDED');
+      throw closedError();
     }
     if (
       resolved.sittingId !== null &&
       resolved.sittingId !== link.sittingId &&
       !resolved.mergedSittingIds.includes(link.sittingId)
     ) {
-      throw new AppError('VISIT_ENDED');
+      throw closedError();
     }
   }
+}
+
+/**
+ * Discovers candidate sittings without row locks, takes `lockSittings` FIRST, then `confirmVisit`,
+ * then locks/re-reads the place and verifies no new sitting appeared while waiting (D-019).
+ */
+export async function lockAndConfirmDinerPlace(
+  tx: Tx,
+  visit: DinerVisit,
+  callDock: CallDock,
+  options: {
+    readonly extraSittingIds?: readonly (string | null | undefined)[];
+    readonly asTableClosed?: boolean;
+  } = {},
+): Promise<ResolvedPlace> {
+  const [link] = await tx
+    .select({ sittingId: dkQrVisitLinks.sittingId })
+    .from(dkQrVisitLinks)
+    .where(
+      and(eq(dkQrVisitLinks.tenantId, visit.tenantId), eq(dkQrVisitLinks.visitId, visit.visitId)),
+    );
+  const localUnlocked = await findLocalPlace(tx, visit, visit.placeId);
+  const discovered: (string | null | undefined)[] = [
+    ...(options.extraSittingIds ?? []),
+    link?.sittingId,
+    localUnlocked?.sittingId,
+  ];
+  if (localUnlocked === undefined) {
+    const tables = callDock('tables', tablesCalls);
+    const byTable = await tables.readSitting({ by: { kind: 'table', tableId: visit.placeId } });
+    const tableSittingId = byTable.ok ? byTable.value.sitting?.sittingId : undefined;
+    if (byTable.ok && byTable.value.sitting !== null) {
+      discovered.push(byTable.value.sitting.sittingId, ...byTable.value.sitting.mergedSittingIds);
+    }
+    if (link?.sittingId != null && link.sittingId !== tableSittingId) {
+      const byLink = await tables.readSitting({
+        by: { kind: 'sitting', sittingId: link.sittingId },
+      });
+      if (byLink.ok && byLink.value.sitting !== null) {
+        discovered.push(byLink.value.sitting.sittingId, ...byLink.value.sitting.mergedSittingIds);
+      }
+    }
+  }
+
+  const lockedIds = uniqueIds(discovered);
+  const lockedSet = new Set(lockedIds);
+  if (lockedIds.length > 0) {
+    await lockSittings(tx, visit, lockedIds);
+  }
+
+  await confirmVisit(tx, visit);
+
+  const resolved = await resolvePlaceForDiner(tx, visit, callDock, visit.placeId, {
+    lockLocal: true,
+  });
+  if (resolved.sittingId !== null && !lockedSet.has(resolved.sittingId)) {
+    throw new RetryLockError();
+  }
+  if (resolved.owner === 'spot' && localUnlocked === undefined) {
+    throw new RetryLockError();
+  }
+  if (resolved.owner === 'table' && localUnlocked !== undefined) {
+    throw new RetryLockError();
+  }
+
+  await assertVisitSittingOpen(tx, visit, callDock, resolved, {
+    asTableClosed: options.asTableClosed === true,
+  });
+  return resolved;
 }
 
 /** Finds or atomically creates the single open shared cart for a place or sitting, locked FOR UPDATE. */
@@ -414,68 +494,71 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
     const input = await readJson(c, addCartItemBody);
 
     try {
-      const result = await deps.dataDb.withTenant(visit, async (tx) => {
-        await confirmVisit(tx, visit);
-        const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
-        const resolved = await resolvePlaceForDiner(tx, visit, callDock, visit.placeId, {
-          lockLocal: true,
-        });
-        await assertVisitSittingOpen(tx, visit, callDock, resolved);
-        const cart = await getOrCreateOpenCart(tx, visit, resolved.placeId, resolved.sittingId, {
-          create: true,
-          lock: true,
-        });
-        if (cart === undefined) throw new AppError('CONFLICT');
+      const result = await runWithLockRetry(() =>
+        deps.dataDb.withTenant(visit, async (tx) => {
+          const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
+          const resolved = await lockAndConfirmDinerPlace(tx, visit, callDock);
+          const cart = await getOrCreateOpenCart(tx, visit, resolved.placeId, resolved.sittingId, {
+            create: true,
+            lock: true,
+          });
+          if (cart === undefined) throw new AppError('CONFLICT');
 
-        // Idempotent replay check before version check so a retry after add returns 200.
-        const [already] = await tx
-          .select()
-          .from(dkQrCartItems)
-          .where(and(eq(dkQrCartItems.tenantId, visit.tenantId), eq(dkQrCartItems.id, input.item.lineId)));
-        if (already !== undefined) {
-          if (already.cartId !== cart.id) {
-            throw new DockConflictError('id_used', 'This line id is already used');
+          // Idempotent replay check before version check so a retry after add returns 200.
+          const [already] = await tx
+            .select()
+            .from(dkQrCartItems)
+            .where(
+              and(
+                eq(dkQrCartItems.tenantId, visit.tenantId),
+                eq(dkQrCartItems.id, input.item.lineId),
+              ),
+            );
+          if (already !== undefined) {
+            if (already.cartId !== cart.id || already.itemId !== input.item.itemId) {
+              throw new DockConflictError('id_used', 'This line id is already used');
+            }
+            await recordVisitLink(tx, visit, cart.sittingId ?? resolved.sittingId, cart.id);
+            return {
+              replay: true,
+              cart: await serializeCart(tx, visit, callDock, visit, resolved, cart),
+            };
           }
+
+          if (input.expectedVersion !== undefined && input.expectedVersion !== cart.version) {
+            throw new DockConflictError('cart_changed', 'The cart changed; refresh and try again', {
+              currentVersion: cart.version,
+            });
+          }
+
+          // Validate against Menu so invalid choices or sold-out items are caught immediately.
+          await priceOrThrow(callDock, [input.item]);
+
+          await tx.insert(dkQrCartItems).values({
+            tenantId: visit.tenantId,
+            id: input.item.lineId,
+            cartId: cart.id,
+            itemId: input.item.itemId,
+            variantId: input.item.variantId,
+            choices: input.item.choices,
+            amount: input.item.amount,
+            note: input.item.note,
+            addedByVisitId: visit.visitId,
+            state: 'active',
+          });
+
+          const [bumped] = await tx
+            .update(dkQrCarts)
+            .set({ version: cart.version + 1, updatedAt: new Date() })
+            .where(and(eq(dkQrCarts.tenantId, visit.tenantId), eq(dkQrCarts.id, cart.id)))
+            .returning();
           await recordVisitLink(tx, visit, cart.sittingId ?? resolved.sittingId, cart.id);
           return {
-            replay: true,
-            cart: await serializeCart(tx, visit, callDock, visit, resolved, cart),
+            replay: false,
+            cart: await serializeCart(tx, visit, callDock, visit, resolved, bumped ?? cart),
           };
-        }
-
-        if (input.expectedVersion !== undefined && input.expectedVersion !== cart.version) {
-          throw new DockConflictError('cart_changed', 'The cart changed; refresh and try again', {
-            currentVersion: cart.version,
-          });
-        }
-
-        // Validate against Menu so invalid choices or sold-out items are caught immediately.
-        await priceOrThrow(callDock, [input.item]);
-
-        await tx.insert(dkQrCartItems).values({
-          tenantId: visit.tenantId,
-          id: input.item.lineId,
-          cartId: cart.id,
-          itemId: input.item.itemId,
-          variantId: input.item.variantId,
-          choices: input.item.choices,
-          amount: input.item.amount,
-          note: input.item.note,
-          addedByVisitId: visit.visitId,
-          state: 'active',
-        });
-
-        const [bumped] = await tx
-          .update(dkQrCarts)
-          .set({ version: cart.version + 1, updatedAt: new Date() })
-          .where(and(eq(dkQrCarts.tenantId, visit.tenantId), eq(dkQrCarts.id, cart.id)))
-          .returning();
-        await recordVisitLink(tx, visit, cart.sittingId ?? resolved.sittingId, cart.id);
-        return {
-          replay: false,
-          cart: await serializeCart(tx, visit, callDock, visit, resolved, bumped ?? cart),
-        };
-      });
+        }),
+      );
       if (result.replay) c.header('X-Idempotent-Replay', 'true');
       return c.json({ cart: result.cart }, result.replay ? 200 : 201);
     } catch (err) {
@@ -495,66 +578,70 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
     const input = await readJson(c, updateCartItemBody);
 
     try {
-      const cart = await deps.dataDb.withTenant(visit, async (tx) => {
-        await confirmVisit(tx, visit);
-        const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
-        const resolved = await resolvePlaceForDiner(tx, visit, callDock, visit.placeId, {
-          lockLocal: true,
-        });
-        await assertVisitSittingOpen(tx, visit, callDock, resolved);
-        const openCart = await getOrCreateOpenCart(tx, visit, resolved.placeId, resolved.sittingId, {
-          lock: true,
-        });
-        if (openCart === undefined) throw new AppError('NOT_FOUND');
-
-        if (input.expectedVersion !== undefined && input.expectedVersion !== openCart.version) {
-          throw new DockConflictError('cart_changed', 'The cart changed; refresh and try again', {
-            currentVersion: openCart.version,
-          });
-        }
-
-        const [item] = await tx
-          .select()
-          .from(dkQrCartItems)
-          .where(
-            and(
-              eq(dkQrCartItems.tenantId, visit.tenantId),
-              eq(dkQrCartItems.cartId, openCart.id),
-              eq(dkQrCartItems.id, lineId.data),
-              eq(dkQrCartItems.state, 'active'),
-            ),
+      const cart = await runWithLockRetry(() =>
+        deps.dataDb.withTenant(visit, async (tx) => {
+          const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
+          const resolved = await lockAndConfirmDinerPlace(tx, visit, callDock);
+          const openCart = await getOrCreateOpenCart(
+            tx,
+            visit,
+            resolved.placeId,
+            resolved.sittingId,
+            {
+              lock: true,
+            },
           );
-        if (item === undefined) throw new AppError('NOT_FOUND');
+          if (openCart === undefined) throw new AppError('NOT_FOUND');
 
-        const nextChosen: ChosenItem = {
-          lineId: item.id,
-          itemId: item.itemId,
-          variantId: input.variantId !== undefined ? input.variantId : item.variantId,
-          choices: input.choices !== undefined ? input.choices : item.choices,
-          amount: input.amount !== undefined ? input.amount : item.amount,
-          note: input.note !== undefined ? input.note : item.note,
-        };
-        await priceOrThrow(callDock, [nextChosen]);
+          if (input.expectedVersion !== undefined && input.expectedVersion !== openCart.version) {
+            throw new DockConflictError('cart_changed', 'The cart changed; refresh and try again', {
+              currentVersion: openCart.version,
+            });
+          }
 
-        await tx
-          .update(dkQrCartItems)
-          .set({
-            variantId: nextChosen.variantId,
-            choices: nextChosen.choices,
-            amount: nextChosen.amount,
-            note: nextChosen.note,
-            updatedAt: new Date(),
-          })
-          .where(and(eq(dkQrCartItems.tenantId, visit.tenantId), eq(dkQrCartItems.id, item.id)));
+          const [item] = await tx
+            .select()
+            .from(dkQrCartItems)
+            .where(
+              and(
+                eq(dkQrCartItems.tenantId, visit.tenantId),
+                eq(dkQrCartItems.cartId, openCart.id),
+                eq(dkQrCartItems.id, lineId.data),
+                eq(dkQrCartItems.state, 'active'),
+              ),
+            );
+          if (item === undefined) throw new AppError('NOT_FOUND');
 
-        const [bumped] = await tx
-          .update(dkQrCarts)
-          .set({ version: openCart.version + 1, updatedAt: new Date() })
-          .where(and(eq(dkQrCarts.tenantId, visit.tenantId), eq(dkQrCarts.id, openCart.id)))
-          .returning();
-        await recordVisitLink(tx, visit, openCart.sittingId ?? resolved.sittingId, openCart.id);
-        return serializeCart(tx, visit, callDock, visit, resolved, bumped ?? openCart);
-      });
+          const nextChosen: ChosenItem = {
+            lineId: item.id,
+            itemId: item.itemId,
+            variantId: input.variantId !== undefined ? input.variantId : item.variantId,
+            choices: input.choices !== undefined ? input.choices : item.choices,
+            amount: input.amount !== undefined ? input.amount : item.amount,
+            note: input.note !== undefined ? input.note : item.note,
+          };
+          await priceOrThrow(callDock, [nextChosen]);
+
+          await tx
+            .update(dkQrCartItems)
+            .set({
+              variantId: nextChosen.variantId,
+              choices: nextChosen.choices,
+              amount: nextChosen.amount,
+              note: nextChosen.note,
+              updatedAt: new Date(),
+            })
+            .where(and(eq(dkQrCartItems.tenantId, visit.tenantId), eq(dkQrCartItems.id, item.id)));
+
+          const [bumped] = await tx
+            .update(dkQrCarts)
+            .set({ version: openCart.version + 1, updatedAt: new Date() })
+            .where(and(eq(dkQrCarts.tenantId, visit.tenantId), eq(dkQrCarts.id, openCart.id)))
+            .returning();
+          await recordVisitLink(tx, visit, openCart.sittingId ?? resolved.sittingId, openCart.id);
+          return serializeCart(tx, visit, callDock, visit, resolved, bumped ?? openCart);
+        }),
+      );
       return c.json({ cart });
     } catch (err) {
       if (err instanceof ItemsRefusedError) return conflictWithProblems(c, err.problems);
@@ -571,41 +658,52 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
     const lineId = recordId.safeParse(c.req.param('lineId'));
     if (!lineId.success) throw new AppError('INVALID_RECORD_ID');
 
-    const cart = await deps.dataDb.withTenant(visit, async (tx) => {
-      await confirmVisit(tx, visit);
-      const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
-      const resolved = await resolvePlaceForDiner(tx, visit, callDock, visit.placeId, {
-        lockLocal: true,
-      });
-      await assertVisitSittingOpen(tx, visit, callDock, resolved);
-      const openCart = await getOrCreateOpenCart(tx, visit, resolved.placeId, resolved.sittingId, {
-        lock: true,
-      });
-      if (openCart === undefined) throw new AppError('NOT_FOUND');
+    try {
+      const cart = await runWithLockRetry(() =>
+        deps.dataDb.withTenant(visit, async (tx) => {
+          const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
+          const resolved = await lockAndConfirmDinerPlace(tx, visit, callDock);
+          const openCart = await getOrCreateOpenCart(
+            tx,
+            visit,
+            resolved.placeId,
+            resolved.sittingId,
+            {
+              lock: true,
+            },
+          );
+          if (openCart === undefined) throw new AppError('NOT_FOUND');
 
-      const [updated] = await tx
-        .update(dkQrCartItems)
-        .set({ state: 'removed', removedAt: new Date(), updatedAt: new Date() })
-        .where(
-          and(
-            eq(dkQrCartItems.tenantId, visit.tenantId),
-            eq(dkQrCartItems.cartId, openCart.id),
-            eq(dkQrCartItems.id, lineId.data),
-            eq(dkQrCartItems.state, 'active'),
-          ),
-        )
-        .returning({ id: dkQrCartItems.id });
-      if (updated === undefined) throw new AppError('NOT_FOUND');
+          const [updated] = await tx
+            .update(dkQrCartItems)
+            .set({ state: 'removed', removedAt: new Date(), updatedAt: new Date() })
+            .where(
+              and(
+                eq(dkQrCartItems.tenantId, visit.tenantId),
+                eq(dkQrCartItems.cartId, openCart.id),
+                eq(dkQrCartItems.id, lineId.data),
+                eq(dkQrCartItems.state, 'active'),
+              ),
+            )
+            .returning({ id: dkQrCartItems.id });
+          if (updated === undefined) throw new AppError('NOT_FOUND');
 
-      const [bumped] = await tx
-        .update(dkQrCarts)
-        .set({ version: openCart.version + 1, updatedAt: new Date() })
-        .where(and(eq(dkQrCarts.tenantId, visit.tenantId), eq(dkQrCarts.id, openCart.id)))
-        .returning();
-      await recordVisitLink(tx, visit, openCart.sittingId ?? resolved.sittingId, openCart.id);
-      return serializeCart(tx, visit, callDock, visit, resolved, bumped ?? openCart);
-    });
-    return c.json({ cart });
+          const [bumped] = await tx
+            .update(dkQrCarts)
+            .set({ version: openCart.version + 1, updatedAt: new Date() })
+            .where(and(eq(dkQrCarts.tenantId, visit.tenantId), eq(dkQrCarts.id, openCart.id)))
+            .returning();
+          await recordVisitLink(tx, visit, openCart.sittingId ?? resolved.sittingId, openCart.id);
+          return serializeCart(tx, visit, callDock, visit, resolved, bumped ?? openCart);
+        }),
+      );
+      return c.json({ cart });
+    } catch (err) {
+      if (err instanceof DockConflictError) {
+        return conflictWithReason(c, err.reason, err.publicMessage, err.extra);
+      }
+      throw err;
+    }
   });
 
   app.post('/cart/send', async (c) => {
@@ -615,265 +713,280 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
     const input = await readJson(c, sendCartBody);
 
     try {
-      const outcome = await deps.dataDb.withTenant(visit, async (tx) => {
-        // Check visit first while holding it open until the order commits (L-073).
-        await confirmVisit(tx, visit);
-        const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
-        const resolved = await resolvePlaceForDiner(tx, visit, callDock, visit.placeId, {
-          lockLocal: true,
-        });
-        await assertVisitSittingOpen(tx, visit, callDock, resolved);
+      const outcome = await runWithLockRetry(() =>
+        deps.dataDb.withTenant(visit, async (tx) => {
+          const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
+          // Lock sittings FIRST, then confirmVisit, then lock/re-read place (D-019, L-073).
+          const resolved = await lockAndConfirmDinerPlace(tx, visit, callDock, {
+            asTableClosed: true,
+          });
 
-        // Exact retry of the same send request returns the original order.
-        const [priorReq] = await tx
-          .select({ orderId: dkQrSendRequests.orderId })
-          .from(dkQrSendRequests)
-          .where(
-            and(
-              eq(dkQrSendRequests.tenantId, visit.tenantId),
-              eq(dkQrSendRequests.id, requestRecordId),
-            ),
-          );
-        if (priorReq !== undefined) {
-          const existingOrder = await loadOrderWithLines(tx, visit, priorReq.orderId);
-          if (existingOrder === undefined) throw new AppError('CONFLICT');
-          return { order: existingOrder, replay: true, alreadySent: true };
-        }
-
-        const cart = await getOrCreateOpenCart(tx, visit, resolved.placeId, resolved.sittingId, {
-          lock: true,
-        });
-        if (cart === undefined) {
-          throw new DockConflictError('cart_empty', 'The cart is empty');
-        }
-
-        // Two phones pressing Send on the same cart version produce exactly one order.
-        if (input.cartVersion !== undefined && input.cartVersion !== cart.version) {
-          const [sentAtVersion] = await tx
+          // Exact retry of the same send request returns the original order.
+          const [priorReq] = await tx
             .select({ orderId: dkQrSendRequests.orderId })
             .from(dkQrSendRequests)
             .where(
               and(
                 eq(dkQrSendRequests.tenantId, visit.tenantId),
-                eq(dkQrSendRequests.cartId, cart.id),
-                eq(dkQrSendRequests.cartVersion, input.cartVersion),
+                eq(dkQrSendRequests.id, requestRecordId),
               ),
             );
-          if (sentAtVersion !== undefined) {
-            const existingOrder = await loadOrderWithLines(tx, visit, sentAtVersion.orderId);
-            if (existingOrder !== undefined) {
-              return { order: existingOrder, replay: false, alreadySent: true };
+          if (priorReq !== undefined) {
+            if (priorReq.orderId !== input.orderId) {
+              throw new DockConflictError('id_used', 'This request id is already used');
             }
+            const existingOrder = await loadOrderWithLines(tx, visit, priorReq.orderId);
+            if (existingOrder === undefined) throw new AppError('CONFLICT');
+            return { order: existingOrder, replay: true, alreadySent: true };
           }
-          throw new DockConflictError('cart_changed', 'The cart changed; refresh and try again', {
-            currentVersion: cart.version,
+
+          const cart = await getOrCreateOpenCart(tx, visit, resolved.placeId, resolved.sittingId, {
+            lock: true,
           });
-        }
+          if (cart === undefined) {
+            throw new DockConflictError('cart_empty', 'The cart is empty');
+          }
 
-        const activeItems = await loadActiveCartItems(tx, visit, cart.id);
-        if (activeItems.length === 0) {
-          throw new DockConflictError('cart_empty', 'The cart is empty');
-        }
-
-        const [orderIdUsed] = await tx
-          .select({ id: dkQrOrders.id })
-          .from(dkQrOrders)
-          .where(and(eq(dkQrOrders.tenantId, visit.tenantId), eq(dkQrOrders.id, input.orderId)));
-        if (orderIdUsed !== undefined) {
-          throw new DockConflictError('id_used', 'This order id is already used');
-        }
-
-        const settings = await readQrSettings(tx, visit);
-        const [waitingCount] = await tx
-          .select({ total: count() })
-          .from(dkQrOrders)
-          .where(
-            and(
-              eq(dkQrOrders.tenantId, visit.tenantId),
-              eq(dkQrOrders.placeId, resolved.placeId),
-              eq(dkQrOrders.status, 'waiting'),
-            ),
-          );
-        const autoAccept = await shouldAutoAccept(tx, visit, settings.acceptMode, resolved);
-        if (!autoAccept && (waitingCount?.total ?? 0) >= settings.maxWaitingPerPlace) {
-          throw new DockConflictError(
-            'waiting_limit_reached',
-            'Too many orders are already waiting for staff at this place',
-            { limit: settings.maxWaitingPerPlace },
-          );
-        }
-
-        // Server computes prices from Menu; phones never send prices.
-        const priced = await priceOrThrow(callDock, activeItems.map(cartItemToChosen));
-        const now = new Date();
-        let storage: 'waiting' | 'orders_dock' | 'kept' = 'waiting';
-        let stage: 'waiting' | 'accepted' | 'preparing' | 'ready' | 'served' | 'collected' | 'cancelled' | 'draft' = 'waiting';
-        let acceptedAt: Date | null = null;
-
-        if (autoAccept && resolved.sittingId !== null) {
-          if (resolved.owner === 'table') {
-            await upsertSittingMirror(tx, visit, {
-              sittingId: resolved.sittingId,
-              ownerKind: 'table',
-              placeId: resolved.placeId,
-              placeName: resolved.name,
+          // Two phones pressing Send on the same cart version produce exactly one order.
+          if (input.cartVersion !== undefined && input.cartVersion !== cart.version) {
+            const [sentAtVersion] = await tx
+              .select({ orderId: dkQrSendRequests.orderId })
+              .from(dkQrSendRequests)
+              .where(
+                and(
+                  eq(dkQrSendRequests.tenantId, visit.tenantId),
+                  eq(dkQrSendRequests.cartId, cart.id),
+                  eq(dkQrSendRequests.cartVersion, input.cartVersion),
+                ),
+              );
+            if (sentAtVersion !== undefined) {
+              const existingOrder = await loadOrderWithLines(tx, visit, sentAtVersion.orderId);
+              if (existingOrder !== undefined) {
+                return { order: existingOrder, replay: false, alreadySent: true };
+              }
+            }
+            throw new DockConflictError('cart_changed', 'The cart changed; refresh and try again', {
+              currentVersion: cart.version,
             });
-          } else {
-            // Confirm local sitting hasn't been freed concurrently (place is locked FOR UPDATE).
-            const [local] = await tx
-              .select({ sittingId: dkQrPlaces.sittingId })
-              .from(dkQrPlaces)
-              .where(and(eq(dkQrPlaces.tenantId, visit.tenantId), eq(dkQrPlaces.id, resolved.placeId)));
-            if (local?.sittingId !== resolved.sittingId) {
-              throw new AppError('VISIT_ENDED');
-            }
           }
 
-          const ordersAnswer = await callDock('orders', ordersCalls).takeOrder({
-            changeId: input.orderId,
-            orderId: input.orderId,
-            channel: 'dine_in',
-            place: {
-              kind: resolved.owner,
-              placeId: resolved.placeId,
-              name: resolved.name,
-              sittingId: resolved.sittingId,
-            },
-            note: input.note ?? cart.note ?? null,
-            lines: priced.lines.map(pricedToOrderLine),
-          });
-          if (ordersAnswer.ok) {
-            storage = 'orders_dock';
-            stage = ordersAnswer.value.stage;
-          } else if (ordersAnswer.refusal.reason === 'not_available') {
-            storage = 'kept';
-            stage = 'accepted';
-          } else if (ordersAnswer.refusal.reason === 'table_closed') {
-            throw new AppError('VISIT_ENDED');
-          } else {
+          const activeItems = await loadActiveCartItems(tx, visit, cart.id);
+          if (activeItems.length === 0) {
+            throw new DockConflictError('cart_empty', 'The cart is empty');
+          }
+
+          const [orderIdUsed] = await tx
+            .select({ id: dkQrOrders.id })
+            .from(dkQrOrders)
+            .where(and(eq(dkQrOrders.tenantId, visit.tenantId), eq(dkQrOrders.id, input.orderId)));
+          if (orderIdUsed !== undefined) {
+            throw new DockConflictError('id_used', 'This order id is already used');
+          }
+
+          const settings = await readQrSettings(tx, visit);
+          const sittingScope =
+            resolved.sittingId !== null ? [resolved.sittingId, ...resolved.mergedSittingIds] : [];
+          const [waitingCount] = await tx
+            .select({ total: count() })
+            .from(dkQrOrders)
+            .where(
+              and(
+                eq(dkQrOrders.tenantId, visit.tenantId),
+                eq(dkQrOrders.status, 'waiting'),
+                sittingScope.length > 0
+                  ? sql`(${dkQrOrders.placeId} = ${resolved.placeId}::uuid OR ${dkQrOrders.sittingId} = ANY (${sittingScope}::uuid[]))`
+                  : eq(dkQrOrders.placeId, resolved.placeId),
+              ),
+            );
+          const autoAccept = await shouldAutoAccept(tx, visit, settings.acceptMode, resolved);
+          if (!autoAccept && (waitingCount?.total ?? 0) >= settings.maxWaitingPerPlace) {
             throw new DockConflictError(
-              ordersAnswer.refusal.reason,
-              'Orders dock could not take this order',
+              'waiting_limit_reached',
+              'Too many orders are already waiting for staff at this place',
+              { limit: settings.maxWaitingPerPlace },
             );
           }
-          acceptedAt = now;
-        }
 
-        const [order] = await tx
-          .insert(dkQrOrders)
-          .values({
+          // Server computes prices from Menu; phones never send prices.
+          const priced = await priceOrThrow(callDock, activeItems.map(cartItemToChosen));
+          const now = new Date();
+          let storage: 'waiting' | 'orders_dock' | 'kept' = 'waiting';
+          let stage:
+            | 'waiting'
+            | 'accepted'
+            | 'preparing'
+            | 'ready'
+            | 'served'
+            | 'collected'
+            | 'cancelled'
+            | 'draft' = 'waiting';
+          let acceptedAt: Date | null = null;
+
+          if (autoAccept && resolved.sittingId !== null) {
+            if (resolved.owner === 'table') {
+              await upsertSittingMirror(tx, visit, {
+                sittingId: resolved.sittingId,
+                ownerKind: 'table',
+                placeId: resolved.placeId,
+                placeName: resolved.name,
+              });
+            } else {
+              // Confirm local sitting hasn't been freed concurrently (place is locked FOR UPDATE).
+              const [local] = await tx
+                .select({ sittingId: dkQrPlaces.sittingId })
+                .from(dkQrPlaces)
+                .where(
+                  and(eq(dkQrPlaces.tenantId, visit.tenantId), eq(dkQrPlaces.id, resolved.placeId)),
+                );
+              if (local?.sittingId !== resolved.sittingId) {
+                throw new DockConflictError('table_closed', 'This table session has ended');
+              }
+            }
+
+            const ordersAnswer = await callDock('orders', ordersCalls).takeOrder({
+              changeId: input.orderId,
+              orderId: input.orderId,
+              channel: 'dine_in',
+              place: {
+                kind: resolved.owner,
+                placeId: resolved.placeId,
+                name: resolved.name,
+                sittingId: resolved.sittingId,
+              },
+              note: input.note ?? cart.note ?? null,
+              lines: priced.lines.map(pricedToOrderLine),
+            });
+            if (ordersAnswer.ok) {
+              storage = 'orders_dock';
+              stage = ordersAnswer.value.stage;
+            } else if (ordersAnswer.refusal.reason === 'not_available') {
+              storage = 'kept';
+              stage = 'accepted';
+            } else if (ordersAnswer.refusal.reason === 'table_closed') {
+              throw new DockConflictError('table_closed', 'This table session has ended');
+            } else {
+              throw new DockConflictError(
+                ordersAnswer.refusal.reason,
+                'Orders dock could not take this order',
+              );
+            }
+            acceptedAt = now;
+          }
+
+          const [order] = await tx
+            .insert(dkQrOrders)
+            .values({
+              tenantId: visit.tenantId,
+              id: input.orderId,
+              placeId: resolved.placeId,
+              placeKind: resolved.kind,
+              placeName: resolved.name,
+              placeOwner: resolved.owner,
+              sittingId: resolved.sittingId,
+              sentByVisitId: visit.visitId,
+              channel: 'dine_in',
+              status: autoAccept ? 'accepted' : 'waiting',
+              storage,
+              stage,
+              markedPaid: false,
+              note: input.note ?? cart.note ?? null,
+              totalPaise: priced.totalPaise,
+              autoAccepted: autoAccept,
+              acceptedByKind: autoAccept ? 'auto' : null,
+              acceptedByStaffId: null,
+              acceptedAt,
+              sentAt: now,
+            })
+            .returning();
+          if (order === undefined) throw new AppError('DATABASE_ERROR');
+
+          const activeByLineId = new Map(activeItems.map((item) => [item.id, item]));
+          const insertedLines = await tx
+            .insert(dkQrOrderLines)
+            .values(
+              priced.lines.map((line) => {
+                const source = activeByLineId.get(line.lineId);
+                return {
+                  tenantId: visit.tenantId,
+                  id: line.lineId,
+                  orderId: order.id,
+                  itemId: line.itemId,
+                  categoryId: line.categoryId,
+                  variantId: source?.variantId ?? null,
+                  name: line.name,
+                  variantName: line.variantName,
+                  chosenChoices: source?.choices ?? [],
+                  pricedChoices: line.choices,
+                  parts: line.parts,
+                  amount: line.amount,
+                  unitPaise: line.unitPaise,
+                  linePaise: line.linePaise,
+                  taxClass: line.taxClass,
+                  note: line.note,
+                };
+              }),
+            )
+            .returning();
+
+          await tx.insert(dkQrSendRequests).values({
             tenantId: visit.tenantId,
-            id: input.orderId,
-            placeId: resolved.placeId,
-            placeKind: resolved.kind,
-            placeName: resolved.name,
-            placeOwner: resolved.owner,
-            sittingId: resolved.sittingId,
-            sentByVisitId: visit.visitId,
-            channel: 'dine_in',
-            status: autoAccept ? 'accepted' : 'waiting',
-            storage,
-            stage,
-            markedPaid: false,
-            note: input.note ?? cart.note ?? null,
-            totalPaise: priced.totalPaise,
-            autoAccepted: autoAccept,
-            acceptedByKind: autoAccept ? 'auto' : null,
-            acceptedByStaffId: null,
-            acceptedAt,
-            sentAt: now,
-          })
-          .returning();
-        if (order === undefined) throw new AppError('DATABASE_ERROR');
+            id: requestRecordId,
+            cartId: cart.id,
+            cartVersion: cart.version,
+            orderId: order.id,
+          });
 
-        const activeByLineId = new Map(activeItems.map((item) => [item.id, item]));
-        const insertedLines = await tx
-          .insert(dkQrOrderLines)
-          .values(
-            priced.lines.map((line) => {
-              const source = activeByLineId.get(line.lineId);
-              return {
-                tenantId: visit.tenantId,
-                id: line.lineId,
-                orderId: order.id,
-                itemId: line.itemId,
-                categoryId: line.categoryId,
-                variantId: source?.variantId ?? null,
-                name: line.name,
-                variantName: line.variantName,
-                chosenChoices: source?.choices ?? [],
-                pricedChoices: line.choices,
-                parts: line.parts,
-                amount: line.amount,
-                unitPaise: line.unitPaise,
-                linePaise: line.linePaise,
-                taxClass: line.taxClass,
-                note: line.note,
-              };
-            }),
-          )
-          .returning();
+          await tx
+            .update(dkQrCartItems)
+            .set({ state: 'sent', sentOrderId: order.id, updatedAt: now })
+            .where(
+              and(
+                eq(dkQrCartItems.tenantId, visit.tenantId),
+                eq(dkQrCartItems.cartId, cart.id),
+                eq(dkQrCartItems.state, 'active'),
+              ),
+            );
 
-        await tx.insert(dkQrSendRequests).values({
-          tenantId: visit.tenantId,
-          id: requestRecordId,
-          cartId: cart.id,
-          cartVersion: cart.version,
-          orderId: order.id,
-        });
+          await tx
+            .update(dkQrCarts)
+            .set({ version: cart.version + 1, note: null, updatedAt: now })
+            .where(and(eq(dkQrCarts.tenantId, visit.tenantId), eq(dkQrCarts.id, cart.id)));
 
-        await tx
-          .update(dkQrCartItems)
-          .set({ state: 'sent', sentOrderId: order.id, updatedAt: now })
-          .where(
-            and(
-              eq(dkQrCartItems.tenantId, visit.tenantId),
-              eq(dkQrCartItems.cartId, cart.id),
-              eq(dkQrCartItems.state, 'active'),
-            ),
-          );
+          await recordVisitLink(tx, visit, resolved.sittingId, cart.id);
 
-        await tx
-          .update(dkQrCarts)
-          .set({ version: cart.version + 1, note: null, updatedAt: now })
-          .where(and(eq(dkQrCarts.tenantId, visit.tenantId), eq(dkQrCarts.id, cart.id)));
-
-        await recordVisitLink(tx, visit, resolved.sittingId, cart.id);
-
-        await appendHistory(tx, visit, {
-          orderId: order.id,
-          action: 'sent',
-          actorKind: 'diner',
-          actorId: visit.visitId,
-          order,
-          lines: insertedLines,
-        });
-        await sendEvent(tx, visit, qrManifest, {
-          type: 'qr.order.sent',
-          recordId: order.id,
-          changeId: requestRecordId,
-        });
-
-        if (autoAccept) {
           await appendHistory(tx, visit, {
             orderId: order.id,
-            action: 'auto_accepted',
-            actorKind: 'system',
-            actorId: null,
+            action: 'sent',
+            actorKind: 'diner',
+            actorId: visit.visitId,
             order,
             lines: insertedLines,
           });
           await sendEvent(tx, visit, qrManifest, {
-            type: 'qr.order.accepted',
+            type: 'qr.order.sent',
             recordId: order.id,
             changeId: requestRecordId,
           });
-          // Re-check Tables sitting wasn't ended before committing? Already checked with readSitting.
-          void tablesCalls;
-        }
 
-        return { order: serializeOrder(order, insertedLines), replay: false, alreadySent: false };
-      });
+          if (autoAccept) {
+            await appendHistory(tx, visit, {
+              orderId: order.id,
+              action: 'auto_accepted',
+              actorKind: 'system',
+              actorId: null,
+              order,
+              lines: insertedLines,
+            });
+            await sendEvent(tx, visit, qrManifest, {
+              type: 'qr.order.accepted',
+              recordId: order.id,
+              changeId: requestRecordId,
+            });
+          }
+
+          return { order: serializeOrder(order, insertedLines), replay: false, alreadySent: false };
+        }),
+      );
 
       if (outcome.replay) c.header('X-Idempotent-Replay', 'true');
       return c.json(

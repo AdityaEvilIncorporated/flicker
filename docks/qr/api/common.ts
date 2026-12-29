@@ -6,6 +6,7 @@ import { readSettings } from '@flicker/station/settings';
 import { can, getPrincipal, type Principal } from '@flicker/station/staff';
 import { and, asc, eq } from 'drizzle-orm';
 import type { Context } from 'hono';
+import { z } from 'zod';
 import {
   dkQrOrderHistory,
   dkQrOrderLines,
@@ -16,17 +17,24 @@ import {
 } from '../db/schema';
 import { qrManifest } from '../manifest';
 
+export const qrId = z.uuid().toLowerCase();
+export const qrName = z.string().trim().min(1).max(120);
+export const qrNote = z.string().trim().min(1).max(300).nullable();
+export const qrAmount = z.discriminatedUnion('unit', [
+  z.strictObject({ unit: z.literal('piece'), count: z.int().min(1).max(999) }),
+  z.strictObject({ unit: z.literal('gram'), grams: z.int().min(1).max(1_000_000) }),
+]);
+export function noRepeats<T>(key: (entry: T) => string) {
+  return (list: readonly T[]) => new Set(list.map(key)).size === list.length;
+}
+
 export const OPEN_ITEMS_LISTED = 50;
 export const DEFAULT_MAX_WAITING = 5;
 export const MIN_WAITING_LIMIT = 1;
 export const MAX_WAITING_LIMIT = 50;
 
 export type AcceptMode = 'every_order' | 'first_order';
-export type ApproverMode =
-  | 'any_waiter'
-  | 'super_waiters'
-  | 'reception_or_manager'
-  | 'manager_only';
+export type ApproverMode = 'any_waiter' | 'super_waiters' | 'reception_or_manager' | 'manager_only';
 
 export interface QrSettings {
   readonly acceptMode: AcceptMode;
@@ -68,7 +76,11 @@ export function requireActor(c: Context<StationEnv>): Principal {
 }
 
 /** Checks whether the signed-in staff member may accept, edit, or reject waiting QR orders. */
-export async function assertMayApprove(tx: Tx, actor: Principal, mode: ApproverMode): Promise<void> {
+export async function assertMayApprove(
+  tx: Tx,
+  actor: Principal,
+  mode: ApproverMode,
+): Promise<void> {
   const ok = await mayApproveOrder(tx, actor, mode);
   if (!ok) throw new AppError('FORBIDDEN');
 }
@@ -277,7 +289,10 @@ export async function appendHistory(
     readonly actorKind: QrHistoryActorKind;
     readonly actorId: string | null;
     readonly reason?: string | null;
-    readonly order: Pick<OrderRow, 'status' | 'storage' | 'stage' | 'totalPaise' | 'markedPaid' | 'sittingId' | 'revision'>;
+    readonly order: Pick<
+      OrderRow,
+      'status' | 'storage' | 'stage' | 'totalPaise' | 'markedPaid' | 'sittingId' | 'revision'
+    >;
     readonly lines?: readonly OrderLineRow[];
   },
 ): Promise<void> {
@@ -325,7 +340,8 @@ export const KEPT_STAGE_ORDER: Readonly<Record<OrderStage, readonly OrderStage[]
   cancelled: [],
 };
 
-export const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+export const sameJson = (a: unknown, b: unknown): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
 
 export class ItemsRefusedError extends Error {
   constructor(readonly problems: readonly LineProblem[]) {
@@ -347,4 +363,32 @@ export class MenuUnavailableError extends Error {
   constructor() {
     super('Menu is unavailable');
   }
+}
+
+/** Thrown when a sitting changed between unlocked discovery and acquiring locks, so the tx restarts cleanly. */
+export class RetryLockError extends Error {
+  constructor() {
+    super('Sitting changed while acquiring lock');
+  }
+}
+
+const MAX_LOCK_RETRIES = 5;
+
+export async function runWithLockRetry<T>(work: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; attempt <= MAX_LOCK_RETRIES; attempt++) {
+    try {
+      return await work();
+    } catch (err) {
+      if (err instanceof RetryLockError && attempt < MAX_LOCK_RETRIES) continue;
+      if (err instanceof RetryLockError) {
+        throw new DockConflictError('busy', 'This table just changed; please try again');
+      }
+      throw err;
+    }
+  }
+  throw new DockConflictError('busy', 'This table just changed; please try again');
+}
+
+export function uniqueIds(values: readonly (string | null | undefined)[]): string[] {
+  return [...new Set(values.filter((v): v is string => typeof v === 'string' && v.length > 0))];
 }

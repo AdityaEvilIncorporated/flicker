@@ -49,7 +49,8 @@ export const qrManifest = {
       default: 'every_order',
     },
     approverMode: {
-      label: 'Who may accept orders (any_waiter, super_waiters, reception_or_manager, manager_only)',
+      label:
+        'Who may accept orders (any_waiter, super_waiters, reception_or_manager, manager_only)',
       type: 'string',
       default: 'any_waiter',
     },

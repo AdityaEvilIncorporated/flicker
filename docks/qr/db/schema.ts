@@ -1,4 +1,13 @@
-import { bigint, boolean, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import type { Amount, Channel, OrderStage } from '@flicker/schemas';
 
 export type QrPlaceKind = 'table' | 'room' | 'outdoor';
