@@ -67,7 +67,7 @@ export default function Settings(props: SettingsProps) {
         {person.permissions.includes('reports.view') && (
           <LinkRow href="#/activity" title="Activity log" />
         )}
-        {owner && <LinkRow href="#/data" title="Backup and download" />}
+        {owner && <LinkRow href="#/data" title="Download my data" />}
         <LinkRow href="#/install" title="Add to home screen" />
         <LinkRow href="#/update" title="App update" />
       </ul>

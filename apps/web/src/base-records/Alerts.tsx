@@ -18,7 +18,9 @@ export default function Alerts() {
   const { data } = useServer<{ records: unknown[] }>('/api/sync/records');
   const toCheck = (data?.records.length ?? status.attention) + status.stuck;
 
-  const alerts: Alert[] = warnings(status).map((title) => ({ title }));
+  // Storage and 14 day warnings already stand above every screen.
+  const warned = warnings(status).length > 0;
+  const alerts: Alert[] = [];
   if (status.device === 'needs_setup') {
     alerts.push({ title: 'This device must be set up again', note: 'Ask the owner.' });
   }
@@ -57,7 +59,7 @@ export default function Alerts() {
         {/* Features add their own, such as an order that is ready. */}
         <DockSlot name="alerts" />
       </ul>
-      {alerts.length === 0 && (
+      {alerts.length === 0 && !warned && (
         <div className="[ul:has(li)~&]:hidden">
           <Empty title="Nothing needs you" />
         </div>

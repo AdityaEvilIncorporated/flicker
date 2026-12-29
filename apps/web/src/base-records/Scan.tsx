@@ -216,13 +216,15 @@ export default function Scan() {
       return (
         <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-center">
           <CircleCheck aria-hidden className="size-12 text-primary" />
-          <h2 role="status" className="text-heading">
-            {step.added === undefined
-              ? 'Nothing was added'
-              : step.added === 0
-                ? 'Already on this device'
-                : `Added ${step.added === 1 ? '1 record' : `${step.added} records`}`}
-          </h2>
+          <div role="status">
+            <h2 className="text-heading">
+              {step.added === undefined
+                ? 'Nothing was added'
+                : step.added === 0
+                  ? 'Already on this device'
+                  : `Added ${step.added === 1 ? '1 record' : `${step.added} records`}`}
+            </h2>
+          </div>
           <Button block onClick={scan}>
             Scan another
           </Button>

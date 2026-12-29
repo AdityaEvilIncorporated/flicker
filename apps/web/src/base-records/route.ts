@@ -7,7 +7,7 @@ export const PAGES = {
   '#/records/scan': { page: 'scan', title: 'Scan QR', back: '#/records' },
   '#/alerts': { page: 'alerts', title: 'Alerts', back: '#/settings' },
   '#/activity': { page: 'activity', title: 'Activity log', back: '#/settings' },
-  '#/data': { page: 'data', title: 'Backup and download', back: '#/settings' },
+  '#/data': { page: 'data', title: 'Download my data', back: '#/settings' },
   '#/install': { page: 'install', title: 'Add to home screen', back: '#/settings' },
   '#/update': { page: 'update', title: 'App update', back: '#/settings' },
 } as const;

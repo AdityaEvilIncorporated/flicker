@@ -72,14 +72,18 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `test-results/records/${name}.png` });
 }
 
-/** Another person takes over, through the app's own PIN screen. */
-async function switchTo(page: Page, who: typeof OWNER) {
-  await button(page, 'Switch').click();
+/** A PIN at the app's own PIN screen. */
+async function unlock(page: Page, who: typeof OWNER) {
   const names = page.getByRole('list', { name: 'Staff' });
   await names.getByRole('button', { name: new RegExp(`^${who.name}`) }).click();
   for (const digit of who.pin) await button(page, digit).click();
   await button(page, 'Unlock').click();
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+}
+/** Another person takes over. */
+async function switchTo(page: Page, who: typeof OWNER) {
+  await button(page, 'Switch').click();
+  await unlock(page, who);
 }
 
 async function addStaff(page: Page) {
@@ -95,11 +99,7 @@ test('waiting, sent and held records, the log and the download', async () => {
   await addStaff(page);
   await signIn(page, CASHIER);
   await page.reload();
-  await switchTo(page, CASHIER).catch(async () => {
-    await page.getByRole('list', { name: 'Staff' }).getByRole('button', { name: /^Asha/ }).click();
-    for (const digit of CASHIER.pin) await button(page, digit).click();
-    await button(page, 'Unlock').click();
-  });
+  await unlock(page, CASHIER);
 
   await go(page, '#/records');
   await expect(page.getByText('Nothing saved here lately')).toBeVisible();
@@ -140,6 +140,9 @@ test('waiting, sent and held records, the log and the download', async () => {
   // Two the server cannot apply.
   await save(page, `Too long ${'x'.repeat(80)}`);
   await save(page, `Also too long ${'y'.repeat(80)}`);
+  await expect(badge).toHaveText('Synced');
+  // The badge hears of held records from the server, on its next look.
+  await page.evaluate(() => (window as unknown as WithClient).flickerOffline.refresh());
   await expect(badge).toHaveText('2 to check');
   await badge.getByRole('link').click();
   await expect(page.getByRole('article')).toHaveCount(2);
@@ -153,6 +156,7 @@ test('waiting, sent and held records, the log and the download', async () => {
     await expect(page.getByText('You are not allowed to see this.')).toBeVisible();
   }
   await go(page, '#/settings');
+  await expect(page.getByRole('link', { name: 'Alerts' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Activity log' })).toHaveCount(0);
   await shot(page, '07-settings-cashier');
 
@@ -160,7 +164,7 @@ test('waiting, sent and held records, the log and the download', async () => {
     await switchTo(page, who);
     await go(page, '#/settings');
     await expect(page.getByRole('link', { name: 'Alerts' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Backup and download' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Download my data' })).toHaveCount(0);
     await go(page, '#/records');
     await expect(page.getByRole('list', { name: 'Records' })).toBeVisible();
     await go(page, '#/records/review');
@@ -248,9 +252,7 @@ test('scan a code, check it, give a manager’s PIN and take it in', async () =>
   await signIn(till, MANAGER);
   await signIn(till, CASHIER);
   await till.reload();
-  await till.getByRole('list', { name: 'Staff' }).getByRole('button', { name: /^Asha/ }).click();
-  for (const digit of CASHIER.pin) await button(till, digit).click();
-  await button(till, 'Unlock').click();
+  await unlock(till, CASHIER);
   await till.context().setOffline(true);
 
   await go(till, '#/records/scan');

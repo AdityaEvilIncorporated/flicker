@@ -1,7 +1,7 @@
 import type { LocalRecord } from '@flicker/station/offline';
 import { Button, Chip, Empty, type Status } from '@flicker/ui';
 import { QrCode, RefreshCw, ScanLine } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { LIST } from '../base/parts';
 import { offline } from '../offline/client';
 import { describe } from './kinds';
@@ -36,6 +36,8 @@ export default function Queue() {
   const kinds = useRecordKinds();
   const names = useStaffNames();
   const [sending, setSending] = useState(false);
+  // What waits for a decision is only heard from the server, else up to a minute late.
+  useEffect(() => void offline.refresh().catch(() => undefined), []);
 
   if (records === undefined || kinds === undefined) return <Busy />;
   if (records === null) return <NotADevice />;
