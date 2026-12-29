@@ -1,4 +1,4 @@
 @import 'tailwindcss';
 @import '@flicker/ui/theme.css';
 /* Dock screens live outside the app's folder. */
-@source '../../../docks/*/ui';
+@source '../../../docks/*/ui/**/*.{ts,tsx}';

@@ -8,6 +8,7 @@ import {
   toPage,
   type DockRouteDeps,
 } from '@flicker/dock-sdk';
+import { MAX_FILE_BYTES, MenuFileError, readMenuFile } from '@flicker/menu-import';
 import { channel, menuCalls, recordId } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
@@ -566,6 +567,21 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   // A menu from a file
 
+  /** Turns the person's own file into rows of text. It saves nothing and keeps nothing. */
+  app.post(
+    '/import/read',
+    asRead(mayManage, async (c) => {
+      const sent = c.get('rawBody') ?? new Uint8Array(await c.req.arrayBuffer());
+      if (sent.byteLength > MAX_FILE_BYTES) throw new AppError('PAYLOAD_TOO_LARGE');
+      try {
+        return c.json({ rows: readMenuFile(Buffer.from(sent)) });
+      } catch (err) {
+        if (!(err instanceof MenuFileError)) throw err;
+        return c.json({ refusal: { reason: 'bad_file', message: err.message } }, 409);
+      }
+    }),
+  );
+
   /** Shows what a file would change. It saves nothing. */
   app.post(
     '/import/preview',
@@ -741,10 +757,11 @@ export function createMenuDock(options: { readonly now?: () => Date } = {}) {
     }),
     // Nothing on a menu is left half done when it is turned off.
     openItems: async () => [],
-    largerBodies: ['/import', '/import/preview'].map((path) => ({
-      path,
-      maxBytes: MAX_IMPORT_BYTES,
-    })),
+    largerBodies: [
+      { path: '/import', maxBytes: MAX_IMPORT_BYTES },
+      { path: '/import/preview', maxBytes: MAX_IMPORT_BYTES },
+      { path: '/import/read', maxBytes: MAX_FILE_BYTES },
+    ],
   });
 }
 export const menuDock = createMenuDock();

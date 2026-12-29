@@ -303,7 +303,8 @@ function readSheet(buf: Buffer): TableRow[] {
         else if (cell.type === 'n') value = numberText(cell.value, styles.percent.has(cell.style));
         else value = cell.value;
         // Empty formatted cells far to the right are common and ignored.
-        if (value !== '') {
+        // A cell of only spaces counts as empty, wherever it is.
+        if (value.trim() !== '') {
           if (column >= MAX_COLUMNS) throw new MenuFileError(TOO_MANY_COLUMNS);
           if (value.length > MAX_CELL_CHARS) throw new MenuFileError(CELL_TOO_LONG);
           cells[column] = value;
