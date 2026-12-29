@@ -23,8 +23,24 @@ Pass it to the server beside the dock: `syncKinds: [addOrder]`.
 - Work only through `tx`, and only add rows. The work and the mark "arrived" are saved together, so a record has one effect however often it is sent.
 - Money that was really taken is saved, with `review`. Never refuse it.
 - `throw new SyncHold('sold_out')` when a manager must decide first. With `accepted: true` a manager already has, so let it through.
+- To do in another dock what the route does with internet, use `callDock` from the context, with `record.id` as the `changeId`. See "Asking another dock" below.
 - `await log({ action: 'orders.discount', recordId: record.id })` adds to the activity log for the person who made the record. The approval itself, and what a manager decides about a held record, are logged already.
 - Changing something that exists is a new entry too ("price changed to"), with its own id. Voids and refunds need the internet and use normal routes.
+
+### Asking another dock
+
+```ts
+async save({ tx, session, record, accepted, callDock }, body) {
+  await lockSittings(tx, session, [body.sittingId]); // first, if it is about a sitting (D-019)
+  const opened = await callDock('tables', tablesCalls).openSitting({ changeId: record.id, ... });
+  if (!opened.ok) throw new SyncHold(opened.refusal.reason); // kept, shown, a manager decides
+```
+
+- The rules are those in `packages/dock-sdk/README.md`, "Calls between docks". Both docks' changes are saved with the record or not at all.
+- You choose what a refusal means: `SyncHold` keeps the record for a manager, `review` saves it and shows it. With `accepted` a manager has already seen it: hold it again only if it cannot work without the other dock, as when that is `not_available`.
+- The other dock is told who made the record, on which device, with the role they have now. For a held record that a manager accepts, the right of either of the two is enough, and `caller.acceptedBy` names the manager. A check of its own that needs an open sign-in refuses.
+- A manager's approval inside the record is not passed on. If the other dock needs one, it refuses.
+- The base's own records (without `dockId`) cannot ask docks.
 
 ## In a screen: the browser
 
@@ -66,8 +82,10 @@ A request the server cannot read at all (400 or 413) is split, so that one bad r
 - Without an answer it works for people who entered their PIN on this device with internet in the last 14 days. Five wrong tries lock for 5 minutes. After ten wrong tries in all, `PIN_NEEDS_INTERNET`: only a right PIN with internet helps. Moving the clock does not change that.
 - The device keeps one of 256 values made from the PIN, on purpose. The price: a wrong PIN has a 1 in 256 chance to pass, only when the server does not answer. Ten tries find one about 4 times in 100.
 - About 39 PINs share each value. Someone who only copies the browser's files is left with about 39 PINs. Someone who also has the device can try those with internet, five for each lock, and finds the right one within about 5.5 hours. If a device is lost or was in the wrong hands, remove it and set new PINs for those who used it.
+- A record passed on by QR carries a proof for that record instead of the pass. See `../qr/README.md`.
 - Each record carries a pass that the server signed when the PIN was right. The server checks it, and the person's rights as they are now.
 - A pass from an approval that the server checked is good for that action on that record only, for 5 minutes, and never for making records.
+- An approval counts if it was given on the device that made the record or on the one that sends it.
 - The limit: someone with programming tools on an unlocked till can write records in the name of anyone who used that till in the last 14 days, and approve with a manager's pass. The server still checks rights, and every record names its device.
 - A new PIN, a new role or leaving takes effect on a device when it next has internet. Until then the old PIN works there, and what it makes is held on arrival.
 

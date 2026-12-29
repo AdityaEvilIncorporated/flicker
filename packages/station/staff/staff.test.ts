@@ -865,6 +865,19 @@ describe('two restaurants', () => {
     expect((await second.get('/api/staff-session')).code).toBe('PIN_REQUIRED');
   });
 
+  test('an owner sees only their own outlets, and nobody on a shared device does', async () => {
+    const app = setUp();
+    const a = await restaurant(app);
+    const b = await restaurant(app);
+    for (const r of [a, b]) {
+      const found = await r.owner.get('/api/outlets');
+      expect(found.body).toEqual({ outlets: [{ id: r.outletId, name: 'Main' }] });
+    }
+    await a.signIn('owner');
+    expect((await a.till.get('/api/outlets')).code).toBe('UNAUTHORIZED');
+    expect((await app.browser().get('/api/outlets')).code).toBe('UNAUTHORIZED');
+  });
+
   test('a dock gets the restaurant of whoever is signed in, and checks rights', async () => {
     const { till, owner, tenantId, signIn } = await restaurant();
     expect((await owner.get('/api/test-dock')).body).toEqual({ tenantId });

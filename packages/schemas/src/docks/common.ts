@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { displayName, NOT_STORABLE, storable } from '../base';
 
 /** The first five docks. A dock's folder, manifest and tables use the same id. */
 export const DOCK_IDS = ['menu', 'orders', 'tables', 'kitchen', 'qr'] as const;
@@ -7,8 +8,8 @@ export type DockId = (typeof DOCK_IDS)[number];
 /** Lower case, as Postgres gives it back, so that one id is always one text. */
 export const id = z.uuid().toLowerCase();
 /** A name copied from another record, such as an item or a table. */
-export const name = z.string().trim().min(1).max(120);
-export const note = z.string().trim().min(1).max(300).nullable();
+export const name = displayName;
+export const note = z.string().trim().min(1).max(300).refine(storable, NOT_STORABLE).nullable();
 /** UTC, as `Date.toISOString()` writes it. */
 export const moment = z.iso.datetime();
 
@@ -194,8 +195,9 @@ export const orderStage = z.enum([
 export type OrderStage = z.infer<typeof orderStage>;
 
 /**
- * An order stays open until it is cancelled, or both handed over and marked as paid. A table with
- * an open order cannot be freed without a manager.
+ * An order stays open until it is cancelled, or both handed over and marked as paid. Drafts and
+ * orders still waiting for staff are open too, but they do not hold a table: before freeing one,
+ * look at the stage as well. Only accepted food that is not paid needs a manager.
  */
 export function isOpenOrder(order: { stage: OrderStage; markedPaid: boolean }): boolean {
   if (order.stage === 'cancelled') return false;

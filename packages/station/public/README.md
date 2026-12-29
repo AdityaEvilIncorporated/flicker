@@ -33,8 +33,8 @@ A visit is one phone at one place for up to 12 hours. It holds nothing about the
 
 - Open one when the diner does something, not when the page opens. The opening page then costs no visit and can be kept by the phone.
 - Each visit has its own cookie, signed by the server, and its id in the address. So two restaurants side by side in one browser never mix.
-- `endVisits(tx, session, { placeId })` when a table is freed. For a party that moved, pass `{ visitIds }`.
-- Call `confirmVisit(tx, visit)` first in every transaction that saves something for a diner. Otherwise an order sent while the table is being freed lands on the next guests.
+- `endVisits(tx, session, { placeId })` when a table is freed. For a party that moved, pass `{ visitIds }`. `openVisitsAt` gives the ones at a place.
+- Call `confirmVisit(tx, visit)` first in every transaction that saves something for a diner, or right after `lockSittings` from the dock kit if you take that lock too. The other way round, it and freeing the table can wait for each other. Otherwise an order sent while the table is being freed lands on the next guests.
 
 ## Keeping pages for a minute
 
@@ -65,14 +65,15 @@ The aim is that a full restaurant on one Wi-Fi works, while one phone or one lea
 | Visit-start attempts from one address | 1 day | 5,000 | Stops one address hammering fake or leaked codes all day while leaving Wi-Fi re-scan headroom |
 | All diner requests from one address | 1 min | 3,000 | 200 phones sending 15 each. Tills on the same Wi-Fi have counts of their own |
 
-- All per-address shares (`1/3` of each shared limit) are checked before any shared total, so an exhausted address never uses up capacity for other diners.
+- Open live connections are counted by how many there are, not per minute: 5 for a visit, 500 for a restaurant and 250 of those from one address, 2,000 on the server and 500 of those from one address.
+- All per-address shares (`1/3` of each shared limit) are checked before any shared total, so an exhausted address never uses up capacity for other diners. Totals are checked narrowest-to-widest so a capped code never burns the restaurant's daily cap.
 - Visit-start limits for a place key on `codeId`, so replacing a leaked code gives that place fresh counts at once. The restaurant daily cap stays keyed on `tenantId`, so rotating codes cannot bypass it.
 - The daily caps per code and per restaurant are checked again inside Postgres in `POST /api/visits` so a server restart cannot reset them.
 - Re-scanning with an already open valid visit cookie returns that visit without creating a row or spending the per-code/per-restaurant caps.
 - Addresses come only from `cf-connecting-ip` (L-132), with IPv6 grouped by `/64`. `x-forwarded-for` is ignored.
-- A visit that has ended takes nothing from its place's active-visit count.
+- A visit that has ended takes nothing from its place's active-visit count. Replacing a leaked code therefore gets rid of whoever had it.
 - Cloudflare counts a `/api/*` request before any of this runs. Protecting the free daily allowance needs Cloudflare-side rules; see `infra/edge/README.md`.
 
-## Not here
+## Live updates
 
-Live updates for diners' phones. `GET /api/live` is for staff only.
+A phone with an open visit connects to `GET /api/visits/:visitId/live` for ids-only updates bound to that visit only. The connection closes immediately when the visit ends. See `packages/station/live/README.md`.

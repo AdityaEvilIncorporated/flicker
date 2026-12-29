@@ -1,0 +1,80 @@
+import { callServer, type DockSwitch } from '@flicker/dock-sdk/ui';
+import { Button } from '@flicker/ui';
+import type { Person } from '../session';
+import { DeviceSetup, Devices } from './Devices';
+import { Features } from './Features';
+import { MyPin } from './MyPin';
+import { LinkRow, LIST, Page } from './parts';
+import { manages } from './roles';
+import { Security } from './Security';
+import { StaffRoles } from './StaffRoles';
+
+export interface SettingsProps {
+  person: Person;
+  switches: readonly DockSwitch[];
+  /** The part of the address after `#/settings/`. */
+  page: string;
+  onChanged: () => Promise<unknown>;
+  onSwitch: () => void;
+  onLock: () => void;
+}
+
+/** Everything about staff, devices, features and sign-in. Loaded only when opened. */
+export default function Settings(props: SettingsProps) {
+  const { person, switches, page, onChanged, onSwitch, onLock } = props;
+  const { role, staffId } = person;
+  const owner = role === 'owner';
+  // Signed in by email on their own browser, not by PIN on a shared device.
+  const away = staffId === undefined;
+
+  if (page === 'staff' && manages(role)) return <StaffRoles person={person} />;
+  if (page === 'devices' && manages(role)) return <Devices away={away} />;
+  if (page === 'device-setup' && away) return <DeviceSetup onDone={onChanged} />;
+  if (page === 'features' && manages(role)) {
+    return <Features switches={switches} onChanged={onChanged} />;
+  }
+  if (page === 'security' && owner) return <Security away={away} onSignedOut={onChanged} />;
+  if (page === 'pin' && staffId !== undefined) return <MyPin staffId={staffId} />;
+
+  const signOut = async () => {
+    await callServer('/api/auth/sign-out', { method: 'POST', body: {} }).catch(() => undefined);
+    await onChanged();
+  };
+
+  return (
+    <Page back="#/">
+      <ul className={LIST}>
+        {manages(role) && (
+          <>
+            <LinkRow href="#/settings/staff" title="Staff and roles" />
+            <LinkRow href="#/settings/devices" title="Devices" />
+            <LinkRow href="#/settings/features" title="Features" />
+          </>
+        )}
+        {away && (
+          <LinkRow
+            href="#/settings/device-setup"
+            title="Use this browser for staff"
+            note="Staff sign in here with their PIN"
+          />
+        )}
+        {owner && <LinkRow href="#/settings/security" title="Security" />}
+        {!away && <LinkRow href="#/settings/pin" title="Change my PIN" />}
+      </ul>
+      {away ? (
+        <Button look="secondary" block onClick={() => void signOut()}>
+          Sign out
+        </Button>
+      ) : (
+        <>
+          <Button look="secondary" block onClick={onSwitch}>
+            Switch staff
+          </Button>
+          <Button look="secondary" block onClick={onLock}>
+            Lock screen
+          </Button>
+        </>
+      )}
+    </Page>
+  );
+}

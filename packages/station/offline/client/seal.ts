@@ -10,6 +10,7 @@ export type StoreKeys = Readonly<Record<string, CryptoKey>>;
 
 const utf8 = new TextEncoder();
 const text = new TextDecoder();
+const hexByte = (byte: number) => byte.toString(16).padStart(2, '0');
 
 async function sha256(value: string | Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   const bytes = typeof value === 'string' ? utf8.encode(value) : value;
@@ -21,7 +22,7 @@ export async function importStoreKey(encoded: string): Promise<{ keyId: string; 
   const bytes = Uint8Array.from(raw, (char) => char.charCodeAt(0));
   const key = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
   const id = (await sha256(bytes)).slice(0, 8);
-  return { keyId: Array.from(id, (b) => b.toString(16).padStart(2, '0')).join(''), key };
+  return { keyId: Array.from(id, hexByte).join(''), key };
 }
 
 /** `place` says where the value is kept, so that it cannot be moved to another row unnoticed. */
@@ -75,4 +76,50 @@ export async function unseal<T>(
  */
 export async function pinCheck(tenantId: string, staffId: string, pin: string): Promise<number> {
   return (await sha256(`flicker/offline-pin/v1:${tenantId}:${staffId}:${pin}`))[0] ?? 0;
+}
+
+const IV_BYTES = 12;
+const KEY_ID_BYTES = 8;
+
+/** Like `seal`, as one row of bytes that another device of the restaurant can open. */
+export async function sealBytes(
+  key: CryptoKey,
+  keyId: string,
+  use: string,
+  bytes: Uint8Array,
+): Promise<Uint8Array> {
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
+  const data = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: utf8.encode(use) },
+    key,
+    Uint8Array.from(bytes),
+  );
+  const out = new Uint8Array(KEY_ID_BYTES + IV_BYTES + data.byteLength);
+  out.set(Uint8Array.from(keyId.match(/../g) ?? [], (hex) => parseInt(hex, 16)));
+  out.set(iv, KEY_ID_BYTES);
+  out.set(new Uint8Array(data), KEY_ID_BYTES + IV_BYTES);
+  return out;
+}
+
+/** Undefined when it was not sealed for this use with a key that this browser holds. */
+export async function openBytes(
+  keys: StoreKeys,
+  use: string,
+  sealed: Uint8Array,
+): Promise<Uint8Array | undefined> {
+  const bytes = Uint8Array.from(sealed);
+  const keyId = Array.from(bytes.subarray(0, KEY_ID_BYTES), hexByte).join('');
+  const key = keys[keyId];
+  if (key === undefined) return undefined;
+  const iv = bytes.slice(KEY_ID_BYTES, KEY_ID_BYTES + IV_BYTES);
+  try {
+    const opened = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv, additionalData: utf8.encode(use) },
+      key,
+      bytes.slice(KEY_ID_BYTES + IV_BYTES),
+    );
+    return new Uint8Array(opened);
+  } catch {
+    return undefined;
+  }
 }

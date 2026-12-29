@@ -291,6 +291,17 @@ describe('retention clean-up for ended visits', () => {
     expect(aDeleted).toBe(1);
     expect(await visitIds(a.tenantId)).toEqual([]);
     expect(await visitIds(b.tenantId)).toEqual([idB]);
+
+    // No table in flicker_data (including docks) may declare a foreign key referencing diner_visits.
+    const { rows: fkRows } = await superuser<{ conname: string; relname: string }>(
+      'data',
+      `SELECT c.conname, cls.relname
+         FROM pg_constraint c
+         JOIN pg_class cls ON cls.oid = c.conrelid
+        WHERE c.contype = 'f'
+          AND c.confrelid = 'diner_visits'::regclass`,
+    );
+    expect(fkRows).toEqual([]);
   });
 
   test('removes old ended and expired visits in batches, keeps recent and active, handles closed tenants, and logs safely', async () => {
@@ -427,6 +438,54 @@ describe('multi-layer visit creation limits', () => {
     );
     expect((await sendVisit(app, '198.18.10.5', place.code)).status).toBe(429);
     expect(await visitCount(a.tenantId, place.id)).toBe(12);
+  });
+
+  test('floods against a capped leaked code do not burn wider windows or the restaurant daily cap', async () => {
+    let clock = Date.now();
+    const app = makeApp({
+      now: () => clock,
+      limits: {
+        startsAtPlace: 3, // 1/min per IP
+        startsAtPlacePerHour: 6, // 2/hr per IP
+        startsAtPlacePerDay: 9, // 3/day per IP
+        startsPerRestaurantPerDay: 12, // 4/day per IP across restaurant
+        startsFromAddress: 100,
+        startsFromAddressPerDay: 100,
+      },
+    });
+    const a = await seedTenant();
+    const leaked = await a.place();
+    const healthy = await a.place();
+
+    // Fill leaked code's minute cap (3), then hammer it with 6 more fresh IPs in the same minute.
+    expect(
+      countStatus(await repeat(3, (i) => sendVisit(app, `198.18.50.${i + 1}`, leaked.code)), 201),
+    ).toBe(3);
+    expect(
+      countStatus(await repeat(6, (i) => sendVisit(app, `198.18.50.${i + 10}`, leaked.code)), 429),
+    ).toBe(6);
+
+    // Next minute: leaked code still has its remaining 3/hr capacity (not burned by minute rejects).
+    clock += MINUTE;
+    expect(
+      countStatus(await repeat(3, (i) => sendVisit(app, `198.18.51.${i + 1}`, leaked.code)), 201),
+    ).toBe(3);
+
+    // Next hour: fill remaining 3/day on leaked code, then hammer it with 10 more fresh IPs.
+    clock += HOUR;
+    expect(
+      countStatus(await repeat(3, (i) => sendVisit(app, `198.18.52.${i + 1}`, leaked.code)), 201),
+    ).toBe(3);
+    expect(
+      countStatus(await repeat(10, (i) => sendVisit(app, `198.18.53.${i + 1}`, leaked.code)), 429),
+    ).toBe(10);
+
+    // Healthy table in the same restaurant still has all 3 remaining visits (12 - 9 = 3).
+    expect(
+      countStatus(await repeat(3, (i) => sendVisit(app, `198.18.54.${i + 1}`, healthy.code)), 201),
+    ).toBe(3);
+    expect((await sendVisit(app, '198.18.54.9', healthy.code)).status).toBe(429);
+    expect(await visitCount(a.tenantId)).toBe(12);
   });
 
   test('replacing a leaked code resets that place immediately while the restaurant daily cap bounds rotation', async () => {

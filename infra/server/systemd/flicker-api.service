@@ -16,6 +16,7 @@ Environment=PORT=3000
 Environment=FLICKER_CONTROL_URL=postgresql://flicker_app@%%2Frun%%2Fpostgresql/flicker_control
 Environment=FLICKER_DATA_URL=postgresql://flicker_app@%%2Frun%%2Fpostgresql/flicker_data
 Environment=FLICKER_AUTH_URL=postgresql://flicker_auth@%%2Frun%%2Fpostgresql/flicker_control
+Environment=FLICKER_ADMIN_URL=postgresql://flicker_admin@%%2Frun%%2Fpostgresql/flicker_control
 Environment=FLICKER_JOBS_URL=postgresql://flicker_jobs@%%2Frun%%2Fpostgresql/flicker_control
 Environment=FLICKER_JOBS_DATA_URL=postgresql://flicker_jobs@%%2Frun%%2Fpostgresql/flicker_data
 WorkingDirectory=/opt/flicker/current

@@ -1,6 +1,7 @@
 import {
   AppShell,
   Button,
+  Checkbox,
   Chip,
   Dialog,
   Empty,
@@ -11,10 +12,13 @@ import {
   OfflineBanner,
   PinPad,
   QrDisplay,
+  Select,
   Sheet,
   STATUSES,
   Table,
   Tabs,
+  TextArea,
+  Toggle,
   useToast,
   type Status,
 } from '@flicker/ui';
@@ -40,6 +44,8 @@ export default function Gallery() {
   const toast = useToast();
   const [open, setOpen] = useState<'sheet' | 'dialog' | 'locked' | null>(null);
   const [pinError, setPinError] = useState<string>();
+  const [ticked, setTicked] = useState(true);
+  const [size, setSize] = useState<'half' | 'full'>('half');
   const close = () => setOpen(null);
 
   if (open === 'locked') {
@@ -107,6 +113,20 @@ export default function Gallery() {
           />
         </Section>
 
+        <Section title="Choices">
+          <Checkbox label="Tables" hint="Needs Menu" checked={ticked} onChange={setTicked} />
+          <Toggle label="Open late" checked={ticked} onChange={setTicked} />
+          <Select
+            label="Portion"
+            value={size}
+            options={[
+              { value: 'half', label: 'Half' },
+              { value: 'full', label: 'Full' },
+            ]}
+            onChange={setSize}
+          />
+          <TextArea label="Reason" hint="At least 5 letters" />
+        </Section>
         <Section title="Status chips">
           <div className="flex flex-wrap gap-2">
             {(Object.keys(STATUSES) as Status[]).map((status) => (

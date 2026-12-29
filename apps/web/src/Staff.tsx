@@ -7,23 +7,21 @@ import {
   pastEntries,
   type DockSwitch,
   type DockUi,
-  type Role,
 } from '@flicker/dock-sdk/ui';
-import { AppShell, type NavItem } from '@flicker/ui';
-import { House } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { AppShell, Button, Loading, type NavItem } from '@flicker/ui';
+import { ContactRound, House, Settings as Gear, Users } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { PinScreen } from './base/PinScreen';
+import { ROLE_NAMES } from './base/roles';
+import { namesFromServer, namesOffline, type PinChoices } from './base/sign-in';
+import { CUSTOMERS_HASH, parseCustomerRoute } from './customers/format';
 import { DockPage } from './DockPage';
 import { Home } from './Home';
 import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
 import type { Person } from './session';
 
-const ROLE_NAMES: Record<Role, string> = {
-  owner: 'Owner',
-  manager: 'Manager',
-  cashier: 'Cashier',
-  waiter: 'Waiter',
-  kitchen: 'Kitchen',
-};
+const CustomersPage = lazy(() => import('./customers/CustomersPage'));
+const Settings = lazy(() => import('./base/Settings'));
 
 /** Everything after sign-in. Mounted afresh for each person. */
 export function Staff({
@@ -31,16 +29,30 @@ export function Staff({
   person,
   switches,
   hash,
+  reload,
+  lock,
 }: {
   uis: readonly DockUi[];
   person: Person;
   switches: readonly DockSwitch[];
   hash: string;
+  reload: () => Promise<unknown>;
+  lock: () => void;
 }) {
-  const { role } = person;
+  const { role, permissions } = person;
   const entries = menuEntries(uis, switches, role);
   const past = pastEntries(uis, switches, role);
-  const found = findScreen(uis, switches, role, hash);
+  const customerRoute = parseCustomerRoute(hash);
+  const found =
+    customerRoute !== null ? ({ kind: 'none' } as const) : findScreen(uis, switches, role, hash);
+  const canUseCustomers = permissions.includes('customers.use');
+  const settings = customerRoute === null ? /^#\/settings(?:\/([a-z-]*))?$/.exec(hash) : null;
+  // The names to choose from while someone else takes over the device.
+  const [switching, setSwitching] = useState<PinChoices>();
+  const startSwitching = () =>
+    void namesFromServer()
+      .catch(namesOffline)
+      .then((names) => names && setSwitching(names));
 
   // Some roles start on their own work. Only with an empty address, so Home still goes home.
   const [start] = useState(() => (window.location.hash ? undefined : landing(entries, role)));
@@ -53,27 +65,101 @@ export function Staff({
       label: 'Home',
       href: '#/',
       icon: <House aria-hidden className="size-5" />,
-      current: found.kind === 'none',
+      current: customerRoute === null && found.kind === 'none' && !settings,
     },
+    ...(canUseCustomers
+      ? [
+          {
+            label: 'Customers',
+            href: CUSTOMERS_HASH,
+            icon: <ContactRound aria-hidden className="size-5" />,
+            current: customerRoute !== null,
+          },
+        ]
+      : []),
     ...navEntries(entries).map(({ screen, href }) => ({
       label: screen.title,
       href,
       icon: <screen.icon aria-hidden className="size-5" />,
       current: found.kind === 'screen' && found.entry.href === href,
     })),
+    {
+      label: 'Settings',
+      href: '#/settings',
+      icon: <Gear aria-hidden className="size-5" />,
+      current: settings !== null,
+    },
   ];
 
-  const title = found.kind === 'screen' ? found.entry.screen.title : person.name;
+  const title =
+    customerRoute !== null
+      ? customerRoute.kind === 'details'
+        ? 'Customer details'
+        : 'Customers'
+      : settings
+        ? 'Settings'
+        : found.kind === 'screen'
+          ? found.entry.screen.title
+          : person.name;
+
+  if (switching) {
+    return (
+      <AppShell title="Switch staff" status={<SyncBadge />}>
+        <PinScreen
+          choices={switching}
+          onCancel={() => setSwitching(undefined)}
+          onSignedIn={async () => {
+            await reload();
+            // Still here only if the same person signed in again.
+            setSwitching(undefined);
+          }}
+        />
+      </AppShell>
+    );
+  }
   return (
     <DocksProvider value={{ uis, switches, role }}>
       <AppShell
         title={title}
         {...(title === ROLE_NAMES[role] ? {} : { subtitle: ROLE_NAMES[role] })}
         nav={nav}
-        status={<SyncBadge />}
+        status={
+          <div className="flex shrink-0 items-center gap-2">
+            <SyncBadge />
+            {person.staffId !== undefined && (
+              <Button
+                look="secondary"
+                icon={<Users aria-hidden className="size-5" />}
+                className="gap-0 px-3 sm:gap-2 sm:px-4"
+                onClick={startSwitching}
+              >
+                <span className="sr-only sm:not-sr-only">Switch</span>
+              </Button>
+            )}
+          </div>
+        }
       >
         <OfflineWarnings />
-        {found.kind === 'screen' ? (
+        {customerRoute !== null ? (
+          <Suspense fallback={<Loading />}>
+            <CustomersPage
+              hash={hash}
+              permissions={permissions}
+              kind={person.staffId !== undefined ? 'staff' : 'owner'}
+            />
+          </Suspense>
+        ) : settings ? (
+          <Suspense fallback={<Loading />}>
+            <Settings
+              person={person}
+              switches={switches}
+              page={settings[1] ?? ''}
+              onChanged={reload}
+              onSwitch={startSwitching}
+              onLock={lock}
+            />
+          </Suspense>
+        ) : found.kind === 'screen' ? (
           <DockPage entry={found.entry} rest={found.rest} switches={switches} />
         ) : (
           <Home entries={entries} past={past} />

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { matchedRoutes } from 'hono/route';
 import { classifyError, ERROR_CATALOG } from './errors';
-import { bodyLimitMiddleware } from './limits';
+import { bodyLimitMiddleware, type LargerBody } from './limits';
 import { createLogger, safeMethod, type SafeLogger } from './logger';
 import { originCheckMiddleware, parseAllowedOrigins } from './origin';
 import { createRateLimiter, type RateLimitOptions } from './rate-limit';
@@ -22,6 +22,7 @@ export interface StationOptions {
   readonly allowLoopbackHttp?: boolean;
   readonly logger?: SafeLogger;
   readonly maxBodyBytes?: number;
+  readonly largerBodies?: readonly LargerBody[];
   readonly rateLimit?: RateLimitOptions;
   readonly skipRecordIdRoutes?: readonly RecordIdSkipRoute[];
   readonly now?: () => number;
@@ -151,7 +152,7 @@ export function createStationApp(options: StationOptions): Hono<StationEnv> {
   app.use('*', originCheckMiddleware(allowedOriginSet));
   // Validate X-Record-Id before buffering up to maxBodyBytes.
   app.use('*', recordIdMiddleware({ skipRoutes: options.skipRecordIdRoutes ?? [] }));
-  app.use('*', bodyLimitMiddleware(options.maxBodyBytes));
+  app.use('*', bodyLimitMiddleware(options.maxBodyBytes, options.largerBodies));
 
   return app;
 }

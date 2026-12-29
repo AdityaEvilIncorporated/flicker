@@ -56,6 +56,22 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
     return c.json({ device: view(device), staff: people });
   });
 
+  /** Where a new device can be: asked while naming it, when it is not a device yet. */
+  app.get('/api/outlets', async (c) => {
+    const owner = await access.findOwnerAway(c);
+    if (owner === undefined) throw new AppError('UNAUTHORIZED');
+    const tenantId = owner.activeTenantId;
+    const o = data.outlets;
+    const outlets = await dataDb.withTenant({ tenantId }, (tx) =>
+      tx
+        .select({ id: o.id, name: o.name })
+        .from(o)
+        .where(eq(o.tenantId, tenantId))
+        .orderBy(asc(o.createdAt), asc(o.id)),
+    );
+    return c.json({ outlets });
+  });
+
   /**
    * The owner signs in by email on the new device and names it. The email sign-in then ends there,
    * because staff will use the device next.

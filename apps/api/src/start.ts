@@ -30,6 +30,8 @@ export interface StartOptions extends Pick<
     readonly data: string;
     /** `flicker_auth` on the control database. */
     readonly auth: string;
+    /** `flicker_admin` on the control database. Left out, there is no admin panel. */
+    readonly admin?: string;
     /** `flicker_jobs` on the control database. */
     readonly jobs: string;
     /** `flicker_jobs` on the restaurant data, for retention clean-up of ended visits. */
@@ -38,6 +40,8 @@ export interface StartOptions extends Pick<
   readonly secret: string;
   readonly baseUrl: string;
   readonly emailAdapter: EmailAdapter;
+  /** The name shown in emails and in authenticator apps. */
+  readonly name?: string;
   readonly logger: SafeLogger;
   /** 0 takes any free port. */
   readonly port: number;
@@ -79,7 +83,12 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
   };
 
   try {
-    const databases = { control: open(urls.control), data: open(urls.data) };
+    const databases = {
+      control: open(urls.control),
+      data: open(urls.data),
+      ...(urls.admin !== undefined ? { admin: open(urls.admin, 2) } : {}),
+      signup: open(urls.auth, 2),
+    };
     const auth = createAuthService({
       authDatabaseUrl: urls.auth,
       dataDb: databases.data,
@@ -90,6 +99,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
         ? { allowLoopbackHttp: options.allowLoopbackHttp }
         : {}),
       emailAdapter: options.emailAdapter,
+      ...(options.name !== undefined ? { issuer: options.name } : {}),
       logger,
     });
     opened.push(auth);
@@ -143,6 +153,8 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       diners,
       offline,
       docks,
+      mail: options.emailAdapter,
+      ...(options.name !== undefined ? { name: options.name } : {}),
       ...(events !== undefined ? { events } : {}),
       allowedOrigins: options.allowedOrigins,
       ...(options.allowLoopbackHttp !== undefined

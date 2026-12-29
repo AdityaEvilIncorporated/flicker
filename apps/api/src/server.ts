@@ -1,3 +1,4 @@
+import { menuDock } from '@flicker/dock-menu';
 import { createLogger, parseAllowedOriginsEnv } from '@flicker/station';
 import { createBrevoEmailAdapter } from '@flicker/station/auth';
 import { startApi } from './start';
@@ -25,13 +26,17 @@ async function main() {
   const controlUrl = requiredEnv('FLICKER_CONTROL_URL');
   const dataUrl = requiredEnv('FLICKER_DATA_URL');
   const authUrl = requiredEnv('FLICKER_AUTH_URL');
+  const adminUrl = requiredEnv('FLICKER_ADMIN_URL');
   const jobsUrl = requiredEnv('FLICKER_JOBS_URL');
   const jobsDataUrl = requiredEnv('FLICKER_JOBS_DATA_URL');
   const authBaseUrl = requiredEnv('FLICKER_AUTH_BASE_URL');
   const authSigningValue = requiredEnv('FLICKER_AUTH_SECRET');
   const brevoKey = requiredEnv('BREVO_API_KEY');
   const brevoSenderEmail = requiredEnv('BREVO_SENDER_EMAIL');
-  const brevoSenderName = process.env['BREVO_SENDER_NAME']?.trim() || 'Flicker';
+  // The name people see in every email. The real one is a setting, never in the code.
+  const name = allowLoopbackHttp
+    ? process.env['BREVO_SENDER_NAME']?.trim() || 'Flicker'
+    : requiredEnv('BREVO_SENDER_NAME');
 
   const allowedOrigins = parseAllowedOriginsEnv(requiredEnv('FLICKER_ALLOWED_ORIGINS'), {
     allowLoopbackHttp,
@@ -47,6 +52,7 @@ async function main() {
       control: controlUrl,
       data: dataUrl,
       auth: authUrl,
+      admin: adminUrl,
       jobs: jobsUrl,
       jobsData: jobsDataUrl,
     },
@@ -57,10 +63,13 @@ async function main() {
     emailAdapter: createBrevoEmailAdapter({
       apiKey: brevoKey,
       senderEmail: brevoSenderEmail,
-      senderName: brevoSenderName,
+      senderName: name,
     }),
+    name,
     logger,
     port,
+    // Each feature joins here when its screens are built.
+    docks: [menuDock],
     onError: () => {
       logger.error('server.error');
       shutdown(1);

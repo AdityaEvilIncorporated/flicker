@@ -1,5 +1,6 @@
 import {
   Contain,
+  DockLiveScope,
   dockNotice,
   lazyOnce,
   type DockSwitch,
@@ -44,7 +45,9 @@ export function DockPage({
       )}
       <Contain key={entry.href} fallback={failed}>
         <Suspense fallback={<Loading />}>
-          <Screen canChange={entry.dock.state === 'on'} rest={rest} />
+          <DockLiveScope dockId={entry.dock.dockId}>
+            <Screen canChange={entry.dock.state === 'on'} rest={rest} />
+          </DockLiveScope>
         </Suspense>
       </Contain>
     </div>

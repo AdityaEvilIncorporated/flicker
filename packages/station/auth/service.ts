@@ -17,7 +17,7 @@ import type { StationEnv } from '../src/app';
 import { AppError, classifyError } from '../src/errors';
 import { createLogger, type SafeLogger } from '../src/logger';
 import { parseAllowedOrigins } from '../src/origin';
-import { createRateLimiter, type RateLimitOptions } from '../src/rate-limit';
+import { clientAddress, createRateLimiter, type RateLimitOptions } from '../src/rate-limit';
 import { readJson } from '../src/record-id';
 import {
   assertHostSetCookieHeader,
@@ -95,6 +95,9 @@ const selectTenantBodySchema = z.strictObject({
 export interface AuthRateLimitConfig {
   readonly otpSendIp?: RateLimitOptions;
   readonly otpSendEmail?: { readonly limit?: number; readonly windowMs?: number };
+  readonly signupSendAll?: { readonly limit?: number; readonly windowMs?: number };
+  readonly signupSendNetwork?: { readonly limit?: number; readonly windowMs?: number };
+  readonly signupSendAddress?: { readonly limit?: number; readonly windowMs?: number };
   readonly otpVerifyIp?: RateLimitOptions;
   readonly otpVerifyEmail?: { readonly limit?: number; readonly windowMs?: number };
   readonly totpSetupIp?: RateLimitOptions;
@@ -210,7 +213,9 @@ function createKeyedLimiter(options: {
     }
   };
 
-  return (rawIdentifier: string): { allowed: boolean; retryAfterSeconds: number } => {
+  return (
+    rawIdentifier: string,
+  ): { allowed: boolean; retryAfterSeconds: number; justExceeded: boolean } => {
     const timestamp = options.now();
     const digest = createHash('sha256').update(rawIdentifier).digest('hex');
     const key = `${options.prefix}:${digest}`;
@@ -226,9 +231,10 @@ function createKeyedLimiter(options: {
       return {
         allowed: false,
         retryAfterSeconds: Math.max(1, Math.ceil((bucket.resetAt - timestamp) / 1000)),
+        justExceeded: bucket.count === options.limit + 1,
       };
     }
-    return { allowed: true, retryAfterSeconds: 0 };
+    return { allowed: true, retryAfterSeconds: 0, justExceeded: false };
   };
 }
 
@@ -338,8 +344,13 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   const ownsAuthDb = options.authDb === undefined;
   let authDb: Database | undefined;
   let auth: ReturnType<typeof createBetterAuthInstance>;
+  let signupAuth: ReturnType<typeof createBetterAuthInstance>;
 
-  const createBetterAuthInstance = (baDb: ReturnType<typeof drizzle>) =>
+  /**
+   * `newPeople`: the right code for an unknown address makes a sign-in for it. Only signup does
+   * that. Sign-in itself sends nothing to an address nobody has.
+   */
+  const createBetterAuthInstance = (baDb: ReturnType<typeof drizzle>, newPeople = false) =>
     betterAuth({
       secret,
       baseURL: options.baseUrl,
@@ -420,7 +431,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       },
       plugins: [
         emailOTP({
-          disableSignUp: true,
+          disableSignUp: !newPeople,
           // Keyed, because a plain hash of six digits is guessed in a moment.
           storeOTP: {
             hash: async (otp) => createHmac('sha256', emailCodeKey).update(otp).digest('base64url'),
@@ -434,8 +445,8 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
             try {
               await options.emailAdapter.send({
                 to: email,
-                subject: 'Your Flicker sign-in code',
-                text: `Your Flicker sign-in code is ${otp}. It expires in ${minutes} minutes.`,
+                subject: `Your ${issuer} sign-in code`,
+                text: `Your ${issuer} sign-in code is ${otp}. It expires in ${minutes} minutes.`,
               });
             } catch {
               // Never differentiate known vs unknown emails or leak mail details (L-039, L-069).
@@ -466,6 +477,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     authDb = options.authDb ?? openDatabase(options.authDatabaseUrl, { max: poolMax });
     const betterAuthDb = drizzle(betterAuthPool);
     auth = createBetterAuthInstance(betterAuthDb);
+    signupAuth = createBetterAuthInstance(betterAuthDb, true);
   } catch (err) {
     void betterAuthPool.end().catch(() => undefined);
     if (ownsAuthDb && authDb !== undefined) {
@@ -962,21 +974,53 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       windowMs: rl?.otpVerifyEmail?.windowMs ?? 300_000,
       now: monotonicNow,
     });
+    // Signup sends mail to any address, so it has limits of its own for each day.
+    const signupDay = (prefix: string, set: RateLimitOptions | undefined, limit: number) =>
+      createKeyedLimiter({
+        prefix,
+        limit: set?.limit ?? limit,
+        windowMs: set?.windowMs ?? 24 * 60 * 60_000,
+        now: monotonicNow,
+      });
+    const signupByNetwork = signupDay('auth:signup_day_ip', rl?.signupSendNetwork, 10);
+    const signupByAddress = signupDay('auth:signup_day_email', rl?.signupSendAddress, 10);
+    const signupAll = signupDay('auth:signup_day_all', rl?.signupSendAll, 150);
 
-    app.post(
-      '/api/auth/email-otp/send',
-      ipLimiter('auth:otp_send_ip', 5, rl?.otpSendIp),
-      async (c) => {
+    /**
+     * Only a code that is about to be sent is counted, so that refused calls use up nothing. The
+     * total comes last: what one network or one address was refused does not count towards it.
+     */
+    const countSignupMail = (c: Context<StationEnv>, email: string): void => {
+      for (const check of [
+        () => signupByNetwork(clientAddress(c)),
+        () => signupByAddress(email),
+        () => {
+          const all = signupAll('all');
+          // Said once per window, so that the team learns signup is closed without flooding logs.
+          if (all.justExceeded) {
+            c.get('logger').warn('auth.signup_limit_reached', { requestId: c.get('requestId') });
+          }
+          return all;
+        },
+      ]) {
+        const { allowed, retryAfterSeconds } = check();
+        if (!allowed) throw new AppError('RATE_LIMITED', { retryAfterSeconds });
+      }
+    };
+
+    const sendCode =
+      (instance: typeof auth, count?: typeof countSignupMail) => async (c: Context<StationEnv>) => {
         const body = await readJson(c, emailBodySchema);
         const emailCheck = otpSendEmailLimiter(body.email);
         if (!emailCheck.allowed) {
           throw new AppError('RATE_LIMITED', { retryAfterSeconds: emailCheck.retryAfterSeconds });
         }
+        count?.(c, body.email);
         const logger = c.get('logger');
         const requestId = c.get('requestId');
         logger.info('auth.otp_send_requested', { requestId, status: 200 });
         try {
-          await auth.api.sendVerificationOTP({
+          await instance.api.sendVerificationOTP({
             body: { email: body.email, type: 'sign-in' },
             headers: c.req.raw.headers,
           });
@@ -988,100 +1032,118 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
           });
         }
         return c.json({ ok: true }, 200);
-      },
-    );
+      };
 
+    const verifyCode = (instance: typeof auth) => async (c: Context<StationEnv>) => {
+      const body = await readJson(c, verifyOtpBodySchema);
+      const emailCheck = otpVerifyEmailLimiter(body.email);
+      if (!emailCheck.allowed) {
+        throw new AppError('RATE_LIMITED', { retryAfterSeconds: emailCheck.retryAfterSeconds });
+      }
+      const logger = c.get('logger');
+      const requestId = c.get('requestId');
+
+      let result: { headers: Headers; response: { token: string } };
+      try {
+        result = await instance.api.signInEmailOTP({
+          body: { email: body.email, otp: body.otp },
+          headers: c.req.raw.headers,
+          returnHeaders: true,
+        });
+      } catch {
+        logger.warn('auth.otp_verify_failed', { requestId, status: 401 });
+        throw new AppError('UNAUTHORIZED');
+      }
+
+      const verifyOutcome = await db.withoutTenant(async (tx) => {
+        // Share-lock auth_users and update two_factor_verified in one transaction so a
+        // concurrent two-factor/confirm cannot race with owner passwordless auto-verification.
+        const rows = await tx
+          .select({
+            id: control.authUsers.id,
+            accountKind: control.authUsers.accountKind,
+            twoFactorEnabled: control.authUsers.twoFactorEnabled,
+            sessionId: control.authSessions.id,
+          })
+          .from(control.authSessions)
+          .innerJoin(control.authUsers, eq(control.authSessions.userId, control.authUsers.id))
+          .where(eq(control.authSessions.token, result.response.token))
+          .for('share', { of: control.authUsers })
+          .limit(1);
+        const userRecord = rows[0];
+        if (userRecord === undefined) return null;
+        if (isSharedDevice(c)) await markShared(tx, userRecord.sessionId);
+
+        const accountKind = normalizeAccountKind(userRecord.accountKind);
+        if (accountKind === 'admin' && !userRecord.twoFactorEnabled) {
+          return { state: 'two_factor_setup_required' as const, id: userRecord.id, accountKind };
+        }
+        if (userRecord.twoFactorEnabled) {
+          return { state: 'two_factor_required' as const, id: userRecord.id, accountKind };
+        }
+        await tx
+          .update(control.authSessions)
+          .set({ twoFactorVerified: true, updatedAt: new Date(Math.max(Date.now(), wallNow())) })
+          .where(eq(control.authSessions.id, userRecord.sessionId));
+        return { state: 'signed_in' as const, id: userRecord.id, accountKind };
+      });
+
+      if (verifyOutcome === null) {
+        logger.warn('auth.otp_verify_failed', { requestId, status: 401 });
+        throw new AppError('UNAUTHORIZED');
+      }
+
+      // Only emit verified __Host- Set-Cookie headers after authoritative DB state is committed.
+      copyVerifiedSetCookies(result.headers, (name, value) =>
+        c.header(name, value, { append: true }),
+      );
+      logger.info('auth.otp_verify_succeeded', { requestId, status: 200 });
+
+      // L-047, L-140: enforce authenticator step after email-code sign-in.
+      if (verifyOutcome.state === 'two_factor_setup_required') {
+        return c.json({
+          status: 'two_factor_setup_required',
+          twoFactorSetupRequired: true,
+        });
+      }
+      if (verifyOutcome.state === 'two_factor_required') {
+        return c.json({
+          status: 'two_factor_required',
+          twoFactorRedirect: true,
+        });
+      }
+
+      const tenants = await loadUserTenants(verifyOutcome.id);
+      return c.json({
+        status: 'signed_in',
+        twoFactorEnabled: false,
+        twoFactorOffered: !isSharedDevice(c),
+        user: { id: verifyOutcome.id, accountKind: verifyOutcome.accountKind },
+        tenants,
+      });
+    };
+
+    app.post(
+      '/api/auth/email-otp/send',
+      ipLimiter('auth:otp_send_ip', 5, rl?.otpSendIp),
+      sendCode(auth),
+    );
     app.post(
       '/api/auth/email-otp/verify',
       ipLimiter('auth:otp_verify_ip', 10, rl?.otpVerifyIp),
-      async (c) => {
-        const body = await readJson(c, verifyOtpBodySchema);
-        const emailCheck = otpVerifyEmailLimiter(body.email);
-        if (!emailCheck.allowed) {
-          throw new AppError('RATE_LIMITED', { retryAfterSeconds: emailCheck.retryAfterSeconds });
-        }
-        const logger = c.get('logger');
-        const requestId = c.get('requestId');
-
-        let result: { headers: Headers; response: { token: string } };
-        try {
-          result = await auth.api.signInEmailOTP({
-            body: { email: body.email, otp: body.otp },
-            headers: c.req.raw.headers,
-            returnHeaders: true,
-          });
-        } catch {
-          logger.warn('auth.otp_verify_failed', { requestId, status: 401 });
-          throw new AppError('UNAUTHORIZED');
-        }
-
-        const verifyOutcome = await db.withoutTenant(async (tx) => {
-          // Share-lock auth_users and update two_factor_verified in one transaction so a
-          // concurrent two-factor/confirm cannot race with owner passwordless auto-verification.
-          const rows = await tx
-            .select({
-              id: control.authUsers.id,
-              accountKind: control.authUsers.accountKind,
-              twoFactorEnabled: control.authUsers.twoFactorEnabled,
-              sessionId: control.authSessions.id,
-            })
-            .from(control.authSessions)
-            .innerJoin(control.authUsers, eq(control.authSessions.userId, control.authUsers.id))
-            .where(eq(control.authSessions.token, result.response.token))
-            .for('share', { of: control.authUsers })
-            .limit(1);
-          const userRecord = rows[0];
-          if (userRecord === undefined) return null;
-          if (isSharedDevice(c)) await markShared(tx, userRecord.sessionId);
-
-          const accountKind = normalizeAccountKind(userRecord.accountKind);
-          if (accountKind === 'admin' && !userRecord.twoFactorEnabled) {
-            return { state: 'two_factor_setup_required' as const, id: userRecord.id, accountKind };
-          }
-          if (userRecord.twoFactorEnabled) {
-            return { state: 'two_factor_required' as const, id: userRecord.id, accountKind };
-          }
-          await tx
-            .update(control.authSessions)
-            .set({ twoFactorVerified: true, updatedAt: new Date(Math.max(Date.now(), wallNow())) })
-            .where(eq(control.authSessions.id, userRecord.sessionId));
-          return { state: 'signed_in' as const, id: userRecord.id, accountKind };
-        });
-
-        if (verifyOutcome === null) {
-          logger.warn('auth.otp_verify_failed', { requestId, status: 401 });
-          throw new AppError('UNAUTHORIZED');
-        }
-
-        // Only emit verified __Host- Set-Cookie headers after authoritative DB state is committed.
-        copyVerifiedSetCookies(result.headers, (name, value) =>
-          c.header(name, value, { append: true }),
-        );
-        logger.info('auth.otp_verify_succeeded', { requestId, status: 200 });
-
-        // L-047, L-140: enforce authenticator step after email-code sign-in.
-        if (verifyOutcome.state === 'two_factor_setup_required') {
-          return c.json({
-            status: 'two_factor_setup_required',
-            twoFactorSetupRequired: true,
-          });
-        }
-        if (verifyOutcome.state === 'two_factor_required') {
-          return c.json({
-            status: 'two_factor_required',
-            twoFactorRedirect: true,
-          });
-        }
-
-        const tenants = await loadUserTenants(verifyOutcome.id);
-        return c.json({
-          status: 'signed_in',
-          twoFactorEnabled: false,
-          twoFactorOffered: !isSharedDevice(c),
-          user: { id: verifyOutcome.id, accountKind: verifyOutcome.accountKind },
-          tenants,
-        });
-      },
+      verifyCode(auth),
+    );
+    // Signup: the same, and an address nobody has gets a sign-in once it shows the code. Anyone can
+    // make these send mail to any address, so they cannot use up what sign-in may send in a day.
+    app.post(
+      '/api/auth/signup/send',
+      ipLimiter('auth:signup_send_ip', 5, rl?.otpSendIp),
+      sendCode(signupAuth, countSignupMail),
+    );
+    app.post(
+      '/api/auth/signup/verify',
+      ipLimiter('auth:signup_verify_ip', 10, rl?.otpVerifyIp),
+      verifyCode(signupAuth),
     );
 
     app.post(

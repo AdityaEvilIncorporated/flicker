@@ -4,6 +4,8 @@
 #   flicker install FILE SHA    install a release file, and go back by itself if it is not healthy
 #                               add without-backup only to repair the backup itself
 #   flicker rollback            go back to the release before this one
+#   flicker superadmin          make someone a superadmin of the admin panel: reads their email
+#                               address and their name from stdin, on two lines
 #   flicker status              what is running
 set -euo pipefail
 
@@ -73,6 +75,15 @@ start_release() {
   systemctl restart flicker-api && healthy && [ "$(started)" = "$1" ]
 }
 
+# Nothing in a value may start a second setting or change its meaning, here or in a shell. So only
+# printable characters, without quotes, \, $ and the like. The name in emails may have spaces inside.
+allowed() {
+  case "$1" in
+    BREVO_SENDER_NAME) [[ "$2" =~ ^[A-Za-z0-9]([A-Za-z0-9\ .,_+-]*[A-Za-z0-9.])?$ ]] ;;
+    *) [[ "$2" =~ ^[A-Za-z0-9._:/,@+=-]+$ ]] ;;
+  esac
+}
+
 save_settings() {
   local line name value api='' backup='' token='' seen=' ' file
   while IFS= read -r line || [ -n "$line" ]; do
@@ -82,13 +93,12 @@ save_settings() {
     [[ "$line" == *=* && " $API_NAMES $BACKUP_NAMES TUNNEL_TOKEN " == *" $name "* ]] ||
       die 'A line is not NAME=value with a name this server knows'
     value=${line#*=}
-    # Only printable characters without quotes, spaces or $, so that nothing in a value can start
-    # a second setting or change its meaning.
-    [[ "$value" =~ ^[A-Za-z0-9._:/,@+=-]+$ ]] || die "The value of $name is empty or has a character that is not allowed"
+    allowed "$name" "$value" || die "The value of $name is empty or has a character that is not allowed"
     [[ "$seen" != *" $name "* ]] || die "$name was given twice"
     seen+="$name "
     if [[ " $API_NAMES " == *" $name "* ]]; then
-      api+="$name=$value"$'\n'
+      # In quotes, so that a space belongs to the value.
+      api+="$name=\"$value\""$'\n'
     elif [[ " $BACKUP_NAMES " == *" $name "* ]]; then
       backup+="$name=$value"$'\n'
     else
@@ -99,7 +109,7 @@ save_settings() {
   # Everything is checked before anything is written.
   if [ -n "$api" ]; then
     for name in $API_NAMES; do
-      [ "$name" = BREVO_SENDER_NAME ] || [[ "$seen" == *" $name "* ]] || die "$name is missing"
+      [[ "$seen" == *" $name "* ]] || die "$name is missing"
     done
   fi
   if [ -n "$backup" ]; then
@@ -225,6 +235,15 @@ remove_old() {
   done
 }
 
+superadmin() {
+  local release
+  release="$ROOT/releases/$(running)"
+  [ -f "$release/packages/db/src/cli.mjs" ] || die 'Install a release first'
+  (cd / && runuser -u flicker-migrate -- env \
+    FLICKER_CONTROL_OWNER_URL="postgresql://flicker_owner@$SOCKET/flicker_control" \
+    "$ROOT/node/bin/node" "$release/packages/db/src/cli.mjs" superadmin)
+}
+
 status() {
   echo "Release: $(running)"
   for unit in flicker-api flicker-tunnel postgresql@16-main flicker-backup.timer; do
@@ -242,6 +261,7 @@ case "${1:-}" in
   settings) lock; save_settings ;;
   install) lock; install_release "${2:-}" "${3:-}" "${4:-}" ;;
   rollback) lock; rollback ;;
+  superadmin) lock; superadmin ;;
   status) status ;;
-  *) die 'Usage: flicker settings | install FILE SHA256 | rollback | status' ;;
+  *) die 'Usage: flicker settings | install FILE SHA256 | rollback | superadmin | status' ;;
 esac

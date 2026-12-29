@@ -1,5 +1,14 @@
-import type { TenantStatus } from '@flicker/schemas';
-import { bigint, boolean, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import type { SitePage, TenantStatus } from '@flicker/schemas';
+import {
+  bigint,
+  boolean,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 // Names and types only. Keys, checks and row rules live in migrations/control.
 
@@ -9,6 +18,9 @@ export const tenants = pgTable('tenants', {
   id: uuid('id').notNull(),
   name: text('name').notNull(),
   status: text('status').$type<TenantStatus>().notNull().default('pending'),
+  city: text('city'),
+  /** Who asked for it at signup. Empty for one the team made. */
+  createdBy: uuid('created_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -95,4 +107,87 @@ export const tenantDocks = pgTable('tenant_docks', {
   approved: boolean('approved').notNull().default(false),
   enabled: boolean('enabled').notNull().default(false),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
+});
+
+export type AdminLevel = 'superadmin' | 'admin';
+
+export const adminMembers = pgTable('admin_members', {
+  userId: uuid('user_id').notNull(),
+  level: text('level').$type<AdminLevel>().notNull(),
+  active: boolean('active').notNull().default(true),
+  mayApprove: boolean('may_approve').notNull().default(false),
+  mayChangePrices: boolean('may_change_prices').notNull().default(false),
+  trialDaysMax: integer('trial_days_max').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const adminAssignments = pgTable('admin_assignments', {
+  tenantId: uuid('tenant_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type SignupState = 'new' | 'question' | 'approved' | 'declined';
+
+export const signupRequests = pgTable('signup_requests', {
+  tenantId: uuid('tenant_id').notNull(),
+  state: text('state').$type<SignupState>().notNull().default('new'),
+  contactName: text('contact_name').notNull(),
+  contactEmail: text('contact_email').notNull(),
+  contactPhone: text('contact_phone'),
+  businessType: text('business_type'),
+  dockIds: text('dock_ids').array().notNull().default([]),
+  question: text('question'),
+  answer: text('answer'),
+  declineReason: text('decline_reason'),
+  agreedAt: timestamp('agreed_at', { withTimezone: true }),
+  termsVersion: text('terms_version'),
+  privacyVersion: text('privacy_version'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type Release = 'soon' | 'beta' | 'live';
+
+export const priceList = pgTable('price_list', {
+  dockId: text('dock_id').notNull(),
+  pricePaise: bigint('price_paise', { mode: 'number' }).notNull(),
+  floorPaise: bigint('floor_paise', { mode: 'number' }).notNull(),
+  release: text('release').$type<Release>().notNull().default('soon'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type PriceKind = 'paid' | 'trial' | 'free' | 'removed';
+
+export const tenantPrices = pgTable('tenant_prices', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  dockId: text('dock_id').notNull(),
+  kind: text('kind').$type<PriceKind>().notNull(),
+  pricePaise: bigint('price_paise', { mode: 'number' }).notNull(),
+  trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
+  setBy: uuid('set_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const adminLog = pgTable('admin_log', {
+  id: uuid('id').notNull(),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  userId: uuid('user_id').notNull(),
+  restaurantId: uuid('restaurant_id'),
+  action: text('action').notNull(),
+  path: text('path'),
+  details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+  note: text('note'),
+});
+
+export const siteVersions = pgTable('site_versions', {
+  page: text('page').$type<SitePage>().notNull(),
+  number: integer('number').notNull(),
+  body: text('body').notNull(),
+  publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow(),
+  publishedBy: uuid('published_by').notNull(),
 });

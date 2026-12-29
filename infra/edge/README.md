@@ -30,12 +30,12 @@ We do **not** add a `ratelimits` binding to `worker.mjs` by default because it w
 
 There is no public origin behind Pages (the VM only accepts traffic from the private tunnel), so fail-open is not possible on the service binding.
 
-- **What breaks:** Cloudflare returns **Error 1027** (HTML error page) on `/api/*` across all four sites (`$BASE`, `app.$BASE`, `order.$BASE`, `admin.$BASE`) until **00:00 UTC (05:30 IST)**. Diners' QR ordering, email sign-in, new device setup, live updates (`/api/live`), and online-only actions (voids, refunds) wait until the reset or an upgrade.
+- **What breaks:** Cloudflare returns **Error 1027** (HTML error page) on `/api/*` across all four sites (`$BASE`, `app.$BASE`, `order.$BASE`, `admin.$BASE`) — and on the public site's `/privacy`, `/terms`, and `/refunds` Pages Functions (which share the same Workers daily request quota) — until **00:00 UTC (05:30 IST)**. Diners' QR ordering, email sign-in, new device setup, live updates (`/api/live`), and online-only actions (voids, refunds) wait until the reset or an upgrade.
 - **How staff keep working:**
   - Static app files (`index.html`, JS, CSS, icons) are served directly by Cloudflare Pages outside `_routes.json`, so already-open and reloaded apps still load.
   - Because Error 1027 is HTML (not JSON), the offline client (`packages/station/offline/client/client.ts`) fails `res.json()` and sets `online: false` — treating it the same as lost internet (not as `PIN_LOCKED`).
   - Set-up tills continue offline PIN sign-in and manager approval for staff who signed in with internet in the last 14 days (per `packages/station/offline/README.md`).
   - New offline-capable records are saved encrypted in the device outbox and automatically retry until `/api/*` answers JSON again, with no loss or duplication.
 - **How the owner is told:**
-  1. **Cloudflare email alerts (Free):** Cloudflare emails the account owner at **75%** and **100%** of the daily Workers free request quota.
-  2. **UptimeRobot (`docs/LAUNCH.md` step C9):** pings `/api/health` on `app.$BASE` every 5 minutes. Error 1027 stops it returning HTTP 200, alerting the owner within 5 minutes even while the VM and Postgres remain healthy.
+  1. **Cloudflare email alerts (Free):** Cloudflare emails the account owner's registered address at **75%** and **100%** of the daily Workers free request quota.
+  2. **UptimeRobot (`docs/LAUNCH.md` step C11):** pings `/api/health` on `app.$BASE` every 5 minutes. Error 1027 stops it returning HTTP 200, alerting the owner within 5 minutes even while the VM and Postgres remain healthy.

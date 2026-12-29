@@ -27,7 +27,7 @@ export function Table<Row>({ caption, columns, rows, rowKey }: TableProps<Row>) 
       role="region"
       aria-label={caption}
       tabIndex={0}
-      className="overflow-x-auto rounded-md border border-outline-variant bg-surface-bright"
+      className="relative overflow-x-auto rounded-md border border-outline-variant bg-surface-bright"
     >
       <table className="w-full border-collapse text-left">
         <caption className="sr-only">{caption}</caption>
@@ -38,7 +38,7 @@ export function Table<Row>({ caption, columns, rows, rowKey }: TableProps<Row>) 
                 key={c.id ?? c.head}
                 scope="col"
                 className={cx(
-                  'px-2 py-3 text-label text-on-surface-variant',
+                  'px-2 py-3 text-label text-on-surface-variant sm:px-3',
                   c.numeric && 'text-right',
                 )}
               >
