@@ -1,48 +1,89 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Ticket } from './model';
 
 const KEY = 'kitchen.sound';
+const isOn = () => localStorage.getItem(KEY) !== 'off';
 
 /**
- * Two short notes for something new. On unless turned off on this device. A browser plays nothing
- * until the page has been touched, which `ready` tells.
+ * One for the whole app and not one for each page: a browser lets it play once the page has been
+ * touched, and a new one, opened when the screen locks, might have to wait for a tap.
+ */
+let audio: AudioContext | undefined;
+let users = 0;
+let rest: number | undefined;
+const REST_MS = 5_000;
+
+function wake(): Promise<void> {
+  audio ??= new AudioContext();
+  return audio.resume();
+}
+
+function play(): void {
+  const context = audio;
+  if (!isOn() || context?.state !== 'running') return;
+  for (const [frequency, delay] of [
+    [880, 0],
+    [1320, 0.2],
+  ] as const) {
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    tone.frequency.value = frequency;
+    volume.gain.setValueAtTime(0.4, context.currentTime + delay);
+    volume.gain.exponentialRampToValueAtTime(0.001, context.currentTime + delay + 0.35);
+    tone.connect(volume).connect(context.destination);
+    tone.start(context.currentTime + delay);
+    tone.stop(context.currentTime + delay + 0.4);
+  }
+}
+
+/** Which station this device shows. A tablet at one station stays on it. */
+export const STATION = 'kitchen.station';
+
+/** What should make a sound the first time it is seen. */
+const callsFor = (tickets: readonly Ticket[]) =>
+  tickets.flatMap((t) =>
+    t.mark === 'cancelled'
+      ? [t.ticketId]
+      : t.items.filter((i) => i.state === 'new' && !i.held).map((i) => i.itemId),
+  );
+
+/** Kept from page to page and through a lock, so nothing sounds twice or is missed in between. */
+let heard: { station: string; ids: Set<string> } | undefined;
+
+/** Two short notes when there is something this device has not sounded for. */
+export function useRing(tickets: readonly Ticket[] | undefined, station: string): void {
+  useEffect(() => {
+    if (!tickets) return;
+    const ids = callsFor(tickets);
+    const known = heard?.station === station ? heard.ids : undefined;
+    if (known && ids.some((id) => !known.has(id))) play();
+    heard = { station, ids: new Set([...(known ?? []), ...ids]) };
+  }, [tickets, station]);
+}
+
+/**
+ * The sound of new tickets. On unless turned off on this device. A browser plays nothing until the
+ * page has been touched, which `ready` tells.
  */
 export function useSound() {
-  const [on, setOn] = useState(() => localStorage.getItem(KEY) !== 'off');
-  const audio = useRef<AudioContext>(undefined);
+  const [on, setOn] = useState(isOn);
   const [ready, setReady] = useState(false);
 
-  const wake = useCallback(() => {
-    const context = (audio.current ??= new AudioContext());
-    void context.resume().then(() => setReady(context.state === 'running'));
-  }, []);
+  const start = useCallback(() => void wake().then(() => setReady(audio?.state === 'running')), []);
 
   useEffect(() => {
-    wake();
-    window.addEventListener('pointerdown', wake);
+    users += 1;
+    window.clearTimeout(rest);
+    start();
+    window.addEventListener('pointerdown', start);
     return () => {
-      window.removeEventListener('pointerdown', wake);
-      void audio.current?.close();
-      audio.current = undefined;
+      users -= 1;
+      window.removeEventListener('pointerdown', start);
+      // Not at once: the next page of the kitchen may need it.
+      window.clearTimeout(rest);
+      if (users === 0) rest = window.setTimeout(() => void audio?.suspend(), REST_MS);
     };
-  }, [wake]);
-
-  const play = useCallback(() => {
-    const context = audio.current;
-    if (!on || context?.state !== 'running') return;
-    for (const [frequency, delay] of [
-      [880, 0],
-      [1320, 0.2],
-    ] as const) {
-      const tone = context.createOscillator();
-      const volume = context.createGain();
-      tone.frequency.value = frequency;
-      volume.gain.setValueAtTime(0.4, context.currentTime + delay);
-      volume.gain.exponentialRampToValueAtTime(0.001, context.currentTime + delay + 0.35);
-      tone.connect(volume).connect(context.destination);
-      tone.start(context.currentTime + delay);
-      tone.stop(context.currentTime + delay + 0.4);
-    }
-  }, [on]);
+  }, [start]);
 
   // Whether the button said "Tap for sound" when the finger went down. The tap itself starts it.
   const silent = useRef(false);
@@ -50,7 +91,7 @@ export function useSound() {
     silent.current = on && !ready;
   };
   const toggle = () => {
-    wake();
+    start();
     if (silent.current) {
       silent.current = false;
       return;
@@ -58,7 +99,7 @@ export function useSound() {
     setOn(!on);
     localStorage.setItem(KEY, on ? 'off' : 'on');
   };
-  return { on, ready, press, toggle, play };
+  return { on, ready, press, toggle };
 }
 
 /** Keeps the screen on while the board is open, where the browser can. */

@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import type { LockedProps } from './locked';
 
 // Runs in the browser. Nothing here may import server code.
 
@@ -64,6 +65,11 @@ export interface DockUi {
   readonly id: string;
   readonly screens: readonly DockScreen[];
   readonly parts?: readonly DockPart[];
+  /**
+   * What a device marked as a kitchen screen shows while it is locked, from the dock's locked routes.
+   * `path` is the screen that opens once someone has entered their PIN.
+   */
+  readonly locked?: { readonly path: string; readonly load: Lazy<LockedProps> };
 }
 
 /** What a dock puts in the diner app: the default export of `docks/<id>/ui/diner.ts`. */

@@ -1,12 +1,13 @@
 import { LiveProvider } from '@flicker/dock-sdk/ui';
 import { AppShell, Button, Empty, ErrorState, Loading, ToastProvider } from '@flicker/ui';
-import { lazy, Suspense, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { useIdleLock } from './base/idle';
 import { PinScreen } from './base/PinScreen';
-import { useQuietUpdates } from './base/updates';
+import { BOARD_QUIET_MS, useQuietUpdates } from './base/updates';
 import { flags } from './base/flags';
 import { isHeld } from './base/hold';
 import { dockUis } from './docks';
+import { LockedScreen, type LockedUi } from './LockedScreen';
 import { useSession } from './session';
 import { Splash } from './Splash';
 import { Staff } from './Staff';
@@ -17,6 +18,8 @@ const Gallery = lazy(() => import('./Gallery'));
 const EmailSignIn = lazy(() => import('./base/EmailSignIn'));
 const Signup = lazy(() => import('./signup/Signup'));
 const QrTrial = lazy(() => import('./QrTrial'));
+
+const lockedUi = dockUis.find((ui): ui is LockedUi => ui.locked !== undefined);
 
 let shownHash = window.location.hash;
 /** Stays the same while the screen is held, whatever the back button does to the address. */
@@ -59,7 +62,17 @@ function SignedIn({ hash }: { hash: string }) {
   const { session, reload, lock, liveFeed } = useSession();
   // Something is being typed on the locked screen, so this is not the moment for a new version.
   const [typing, setTyping] = useState(false);
-  useQuietUpdates((session.kind === 'pin' && !typing) || session.kind === 'removed');
+  // Kitchen turned out to be switched off, so there is no board to show.
+  const [noBoard, setNoBoard] = useState(false);
+  const board = session.kind === 'pin' && session.lockedScreen === true && !noBoard && lockedUi;
+  useQuietUpdates(
+    (session.kind === 'pin' && !typing) || session.kind === 'removed',
+    board ? BOARD_QUIET_MS : undefined,
+  );
+  const ready = session.kind === 'ready';
+  useEffect(() => {
+    if (ready) setNoBoard(false);
+  }, [ready]);
 
   if (session.kind === 'loading') return <Splash />;
   if (session.kind === 'ready') {
@@ -72,12 +85,17 @@ function SignedIn({ hash }: { hash: string }) {
           uis={dockUis}
           person={session.person}
           switches={session.switches}
+          kitchenScreen={session.kitchenScreen}
           hash={hash}
           reload={reload}
           lock={lock}
         />
       </LiveProvider>
     );
+  }
+
+  if (board) {
+    return <LockedScreen ui={board} choices={session} reload={reload} onGone={setNoBoard} />;
   }
 
   const again = <Button onClick={() => void reload()}>Try again</Button>;

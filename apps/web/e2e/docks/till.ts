@@ -86,10 +86,11 @@ export async function setUp(page: Page, docks: string, { till = true } = {}) {
   if (!till) {
     await page.goto('/');
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-    return;
+    return r;
   }
   await post(page, '/api/devices', { id: randomUUID(), name: 'Till', outletId: r.outletId });
   await signIn(page, OWNER);
+  return r;
 }
 
 export const item = (categoryId: string, taxId: string, name: string, extra: object) => ({
