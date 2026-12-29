@@ -295,6 +295,7 @@ test('a takeaway order sent in the app waits for the restaurant', async ({ page,
   await expect(page.getByRole('link', { name: '1 order from a phone to accept' })).toBeVisible();
   await page.getByRole('link', { name: '1 order from a phone to accept' }).click();
   const card = page.getByRole('article', { name: 'Asha' });
+  await expect(card).toBeVisible();
   await accessible(page, 'preorder-to-accept');
   await card.getByRole('button', { name: 'Accept' }).click();
   await expect(phone.getByRole('status')).toHaveText('Accepted');
