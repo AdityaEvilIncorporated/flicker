@@ -1,0 +1,269 @@
+import type { ScreenProps } from '@flicker/dock-sdk/ui';
+import { Button, cx, Empty, ErrorState, Loading } from '@flicker/ui';
+import { useEffect, useState } from 'react';
+import type { PublicItem, PublicMenu } from '../../client/public-menu';
+import { DietMark, DIETS } from './common';
+import { ItemSheet } from './ItemSheet';
+import { usePublicMenu } from './load';
+import { canTakeAway, findItem, MAX_LINES, money, priceOrder, withLine, type Line } from './order';
+import { OrderSheet } from './OrderSheet';
+import { priceText, takeawayOnly } from './prices';
+
+type Diet = PublicItem['diet'];
+
+const CHIP =
+  'inline-flex min-h-touch shrink-0 items-center gap-2 rounded-full border px-4 text-label-lg whitespace-nowrap';
+
+const clock = new Intl.DateTimeFormat('en-IN', {
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZone: 'Asia/Kolkata',
+});
+
+/** The menu behind a printed code. What follows `view/` in the address is the code. */
+export default function MenuScreen({ rest }: ScreenProps) {
+  // A new code is a new restaurant: nothing picked or filtered may stay.
+  return <CodeMenu key={rest} code={rest} />;
+}
+
+function CodeMenu({ code }: { code: string }) {
+  const { menu, at, problem, reload } = usePublicMenu(code);
+  useEffect(() => {
+    if (menu) document.title = menu.restaurant;
+  }, [menu]);
+
+  if (problem === 'gone') {
+    return (
+      <Empty title="This menu is not available">
+        Ask the restaurant, or scan the code there again.
+      </Empty>
+    );
+  }
+  if (!menu) {
+    return problem ? (
+      <ErrorState
+        title="Could not load the menu"
+        action={<Button onClick={() => void reload()}>Try again</Button>}
+      >
+        Check your internet, then try again.
+      </ErrorState>
+    ) : (
+      <Loading />
+    );
+  }
+  return (
+    <Menu
+      code={code}
+      menu={menu}
+      savedAt={problem === 'failed' ? at : undefined}
+      reload={() => void reload()}
+    />
+  );
+}
+
+function Menu({
+  code,
+  menu,
+  savedAt,
+  reload,
+}: {
+  code: string;
+  menu: PublicMenu;
+  savedAt: number | undefined;
+  reload: () => void;
+}) {
+  const [diets, setDiets] = useState<readonly Diet[]>([]);
+  const [openId, setOpen] = useState<string>();
+  const [lines, setLines] = useState<readonly Line[]>([]);
+  const [reviewing, setReviewing] = useState(false);
+
+  const all = menu.categories.flatMap((c) => c.items);
+  const present = (Object.keys(DIETS) as Diet[]).filter((d) => all.some((i) => i.diet === d));
+  // A diet picked before the menu changed must not hide everything with no way back.
+  const chosen = diets.filter((d) => present.includes(d));
+  const categories = menu.categories.flatMap((category) => {
+    const items = category.items.filter((i) => chosen.length === 0 || chosen.includes(i.diet));
+    return items.length === 0 ? [] : [{ ...category, items }];
+  });
+  const extraTax = all.filter((i) => !i.taxIncluded).length;
+  const mixedTax = extraTax > 0 && extraTax < all.length;
+  const open = all.find((i) => i.id === openId);
+  const order = priceOrder(menu, lines);
+
+  const add = (line: Line) => {
+    const weighed = findItem(menu, line.itemId)?.unit === 'weight';
+    setLines((was) => withLine(was, line, weighed));
+    setOpen(undefined);
+  };
+
+  return (
+    <div className={cx('flex flex-col gap-4', order.lines.length > 0 && 'pb-20')}>
+      <h1 className="break-words text-headline">{menu.restaurant}</h1>
+
+      {savedAt !== undefined && (
+        <div
+          role="status"
+          className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+        >
+          <p>This is the menu as it was at {clock.format(savedAt)}. It may have changed.</p>
+          <Button look="secondary" onClick={reload}>
+            Try again
+          </Button>
+        </div>
+      )}
+
+      {(present.length > 1 || categories.length > 1) && (
+        <div className="sticky top-0 z-10 -mx-4 flex flex-col gap-2 border-b border-outline-variant bg-surface px-4 py-2">
+          {present.length > 1 && (
+            <div role="group" aria-label="Diet" className="flex gap-2 overflow-x-auto p-0.5">
+              {present.map((diet) => {
+                const on = chosen.includes(diet);
+                return (
+                  <button
+                    key={diet}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() =>
+                      setDiets(on ? chosen.filter((d) => d !== diet) : [...chosen, diet])
+                    }
+                    className={cx(
+                      CHIP,
+                      on
+                        ? 'border-primary bg-primary-container text-on-primary-container'
+                        : 'border-outline-variant bg-surface-bright',
+                    )}
+                  >
+                    <DietMark diet={diet} silent />
+                    {DIETS[diet].word}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {categories.length > 1 && (
+            <nav aria-label="Sections" className="flex gap-2 overflow-x-auto p-0.5">
+              {categories.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() =>
+                    document.getElementById(`category-${c.id}`)?.scrollIntoView({ block: 'start' })
+                  }
+                  className={cx(CHIP, 'border-outline-variant bg-surface-bright')}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </nav>
+          )}
+        </div>
+      )}
+
+      {all.length === 0 && (
+        <Empty title="Nothing is on just now">The menu changes through the day.</Empty>
+      )}
+
+      {categories.map((category) => (
+        <section
+          key={category.id}
+          id={`category-${category.id}`}
+          aria-label={category.name}
+          className="flex scroll-mt-32 flex-col gap-2"
+        >
+          <h2 className="break-words text-title">{category.name}</h2>
+          <ul className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright">
+            {category.items.map((item) => (
+              // Rows off the screen are not drawn until scrolled to, so a long menu opens quickly.
+              <li
+                key={item.id}
+                className="[contain-intrinsic-size:auto_5rem] [content-visibility:auto]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setOpen(item.id)}
+                  className={cx(
+                    'flex w-full gap-3 px-3 py-3 text-left -outline-offset-2',
+                    item.soldOut && 'text-on-surface-variant',
+                  )}
+                >
+                  <span className="pt-1">
+                    <DietMark diet={item.diet} />
+                  </span>
+                  <span className="min-w-0 grow">
+                    <span className="block break-words text-body-lg font-semibold">
+                      {item.name}
+                    </span>
+                    {item.description && (
+                      <span className="line-clamp-2 break-words text-on-surface-variant">
+                        {item.description}
+                      </span>
+                    )}
+                    {takeawayOnly(item) && (
+                      <span className="block text-caption">Takeaway only</span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className="block text-label-lg">{priceText(item)}</span>
+                    {mixedTax && !item.taxIncluded && (
+                      <span className="block text-caption">+ tax</span>
+                    )}
+                    {item.soldOut && <span className="block text-label">Sold out</span>}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+
+      {all.length > 0 && (
+        <p className="text-center text-caption text-on-surface-variant">
+          {mixedTax
+            ? 'Prices marked + tax do not include it.'
+            : extraTax > 0
+              ? 'Prices do not include tax. It is added to the bill.'
+              : 'Prices include tax.'}
+        </p>
+      )}
+
+      {order.lines.length > 0 && menu.whatsapp !== null && (
+        <div className="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-lg border-t border-outline-variant bg-surface p-4">
+          <Button block onClick={() => setReviewing(true)}>
+            View order · {money(order.totalPaise)}
+          </Button>
+        </div>
+      )}
+
+      {open && (
+        <ItemSheet
+          key={open.id}
+          code={code}
+          item={open}
+          ordering={menu.whatsapp !== null && canTakeAway(open)}
+          full={lines.length >= MAX_LINES}
+          onAdd={add}
+          onClose={() => setOpen(undefined)}
+        />
+      )}
+      {reviewing && menu.whatsapp !== null && (
+        <OrderSheet
+          menu={menu}
+          digits={menu.whatsapp}
+          order={order}
+          onQuantity={(line, quantity) =>
+            setLines((was) =>
+              was.flatMap((l) =>
+                l.key !== line.key ? [l] : quantity > 0 ? [{ ...l, quantity }] : [],
+              ),
+            )
+          }
+          onClear={() => {
+            setLines([]);
+            setReviewing(false);
+          }}
+          onClose={() => setReviewing(false)}
+        />
+      )}
+    </div>
+  );
+}
