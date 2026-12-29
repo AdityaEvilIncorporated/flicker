@@ -39,6 +39,12 @@ out. The bodies are in `api/input.ts`.
 - Retry with the same record id. It is saved once
 - `POST /sold-out` takes its change id from `X-Record-Id` and sends `markedAt`, the time of the tap
 
+## Screens
+
+`ui/dock.ts` has two: Menu (owner, manager; its pages are what follows `items/` in the address) and
+Sold out (also waiter and kitchen). The item page holds a `menu.item` slot, where Kitchen can add its
+station line.
+
 ## Photos
 
 `shrinkPhoto` from `@flicker/dock-menu/client` makes a JPEG of at most 60 KB in the browser. Send it to
@@ -49,7 +55,8 @@ download. The photo route is for staff: diners need one of their own (T-040), gi
 
 ## A menu from a file
 
-`packages/menu-import` reads the file on the device. The rows go to `POST /import/preview`, which saves
+The file goes to `POST /import/read`, which answers its rows as text and keeps nothing. The screen
+matches the columns and checks the rows (`@flicker/menu-import/rows`). The rows then go to `POST /import/preview`, which saves
 nothing, then with its `revision` to `POST /import`, which saves all rows or none.
 
 - Rows match by category, item and size, ignoring capitals and spaces. An empty cell changes nothing

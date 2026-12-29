@@ -1,16 +1,16 @@
 # Status
 
-Updated 29 December 2026 at 01:50 UTC by Claude (cloud lead).
+Updated 29 December 2026 at 02:35 UTC by Claude (cloud lead).
 
 **Now:** all Stage 0 build tasks are merged (T-001 to T-016, T-018 to T-024, T-032, T-033 and T-067): accounts, staff, roles and devices, the staff sign-in and settings screens, public signup and restaurant setup, the dock kit, live updates, offline storage and sync, passing records by QR, activity log, backup, export, the site pages and editable legal pages, the launch kit, the admin panel, the frame that shows feature screens and the pre-deploy page check (`pnpm pages`). `T-017` (Stage 0 check) is now claimed. For the features, the contracts between docks (T-030), calls between docks (T-031) and their follow-ups (T-064), Menu records (T-038), menu file reading (T-037), Orders records (T-048), Tables records (T-052), Kitchen records (T-056), public codes and diner visits (T-035) and the server part of customers (T-036) are merged. `pnpm check` and `pnpm pages` pass on `dev` (ESLint is now scoped per workspace in `tools/check/lint.mjs`). No dock is mounted in the server yet. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
-**Open:** no pull request. `task/T-017`, `task/T-042` and `task/T-060` hold Antigravity's unmerged work, last pushed between 00:07 and 00:21 UTC. Nobody pushes to them until the owner says Antigravity has stopped, or two hours have passed.
+**Open:** T-042 (QR ordering records) and T-060 (live updates) are in review. Being built, 4 of 4: T-017, T-066, T-049 and T-053. Claude took over the three branches Antigravity left, more than two hours after its last push.
 **Checked:** everything the Antigravity lead merged now has a separate review, and what had to be fixed is merged (PR 46 to 53). `pnpm check`, `pnpm pages` and the browser tests pass with all of it together.
 
 **Broken:** nothing known (`T-067` fixed `scripts/release/pages-check.mjs`). The databases are not tested on a Mac.
 
 ## What to do first
 
-1. Finish and merge T-017 (stage 0 check), T-042 and T-060. T-039 is being built. Next: T-066, T-062, T-034, T-049, T-053, T-057, T-061 and T-063.
+1. Finish and merge T-017 (stage 0 check), T-042 and T-060. The Menu screens (T-039) are in. T-066, T-049 and T-053 are being built. Next: T-057, T-062, T-034, T-061 and T-063.
 2. The features have task files, T-030 to T-068 (D-009). The owner asked for the first five to start now, next to stage 0.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.

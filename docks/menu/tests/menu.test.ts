@@ -159,6 +159,7 @@ describe('the dock', () => {
       ['PUT', `/timed-menus/${id}`, { version }],
       ['POST', `/timed-menus/${id}/archive`, { version }],
       ['POST', '/import/preview', {}],
+      ['POST', '/import/read', new Blob(['Item,Price'], { type: 'text/csv' })],
       ['POST', '/import', { id }],
       ['GET', '/archive', undefined],
     ];
@@ -187,6 +188,20 @@ describe('the dock', () => {
 
     const manager = place.as(await place.till('manager'));
     await manager.ok('PUT', `/items/${itemId}`, { version, record });
+  });
+
+  test('the person’s own file is read into rows, and a file that is not one says why', async () => {
+    const place = await world.restaurant();
+    const csv = (text: string) =>
+      place.menu.call('POST', '/import/read', new Blob([text], { type: 'text/csv' }));
+    const read = await csv('Item,Price\nPlain Dosa,60\n');
+    expect(read.body.rows).toMatchObject([
+      { line: 1, cells: ['Item', 'Price'] },
+      { line: 2, cells: ['Plain Dosa', '60'] },
+    ]);
+    const refused = await csv('Item,Price\nPlain Dosa,=1+1\n');
+    expect(refused.status).toBe(409);
+    expect(refused.body.refusal).toMatchObject({ reason: 'bad_file' });
   });
 
   test('everything is in the owner’s download, photos as files', async () => {

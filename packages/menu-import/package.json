@@ -6,7 +6,8 @@
     "typecheck": "tsc"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./rows": "./src/menu-rows.ts"
   },
   "dependencies": {
     "@flicker/money": "workspace:*"
