@@ -18,8 +18,8 @@ const TRIES = 5;
 async function lockParty(context: EventHandlerContext): Promise<Sitting | undefined> {
   const { tx, session, event } = context;
   const tables = context.callDock('tables', tablesCalls);
-  const locked = new Set([event.recordId]);
-  await lockSittings(tx, session, [event.recordId]);
+  // Read first, so that every sitting is locked in one call: in the same order as everyone else.
+  let locked = new Set<string>();
   for (let i = 0; i < TRIES; i++) {
     const answer = await tables.readSitting({ by: { kind: 'sitting', sittingId: event.recordId } });
     if (!answer.ok) {
@@ -28,8 +28,8 @@ async function lockParty(context: EventHandlerContext): Promise<Sitting | undefi
     }
     const { sitting } = answer.value;
     if (sitting === null || locked.has(sitting.sittingId)) return sitting ?? undefined;
-    locked.add(sitting.sittingId);
-    await lockSittings(tx, session, [sitting.sittingId]);
+    locked = new Set([event.recordId, sitting.sittingId, ...sitting.mergedSittingIds]);
+    await lockSittings(tx, session, [...locked]);
   }
   throw new Error('This party keeps joining others');
 }

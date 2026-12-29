@@ -69,6 +69,7 @@ import {
   RetryLockError,
   runWithLockRetry,
   sendToKitchen,
+  serializeForDiner,
   serializeOrder,
   tellOrder,
   uniqueIds,
@@ -83,6 +84,7 @@ import {
   resolvePlaceForDiner,
   senderHasLeft,
   tableOf,
+  unseatedAt,
   upsertSittingMirror,
 } from './places';
 
@@ -283,15 +285,15 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
             or(
               inArray(dkQrOrders.sittingId, sittingScope),
               // Sent before a waiter seated them: by this phone, or by others at the same table.
-              and(
-                isNull(dkQrOrders.sittingId),
-                or(
-                  eq(dkQrOrders.sentByVisitId, visit.visitId),
-                  resolved.moved
-                    ? undefined
-                    : and(eq(dkQrOrders.placeId, visit.placeId), eq(dkQrOrders.status, 'waiting')),
-                ),
-              ),
+              and(isNull(dkQrOrders.sittingId), eq(dkQrOrders.sentByVisitId, visit.visitId)),
+              ...(resolved.moved
+                ? []
+                : [
+                    and(
+                      eq(dkQrOrders.status, 'waiting'),
+                      await unseatedAt(tx, visit, visit.placeId),
+                    ),
+                  ]),
             ),
           ),
         )
@@ -312,7 +314,7 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
         )
         .orderBy(asc(dkQrOrderLines.createdAt), asc(dkQrOrderLines.id));
       const byOrder = serializeLinesByOrder(lineRows);
-      return orderRows.map((o) => serializeOrder(o, byOrder.get(o.id) ?? []));
+      return orderRows.map((o) => serializeForDiner(o, byOrder.get(o.id) ?? []));
     });
     return c.json({ orders });
   });
@@ -351,14 +353,16 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
             order.sittingId !== null
               ? sittingScope.includes(order.sittingId)
               : order.sentByVisitId === visit.visitId ||
-                (!resolved.moved && order.placeId === visit.placeId);
+                (!resolved.moved &&
+                  order.placeId === visit.placeId &&
+                  !(await senderHasLeft(tx, visit, order)));
           if (!belongsHere) throw new AppError('NOT_FOUND');
 
           if (order.status === 'withdrawn') {
             const lines = await loadOrderLines(tx, visit, order.id);
             return {
               replay: true,
-              order: serializeOrder(order, lines),
+              order: serializeForDiner(order, lines),
               restoredItems: 0,
             };
           }
@@ -432,7 +436,7 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
 
           return {
             replay: false,
-            order: serializeOrder(updated, lines),
+            order: serializeForDiner(updated, lines),
             restoredItems,
           };
         }),
@@ -822,6 +826,9 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           }
 
           // Refuse accepting onto an ended sitting or archived place (D-019).
+          if (order.sittingId === null && (await senderHasLeft(tx, session, order))) {
+            throw new DockConflictError('table_closed', 'The guests who sent this have left');
+          }
           if (order.placeOwner === 'spot') {
             if (localPlace === undefined || !localPlace.active) {
               throw new DockConflictError('table_closed', 'This place is no longer open');
@@ -839,11 +846,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             ) {
               throw new DockConflictError('table_closed', 'This table session has ended');
             }
-          } else if (order.sittingId === null) {
-            if (await senderHasLeft(tx, session, order)) {
-              throw new DockConflictError('table_closed', 'The guests who sent this have left');
-            }
-          } else {
+          } else if (order.sittingId !== null) {
             if (await isSittingEnded(tx, session, callDock, order.sittingId, 'table')) {
               throw new DockConflictError('table_closed', 'This table session has ended');
             }

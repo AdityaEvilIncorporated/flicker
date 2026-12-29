@@ -18,7 +18,8 @@ Dock number 8. Table prefix: `dk_qr_`. Requires `menu` (D-013); optionally uses 
 They have no sitting, and a diner cannot open one. `attachUnseated` gives them their party's sitting when
 a waiter seats, moves or merges it, and accepting asks Tables again, so a late event does no harm. Both ask
 by the phone that sent the order, never by the table alone: other guests may sit there by now. If that
-phone's visit has ended, accepting is refused as `table_closed`.
+phone's visit has ended, accepting is refused as `table_closed`, and other phones neither see the order
+nor have it counted against their limit. Dishes in a cart follow the phone that added them.
 
 ## Settings (`data.dock_settings`)
 
@@ -68,4 +69,6 @@ All ten tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`, `
 
 - Answers `qrCalls.listOpen` (`calls: []` until T-043, plus all waiting orders and open kept orders).
 - `qrEventConsumer` goes to the server beside the dock.
+- A kitchen ticket of an order kept here keeps the old table's name after the party moves: Kitchen has no
+  call to rename it.
 - Not here yet: following the kitchen's progress for kept orders. Staff move their stage by hand.

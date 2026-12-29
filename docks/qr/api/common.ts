@@ -250,7 +250,8 @@ export function serializeOrderLine(line: OrderLineRow) {
   };
 }
 
-export function serializeOrder(order: OrderRow, lines: readonly OrderLineRow[]) {
+/** Without the internal id of whoever accepted it. */
+export function serializeForDiner(order: OrderRow, lines: readonly OrderLineRow[]) {
   return {
     orderId: order.id,
     placeId: order.placeId,
@@ -268,7 +269,6 @@ export function serializeOrder(order: OrderRow, lines: readonly OrderLineRow[]) 
     rejectReason: order.rejectReason,
     autoAccepted: order.autoAccepted,
     acceptedByKind: order.acceptedByKind,
-    acceptedByStaffId: order.acceptedByStaffId,
     acceptedAt: order.acceptedAt?.toISOString() ?? null,
     rejectedAt: order.rejectedAt?.toISOString() ?? null,
     withdrawnAt: order.withdrawnAt?.toISOString() ?? null,
@@ -277,6 +277,10 @@ export function serializeOrder(order: OrderRow, lines: readonly OrderLineRow[]) 
     revision: order.revision,
     lines: lines.map(serializeOrderLine),
   };
+}
+
+export function serializeOrder(order: OrderRow, lines: readonly OrderLineRow[]) {
+  return { ...serializeForDiner(order, lines), acceptedByStaffId: order.acceptedByStaffId };
 }
 
 export async function loadOrderLines(

@@ -21,7 +21,7 @@ import {
   type DinerVisit,
 } from '@flicker/station/public';
 import { requirePermission, useApproval } from '@flicker/station/staff';
-import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import {
@@ -223,6 +223,16 @@ export async function senderHasLeft(
   return !(await openVisitsAt(tx, session, [order.placeId])).includes(order.sentByVisitId);
 }
 
+/** The same rule for a list: what phones that are still here sent from this place without a sitting. */
+export async function unseatedAt(tx: Tx, session: TenantSession, placeId: string) {
+  return and(
+    eq(dkQrOrders.placeId, placeId),
+    isNull(dkQrOrders.sittingId),
+    inArray(dkQrOrders.sentByVisitId, await openVisitsAt(tx, session, [placeId])),
+    gt(dkQrOrders.sentAt, new Date(Date.now() - VISIT_HOURS * 3_600_000)),
+  );
+}
+
 /**
  * Gives a party's sitting to what its phones sent before a waiter seated them, so that it follows them
  * when they move. Tables says whose each phone is: by the time this runs they may have moved on, and
@@ -281,55 +291,123 @@ export async function attachUnseated(
     tellScreens(session, qrManifest, order.id);
   }
 
+  await attachUnseatedDishes(tx, session, sitting, partyOf);
+}
+
+/**
+ * The dishes that a party's phones put in carts before they had a sitting. They may be in several
+ * carts, at tables they have left since, and beside those of the next guests. So each dish goes with
+ * the phone that added it.
+ */
+async function attachUnseatedDishes(
+  tx: Tx,
+  session: TenantSession,
+  sitting: Sitting,
+  partyOf: (visitId: string, tableId: string) => Promise<string | undefined>,
+): Promise<void> {
   const c = dkQrCarts;
-  const [theirs] = await tx
-    .select({ id: c.id })
+  const i = dkQrCartItems;
+  const { tenantId } = session;
+  const { sittingId } = sitting;
+  const active = and(eq(i.tenantId, tenantId), eq(i.state, 'active'));
+  const isUnseated = and(eq(c.tenantId, tenantId), eq(c.status, 'open'), isNull(c.sittingId));
+
+  const phones = await tx
+    .selectDistinct({ cartId: c.id, placeId: c.placeId, visitId: i.addedByVisitId })
     .from(c)
-    .where(
-      and(
-        eq(c.tenantId, session.tenantId),
-        eq(c.sittingId, sitting.sittingId),
-        eq(c.status, 'open'),
-      ),
+    .innerJoin(i, and(active, eq(i.cartId, c.id)))
+    .leftJoin(dkQrPlaces, and(eq(dkQrPlaces.tenantId, tenantId), eq(dkQrPlaces.id, c.placeId)))
+    .where(and(isUnseated, isNull(dkQrPlaces.id)))
+    .orderBy(asc(c.id), asc(i.addedByVisitId));
+  const theirs = new Map<string, string[]>();
+  for (const { cartId, placeId, visitId } of phones) {
+    if (!(await openVisitsAt(tx, session, [placeId])).includes(visitId)) continue;
+    if ((await partyOf(visitId, placeId)) !== sittingId) continue;
+    theirs.set(cartId, [...(theirs.get(cartId) ?? []), visitId]);
+  }
+
+  for (const [cartId, visitIds] of theirs) {
+    const [cart] = await tx
+      .select()
+      .from(c)
+      .where(and(isUnseated, eq(c.id, cartId)))
+      .for('update');
+    if (cart === undefined) continue;
+    const [others] = await tx
+      .select({ id: i.id })
+      .from(i)
+      .where(and(active, eq(i.cartId, cartId), notInArray(i.addedByVisitId, visitIds)))
+      .limit(1);
+    const joined = await moveDishes(
+      tx,
+      session,
+      cart,
+      { sittingId, placeId: tableOf(sitting, cart.placeId)?.tableId ?? cart.placeId },
+      others === undefined ? 'all' : visitIds,
     );
-  if (theirs !== undefined) return;
-  const carts = await tx
-    .select({ id: c.id, placeId: c.placeId })
-    .from(c)
-    .where(
-      and(
-        eq(c.tenantId, session.tenantId),
-        eq(c.status, 'open'),
-        isNull(c.sittingId),
-        inArray(
-          c.placeId,
-          sitting.tables.map((t) => t.tableId),
-        ),
-      ),
-    )
-    .orderBy(desc(c.updatedAt), asc(c.id));
-  for (const cart of carts) {
-    const open = await openVisitsAt(tx, session, [cart.placeId]);
-    const [last] = await tx
-      .select({ visitId: dkQrVisitLinks.visitId })
-      .from(dkQrVisitLinks)
+    await tx
+      .update(dkQrVisitLinks)
+      .set({ sittingId, cartId: joined, updatedAt: new Date() })
       .where(
         and(
-          eq(dkQrVisitLinks.tenantId, session.tenantId),
-          eq(dkQrVisitLinks.cartId, cart.id),
-          inArray(dkQrVisitLinks.visitId, open),
+          eq(dkQrVisitLinks.tenantId, tenantId),
+          inArray(dkQrVisitLinks.visitId, visitIds),
+          eq(dkQrVisitLinks.cartId, cartId),
         ),
-      )
-      .orderBy(desc(dkQrVisitLinks.updatedAt))
-      .limit(1);
-    if (last === undefined) continue;
-    if ((await partyOf(last.visitId, cart.placeId)) !== sitting.sittingId) continue;
+      );
+  }
+}
+
+/** Puts what is in a cart, or what these phones added to it, into a party's one cart. */
+async function moveDishes(
+  tx: Tx,
+  session: TenantSession,
+  from: typeof dkQrCarts.$inferSelect,
+  to: { readonly sittingId: string; readonly placeId: string },
+  whose: 'all' | readonly string[],
+): Promise<string> {
+  const c = dkQrCarts;
+  const { tenantId } = session;
+  const now = new Date();
+  const one = (id: string) => and(eq(c.tenantId, tenantId), eq(c.id, id));
+  const [found] = await tx
+    .select()
+    .from(c)
+    .where(and(eq(c.tenantId, tenantId), eq(c.sittingId, to.sittingId), eq(c.status, 'open')))
+    .for('update');
+  if (found === undefined && whose === 'all') {
     await tx
       .update(c)
-      .set({ sittingId: sitting.sittingId, updatedAt: new Date() })
-      .where(and(eq(c.tenantId, session.tenantId), eq(c.id, cart.id)));
-    return;
+      .set({ ...to, version: from.version + 1, updatedAt: now })
+      .where(one(from.id));
+    return from.id;
   }
+  const target = found ?? { id: randomUUID(), version: 1 };
+  if (found === undefined) await tx.insert(c).values({ tenantId, id: target.id, ...to });
+  await tx
+    .update(dkQrCartItems)
+    .set({ cartId: target.id, updatedAt: now })
+    .where(
+      and(
+        eq(dkQrCartItems.tenantId, tenantId),
+        eq(dkQrCartItems.cartId, from.id),
+        eq(dkQrCartItems.state, 'active'),
+        whose === 'all' ? undefined : inArray(dkQrCartItems.addedByVisitId, [...whose]),
+      ),
+    );
+  await tx
+    .update(c)
+    .set({
+      ...(whose === 'all' ? { status: 'closed' as const } : {}),
+      version: from.version + 1,
+      updatedAt: now,
+    })
+    .where(one(from.id));
+  await tx
+    .update(c)
+    .set({ version: target.version + 1, updatedAt: now })
+    .where(one(target.id));
+  return target.id;
 }
 
 /** Shows the orders of a party that moved at the table where they sit now. Lock the sitting first. */
@@ -801,7 +879,6 @@ export async function mergeTableSittingRecords(
     }
   }
 
-  // Merge open carts cleanly.
   const [oldCart] = await tx
     .select()
     .from(dkQrCarts)
@@ -813,60 +890,25 @@ export async function mergeTableSittingRecords(
       ),
     )
     .for('update');
-
-  const [targetCart] = await tx
-    .select()
-    .from(dkQrCarts)
-    .where(
-      and(
-        eq(dkQrCarts.tenantId, session.tenantId),
-        eq(dkQrCarts.sittingId, target.sittingId),
-        eq(dkQrCarts.status, 'open'),
-      ),
-    )
-    .for('update');
-
-  let survivingCartId: string | null = targetCart?.id ?? null;
-  if (oldCart !== undefined) {
-    if (targetCart === undefined) {
-      await tx
-        .update(dkQrCarts)
-        .set({
-          sittingId: target.sittingId,
-          placeId: targetPlace?.tableId ?? oldCart.placeId,
-          version: oldCart.version + 1,
-          updatedAt: now,
-        })
-        .where(and(eq(dkQrCarts.tenantId, session.tenantId), eq(dkQrCarts.id, oldCart.id)));
-      survivingCartId = oldCart.id;
-    } else {
-      await tx
-        .update(dkQrCartItems)
-        .set({ cartId: targetCart.id, updatedAt: now })
-        .where(
-          and(
-            eq(dkQrCartItems.tenantId, session.tenantId),
-            eq(dkQrCartItems.cartId, oldCart.id),
-            eq(dkQrCartItems.state, 'active'),
-          ),
+  const joinedCartId =
+    oldCart === undefined
+      ? null
+      : await moveDishes(
+          tx,
+          session,
+          oldCart,
+          {
+            sittingId: target.sittingId,
+            placeId: tableOf(target, oldCart.placeId)?.tableId ?? oldCart.placeId,
+          },
+          'all',
         );
-      await tx
-        .update(dkQrCarts)
-        .set({ status: 'closed', updatedAt: now })
-        .where(and(eq(dkQrCarts.tenantId, session.tenantId), eq(dkQrCarts.id, oldCart.id)));
-      await tx
-        .update(dkQrCarts)
-        .set({ version: targetCart.version + 1, updatedAt: now })
-        .where(and(eq(dkQrCarts.tenantId, session.tenantId), eq(dkQrCarts.id, targetCart.id)));
-      survivingCartId = targetCart.id;
-    }
-  }
 
   await tx
     .update(dkQrVisitLinks)
     .set({
       sittingId: target.sittingId,
-      ...(survivingCartId !== null ? { cartId: survivingCartId } : {}),
+      ...(joinedCartId !== null ? { cartId: joinedCartId } : {}),
       updatedAt: now,
     })
     .where(

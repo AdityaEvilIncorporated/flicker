@@ -32,6 +32,8 @@ async function partyOfMovedVisit(tx: Tx, { tenantId }: TenantSession, visitId: s
   return moved?.sittingId;
 }
 
+const FOLLOW_TRIES = 5;
+
 async function readSitting(
   { tx, session, caller }: Asked,
   { by }: Input<'readSitting'>,
@@ -51,12 +53,15 @@ async function readSitting(
       if (sittingId === undefined) return { ok: true, value: { sitting: null } };
     }
   }
-  const goesOn = await goesOnAs(tx, session, sittingId);
-  if (goesOn === undefined) return refused('not_found');
-  const [party] = await loadParties(tx, session, { sittingId: goesOn });
-  return party === undefined
-    ? refused('not_found')
-    : { ok: true, value: { sitting: toSitting(party) } };
+  // A merge can be saved between these two reads. The party that joined then has no tables: look again.
+  for (let i = 0; i < FOLLOW_TRIES; i++) {
+    const goesOn = await goesOnAs(tx, session, sittingId);
+    if (goesOn === undefined) return refused('not_found');
+    const [party] = await loadParties(tx, session, { sittingId: goesOn });
+    if (party === undefined) return refused('not_found');
+    if (party.tables.length > 0) return { ok: true, value: { sitting: toSitting(party) } };
+  }
+  throw new AppError('SERVICE_UNAVAILABLE');
 }
 
 async function openSitting(
@@ -73,8 +78,6 @@ async function openSitting(
     throw err;
   }
 }
-
-const FOLLOW_TRIES = 5;
 
 async function reportIssue(
   { tx, session, caller }: Asked,

@@ -14,7 +14,7 @@ import {
 } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import type { CallDock } from '@flicker/station/events';
-import { confirmVisit, type DinerVisit } from '@flicker/station/public';
+import { confirmVisit, openVisitsAt, type DinerVisit } from '@flicker/station/public';
 import { and, asc, count, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
@@ -43,7 +43,7 @@ import {
   RetryLockError,
   runWithLockRetry,
   sendToKitchen,
-  serializeOrder,
+  serializeForDiner,
   tellOrder,
   uniqueIds,
 } from './common';
@@ -51,6 +51,7 @@ import {
   findLocalPlace,
   isSittingEnded,
   resolvePlaceForDiner,
+  unseatedAt,
   upsertSittingMirror,
   type ResolvedPlace,
 } from './places';
@@ -222,6 +223,24 @@ export async function lockAndConfirmDinerPlace(
 /** A cart that nobody touched for this long, at a table without a party, was left by someone else. */
 const LEFT_BEHIND_MS = 2 * 3_600_000;
 
+/** Nobody who used it is here any more: their table was freed, or the code replaced. */
+async function wasLeftBehind(tx: Tx, session: TenantSession, cart: CartRow): Promise<boolean> {
+  if (Date.now() - cart.updatedAt.getTime() > LEFT_BEHIND_MS) return true;
+  const here = await openVisitsAt(tx, session, [cart.placeId]);
+  const [user] = await tx
+    .select({ id: dkQrVisitLinks.id })
+    .from(dkQrVisitLinks)
+    .where(
+      and(
+        eq(dkQrVisitLinks.tenantId, session.tenantId),
+        eq(dkQrVisitLinks.cartId, cart.id),
+        inArray(dkQrVisitLinks.visitId, here),
+      ),
+    )
+    .limit(1);
+  return user === undefined;
+}
+
 type CartUse =
   /** Only looks, and changes nothing. */
   | 'read'
@@ -254,7 +273,7 @@ export async function findOpenCart(
   }
 
   let before = await find(unseated);
-  if (before !== undefined && Date.now() - before.updatedAt.getTime() > LEFT_BEHIND_MS) {
+  if (before !== undefined && (await wasLeftBehind(tx, visit, before))) {
     if (use !== 'read') {
       await tx
         .update(c)
@@ -452,7 +471,7 @@ async function loadOrderWithLines(tx: Tx, session: TenantSession, orderId: strin
     .from(dkQrOrderLines)
     .where(and(eq(dkQrOrderLines.tenantId, session.tenantId), eq(dkQrOrderLines.orderId, orderId)))
     .orderBy(asc(dkQrOrderLines.createdAt), asc(dkQrOrderLines.id));
-  return serializeOrder(order, lines);
+  return serializeForDiner(order, lines);
 }
 
 export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteDeps): void {
@@ -781,7 +800,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
                 eq(dkQrOrders.status, 'waiting'),
                 or(
                   inArray(dkQrOrders.sittingId, sittingScope),
-                  and(isNull(dkQrOrders.sittingId), eq(dkQrOrders.placeId, visit.placeId)),
+                  await unseatedAt(tx, visit, visit.placeId),
                 ),
               ),
             );
@@ -961,7 +980,11 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
             await tellOrder(tx, visit, 'qr.order.accepted', order.id, requestRecordId);
           }
 
-          return { order: serializeOrder(order, insertedLines), replay: false, alreadySent: false };
+          return {
+            order: serializeForDiner(order, insertedLines),
+            replay: false,
+            alreadySent: false,
+          };
         }),
       );
 

@@ -142,6 +142,84 @@ describe('an order sent before the waiter seats the party', () => {
   });
 });
 
+describe('a cart filled before the waiter seats the party', () => {
+  const dishes = async (phone: Phone) => (await phone.ok('GET', '/cart')).cart.items.length;
+  const add = (phone: Phone) => phone.ok('POST', '/cart/items', { item: dosa() });
+
+  test('follows them when the messages come after they moved', async () => {
+    const { shop, scan, seat } = await floor();
+    const phone = await scan(t1);
+    await add(phone);
+    const party = await seat(t1);
+    world.tables.move(party, t2, [phone.visitId]);
+    // The next guests already look at the cart, and add to it.
+    const next = await seat(t1);
+    const stranger = await scan(t1);
+    await shop.deliver('tables.sitting.started', party);
+    await shop.deliver('tables.sitting.moved', party);
+    await shop.deliver('tables.sitting.started', next);
+    expect([await dishes(phone), await dishes(stranger)]).toEqual([1, 0]);
+  });
+
+  test('gives each dish to the party of the phone that added it', async () => {
+    const { shop, scan, seat } = await floor();
+    const [phone, stranger] = [await scan(t1), await scan(t1)];
+    await add(phone);
+    await add(stranger);
+    await add(stranger);
+    const party = await seat(t1);
+    world.tables.move(party, t2, [phone.visitId]);
+    await shop.deliver('tables.sitting.started', party);
+    expect([await dishes(phone), await dishes(stranger)]).toEqual([1, 2]);
+  });
+
+  test('is joined with that of their other table, before and after they have one', async () => {
+    const { shop, scan, seat, read } = await floor();
+    const [one, two] = [await scan(t1), await scan(t2)];
+    await add(one);
+    await add(two);
+    const [first, second] = [await seat(t1), await seat(t2)];
+    world.tables.merge(first, second);
+    await shop.deliver('tables.sitting.started', second);
+    await shop.deliver('tables.sitting.merged', first);
+    expect([await dishes(one), await dishes(two)]).toEqual([2, 2]);
+    const orderId = randomUUID();
+    await two.ok('POST', '/cart/send', { orderId });
+    expect((await read(orderId)).lines).toHaveLength(2);
+  });
+});
+
+test.each(['code replaced', 'visit over'])(
+  'what phones that have left sent is not the next guests’ (%s)',
+  async (how) => {
+    const { shop, codes, scan, seat, order } = await floor();
+    const phone = await scan(t1);
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) ids.push(await order(phone));
+    await phone.ok('POST', '/cart/items', { item: dosa() });
+    let next: Phone;
+    if (how === 'code replaced') {
+      const { id } = codes.find((c: { placeId: string }) => c.placeId === t1);
+      const { code } = await shop.owner.ok('POST', `/places/${t1}/code/replace`, { codeId: id });
+      next = await shop.phone().openVisit(code.code);
+      expect((await next.ok('GET', '/cart')).cart.items).toEqual([]);
+    } else {
+      await world.superuser(
+        `UPDATE dk_qr_orders SET sent_at = now() - interval '20 hours' WHERE tenant_id = $1`,
+        [shop.tenantId],
+      );
+      next = await scan(t1);
+    }
+    await shop.deliver('tables.sitting.started', await seat(t1));
+    expect((await next.ok('GET', '/orders')).orders).toEqual([]);
+    expect((await next.call('POST', `/orders/${ids[0]}/withdraw`, {})).status).toBe(404);
+    const mine = await order(next);
+    const { orders } = await next.ok('GET', '/orders');
+    expect(orders.map((o: { orderId: string }) => o.orderId)).toEqual([mine]);
+    expect(orders[0]).not.toHaveProperty('acceptedByStaffId');
+  },
+);
+
 test('after a move, an order that needs no accepting goes to the new table', async () => {
   const { shop, waiter, scan, seat, order, read } = await floor();
   await shop.setting('acceptMode', 'first_order');
