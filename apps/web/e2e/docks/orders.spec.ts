@@ -503,6 +503,23 @@ test('nothing picked is lost, sent twice or changed unseen', async ({ page }) =>
   expect((await listed(page)).some((o) => o.lines.some((l) => l.variantName === 'Pista'))).toBe(
     true,
   );
+
+  // Taken off after a lost answer: it is on the saved order, and the screen says so.
+  await button(page, 'New order').click();
+  await add(page, 'Masala dosa');
+  await add(page, 'Medu vada');
+  await button(page, /Review order/).click();
+  await page.route(SEND, async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await button(page, 'Send order').click();
+  await expect(page.getByRole('alert')).toContainText('No answer from the server');
+  await page.unroute(SEND);
+  await button(page, 'One less Medu vada').click();
+  await button(page, 'Send order').click();
+  await expect(page.getByText('The order still has Medu vada')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Lines' })).toContainText('Medu vada');
 });
 
 test('a table order follows its party, and the next party is served', async ({ page }) => {

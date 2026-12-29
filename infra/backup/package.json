@@ -14,6 +14,7 @@
   },
   "devDependencies": {
     "@flicker/config": "workspace:*",
+    "@flicker/station": "workspace:*",
     "@types/pg": "8.23.1"
   }
 }

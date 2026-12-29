@@ -149,7 +149,18 @@ describe('the floor plan', () => {
     expect(await seen()).toEqual(['T2', 'T1', 'P1']);
     await owner.free(sitting);
 
+    const asSeen = async () => {
+      const floor = await owner.floor();
+      return {
+        sectionIds: floor.sections.map((x: { id: string }) => x.id),
+        tables: floor.tables.map(({ id, sectionId }: { id: string; sectionId: string | null }) => ({
+          id,
+          sectionId,
+        })),
+      };
+    };
     const layout = {
+      from: await asSeen(),
       sectionIds: [patio, hall],
       tables: [
         { id: t1, sectionId: patio, plan: { x: 0, y: 0 } },
@@ -169,6 +180,45 @@ describe('the floor plan', () => {
     });
     expect(await owner.refused('PUT', '/layout', layout)).toEqual({ reason: 'changed_by_someone' });
     expect(await seen()).toEqual(['T1', 'P1', 'T2', 'T3']);
+  });
+
+  test('a new layout does not undo a move or an order made meanwhile', async () => {
+    const { owner } = await world.restaurant();
+    const [hall, patio, t1, t2] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await owner.ok('POST', '/tables', {
+      id: randomUUID(),
+      sections: [
+        { id: hall, name: 'Hall' },
+        { id: patio, name: 'Patio' },
+      ],
+      tables: [
+        { id: t1, name: 'T1', sectionId: hall, seats: 4 },
+        { id: t2, name: 'T2', sectionId: hall, seats: 4 },
+      ],
+    });
+    const at = (id: string, sectionId: string) => ({ id, sectionId });
+    const from = { sectionIds: [hall, patio], tables: [at(t1, hall), at(t2, hall)] };
+    const send = (tables: ReturnType<typeof at>[], sectionIds = [hall, patio]) => ({
+      from,
+      sectionIds,
+      tables: tables.map((x) => ({ ...x, plan: null })),
+    });
+    const swapped = send([at(t2, hall), at(t1, hall)]);
+
+    // Someone moves T2 to the patio: the same tables exist, in another place.
+    const edit = { name: 'T2', sectionId: patio, seats: 4, shape: 'square' };
+    await owner.ok('PUT', `/tables/${t2}`, { ...edit, version: 1 });
+    expect(await owner.refused('PUT', '/layout', swapped)).toEqual({
+      reason: 'changed_by_someone',
+    });
+    expect(await owner.table(t2)).toMatchObject({ sectionId: patio });
+
+    // Two people reorder from the same floor: the second is told.
+    await owner.ok('PUT', `/tables/${t2}`, { ...edit, sectionId: hall, version: 2 });
+    await owner.ok('PUT', '/layout', send([at(t1, hall), at(t2, hall)], [patio, hall]));
+    expect(await owner.refused('PUT', '/layout', swapped)).toEqual({
+      reason: 'changed_by_someone',
+    });
   });
 
   test('names are unique while in use, edits need the version that was seen', async () => {

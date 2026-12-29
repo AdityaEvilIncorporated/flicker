@@ -35,6 +35,8 @@ await migrate(cluster.url('flicker_owner', 'data'), [
 async function addRestaurant(url?: URL) {
   const asked = url?.searchParams.get('dock')?.split(',') ?? [];
   const docks = asked.filter((d) => ['menu', 'orders', 'tables', 'kitchen'].includes(d));
+  // The floor screens show what each table has ordered.
+  if (docks.includes('tables') && !docks.includes('orders')) docks.push('orders');
   if (docks.length === 0) docks.push('hello');
   const [tenantId, outletId, userId] = [randomUUID(), randomUUID(), randomUUID()];
   const email = `owner-${userId}@example.com`;

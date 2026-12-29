@@ -1,5 +1,7 @@
+import { join } from 'node:path';
 import { generateX25519Identity, identityToRecipient } from 'age-encryption';
 import { prune, runBackup } from './backup';
+import { listsFolder, listTime, saveDeleted } from './deleted';
 import { restoreBackup } from './restore';
 import { createBackupRole } from './role';
 
@@ -9,6 +11,12 @@ function env(name: string): string {
   if (!value) throw new Error(`${name} is not set`);
   return value;
 }
+/** Where, for whom and from which database the list of deleted customers is made. */
+const deletedOptions = () => ({
+  url: env('FLICKER_BACKUP_DATA_URL'),
+  recipient: env('FLICKER_BACKUP_PUBLIC_KEY'),
+  directory: join(env('FLICKER_BACKUP_DIR'), 'deleted'),
+});
 const say = (text: string) => process.stdout.write(`${text}\n`);
 
 const [command, argument] = process.argv.slice(2);
@@ -35,18 +43,28 @@ try {
     say(`Backed up to ${folder}`);
     const gone = await prune(directory);
     if (gone.length > 0) say(`Deleted ${gone.length} old`);
+    // After the backup, so that every backup has a list at least as new as itself.
+    const lists = deletedOptions();
+    await saveDeleted({ ...lists, always: true });
+    await prune(lists.directory, Date.now(), listTime);
+  } else if (command === 'deleted') {
+    if ((await saveDeleted(deletedOptions())) !== undefined) say('Saved who was deleted');
   } else if (command === 'restore' && argument) {
     const report = await restoreBackup({
       url: env('FLICKER_RESTORE_URL'),
       identity: env('FLICKER_BACKUP_PRIVATE_KEY'),
       folder: argument,
+      lists: listsFolder(argument),
     });
     say(`Backup from ${report.takenAt}: ${report.rows} rows, ${report.updatesTried} changes tried`);
+    say(
+      `${report.deletedAgain} customers deleted again. Known are deletions until ${report.deletedKnownUntil}`,
+    );
     for (const problem of report.problems) say(`Problem: ${problem}`);
     say(report.problems.length === 0 ? 'The copy is good' : 'Do not use this copy');
     if (report.problems.length > 0) process.exitCode = 1;
   } else {
-    throw new Error('Use key, role, run or restore FOLDER');
+    throw new Error('Use key, role, run, deleted or restore FOLDER');
   }
 } catch (e) {
   const cause = e instanceof Error && e.cause instanceof Error ? ` (${e.cause.message})` : '';

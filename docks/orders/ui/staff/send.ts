@@ -54,6 +54,19 @@ function notOn(order: Order, lines: readonly CartLine[]): CartLine[] {
   });
 }
 
+/** What the saved order still has although it was taken off the cart, or counted down, since. */
+function stillOn(order: Order, lines: readonly CartLine[], tried: readonly string[]): string[] {
+  return order.lines.flatMap((saved) => {
+    if (saved.cancelled || !tried.includes(saved.lineId)) return [];
+    const line = lines.find((l) => l.lineId === saved.lineId);
+    const fewer =
+      line?.amount.unit === 'piece' &&
+      saved.amount.unit === 'piece' &&
+      line.amount.count < saved.amount.count;
+    return !line || fewer ? [saved.name] : [];
+  });
+}
+
 /** Sends the cart: a new order, or more lines for one. */
 export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
   const toast = useToast();
@@ -85,12 +98,17 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
     }
     const left = notOn(order, lines);
     const added = left.length > 0;
+    const extra = stillOn(order, lines, tried);
+    const still = extra.length
+      ? ` The order still has ${extra.join(', ')}: cancel on the order what is not wanted.`
+      : '';
+    const say = (what: string) => toast(what + still, { failed: still !== '' });
     if (target.kind === 'add') {
       cart.reset(left);
-      toast(
+      say(
         added
           ? 'The first try was saved. What is left here is not on the order yet.'
-          : 'It was already saved',
+          : 'It was already saved.',
       );
       if (!added) window.location.hash = orderHref(order.orderId);
       return true;
@@ -99,11 +117,12 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
     const held = order.stage === 'draft';
     if (added) {
       putLines(`${who}/add/${order.orderId}`, left);
-      toast('The first try was saved. The items added since are not on it yet.');
+      say('The first try was saved. The items added since are not on it yet.');
       window.location.hash = `${PAD_HREF}/add/${order.orderId}/cart`;
     } else {
-      toast(held ? 'It was saved as held, not sent' : 'It was already saved');
-      window.location.hash = held ? orderHref(order.orderId) : `${PAD_HREF}/sent/${order.orderId}`;
+      say(held ? 'It was saved as held, not sent.' : 'It was already saved.');
+      window.location.hash =
+        held || still ? orderHref(order.orderId) : `${PAD_HREF}/sent/${order.orderId}`;
     }
     return true;
   }

@@ -1,0 +1,31 @@
+[Unit]
+Description=Flicker encrypted list of deleted customers
+After=postgresql@16-main.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/flicker/current/infra/backup/src/cli.mjs
+ConditionPathExists=/etc/flicker/backup.env
+
+[Service]
+Type=oneshot
+User=flicker-backup
+Group=flicker-backup
+# FLICKER_BACKUP_BUCKET and FLICKER_BACKUP_PUBLIC_KEY.
+EnvironmentFile=/etc/flicker/backup.env
+Environment=FLICKER_BACKUP_DATA_URL=postgresql://flicker_backup@%%2Frun%%2Fpostgresql/flicker_data
+Environment=FLICKER_BACKUP_DIR=/var/lib/flicker-backup
+WorkingDirectory=/opt/flicker/current
+ExecStart=/opt/flicker/node/bin/node infra/backup/src/cli.mjs deleted
+ExecStart=/opt/flicker/node/bin/node infra/server/copy-backup.mjs deleted
+TimeoutStartSec=5min
+StateDirectory=flicker-backup
+StateDirectoryMode=0700
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=200M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
