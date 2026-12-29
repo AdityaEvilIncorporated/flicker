@@ -40,23 +40,39 @@ A visit is one phone at one place for up to 12 hours. It holds nothing about the
 
 A public page that answers 200 is sent with `Cache-Control: public, max-age=60`, so a reload costs no request. The code is in the address, so two restaurants never share a kept page. Cookies are removed before the dock's route runs, because the answer must be the same for everyone. A changed menu, a replaced code or a dock turned off can therefore show up to a minute late on a phone that has just looked. Visits and changes are always checked at once.
 
+## Retention and orders
+
+Ended and expired visits are removed after 7 days (`VISIT_RETENTION_DAYS`) by `createVisitCleanup`, running hourly as `flicker_jobs` one restaurant at a time under forced row rules. `flicker_app` has no `DELETE` right on `diner_visits`.
+
+- **No foreign key from orders:** docks must never declare a `FOREIGN KEY` referencing `diner_visits`. When an order or other permanent record is saved, copy what it needs (such as `place_id`, and a plain `visit_id` if useful) so removing old visits never breaks or blocks orders.
+- Removal runs in bounded batches (`1,000` rows, up to `10` batches per restaurant per pass) for both active and closed restaurants.
+- Active visits (`ended_at IS NULL` and `expires_at > now()`) and visits ended or expired less than 7 days ago are kept.
+
 ## Request limits
 
-Counted per minute. The aim is that a full restaurant on one Wi-Fi works, and that one phone or one leaked code cannot shut anyone out.
+The aim is that a full restaurant on one Wi-Fi works, while one phone or one leaked code cannot fill the database, and one address cannot shut others out.
 
-| Count | Limit | Why |
-|---|---|---|
-| Visit | 120 | A phone uses a few. This stops one that has gone wrong |
-| Opening pages of one place | 3,000, and 1,000 from one address | One code at a busy counter |
-| Requests from the open visits at one place | 3,000, and 1,000 from one address | Apart from the pages, so that people who only look cannot stop those who are seated |
-| Visits opened at one place | 750, and 250 from one address | 200 people may scan one counter code at once |
-| Visits opened from one address | 300 | The same people at many tables |
-| All diner requests from one address | 3,000 | 200 phones sending 15 each. Tills on the same Wi-Fi have counts of their own |
+| Count | Window | Limit | Why |
+|---|---|---|---|
+| Visit | 1 min | 120 | A phone uses a few. This stops one that has gone wrong |
+| Opening pages of one active code | 1 min | 3,000 (1 address: 1,000) | One code at a busy counter |
+| Requests from the open visits at one place | 1 min | 3,000 (1 address: 1,000) | Apart from the pages, so that people who only look cannot stop those who are seated |
+| New visits with one code | 1 min | 750 (1 address: 250) | 200 people may scan one counter code at once on the same Wi-Fi |
+| New visits with one code | 1 hour | 1,500 (1 address: 500) | Stops one address from repeating 250 every minute |
+| New visits with one code | 1 day | 3,000 (1 address: 1,000) | A leaked code cannot fill the database, even from many addresses. A busy counter with one code stays below it |
+| New visits with all codes in use in one restaurant | 1 day | 9,000 (1 address: 3,000) | The same for several leaked codes |
+| Visit-start attempts from one address | 1 min | 300 | The same people at many tables, or bogus codes |
+| Visit-start attempts from one address | 1 day | 5,000 | Stops one address hammering fake or leaked codes all day while leaving Wi-Fi re-scan headroom |
+| All diner requests from one address | 1 min | 3,000 | 200 phones sending 15 each. Tills on the same Wi-Fi have counts of their own |
 
 - Open live connections are counted by how many there are, not per minute: 5 for a visit, 500 for a restaurant and 250 of those from one address, 2,000 on the server and 500 of those from one address.
-- One address gets at most a third of what a place shares, so a stranger elsewhere cannot use it all up. Someone on the restaurant's own Wi-Fi can still use up that Wi-Fi's share.
-- A visit that has ended takes nothing from its place. Replacing a leaked code therefore gets rid of whoever had it.
-- Cloudflare has already counted a request before any of this. Protecting its free daily number needs a limit there.
+- Every address share is checked before any total, so a refused address takes nothing from the others.
+- **Someone with many addresses can still use up a code's day.** New phones then cannot open a visit at that place; phones already seated carry on. Replacing the code fixes it at once, for the place and for the restaurant's total: visits of a replaced code no longer count. Only staff can replace codes, so a stranger cannot use this to get more.
+- The two daily totals are counted in Postgres, so a restart does not start the day again. The counts per address are in memory and do start again.
+- Re-scanning with an already open valid visit cookie returns that visit without creating a row or spending the per-code/per-restaurant caps.
+- Addresses come only from `cf-connecting-ip` (L-132), with IPv6 grouped by `/64`. `x-forwarded-for` is ignored.
+- A visit that has ended takes nothing from its place's active-visit count. Replacing a leaked code therefore gets rid of whoever had it.
+- Cloudflare counts a `/api/*` request before any of this runs. Nothing here protects the free daily requests: see `infra/edge/README.md`.
 
 ## Live updates
 
