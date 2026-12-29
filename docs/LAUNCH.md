@@ -61,7 +61,7 @@ The first line keeps Flicker's Cloudflare login apart from any other. The second
 | 7. Approve the privacy, terms and refund wording. Keep it outside the repo | Owner | Free |
 | 8. `pnpm dlx wrangler@4.177.0 kv namespace create flicker-legal` and note the id | Agent, with the owner | Free |
 | 9. The web address, saved as below | Agent | Free |
-| 10. In Cloudflare, each of the four projects, Custom domains: the bare name for `flicker-site`, and `app.`, `order.` and `admin.` before it for the others. Cloudflare takes the bare name only if the domain itself is in the same account | Agent, with the owner | Free |
+| 10. The sites' own addresses, as described below | Owner, with an agent | Free |
 
 For B4 and B9. Copy the key first, so that it is never typed or shown. The web address is the bare name only, such as `example.com`: no `https://` and no slash.
 
@@ -87,6 +87,8 @@ export SITE_APP_URL=https://app.<bare name>
 ```
 
 If there are any, also `SITE_EMAIL` and `SITE_PHONE`. `SITE_NAME` may have letters, digits, spaces and `. , _ + -`.
+
+For B10. In Flicker's Cloudflare, open each of the four projects, then Custom domains, and add its address: the bare name for `flicker-site`, and `app.`, `order.` or `admin.` in front of it for the others. Do this first: a record made before it gives error 522. If the domain's records are in another Cloudflare account or elsewhere, then add a `CNAME` record there for each, from the address to the project's `<something>.pages.dev`. Not tried yet between two accounts, so do it a day early. This works only for an address below a domain, such as `flicker.example.com`. For the domain itself (`example.com`), Cloudflare wants it in the same account as the pages.
 
 **Getting the most from the trial.** The 90 days run out long before the $300 does, so start it only when the server is needed. Until it ends, use an `e2-medium`, as in B2, and do the load test then. Before day 80, change to the smallest size the test allows, outside meal hours. The server is down for a few minutes and starts everything by itself:
 
