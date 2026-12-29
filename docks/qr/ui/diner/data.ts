@@ -77,6 +77,16 @@ export interface Call {
   readonly note: string | null;
   readonly openedAt: string;
   readonly taken: boolean;
+  /** For a taken call: seconds until the same may be asked again. */
+  readonly againInSeconds: number | null;
+}
+
+/** All of a diner's page that can change, in one answer. */
+export interface DinerState {
+  readonly cart: Cart;
+  readonly orders: readonly Order[];
+  readonly service: Service;
+  readonly calls: readonly Call[];
 }
 
 export const GRAM_STEP = 250;
@@ -153,6 +163,8 @@ export function problemText(error: unknown): string {
       return 'The cart is full. Send it first.';
     case 'waiting_limit_reached':
       return 'Orders are already waiting for your waiter. Please wait for them.';
+    case 'already_sent':
+      return 'This dish was already sent. Check your orders.';
     case 'call_closed':
       return 'That call is over. Call again if you need to.';
     case 'already_taken':

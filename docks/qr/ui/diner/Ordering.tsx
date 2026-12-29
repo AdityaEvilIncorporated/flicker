@@ -1,9 +1,10 @@
 import { callServer, ServerError, useServer } from '@flicker/dock-sdk/ui';
+import type { ChosenItem } from '@flicker/schemas';
 import { Button, Empty, ErrorState, Loading } from '@flicker/ui';
 import { ArrowLeft, ConciergeBell, CloudOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { Call, Cart, DinerMenu, Order, Service } from './data';
-import { money, problemText } from './data';
+import type { Cart, DinerMenu, DinerState } from './data';
+import { money, problemText, reasonOf } from './data';
 import { CallSheet } from './CallSheet';
 import { CartView } from './CartView';
 import { MenuView } from './MenuView';
@@ -63,40 +64,55 @@ export function Ordering({
 }) {
   const base = `/api/visits/${encodeURIComponent(visitId)}/docks/qr`;
   const menu = useServer<DinerMenu>(`${base}/menu`);
-  const cart = useServer<{ cart: Cart }>(`${base}/cart`, { live: true });
-  const orders = useServer<{ orders: readonly Order[] }>(`${base}/orders`, { live: true });
-  const service = useServer<Service>(`${base}/service`, { live: true });
-  const calls = useServer<{ calls: readonly Call[] }>(`${base}/calls`, { live: true });
+  const state = useServer<DinerState>(`${base}/state`, { live: true });
   const [calling, setCalling] = useState(false);
   // A change to the cart answers with the cart. It is shown until the next look at the server, so
   // that "Send" never goes out with the cart as it was before the last change.
   const [changed, setChanged] = useState<{ before: unknown; cart: Cart }>();
-  const loaded = useRef(cart.data);
+  const loaded = useRef(state.data);
+  const lateLook = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
-    loaded.current = cart.data;
-  }, [cart.data]);
+    loaded.current = state.data;
+    clearTimeout(lateLook.current);
+  }, [state.data]);
+  useEffect(() => () => clearTimeout(lateLook.current), []);
   const { page, go, home } = usePage();
   const online = useOnline();
 
+  // Moves a screen reader and the keyboard to the new page.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shown = useRef(page);
+  useEffect(() => {
+    if (shown.current === page) return;
+    shown.current = page;
+    heading.current?.focus();
+  }, [page]);
+
+  // A waiter who said they are coming and did not can be asked again after a while.
+  const [askAgain, setAskAgain] = useState<readonly string[]>([]);
+  useEffect(() => {
+    const timers = (state.data?.calls ?? []).flatMap((call) =>
+      call.againInSeconds === null
+        ? []
+        : [
+            setTimeout(
+              () => setAskAgain((ids) => [...ids, call.callId]),
+              call.againInSeconds * 1000,
+            ),
+          ],
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [state.data]);
+
   const { reload: reloadMenu } = menu;
-  const { reload: reloadCart } = cart;
-  const { reload: reloadOrders } = orders;
-  const { reload: reloadCalls } = calls;
-  const { reload: reloadService } = service;
-  const errors = [menu.error, cart.error, orders.error, service.error, calls.error];
+  const { reload: reloadState } = state;
+  const errors = [menu.error, state.error];
   const gone = errors.some((e) => e?.code === 'VISIT_ENDED');
   useEffect(() => {
     if (gone) onEnded();
   }, [gone, onEnded]);
 
-  const refresh = useCallback(() => {
-    reloadCart({ background: true });
-    reloadOrders({ background: true });
-    reloadCalls({ background: true });
-    reloadService({ background: true });
-  }, [reloadCart, reloadOrders, reloadCalls, reloadService]);
-
-  /** A change to the cart or an order. Says what went wrong, and looks again either way. */
+  /** A change to the cart or an order. Says what went wrong. */
   const change = useCallback(
     async (
       path: string,
@@ -104,26 +120,44 @@ export function Ordering({
       body?: unknown,
       recordId?: string,
     ): Promise<string | undefined> => {
-      try {
-        const answer = await callServer<{ cart?: Cart }>(`${base}${path}`, {
-          method,
+      const send = (to: string, how: 'POST' | 'PATCH' | 'DELETE', what: unknown) =>
+        callServer<{ cart?: Cart }>(`${base}${to}`, {
+          method: how,
           quiet: true,
-          ...(body === undefined ? {} : { body }),
+          ...(what === undefined ? {} : { body: what }),
           ...(recordId === undefined ? {} : { recordId }),
         });
+      try {
+        let answer;
+        try {
+          answer = await send(path, method, body);
+        } catch (error) {
+          if (reasonOf(error) !== 'line_differs') throw error;
+          // The first try did arrive. The dish is changed to what the diner now wants.
+          const { item } = body as { item: ChosenItem };
+          const { lineId, variantId, choices, amount, note } = item;
+          answer = await send(`/cart/items/${lineId}`, 'PATCH', {
+            variantId,
+            choices,
+            amount,
+            note,
+          });
+        }
         if (answer.cart) setChanged({ before: loaded.current, cart: answer.cart });
+        // The notice of this change brings the new state. Look only if none comes.
+        clearTimeout(lateLook.current);
+        lateLook.current = setTimeout(() => reloadState({ background: true }), 4000);
         return undefined;
       } catch (error) {
         if (error instanceof ServerError && error.code === 'VISIT_ENDED') onEnded();
         if (error instanceof ServerError && error.code === 'ITEMS_REFUSED') {
           reloadMenu({ background: true });
         }
+        reloadState({ background: true });
         return problemText(error);
-      } finally {
-        refresh();
       }
     },
-    [base, onEnded, reloadMenu, refresh],
+    [base, onEnded, reloadMenu, reloadState],
   );
 
   if (errors.some((e) => e?.status === 403)) {
@@ -131,8 +165,8 @@ export function Ordering({
       <Empty title="Ordering from here is not available">Please order with your waiter.</Empty>
     );
   }
-  if (!menu.data || !cart.data) {
-    const failed = menu.error ?? cart.error;
+  if (!menu.data || !state.data) {
+    const failed = menu.error ?? state.error;
     return failed ? (
       <ErrorState
         title="Could not load the menu"
@@ -140,7 +174,7 @@ export function Ordering({
           <Button
             onClick={() => {
               menu.reload();
-              cart.reload();
+              state.reload();
             }}
           >
             Try again
@@ -154,11 +188,14 @@ export function Ordering({
     );
   }
 
-  const theCart = changed && changed.before === cart.data ? changed.cart : cart.data.cart;
-  const list = orders.data?.orders ?? [];
+  const theCart = changed && changed.before === state.data ? changed.cart : state.data.cart;
+  const list = state.data.orders;
   const name = theCart.placeName ?? placeName;
-  const paused = service.data?.paused === true;
-  const open = calls.data?.calls ?? [];
+  const paused = state.data.service.paused;
+  const open = state.data.calls.map((call) => ({
+    ...call,
+    mayCallAgain: call.againInSeconds === 0 || askAgain.includes(call.callId),
+  }));
   const waiting = list.filter((o) => o.status === 'waiting').length;
   const title = page === 'cart' ? 'Table cart' : page === 'orders' ? 'Your orders' : restaurant;
 
@@ -176,22 +213,22 @@ export function Ordering({
           </button>
         )}
         <div className="min-w-0 grow">
-          <h1 className="break-words text-title">{title}</h1>
+          <h1 ref={heading} tabIndex={-1} className="break-words text-title">
+            {title}
+          </h1>
           {name && <p className="break-words text-caption text-on-surface-variant">{name}</p>}
         </div>
-        {calls.data && (
-          <Button
-            look="secondary"
-            icon={<ConciergeBell aria-hidden className="size-5" />}
-            onClick={() => setCalling(true)}
-          >
-            {open.some((c) => c.taken)
-              ? 'Waiter is coming'
-              : open.length > 0
-                ? 'Waiter called'
-                : 'Call waiter'}
-          </Button>
-        )}
+        <Button
+          look="secondary"
+          icon={<ConciergeBell aria-hidden className="size-5" />}
+          onClick={() => setCalling(true)}
+        >
+          {open.some((c) => c.taken)
+            ? 'Waiter is coming'
+            : open.length > 0
+              ? 'Waiter called'
+              : 'Call waiter'}
+        </Button>
       </header>
 
       {!online && (
@@ -237,6 +274,8 @@ export function Ordering({
       )}
       {page === 'cart' && (
         <CartView
+          waiting={waiting > 0}
+          onOrders={() => go('orders')}
           cart={theCart}
           paused={paused}
           change={change}
@@ -244,18 +283,15 @@ export function Ordering({
           onMenu={home}
         />
       )}
-      {page === 'orders' &&
-        (orders.data ? (
-          <OrdersView
-            orders={list}
-            waitMinutes={service.data?.waitMinutes ?? null}
-            change={change}
-            onMenu={home}
-            onCart={() => go('cart')}
-          />
-        ) : (
-          <Loading />
-        ))}
+      {page === 'orders' && (
+        <OrdersView
+          orders={list}
+          waitMinutes={state.data.service.waitMinutes}
+          change={change}
+          onMenu={home}
+          onCart={() => go('cart')}
+        />
+      )}
       {calling && <CallSheet calls={open} change={change} onClose={() => setCalling(false)} />}
 
       {page === 'menu' && theCart.items.length > 0 && (

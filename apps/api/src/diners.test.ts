@@ -748,6 +748,7 @@ describe('every route', () => {
     'GET /api/visits/:visitId/docks/qr/menu',
     'GET /api/visits/:visitId/docks/qr/orders',
     'GET /api/visits/:visitId/docks/qr/service',
+    'GET /api/visits/:visitId/docks/qr/state',
     'POST /api/visits/:visitId/docks/qr/calls',
     'POST /api/visits/:visitId/docks/qr/calls/:callId/cancel',
     'PATCH /api/visits/:visitId/docks/qr/cart/items/:lineId',

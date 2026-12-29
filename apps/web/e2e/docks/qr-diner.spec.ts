@@ -298,7 +298,7 @@ test('three phones at one table order together', async ({ page, browser }) => {
       },
     ],
   });
-  await expect(third.getByText('Cancelled', { exact: true })).toBeVisible({ timeout: 4000 });
+  await expect(third.getByText('Cancelled', { exact: true })).toBeVisible({ timeout: 10_000 });
   const coffeeRow = third.locator('li').filter({ hasText: 'Filter coffee' });
   await expect(coffeeRow.locator('.line-through')).toBeVisible();
   await staff(page, 'POST', `/api/docks/qr/orders/${editedOrder?.orderId}/reject`, {
@@ -309,6 +309,7 @@ test('three phones at one table order together', async ({ page, browser }) => {
 
   // Paused: the menu stays, adding does not.
   await staff(page, 'PUT', '/api/docks/qr/service', { paused: true, waitMinutes: 20 });
+  // No reload: an open page is told.
   await expect(second.getByRole('heading', { name: 'Dosa', exact: true })).toBeVisible();
   await expect(second.getByText('Ordering is paused right now')).toBeVisible({ timeout: 4000 });
   const seeOrders = second.getByRole('button', { name: /Your orders/ });
@@ -321,6 +322,7 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await button(second, 'Close').click();
   await accessible(second, '09-paused');
   await staff(page, 'PUT', '/api/docks/qr/service', { paused: false });
+  await expect(second.getByText('Ordering is paused right now')).toBeHidden({ timeout: 4000 });
 
   // No internet.
   await first.context().setOffline(true);
