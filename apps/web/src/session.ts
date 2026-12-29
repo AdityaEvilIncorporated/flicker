@@ -1,5 +1,6 @@
 import {
   createLiveFeed,
+  keepConnected,
   onServerNews,
   ServerError,
   type DockSwitch,
@@ -277,9 +278,9 @@ export function useSession() {
       },
       onSignedOut: confirm,
     });
-    window.addEventListener('online', live.retryNow);
+    const release = keepConnected(live);
     return () => {
-      window.removeEventListener('online', live.retryNow);
+      release();
       live.close();
     };
   }, [person, reload, confirm, liveFeed]);

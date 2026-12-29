@@ -51,7 +51,7 @@ export function App({
             }
           >
             <Suspense fallback={<Loading />}>
-              <DockLiveScope dockId={found.ui.id}>
+              <DockLiveScope dockId={found.dockId}>
                 <Screen canChange rest={found.rest} />
               </DockLiveScope>
             </Suspense>

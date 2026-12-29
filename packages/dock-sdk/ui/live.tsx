@@ -5,39 +5,24 @@ import {
   type LiveNotice,
   type LiveOptions,
 } from '@flicker/station/live/client';
+import type { LiveFeed } from './feed';
 import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
 
 // Runs in the browser. Nothing here may import server code.
 
 export { BACKGROUND_HEADERS, connectLive, type LiveConnection, type LiveNotice, type LiveOptions };
 
-export type LiveSignal =
-  | { readonly kind: 'reload' }
-  | { readonly kind: 'change'; readonly notices: readonly LiveNotice[] };
-
-/** Shares one live connection across every screen and slot part on the page. */
-export interface LiveFeed {
-  subscribe(listener: (signal: LiveSignal) => void): () => void;
-  emitReload(): void;
-  emitChange(notices: readonly LiveNotice[]): void;
-}
-
-export function createLiveFeed(): LiveFeed {
-  const listeners = new Set<(signal: LiveSignal) => void>();
-  const emit = (signal: LiveSignal) => {
-    for (const listener of [...listeners]) listener(signal);
+/** Reconnects when the device is online again or its screen is looked at again. Returns the undo. */
+export function keepConnected(live: LiveConnection): () => void {
+  const online = () => live.retryNow();
+  const seen = () => {
+    if (document.visibilityState === 'visible') live.wake();
   };
-  return {
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    emitReload: () => emit({ kind: 'reload' }),
-    emitChange: (notices) => {
-      if (notices.length > 0) emit({ kind: 'change', notices });
-    },
+  window.addEventListener('online', online);
+  document.addEventListener('visibilitychange', seen);
+  return () => {
+    window.removeEventListener('online', online);
+    document.removeEventListener('visibilitychange', seen);
   };
 }
 

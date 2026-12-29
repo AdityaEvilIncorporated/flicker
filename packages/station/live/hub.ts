@@ -19,6 +19,8 @@ export interface LiveHubOptions {
   readonly maxPerTenant?: number;
   readonly maxPerVisit?: number;
   readonly maxDinersPerTenant?: number;
+  /** All restaurants together, so that phones never take the memory the staff need. */
+  readonly maxDiners?: number;
 }
 
 export interface LiveScreen {
@@ -75,6 +77,7 @@ const DEFAULT_MAX_PER_SIGN_IN = 10;
 const DEFAULT_MAX_PER_TENANT = 200;
 const DEFAULT_MAX_PER_VISIT = 5;
 const DEFAULT_MAX_DINERS_PER_TENANT = 500;
+const DEFAULT_MAX_DINERS = 2_000;
 /** A screen that lets this much pile up has stopped reading. */
 const MAX_WAITING_BYTES = 64 * 1024;
 
@@ -119,11 +122,13 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
   const maxPerTenant = options.maxPerTenant ?? DEFAULT_MAX_PER_TENANT;
   const maxPerVisit = options.maxPerVisit ?? DEFAULT_MAX_PER_VISIT;
   const maxDinersPerTenant = options.maxDinersPerTenant ?? DEFAULT_MAX_DINERS_PER_TENANT;
+  const maxDiners = options.maxDiners ?? DEFAULT_MAX_DINERS;
 
   const channels = new Map<string, Channel>();
   const visitChannels = new Map<string, Channel>();
   const visitTenants = new Map<string, string>();
   const dinerCounts = new Map<string, number>();
+  let diners = 0;
   let lastVisitTidy = 0;
   let stopped = false;
 
@@ -331,7 +336,7 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
     if (stopped) throw new AppError('SERVICE_UNAVAILABLE');
     const id = parseLiveId(screen.visitId);
     const tenantDiners = dinerCounts.get(screen.tenantId) ?? 0;
-    if (tenantDiners >= maxDinersPerTenant) {
+    if (diners >= maxDiners || tenantDiners >= maxDinersPerTenant) {
       throw new AppError('RATE_LIMITED', { retryAfterSeconds: 60 });
     }
     const { key, channel } = visitChannelOf(screen.tenantId, id);
@@ -346,9 +351,11 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
       endText: VISIT_ENDED,
       jitter: screen.jitter ?? false,
       onOpen: () => {
+        diners++;
         dinerCounts.set(screen.tenantId, (dinerCounts.get(screen.tenantId) ?? 0) + 1);
       },
       onClose: (removeEmpty) => {
+        diners--;
         const next = (dinerCounts.get(screen.tenantId) ?? 1) - 1;
         if (next <= 0) dinerCounts.delete(screen.tenantId);
         else dinerCounts.set(screen.tenantId, next);
@@ -414,8 +421,6 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
     counts() {
       let staff = 0;
       for (const channel of channels.values()) staff += channel.connections.size;
-      let diners = 0;
-      for (const count of dinerCounts.values()) diners += count;
       return { staff, diners, visitChannels: visitChannels.size };
     },
     stop() {

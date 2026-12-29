@@ -1,3 +1,4 @@
+export * from './feed';
 export * from './live';
 export { Contain, DockSlot, DocksProvider, lazyOnce, type Docks } from './parts';
 export * from './registry';

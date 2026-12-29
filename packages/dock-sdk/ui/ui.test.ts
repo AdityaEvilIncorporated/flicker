@@ -1,3 +1,4 @@
+import { createLiveFeed } from './feed';
 import { STAFF_ROLES } from '@flicker/station/staff';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
@@ -105,7 +106,7 @@ describe('what each role sees', () => {
 
   test('a diner opens only the docks named as open', () => {
     const diner = [{ id: 'a', screens: [{ path: 'menu', load }] }];
-    expect(findDinerScreen(diner, ['a'], '#/d/a/menu')).toBeDefined();
+    expect(findDinerScreen(diner, ['a'], '#/d/a/menu')).toMatchObject({ dockId: 'a', rest: '' });
     expect(findDinerScreen(diner, [], '#/d/a/menu')).toBeUndefined();
   });
 });
@@ -155,8 +156,7 @@ describe('calling the server', () => {
 });
 
 describe('live feed', () => {
-  test('fans out reloads and changes to active subscribers without leaking after unsubscribe', async () => {
-    const { createLiveFeed } = await import('./live');
+  test('fans out reloads and changes to active subscribers without leaking after unsubscribe', () => {
     const feed = createLiveFeed();
     const seenA: unknown[] = [];
     const seenB: unknown[] = [];

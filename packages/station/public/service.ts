@@ -177,11 +177,9 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     c.res.headers.set('Cache-Control', `public, max-age=${PUBLIC_CACHE_SECONDS}`);
   };
 
-  const openVisit: MiddlewareHandler<StationEnv> = async (c, next) => {
-    const credential = readVisitCookie(c, key, c.req.param('visitId') ?? '', now());
-    if (credential === undefined) throw new AppError('VISIT_ENDED');
-    const { tenantId, visitId, placeId } = credential;
-    await countVisit(c, visitId);
+  /** The visit behind this cookie, or undefined once it has ended. */
+  async function findVisitOf(credential: VisitCredential): Promise<PlaceId | undefined> {
+    const { tenantId, visitId } = credential;
     const v = data.dinerVisits;
     const [found] = await dataDb.withTenant({ tenantId }, (tx) =>
       tx
@@ -196,9 +194,18 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
           ),
         ),
     );
-    if (found === undefined || !sameHash(found.tokenHash, credential.tokenHash)) {
-      throw new AppError('VISIT_ENDED');
-    }
+    return found !== undefined && sameHash(found.tokenHash, credential.tokenHash)
+      ? found
+      : undefined;
+  }
+
+  const openVisit: MiddlewareHandler<StationEnv> = async (c, next) => {
+    const credential = readVisitCookie(c, key, c.req.param('visitId') ?? '', now());
+    if (credential === undefined) throw new AppError('VISIT_ENDED');
+    const { tenantId, visitId, placeId } = credential;
+    await countVisit(c, visitId);
+    const found = await findVisitOf(credential);
+    if (found === undefined) throw new AppError('VISIT_ENDED');
     // Only now: phones whose visit has ended must not use up what the next guests need.
     await countVisitAtPlace(c, { tenantId, placeId });
     if ((await activeName({ tenantId })) === undefined) throw new AppError('VISIT_ENDED');
@@ -302,23 +309,8 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     return async () => {
       const credential = parseVisitCookieValue(cookieValue, key, visitId, now());
       if (credential === undefined) return false;
-      const { tenantId } = credential;
-      const v = data.dinerVisits;
-      const [found] = await dataDb.withTenant({ tenantId }, (tx) =>
-        tx
-          .select({ tokenHash: v.tokenHash })
-          .from(v)
-          .where(
-            and(
-              eq(v.tenantId, tenantId),
-              eq(v.id, visitId),
-              isNull(v.endedAt),
-              gt(v.expiresAt, new Date(now())),
-            ),
-          ),
-      );
-      if (found === undefined || !sameHash(found.tokenHash, credential.tokenHash)) return false;
-      return (await activeName({ tenantId })) !== undefined;
+      if ((await findVisitOf(credential)) === undefined) return false;
+      return (await activeName(credential)) !== undefined;
     };
   };
 

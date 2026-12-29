@@ -25,8 +25,13 @@ export interface LiveOptions {
 }
 
 export interface LiveConnection {
-  /** Do not wait for the next try, for example when the browser says it is online again. */
+  /** Connects afresh and loads again, at once. For when the browser says it is online again. */
   retryNow(): void;
+  /**
+   * For when the page is looked at again. A phone that slept may hold a line that died meanwhile
+   * without a word. A line that is alive stays, because each connection counts.
+   */
+  wake(): void;
   close(): void;
 }
 
@@ -61,7 +66,10 @@ export function connectLive(options: LiveOptions): LiveConnection {
   let closed = false;
   let lastId: string | undefined;
   let failures = 0;
+  let heardAt = 0;
+  let atOnce = false;
   let current: AbortController | undefined;
+  /** Set only while waiting between two tries. */
   let endWait: (() => void) | undefined;
   let collected = new Map<string, LiveNotice>();
   let handOver: ReturnType<typeof setTimeout> | undefined;
@@ -113,6 +121,8 @@ export function connectLive(options: LiveOptions): LiveConnection {
         }
         if (next.count <= prev.count) return;
       }
+      // Also for a notice this page does not know, or the next one would look like a gap.
+      if (id !== undefined) lastId = id;
       let parsed: unknown;
       try {
         parsed = JSON.parse(fields.get('data') ?? '');
@@ -128,6 +138,7 @@ export function connectLive(options: LiveOptions): LiveConnection {
         dropCollected();
         onChange(notices);
       }, COLLECT_MS);
+      return;
     }
     if (id !== undefined) lastId = id;
   }
@@ -138,6 +149,7 @@ export function connectLive(options: LiveOptions): LiveConnection {
     current = abort;
     let silence: ReturnType<typeof setTimeout> | undefined;
     const heard = () => {
+      heardAt = Date.now();
       clearTimeout(silence);
       silence = setTimeout(() => abort.abort(), silenceMs);
     };
@@ -196,6 +208,10 @@ export function connectLive(options: LiveOptions): LiveConnection {
         onSignedOut();
         return;
       }
+      if (atOnce) {
+        atOnce = false;
+        continue;
+      }
       if (Date.now() - startedAt >= LASTED_MS) failures = 0;
       const longest = Math.min(LONGEST_RETRY_MS, firstRetryMs * 2 ** Math.min(failures++, 20));
       // Not all screens at the same moment when the server comes back.
@@ -211,11 +227,26 @@ export function connectLive(options: LiveOptions): LiveConnection {
     endWait?.();
   }
 
+  function retryNow(): void {
+    if (closed) return;
+    failures = 0;
+    // A notice may have arrived just before the network went, and the load it asked for failed.
+    // Without this id the server answers with `reload`, so the page loads everything again.
+    lastId = undefined;
+    if (endWait !== undefined) {
+      endWait();
+      return;
+    }
+    atOnce = true;
+    current?.abort();
+  }
+
   void run();
   return {
-    retryNow() {
-      failures = 0;
-      endWait?.();
+    retryNow,
+    wake() {
+      // Alive, it would have said something in this time.
+      if (endWait !== undefined || Date.now() - heardAt > silenceMs / 2) retryNow();
     },
     close,
   };

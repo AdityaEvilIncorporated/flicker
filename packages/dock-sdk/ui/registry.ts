@@ -131,5 +131,5 @@ export function findDinerScreen(
   const at = parseHref(hash);
   if (!at || !openDocks.includes(at.dockId)) return undefined;
   const screen = uis.find((ui) => ui.id === at.dockId)?.screens.find((s) => s.path === at.path);
-  return screen && { screen, rest: at.rest };
+  return screen && { dockId: at.dockId, screen, rest: at.rest };
 }

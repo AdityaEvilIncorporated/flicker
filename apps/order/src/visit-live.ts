@@ -1,4 +1,4 @@
-import { connectLive, createLiveFeed, type LiveFeed } from '@flicker/dock-sdk/ui';
+import { connectLive, createLiveFeed, keepConnected, type LiveFeed } from '@flicker/dock-sdk/ui';
 import { useEffect, useRef, useState } from 'react';
 
 const VISIT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -30,9 +30,9 @@ export function useVisitLive(
         onEndedRef.current?.();
       },
     });
-    window.addEventListener('online', live.retryNow);
+    const release = keepConnected(live);
     return () => {
-      window.removeEventListener('online', live.retryNow);
+      release();
       live.close();
     };
   }, [visitId, feed]);

@@ -82,7 +82,8 @@ async function apiPost<T = Record<string, unknown>>(
 
 async function signInOwner(page: Page, r: Restaurant) {
   await page.goto(STAFF_URL);
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  // The first page waits for the development server to prepare everything.
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout: 20_000 });
   await apiPost(page, '/api/auth/email-otp/send', { email: r.email });
   let otp: string | null = null;
   await expect
@@ -100,7 +101,13 @@ async function signInWaiterDevice(
   waiter: { id: string; name: string; pin: string },
 ) {
   await signInOwner(page, r);
-  await apiPost(page, '/api/devices', { id: randomUUID(), name: 'Till 2', outletId: r.outletId });
+  const deviceId = randomUUID();
+  await apiPost(
+    page,
+    '/api/devices',
+    { id: deviceId, name: 'Till 2', outletId: r.outletId },
+    deviceId,
+  );
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByRole('list', { name: 'Staff' })).toBeVisible();
   await page
@@ -129,6 +136,8 @@ test('live updates work across two staff devices and three diner phones with str
 }) => {
   const r = await helper<Restaurant>('/restaurant');
   const waiter = { id: randomUUID(), name: 'Ravi', role: 'waiter', pin: '4826' };
+  // A device can be set up only once an owner has a PIN.
+  const owner = { id: randomUUID(), name: 'Owner', role: 'owner', pin: '2580' };
   const table1 = randomUUID();
   const table2 = randomUUID();
 
@@ -145,7 +154,7 @@ test('live updates work across two staff devices and three diner phones with str
     await installSseTap(staff2);
 
     await signInOwner(staff1, r);
-    await apiPost(staff1, '/api/staff', waiter, waiter.id);
+    for (const who of [owner, waiter]) await apiPost(staff1, '/api/staff', who, who.id);
     const code1 = await apiPost<{ code: string }>(
       staff1,
       `/api/docks/live-orders/places/${table1}/code`,
@@ -236,6 +245,53 @@ test('live updates work across two staff devices and three diner phones with str
     await p1.page.waitForTimeout(300);
     await expect(p1.page.getByTestId('diner-items')).not.toContainText('Filter Coffee');
     await expect(p2.page.getByTestId('diner-items')).not.toContainText('Filter Coffee');
+
+    // Many changes at once: every phone ends up right, without asking once for each change.
+    const p2GetsBefore = (await getTap(p2.page)).cartGets;
+    await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        apiPost(p1.page, `/api/visits/${p1.visitId}/docks/live-orders/cart/add`, {
+          id: randomUUID(),
+          name: `Burst ${i}.`,
+        }),
+      ),
+    );
+    for (const p of [p1, p2]) {
+      await expect(p.page.getByTestId('diner-items').getByText(/^Burst/)).toHaveCount(20, {
+        timeout: 2_500,
+      });
+    }
+    expect((await getTap(p2.page)).cartGets - p2GetsBefore).toBeLessThan(10);
+
+    // A phone that lost its network hears what it missed as soon as it is back.
+    await phoneCtx2.setOffline(true);
+    await apiPost(p1.page, `/api/visits/${p1.visitId}/docks/live-orders/cart/add`, {
+      id: randomUUID(),
+      name: 'Missed Lassi',
+    });
+    await expect(p1.page.getByTestId('diner-items')).toContainText('Missed Lassi');
+    await phoneCtx2.setOffline(false);
+    await expect(p2.page.getByTestId('diner-items')).toContainText('Missed Lassi', {
+      timeout: 2_500,
+    });
+
+    // The notice arrives but the load it asks for fails: the phone tries again by itself.
+    const cart = '**/docks/live-orders/cart';
+    let refused = 0;
+    await p2.page.route(cart, (route) => {
+      refused++;
+      return route.abort();
+    });
+    await apiPost(p1.page, `/api/visits/${p1.visitId}/docks/live-orders/cart/add`, {
+      id: randomUUID(),
+      name: 'Retried Raita',
+    });
+    await expect.poll(() => refused).toBeGreaterThan(0);
+    await expect(p2.page.getByTestId('diner-items')).toContainText('Missed Lassi');
+    await p2.page.unroute(cart);
+    await expect(p2.page.getByTestId('diner-items')).toContainText('Retried Raita', {
+      timeout: 6_000,
+    });
 
     // 6. Server restart gap: new records seeded during downtime load automatically when server returns.
     await helper(`/seed-item?tenantId=${r.tenantId}&title=GapSamosa`);

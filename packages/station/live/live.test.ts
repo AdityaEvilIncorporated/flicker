@@ -291,7 +291,10 @@ describe('the page', () => {
   }
   const from = (hub: LiveHub) => (init: RequestInit) =>
     new Response(
-      hub.open(screen(A, { after: new Headers(init.headers).get('last-event-id') ?? undefined })),
+      hub
+        .open(screen(A, { after: new Headers(init.headers).get('last-event-id') ?? undefined }))
+        // A real request also ends its answer when the page gives it up.
+        .pipeThrough(new TransformStream(), init.signal ? { signal: init.signal } : {}),
     );
 
   test('loads once, then hears of changes together and without repeats', async () => {
@@ -346,6 +349,57 @@ describe('the page', () => {
     );
     await settle(350);
     expect(seen.requests.length).toBeGreaterThan(1);
+  });
+
+  test('connects afresh at once when the browser is online again', async () => {
+    const hub = createLiveHub();
+    const seen = page(from(hub));
+    await settle(30);
+    connection?.retryNow();
+    await settle(5);
+    expect(seen.requests).toHaveLength(2);
+    hub.publish(A, settings('menu'));
+    await settle(150);
+    // It loads again, because a load the last notice asked for may have failed without a network.
+    expect(seen.reloads).toBe(2);
+    expect(seen.changes).toEqual([[settings('menu')]]);
+    hub.stop();
+  });
+
+  test('waking up replaces a line that went quiet, and keeps one that did not', async () => {
+    const hub = createLiveHub(); // Its first sign of life is 30 seconds away.
+    const seen = page(from(hub));
+    await settle(30);
+    connection?.wake();
+    await settle(30);
+    expect(seen.requests).toHaveLength(1);
+    await settle(70); // Quiet for over half of the 200 ms after which the page gives up.
+    connection?.wake();
+    await settle(5);
+    expect(seen.requests).toHaveLength(2);
+    hub.stop();
+  });
+
+  test('a notice it does not know is skipped, and is no gap', async () => {
+    const run = randomUUID();
+    const change = (n: number, notice: object) =>
+      `id: ${run}.${n}\nevent: change\ndata: ${JSON.stringify(notice)}\n\n`;
+    const seen = page(
+      () =>
+        new Response(
+          new ReadableStream({
+            start: (c) =>
+              c.enqueue(
+                new TextEncoder().encode(
+                  `id: ${run}.0\nevent: reload\ndata: {}\n\n${change(1, { kind: 'later' })}${change(2, settings('menu'))}`,
+                ),
+              ),
+          }),
+        ),
+    );
+    await settle(150);
+    expect(seen.reloads).toBe(1);
+    expect(seen.changes).toEqual([[settings('menu')]]);
   });
 
   test('stops immediately on visit_ended without retrying', async () => {
@@ -612,6 +666,19 @@ describe('visit channels on the hub', () => {
     expect(refusal(() => hub.openVisit(visitScreen(A, v1)))).toBeUndefined();
     hub.stop();
     expect(refusal(() => hub.openVisit(visitScreen(A, v1)))).toBe('SERVICE_UNAVAILABLE');
+  });
+
+  test('all restaurants together stay within what the server holds, without costing staff', async () => {
+    const hub = createLiveHub({ maxDiners: 2 });
+    const first = reader(hub.openVisit(visitScreen(A, randomUUID())));
+    hub.openVisit(visitScreen(B, randomUUID()));
+    expect(refusal(() => hub.openVisit(visitScreen(B, randomUUID())))).toBe('RATE_LIMITED');
+    expect(refusal(() => hub.open(screen(B)))).toBeUndefined();
+    await first.cancel();
+    expect(refusal(() => hub.openVisit(visitScreen(B, randomUUID())))).toBeUndefined();
+    expect(hub.counts().diners).toBe(2);
+    hub.stop();
+    expect(hub.counts().diners).toBe(0);
   });
 
   test('tellVisit, tellVisits, and tellVisitsEnded wait for commit and drop on failure', async () => {
