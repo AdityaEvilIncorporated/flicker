@@ -2,7 +2,7 @@
 import { Button, Checkbox, Field, Select, Sheet } from '@flicker/ui';
 import { gstRatesOn } from '@flicker/money';
 import { useState } from 'react';
-import { useSave } from './common';
+import { useCanSave, useOnline, useSave } from './common';
 import { todayInIndia, type Category, type Tax } from './model';
 
 export function CategoryPicker({
@@ -21,12 +21,15 @@ export function CategoryPicker({
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const { save, busy } = useSave();
+  const canSave = useCanSave();
   async function add() {
     const id = crypto.randomUUID();
-    const done = await save('/categories', {
-      method: 'POST',
-      body: { id, record: { name: name.trim() } },
-    });
+    const record = { name: name.trim() };
+    const done = await save(
+      '/categories',
+      { method: 'POST', body: { id, record } },
+      { local: { kind: 'menu.category.add', body: { record } } },
+    );
     if (!done) return;
     reload();
     onChange(id);
@@ -47,7 +50,7 @@ export function CategoryPicker({
         ]}
       />
       {!disabled && (
-        <Button look="secondary" onClick={() => setAdding(true)}>
+        <Button look="secondary" disabled={!canSave} onClick={() => setAdding(true)}>
           New
         </Button>
       )}
@@ -89,6 +92,7 @@ export function TaxPicker({
   const [rate, setRate] = useState('');
   const [inPrice, setInPrice] = useState(false);
   const { save, busy } = useSave();
+  const online = useOnline();
   // Suggestions only: the restaurant picks its own rate.
   const rates = [
     { value: '', label: 'Choose a rate' },
@@ -121,7 +125,12 @@ export function TaxPicker({
         ]}
       />
       {!disabled && (
-        <Button look="secondary" aria-label="New tax" onClick={() => setAdding(true)}>
+        <Button
+          look="secondary"
+          aria-label="New tax"
+          disabled={!online}
+          onClick={() => setAdding(true)}
+        >
           New
         </Button>
       )}

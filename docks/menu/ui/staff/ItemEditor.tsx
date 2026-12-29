@@ -3,7 +3,22 @@ import { Button, ErrorState, Field, Select, Sheet, TextArea, Toggle, useToast } 
 import { Camera } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { shrinkPhoto } from '../../client/shrink-photo';
-import { CARD, Confirm, Header, OpenRow, ROW, Stale, useSave } from './common';
+import type { ItemInput } from '../../api/input';
+import { itemRecord, same } from '../../records';
+import {
+  CARD,
+  Confirm,
+  Header,
+  NeedsInternet,
+  OpenRow,
+  ROW,
+  savedText,
+  Stale,
+  useCanSave,
+  useOnline,
+  useSave,
+} from './common';
+import { archiveItem, HeldChanges, nameTaken, saveItem, usedInCombo } from './item-changes';
 import {
   hrefTo,
   MENU_PATH,
@@ -121,18 +136,22 @@ function missing(draft: Draft): string | undefined {
 const repeated = (list: readonly { name: string }[]) =>
   new Set(list.map((x) => nameKey(x.name))).size < list.length;
 
-function recordOf(draft: Draft) {
+/** Call it once nothing is missing. */
+function recordOf(draft: Draft): ItemInput {
   return {
     categoryId: draft.categoryId,
     taxId: draft.taxId,
     photoId: draft.photoId,
     name: draft.name.trim(),
     description: draft.description.trim() || null,
-    diet: draft.diet,
+    diet: draft.diet ?? 'veg',
     soldBy: draft.soldBy,
     channels: draft.channels,
-    prices: draft.variants.length > 0 ? null : priceSetOf(draft.prices),
-    variants: draft.variants.map((v) => ({ id: v.id, name: v.name.trim(), ...priceSetOf(v) })),
+    prices: draft.variants.length > 0 ? null : (priceSetOf(draft.prices) ?? null),
+    variants: draft.variants.flatMap((v) => {
+      const prices = priceSetOf(v);
+      return prices ? [{ id: v.id, name: v.name.trim(), ...prices }] : [];
+    }),
     groups: draft.groups.map((g) => ({
       id: g.id,
       name: g.name,
@@ -179,7 +198,8 @@ function Editor({
 }: PageProps & { latest: Item | undefined; onFresh: () => void; part: string }) {
   // What the boxes were filled from. Its version is the one a save may replace.
   const [item] = useState(latest);
-  const stale = item !== undefined && latest !== undefined && latest.version !== item.version;
+  const stale =
+    item !== undefined && latest !== undefined && !same(itemRecord(latest), itemRecord(item));
   const one = <T extends { id: string }>(list: T[]) =>
     list.length === 1 ? (list[0]?.id ?? '') : '';
   const [draft, setDraft] = useState(() => draftOf(item, one(menu.categories), one(menu.taxes)));
@@ -191,33 +211,32 @@ function Editor({
   const { save, busy } = useSave();
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const self = hrefTo(`item/${item?.id ?? 'new'}`);
+  const online = useOnline();
+  const canSave = useCanSave();
   const locked = !canChange;
 
   async function submit() {
-    const problem = missing(draft);
+    const problem = missing(draft) ?? nameTaken(menu, item?.id ?? newId, draft);
     if (problem) return toast(problem, { failed: true });
-    const done = await save(item ? `/items/${item.id}` : '/items', {
-      method: item ? 'PUT' : 'POST',
-      body: item
-        ? { version: item.version, record: recordOf(draft) }
-        : { id: newId, record: recordOf(draft) },
-    });
+    const done = await saveItem(save, latest, newId, recordOf(draft));
     reload();
     if (!done) return;
-    toast('Item saved');
+    toast(savedText('Item saved', done));
     window.location.hash = hrefTo('');
   }
 
   async function archive() {
-    if (!item) return;
-    const done = await save(`/items/${item.id}/archive`, {
-      method: 'POST',
-      body: { version: item.version },
-    });
+    if (!latest) return;
+    const problem = usedInCombo(menu, latest.id);
+    if (problem) {
+      setAsking(false);
+      return toast(problem, { failed: true });
+    }
+    const done = await archiveItem(save, latest);
     setAsking(false);
     if (!done) return;
     reload();
-    toast('Item archived');
+    toast(savedText('Item archived', done));
     window.location.hash = hrefTo('');
   }
 
@@ -231,7 +250,7 @@ function Editor({
         { method: 'POST', body: small },
         { content: `${picked.name} ${picked.size} ${picked.lastModified}` },
       );
-      if (done) set({ photoId: done.id });
+      if (done?.answer) set({ photoId: done.answer.id });
     } catch {
       toast('That picture could not be opened. Try another.', { failed: true });
     } finally {
@@ -247,6 +266,7 @@ function Editor({
     <>
       <Header back={hrefTo('')} title={item ? 'Item details' : 'New item'} />
       {stale && <Stale onShow={onFresh} />}
+      {latest?.held && <HeldChanges item={latest} menu={menu} />}
       <div className="flex items-center gap-3 rounded-md border border-outline-variant bg-surface-bright p-3">
         <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded border border-outline-variant">
           {draft.photoId ? (
@@ -267,7 +287,12 @@ function Editor({
                 Remove
               </Button>
             )}
-            <Button look="quiet" busy={uploading} onClick={() => file.current?.click()}>
+            <Button
+              look="quiet"
+              busy={uploading}
+              disabled={!online}
+              onClick={() => file.current?.click()}
+            >
               {draft.photoId ? 'Change' : 'Add'}
             </Button>
             <input
@@ -284,6 +309,7 @@ function Editor({
           </>
         )}
       </div>
+      {!locked && <NeedsInternet>A new photo or tax needs the internet.</NeedsInternet>}
       <Field
         label="Name"
         value={draft.name}
@@ -340,14 +366,21 @@ function Editor({
         <OpenRow label="Sizes and add-ons" value={extras || 'None'} href={`${self}/sizes`} />
       </div>
       {/* Another feature, such as Kitchen, may add its own line here while it is on. */}
-      {item && <DockSlot name="menu.item" context={{ itemId: item.id }} />}
+      {item && latest?.onlyHere !== true && (
+        <DockSlot name="menu.item" context={{ itemId: item.id }} />
+      )}
       {!locked && (
         <>
-          <Button block busy={busy || uploading} disabled={stale} onClick={() => void submit()}>
+          <Button
+            block
+            busy={busy || uploading}
+            disabled={stale || !canSave}
+            onClick={() => void submit()}
+          >
             Save item
           </Button>
           {item && (
-            <Button block look="quiet" onClick={() => setAsking(true)}>
+            <Button block look="quiet" disabled={stale || !canSave} onClick={() => setAsking(true)}>
               Archive item
             </Button>
           )}
