@@ -148,6 +148,9 @@ export function registerCallDinerRoutes(
             if (sent.openedByVisitId !== visit.visitId || sent.reason !== input.reason) {
               throw new DockConflictError('id_used', 'This call id is already used');
             }
+            if (sent.closedAt !== null) {
+              throw new DockConflictError('call_closed', 'This call is over');
+            }
             return { call: sent, isNew: false };
           }
 
@@ -388,16 +391,25 @@ export function registerCallStaffRoutes(
     const input = await readJson(ctx, serviceBody);
 
     const service = await deps.dataDb.withTenant(session, async (tx) => {
-      const before = await readService(tx, session);
+      const mine = and(
+        eq(dkQrService.tenantId, session.tenantId),
+        eq(dkQrService.id, session.tenantId),
+      );
+      // The row is made and locked first, so two who change it together take turns.
+      await tx
+        .insert(dkQrService)
+        .values({ tenantId: session.tenantId, id: session.tenantId })
+        .onConflictDoNothing();
+      const [before] = await tx.select().from(dkQrService).where(mine).for('update');
+      if (before === undefined) throw new AppError('DATABASE_ERROR');
       const next = {
         paused: input.paused ?? before.paused,
         waitMinutes: input.waitMinutes === undefined ? before.waitMinutes : input.waitMinutes,
       };
-      const values = { ...next, updatedByStaffId: actorStaffIdOf(actor), updatedAt: now() };
       await tx
-        .insert(dkQrService)
-        .values({ tenantId: session.tenantId, id: session.tenantId, ...values })
-        .onConflictDoUpdate({ target: [dkQrService.tenantId, dkQrService.id], set: values });
+        .update(dkQrService)
+        .set({ ...next, updatedByStaffId: actorStaffIdOf(actor), updatedAt: now() })
+        .where(mine);
       if (next.paused !== before.paused) {
         await recordActivity(tx, actor, {
           action: next.paused ? 'qr.orders_paused' : 'qr.orders_resumed',

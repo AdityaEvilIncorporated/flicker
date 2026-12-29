@@ -26,7 +26,7 @@ import { createDinerService } from '@flicker/station/public';
 import { createTestRestaurants } from '@flicker/station/testing';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect } from 'vitest';
-import { createQrDock, qrEventConsumer } from '../api/index';
+import { createQrDock, createQrEventConsumer } from '../api/index';
 
 const ORIGIN = 'https://app.flicker.example.com';
 const SECRET = 'unit-test-placeholder-only-value-not-real';
@@ -71,6 +71,7 @@ export function qrWorld(
   });
   let fakes = pretend();
   /** Always the pretend dock of the test that runs now. */
+  const consumer = createQrEventConsumer(options.now !== undefined ? { now: options.now } : {});
   const callsOf = <S extends DockCallSet>(contract: S, id: keyof typeof fakes) =>
     Object.fromEntries(
       Object.keys(contract).map((name) => [
@@ -359,7 +360,7 @@ export function qrWorld(
       },
     ) => {
       const session = { tenantId: place.tenantId };
-      const handler = qrEventConsumer.handlers.get(type);
+      const handler = consumer.handlers.get(type);
       if (handler === undefined) throw new Error(`Missing handler for ${type}`);
       await oneTransactionAtATime(world.dataDb).withTenant(session, (tx) =>
         handler({

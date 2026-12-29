@@ -91,4 +91,4 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
 }
 
 export const qrDock = createQrDock();
-export { qrEventConsumer } from './events';
+export { createQrEventConsumer, qrEventConsumer } from './events';
