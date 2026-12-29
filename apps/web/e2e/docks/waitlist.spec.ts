@@ -95,8 +95,6 @@ const link = (page: Page, name: string | RegExp) =>
 const heading = (page: Page, name: string | RegExp) => page.getByRole('heading', { name });
 const tile = (page: Page, name: string) =>
   page.locator('li > a, li > button').filter({ has: page.getByText(name, { exact: true }) });
-const nav = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true }).click();
 
 const nextDay = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(Date.now() + 86_400_000);
