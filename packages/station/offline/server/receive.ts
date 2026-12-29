@@ -101,6 +101,12 @@ const isTooSlow = (err: unknown) => extractPgCode(err) === '57014';
  */
 const MAY_BE_SETTLED_BY_A_COPY: readonly (string | null)[] = ['approval_missing', 'missing_record'];
 
+/**
+ * Nothing shows any more that the named person made it: their PIN was changed, perhaps because
+ * someone else knew it. If a manager accepts, it brings the manager's role and not that person's.
+ */
+const MAKER_IN_DOUBT: readonly (string | null)[] = ['pin_changed', 'person_left', 'device_removed'];
+
 /** Two people may accept one diner's code. That is the same record if it says the same. */
 const fingerprint = (r: SyncRecord) =>
   createHash('sha256')
@@ -196,7 +202,7 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
    */
   async function callerOf(
     tx: Tx,
-    row: Pick<typeof t.$inferSelect, 'tenantId' | 'staffId' | 'deviceId'>,
+    row: Pick<typeof t.$inferSelect, 'tenantId' | 'staffId' | 'deviceId' | 'reason'>,
     acceptedBy: StaffPrincipal,
   ): Promise<SyncCaller> {
     const [person] = await tx
@@ -217,7 +223,10 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
     const maker = makerOf(person, device);
     return {
       // A deactivated maker's old role must never grant rights on manager accept.
-      maker: person.active ? maker : { ...maker, role: acceptedBy.role },
+      maker:
+        person.active && !MAKER_IN_DOUBT.includes(row.reason)
+          ? maker
+          : { ...maker, role: acceptedBy.role },
       acceptedBy,
     };
   }
@@ -459,6 +468,8 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
           .update(t)
           .set({
             ...outcome,
+            // Still held for something else: the doubt about its maker must not be forgotten.
+            ...(!decided && MAKER_IN_DOUBT.includes(row.reason) ? { reason: row.reason } : {}),
             ...(outcome.status === 'saved' ? { body: null } : {}),
             ...(decided ? { decidedBy: actor.staffId, decidedAt: new Date(now()) } : {}),
           })

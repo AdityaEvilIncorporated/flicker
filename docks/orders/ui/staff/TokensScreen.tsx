@@ -1,18 +1,9 @@
-import type { ScreenProps } from '@flicker/dock-sdk/ui';
+import { useSignedIn, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, Empty } from '@flicker/ui';
-import {
-  CARD,
-  Header,
-  OfflineNote,
-  Refresh,
-  ROW,
-  StageChip,
-  useFresh,
-  useMe,
-  useSave,
-  Waiting,
-} from './common';
+import { CARD, Header, OfflineNote, Refresh, ROW, StageChip, useSteps, Waiting } from './common';
 import { amountText, orderHref, rupees, type Order } from './model';
+import { useOpenOrders } from './orders';
+import { isStopped } from './unsent';
 
 const ORDER_OF: Partial<Record<Order['stage'], number>> = {
   ready: 0,
@@ -23,13 +14,11 @@ const ORDER_OF: Partial<Record<Order['stage'], number>> = {
 
 /** Counter tokens: what to hand over now, and what is still being made. */
 export default function TokensScreen({ canChange }: ScreenProps) {
-  const { data, error, reload } = useFresh<{ orders: Order[] }>(
-    '/api/docks/orders/orders?open=true&limit=200',
-  );
-  const { can } = useMe();
-  const { change, busy } = useSave();
-  const tokens = data?.orders
-    .filter((o) => o.token !== null && o.stage in ORDER_OF)
+  const { orders, error, loadedAt, reload } = useOpenOrders();
+  const { can } = useSignedIn();
+  const { toStage, busy } = useSteps(reload);
+  const tokens = orders
+    ?.filter((o) => o.token !== null && o.stage in ORDER_OF && !isStopped(o))
     .sort(
       (a, b) =>
         (ORDER_OF[a.stage] ?? 9) - (ORDER_OF[b.stage] ?? 9) ||
@@ -43,7 +32,9 @@ export default function TokensScreen({ canChange }: ScreenProps) {
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
-      <OfflineNote />
+      <OfflineNote since={loadedAt}>
+        No internet. What other devices did since is not here.
+      </OfflineNote>
       <Header title="Counter tokens" action={<Refresh onClick={() => reload()} />} />
       {!tokens ? (
         <Waiting error={error} reload={reload} what="the tokens" />
@@ -80,16 +71,12 @@ export default function TokensScreen({ canChange }: ScreenProps) {
                     busy={busy}
                     disabled={!can('orders.take')}
                     aria-label={`Hand over ${o.token}`}
-                    onClick={() =>
-                      void change(`/orders/${o.orderId}/stage`, { stage: 'collected' }).then(() =>
-                        reload(),
-                      )
-                    }
+                    onClick={() => void toStage(o, 'collected')}
                   >
                     Hand over
                   </Button>
                 ) : (
-                  <StageChip stage={o.stage} />
+                  <StageChip order={o} />
                 )}
               </li>
             ))}

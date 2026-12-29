@@ -26,7 +26,12 @@ export function useNow(everyMs = 30_000): number {
 
 export function useFloor() {
   // Asked again when the server says that something on the floor changed, and after a gap.
-  const { data: floor, error, reload } = useServer<Floor>(FLOOR_PATH, { live: { settings: true } });
+  // Kept on the device, so that it can be read without internet (T-069).
+  const {
+    data: floor,
+    error,
+    reload,
+  } = useServer<Floor>(FLOOR_PATH, { live: { settings: true }, keep: true });
   // A call or a problem turns a table red by time alone, which nothing announces.
   const ticking = floor?.sittings.some(
     (s) =>

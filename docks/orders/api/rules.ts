@@ -50,7 +50,6 @@ export interface TokenNumber {
   readonly letter: string;
   readonly number: number;
 }
-export const MAX_NUMBER = 9999;
 export const formatNumber = (n: Pick<TokenNumber, 'letter' | 'number'>) =>
   `${n.letter}-${n.number}`;
 

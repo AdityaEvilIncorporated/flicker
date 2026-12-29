@@ -65,13 +65,21 @@ A refusal is `409 { refusal: { reason, ... } }`, and nothing was saved. Those a 
 
 ## Without internet
 
-`ordersSyncKinds` has `orders.order.add`, `add_lines`, `mark_paid` and `set_stage`. Other docks cannot be
-asked while such a record is saved, so the lines keep the price the device worked out.
+`ordersSyncKinds` has `orders.order.add`, `add_lines`, `mark_paid` and `set_stage`. The bodies are in
+`offline-bodies.ts`, which the screens share. Menu is not asked while such a record is saved (T-051), so
+the lines keep the price the device worked out. Tables is.
+
+- A party that the device seated itself is seated when its order arrives. If others sit there by then,
+  the order joins theirs and is shown for review (`table_taken`)
+- When the server does not answer a new order, the device saves the same order under the same id and
+  token. `toSavedLine` in the screens therefore has to match Menu's `priceLine`
 
 - What no longer fits is held for a manager, such as `table_closed` or `wrong_step`. Lines that a manager
   accepts after the party left put the order back on the open list, because they are unpaid
-- Saved, and shown for review: `token_twice`, `paid_twice`, `paid_cancelled`, `other_amount`. Money that
+- Saved, and shown for review: `table_taken`, `token_twice`, `paid_twice`, `paid_cancelled`, `other_amount`. Money that
   was taken is always kept
-- Cancelling without internet is not here yet (T-051)
+- `ui/staff/unsent.ts` lays what the device saved over the server's list. `ui/records.ts` shows the
+  records in the list of saved ones and passes them on by QR
+- Holding, sending a held order, cancelling and the customer list need the internet (T-051)
 
 Run the tests with `node tools/dock-matrix-test/run.mjs orders`.

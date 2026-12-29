@@ -24,6 +24,7 @@ import {
 import { fakeKitchen, fakeMenu, fakeTables } from '@flicker/schemas/testing';
 import { mountCustomers } from '@flicker/station/customers';
 import { mountExport } from '@flicker/station/export';
+import type { StaffPrincipal } from '@flicker/station/staff';
 import { createTestRestaurants } from '@flicker/station/testing';
 import { afterAll, beforeAll, beforeEach, expect } from 'vitest';
 import { createOrdersDock, ordersEventConsumer, ordersSyncKinds } from '../api/index';
@@ -276,9 +277,23 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
             staffId: place.people.waiter,
             accepted,
             log: () => Promise.resolve(),
-            callDock: () => {
-              throw new Error('Orders does not ask other docks here yet');
-            },
+            callDock: linked.from('orders', {
+              session,
+              states: allOn,
+              caller: {
+                kind: 'staff',
+                principal: {
+                  kind: 'staff',
+                  tenantId,
+                  role: 'waiter',
+                  staffId: place.people.waiter,
+                  name: 'The waiter',
+                  sessionId: randomUUID(),
+                  device: { id: deviceId } as StaffPrincipal['device'],
+                },
+              },
+              tx,
+            }),
           },
           found.body.parse(body),
         );

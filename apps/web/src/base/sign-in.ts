@@ -36,7 +36,11 @@ const ANSWER_MS = 8_000;
 
 export async function timed<T>(path: string, options: CallOptions = {}): Promise<T> {
   try {
-    return await callServer<T>(path, { ...options, signal: AbortSignal.timeout(ANSWER_MS) });
+    return await callServer<T>(path, {
+      ...options,
+      signInStep: true,
+      signal: AbortSignal.timeout(ANSWER_MS),
+    });
   } catch (error) {
     if (error instanceof ServerError) throw error;
     throw new ServerError('OFFLINE', 0, 'No connection');

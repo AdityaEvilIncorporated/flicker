@@ -37,7 +37,9 @@ export default function Settings(props: SettingsProps) {
   if (page === 'pin' && staffId !== undefined) return <MyPin staffId={staffId} />;
 
   const signOut = async () => {
-    await callServer('/api/auth/sign-out', { method: 'POST', body: {} }).catch(() => undefined);
+    await callServer('/api/auth/sign-out', { method: 'POST', body: {}, signInStep: true }).catch(
+      () => undefined,
+    );
     await onChanged();
   };
 

@@ -1,5 +1,6 @@
 import {
   createLiveFeed,
+  holdCallsWhile,
   keepConnected,
   onServerNews,
   ServerError,
@@ -61,6 +62,8 @@ interface Saved {
   readonly switches: readonly DockSwitch[];
   readonly idleMinutes: number;
 }
+
+holdCallsWhile(flags.unheard);
 
 const DEFAULT_IDLE_MINUTES = 5;
 
@@ -204,6 +207,7 @@ export function useSession() {
   const asked = useRef(0);
   const lastPerson = useRef<string>(undefined);
   const ready = useRef(false);
+  const asking = useRef(0);
   const lastStaff = useRef<string>(undefined);
   const lastNames = useRef<PinChoices>(undefined);
 
@@ -211,7 +215,8 @@ export function useSession() {
     // Whoever holds the screen has the server asked again on letting go.
     if (isEntering() || isHeld()) return;
     const mine = ++asked.current;
-    const next = await load(background);
+    asking.current += 1;
+    const next = await load(background).finally(() => (asking.current -= 1));
     if (mine !== asked.current || isHeld()) return;
     // A check nobody asked for must not replace a working screen because the network dropped.
     const dropped = next.kind === 'failed' || (next.kind === 'pin' && next.offline);
@@ -258,7 +263,13 @@ export function useSession() {
     document.addEventListener('visibilitychange', check);
     window.addEventListener('online', check);
     const stop = onServerNews((news) => (news === 'signed_out' ? confirm() : void reload(true)));
+    // The server is back and still has the person before: say at once that they have left. Until it
+    // knows, everything is saved on the device only.
+    const stopAnswers = offline.onAnswer(() => {
+      if (flags.unheard() && asking.current === 0) void reload(true);
+    });
     return () => {
+      stopAnswers();
       document.removeEventListener('visibilitychange', check);
       window.removeEventListener('online', check);
       stop();

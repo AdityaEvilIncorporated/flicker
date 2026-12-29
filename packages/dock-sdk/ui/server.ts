@@ -35,7 +35,33 @@ export interface CallOptions {
   /** Do not tell the app about a refusal. For its own check of who is signed in. */
   readonly quiet?: boolean;
   readonly signal?: AbortSignal;
+  /**
+   * Goes out also while the server still takes this browser for someone who has left. For the app's
+   * own steps that end or start a sign-in, never for a screen.
+   */
+  readonly signInStep?: boolean;
+  /** Give up after this long, as if there were no connection. The server may still do the work. */
+  readonly timeoutMs?: number;
 }
+
+/**
+ * The server did not answer, or something on the way did instead of it. It may still have done the
+ * work: send the same record id again, or save the same thing on the device under that id.
+ */
+export const isNoAnswer = (error: unknown): boolean =>
+  error instanceof ServerError && (error.status < 400 || error.status >= 500);
+
+let isSomeoneElse = () => false;
+
+/**
+ * The app says here when the server still takes this browser for someone who has left. Until it has
+ * heard, every call ends as if there were no connection: it would be made in that person's name.
+ */
+export function holdCallsWhile(check: () => boolean): void {
+  isSomeoneElse = check;
+}
+
+export const callsAreHeld = () => isSomeoneElse();
 
 /** Nobody is signed in any more, or a dock turned out to be off. */
 export type ServerNews = 'signed_out' | 'switches';
@@ -53,7 +79,12 @@ const tell = (news: ServerNews) => listeners.forEach((listener) => listener(news
 const SIGNED_OUT = new Set(['UNAUTHORIZED', 'PIN_REQUIRED', 'DEVICE_REQUIRED', 'DEVICE_REMOVED']);
 
 export async function callServer<T>(path: string, options: CallOptions = {}): Promise<T> {
-  const { method = 'GET', body, background, quiet, signal } = options;
+  if (options.signInStep !== true && callsAreHeld()) {
+    throw new ServerError('OFFLINE', 0, 'No connection');
+  }
+  const { method = 'GET', body, background, quiet, signal, timeoutMs } = options;
+  const limits = [signal, timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs)];
+  const stops = limits.filter((s) => s !== undefined);
   const headers: Record<string, string> = {};
   if (background) headers['X-Background'] = '1';
   if (method !== 'GET') {
@@ -74,7 +105,7 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
       credentials: 'same-origin',
       cache: 'no-store',
       ...(body !== undefined ? { body: raw ?? JSON.stringify(body) } : {}),
-      ...(signal ? { signal } : {}),
+      ...(stops.length > 0 ? { signal: AbortSignal.any(stops) } : {}),
     });
   } catch (error) {
     if (signal?.aborted) throw error;

@@ -10,6 +10,7 @@ export default defineConfig({
   webServer: [
     {
       command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${port} --bypass-lock`,
+      env: { FLICKER_BROWSER_TEST: '1' },
       url: `http://localhost:${port}`,
       reuseExistingServer: false,
     },

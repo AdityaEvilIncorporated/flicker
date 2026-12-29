@@ -38,26 +38,29 @@ async save({ tx, session, record, accepted, callDock }, body) {
 
 - The rules are those in `packages/dock-sdk/README.md`, "Calls between docks". Both docks' changes are saved with the record or not at all.
 - You choose what a refusal means: `SyncHold` keeps the record for a manager, `review` saves it and shows it. With `accepted` a manager has already seen it: hold it again only if it cannot work without the other dock, as when that is `not_available`.
-- The other dock is told who made the record, on which device, with the role they have now. For a held record that a manager accepts, the right of either of the two is enough, and `caller.acceptedBy` names the manager. A check of its own that needs an open sign-in refuses.
+- Await one call, or query, before the next. Two at once are refused, and the record is held with the reason `failed`.
+- The other dock is told who made the record, on which device, with the role they have now. For a held record that a manager accepts, the right of either of the two is enough, and `caller.acceptedBy` names the manager. If the maker has left, has another PIN by now or the device was removed, the maker is shown with the manager's role, so their old rights count for nothing. A check of its own that needs an open sign-in refuses.
 - A manager's approval inside the record is not passed on. If the other dock needs one, it refuses.
 - The base's own records (without `dockId`) cannot ask docks.
 
 ## In a screen: the browser
 
-One client for the app: `apps/web/src/offline/client.ts`.
+A dock's screens use the dock kit, never this client: "Without internet" in `packages/dock-sdk/SCREENS.md`. The table is for the app itself. One client for the app: `apps/web/src/offline/client.ts`.
 
 | Need | Use |
 |---|---|
 | Right after `POST /api/staff-session` said yes | `signedIn({ staffId, pin })` |
 | The server may be out of reach: names, then PIN | `people()`, `signInOffline({ staffId, pin })` |
 | Who is using the device, touch, lock | `person()`, `touch()`, `lock()` |
-| Save a record | `save(kind, body, { id?, approval? })` |
+| Save a record | `save(kind, body, { id?, approval?, as? })`. `as` is the person whose screen it is |
 | A manager's PIN on this screen | `approve({ staffId, pin, action, recordId? })`, then pass it to `save` within 5 minutes |
 | This device's own records | `records(kind?)` |
-| Show the menu or floor offline | `saveCopy(name, value)`, `readCopy(name)` |
+| What one person's screen loaded, shown to nobody else | `saveView(staffId, name, value)`, `readView(staffId, name)` |
+| A value of the device itself | `saveCopy(name, value)`, `readCopy(name)`, and `changeCopy(name, change)` when two tabs may write it |
+| A refused record that someone has looked at | `markSeen(id)`. It stays on the device |
 | Badge and warnings | `status()`, `subscribe()` |
 
-When `save` resolves the record is on the disk. When it rejects nothing was saved: say so. Make the `id` when the form opens, so that a double tap saves once. An approval is for one record: give `approve` the same id, or let `save` take the id from the approval.
+When `save` resolves the record is on the disk. When it rejects nothing was saved: say so. A full disk is always `STORAGE_FULL`. Make the `id` when the form opens, so that a double tap saves once. An approval is for one record: give `approve` the same id, or let `save` take the id from the approval.
 
 Only a device set up by the owner works offline. An owner's email sign-in on another browser does not.
 

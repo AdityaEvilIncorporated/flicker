@@ -24,9 +24,12 @@ export default function OwnerPinReset({
 
   const leave = () => {
     // Nothing of the email sign-in may stay on a shared device.
-    void callServer('/api/auth/sign-out', { method: 'POST', body: {}, quiet: true }).catch(
-      () => undefined,
-    );
+    void callServer('/api/auth/sign-out', {
+      method: 'POST',
+      body: {},
+      quiet: true,
+      signInStep: true,
+    }).catch(() => undefined);
     onDone();
   };
   const save = (event: FormEvent) => {

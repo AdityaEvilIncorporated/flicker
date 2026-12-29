@@ -1,17 +1,29 @@
-import type { ScreenProps } from '@flicker/dock-sdk/ui';
-import { useState } from 'react';
+import {
+  useDevice,
+  useDeviceRecords,
+  useKeepReady,
+  useSignedIn,
+  type ScreenProps,
+} from '@flicker/dock-sdk/ui';
+import { useEffect, useState } from 'react';
 import { handOver } from './cart';
-import { OfflineNote, useDocks, useFresh, useMe, Waiting } from './common';
+import { OfflineNote, useFresh, Waiting } from './common';
 import { Pad } from './Pad';
 import { Sent } from './Sent';
-import { OPEN_HREF, PAD_HREF, type Order } from './model';
+import { FLOOR_PATH, menuPath, OPEN_HREF, OPEN_PATH, PAD_HREF } from './model';
+import { useOrder } from './orders';
+import { readyLetter } from './token';
+import { partyOnDevice, withDevice, type ShownOrder } from './unsent';
 import { Button, Empty } from '@flicker/ui';
 
 export type Target =
   | { kind: 'counter' }
   /** `party` is who it is picked for, or null while nobody sits there. */
   | { kind: 'table'; tableId: string; name: string; party: string | null }
-  | { kind: 'add'; order: Order };
+  | { kind: 'add'; order: ShownOrder };
+
+/** What the pad needs is asked again after this long, to be there when the internet goes. */
+const READY_MS = 30 * 60_000;
 
 /**
  * Every page of taking an order. What follows `pad/` says where the food goes, then the page:
@@ -22,8 +34,23 @@ export default function PadScreen({ canChange, rest }: ScreenProps) {
   const [first = '', id = ''] = parts;
   const aimed = first === 'table' || first === 'add';
   const [page = '', pageId = ''] = aimed ? parts.slice(2) : parts;
-  const me = useMe();
-  const docks = useDocks();
+  const { person, can, isOn } = useSignedIn();
+  const device = useDevice();
+  const [menuOn, tablesOn] = [isOn('menu'), isOn('tables')];
+  useKeepReady(
+    canChange
+      ? [
+          ...(menuOn ? [menuPath('dine_in'), menuPath('parcel')] : []),
+          ...(tablesOn ? [FLOOR_PATH] : []),
+          OPEN_PATH,
+        ]
+      : [],
+    READY_MS,
+  );
+  useEffect(() => {
+    // If it fails now, the first order asks again.
+    if (device && canChange) void readyLetter(device).catch(() => undefined);
+  }, [device, canChange]);
 
   if (!canChange) {
     return (
@@ -32,27 +59,22 @@ export default function PadScreen({ canChange, rest }: ScreenProps) {
       </Empty>
     );
   }
-  if (!me.me) return <Waiting error={me.error} reload={me.reload} what="your sign-in" />;
-  if (!docks.isOn) return <Waiting error={docks.error} reload={docks.reload} what="the features" />;
 
-  const who = `${me.me.restaurantId}/${me.me.staff?.id ?? 'owner'}`;
-  const shared = {
-    page,
-    who,
-    can: me.can,
-    menuOn: docks.isOn('menu'),
-    kitchenOn: docks.isOn('kitchen'),
-  };
+  const shared = { page, who: person.key, can, menuOn, kitchenOn: isOn('kitchen') };
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
-      <OfflineNote>
-        No internet, so orders cannot be saved. What you pick is kept only while the app stays open.
-      </OfflineNote>
+      {page !== 'sent' && (
+        <OfflineNote>
+          {device
+            ? 'No internet. Orders are saved on this device and sent when it is back. Tell the kitchen yourself.'
+            : 'No internet, so orders cannot be saved. What you pick is kept only while the app stays open.'}
+        </OfflineNote>
+      )}
       {page === 'sent' ? (
-        <Sent key={pageId} orderId={pageId} can={me.can} />
+        <Sent key={pageId} orderId={pageId} can={can} />
       ) : first === 'table' ? (
-        <AtTable key={id} at={id} tablesOn={docks.isOn('tables')} {...shared} />
+        <AtTable key={id} at={id} tablesOn={tablesOn} {...shared} />
       ) : first === 'add' ? (
         <Adding key={id} orderId={id} {...shared} />
       ) : (
@@ -70,6 +92,8 @@ interface Shared {
   kitchenOn: boolean;
 }
 
+const NO_RULES = { counterPayFirst: false, kitchenAfterPayment: false };
+
 interface Floor {
   tables: { id: string; name: string; sittingId: string | null }[];
 }
@@ -77,7 +101,8 @@ interface Floor {
 /** `at` is the table, and after `~` the party, when the link came from their table card. */
 function AtTable({ at, tablesOn, ...shared }: Shared & { at: string; tablesOn: boolean }) {
   const [tableId = '', linked] = at.split('~');
-  const { data, error, reload } = useFresh<Floor>('/api/docks/tables');
+  const { data, error, reload } = useFresh<Floor>(FLOOR_PATH, { keep: true });
+  const records = useDeviceRecords();
   const table = data?.tables.find((t) => t.id === tableId);
   const counter = <Button onClick={() => (window.location.hash = PAD_HREF)}>Counter order</Button>;
   if (!tablesOn) {
@@ -87,9 +112,12 @@ function AtTable({ at, tablesOn, ...shared }: Shared & { at: string; tablesOn: b
       </Empty>
     );
   }
-  if (!data) return <Waiting error={error} reload={reload} what="the table" />;
+  if (!data || !records) return <Waiting error={error} reload={reload} what="the table" />;
   if (!table) return <Empty title="That table is no longer there" action={counter} />;
-  return <Party {...shared} at={at} table={table} party={linked ?? table.sittingId} />;
+  // A party that was seated here without internet: their next order goes with the first.
+  const mine = withDevice([], { loadedAt: undefined, records, open: [], rules: NO_RULES });
+  const party = linked ?? table.sittingId ?? partyOnDevice(mine, tableId) ?? null;
+  return <Party {...shared} at={at} table={table} party={party} />;
 }
 
 /** Keeps to the party it began with, also if they move or leave while their order is picked. */
@@ -113,13 +141,7 @@ function Party({
 }
 
 function Adding({ orderId, ...shared }: Shared & { orderId: string }) {
-  const { data, error, reload } = useFresh<{ order: Order }>(`/api/docks/orders/orders/${orderId}`);
-  if (!data) return <Waiting error={error} reload={reload} what="the order" />;
-  return (
-    <Pad
-      {...shared}
-      base={`${PAD_HREF}/add/${orderId}`}
-      target={{ kind: 'add', order: data.order }}
-    />
-  );
+  const { order, error, reload } = useOrder(orderId);
+  if (!order) return <Waiting error={error} reload={reload} what="the order" />;
+  return <Pad {...shared} base={`${PAD_HREF}/add/${orderId}`} target={{ kind: 'add', order }} />;
 }
