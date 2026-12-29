@@ -55,6 +55,7 @@ import {
   uuids,
 } from './common';
 import { callsOf, closeCalls, closeLeftCalls, loadOpenCalls, moveCalls } from './calls/store';
+import { closeWaitingChanges } from './changes/store';
 import { orderChanged } from './phones';
 
 export interface ResolvedPlace {
@@ -637,6 +638,28 @@ const ofThisParty = (place: typeof dkQrPlaces.$inferSelect) =>
     place.sittingId !== null ? eq(dkQrOrders.sittingId, place.sittingId) : undefined,
   );
 
+/** Nobody is left to answer what staff asked about an accepted order either. */
+async function closeChangesOfSittings(
+  tx: Tx,
+  session: TenantSession,
+  sittingIds: readonly string[],
+): Promise<void> {
+  const orders = await tx
+    .select({ id: dkQrOrders.id })
+    .from(dkQrOrders)
+    .where(
+      and(
+        eq(dkQrOrders.tenantId, session.tenantId),
+        inArray(dkQrOrders.sittingId, [...sittingIds]),
+      ),
+    );
+  await closeWaitingChanges(
+    tx,
+    session,
+    orders.map((o) => o.id),
+  );
+}
+
 /** Closes a QR-owned place's sitting, carts, waiting orders, and all active visits there. */
 async function freeLocalPlace(
   tx: Tx,
@@ -723,6 +746,13 @@ async function freeLocalPlace(
       await tellOrder(tx, session, 'qr.order.rejected', order.id, changeId);
     }
   }
+
+  await closeWaitingChanges(
+    tx,
+    session,
+    waiting.map((o) => o.id),
+  );
+  if (endedSittingId !== null) await closeChangesOfSittings(tx, session, [endedSittingId]);
 
   const endedVisits = await endVisits(tx, session, { placeId: place.id });
 
@@ -859,6 +889,13 @@ export async function closeTableSittingRecords(
       await tellOrder(tx, session, 'qr.order.rejected', order.id, changeId);
     }
   }
+
+  await closeWaitingChanges(
+    tx,
+    session,
+    waiting.map((o) => o.id),
+  );
+  await closeChangesOfSittings(tx, session, allSittingIds);
 
   // Safety net: ensure any visits linked to these sittings are ended too.
   const linkedVisits = await tx

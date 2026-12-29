@@ -43,11 +43,11 @@ import {
   RetryLockError,
   runWithLockRetry,
   sendToKitchen,
-  serializeForDiner,
   tellOrder,
   uniqueIds,
 } from './common';
 import { readService } from './calls/store';
+import { showOneForDiner } from './changes/store';
 import { tellPhones } from './phones';
 import {
   findLocalPlace,
@@ -559,7 +559,7 @@ async function loadOrderWithLines(tx: Tx, session: TenantSession, orderId: strin
     .from(dkQrOrderLines)
     .where(and(eq(dkQrOrderLines.tenantId, session.tenantId), eq(dkQrOrderLines.orderId, orderId)))
     .orderBy(asc(dkQrOrderLines.createdAt), asc(dkQrOrderLines.id));
-  return serializeForDiner(order, lines);
+  return showOneForDiner(tx, session, order, lines);
 }
 
 export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteDeps): void {
@@ -1083,7 +1083,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
           }
 
           return {
-            order: serializeForDiner(order, insertedLines),
+            order: await showOneForDiner(tx, visit, order, insertedLines),
             replay: false,
             alreadySent: false,
           };

@@ -9,7 +9,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { Amount, CallReason, Channel, OrderStage } from '@flicker/schemas';
+import type { Amount, CallReason, Channel, OrderStage, PricedLine } from '@flicker/schemas';
 
 export type QrPlaceKind = 'table' | 'room' | 'outdoor';
 export type QrPlaceOwner = 'spot' | 'table';
@@ -29,7 +29,15 @@ export type QrHistoryAction =
   | 'stage_changed'
   | 'marked_paid'
   | 'seated'
-  | 'sitting_merged';
+  | 'sitting_merged'
+  | 'sent_offline'
+  | 'change_proposed'
+  | 'change_agreed'
+  | 'change_declined'
+  | 'change_confirmed'
+  | 'change_withdrawn'
+  | 'disputed'
+  | 'dispute_closed';
 export type QrHistoryActorKind = 'diner' | 'staff' | 'owner' | 'system';
 
 export interface QrChosenChoice {
@@ -48,6 +56,17 @@ export interface QrComboPart {
   readonly categoryId: string;
   readonly name: string;
   readonly count: number;
+}
+
+/** An `edit` holds the whole new list of a waiting order, an `add` only what is added to an accepted one. */
+export type QrChangeKind = 'edit' | 'add';
+export type QrChangeStatus =
+  'waiting' | 'agreed' | 'confirmed_at_table' | 'declined' | 'withdrawn' | 'closed';
+
+/** A line as Menu priced it when staff proposed it, and what was chosen to get there. */
+export interface QrChangeLine extends PricedLine {
+  readonly variantId: string | null;
+  readonly chosenChoices: readonly QrChosenChoice[];
 }
 
 // Names and types only. Keys, checks and row rules live in db/migrations.
@@ -239,6 +258,36 @@ export const dkQrService = pgTable('dk_qr_service', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const dkQrOrderChanges = pgTable('dk_qr_order_changes', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  orderId: uuid('order_id').notNull(),
+  kind: text('kind').$type<QrChangeKind>().notNull(),
+  status: text('status').$type<QrChangeStatus>().notNull().default('waiting'),
+  lines: jsonb('lines').$type<QrChangeLine[]>().notNull(),
+  note: text('note'),
+  reason: text('reason'),
+  totalPaise: bigint('total_paise', { mode: 'number' }).notNull(),
+  proposedByKind: text('proposed_by_kind').$type<'staff' | 'owner'>().notNull(),
+  proposedByStaffId: uuid('proposed_by_staff_id'),
+  proposedAt: timestamp('proposed_at', { withTimezone: true }).notNull().defaultNow(),
+  decidedByKind: text('decided_by_kind').$type<QrHistoryActorKind>(),
+  decidedById: uuid('decided_by_id'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+});
+
+export const dkQrDisputes = pgTable('dk_qr_disputes', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  orderId: uuid('order_id').notNull(),
+  lineId: uuid('line_id').notNull(),
+  lineName: text('line_name').notNull(),
+  openedByVisitId: uuid('opened_by_visit_id').notNull(),
+  openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  closedByStaffId: uuid('closed_by_staff_id'),
+});
+
 export const qrSchemaTables = [
   dkQrPlaces,
   dkQrSittings,
@@ -252,4 +301,6 @@ export const qrSchemaTables = [
   dkQrSuperWaiters,
   dkQrCalls,
   dkQrService,
+  dkQrOrderChanges,
+  dkQrDisputes,
 ] as const;

@@ -1,6 +1,6 @@
 import type { TenantSession, Tx } from '@flicker/db';
 import type { DinerRouteDeps, DockRouteDeps } from '@flicker/dock-sdk';
-import { callReason, recordId, tablesCalls } from '@flicker/schemas';
+import { callReason, recordId, tablesCalls, type CallReason } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import type { CallDock } from '@flicker/station/events';
@@ -30,6 +30,7 @@ import {
   requireActor,
   runWithLockRetry,
 } from '../common';
+import { openDisputes } from '../changes/store';
 import { resolvePlaceForDiner, type ResolvedPlace } from '../places';
 import { ALERTS, alertLevelAt, REMIND_EVERY_MS, TAKEN_HOLDS_MS, UNSEATED_HOLDS_MS } from './levels';
 import {
@@ -100,6 +101,93 @@ async function isStale(tx: Tx, session: TenantSession, call: CallRow, now: Date)
   return !(await openVisitsAt(tx, session, [call.placeId])).includes(call.openedByVisitId);
 }
 
+/** Calls someone. A party has one open call for each reason: a second one answers with the first. */
+export async function openCall(
+  tx: Tx,
+  visit: DinerVisit,
+  callDock: CallDock,
+  resolved: ResolvedPlace,
+  input: {
+    readonly id: string;
+    readonly reason: CallReason;
+    readonly note?: string | null | undefined;
+  },
+  at: Date,
+): Promise<{ readonly call: CallRow; readonly isNew: boolean }> {
+  const [sent] = await tx
+    .select()
+    .from(c)
+    .where(and(eq(c.tenantId, visit.tenantId), eq(c.id, input.id)));
+  if (sent !== undefined) {
+    if (sent.openedByVisitId !== visit.visitId || sent.reason !== input.reason) {
+      throw new DockConflictError('id_used', 'This call id is already used');
+    }
+    if (sent.closedAt !== null) {
+      throw new DockConflictError('call_closed', 'This call is over');
+    }
+    return { call: sent, isNew: false };
+  }
+
+  const sameReason = and(
+    eq(c.reason, input.reason),
+    resolved.sittingId === null
+      ? callsOf([], [resolved.placeId])
+      : callsOf([resolved.sittingId, ...resolved.mergedSittingIds], []),
+  );
+  const [open] = await tx
+    .select()
+    .from(c)
+    .where(and(isOpenCall(visit), sameReason))
+    .for('update');
+  if (open !== undefined) {
+    if (!(await isStale(tx, visit, open, at))) return { call: open, isNew: false };
+    await closeCalls(
+      tx,
+      visit,
+      eq(c.id, open.id),
+      open.takenAt !== null ? 'done' : 'left',
+      input.id,
+      { now: at },
+    );
+  }
+
+  let handlerStaffId: string | null = null;
+  if (resolved.owner === 'table' && resolved.sittingId !== null) {
+    const answer = await callDock('tables', tablesCalls).readSitting({
+      by: { kind: 'sitting', sittingId: resolved.sittingId },
+    });
+    if (answer.ok) handlerStaffId = answer.value.sitting?.handlerStaffId ?? null;
+  }
+
+  const [call] = await tx
+    .insert(c)
+    .values({
+      tenantId: visit.tenantId,
+      id: input.id,
+      placeId: resolved.placeId,
+      placeKind: resolved.kind,
+      placeName: resolved.name,
+      placeOwner: resolved.owner,
+      sittingId: resolved.sittingId,
+      reason: input.reason,
+      note: input.note ?? null,
+      openedAt: at,
+      openedByVisitId: visit.visitId,
+      handlerStaffId,
+      alertLevel: handlerStaffId === null ? 1 : 0,
+    })
+    .onConflictDoNothing()
+    .returning();
+  if (call === undefined) {
+    // Another phone of this party was a moment earlier.
+    const [first] = await loadOpenCalls(tx, visit, sameReason);
+    if (first === undefined) throw new AppError('CONFLICT');
+    return { call: first, isNew: false };
+  }
+  await tellCall(tx, visit, 'qr.call.opened', call, input.id);
+  return { call, isNew: true };
+}
+
 async function refused(
   ctx: Parameters<typeof conflictWithReason>[0],
   work: () => Promise<Response>,
@@ -150,80 +238,7 @@ export function registerCallDinerRoutes(
         deps.dataDb.withTenant(visit, async (tx) => {
           const callDock: CallDock = (dockId, contract) => deps.callDock(ctx, dockId, contract, tx);
           const resolved = await lockAndConfirmDinerPlace(tx, visit, callDock);
-          const at = now();
-
-          const [sent] = await tx
-            .select()
-            .from(c)
-            .where(and(eq(c.tenantId, visit.tenantId), eq(c.id, input.id)));
-          if (sent !== undefined) {
-            if (sent.openedByVisitId !== visit.visitId || sent.reason !== input.reason) {
-              throw new DockConflictError('id_used', 'This call id is already used');
-            }
-            if (sent.closedAt !== null) {
-              throw new DockConflictError('call_closed', 'This call is over');
-            }
-            return { call: sent, isNew: false };
-          }
-
-          const sameReason = and(
-            eq(c.reason, input.reason),
-            resolved.sittingId === null
-              ? callsOf([], [resolved.placeId])
-              : callsOf([resolved.sittingId, ...resolved.mergedSittingIds], []),
-          );
-          const [open] = await tx
-            .select()
-            .from(c)
-            .where(and(isOpenCall(visit), sameReason))
-            .for('update');
-          if (open !== undefined) {
-            if (!(await isStale(tx, visit, open, at))) return { call: open, isNew: false };
-            await closeCalls(
-              tx,
-              visit,
-              eq(c.id, open.id),
-              open.takenAt !== null ? 'done' : 'left',
-              input.id,
-              { now: at },
-            );
-          }
-
-          let handlerStaffId: string | null = null;
-          if (resolved.owner === 'table' && resolved.sittingId !== null) {
-            const answer = await callDock('tables', tablesCalls).readSitting({
-              by: { kind: 'sitting', sittingId: resolved.sittingId },
-            });
-            if (answer.ok) handlerStaffId = answer.value.sitting?.handlerStaffId ?? null;
-          }
-
-          const [call] = await tx
-            .insert(c)
-            .values({
-              tenantId: visit.tenantId,
-              id: input.id,
-              placeId: resolved.placeId,
-              placeKind: resolved.kind,
-              placeName: resolved.name,
-              placeOwner: resolved.owner,
-              sittingId: resolved.sittingId,
-              reason: input.reason,
-              note: input.note ?? null,
-              openedAt: at,
-              openedByVisitId: visit.visitId,
-              handlerStaffId,
-              alertLevel: handlerStaffId === null ? 1 : 0,
-            })
-            .onConflictDoNothing()
-            .returning();
-          if (call === undefined) {
-            // Another phone of this party was a moment earlier.
-            const [first] = await loadOpenCalls(tx, visit, sameReason);
-            if (first === undefined) throw new AppError('CONFLICT');
-            return { call: first, isNew: false };
-          }
-          await tellCall(tx, visit, 'qr.call.opened', call, input.id);
-          return { call, isNew: true };
+          return openCall(tx, visit, callDock, resolved, input, now());
         }),
       );
       return ctx.json({ call: forDiner(outcome.call, now()) }, outcome.isNew ? 201 : 200);
@@ -296,7 +311,8 @@ export function registerCallStaffRoutes(
         )
         .orderBy(asc(o.sentAt), asc(o.id))
         .limit(LISTED);
-      return { at, calls: calls.slice(0, LISTED), overdue, mayDecide };
+      const disputes = await openDisputes(tx, session);
+      return { at, calls: calls.slice(0, LISTED), overdue, mayDecide, disputes };
     });
 
     const nameOf = (row: { placeId: string; placeName: string }) =>
@@ -320,6 +336,14 @@ export function registerCallStaffRoutes(
         placeName: nameOf(order),
         sentAt: order.sentAt.toISOString(),
         ringsForMe: found.mayDecide,
+      })),
+      /** The call that came with it rings. This stays until someone has sorted it out. */
+      disputes: found.disputes.map((row) => ({
+        disputeId: row.id,
+        orderId: row.orderId,
+        placeName: nameOf(row),
+        lineName: row.lineName,
+        openedAt: row.openedAt.toISOString(),
       })),
     });
   });

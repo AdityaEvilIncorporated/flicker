@@ -216,7 +216,7 @@ export function qrWorld(
         headers: {
           origin: ORIGIN,
           cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '),
-          'x-record-id': recordId ?? randomUUID(),
+          'x-record-id': recordId ?? (body as { id?: string } | undefined)?.id ?? randomUUID(),
           ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
