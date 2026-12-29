@@ -13,6 +13,7 @@ import { ContactRound, House, Settings as Gear, Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { PinScreen } from './base/PinScreen';
 import { ROLE_NAMES } from './base/roles';
+import { recordsRoute } from './base-records/route';
 import { namesFromServer, namesOffline, type PinChoices } from './base/sign-in';
 import { CUSTOMERS_HASH, parseCustomerRoute } from './customers/format';
 import { DockPage } from './DockPage';
@@ -22,6 +23,7 @@ import type { Person } from './session';
 
 const CustomersPage = lazy(() => import('./customers/CustomersPage'));
 const Settings = lazy(() => import('./base/Settings'));
+const RecordsPages = lazy(() => import('./base-records/RecordsPages'));
 
 /** Everything after sign-in. Mounted afresh for each person. */
 export function Staff({
@@ -43,8 +45,11 @@ export function Staff({
   const entries = menuEntries(uis, switches, role);
   const past = pastEntries(uis, switches, role);
   const customerRoute = parseCustomerRoute(hash);
+  const records = recordsRoute(hash);
   const found =
-    customerRoute !== null ? ({ kind: 'none' } as const) : findScreen(uis, switches, role, hash);
+    customerRoute !== null || records
+      ? ({ kind: 'none' } as const)
+      : findScreen(uis, switches, role, hash);
   const canUseCustomers = permissions.includes('customers.use');
   const settings = customerRoute === null ? /^#\/settings(?:\/([a-z-]*))?$/.exec(hash) : null;
   // The names to choose from while someone else takes over the device.
@@ -65,7 +70,7 @@ export function Staff({
       label: 'Home',
       href: '#/',
       icon: <House aria-hidden className="size-5" />,
-      current: customerRoute === null && found.kind === 'none' && !settings,
+      current: customerRoute === null && !records && found.kind === 'none' && !settings,
     },
     ...(canUseCustomers
       ? [
@@ -87,7 +92,7 @@ export function Staff({
       label: 'Settings',
       href: '#/settings',
       icon: <Gear aria-hidden className="size-5" />,
-      current: settings !== null,
+      current: settings !== null || records !== undefined,
     },
   ];
 
@@ -96,11 +101,13 @@ export function Staff({
       ? customerRoute.kind === 'details'
         ? 'Customer details'
         : 'Customers'
-      : settings
-        ? 'Settings'
-        : found.kind === 'screen'
-          ? found.entry.screen.title
-          : person.name;
+      : records
+        ? records.title
+        : settings
+          ? 'Settings'
+          : found.kind === 'screen'
+            ? found.entry.screen.title
+            : person.name;
 
   if (switching) {
     return (
@@ -125,7 +132,7 @@ export function Staff({
         nav={nav}
         status={
           <div className="flex shrink-0 items-center gap-2">
-            <SyncBadge />
+            <SyncBadge link />
             {person.staffId !== undefined && (
               <Button
                 look="secondary"
@@ -147,6 +154,10 @@ export function Staff({
               permissions={permissions}
               kind={person.staffId !== undefined ? 'staff' : 'owner'}
             />
+          </Suspense>
+        ) : records ? (
+          <Suspense fallback={<Loading />}>
+            <RecordsPages route={records} person={person} />
           </Suspense>
         ) : settings ? (
           <Suspense fallback={<Loading />}>

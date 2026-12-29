@@ -5,12 +5,13 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { DATABASES, ROLES, setup } from '@flicker/db';
-import { Decrypter } from 'age-encryption';
 import pg from 'pg';
 import { dumpFile, MANIFEST_FILE, type DatabaseName, type Manifest } from './backup';
+import { decrypterFor } from './crypt';
+import { deleteAgain, readDeleted } from './deleted';
 import { differences, readFingerprint } from './fingerprint';
 import { onDatabase, startTool, toolEnv, withClient } from './postgres';
-import { createBackupRole } from './role';
+import { BACKUP_ROLE, createBackupRole } from './role';
 
 export interface RestoreOptions {
   /** The superuser on a Postgres server that has no Flicker data. */
@@ -19,6 +20,8 @@ export interface RestoreOptions {
   readonly identity: string;
   /** One backup's folder. */
   readonly folder: string;
+  /** The folder with the lists of deleted customers. All it holds are used. */
+  readonly lists: string;
 }
 
 export interface RestoreReport {
@@ -27,15 +30,13 @@ export interface RestoreReport {
   readonly rows: number;
   /** Tables in which a change was tried as the app would make it. */
   readonly updatesTried: number;
+  /** Customers deleted after the backup, now deleted again. */
+  readonly deletedAgain: number;
+  /** When the newest list was made. Whoever was deleted later is back. */
+  readonly deletedKnownUntil: string;
   /** Everything that is not as it was. Empty means the copy can be used. */
   readonly problems: readonly string[];
 }
-
-const decrypterFor = (identity: string) => {
-  const decrypter = new Decrypter();
-  decrypter.addIdentity(identity.trim());
-  return decrypter;
-};
 
 async function sha256(path: string): Promise<string> {
   const hash = createHash('sha256');
@@ -92,6 +93,16 @@ async function load(name: DatabaseName, options: RestoreOptions): Promise<void> 
   } finally {
     child.kill();
   }
+}
+
+/**
+ * Whether our own logins may sign in. They may not from before the first row is loaded until deleted
+ * customers are deleted again. If the restore breaks off anywhere in between, they stay locked out,
+ * and `setup` leaves them so: it changes no role that exists.
+ */
+async function letIn(c: pg.Client, allowed: boolean): Promise<void> {
+  const roles = [...Object.keys(ROLES), BACKUP_ROLE].map((r) => pg.escapeIdentifier(r));
+  await c.query(roles.map((r) => `ALTER ROLE ${r} ${allowed ? 'LOGIN' : 'NOLOGIN'}`).join('; '));
 }
 
 /**
@@ -170,7 +181,8 @@ async function tryUpdates(c: pg.Client): Promise<{ tried: number; problems: stri
 /**
  * Brings a backup back on an empty server and proves that the copy works: same rows and contents,
  * same rights and settings, and changes go through. This is both the regular test and the real
- * thing. Roles come back without passwords, so nothing can sign in until the vault's are set.
+ * thing. Customers deleted after the backup are deleted again before anyone can use the copy. Without
+ * a list that says who they are, it does not start. Roles come back without passwords, so nothing can sign in until the vault's are set.
  */
 export async function restoreBackup(options: RestoreOptions): Promise<RestoreReport> {
   const { url, folder } = options;
@@ -187,20 +199,29 @@ export async function restoreBackup(options: RestoreOptions): Promise<RestoreRep
       throw new Error(`${dumpFile(name)} is damaged. Nothing was changed`);
     }
   }
+  const deleted = await readDeleted({
+    directory: options.lists,
+    identity: options.identity,
+    since: manifest.takenAt,
+  });
 
   // Rights point at roles, so those come first. A dump does not hold them.
   await setup(onDatabase(url, 'postgres'));
   await createBackupRole(onDatabase(url, 'postgres'));
+  await withClient(onDatabase(url, 'postgres'), (c) => letIn(c, false));
 
   const problems: string[] = [];
   let rows = 0;
   let updatesTried = 0;
+  let deletedAgain = 0;
   for (const name of DATABASES) {
     await load(name, options);
     await withClient(onDatabase(url, name), async (c) => {
-      await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+      // Compared as it will be once open. Nobody else sees this, because it is undone.
+      await letIn(c, true);
       const copy = await readFingerprint(c);
-      await c.query('COMMIT');
+      await c.query('ROLLBACK');
       problems.push(
         ...differences(manifest.databases[name].fingerprint, copy).map((p) => `${name}: ${p}`),
       );
@@ -208,9 +229,22 @@ export async function restoreBackup(options: RestoreOptions): Promise<RestoreRep
       const updates = await tryUpdates(c);
       updatesTried += updates.tried;
       problems.push(...updates.problems.map((p) => `${name}: ${p}`));
+      if (name === 'flicker_data') {
+        deletedAgain = await deleteAgain(c, deleted);
+        // Clears the old copies of those rows out of the table and its indexes.
+        await c.query('VACUUM public.customers');
+      }
       await c.query('ANALYZE');
     });
   }
+  await withClient(onDatabase(url, 'postgres'), (c) => letIn(c, true));
   if (updatesTried === 0) problems.push('No table had a row to try a change on');
-  return { takenAt: manifest.takenAt, rows, updatesTried, problems };
+  return {
+    takenAt: manifest.takenAt,
+    rows,
+    updatesTried,
+    deletedAgain,
+    deletedKnownUntil: deleted.takenAt,
+    problems,
+  };
 }
