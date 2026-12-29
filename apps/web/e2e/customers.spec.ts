@@ -454,6 +454,46 @@ test('email owner cannot turn on messages without a device outlet, and offline s
   errors.assertNone();
 });
 
+test('a number that arrives late leaves an open edit form alone', async ({ page }) => {
+  const errors = trackErrors(page);
+  const owner = makeStaff('Meera Owner', 'owner', '2580');
+  await setupDeviceAndStaff(page, errors, [owner]);
+  await signInStaff(page, owner);
+  const id = randomUUID();
+  const phone = nextPhone();
+  await apiCall(page, 'POST', '/api/customers', { id, name: 'Late Number', phone });
+
+  let send: () => void = () => undefined;
+  const wait = new Promise<void>((resolve) => (send = resolve));
+  await page.route('**/api/customers/*/phone', async (route) => {
+    await wait;
+    await route.continue();
+  });
+  await page.evaluate((hash) => {
+    window.location.hash = hash;
+  }, `#/customers/${id}`);
+  await page.getByRole('button', { name: 'Show number' }).click();
+  await page.getByRole('button', { name: 'Edit details' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit customer' });
+  await dialog.getByLabel('Name', { exact: true }).fill('Typed Name');
+  send();
+  // The page behind the form shows it now.
+  await expect(page.getByText(`+91 ${phone.slice(0, 5)} ${phone.slice(5)}`)).toHaveCount(1);
+  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('Typed Name');
+  await expect(dialog.getByText(/Leave blank to keep it/)).toBeVisible();
+
+  // The empty phone field still means "keep the number".
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('heading', { name: 'Typed Name' })).toBeVisible();
+  const saved = await apiCall(page, 'POST', `/api/customers/${id}/phone`, {});
+  expect(saved.json).toEqual({ phone: `+91${phone}` });
+
+  // Opened with the number showing, the form has it.
+  await page.getByRole('button', { name: 'Edit details' }).click();
+  await expect(dialog.getByLabel('Phone number', { exact: true })).toHaveValue(`+91${phone}`);
+  errors.assertNone();
+});
+
 for (const width of [360, 390, 1366]) {
   for (const colorScheme of ['light', 'dark'] as const) {
     if (width === 360 && colorScheme === 'dark') continue;
