@@ -161,26 +161,34 @@ const addStage = (act: Act, orderId: string, stage: OrderStage) =>
     .values({ tenantId: act.session.tenantId, orderId, stage, ...by(act), reachedAt: act.at });
 
 /** After any change: closes the order if nothing is left to do, and tells docks and screens. */
-async function finish(act: Act, before: Order | undefined, id: string): Promise<Order> {
+async function finish(
+  act: Act,
+  before: Order | undefined,
+  id: string,
+  { reopens = false }: { readonly reopens?: boolean } = {},
+): Promise<Order> {
   const { tx, session } = act;
   const order = await findOrder(tx, session, id);
   if (order === undefined) throw new Error('The order that was just saved is not there');
   if (!amountPaise.safeParse(order.totalPaise).success) refuse('total_too_large');
+  const { stage, closedAt } = order.row;
   const wasDraft = before?.row.stage === 'draft';
-  const isDraft = order.row.stage === 'draft';
   if (
-    !isDraft &&
-    !(wasDraft && order.row.stage === 'cancelled') &&
+    stage !== 'draft' &&
+    // Nothing is left to pay for, whatever was paid before.
+    stage !== 'cancelled' &&
     isPaid(order) &&
     (before === undefined || wasDraft || !isPaid(before))
   ) {
     await tell(act, order, 'orders.order.marked_paid');
   }
+  const closes = closedAt === null && !isOpen(order);
+  const opens = closedAt !== null && reopens && isOpen(order);
   const [row = order.row] = await tx
     .update(t.orders)
     .set({
       updatedAt: sql`now()`,
-      ...(order.row.closedAt === null && !isOpen(order) ? { closedAt: sql`now()` } : {}),
+      ...(closes ? { closedAt: sql`now()` } : opens ? { closedAt: null } : {}),
     })
     .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, id)))
     .returning();
@@ -191,10 +199,7 @@ async function finish(act: Act, before: Order | undefined, id: string): Promise<
 export interface SentOrder {
   readonly orderId: string;
   readonly channel: Channel;
-  readonly place:
-    | OrderPlace
-    | { readonly kind: OrderPlace['kind']; readonly placeId: string; readonly sittingId: string }
-    | null;
+  readonly place: Pick<OrderPlace, 'kind'> | null;
   readonly phone: { readonly customerId: string | null; readonly pickupAt: string | null } | null;
   readonly note: string | null;
   readonly draft: boolean;
@@ -213,16 +218,6 @@ export interface PayRules {
   readonly counterPayFirst: boolean;
   readonly kitchenAfterPayment: boolean;
 }
-
-const samePlace = (sent: SentOrder['place'], saved: OrderPlace | null): boolean => {
-  if (sent === null || saved === null) return sent === saved;
-  return (
-    sent.kind === saved.kind &&
-    sent.placeId === saved.placeId &&
-    sent.sittingId === saved.sittingId &&
-    (!('name' in sent) || sent.name === saved.name)
-  );
-};
 
 const samePhone = (sent: SentOrder['phone'], row: Order['row']): boolean => {
   if (sent === null) return !row.phoned && row.customerId === null && row.pickupAt === null;
@@ -267,7 +262,8 @@ export async function findSent(
     wasDraft !== sent.draft ||
     row.channel !== sent.channel ||
     row.note !== sent.note ||
-    !samePlace(sent.place, order.place) ||
+    // Not which table: the party may have moved since, or sat there under another sitting.
+    sent.place?.kind !== order.place?.kind ||
     !samePhone(sent.phone, row) ||
     !areSameLines(sent.lines, order.firstLines)
   ) {
@@ -445,12 +441,15 @@ export async function addLines(
   const { stage } = order.row;
   if (FINISHED.has(stage)) refuse('order_closed');
   if (order.lines.length + sent.length > MAX_LINES) refuse('order_full');
+  // The lines an order began with are known by its own id.
+  if (act.changeId === orderId) refuse('id_used');
 
   await savePlace(act, order, place);
   await saveLines(act, orderId, act.changeId, order.lines.length, await makeLines(order));
   // The new lines still have to be made, so the whole order is not ready.
   if (stage === 'ready') await reach(act, order, 'preparing');
-  const now = await finish(act, order, orderId);
+  // Lines that a manager accepts after the party left still have to be paid, so staff must see them.
+  const now = await finish(act, order, orderId, { reopens: true });
   // Before it is accepted no other dock has it. They then get all of it.
   if (IN_KITCHEN.has(stage)) await tell(act, now, 'orders.order.lines_added');
   if (stage === 'ready') await tell(act, now, 'orders.order.stage_changed');

@@ -27,7 +27,8 @@ Worked out each time in `api/rules.ts`, never stored. When several apply, the fi
 
 Orders and QR ordering are asked for what is open each time. An order that is served and paid is no longer
 open, so `api/events.ts` remembers that a party paid. The mark `bill` (`none`, `due`, `paid`) is the
-waiter's own. It decides only while no order is known.
+waiter's own. It decides only while no order is known. After a merge, a mark that decided for one of the
+parties still counts, whatever the others paid, until a waiter marks the bill again.
 
 ## Freeing
 
@@ -59,10 +60,14 @@ owner) changes the floor plan. The bodies are in `api/input.ts`. Send the same `
 ## Asking it from another dock
 
 `tablesCalls` in `packages/schemas/src/docks`. Lock the sitting first (`lockSittings`), then read it.
+After a merge the answer names another sitting, and freeing locks only that one. So if the id is not the
+one you locked, lock the new id and read again, until they match (`confirmPlace` in `docks/orders`).
 
 - `openSitting` answers with a party that stays until your transaction ends: it takes that lock itself
 - `readSitting` by table, asked for a diner about the table they scanned, gives their own party, also after
   it moved. An `event` caller has no visit, so keep the sitting's id from the diner's first request
+- What a diner sent before a waiter seated them has no sitting's id. On `tables.sitting.started`, read the
+  sitting and give its id to what waits at its tables. Otherwise it stays behind when the party moves
 - `reportIssue` saves a problem. Listing and closing problems is T-054
 
 Run the tests with `node tools/dock-matrix-test/run.mjs tables`.

@@ -380,6 +380,40 @@ describe('at a table', () => {
     expect((await till.refused(`/orders/${second.orderId}/place`, {})).reason).toBe('table_closed');
   });
 
+  test('sent again after a lost reply, it is a yes wherever the party sits by now', async () => {
+    const shop = await world.restaurant(['tables']);
+    const one = await shop.till('waiter', 'One');
+    const two = await shop.till('waiter', 'Two');
+    const { tables } = world.fakes();
+    const first = await one.ok('/orders', at());
+    const party = first.place?.sittingId ?? '';
+    // This phone did not know yet that somebody sits there, so its own sitting is never used.
+    const input = at();
+    const again = async () => {
+      const res = await two.call('POST', '/orders', input);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.headers.get('x-idempotent-replay')).toBe('true');
+      return res.body.order.place;
+    };
+    expect((await two.ok('/orders', input)).place).toEqual(first.place);
+    expect(await again()).toEqual(first.place);
+
+    tables.move(party, sampleTables.t2);
+    await shop.hear('tables.sitting.moved', party);
+    expect(await again()).toMatchObject({ name: 'T2', sittingId: party });
+
+    const other = await one.ok('/orders', at());
+    const into = other.place?.sittingId ?? '';
+    tables.merge(party, into);
+    await shop.hear('tables.sitting.merged', party);
+    expect(await again()).toMatchObject({ name: 'T1', sittingId: into });
+    expect((await one.call('GET', '/orders')).body.total).toBe(3);
+
+    // With no table at all it is another order.
+    const parcelInput = { ...input, table: null, token: await two.token() };
+    expect((await two.refused('/orders', parcelInput)).reason).toBe('id_used');
+  });
+
   test('a repeat at a table asks no other dock again', async () => {
     const shop = await world.restaurant(['menu', 'tables']);
     const till = await shop.till();

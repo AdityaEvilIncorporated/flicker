@@ -101,10 +101,11 @@ export function factsOfParty(party: Party, live: Live): LiveFacts {
   const sittings = new Set(sittingsOf(party));
   const tables = new Set(tablesOf(party));
   const seated = party.endedAt === null;
-  const { bill, paidBefore, issues } = party;
+  const { bill, billKept, paidBefore, issues } = party;
   return {
     seated,
     bill,
+    billKept,
     paidBefore,
     issues: seated ? issues : [],
     ...pick(live, (at) =>
@@ -118,6 +119,7 @@ export function factsOfFreeTable(tableId: string, live: Live): LiveFacts {
   return {
     seated: false,
     bill: 'none',
+    billKept: false,
     paidBefore: false,
     issues: [],
     ...pick(live, (at) => at.sittingId === null && at.placeId === tableId),

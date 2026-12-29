@@ -5,7 +5,7 @@ import { Account } from './Account';
 import { call, wordsFor, type Signup as State } from './api';
 import { Approved } from './Approved';
 import { Ask } from './Ask';
-import { Page } from './parts';
+import { Page, Problem } from './parts';
 import { Waiting } from './Waiting';
 
 type Loaded =
@@ -18,26 +18,38 @@ type Loaded =
 export default function Signup() {
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
   const [again, setAgain] = useState(false);
+  const [lost, setLost] = useState<string>();
 
-  const load = useCallback(() => {
+  const fetchState = useCallback((background: boolean) => {
+    if (!background) setLost(undefined);
     call<State>('signup').then(
-      (state) => setLoaded({ kind: 'ready', state }),
-      (e: unknown) =>
+      (state) => {
+        setLost(undefined);
+        setLoaded({ kind: 'ready', state });
+      },
+      (e: unknown) => {
+        if (e instanceof ServerError && e.code === 'UNAUTHORIZED') {
+          setLoaded({ kind: 'signed_out' });
+          return;
+        }
+        if (!background) setLost(wordsFor(e));
         setLoaded((now) => {
-          if (e instanceof ServerError && e.code === 'UNAUTHORIZED') return { kind: 'signed_out' };
-          // What is showing stays: a code or a filled-in form must survive a lost connection.
-          if (now.kind === 'ready' || now.kind === 'signed_out') return now;
+          // A filled-in form stays through a lost connection. So do the sign-in steps when nobody
+          // asked for this load; after a code is accepted they are used up, so say it failed.
+          if (now.kind === 'ready' || (background && now.kind === 'signed_out')) return now;
           return { kind: 'failed', words: wordsFor(e) };
-        }),
+        });
+      },
     );
   }, []);
+  const load = useCallback(() => fetchState(false), [fetchState]);
   useEffect(() => {
     load();
     // Coming back to the page is how most people look for the answer.
-    const look = () => document.visibilityState === 'visible' && load();
+    const look = () => document.visibilityState === 'visible' && fetchState(true);
     document.addEventListener('visibilitychange', look);
     return () => document.removeEventListener('visibilitychange', look);
-  }, [load]);
+  }, [load, fetchState]);
 
   const signOut = () => {
     void call('auth/sign-out', { method: 'POST', body: {} }).then(load, load);
@@ -97,6 +109,11 @@ export default function Signup() {
         </Page>
       ) : (
         <Waiting restaurant={restaurant} onChange={load} />
+      )}
+      {lost && (
+        <div className="mx-auto w-full max-w-md px-4 pb-4">
+          <Problem>{lost}</Problem>
+        </div>
       )}
       <p className="pb-6 text-center text-caption text-on-surface-variant">
         {state.email} ·{' '}

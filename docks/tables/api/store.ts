@@ -68,6 +68,7 @@ export interface Party extends Sitting {
   readonly guests: number | null;
   readonly handlerName: string | null;
   readonly bill: t.Bill;
+  readonly billKept: boolean;
   readonly paidBefore: boolean;
   /** Not closed yet, the oldest first. */
   readonly issues: readonly Issue[];
@@ -96,7 +97,7 @@ export async function loadParties(
              WHERE m.tenant_id = ${tenantId} AND m.merged_into = s.id))`;
   const { rows } = await tx.execute<{ party: Party }>(sql`
     SELECT jsonb_build_object(
-      'sittingId', s.id, 'guests', s.guests, 'bill', s.bill,
+      'sittingId', s.id, 'guests', s.guests, 'bill', s.bill, 'billKept', s.bill_kept,
       'startedAt', s.started_at, 'endedAt', s.ended_at,
       'handlerStaffId', s.handler_staff_id,
       'handlerName', (SELECT f.name FROM staff f

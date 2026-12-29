@@ -120,7 +120,14 @@ describe('an order taken without internet', () => {
       held('table_closed'),
     );
     expect(await shop.sync('add_lines', till.deviceId, more, { accepted: true })).toBe('saved');
-    expect((await till.read(id)).lines).toHaveLength(2);
+    // It left the open orders with the party. Now there is something to pay again.
+    const reopened = await till.read(id);
+    expect(reopened).toMatchObject({ closedAt: null, markedPaid: false, totalPaise: 10_000 });
+    expect(reopened.lines).toHaveLength(2);
+    const { body: open } = await till.call('GET', '/orders');
+    expect(open.orders.map((o: { orderId: string }) => o.orderId)).toContain(id);
+    // The party's other order stays as it was left.
+    expect((await till.read(seated.orderId)).closedAt).not.toBeNull();
 
     const wrongChannel = { ...body, channel: 'parcel' };
     await expect(shop.sync('add', till.deviceId, wrongChannel)).rejects.toThrow();
@@ -200,6 +207,30 @@ describe('money and steps saved without internet', () => {
     expect(await pay(abandoned.orderId, 2_000)).toBe('other_amount');
     await till.ok(`/orders/${abandoned.orderId}/cancel`, { reason: 'Changed mind' });
     expect(await shop.events(abandoned.orderId)).toEqual([]);
+  });
+
+  test('an order of which all is cancelled is not told to be paid', async () => {
+    const { shop, till } = await shopWithTill();
+    const order = await till.take();
+    const pay = { orderId: order.orderId, amountPaise: 4_000 };
+    expect(await shop.sync('mark_paid', till.deviceId, pay)).toBe('other_amount');
+    await till.ok(`/orders/${order.orderId}/cancel`, { reason: 'Left' });
+    expect(await shop.sync('mark_paid', till.deviceId, pay)).toBe('paid_twice');
+    expect(await shop.events(order.orderId)).toEqual([]);
+  });
+
+  test('the same table order from two devices is one order, also after the party moved', async () => {
+    const { shop, till } = await shopWithTill(['tables']);
+    const other = await shop.till('waiter', 'Two');
+    const table = { tableId: sampleTables.t1, sittingId: randomUUID() };
+    const { place } = await till.ok('/orders', orderInput({ table }));
+    const id = randomUUID();
+    const body = offline({ channel: 'dine_in', token: null, place });
+    expect(await shop.sync('add', till.deviceId, body, { id })).toBe('saved');
+    world.fakes().tables.move(table.sittingId, sampleTables.t2);
+    await shop.hear('tables.sitting.moved', table.sittingId);
+    expect(await shop.sync('add', other.deviceId, body, { id })).toBe('saved');
+    expect((await till.call('GET', '/orders')).body.total).toBe(2);
   });
 
   test('online balance retry after partial offline payment replays only with matching total', async () => {

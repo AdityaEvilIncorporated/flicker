@@ -103,7 +103,12 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await owner.getByRole('button', { name: 'Send code' }).click();
   await code(owner, email);
   await check(owner, '2-code');
+  // The code is accepted and the load after it is lost: say so, and offer another try.
+  await owner.route('**/api/signup', (route) => route.abort());
   await owner.getByRole('button', { name: 'Continue' }).click();
+  await expect(owner.getByText('Could not load')).toBeVisible();
+  await owner.unroute('**/api/signup');
+  await owner.getByRole('button', { name: 'Try again' }).click();
 
   await owner.getByRole('radio', { name: /QR orders at reception/ }).check();
   await check(owner, '3-kind');
@@ -125,6 +130,14 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await owner.getByRole('button', { name: 'Send request' }).click();
   await expect(owner.getByRole('heading', { name: 'Request sent' })).toBeVisible();
   await check(owner, '6-waiting');
+  // A check the owner asks for that fails says so, and keeps the screen.
+  await owner.route('**/api/signup', (route) => route.abort());
+  await owner.getByRole('button', { name: 'Check again' }).click();
+  await expect(owner.getByRole('alert')).toBeVisible();
+  await expect(owner.getByRole('heading', { name: 'Request sent' })).toBeVisible();
+  await owner.unroute('**/api/signup');
+  await owner.getByRole('button', { name: 'Check again' }).click();
+  await expect(owner.getByRole('alert')).toBeHidden();
 
   const admin = await adminSignIn(browser);
   await admin.getByRole('link', { name: 'Requests' }).first().click();
