@@ -732,6 +732,7 @@ describe('every route', () => {
     'GET /api/public/:code/docks/menu',
     'GET /api/public/:code/docks/menu/photos/:id',
     // The name and kind of the scanned place.
+    'GET /api/public/:code/docks/orders/place',
     'GET /api/public/:code/docks/qr/place',
     'GET /api/public/:code/docks/sample/broken',
     'GET /api/public/:code/docks/sample/menu',
@@ -743,6 +744,10 @@ describe('every route', () => {
   const isSignIn = (path: string) => /^\/api\/auth(\/|$)/.test(path);
   const DINER = [
     'DELETE /api/visits/:visitId/docks/qr/cart/items/:lineId',
+    // Token numbers, the one order whose code is held, and a takeaway that staff must accept (T-050).
+    'GET /api/visits/:visitId/docks/orders/board',
+    'GET /api/visits/:visitId/docks/orders/status/:code',
+    'POST /api/visits/:visitId/docks/orders/preorders',
     'GET /api/visits/:visitId/docks/qr/calls',
     'GET /api/visits/:visitId/docks/qr/cart',
     'GET /api/visits/:visitId/docks/qr/menu',
