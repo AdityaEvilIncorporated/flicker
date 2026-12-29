@@ -22,7 +22,7 @@ export const sales = (r: Restaurant) =>
 export const OWNER = { id: randomUUID(), name: 'Owner', role: 'owner', pin: '2580' };
 export const CASHIER = { id: randomUUID(), name: 'Asha', role: 'cashier', pin: '4826' };
 
-async function post(page: Page, path: string, body: Record<string, unknown>) {
+export async function post(page: Page, path: string, body: Record<string, unknown>) {
   const status = await page.evaluate(
     async ([to, json, id]) => {
       const res = await fetch(to, {
