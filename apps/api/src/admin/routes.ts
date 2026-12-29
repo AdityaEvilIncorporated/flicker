@@ -15,6 +15,7 @@ import type { LiveHub } from '@flicker/station/live';
 import { and, asc, desc, eq, gt, inArray, isNull, max, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
+import { readBackups } from '../backup-report';
 import type { FaultWatch } from '../health';
 import { createAdminAccess, type Member } from './access';
 import { account, addMonths, dayInIndia } from './billing';
@@ -101,6 +102,8 @@ export interface AdminOptions {
   readonly auth: Pick<AuthService, 'readSession'>;
   readonly live: LiveHub;
   readonly faults: FaultWatch | undefined;
+  /** Where the server's backups note how they went. Left out, health says nothing about them. */
+  readonly backupStatus?: string;
   /** The features the server runs, asked for their unfinished work before one is removed. */
   readonly docks: readonly DockDefinition[];
   readonly logger: SafeLogger;
@@ -372,7 +375,12 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
       { control: databases.control, data: databases.data },
       c.get('logger'),
     );
-    return c.json({ databases: checks.checks, report: faults?.report() ?? null });
+    const { backupStatus } = options;
+    return c.json({
+      databases: checks.checks,
+      report: faults?.report() ?? null,
+      backups: backupStatus === undefined ? null : await readBackups(backupStatus, now()),
+    });
   });
 
   // Requests

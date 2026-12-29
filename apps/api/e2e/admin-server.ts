@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
 import { createLogger } from '@flicker/station';
@@ -74,6 +77,16 @@ async function addRequest(url: URL) {
 }
 
 const emailAdapter = createTestEmailAdapter();
+/** What the server's backup service would have noted: a good run `hours` ago, and a failed one since. */
+const backupStatus = mkdtempSync(join(tmpdir(), 'flicker-status-'));
+function noteBackups(hours: number): void {
+  const good = Math.floor(Date.now() / 1000) - hours * 3600;
+  writeFileSync(join(backupStatus, 'backup'), '');
+  utimesSync(join(backupStatus, 'backup'), good, good);
+  writeFileSync(join(backupStatus, 'runs'), `${good} ok\n${good + 3600} failed\n`);
+}
+noteBackups(30);
+
 const api = await startApi({
   urls: {
     control: cluster.url('flicker_app', 'control'),
@@ -89,6 +102,7 @@ const api = await startApi({
   emailAdapter,
   logger: createLogger({ write: () => undefined }),
   port: PORT,
+  backupStatus,
 });
 
 const answers: Record<string, (url: URL) => Promise<unknown>> = {

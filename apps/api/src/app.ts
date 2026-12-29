@@ -33,6 +33,7 @@ import type { MiddlewareHandler } from 'hono';
 import { mountAdmin } from './admin';
 import { mountSignup } from './signup';
 import { createCallerKey, isDinerAddress, isSignedInCaller } from './caller';
+import { mountBackupReport } from './backup-report';
 import { mountBackupAlarm } from './backups';
 import { mountHealthReports, type FaultWatch } from './health';
 import { mountSitePages } from './site';
@@ -143,6 +144,13 @@ export function createApp(options: AppOptions) {
   }
 
   if (options.backupStatus !== undefined) mountBackupAlarm(app, options.backupStatus, options.now);
+  if (options.staff !== undefined) {
+    mountBackupReport(app, {
+      staff: options.staff,
+      directory: options.backupStatus,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    });
+  }
 
   if (options.docks && options.docks.length > 0) {
     const { staff } = options;
@@ -215,6 +223,7 @@ export function createApp(options: AppOptions) {
         auth: options.auth,
         live,
         faults: options.faults,
+        ...(options.backupStatus !== undefined ? { backupStatus: options.backupStatus } : {}),
         docks: options.docks ?? [],
         logger: options.logger ?? createLogger(),
         ...(options.mail !== undefined ? { mail: options.mail } : {}),

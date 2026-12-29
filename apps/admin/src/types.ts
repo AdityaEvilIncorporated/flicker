@@ -111,6 +111,7 @@ export type MemberRow = Me & {
 
 export type HealthPage = {
   databases: { control: 'ok' | 'failed'; data: 'ok' | 'failed' };
+  backups: { lastGood: string | null; old: boolean; runs: { at: string; ok: boolean }[] } | null;
   report: {
     since: string;
     ok: boolean;

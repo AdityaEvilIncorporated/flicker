@@ -13,7 +13,7 @@ export function Health() {
     <div className="flex flex-col gap-4">
       <BackLink to="">Home</BackLink>
       <Ready from={page}>
-        {({ databases, report }) => (
+        {({ databases, report, backups }) => (
           <>
             <Panel
               action={
@@ -35,6 +35,25 @@ export function Health() {
                 )}
               </Rows>
             </Panel>
+            {backups && (
+              <Panel action={good(!backups.old)} title="Backups">
+                <p className="text-on-surface-variant">
+                  {backups.lastGood === null
+                    ? 'No backup has worked yet.'
+                    : `Last good backup ${dayAndTime(backups.lastGood)}.`}
+                  {backups.old && backups.lastGood !== null && ' It is more than a day old.'}
+                </p>
+                <Rows>
+                  {backups.runs.map((run) => (
+                    <Row
+                      key={run.at}
+                      title={dayAndTime(run.at)}
+                      end={<span className="text-label-lg">{run.ok ? 'Done' : 'Failed'}</span>}
+                    />
+                  ))}
+                </Rows>
+              </Panel>
+            )}
             {report && report.faults.length > 0 ? (
               <Table
                 caption="Faults"

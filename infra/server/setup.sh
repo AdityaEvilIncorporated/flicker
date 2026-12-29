@@ -108,6 +108,11 @@ install -m 644 "$here/postgres.conf" "$conf/conf.d/flicker.conf"
 install -m 640 -o postgres -g postgres "$here/pg_hba.conf" "$conf/pg_hba.conf"
 install -m 640 -o postgres -g postgres "$here/pg_ident.conf" "$conf/pg_ident.conf"
 
+# How the last backup runs ended, one line each. The backup service writes it, the API reads it.
+if [ ! -e /var/lib/flicker-status/runs ]; then
+  install -m 644 -o flicker-backup -g flicker-backup /dev/null /var/lib/flicker-status/runs
+fi
+
 echo '6 of 6: services'
 install -m 755 "$here/flicker.sh" /usr/local/sbin/flicker
 install -m 644 "$here"/systemd/flicker-*.service "$here"/systemd/flicker-*.timer /etc/systemd/system/
