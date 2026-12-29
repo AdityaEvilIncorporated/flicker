@@ -121,7 +121,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-064](tasks/T-064.md) | Follow-ups for calls between docks | T-031 | Strongest | Done |
 | [T-065](tasks/T-065.md) | Setup while waiting and a practice order | T-016, T-049 | Mid, with strongest review | Open |
 | [T-066](tasks/T-066.md) | Calls to other docks from offline records | T-011, T-012, T-064 | Strongest | Done (PR 57) |
-| [T-069](tasks/T-069.md) | Screens save and show work while offline | T-011, T-049, T-066 | Strongest | Claimed |
+| [T-069](tasks/T-069.md) | Screens save and show work while offline | T-011, T-049, T-066 | Strongest | In review (PR 78) |
 | [T-070](tasks/T-070.md) | Show when the last backup ran | T-014, T-034 | Mid, with strongest review | Open |
 | [T-071](tasks/T-071.md) | Restoring onto the real server, and alarms for backups | T-061, T-068 | Strongest | Done (PR 70) |
 | [T-072](tasks/T-072.md) | A kitchen screen that stays readable | T-033, T-057 | Strongest | Open |
