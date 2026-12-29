@@ -69,6 +69,10 @@ const REFUSALS: Record<string, string> = {
   changed_by_someone: 'Someone else changed this meanwhile. Check it and try again.',
   no_room_for_photos: 'There is no room for more photos.',
   id_used: 'This was already saved. Check the menu.',
+  no_tax: 'Its tax is no longer on the menu.',
+  no_category: 'Its category is no longer on the menu.',
+  bad_part: 'Something in this combo is no longer on the menu, or cannot be part of one.',
+  no_photo: 'The photo is no longer there. Add it again.',
   not_on_menu: 'Something here is no longer on the menu.',
   tax_in_use: 'Items still use this tax.',
 };
@@ -86,7 +90,7 @@ export function problemText(error: unknown): string {
   const refusal = refusalOf(error);
   if (refusal) return refusal.message ?? REFUSALS[refusal.reason] ?? 'That could not be saved.';
   if (error instanceof ServerError && error.code === 'OFFLINE')
-    return 'No connection. Nothing was saved.';
+    return 'No answer from the server. It may or may not have saved: check before trying again.';
   return error instanceof ServerError ? error.message : 'That could not be saved.';
 }
 
@@ -100,12 +104,17 @@ export function useSave() {
   const ids = useRef(new Map<string, string>());
   const sending = useRef(false);
 
-  async function save<T = unknown>(path: string, options: CallOptions): Promise<T | undefined> {
+  /** `content` tells two files apart: their bytes do not show in the text of the request. */
+  async function save<T = unknown>(
+    path: string,
+    options: CallOptions,
+    { content = '', onRefused }: { content?: string; onRefused?: (refusal: Refusal) => void } = {},
+  ): Promise<T | undefined> {
     if (sending.current) return undefined;
     sending.current = true;
     setBusy(true);
     const body = options.body as { id?: string } | undefined;
-    const key = `${path} ${JSON.stringify(options.body)}`;
+    const key = `${path} ${content} ${JSON.stringify(options.body)}`;
     const recordId = options.recordId ?? body?.id ?? ids.current.get(key) ?? crypto.randomUUID();
     ids.current.set(key, recordId);
     try {
@@ -114,6 +123,8 @@ export function useSave() {
       return answer;
     } catch (error) {
       toast(problemText(error), { failed: true });
+      const refusal = refusalOf(error);
+      if (refusal) onRefused?.(refusal);
       return undefined;
     } finally {
       sending.current = false;
@@ -121,6 +132,24 @@ export function useSave() {
     }
   }
   return { save, busy };
+}
+
+/**
+ * Shown when the record moved on under an open editor. The editor keeps the version it was filled
+ * from, so the server refuses to save over the newer one.
+ */
+export function Stale({ onShow }: { onShow: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+    >
+      <p>Someone else changed this while it was open. What you typed here is not saved.</p>
+      <Button look="secondary" onClick={onShow}>
+        Show the new values
+      </Button>
+    </div>
+  );
 }
 
 /** Back, the page's name, and at most one thing to do. */

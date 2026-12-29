@@ -3,7 +3,7 @@ import { Button, Chip, Empty, Field, useToast } from '@flicker/ui';
 import { Search } from 'lucide-react';
 import { useState } from 'react';
 import { CARD, MenuWaiting, OfflineNote, useMenu, useOnline, useSave } from './common';
-import { nameKey, type Menu } from './model';
+import { nameKey, outNow, type Menu } from './model';
 
 interface Target {
   id: string;
@@ -12,6 +12,8 @@ interface Target {
   soldOutAt: string | null;
   /** A size or an add-on, listed only when searched for or out. */
   inner: boolean;
+  /** Out although not marked itself, so there is no mark to take off. */
+  because?: boolean;
 }
 
 function targets(menu: Menu): Target[] {
@@ -27,8 +29,9 @@ function targets(menu: Menu): Target[] {
       {
         id: item.id,
         name: item.name,
-        soldOut: item.soldOut,
+        soldOut: outNow(item, menu.items),
         soldOutAt: item.soldOutAt,
+        because: !item.soldOut && outNow(item, menu.items),
         inner: false,
       },
       ...item.variants.map((v) => inner(v.id, v.name, v.soldOut, v.soldOutAt)),
@@ -99,19 +102,26 @@ export default function SoldOutScreen({ canChange }: ScreenProps) {
                 <li key={t.id} className="flex min-h-14 items-center gap-3 px-3 py-2">
                   <span className="min-w-0 grow">
                     <span className="block text-label-lg">{t.name}</span>
-                    {t.soldOutAt && (
+                    {t.because && (
+                      <span className="block text-caption text-on-surface-variant">
+                        A size, a choice or a part of it is out
+                      </span>
+                    )}
+                    {!t.because && t.soldOutAt && (
                       <span className="block text-caption text-on-surface-variant">
                         Marked {at(t.soldOutAt)}
                       </span>
                     )}
                   </span>
-                  <Button
-                    disabled={locked || busy}
-                    aria-label={`Back in stock: ${t.name}`}
-                    onClick={() => void mark(t, false)}
-                  >
-                    Back in stock
-                  </Button>
+                  {!t.because && (
+                    <Button
+                      disabled={locked || busy}
+                      aria-label={`Back in stock: ${t.name}`}
+                      onClick={() => void mark(t, false)}
+                    >
+                      Back in stock
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>

@@ -588,20 +588,29 @@ function Changes({
       .join(', ');
   const none = <p className="text-on-surface-variant">None.</p>;
 
+  // A comparison made again may no longer list something that was ticked: that tick is dropped.
+  const ticked = [...archive].filter((id) =>
+    preview.notInFile.some((l) => (l.variantId ?? l.itemId) === id),
+  );
+
   async function apply() {
-    const done = await save<{ added: number; changed: number; archived: number }>('/import', {
-      method: 'POST',
-      body: {
-        id: importId,
-        rows: toImportRows(kept, choices.gstFor),
-        defaults: { taxId: null, diet: choices.diet },
-        revision: preview.revision,
-        archive: [...archive],
+    const done = await save<{ added: number; changed: number; archived: number }>(
+      '/import',
+      {
+        method: 'POST',
+        body: {
+          id: importId,
+          rows: toImportRows(kept, choices.gstFor),
+          defaults: { taxId: null, diet: choices.diet },
+          revision: preview.revision,
+          archive: ticked,
+        },
       },
-    });
+      // The menu has moved on: look again at it as it is now. A lost answer is not this: the same
+      // request sent again is saved once.
+      { onRefused: onStale },
+    );
     if (done) onDone(done);
-    // The menu may have moved on: the next look is at it as it is now.
-    else onStale();
   }
 
   const nothing =
@@ -609,7 +618,7 @@ function Changes({
       preview.changed.length +
       preview.addons.length +
       preview.replaced.length ===
-      0 && archive.size === 0;
+      0 && ticked.length === 0;
 
   return (
     <>

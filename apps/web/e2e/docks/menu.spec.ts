@@ -357,3 +357,141 @@ test('100 items go from a file to the menu, and a second upload shows changes fi
   await button(page, 'Apply changes').click();
   await expect(page.getByText('0 added, 2 changed, 1 archived.')).toBeVisible();
 });
+
+/** What a manager does on another device, while this screen is open. */
+async function elsewhere(page: Page, method: string, path: string, body: unknown) {
+  const status = await page.evaluate(
+    async ([m, to, json]) => {
+      const sent = JSON.parse(json) as { id?: string };
+      const res = await fetch(`/api/docks/menu${to}`, {
+        method: m,
+        headers: {
+          'content-type': 'application/json',
+          'x-record-id': sent.id ?? crypto.randomUUID(),
+        },
+        body: json,
+      });
+      return res.status;
+    },
+    [method, path, JSON.stringify(body)] as const,
+  );
+  expect(status, `${method} ${path}`).toBe(200);
+}
+
+const listed = (page: Page, name: string) =>
+  page.getByRole('list', { name: 'Items' }).getByRole('link', { name: new RegExp(name) });
+
+test('nothing is undone or left stuck when things change under an open screen', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await setUp(page);
+  const [categoryId, taxId, itemId] = [randomUUID(), randomUUID(), randomUUID()];
+  await elsewhere(page, 'POST', '/categories', { id: categoryId, record: { name: 'Dosa' } });
+  await elsewhere(page, 'POST', '/taxes', {
+    id: taxId,
+    record: { name: 'GST 5%', taxClass: 'gst_5' },
+  });
+  const record = (name: string, pricePaise: number) => ({
+    categoryId,
+    taxId,
+    photoId: null,
+    name,
+    description: null,
+    diet: 'veg',
+    soldBy: 'piece',
+    channels: ['dine_in'],
+    prices: { pricePaise, parcelPaise: null, deliveryPaise: null },
+    variants: [],
+    groups: [],
+    parts: [],
+  });
+  await elsewhere(page, 'POST', '/items', { id: itemId, record: record('Plain dosa', 10000) });
+
+  // Someone else sets a new price while the item is open: Save cannot put the old one back.
+  await nav(page, 'Menu');
+  await comeBack(page);
+  await listed(page, 'Plain dosa').click();
+  await page.getByLabel('Description').fill('Thin and crisp');
+  await elsewhere(page, 'PUT', `/items/${itemId}`, {
+    version: 1,
+    record: record('Plain dosa', 15000),
+  });
+  await comeBack(page);
+  await expect(page.getByRole('alert')).toContainText('Someone else changed this');
+  await expect(button(page, 'Save item')).toBeDisabled();
+  await accessible(page, '30-changed-elsewhere');
+  await button(page, 'Show the new values').click();
+  await expect(page.getByRole('link', { name: /^Prices/ })).toContainText('₹150');
+
+  // A pick-one group stays pick one, however many choices it is given.
+  await page.getByRole('link', { name: /^Sizes and add-ons/ }).click();
+  const addChoice = async (nth: number, name: string) => {
+    await button(page, '+ Add-on').nth(nth).click();
+    await page.getByRole('dialog').getByLabel('Name').fill(name);
+    await button(page, 'Add add-on').click();
+  };
+  await addChoice(0, 'Ghee');
+  await button(page, 'Add another choice group').click();
+  await page.getByRole('dialog').getByLabel('Name').fill('Spice');
+  await button(page, 'Add choice group').click();
+  for (const name of ['Mild', 'Medium', 'Hot']) await addChoice(1, name);
+  await expect(button(page, 'Spice (pick 1)')).toBeVisible();
+
+  // A group that nobody could satisfy is not saved.
+  await button(page, 'Spice (pick 1)').click();
+  await page.getByLabel('Must pick at least').selectOption('2');
+  await button(page, 'Keep').click();
+  for (const name of ['Medium', 'Hot']) {
+    await page.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+    await button(page, 'Remove').click();
+  }
+  await link(page, 'Done').click();
+  await button(page, 'Save item').click();
+  await expect(page.getByText('asks for at least 2, but has 1')).toBeVisible();
+  await button(page, 'Dismiss').click();
+
+  // The answer to one photo is lost: another one still goes through.
+  const picture = (colour: string) =>
+    page.evaluate((fill) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 40;
+      const brush = canvas.getContext('2d');
+      if (brush) {
+        brush.fillStyle = fill;
+        brush.fillRect(0, 0, 40, 40);
+      }
+      return canvas.toDataURL('image/png').split(',')[1] ?? '';
+    }, colour);
+  const pick = async (name: string, colour: string) =>
+    page.getByLabel('Photo file').setInputFiles({
+      name,
+      mimeType: 'image/png',
+      buffer: Buffer.from(await picture(colour), 'base64'),
+    });
+  await page.route('**/api/docks/menu/photos', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await pick('first.png', '#c00');
+  await expect(page.getByText('It may or may not have saved')).toBeVisible();
+  await page.unroute('**/api/docks/menu/photos');
+  await pick('second.png', '#00c');
+  await expect(button(page, 'Change')).toBeVisible();
+  await button(page, 'Dismiss').click();
+
+  // Something ticked to archive is archived by someone else: the upload still goes through.
+  await link(page, 'Back').click();
+  await link(page, 'Upload a file').click();
+  await upload(page, Buffer.from('Category,Item,Price,Veg,GST\nDosa,Rava dosa,90,veg,5\n'));
+  await button(page, 'Check the rows').click();
+  await button(page, 'Check what will change').click();
+  await page.getByRole('tab', { name: 'Not in file (1)' }).click();
+  await page.getByLabel('Plain dosa').check();
+  await elsewhere(page, 'POST', `/items/${itemId}/archive`, { version: 2 });
+  await button(page, 'Apply changes').click();
+  await expect(page.getByRole('tab', { name: 'Not in file (0)' })).toBeVisible();
+  await button(page, 'Dismiss').click();
+  await button(page, 'Apply changes').click();
+  await expect(page.getByText('1 added, 0 changed, 0 archived.')).toBeVisible();
+});

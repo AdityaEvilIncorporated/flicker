@@ -1,12 +1,13 @@
 import { Button, Chip, Empty, ErrorState, Field, Sheet, useToast } from '@flicker/ui';
 import { Minus, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { CARD, Confirm, Header, ROW, useSave } from './common';
+import { CARD, Confirm, Header, ROW, Stale, useSave } from './common';
 import {
   basePaise,
   hrefTo,
   isCombo,
   nameKey,
+  outNow,
   priceText,
   readPrice,
   rupees,
@@ -64,7 +65,7 @@ export function Combos({ menu, canChange }: PageProps) {
                     </>
                   )}
                   <span className="ml-auto">
-                    {combo.soldOut ? (
+                    {outNow(combo, menu.items) ? (
                       <Chip status="overdue" label="Sold out" />
                     ) : (
                       <Chip status="ready" label="On the menu" />
@@ -88,6 +89,7 @@ function dietOf(parts: readonly Part[], items: readonly Item[]): Diet {
 
 export function ComboEditor(props: PageProps & { id: string }) {
   const combo = props.menu.items.find((i) => i.id === props.id && isCombo(i));
+  const [round, setRound] = useState(0);
   if (props.id !== 'new' && !combo) {
     return (
       <>
@@ -96,10 +98,18 @@ export function ComboEditor(props: PageProps & { id: string }) {
       </>
     );
   }
-  return <Editor {...props} combo={combo} />;
+  return <Editor key={round} {...props} latest={combo} onFresh={() => setRound(round + 1)} />;
 }
 
-function Editor({ menu, reload, canChange, combo }: PageProps & { combo: Item | undefined }) {
+function Editor({
+  menu,
+  reload,
+  canChange,
+  latest,
+  onFresh,
+}: PageProps & { latest: Item | undefined; onFresh: () => void }) {
+  const [combo] = useState(latest);
+  const stale = combo !== undefined && latest !== undefined && latest.version !== combo.version;
   const [name, setName] = useState(combo?.name ?? '');
   const [parts, setParts] = useState<Part[]>(combo?.parts ?? []);
   const [price, setPrice] = useState(priceText(combo?.prices?.pricePaise ?? null));
@@ -199,6 +209,7 @@ function Editor({ menu, reload, canChange, combo }: PageProps & { combo: Item | 
   return (
     <>
       <Header back={hrefTo('combos')} title={combo ? 'Edit combo' : 'New combo'} />
+      {stale && <Stale onShow={onFresh} />}
       <Field
         label="Name"
         value={name}
@@ -278,7 +289,7 @@ function Editor({ menu, reload, canChange, combo }: PageProps & { combo: Item | 
       />
       {!locked && (
         <>
-          <Button block busy={busy} onClick={() => void submit()}>
+          <Button block busy={busy} disabled={stale} onClick={() => void submit()}>
             Save combo
           </Button>
           {combo && (

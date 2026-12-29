@@ -2,7 +2,7 @@ import { Button, Chip, Empty, Field } from '@flicker/ui';
 import { Plus, Search } from 'lucide-react';
 import { useState } from 'react';
 import { CARD, Header, ROW } from './common';
-import { basePaise, hrefTo, isCombo, nameKey, rupees, taxLabel, type Item } from './model';
+import { basePaise, hrefTo, isCombo, nameKey, outNow, rupees, taxLabel, type Item } from './model';
 import type { PageProps } from './page';
 
 const COMBOS = 'combos';
@@ -102,7 +102,7 @@ export function ItemList({ menu, canChange }: PageProps) {
                         ].join(' · ')}
                       </span>
                     </span>
-                    {item.soldOut ? (
+                    {outNow(item, menu.items) ? (
                       <Chip status="overdue" label="Sold out" />
                     ) : (
                       <Chip status="ready" label="In stock" />

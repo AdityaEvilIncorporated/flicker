@@ -1,8 +1,10 @@
 import { useServer } from '@flicker/dock-sdk/ui';
-import { Button, Empty, ErrorState, Loading, useToast } from '@flicker/ui';
+import { Button, Empty, ErrorState, Loading, Sheet, useToast } from '@flicker/ui';
+import { useState } from 'react';
 import { CARD, Header, useSave } from './common';
 import { hrefTo, MENU_PATH } from './model';
 import type { PageProps } from './page';
+import { TaxPicker } from './pickers';
 
 interface Archived {
   id: string;
@@ -16,15 +18,37 @@ export function Archive({ menu, reload, canChange }: PageProps) {
   const { save, busy } = useSave();
   const toast = useToast();
 
-  async function restore(item: Archived) {
+  /** An item whose tax is gone needs another before it can come back. */
+  const [needsTax, setNeedsTax] = useState<Archived>();
+  const [taxId, setTaxId] = useState('');
+
+  async function restore(item: Archived, tax?: string) {
     const categoryGone = !menu.categories.some((c) => c.id === item.categoryId);
     const categoryId = categoryGone ? menu.categories[0]?.id : undefined;
-    const done = await save(`/items/${item.id}/restore`, {
-      method: 'POST',
-      body: { version: item.version, ...(categoryId ? { categoryId } : {}) },
-    });
+    const done = await save(
+      `/items/${item.id}/restore`,
+      {
+        method: 'POST',
+        body: {
+          version: item.version,
+          ...(categoryId ? { categoryId } : {}),
+          ...(tax ? { taxId: tax } : {}),
+        },
+      },
+      {
+        onRefused: ({ reason }) => {
+          if (reason === 'no_tax') setNeedsTax(item);
+        },
+      },
+    );
     if (!done) return;
-    toast(`${item.name} is back on the menu`);
+    setNeedsTax(undefined);
+    const moved = menu.categories.find((c) => c.id === categoryId)?.name;
+    toast(
+      moved
+        ? `${item.name} is back, under ${moved}. Its category is gone.`
+        : `${item.name} is back on the menu`,
+    );
     list.reload();
     reload();
   }
@@ -66,6 +90,23 @@ export function Archive({ menu, reload, canChange }: PageProps) {
           )}
         </>
       )}
+      <Sheet
+        open={needsTax !== undefined}
+        onClose={() => setNeedsTax(undefined)}
+        title={`Choose a tax for ${needsTax?.name ?? ''}`}
+        actions={
+          <Button
+            busy={busy}
+            disabled={taxId === ''}
+            onClick={() => needsTax && void restore(needsTax, taxId)}
+          >
+            Bring back
+          </Button>
+        }
+      >
+        <p>The tax it had is no longer on the menu.</p>
+        <TaxPicker taxes={menu.taxes} value={taxId} onChange={setTaxId} reload={reload} />
+      </Sheet>
     </>
   );
 }

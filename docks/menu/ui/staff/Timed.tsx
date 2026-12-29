@@ -1,7 +1,7 @@
 import { Button, Checkbox, Chip, Empty, ErrorState, Field, Sheet, useToast } from '@flicker/ui';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
-import { CARD, Confirm, Header, OpenRow, ROW, useSave } from './common';
+import { CARD, Confirm, Header, OpenRow, ROW, Stale, useSave } from './common';
 import { clock, hrefTo, isOnAt, nameKey, type TimedMenu } from './model';
 import type { PageProps } from './page';
 
@@ -68,6 +68,7 @@ export function TimedMenus({ menu, canChange }: PageProps) {
 
 export function TimedEditor(props: PageProps & { id: string }) {
   const timed = props.menu.timedMenus.find((t) => t.id === props.id);
+  const [round, setRound] = useState(0);
   if (props.id !== 'new' && !timed) {
     return (
       <>
@@ -76,7 +77,7 @@ export function TimedEditor(props: PageProps & { id: string }) {
       </>
     );
   }
-  return <Editor {...props} timed={timed} />;
+  return <Editor key={round} {...props} latest={timed} onFresh={() => setRound(round + 1)} />;
 }
 
 const minuteOf = (text: string) => {
@@ -84,7 +85,15 @@ const minuteOf = (text: string) => {
   return (h ?? 0) * 60 + (m ?? 0);
 };
 
-function Editor({ menu, reload, canChange, timed }: PageProps & { timed: TimedMenu | undefined }) {
+function Editor({
+  menu,
+  reload,
+  canChange,
+  latest,
+  onFresh,
+}: PageProps & { latest: TimedMenu | undefined; onFresh: () => void }) {
+  const [timed] = useState(latest);
+  const stale = timed !== undefined && latest !== undefined && latest.version !== timed.version;
   const [name, setName] = useState(timed?.name ?? '');
   const [from, setFrom] = useState(timed ? clock(timed.fromMinute) : '07:00');
   const [to, setTo] = useState(timed ? clock(timed.toMinute) : '11:00');
@@ -140,6 +149,7 @@ function Editor({ menu, reload, canChange, timed }: PageProps & { timed: TimedMe
   return (
     <>
       <Header back={hrefTo('hours')} title={timed ? 'Edit timed menu' : 'New timed menu'} />
+      {stale && <Stale onShow={onFresh} />}
       <Field
         label="Name"
         value={name}
@@ -185,7 +195,7 @@ function Editor({ menu, reload, canChange, timed }: PageProps & { timed: TimedMe
       </div>
       {!locked && (
         <>
-          <Button block busy={busy} onClick={() => void submit()}>
+          <Button block busy={busy} disabled={stale} onClick={() => void submit()}>
             Save
           </Button>
           {timed && (

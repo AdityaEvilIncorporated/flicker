@@ -101,6 +101,20 @@ export const basePaise = (item: Item) =>
 
 export const isCombo = (item: Item) => item.parts.length > 0;
 
+/** The server's rule: its own mark, no size left, or nothing left of a choice it cannot go without. */
+const isOut = (item: Item) =>
+  item.soldOut ||
+  (item.variants.length > 0 && item.variants.every((v) => v.soldOut)) ||
+  item.groups.some((g) => g.min > 0 && g.choices.every((c) => c.soldOut));
+
+/** Also a combo while one of its parts is out. */
+export const outNow = (item: Item, items: readonly Item[]) =>
+  isOut(item) ||
+  item.parts.some(({ itemId }) => {
+    const part = items.find((i) => i.id === itemId);
+    return part !== undefined && isOut(part);
+  });
+
 /** What the parts of a combo cost one by one, in their cheapest size. */
 export function separatePaise(parts: readonly Part[], items: readonly Item[]): number {
   return parts.reduce((sum, { itemId, count }) => {

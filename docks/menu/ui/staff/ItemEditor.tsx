@@ -3,10 +3,11 @@ import { Button, ErrorState, Field, Select, Sheet, TextArea, Toggle, useToast } 
 import { Camera } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { shrinkPhoto } from '../../client/shrink-photo';
-import { CARD, Confirm, Header, OpenRow, ROW, useSave } from './common';
+import { CARD, Confirm, Header, OpenRow, ROW, Stale, useSave } from './common';
 import {
   hrefTo,
   MENU_PATH,
+  nameKey,
   priceText,
   readPrice,
   rupees,
@@ -33,6 +34,8 @@ interface Extra {
   price: string;
 }
 interface Group {
+  /** "Any number of these": grows as add-ons are added. Never one whose limit the person chose. */
+  open: boolean;
   id: string;
   name: string;
   min: number;
@@ -73,6 +76,7 @@ function draftOf(item: Item | undefined, categoryId: string, taxId: string): Dra
     prices: priceDraft(item?.prices),
     variants: (item?.variants ?? []).map((v) => ({ id: v.id, name: v.name, ...priceDraft(v) })),
     groups: (item?.groups ?? []).map((g) => ({
+      open: g.name === EXTRAS && g.min === 0 && g.max >= g.choices.length,
       id: g.id,
       name: g.name,
       min: g.min,
@@ -104,8 +108,18 @@ function missing(draft: Draft): string | undefined {
     draft.groups.some((g) => g.choices.some((c) => (readPrice(c.price) ?? 0) > 0))
   )
     return 'Add-ons of an item sold by weight cannot cost extra.';
+  if (repeated(draft.variants)) return 'Two sizes have the same name.';
+  for (const g of draft.groups) {
+    if (g.choices.length === 0) return `Add a choice to “${g.name}”, or remove it.`;
+    if (repeated(g.choices)) return `Two choices in “${g.name}” have the same name.`;
+    if (g.min > g.choices.length)
+      return `“${g.name}” asks for at least ${g.min}, but has ${g.choices.length}.`;
+  }
   return undefined;
 }
+
+const repeated = (list: readonly { name: string }[]) =>
+  new Set(list.map((x) => nameKey(x.name))).size < list.length;
 
 function recordOf(draft: Draft) {
   return {
@@ -119,19 +133,17 @@ function recordOf(draft: Draft) {
     channels: draft.channels,
     prices: draft.variants.length > 0 ? null : priceSetOf(draft.prices),
     variants: draft.variants.map((v) => ({ id: v.id, name: v.name.trim(), ...priceSetOf(v) })),
-    groups: draft.groups
-      .filter((g) => g.choices.length > 0)
-      .map((g) => ({
-        id: g.id,
-        name: g.name,
-        min: Math.min(g.min, g.max),
-        max: g.max,
-        choices: g.choices.map((c) => ({
-          id: c.id,
-          name: c.name.trim(),
-          pricePaise: readPrice(c.price) ?? 0,
-        })),
+    groups: draft.groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      min: Math.min(g.min, g.max),
+      max: g.max,
+      choices: g.choices.map((c) => ({
+        id: c.id,
+        name: c.name.trim(),
+        pricePaise: readPrice(c.price) ?? 0,
       })),
+    })),
     parts: [],
   };
 }
@@ -145,6 +157,7 @@ const DIETS: { value: Diet; label: string }[] = [
 export function ItemEditor(props: PageProps & { id: string; part: string }) {
   const { menu, id } = props;
   const item = menu.items.find((i) => i.id === id);
+  const [round, setRound] = useState(0);
   if (id !== 'new' && !item) {
     return (
       <>
@@ -153,16 +166,20 @@ export function ItemEditor(props: PageProps & { id: string; part: string }) {
       </>
     );
   }
-  return <Editor {...props} item={item} />;
+  return <Editor key={round} {...props} latest={item} onFresh={() => setRound(round + 1)} />;
 }
 
 function Editor({
   menu,
   reload,
   canChange,
-  item,
+  latest,
+  onFresh,
   part,
-}: PageProps & { item: Item | undefined; part: string }) {
+}: PageProps & { latest: Item | undefined; onFresh: () => void; part: string }) {
+  // What the boxes were filled from. Its version is the one a save may replace.
+  const [item] = useState(latest);
+  const stale = item !== undefined && latest !== undefined && latest.version !== item.version;
   const one = <T extends { id: string }>(list: T[]) =>
     list.length === 1 ? (list[0]?.id ?? '') : '';
   const [draft, setDraft] = useState(() => draftOf(item, one(menu.categories), one(menu.taxes)));
@@ -209,7 +226,11 @@ function Editor({
     setUploading(true);
     try {
       const small = await shrinkPhoto(picked);
-      const done = await save<{ id: string }>('/photos', { method: 'POST', body: small });
+      const done = await save<{ id: string }>(
+        '/photos',
+        { method: 'POST', body: small },
+        { content: `${picked.name} ${picked.size} ${picked.lastModified}` },
+      );
       if (done) set({ photoId: done.id });
     } catch {
       toast('That picture could not be opened. Try another.', { failed: true });
@@ -225,6 +246,7 @@ function Editor({
   return (
     <>
       <Header back={hrefTo('')} title={item ? 'Item details' : 'New item'} />
+      {stale && <Stale onShow={onFresh} />}
       <div className="flex items-center gap-3 rounded-md border border-outline-variant bg-surface-bright p-3">
         <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded border border-outline-variant">
           {draft.photoId ? (
@@ -321,7 +343,7 @@ function Editor({
       {item && <DockSlot name="menu.item" context={{ itemId: item.id }} />}
       {!locked && (
         <>
-          <Button block busy={busy} onClick={() => void submit()}>
+          <Button block busy={busy || uploading} disabled={stale} onClick={() => void submit()}>
             Save item
           </Button>
           {item && (
@@ -444,7 +466,14 @@ function Sizes({ draft, set, back, locked }: PartProps) {
       set({
         groups: [
           ...draft.groups,
-          { id: crypto.randomUUID(), name: EXTRAS, min: 0, max: 1, choices: [edited.extra] },
+          {
+            id: crypto.randomUUID(),
+            name: EXTRAS,
+            min: 0,
+            max: 1,
+            open: true,
+            choices: [edited.extra],
+          },
         ],
       });
     } else {
@@ -456,8 +485,7 @@ function Sizes({ draft, set, back, locked }: PartProps) {
               ...g,
               choices: g.choices.map((c) => (c.id === edited.extra.id ? edited.extra : c)),
             };
-          // Where all could be picked before, all can still be picked.
-          const max = g.max >= g.choices.length ? Math.min(50, g.choices.length + 1) : g.max;
+          const max = g.open ? Math.min(50, g.choices.length + 1) : g.max;
           return { ...g, max, choices: [...g.choices, edited.extra] };
         }),
       });
@@ -589,6 +617,7 @@ function Sizes({ draft, set, back, locked }: PartProps) {
                 name: '',
                 min: 1,
                 max: 1,
+                open: false,
                 choices: [],
               },
             })
@@ -610,7 +639,7 @@ function Sizes({ draft, set, back, locked }: PartProps) {
   );
 }
 
-const COUNTS = Array.from({ length: 11 }, (_, n) => ({ value: String(n), label: String(n) }));
+const COUNTS = Array.from({ length: 51 }, (_, n) => ({ value: String(n), label: String(n) }));
 
 function PartSheet({
   editing,
@@ -687,7 +716,12 @@ function PartSheet({
             onChange={(v) =>
               setNow({
                 ...now,
-                group: { ...now.group, min: Number(v), max: Math.max(Number(v), now.group.max) },
+                group: {
+                  ...now.group,
+                  open: false,
+                  min: Number(v),
+                  max: Math.max(Number(v), now.group.max),
+                },
               })
             }
           />
@@ -698,7 +732,12 @@ function PartSheet({
             onChange={(v) =>
               setNow({
                 ...now,
-                group: { ...now.group, max: Number(v), min: Math.min(Number(v), now.group.min) },
+                group: {
+                  ...now.group,
+                  open: false,
+                  max: Number(v),
+                  min: Math.min(Number(v), now.group.min),
+                },
               })
             }
           />
