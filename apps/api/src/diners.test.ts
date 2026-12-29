@@ -746,6 +746,8 @@ describe('every route', () => {
     'POST /api/visits/:visitId/docks/qr/orders/:orderId/withdraw',
     'GET /api/visits/:visitId',
     'GET /api/visits/:visitId/docks/sample/cart',
+    // Hears of its own visit only: proved in live.test.ts.
+    'GET /api/visits/:visitId/live',
     'POST /api/visits/:visitId/docks/sample/orders',
   ];
 

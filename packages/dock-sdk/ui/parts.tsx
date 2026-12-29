@@ -7,6 +7,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from 'react';
+import { DockLiveScope } from './live';
 import { slotParts } from './registry';
 import type { DockSwitch, DockUi, PartProps, Role } from './types';
 
@@ -65,7 +66,9 @@ export function DockSlot({
     return (
       <Contain key={`${dockId}-${i}`} fallback={null}>
         <Suspense fallback={null}>
-          <Part context={context} />
+          <DockLiveScope dockId={dockId}>
+            <Part context={context} />
+          </DockLiveScope>
         </Suspense>
       </Contain>
     );

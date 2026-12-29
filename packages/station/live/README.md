@@ -23,7 +23,7 @@ const live = connectLive({
 });
 ```
 
-- Open one connection per page and share it. After sign-in, open a new one. Call `retryNow()` on the browser's `online` event.
+- Open one connection per page and share it. After sign-in, open a new one. `keepConnected(live)` from the dock kit reconnects it when the device is online again or a sleeping phone wakes.
 - Load data in `onReload`, not before it. A change between loading and connecting would be missed.
 - Skip notices about docks and records the screen does not show. Every request counts.
 - Requests the page makes by itself, also those that answer a notice, send `BACKGROUND_HEADERS`. Without them the device never locks.
@@ -41,3 +41,29 @@ const live = connectLive({
 - A lock, sign-out, removed device or changed staff member is checked at once. After a change of role the page connects again and gets `reload`. Every connection is also checked every 30 seconds, which covers the idle lock, a new owner PIN and sign-ins ended from another browser.
 - At most 10 connections per sign-in and 200 per restaurant.
 - Code that changes a switch elsewhere, such as the admin panel, must call `hub.publish(tenantId, { kind: 'switches' })`, or `publishAll` for an emergency stop.
+
+## Diner visits
+
+- A phone with an open visit connects to `GET /api/visits/:visitId/live`. It is authorised only by the signed `__Host-flicker.visit.<visitId>` cookie and bound strictly to `(tenantId, visitId)`.
+- Diner streams carry `record` notices only (`dockId`, `recordId` UUID) — never `switches`, `settings`, names, prices, phones, or notes.
+- Staff broadcasts (`tellScreens`, `publish`, `publishAll`) never reach diner phones. Use `tellVisit(visit, manifest, recordId)` or `tellVisits(session, manifest, recordId, visitIds)` for diner updates (for example, phones sharing a table cart).
+- `endVisits` (also called by `replaceCode` and `retireCode`) triggers `tellVisitsEnded`, so affected phones receive `event: visit_ended`, stop reconnecting, and their channel is removed right after the transaction finishes. Heartbeats skip diner rate limiters and spread DB checks across `beatMs` (`jitter: true`).
+- Limits: at most 5 connections per visit, 500 diner connections per restaurant and 2,000 on the server. One internet address gets at most 250 in one restaurant and 500 on the server, so one person with a leaked code cannot shut other tables out, and 200 phones on the restaurant's Wi-Fi still fit. Staff connections are counted apart, so phones never take their place. Transient database errors close the stream without `visit_ended` so the phone backs off and retries.
+
+## How many phones
+
+Tried on 2026-12-29 on a cloud machine with 4 cores: the real API and Postgres, with the phones in a process of their own.
+
+| Open phones | Memory of the API | Processor, one core |
+|---|---|---|
+| 500 (one restaurant) | 131 MB | 5% |
+| 1,000 | 259 MB | 4% |
+| 1,500 | 168 MB | 10% |
+| 2,000 (four restaurants) | 287 MB | 7% |
+
+- The API alone used 251 MB just after starting, so the phones cost less than the ups and downs of its clean-up.
+- A change at a table with 20 phones reached all of them within 11 ms, and nobody else. Freeing the table ended all 20 within 20 ms.
+- Phone 2,001 was refused with `429`. It tries again by itself, slower each time.
+- Not tried: the small Google server, which is slower, and the way through Cloudflare.
+
+Requests (an estimate, not measured): opening or waking a phone costs about two, one to connect and one to load. Each change costs one for every phone that shows it; changes close together share one. A diner who looks at the phone 5 times during 10 changes makes about 20, so 1,000 diners a day use about 20,000 of the 100,000 free ones, for all restaurants together.

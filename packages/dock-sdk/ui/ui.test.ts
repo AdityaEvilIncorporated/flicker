@@ -1,3 +1,4 @@
+import { createLiveFeed } from './feed';
 import { STAFF_ROLES } from '@flicker/station/staff';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
@@ -10,7 +11,7 @@ import {
   pastEntries,
   slotParts,
 } from './registry';
-import { callServer, onServerNews, ServerError } from './server';
+import { callServer, mayPass, onServerNews, ServerError } from './server';
 import { ROLES, type DockState, type DockSwitch, type DockUi } from './types';
 
 const Nothing = () => null;
@@ -105,7 +106,7 @@ describe('what each role sees', () => {
 
   test('a diner opens only the docks named as open', () => {
     const diner = [{ id: 'a', screens: [{ path: 'menu', load }] }];
-    expect(findDinerScreen(diner, ['a'], '#/d/a/menu')).toBeDefined();
+    expect(findDinerScreen(diner, ['a'], '#/d/a/menu')).toMatchObject({ dockId: 'a', rest: '' });
     expect(findDinerScreen(diner, [], '#/d/a/menu')).toBeUndefined();
   });
 });
@@ -146,10 +147,65 @@ describe('calling the server', () => {
     stop();
   });
 
+  test('what broke off or may pass is worth another try, a refusal is not', async () => {
+    const failure = async () => {
+      const error = await callServer('/api/x').catch((e: unknown) => e);
+      if (!(error instanceof ServerError)) throw new Error('It should have failed');
+      return error;
+    };
+    // A success whose answer stops half way.
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(new TextEncoder().encode('{"items":['));
+              setTimeout(() => c.error(new TypeError('network')));
+            },
+          }),
+        ),
+    );
+    const cut = await failure();
+    expect(cut).toMatchObject({ code: 'FAILED', status: 200 });
+    expect(mayPass(cut)).toBe(true);
+    for (const [status, again] of [
+      [401, false],
+      [403, false],
+      [404, false],
+      [429, true],
+      [503, true],
+    ] as const) {
+      answer(status, {});
+      expect(mayPass(await failure())).toBe(again);
+    }
+  });
+
   test('no connection has its own code', async () => {
     vi.stubGlobal('fetch', async () => {
       throw new TypeError('network');
     });
     await expect(callServer('/api/x')).rejects.toMatchObject({ code: 'OFFLINE' });
+  });
+});
+
+describe('live feed', () => {
+  test('fans out reloads and changes to active subscribers without leaking after unsubscribe', () => {
+    const feed = createLiveFeed();
+    const seenA: unknown[] = [];
+    const seenB: unknown[] = [];
+    const stopA = feed.subscribe((s) => seenA.push(s));
+    const stopB = feed.subscribe((s) => seenB.push(s));
+    feed.emitChange([]);
+    expect(seenA).toEqual([]);
+    const notices = [
+      { kind: 'record', dockId: 'menu', recordId: '11111111-1111-4111-8111-111111111111' },
+    ] as const;
+    feed.emitChange(notices);
+    stopA();
+    feed.emitReload();
+    stopB();
+    expect(seenA).toEqual([{ kind: 'change', notices }]);
+    expect(seenB).toEqual([{ kind: 'change', notices }, { kind: 'reload' }]);
   });
 });

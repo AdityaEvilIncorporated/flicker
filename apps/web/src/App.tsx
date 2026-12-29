@@ -1,3 +1,4 @@
+import { LiveProvider } from '@flicker/dock-sdk/ui';
 import { AppShell, Button, Empty, ErrorState, Loading, ToastProvider } from '@flicker/ui';
 import { lazy, Suspense, useState, useSyncExternalStore } from 'react';
 import { useIdleLock } from './base/idle';
@@ -43,7 +44,7 @@ export function App() {
 }
 
 function SignedIn({ hash }: { hash: string }) {
-  const { session, reload, lock } = useSession();
+  const { session, reload, lock, liveFeed } = useSession();
   // Something is being typed on the locked screen, so this is not the moment for a new version.
   const [typing, setTyping] = useState(false);
   useQuietUpdates((session.kind === 'pin' && !typing) || session.kind === 'removed');
@@ -52,7 +53,7 @@ function SignedIn({ hash }: { hash: string }) {
   if (session.kind === 'ready') {
     const staff = session.person.staffId !== undefined;
     return (
-      <>
+      <LiveProvider value={liveFeed}>
         {staff && <IdleLock minutes={session.idleMinutes} lock={lock} />}
         <Staff
           key={session.person.id}
@@ -63,7 +64,7 @@ function SignedIn({ hash }: { hash: string }) {
           reload={reload}
           lock={lock}
         />
-      </>
+      </LiveProvider>
     );
   }
 

@@ -14,6 +14,13 @@ export class ServerError extends Error {
   }
 }
 
+/**
+ * Whether the same question may well be answered a little later: no connection, a busy or failing
+ * server, or an answer that broke off on the way, which arrives as a success nobody can read.
+ */
+export const mayPass = ({ status }: ServerError): boolean =>
+  status < 400 || status === 429 || status >= 500;
+
 export interface CallOptions {
   readonly method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   /** Sent as JSON. A `Blob`, such as a photo or a file, is sent as it is, with its own type. */
