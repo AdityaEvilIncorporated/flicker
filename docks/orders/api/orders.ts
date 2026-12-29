@@ -44,8 +44,8 @@ export interface Act {
   readonly staffId: string | null;
   readonly deviceId: string | null;
   readonly offline: boolean;
-  /** Left out when Tables cannot be asked: an order from an offline device. */
-  readonly tables?: Pick<TablesCalls, 'readSitting'>;
+  /** Left out when Tables cannot be asked. */
+  readonly tables?: Pick<TablesCalls, 'readSitting' | 'openSitting'>;
   /** Adds to the activity log for the person. There is none for diners and events. */
   readonly log: (activity: Omit<Activity, 'approvedBy'>, approvedBy?: string) => Promise<void>;
 }
@@ -83,7 +83,12 @@ export async function confirmPlace(
       const answer = await tables.readSitting({ by: { kind: 'sitting', sittingId } });
       if (answer.ok) {
         const { sitting } = answer.value;
-        if (sitting === null || sitting.endedAt !== null) refuse('table_closed');
+        if (sitting === null) refuse('table_closed');
+        if (sitting.endedAt !== null) {
+          // A manager accepts what was ordered before the party left.
+          if (act.offline && allowClosedTable) return { ...place, sittingId: sitting.sittingId };
+          refuse('table_closed');
+        }
         if (sitting.sittingId !== sittingId) {
           sittingId = sitting.sittingId;
           continue;
@@ -94,7 +99,7 @@ export async function confirmPlace(
       }
       const { reason } = answer.refusal;
       if (reason === 'not_allowed') throw new AppError('FORBIDDEN');
-      if (reason === 'not_found') refuse('table_closed');
+      if (reason === 'not_found' && !(act.offline && allowClosedTable)) refuse('table_closed');
       // Tables is not approved any more. What it said before is all there is.
     }
     if (!(act.offline && allowClosedTable) && (await hasEnded(tx, session, sittingId))) {

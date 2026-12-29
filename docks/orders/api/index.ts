@@ -234,7 +234,9 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       const [counted] = await tx.select({ total: count() }).from(t.orders).where(which);
       const { rows, next } = toPage(found, limit);
       const orders = (await withContents(tx, session, rows)).map(toStaffView);
-      return { orders, total: counted?.total ?? 0, next };
+      const rules = await readSettings(tx, session, ordersManifest);
+      // A device without internet has to know whether an order waits for its payment.
+      return { orders, total: counted?.total ?? 0, next, rules };
     });
     return c.json(page);
   });

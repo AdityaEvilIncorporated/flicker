@@ -151,6 +151,77 @@ describe('an order taken without internet', () => {
   });
 });
 
+describe('an order for a table, taken without internet', () => {
+  const atTable = (tableId: string, sittingId: string = randomUUID()) =>
+    offline({
+      channel: 'dine_in',
+      token: null,
+      place: { kind: 'table', placeId: tableId, name: 'T1', sittingId },
+      lines: [orderLine()],
+    });
+
+  test('seats the party that the device found there, once', async () => {
+    const { shop, till } = await shopWithTill(['tables']);
+    const sittingId = randomUUID();
+    const [first, second] = [randomUUID(), randomUUID()];
+    const add = (
+      id: ReturnType<typeof randomUUID>,
+      body: object = atTable(sampleTables.t1, sittingId),
+    ) => shop.sync('add', till.deviceId, body, { id });
+    const body = atTable(sampleTables.t1, sittingId);
+    expect(await add(first, body)).toBe('saved');
+    expect(await add(first, body)).toBe('saved');
+    expect(await add(second)).toBe('saved');
+    for (const id of [first, second]) {
+      expect((await till.read(id)).place).toMatchObject({ placeId: sampleTables.t1, sittingId });
+    }
+    const there = world.fakes().tables.calls.readSitting({
+      by: { kind: 'table', tableId: sampleTables.t1 },
+    });
+    expect(await there).toMatchObject({ value: { sitting: { sittingId } } });
+  });
+
+  test('joins the party that others seated there meanwhile, and says so', async () => {
+    const { shop, till } = await shopWithTill(['tables']);
+    const table = { tableId: sampleTables.t1, sittingId: randomUUID() };
+    await till.ok('/orders', orderInput({ table }));
+    const id = randomUUID();
+    expect(await shop.sync('add', till.deviceId, atTable(sampleTables.t1), { id })).toBe(
+      'table_taken',
+    );
+    expect((await till.read(id)).place?.sittingId).toBe(table.sittingId);
+  });
+
+  test('follows a party that moved before the message about it arrived', async () => {
+    const { shop, till } = await shopWithTill(['tables']);
+    const table = { tableId: sampleTables.t1, sittingId: randomUUID() };
+    await till.ok('/orders', orderInput({ table }));
+    world.fakes().tables.move(table.sittingId, sampleTables.t2);
+    const id = randomUUID();
+    const body = atTable(sampleTables.t1, table.sittingId);
+    expect(await shop.sync('add', till.deviceId, body, { id })).toBe('saved');
+    expect((await till.read(id)).place).toMatchObject({ placeId: sampleTables.t2, name: 'T2' });
+  });
+
+  test('waits for a manager if the party has left or the table is gone', async () => {
+    const { shop, till } = await shopWithTill(['tables']);
+    const table = { tableId: sampleTables.t1, sittingId: randomUUID() };
+    await till.ok('/orders', orderInput({ table }));
+    world.fakes().tables.free(table.sittingId);
+    for (const [body, reason] of [
+      [atTable(sampleTables.t1, table.sittingId), 'table_closed'],
+      [atTable(randomUUID()), 'table_not_found'],
+    ] as const) {
+      const id = randomUUID();
+      const send = (accepted: boolean) => shop.sync('add', till.deviceId, body, { id, accepted });
+      await expect(send(false)).rejects.toMatchObject(held(reason));
+      expect((await till.call('GET', `/orders/${id}`)).status).toBe(404);
+      expect(await send(true)).toBe('saved');
+      expect((await till.read(id)).place?.name).toBe('T1');
+    }
+  });
+});
+
 describe('money and steps saved without internet', () => {
   test('money that was taken is always kept, and what is odd about it is shown', async () => {
     const { shop, till } = await shopWithTill();

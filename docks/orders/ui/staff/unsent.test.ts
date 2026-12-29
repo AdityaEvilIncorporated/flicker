@@ -1,0 +1,278 @@
+import type { DeviceRecord, OpenRecord } from '@flicker/dock-sdk/ui';
+import { expect, test } from 'vitest';
+import { offlineLines, offlineOrder } from '../../offline-bodies';
+import { priceLine, toSavedLine, type CartLine, type Item, type Order } from './model';
+import { nextToken } from './token';
+import { partyOnDevice, staysOpen, withDevice, type OnDevice } from './unsent';
+import { kinds } from '../records';
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const orderLine = (changes: object = {}) => ({
+  lineId: id(100),
+  itemId: null,
+  categoryId: null,
+  name: 'Tea',
+  variantName: null,
+  choices: [],
+  parts: [],
+  amount: { unit: 'piece', count: 1 },
+  unitPaise: 5_000,
+  linePaise: 5_000,
+  taxClass: 'gst_5',
+  note: null,
+  course: null,
+  hold: false,
+  ...changes,
+});
+const RULES = { counterPayFirst: true, kitchenAfterPayment: true };
+const body = (changes: object = {}) =>
+  offlineOrder.parse({
+    channel: 'dine_in',
+    phone: null,
+    note: null,
+    token: { day: '2026-12-28', letter: 'A', number: 7 },
+    place: null,
+    lines: [orderLine({ lineId: id(100) })],
+    ...changes,
+  });
+const record = (n: number, kind: string, content: unknown, changes: object = {}): DeviceRecord => ({
+  id: id(n),
+  kind: `orders.order.${kind}`,
+  body: content,
+  madeAt: `2026-12-28T06:00:${String(n).padStart(2, '0')}Z`,
+  staffId: id(900),
+  state: 'waiting',
+  ...changes,
+});
+const here = (records: DeviceRecord[], changes: Partial<OnDevice> = {}): OnDevice => ({
+  loadedAt: 1_000,
+  records,
+  open: [],
+  rules: RULES,
+  ...changes,
+});
+/** The order of `record(1, 'add', body())`, as the server lists it once it is there. */
+const listed = (changes: Partial<Order> = {}): Order => {
+  const [order] = withDevice([], here([record(1, 'add', body())]));
+  if (!order) throw new Error('missing');
+  delete order.where;
+  return { ...order, ...changes };
+};
+
+test('an order on this device is listed once, with its token, until the server lists it', () => {
+  const add = record(1, 'add', body());
+  const [order, ...more] = withDevice([], here([add]));
+  expect(more).toEqual([]);
+  expect(order).toMatchObject({
+    orderId: id(1),
+    kind: 'counter',
+    token: 'A-7',
+    stage: 'waiting',
+    where: 'device',
+    unsent: true,
+    totalPaise: 5_000,
+  });
+  // It is on its way: the server lists it, and the device has not heard that it arrived.
+  const [arrived, ...rest] = withDevice([listed()], here([add]));
+  expect(rest).toEqual([]);
+  expect(arrived).toMatchObject({ unsent: false, notes: [] });
+  expect(arrived?.where).toBeUndefined();
+  // Sent after the list was asked for: still there, and no longer unsent.
+  const sent = { state: 'sent', sentAt: 1_001, outcome: { status: 'saved' } };
+  expect(withDevice([], here([{ ...add, ...sent } as DeviceRecord]))).toMatchObject([
+    { orderId: id(1), unsent: false },
+  ]);
+  // Sent before: the list is right to leave it out.
+  const earlier = { ...add, ...sent, sentAt: 999 } as DeviceRecord;
+  expect(withDevice([], here([earlier]))).toEqual([]);
+});
+
+test('items, a payment and a status saved here show on the order', () => {
+  const more = offlineLines.parse({
+    orderId: id(1),
+    lines: [orderLine({ lineId: id(101), linePaise: 2_000, unitPaise: 2_000 })],
+  });
+  const records = [
+    record(2, 'mark_paid', { orderId: id(1), amountPaise: 5_000 }),
+    record(3, 'add_lines', more),
+  ];
+  const [paid] = withDevice([listed()], here(records.slice(0, 1)));
+  expect(paid).toMatchObject({ markedPaid: true, stage: 'accepted', unsent: true });
+  expect(paid?.where).toBeUndefined();
+  const [again] = withDevice([listed()], here(records));
+  expect(again).toMatchObject({ totalPaise: 7_000, markedPaid: false, markedPaidPaise: 5_000 });
+  // The server has the lines already, or was paid by another device: nothing is counted twice.
+  const both = listed({ lines: again?.lines ?? [], totalPaise: 7_000, markedPaid: true });
+  expect(withDevice([both], here(records))[0]).toMatchObject({
+    totalPaise: 7_000,
+    markedPaidPaise: 0,
+  });
+
+  const done = record(4, 'set_stage', { orderId: id(1), stage: 'collected' });
+  const [handed] = withDevice([listed()], here([...records.slice(0, 1), done]));
+  expect(handed).toMatchObject({ stage: 'collected', markedPaid: true });
+  expect(handed && staysOpen(handed)).toBe(true);
+  expect(handed && staysOpen({ ...handed, unsent: false })).toBe(false);
+});
+
+test('what the server holds or refused is shown with its reason, and not as an order', () => {
+  const held: OpenRecord = {
+    id: id(1),
+    kind: 'orders.order.add',
+    status: 'held',
+    reason: 'table_closed',
+    staffId: null,
+    madeAt: '2026-12-28T06:00:00Z',
+    body: body(),
+  };
+  expect(withDevice([], here([], { open: [held] }))).toMatchObject([
+    { where: 'held', unsent: false, notes: ['The table was freed before this arrived.'] },
+  ]);
+  // The server keeps the content to itself: this device shows its own copy.
+  const own = record(1, 'add', body(), { state: 'sent', sentAt: 5, outcome: { status: 'held' } });
+  const quiet = { ...held, body: undefined };
+  expect(withDevice([], here([own], { open: [quiet] }))).toMatchObject([{ where: 'held' }]);
+  expect(withDevice([], here([], { open: [quiet] }))).toEqual([]);
+
+  const payment: OpenRecord = {
+    ...held,
+    id: id(2),
+    kind: 'orders.order.mark_paid',
+    status: 'review',
+    reason: 'paid_twice',
+    body: { orderId: id(1), amountPaise: 5_000 },
+  };
+  const [order] = withDevice([listed()], here([], { open: [payment] }));
+  expect(order?.notes).toEqual(['It was marked as paid twice.']);
+  expect(order?.where).toBeUndefined();
+
+  const stuck = record(1, 'add', body(), { state: 'stuck' });
+  expect(withDevice([], here([stuck]))).toMatchObject([{ where: 'refused', unsent: false }]);
+  expect(withDevice([], here([{ ...stuck, state: 'seen' }]))).toEqual([]);
+  // A damaged one draws nothing and breaks nothing.
+  expect(withDevice([], here([record(1, 'add', { lines: [{}] }), record(2, 'add', null)]))).toEqual(
+    [],
+  );
+});
+
+test('a second order for a table joins the party of the first', () => {
+  const place = { kind: 'table', placeId: id(50), name: 'T1', sittingId: id(60) };
+  const orders = withDevice([], here([record(1, 'add', body({ token: null, place }))]));
+  expect(partyOnDevice(orders, id(50))).toBe(id(60));
+  expect(partyOnDevice(orders, id(51))).toBeUndefined();
+});
+
+test('a line is saved as the menu prices it', () => {
+  const item: Item = {
+    itemId: id(1),
+    categoryId: id(2),
+    name: 'Lassi',
+    soldBy: 'piece',
+    unitPaise: null,
+    variants: [{ variantId: id(3), name: 'Large', unitPaise: 9_000, soldOut: false }],
+    groups: [
+      {
+        groupId: id(4),
+        name: 'Extras',
+        min: 1,
+        max: 3,
+        choices: [
+          { choiceId: id(5), name: 'Nuts', unitPaise: 1_000, soldOut: false },
+          { choiceId: id(6), name: 'Cream', unitPaise: 500, soldOut: false },
+        ],
+      },
+    ],
+    parts: [],
+    taxClass: 'gst_5',
+    soldOut: false,
+  };
+  const items = new Map([[item.itemId, item]]);
+  const line: CartLine = {
+    lineId: id(9),
+    amount: { unit: 'piece', count: 2 },
+    note: null,
+    menu: {
+      itemId: item.itemId,
+      variantId: id(3),
+      choices: [
+        { choiceId: id(6), count: 2 },
+        { choiceId: id(5), count: 1 },
+      ],
+    },
+  };
+  const saved = toSavedLine(line, items);
+  expect(saved).toMatchObject({
+    categoryId: id(2),
+    variantName: 'Large',
+    choices: [
+      { name: 'Nuts', count: 1, unitPaise: 1_000 },
+      { name: 'Cream', count: 2, unitPaise: 500 },
+    ],
+    unitPaise: 11_000,
+    linePaise: 22_000,
+    taxClass: 'gst_5',
+  });
+  expect(priceLine(line, items).paise).toBe(22_000);
+  const typed: CartLine = {
+    lineId: id(8),
+    amount: { unit: 'gram', grams: 250 },
+    note: 'Fresh',
+    typed: { name: 'Sweet', unitPaise: 90_001 },
+  };
+  expect(() => body({ lines: [saved, toSavedLine(typed, items)] })).not.toThrow();
+  // Too few of what has to be chosen, as after a change of the menu.
+  const bare = { ...line, menu: { itemId: item.itemId, variantId: id(3), choices: [] } };
+  expect(priceLine(bare, items).paise).toBeUndefined();
+  expect(() => toSavedLine(bare, items)).toThrow();
+});
+
+test('this device never gives out a token twice', async () => {
+  const values = new Map<string, unknown>();
+  let records: DeviceRecord[] = [];
+  let now = Date.parse('2026-12-28T06:30:00Z');
+  const device = {
+    save: () => Promise.resolve(),
+    records: () => Promise.resolve(records),
+    change: <T>(name: string, change: (v: T | undefined) => T) => {
+      const next = change(values.get(name) as T | undefined);
+      values.set(name, next);
+      return Promise.resolve(next);
+    },
+    time: () => Promise.resolve(now),
+    online: () => false,
+  };
+  await expect(nextToken(device)).rejects.toThrow('Connect to the internet once');
+  values.set('token', { day: '2026-12-28', letter: 'A', last: 4 });
+  expect(await nextToken(device)).toEqual({ day: '2026-12-28', letter: 'A', number: 5 });
+  expect((await nextToken(device)).number).toBe(6);
+  // The server knows of more, or an order was taken in by QR.
+  expect((await nextToken(device, 20)).number).toBe(20);
+  const token = { day: '2026-12-28', letter: 'A', number: 31 };
+  records = [record(1, 'add', body({ token }))];
+  expect((await nextToken(device)).number).toBe(32);
+  // The next day starts again.
+  now += 24 * 3_600_000;
+  expect(await nextToken(device)).toEqual({ day: '2026-12-29', letter: 'A', number: 1 });
+});
+
+test('every kind that a device saves can be read and passed on', () => {
+  const view = (kind: string, content: unknown) => {
+    const found = kinds.find((k) => k.kind === `orders.order.${kind}`);
+    if (!found) throw new Error(`No such kind: ${kind}`);
+    const parsed = found.body.parse(content);
+    return { ...found.view(parsed), needs: found.approval?.(parsed)?.action };
+  };
+  expect(view('add', body())).toMatchObject({
+    title: 'Counter order A-7',
+    lines: [{ text: '1× Tea', amountPaise: 5_000 }],
+    totalPaise: 5_000,
+    needs: undefined,
+  });
+  const menu = orderLine({ lineId: id(7), itemId: id(8), categoryId: id(9) });
+  expect(view('add', body({ lines: [orderLine(), menu] })).needs).toBe('prices.override');
+  expect(view('mark_paid', { orderId: id(1), amountPaise: 5_000 })).toMatchObject({
+    totalPaise: 5_000,
+    needs: 'cash.adjust',
+  });
+  expect(view('set_stage', { orderId: id(1), stage: 'ready' }).title).toBe('Order: Ready');
+});
