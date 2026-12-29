@@ -57,33 +57,29 @@ export function HeldChanges({ item, menu }: { item: Item; menu: Menu }) {
   const names = (id: string) =>
     [...menu.categories, ...menu.taxes, ...menu.items].find((x) => x.id === id)?.name;
   const now = itemRecord(item);
-  return (item.held ?? []).map(({ id, was, record }) => {
-    const accepted = record && putOnto(now, was, record);
-    const lines =
-      record === undefined
-        ? ['It would be archived']
-        : accepted
-          ? differences(linesOfItem(now, names), linesOfItem(accepted, names))
-          : ['It no longer fits what is on the menu'];
-    return (
-      <section
-        key={id}
-        aria-label="A change that waits"
-        className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
-      >
-        <p>Two people changed this, one of them without internet. This is not on the menu yet:</p>
-        <ul className="list-disc pl-5">
-          {(lines.length > 0 ? lines : ['The same as on the menu now']).map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-        <a
-          href="#/records/review"
-          className="flex min-h-touch items-center justify-center rounded border border-outline bg-surface-bright px-3 text-label-lg text-on-surface"
-        >
-          Decide
-        </a>
-      </section>
-    );
+  const lines = (item.held ?? []).flatMap(({ was, record }) => {
+    if (record === undefined) return ['It would be archived'];
+    const accepted = putOnto(now, was, record);
+    if (!accepted) return ['It no longer fits what is on the menu'];
+    return differences(linesOfItem(now, names), linesOfItem(accepted, names));
   });
+  return (
+    <section
+      aria-label="Changes that wait"
+      className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+    >
+      <p>Two people changed this, one of them without internet. This is not on the menu yet:</p>
+      <ul className="list-disc pl-5">
+        {(lines.length > 0 ? [...new Set(lines)] : ['The same as on the menu now']).map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <a
+        href="#/records/review"
+        className="flex min-h-touch items-center justify-center rounded border border-outline bg-surface-bright px-3 text-label-lg text-on-surface"
+      >
+        Decide
+      </a>
+    </section>
+  );
 }

@@ -148,7 +148,9 @@ export function withDevice(from: Menu, { loadedAt, records, open }: OnDevice): M
   }
 
   const held = new Map<string, HeldChange[]>();
-  for (const { id, kind, status, body } of open) {
+  // The server names the newest first. People read them in the order they were made.
+  const inOrder = [...open].sort((a, b) => Date.parse(a.madeAt) - Date.parse(b.madeAt));
+  for (const { id, kind, status, body } of inOrder) {
     const known: MenuKind[] = ['menu.item.edit', 'menu.item.archive'];
     if (status !== 'held' || !known.includes(kind as MenuKind)) continue;
     // The server may keep the content to itself. This device then goes by its own copy.
