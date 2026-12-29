@@ -55,6 +55,16 @@ for user in flicker flicker-migrate flicker-backup; do
 done
 install -d -m 755 /opt/flicker /opt/flicker/releases
 install -d -m 700 /etc/flicker
+# When the last good backup and list of deleted customers were made: the time of an empty file. The
+# API may read the times. A new file says 1970, so "never" is not taken for "just now".
+install -d -m 755 /var/lib/flicker-status
+for name in backup deleted; do
+  if [ ! -e "/var/lib/flicker-status/$name" ]; then
+    touch -d @0 "/var/lib/flicker-status/$name"
+    chown flicker-backup: "/var/lib/flicker-status/$name"
+    chmod 644 "/var/lib/flicker-status/$name"
+  fi
+done
 
 echo '4 of 6: memory'
 # The smallest server has 1 GB. Without this, a busy minute can stop the database.
