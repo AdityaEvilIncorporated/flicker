@@ -13,7 +13,9 @@ type Page = 'menu' | 'cart' | 'orders';
 
 /** The page is kept in the browser's history, not in the address, so the phone's back button works. */
 function usePage() {
-  const [page, setPage] = useState<Page>('menu');
+  const [page, setPage] = useState<Page>(
+    () => (window.history.state as { qr?: Page } | null)?.qr ?? 'menu',
+  );
   useEffect(() => {
     const back = (e: PopStateEvent) => setPage((e.state as { qr?: Page } | null)?.qr ?? 'menu');
     window.addEventListener('popstate', back);
@@ -81,7 +83,7 @@ export function Ordering({
   const { reload: reloadOrders } = orders;
   const { reload: reloadCalls } = calls;
   const { reload: reloadService } = service;
-  const errors = [menu.error, cart.error, orders.error];
+  const errors = [menu.error, cart.error, orders.error, service.error, calls.error];
   const gone = errors.some((e) => e?.code === 'VISIT_ENDED');
   useEffect(() => {
     if (gone) onEnded();
@@ -218,7 +220,9 @@ export function Ordering({
           onClick={() => go('orders')}
           className="flex min-h-touch items-center justify-between gap-3 rounded-md border border-primary bg-primary-container px-3 py-2 text-left text-on-primary-container"
         >
-          <span role="status">{waiting > 0 ? 'Sent. Waiting for your waiter' : 'Your orders'}</span>
+          <span aria-live="polite">
+            {waiting > 0 ? 'Sent. Waiting for your waiter' : 'Your orders'}
+          </span>
           <span className="text-label-lg">See</span>
         </button>
       )}

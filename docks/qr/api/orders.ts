@@ -278,13 +278,20 @@ async function withProgress(
   const stages = new Map<string, OrderStage>();
   for (const order of accepted) {
     if (order.storage !== 'orders_dock') continue;
+    if (order.stage === 'cancelled' || order.stage === 'collected') continue;
     const answer = await callDock('orders', ordersCalls).readOrder({ orderId: order.orderId });
     if (answer.ok) stages.set(order.orderId, answer.value.stage);
   }
   const states = new Map<string, ItemState>();
-  if (accepted.length > 0) {
+  const kitchenIds = accepted
+    .filter((o) => {
+      const stage = stages.get(o.orderId) ?? o.stage;
+      return stage !== 'cancelled' && stage !== 'collected';
+    })
+    .map((o) => o.orderId);
+  for (let i = 0; i < kitchenIds.length; i += 500) {
     const answer = await callDock('kitchen', kitchenCalls).readItemStates({
-      orderIds: accepted.map((o) => o.orderId),
+      orderIds: kitchenIds.slice(i, i + 500),
     });
     if (answer.ok) for (const item of answer.value.items) states.set(item.lineId, item.state);
   }
@@ -327,7 +334,8 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
             ),
           ),
         )
-        .orderBy(desc(dkQrOrders.sentAt), desc(dkQrOrders.id));
+        .orderBy(desc(dkQrOrders.sentAt), desc(dkQrOrders.id))
+        .limit(200);
 
       if (orderRows.length === 0) return [];
       const lineRows = await tx

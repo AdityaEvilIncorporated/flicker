@@ -87,6 +87,10 @@ export function MenuView({
         </div>
       )}
 
+      <p className="text-caption text-on-surface-variant">
+        Prices are {taxWord(all.map((i) => i.taxClass))}.
+      </p>
+
       {categories.map((category) => (
         <section
           key={category.categoryId}
@@ -148,10 +152,6 @@ export function MenuView({
           </ul>
         </section>
       ))}
-
-      <p className="text-center text-caption text-on-surface-variant">
-        Prices are {taxWord(all.map((i) => i.taxClass))}.
-      </p>
 
       {open && (
         <ItemSheet

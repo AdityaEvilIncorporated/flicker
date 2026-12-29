@@ -52,6 +52,15 @@ export async function openVisitsAt(
   return found.map((row) => row.id);
 }
 
+/** All open, unexpired diner visits for this restaurant. */
+export async function openVisits(tx: Tx, session: TenantSession): Promise<string[]> {
+  const found = await tx
+    .select({ id: v.id })
+    .from(v)
+    .where(and(eq(v.tenantId, session.tenantId), isNull(v.endedAt), gt(v.expiresAt, sql`now()`)));
+  return found.map((row) => row.id);
+}
+
 /**
  * Checks the visit again inside the transaction that saves something for a diner, and holds it
  * open until that is saved. Without this, an order sent while the table is being freed could land

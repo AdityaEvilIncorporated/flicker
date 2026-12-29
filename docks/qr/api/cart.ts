@@ -480,7 +480,7 @@ async function tellCartPhones(
 ): Promise<void> {
   await tellPhones(tx, session, cart.id, {
     placeIds: [resolved.placeId],
-    sittingIds: [cart.sittingId ?? resolved.sittingId],
+    sittingIds: [cart.sittingId, resolved.sittingId, ...resolved.mergedSittingIds],
   });
 }
 
