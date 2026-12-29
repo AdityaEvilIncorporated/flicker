@@ -15,9 +15,11 @@ import { ordersCalls, qrCalls, tablesCalls, type OrderStage } from '@flicker/sch
 import { fakeOrders, fakeQr } from '@flicker/schemas/testing';
 import { mountCustomers } from '@flicker/station/customers';
 import { mountExport } from '@flicker/station/export';
+import { recordActivity } from '@flicker/station/activity';
+import type { StaffPrincipal } from '@flicker/station/staff';
 import { createTestRestaurants } from '@flicker/station/testing';
 import { afterAll, beforeAll, expect } from 'vitest';
-import { createTablesDock, tablesConsumer } from '../api/index';
+import { createTablesDock, tablesConsumer, tablesSyncKinds } from '../api/index';
 
 /** Any other dock, asking Tables something. */
 export const callerDock = defineDock({
@@ -225,9 +227,51 @@ export function tablesWorld(more: { readonly ordersDock?: DockDefinition } = {})
         }),
       );
     };
+    let offlineTill: Promise<string> | undefined;
+    /** Hands over a record that a waiter's device saved without internet, as the base does. */
+    const sync = async (
+      what: 'seat' | 'move' | 'merge' | 'free',
+      body: object,
+      {
+        id = randomUUID(),
+        accepted = false,
+        madeAt = new Date(),
+      }: { id?: string; accepted?: boolean; madeAt?: Date } = {},
+    ) => {
+      const deviceId = await (offlineTill ??= place.till('waiter', 'Offline').then((x) => x.id));
+      const { principal } = waiterCaller as { principal: StaffPrincipal };
+      const maker = { ...principal, device: { ...principal.device, id: deviceId } };
+      return oneTransactionAtATime(world.dataDb).withTenant(
+        { tenantId: place.tenantId },
+        async (tx) => {
+          const kind = tablesSyncKinds.find((k) => k.kind === `tables.sitting.${what}`);
+          if (kind === undefined) throw new Error(`No such kind: ${what}`);
+          const session = { tenantId: place.tenantId };
+          const result = await kind.save(
+            {
+              tx,
+              session,
+              record: { id, madeAt, deviceId },
+              staffId: place.people.waiter,
+              accepted,
+              log: (activity) => recordActivity(tx, maker, activity),
+              callDock: createDockCalls(docks).from('tables', {
+                session,
+                states: { tables: 'on', orders: 'on', qr: 'on' },
+                caller: { kind: 'staff', principal: maker },
+                tx,
+              }),
+            },
+            kind.body.parse(body),
+          );
+          return result?.review ?? 'saved';
+        },
+      );
+    };
     return {
       ...place,
       owner,
+      sync,
       add,
       scan,
       visitsOpen,
