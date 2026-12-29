@@ -131,4 +131,4 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-076](tasks/T-076.md) | Close an account and delete its data | T-023, T-061, T-063 | Strongest | Open |
 | [T-077](tasks/T-077.md) | Unpaid restaurants become read-only by themselves | T-063 | Strongest | Open |
 | [T-078](tasks/T-078.md) | The restaurant's own look on its public menu | T-040, T-044, T-045 | Mid | Open |
-| [T-079](tasks/T-079.md) | No table codes in the server's logs | T-075 | Strongest | In review (PR 85) |
+| [T-079](tasks/T-079.md) | No table codes in the server's logs | T-075 | Strongest | Done (PR 85) |
