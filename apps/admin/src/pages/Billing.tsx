@@ -116,15 +116,20 @@ function Entry(props: {
   const { busy, run } = useChange();
   const toast = useToast();
 
+  // The server's limits: no earlier, and no further ahead.
+  const first = '2025-01-01';
+  const last = `${Number(today().slice(0, 4)) + 4}-12-31`;
+  const inside = (date: string) => date >= first && date <= last;
   const paise = readAmount(amount);
   const clean = reference.replace(/\s/g, '').toUpperCase();
   const ready =
     paise !== null &&
     (correct !== undefined || paise > 0) &&
     /^[A-Z0-9-]{4,40}$/.test(clean) &&
-    paidOn !== '' &&
+    inside(paidOn) &&
     paidOn <= today() &&
-    from !== '' &&
+    inside(from) &&
+    inside(to) &&
     to >= from &&
     (correct === undefined || note.trim().length >= 5);
   const save = () =>
@@ -175,6 +180,7 @@ function Entry(props: {
       <Field
         label="Paid on"
         type="date"
+        min={first}
         max={today()}
         value={paidOn}
         onChange={(e) => setPaidOn(e.target.value)}
@@ -189,10 +195,20 @@ function Entry(props: {
       <Field
         label="Pays for, from"
         type="date"
+        min={first}
+        max={last}
         value={from}
         onChange={(e) => setFrom(e.target.value)}
       />
-      <Field label="To" type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} />
+      <Field
+        label="To"
+        type="date"
+        min={from}
+        max={last}
+        hint={`Dates from 2025 to ${last.slice(0, 4)}`}
+        value={to}
+        onChange={(e) => setTo(e.target.value)}
+      />
       {correct && (
         <TextArea
           label="Why"

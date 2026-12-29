@@ -61,7 +61,8 @@ const covering = (periods: readonly Period[], day: Day) =>
 
 /**
  * Months are counted from the first paid period, or, before any payment, from the day a paid price
- * first applied. Each month not paid for counts in full, at the price of the day it starts.
+ * first applied. Each month not paid for counts in full, at the price of the day it starts. When
+ * nothing was to be paid, counting starts again on the day a price next applies.
  */
 export function account(
   rows: readonly PriceRow[],
@@ -92,13 +93,22 @@ export function account(
       continue;
     }
     const paise = monthlyOn(rows, cursor);
-    if (paise > 0) {
-      due = {
-        from: due?.from ?? cursor,
-        months: (due?.months ?? 0) + 1,
-        paise: (due?.paise ?? 0) + paise,
-      };
+    if (paise === 0) {
+      const change = rows
+        .map((r) => dayInIndia(r.createdAt))
+        .filter((d) => d > cursor)
+        .sort()[0];
+      if (change === undefined) break;
+      anchor = change;
+      passed = 0;
+      cursor = change;
+      continue;
     }
+    due = {
+      from: due?.from ?? cursor,
+      months: (due?.months ?? 0) + 1,
+      paise: (due?.paise ?? 0) + paise,
+    };
     passed += 1;
     const next = addMonths(anchor, passed);
     // A paid period that starts inside the month ends the gap there.

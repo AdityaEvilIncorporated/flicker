@@ -882,6 +882,13 @@ describe('payments recorded by hand', () => {
 
   test('only with that right, only for their restaurants', async () => {
     const { id, path } = await open('Guarded Cafe');
+    for (const over of [
+      { from: '9999-12-01', to: '9999-12-31' },
+      { from: '0206-01-01', to: '0206-01-31' },
+      { paidOn: '2024-12-31' },
+    ]) {
+      await boss.browser.refused('POST', path, entry('UTR8888', over), 'VALIDATION_FAILED');
+    }
     const unsaveable = entry('UTR7777', { corrects: randomUUID(), note: 'Wrong one\0' });
     await boss.browser.refused('POST', path, unsaveable, 'VALIDATION_FAILED');
     await boss.browser.refused(

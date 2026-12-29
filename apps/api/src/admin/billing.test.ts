@@ -68,6 +68,16 @@ describe('what is paid and due', () => {
       paise: 150_000,
     });
   });
+  test('features that start again in the middle of a month count from that day', () => {
+    const again = [...rows, price('2027-02-01', 0, 'removed'), price('2027-02-10', 50_000)];
+    expect(account(again, [jan], '2027-02-09').due).toBeNull();
+    expect(account(again, [jan], '2027-02-28').due).toEqual({
+      from: '2027-02-10',
+      months: 1,
+      paise: 50_000,
+    });
+    expect(account(again, [jan], '2027-03-10').due?.months).toBe(2);
+  });
   test('the months in which nothing was to be paid are not counted', () => {
     const removed = [...rows, price('2027-02-01', 0, 'removed')];
     expect(account(removed, [jan], '2027-06-01')).toEqual({ paidUntil: '2027-01-31', due: null });

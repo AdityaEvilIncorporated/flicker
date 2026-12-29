@@ -17,7 +17,7 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { FaultWatch } from '../health';
 import { createAdminAccess, type Member } from './access';
-import { account, dayInIndia } from './billing';
+import { account, addMonths, dayInIndia } from './billing';
 import { mountSiteEditor } from './site';
 import {
   dockId,
@@ -37,6 +37,9 @@ const { adminLog, adminMembers, adminAssignments, authUsers } = control;
 /** How long one reason opens a restaurant's private data. */
 export const VISIT_MINUTES = 30;
 const DAY_MS = 24 * 60 * 60_000;
+/** No payment is from before this, and none pays for more than this far ahead. */
+const FIRST_PAYMENT_DAY = '2025-01-01';
+const PAID_AHEAD_MONTHS = 60;
 const HISTORY = 100;
 const LIST_MAX = 1000;
 const OPEN = ['new', 'question'] as const;
@@ -764,7 +767,13 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
   app.post('/api/admin/restaurants/:id/payments', async (c) => {
     const id = restaurantId(c);
     const wanted = await readJson(c, payment);
-    if (wanted.paidOn > dayInIndia(now())) throw new AppError('VALIDATION_FAILED');
+    const today = dayInIndia(now());
+    const last = addMonths(today, PAID_AHEAD_MONTHS);
+    // A slip in the year would make "paid until" wrong for good, or no date at all.
+    const outside = [wanted.paidOn, wanted.from, wanted.to].some(
+      (d) => d < FIRST_PAYMENT_DAY || d > last,
+    );
+    if (outside || wanted.paidOn > today) throw new AppError('VALIDATION_FAILED');
     return change(c, 'payments', async (tx, member, changeId) => {
       // Locked, so that the same payment sent from two screens is looked for one at a time.
       const restaurant = await findRestaurant(tx, id, true);
