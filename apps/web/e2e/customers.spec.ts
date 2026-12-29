@@ -206,12 +206,11 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
   const formattedPhone2 = `+91 ${phone2.slice(0, 5)} ${phone2.slice(5)}`;
 
   const seenUrls: string[] = [];
-  let searchMethodCount = 0;
+  const searchMethods: string[] = [];
   page.on('request', (req) => {
     seenUrls.push(req.url());
     if (req.url().includes('/api/customers/search')) {
-      expect(req.method()).toBe('POST');
-      searchMethodCount++;
+      searchMethods.push(req.method());
     }
   });
 
@@ -236,6 +235,7 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
   expect(mainText).not.toContain(formattedPhone1);
   expect(mainText.toLowerCase()).not.toContain('repeat this month');
   expect(mainText.toLowerCase()).not.toContain('last visit');
+  expect(mainText.toLowerCase()).not.toContain('visits');
   expect(mainText.toLowerCase()).not.toContain('spend');
   expect(mainText.toLowerCase()).not.toContain('credit');
 
@@ -413,7 +413,8 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
   ).toBe(404);
 
   // Never put phone numbers in any request URL (L-151)
-  expect(searchMethodCount).toBeGreaterThanOrEqual(3);
+  expect(searchMethods.length).toBeGreaterThanOrEqual(3);
+  expect(searchMethods.every((method) => method === 'POST')).toBe(true);
   for (const url of seenUrls) {
     expect(url).not.toContain(phone1);
     expect(url).not.toContain(phone2);

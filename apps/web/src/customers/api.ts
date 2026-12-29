@@ -76,10 +76,13 @@ export function getCustomer(id: string, signal?: AbortSignal): Promise<Customer>
 }
 
 /** POST because each reveal is recorded in the restaurant activity log. */
-export function revealCustomerPhone(id: string): Promise<{ readonly phone: string | null }> {
+export function revealCustomerPhone(
+  id: string,
+  signal?: AbortSignal,
+): Promise<{ readonly phone: string | null }> {
   return callServer<{ readonly phone: string | null }>(
     `/api/customers/${encodeURIComponent(id)}/phone`,
-    { method: 'POST', body: {} },
+    { method: 'POST', body: {}, ...(signal ? { signal } : {}) },
   );
 }
 

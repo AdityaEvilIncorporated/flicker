@@ -49,6 +49,14 @@ export function CustomerFormSheet(props: Props) {
 
   // Kept steady across retries of the same form state so a flaky network writes once.
   const requestIdRef = useRef<string>(crypto.randomUUID());
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const editId = mode === 'edit' ? props.customer.id : 'add';
   const editName = mode === 'edit' ? (props.customer.name ?? '') : '';
@@ -102,6 +110,7 @@ export function CustomerFormSheet(props: Props) {
           ...(checked.normalizedName !== undefined ? { name: checked.normalizedName } : {}),
           ...(checked.normalizedPhone !== undefined ? { phone: checked.normalizedPhone } : {}),
         });
+        if (!mountedRef.current) return;
         props.onSaved(saved);
         return;
       }
@@ -137,22 +146,24 @@ export function CustomerFormSheet(props: Props) {
       }
 
       const saved = await updateCustomer(props.customer.id, change, requestIdRef.current);
+      if (!mountedRef.current) return;
       props.onSaved(saved, phoneChanged);
     } catch (error) {
+      if (!mountedRef.current) return;
       if (isConflictError(error)) {
         setPhoneError('Another customer already has this phone number.');
       } else {
         setFormError(customerErrorMessage(error, 'Could not save customer. Try again.'));
       }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   }
 
   return (
     <Sheet
       open={open}
-      onClose={onClose}
+      onClose={() => !busy && onClose()}
       title={mode === 'add' ? 'Add customer' : 'Edit customer'}
       actions={
         <>

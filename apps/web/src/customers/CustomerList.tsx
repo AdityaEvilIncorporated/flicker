@@ -35,25 +35,44 @@ export function CustomerList({ canSeePhone, online }: CustomerListProps) {
   const [revealedPhones, setRevealedPhones] = useState<ReadonlyMap<string, string>>(new Map());
   const [revealingIds, setRevealingIds] = useState<ReadonlySet<string>>(new Set());
 
-  const abortRef = useRef<AbortController>(undefined);
+  const mountedRef = useRef(true);
+  const searchGenRef = useRef(0);
+  const searchAbortRef = useRef<AbortController>(undefined);
+  const moreAbortRef = useRef<AbortController>(undefined);
+  const revealAbortsRef = useRef<Map<string, AbortController>>(new Map());
+
+  const abortReveals = useCallback(() => {
+    for (const controller of revealAbortsRef.current.values()) controller.abort();
+    revealAbortsRef.current.clear();
+  }, []);
 
   const load = useCallback(
     async (text: string, after?: string) => {
       const isNextPage = after !== undefined;
       if (!isNextPage) {
-        abortRef.current?.abort();
+        searchGenRef.current += 1;
+        searchAbortRef.current?.abort();
+        moreAbortRef.current?.abort();
+        moreAbortRef.current = undefined;
+        abortReveals();
         setLoading(true);
+        setLoadingMore(false);
+        setRevealedPhones(new Map());
+        setRevealingIds(new Set());
         setError(undefined);
       } else {
+        moreAbortRef.current?.abort();
         setLoadingMore(true);
       }
 
+      const gen = searchGenRef.current;
       const abort = new AbortController();
-      if (!isNextPage) abortRef.current = abort;
+      if (!isNextPage) searchAbortRef.current = abort;
+      else moreAbortRef.current = abort;
 
       try {
         const result = await searchCustomers({ text, ...(after ? { after } : {}) }, abort.signal);
-        if (abort.signal.aborted) return;
+        if (abort.signal.aborted || !mountedRef.current || gen !== searchGenRef.current) return;
         setActiveQuery(text.trim());
         setTotal(result.total);
         setNextCursor(result.next);
@@ -61,26 +80,32 @@ export function CustomerList({ canSeePhone, online }: CustomerListProps) {
         if (!isNextPage) setRevealedPhones(new Map());
         setError(undefined);
       } catch (err) {
-        if (abort.signal.aborted) return;
+        if (abort.signal.aborted || !mountedRef.current || gen !== searchGenRef.current) return;
         if (isNextPage) {
           toast(customerErrorMessage(err, 'Could not load more customers.'), { failed: true });
         } else {
           setError(err);
         }
       } finally {
-        if (!abort.signal.aborted) {
-          setLoading(false);
-          setLoadingMore(false);
+        if (!abort.signal.aborted && mountedRef.current && gen === searchGenRef.current) {
+          if (isNextPage) setLoadingMore(false);
+          else setLoading(false);
         }
       }
     },
-    [toast],
+    [abortReveals, toast],
   );
 
   useEffect(() => {
+    mountedRef.current = true;
     void load('');
-    return () => abortRef.current?.abort();
-  }, [load]);
+    return () => {
+      mountedRef.current = false;
+      searchAbortRef.current?.abort();
+      moreAbortRef.current?.abort();
+      abortReveals();
+    };
+  }, [abortReveals, load]);
 
   function handleSearchSubmit(event: FormEvent) {
     event.preventDefault();
@@ -113,10 +138,14 @@ export function CustomerList({ canSeePhone, online }: CustomerListProps) {
       });
       return;
     }
-    if (revealingIds.has(customer.id)) return;
+    if (revealAbortsRef.current.has(customer.id)) return;
+    const gen = searchGenRef.current;
+    const abort = new AbortController();
+    revealAbortsRef.current.set(customer.id, abort);
     setRevealingIds((prev) => new Set(prev).add(customer.id));
     try {
-      const { phone } = await revealCustomerPhone(customer.id);
+      const { phone } = await revealCustomerPhone(customer.id, abort.signal);
+      if (abort.signal.aborted || !mountedRef.current || gen !== searchGenRef.current) return;
       if (phone === null) {
         toast('No phone number saved for this customer.');
       } else {
@@ -127,13 +156,19 @@ export function CustomerList({ canSeePhone, online }: CustomerListProps) {
         });
       }
     } catch (err) {
+      if (abort.signal.aborted || !mountedRef.current || gen !== searchGenRef.current) return;
       toast(customerErrorMessage(err, 'Could not show phone number.'), { failed: true });
     } finally {
-      setRevealingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(customer.id);
-        return next;
-      });
+      if (revealAbortsRef.current.get(customer.id) === abort) {
+        revealAbortsRef.current.delete(customer.id);
+      }
+      if (!abort.signal.aborted && mountedRef.current && gen === searchGenRef.current) {
+        setRevealingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(customer.id);
+          return next;
+        });
+      }
     }
   }
 

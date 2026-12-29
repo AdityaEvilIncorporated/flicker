@@ -63,12 +63,20 @@ export function CustomerDetails({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const deleteRecordIdRef = useRef<string>(crypto.randomUUID());
+  const mountedRef = useRef(true);
+  const genRef = useRef(0);
   const loadAbortRef = useRef<AbortController>(undefined);
+  const revealAbortRef = useRef<AbortController>(undefined);
 
   const validId = isRecordId(customerId);
 
   const load = useCallback(async () => {
+    genRef.current += 1;
     loadAbortRef.current?.abort();
+    revealAbortRef.current?.abort();
+    revealAbortRef.current = undefined;
+    setRevealing(false);
+    setRevealedPhone(null);
     if (!validId) {
       setLoading(false);
       setCustomer(undefined);
@@ -77,27 +85,37 @@ export function CustomerDetails({
     }
     setLoading(true);
     setError(undefined);
+    const gen = genRef.current;
     const abort = new AbortController();
     loadAbortRef.current = abort;
     try {
       const found = await getCustomer(customerId, abort.signal);
-      if (abort.signal.aborted) return;
+      if (abort.signal.aborted || !mountedRef.current || gen !== genRef.current) return;
       setCustomer(found);
       setRevealedPhone(null);
       setError(undefined);
     } catch (err) {
-      if (abort.signal.aborted) return;
+      if (abort.signal.aborted || !mountedRef.current || gen !== genRef.current) return;
       setError(err);
     } finally {
-      if (!abort.signal.aborted) setLoading(false);
+      if (!abort.signal.aborted && mountedRef.current && gen === genRef.current) {
+        setLoading(false);
+      }
     }
   }, [customerId, validId]);
 
   useEffect(() => {
+    mountedRef.current = true;
     deleteRecordIdRef.current = crypto.randomUUID();
     consentRecordIdRef.current = undefined;
     void load();
-    return () => loadAbortRef.current?.abort();
+    return () => {
+      mountedRef.current = false;
+      genRef.current += 1;
+      loadAbortRef.current?.abort();
+      revealAbortRef.current?.abort();
+      revealAbortRef.current = undefined;
+    };
   }, [load]);
 
   async function handleTogglePhone() {
@@ -106,19 +124,27 @@ export function CustomerDetails({
       setRevealedPhone(null);
       return;
     }
-    if (revealing) return;
+    if (revealAbortRef.current) return;
+    const gen = genRef.current;
+    const abort = new AbortController();
+    revealAbortRef.current = abort;
     setRevealing(true);
     try {
-      const answer = await revealCustomerPhone(customer.id);
+      const answer = await revealCustomerPhone(customer.id, abort.signal);
+      if (abort.signal.aborted || !mountedRef.current || gen !== genRef.current) return;
       if (answer.phone === null) {
         toast('No phone number saved for this customer.');
       } else {
         setRevealedPhone(answer.phone);
       }
     } catch (err) {
+      if (abort.signal.aborted || !mountedRef.current || gen !== genRef.current) return;
       toast(customerErrorMessage(err, 'Could not show phone number.'), { failed: true });
     } finally {
-      setRevealing(false);
+      if (revealAbortRef.current === abort) revealAbortRef.current = undefined;
+      if (!abort.signal.aborted && mountedRef.current && gen === genRef.current) {
+        setRevealing(false);
+      }
     }
   }
 
@@ -134,16 +160,19 @@ export function CustomerDetails({
         : crypto.randomUUID();
     consentRecordIdRef.current = { agreed: nextAgreed, id: recordId };
 
+    const gen = genRef.current;
     setSavingConsent(true);
     try {
       const updated = await setCustomerConsent(customer.id, nextAgreed, recordId);
+      if (!mountedRef.current || gen !== genRef.current) return;
       setCustomer(updated);
       consentRecordIdRef.current = undefined;
       toast(nextAgreed ? 'Messages turned on' : 'Message consent withdrawn');
     } catch (err) {
+      if (!mountedRef.current || gen !== genRef.current) return;
       toast(customerErrorMessage(err, 'Could not update message consent.'), { failed: true });
     } finally {
-      setSavingConsent(false);
+      if (mountedRef.current && gen === genRef.current) setSavingConsent(false);
     }
   }
 
@@ -151,25 +180,34 @@ export function CustomerDetails({
     setEditOpen(false);
     setCustomer(updated);
     if (phoneChanged || !updated.hasPhone) {
-      // Hide again after a phone change so the screen does not show a stale number.
+      // Hide again and drop any stale reveal/consent retry id after a phone change.
+      revealAbortRef.current?.abort();
+      revealAbortRef.current = undefined;
+      setRevealing(false);
       setRevealedPhone(null);
+      consentRecordIdRef.current = undefined;
     }
     toast(phoneChanged ? 'Customer updated. Check message consent.' : 'Customer updated');
   }
 
   async function handleDelete() {
     if (!customer || !canDelete || deleting) return;
+    const gen = genRef.current;
     setDeleting(true);
     try {
       await deleteCustomerRecord(customer.id, deleteRecordIdRef.current);
+      if (!mountedRef.current || gen !== genRef.current) return;
+      revealAbortRef.current?.abort();
+      revealAbortRef.current = undefined;
       setDeleteOpen(false);
       setRevealedPhone(null);
       toast('Customer deleted');
       window.location.hash = CUSTOMERS_HASH;
     } catch (err) {
+      if (!mountedRef.current || gen !== genRef.current) return;
       toast(customerErrorMessage(err, 'Could not delete customer.'), { failed: true });
     } finally {
-      setDeleting(false);
+      if (mountedRef.current && gen === genRef.current) setDeleting(false);
     }
   }
 
@@ -187,9 +225,7 @@ export function CustomerDetails({
     return (
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
         {backLink}
-        <Empty title="Customer not found" action={backLink}>
-          This customer address is not valid.
-        </Empty>
+        <Empty title="Customer not found">This customer address is not valid.</Empty>
       </div>
     );
   }
@@ -211,13 +247,11 @@ export function CustomerDetails({
         {backLink}
         {offline && <OfflineBanner onRetry={() => void load()} />}
         {isNotFoundError(error) ? (
-          <Empty title="Customer not found" action={backLink}>
+          <Empty title="Customer not found">
             This customer may have been deleted or belongs to another restaurant.
           </Empty>
         ) : isForbiddenError(error) ? (
-          <ErrorState title="Access denied" action={backLink}>
-            Your role cannot open customer records.
-          </ErrorState>
+          <ErrorState title="Access denied">Your role cannot open customer records.</ErrorState>
         ) : isOfflineError(error) ? (
           <Empty
             title="Cannot load customer offline"
