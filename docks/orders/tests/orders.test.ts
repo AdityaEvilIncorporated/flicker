@@ -510,6 +510,17 @@ describe('sent twice', () => {
     ]);
   });
 
+  test("lines cannot be added under the order's own id", async () => {
+    const till = await (await world.restaurant()).till();
+    const input = orderInput({ token: await till.token() });
+    const order = await till.ok('/orders', input);
+    const bun = { lines: [typed('Bun', 2_500)], totalPaise: 2_500 };
+    const path = `/orders/${order.orderId}/lines`;
+    expect((await till.refused(path, bun, order.orderId)).reason).toBe('id_used');
+    await till.ok(path, bun);
+    expect((await till.ok('/orders', input)).lines).toHaveLength(2);
+  });
+
   test('a line belongs to one order for ever', async () => {
     const till = await (await world.restaurant()).till();
     const line = typed('Tea');
