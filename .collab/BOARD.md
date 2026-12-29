@@ -133,8 +133,8 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-077](tasks/T-077.md) | Unpaid restaurants become read-only by themselves | T-063 | Strongest | Open |
 | [T-078](tasks/T-078.md) | The restaurant's own look on its public menu | T-040, T-044, T-045 | Mid | Open |
 | [T-079](tasks/T-079.md) | No table codes in the server's logs | T-075 | Strongest | Done (PR 85) |
-| [T-080](tasks/T-080.md) | The restaurant's own legal details | T-016, T-063 | Strongest | In review (PR 89) |
-| [T-081](tasks/T-081.md) | The owner's agreement page | T-024, T-063, T-080 | Strongest | Open |
+| [T-080](tasks/T-080.md) | The restaurant's own legal details | T-016, T-063 | Strongest | Done (PR 89) |
+| [T-081](tasks/T-081.md) | The owner's agreement page | T-024, T-063, T-080 | Strongest | Claimed |
 | [T-082](tasks/T-082.md) | Asking again when the terms change | T-081 | Strongest | Open |
 | [T-083](tasks/T-083.md) | Turning off ordering in the app | T-045, T-050, T-073 | Strongest | Open |
 | [T-084](tasks/T-084.md) | Saving the logs after a security incident | T-075, T-079 | Strongest | In review (PR 90) |
