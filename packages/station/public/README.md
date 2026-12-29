@@ -57,18 +57,18 @@ The aim is that a full restaurant on one Wi-Fi works, while one phone or one lea
 | Visit | 1 min | 120 | A phone uses a few. This stops one that has gone wrong |
 | Opening pages of one active code | 1 min | 3,000 (1 address: 1,000) | One code at a busy counter |
 | Requests from the open visits at one place | 1 min | 3,000 (1 address: 1,000) | Apart from the pages, so that people who only look cannot stop those who are seated |
-| New visits opened at one active code | 1 min | 600 (1 address: 200) | 200 people may scan one counter code at once on shared Wi-Fi |
-| New visits opened at one active code | 1 hour | 900 (1 address: 300) | Stops one address repeating 200/min every minute |
-| New visits opened at one active code | 1 day | 1,500 (1 address: 500) | Caps a leaked code even across many addresses; also checked in Postgres |
-| New visits opened across one restaurant | 1 day | 6,000 (1 address: 2,000) | Stops rotating codes or many leaked stickers from filling the database; also checked in Postgres |
+| New visits with one code | 1 min | 750 (1 address: 250) | 200 people may scan one counter code at once on the same Wi-Fi |
+| New visits with one code | 1 hour | 1,500 (1 address: 500) | Stops one address from repeating 250 every minute |
+| New visits with one code | 1 day | 3,000 (1 address: 1,000) | A leaked code cannot fill the database, even from many addresses. A busy counter with one code stays below it |
+| New visits with all codes in use in one restaurant | 1 day | 9,000 (1 address: 3,000) | The same for several leaked codes |
 | Visit-start attempts from one address | 1 min | 300 | The same people at many tables, or bogus codes |
 | Visit-start attempts from one address | 1 day | 5,000 | Stops one address hammering fake or leaked codes all day while leaving Wi-Fi re-scan headroom |
 | All diner requests from one address | 1 min | 3,000 | 200 phones sending 15 each. Tills on the same Wi-Fi have counts of their own |
 
 - Open live connections are counted by how many there are, not per minute: 5 for a visit, 500 for a restaurant and 250 of those from one address, 2,000 on the server and 500 of those from one address.
-- All per-address shares (`1/3` of each shared limit) are checked before any shared total, so an exhausted address never uses up capacity for other diners. Totals are checked narrowest-to-widest so a capped code never burns the restaurant's daily cap.
-- Visit-start limits for a place key on `codeId`, so replacing a leaked code gives that place fresh counts at once. The restaurant daily cap stays keyed on `tenantId`, so rotating codes cannot bypass it.
-- The daily caps per code and per restaurant are checked again inside Postgres in `POST /api/visits` so a server restart cannot reset them.
+- Every address share is checked before any total, so a refused address takes nothing from the others.
+- **Someone with many addresses can still use up a code's day.** New phones then cannot open a visit at that place; phones already seated carry on. Replacing the code fixes it at once, for the place and for the restaurant's total: visits of a replaced code no longer count. Only staff can replace codes, so a stranger cannot use this to get more.
+- The two daily totals are counted in Postgres, so a restart does not start the day again. The counts per address are in memory and do start again.
 - Re-scanning with an already open valid visit cookie returns that visit without creating a row or spending the per-code/per-restaurant caps.
 - Addresses come only from `cf-connecting-ip` (L-132), with IPv6 grouped by `/64`. `x-forwarded-for` is ignored.
 - A visit that has ended takes nothing from its place's active-visit count. Replacing a leaked code therefore gets rid of whoever had it.

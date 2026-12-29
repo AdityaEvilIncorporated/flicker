@@ -378,7 +378,7 @@ describe('retention clean-up for ended visits', () => {
   });
 });
 
-describe('multi-layer visit creation limits', () => {
+describe('limits on new visits', () => {
   test('enforces minute, hour, and day caps per address and total without letting rejected IPs burn shared counts', async () => {
     let clock = Date.now();
     const app = makeApp({
@@ -485,52 +485,47 @@ describe('multi-layer visit creation limits', () => {
     expect(await visitCount(a.tenantId)).toBe(12);
   });
 
-  test('replacing a leaked code resets that place immediately while the restaurant daily cap bounds rotation', async () => {
-    let clock = Date.now();
-    const app = makeApp({
-      now: () => clock,
-      limits: {
-        startsAtPlace: 30,
-        startsAtPlacePerHour: 30,
-        startsAtPlacePerDay: 3, // 1/day per IP
-        startsPerRestaurantPerDay: 6, // 2/day per IP across all codes
-        startsFromAddress: 100,
-        startsFromAddressPerDay: 100,
-      },
-    });
-    const a = await seedTenant();
-    const first = await a.place();
-
-    expect((await sendVisit(app, '198.18.20.1', first.code)).status).toBe(201);
-    expect((await sendVisit(app, '198.18.20.2', first.code)).status).toBe(201);
-    expect((await sendVisit(app, '198.18.20.3', first.code)).status).toBe(201);
-    expect((await sendVisit(app, '198.18.20.4', first.code)).status).toBe(429);
-
+  test('leaked codes that used up the restaurant day give it back once they are replaced', async () => {
+    const limits: Partial<DinerLimits> = {
+      startsAtPlace: 30,
+      startsAtPlacePerHour: 30,
+      startsAtPlacePerDay: 3, // 1/day per IP
+      startsPerRestaurantPerDay: 6, // 2/day per IP across all codes
+    };
+    const nowMs = Date.now();
+    const app = makeApp({ now: () => nowMs, limits });
+    const [a, other] = [await seedTenant(), await seedTenant()];
+    const [one, two, healthy] = [await a.place(), await a.place(), await a.place()];
+    const elsewhere = await other.place();
     const actor = { kind: 'owner', role: 'owner', tenantId: a.tenantId, userId: randomUUID() };
-    const second = await dataDb.withTenant(a.session, (tx) =>
-      replaceCode(tx, actor as Parameters<typeof replaceCode>[1], {
-        placeId: first.placeId,
-        codeId: first.id,
-      }),
-    );
+    const replace = (old: { placeId: string; id: string }) =>
+      dataDb.withTenant(a.session, (tx) =>
+        replaceCode(tx, actor as Parameters<typeof replaceCode>[1], {
+          placeId: old.placeId,
+          codeId: old.id,
+        }),
+      );
+    const from = (block: number, code: string) =>
+      repeat(3, (i) => sendVisit(app, `198.18.${block}.${i + 1}`, code));
 
-    // Old code gets 404; new code works right away with fresh per-code counts.
-    expect((await sendVisit(app, '198.18.20.5', first.code)).status).toBe(404);
-    expect((await sendVisit(app, '198.18.20.1', second.code)).status).toBe(201);
-    expect((await sendVisit(app, '198.18.20.2', second.code)).status).toBe(201);
-    expect((await sendVisit(app, '198.18.20.3', second.code)).status).toBe(201);
+    expect(await from(20, one.code)).toEqual([201, 201, 201]);
+    expect((await sendVisit(app, '198.18.20.9', one.code)).status).toBe(429);
+    expect(await from(21, two.code)).toEqual([201, 201, 201]);
+    // The whole restaurant is full, also after a restart. Another restaurant is not.
+    expect((await sendVisit(app, '198.18.22.1', healthy.code)).status).toBe(429);
+    const restarted = makeApp({ now: () => nowMs, limits });
+    expect((await sendVisit(restarted, '198.18.22.2', healthy.code)).status).toBe(429);
+    expect((await sendVisit(app, '198.18.22.1', elsewhere.code)).status).toBe(201);
 
-    // Rotating a third time still hits the restaurant daily cap of 6.
-    const third = await dataDb.withTenant(a.session, (tx) =>
-      replaceCode(tx, actor as Parameters<typeof replaceCode>[1], {
-        placeId: first.placeId,
-        codeId: second.id,
-      }),
-    );
-    expect((await sendVisit(app, '198.18.20.6', third.code)).status).toBe(429);
-    expect(await visitCount(a.tenantId)).toBe(6);
-    clock += DAY;
-    expect((await sendVisit(app, '198.18.20.6', third.code)).status).toBe(201);
+    const newOne = await replace(one);
+    expect((await sendVisit(app, '198.18.23.1', one.code)).status).toBe(404);
+    expect((await sendVisit(app, '198.18.23.2', healthy.code)).status).toBe(201);
+    expect((await sendVisit(app, '198.18.23.3', newOne.code)).status).toBe(201);
+    expect((await sendVisit(app, '198.18.23.4', newOne.code)).status).toBe(201);
+    // Three visits of the other leaked code still count, with the three just opened.
+    expect((await sendVisit(app, '198.18.23.5', healthy.code)).status).toBe(429);
+    await replace(two);
+    expect((await sendVisit(app, '198.18.23.6', healthy.code)).status).toBe(201);
   });
 
   test('Postgres daily backstop survives a server restart (fresh in-memory counters)', async () => {
@@ -644,10 +639,10 @@ describe('HTTP flood tests against the running test API server', () => {
     };
 
     try {
-      // Flood 1: 400 rapid POST /api/visits from 1 IP on one leaked code -> capped at 200.
+      // Flood 1: 400 rapid POST /api/visits from 1 IP on one leaked code -> capped at 250.
       const singleFlood = await inBatches(400, 20, () => postVisit('198.18.40.1', leaked.code));
-      expect(countStatus(singleFlood, 201)).toBe(200);
-      expect(countStatus(singleFlood, 429)).toBe(200);
+      expect(countStatus(singleFlood, 201)).toBe(250);
+      expect(countStatus(singleFlood, 429)).toBe(150);
       expect(countStatus(singleFlood, 500)).toBe(0);
 
       // Flood 2: 300 requests from 1 cf-connecting-ip with 300 spoofed x-forwarded-for values.
@@ -657,18 +652,18 @@ describe('HTTP flood tests against the running test API server', () => {
           'x-forwarded-for': `203.0.113.${(i % 250) + 1}`,
         }),
       );
-      expect(countStatus(spoofedFlood, 201)).toBe(200);
-      expect(countStatus(spoofedFlood, 429)).toBe(100);
-      expect(await visitCount(a.tenantId, spoofedPlace.id)).toBe(200);
+      expect(countStatus(spoofedFlood, 201)).toBe(250);
+      expect(countStatus(spoofedFlood, 429)).toBe(50);
+      expect(await visitCount(a.tenantId, spoofedPlace.id)).toBe(250);
 
-      // Flood 3: 10 distinct IPs x 100 requests = 1,000 requests on leaked code (200 already used
-      // above, so only 400 more pass before the 600/min code total stops the remaining 600).
+      // Flood 3: 10 distinct IPs x 100 requests = 1,000 requests on leaked code (250 already used
+      // above, so only 500 more pass before the 750/min code total stops the remaining 500).
       const multiFlood = await inBatches(1_000, 20, (i) =>
         postVisit(`198.18.42.${(i % 10) + 1}`, leaked.code),
       );
-      expect(countStatus(multiFlood, 201)).toBe(400);
-      expect(countStatus(multiFlood, 429)).toBe(600);
-      expect(await visitCount(a.tenantId, leaked.id)).toBe(600);
+      expect(countStatus(multiFlood, 201)).toBe(500);
+      expect(countStatus(multiFlood, 429)).toBe(500);
+      expect(await visitCount(a.tenantId, leaked.id)).toBe(750);
 
       // Legitimate traffic A: 40 tables x 5 phones = 200 phones on one restaurant Wi-Fi IP.
       const wifiIp = '203.0.113.50';
