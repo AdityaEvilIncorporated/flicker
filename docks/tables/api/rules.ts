@@ -16,6 +16,8 @@ export interface Facts {
   readonly seated: boolean;
   /** Set by hand. */
   readonly bill: Bill;
+  /** The mark is from before they joined others, whose orders and payments do not settle it. */
+  readonly billKept: boolean;
   /** An order of theirs was paid, though it may no longer be listed as open. */
   readonly paidBefore: boolean;
   readonly orders: readonly LiveOrder[];
@@ -50,15 +52,16 @@ export function notServed(orders: readonly LiveOrder[]): LiveOrder[] {
 /**
  * What the party has still to pay, before any tax that comes on top. `paise` is null when only a
  * waiter's own mark says that a bill is due. That mark counts only while no order is known: with
- * orders, they decide.
+ * orders, they decide. One kept from before a merge counts until a waiter marks the bill again.
  */
-export function owes(facts: Pick<Facts, 'bill' | 'paidBefore' | 'orders'>): {
+export function owes(facts: Pick<Facts, 'bill' | 'billKept' | 'paidBefore' | 'orders'>): {
   readonly paise: number | null;
 } | null {
   const orders = accepted(facts.orders);
   const paise = orders.reduce((sum, o) => sum + (o.markedPaid ? 0 : o.totalPaise), 0);
   if (paise > 0) return { paise };
-  if (facts.bill === 'due' && orders.length === 0 && !facts.paidBefore) return { paise: null };
+  const markDecides = facts.billKept || (orders.length === 0 && !facts.paidBefore);
+  if (facts.bill === 'due' && markDecides) return { paise: null };
   return null;
 }
 
