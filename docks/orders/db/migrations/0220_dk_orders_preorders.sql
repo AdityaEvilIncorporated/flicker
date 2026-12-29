@@ -10,6 +10,17 @@ CREATE INDEX dk_orders_orders_held ON dk_orders_orders (tenant_id, pickup_at)
   WHERE stage = 'draft';
 GRANT UPDATE (status_code, confirmed_at) ON dk_orders_orders TO flicker_app;
 
+-- The name a diner typed with their order, which may not be the one on the customer list for that
+-- number. It is emptied when the customer is deleted, also after a restore.
+ALTER TABLE dk_orders_orders ADD COLUMN guest_name text
+  CHECK (length(btrim(guest_name)) BETWEEN 1 AND 120);
+GRANT UPDATE (guest_name) ON dk_orders_orders TO flicker_app;
+SELECT app.forget_with_customer('dk_orders_orders', 'guest_name');
+CREATE INDEX dk_orders_orders_customer ON dk_orders_orders (tenant_id, customer_id);
+-- As for customers: an emptied name leaves its old copy in the file until a clean-up.
+ALTER TABLE dk_orders_orders
+  SET (autovacuum_vacuum_threshold = 0, autovacuum_vacuum_scale_factor = 0);
+
 -- Which diners' phones look at an order now, so that they alone are told when it changes. Without
 -- an order it is a pickup screen, which hears of every order. No personal data, removed after a day.
 CREATE TABLE dk_orders_watchers (

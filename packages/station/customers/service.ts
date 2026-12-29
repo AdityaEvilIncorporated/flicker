@@ -238,7 +238,12 @@ export async function addCustomerFromDiner(
   const { id, name = null, phone = null } = customerInput.parse(input);
   if (phone === null) throw new AppError('VALIDATION_FAILED');
   await lockPhone(tx, tenantId, phone);
-  const known = await findByPhone(tx, tenantId, phone);
+  // Held, so that a name a dock writes about them now is there to be emptied if they are deleted.
+  const [known] = await tx
+    .select({ id: t.id })
+    .from(t)
+    .where(and(eq(t.tenantId, tenantId), eq(t.phone, phone)))
+    .for('share');
   if (known !== undefined) return { customerId: known.id };
   const [added] = await tx.insert(t).values({ tenantId, id, name, phone }).returning({ id: t.id });
   if (added === undefined) throw new AppError('CONFLICT');

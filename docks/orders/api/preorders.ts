@@ -72,6 +72,8 @@ export function registerPreorderRoutes(app: Hono<StationEnv>, deps: DockRouteDep
           ...toStaffView(o),
           waiting: isRequest(o),
           customerName: names.get(o.row.customerId ?? '') ?? null,
+          // What the diner typed, for the same people who may see the saved name.
+          guestName: can(principal.role, 'customers.use') ? o.row.guestName : null,
         })),
         total: sorted.length,
       };

@@ -259,7 +259,9 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         .from(t.stages)
         .where(and(eq(t.stages.tenantId, session.tenantId), eq(t.stages.orderId, id)))
         .orderBy(asc(t.stages.createdAt), asc(t.stages.id));
-      return { order: toStaffView(order), stages };
+      // What a diner typed as their name, for who may see names.
+      const guestName = can(principalOf(c).role, 'customers.use') ? order.row.guestName : null;
+      return { order: toStaffView(order), stages, guestName };
     });
     return c.json(found);
   });

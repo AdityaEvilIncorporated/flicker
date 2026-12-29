@@ -7,6 +7,8 @@ export type Preorder = Order & {
   /** Sent by a diner, and nobody here has said yes. */
   waiting: boolean;
   customerName: string | null;
+  /** What the diner typed. */
+  guestName: string | null;
 };
 
 const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });

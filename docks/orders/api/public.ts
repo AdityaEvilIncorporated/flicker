@@ -11,7 +11,7 @@ import { addCustomerFromDiner } from '@flicker/station/customers';
 import { tellScreens } from '@flicker/station/live';
 import { confirmVisit } from '@flicker/station/public';
 import { readSettings } from '@flicker/station/settings';
-import { and, count, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNull } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import * as t from '../db/schema';
@@ -84,7 +84,11 @@ const preorderInput = z.strictObject({
   totalPaise: amountPaise,
 });
 
-async function countWaiting(tx: Tx, { tenantId }: TenantSession, customerId?: string) {
+async function countWaiting(
+  tx: Tx,
+  { tenantId }: TenantSession,
+  { customerId, since }: { readonly customerId?: string; readonly since?: Date },
+) {
   const [found] = await tx
     .select({ total: count() })
     .from(t.orders)
@@ -95,6 +99,8 @@ async function countWaiting(tx: Tx, { tenantId }: TenantSession, customerId?: st
         eq(t.orders.source, 'diner'),
         isNull(t.orders.confirmedAt),
         customerId === undefined ? undefined : eq(t.orders.customerId, customerId),
+        // So that old requests nobody cleared do not stop new diners.
+        since === undefined ? undefined : gt(t.orders.placedAt, since),
       ),
     );
   return found?.total ?? 0;
@@ -166,8 +172,6 @@ export function registerOrdersDinerRoutes(
     try {
       const code = await deps.dataDb.withTenant(session, async (tx) => {
         await confirmVisit(tx, visit);
-        const { takeawayOrdersOnWhatsapp } = await readSettings(tx, session, ordersManifest);
-        if (takeawayOrdersOnWhatsapp) refuse('app_off');
         const act: Act = {
           tx,
           session,
@@ -200,14 +204,20 @@ export function registerOrdersDinerRoutes(
             hold: false,
           })),
         };
+        // A repeat of an order that arrived is answered with its code, whatever has been chosen
+        // since. Refused, the diner would order the same meal again on WhatsApp.
         if ((await findSent(act, sent)) === undefined) {
+          const { takeawayOrdersOnWhatsapp } = await readSettings(tx, session, ordersManifest);
+          // Throwing also undoes the customer that was just saved.
+          if (takeawayOrdersOnWhatsapp) refuse('app_off');
           if (input.pickupAt !== null) {
             const ahead = new Date(input.pickupAt).getTime() - at.getTime();
             if (ahead < -5 * 60_000 || ahead > DAYS_AHEAD * 86_400_000) refuse('wrong_time');
           }
           if (
-            (await countWaiting(tx, session, customerId)) >= MAX_WAITING_EACH ||
-            (await countWaiting(tx, session)) >= MAX_WAITING
+            (await countWaiting(tx, session, { customerId })) >= MAX_WAITING_EACH ||
+            (await countWaiting(tx, session, { since: new Date(at.getTime() - 86_400_000) })) >=
+              MAX_WAITING
           ) {
             refuse('too_many');
           }
@@ -235,6 +245,10 @@ export function registerOrdersDinerRoutes(
             },
             { counterPayFirst: false, kitchenAfterPayment: false },
           );
+          await tx
+            .update(t.orders)
+            .set({ guestName: input.name })
+            .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, input.id)));
           tellScreens(session, ordersManifest, input.id);
         }
         return statusCodeOf(tx, session, input.id);

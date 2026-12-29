@@ -151,10 +151,12 @@ function Order({
             {line.name}
           </li>
         ))}
-        <li className="flex items-center gap-2 px-3 py-3 text-title">
-          {order.paid && <CircleCheck aria-hidden className="size-5 text-primary" />}
-          {order.paid ? 'Paid' : 'To pay'} {formatPaise(order.totalPaise)}
-        </li>
+        {order.stage !== 'cancelled' && (
+          <li className="flex items-center gap-2 px-3 py-3 text-title">
+            {order.paid && <CircleCheck aria-hidden className="size-5 text-primary" />}
+            {order.paid ? 'Paid' : 'To pay'} {formatPaise(order.totalPaise)}
+          </li>
+        )}
       </ul>
       <p className="text-center text-caption text-on-surface-variant">
         Tax, if any, is on the bill. This page updates by itself.

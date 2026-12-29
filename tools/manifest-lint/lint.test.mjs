@@ -233,6 +233,7 @@ describe('manifest-lint', () => {
        CREATE UNIQUE INDEX seats ON dk_table_seats (tenant_id);
        SELECT app.protect('dk_table_seats');
        GRANT SELECT, INSERT, UPDATE (a, b) ON dk_table_seats, public."dk_table_b" TO flicker_app;`,
+      `SELECT app.forget_with_customer('dk_table_seats', 'note')`,
       'ALTER TABLE ONLY dk_table_seats ADD COLUMN b int',
       'UPDATE dk_table_seats SET b = 1',
       `CREATE OR REPLACE FUNCTION dk_table_f() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -254,6 +255,7 @@ describe('manifest-lint', () => {
       ['ALTER TABLE public.DK_OTHER_a ADD COLUMN b int', 'dk_other_a'],
       ['GRANT SELECT ON "dk_other_b" TO flicker_app', 'dk_other_b'],
       [`SELECT app.protect('dk_other_c')`, 'dk_other_c'],
+      [`SELECT app.forget_with_customer('dk_other_g', 'note')`, 'dk_other_g'],
       ['UPDATE dk_table_a SET b = (SELECT max(b) FROM dk_other_d)', 'dk_other_d'],
       [
         `CREATE FUNCTION dk_table_f() RETURNS void LANGUAGE sql AS $$ TABLE dk_other_e $$`,
@@ -284,6 +286,8 @@ describe('manifest-lint', () => {
       'UPDATE outlets SET name = 1',
       'DROP OWNED BY flicker_owner',
       'DROP TABLE dk_table_a',
+      `SELECT app.forget_with_customer('outlets', 'name')`,
+      `SELECT app.forget_with_customer('dk_table_a', 'note'), set_config('a', 'b', false)`,
       `SELECT app.protect('dk_table_a'), set_config('a', 'b', false)`,
       `CREATE FUNCTION dk_table_f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE a; END $$`,
       ...[

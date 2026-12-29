@@ -113,8 +113,13 @@ function Card({
       await send(`/orders/${p.orderId}/place`, { body: { token } });
     }, 'Sent to the kitchen');
   const first = p.lines.filter((l) => !l.cancelled);
+  const name = p.guestName ?? p.customerName;
+  const listedAs =
+    p.guestName !== null && p.customerName !== null && p.customerName !== p.guestName
+      ? p.customerName
+      : null;
   return (
-    <article aria-label={p.customerName ?? whenText(p.pickupAt)} className={CARD}>
+    <article aria-label={name ?? whenText(p.pickupAt)} className={CARD}>
       <a href={orderHref(p.orderId)} className="block p-3">
         <span className="flex justify-between gap-2">
           <span className="text-label-lg text-primary">{whenText(p.pickupAt)}</span>
@@ -122,7 +127,12 @@ function Card({
             {p.channel === 'dine_in' ? 'Eat here' : 'Collect'}
           </span>
         </span>
-        <span className="block break-words text-title">{p.customerName ?? 'No name'}</span>
+        <span className="block break-words text-title">{name ?? 'No name'}</span>
+        {listedAs !== null && (
+          <span className="block break-words text-label">
+            This number is on your list as {listedAs}
+          </span>
+        )}
         <span className="block break-words text-on-surface-variant">
           {first
             .map((l) =>

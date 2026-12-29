@@ -32,7 +32,9 @@ import {
 } from './model';
 
 export function Detail({ orderId, canChange }: { orderId: string; canChange: boolean }) {
-  const { data, error, reload } = useFresh<{ order: Order }>(`/api/docks/orders/orders/${orderId}`);
+  const { data, error, reload } = useFresh<{ order: Order; guestName: string | null }>(
+    `/api/docks/orders/orders/${orderId}`,
+  );
   const { can } = useMe();
   const { change, run, busy } = useSave();
   const toast = useToast();
@@ -89,6 +91,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
         <span>{order.markedPaid ? 'Marked as paid' : 'Not paid'}</span>
       </div>
       {customer && can('customers.use') && <Caller id={customer} />}
+      {data.guestName && <p>Name given with the order: {data.guestName}</p>}
       <ul aria-label="Lines" className={CARD}>
         {order.lines.map((l) => (
           <li key={l.lineId} className="flex min-h-14 items-center gap-3 px-3 py-2">

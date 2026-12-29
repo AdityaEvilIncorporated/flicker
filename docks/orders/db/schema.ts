@@ -55,6 +55,7 @@ export const orders = pgTable('dk_orders_orders', {
   placedAt: time('placed_at').notNull(),
   closedAt: time('closed_at'),
   statusCode: text('status_code'),
+  guestName: text('guest_name'),
   confirmedAt: time('confirmed_at'),
   createdAt: time('created_at').notNull().defaultNow(),
   updatedAt: time('updated_at').notNull().defaultNow(),

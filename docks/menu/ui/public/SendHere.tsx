@@ -7,7 +7,8 @@ import { findItem, type Order } from './order';
 const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
 
 const REFUSALS: Record<string, string> = {
-  app_off: 'The restaurant has changed how it takes orders. Reload this page.',
+  app_off:
+    'The restaurant has changed how it takes orders. If you already sent this order, ask them before ordering again.',
   total_changed: 'A price has changed. Reload this page and check your order.',
   items_refused: 'Something in your order is no longer available. Reload this page.',
   menu_is_off: 'Orders cannot be taken just now. Please ask at the counter.',
@@ -97,7 +98,7 @@ export function SendHere({
         (reason && REFUSALS[reason]) ??
           (error instanceof ServerError && error.status === 400
             ? 'Check your mobile number.'
-            : 'Not sent. Check your internet and try again.'),
+            : 'No answer. Check your internet and try again here: it will not be taken twice.'),
       );
     } finally {
       setBusy(false);
@@ -129,8 +130,8 @@ export function SendHere({
         onChange={(e) => setTime(e.target.value)}
       />
       <p className="text-caption text-on-surface-variant">
-        These are takeaway prices. You pay when you collect. The restaurant keeps your name and
-        number for this order.
+        These are takeaway prices. You pay when you collect. The restaurant saves your name and
+        number in its customer list.
       </p>
       {problem && (
         <p

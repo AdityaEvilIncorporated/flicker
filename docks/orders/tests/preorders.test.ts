@@ -167,4 +167,43 @@ describe('takeaway from a phone', () => {
     expect((await w.get().app.request(`/api/public/${code}/docks/orders/place`)).status).toBe(403);
     expect((await phone('POST', '/preorders', await order())).status).toBe(403);
   });
+
+  it('answers a repeat of an order that arrived, though WhatsApp was chosen since', async () => {
+    const { place, code } = await setup();
+    await appOn(place);
+    const phone = await phoneAt(code);
+    const sent = await order();
+    const first = await phone('POST', '/preorders', sent);
+    await w.superuser(`UPDATE dock_settings SET chosen = '{}' WHERE tenant_id = $1`, [
+      place.tenantId,
+    ]);
+    expect((await phone('POST', '/preorders', sent)).body).toEqual(first.body);
+    const next = await phone('POST', '/preorders', await order({ phone: '9000054321' }));
+    expect(next).toMatchObject({ status: 409, body: { refusal: { reason: 'app_off' } } });
+    const [saved] = await w.superuser<{ n: number }>(
+      `SELECT count(*)::int AS n FROM customers WHERE tenant_id = $1`,
+      [place.tenantId],
+    );
+    expect(saved?.n).toBe(1);
+  });
+
+  it('keeps the name typed, leaves the saved one, and empties it on deletion', async () => {
+    const { place, code } = await setup();
+    await appOn(place);
+    const phone = await phoneAt(code);
+    await phone('POST', '/preorders', await order({ name: 'Asha' }));
+    const second = await order({ name: 'Ravi' });
+    await phone('POST', '/preorders', second);
+    const list = async () => (await place.orders.call('GET', '/preorders')).body.preorders;
+    expect(await list()).toMatchObject([
+      { guestName: 'Asha', customerName: 'Asha' },
+      { guestName: 'Ravi', customerName: 'Asha' },
+    ]);
+    expect((await place.orders.call('GET', `/orders/${second.id}`)).body.guestName).toBe('Ravi');
+
+    const [first] = await list();
+    const gone = await place.owner.send('POST', `/api/customers/${first.customerId}/delete`, {});
+    expect(gone.status).toBe(200);
+    expect(await list()).toMatchObject([{ guestName: null }, { guestName: null }]);
+  });
 });
