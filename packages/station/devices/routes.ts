@@ -1,5 +1,5 @@
 import { data } from '@flicker/db';
-import { recordId } from '@flicker/schemas';
+import { recordId, NOT_STORABLE, storable } from '@flicker/schemas';
 import { and, asc, count, eq, isNull, max } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
@@ -12,7 +12,7 @@ import { hasActiveOwner } from '../staff/routes';
 import { clearStaffCookie, hashToken, newToken, setDeviceCookie } from './credentials';
 import { billSeries } from './series';
 
-const deviceName = z.string().trim().min(1).max(60);
+const deviceName = z.string().trim().min(1).max(60).refine(storable, NOT_STORABLE);
 const idleLockMinutes = z.int().min(1).max(720);
 const registerBody = z.strictObject({
   id: recordId,

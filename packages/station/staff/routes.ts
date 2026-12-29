@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { data, type Tx } from '@flicker/db';
-import { recordId } from '@flicker/schemas';
+import { recordId, NOT_STORABLE, storable } from '@flicker/schemas';
 import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
@@ -24,7 +24,7 @@ import { canManageRole, ROLE_PERMISSIONS, STAFF_ROLES } from './roles';
 
 type StaffRow = typeof data.staff.$inferSelect;
 
-const staffName = z.string().trim().min(1).max(60);
+const staffName = z.string().trim().min(1).max(60).refine(storable, NOT_STORABLE);
 const role = z.enum(STAFF_ROLES);
 const createBody = z.strictObject({ id: recordId, name: staffName, role, pin: pinSchema });
 const changeBody = z

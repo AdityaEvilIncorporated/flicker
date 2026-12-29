@@ -6,6 +6,7 @@ export type Me = {
   mayApprove: boolean;
   mayChangePrices: boolean;
   trialDaysMax: number;
+  mayRecordPayments: boolean;
 };
 
 export type Release = 'soon' | 'beta' | 'live';
@@ -125,4 +126,22 @@ export type HealthPage = {
       lastAt: string;
     }[];
   } | null;
+};
+
+export type Payment = {
+  id: string;
+  amountPaise: number;
+  paidOn: string;
+  reference: string;
+  from: string;
+  to: string;
+  note: string | null;
+  by: string | null;
+  replaced: boolean;
+};
+export type Account = {
+  paidUntil: string | null;
+  due: { from: string; months: number; paise: number } | null;
+  monthPaise: number;
+  payments: Payment[];
 };

@@ -8,6 +8,8 @@ import {
   type OrderLine,
   type OrderStage,
   type PricedLine,
+  NOT_STORABLE,
+  storable,
 } from '@flicker/schemas';
 import { AppError, type StationEnv } from '@flicker/station';
 import { sendEvent, type CallDock } from '@flicker/station/events';
@@ -43,8 +45,8 @@ export async function tellOrder(
 }
 
 export const qrId = z.uuid().toLowerCase();
-export const qrName = z.string().trim().min(1).max(120);
-export const qrNote = z.string().trim().min(1).max(300).nullable();
+export const qrName = z.string().trim().min(1).max(120).refine(storable, NOT_STORABLE);
+export const qrNote = z.string().trim().min(1).max(300).refine(storable, NOT_STORABLE).nullable();
 export const qrAmount = z.discriminatedUnion('unit', [
   z.strictObject({ unit: z.literal('piece'), count: z.int().min(1).max(999) }),
   z.strictObject({ unit: z.literal('gram'), grams: z.int().min(1).max(1_000_000) }),

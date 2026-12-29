@@ -1,0 +1,207 @@
+import { Button, Chip, Dialog, Field, TextArea, useToast } from '@flicker/ui';
+import { useState } from 'react';
+import { useChange, useLoad, wordsFor } from '../api';
+import { Facts, Panel, Ready, Row, Rows } from '../parts';
+import type { Account, Payment } from '../types';
+import { count, day, monthFrom, plainRupees, readAmount, rupees, today } from '../words';
+
+/** Payments are recorded by hand. Nothing here switches anything off. */
+export function Billing({ id, mayRecord }: { id: string; mayRecord: boolean }) {
+  const page = useLoad<Account>(`restaurants/${id}/billing`);
+  const [open, setOpen] = useState<{ correct?: Payment }>();
+  return (
+    <Ready from={page}>
+      {(account) => (
+        <div className="flex flex-col gap-4">
+          <Panel>
+            <Facts
+              items={[
+                ['A month', rupees(account.monthPaise)],
+                ['Paid until', account.paidUntil ? day(account.paidUntil) : 'Nothing paid yet'],
+                [
+                  'Due',
+                  account.due
+                    ? `${rupees(account.due.paise)}: ${count(account.due.months, 'month')} from ${day(account.due.from)}`
+                    : 'Nothing due',
+                ],
+              ]}
+            />
+          </Panel>
+          {mayRecord && (
+            <Button className="self-start" onClick={() => setOpen({})}>
+              Record payment
+            </Button>
+          )}
+          <Panel title="Payments">
+            {account.payments.length === 0 ? (
+              <p>None recorded.</p>
+            ) : (
+              <Rows>
+                {account.payments.map((p) => (
+                  <Row
+                    key={p.id}
+                    title={`${rupees(p.amountPaise)} · ${p.reference}`}
+                    text={[
+                      `Paid ${day(p.paidOn)}`,
+                      `for ${day(p.from)} to ${day(p.to)}`,
+                      p.note,
+                      `By ${p.by ?? 'someone'}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    end={
+                      <span className="flex items-center gap-3">
+                        {p.replaced ? (
+                          <Chip status="free" label="Replaced" />
+                        ) : p.amountPaise === 0 ? (
+                          <Chip status="free" label="Cancelled" />
+                        ) : (
+                          <Chip status="paid" label="Paid" />
+                        )}
+                        {mayRecord && !p.replaced && (
+                          <Button
+                            look="secondary"
+                            aria-label={`Correct ${p.reference}`}
+                            onClick={() => setOpen({ correct: p })}
+                          >
+                            Correct
+                          </Button>
+                        )}
+                      </span>
+                    }
+                  />
+                ))}
+              </Rows>
+            )}
+          </Panel>
+          {open && (
+            <Entry
+              id={id}
+              account={account}
+              correct={open.correct}
+              onClose={() => setOpen(undefined)}
+              onSaved={() => {
+                setOpen(undefined);
+                page.reload();
+              }}
+            />
+          )}
+        </div>
+      )}
+    </Ready>
+  );
+}
+
+function Entry(props: {
+  id: string;
+  account: Account;
+  correct: Payment | undefined;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { id, account, correct, onClose, onSaved } = props;
+  const next = account.due?.from ?? (account.paidUntil ? monthFrom(account.paidUntil)[0] : today());
+  const [amount, setAmount] = useState(
+    correct
+      ? plainRupees(correct.amountPaise)
+      : account.monthPaise > 0
+        ? plainRupees(account.monthPaise)
+        : '',
+  );
+  const [paidOn, setPaidOn] = useState(correct?.paidOn ?? today());
+  const [reference, setReference] = useState(correct?.reference ?? '');
+  const [from, setFrom] = useState(correct?.from ?? next);
+  const [to, setTo] = useState(correct?.to ?? monthFrom(next)[1]);
+  const [note, setNote] = useState('');
+  const { busy, run } = useChange();
+  const toast = useToast();
+
+  const paise = readAmount(amount);
+  const clean = reference.replace(/\s/g, '').toUpperCase();
+  const ready =
+    paise !== null &&
+    (correct !== undefined || paise > 0) &&
+    /^[A-Z0-9-]{4,40}$/.test(clean) &&
+    paidOn !== '' &&
+    paidOn <= today() &&
+    from !== '' &&
+    to >= from &&
+    (correct === undefined || note.trim().length >= 5);
+  const save = () =>
+    run(`restaurants/${id}/payments`, {
+      amountPaise: paise,
+      paidOn,
+      reference: clean,
+      from,
+      to,
+      ...(correct ? { corrects: correct.id, note: note.trim() } : {}),
+    }).then(
+      () => {
+        toast('Saved');
+        onSaved();
+      },
+      (error: unknown) => toast(wordsFor(error), { failed: true }),
+    );
+  const title = correct ? 'Correct payment' : 'Record payment';
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={title}
+      actions={
+        <>
+          <Button look="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button busy={busy} disabled={!ready} onClick={() => void save()}>
+            Save payment
+          </Button>
+        </>
+      }
+    >
+      <p>
+        {correct
+          ? 'The old entry stays in the list. This one counts instead. Enter 0 to cancel it.'
+          : 'A UPI payment you have received. A saved entry cannot be changed, only corrected.'}
+      </p>
+      <Field
+        label="Amount"
+        prefix="₹"
+        inputMode="decimal"
+        data-autofocus
+        value={amount}
+        onChange={(e) => setAmount(e.target.value)}
+      />
+      <Field
+        label="Paid on"
+        type="date"
+        max={today()}
+        value={paidOn}
+        onChange={(e) => setPaidOn(e.target.value)}
+      />
+      <Field
+        label="UPI reference"
+        hint="The UTR number in the bank or UPI app"
+        maxLength={60}
+        value={reference}
+        onChange={(e) => setReference(e.target.value)}
+      />
+      <Field
+        label="Pays for, from"
+        type="date"
+        value={from}
+        onChange={(e) => setFrom(e.target.value)}
+      />
+      <Field label="To" type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} />
+      {correct && (
+        <TextArea
+          label="Why"
+          hint="At least 5 letters"
+          maxLength={500}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      )}
+    </Dialog>
+  );
+}

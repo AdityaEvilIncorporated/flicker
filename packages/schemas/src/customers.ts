@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { displayName, recordId } from './base';
+import { displayName, recordId, NOT_STORABLE, storable } from './base';
 
 /**
  * A phone number as people type or paste it, turned into one form: `+919000012345`. Without a
@@ -36,7 +36,7 @@ export type CustomerChange = z.infer<typeof customerChange>;
 
 export const customerSearch = z.strictObject({
   /** Part of a name, or a whole phone number. Left out, everybody. */
-  text: z.string().trim().max(120).optional(),
+  text: z.string().trim().max(120).refine(storable, NOT_STORABLE).optional(),
   /** The last customer of the page before. */
   after: recordId.optional(),
   limit: z.number().int().min(1).max(200).default(50),

@@ -13,10 +13,11 @@ export interface Member {
   readonly mayApprove: boolean;
   readonly mayChangePrices: boolean;
   readonly trialDaysMax: number;
+  readonly mayRecordPayments: boolean;
 }
 
 /** What a route may ask for. `any` is everyone on the team. */
-export type Need = 'any' | 'approve' | 'superadmin';
+export type Need = 'any' | 'approve' | 'payments' | 'superadmin';
 
 /** The panel reaches every restaurant, so a sign-in for it ends the same day. */
 const SIGN_IN_HOURS = 12;
@@ -24,6 +25,7 @@ const SIGN_IN_HOURS = 12;
 function assertMay(member: Member, need: Need): void {
   if (member.level === 'superadmin' || need === 'any') return;
   if (need === 'approve' && member.mayApprove) return;
+  if (need === 'payments' && member.mayRecordPayments) return;
   throw new AppError('FORBIDDEN');
 }
 
@@ -54,7 +56,7 @@ export interface AdminAccessOptions {
  * the history.
  */
 export function createAdminAccess({ adminDb, auth, now }: AdminAccessOptions) {
-  const users = new WeakMap<Request, string>();
+  const users = new WeakMap<Request, { userId: string; signedInAt: Date }>();
 
   /** In front of every admin route: an admin's own sign-in, both steps done, today. */
   const signedIn: MiddlewareHandler<StationEnv> = async (c, next) => {
@@ -68,17 +70,22 @@ export function createAdminAccess({ adminDb, auth, now }: AdminAccessOptions) {
     }
     // A till is used by many people.
     if (session.sharedDevice === true) throw new AppError('FORBIDDEN');
-    users.set(c.req.raw, session.userId);
+    users.set(c.req.raw, { userId: session.userId, signedInAt: session.createdAt });
     await next();
   };
 
-  function userOf(c: Context<StationEnv>): string {
-    const userId = users.get(c.req.raw);
-    if (userId === undefined) throw new AppError('UNAUTHORIZED');
-    return userId;
+  function signInOf(c: Context<StationEnv>): { userId: string; signedInAt: Date } {
+    const found = users.get(c.req.raw);
+    if (found === undefined) throw new AppError('UNAUTHORIZED');
+    return found;
   }
 
-  async function load(tx: Tx, userId: string, need: Need, lock: boolean): Promise<Member> {
+  async function load(
+    tx: Tx,
+    { userId, signedInAt }: { userId: string; signedInAt: Date },
+    need: Need,
+    lock: boolean,
+  ): Promise<Member> {
     const query = tx
       .select({
         userId: m.userId,
@@ -86,17 +93,22 @@ export function createAdminAccess({ adminDb, auth, now }: AdminAccessOptions) {
         mayApprove: m.mayApprove,
         mayChangePrices: m.mayChangePrices,
         trialDaysMax: m.trialDaysMax,
+        mayRecordPayments: m.mayRecordPayments,
+        signedOutAt: m.signedOutAt,
       })
       .from(m)
       .where(and(eq(m.userId, userId), eq(m.active, true)));
     // Locked for a change, so that a right taken away at this moment counts.
     const [found] = lock ? await query.for('share') : await query;
     if (found === undefined) throw new AppError('FORBIDDEN');
+    const { signedOutAt, ...rights } = found;
+    // Taken off and put back: what was signed in before does not come back with them.
+    if (signedOutAt !== null && signedInAt <= signedOutAt) throw new AppError('UNAUTHORIZED');
     const [user] = await tx
       .select({ name: control.authUsers.name })
       .from(control.authUsers)
       .where(eq(control.authUsers.id, userId));
-    const member = { ...found, name: user?.name ?? '' };
+    const member = { ...rights, name: user?.name ?? '' };
     assertMay(member, need);
     return member;
   }
@@ -107,9 +119,9 @@ export function createAdminAccess({ adminDb, auth, now }: AdminAccessOptions) {
     need: Need,
     work: (tx: Tx, member: Member) => Promise<T>,
   ): Promise<T> {
-    const userId = userOf(c);
-    return adminDb.withUser({ userId }, async (tx) =>
-      work(tx, await load(tx, userId, need, false)),
+    const signIn = signInOf(c);
+    return adminDb.withUser({ userId: signIn.userId }, async (tx) =>
+      work(tx, await load(tx, signIn, need, false)),
     );
   }
 
@@ -121,9 +133,11 @@ export function createAdminAccess({ adminDb, auth, now }: AdminAccessOptions) {
   async function change(
     c: Context<StationEnv>,
     need: Need,
-    work: (tx: Tx, member: Member, changeId: string) => Promise<Change>,
+    /** Answers nothing when what was asked for is already there. */
+    work: (tx: Tx, member: Member, changeId: string) => Promise<Change | undefined>,
   ): Promise<Response> {
-    const userId = userOf(c);
+    const signIn = signInOf(c);
+    const { userId } = signIn;
     const changeId = c.get('recordId');
     if (changeId === undefined) throw new AppError('RECORD_ID_REQUIRED');
     const log = control.adminLog;
@@ -133,7 +147,7 @@ export function createAdminAccess({ adminDb, auth, now }: AdminAccessOptions) {
         // keeps the last one takes the same lock.
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('admin team', 0))`);
       }
-      const member = await load(tx, userId, need, true);
+      const member = await load(tx, signIn, need, true);
       const [earlier] = await tx
         .select({ path: log.path })
         .from(log)
@@ -143,6 +157,7 @@ export function createAdminAccess({ adminDb, auth, now }: AdminAccessOptions) {
         return undefined;
       }
       const made = await work(tx, member, changeId);
+      if (made === undefined) return undefined;
       await tx.insert(log).values({
         id: changeId,
         userId,
