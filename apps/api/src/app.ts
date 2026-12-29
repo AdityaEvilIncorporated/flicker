@@ -18,6 +18,7 @@ import {
 import { mountCustomers } from '@flicker/station/customers';
 import type { EventDispatcher } from '@flicker/station/events';
 import { mountExport } from '@flicker/station/export';
+import { mountLegal } from '@flicker/station/legal';
 import {
   createLiveHub,
   liveMiddleware,
@@ -294,6 +295,7 @@ export function createApp(options: AppOptions) {
     mountActivity(app, { dataDb: databases.data, staff });
     mountCustomers(app, { dataDb: databases.data, staff });
     mountExport(app, { databases, staff });
+    mountLegal(app, { databases, staff });
   }
   options.offline?.mount(app);
 
