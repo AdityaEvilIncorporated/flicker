@@ -196,6 +196,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   let triedUnreadable = false;
   const listeners = new Set<() => void>();
   const recordListeners = new Set<() => void>();
+  const answerListeners = new Set<() => void>();
 
   const tell = (all: ReadonlySet<() => void>) => {
     for (const listener of all) {
@@ -343,6 +344,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
       return { ok: false, http: undefined, code: undefined };
     }
     publish({ online: res.status < 502 });
+    if (res.status < 500) tell(answerListeners);
     if (res.ok) {
       needsSetup = false;
       return { ok: true, body: answer as T };
@@ -1247,6 +1249,11 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     watchRecords(listener: () => void) {
       recordListeners.add(listener);
       return () => void recordListeners.delete(listener);
+    },
+    /** Told each time the server answers, whatever it says. */
+    onAnswer(listener: () => void) {
+      answerListeners.add(listener);
+      return () => void answerListeners.delete(listener);
     },
     /** The server's time, as this device knows it. */
     time: async () => timeOn(await device()),

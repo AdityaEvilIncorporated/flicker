@@ -38,6 +38,9 @@ example (`docks/orders/ui/staff`).
 - **No answer is not "no".** Give a change `timeoutMs`. When `isNoAnswer(error)`, save the same change
   on the device under the same id. The server must know it again: the route and `save` of the kind
   have to give the same record, so compare what they store in a test.
+- **Someone else on the server.** After a PIN that only the device checked, the server still has the
+  person before. Until it has heard, `callServer` ends every call as if there were no answer and
+  `useOnline()` is false, so a screen has nothing extra to do. Do not use `fetch` yourself.
 - **Order matters.** If a record that is still on the device has to go first, save the next one there
   too, also with internet.
 - **Show it:** `useDeviceRecords()` are this device's records, and `useOpenRecords()` those that the

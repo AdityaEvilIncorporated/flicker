@@ -343,6 +343,34 @@ describe('money and steps saved without internet', () => {
     ).toBe('id_used');
   });
 
+  test('a step whose answer was lost is not done again after someone went back', async () => {
+    const { shop, till } = await shopWithTill();
+    const order = await till.take();
+    await till.pay(order);
+    const path = `/orders/${order.orderId}/stage`;
+    const { orderId } = order;
+    const late = (id: ReturnType<typeof randomUUID>, stage: string) =>
+      shop.sync('set_stage', till.deviceId, { orderId, stage }, { id });
+    const stages = async () =>
+      ((await till.call('GET', `/orders/${orderId}`)).body.stages as { stage: string }[]).map(
+        (s) => s.stage,
+      );
+    // The second tap found it ready already. It is remembered too, and shown once.
+    const [first, second] = [randomUUID(), randomUUID()];
+    for (const id of [first, second]) await till.ok(path, { stage: 'ready' }, id);
+    await till.step(order, 'preparing');
+    for (const id of [first, second]) {
+      expect(await late(id, 'ready')).toBe('saved');
+      expect((await till.read(orderId)).stage).toBe('preparing');
+    }
+    expect(await stages()).toEqual(['waiting', 'accepted', 'ready', 'preparing']);
+    await expect(late(first, 'collected')).rejects.toMatchObject(held('id_used'));
+    // Handed over meanwhile: nothing for a manager to decide.
+    await till.step(order, 'collected');
+    expect(await late(first, 'ready')).toBe('saved');
+    expect((await till.read(orderId)).stage).toBe('collected');
+  });
+
   test('what no longer fits is held for a manager', async () => {
     const { shop, till } = await shopWithTill();
     const order = await till.take();

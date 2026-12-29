@@ -1,3 +1,4 @@
+import { callsAreHeld } from '@flicker/dock-sdk/ui';
 import { Button } from '@flicker/ui';
 import { Download } from 'lucide-react';
 import { useState } from 'react';
@@ -6,6 +7,7 @@ import { useOfflineStatus } from '../offline/SyncBadge';
 import { CARD } from './parts';
 
 async function download(): Promise<void> {
+  if (callsAreHeld()) throw new Error('No connection');
   const res = await fetch('/api/export', {
     method: 'POST',
     credentials: 'same-origin',

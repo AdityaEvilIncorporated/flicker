@@ -258,7 +258,9 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         .from(t.stages)
         .where(and(eq(t.stages.tenantId, session.tenantId), eq(t.stages.orderId, id)))
         .orderBy(asc(t.stages.createdAt), asc(t.stages.id));
-      return { order: toStaffView(order), stages };
+      // Two people may have tapped the same step.
+      const reached = stages.filter((s, i) => s.stage !== stages[i - 1]?.stage);
+      return { order: toStaffView(order), stages: reached };
     });
     return c.json(found);
   });

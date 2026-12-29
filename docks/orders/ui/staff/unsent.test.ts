@@ -1,5 +1,5 @@
 import type { DeviceRecord, OpenRecord } from '@flicker/dock-sdk/ui';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { offlineLines, offlineOrder } from '../../offline-bodies';
 import { priceLine, toSavedLine, type CartLine, type Item, type Order } from './model';
 import { nextToken } from './token';
@@ -253,6 +253,44 @@ test('this device never gives out a token twice', async () => {
   // The next day starts again.
   now += 24 * 3_600_000;
   expect(await nextToken(device)).toEqual({ day: '2026-12-29', letter: 'A', number: 1 });
+});
+
+test('a full device with internet still gets a number that nobody has', async () => {
+  const day = '2026-12-28';
+  let serverNext = 3;
+  let online = true;
+  const fetched = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(() =>
+      Promise.resolve(Response.json({ day, letter: 'A', next: serverNext })),
+    );
+  let records: DeviceRecord[] = [];
+  const full = Object.assign(new Error('full'), { code: 'STORAGE_FULL' });
+  const device = {
+    save: () => Promise.reject(full),
+    records: () => Promise.resolve(records),
+    change: <T>(_: string, change: (v: T | undefined) => T) => {
+      change({ day, letter: 'A', last: 4 } as T);
+      return Promise.reject(full);
+    },
+    time: () => Promise.resolve(Date.parse('2026-12-28T06:30:00Z')),
+    online: () => online,
+  };
+  try {
+    expect(await nextToken(device)).toEqual({ day, letter: 'A', number: 5 });
+    serverNext = 9;
+    expect((await nextToken(device)).number).toBe(9);
+    records = [record(1, 'add', body({ token: { day, letter: 'A', number: 12 } }))];
+    expect((await nextToken(device)).number).toBe(13);
+    expect((await nextToken(device, 20)).number).toBe(20);
+    // Without internet the order has to be saved here, and cannot be.
+    fetched.mockRejectedValue(new TypeError('no connection'));
+    await expect(nextToken(device)).rejects.toBe(full);
+    online = false;
+    await expect(nextToken(device)).rejects.toBe(full);
+  } finally {
+    fetched.mockRestore();
+  }
 });
 
 test('every kind that a device saves can be read and passed on', () => {

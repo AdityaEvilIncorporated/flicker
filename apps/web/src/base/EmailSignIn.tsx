@@ -17,7 +17,7 @@ interface Answer {
 type Step = 'email' | 'code' | 'two_step' | 'recovery' | 'restaurant' | 'admin';
 
 const post = <T,>(path: string, body: unknown) =>
-  callServer<T>(path, { method: 'POST', body, quiet: true });
+  callServer<T>(path, { method: 'POST', body, quiet: true, signInStep: true });
 
 /** The owner's sign-in: a code by email, then the authenticator if it is on. */
 export default function EmailSignIn({

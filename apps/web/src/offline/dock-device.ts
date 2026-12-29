@@ -1,4 +1,5 @@
 import type { Device } from '@flicker/dock-sdk/ui';
+import { flags } from '../base/flags';
 import { offline } from './client';
 
 /** The device as docks see it, for one signed-in person. */
@@ -11,8 +12,12 @@ export const deviceFor = (staffId: string): Device => ({
   kept: (name) => offline.readView(staffId, name),
   change: (name, change) => offline.changeCopy(name, change),
   time: () => offline.time(),
-  online: () => offline.status().online,
+  // While the server takes this browser for someone else, nothing may go out as them.
+  online: () => offline.status().online && !flags.unheard(),
   attention: () => offline.status().attention,
-  subscribe: (listener) => offline.subscribe(listener),
+  subscribe(listener) {
+    const stops = [offline.subscribe(listener), flags.subscribe(listener)];
+    return () => stops.forEach((stop) => stop());
+  },
   watchRecords: (listener) => offline.watchRecords(listener),
 });

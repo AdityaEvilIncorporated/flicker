@@ -62,6 +62,48 @@ export const dayOn = async (device: DockDevice) => businessDate(new Date(await d
  * asked once a day: only it knows what this device gave out before its browser was cleared.
  */
 export async function nextToken(device: DockDevice, atLeast = 1): Promise<TokenNumber> {
+  try {
+    return await countOn(device, atLeast);
+  } catch (error) {
+    const full = (error as { code?: string }).code === 'STORAGE_FULL';
+    if (!full || !device.online()) throw error;
+    return (await withoutWriting(device, atLeast)) ?? Promise.reject(error);
+  }
+}
+
+/** This device's own numbers of orders that may not be on the server yet. */
+const usedOn = async (device: DockDevice, day: string, letter: string) =>
+  (await device.records()).flatMap(({ kind, body }) => {
+    const token = kind === 'orders.order.add' ? (body as Partial<OfflineOrder>).token : undefined;
+    return token?.day === day && token.letter === letter ? [token.number] : [];
+  });
+
+/**
+ * A full device cannot count, but with internet an order need not be saved on it. The server refuses
+ * a number that another tab took meanwhile.
+ */
+async function withoutWriting(
+  device: DockDevice,
+  atLeast: number,
+): Promise<TokenNumber | undefined> {
+  const mine = await askToken().catch((error: unknown) => {
+    if (isNoAnswer(error)) return null;
+    throw error;
+  });
+  if (!mine) return undefined;
+  const { day, letter } = mine;
+  let given = NEW;
+  await device.change<Given>('token', (now = NEW) => (given = now)).catch(() => undefined);
+  const last = given.day === day && given.letter === letter ? given.last : 0;
+  const used = await usedOn(device, day, letter);
+  return {
+    day,
+    letter,
+    number: Math.max(mine.number, atLeast, ...[last, ...used].map((n) => n + 1)),
+  };
+}
+
+async function countOn(device: DockDevice, atLeast: number): Promise<TokenNumber> {
   const day = await dayOn(device);
   let given = await known(device);
   if ((given.letter === '' || given.day !== day) && device.online()) {
@@ -81,10 +123,7 @@ export async function nextToken(device: DockDevice, atLeast = 1): Promise<TokenN
     );
   }
   // An order taken in by QR or made before a copy was put back.
-  const used = (await device.records()).flatMap(({ kind, body }) => {
-    const token = kind === 'orders.order.add' ? (body as Partial<OfflineOrder>).token : undefined;
-    return token?.day === day && token.letter === letter ? [token.number] : [];
-  });
+  const used = await usedOn(device, day, letter);
   const { last } = await device.change<Given>('token', (now = NEW) => {
     const before = now.day === day && now.letter === letter ? now.last : 0;
     return { day, letter, last: Math.max(before, atLeast - 1, ...used) + 1 };

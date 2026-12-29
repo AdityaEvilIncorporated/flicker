@@ -229,6 +229,52 @@ test('orders taken offline survive a closed browser and arrive once, with their 
   await expect(page.getByText(/^Token/)).toContainText(next(4));
 });
 
+test('while the server still has the person before, nothing is done in their name', async () => {
+  test.setTimeout(240_000);
+  const { page } = await readyTill([WAITER, CASHIER]);
+  const take = async () => {
+    await pad(page);
+    await add(page, 'Medu vada');
+    await sendIt(page);
+    await expect(heading(page, 'Order taken')).toBeVisible();
+  };
+  // The uplink fails: requests end without an answer, while the browser thinks it is online.
+  await context.route('**/api/**', (route) => route.abort());
+  await button(page, 'Switch').click();
+  const names = page.getByRole('list', { name: 'Staff' });
+  await names.getByRole('button', { name: new RegExp(`^${WAITER.name}`) }).click();
+  for (const digit of WAITER.pin) await button(page, digit).click();
+  await button(page, 'Unlock').click();
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  await take();
+  await expect(page.getByText('Not sent yet').first()).toBeVisible();
+
+  // It is back, but the server has not heard yet that the cashier left.
+  const asCashier: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/api/docks/')) asCashier.push(`${r.method()} ${r.url()}`);
+  });
+  await context.route(/\/api\/(live|staff-session\/lock)$/, (route) => route.abort());
+  await context.unroute('**/api/**');
+  await page.evaluate(() => window.flickerOffline?.sync());
+  await expect(sync(page)).toHaveText('Synced');
+  await take();
+  await expect(sync(page)).toHaveText('Synced');
+  expect(asCashier).toEqual([]);
+  const mine = { staffId: WAITER.id, madeOffline: true };
+  expect(await listed(page)).toMatchObject([mine, mine]);
+
+  // Now it can hear, and does with the next answer, without waiting for the live line.
+  await context.unroute(/\/api\/(live|staff-session\/lock)$/);
+  await context.route('**/api/live', (route) => route.abort());
+  await page.evaluate(() => window.flickerOffline?.refresh());
+  await expect(names).toBeVisible();
+  await signIn(page, WAITER);
+  await take();
+  expect((await listed(page)).filter((o) => o.madeOffline)).toHaveLength(2);
+  expect((await listed(page)).map((o) => o.staffId)).toEqual(Array(3).fill(WAITER.id));
+});
+
 test('an order the server holds is shown with its reason, and a manager lets it through', async () => {
   test.setTimeout(180_000);
   const { page, tableId } = await readyTill([MANAGER, WAITER]);
