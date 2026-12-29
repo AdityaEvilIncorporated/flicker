@@ -264,6 +264,37 @@ test('a till is set up, staff are added, and each role sees only its own', async
   await page.getByRole('switch').click();
   await expect(page.getByRole('switch')).toBeChecked();
 
+  // On, but without the feature it needs: it can still be switched off (T-033).
+  await page.route('**/api/docks/switches', async (route) => {
+    const response = await route.fetch();
+    const found = (await response.json()) as { docks: { dockId: string }[] };
+    const docks = found.docks.map((d) =>
+      d.dockId === 'hello'
+        ? { ...d, state: 'missing_dependency', enabled: true, missingDocks: [] }
+        : d,
+    );
+    await route.fulfill({ response, json: { ...found, docks } });
+  });
+  await page.getByRole('switch').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Switch off', exact: true }).click();
+  await button(page, 'Switch off anyway').click();
+  await expect(page.getByText('Turn on the feature it needs first')).toBeVisible();
+  await expect(page.getByRole('switch')).toBeChecked();
+  await expect(page.getByRole('switch')).toBeEnabled();
+  await page.getByRole('switch').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await button(page, 'Keep on').click();
+  await page.unroute('**/api/docks/switches');
+  // Switched on again, as it was.
+  await page.evaluate(
+    (id) =>
+      fetch('/api/docks/hello/enable', {
+        method: 'POST',
+        headers: { 'x-record-id': id },
+      }),
+    randomUUID(),
+  );
+
   // Kitchen and cashier: the same settings and refusals as a waiter.
   for (const name of ['Asha', 'Kiran'] as const) {
     await lockNow(page);

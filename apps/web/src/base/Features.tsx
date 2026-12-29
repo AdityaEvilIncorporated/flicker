@@ -50,7 +50,7 @@ export function Features({
     });
 
   /** Switched on, but the feature it needs is not. It must still be possible to switch it off. */
-  const waiting = (s: DockSwitch) => s.state === 'missing_dependency' && s.enabled;
+  const waiting = (s: DockSwitch) => s.state === 'missing_dependency' && s.enabled === true;
 
   const groups: [string, (s: DockSwitch) => boolean][] = [
     ['On', (s) => s.state === 'on' || s.state === 'stopped' || waiting(s)],

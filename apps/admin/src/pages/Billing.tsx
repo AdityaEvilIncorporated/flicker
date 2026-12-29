@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useChange, useLoad, wordsFor } from '../api';
 import { Facts, Panel, Ready, Row, Rows } from '../parts';
 import type { Account, Payment } from '../types';
-import { count, day, monthFrom, plainRupees, readAmount, rupees, today } from '../words';
+import { count, day, dayAfter, monthEnd, plainRupees, readAmount, rupees, today } from '../words';
 
 /** Payments are recorded by hand. Nothing here switches anything off. */
 export function Billing({ id, mayRecord }: { id: string; mayRecord: boolean }) {
@@ -100,7 +100,7 @@ function Entry(props: {
   onSaved: () => void;
 }) {
   const { id, account, correct, onClose, onSaved } = props;
-  const next = account.due?.from ?? (account.paidUntil ? monthFrom(account.paidUntil)[0] : today());
+  const next = account.due?.from ?? (account.paidUntil ? dayAfter(account.paidUntil) : today());
   const [amount, setAmount] = useState(
     correct
       ? plainRupees(correct.amountPaise)
@@ -111,7 +111,7 @@ function Entry(props: {
   const [paidOn, setPaidOn] = useState(correct?.paidOn ?? today());
   const [reference, setReference] = useState(correct?.reference ?? '');
   const [from, setFrom] = useState(correct?.from ?? next);
-  const [to, setTo] = useState(correct?.to ?? monthFrom(next)[1]);
+  const [to, setTo] = useState(correct?.to ?? monthEnd(next));
   const [note, setNote] = useState('');
   const { busy, run } = useChange();
   const toast = useToast();

@@ -21,14 +21,20 @@ export function readAmount(typed: string): number | null {
 /** Today in India, as a date box wants it: 2027-01-31. */
 export const today = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
-/** The day after `date`, and the last day of the month that starts then. */
-export function monthFrom(date: string): [string, string] {
-  const [y = 0, m = 1, d = 1] = date.split('-').map(Number);
-  const start = new Date(Date.UTC(y, m - 1, d + 1));
-  const [sy, sm, sd] = [start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()];
-  const last = new Date(Date.UTC(sy, sm + 2, 0)).getUTCDate();
-  const end = new Date(Date.UTC(sy, sm + 1, Math.min(sd, last) - 1));
-  return [start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)];
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const partsOf = (date: string) => date.split('-').map(Number) as [number, number, number];
+
+export function dayAfter(date: string): string {
+  const [y, m, d] = partsOf(date);
+  return isoDay(Date.UTC(y, m - 1, d + 1));
+}
+
+/** The last day of the month of service that starts on `date`: from 1 May, 31 May. */
+export function monthEnd(date: string): string {
+  const [y, m, d] = partsOf(date);
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  // A month without that date ends with it: from 31 January, the end of February.
+  return isoDay(Date.UTC(y, m, d > last ? last : d - 1));
 }
 
 export const featureName = (dockId: string) =>

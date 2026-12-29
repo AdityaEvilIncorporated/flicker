@@ -15,6 +15,7 @@ import { codesForPlaces } from '@flicker/station/public';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { startApi, type RunningApi } from '../start';
+import { dayInIndia } from './billing';
 
 const cluster = testDatabases();
 const ORIGIN = 'https://admin.flicker.example.com';
@@ -781,6 +782,12 @@ describe('the team', () => {
   });
 });
 
+test('health shows the fault list, without what anybody typed', async () => {
+  const health = await helper.browser.ok('GET', 'admin/health');
+  expect(health.databases).toEqual({ control: 'ok', data: 'ok' });
+  expect(health.report).toMatchObject({ ok: true, faults: [] });
+});
+
 describe('payments recorded by hand', () => {
   const entry = (reference: string, over: object = {}) => ({
     amountPaise: 50_000,
@@ -867,15 +874,16 @@ describe('payments recorded by hand', () => {
     const { id, path } = await open('Due Cafe');
     const before = await billing(boss, id);
     expect(before).toMatchObject({ paidUntil: null, monthPaise: 50_000, due: { months: 1 } });
-    await boss.browser.ok('POST', path, entry('UTR4444'));
-    const after = await billing(boss, id);
-    expect(after.paidUntil).toBe('2026-01-31');
-    expect(after.due.months).toBeGreaterThan(0);
+    const today = dayInIndia(Date.now());
+    await boss.browser.ok('POST', path, entry('UTR4444', { from: today, to: today }));
+    expect(await billing(boss, id)).toMatchObject({ paidUntil: today, due: null });
     expect((await boss.browser.ok('GET', `admin/restaurants/${id}`)).status).toBe('active');
   });
 
   test('only with that right, only for their restaurants', async () => {
     const { id, path } = await open('Guarded Cafe');
+    const unsaveable = entry('UTR7777', { corrects: randomUUID(), note: 'Wrong one\0' });
+    await boss.browser.refused('POST', path, unsaveable, 'VALIDATION_FAILED');
     await boss.browser.refused(
       'POST',
       path,
@@ -951,10 +959,4 @@ test('someone taken off the team and put back signs in again', async () => {
   const code = generateTotpCode(back.secret, computeTotpStep(Date.now()) + 1n);
   await again.ok('POST', 'auth/two-factor/verify-totp', { code });
   await again.ok('GET', 'admin/me');
-});
-
-test('health shows the fault list, without what anybody typed', async () => {
-  const health = await helper.browser.ok('GET', 'admin/health');
-  expect(health.databases).toEqual({ control: 'ok', data: 'ok' });
-  expect(health.report).toMatchObject({ ok: true, faults: [] });
 });

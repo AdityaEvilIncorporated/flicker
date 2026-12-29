@@ -78,7 +78,7 @@ export function account(
   for (let p = covering(periods, end); p; p = covering(periods, end)) end = nextDay(p.to);
   const paidUntil = end > start ? dayBefore(end) : null;
 
-  let due: Account['due'] = null;
+  let due = null as Account['due'];
   // Months are counted from `anchor`, so that the 31st does not become the 28th for good.
   let anchor = end;
   let passed = 0;
