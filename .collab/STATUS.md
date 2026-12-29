@@ -29,6 +29,6 @@ Resolved on 28 December 2026: **O-2** (screens zip saved on the Mac; stays out o
 
 | No. | What | Needed before |
 |---|---|---|
-| O-1 | See whether Google Cloud billing accepts your payment method. The free trial can start now | A test server |
+| O-1 | Finish starting the Google Cloud free trial: it takes UPI, but the form is still at step 1 of 2. The budget alert and the server come after | A test server |
 | O-5 | Start Meta business and payment gateway verification | Follow-ups, online payment |
 | O-7 | Pick a pilot cafe | First release |
