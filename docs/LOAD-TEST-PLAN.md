@@ -14,7 +14,7 @@ From `infra/cloud/create.sh`, `infra/server/setup.sh`, `infra/server/postgres.co
 | API (`flicker-api`) | Single Node 24.24.0 process, `NODE_OPTIONS=--max-old-space-size=256`, `MemoryMax=450M`, `TimeoutStopSec=15` |
 | Tunnel (`flicker-tunnel`) | `cloudflared 2026.12.2 --protocol quic`, `MemoryMax=150M` |
 | Backup (`flicker-backup`) | Every 6 h (`05,11,17,23:00:00 UTC`), `Nice=10`, `IOSchedulingClass=idle`, `MemoryMax=300M`, `TimeoutStartSec=30min` |
-| DB connection pools (`apps/api/src/start.ts`, `packages/db/src/connect.ts`) | `control` max 5, `data` max 5, `admin` max 2, `signup` max 2, `jobs` max 1 (when docks mounted), plus Better Auth pool (default pool size) and backup connections |
+| DB connection pools (`apps/api/src/start.ts`, `packages/db/src/connect.ts`) | `control` max 5, `data` max 5, `admin` max 2, `signup` max 2, `jobs` max 1 (when docks mounted), one more for cleaning up diner visits, plus Better Auth pool (default pool size) and backup connections |
 | Built-in guardrails | Global IP limit: 120 req/min; signed-in caller: 300 req/min; diner IP: 3,000 req/min; `/api/health`: 60 req/min; default body: 64 KiB; data export: 1 concurrent globally (`503` + `Retry-After: 30`) |
 | Edge quota (`docs/LAUNCH.md`) | Cloudflare Workers free plan: 100,000 req/day across all sites (plan $5/mo upgrade at 70,000/day) |
 

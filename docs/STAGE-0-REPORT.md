@@ -1,8 +1,8 @@
 # Stage 0 check
 
-29 December 2026, for the owner. Checked by an agent that wrote none of the base.
+29 December 2026, for the owner. An earlier agent, which may also have built parts of the base, wrote the attack, slow phone and offline tests and the load test plan. Another agent, which wrote none of the base, then checked them, broke things on purpose to test them, and wrote this report.
 
-**Result: the base is ready for a test server and for building features on.** Do not let a real restaurant in before the list "Not done yet" is finished. No fault was found that loses data or shows one restaurant's data to another. One small fault is open, below.
+**Result: the base is ready for a test server and for building features on.** Do not let a real restaurant in before every row under "Not done yet" marked "Before the first restaurant" or "While launching" is finished. No fault was found that loses data or shows one restaurant's data to another. One small fault is open, below.
 
 ## What was tried
 
@@ -47,6 +47,10 @@ These need a real device, the real accounts or the owner. None of them has been 
 | A person using a screen reader: VoiceOver and TalkBack | Before the first restaurant |
 | A full disk on a real phone (tried only on a computer, in Chromium) | Before the first restaurant |
 | The Google Cloud commands, the real tunnel to the server, and copying a backup to the real bucket | While launching |
+| Putting the four sites on their real addresses, and the check on them (`LAUNCH.md` C4 and C5) | While launching |
+| The sites' own addresses when the domain is in another Cloudflare account (B10). Do it a day early | While launching |
+| The alarm for when the daily requests run out (B11) | While launching |
+| The owner's choice of what protects the daily requests (B12) | Before a restaurant shows a QR code |
 | Real emails with sign-in codes | While launching |
 | Restoring a backup of the real server on the Mac, and the backup key on paper | Before the first restaurant |
 | Publishing the privacy, terms and refund pages. Signup refuses every request until then | Before signup opens |

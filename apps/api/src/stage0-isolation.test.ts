@@ -20,9 +20,10 @@ import { createApiOffline } from './offline';
 vi.setConfig({ testTimeout: 30_000 });
 
 /**
- * Hostile cross-restaurant tests across the full Stage 0 API surface:
+ * Hostile cross-restaurant tests over these parts of the API:
  * REST endpoints, files (menu JPEG photos), owner data export zips,
- * live SSE streams, and offline sync / key issuance.
+ * live SSE streams, and offline sync / key issuance. Settings, the activity log, approvals,
+ * printed codes and diner visits have their own tests.
  */
 const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
 const ORIGIN = 'https://app.flicker.example.com';
@@ -810,7 +811,7 @@ describe('hostile cross-restaurant offline sync isolation', () => {
         ],
       },
     );
-    expect(stolenPass.results[0]?.status).not.toBe('saved');
+    expect(stolenPass.results[0]?.status).toBe('refused');
 
     // 3. A submits a record using the SAME record.id as B -> saved ONLY in A, B untouched!
     const sameId = await a.till.json<{ results: { id: string; status: string }[] }>(
