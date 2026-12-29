@@ -725,6 +725,9 @@ describe('every route', () => {
     'GET /api/health',
     'GET /api/health/faults',
     'GET /api/public/:code',
+    // The menu behind a printed code, and the photos on it (T-040).
+    'GET /api/public/:code/docks/menu',
+    'GET /api/public/:code/docks/menu/photos/:id',
     // The name and kind of the scanned place.
     'GET /api/public/:code/docks/qr/place',
     'GET /api/public/:code/docks/sample/broken',
@@ -737,9 +740,13 @@ describe('every route', () => {
   const isSignIn = (path: string) => /^\/api\/auth(\/|$)/.test(path);
   const DINER = [
     'DELETE /api/visits/:visitId/docks/qr/cart/items/:lineId',
+    'GET /api/visits/:visitId/docks/qr/calls',
     'GET /api/visits/:visitId/docks/qr/cart',
     'GET /api/visits/:visitId/docks/qr/menu',
     'GET /api/visits/:visitId/docks/qr/orders',
+    'GET /api/visits/:visitId/docks/qr/service',
+    'POST /api/visits/:visitId/docks/qr/calls',
+    'POST /api/visits/:visitId/docks/qr/calls/:callId/cancel',
     'PATCH /api/visits/:visitId/docks/qr/cart/items/:lineId',
     'POST /api/visits/:visitId/docks/qr/cart/items',
     'POST /api/visits/:visitId/docks/qr/cart/send',

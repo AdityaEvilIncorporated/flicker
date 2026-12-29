@@ -27,6 +27,7 @@ export type SafeLogEvent =
   | 'auth.tenant_selected'
   | 'auth.sign_out'
   | 'events.delivery_failed'
+  | 'docks.tick_failed'
   | 'events.dispatch_failed'
   | 'device.registered'
   | 'device.removed'

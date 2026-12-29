@@ -191,6 +191,13 @@ export interface DinerRouteDeps extends DockRouteDeps {
   readonly getVisit: (c: Context<StationEnv>) => DinerVisit;
 }
 
+export interface DockTickContext {
+  /** One restaurant's rows, in one transaction. What it tells screens leaves once that is saved. */
+  readonly tx: Tx;
+  readonly session: TenantSession;
+  readonly now: Date;
+}
+
 export interface DockDefinition {
   readonly manifest: DockManifest;
   /** For signed-in staff. Nobody else reaches these. */
@@ -207,6 +214,11 @@ export interface DockDefinition {
   readonly largerBodies?: readonly LargerBody[];
   /** What other docks may ask this one, made with `answerCalls`. */
   readonly offers?: DockOffer;
+  /**
+   * For work that falls due by the clock. The server runs it every few seconds for each restaurant,
+   * also after a restart, so what is due must be told from the database and not from memory.
+   */
+  readonly onTick?: (context: DockTickContext) => Promise<void>;
 }
 
 /** Validates a dock manifest and returns a frozen dock definition. */
@@ -224,5 +236,6 @@ export function defineDock(definition: DockDefinition): DockDefinition {
     openItems: definition.openItems,
     ...(definition.largerBodies !== undefined ? { largerBodies: definition.largerBodies } : {}),
     ...(definition.offers !== undefined ? { offers: definition.offers } : {}),
+    ...(definition.onTick !== undefined ? { onTick: definition.onTick } : {}),
   });
 }

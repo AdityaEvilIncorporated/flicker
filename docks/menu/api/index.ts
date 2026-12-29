@@ -51,6 +51,7 @@ import {
   type ItemDraft,
 } from './items';
 import { cleanJpeg, MAX_PHOTO_BYTES, MAX_PHOTOS_BYTES } from './photo';
+import { registerMenuCodeRoutes, registerMenuPublicRoutes } from './public';
 import { markSoldOut } from './sold-out';
 import { changeOnce, current, loadMenu, refuse, Refused, type Item } from './store';
 
@@ -724,7 +725,11 @@ export function createMenuDock(options: { readonly now?: () => Date } = {}) {
   const now = options.now ?? (() => new Date());
   return defineDock({
     manifest: menuManifest,
-    registerRoutes: (app, deps) => registerRoutes(app, deps, now),
+    registerRoutes(app, deps) {
+      registerRoutes(app, deps, now);
+      registerMenuCodeRoutes(app, deps);
+    },
+    registerPublicRoutes: (app, deps) => registerMenuPublicRoutes(app, deps, now),
     offers: answerCalls(menuCalls)({
       readMenu: {
         staff: 'any_role',

@@ -41,17 +41,29 @@ out. The bodies are in `api/input.ts`.
 
 ## Screens
 
-`ui/dock.ts` has two: Menu (owner, manager; its pages are what follows `items/` in the address) and
-Sold out (also waiter and kitchen). The item page holds a `menu.item` slot, where Kitchen can add its
+`ui/dock.ts` has three: Menu (owner, manager; its pages are what follows `items/` in the address),
+Sold out (also waiter and kitchen) and Public menu (owner, manager). The item page holds a `menu.item` slot, where Kitchen can add its
 station line.
+
+## Diners
+
+A printed code opens `<order app>/#/d/menu/view/<code>`, which asks
+`GET /api/public/<code>/docks/menu` once. That one answer has the restaurant's name, what is on now
+with eat-here and takeaway prices, and the WhatsApp number. Phones keep it a minute (HTTP) and a
+day (a copy in the browser, shown when the server does not answer). Photos are asked for only when
+an item is opened, to spare the free daily requests. Nothing a diner picks is sent to us: the order
+goes from their phone to the restaurant's WhatsApp.
+
+`ui/public/StaffScreen.tsx` is where the owner or a manager prints the code (`POST /public-code`,
+`/public-code/replace`) and sets the number (the `whatsappNumber` setting, empty means off).
 
 ## Photos
 
 `shrinkPhoto` from `@flicker/dock-menu/client` makes a JPEG of at most 60 KB in the browser. Send it to
 `POST /photos`, then put its id in the item. The server checks the content and leaves out location
 and comments. A restaurant has 20 MB in all, about 400 photos, kept in Postgres and in the owner's
-download. The photo route is for staff: diners need one of their own (T-040), given to `readMenu` in
-`api/calls.ts` as `photoUrl`.
+download. That photo route is for staff. Diners have `/api/public/<code>/docks/menu/photos/<id>`, only
+for photos on the menu. `readMenu` still answers the staff address.
 
 ## A menu from a file
 
