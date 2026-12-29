@@ -52,7 +52,6 @@ interface Saved {
   readonly restaurantId: string;
   readonly switches: readonly DockSwitch[];
   readonly idleMinutes: number;
-  readonly permissions?: readonly string[];
 }
 
 const DEFAULT_IDLE_MINUTES = 5;
@@ -90,8 +89,9 @@ async function withoutInternet(): Promise<Session> {
     const who = await offline.person();
     const saved = who && (await offline.readCopy<Saved>('session'));
     if (who && saved) {
-      const { restaurantId, switches, idleMinutes, permissions } = saved;
-      const { staffId, name, role } = who;
+      const { restaurantId, switches, idleMinutes } = saved;
+      // This person's own rights: the saved copy is from whoever was online last.
+      const { staffId, name, role, permissions } = who;
       return {
         kind: 'ready',
         person: {
@@ -99,7 +99,7 @@ async function withoutInternet(): Promise<Session> {
           staffId,
           name,
           role: role as Role,
-          permissions: permissions ?? [],
+          permissions,
         },
         switches,
         idleMinutes,
@@ -160,12 +160,16 @@ async function load(background: boolean): Promise<Session> {
     const idleMinutes = who.kind === 'staff' ? who.idleLockMinutes : DEFAULT_IDLE_MINUTES;
     flags.setDevice(who.kind === 'staff');
     if (who.kind === 'staff') {
-      const saved: Saved = { restaurantId: who.restaurantId, switches, idleMinutes, permissions };
+      const saved: Saved = { restaurantId: who.restaurantId, switches, idleMinutes };
       void offline.saveCopy('session', saved).catch(() => undefined);
     }
     return { kind: 'ready', person, switches, idleMinutes };
   } catch (error) {
-    if (isCode(error, 'PIN_REQUIRED')) return atThePin();
+    if (isCode(error, 'PIN_REQUIRED')) {
+      // Or the person the server just turned away would be let back in once the internet drops.
+      offline.lock();
+      return atThePin();
+    }
     if (isNoAnswer(error)) return withoutInternet();
     return refusal(error);
   }
