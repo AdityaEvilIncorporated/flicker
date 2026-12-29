@@ -73,7 +73,7 @@ export function OfflineWarnings() {
   const found = warnings(useOfflineStatus());
   if (found.length === 0) return null;
   return (
-    <div role="status" aria-label="Warnings" className="mb-4 flex flex-col gap-2">
+    <div role="status" aria-label="Warnings" className="mb-4 flex flex-col gap-2 print:hidden">
       {found.map((text) => (
         <p
           key={text}

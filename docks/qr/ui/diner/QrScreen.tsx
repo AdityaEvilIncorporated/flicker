@@ -15,12 +15,24 @@ interface Place {
   readonly name: string | null;
   readonly kind: 'table' | 'room' | 'outdoor';
   readonly restaurantName: string;
+  /** The restaurant takes orders from its tables on WhatsApp instead of here. */
+  readonly whatsapp?: boolean;
 }
 
 type Opened =
   | { readonly state: 'loading' }
   | { readonly state: 'ready'; readonly place: Place; readonly visitId: string }
   | { readonly state: 'gone' | 'off' | 'busy' | 'failed' };
+
+/** What the menu says about ordering on WhatsApp. It is asked by address: no dock imports another. */
+interface WhatsappOrders {
+  readonly whatsapp: string | null;
+  readonly orders?: { readonly table: boolean };
+}
+
+/** The menu page of this table, where the order is written for WhatsApp. */
+const whatsappPage = (code: string, table: string) =>
+  `#/d/menu/view/${encodeURIComponent(code)}/t/${encodeURIComponent(table)}`;
 
 const problemOf = (error: unknown): 'gone' | 'off' | 'busy' | 'failed' => {
   if (!(error instanceof ServerError)) return 'failed';
@@ -50,6 +62,19 @@ function Visit({ code }: { code: string }) {
           `/api/public/${encodeURIComponent(code)}/docks/qr/place`,
           { signal, quiet: true },
         );
+        // Without a number on the menu there is nowhere to send, so the order is taken here.
+        let onWhatsapp = false;
+        if (place.whatsapp) {
+          const menu = await callServer<WhatsappOrders>(
+            `/api/public/${encodeURIComponent(code)}/docks/menu`,
+            { signal, quiet: true },
+          );
+          onWhatsapp = menu.whatsapp !== null && menu.orders?.table === true;
+        }
+        if (onWhatsapp && place.name !== null) {
+          window.location.replace(whatsappPage(code, place.name));
+          return;
+        }
         // Opens a visit, or carries on with the one this phone has here.
         const { visitId } = await callServer<{ visitId: string }>('/api/visits', {
           method: 'POST',
@@ -57,6 +82,17 @@ function Visit({ code }: { code: string }) {
           signal,
           quiet: true,
         });
+        // A table of the Tables dock is named only inside a visit.
+        if (onWhatsapp) {
+          const { cart } = await callServer<{ cart: { placeName: string | null } }>(
+            `/api/visits/${encodeURIComponent(visitId)}/docks/qr/cart`,
+            { signal, quiet: true },
+          );
+          if (cart.placeName !== null) {
+            window.location.replace(whatsappPage(code, cart.placeName));
+            return;
+          }
+        }
         document.title = place.restaurantName;
         setOpened({ state: 'ready', place, visitId });
       } catch (error) {

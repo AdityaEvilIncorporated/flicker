@@ -60,7 +60,11 @@ export const tablesCalls = {
         z.strictObject({ kind: z.literal('sitting'), sittingId: id }),
       ]),
     }),
-    z.strictObject({ sitting: sitting.nullable() }),
+    z.strictObject({
+      sitting: sitting.nullable(),
+      /** The diner's own table, while nobody is seated there, so that their screen can name it. */
+      tableName: z.string().optional(),
+    }),
     [notFound],
   ),
 

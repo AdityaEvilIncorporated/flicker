@@ -1,5 +1,16 @@
-import { callServer, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
-import { Button, cx, Dialog, ErrorState, Field, Loading, QrDisplay, useToast } from '@flicker/ui';
+import { callServer, useServer, type DockSwitch, type ScreenProps } from '@flicker/dock-sdk/ui';
+import {
+  Button,
+  cx,
+  Dialog,
+  ErrorState,
+  Field,
+  Loading,
+  QrDisplay,
+  Select,
+  Toggle,
+  useToast,
+} from '@flicker/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { whatsappDigits } from '../../client/public-menu';
 import { MENU_PATH } from '../staff/model';
@@ -192,10 +203,111 @@ function WhatsappNumber() {
       <Loading rows={1} />
     );
   }
-  const saved = data.docks
-    .find((d) => d.dockId === 'menu')
-    ?.settings.find((s) => s.key === 'whatsappNumber')?.value;
-  return <NumberForm saved={typeof saved === 'string' ? saved : ''} onSaved={() => reload()} />;
+  const value = (dockId: string, key: string) =>
+    data.docks.find((d) => d.dockId === dockId)?.settings.find((s) => s.key === key)?.value;
+  const saved = value('menu', 'whatsappNumber');
+  const number = typeof saved === 'string' ? saved : '';
+  return (
+    <>
+      <NumberForm saved={number} onSaved={() => reload()} />
+      {number !== '' && (
+        <Where
+          takeaway={value('menu', 'whatsappTakeaway') !== false}
+          tables={value('menu', 'whatsappTables') !== false}
+          qrOnWhatsapp={value('qr', 'tableOrdersOnWhatsapp') === true}
+          onSaved={() => reload()}
+        />
+      )}
+    </>
+  );
+}
+
+/** Which orders come on WhatsApp. With QR ordering on, a table has that or the app, never both. */
+function Where({
+  takeaway,
+  tables,
+  qrOnWhatsapp,
+  onSaved,
+}: {
+  takeaway: boolean;
+  tables: boolean;
+  qrOnWhatsapp: boolean;
+  onSaved: () => void;
+}) {
+  const toast = useToast();
+  const { data, error, reload } = useServer<{ docks: readonly DockSwitch[] }>(
+    '/api/docks/switches',
+  );
+  const [busy, setBusy] = useState(false);
+  if (!data) {
+    return error ? (
+      <ErrorState
+        title="Could not load where orders go"
+        action={<Button onClick={() => reload()}>Try again</Button>}
+      >
+        Check the internet, then try again.
+      </ErrorState>
+    ) : (
+      <Loading rows={2} />
+    );
+  }
+  const qrOn = data.docks.some((d) => d.dockId === 'qr' && d.state === 'on');
+  const onWhatsapp = tables && (!qrOn || qrOnWhatsapp);
+
+  const save = async (changes: readonly (readonly [string, Record<string, boolean>])[]) => {
+    setBusy(true);
+    try {
+      for (const [dock, body] of changes) {
+        await callServer(`/api/settings/${dock}`, { method: 'PATCH', body });
+      }
+      toast('Saved');
+    } catch {
+      toast('Not saved. Try again.', { failed: true });
+    } finally {
+      // The first of two changes may have been saved.
+      onSaved();
+      setBusy(false);
+    }
+  };
+
+  const chooseTables = (to: 'whatsapp' | 'other') => {
+    const whatsapp = to === 'whatsapp';
+    if (!qrOn) return save([['menu', { whatsappTables: whatsapp }]]);
+    if (!whatsapp) return save([['qr', { tableOrdersOnWhatsapp: false }]]);
+    return save([
+      ['menu', { whatsappTables: true }],
+      ['qr', { tableOrdersOnWhatsapp: true }],
+    ]);
+  };
+
+  return (
+    <section aria-label="Where orders go" className="flex flex-col gap-3 print:hidden">
+      <Toggle
+        label="Takeaway orders on WhatsApp"
+        checked={takeaway}
+        disabled={busy}
+        onChange={(on) => void save([['menu', { whatsappTakeaway: on }]])}
+      />
+      <Select
+        label="Table orders go to"
+        value={onWhatsapp ? 'whatsapp' : 'other'}
+        options={[
+          { value: 'whatsapp', label: 'WhatsApp' },
+          {
+            value: 'other',
+            label: qrOn ? 'The app (QR ordering)' : 'Nowhere, diners ask a waiter',
+          },
+        ]}
+        disabled={busy}
+        onChange={(to) => void chooseTables(to)}
+      />
+      {qrOn && (
+        <p className="text-caption text-on-surface-variant">
+          Print the table codes from QR ordering. They follow this choice.
+        </p>
+      )}
+    </section>
+  );
 }
 
 function NumberForm({ saved, onSaved }: { saved: string; onSaved: () => void }) {

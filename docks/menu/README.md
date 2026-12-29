@@ -56,10 +56,15 @@ goes from their phone to the restaurant's WhatsApp.
 
 A code printed for a table adds `/t/<name>` to the address. The order then has eat-here prices and
 names the table. The name is only in the address, so this needs no other feature and nothing is saved.
-A restaurant with QR ordering uses that feature's table codes, whose orders go to staff.
+Takeaway and table orders are switched apart (`whatsappTakeaway`, `whatsappTables`). With QR
+ordering on, a table has WhatsApp or the app and never both: QR ordering's
+`tableOrdersOnWhatsapp` chooses, and is off unless set. A table's page then asks
+`GET /api/public/<code>/docks/qr/place` once, and offers WhatsApp only when told to. QR ordering's
+own table codes work either way: with WhatsApp chosen they lead to the page above.
 
 `ui/public/StaffScreen.tsx` is where the owner or a manager prints the code (`POST /public-code`,
-`/public-code/replace`) and sets the number (the `whatsappNumber` setting, empty means off).
+`/public-code/replace`), sets the number (the `whatsappNumber` setting, empty means off) and
+chooses where orders go.
 
 ## Photos
 

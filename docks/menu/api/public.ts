@@ -26,7 +26,7 @@ export async function publicMenu(
   now: Date,
 ): Promise<PublicMenu> {
   const menu = await loadMenu(tx, session);
-  const { whatsappNumber } = await readSettings(tx, session, menuManifest);
+  const settings = await readSettings(tx, session, menuManifest);
   const byItem = (categories: readonly MenuCategory[]) =>
     new Map(categories.flatMap((c) => c.items.map((i) => [i.itemId, i] as const)));
   const photoId = (id: string) => id;
@@ -77,7 +77,8 @@ export async function publicMenu(
     });
     return items.length === 0 ? [] : [{ id, name, items }];
   });
-  return { restaurant, whatsapp: whatsappDigits(whatsappNumber), categories };
+  const orders = { takeaway: settings.whatsappTakeaway, table: settings.whatsappTables };
+  return { restaurant, whatsapp: whatsappDigits(settings.whatsappNumber), orders, categories };
 }
 
 /**

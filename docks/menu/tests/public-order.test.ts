@@ -23,6 +23,7 @@ const item = (id: string, changes: Partial<PublicItem> = {}): PublicItem => ({
 const menu = (...items: PublicItem[]): PublicMenu => ({
   restaurant: 'Test Cafe',
   whatsapp: '919000000001',
+  orders: { takeaway: true, table: true },
   categories: [{ id: 'c', name: 'Mains', items }],
 });
 const line = (itemId: string, changes: Partial<Line> = {}): Line => ({
@@ -125,6 +126,13 @@ test('an order from a table has eat-here prices and names the table', () => {
     '1 x Thali: ₹100',
     'Total: ₹100 plus tax',
   ]);
+});
+
+test('a table order never has a pickup time', () => {
+  const one = menu(item('a'));
+  const order = priceOrder(one, [line('a')], true);
+  const written = orderMessage('Test Cafe', order, { name: '', time: '21:15' }, '4');
+  expect(written).not.toContain('Pickup time');
 });
 
 test('table codes carry the table in the address', () => {
