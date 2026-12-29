@@ -48,7 +48,7 @@ const live = connectLive({
 - Diner streams carry `record` notices only (`dockId`, `recordId` UUID) — never `switches`, `settings`, names, prices, phones, or notes.
 - Staff broadcasts (`tellScreens`, `publish`, `publishAll`) never reach diner phones. Use `tellVisit(visit, manifest, recordId)` or `tellVisits(session, manifest, recordId, visitIds)` for diner updates (for example, phones sharing a table cart).
 - `endVisits` (also called by `replaceCode` and `retireCode`) triggers `tellVisitsEnded`, so affected phones receive `event: visit_ended`, stop reconnecting, and their channel is removed right after the transaction finishes. Heartbeats skip diner rate limiters and spread DB checks across `beatMs` (`jitter: true`).
-- Limits: at most 5 connections per visit, 500 diner connections per restaurant and 2,000 on the server. Staff connections are counted apart, so phones never take their place. Transient database errors close the stream without `visit_ended` so the phone backs off and retries.
+- Limits: at most 5 connections per visit, 500 diner connections per restaurant and 2,000 on the server. One internet address gets at most 250 in one restaurant and 500 on the server, so one person with a leaked code cannot shut other tables out, and 200 phones on the restaurant's Wi-Fi still fit. Staff connections are counted apart, so phones never take their place. Transient database errors close the stream without `visit_ended` so the phone backs off and retries.
 
 ## How many phones
 

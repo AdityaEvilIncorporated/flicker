@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
 
 const STAFF_URL = 'http://localhost:4183';
 const ORDER_URL = 'http://localhost:4184/order-index.html';
@@ -277,21 +277,25 @@ test('live updates work across two staff devices and three diner phones with str
 
     // The notice arrives but the load it asks for fails: the phone tries again by itself.
     const cart = '**/docks/live-orders/cart';
-    let refused = 0;
-    await p2.page.route(cart, (route) => {
-      refused++;
-      return route.abort();
-    });
-    await apiPost(p1.page, `/api/visits/${p1.visitId}/docks/live-orders/cart/add`, {
-      id: randomUUID(),
-      name: 'Retried Raita',
-    });
-    await expect.poll(() => refused).toBeGreaterThan(0);
-    await expect(p2.page.getByTestId('diner-items')).toContainText('Missed Lassi');
-    await p2.page.unroute(cart);
-    await expect(p2.page.getByTestId('diner-items')).toContainText('Retried Raita', {
-      timeout: 6_000,
-    });
+    for (const [name, fail] of [
+      ['No network', (route: Route) => route.abort()],
+      ['Cut off half way', (route: Route) => route.fulfill({ status: 200, body: '{"items":[' })],
+    ] as const) {
+      let failed = 0;
+      await p2.page.route(cart, (route) => {
+        failed++;
+        return fail(route);
+      });
+      await apiPost(p1.page, `/api/visits/${p1.visitId}/docks/live-orders/cart/add`, {
+        id: randomUUID(),
+        name,
+      });
+      await expect.poll(() => failed).toBeGreaterThan(0);
+      await expect(p2.page.getByTestId('diner-items')).toContainText('Missed Lassi');
+      await expect(p2.page.getByTestId('diner-items')).not.toContainText(name);
+      await p2.page.unroute(cart);
+      await expect(p2.page.getByTestId('diner-items')).toContainText(name, { timeout: 6_000 });
+    }
 
     // 6. Server restart gap: new records seeded during downtime load automatically when server returns.
     await helper(`/seed-item?tenantId=${r.tenantId}&title=GapSamosa`);

@@ -581,8 +581,9 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           restaurantId: id,
           note: body.reason,
           after: () => {
-            // Screens that are open now lose their sign-in at once.
+            // Screens that are open now lose their sign-in at once, and diners their visit.
             live.recheck({ tenantId: id });
+            live.recheckVisits(id);
             return tellAfterwards(id, { action: `platform.${to === 'active' ? 'restored' : to}` });
           },
         };

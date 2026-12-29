@@ -3,6 +3,7 @@ import { getVisit, type DinerService } from '../public';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import type { SafeLogger } from '../src/logger';
+import { clientAddress } from '../src/rate-limit';
 import { getPrincipal, type Principal } from '../staff/access';
 import type { StaffService } from '../staff/service';
 import type { LiveHub } from './hub';
@@ -120,6 +121,7 @@ export function mountDinerLive(app: Hono<StationEnv>, { hub, diners }: DinerLive
     const stream = hub.openVisit({
       tenantId: visit.tenantId,
       visitId: visit.visitId,
+      address: clientAddress(c),
       after: c.req.header('last-event-id'),
       jitter: true,
       stillAllowed,

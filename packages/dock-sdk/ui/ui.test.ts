@@ -11,7 +11,7 @@ import {
   pastEntries,
   slotParts,
 } from './registry';
-import { callServer, onServerNews, ServerError } from './server';
+import { callServer, mayPass, onServerNews, ServerError } from './server';
 import { ROLES, type DockState, type DockSwitch, type DockUi } from './types';
 
 const Nothing = () => null;
@@ -145,6 +145,40 @@ describe('calling the server', () => {
     await expect(callServer('/api/x')).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(news).toEqual(['signed_out', 'switches']);
     stop();
+  });
+
+  test('what broke off or may pass is worth another try, a refusal is not', async () => {
+    const failure = async () => {
+      const error = await callServer('/api/x').catch((e: unknown) => e);
+      if (!(error instanceof ServerError)) throw new Error('It should have failed');
+      return error;
+    };
+    // A success whose answer stops half way.
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(new TextEncoder().encode('{"items":['));
+              setTimeout(() => c.error(new TypeError('network')));
+            },
+          }),
+        ),
+    );
+    const cut = await failure();
+    expect(cut).toMatchObject({ code: 'FAILED', status: 200 });
+    expect(mayPass(cut)).toBe(true);
+    for (const [status, again] of [
+      [401, false],
+      [403, false],
+      [404, false],
+      [429, true],
+      [503, true],
+    ] as const) {
+      answer(status, {});
+      expect(mayPass(await failure())).toBe(again);
+    }
   });
 
   test('no connection has its own code', async () => {

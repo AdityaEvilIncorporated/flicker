@@ -519,6 +519,7 @@ describe('visit channels on the hub', () => {
   ): VisitScreen => ({
     tenantId,
     visitId,
+    address: 'local',
     after: undefined,
     stillAllowed: async () => true,
     ...more,
@@ -666,6 +667,28 @@ describe('visit channels on the hub', () => {
     expect(refusal(() => hub.openVisit(visitScreen(A, v1)))).toBeUndefined();
     hub.stop();
     expect(refusal(() => hub.openVisit(visitScreen(A, v1)))).toBe('SERVICE_UNAVAILABLE');
+  });
+
+  test('one address takes only its share of a restaurant and of the server', async () => {
+    const hub = createLiveHub({ maxPerAddressInTenant: 2, maxPerAddress: 3 });
+    const open = (tenantId: string, address: string) => () =>
+      hub.openVisit(visitScreen(tenantId, randomUUID(), { address }));
+    const first = reader(open(A, 'one')());
+    open(A, 'one')();
+    expect(refusal(open(A, 'one'))).toBe('RATE_LIMITED');
+    expect(refusal(open(A, 'two'))).toBeUndefined();
+    expect(refusal(open(B, 'one'))).toBeUndefined();
+    expect(refusal(open(B, 'one'))).toBe('RATE_LIMITED');
+    await first.cancel();
+    expect(refusal(open(A, 'one'))).toBeUndefined();
+    hub.stop();
+  });
+
+  test('a full restaurant on one Wi-Fi fits', () => {
+    const hub = createLiveHub();
+    for (let i = 0; i < 200; i++) hub.openVisit(visitScreen(A, randomUUID()));
+    expect(hub.counts().diners).toBe(200);
+    hub.stop();
   });
 
   test('all restaurants together stay within what the server holds, without costing staff', async () => {

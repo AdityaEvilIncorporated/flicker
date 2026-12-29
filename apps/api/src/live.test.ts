@@ -808,6 +808,34 @@ describe('diner visit live updates on the running server', () => {
     }
   });
 
+  test('one person with a leaked code cannot shut another table out', async () => {
+    const leaked = await openCode(ownerA, randomUUID());
+    const other = await openCode(ownerA, randomUUID());
+    const abort = new AbortController();
+    const connect = async ({ phone, visitId }: { phone: Browser; visitId: string }, ip: string) => {
+      const res = await fetch(`http://127.0.0.1:${port}/api/visits/${visitId}/live`, {
+        headers: { cookie: phone.cookie(), 'cf-connecting-ip': ip },
+        signal: abort.signal,
+      });
+      if (!res.ok) await res.body?.cancel();
+      return res.status;
+    };
+    try {
+      const answers: number[] = [];
+      // As many as the whole restaurant may have, were they not all from one address.
+      for (let i = 0; i < 10; i++) {
+        const visits = await Promise.all(Array.from({ length: 10 }, () => startVisit(leaked.code)));
+        const lines = visits.flatMap((visit) => Array.from({ length: 5 }, () => visit));
+        answers.push(...(await Promise.all(lines.map((visit) => connect(visit, '203.0.113.9')))));
+      }
+      expect(answers.filter((status) => status === 200)).toHaveLength(250);
+      expect(answers.filter((status) => status === 429)).toHaveLength(250);
+      expect(await connect(await startVisit(other.code), '198.51.100.7')).toBe(200);
+    } finally {
+      abort.abort();
+    }
+  }, 30_000);
+
   test('diner phone reloads after a server restart gap', async () => {
     const table = randomUUID();
     const { code } = await openCode(ownerA, table);

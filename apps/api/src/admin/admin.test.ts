@@ -11,6 +11,7 @@ import {
 } from '@flicker/station/auth';
 import type { LiveNotice } from '@flicker/station/live';
 import { connectLive, type LiveConnection } from '@flicker/station/live/client';
+import { codesForPlaces } from '@flicker/station/public';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { startApi, type RunningApi } from '../start';
@@ -38,7 +39,14 @@ const manifest: DockManifest = {
 };
 const menu = defineDock({
   manifest,
-  registerRoutes(app) {
+  registerRoutes(app, deps) {
+    app.post('/code', async (c) => {
+      const session = deps.getSession(c);
+      const [made] = await deps.dataDb.withTenant(session, (tx) =>
+        codesForPlaces(tx, session, [randomUUID()]),
+      );
+      return c.json(made, 201);
+    });
     app.get('/items', (c) => c.json({ ok: true }));
     app.post('/items', (c) => c.json({ ok: true }, 201));
   },
@@ -606,8 +614,21 @@ describe('open screens of a restaurant', () => {
       { restaurantId: id, note: because.reason, by: 'clerk' },
     ]);
     await owner.ok('GET', 'docks/switches');
+    const phone = new Browser();
+    const { code } = await owner.ok('POST', 'docks/menu/code');
+    const { visitId } = await phone.ok('POST', 'visits', { code });
+    const line = await fetch(`http://127.0.0.1:${api.port}/api/visits/${visitId}/live`, {
+      headers: { cookie: phone.cookie() },
+    });
+    let heard = '';
+    void line.body
+      ?.pipeThrough(new TextDecoderStream())
+      .pipeTo(new WritableStream({ write: (text) => void (heard += text) }));
+    await soon(() => expect(heard).toContain('reload'));
     await boss.browser.ok('POST', `admin/restaurants/${id}/suspend`, because);
     await soon(() => expect(seen.signedOut).toBe(true));
+    // A diner's phone too, well before its next sign of life.
+    await soon(() => expect(heard).toContain('visit_ended'));
     expect((await owner.send('GET', 'docks/switches')).status).toBe(401);
     expect((await boss.browser.ok('GET', 'admin/home')).suspendAdvice).toEqual([]);
     await boss.browser.ok('POST', `admin/restaurants/${id}/restore`, because);

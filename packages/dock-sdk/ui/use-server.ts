@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDockLive, type DockLiveOptions } from './live';
-import { callServer, ServerError } from './server';
+import { callServer, mayPass, ServerError } from './server';
 
 export interface Loaded<T> {
   /** The last good answer, kept while asking again. */
@@ -20,10 +20,6 @@ export interface UseServerOptions {
 
 const FIRST_RETRY_MS = 2_000;
 const LONGEST_RETRY_MS = 60_000;
-
-/** Whether the same question may well be answered a little later. */
-const passes = (error: ServerError) =>
-  error.status === 0 || error.status === 429 || error.status >= 500;
 
 /**
  * Loads what a screen shows. The app remounts its screens when someone else signs in, so nothing
@@ -67,7 +63,7 @@ export function useServer<T>(path: string, options?: UseServerOptions): Loaded<T
             busy.current = false;
             // The notice that asked for this will not come twice, so a live screen tries again by
             // itself. Slower each time, because every request counts.
-            if (!passes(failure)) {
+            if (!mayPass(failure)) {
               if (askAgain.current) load(true);
               return;
             }
