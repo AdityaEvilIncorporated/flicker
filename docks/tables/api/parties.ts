@@ -251,7 +251,12 @@ export async function move(
 }
 
 /** The first party joins the second, which goes on with the tables of both. */
-export async function merge(doing: StaffDoing, fromId: string, intoId: string): Promise<void> {
+export async function merge(
+  doing: StaffDoing,
+  others: Others,
+  fromId: string,
+  intoId: string,
+): Promise<void> {
   if (fromId === intoId) refuse('same_table');
   const { tx, session, principal } = doing;
   const { tenantId } = session;
@@ -260,6 +265,13 @@ export async function merge(doing: StaffDoing, fromId: string, intoId: string): 
   const tables = tablesOf(into).length + tablesOf(from).length;
   const merged = into.mergedSittingIds.length + from.mergedSittingIds.length + 1;
   if (tables > MAX_TABLES_OF_A_PARTY || merged > 100) refuse('party_too_large');
+  // Once they are one party, nobody can tell whose orders were paid. So look at each before that.
+  let billKept = false;
+  for (const party of [into, from]) {
+    if (party.bill !== 'due') continue;
+    const owed = owes(factsOfParty(party, await askAbout(others, party)));
+    billKept ||= party.billKept || (owed !== null && owed.paise === null);
+  }
 
   await leaveTables(doing, fromId, tablesOf(from));
   const taken = await takeTables(
@@ -284,6 +296,7 @@ export async function merge(doing: StaffDoing, fromId: string, intoId: string): 
     .update(s)
     .set({
       bill: bills.includes('due') ? 'due' : both,
+      billKept,
       guests: into.guests !== null && from.guests !== null ? into.guests + from.guests : null,
       handlerStaffId: into.handlerStaffId ?? from.handlerStaffId,
     })
@@ -340,7 +353,7 @@ export async function markBill(
   if (bill !== party.bill) {
     await tx
       .update(s)
-      .set({ bill })
+      .set({ bill, billKept: false })
       .where(and(eq(s.tenantId, session.tenantId), eq(s.id, sittingId)));
     await recordActivity(tx, principal, {
       action: 'tables.bill_marked',
