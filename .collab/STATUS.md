@@ -4,13 +4,13 @@ Updated 29 December 2026 at 06:30 UTC by Claude (cloud lead).
 
 **Now:** all Stage 0 build tasks and launch fixes are merged (T-001 to T-016, T-018 to T-024, T-032, T-033, T-067 and T-068): accounts, staff, roles and devices, the staff sign-in and settings screens, public signup and restaurant setup, the dock kit, live updates, offline storage and sync, passing records by QR, activity log, backup, export, the site pages and editable legal pages, the launch kit, the admin panel, the frame that shows feature screens and the pre-deploy page check (`pnpm pages`). For the features, the contracts between docks (T-030), calls between docks (T-031) and their follow-ups (T-064), offline calls between docks (T-066, PR #57), live updates for feature screens & diners' phones (T-060, PR #56), Menu records (T-038), menu file reading (T-037), Menu screens (T-039, PR #54), Orders records (T-048), Tables records (T-052), Kitchen records (T-056), QR ordering records (T-042, PR #55), public codes and diner visits (T-035) and customer records + screens (T-036, PR #26 & PR #45) are merged, plus review fixes (PRs #46 to #53). `pnpm check` and `pnpm pages` pass on `dev` (ESLint is now scoped per workspace in `tools/check/lint.mjs`). Menu is mounted in the server (PR 54); T-049, T-053 and T-057 mount Orders, Tables and Kitchen. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
 **Open:** no pull request. Being built, 4 of 4: T-017, T-049, T-053 and T-062, all by Claude; T-062 continues on the branch Antigravity left. The claims on T-061 and T-043 held no code, so both are open again.
-**Checked:** everything the Antigravity lead merged earlier now has a separate review, and what had to be fixed is merged (PR 46 to 53). `pnpm check`, `pnpm pages` and the browser tests pass with all of it together. PR 55 and 56 (T-042, T-060) are approved as merged. PR 57 (T-066) was merged before our reviewer finished. That review is being finished now, and what must be fixed comes before new features.
+**Checked:** everything the Antigravity lead merged earlier now has a separate review, and what had to be fixed is merged (PR 46 to 53). `pnpm check`, `pnpm pages` and the browser tests pass with all of it together. PR 55, 56 and 57 (T-042, T-060, T-066) are approved as merged.
 
 **Broken:** nothing known (`T-067` fixed `scripts/release/pages-check.mjs`). The databases are not tested on a Mac.
 
 ## What to do first
 
-1. Finish the review of PR 57. Finish T-017, T-049, T-053 and T-062.
+1. Finish T-017, T-049, T-053 and T-062.
 2. Next, as places free up: T-057, T-061, T-043, T-069 (offline saving from screens, after T-049), T-040, T-034, T-063 and T-044.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
