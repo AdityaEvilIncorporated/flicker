@@ -17,6 +17,7 @@ import {
   recordId,
   tablesCalls,
   type ChosenItem,
+  type ItemState,
   type OrderStage,
   type PricedLine,
   type TablesCalls,
@@ -24,7 +25,6 @@ import {
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import type { CallDock } from '@flicker/station/events';
-import { tellScreens } from '@flicker/station/live';
 import { confirmVisit } from '@flicker/station/public';
 import { can, requirePermission, useApproval } from '@flicker/station/staff';
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
@@ -37,7 +37,6 @@ import {
   dkQrOrders,
   dkQrSuperWaiters,
 } from '../db/schema';
-import { qrManifest } from '../manifest';
 import {
   assertVisitSittingOpen,
   findOpenCart,
@@ -76,6 +75,7 @@ import {
   type OrderLineRow,
   type OrderRow,
 } from './common';
+import { orderChanged } from './phones';
 import {
   attachOpenCalls,
   attachOpenCart,
@@ -266,6 +266,35 @@ function serializeLinesByOrder(lines: readonly OrderLineRow[]): Map<string, Orde
   return map;
 }
 
+/**
+ * How far the food is: the order's stage from Orders where it holds the order, and each dish's state
+ * from the kitchen. Without either, what this dock saved stands.
+ */
+async function withProgress(
+  callDock: CallDock,
+  orders: readonly ReturnType<typeof serializeForDiner>[],
+) {
+  const accepted = orders.filter((o) => o.status === 'accepted');
+  const stages = new Map<string, OrderStage>();
+  for (const order of accepted) {
+    if (order.storage !== 'orders_dock') continue;
+    const answer = await callDock('orders', ordersCalls).readOrder({ orderId: order.orderId });
+    if (answer.ok) stages.set(order.orderId, answer.value.stage);
+  }
+  const states = new Map<string, ItemState>();
+  if (accepted.length > 0) {
+    const answer = await callDock('kitchen', kitchenCalls).readItemStates({
+      orderIds: accepted.map((o) => o.orderId),
+    });
+    if (answer.ok) for (const item of answer.value.items) states.set(item.lineId, item.state);
+  }
+  return orders.map((order) => ({
+    ...order,
+    stage: stages.get(order.orderId) ?? order.stage,
+    lines: order.lines.map((line) => ({ ...line, state: states.get(line.lineId) ?? null })),
+  }));
+}
+
 export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteDeps): void {
   app.get('/orders', async (c) => {
     const visit = deps.getVisit(c);
@@ -315,7 +344,10 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
         )
         .orderBy(asc(dkQrOrderLines.createdAt), asc(dkQrOrderLines.id));
       const byOrder = serializeLinesByOrder(lineRows);
-      return orderRows.map((o) => serializeForDiner(o, byOrder.get(o.id) ?? []));
+      return withProgress(
+        callDock,
+        orderRows.map((o) => serializeForDiner(o, byOrder.get(o.id) ?? [])),
+      );
     });
     return c.json({ orders });
   });
@@ -769,7 +801,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             recordId: updated.id,
             amountPaise: updated.totalPaise,
           });
-          tellScreens(session, qrManifest, updated.id);
+          await orderChanged(tx, session, updated.id);
           return serializeOrder(updated, updatedLines);
         }),
       );
