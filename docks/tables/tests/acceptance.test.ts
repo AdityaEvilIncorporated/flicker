@@ -77,7 +77,7 @@ test('move and merge', async () => {
   expect((await ordersAt(b)).sort()).toEqual([first, second].sort());
 });
 
-test('a table is taken from the first order until a waiter frees it, and an order that fails takes none', async () => {
+test('a table with an order is taken until a waiter frees it', async () => {
   // `occupied` is the party at the table now. Ordering is tested in Orders, tickets in Kitchen.
   const place = await world.restaurant(['orders']);
   const [a = '', b = ''] = await place.add('A', 'B');

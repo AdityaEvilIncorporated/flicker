@@ -6,6 +6,8 @@ export const REASONS: Readonly<Record<string, string>> = {
   missing_record: 'The party it belongs to is not there.',
   not_served: 'Something they paid for has not been served.',
   orders_unpaid: 'An order is not paid. Mark it paid first, or close the table from the floor.',
+  others_joined:
+    'Others were seated there or joined them meanwhile. Free or move the table from the floor when they leave.',
   party_too_large: 'That is too many tables to join.',
   same_table: 'It names the same table twice.',
   table_closed: 'The table had already been freed.',

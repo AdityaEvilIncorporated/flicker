@@ -8,6 +8,7 @@ import {
   partyLine,
   refsOf,
   rupees,
+  sittingsOf,
   tableNames,
   type Sitting,
   type Table,
@@ -17,12 +18,19 @@ import type { CardProps } from './TableCard';
 const hrefOf = (party: Sitting) => `${FLOOR_HREF}/table/${party.sittingId}`;
 const idsOf = (tables: readonly TableRef[]) => tables.map((t) => t.tableId);
 
-/** From the tables they had when it was picked, to all they have afterwards. */
-export const moveTo = (party: Sitting, from: TableRef[], to: TableRef[]): Change => ({
-  path: `/sittings/${party.sittingId}/move`,
-  body: { from: idsOf(from), to: idsOf(to) },
-  offline: { kind: 'tables.sitting.move', body: { sittingId: party.sittingId, from, to } },
-});
+/** From the party as it was shown when this was picked, to all the tables they have afterwards. */
+export function moveTo(shown: Sitting, to: TableRef[]): Change {
+  const { sittingId } = shown;
+  const from = refsOf(shown);
+  return {
+    path: `/sittings/${sittingId}/move`,
+    body: { from: idsOf(from), to: idsOf(to) },
+    offline: {
+      kind: 'tables.sitting.move',
+      body: { sittingId, sittings: sittingsOf(shown), from, to },
+    },
+  };
+}
 
 interface Choice {
   id: string;
@@ -82,15 +90,15 @@ const freeChoices = (tables: readonly Table[]): Choice[] =>
 
 export function MoveTable({ floor, party, canSave, reload }: CardProps) {
   const { save, busy } = useSave(reload);
-  // Where they sat when the table was picked: a move made meanwhile is not undone.
-  const [picked, setPicked] = useState<{ to: string; from: TableRef[] }>();
+  // The party as it was when the table was picked: a move made meanwhile is not undone.
+  const [picked, setPicked] = useState<{ to: string; shown: Sitting }>();
   const free = freeChoices(floor.tables);
   const target = free.find((c) => c.id === picked?.to);
 
   async function go() {
     if (!picked || !target) return;
     const to = [{ tableId: target.id, name: target.title }];
-    const done = await save(moveTo(party, picked.from, to));
+    const done = await save(moveTo(picked.shown, to));
     if (done) window.location.hash = hrefOf(party);
     else setPicked(undefined);
   }
@@ -106,7 +114,7 @@ export function MoveTable({ floor, party, canSave, reload }: CardProps) {
           label="Free tables"
           choices={free}
           chosen={picked?.to}
-          onChoose={(to) => setPicked({ to, from: refsOf(party) })}
+          onChoose={(to) => setPicked({ to, shown: party })}
         />
       )}
       <Button block busy={busy} disabled={!target || !canSave} onClick={() => void go()}>
@@ -118,7 +126,7 @@ export function MoveTable({ floor, party, canSave, reload }: CardProps) {
 
 export function JoinTables({ floor, party, canSave, reload }: CardProps) {
   const { save, busy } = useSave(reload);
-  const [picked, setPicked] = useState<{ id: string; from: TableRef[] }>();
+  const [picked, setPicked] = useState<{ id: string; shown: Sitting }>();
   const parties: Choice[] = floor.sittings
     .filter((s) => s.sittingId !== party.sittingId)
     .map((s) => ({
@@ -156,7 +164,10 @@ export function JoinTables({ floor, party, canSave, reload }: CardProps) {
               },
             },
           }
-        : moveTo(party, picked.from, [...picked.from, { tableId: target.id, name: target.title }]),
+        : moveTo(picked.shown, [
+            ...refsOf(picked.shown),
+            { tableId: target.id, name: target.title },
+          ]),
     );
     if (done) window.location.hash = hrefOf(party);
     else setPicked(undefined);
@@ -175,7 +186,7 @@ export function JoinTables({ floor, party, canSave, reload }: CardProps) {
           label="Tables to join"
           choices={choices}
           chosen={picked?.id}
-          onChoose={(id) => setPicked({ id, from: refsOf(party) })}
+          onChoose={(id) => setPicked({ id, shown: party })}
         />
       )}
       {total !== undefined && (

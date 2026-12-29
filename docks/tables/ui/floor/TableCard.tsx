@@ -14,6 +14,7 @@ import {
   refsOf,
   rupees,
   since,
+  sittingsOf,
   tableNames,
   type Floor,
   type Sitting,
@@ -160,7 +161,7 @@ function Card({ floor, party, now, canChange, online, canSave, me, reload }: Car
         context={{
           tableId,
           sittingId: party.sittingId,
-          sittingIds: [party.sittingId, ...party.mergedSittingIds].join(' '),
+          sittingIds: sittingsOf(party).join(' '),
         }}
       />
 
@@ -240,9 +241,8 @@ function Card({ floor, party, now, canChange, online, canSave, me, reload }: Car
               look="quiet"
               busy={busy}
               onClick={() => {
-                const from = refsOf(party);
-                const to = from.filter((x) => x.tableId !== t.tableId);
-                void save(moveTo(party, from, to));
+                const to = refsOf(party).filter((x) => x.tableId !== t.tableId);
+                void save(moveTo(party, to));
               }}
             >
               Give back {t.name}

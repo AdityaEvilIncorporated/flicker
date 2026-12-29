@@ -68,7 +68,15 @@ const record = (
 const seat = (as: number, at: number, changes: Partial<DeviceRecord> = {}) =>
   record('seat', offlineSeat.parse({ table: ref(at), guests: 3 }), { as, ...changes });
 const move = (n: number, from: number[], to: number[]) =>
-  record('move', offlineMove.parse({ sittingId: id(n), from: from.map(ref), to: to.map(ref) }));
+  record(
+    'move',
+    offlineMove.parse({
+      sittingId: id(n),
+      sittings: [id(n)],
+      from: from.map(ref),
+      to: to.map(ref),
+    }),
+  );
 const merge = (n: number, at: number, into: number, intoAt: number) =>
   record(
     'merge',
@@ -79,11 +87,17 @@ const merge = (n: number, at: number, into: number, intoAt: number) =>
       intoTables: [ref(intoAt)],
     }),
   );
-const free = (n: number, at: number[], changes: Partial<DeviceRecord> = {}) =>
+const free = (
+  n: number,
+  at: number[],
+  changes: Partial<DeviceRecord> = {},
+  joined: number[] = [],
+) =>
   record(
     'free',
     offlineFree.parse({
       sittingId: id(n),
+      sittings: [n, ...joined].map(id),
       tables: at.map(ref),
       unservedOk: false,
       paid: false,
@@ -102,7 +116,7 @@ const NONE = [0, false];
 
 test('seat, move, join and free, one after the other, before any of it is sent', () => {
   const start = floor(party(20, [2], { owedPaise: 500, state: 'ready' }));
-  const steps = [seat(10, 1), move(10, [1], [3]), merge(10, 3, 20, 2), free(20, [2, 3])];
+  const steps = [seat(10, 1), move(10, [1], [3]), merge(10, 3, 20, 2), free(20, [2, 3], {}, [10])];
   const upTo = (n: number) => show(start, steps.slice(0, n));
   expect(at(upTo(1))).toEqual([[10, true], [20, false], NONE, NONE, NONE]);
   expect(upTo(1).sittings[1]).toMatchObject({ guests: 3, startedAt: steps[0]?.madeAt });
@@ -173,6 +187,13 @@ test('a change that no longer fits changes nothing and says so', () => {
   for (const change of [move(10, [1], [2]), move(10, [3], [4]), free(10, [3])]) {
     const shown = show(start, [change]);
     expect(at(shown).map(([n]) => n)).toEqual([10, 20, 0, 0, 0]);
+    expect(shown.sittings[0]?.notes?.[0]).toContain('no longer fits');
+  }
+  // Others were seated there since, and are one party with them on the server.
+  const joined = floor(party(10, [1], { mergedSittingIds: [id(30)] }));
+  for (const change of [move(10, [1], [2]), free(10, [1])]) {
+    const shown = show(joined, [change]);
+    expect(at(shown)[0]).toEqual([10, true]);
     expect(shown.sittings[0]?.notes?.[0]).toContain('no longer fits');
   }
   // Already so: somebody else did the same.

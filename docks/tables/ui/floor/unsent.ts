@@ -1,6 +1,6 @@
 import { reasonText, type DeviceRecord, type OpenRecord } from '@flicker/dock-sdk/ui';
 import type { OfflineFree, OfflineMerge, OfflineMove, OfflineSeat } from '../../offline-bodies';
-import type { Floor, Sitting, Table, TileState } from './model';
+import { sittingsOf, type Floor, type Sitting, type Table, type TileState } from './model';
 import { REASONS } from './reasons';
 
 /** The floor as the server gave it, with what this device saved since. Pure, so it is tested alone. */
@@ -24,14 +24,16 @@ const NO_LONGER_FITS =
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const text = (v: unknown): v is string => typeof v === 'string';
 const isTable = (v: unknown) => isObject(v) && text(v['tableId']) && text(v['name']);
+const areTexts = (v: unknown) => Array.isArray(v) && v.every(text);
 const areTables = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every(isTable);
 
 /** Enough to draw it. It may come from an older or newer app. */
 const readable: Record<string, (body: Record<string, unknown>) => boolean> = {
   [KIND.seat]: (b) => isTable(b['table']),
-  [KIND.move]: (b) => text(b['sittingId']) && areTables(b['from']) && areTables(b['to']),
+  [KIND.move]: (b) =>
+    text(b['sittingId']) && areTexts(b['sittings']) && areTables(b['from']) && areTables(b['to']),
   [KIND.merge]: (b) => text(b['sittingId']) && text(b['into']),
-  [KIND.free]: (b) => text(b['sittingId']) && areTables(b['tables']),
+  [KIND.free]: (b) => text(b['sittingId']) && areTexts(b['sittings']) && areTables(b['tables']),
 };
 
 const FIRST_WINS: readonly TileState[] = [
@@ -91,6 +93,10 @@ const seated = (id: string, madeAt: string, table: Table, guests: number | null)
 const sameTables = (a: Sitting['tables'], b: Sitting['tables']) =>
   a.length === b.length && a.every((t) => b.some((x) => x.tableId === t.tableId));
 
+/** Others who sit there now joined them after the record was made: it is not about those. */
+const othersJoined = (party: Sitting, shown: readonly string[]) =>
+  sittingsOf(party).some((id) => !shown.includes(id));
+
 /** The floor while it is being changed, one record after the other. */
 class Changing {
   readonly tables: Map<string, Table>;
@@ -138,14 +144,15 @@ class Changing {
     this.note({ ...there, mergedSittingIds, unsent: waiting }, REASONS['table_taken'] ?? '');
   }
 
-  move({ sittingId, from, to }: OfflineMove, waiting: boolean): void {
+  move({ sittingId, sittings, from, to }: OfflineMove, waiting: boolean): void {
     const party = this.find(sittingId);
     if (!party || sameTables(party.tables, to)) return;
     const taken = to.some(({ tableId }) => {
       const there = this.tables.get(tableId)?.sittingId;
       return there !== null && there !== party.sittingId;
     });
-    if (party.sittingId !== sittingId || taken || !sameTables(party.tables, from)) {
+    const fits = sameTables(party.tables, from) && !othersJoined(party, sittings);
+    if (party.sittingId !== sittingId || taken || !fits) {
       this.note({ ...party, unsent: waiting }, NO_LONGER_FITS);
       return;
     }
@@ -166,10 +173,11 @@ class Changing {
     this.put({ ...joined(to, from), unsent });
   }
 
-  free({ sittingId, tables }: OfflineFree, waiting: boolean): void {
+  free({ sittingId, sittings, tables }: OfflineFree, waiting: boolean): void {
     const party = this.find(sittingId);
     if (!party) return;
-    if (party.sittingId !== sittingId || !sameTables(party.tables, tables)) {
+    const fits = sameTables(party.tables, tables) && !othersJoined(party, sittings);
+    if (party.sittingId !== sittingId || !fits) {
       this.note({ ...party, unsent: waiting }, NO_LONGER_FITS);
       return;
     }

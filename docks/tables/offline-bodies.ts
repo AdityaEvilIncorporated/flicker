@@ -26,10 +26,16 @@ const tables = z
   .max(MAX_TABLES_OF_A_PARTY)
   .refine(...distinct((t: { tableId: string }) => t.tableId));
 
+/**
+ * The party's own sitting and those that had joined it, as the device showed them. Others can be
+ * seated at the same table and join it later, and a record about the party of before is not about them.
+ */
+const sittings = z.array(id).min(1).max(500);
+
 /** The record's own id is the new sitting's. */
 export const offlineSeat = z.strictObject({ table, guests });
 /** `from` is where the device showed them, so that a move made meanwhile is not undone. */
-export const offlineMove = z.strictObject({ sittingId: id, from: tables, to: tables });
+export const offlineMove = z.strictObject({ sittingId: id, sittings, from: tables, to: tables });
 /** The party `sittingId`, at `tables`, joins `into`, at `intoTables`. */
 export const offlineMerge = z.strictObject({
   sittingId: id,
@@ -39,6 +45,7 @@ export const offlineMerge = z.strictObject({
 });
 export const offlineFree = z.strictObject({
   sittingId: id,
+  sittings,
   /** Where the device showed them. */
   tables,
   /** The waiter knows that something paid was not served. */

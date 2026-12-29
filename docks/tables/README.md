@@ -69,6 +69,7 @@ draws the last floor with this device's own changes on it.
 |---|---|
 | Others were seated there meanwhile | Saved as one party with them, for someone to check. The guests stay as counted first |
 | The party was moved meanwhile | A move or freeing it is held, and a manager can accept. A merge still happens |
+| Others were seated there or joined the party since the device looked (`sittings` in the record) | A move or freeing it is held, also when a manager accepts, so nobody is sent away. Do it from the floor when they leave |
 | The party joined another meanwhile | It is held. Do it again from the floor |
 | Others sit at the table they move to | It is held |
 | Freed already, moved there already, one party already | Saved, nothing changes |

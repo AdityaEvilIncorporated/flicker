@@ -20,6 +20,7 @@ async function floor(...names: string[]) {
   };
   const free = (sittingId: string, tables: string[], more: object = {}) => ({
     sittingId,
+    sittings: [sittingId],
     tables: tables.map(at),
     unservedOk: false,
     paid: false,
@@ -27,6 +28,7 @@ async function floor(...names: string[]) {
   });
   const move = (sittingId: string, from: string[], to: string[]) => ({
     sittingId,
+    sittings: [sittingId],
     from: from.map(at),
     to: to.map(at),
   });
@@ -64,7 +66,9 @@ describe('one device', () => {
     expect(await f.place.sync('merge', f.merge(other.id, 'T3', id, 'T2'))).toBe('saved');
     expect(await f.partyAt('T3')).toBe(id);
     expect(await f.party(id)).toMatchObject({ guests: 5 });
-    expect(await f.place.sync('free', f.free(id, ['T2', 'T3']))).toBe('saved');
+    expect(await f.place.sync('free', f.free(id, ['T2', 'T3'], { sittings: [id, other.id] }))).toBe(
+      'saved',
+    );
     expect([await f.partyAt('T2'), await f.partyAt('T3')]).toEqual([null, null]);
     expect(await f.place.events('tables.sitting.started')).toEqual([id, other.id]);
     expect(await f.place.events('tables.sitting.ended')).toEqual([id]);
@@ -238,6 +242,59 @@ describe('two devices', () => {
   });
 });
 
+describe('others are seated at a table that could not be freed yet', () => {
+  /** The party of before owes something, so its table stays, and the next one there joins it. */
+  async function heldFree() {
+    const f = await floor('T1', 'T2');
+    const before = await f.waiter.seat([f.at('T1').tableId]);
+    const orderId = await world.order(before, f.at('T1').tableId, { stage: 'served' });
+    const change = { id: randomUUID() };
+    const free = f.free(before, ['T1']);
+    await expect(f.place.sync('free', free, change)).rejects.toMatchObject(held('unpaid'));
+    const next = await f.seat('T1', 2);
+    expect(next.answer).toBe('table_taken');
+    const stay = async () => {
+      expect(await f.partyAt('T1')).toBe(before);
+      expect(await f.party(next.id)).toMatchObject({ sittingId: before, endedAt: null });
+      expect(await f.place.events('tables.sitting.ended')).toEqual([]);
+    };
+    return { ...f, before, orderId, change, freed: free, next, stay };
+  }
+  const others = held('others_joined');
+
+  test('paid, then a manager accepts: they stay', async () => {
+    const f = await heldFree();
+    world.orders.markPaid(f.orderId);
+    const accepted = f.place.sync('free', f.freed, { ...f.change, accepted: true });
+    await expect(accepted).rejects.toMatchObject(others);
+    await f.stay();
+    // Once they have left too, whoever sees both frees the table.
+    expect((await f.waiter.free(f.before)).status).toBe(200);
+    expect(await f.place.sync('free', f.freed, { ...f.change, accepted: true })).toBe('saved');
+  });
+
+  test('another device freed the party of before as well, and comes back after they paid', async () => {
+    const f = await heldFree();
+    world.orders.markPaid(f.orderId);
+    await expect(f.place.sync('free', f.freed)).rejects.toMatchObject(others);
+    await f.stay();
+    // A device that showed both means both.
+    const both = f.free(f.before, ['T1'], { sittings: [f.before, f.next.id] });
+    expect(await f.place.sync('free', both)).toBe('saved');
+  });
+
+  test('a late move of the party of before leaves them where they sit, accepted or not', async () => {
+    const f = await heldFree();
+    const move = f.move(f.before, ['T1'], ['T2']);
+    for (const accepted of [false, true]) {
+      const late = f.place.sync('move', move, { ...f.change, id: randomUUID(), accepted });
+      await expect(late).rejects.toMatchObject(others);
+    }
+    await f.stay();
+    expect(await f.partyAt('T2')).toBeNull();
+  });
+});
+
 describe('money', () => {
   test('nothing unpaid is freed by a late record, also not when a manager accepts it', async () => {
     const f = await floor('T1');
@@ -288,9 +345,15 @@ test('no record reaches another restaurant', async () => {
   const party = await theirs.seat('T1');
   const missing = held('missing_record');
   const [t1, t2] = [theirs.at('T1'), theirs.at('T2')];
-  const move = { sittingId: party.id, from: [t1], to: [t2] };
+  const move = { sittingId: party.id, sittings: [party.id], from: [t1], to: [t2] };
   await expect(mine.place.sync('move', move)).rejects.toMatchObject(missing);
-  const free = { sittingId: party.id, tables: [t1], unservedOk: true, paid: true };
+  const free = {
+    sittingId: party.id,
+    sittings: [party.id],
+    tables: [t1],
+    unservedOk: true,
+    paid: true,
+  };
   await expect(mine.place.sync('free', free)).rejects.toMatchObject(missing);
   const own = await mine.seat('T1');
   const merge = { sittingId: party.id, into: own.id, tables: [t1], intoTables: [t1] };

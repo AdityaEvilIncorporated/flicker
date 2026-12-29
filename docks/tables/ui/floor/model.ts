@@ -139,6 +139,9 @@ export const tableNames = (party: Sitting) => party.tables.map((t) => t.name).jo
 export const refsOf = (party: Sitting) =>
   party.tables.map(({ tableId, name }) => ({ tableId, name }));
 
+/** Everyone who is this party, as this device shows it: theirs, and those that joined them. */
+export const sittingsOf = (party: Sitting) => [party.sittingId, ...party.mergedSittingIds];
+
 /** When something was loaded: the time, and the day if that is long ago. */
 export function atText(at: number): string {
   const said = (options: Intl.DateTimeFormatOptions) =>

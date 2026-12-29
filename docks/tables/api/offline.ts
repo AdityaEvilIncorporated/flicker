@@ -9,7 +9,7 @@ import {
   offlineSeat,
   type TableRef,
 } from '../offline-bodies';
-import { tablesOf, type Others } from './live';
+import { sittingsOf, tablesOf, type Others } from './live';
 import {
   free,
   markBill,
@@ -90,6 +90,14 @@ async function partyNow({ tx, session }: SyncContext, sittingId: string): Promis
   return party;
 }
 
+/**
+ * Others were seated there since the device looked, and are one party with them now. Freeing or moving
+ * the party of before would send them away, so this waits, also when a manager accepts.
+ */
+function holdIfOthersJoined(party: Party, shown: readonly string[]): void {
+  if (sittingsOf(party).some((id) => !shown.includes(id))) throw new SyncHold('others_joined');
+}
+
 export const tablesSyncKinds = [
   defineSyncKind({
     kind: 'tables.sitting.seat',
@@ -112,7 +120,7 @@ export const tablesSyncKinds = [
     dockId: 'tables',
     permission: 'tables.serve',
     body: offlineMove,
-    async save(context, { sittingId, from: fromTables, to: toTables }) {
+    async save(context, { sittingId, sittings, from: fromTables, to: toTables }) {
       const [from, to] = [idsOf(fromTables), idsOf(toTables)];
       const request = { path: `/${sittingId}/move`, body: { from, to } };
       await saveOnce(context, [sittingId], request, sittingId, async () => {
@@ -120,6 +128,7 @@ export const tablesSyncKinds = [
         const now = tablesOf(party);
         // Somebody else moved them the same way.
         if (party.sittingId === sittingId && party.endedAt === null && sameTables(now, to)) return;
+        if (party.sittingId === sittingId) holdIfOthersJoined(party, sittings);
         // A manager has seen that they were moved elsewhere, and says that this is where they sit.
         await move(doingOf(context), sittingId, { from: context.accepted ? now : from, to });
       });
@@ -152,12 +161,13 @@ export const tablesSyncKinds = [
     dockId: 'tables',
     permission: 'tables.serve',
     body: offlineFree,
-    async save(context, { sittingId, tables, unservedOk, paid }) {
+    async save(context, { sittingId, sittings, tables, unservedOk, paid }) {
       const request = { path: `/${sittingId}/free`, body: { unservedOk } };
       await saveOnce(context, [sittingId], request, sittingId, async () => {
         const party = await partyNow(context, sittingId);
         // Two people cleared the same table. Whoever sits there now is somebody else.
         if (party.endedAt !== null) return;
+        if (party.sittingId === sittingId) holdIfOthersJoined(party, sittings);
         if (party.sittingId === sittingId && !context.accepted) {
           // They were moved meanwhile, so the empty table that the waiter saw may not mean they left.
           if (!sameTables(tablesOf(party), idsOf(tables))) refuse('changed_by_someone');

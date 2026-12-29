@@ -306,3 +306,35 @@ test('an answer that is lost on the way does not seat or free anyone twice', asy
   expect(await parties(page)).toEqual(['T1 2', 'T2 3', 'T3 2', 'T4 4']);
   expect(await openRecords(page)).toEqual([]);
 });
+
+test('accepting a late "free" does not send away who was seated there since', async () => {
+  test.setTimeout(180_000);
+  const { page, orderId } = await waiterWithFloor();
+  await page.context().setOffline(true);
+  await expect(page.getByText(/others may have/)).toBeVisible();
+  await free(page, 'T4', 'They paid, mark free');
+  await seat(page, 'T4', '2');
+  await page.context().setOffline(false);
+  await expect(sync(page)).not.toContainText('waiting', { timeout: 30_000 });
+  // The bill was still open: the table stayed, and the new guests are one party with it, to check.
+  await expect
+    .poll(async () => (await openRecords(page)).map((r) => r.reason).sort())
+    .toEqual(['table_taken', 'unpaid']);
+  await signIn(page, MANAGER);
+  await post(page, `/api/docks/orders/orders/${orderId}/paid`, { totalPaise: 9000 });
+  await page.goto('/#/records/review');
+  const held = page.getByRole('article', { name: 'Freed T4' });
+  await held.getByRole('button', { name: 'Accept' }).click();
+  await expect(page.getByText(/still held. Others were seated there/)).toBeVisible();
+  await accessible(page, '69-others-seated');
+  expect(await parties(page)).toContain('T4 4');
+
+  // They leave, and the floor frees the table. Then nothing is left to do for the record.
+  await toFloor(page);
+  await expect(tile(page, 'T4')).toContainText('Check');
+  await free(page, 'T4');
+  await page.goto('/#/records/review');
+  await held.getByRole('button', { name: 'Accept' }).click();
+  await expect(held).toBeHidden();
+  expect(await parties(page)).toEqual(['T1 2', 'T2 3', 'T3 2']);
+});

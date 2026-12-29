@@ -3,7 +3,7 @@ import { Button, Field, PinPad, Select } from '@flicker/ui';
 import { BrushCleaning, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Header, StateChip, useSave, type Refusal } from './common';
-import { FLOOR_HREF, refsOf, rupees, tableNames } from './model';
+import { FLOOR_HREF, refsOf, rupees, sittingsOf, tableNames } from './model';
 import type { CardProps } from './TableCard';
 
 const REASONS = [
@@ -50,7 +50,7 @@ export function FreeTable({ party, me, online, canSave, reload }: CardProps) {
         once: true,
         offline: {
           kind: 'tables.sitting.free',
-          body: { sittingId, tables: refsOf(party), unservedOk, paid },
+          body: { sittingId, sittings: sittingsOf(party), tables: refsOf(party), unservedOk, paid },
         },
       },
       refused,
