@@ -156,7 +156,15 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 
 **If the backup itself is broken**, it also stops the install that would repair it. Copy the newest backup folder off the server first, then `server.sh install without-backup`.
 
-**If the logs run out of room.** The server keeps every log for 180 days, up to 6 GB, and leaves the last 4 GB of the disk to the database. That is enough for 50,000 requests on every day of the half year. The "Logs" check goes off before anything is lost, once less than half a GB is left. `server.sh status` shows how far back the logs go, how much they use and the free disk. Then make the disk bigger, which needs no stop and costs about Rs 5 a month for each GB (an estimate). A disk cannot be made smaller again. The disk's name is in the first command's answer:
+**A flood loses log lines.** From one service the server keeps about 10,000 lines in 30 seconds, more while the disk is emptier, and drops the rest. In tests, 20,000 requests in 4 seconds lost none and 100,000 at full speed lost more than half of their lines. This shows whether it happened: each line it prints says how many were dropped and from which service. The line comes with that service's first log line after the flood. No lines means nothing was dropped.
+
+```bash
+gcloud compute ssh flicker --project "$FLICKER_PROJECT" --zone asia-south1-a --tunnel-through-iap --command 'sudo journalctl -q -t systemd-journald -g Suppressed --no-pager'
+```
+
+**Table codes stay out of the logs.** The tunnel program writes the whole address of a request that failed, and a printed table code can be part of it. The server leaves those lines out (`LogFilterPatterns` in `infra/server/systemd/flicker-tunnel.service`). The line before each one stays and says what went wrong, and so do all lines about the tunnel itself. Lines written before this was set up stay until they are 180 days old.
+
+**If the logs run out of room.** The server keeps every log for 180 days, up to 6 GB, and leaves the last 4 GB of the disk to the database. A request takes 819 bytes there (measured), so that is enough for about 43,000 requests on every day of the half year. The "Logs" check goes off before anything is lost, once less than half a GB is left. `server.sh status` shows how far back the logs go, how much they use and the free disk. Then make the disk bigger, which needs no stop and costs about Rs 5 a month for each GB (an estimate). A disk cannot be made smaller again. The disk's name is in the first command's answer:
 
 ```bash
 gcloud compute instances describe flicker --project "$FLICKER_PROJECT" --zone asia-south1-a --format='value(disks[0].source.basename())'
