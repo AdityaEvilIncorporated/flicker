@@ -23,7 +23,7 @@ export type OfflineErrorCode =
   | 'CODE_UNREADABLE'
   /** A manager's PIN is missing for a record taken in by QR. */
   | 'APPROVAL_NEEDED'
-  /** The browser has no room. The record was NOT saved. */
+  /** The browser has no room, or can no longer open its storage for that reason. Nothing was saved. */
   | 'STORAGE_FULL'
   /** The server could not be reached, or refused. */
   | 'NO_ANSWER';

@@ -76,6 +76,8 @@ export interface LocalRecord {
   readonly madeAt: string;
   readonly staffId: string;
   readonly state: OutboxRow['state'];
+  /** When the server answered, by this device's own clock. */
+  readonly sentAt?: number;
   /** What the server answered: saved, review, held or dismissed, and why. */
   readonly outcome?: OutboxRow['outcome'];
   /** Made on another device and taken in here by QR. */
@@ -93,7 +95,7 @@ export interface OfflineStatus {
   readonly syncing: boolean;
   /** Saved here, not yet on the server. */
   readonly waiting: number;
-  /** Refused by the server, or unreadable. Still here. */
+  /** Refused by the server, or unreadable, and nobody has marked it as seen. Still here. */
   readonly stuck: number;
   /** On the server, waiting for a decision by staff. As of the last contact. */
   readonly attention: number;
@@ -193,12 +195,10 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   };
   let triedUnreadable = false;
   const listeners = new Set<() => void>();
+  const recordListeners = new Set<() => void>();
 
-  const publish = (change: Partial<OfflineStatus>) => {
-    const next = { ...status, ...change };
-    if (JSON.stringify(next) === JSON.stringify(status)) return;
-    status = next;
-    for (const listener of listeners) {
+  const tell = (all: ReadonlySet<() => void>) => {
+    for (const listener of all) {
       try {
         listener();
       } catch (err) {
@@ -208,13 +208,15 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     }
   };
 
+  const publish = (change: Partial<OfflineStatus>) => {
+    const next = { ...status, ...change };
+    if (JSON.stringify(next) === JSON.stringify(status)) return;
+    status = next;
+    tell(listeners);
+  };
+
   const write = <T>(work: (stores: Stores) => Promise<T>): Promise<T> =>
-    store.run('readwrite', work).catch((err: unknown) => {
-      if (err instanceof DOMException && err.name === 'QuotaExceededError') {
-        throw new OfflineError('STORAGE_FULL');
-      }
-      throw err;
-    });
+    store.run('readwrite', work);
 
   // --- the device ---------------------------------------------------------------------------
 
@@ -390,6 +392,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   /** Never fails: what it follows, such as saving a record, has already happened. */
   async function updateStatus(tellOthers = false): Promise<void> {
     if (closed) return;
+    tell(recordListeners);
     try {
       await readStatus();
       if (tellOthers) channel?.postMessage('changed');
@@ -408,8 +411,8 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
       if (row === undefined) return { row, leftBehind: total, waiting: 0, stuck: 0 };
       const waiting = await countOf(row.tenantId, 'waiting');
       const stuck = await countOf(row.tenantId, 'stuck');
-      const sent = await countOf(row.tenantId, 'sent');
-      return { row, waiting, stuck, leftBehind: total - waiting - stuck - sent };
+      const done = (await countOf(row.tenantId, 'sent')) + (await countOf(row.tenantId, 'seen'));
+      return { row, waiting, stuck, leftBehind: total - waiting - stuck - done };
     });
     const { row, waiting, stuck, leftBehind } = read;
     const features = row && (await readCopy<Features>(FEATURES));
@@ -429,7 +432,10 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
 
   /** Keeps a copy, such as the menu, to show without the internet. Replaces the last one. */
   async function saveCopy(name: string, value: unknown): Promise<void> {
-    const row = await device();
+    await putCopy(await device(), name, value);
+  }
+
+  async function putCopy(row: DeviceRow, name: string, value: unknown): Promise<void> {
     const { tenantId } = row;
     const sealed = await sealFor(row, place(tenantId, 'copies', name), value);
     await write(async (stores) => {
@@ -448,6 +454,64 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     if (found === undefined) return undefined;
     const { row, copy } = found;
     return unseal<T>(row.keys, place(row.tenantId, 'copies', name), copy.sealed);
+  }
+
+  /**
+   * A small value of this device itself, such as the last number it gave out. `change` gets what is
+   * there and answers what to keep. Two tabs at once take turns: `change` may be asked again.
+   */
+  async function changeCopy<T>(name: string, change: (now: T | undefined) => T): Promise<T> {
+    for (;;) {
+      const row = await device();
+      const { tenantId } = row;
+      const read = (stores: Stores) =>
+        ask<CopyRow | undefined>(stores.copies.get([tenantId, name]));
+      const before = await store.run('readonly', read);
+      const where = place(tenantId, 'copies', name);
+      const next = change(before && (await unseal<T>(row.keys, where, before.sealed)));
+      const sealed = await sealFor(row, where, next);
+      const kept = await write(async (stores) => {
+        await sameDevice(stores, row);
+        const latest = await read(stores);
+        const same =
+          before === undefined || latest === undefined
+            ? before === latest
+            : isSameSeal(before.sealed, latest.sealed);
+        if (same) await ask(stores.copies.put({ tenantId, name, sealed } satisfies CopyRow));
+        return same;
+      });
+      if (kept) return next;
+    }
+  }
+
+  /** What one person's screens loaded. The role is in it: with another role they start with none. */
+  const viewsOf = (staffId: string) => `view/${staffId}/`;
+  const viewName = ({ staffId, role }: SignedInPerson, name: string) =>
+    `${viewsOf(staffId)}${role}/${name}`;
+
+  /** The device, if `staffId` is still the one who is signed in here. */
+  async function deviceOf(staffId: string) {
+    const row = await device();
+    const who = current(row);
+    if (who?.staffId !== staffId) throw new OfflineError('PIN_REQUIRED');
+    return { row, who };
+  }
+
+  /**
+   * Keeps what a screen loaded for this person, to show it to them, and to nobody else, without the
+   * internet. Refused if someone else has signed in since it was asked for.
+   */
+  async function saveView(staffId: string, name: string, value: unknown): Promise<void> {
+    const { row, who } = await deviceOf(staffId);
+    await putCopy(row, viewName(who, name), { value, savedAt: clock() });
+  }
+
+  async function readView<T>(
+    staffId: string,
+    name: string,
+  ): Promise<{ readonly value?: T; readonly savedAt: number } | undefined> {
+    const { who } = await deviceOf(staffId);
+    return readCopy(viewName(who, name));
   }
 
   // --- people and PINs ------------------------------------------------------------------------
@@ -470,14 +534,18 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
       ask<PersonRow[]>(stores.people.getAll(ofTenant(tenantId))),
     );
     const changes: { readonly before: PersonRow; readonly next?: PersonRow }[] = [];
+    /** Gone, or with other rights: what their screens showed goes too. */
+    const rightsChanged: string[] = [];
     for (const before of known) {
       const { staffId, sealed } = before;
       const old = await unseal<SealedPerson>(row.keys, personPlace(tenantId, staffId), sealed);
       const now = state.people.find((p) => p.id === staffId);
       if (old === undefined || now?.pinMark !== old.pinMark || old.expiresAt <= serverMs) {
         changes.push({ before });
+        rightsChanged.push(staffId);
         continue;
       }
+      if (old.role !== now.role) rightsChanged.push(staffId);
       const next: SealedPerson = { ...old, ...now };
       const resealed = await sealFor(row, personPlace(tenantId, staffId), next);
       changes.push({ before, next: { tenantId, staffId, sealed: resealed } });
@@ -504,6 +572,11 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
         }
       }
       await ask(stores.copies.put({ tenantId, name: FEATURES, sealed } satisfies CopyRow));
+      for (const staffId of rightsChanged) {
+        const from = viewsOf(staffId);
+        const views = IDBKeyRange.bound([tenantId, from], [tenantId, `${from}\uffff`]);
+        await ask(stores.copies.delete(views));
+      }
       const sent = await ask<OutboxRow[]>(
         stores.outbox.index('state').getAll(IDBKeyRange.only([tenantId, 'sent'])),
       );
@@ -767,10 +840,12 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   // --- saving -------------------------------------------------------------------------------
 
   /** Someone is signed in here, and these kinds of records may be saved now. */
-  async function readyFor(kinds: readonly string[]) {
+  async function readyFor(kinds: readonly string[], staffId?: string) {
     const row = await device();
     const who = current(row);
-    if (who === undefined) throw new OfflineError('PIN_REQUIRED');
+    if (who === undefined || (staffId !== undefined && who.staffId !== staffId)) {
+      throw new OfflineError('PIN_REQUIRED');
+    }
     const nowMs = timeOn(row);
     const features = featuresAt(await readCopy<Features>(FEATURES), nowMs);
     if (features.state === 'expired') throw new OfflineError('FEATURES_EXPIRED');
@@ -783,14 +858,21 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   /**
    * Saves a new record on this device. When this resolves, the record is on the disk and will
    * reach the server once. If it rejects, nothing was saved: say so on the screen. Pass your own
-   * `id` when a tap may be repeated: the same id and content are saved once.
+   * `id` when a tap may be repeated: the same id and content are saved once. Pass `as`, the person
+   * whose screen it is, and nothing is saved if someone else has entered their PIN since.
    */
   async function save(
     kind: string,
     body: unknown,
-    extra: { id?: string; approval?: Approval; fromRequest?: true; tenantId?: string } = {},
+    extra: {
+      id?: string;
+      approval?: Approval;
+      fromRequest?: true;
+      tenantId?: string;
+      as?: string;
+    } = {},
   ): Promise<{ id: string }> {
-    const { row, who, nowMs } = await readyFor([kind]);
+    const { row, who, nowMs } = await readyFor([kind], extra.as);
     const { tenantId } = row;
     if (extra.tenantId !== undefined && extra.tenantId !== tenantId) {
       throw new OfflineError('NOT_THIS_RESTAURANT');
@@ -848,7 +930,7 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
       return { row: found, rows: all.sort((a, b) => a.seq - b.seq) };
     });
     const out: LocalRecord[] = [];
-    for (const { id, state, outcome, sealed, received } of rows) {
+    for (const { id, state, sentAt, outcome, sealed, received } of rows) {
       const r = await unseal<SealedRecord>(row.keys, place(row.tenantId, 'outbox', id), sealed);
       if (r === undefined || (kind !== undefined && r.kind !== kind)) continue;
       out.push({
@@ -858,11 +940,29 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
         madeAt: r.madeAt,
         staffId: r.staffId,
         state,
+        ...(sentAt !== undefined ? { sentAt: sentAt - row.clockOffsetMs } : {}),
         ...(outcome !== undefined ? { outcome } : {}),
         ...(received === true ? { received } : {}),
       });
     }
     return out;
+  }
+
+  /**
+   * Someone has looked at a record that the server refused. It stays on this device, and no longer
+   * counts as something to do.
+   */
+  async function markSeen(id: string): Promise<void> {
+    await write(async (stores) => {
+      const row = await readDevice(stores);
+      if (row === undefined) throw new OfflineError('NOT_SET_UP');
+      const found = await ask<OutboxRow | undefined>(
+        stores.outbox.index('record').get([row.tenantId, id.toLowerCase()]),
+      );
+      if (found?.state !== 'stuck') return;
+      await ask(stores.outbox.put({ ...found, state: 'seen', seen: true } satisfies OutboxRow));
+    });
+    await updateStatus(true);
   }
 
   // --- handing records to another device --------------------------------------------------------
@@ -988,7 +1088,9 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
         for (const [seq, { about, answer }] of answers) {
           const latest = await ask<OutboxRow | undefined>(stores.outbox.get(seq));
           if (latest?.state !== 'waiting' || !isSameRecord(about, latest)) continue;
-          await ask(stores.outbox.put({ ...latest, ...answer } satisfies OutboxRow));
+          const state =
+            answer.state === 'stuck' && latest.seen === true ? ('seen' as const) : answer.state;
+          await ask(stores.outbox.put({ ...latest, ...answer, state } satisfies OutboxRow));
         }
       });
     } catch {
@@ -1005,10 +1107,12 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     await write(async (stores) => {
       const row = await sameDevice(stores, expected);
       const sentBefore = triedUnreadable ? timeOn(row) - UNREADABLE_RETRY_MS : Infinity;
-      const stuck = await ask<OutboxRow[]>(
-        stores.outbox.index('state').getAll(IDBKeyRange.only([row.tenantId, 'stuck'])),
-      );
-      for (const { outcome, sentAt = 0, ...row } of stuck) {
+      const refused: OutboxRow[] = [];
+      for (const state of ['stuck', 'seen']) {
+        const range = IDBKeyRange.only([row.tenantId, state]);
+        refused.push(...(await ask<OutboxRow[]>(stores.outbox.index('state').getAll(range))));
+      }
+      for (const { outcome, sentAt = 0, ...row } of refused) {
         if (outcome?.reason !== 'unreadable' || sentAt > sentBefore) continue;
         await ask(stores.outbox.put({ ...row, state: 'waiting' } satisfies OutboxRow));
       }
@@ -1133,6 +1237,14 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     lock: () => void (person = undefined),
     save,
     records,
+    markSeen,
+    /** Told after anything about the records on this device may have changed, also in another tab. */
+    watchRecords(listener: () => void) {
+      recordListeners.add(listener);
+      return () => void recordListeners.delete(listener);
+    },
+    /** The server's time, as this device knows it. */
+    time: async () => timeOn(await device()),
     /** For `@flicker/station/qr`, which turns this into codes and back. */
     handOver: handoffs.handOver,
     openHandoff: handoffs.open,
@@ -1141,6 +1253,9 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     restaurant: async () => (await device()).tenantId,
     saveCopy,
     readCopy,
+    changeCopy,
+    saveView,
+    readView,
     sync,
     refresh,
     status: () => status,
