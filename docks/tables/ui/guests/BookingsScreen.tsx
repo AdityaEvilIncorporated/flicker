@@ -4,9 +4,10 @@ import { Ban, CalendarCheck, Clock, Plus, Utensils } from 'lucide-react';
 import { useState } from 'react';
 import { Header, useFloor, useMe, useNow, useOnline, useSave } from '../floor/common';
 import { FLOOR_HREF, FLOOR_PATH, guestsText, type Floor } from '../floor/model';
-import { CallButton, OldNote, Stepper, Waiting } from './common';
+import { CallButton, OldNote, Stepper, useAdded, Waiting } from './common';
 import {
   BOOKINGS_HREF,
+  canCheckIn,
   clock,
   dayOf,
   dayText,
@@ -51,6 +52,7 @@ export default function BookingsScreen({ canChange, rest }: ScreenProps) {
       data={data}
       floor={floor}
       today={today}
+      now={now}
       mayChange={canChange && online}
       note={<OldNote error={error ?? floorError} />}
       reload={() => {
@@ -73,6 +75,7 @@ function List({
   data,
   floor,
   today,
+  now,
   mayChange,
   note,
   reload,
@@ -80,6 +83,7 @@ function List({
   data: Guests;
   floor: Floor;
   today: string;
+  now: number;
   mayChange: boolean;
   note: React.ReactNode;
   reload: () => void;
@@ -144,6 +148,8 @@ function List({
           const late = booking.outcome === 'no_show';
           const shown = open === booking.guestId;
           const names = tableNamesOf(booking.tableIds);
+          const due = canCheckIn(booking.bookedFor ?? '', now);
+          const bookedDay = dayOf(Date.parse(booking.bookedFor ?? ''));
           return (
             <li
               key={booking.guestId}
@@ -157,6 +163,7 @@ function List({
               >
                 <span className="min-w-0">
                   <span className="block text-title">
+                    {bookedDay !== data.day && `${dayText(bookedDay)} `}
                     {clock(booking.bookedFor ?? '')} · {guestName(booking)} ({booking.guests})
                   </span>
                   <span className="block text-on-surface-variant">
@@ -170,7 +177,7 @@ function List({
                   {text}
                 </span>
               </button>
-              {mayChange && pending && isToday && (
+              {mayChange && pending && (due || !expected) && (
                 <div className="grid grid-cols-2 gap-2">
                   {expected && (
                     <Button look="secondary" busy={busy} onClick={() => close(booking, 'no_show')}>
@@ -187,12 +194,12 @@ function List({
               {shown && (
                 <div className="grid grid-cols-2 gap-2">
                   {booking.hasPhone && me.phone && <CallButton customerId={booking.customerId} />}
-                  {mayChange && expected && isToday && (
+                  {mayChange && expected && due && (
                     <Button look="secondary" busy={busy} onClick={() => arrive(booking)}>
                       Here, table not ready
                     </Button>
                   )}
-                  {mayChange && late && isToday && (
+                  {mayChange && late && due && (
                     <Button look="secondary" busy={busy} onClick={() => arrive(booking)}>
                       They came
                     </Button>
@@ -213,7 +220,7 @@ function List({
           floor={floor}
           freeOnly
           chosen={picking.tableIds}
-          bookings={data.bookings.filter((b) => b.guestId !== picking.guestId)}
+          bookings={data.upcoming.filter((b) => b.guestId !== picking.guestId)}
           title={`Seat ${guestName(picking)}, ${guestsText(picking.guests)}`}
           action="Seat at"
           busy={busy}
@@ -234,6 +241,7 @@ function List({
 
 function NewBooking({ day, floor, online }: { day: string; floor: Floor; online: boolean }) {
   const { save, busy } = useSave(() => undefined);
+  const added = useAdded();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [date, setDate] = useState(day);
@@ -242,6 +250,11 @@ function NewBooking({ day, floor, online }: { day: string; floor: Floor; online:
   const [tableIds, setTableIds] = useState<string[]>([]);
   const [note, setNote] = useState('');
   const [picking, setPicking] = useState(false);
+  // Who else has a table on the chosen day. Shown, never a bar.
+  const { data: onDay } = useServer<Guests>(
+    `${FLOOR_PATH}/guests?day=${DAY.test(date) ? date : day}`,
+    { live: true },
+  );
   const names = tableIds.map((id) => floor.tables.find((t) => t.id === id)?.name).join(' + ');
   const ready = name.trim() !== '' && DAY.test(date) && /^\d{2}:\d{2}$/.test(time);
 
@@ -261,6 +274,7 @@ function NewBooking({ day, floor, online }: { day: string; floor: Floor; online:
             tableIds,
           },
           withId: true,
+          saved: (answer) => void added(answer, name),
         });
         if (saved !== undefined) window.location.hash = `${BOOKINGS_HREF}/${date}`;
       }}
@@ -321,7 +335,7 @@ function NewBooking({ day, floor, online }: { day: string; floor: Floor; online:
           floor={floor}
           freeOnly={false}
           chosen={tableIds}
-          bookings={[]}
+          bookings={onDay?.bookings ?? []}
           title="Table for them"
           action="Keep"
           onPick={(ids) => {

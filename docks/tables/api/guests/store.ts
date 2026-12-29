@@ -1,8 +1,8 @@
 import type { TenantSession, Tx } from '@flicker/db';
-import { addCustomer, getCustomers } from '@flicker/station/customers';
+import { addCustomer, getCustomers, holdCustomer, nameCustomer } from '@flicker/station/customers';
 import { tellScreens } from '@flicker/station/live';
 import type { Principal } from '@flicker/station/staff';
-import { and, asc, eq, gte, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import * as t from '../../db/schema';
 import { tablesManifest } from '../../manifest';
 import { areInUse } from '../floor';
@@ -19,8 +19,9 @@ const WAITS_HOURS = 24;
 export interface GuestView {
   readonly guestId: string;
   readonly customerId: string;
-  /** Null when the customer was deleted. */
+  /** Null when the record has no name, or the customer was deleted. */
   readonly name: string | null;
+  readonly deleted: boolean;
   readonly hasPhone: boolean;
   readonly guests: number;
   readonly note: string | null;
@@ -50,6 +51,7 @@ async function views(
       guestId: row.id,
       customerId: row.customerId,
       name: deleted ? null : customer.name,
+      deleted,
       hasPhone: !deleted && customer.hasPhone,
       guests: row.guests,
       note: deleted ? null : row.note,
@@ -61,37 +63,59 @@ async function views(
   });
 }
 
-/** Who is waiting now, in turn, and the reservations of one day in order of their time. */
+/** A booking still open this long after its time is from last night, and may yet turn up. */
+const LATE_HOURS = 6;
+/** How far ahead the waitlist hears of bookings, to keep their tables back. */
+const AHEAD_HOURS = 24;
+
+/**
+ * Who is waiting now, in turn, and the reservations of one day in order of their time. Today's list
+ * also has last night's that are still open. `upcoming` is every open booking around now.
+ */
 export async function loadGuests(
   tx: Tx,
   { tenantId }: TenantSession,
   day: string,
   now: Date,
-): Promise<{ waiting: GuestView[]; bookings: GuestView[] }> {
-  const since = new Date(now.getTime() - WAITS_HOURS * 3_600_000);
+): Promise<{ waiting: GuestView[]; bookings: GuestView[]; upcoming: GuestView[] }> {
+  const hours = (n: number) => new Date(now.getTime() + n * 3_600_000);
+  const mine = eq(g.tenantId, tenantId);
   const waiting = await tx
     .select()
     .from(g)
     .where(
-      and(
-        eq(g.tenantId, tenantId),
-        isNull(g.outcome),
-        isNotNull(g.arrivedAt),
-        gte(g.arrivedAt, since),
-      ),
+      and(mine, isNull(g.outcome), isNotNull(g.arrivedAt), gte(g.arrivedAt, hours(-WAITS_HOURS))),
     )
     .orderBy(asc(g.arrivedAt), asc(g.id))
     .limit(200);
   const { from, to } = dayBounds(day);
+  const isToday = now >= from && now < to;
+  const lastNight = isToday
+    ? and(isNull(g.outcome), gte(g.bookedFor, hours(-LATE_HOURS)), lt(g.bookedFor, from))
+    : undefined;
   const bookings = await tx
     .select()
     .from(g)
-    .where(and(eq(g.tenantId, tenantId), gte(g.bookedFor, from), lt(g.bookedFor, to)))
+    .where(and(mine, or(and(gte(g.bookedFor, from), lt(g.bookedFor, to)), lastNight)))
+    .orderBy(asc(g.bookedFor), asc(g.id))
+    .limit(500);
+  const upcoming = await tx
+    .select()
+    .from(g)
+    .where(
+      and(
+        mine,
+        isNull(g.outcome),
+        gte(g.bookedFor, hours(-LATE_HOURS)),
+        lt(g.bookedFor, hours(AHEAD_HOURS)),
+      ),
+    )
     .orderBy(asc(g.bookedFor), asc(g.id))
     .limit(500);
   return {
     waiting: await views(tx, tenantId, waiting),
     bookings: await views(tx, tenantId, bookings),
+    upcoming: await views(tx, tenantId, upcoming),
   };
 }
 
@@ -107,6 +131,10 @@ export async function addGuest(
     name,
     ...(phone !== null ? { phone } : {}),
   });
+  // They were saved by number only: now there is a name to call out.
+  if (existing && customer.name === null) await nameCustomer(tx, principal, customer.id, name);
+  // Deleting them empties the note here. Not while it is being written.
+  await holdCustomer(tx, tenantId, customer.id);
   const added = await tx
     .insert(g)
     .values({

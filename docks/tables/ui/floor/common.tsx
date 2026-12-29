@@ -154,6 +154,8 @@ export interface Change {
   withId?: boolean;
   /** Saving it twice would do harm, so a retry keeps the id. New things and versions do anyway. */
   once?: boolean;
+  /** Given what the server answered. */
+  saved?: (answer: unknown) => void;
 }
 
 /**
@@ -169,7 +171,7 @@ export function useSave(after: () => void) {
 
   /** True when saved. `onRefused` returns true when it has dealt with the refusal itself. */
   async function save(
-    { path, method = 'POST', body = {}, withId = false, once = false }: Change,
+    { path, method = 'POST', body = {}, withId = false, once = false, saved }: Change,
     onRefused?: (refusal: Refusal) => boolean,
   ): Promise<string | undefined> {
     if (sending.current) return undefined;
@@ -180,12 +182,13 @@ export function useSave(after: () => void) {
     const id = unanswered.current?.key === key ? unanswered.current.id : crypto.randomUUID();
     unanswered.current = keep ? { key, id } : undefined;
     try {
-      await callServer(`${FLOOR_PATH}${path}`, {
+      const answer = await callServer(`${FLOOR_PATH}${path}`, {
         method,
         body: withId ? { id, ...body } : body,
         recordId: id,
       });
       unanswered.current = undefined;
+      saved?.(answer);
       return id;
     } catch (error) {
       const refusal = refusalOf(error);

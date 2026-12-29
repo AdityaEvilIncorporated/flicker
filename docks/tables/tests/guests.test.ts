@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { withClient } from '@flicker/db/testing';
 import { describe, expect, test, vi } from 'vitest';
+import { deleteAgain } from '../../../infra/backup/src/deleted';
 import { tablesWorld } from './world';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -117,6 +119,138 @@ describe('the waitlist', () => {
     expect(refusal).toEqual({ reason: 'already_dealt' });
     await place.owner.ok('POST', `/guests/${guest}/close`, { as: 'left' });
     expect((await list(place.owner)).waiting).toEqual([]);
+  });
+});
+
+describe('a number that is already saved', () => {
+  test('gives a record without a name the typed one, and keeps a name that is there', async () => {
+    const place = await world.restaurant();
+    const id = randomUUID();
+    await world.superuser(`INSERT INTO customers (tenant_id, id, phone) VALUES ($1, $2, $3)`, [
+      place.tenantId,
+      id,
+      '+919000012347',
+    ]);
+    const body = { id: randomUUID(), name: 'Gita', phone: '9000012347', guests: 2 };
+    await place.owner.ok('POST', '/guests', body);
+    await place.owner.ok('POST', '/guests', { ...body, id: randomUUID(), name: 'Other' });
+    const { waiting } = await list(place.owner);
+    expect(waiting.map((w: any) => [w.name, w.deleted])).toEqual([
+      ['Gita', false],
+      ['Gita', false],
+    ]);
+  });
+});
+
+describe('deleting a customer', () => {
+  /** A waiting entry, a cancelled booking and a seated one, each with a note about one person. */
+  async function booked(place: Place) {
+    const [t1 = ''] = await place.add('T1');
+    const phone = '9000012348';
+    const more = { name: 'Meera', phone, note: 'Allergic to nuts' };
+    const booking = { ...more, bookedFor: '2027-01-02T20:00:00+05:30' };
+    const first = await add(place.owner, more);
+    const cancelled = await add(place.owner, booking);
+    await place.owner.ok('POST', `/guests/${cancelled}/close`, { as: 'cancelled' });
+    expect((await seatIt(place.owner, await add(place.owner, booking), [t1])).status).toBe(200);
+    return first;
+  }
+  const notes = async (place: Place) =>
+    (
+      await world.superuser<{ note: string | null }>(
+        `SELECT note FROM dk_tables_guests WHERE tenant_id = $1`,
+        [place.tenantId],
+      )
+    ).map((r) => r.note);
+
+  test('empties the notes on their entries, and nobody else’s', async () => {
+    const [a, b] = [await world.restaurant(), await world.restaurant()];
+    const customer = await booked(a);
+    await booked(b);
+    expect((await a.owner.send('POST', `/api/customers/${customer}/delete`)).status).toBe(200);
+    expect(await notes(a)).toEqual([null, null, null]);
+    expect(await notes(b)).toEqual(Array(3).fill('Allergic to nuts'));
+  });
+
+  test('does so again after a restore, for many at once', async () => {
+    const places = [await world.restaurant(), await world.restaurant(), await world.restaurant()];
+    const customers: string[] = [];
+    for (const place of places) customers.push(await booked(place));
+    const [a, b, kept] = places as [Place, Place, Place];
+    const gone = await withClient(world.cluster.url('postgres', 'data'), (c) =>
+      deleteAgain(c, {
+        version: 1,
+        takenAt: new Date().toISOString(),
+        customers: [a, b].map(
+          (place, i) => [place.tenantId, customers[i] ?? '', new Date().toISOString()] as const,
+        ),
+      }),
+    );
+    expect(gone).toBe(2);
+    expect([...(await notes(a)), ...(await notes(b))]).toEqual(Array(6).fill(null));
+    expect(await notes(kept)).toEqual(Array(3).fill('Allergic to nuts'));
+  });
+
+  test('at the same moment as a booking leaves no note behind', async () => {
+    const place = await world.restaurant();
+    const phone = '9000012349';
+    for (let i = 0; i < 6; i++) {
+      const customer = await add(place.owner, { phone: `${phone.slice(0, -1)}${i}` });
+      const [, booking] = await Promise.all([
+        place.owner.send('POST', `/api/customers/${customer}/delete`),
+        place.owner.call('POST', '/guests', {
+          id: randomUUID(),
+          name: 'Dev',
+          phone: `${phone.slice(0, -1)}${i}`,
+          guests: 2,
+          note: 'Allergic to nuts',
+        }),
+      ]);
+      // Saved before the deletion and emptied by it, refused, or saved after it as a new person.
+      expect([200, 404]).toContain(booking.status);
+    }
+    const left = await world.superuser(
+      `SELECT g.id FROM dk_tables_guests g JOIN customers c
+         ON c.tenant_id = g.tenant_id AND c.id = g.customer_id
+        WHERE g.tenant_id = $1 AND c.deleted_at IS NOT NULL AND g.note IS NOT NULL`,
+      [place.tenantId],
+    );
+    expect(left).toEqual([]);
+  });
+});
+
+describe('after midnight', () => {
+  test('today also lists last night’s open booking, and it can be seated', async () => {
+    const place = await world.restaurant();
+    const [t1 = ''] = await place.add('T1');
+    world.clock.now = new Date('2027-01-03T00:10:00+05:30');
+    const guest = await add(place.owner, { bookedFor: '2027-01-02T23:45:00+05:30' });
+    const today = await list(place.owner);
+    expect(today.day).toBe('2027-01-03');
+    expect(today.bookings.map((b: any) => b.guestId)).toEqual([guest]);
+    expect(today.upcoming.map((b: any) => b.guestId)).toEqual([guest]);
+    expect((await seatIt(place.owner, guest, [t1])).status).toBe(200);
+    expect((await list(place.owner)).bookings).toEqual([]);
+    world.clock.now = undefined;
+  });
+});
+
+describe('text the database cannot hold', () => {
+  test('is turned away as a bad request', async () => {
+    const place = await world.restaurant();
+    const [t1 = ''] = await place.add('T1');
+    const sitting = await place.owner.seat([t1]);
+    const body = { id: randomUUID(), name: 'Dev', guests: 2 };
+    for (const [method, path, sent] of [
+      ['POST', '/guests', { ...body, note: 'a\0b' }],
+      ['POST', '/guests', { ...body, bookedFor: '0001-01-01T10:00:00Z' }],
+      ['POST', '/guests', { ...body, bookedFor: '9999-12-31T23:00:00Z' }],
+      ['GET', '/guests?day=0001-01-01', undefined],
+      ['POST', `/sittings/${sitting}/issues`, { id: randomUUID(), kind: 'late', note: 'a\0b' }],
+    ] as const) {
+      const res = await place.owner.call(method, path, sent);
+      expect([400, 422], `${path} ${JSON.stringify(sent)}`).toContain(res.status);
+    }
   });
 });
 

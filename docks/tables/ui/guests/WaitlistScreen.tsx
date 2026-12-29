@@ -1,14 +1,15 @@
 import { useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
-import { Button, Empty, Field, useToast } from '@flicker/ui';
+import { Button, Empty, Field } from '@flicker/ui';
 import { CalendarDays, CircleCheck, Clock, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { Header, useFloor, useMe, useNow, useOnline, useSave } from '../floor/common';
 import { FLOOR_HREF, FLOOR_PATH, guestsText, since, type Floor } from '../floor/model';
-import { CallButton, OldNote, Stepper, Waiting } from './common';
+import { CallButton, OldNote, Stepper, useAdded, Waiting } from './common';
 import {
   BOOKINGS_HREF,
   clock,
   guestName,
+  heldTables,
   suggestTables,
   WAITLIST_HREF,
   type Guest,
@@ -68,7 +69,7 @@ function List({
   const { save, busy } = useSave(reload);
   const [open, setOpen] = useState<string>();
   const [picking, setPicking] = useState<{ guest: Guest; tables: string[] }>();
-  const suggested = suggestTables(data.waiting, floor.tables);
+  const suggested = suggestTables(data.waiting, floor.tables, heldTables(data.upcoming, now));
 
   const seat = (guest: Guest, tableIds: string[]) =>
     save({ path: `/guests/${guest.guestId}/seat`, body: { tableIds }, withId: true }).then(
@@ -181,7 +182,7 @@ function List({
           floor={floor}
           freeOnly
           chosen={picking.tables}
-          bookings={data.bookings}
+          bookings={data.upcoming}
           title={`Seat ${guestName(picking.guest)}, ${guestsText(picking.guest.guests)}`}
           action="Seat at"
           busy={busy}
@@ -195,7 +196,7 @@ function List({
 
 function AddWalkIn({ ahead, online }: { ahead: number; online: boolean }) {
   const { save, busy } = useSave(() => undefined);
-  const toast = useToast();
+  const added = useAdded();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [guests, setGuests] = useState(2);
@@ -215,9 +216,9 @@ function AddWalkIn({ ahead, online }: { ahead: number; online: boolean }) {
             note: note.trim() === '' ? null : note,
           },
           withId: true,
+          saved: (answer) => void added(answer, name),
         });
         if (saved === undefined) return;
-        toast(`${name.trim()} added`);
         window.location.hash = WAITLIST_HREF;
       }}
     >

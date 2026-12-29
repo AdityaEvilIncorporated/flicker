@@ -18,7 +18,7 @@ export function TablePicker({
   floor: Floor;
   chosen: readonly string[];
   freeOnly: boolean;
-  /** Today's, to say which tables somebody has reserved. */
+  /** To say which tables somebody has reserved. */
   bookings: readonly Guest[];
   title: string;
   action: string;
@@ -32,7 +32,7 @@ export function TablePicker({
   );
   const names = picked.map((id) => floor.tables.find((t) => t.id === id)?.name).join(' + ');
   const booked = (tableId: string) =>
-    bookings.find((b) => b.outcome === null && b.tableIds.includes(tableId));
+    bookings.filter((b) => b.outcome === null && b.tableIds.includes(tableId));
 
   return (
     <Sheet
@@ -78,11 +78,11 @@ export function TablePicker({
                 <span className="text-caption">
                   {table.seats} {table.seats === 1 ? 'seat' : 'seats'}
                 </span>
-                {reserved?.bookedFor != null && (
-                  <span className="text-caption">
-                    {clock(reserved.bookedFor)} {guestName(reserved)}
+                {reserved.map((booking) => (
+                  <span key={booking.guestId} className="text-caption">
+                    {clock(booking.bookedFor ?? '')} {guestName(booking)}
                   </span>
-                )}
+                ))}
               </button>
             </li>
           );

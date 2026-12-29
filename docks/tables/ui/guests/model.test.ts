@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { clock, dayOf, suggestTables } from './model';
+import { canCheckIn, clock, dayOf, heldTables, suggestTables } from './model';
 
 const table = (name: string, seats: number, state: 'free' | 'seated' = 'free') => ({
   id: name,
@@ -25,4 +25,33 @@ describe('who could sit where', () => {
 test('times and days are India time', () => {
   expect(clock('2027-01-02T19:00:00Z')).toBe('00:30');
   expect(dayOf(Date.parse('2027-01-02T19:00:00Z'))).toBe('2027-01-03');
+});
+
+test('a table booked for soon is not offered to anyone else', () => {
+  const now = Date.parse('2027-01-02T19:00:00+05:30');
+  const booking = (time: string, table: string, outcome: 'cancelled' | null = null) => ({
+    bookedFor: `2027-01-02T${time}:00+05:30`,
+    tableIds: [table],
+    outcome,
+  });
+  const held = heldTables(
+    [
+      booking('19:10', 'T1'),
+      booking('18:30', 'T2'),
+      booking('22:00', 'T3'),
+      booking('19:05', 'T4', 'cancelled'),
+    ],
+    now,
+  );
+  expect([...held].sort()).toEqual(['T1', 'T2']);
+  const found = suggestTables([party('a', 2)], [table('T1', 2), table('T3', 4)], held);
+  expect(found.get('a')?.name).toBe('T3');
+});
+
+test('a late booking can still be checked in after midnight, tomorrow lunch cannot yet', () => {
+  const now = Date.parse('2027-01-03T00:10:00+05:30');
+  expect(canCheckIn('2027-01-02T23:45:00+05:30', now)).toBe(true);
+  expect(canCheckIn('2027-01-03T21:00:00+05:30', now)).toBe(true);
+  expect(canCheckIn('2027-01-04T13:00:00+05:30', now)).toBe(false);
+  expect(canCheckIn('2027-01-01T20:00:00+05:30', now)).toBe(false);
 });

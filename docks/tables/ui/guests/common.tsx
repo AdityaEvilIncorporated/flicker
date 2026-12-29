@@ -119,3 +119,25 @@ export function Stepper({
     </div>
   );
 }
+
+/**
+ * Says what was saved. A number that was there already keeps the name its record has, which may not
+ * be the one just typed, so that is said. The name is asked for here: this dock keeps none.
+ */
+export function useAdded() {
+  const toast = useToast();
+  return async (answer: unknown, typed: string) => {
+    const { existing, customerId } = answer as { existing: boolean; customerId: string };
+    const record = existing
+      ? await callServer<{ name: string | null }>(`/api/customers/${customerId}`).catch(
+          () => undefined,
+        )
+      : undefined;
+    const name = record?.name;
+    if (name != null && name !== typed.trim()) {
+      toast(`Saved as ${name}: that number is already theirs`);
+    } else {
+      toast(`${typed.trim()} added`);
+    }
+  };
+}

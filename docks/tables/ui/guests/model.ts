@@ -3,8 +3,9 @@ import type { Table } from '../floor/model';
 export interface Guest {
   guestId: string;
   customerId: string;
-  /** Null when the customer was deleted. */
+  /** Null when the record has no name, or the customer was deleted. */
   name: string | null;
+  deleted: boolean;
   hasPhone: boolean;
   guests: number;
   note: string | null;
@@ -19,6 +20,8 @@ export interface Guests {
   waiting: Guest[];
   /** The day's reservations, by time. */
   bookings: Guest[];
+  /** Open bookings around now, also of the next day. */
+  upcoming: Guest[];
 }
 export interface Problem {
   issueId: string;
@@ -43,17 +46,47 @@ export const KINDS = [
 ] as const;
 export const kindText = (kind: string) => KINDS.find((k) => k.value === kind)?.label ?? 'Problem';
 
-export const guestName = (guest: Pick<Guest, 'name'>) => guest.name ?? 'Deleted customer';
+export const guestName = (guest: Pick<Guest, 'name' | 'deleted'>) =>
+  guest.deleted ? 'Deleted customer' : (guest.name ?? 'No name');
+
+const HOUR = 3_600_000;
+/** A table kept for a booking this close is not recommended to anyone else. */
+const DUE_SOON = 1.5 * HOUR;
+
+/** The tables somebody is about to need: booked soon, or due and not yet marked. */
+export function heldTables(
+  upcoming: readonly Pick<Guest, 'bookedFor' | 'tableIds' | 'outcome'>[],
+  now: number,
+): Set<string> {
+  const due = upcoming.filter(
+    (b) => b.outcome === null && b.bookedFor !== null && Date.parse(b.bookedFor) - now <= DUE_SOON,
+  );
+  return new Set(due.flatMap((b) => b.tableIds));
+}
+
+/**
+ * Whether a booking can be checked in or marked as not coming now. It goes by the booking's own
+ * time, so that 23:45 can still be seated after midnight.
+ */
+export function canCheckIn(bookedFor: string, now: number): boolean {
+  const at = Date.parse(bookedFor);
+  const near = at - now <= 6 * HOUR && now - at <= 12 * HOUR;
+  return near || dayOf(at) === dayOf(now);
+}
 
 /**
  * Which free table each waiting party could have, going down the line: the smallest that holds them,
- * each table for one party only. A party that no single table holds gets none.
+ * each table for one party only. A party that no single table holds gets none. `held` tables are
+ * left for those who booked them.
  */
 export function suggestTables(
   waiting: readonly Pick<Guest, 'guestId' | 'guests'>[],
   tables: readonly Pick<Table, 'id' | 'name' | 'seats' | 'state'>[],
+  held: ReadonlySet<string> = new Set(),
 ): Map<string, { id: string; name: string }> {
-  const free = tables.filter((t) => t.state === 'free').sort((a, b) => a.seats - b.seats);
+  const free = tables
+    .filter((t) => t.state === 'free' && !held.has(t.id))
+    .sort((a, b) => a.seats - b.seats);
   const found = new Map<string, { id: string; name: string }>();
   for (const party of waiting) {
     const at = free.findIndex((t) => t.seats >= party.guests);
