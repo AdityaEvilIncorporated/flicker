@@ -50,6 +50,8 @@ import {
   setStage,
   type Act,
 } from './orders';
+import { registerPreorderRoutes } from './preorders';
+import { registerOrdersDinerRoutes, registerOrdersPublicRoutes } from './public';
 import type { SentLine } from './rules';
 import {
   findOrder,
@@ -60,6 +62,7 @@ import {
   withContents,
   type Order,
 } from './store';
+import { forgetOldWatchers } from './watch';
 
 /** Turning the dock off lists this many open orders and counts the rest. */
 const OPEN_ORDERS_LISTED = 50;
@@ -400,7 +403,14 @@ export function createOrdersDock({
 }: { readonly now?: () => Date } = {}): DockDefinition {
   return defineDock({
     manifest: ordersManifest,
-    registerRoutes: (app, deps) => registerRoutes(app, deps, now),
+    registerRoutes(app, deps) {
+      registerRoutes(app, deps, now);
+      registerPreorderRoutes(app, deps);
+    },
+    registerPublicRoutes: (app, deps) => registerOrdersPublicRoutes(app, deps),
+    registerDinerRoutes: (app, deps) => registerOrdersDinerRoutes(app, deps, now),
+    // Old marks of who is looking. Cheap: one indexed delete.
+    onTick: ({ tx, session, now: at }) => forgetOldWatchers(tx, session, at),
     offers: ordersOffer(now),
     async openItems({ session, dataDb }) {
       const open = and(eq(t.orders.tenantId, session.tenantId), isNull(t.orders.closedAt));

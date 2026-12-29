@@ -226,6 +226,25 @@ export async function addCustomer(
   return { customer: await toCustomer(tx, tenantId, record), added: !replay, existing };
 }
 
+/**
+ * For an order from a diner's phone, where nobody is signed in. Finds who has this number, or saves
+ * them. Answers only the id, so that a stranger learns nothing about who is on the list.
+ */
+export async function addCustomerFromDiner(
+  tx: Tx,
+  tenantId: string,
+  input: CustomerInput & { readonly phone: string },
+): Promise<{ customerId: string }> {
+  const { id, name = null, phone = null } = customerInput.parse(input);
+  if (phone === null) throw new AppError('VALIDATION_FAILED');
+  await lockPhone(tx, tenantId, phone);
+  const known = await findByPhone(tx, tenantId, phone);
+  if (known !== undefined) return { customerId: known.id };
+  const [added] = await tx.insert(t).values({ tenantId, id, name, phone }).returning({ id: t.id });
+  if (added === undefined) throw new AppError('CONFLICT');
+  return { customerId: added.id };
+}
+
 /** Changes the name or number. Someone else having the number is a `CONFLICT`. */
 export async function changeCustomer(
   tx: Tx,
