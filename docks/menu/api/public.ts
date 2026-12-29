@@ -1,0 +1,160 @@
+import type { Tx, TenantSession } from '@flicker/db';
+import type { DockRouteDeps, PublicRouteDeps, PublicRoutes } from '@flicker/dock-sdk';
+import type { MenuCategory, MenuItem } from '@flicker/schemas';
+import { AppError, readJson, type StationEnv } from '@flicker/station';
+import { codesForPlaces, replaceCode } from '@flicker/station/public';
+import { readSettings } from '@flicker/station/settings';
+import { getPrincipal, requirePermission } from '@flicker/station/staff';
+import { and, eq, isNull } from 'drizzle-orm';
+import type { Hono } from 'hono';
+import { z } from 'zod';
+import { whatsappDigits, type PublicItem, type PublicMenu } from '../client/public-menu';
+import * as t from '../db/schema';
+import { menuManifest } from '../manifest';
+import { menuNow } from './rules';
+import { loadMenu } from './store';
+
+/** Tax is already in the price, or there is none to add. */
+const taxIncluded = (taxClass: string) =>
+  taxClass.endsWith('_incl') || taxClass === 'exempt' || taxClass === 'gst_0';
+
+/** The menu that is on now, for eating here and for taking away. */
+export async function publicMenu(
+  tx: Tx,
+  session: TenantSession,
+  restaurant: string,
+  now: Date,
+): Promise<PublicMenu> {
+  const menu = await loadMenu(tx, session);
+  const { whatsappNumber } = await readSettings(tx, session, menuManifest);
+  const byItem = (categories: readonly MenuCategory[]) =>
+    new Map(categories.flatMap((c) => c.items.map((i) => [i.itemId, i] as const)));
+  const photoId = (id: string) => id;
+  const here = byItem(menuNow(menu, 'dine_in', now, photoId));
+  const away = byItem(menuNow(menu, 'parcel', now, photoId));
+
+  const shown = (item: MenuItem): PublicItem => {
+    const dine = here.get(item.itemId);
+    const parcel = away.get(item.itemId);
+    return {
+      id: item.itemId,
+      name: item.name,
+      description: item.description,
+      diet: item.diet,
+      unit: item.soldBy,
+      photo: item.photoUrl,
+      soldOut: item.soldOut,
+      taxIncluded: taxIncluded(item.taxClass),
+      price: dine?.unitPaise ?? null,
+      parcel: parcel?.unitPaise ?? null,
+      variants: item.variants.map((v) => ({
+        id: v.variantId,
+        name: v.name,
+        soldOut: v.soldOut,
+        price: dine?.variants.find((x) => x.variantId === v.variantId)?.unitPaise ?? null,
+        parcel: parcel?.variants.find((x) => x.variantId === v.variantId)?.unitPaise ?? null,
+      })),
+      groups: item.groups.map((g) => ({
+        id: g.groupId,
+        name: g.name,
+        min: g.min,
+        max: g.max,
+        choices: g.choices.map((c) => ({
+          id: c.choiceId,
+          name: c.name,
+          price: c.unitPaise,
+          soldOut: c.soldOut,
+        })),
+      })),
+      parts: item.parts.map((p) => `${p.count} x ${p.name}`),
+    };
+  };
+
+  const categories = menu.categories.flatMap(({ id, name }) => {
+    const items = menu.items.flatMap((i) => {
+      const found = i.categoryId === id ? (here.get(i.id) ?? away.get(i.id)) : undefined;
+      return found === undefined ? [] : [shown(found)];
+    });
+    return items.length === 0 ? [] : [{ id, name, items }];
+  });
+  return { restaurant, whatsapp: whatsappDigits(whatsappNumber), categories };
+}
+
+/**
+ * For anyone with a printed code. The base keeps each answer on the phone for a minute, so nothing
+ * here may depend on who asks.
+ */
+export function registerMenuPublicRoutes(
+  app: PublicRoutes,
+  deps: PublicRouteDeps,
+  now: () => Date,
+): void {
+  app.get('/', async (c) => {
+    const session = deps.getSession(c);
+    const { restaurantName } = deps.getPlace(c);
+    return c.json(
+      await deps.dataDb.withTenant(session, (tx) => publicMenu(tx, session, restaurantName, now())),
+    );
+  });
+
+  /** Only a photo that is on the menu: one that was uploaded and never used stays private. */
+  app.get('/photos/:id', async (c) => {
+    const id = z.uuid().safeParse(c.req.param('id'));
+    if (!id.success) throw new AppError('NOT_FOUND');
+    const { tenantId } = deps.getSession(c);
+    const [photo] = await deps.dataDb.withTenant({ tenantId }, (tx) =>
+      tx
+        .select({ jpeg: t.photos.jpeg })
+        .from(t.photos)
+        .innerJoin(
+          t.items,
+          and(eq(t.items.tenantId, t.photos.tenantId), eq(t.items.photoId, t.photos.id)),
+        )
+        .where(
+          and(
+            eq(t.photos.tenantId, tenantId),
+            eq(t.photos.id, id.data),
+            isNull(t.items.archivedAt),
+          ),
+        )
+        .limit(1),
+    );
+    if (photo === undefined) throw new AppError('NOT_FOUND');
+    return c.body(new Uint8Array(photo.jpeg), 200, {
+      'Content-Type': 'image/jpeg',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'X-Content-Type-Options': 'nosniff',
+    });
+  });
+}
+
+const replaceBody = z.strictObject({ codeId: z.uuid() });
+
+/**
+ * The code to print for the menu alone. Its place is the restaurant itself, which needs no table or
+ * counter, so this works with every other feature off.
+ */
+export function registerMenuCodeRoutes(app: Hono<StationEnv>, deps: DockRouteDeps): void {
+  const mayManage = requirePermission('menu.manage');
+
+  /** Makes the code the first time, and answers the same one from then on. */
+  app.post('/public-code', mayManage, async (c) => {
+    const session = deps.getSession(c);
+    const [code] = await deps.dataDb.withTenant(session, (tx) =>
+      codesForPlaces(tx, session, [session.tenantId]),
+    );
+    return c.json({ id: code?.id, code: code?.code });
+  });
+
+  /** A new code, when the printed one is in the wrong hands. The old one stops at once. */
+  app.post('/public-code/replace', mayManage, async (c) => {
+    const session = deps.getSession(c);
+    const principal = getPrincipal(c);
+    if (principal === undefined) throw new AppError('UNAUTHORIZED');
+    const { codeId } = await readJson(c, replaceBody);
+    const code = await deps.dataDb.withTenant(session, (tx) =>
+      replaceCode(tx, principal, { placeId: session.tenantId, codeId }),
+    );
+    return c.json({ id: code.id, code: code.code });
+  });
+}

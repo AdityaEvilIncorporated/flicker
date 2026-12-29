@@ -4,6 +4,7 @@ import { testDatabases, withClient } from '@flicker/db/testing';
 import { mountDocks } from '@flicker/dock-sdk';
 import type { ChosenItem } from '@flicker/schemas';
 import { mountExport } from '@flicker/station/export';
+import { createDinerService } from '@flicker/station/public';
 import { createTestRestaurants } from '@flicker/station/testing';
 import { afterAll, beforeAll, expect } from 'vitest';
 import { createMenuDock } from '../api/index';
@@ -26,10 +27,16 @@ export function menuWorld() {
         path: `/api/docks/menu${b.path}`,
       })),
     });
+    const diners = createDinerService({
+      databases: world.databases,
+      secret: 'unit-test-placeholder-only-value-not-real',
+    });
+    diners.mount(world.app, { openDocks: async () => ['menu'] });
     mountDocks(world.app, [dock], {
       controlDb: world.databases.control,
       dataDb: world.dataDb,
       resolveSession: world.staff.resolveTenantSession,
+      diners,
     });
     mountExport(world.app, world);
   });
