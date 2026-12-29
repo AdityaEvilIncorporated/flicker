@@ -145,14 +145,14 @@ function List({
                 <div className="grid grid-cols-2 gap-2">
                   {guest.hasPhone && me.phone && <CallButton customerId={guest.customerId} />}
                   {mayChange && me.serve && table && (
-                    <Button busy={busy} onClick={() => void seat(guest, [table.id])}>
+                    <Button busy={busy} onClick={() => void seat(guest, table.ids)}>
                       Seat at {table.name}
                     </Button>
                   )}
                   {mayChange && me.serve && (
                     <Button
                       look="secondary"
-                      onClick={() => setPicking({ guest, tables: table ? [table.id] : [] })}
+                      onClick={() => setPicking({ guest, tables: table?.ids ?? [] })}
                     >
                       {table ? 'Other table' : 'Seat'}
                     </Button>

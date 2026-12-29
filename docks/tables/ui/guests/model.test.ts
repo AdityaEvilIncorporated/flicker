@@ -55,3 +55,14 @@ test('a late booking can still be checked in after midnight, tomorrow lunch cann
   expect(canCheckIn('2027-01-04T13:00:00+05:30', now)).toBe(false);
   expect(canCheckIn('2027-01-01T20:00:00+05:30', now)).toBe(false);
 });
+
+test('a booked party that waits is told when its own tables are free, and nobody else is', () => {
+  const kept = { guestId: 'kavita', guests: 6, tableIds: ['T1', 'T2'] };
+  const held = new Set(['T1', 'T2']);
+  const line = [party('walkin', 2), kept];
+  const all = suggestTables(line, [table('T1', 2), table('T2', 4)], held);
+  expect([...all]).toEqual([['kavita', { ids: ['T1', 'T2'], name: 'T1 + T2' }]]);
+  // One of hers is still taken: the other stays kept.
+  const half = suggestTables(line, [table('T1', 2), table('T2', 4, 'seated')], held);
+  expect([...half]).toEqual([]);
+});

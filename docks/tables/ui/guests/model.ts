@@ -74,24 +74,42 @@ export function canCheckIn(bookedFor: string, now: number): boolean {
   return near || dayOf(at) === dayOf(now);
 }
 
+/** The tables to offer one party, taken together. `name` is what the button says. */
+export interface Offer {
+  ids: string[];
+  name: string;
+}
+
 /**
- * Which free table each waiting party could have, going down the line: the smallest that holds them,
- * each table for one party only. A party that no single table holds gets none. `held` tables are
- * left for those who booked them.
+ * Which free table each waiting party could have. Whoever booked gets all the tables kept for them
+ * once all are free. The others, going down the line, get the smallest that holds them, each table
+ * for one party only. A party that no single table holds gets none. `held` tables are left for
+ * those who booked them.
  */
 export function suggestTables(
-  waiting: readonly Pick<Guest, 'guestId' | 'guests'>[],
+  waiting: readonly (Pick<Guest, 'guestId' | 'guests'> & Partial<Pick<Guest, 'tableIds'>>)[],
   tables: readonly Pick<Table, 'id' | 'name' | 'seats' | 'state'>[],
   held: ReadonlySet<string> = new Set(),
-): Map<string, { id: string; name: string }> {
-  const free = tables
-    .filter((t) => t.state === 'free' && !held.has(t.id))
-    .sort((a, b) => a.seats - b.seats);
-  const found = new Map<string, { id: string; name: string }>();
+): Map<string, Offer> {
+  const free = tables.filter((t) => t.state === 'free').sort((a, b) => a.seats - b.seats);
+  const found = new Map<string, Offer>();
+  const give = (guestId: string, given: typeof free) => {
+    for (const table of given) free.splice(free.indexOf(table), 1);
+    found.set(guestId, {
+      ids: given.map((t) => t.id),
+      name: given.map((t) => t.name).join(' + '),
+    });
+  };
+  // Their own first, so that nobody before them in the line is offered one of these.
   for (const party of waiting) {
-    const at = free.findIndex((t) => t.seats >= party.guests);
-    const [table] = at < 0 ? [] : free.splice(at, 1);
-    if (table !== undefined) found.set(party.guestId, { id: table.id, name: table.name });
+    const kept = party.tableIds ?? [];
+    const own = kept.flatMap((id) => free.filter((t) => t.id === id));
+    if (kept.length > 0 && own.length === kept.length) give(party.guestId, own);
+  }
+  for (const party of waiting) {
+    if (found.has(party.guestId)) continue;
+    const table = free.find((t) => t.seats >= party.guests && !held.has(t.id));
+    if (table !== undefined) give(party.guestId, [table]);
   }
   return found;
 }
