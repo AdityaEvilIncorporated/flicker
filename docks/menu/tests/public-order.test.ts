@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { whatsappDigits, type PublicItem, type PublicMenu } from '../client/public-menu';
 import { menuLink } from '../ui/public/address';
 import { orderMessage, priceOrder, whatsappAddress, type Line } from '../ui/public/order';
-import { readAddress, tableNames } from '../ui/public/table';
+import { readAddress, tableLabel, tableName, tableNames } from '../ui/public/table';
 
 const item = (id: string, changes: Partial<PublicItem> = {}): PublicItem => ({
   id,
@@ -128,8 +128,21 @@ test('an order from a table has eat-here prices and names the table', () => {
 });
 
 test('table codes carry the table in the address', () => {
-  expect(tableNames('1-3, A1, a b , 2,')).toEqual(['1', '2', '3', 'A1', 'a b']);
-  expect(tableNames('1-5000')).toHaveLength(100);
+  expect(tableNames('1-3, A1, a b , 2,')).toEqual({
+    names: ['1', '2', '3', 'A1', 'a b'],
+    problem: undefined,
+  });
+  // Nothing typed is left out without saying why.
+  expect(tableNames('1-100, Patio').problem).toMatch('At most 100');
+  expect(tableNames('12-1').problem).toBe('Write 1-12 rather than 12-1.');
+  const long = tableNames('Garden terrace by the pond 1, Garden terrace by the pond 2');
+  expect(long).toMatchObject({ names: [] });
+  expect(long.problem).toMatch('too long');
+  // Twenty three letters and then an emoji, which is two code units.
+  const name = `${'a'.repeat(23)}\u{1F33F}more`;
+  expect(() => encodeURIComponent(tableName(name))).not.toThrow();
+  expect(readAddress(`abc/t/${encodeURIComponent(name)}`).table).toBe(`${'a'.repeat(23)}\u{1F33F}`);
+  expect(tableLabel('Table 5')).toBe('Table 5');
   const link = menuLink({ protocol: 'https:', hostname: 'app.example.com' }, 'abc', 'a/b #1');
   expect(link).toBe('https://order.example.com/#/d/menu/view/abc/t/a%2Fb%20%231');
   expect(readAddress('abc/t/a%2Fb%20%231')).toEqual({ code: 'abc', table: 'a/b #1' });

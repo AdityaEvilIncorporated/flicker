@@ -17,7 +17,7 @@ import {
 } from './order';
 import { OrderSheet } from './OrderSheet';
 import { priceText, takeawayOnly } from './prices';
-import { readAddress } from './table';
+import { readAddress, tableLabel } from './table';
 
 type Diet = PublicItem['diet'];
 
@@ -120,7 +120,7 @@ function Menu({
     <div className={cx('flex flex-col gap-4', lines.length > 0 && 'pb-20')}>
       <div>
         <h1 className="break-words text-headline">{menu.restaurant}</h1>
-        {atTable && <p className="text-title">Table {table}</p>}
+        {atTable && <p className="break-words text-title">{tableLabel(table)}</p>}
       </div>
 
       {savedAt !== undefined && (

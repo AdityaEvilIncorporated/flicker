@@ -5,7 +5,7 @@ import type { PublicItem } from '../../client/public-menu';
 import { DietMark, DIETS, Stepper } from './common';
 import { menuAddress } from './load';
 import { amountText, GRAM_STEP, MAX_GRAMS, MAX_PIECES, money, priceFor, type Line } from './order';
-import { priceText } from './prices';
+import { priceText, takeawayOnly } from './prices';
 
 const OPTION = 'flex min-h-touch items-center gap-3 py-1';
 
@@ -96,6 +96,9 @@ export function ItemSheet({
         <p className="text-right text-label">Takeaway {money(unit)}</p>
       )}
       {item.soldOut && <p className="text-label">Sold out</p>}
+      {atTable && takeawayOnly(item) && (
+        <p className="text-label">Takeaway only. It cannot be ordered from a table.</p>
+      )}
       {item.description && <p className="break-words">{item.description}</p>}
       {item.parts.length > 0 && (
         <p className="break-words text-on-surface-variant">{item.parts.join(', ')}</p>

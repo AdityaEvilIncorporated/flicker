@@ -234,8 +234,22 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
 
   // The same menu from a table's own code: eat-here prices, and the order names the table.
   await page.getByLabel('Table numbers').fill('1-3, Patio');
-  await expect(page.getByRole('img', { name: /^Code for table/ })).toHaveCount(4);
+  await expect(page.getByRole('img', { name: /^Code for table/i })).toHaveCount(4);
   await accessible(page, '08-table-codes');
+  // On paper: the codes and their names, without the app's bars or the message still showing.
+  // Where print() returns at once, the page must stay as it is until the print box has closed.
+  await page.evaluate(() => {
+    window.print = () => undefined;
+  });
+  await button(page, 'Print 4 table codes').click();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Public menu' })).toBeHidden();
+  await expect(page.getByRole('img', { name: 'Code that opens the menu' })).toBeHidden();
+  await expect(page.getByText('Table Patio')).toBeVisible();
+  await page.screenshot({ path: 'test-results/menu-public/10-print-tables.png', fullPage: true });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await page.emulateMedia({ media: 'screen' });
   const seated = await context.newPage();
   await seated.goto(`${address}/t/Patio`);
   await expect(seated.getByText('Table Patio')).toBeVisible();
@@ -248,6 +262,27 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
   expect(new URL(order ?? '').searchParams.get('text')).toBe(
     ['Order for table Patio at Cafe', '1 x Masala dosa: ₹140', 'Total: ₹140 plus tax'].join('\n'),
   );
+  // WhatsApp switched off: the table still gets the menu, with nothing to order by.
+  await page.getByLabel("Restaurant's WhatsApp number").fill('');
+  await button(page, 'Save number').click();
+  await expect(page.getByText('WhatsApp ordering is off')).toBeVisible();
+  // A phone may keep the menu for a minute, so this is one that has not looked before.
+  const later = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const off = await later.newPage();
+  await off.goto(`${address}/t/Patio`);
+  await button(off, /^Veg Masala dosa/).click();
+  await expect(off.getByRole('dialog')).toBeVisible();
+  await expect(off.getByRole('button', { name: /^Add to order/ })).toHaveCount(0);
+  // A replaced code opens nothing, from a table's address too.
+  await button(page, 'Make a new code').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Make a new code' }).click();
+  await expect(page.getByText('New code made. Print it again.')).toBeVisible();
+  const last = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const stale = await last.newPage();
+  await stale.goto(`${address}/t/Patio`);
+  await expect(stale.getByText('This menu is not available')).toBeVisible();
+  await later.close();
+  await last.close();
   await seated.close();
 
   // No signal: the copy kept on the phone is shown, and says it is a copy.

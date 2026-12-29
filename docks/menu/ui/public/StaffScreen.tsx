@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { whatsappDigits } from '../../client/public-menu';
 import { MENU_PATH } from '../staff/model';
 import { menuLink } from './address';
-import { tableNames } from './table';
+import { tableLabel, tableNames } from './table';
 
 interface Code {
   readonly id: string;
@@ -42,8 +42,11 @@ function PrintedCodes() {
   const [printing, setPrinting] = useState<'menu' | 'tables'>();
   useEffect(() => {
     if (!printing) return;
+    // Some phones return from print() before the page is drawn, so it is put back only afterwards.
+    const done = () => setPrinting(undefined);
+    window.addEventListener('afterprint', done, { once: true });
     window.print();
-    setPrinting(undefined);
+    return () => window.removeEventListener('afterprint', done);
   }, [printing]);
 
   const load = useCallback(() => {
@@ -82,7 +85,7 @@ function PrintedCodes() {
     }
   };
 
-  const tables = tableNames(typed);
+  const { names: tables, problem } = tableNames(typed);
 
   return (
     <>
@@ -97,7 +100,9 @@ function PrintedCodes() {
         <QrDisplay value={link} label="Code that opens the menu" />
         <p className="break-all text-center text-caption text-on-surface-variant">{link}</p>
         <div className="flex flex-wrap justify-center gap-2 print:hidden">
-          <Button onClick={() => setPrinting('menu')}>Print</Button>
+          <Button onClick={() => (printing === 'menu' ? window.print() : setPrinting('menu'))}>
+            Print
+          </Button>
           <Button
             look="secondary"
             onClick={() =>
@@ -142,13 +147,17 @@ function PrintedCodes() {
           label="Table numbers"
           className="print:hidden"
           value={typed}
-          maxLength={400}
+          maxLength={1000}
+          error={problem}
           hint="Such as 1-12, or A1, A2, Patio. Orders from a table's code name the table."
           onChange={(e) => setTyped(e.target.value)}
         />
         {tables.length > 0 && (
           <>
-            <Button className="print:hidden" onClick={() => setPrinting('tables')}>
+            <Button
+              className="print:hidden"
+              onClick={() => (printing === 'tables' ? window.print() : setPrinting('tables'))}
+            >
               Print {tables.length} table {tables.length === 1 ? 'code' : 'codes'}
             </Button>
             <ul className="grid grid-cols-2 gap-3">
@@ -156,9 +165,9 @@ function PrintedCodes() {
                 <li key={table} className="flex break-inside-avoid flex-col gap-1 text-center">
                   <QrDisplay
                     value={menuLink(window.location, code.code, table)}
-                    label={`Code for table ${table}`}
+                    label={`Code for ${tableLabel(table)}`}
                   />
-                  <span className="text-label-lg">Table {table}</span>
+                  <span className="break-words text-label-lg">{tableLabel(table)}</span>
                 </li>
               ))}
             </ul>
@@ -224,7 +233,7 @@ function NumberForm({ saved, onSaved }: { saved: string; onSaved: () => void }) 
         void submit();
       }}
     >
-      <h2 className="text-title">Takeaway orders on WhatsApp</h2>
+      <h2 className="text-title">Orders on WhatsApp</h2>
       <Field
         label="Restaurant's WhatsApp number"
         type="tel"

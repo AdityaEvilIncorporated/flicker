@@ -14,6 +14,7 @@ import {
   type Line,
   type Order,
 } from './order';
+import { tableLabel } from './table';
 
 /** The message as it will be sent. The person sends it; nothing is saved by us. */
 export function OrderSheet({
@@ -40,7 +41,11 @@ export function OrderSheet({
   const message = orderMessage(menu.restaurant, order, { name, time }, table);
 
   return (
-    <Sheet open onClose={onClose} title={table ? `Order for table ${table}` : 'Takeaway order'}>
+    <Sheet
+      open
+      onClose={onClose}
+      title={table ? `Order for ${tableLabel(table)}` : 'Takeaway order'}
+    >
       {order.gone.length > 0 && (
         <p
           role="alert"

@@ -126,6 +126,9 @@ export function priceOrder(menu: PublicMenu, lines: readonly Line[], atTable = f
   };
 }
 
+/** "table 5", or the name alone when it already says table. */
+const tableWords = (name: string) => (/^table\b/i.test(name) ? name : `table ${name}`);
+
 /**
  * One line of plain text. A line break or a hidden direction mark in a name would let it pose as
  * another line of the order, and half a character pair would stop the address being made.
@@ -147,7 +150,7 @@ export function orderMessage(
   const name = plain(who.name);
   return [
     table
-      ? `Order for table ${plain(table)} at ${plain(restaurant)}`
+      ? `Order for ${tableWords(plain(table))} at ${plain(restaurant)}`
       : `Takeaway order for ${plain(restaurant)}`,
     ...order.lines.map((l) => `${l.quantity} ${plain(l.label)}: ${money(l.paise)}`),
     `Total: ${money(order.totalPaise)}${order.plusTax ? ' plus tax' : ''}`,
