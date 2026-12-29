@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { whatsappDigits, type PublicItem, type PublicMenu } from '../client/public-menu';
 import { menuLink } from '../ui/public/address';
 import { orderMessage, priceOrder, whatsappAddress, type Line } from '../ui/public/order';
+import { readAddress, tableNames } from '../ui/public/table';
 
 const item = (id: string, changes: Partial<PublicItem> = {}): PublicItem => ({
   id,
@@ -109,6 +110,32 @@ test('a WhatsApp number is digits with the country code, or nothing', () => {
   for (const bad of ['', '12345', '090000 00001', 'call us', '9000000001?text=x']) {
     expect(whatsappDigits(bad), bad).toBeNull();
   }
+});
+
+test('an order from a table has eat-here prices and names the table', () => {
+  const thali = item('Thali');
+  const order = priceOrder(
+    menu(thali, item('Parcel only', { price: null })),
+    [line('Thali'), line('Parcel only')],
+    true,
+  );
+  expect(order.gone.map((l) => l.itemId)).toEqual(['Parcel only']);
+  expect(orderMessage('Test Cafe', order, { name: '', time: '' }, 'A1').split('\n')).toEqual([
+    'Order for table A1 at Test Cafe',
+    '1 x Thali: ₹100',
+    'Total: ₹100 plus tax',
+  ]);
+});
+
+test('table codes carry the table in the address', () => {
+  expect(tableNames('1-3, A1, a b , 2,')).toEqual(['1', '2', '3', 'A1', 'a b']);
+  expect(tableNames('1-5000')).toHaveLength(100);
+  const link = menuLink({ protocol: 'https:', hostname: 'app.example.com' }, 'abc', 'a/b #1');
+  expect(link).toBe('https://order.example.com/#/d/menu/view/abc/t/a%2Fb%20%231');
+  expect(readAddress('abc/t/a%2Fb%20%231')).toEqual({ code: 'abc', table: 'a/b #1' });
+  expect(readAddress('abc/t/%E0%A4%A')).toEqual({ code: 'abc', table: '' });
+  expect(readAddress('abc/t/1%0ATotal')).toEqual({ code: 'abc', table: '1 Total' });
+  expect(readAddress('abc')).toEqual({ code: 'abc', table: '' });
 });
 
 test('the printed address is the diner app’s', () => {

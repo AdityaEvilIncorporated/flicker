@@ -1,9 +1,10 @@
 import { callServer, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
-import { Button, Dialog, ErrorState, Field, Loading, QrDisplay, useToast } from '@flicker/ui';
+import { Button, cx, Dialog, ErrorState, Field, Loading, QrDisplay, useToast } from '@flicker/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { whatsappDigits } from '../../client/public-menu';
 import { MENU_PATH } from '../staff/model';
 import { menuLink } from './address';
+import { tableNames } from './table';
 
 interface Code {
   readonly id: string;
@@ -24,18 +25,26 @@ export default function PublicMenuScreen({ canChange }: ScreenProps) {
   }
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-6">
-      <PrintedCode />
+      <PrintedCodes />
       <WhatsappNumber />
     </div>
   );
 }
 
-function PrintedCode() {
+function PrintedCodes() {
   const toast = useToast();
   const [code, setCode] = useState<Code>();
   const [failed, setFailed] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [typed, setTyped] = useState('');
+  /** Which codes go on paper. The print box opens once the page shows only those. */
+  const [printing, setPrinting] = useState<'menu' | 'tables'>();
+  useEffect(() => {
+    if (!printing) return;
+    window.print();
+    setPrinting(undefined);
+  }, [printing]);
 
   const load = useCallback(() => {
     setFailed(false);
@@ -73,49 +82,90 @@ function PrintedCode() {
     }
   };
 
+  const tables = tableNames(typed);
+
   return (
-    <section aria-labelledby="printed" className="flex flex-col gap-3">
-      <h2 id="printed" className="text-title">
-        Code to print
-      </h2>
-      <p>Diners scan it to read the menu. They do not sign in.</p>
-      <QrDisplay value={link} label="Code that opens the menu" />
-      <p className="break-all text-center text-caption text-on-surface-variant">{link}</p>
-      <div className="flex flex-wrap justify-center gap-2 print:hidden">
-        <Button onClick={() => window.print()}>Print</Button>
-        <Button
-          look="secondary"
-          onClick={() =>
-            void navigator.clipboard.writeText(link).then(
-              () => toast('Link copied'),
-              () => toast('Could not copy. Select the link instead.', { failed: true }),
-            )
+    <>
+      <section
+        aria-labelledby="printed"
+        className={cx('flex flex-col gap-3', printing === 'tables' && 'print:hidden')}
+      >
+        <h2 id="printed" className="text-title">
+          Code to print
+        </h2>
+        <p>Diners scan it to read the menu. They do not sign in.</p>
+        <QrDisplay value={link} label="Code that opens the menu" />
+        <p className="break-all text-center text-caption text-on-surface-variant">{link}</p>
+        <div className="flex flex-wrap justify-center gap-2 print:hidden">
+          <Button onClick={() => setPrinting('menu')}>Print</Button>
+          <Button
+            look="secondary"
+            onClick={() =>
+              void navigator.clipboard.writeText(link).then(
+                () => toast('Link copied'),
+                () => toast('Could not copy. Select the link instead.', { failed: true }),
+              )
+            }
+          >
+            Copy link
+          </Button>
+          <Button look="quiet" onClick={() => setAsking(true)}>
+            Make a new code
+          </Button>
+        </div>
+        <Dialog
+          open={asking}
+          onClose={() => setAsking(false)}
+          title="Make a new code?"
+          actions={
+            <>
+              <Button look="secondary" onClick={() => setAsking(false)}>
+                Keep this one
+              </Button>
+              <Button look="danger" busy={busy} onClick={() => void replace()}>
+                Make a new code
+              </Button>
+            </>
           }
         >
-          Copy link
-        </Button>
-        <Button look="quiet" onClick={() => setAsking(true)}>
-          Make a new code
-        </Button>
-      </div>
-      <Dialog
-        open={asking}
-        onClose={() => setAsking(false)}
-        title="Make a new code?"
-        actions={
-          <>
-            <Button look="secondary" onClick={() => setAsking(false)}>
-              Keep this one
-            </Button>
-            <Button look="danger" busy={busy} onClick={() => void replace()}>
-              Make a new code
-            </Button>
-          </>
-        }
+          <p>Every printed copy of the old code stops working at once, table codes too.</p>
+        </Dialog>
+      </section>
+      <section
+        aria-labelledby="tables"
+        className={cx('flex flex-col gap-3', printing !== 'tables' && 'print:hidden')}
       >
-        <p>Every printed copy of the old code stops working at once.</p>
-      </Dialog>
-    </section>
+        <h2 id="tables" className="text-title print:hidden">
+          Codes for tables
+        </h2>
+        <Field
+          label="Table numbers"
+          className="print:hidden"
+          value={typed}
+          maxLength={400}
+          hint="Such as 1-12, or A1, A2, Patio. Orders from a table's code name the table."
+          onChange={(e) => setTyped(e.target.value)}
+        />
+        {tables.length > 0 && (
+          <>
+            <Button className="print:hidden" onClick={() => setPrinting('tables')}>
+              Print {tables.length} table {tables.length === 1 ? 'code' : 'codes'}
+            </Button>
+            <ul className="grid grid-cols-2 gap-3">
+              {tables.map((table) => (
+                <li key={table} className="flex break-inside-avoid flex-col gap-1 text-center">
+                  <QrDisplay
+                    value={menuLink(window.location, code.code, table)}
+                    label={`Code for table ${table}`}
+                  />
+                  <span className="text-label-lg">Table {table}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+    </>
   );
 }
 

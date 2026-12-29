@@ -6,7 +6,7 @@ import { DietMark, DIETS } from './common';
 import { ItemSheet } from './ItemSheet';
 import { usePublicMenu } from './load';
 import {
-  canTakeAway,
+  canOrder,
   findItem,
   MAX_LINES,
   money,
@@ -17,6 +17,7 @@ import {
 } from './order';
 import { OrderSheet } from './OrderSheet';
 import { priceText, takeawayOnly } from './prices';
+import { readAddress } from './table';
 
 type Diet = PublicItem['diet'];
 
@@ -29,13 +30,14 @@ const clock = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata',
 });
 
-/** The menu behind a printed code. What follows `view/` in the address is the code. */
+/** The menu behind a printed code, which may have been printed for one table. */
 export default function MenuScreen({ rest }: ScreenProps) {
-  // A new code is a new restaurant: nothing picked or filtered may stay.
-  return <CodeMenu key={rest} code={rest} />;
+  const { code, table } = readAddress(rest);
+  // A new code is a new restaurant, or another table: nothing picked or filtered may stay.
+  return <CodeMenu key={rest} code={code} table={table} />;
 }
 
-function CodeMenu({ code }: { code: string }) {
+function CodeMenu({ code, table }: { code: string; table: string }) {
   const { menu, at, problem, reload } = usePublicMenu(code);
   useEffect(() => {
     if (menu) document.title = menu.restaurant;
@@ -63,6 +65,7 @@ function CodeMenu({ code }: { code: string }) {
   return (
     <Menu
       code={code}
+      table={table}
       menu={menu}
       savedAt={problem === 'failed' ? at : undefined}
       reload={() => void reload()}
@@ -72,11 +75,14 @@ function CodeMenu({ code }: { code: string }) {
 
 function Menu({
   code,
+  table,
   menu,
   savedAt,
   reload,
 }: {
   code: string;
+  /** Empty when the order is to take away. */
+  table: string;
   menu: PublicMenu;
   savedAt: number | undefined;
   reload: () => void;
@@ -97,13 +103,14 @@ function Menu({
   const extraTax = all.filter((i) => !i.taxIncluded).length;
   const mixedTax = extraTax > 0 && extraTax < all.length;
   const open = all.find((i) => i.id === openId);
-  const order = priceOrder(menu, lines);
+  const atTable = table !== '';
+  const order = priceOrder(menu, lines, atTable);
 
   const add = (line: Line) => {
     const weighed = findItem(menu, line.itemId)?.unit === 'weight';
     setLines((was) => {
       // Lines that can no longer be ordered do not take up room.
-      const room = was.length < MAX_LINES ? was : was.filter((l) => priceLine(menu, l));
+      const room = was.length < MAX_LINES ? was : was.filter((l) => priceLine(menu, l, atTable));
       return withLine(room, line, weighed);
     });
     setOpen(undefined);
@@ -111,7 +118,10 @@ function Menu({
 
   return (
     <div className={cx('flex flex-col gap-4', lines.length > 0 && 'pb-20')}>
-      <h1 className="break-words text-headline">{menu.restaurant}</h1>
+      <div>
+        <h1 className="break-words text-headline">{menu.restaurant}</h1>
+        {atTable && <p className="text-title">Table {table}</p>}
+      </div>
 
       {savedAt !== undefined && (
         <div
@@ -252,7 +262,8 @@ function Menu({
           key={open.id}
           code={code}
           item={open}
-          ordering={menu.whatsapp !== null && canTakeAway(open)}
+          ordering={menu.whatsapp !== null && canOrder(open, atTable)}
+          atTable={atTable}
           full={order.lines.length >= MAX_LINES}
           onAdd={add}
           onClose={() => setOpen(undefined)}
@@ -261,6 +272,7 @@ function Menu({
       {reviewing && menu.whatsapp !== null && (
         <OrderSheet
           menu={menu}
+          table={table}
           digits={menu.whatsapp}
           order={order}
           onQuantity={(line, quantity) =>

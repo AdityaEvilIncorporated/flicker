@@ -232,6 +232,24 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
     ].join('\n'),
   );
 
+  // The same menu from a table's own code: eat-here prices, and the order names the table.
+  await page.getByLabel('Table numbers').fill('1-3, Patio');
+  await expect(page.getByRole('img', { name: /^Code for table/ })).toHaveCount(4);
+  await accessible(page, '08-table-codes');
+  const seated = await context.newPage();
+  await seated.goto(`${address}/t/Patio`);
+  await expect(seated.getByText('Table Patio')).toBeVisible();
+  await button(seated, /^Veg Masala dosa/).click();
+  await button(seated, 'Add to order · ₹140').click();
+  await button(seated, 'View order · ₹140').click();
+  await expect(seated.getByLabel('Pickup time (optional)')).toBeHidden();
+  await accessible(seated, '09-table-order');
+  const order = await seated.getByRole('link', { name: 'Open WhatsApp' }).getAttribute('href');
+  expect(new URL(order ?? '').searchParams.get('text')).toBe(
+    ['Order for table Patio at Cafe', '1 x Masala dosa: ₹140', 'Total: ₹140 plus tax'].join('\n'),
+  );
+  await seated.close();
+
   // No signal: the copy kept on the phone is shown, and says it is a copy.
   await diner.route('**/api/**', (route) => route.abort());
   await diner.reload();

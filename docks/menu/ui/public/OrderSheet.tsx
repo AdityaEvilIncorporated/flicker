@@ -18,6 +18,7 @@ import {
 /** The message as it will be sent. The person sends it; nothing is saved by us. */
 export function OrderSheet({
   menu,
+  table,
   digits,
   order,
   onQuantity,
@@ -25,6 +26,8 @@ export function OrderSheet({
   onClose,
 }: {
   menu: PublicMenu;
+  /** Empty when the order is to take away. */
+  table: string;
   digits: string;
   order: Order;
   /** Zero takes the line out. */
@@ -34,10 +37,10 @@ export function OrderSheet({
 }) {
   const [name, setName] = useState('');
   const [time, setTime] = useState('');
-  const message = orderMessage(menu.restaurant, order, { name, time });
+  const message = orderMessage(menu.restaurant, order, { name, time }, table);
 
   return (
-    <Sheet open onClose={onClose} title="Takeaway order">
+    <Sheet open onClose={onClose} title={table ? `Order for table ${table}` : 'Takeaway order'}>
       {order.gone.length > 0 && (
         <p
           role="alert"
@@ -95,12 +98,14 @@ export function OrderSheet({
             autoComplete="name"
             onChange={(e) => setName(e.target.value)}
           />
-          <Field
-            label="Pickup time (optional)"
-            type="time"
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-          />
+          {!table && (
+            <Field
+              label="Pickup time (optional)"
+              type="time"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+            />
+          )}
           <p
             data-testid="message"
             className="whitespace-pre-wrap break-words rounded-md border border-outline-variant bg-surface-low p-3"
@@ -108,7 +113,8 @@ export function OrderSheet({
             {message}
           </p>
           <p className="text-caption text-on-surface-variant">
-            These are takeaway prices. You press Send in WhatsApp, and the restaurant replies there.
+            {!table && 'These are takeaway prices. '}You press Send in WhatsApp, and the restaurant
+            replies there.
           </p>
           <a
             href={whatsappAddress(digits, message)}
