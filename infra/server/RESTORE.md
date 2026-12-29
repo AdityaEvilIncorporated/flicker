@@ -50,7 +50,7 @@ Do **not** run `install`. It would open an empty server to everybody. Part B ins
 
    Note the time after "until". On a server that had databases, a last line gives the names under which they are kept.
 
-**If it stops before "Running":** it puts the old databases back by itself, says so, and starts the server with them. Read the first problem it names. A damaged backup: take the one before. "Not enough disk": part D, if an earlier restore left something. If the connection broke, wait a minute and run `server.sh status`, then do B3 again.
+**If it stops before "Running":** it puts the old databases back by itself, says so, and starts the server with them. Read the first problem it names. A damaged backup: take the one before. "Not enough disk": part D, if an earlier restore left something. If the connection broke, it goes on by itself: wait five minutes, then run `server.sh status`. The line "Last restore" shows how it ended, "Set aside, not dropped" or "Running" if it worked.
 
 **If it says "An earlier restore was cut off here":** the machine went down in the middle. The server stays closed, because what is in it is only half there. Do B3 again.
 

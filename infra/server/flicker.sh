@@ -260,6 +260,7 @@ rollback() {
 
 sql() { (cd / && runuser -u postgres -- psql -XAtq -v ON_ERROR_STOP=1 -d "${2:-postgres}" -c "$1"); }
 
+RESTORE_LOG=/var/log/flicker-restore.log
 LOGINS="'flicker_owner','flicker_app','flicker_auth','flicker_admin','flicker_jobs','flicker_backup'"
 SET_ASIDE='^flicker_(control|data)_before_[0-9]{14}$'
 
@@ -293,12 +294,15 @@ restore() {
   [[ "$key" =~ ^AGE-[0-9A-Z-]{40,}$ ]] || die 'The first line is not a private backup key'
   while IFS= read -r line || [ -n "$line" ]; do typed+=" $line "; done
 
-  # What the trap needs is not local.
+  # What the trap needs is not local. It runs with the exit code of whatever ended this.
   put_back_names='' new_names='' stamp=$(date -u +%Y%m%d%H%M%S) stage=checking
   work=$(mktemp -d /var/tmp/flicker-restore.XXXXXX)
-  # If the connection to the Mac breaks, it still puts everything back.
+  # If the connection to the Mac breaks, it goes on to its end, and its words are in the log. tee
+  # keeps writing there after the Mac stopped listening; without it, the next echo would end this.
   trap '' HUP PIPE
-  trap after_restore EXIT
+  exec > >(exec tee --output-error=warn "$RESTORE_LOG") 2>&1
+  log_writer=$!
+  trap 'after_restore; exec >&- 2>&-; wait "$log_writer"' EXIT
 
   previous=$(running)
   check_release
@@ -443,6 +447,7 @@ status() {
   echo "Last backup: $(systemctl show -p ExecMainExitTimestamp --value flicker-backup) ($(systemctl show -p Result --value flicker-backup))"
   echo "Last list of deleted customers: $(systemctl show -p ExecMainExitTimestamp --value flicker-deleted) ($(systemctl show -p Result --value flicker-deleted))"
   echo "Health: $(curl -s -m 5 "$HEALTH" || echo 'no answer')"
+  [ ! -f "$RESTORE_LOG" ] || echo "Last restore, $(date -u -r "$RESTORE_LOG" '+%F %T UTC'): $(tail -1 "$RESTORE_LOG")"
   names_set_aside | sed 's/^/Set aside by a restore: /' || true
   df -h --output=avail / | tail -1 | sed 's/^ */Free disk: /'
   free -m | awk '/^Mem/{print "Free memory: " $7 " MB"}'
