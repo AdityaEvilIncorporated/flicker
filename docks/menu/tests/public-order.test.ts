@@ -128,6 +128,11 @@ test('an order from a table has eat-here prices and names the table', () => {
   ]);
 });
 
+test('a long place name is kept whole, so that two rooms never read alike', () => {
+  const name = 'Garden terrace upstairs room 2';
+  expect(readAddress(`abc/t/${encodeURIComponent(name)}`).table).toBe(name);
+});
+
 test('a table order never has a pickup time', () => {
   const one = menu(item('a'));
   const order = priceOrder(one, [line('a')], true);
@@ -146,10 +151,12 @@ test('table codes carry the table in the address', () => {
   const long = tableNames('Garden terrace by the pond 1, Garden terrace by the pond 2');
   expect(long).toMatchObject({ names: [] });
   expect(long.problem).toMatch('too long');
-  // Twenty three letters and then an emoji, which is two code units.
-  const name = `${'a'.repeat(23)}\u{1F33F}more`;
+  // One letter short of the longest, then an emoji, which is two code units.
+  const name = `${'a'.repeat(119)}\u{1F33F}more`;
   expect(() => encodeURIComponent(tableName(name))).not.toThrow();
-  expect(readAddress(`abc/t/${encodeURIComponent(name)}`).table).toBe(`${'a'.repeat(23)}\u{1F33F}`);
+  expect(readAddress(`abc/t/${encodeURIComponent(name)}`).table).toBe(
+    `${'a'.repeat(119)}\u{1F33F}`,
+  );
   expect(tableLabel('Table 5')).toBe('Table 5');
   const link = menuLink({ protocol: 'https:', hostname: 'app.example.com' }, 'abc', 'a/b #1');
   expect(link).toBe('https://order.example.com/#/d/menu/view/abc/t/a%2Fb%20%231');

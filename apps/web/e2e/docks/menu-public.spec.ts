@@ -325,6 +325,7 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   const printed = `${DINER}/#/d/qr/view/${code}`;
   const menuPage = await publish(page, '9000000001');
   const choice = page.getByLabel('Table orders go to');
+
   await expect(choice).toHaveValue('other');
 
   // A diner who has not looked before, so that nothing is kept on the phone.
@@ -359,6 +360,18 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   const link = await second.diner.getByRole('link', { name: 'Open WhatsApp' }).getAttribute('href');
   expect(new URL(link ?? '').searchParams.get('text')).toContain('Order for table T7 at Cafe');
   await accessible(second.diner, '13-qr-code-to-whatsapp');
+  // The order is opened again after the choice has changed: it is asked again, and not offered.
+  await second.diner.getByRole('button', { name: 'Close' }).click();
+  await second.diner.route('**/docks/qr/place', (r) => r.fulfill({ json: { whatsapp: false } }));
+  await button(second.diner, 'View order · ₹140').click();
+  await expect(second.diner.getByText(/scan the ordering code at your table/)).toBeVisible();
+  await expect(second.diner.getByRole('dialog')).toHaveCount(0);
+  // No answer from QR ordering: the saved menu is shown, with nothing to order by.
+  await second.diner.route('**/docks/qr/place', (r) => r.fulfill({ status: 500 }));
+  await second.diner.reload();
+  await expect(second.diner.getByText(/This is the menu as it was at/)).toBeVisible();
+  await button(second.diner, /^Veg Masala dosa/).click();
+  await expect(second.diner.getByRole('button', { name: /^Add to order/ })).toHaveCount(0);
   await second.context.close();
 
   // Takeaway is switched by itself.
@@ -375,6 +388,19 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   await expect(choice).toHaveValue('other');
   const fourth = await look(printed);
   await expect(fourth.diner.getByRole('heading', { name: 'Dosa', exact: true })).toBeVisible();
+  expect(fourth.diner.url()).toBe(printed);
+  // A meal begun in the app stays there when the choice changes.
+  await button(fourth.diner, /Masala dosa/).click();
+  await button(fourth.diner, /^Add to the cart/).click();
+  await expect(button(fourth.diner, /1 dish in the cart/)).toBeVisible();
+  await choice.selectOption('whatsapp');
+  await expect(choice).toHaveValue('whatsapp');
+  await fourth.diner.route('**/docks/qr/place', async (r) => {
+    const answer = await r.fetch();
+    await r.fulfill({ response: answer });
+  });
+  await fourth.diner.reload();
+  await expect(button(fourth.diner, /1 dish in the cart/)).toBeVisible();
   expect(fourth.diner.url()).toBe(printed);
   await fourth.context.close();
 });

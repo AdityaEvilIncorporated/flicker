@@ -38,7 +38,7 @@ export default function MenuScreen({ rest }: ScreenProps) {
 }
 
 function CodeMenu({ code, table }: { code: string; table: string }) {
-  const { menu, at, inApp, problem, reload } = usePublicMenu(code, table !== '');
+  const { menu, at, fresh, inApp, problem, reload } = usePublicMenu(code, table !== '');
   useEffect(() => {
     if (menu) document.title = menu.restaurant;
   }, [menu]);
@@ -67,6 +67,7 @@ function CodeMenu({ code, table }: { code: string; table: string }) {
       code={code}
       table={table}
       menu={menu}
+      fresh={fresh}
       inApp={inApp}
       savedAt={problem === 'failed' ? at : undefined}
       reload={() => void reload()}
@@ -78,6 +79,7 @@ function Menu({
   code,
   table,
   menu,
+  fresh,
   inApp,
   savedAt,
   reload,
@@ -86,6 +88,7 @@ function Menu({
   /** Empty when the order is to take away. */
   table: string;
   menu: PublicMenu;
+  fresh: boolean;
   inApp: boolean | undefined;
   savedAt: number | undefined;
   reload: () => void;
@@ -110,7 +113,7 @@ function Menu({
   const order = priceOrder(menu, lines, atTable);
   // Where this page's order goes. A table waits to hear that QR ordering does not take it.
   const wanted = atTable ? menu.orders.table && inApp === false : menu.orders.takeaway;
-  const digits = wanted ? menu.whatsapp : null;
+  const digits = fresh && wanted ? menu.whatsapp : null;
 
   const add = (line: Line) => {
     const weighed = findItem(menu, line.itemId)?.unit === 'weight';
@@ -127,9 +130,11 @@ function Menu({
       <div>
         <h1 className="break-words text-headline">{menu.restaurant}</h1>
         {atTable && <p className="break-words text-title">{tableLabel(table)}</p>}
-        {atTable && inApp && (
+        {atTable && inApp !== undefined && digits === null && (
           <p className="text-on-surface-variant">
-            To order, scan the ordering code at your table or ask your waiter.
+            {inApp
+              ? 'To order, scan the ordering code at your table or ask your waiter.'
+              : 'To order, ask your waiter.'}
           </p>
         )}
       </div>
@@ -262,7 +267,14 @@ function Menu({
 
       {lines.length > 0 && digits !== null && (
         <div className="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-lg border-t border-outline-variant bg-surface p-4">
-          <Button block onClick={() => setReviewing(true)}>
+          <Button
+            block
+            onClick={() => {
+              setReviewing(true);
+              // Where the order goes may have changed: the sheet closes if the answer says so.
+              reload();
+            }}
+          >
             View order{order.lines.length > 0 && ` · ${money(order.totalPaise)}`}
           </Button>
         </div>

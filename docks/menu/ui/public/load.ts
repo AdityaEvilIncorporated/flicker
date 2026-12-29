@@ -12,15 +12,15 @@ const PREFIX = 'menu:v2:';
 interface Copy {
   readonly at: number;
   readonly menu: PublicMenu;
-  /** Set once a table's address was opened: QR ordering takes this restaurant's table orders. */
-  readonly inApp?: boolean | undefined;
 }
 
 export interface MenuState {
   readonly menu: PublicMenu | undefined;
   /** When the menu shown was fetched. */
   readonly at: number;
-  /** Not known until a table's address has had an answer. */
+  /** The server has answered. Until then nothing that decides where an order goes is trusted. */
+  readonly fresh: boolean;
+  /** QR ordering takes table orders here. Unknown until it answers, and never from a copy. */
   readonly inApp: boolean | undefined;
   /** 'gone': the code opens nothing. 'failed': no answer, so what is shown is the saved copy. */
   readonly problem: 'gone' | 'failed' | undefined;
@@ -67,7 +67,13 @@ async function askInApp(code: string, signal: AbortSignal): Promise<boolean> {
 export function usePublicMenu(code: string, atTable: boolean) {
   const [state, setState] = useState<MenuState>(() => {
     const copy = readCopy(code);
-    return { menu: copy?.menu, at: copy?.at ?? 0, inApp: copy?.inApp, problem: undefined };
+    return {
+      menu: copy?.menu,
+      at: copy?.at ?? 0,
+      fresh: false,
+      inApp: undefined,
+      problem: undefined,
+    };
   });
   const asked = useRef(0);
   const asking = useRef(false);
@@ -83,18 +89,18 @@ export function usePublicMenu(code: string, atTable: boolean) {
       // Unknown or replaced code, or the menu is switched off: the copy must go too.
       if (res.status === 404 || res.status === 403) {
         writeCopy(code, undefined);
-        setState({ menu: undefined, at: 0, inApp: undefined, problem: 'gone' });
+        setState({ menu: undefined, at: 0, fresh: false, inApp: undefined, problem: 'gone' });
         return;
       }
       if (!res.ok) throw new Error(String(res.status));
       const menu = (await res.json()) as PublicMenu;
       if (!Array.isArray(menu.categories)) throw new Error('Not a menu');
-      const inApp = atTable ? await askInApp(code, stop.signal) : readCopy(code)?.inApp;
+      const inApp = atTable ? await askInApp(code, stop.signal) : undefined;
       const at = Date.now();
-      writeCopy(code, { at, menu, inApp });
-      setState({ menu, at, inApp, problem: undefined });
+      writeCopy(code, { at, menu });
+      setState({ menu, at, fresh: true, inApp, problem: undefined });
     } catch {
-      setState((was) => ({ ...was, problem: 'failed' }));
+      setState((was) => ({ ...was, fresh: false, inApp: undefined, problem: 'failed' }));
     } finally {
       clearTimeout(timer);
       asking.current = false;
