@@ -15,4 +15,7 @@ The apps find a dock's screens by path, so nothing in `apps/` changes. See `dock
   for that name, without an import either way. A part for `home.figures` or `home.needs` is an `<li>`.
 - Live updates are scoped to the enclosing dock automatically. Pass `{ live: true }` (or
   `{ live: { recordIds, settings } }`) to `useServer`, or call `useDockLive(onUpdate, options)` for
-  custom loading. Both run reloads in the background and fire `reload` after a connection gap.
+  custom loading. Both also hear `reload` after a connection gap. `useServer` loads in the background,
+  asks once for changes that come close together, and tries again by itself when a load fails.
+- The server side must say what changed: `tellScreens` for staff, `tellVisits` for diners' phones. See
+  `packages/station/live/README.md`.

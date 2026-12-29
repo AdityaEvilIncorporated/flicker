@@ -23,7 +23,7 @@ const live = connectLive({
 });
 ```
 
-- Open one connection per page and share it. After sign-in, open a new one. Call `retryNow()` on the browser's `online` event.
+- Open one connection per page and share it. After sign-in, open a new one. `keepConnected(live)` from the dock kit reconnects it when the device is online again or a sleeping phone wakes.
 - Load data in `onReload`, not before it. A change between loading and connecting would be missed.
 - Skip notices about docks and records the screen does not show. Every request counts.
 - Requests the page makes by itself, also those that answer a notice, send `BACKGROUND_HEADERS`. Without them the device never locks.
@@ -48,17 +48,22 @@ const live = connectLive({
 - Diner streams carry `record` notices only (`dockId`, `recordId` UUID) — never `switches`, `settings`, names, prices, phones, or notes.
 - Staff broadcasts (`tellScreens`, `publish`, `publishAll`) never reach diner phones. Use `tellVisit(visit, manifest, recordId)` or `tellVisits(session, manifest, recordId, visitIds)` for diner updates (for example, phones sharing a table cart).
 - `endVisits` (also called by `replaceCode` and `retireCode`) triggers `tellVisitsEnded`, so affected phones receive `event: visit_ended`, stop reconnecting, and their channel is removed right after the transaction finishes. Heartbeats skip diner rate limiters and spread DB checks across `beatMs` (`jitter: true`).
-- Limits: at most 5 connections per visit and 500 diner connections per restaurant. Transient database errors close the stream without `visit_ended` so the phone backs off and retries.
+- Limits: at most 5 connections per visit, 500 diner connections per restaurant and 2,000 on the server. Staff connections are counted apart, so phones never take their place. Transient database errors close the stream without `visit_ended` so the phone backs off and retries.
 
-## Measured scale (local Node 24.24.0 + Postgres 16)
+## How many phones
 
-With 500 concurrent diner SSE connections against the real Hono API and Postgres (server and 500 `fetch` clients in one Node process, `ulimit -n 4096`):
+Tried on 2026-12-29 on a cloud machine with 4 cores: the real API and Postgres, with the phones in a process of their own.
 
-- 500 HTTP requests made (1 per open phone; the 501st returned `429`). By contrast, polling every 2s from 500 phones would exhaust the 100,000/day free Cloudflare limit in ~7 minutes; 1,000 visits/day opening 1–2 SSE streams each uses 1–2% of the daily limit.
-- Open all 500: `1,726.6 ms`. Fan out 500 individual `publishVisit` updates: `26.6 ms`.
-- Steady-state p99 event-loop lag: `18.96 ms`.
-- Memory delta (server + all 500 clients combined): `+47.88 MB` RSS (`98.1 KB`/phone), `+31.36 MB` heap (`64.2 KB`/phone).
-- End all 500 visits (`endVisits` + `recheckVisits`): `346.8 ms`, all 500 received `event: visit_ended`, `counts()` returned `{ staff: 0, diners: 0, visitChannels: 0 }`.
-- Steady-state DB check rate at default `beatMs = 30_000` with jitter: `16.7` checks/s (`33.3` primary-key lookups/s across `diner_visits` and `tenants`).
-- Note: tested on loopback, not yet on an actual Google `e2-micro` VM or through Cloudflare Tunnel.
+| Open phones | Memory of the API | Processor, one core |
+|---|---|---|
+| 500 (one restaurant) | 131 MB | 5% |
+| 1,000 | 259 MB | 4% |
+| 1,500 | 168 MB | 10% |
+| 2,000 (four restaurants) | 287 MB | 7% |
 
+- The API alone used 251 MB just after starting, so the phones cost less than the ups and downs of its clean-up.
+- A change at a table with 20 phones reached all of them within 11 ms, and nobody else. Freeing the table ended all 20 within 20 ms.
+- Phone 2,001 was refused with `429`. It tries again by itself, slower each time.
+- Not tried: the small Google server, which is slower, and the way through Cloudflare.
+
+Requests (an estimate, not measured): opening or waking a phone costs about two, one to connect and one to load. Each change costs one for every phone that shows it; changes close together share one. A diner who looks at the phone 5 times during 10 changes makes about 20, so 1,000 diners a day use about 20,000 of the 100,000 free ones, for all restaurants together.
