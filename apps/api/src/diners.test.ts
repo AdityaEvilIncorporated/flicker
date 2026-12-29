@@ -725,6 +725,8 @@ describe('every route', () => {
     'GET /api/health',
     'GET /api/health/faults',
     'GET /api/public/:code',
+    // The name and kind of the scanned place.
+    'GET /api/public/:code/docks/qr/place',
     'GET /api/public/:code/docks/sample/broken',
     'GET /api/public/:code/docks/sample/menu',
     // The public site's legal pages.
@@ -734,6 +736,14 @@ describe('every route', () => {
   /** Sign-in itself. It answers a diner exactly as it answers a stranger. */
   const isSignIn = (path: string) => /^\/api\/auth(\/|$)/.test(path);
   const DINER = [
+    'DELETE /api/visits/:visitId/docks/qr/cart/items/:lineId',
+    'GET /api/visits/:visitId/docks/qr/cart',
+    'GET /api/visits/:visitId/docks/qr/menu',
+    'GET /api/visits/:visitId/docks/qr/orders',
+    'PATCH /api/visits/:visitId/docks/qr/cart/items/:lineId',
+    'POST /api/visits/:visitId/docks/qr/cart/items',
+    'POST /api/visits/:visitId/docks/qr/cart/send',
+    'POST /api/visits/:visitId/docks/qr/orders/:orderId/withdraw',
     'GET /api/visits/:visitId',
     'GET /api/visits/:visitId/docks/sample/cart',
     'POST /api/visits/:visitId/docks/sample/orders',
