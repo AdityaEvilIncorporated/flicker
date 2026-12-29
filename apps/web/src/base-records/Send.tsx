@@ -98,7 +98,9 @@ export default function Send() {
 
   const passable = new Set(kinds.kinds.map((k) => k.kind));
   // Oldest first, so that what is left for later is never what the rest depends on.
-  const can = records.filter((r) => passable.has(r.kind) && r.state !== 'stuck');
+  const can = records.filter(
+    (r) => passable.has(r.kind) && r.state !== 'stuck' && r.state !== 'seen',
+  );
   const waiting = can.filter((r) => r.state === 'waiting');
   const ticked = chosen ?? new Set(waiting.slice(0, MOST).map((r) => r.id));
   const ids = can.filter((r) => ticked.has(r.id)).map((r) => r.id);

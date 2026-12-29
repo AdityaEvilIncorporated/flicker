@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
-import { keepInstallOffer } from './base-records/install';
+import { keepInstallOffer } from './base-records/install-offer';
 import './main.css';
 import { installServiceWorker } from './offline/client';
 

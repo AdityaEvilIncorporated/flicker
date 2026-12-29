@@ -267,6 +267,7 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await check(boss, 'restaurants');
   await boss.goto('/#/health');
   await expect(boss.getByText('Restaurant database')).toBeVisible();
+  await expect(boss.getByText('It is more than a day old.')).toBeVisible();
   await check(boss, 'health');
 });
 

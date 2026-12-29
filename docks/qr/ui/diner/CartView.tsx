@@ -23,12 +23,17 @@ type Change = (
 export function CartView({
   cart,
   paused,
+  waiting,
+  onOrders,
   change,
   onSent,
   onMenu,
 }: {
   cart: Cart;
   paused: boolean;
+  /** An order of this table waits for staff. */
+  waiting: boolean;
+  onOrders: () => void;
   change: Change;
   onSent: () => void;
   onMenu: () => void;
@@ -68,6 +73,17 @@ export function CartView({
     if (sent) onSent();
   };
 
+  if (cart.items.length === 0 && waiting) {
+    // Sent from another phone, or from this one though the answer was lost.
+    return (
+      <Empty
+        title="Your order is with your waiter"
+        action={<Button onClick={onOrders}>See your orders</Button>}
+      >
+        The cart is empty until someone adds more.
+      </Empty>
+    );
+  }
   if (cart.items.length === 0) {
     return (
       <Empty title="The cart is empty" action={<Button onClick={onMenu}>Go to the menu</Button>}>

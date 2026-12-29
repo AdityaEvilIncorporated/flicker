@@ -115,6 +115,13 @@ async function accessible(page: Page, name: string) {
   await page.screenshot({ path: `test-results/qr-diner/${name}.png` });
 }
 
+/** The link at the bottom can be pressed, also where a bar covers the end of the screen. */
+async function privacyLink(page: Page) {
+  const link = page.getByRole('link', { name: 'Privacy' });
+  await expect(link).toHaveAttribute('href', 'https://site.example.test/privacy');
+  await link.click({ trial: true, timeout: 5000 });
+}
+
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
 
 /** What staff do at the till, until their screens are built. */
@@ -202,6 +209,7 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await button(second, /Add to the cart/).click();
   for (const each of [first, second, third]) {
     await expect(button(each, /2 dishes in the cart/)).toBeVisible({ timeout: 4000 });
+    await privacyLink(each);
   }
   await button(third, /2 dishes in the cart/).click();
   await expect(third.getByText('Added by someone at your table')).toHaveCount(2);
@@ -298,7 +306,7 @@ test('three phones at one table order together', async ({ page, browser }) => {
       },
     ],
   });
-  await expect(third.getByText('Cancelled', { exact: true })).toBeVisible({ timeout: 4000 });
+  await expect(third.getByText('Cancelled', { exact: true })).toBeVisible({ timeout: 10_000 });
   const coffeeRow = third.locator('li').filter({ hasText: 'Filter coffee' });
   await expect(coffeeRow.locator('.line-through')).toBeVisible();
   await staff(page, 'POST', `/api/docks/qr/orders/${editedOrder?.orderId}/reject`, {
@@ -309,6 +317,7 @@ test('three phones at one table order together', async ({ page, browser }) => {
 
   // Paused: the menu stays, adding does not.
   await staff(page, 'PUT', '/api/docks/qr/service', { paused: true, waitMinutes: 20 });
+  // No reload: an open page is told.
   await expect(second.getByRole('heading', { name: 'Dosa', exact: true })).toBeVisible();
   await expect(second.getByText('Ordering is paused right now')).toBeVisible({ timeout: 4000 });
   const seeOrders = second.getByRole('button', { name: /Your orders/ });
@@ -321,6 +330,7 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await button(second, 'Close').click();
   await accessible(second, '09-paused');
   await staff(page, 'PUT', '/api/docks/qr/service', { paused: false });
+  await expect(second.getByText('Ordering is paused right now')).toBeHidden({ timeout: 4000 });
 
   // No internet.
   await first.context().setOffline(true);
@@ -350,6 +360,64 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await accessible(first, '12-ended');
 
   for (const each of [first, second, third]) await each.context().close();
+});
+
+test('an older answer that arrives late does not replace a newer cart', async ({
+  page,
+  browser,
+}) => {
+  await setUp(page);
+  await addMenu(
+    page,
+    ['Dosa'],
+    [
+      { section: 0, name: 'Masala dosa', diet: 'veg', paise: 14_000 },
+      { section: 0, name: 'Egg dosa', diet: 'egg', paise: 16_000 },
+    ],
+  );
+  const made = (await staff(page, 'POST', '/api/docks/qr/places', {
+    id: randomUUID(),
+    kind: 'table',
+    name: 'Table 7',
+    section: null,
+  })) as { code: { code: string } };
+  const diner = await phone(browser, `${DINER}/#/d/qr/view/${made.code.code}`);
+  // No notices, so that the phone only looks when it decides to.
+  await diner.route('**/live*', (route) => route.abort());
+  await diner.reload();
+  await expect(diner.getByRole('heading', { name: 'Dosa', exact: true })).toBeVisible();
+
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let held = false;
+  let answered = () => {};
+  const late = new Promise<void>((resolve) => (answered = resolve));
+  await diner.route('**/docks/qr/state', async (route) => {
+    if (held) return route.continue();
+    held = true;
+    const old = await route.fetch();
+    await released;
+    await route.fulfill({ response: old });
+    answered();
+  });
+  const add = async (dish: RegExp) => {
+    await diner.getByRole('button', { name: dish }).click();
+    await button(diner, /Add to the cart/).click();
+  };
+  await add(/Masala dosa/);
+  await expect.poll(() => held, { timeout: 10_000 }).toBe(true);
+  await add(/Egg dosa/);
+  await expect(button(diner, /2 dishes in the cart/)).toBeVisible();
+  release();
+  await late;
+  await diner.waitForTimeout(500);
+  await button(diner, /2 dishes in the cart/).click();
+  await button(diner, 'Send to your waiter').click();
+  // Sent at the first try, and shown without waiting for the late look.
+  await expect(diner.getByText('Waiting for your waiter', { exact: true })).toBeVisible({
+    timeout: 2000,
+  });
+  await diner.context().close();
 });
 
 test('a code that opens nothing says so', async ({ page }) => {

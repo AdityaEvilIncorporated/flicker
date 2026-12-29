@@ -66,7 +66,7 @@ export const ordersManifest = {
   ],
   offline: {
     mode: 'queue',
-    qrSupported: false,
+    qrSupported: true,
   },
   behaviour: {
     alone: 'Counter, parcel and phone orders with a token. Staff type the items and prices.',

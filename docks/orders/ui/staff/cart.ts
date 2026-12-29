@@ -1,6 +1,7 @@
-import { callServer, ServerError } from '@flicker/dock-sdk/ui';
 import { useSyncExternalStore } from 'react';
-import { ORDERS_PATH, type CartLine, type Channel } from './model';
+import type { CartLine, Channel } from './model';
+import type { TokenNumber } from './token';
+import type { ToSave } from './send';
 
 export interface Cart {
   /** Made with the cart, so that a second send of it can never make a second order. */
@@ -9,8 +10,18 @@ export interface Cart {
   sittingId: string;
   channel: Channel;
   lines: CartLine[];
-  /** Lines that were sent without a clear answer: they may be on the order already. */
-  tried?: string[];
+  /** The token this order has from now on, however often it is sent. */
+  token?: TokenNumber;
+  /** Sent without a clear answer, and not kept on the device either. */
+  tried?: Tried;
+}
+
+export interface Tried {
+  /** These may be on the order already. */
+  lineIds: string[];
+  /** What the cart held then. Only the same may be saved again without asking the server. */
+  as: string;
+  save?: ToSave;
 }
 
 /** A pre-order is collected unless someone says otherwise. */
@@ -81,11 +92,14 @@ export function useCart(key: string) {
       changed();
     },
     /** For the sending itself, which works while the cart is locked. */
-    mark(tried: string[] | undefined) {
+    mark(tried: Tried | undefined) {
       const next = { ...read(key) };
       if (tried) next.tried = tried;
       else delete next.tried;
       write(key, next);
+    },
+    takeToken(token: TokenNumber) {
+      write(key, { ...read(key), token });
     },
     /** A fresh cart with these lines left to send. Only they keep "parcel": the next order does not. */
     reset(lines: CartLine[] = []) {
@@ -148,27 +162,3 @@ export function useCart(key: string) {
   };
 }
 export type CartControl = ReturnType<typeof useCart>;
-
-export interface TokenNumber {
-  day: string;
-  letter: string;
-  number: number;
-}
-
-/**
- * The next token of this shared device, or null for an owner on their own computer, who gets one
- * from the server.
- */
-export async function myToken(): Promise<TokenNumber | null> {
-  try {
-    const { day, letter, next } = await callServer<{ day: string; letter: string; next: number }>(
-      `${ORDERS_PATH}/tokens/mine`,
-      // Quiet: "this is not a shared device" must not sign the person out.
-      { method: 'POST', body: {}, quiet: true },
-    );
-    return { day, letter, number: next };
-  } catch (error) {
-    if (error instanceof ServerError && error.code === 'DEVICE_REQUIRED') return null;
-    throw error;
-  }
-}

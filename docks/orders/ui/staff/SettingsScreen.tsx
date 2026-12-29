@@ -1,7 +1,8 @@
-import { callServer, ServerError, type ScreenProps } from '@flicker/dock-sdk/ui';
+import { callServer, ServerError, useDevice, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, Field, useToast } from '@flicker/ui';
 import { useState } from 'react';
 import { CARD, OfflineNote, Pills, problemText, useFresh, useSave, Waiting } from './common';
+import { keepLetter } from './token';
 
 interface Settings {
   docks: { dockId: string; settings: { key: string; value: unknown }[] }[];
@@ -71,6 +72,7 @@ function Letter() {
   const [text, setText] = useState('');
   const [none, setNone] = useState(false);
   const [asked, setAsked] = useState(false);
+  const device = useDevice();
   const { run, busy } = useSave();
   const toast = useToast();
 
@@ -104,10 +106,15 @@ function Letter() {
         e.preventDefault();
         void run(async () => {
           try {
-            const r = await callServer<{ letter: string }>('/api/docks/orders/tokens/letter', {
-              method: 'POST',
-              body: { letter: wanted },
-            });
+            const r = await callServer<{ day: string; letter: string; next: number }>(
+              '/api/docks/orders/tokens/letter',
+              {
+                method: 'POST',
+                body: { letter: wanted },
+              },
+            );
+            // This device counts by itself, so it has to know the new letter too.
+            if (device) await keepLetter(device, { ...r, number: r.next });
             setCurrent(r.letter);
             setText('');
             toast('Token letter saved');

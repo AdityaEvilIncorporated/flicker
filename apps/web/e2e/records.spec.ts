@@ -173,6 +173,8 @@ test('waiting, sent and held records, the log and the download', async () => {
   }
 
   await switchTo(page, MANAGER);
+  await go(page, '#/data');
+  await expect(page.getByText('You are not allowed to see this.')).toBeVisible();
   await go(page, '#/records/review');
   await expect(page.getByRole('article')).toHaveCount(2);
   await shot(page, '08-review-manager');
@@ -204,7 +206,15 @@ test('waiting, sent and held records, the log and the download', async () => {
 
   await switchTo(page, OWNER);
   await go(page, '#/data');
+  await expect(page.getByText('Last good backup')).toBeVisible();
+  await expect(page.getByText('Failed', { exact: true })).toBeVisible();
+  await expect(page.getByText('more than a day old')).toHaveCount(0);
   await shot(page, '13-download');
+  await lookUp('/backups?hours=30');
+  await go(page, '#/settings');
+  await go(page, '#/data');
+  await expect(page.getByText('more than a day old')).toBeVisible();
+  await shot(page, '13b-download-old-backup');
   const [file] = await Promise.all([
     page.waitForEvent('download'),
     button(page, 'Download my data').click(),

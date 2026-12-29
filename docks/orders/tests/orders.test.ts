@@ -698,7 +698,12 @@ describe('the dock itself', () => {
     await till.ok('/orders', input);
     const path = `/orders/${input.id}`;
     expect((await other.call('GET', path)).status).toBe(404);
-    expect((await other.call('GET', '/orders')).body).toEqual({ orders: [], total: 0, next: null });
+    expect((await other.call('GET', '/orders')).body).toEqual({
+      orders: [],
+      total: 0,
+      next: null,
+      rules: { counterPayFirst: true, kitchenAfterPayment: true },
+    });
     for (const [end, body] of [
       ['/lines', { lines: [typed('Bun', 0)], totalPaise: 0 }],
       ['/paid', { totalPaise: 5_000 }],

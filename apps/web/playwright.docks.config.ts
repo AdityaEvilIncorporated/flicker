@@ -12,13 +12,14 @@ export default defineConfig({
   webServer: [
     {
       command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${port} --bypass-lock`,
+      env: { FLICKER_BROWSER_TEST: '1' },
       url: `http://localhost:${port}`,
       reuseExistingServer: false,
     },
     {
       // The diner app, for what a printed code opens.
       command:
-        'pnpm --filter @flicker/order build && pnpm --filter @flicker/order preview --host 127.0.0.1 --port 4174',
+        'SITE_URL=https://site.example.test pnpm --filter @flicker/order build && pnpm --filter @flicker/order preview --host 127.0.0.1 --port 4174',
       url: 'http://127.0.0.1:4174',
       reuseExistingServer: false,
     },

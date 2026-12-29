@@ -1,7 +1,7 @@
-import type { ScreenProps } from '@flicker/dock-sdk/ui';
+import { type ScreenProps, useSignedIn } from '@flicker/dock-sdk/ui';
 import { Button, Empty, useToast } from '@flicker/ui';
 import { CalendarPlus } from 'lucide-react';
-import { myToken } from '../staff/cart';
+import { useToken } from '../staff/token';
 import {
   CARD,
   Header,
@@ -10,7 +10,6 @@ import {
   Refresh,
   send,
   useFresh,
-  useMe,
   useSave,
   Waiting,
 } from '../staff/common';
@@ -23,7 +22,7 @@ export default function PreordersScreen({ canChange }: ScreenProps) {
   const { data, error, reload } = useFresh<{ preorders: Preorder[]; total: number }>(
     `${ORDERS_PATH}/preorders`,
   );
-  const { can } = useMe();
+  const { can } = useSignedIn();
   const takes = canChange && can('orders.take');
   const all = data?.preorders;
   const groups: [string, Preorder[]][] = [
@@ -89,6 +88,7 @@ function Card({
   reload: () => void;
 }) {
   const { run, busy } = useSave();
+  const takeToken = useToken();
   const toast = useToast();
   const attempt = (work: () => Promise<unknown>, done: string) =>
     void run(async () => {
@@ -109,7 +109,7 @@ function Card({
     );
   const sendNow = () =>
     attempt(async () => {
-      const token = await myToken();
+      const token = await takeToken();
       await send(`/orders/${p.orderId}/place`, { body: { token } });
     }, 'Sent to the kitchen');
   const first = p.lines.filter((l) => !l.cancelled);

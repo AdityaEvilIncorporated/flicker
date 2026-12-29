@@ -478,6 +478,66 @@ describe('nothing is lost or doubled', () => {
     expect(await sales(shop)).toHaveLength(40);
   });
 
+  test('a disk that is really full says so, in each of the ways a browser reports it', async () => {
+    await till.signIn(shop.people.cashier);
+    till.net.up = false;
+    await till.client.save('shop.sale.add', tea(1));
+    const quota = () => new DOMException('Full', 'QuotaExceededError');
+
+    // The transaction ends by itself: the request says only AbortError, the transaction why.
+    const { add } = IDBObjectStore.prototype;
+    const aborts = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args
+    ) {
+      const request = add.apply(this, args);
+      const tx = this.transaction as unknown as { _abort(name: string): void };
+      queueMicrotask(() => {
+        tx._abort('QuotaExceededError');
+      });
+      return request;
+    });
+    expect(await code(till.client.save('shop.sale.add', tea(2)))).toBe('STORAGE_FULL');
+    aborts.mockRestore();
+
+    // After that the database itself does not open any more.
+    till.client.close();
+    const opens = vi.spyOn(till.factory, 'open').mockImplementation(() => {
+      const request = { error: quota() } as unknown as ReturnType<IDBFactory['open']>;
+      queueMicrotask(() => request.onerror?.(new Event('error') as never));
+      return request;
+    });
+    expect(await code(till.client.save('shop.sale.add', tea(2)))).toBe('STORAGE_FULL');
+    opens.mockRestore();
+
+    // Nothing was half saved, and with room again it works at once.
+    till.reopen();
+    await till.client.signInOffline({ ...shop.people.cashier, staffId: shop.people.cashier.id });
+    await till.client.save('shop.sale.add', tea(3));
+    expect((await till.client.records()).map((r) => r.body)).toEqual([tea(1), tea(3)]);
+  });
+
+  test('a refused record that someone has seen stays, and no longer asks for attention', async () => {
+    await till.signIn(shop.people.cashier);
+    const { id } = await till.client.save('shop.sale.add', tea(1));
+    await till.client.sync();
+    // The same id with something else in it, from a device that was put back from an old copy.
+    const other = makeBrowser();
+    await other.becomeDeviceOf(shop);
+    await other.signIn(shop.people.cashier);
+    await other.client.save('shop.sale.add', tea(2), { id });
+    await other.client.sync();
+    expect(other.client.status()).toMatchObject({ waiting: 0, stuck: 1 });
+    await other.client.markSeen(id);
+    expect(other.client.status()).toMatchObject({ waiting: 0, stuck: 0, leftBehind: 0 });
+    expect(await other.client.records()).toMatchObject([{ id, state: 'seen', body: tea(2) }]);
+    // A record that still waits cannot be waved away.
+    other.net.up = false;
+    const waiting = await other.client.save('shop.sale.add', tea(3));
+    await other.client.markSeen(waiting.id);
+    expect(other.client.status()).toMatchObject({ waiting: 1 });
+  });
+
   test('an answer kept in memory is never taken for the answer to another record', async () => {
     await till.signIn(shop.people.cashier);
     await till.client.save('shop.sale.add', tea(1));
@@ -936,6 +996,68 @@ describe('conflicts are shown to staff', () => {
     expect(res.status).toBe(404);
     expect(other.client.status().attention).toBe(0);
   });
+});
+
+describe('what a screen of one person loaded', () => {
+  const cashier = () => shop.people.cashier.id;
+  const waiter = () => shop.people.waiter.id;
+
+  test('is theirs alone, and is not kept under the next person’s name', async () => {
+    await till.signIn(shop.people.cashier);
+    await till.client.saveView(cashier(), 'orders:menu', ['tea']);
+    expect(await till.client.readView(cashier(), 'orders:menu')).toEqual({
+      value: ['tea'],
+      savedAt: START,
+    });
+    await till.signIn(shop.people.waiter);
+    expect(await till.client.readView(waiter(), 'orders:menu')).toBeUndefined();
+    // An answer for the cashier that arrives after the waiter's PIN.
+    expect(await code(till.client.saveView(cashier(), 'orders:menu', ['late']))).toBe(
+      'PIN_REQUIRED',
+    );
+    expect(await code(till.client.readView(cashier(), 'orders:menu'))).toBe('PIN_REQUIRED');
+    till.net.up = false;
+    const { id, pin } = shop.people.cashier;
+    await till.client.signInOffline({ staffId: id, pin });
+    expect(await till.client.readView(id, 'orders:menu')).toMatchObject({ value: ['tea'] });
+  });
+
+  test('goes with a new role, and with the device', async () => {
+    const copies = async () => (await dump(till.factory)).split('view/').length - 1;
+    await till.signIn(shop.people.cashier);
+    await till.client.saveView(cashier(), 'orders:menu', ['tea']);
+    expect(await copies()).toBe(1);
+    await superuser(`UPDATE staff SET role = 'waiter' WHERE id = $1`, [cashier()]);
+    await till.client.refresh();
+    expect(await copies()).toBe(0);
+    expect(await till.client.readView(cashier(), 'orders:menu')).toBeUndefined();
+    await till.client.saveView(cashier(), 'orders:menu', ['tea']);
+    await superuser(`UPDATE devices SET revoked_at = now() WHERE id = $1`, [tillId]);
+    await till.client.refresh();
+    expect(till.client.status().device).toBe('removed');
+    expect(await copies()).toBe(0);
+  });
+
+  test('a record from their screen is never saved for the next person', async () => {
+    await till.signIn(shop.people.cashier);
+    await till.signIn(shop.people.waiter);
+    const late = till.client.save('shop.sale.add', tea(1), { as: cashier() });
+    expect(await code(late)).toBe('PIN_REQUIRED');
+    till.client.lock();
+    expect(await code(till.client.save('shop.sale.add', tea(1), { as: waiter() }))).toBe(
+      'PIN_REQUIRED',
+    );
+    expect(await till.client.records()).toEqual([]);
+  });
+});
+
+test('two tabs that count on from one number never get the same', async () => {
+  await till.signIn(shop.people.cashier);
+  const tabs = [till.client, openTab(till), openTab(till)];
+  const next = (tab: OfflineClient) => tab.changeCopy<number>('last', (n = 0) => n + 1);
+  const given = await Promise.all([...tabs, ...tabs, ...tabs].map(next));
+  expect(given.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  for (const tab of tabs.slice(1)) tab.close();
 });
 
 describe('one restaurant after another in the same browser', () => {

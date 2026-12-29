@@ -33,11 +33,15 @@ export function NewPreorder(props: PageProps) {
   const [looking, setLooking] = useState(false);
   const [late, setLate] = useState(false);
   const usesList = can('customers.use');
-  const { caller, failed } = useCaller(usesList, phone, name);
+  const { caller, failed, listOff } = useCaller(usesList, phone, name);
   const { busy, sendOrder, problem } = useSend(props);
   const collect = cart.cart.channel !== 'dine_in';
   const blocked =
-    lines.length === 0 || lines.some((l) => l.paise === undefined) || date === '' || time === '';
+    listOff || // A held order is not kept on the device, so there is nothing to save offline.
+    lines.length === 0 ||
+    lines.some((l) => l.paise === undefined) ||
+    date === '' ||
+    time === '';
 
   async function save() {
     // The fields give the time on this device's clock.
@@ -60,7 +64,7 @@ export function NewPreorder(props: PageProps) {
       preorder: true,
       channel: collect ? 'parcel' : 'dine_in',
       remindAt: new Date(Math.max(Date.now(), at.getTime() - REMIND_MS)).toISOString(),
-      phone: { customerId, pickupAt: at.toISOString() },
+      phone: { customerId, pickupAt: at.toISOString(), pickup: `${date}T${time}` },
     });
   }
 
@@ -135,7 +139,15 @@ export function NewPreorder(props: PageProps) {
         <p className="text-on-surface-variant">Type each item and its price.</p>
       )}
       <div className={FOOT}>
-        <Problem text={late ? 'Pick a time that is still to come.' : problem} />
+        <Problem
+          text={
+            listOff
+              ? 'No internet, so a pre-order cannot be saved.'
+              : late
+                ? 'Pick a time that is still to come.'
+                : problem
+          }
+        />
         <Button block busy={busy || looking} disabled={blocked} onClick={() => void save()}>
           Save pre-order
         </Button>

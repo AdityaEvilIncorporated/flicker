@@ -1,7 +1,7 @@
-import { callServer, ServerError, useServer } from '@flicker/dock-sdk/ui';
+import { callServer, ServerError, useOnline, useServer, useSignedIn } from '@flicker/dock-sdk/ui';
 import { Button, Field, PIN_LENGTH, PinPad, Select, useToast } from '@flicker/ui';
 import { useRef, useState } from 'react';
-import { Header, problemText, send, useFresh, useMe, useSave, Waiting } from './common';
+import { Header, problemText, send, Reason, useFresh, useSave, Waiting } from './common';
 import {
   amountText,
   IN_KITCHEN,
@@ -29,7 +29,8 @@ interface Person {
 /** Cancels one line, or all of them (`all`). Once sent, it needs a manager. */
 export function Cancel({ orderId, lineId }: { orderId: string; lineId: string }) {
   const { data, error, reload } = useFresh<{ order: Order }>(`/api/docks/orders/orders/${orderId}`);
-  const { me, can } = useMe();
+  const { can } = useSignedIn();
+  const online = useOnline();
   const { run, busy } = useSave();
   const toast = useToast();
   const [reason, setReason] = useState(REASONS[0]?.value ?? '');
@@ -40,7 +41,15 @@ export function Cancel({ orderId, lineId }: { orderId: string; lineId: string })
   // What the manager is shown. If it changes, the PIN starts again.
   const [seen, setSeen] = useState<{ paise: number; changed: boolean }>();
 
-  if (!data || !me) return <Waiting error={error} reload={reload} what="the order" />;
+  if (!online) {
+    return (
+      <>
+        <Header back={orderHref(orderId)} title="Cancel" />
+        <Reason>Cancelling needs the internet.</Reason>
+      </>
+    );
+  }
+  if (!data) return <Waiting error={error} reload={reload} what="the order" />;
   const { order } = data;
   const line = order.lines.find((l) => l.lineId === lineId);
   const back = orderHref(orderId);

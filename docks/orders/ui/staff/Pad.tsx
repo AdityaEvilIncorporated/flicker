@@ -1,10 +1,23 @@
+import { useOnline } from '@flicker/dock-sdk/ui';
 import { Button, Empty, Sheet } from '@flicker/ui';
 import { NotebookPen, PauseCircle, Phone, Search, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useCart, type CartControl } from './cart';
-import { CARD, FOOT, Header, Pills, Problem, ROW, useFresh, Waiting } from './common';
+import {
+  CARD,
+  FOOT,
+  Header,
+  OldMenu,
+  Pills,
+  Problem,
+  Reason,
+  ROW,
+  useFresh,
+  Waiting,
+} from './common';
 import {
   itemsText,
+  menuPath,
   OPEN_HREF,
   orderHref,
   orderTitle,
@@ -15,6 +28,7 @@ import {
   totalOf,
   weightText,
   type CartLine,
+  type Item,
   type MenuCategory,
   type MenuItem,
   type Priced,
@@ -59,8 +73,9 @@ const NO_KITCHEN = new Map<string, string>();
 
 function WithMenu(props: PadProps & { cart: CartControl; channel: string }) {
   const { channel, kitchenOn } = props;
-  const { data, error, reload } = useFresh<{ value?: { categories: MenuCategory[] } }>(
-    `/api/docks/menu/now?channel=${channel}`,
+  const { data, error, loadedAt, reload } = useFresh<{ value?: { categories: MenuCategory[] } }>(
+    menuPath(channel),
+    { keep: true },
   );
   if (!data?.value) return <Waiting error={error} reload={reload} what="the menu" />;
   const shared = {
@@ -69,7 +84,12 @@ function WithMenu(props: PadProps & { cart: CartControl; channel: string }) {
     reloadMenu: reload,
     kitchen: NO_KITCHEN,
   };
-  return kitchenOn ? <WithKitchen {...shared} /> : <Pages {...shared} />;
+  return (
+    <>
+      <OldMenu since={loadedAt} />
+      {kitchenOn ? <WithKitchen {...shared} /> : <Pages {...shared} />}
+    </>
+  );
 }
 
 interface Routing {
@@ -107,7 +127,12 @@ type PagesProps = PadProps & {
 function Pages(props: PagesProps) {
   const { page, cart, categories } = props;
   const items = useMemo(
-    () => new Map(categories.flatMap((c) => c.items).map((i) => [i.itemId, i])),
+    () =>
+      new Map<string, Item>(
+        categories.flatMap(({ categoryId, items: some }) =>
+          some.map((i) => [i.itemId, { ...i, categoryId }] as const),
+        ),
+      ),
     [categories],
   );
   const lines = cart.cart.lines.map((l) => priceLine(l, items));
@@ -130,7 +155,7 @@ function Pages(props: PagesProps) {
   );
 }
 
-export type PageProps = PagesProps & { items: ReadonlyMap<string, MenuItem>; lines: Priced[] };
+export type PageProps = PagesProps & { items: ReadonlyMap<string, Item>; lines: Priced[] };
 
 function titleOf(target: Target): string {
   if (target.kind === 'table') return target.name;
@@ -431,6 +456,7 @@ function CartPage(props: PageProps) {
   const { base, target, cart, lines } = props;
   const { busy, sendOrder, problem } = useSend(props);
   const [holding, setHolding] = useState(false);
+  const online = useOnline();
   const blocked = lines.length === 0 || lines.some((l) => l.paise === undefined);
 
   if (lines.length === 0) {
@@ -451,7 +477,7 @@ function CartPage(props: PageProps) {
             <Button
               look="secondary"
               icon={<PauseCircle aria-hidden className="size-5" />}
-              disabled={blocked}
+              disabled={blocked || !online}
               onClick={() => setHolding(true)}
             >
               Hold
@@ -459,6 +485,7 @@ function CartPage(props: PageProps) {
           )
         }
       />
+      {!online && target.kind !== 'add' && <Reason>Holding an order needs the internet.</Reason>}
       {target.kind === 'counter' && (
         <Pills
           label="Where it is eaten"

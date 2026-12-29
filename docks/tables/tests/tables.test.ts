@@ -24,6 +24,7 @@ describe('the records', () => {
           t.movedVisits,
           t.orders,
           t.issues,
+          t.guests,
           t.changes,
         ]),
       ),

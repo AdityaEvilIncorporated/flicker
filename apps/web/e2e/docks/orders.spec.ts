@@ -1,156 +1,29 @@
 import { randomUUID } from 'node:crypto';
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import {
+  accessible,
+  add,
+  addMenu,
+  button,
+  call,
+  CASHIER,
+  comeBack,
+  heading,
+  KITCHEN,
+  link,
+  listed,
+  MANAGER,
+  must,
+  nav,
+  OWNER,
+  post,
+  setUp,
+  signIn,
+  WAITER,
+  type Listed,
+} from './till';
 
 /** The order screens against the real server, as each role uses them. All names are made up. */
-
-const lookUp = async <T>(path: string) =>
-  (await (await fetch(`http://127.0.0.1:3001${path}`)).json()) as T;
-
-const person = (name: string, role: string, pin: string) => ({ id: randomUUID(), name, role, pin });
-const OWNER = person('Meera', 'owner', '2580');
-const MANAGER = person('Farah', 'manager', '8642');
-const WAITER = person('Ravi', 'waiter', '4826');
-const CASHIER = person('Kiran', 'cashier', '1593');
-const KITCHEN = person('Asha', 'kitchen', '7391');
-
-async function post(page: Page, path: string, body: Record<string, unknown>) {
-  const status = await page.evaluate(
-    async ([to, json, id]) => {
-      const res = await fetch(to, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-record-id': id },
-        body: json,
-      });
-      return res.status;
-    },
-    [path, JSON.stringify(body), String(body['id'] ?? randomUUID())] as const,
-  );
-  expect([200, 201], path).toContain(status);
-}
-
-async function accessible(page: Page, name: string) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  expect(
-    violations.map((v) => `${v.id} ${v.nodes[0]?.html ?? ''}`),
-    name,
-  ).toEqual([]);
-  const sideways = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  );
-  expect(sideways, `${name} horizontal overflow`).toBeLessThanOrEqual(0);
-  await page.screenshot({ path: `test-results/orders/${name}.png` });
-}
-
-const comeBack = (page: Page) =>
-  page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-
-async function signIn(page: Page, who: typeof OWNER) {
-  await comeBack(page);
-  const change = page.getByRole('button', { name: 'Switch', exact: true });
-  const names = page.getByRole('list', { name: 'Staff' });
-  await expect(change.or(names)).toBeVisible();
-  if (await change.isVisible()) await change.click();
-  await names.getByRole('button', { name: new RegExp(`^${who.name}`) }).click();
-  for (const digit of who.pin) await page.getByRole('button', { name: digit, exact: true }).click();
-  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
-  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-}
-
-async function setUp(page: Page, docks: string) {
-  const r = await lookUp<{ tenantId: string; outletId: string; email: string }>(
-    `/restaurant?dock=${docks}`,
-  );
-  // Its own address, so that the sign-in limit counts each test alone.
-  await page.setExtraHTTPHeaders({
-    'cf-connecting-ip': `198.51.100.${Math.ceil(Math.random() * 250)}`,
-  });
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  await post(page, '/api/auth/email-otp/send', { email: r.email });
-  let otp: string | null = null;
-  await expect.poll(async () => (otp = await lookUp(`/otp?email=${r.email}`))).toBeTruthy();
-  await post(page, '/api/auth/email-otp/verify', { email: r.email, otp });
-  await post(page, '/api/auth/select-tenant', { tenantId: r.tenantId });
-  for (const who of [OWNER, MANAGER, WAITER, CASHIER, KITCHEN]) {
-    await post(page, '/api/staff', who);
-  }
-  await post(page, '/api/devices', { id: randomUUID(), name: 'Till', outletId: r.outletId });
-  await signIn(page, OWNER);
-}
-
-const item = (categoryId: string, taxId: string, name: string, extra: object) => ({
-  categoryId,
-  taxId,
-  photoId: null,
-  name,
-  description: null,
-  diet: 'veg',
-  soldBy: 'piece',
-  channels: ['dine_in', 'parcel'],
-  prices: { pricePaise: 5000, parcelPaise: null, deliveryPaise: null },
-  variants: [],
-  groups: [],
-  parts: [],
-  ...extra,
-});
-
-const price = (pricePaise: number, parcelPaise: number | null = null) => ({
-  prices: { pricePaise, parcelPaise, deliveryPaise: null },
-});
-
-async function addMenu(page: Page) {
-  const [dosa, drinks, taxId] = [randomUUID(), randomUUID(), randomUUID()];
-  await post(page, '/api/docks/menu/categories', { id: dosa, record: { name: 'Tiffin' } });
-  await post(page, '/api/docks/menu/categories', { id: drinks, record: { name: 'Drinks' } });
-  await post(page, '/api/docks/menu/taxes', {
-    id: taxId,
-    record: { name: 'GST 5%', taxClass: 'gst_5' },
-  });
-  const items = [
-    item(dosa, taxId, 'Masala dosa', price(14000)),
-    item(dosa, taxId, 'Medu vada', price(7500)),
-    item(dosa, taxId, 'Kaju sweet', { ...price(90000), soldBy: 'weight' }),
-    item(dosa, taxId, 'Burfi', {
-      soldBy: 'weight',
-      prices: null,
-      variants: [
-        { id: randomUUID(), name: 'Plain', ...price(50000).prices },
-        { id: randomUUID(), name: 'Pista', ...price(120000).prices },
-      ],
-    }),
-    item(drinks, taxId, 'Filter coffee', price(4500, 5000)),
-    item(drinks, taxId, 'Lassi', {
-      prices: null,
-      variants: [
-        { id: randomUUID(), name: 'Small', ...price(6000).prices },
-        { id: randomUUID(), name: 'Large', ...price(9000).prices },
-      ],
-      groups: [
-        {
-          id: randomUUID(),
-          name: 'Flavour',
-          min: 1,
-          max: 1,
-          choices: ['Sweet', 'Salted'].map((name) => ({ id: randomUUID(), name, pricePaise: 0 })),
-        },
-      ],
-    }),
-  ];
-  for (const record of items) {
-    await post(page, '/api/docks/menu/items', { id: randomUUID(), record });
-  }
-}
-
-const nav = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true }).click();
-const button = (page: Page, name: string | RegExp) =>
-  page.getByRole('button', { name, exact: typeof name === 'string' });
-const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true });
-const heading = (page: Page, name: string | RegExp) => page.getByRole('heading', { name });
-const add = (page: Page, name: string) => button(page, `Add ${name}`).click();
 
 async function openOrders(page: Page) {
   return page.evaluate(async () => {
@@ -219,27 +92,42 @@ test('a cashier and a waiter take, change and hand over orders', async ({ page }
   await expect(page.getByText('Note: Less spicy')).toBeVisible();
   await accessible(page, '06-cart');
 
-  // Without internet the order stays on the screen.
-  await page.context().setOffline(true);
-  await expect(page.getByText('No internet, so orders cannot be saved')).toBeVisible();
-  await button(page, 'Send order').click();
-  await expect(page.getByText('No answer from the server')).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Order' })).toContainText('Lassi');
-  await accessible(page, '07-offline');
-  await page.context().setOffline(false);
-
-  // The answer is lost after the server saved: sending again makes no second order.
+  // The answer is lost after the server saved: the device keeps the same order, and it is there once.
   const before = await openOrders(page);
   await page.route('**/api/docks/orders/orders', async (route) => {
     await route.fetch();
     await route.abort();
   });
   await button(page, 'Send order').click();
-  await expect(page.getByText('No answer from the server')).toBeVisible();
-  await page.unroute('**/api/docks/orders/orders');
-  await button(page, 'Send order').click();
   await expect(heading(page, 'Order taken')).toBeVisible();
+  await page.unroute('**/api/docks/orders/orders');
+  await expect(page.getByRole('status', { name: 'Sync' })).toHaveText('Synced');
+  await expect(page.getByText('Not sent yet')).toBeHidden();
   expect(await openOrders(page)).toBe(before + 1);
+  // The device priced it exactly as Menu did, or the server would hold it as another order.
+  expect(await call(page, '/api/sync/records')).toMatchObject({ records: [] });
+
+  // Without internet: quick sell with its money, and a phone order without the customer list.
+  await button(page, 'New order').click();
+  await page.context().setOffline(true);
+  await link(page, 'Quick').click();
+  await button(page, /^Medu vada/).click();
+  await button(page, 'Collect ₹75 before tax').click();
+  await expect(heading(page, 'Order taken')).toBeVisible();
+  await expect(page.getByText('Marked as paid')).toBeVisible();
+  await expect(page.getByText('Not sent yet').first()).toBeVisible();
+  await button(page, 'New order').click();
+  await add(page, 'Masala dosa');
+  await link(page, 'Phone').click();
+  await expect(page.getByLabel("Caller's mobile")).toBeDisabled();
+  await expect(page.getByText('The customer list needs the internet')).toBeVisible();
+  await accessible(page, '07-offline-phone');
+  await button(page, 'Send phone order').click();
+  await expect(heading(page, 'Order taken')).toBeVisible();
+  await page.context().setOffline(false);
+  await expect(page.getByRole('status', { name: 'Sync' })).toHaveText('Synced');
+  await expect(page.getByText('Not sent yet')).toHaveCount(0);
+  expect(await openOrders(page)).toBe(before + 3);
 
   // Held, then sent from Orders.
   await button(page, 'New order').click();
@@ -380,49 +268,15 @@ test('an order for a table seats it, and has no token', async ({ page }) => {
   await accessible(page, '31-table-order');
 });
 
-async function call(page: Page, path: string, body?: object) {
-  return page.evaluate(
-    async ([to, json, id]) => {
-      const res = await fetch(to, {
-        method: json ? 'POST' : 'GET',
-        headers: { 'content-type': 'application/json', 'x-record-id': id },
-        ...(json ? { body: json } : {}),
-      });
-      return (await res.json()) as unknown;
-    },
-    [
-      path,
-      body ? JSON.stringify(body) : '',
-      String((body as { id?: string })?.id ?? randomUUID()),
-    ] as const,
-  );
-}
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error('missing');
-  return value;
-}
-
-interface Listed {
-  orderId: string;
-  stage: string;
-  markedPaid: boolean;
-  totalPaise: number;
-  place: { name: string } | null;
-  lines: { name: string; variantName: string | null }[];
-}
-const listed = async (page: Page) =>
-  ((await call(page, '/api/docks/orders/orders?open=true&limit=200')) as { orders: Listed[] })
-    .orders;
 const names = (orders: Listed[]) => orders.map((o) => o.lines.map((l) => l.name).sort());
 
 const SEND = '**/api/docks/orders/orders';
 
 test('nothing picked is lost, sent twice or changed unseen', async ({ page }) => {
   test.setTimeout(150_000);
-  await setUp(page, 'menu,orders');
+  // The owner's own browser keeps no records, so a lost answer is cleared up with the server.
+  await setUp(page, 'menu,orders', { till: false });
   await addMenu(page);
-  await signIn(page, MANAGER);
   await nav(page, 'New order');
 
   // Quick sell has a cart of its own.

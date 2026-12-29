@@ -1,6 +1,6 @@
-import type { ScreenProps } from '@flicker/dock-sdk/ui';
+import type { ScreenProps, ServerError } from '@flicker/dock-sdk/ui';
 import { Button, Empty } from '@flicker/ui';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Alerts } from '../preorders/ready';
 import { Cancel } from './Cancel';
 import { Detail } from './Detail';
@@ -21,18 +21,20 @@ import {
   itemsText,
   orderHref,
   orderTitle,
+  ORDERS_PATH,
   PAD_HREF,
   pieces,
   rupees,
   type Order,
 } from './model';
+import { useOpenOrders } from './orders';
+import type { ShownOrder } from './unsent';
 
 /** The list, one order, or cancelling on it: what follows `open/` says which. */
 export default function OrdersScreen({ canChange, rest }: ScreenProps) {
   const [orderId = '', page = '', lineId = ''] = rest.split('/');
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
-      <OfflineNote />
       {!orderId ? (
         <>
           <Alerts />
@@ -69,16 +71,81 @@ export const isDue = (o: Order) =>
 
 function List({ canChange }: { canChange: boolean }) {
   const [show, setShow] = useState<Show>('all');
-  const finished = show === 'finished';
-  const { data, error, reload } = useFresh<{ orders: Order[]; total: number }>(
-    `/api/docks/orders/orders?open=${!finished}&limit=200`,
+  const open = useOpenOrders();
+  const pick = <Pills label="Show" value={show} options={SHOWS} onChange={setShow} />;
+  if (show === 'finished') return <Finished canChange={canChange} pick={pick} />;
+  return (
+    <Orders
+      {...open}
+      canChange={canChange}
+      pick={pick}
+      title="Open orders"
+      none="No open orders"
+      orders={open.orders?.filter(fits[show])}
+      listed={open.orders?.length ?? 0}
+    />
   );
-  const orders = data?.orders.filter(show === 'finished' ? () => true : fits[show]);
+}
 
+function Finished({ canChange, pick }: { canChange: boolean; pick: ReactNode }) {
+  const { data, error, reload } = useFresh<{ orders: Order[]; total: number }>(
+    `${ORDERS_PATH}/orders?open=false&limit=200`,
+  );
+  return (
+    <Orders
+      finished
+      canChange={canChange}
+      pick={pick}
+      title="Finished orders"
+      none="No finished orders"
+      orders={data?.orders}
+      listed={data?.orders.length ?? 0}
+      total={data?.total ?? 0}
+      error={error}
+      reload={reload}
+    />
+  );
+}
+
+function Orders({
+  finished = false,
+  canChange,
+  pick,
+  title,
+  none,
+  orders,
+  listed,
+  total,
+  error,
+  reload,
+  loadedAt,
+  onlyHere = false,
+}: {
+  finished?: boolean;
+  canChange: boolean;
+  pick: ReactNode;
+  title: string;
+  none: string;
+  orders: readonly (Order | ShownOrder)[] | undefined;
+  /** How many came before the choice above the list. */
+  listed: number;
+  total: number;
+  error: ServerError | undefined;
+  reload: () => void;
+  loadedAt?: number | undefined;
+  onlyHere?: boolean;
+}) {
   return (
     <>
+      <OfflineNote since={loadedAt}>
+        {finished
+          ? 'No internet. Finished orders need a connection.'
+          : onlyHere
+            ? 'No internet. Only the orders saved on this device are here.'
+            : 'No internet. What other devices did since is not here.'}
+      </OfflineNote>
       <Header
-        title={data ? `${finished ? 'Finished' : 'Open'} orders (${data.total})` : 'Orders'}
+        title={orders ? `${title} (${total})` : 'Orders'}
         action={
           <span className="flex items-center gap-1">
             <Refresh onClick={() => reload()} />
@@ -91,11 +158,11 @@ function List({ canChange }: { canChange: boolean }) {
       <a href="#/d/orders/tokens" className="flex min-h-touch items-center text-primary">
         Token board
       </a>
-      <Pills label="Show" value={show} options={SHOWS} onChange={setShow} />
+      {pick}
       {!orders ? (
         <Waiting error={error} reload={reload} what="the orders" />
       ) : orders.length === 0 ? (
-        <Empty title={finished ? 'No finished orders' : 'No open orders'} />
+        <Empty title={none} />
       ) : (
         <>
           <ul aria-label="Orders" className={CARD}>
@@ -111,12 +178,15 @@ function List({ canChange }: { canChange: boolean }) {
                         {o.pickupAt ? `pickup ${clockText(o.pickupAt)}` : ageText(o.createdAt)}
                       </span>
                       {isDue(o) && <span className="block text-error">Time to send it</span>}
+                      {'notes' in o && o.notes[0] && (
+                        <span className="block text-error">{o.notes[0]}</span>
+                      )}
                       {o.tokenDoubtful && (
                         <span className="block text-error">Token may be used twice</span>
                       )}
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-1">
-                      <StageChip stage={o.stage} />
+                      <StageChip order={o} />
                       {finished && !o.markedPaid && o.stage !== 'cancelled' && (
                         <span className="text-label">Not paid</span>
                       )}
@@ -127,9 +197,9 @@ function List({ canChange }: { canChange: boolean }) {
               );
             })}
           </ul>
-          {data && data.total > data.orders.length && (
+          {total > listed && (
             <p className="text-on-surface-variant">
-              The newest {data.orders.length} of {data.total} are listed.
+              The newest {listed} of {total} are listed.
             </p>
           )}
         </>

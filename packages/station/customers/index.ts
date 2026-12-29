@@ -3,6 +3,8 @@ export {
   addCustomer,
   addCustomerFromDiner,
   getCustomers,
+  holdCustomer,
+  nameCustomer,
   setMessageConsent,
   showCustomerPhone,
   type Customer,

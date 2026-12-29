@@ -1,30 +1,56 @@
-import { callServer, ServerError } from '@flicker/dock-sdk/ui';
+import {
+  callServer,
+  deviceProblem,
+  isNoAnswer,
+  ServerError,
+  useDevice,
+} from '@flicker/dock-sdk/ui';
 import { useToast } from '@flicker/ui';
 import { useState } from 'react';
-import { myToken, putLines, type TokenNumber } from './cart';
-import { problemText, refusalOf, send, useSave, type Refusal } from './common';
+import type { OfflineLines, OfflineOrder } from '../../offline-bodies';
+import { putLines } from './cart';
+import {
+  ANSWER_MS,
+  problemText,
+  refusalOf,
+  send,
+  useRemember,
+  useSave,
+  type Refusal,
+} from './common';
 import {
   ORDERS_PATH,
   orderHref,
   PAD_HREF,
   priceLine,
+  toSavedLine,
   totalOf,
   type CartLine,
   type Order,
 } from './model';
 import type { PageProps } from './Pad';
 import { PREORDERS_HREF } from '../preorders/model';
+import { askToken, dayOn, nextToken, type TokenNumber } from './token';
 
 export interface SendHow {
   draft?: boolean;
   remindAt?: string | null;
-  phone?: { customerId: string | null; pickupAt: string | null };
+  /** `pickup` is what was chosen: the time itself moves on between two tries. */
+  phone?: { customerId: string | null; pickupAt: string | null; pickup: string };
   channel?: 'dine_in' | 'parcel';
   /** A pre-order: back to their list, not to the order. */
   preorder?: boolean;
   /** The money was taken with the order, as in quick sell. */
   paid?: boolean;
 }
+
+/** One record for the device. The same order as the request that may have reached the server. */
+export type ToSave =
+  | { kind: 'orders.order.add'; id: string; body: OfflineOrder }
+  | { kind: 'orders.order.add_lines'; id: string; body: OfflineLines };
+
+/** The order is on this device, and the server does not have it, or did not say so. */
+const HERE = Symbol('saved on this device');
 
 const toSend = (line: CartLine) => {
   const { lineId, amount, note } = line;
@@ -42,8 +68,20 @@ const WHY: Record<string, string> = {
 };
 
 interface Party {
-  sitting: { sittingId: string; endedAt: string | null; tables: { tableId: string }[] } | null;
+  sitting: {
+    sittingId: string;
+    endedAt: string | null;
+    tables: { tableId: string; name: string }[];
+  } | null;
 }
+interface Table {
+  tableId: string;
+  name: string;
+  sittingId: string;
+}
+
+/** Neither the server nor this device has it, and the message says why. */
+class NotKept extends Error {}
 
 /** What of the cart is not on the order that a lost answer left behind. */
 function notOn(order: Order, lines: readonly CartLine[]): CartLine[] {
@@ -75,6 +113,8 @@ function stillOn(order: Order, lines: readonly CartLine[], tried: readonly strin
 export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
   const toast = useToast();
   const { run, busy } = useSave();
+  const device = useDevice();
+  const remember = useRemember();
   /** Why it was not sent. Shown beside the button, not over it. */
   const [problem, setProblem] = useState<string>();
 
@@ -93,7 +133,8 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
    * is not on it. True when there is nothing more to send now.
    */
   async function settle(): Promise<boolean> {
-    const { tried, orderId, lines } = cart.now();
+    const { orderId, lines } = cart.now();
+    const tried = cart.now().tried?.lineIds;
     if (!tried) return false;
     const order = await readOrder(target.kind === 'add' ? target.order.orderId : orderId);
     if (!order || !order.lines.some((l) => tried.includes(l.lineId))) {
@@ -132,43 +173,133 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
   }
 
   /** Where the party that this was picked for sits now. */
-  async function tableFor(): Promise<{ tableId: string; sittingId: string } | null> {
+  async function tableFor(): Promise<Table | null> {
     if (target.kind !== 'table') return null;
-    const { tableId, party } = target;
-    if (!party) return { tableId, sittingId: cart.now().sittingId };
-    const { sitting } = await callServer<Party>(`/api/docks/tables/sittings/${party}`);
+    const { tableId, party, name } = target;
+    const here = { tableId, name, sittingId: party ?? cart.now().sittingId };
+    if (!party || (device && !device.online())) return here;
+    let sitting: Party['sitting'];
+    try {
+      ({ sitting } = await callServer<Party>(`/api/docks/tables/sittings/${party}`, {
+        ...(device ? { timeoutMs: ANSWER_MS } : {}),
+      }));
+    } catch (error) {
+      // No answer: the server finds out where they sit when the order arrives. Not there: they were
+      // seated on this device, and the order seats them.
+      const unknown = error instanceof ServerError && error.status === 404;
+      if (device && (isNoAnswer(error) || unknown)) return here;
+      throw error;
+    }
     const [main] = sitting?.tables ?? [];
     if (!sitting || sitting.endedAt !== null || !main) {
       throw new ServerError('FAILED', 409, 'That party has left. Nothing was sent.');
     }
-    const still = sitting.tables.some((t) => t.tableId === tableId);
-    return { tableId: still ? tableId : main.tableId, sittingId: sitting.sittingId };
+    const at = sitting.tables.find((t) => t.tableId === tableId) ?? main;
+    return { tableId: at.tableId, name: at.name, sittingId: sitting.sittingId };
   }
 
-  async function post(how: SendHow): Promise<Order> {
-    const { orderId, channel, lines: picked } = cart.now();
+  /** The token stays with the cart, so that every try is the same order. */
+  async function tokenFor(how: SendHow, atLeast?: number): Promise<TokenNumber | null> {
+    if (target.kind !== 'counter' || how.draft) return null;
+    if (!device) return askToken();
+    const { token } = cart.now();
+    if (token && atLeast === undefined && token.day === (await dayOn(device))) return token;
+    const next = await nextToken(device, atLeast);
+    cart.takeToken(next);
+    return next;
+  }
+
+  const channelFor = (how: SendHow) =>
+    target.kind === 'table'
+      ? 'dine_in'
+      : (how.channel ?? (how.phone ? 'parcel' : cart.now().channel));
+
+  /** What the cart is as a record of this device. A held order cannot be one. */
+  function toSave(
+    how: SendHow,
+    table: Table | null,
+    token: TokenNumber | null,
+  ): ToSave | undefined {
+    if (how.draft) return undefined;
+    const { orderId: id, lines: picked } = cart.now();
+    const lines = picked.map((l) => toSavedLine(l, items));
+    if (target.kind === 'add') {
+      return { kind: 'orders.order.add_lines', id, body: { orderId: target.order.orderId, lines } };
+    }
+    const { customerId, pickupAt } = how.phone ?? {};
+    return {
+      kind: 'orders.order.add',
+      id,
+      body: {
+        channel: channelFor(how),
+        phone: how.phone ? { customerId: customerId ?? null, pickupAt: pickupAt ?? null } : null,
+        note: null,
+        token,
+        place: table && {
+          kind: 'table',
+          placeId: table.tableId,
+          name: table.name,
+          sittingId: table.sittingId,
+        },
+        lines,
+      },
+    };
+  }
+
+  async function keepHere({ kind, body, id }: ToSave): Promise<typeof HERE> {
+    if (!device) throw new Error('This browser keeps no records');
+    try {
+      await device.save(kind, body, id);
+    } catch (error) {
+      throw new NotKept(deviceProblem(error));
+    }
+    return HERE;
+  }
+
+  /** Two tries of the same cart are the same order. After any change they are not. */
+  const asText = (how: SendHow) => {
+    const { lines, channel } = cart.now();
+    const { customerId, pickup } = how.phone ?? {};
+    return JSON.stringify([lines, channel, how.draft, customerId, pickup]);
+  };
+
+  async function post(how: SendHow): Promise<Order | typeof HERE> {
+    const { orderId, lines: picked } = cart.now();
+    const table = await tableFor();
+    let token = await tokenFor(how);
+    let save = device && toSave(how, table, token);
+    // Items for an order that is on this device wait there with it, or they would arrive first.
+    const waits = target.kind === 'add' && target.order.unsent;
+    if (save && (waits || !device?.online())) return keepHere(save);
+
     const body = {
       lines: picked.map(toSend),
       totalPaise: totalOf(picked.map((l) => priceLine(l, items))),
     };
-    const table = await tableFor();
-    let token: TokenNumber | null = target.kind !== 'counter' || how.draft ? null : await myToken();
-    cart.mark(picked.map((l) => l.lineId));
-    if (target.kind === 'add') {
-      // This id names the batch: sent again, the lines are added once.
-      const path = `/orders/${target.order.orderId}/lines`;
-      return (await send(path, { body, recordId: orderId })).order;
-    }
+    const limit = device ? { timeoutMs: ANSWER_MS } : {};
     for (let tries = 0; ; tries++) {
+      cart.mark({
+        lineIds: picked.map((l) => l.lineId),
+        as: asText(how),
+        ...(save ? { save } : {}),
+      });
       try {
+        if (target.kind === 'add') {
+          // This id names the batch: sent again, the lines are added once.
+          const path = `/orders/${target.order.orderId}/lines`;
+          return (await send(path, { body, recordId: orderId, ...limit })).order;
+        }
         const { order } = await send('/orders', {
           recordId: orderId,
+          ...limit,
           body: {
             id: orderId,
-            channel: table ? 'dine_in' : (how.channel ?? (how.phone ? 'parcel' : channel)),
-            phone: how.phone ?? null,
+            channel: channelFor(how),
+            phone: how.phone
+              ? { customerId: how.phone.customerId, pickupAt: how.phone.pickupAt }
+              : null,
             note: null,
-            table,
+            table: table && { tableId: table.tableId, sittingId: table.sittingId },
             ...body,
             token,
             draft: how.draft ?? false,
@@ -177,12 +308,36 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
         });
         return order;
       } catch (error) {
+        // It may have arrived. The device saves the same order under the same id, so that it is
+        // there once either way.
+        if (save && isNoAnswer(error)) return keepHere(save);
         // Another tab of this device took the number: go on from the next one.
         const next =
           refusalOf(error)?.reason === 'token_taken' ? refusalOf(error)?.next : undefined;
         if (!token || next === undefined || tries > 3) throw error;
-        token = { ...token, number: next };
+        token = device ? await tokenFor(how, next) : { ...token, number: next };
+        save = device && toSave(how, table, token);
       }
+    }
+  }
+
+  /** The money of quick sell. The order is in, so if this fails the next page offers it again. */
+  async function markPaid(orderId: string, totalPaise: number, sent: boolean) {
+    const id = crypto.randomUUID();
+    const here = () =>
+      device?.save('orders.order.mark_paid', { orderId, amountPaise: totalPaise }, id);
+    try {
+      if (!sent) return await here();
+      const { order } = await send(`/orders/${orderId}/paid`, {
+        recordId: id,
+        body: { totalPaise },
+        ...(device ? { timeoutMs: ANSWER_MS } : {}),
+      });
+      await remember(order);
+    } catch (error) {
+      if (sent && device && isNoAnswer(error)) {
+        await here()?.catch((e: unknown) => toast(deviceProblem(e), { failed: true }));
+      } else toast(sent ? problemText(error) : deviceProblem(error), { failed: true });
     }
   }
 
@@ -192,40 +347,63 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
       const name = line ? priceLine(line, items).name : 'An item';
       return `${name}: ${WHY[p.problem] ?? 'cannot be sold now'}`;
     });
-    return lines.length > 0 ? `${lines.join('. ')}. Nothing was sent.` : problemText(error);
+    if (lines.length > 0) return `${lines.join('. ')}. Nothing was sent.`;
+    // Not from the server: this device could not keep the token or the order.
+    return error instanceof ServerError ? problemText(error) : deviceProblem(error);
   };
+
+  /**
+   * What an earlier try without an answer comes to: true when nothing is left to send, `HERE` when
+   * this device now has the order.
+   */
+  async function afterTry(how: SendHow): Promise<boolean | typeof HERE> {
+    const { tried } = cart.now();
+    if (!tried) return false;
+    const same = tried.save !== undefined && tried.as === asText(how) ? tried.save : undefined;
+    try {
+      if (!device || device.online()) return await settle();
+    } catch (error) {
+      if (!device || !isNoAnswer(error)) throw error;
+    }
+    if (same) return keepHere(same);
+    throw new NotKept(
+      'The first try may have arrived. Connect to the internet to check it, or put the order back as it was.',
+    );
+  }
 
   function sendOrder(how: SendHow = {}) {
     return run(async () => {
       setProblem(undefined);
-      let order: Order;
+      const totalPaise = totalOf(cart.now().lines.map((l) => priceLine(l, items)));
+      const { orderId } = cart.now();
+      let order: Order | typeof HERE;
       cart.lock(true);
       try {
-        if (await settle()) return;
-        order = await post(how);
+        const earlier = await afterTry(how);
+        if (earlier === true) return;
+        order = earlier === HERE ? HERE : await post(how);
       } catch (error) {
         const refusal = refusalOf(error);
         // Refused means nothing was saved, except when the id is in use: then look what has it.
         if (refusal && refusal.reason !== 'id_used') cart.mark(undefined);
         if (refusal?.reason === 'id_used' && (await settle().catch(() => false))) return;
-        setProblem(explain(error, refusal));
+        setProblem(error instanceof NotKept ? error.message : explain(error, refusal));
         if (refusal || (error instanceof ServerError && error.status === 403)) reloadMenu?.();
         return;
       } finally {
         cart.lock(false);
       }
       cart.reset();
-      if (how.paid && !order.markedPaid) {
-        try {
-          await callServer(`${ORDERS_PATH}/orders/${order.orderId}/paid`, {
-            method: 'POST',
-            body: { totalPaise: order.totalPaise },
-          });
-        } catch (error) {
-          // The order is in. The next page offers to mark it paid.
-          toast(problemText(error), { failed: true });
-        }
+      if (order === HERE) {
+        if (how.paid) await markPaid(orderId, totalPaise, false);
+        if (target.kind === 'add') {
+          toast('Saved on this device. It is sent when the internet is back.');
+          window.location.hash = orderHref(target.order.orderId);
+        } else window.location.hash = `${PAD_HREF}/sent/${orderId}`;
+        return;
       }
+      await remember(order);
+      if (how.paid && !order.markedPaid) await markPaid(order.orderId, order.totalPaise, true);
       if (how.preorder) {
         toast('Pre-order saved');
         window.location.hash = PREORDERS_HREF;

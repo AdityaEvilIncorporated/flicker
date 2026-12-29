@@ -1,7 +1,7 @@
-import { callServer, ServerError } from '@flicker/dock-sdk/ui';
+import { callServer, isNoAnswer, useDevice, useOnline } from '@flicker/dock-sdk/ui';
 import { Button, Empty, Field, Select, useToast } from '@flicker/ui';
 import { useRef, useState } from 'react';
-import { CARD, FOOT, Header, Problem } from './common';
+import { ANSWER_MS, CARD, FOOT, Header, Problem, Reason } from './common';
 import { itemsText, pieces } from './model';
 import { Lines, Total, type PageProps } from './Pad';
 import { useSend } from './send';
@@ -20,14 +20,20 @@ interface Found {
 export function useCaller(usesList: boolean, phone: string, name: string) {
   const toast = useToast();
   const newId = useRef<{ for: string; id: string }>(undefined);
+  const online = useOnline();
+  const device = useDevice();
+  // The customer list is only on the server. The order itself can wait on this device.
+  const listOff = device !== undefined && !online;
+  const limit = device ? { timeoutMs: ANSWER_MS } : {};
   const digits = phone.replace(/\D/g, '');
 
   async function caller(): Promise<string | null> {
-    if (!usesList || (digits === '' && name.trim() === '')) return null;
+    if (!usesList || listOff || (digits === '' && name.trim() === '')) return null;
     if (digits !== '') {
       const { customers } = await callServer<{ customers: Found[] }>('/api/customers/search', {
         method: 'POST',
         body: { text: phone.trim(), limit: 2 },
+        ...limit,
       });
       const [only] = customers;
       if (only && customers.length === 1) return only.id;
@@ -38,6 +44,7 @@ export function useCaller(usesList: boolean, phone: string, name: string) {
     const added = await callServer<Found>('/api/customers', {
       method: 'POST',
       recordId: id,
+      ...limit,
       body: {
         id,
         ...(name.trim() ? { name: name.trim() } : {}),
@@ -47,17 +54,25 @@ export function useCaller(usesList: boolean, phone: string, name: string) {
     return added.id;
   }
 
-  const failed = (error: unknown, what: string) => {
-    const offline = error instanceof ServerError && error.code === 'OFFLINE';
+  /**
+   * Says why the caller was not saved. True when what follows may go on without them: only for what
+   * can wait on this device, when there was no answer.
+   */
+  const failed = (error: unknown, what: string, canWait = false): boolean => {
+    const lost = isNoAnswer(error);
+    const waits = canWait && device !== undefined;
     toast(
-      offline
-        ? `No connection, so the ${what} was not sent.`
-        : 'Could not save the caller. Check the number.',
+      !lost
+        ? 'Could not save the caller. Check the number.'
+        : waits
+          ? 'The caller could not be saved without internet. Write their number down.'
+          : `No connection, so the ${what} was not sent.`,
       { failed: true },
     );
+    return lost && waits;
   };
 
-  return { caller, failed };
+  return { caller, failed, listOff };
 }
 
 /**
@@ -71,24 +86,24 @@ export function PhoneOrder(props: PageProps) {
   const [pickup, setPickup] = useState('20');
   const [looking, setLooking] = useState(false);
   const { busy, sendOrder, problem } = useSend(props);
-  const { caller, failed } = useCaller(can('customers.use'), phone, name);
   const usesList = can('customers.use');
+  const { caller, failed, listOff } = useCaller(usesList, phone, name);
   const blocked = lines.length === 0 || lines.some((l) => l.paise === undefined);
 
   async function confirm() {
     setLooking(true);
-    let customerId: string | null;
+    let customerId: string | null = null;
     try {
       customerId = await caller();
     } catch (error) {
-      failed(error, 'order');
-      return;
+      // The order is worth more than the name on it.
+      if (!failed(error, 'order', true)) return;
     } finally {
       setLooking(false);
     }
     const pickupAt =
       pickup === '' ? null : new Date(Date.now() + Number(pickup) * 60_000).toISOString();
-    await sendOrder({ phone: { customerId, pickupAt } });
+    await sendOrder({ phone: { customerId, pickupAt, pickup } });
   }
 
   return (
@@ -101,6 +116,7 @@ export function PhoneOrder(props: PageProps) {
             type="tel"
             inputMode="tel"
             autoComplete="off"
+            disabled={listOff}
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
           />
@@ -108,9 +124,11 @@ export function PhoneOrder(props: PageProps) {
             label="Caller's name"
             autoComplete="off"
             maxLength={80}
+            disabled={listOff}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
+          {listOff && <Reason>The customer list needs the internet. Write the number down.</Reason>}
         </div>
       )}
       <Select label="Pickup" value={pickup} options={PICKUP} onChange={setPickup} />

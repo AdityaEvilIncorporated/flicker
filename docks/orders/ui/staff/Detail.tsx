@@ -1,20 +1,23 @@
 import { Button, Dialog, useToast } from '@flicker/ui';
 import { X } from 'lucide-react';
+import { deviceProblem, ServerError, useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
 import { useState } from 'react';
 import { StatusLink } from '../preorders/links';
-import { myToken } from './cart';
 import {
   CARD,
   FOOT,
   Header,
+  Notes,
+  OfflineNote,
   problemText,
+  Reason,
   Refresh,
   send,
   StageChip,
-  useDocks,
   useFresh,
-  useMe,
+  useRemember,
   useSave,
+  useSteps,
   Waiting,
 } from './common';
 import {
@@ -27,44 +30,50 @@ import {
   orderTitle,
   PAD_HREF,
   rupees,
-  type Order,
   type Stage,
 } from './model';
+import { useOrder } from './orders';
+import { useToken } from './token';
+import { isStopped } from './unsent';
 
 export function Detail({ orderId, canChange }: { orderId: string; canChange: boolean }) {
-  const { data, error, reload } = useFresh<{ order: Order; guestName: string | null }>(
-    `/api/docks/orders/orders/${orderId}`,
-  );
-  const { can } = useMe();
-  const { change, run, busy } = useSave();
+  const { order, guestName, since, error, reload } = useOrder(orderId);
+  const { can } = useSignedIn();
+  const { run, busy: sending } = useSave();
+  const { pay, toStage: step, busy: stepping } = useSteps(reload);
+  const busy = sending || stepping;
+  const takeToken = useToken();
+  const remember = useRemember();
+  const online = useOnline();
   const toast = useToast();
-  const docks = useDocks();
   // The sum as it was when asked: it must not change under the finger.
   const [asking, setAsking] = useState<{ totalPaise: number; due: number }>();
-  if (!data) return <Waiting error={error} reload={reload} what="the order" />;
-  const { order } = data;
+  if (!order) return <Waiting error={error} reload={reload} what="the order" />;
   const { stage, place } = order;
+  // The server holds or refused it, so nothing can be done to it here.
+  const changes = canChange && !isStopped(order);
+  // Cancelling and sending a held order happen only on the server.
+  const connected = online && !order.unsent;
   const open = !FINISHED.has(stage) && order.closedAt === null;
-  const takes = canChange && can('orders.take');
+  const takes = changes && can('orders.take');
   const due = order.totalPaise - order.markedPaidPaise;
   const customer = order.customerId;
   // Pay first: it is not handed over unpaid.
   const unpaidFirst = order.payFirst && !order.markedPaid;
 
-  const update = async (path: string, body: unknown) => {
-    await change(`/orders/${orderId}${path}`, body);
-    reload();
-  };
-  const toStage = (next: Stage) => void update('/stage', { stage: next });
+  const toStage = (next: Stage) => void step(order, next);
 
   const sendHeld = () =>
     run(async () => {
       try {
-        const token = place ? null : await myToken();
-        await send(`/orders/${orderId}/place`, { body: { token } });
+        const token = place ? null : await takeToken();
+        const placed = await send(`/orders/${orderId}/place`, { body: { token } });
+        await remember(placed.order);
         toast('Order sent');
       } catch (failure) {
-        toast(problemText(failure), { failed: true });
+        toast(failure instanceof ServerError ? problemText(failure) : deviceProblem(failure), {
+          failed: true,
+        });
       }
       reload();
     });
@@ -77,10 +86,14 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
         action={
           <span className="flex items-center gap-1">
             <Refresh onClick={() => reload()} />
-            <StageChip stage={stage} />
+            <StageChip order={order} />
           </span>
         }
       />
+      <OfflineNote since={since}>
+        No internet. Payments and the next status are saved on this device.
+      </OfflineNote>
+      <Notes order={order} />
       <div className="flex flex-wrap justify-between gap-2 text-on-surface-variant">
         <span>
           {clockText(order.placedAt)}
@@ -91,7 +104,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
         <span>{order.markedPaid ? 'Marked as paid' : 'Not paid'}</span>
       </div>
       {customer && can('customers.use') && <Caller id={customer} />}
-      {data.guestName && <p>Name given with the order: {data.guestName}</p>}
+      {guestName && <p>Name given with the order: {guestName}</p>}
       <ul aria-label="Lines" className={CARD}>
         {order.lines.map((l) => (
           <li key={l.lineId} className="flex min-h-14 items-center gap-3 px-3 py-2">
@@ -110,7 +123,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
               {l.cancelled && <span className="block">Cancelled: {l.cancelled.reason}</span>}
             </span>
             <span>{l.cancelled ? '' : rupees(l.linePaise)}</span>
-            {takes && open && !l.cancelled && (
+            {takes && open && connected && !l.cancelled && (
               <a
                 href={`${orderHref(orderId)}/cancel/${l.lineId}`}
                 aria-label={`Cancel ${l.name}`}
@@ -135,13 +148,16 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
             : `${rupees(-due)} more was paid than is now on the order.`}
         </p>
       )}
-      {takes && !place && stage !== 'cancelled' && <StatusLink orderId={orderId} />}
-      {canChange && (
+      {takes && connected && !place && stage !== 'cancelled' && <StatusLink orderId={orderId} />}
+      {changes && (
         <div className="flex flex-col gap-2">
           {takes && stage === 'draft' && (
-            <Button busy={busy} onClick={() => void sendHeld()}>
+            <Button busy={busy} disabled={!connected} onClick={() => void sendHeld()}>
               Send now
             </Button>
+          )}
+          {takes && stage === 'draft' && !connected && (
+            <Reason>Sending a held order needs the internet.</Reason>
           )}
           {!order.markedPaid &&
             stage !== 'draft' &&
@@ -174,6 +190,11 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
           {unpaidFirst && stage !== 'cancelled' && (
             <p className="text-on-surface-variant">Pay first: hand over after it is paid.</p>
           )}
+          {takes && open && !connected && (
+            <Reason>
+              {online ? 'It can be cancelled once it is sent.' : 'Cancelling needs the internet.'}
+            </Reason>
+          )}
           <div className={FOOT}>
             {takes && open && (
               <Button
@@ -188,6 +209,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
               <Button
                 block
                 look="secondary"
+                disabled={!connected}
                 onClick={() => (window.location.hash = `${orderHref(orderId)}/cancel/all`)}
               >
                 Cancel order
@@ -196,7 +218,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
           </div>
         </div>
       )}
-      {!canChange && docks.isOn && <p>Orders is off. This order can only be read.</p>}
+      {!canChange && <p>Orders is off. This order can only be read.</p>}
       <Dialog
         open={asking !== undefined}
         onClose={() => setAsking(undefined)}
@@ -210,7 +232,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
               busy={busy}
               onClick={() => {
                 setAsking(undefined);
-                if (asking) void update('/paid', { totalPaise: asking.totalPaise });
+                if (asking) void pay(order, asking.totalPaise, asking.due);
               }}
             >
               Mark as paid

@@ -1,7 +1,11 @@
 /** What the order screens read from the server, and small sums on it. Nothing here runs there. */
 import { formatPaise, priceForWeight } from '@flicker/money';
+import type { OrderLine as SavedLine } from '@flicker/schemas';
 
 export const ORDERS_PATH = '/api/docks/orders';
+export const OPEN_PATH = `${ORDERS_PATH}/orders?open=true&limit=200`;
+export const FLOOR_PATH = '/api/docks/tables';
+export const menuPath = (channel: string) => `/api/docks/menu/now?channel=${channel}`;
 export const PAD_HREF = '#/d/orders/pad';
 export const OPEN_HREF = '#/d/orders/open';
 export const orderHref = (orderId: string) => `${OPEN_HREF}/${orderId}`;
@@ -21,6 +25,17 @@ export interface OrderLine {
   linePaise: number;
   cancelled: { at: string; reason: string } | null;
 }
+
+export const STAGE_WORDS: Record<Stage, string> = {
+  draft: 'Held',
+  waiting: 'Waiting for payment',
+  accepted: 'Sent',
+  preparing: 'Preparing',
+  ready: 'Ready',
+  served: 'Served',
+  collected: 'Handed over',
+  cancelled: 'Cancelled',
+};
 
 export interface Order {
   orderId: string;
@@ -57,9 +72,13 @@ export interface MenuItem {
     max: number;
     choices: { choiceId: string; name: string; unitPaise: number; soldOut: boolean }[];
   }[];
+  /** What a combo always contains. */
+  parts: { itemId: string; categoryId: string; name: string; count: number }[];
   taxClass: string;
   soldOut: boolean;
 }
+/** An item with where it stands on the menu, which an order line keeps. */
+export type Item = MenuItem & { categoryId: string };
 export interface MenuCategory {
   categoryId: string;
   name: string;
@@ -99,7 +118,7 @@ const priceOf = (unitPaise: number, amount: Amount) =>
   amount.unit === 'piece' ? unitPaise * amount.count : priceForWeight(unitPaise, amount.grams);
 
 /** The same sum the server does. If the two differ, the server saves nothing and says so. */
-export function priceLine(line: CartLine, items: ReadonlyMap<string, MenuItem>): Priced {
+export function priceLine(line: CartLine, items: ReadonlyMap<string, Item>): Priced {
   if (line.typed) {
     const { name, unitPaise } = line.typed;
     return { line, name, detail: '', paise: priceOf(unitPaise, line.amount), taxIncluded: false };
@@ -122,7 +141,12 @@ export function priceLine(line: CartLine, items: ReadonlyMap<string, MenuItem>):
     ...c,
     found: all.find((x) => x.choiceId === c.choiceId),
   }));
-  if (picked.some((c) => !c.found)) return gone('Choose it again');
+  const fits = item.groups.every((g) => {
+    const ids = new Set(g.choices.map((c) => c.choiceId));
+    const n = picked.reduce((sum, c) => sum + (ids.has(c.choiceId) ? c.count : 0), 0);
+    return n >= g.min && n <= g.max;
+  });
+  if (!fits || picked.some((c) => !c.found)) return gone('Choose it again');
   if (item.soldOut || variant?.soldOut || picked.some((c) => c.found?.soldOut)) {
     return gone('Sold out');
   }
@@ -138,6 +162,56 @@ export function priceLine(line: CartLine, items: ReadonlyMap<string, MenuItem>):
   };
 }
 
+/**
+ * The line as the server would save it, for an order that is kept on the device. It has to match
+ * Menu's own `priceLine`, or the same order arriving twice looks like two different ones.
+ */
+export function toSavedLine(line: CartLine, items: ReadonlyMap<string, Item>): SavedLine {
+  const { lineId, amount, note } = line;
+  const own = { lineId, amount, note, course: null, hold: false };
+  if (line.typed) {
+    const { name, unitPaise } = line.typed;
+    return {
+      ...own,
+      itemId: null,
+      categoryId: null,
+      name,
+      variantName: null,
+      choices: [],
+      parts: [],
+      unitPaise,
+      linePaise: priceOf(unitPaise, amount),
+      taxClass: null,
+    };
+  }
+  const item = items.get(line.menu?.itemId ?? '');
+  if (!item || priceLine(line, items).paise === undefined) throw new Error('It cannot be sold');
+  const variant = item.variants.find((v) => v.variantId === line.menu?.variantId);
+  const wanted = new Map(line.menu?.choices.map((c) => [c.choiceId, c.count]));
+  // In the order of the menu, whatever was tapped first.
+  const choices = item.groups.flatMap((g) =>
+    g.choices.flatMap(({ choiceId, name, unitPaise }) => {
+      const count = wanted.get(choiceId);
+      return count === undefined ? [] : [{ name, count, unitPaise }];
+    }),
+  );
+  const unitPaise =
+    (variant?.unitPaise ?? item.unitPaise ?? 0) +
+    choices.reduce((sum, c) => sum + c.count * c.unitPaise, 0);
+  return {
+    ...own,
+    itemId: item.itemId,
+    categoryId: item.categoryId,
+    name: item.name,
+    variantName: variant?.name ?? null,
+    choices,
+    parts: item.parts,
+    unitPaise,
+    linePaise: priceOf(unitPaise, amount),
+    taxClass: item.taxClass,
+  };
+}
+
 export const totalOf = (lines: readonly Priced[]) =>
   lines.reduce((sum, l) => sum + (l.paise ?? 0), 0);
 export const pieces = (lines: readonly { amount: Amount }[]) =>
@@ -148,7 +222,8 @@ export const itemsText = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
 export const taxWords = (lines: readonly Priced[]) =>
   lines.length > 0 && lines.every((l) => l.taxIncluded) ? 'tax in price' : 'before tax';
 
-export const lineName = (l: OrderLine) => [l.name, l.variantName].filter(Boolean).join(', ');
+export const lineName = (l: Pick<OrderLine, 'name' | 'variantName'>) =>
+  [l.name, l.variantName].filter(Boolean).join(', ');
 
 export const FINISHED: ReadonlySet<Stage> = new Set(['served', 'collected', 'cancelled']);
 /** The kitchen may have begun, so cancelling needs a manager. */

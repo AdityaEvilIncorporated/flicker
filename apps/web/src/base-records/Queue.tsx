@@ -54,6 +54,7 @@ function state(
 ): { status: Status; label: string } {
   if (record.state === 'waiting') return { status: 'queued', label: 'Waiting' };
   if (record.state === 'stuck') return { status: 'overdue', label: 'Not sent' };
+  if (record.state === 'seen') return { status: 'free', label: 'Not sent, seen' };
   const then = record.outcome?.status;
   if (then === 'dismissed') return { status: 'free', label: 'Dismissed' };
   if (then !== 'held' && then !== 'review') return { status: 'synced', label: 'Sent' };
@@ -90,12 +91,15 @@ export default function Queue() {
     reload();
   };
   const newest = [...records].reverse();
+  const refused = records.some((r) => r.state === 'seen');
 
   return (
     <>
       <p role="status" className="text-on-surface-variant">
         {status.waiting + status.stuck === 0
-          ? 'Everything on this device has reached the server.'
+          ? refused
+            ? 'Nothing is waiting. What the server refused is marked below.'
+            : 'Everything on this device has reached the server.'
           : `${status.waiting + status.stuck} not yet on the server.`}
         {!status.online && ' No connection.'}
       </p>
@@ -129,9 +133,11 @@ export default function Queue() {
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
-                  {record.state === 'stuck' && (
+                  {(record.state === 'stuck' || record.state === 'seen') && (
                     <>
-                      <span className="block">{stuckText(record.outcome?.reason)}</span>
+                      <span className="block">
+                        {stuckText(record.outcome?.reason, kinds.reasons)}
+                      </span>
                       <ViewLines view={view} />
                     </>
                   )}

@@ -24,6 +24,27 @@ fetch() { # address, sha256, file
   echo "$2  $3" | sha256sum --check --quiet
 }
 
+# The API restarts together with the database. So the database only does when a changed setting needs
+# it, and otherwise reads its settings while it runs.
+update_database() {
+  local before after
+  ask() { (cd / && runuser -u postgres -- psql -XAtqc "$1"); }
+  systemctl start postgresql@16-main
+  before=$(ask 'SELECT pg_conf_load_time()')
+  after=$before
+  systemctl reload postgresql@16-main
+  for _ in $(seq 10); do
+    [ "$after" = "$before" ] || break
+    sleep 1
+    after=$(ask 'SELECT pg_conf_load_time()')
+  done
+  # Not read at all: a restart says why.
+  if [ "$after" = "$before" ] ||
+    [ "$(ask 'SELECT count(*) FROM pg_settings WHERE pending_restart')" != 0 ]; then
+    systemctl restart postgresql@16-main
+  fi
+}
+
 echo '1 of 6: system packages'
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
@@ -55,8 +76,8 @@ for user in flicker flicker-migrate flicker-backup; do
 done
 install -d -m 755 /opt/flicker /opt/flicker/releases
 install -d -m 700 /etc/flicker
-# When the last good backup and list of deleted customers were made: the time of an empty file. The
-# API may read the times. A new file says 1970, so "never" is not taken for "just now".
+# When the last good backup and list of deleted customers were made, and when the logs last had room
+# enough: the time of an empty file. The API may read the times. A new file says 1970, so "never" is not taken for "just now".
 install -d -m 755 /var/lib/flicker-status
 for name in backup deleted; do
   if [ ! -e "/var/lib/flicker-status/$name" ]; then
@@ -65,6 +86,10 @@ for name in backup deleted; do
     chmod 644 "/var/lib/flicker-status/$name"
   fi
 done
+if [ ! -e /var/lib/flicker-status/logs ]; then
+  install -m 644 /dev/null /var/lib/flicker-status/logs
+  touch -d @0 /var/lib/flicker-status/logs
+fi
 
 echo '4 of 6: memory'
 # The smallest server has 1 GB. Without this, a busy minute can stop the database.
@@ -83,16 +108,30 @@ install -m 644 "$here/postgres.conf" "$conf/conf.d/flicker.conf"
 install -m 640 -o postgres -g postgres "$here/pg_hba.conf" "$conf/pg_hba.conf"
 install -m 640 -o postgres -g postgres "$here/pg_ident.conf" "$conf/pg_ident.conf"
 
+# How the last backup runs ended, one line each. The backup service writes it, the API reads it.
+if [ ! -e /var/lib/flicker-status/runs ]; then
+  install -m 644 -o flicker-backup -g flicker-backup /dev/null /var/lib/flicker-status/runs
+fi
+
 echo '6 of 6: services'
 install -m 755 "$here/flicker.sh" /usr/local/sbin/flicker
 install -m 644 "$here"/systemd/flicker-*.service "$here"/systemd/flicker-*.timer /etc/systemd/system/
 install -d /etc/systemd/journald.conf.d
-printf '[Journal]\nSystemMaxUse=200M\nMaxRetentionSec=30day\n' >/etc/systemd/journald.conf.d/flicker.conf
+# The last file by name wins, and Ubuntu brings a syslog.conf. The old name is from before T-075.
+install -m 644 "$here/journald.conf" /etc/systemd/journald.conf.d/zz-flicker.conf
+rm -f /etc/systemd/journald.conf.d/flicker.conf
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload
-  systemctl restart systemd-journald postgresql@16-main
+  systemctl restart systemd-journald
+  journalctl --flush
+  # Would write the same lines a second time.
+  for unit in syslog.socket rsyslog.service; do
+    ! systemctl cat "$unit" >/dev/null 2>&1 || systemctl disable -q --now "$unit"
+  done
+  update_database
   systemctl enable -q flicker-api flicker-tunnel
-  systemctl enable -q --now flicker-backup.timer flicker-deleted.timer
+  systemctl enable -q --now flicker-backup.timer flicker-deleted.timer flicker-logs.timer
+  systemctl start flicker-logs || echo 'The logs do not have room for 180 days. See: flicker status' >&2
 else
   pg_ctlcluster 16 main restart
 fi

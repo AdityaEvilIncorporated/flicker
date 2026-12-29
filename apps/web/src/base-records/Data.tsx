@@ -1,11 +1,14 @@
+import { callsAreHeld } from '@flicker/dock-sdk/ui';
 import { Button } from '@flicker/ui';
 import { Download } from 'lucide-react';
 import { useState } from 'react';
 import { Failure } from '../base/parts';
 import { useOfflineStatus } from '../offline/SyncBadge';
+import Backups from './Backups';
 import { CARD } from './parts';
 
 async function download(): Promise<void> {
+  if (callsAreHeld()) throw new Error('No connection');
   const res = await fetch('/api/export', {
     method: 'POST',
     credentials: 'same-origin',
@@ -67,9 +70,7 @@ export default function Data() {
           on the server, so the copy will not have {unsent === 1 ? 'it' : 'them'}.
         </p>
       )}
-      <p className="text-on-surface-variant">
-        The app cannot show yet when the last automatic backup ran.
-      </p>
+      <Backups online={online} />
       <Failure>{error}</Failure>
       {done && <p role="status">Downloaded. Look in this device’s Downloads.</p>}
       {!online && <p role="status">No connection. The download needs the internet.</p>}
