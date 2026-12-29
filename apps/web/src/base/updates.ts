@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { offline } from '../offline/client';
+import { offline, reloadQuietly } from '../offline/client';
 
 /** A till that is never closed still looks for a new version this often. */
 const LOOK_MS = 60 * 60_000;
@@ -41,7 +41,7 @@ export function useQuietUpdates(quiet: boolean) {
       if (!quietNow.current || Date.now() - touched < QUIET_MS) return;
       // Leaving with unsent records makes the browser ask "leave site?", so wait until they left.
       if (offline.status().waiting > 0) return;
-      if (stale) return window.location.reload();
+      if (stale) return reloadQuietly();
       const registration = await workers.getRegistration();
       // Note: activating deletes the old cache; another open tab may need a reload before lazy chunks load.
       registration?.waiting?.postMessage('use-new-version');
