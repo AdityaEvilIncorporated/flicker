@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
@@ -27,6 +27,11 @@ function totp(secret: string): string {
   return String((hash.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 }
 
+async function dismiss(page: Page) {
+  const close = page.getByRole('button', { name: 'Dismiss' });
+  while ((await close.count()) > 0) await close.first().click();
+}
+
 async function check(page: Page, name: string) {
   for (const width of [360, 1366]) {
     await page.setViewportSize({ width, height: 800 });
@@ -41,8 +46,7 @@ async function check(page: Page, name: string) {
         .toEqual([]);
       if (SHOTS && colorScheme === 'light') {
         // Messages pile up only because a test is this quick.
-        const close = page.getByRole('button', { name: 'Dismiss' });
-        while ((await close.count()) > 0) await close.first().click();
+        await dismiss(page);
         await page.evaluate(() => window.scrollTo(0, 0));
         await page.screenshot({ path: `${SHOTS}/${name}-${width}.png` });
       }
@@ -328,6 +332,7 @@ test('superadmin: writes a site page, publishes it and brings an old version bac
   await boss.setViewportSize({ width: 360, height: 800 });
   await boss.getByRole('tab', { name: 'History' }).click();
   await check(boss, 'site-history');
+  await dismiss(boss);
   await boss.getByRole('button', { name: /^Publish again/ }).click();
   await check(boss, 'site-confirm');
   await dialog(boss).getByRole('button', { name: 'Publish now' }).click();
@@ -337,6 +342,28 @@ test('superadmin: writes a site page, publishes it and brings an old version bac
   expect(shown).toContain('delete it');
   expect(shown).not.toContain('Not published yet');
   await boss.setViewportSize({ width: 1366, height: 800 });
+});
+
+test('a draft never replaces a version its writer was not told about', async () => {
+  await boss.goto('/#/site/terms');
+  await boss.getByRole('textbox').fill('Made-up words of the first writer');
+  await boss.goto('/#/site/refunds');
+  // Someone else publishes while the draft waits.
+  const other = await boss.request.post('/api/admin/site/terms', {
+    headers: { origin: new URL(boss.url()).origin, 'x-record-id': randomUUID() },
+    data: { body: 'Made-up words of the second writer', seen: 0 },
+  });
+  expect(other.status()).toBe(200);
+  await boss.goto('/#/site/terms');
+  const warning = boss.getByRole('alert').filter({ hasText: 'after you started writing' });
+  await expect(warning).toBeVisible();
+  await check(boss, 'site-overtaken');
+  await boss.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(dialog(boss).getByText(/after you started writing/)).toBeVisible();
+  await dialog(boss).getByRole('button', { name: 'Keep editing' }).click();
+  await boss.getByRole('button', { name: 'Discard mine' }).click();
+  await expect(warning).toBeHidden();
+  await expect(boss.getByRole('textbox')).toHaveValue('Made-up words of the second writer');
 });
 
 test('stopping a feature shows on the home page, and signing out ends it', async () => {

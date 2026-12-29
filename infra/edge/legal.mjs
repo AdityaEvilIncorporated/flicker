@@ -91,7 +91,13 @@ export function legalPage(page, headers) {
         waitUntil(keep(env, page, text).catch(() => {}));
       }
     } catch {
-      const kept = await env.LEGAL.get(page).catch(() => null);
+      // Also when no store is bound, which must not turn into a bare error.
+      let kept = null;
+      try {
+        kept = await env.LEGAL.get(page);
+      } catch {
+        // Nothing to show instead.
+      }
       if (!kept) status = 503;
       html = html.replace(PLACE, () => kept ?? unavailable(page));
     }
