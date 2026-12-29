@@ -8,6 +8,7 @@ import { registerCartDinerRoutes } from './cart';
 import { OPEN_ITEMS_LISTED } from './common';
 import { registerOrderDinerRoutes, registerOrderStaffRoutes } from './orders';
 import { registerPlacePublicRoutes, registerPlaceRoutes } from './places';
+import { registerStateDinerRoute } from './state';
 
 export interface QrDockOptions {
   /** The server's clock, for waiter calls. Tests pass a pretend one. */
@@ -29,6 +30,7 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
       registerCartDinerRoutes(app, deps);
       registerOrderDinerRoutes(app, deps);
       registerCallDinerRoutes(app, deps, now);
+      registerStateDinerRoute(app, deps, now);
     },
     offers: qrOffers,
     onTick,

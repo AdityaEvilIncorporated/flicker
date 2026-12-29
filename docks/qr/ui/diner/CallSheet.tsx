@@ -7,7 +7,7 @@ export function CallSheet({
   change,
   onClose,
 }: {
-  calls: readonly Call[];
+  calls: readonly (Call & { mayCallAgain: boolean })[];
   change: (
     path: string,
     method: 'POST',
@@ -53,6 +53,11 @@ export function CallSheet({
                     <span className="block text-label-lg">{CALL_REASONS[reason]}</span>
                     {open.taken ? 'Your waiter is coming' : 'Called'}
                   </span>
+                  {open.taken && open.mayCallAgain && (
+                    <Button look="secondary" busy={busy === reason} onClick={() => call(reason)}>
+                      Call again
+                    </Button>
+                  )}
                   {!open.taken && (
                     <Button
                       look="quiet"

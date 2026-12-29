@@ -56,7 +56,7 @@ const serviceBody = z.strictObject({
   waitMinutes: z.int().min(1).max(240).nullable().optional(),
 });
 
-function forDiner(call: CallRow) {
+export function forDiner(call: CallRow, at: Date) {
   return {
     callId: call.id,
     reason: call.reason,
@@ -64,6 +64,11 @@ function forDiner(call: CallRow) {
     openedAt: call.openedAt.toISOString(),
     /** "I've got it": who is not said. */
     taken: call.takenAt !== null,
+    /** For a taken call: how long until the same may be asked again, if nobody finished it. */
+    againInSeconds:
+      call.takenAt === null
+        ? null
+        : Math.max(0, Math.ceil((call.takenAt.getTime() + TAKEN_HOLDS_MS - at.getTime()) / 1000)),
   };
 }
 
@@ -78,7 +83,7 @@ function ringsFor(call: CallRow, actor: Principal, now: Date): boolean {
 }
 
 /** The calls a phone's party can see. One that left its table sees only its own unseated calls. */
-function theirs(visit: DinerVisit, resolved: ResolvedPlace) {
+export function theirs(visit: DinerVisit, resolved: ResolvedPlace) {
   const sittingIds =
     resolved.sittingId === null ? [] : [resolved.sittingId, ...resolved.mergedSittingIds];
   return or(
@@ -132,7 +137,8 @@ export function registerCallDinerRoutes(
       await assertVisitSittingOpen(tx, visit, callDock, resolved);
       return loadOpenCalls(tx, visit, theirs(visit, resolved));
     });
-    return ctx.json({ calls: calls.map(forDiner) });
+    const at = now();
+    return ctx.json({ calls: calls.map((call) => forDiner(call, at)) });
   });
 
   app.post('/calls', async (ctx) => {
@@ -220,7 +226,7 @@ export function registerCallDinerRoutes(
           return { call, isNew: true };
         }),
       );
-      return ctx.json({ call: forDiner(outcome.call) }, outcome.isNew ? 201 : 200);
+      return ctx.json({ call: forDiner(outcome.call, now()) }, outcome.isNew ? 201 : 200);
     });
   });
 
@@ -416,6 +422,9 @@ export function registerCallStaffRoutes(
         .update(dkQrService)
         .set({ ...next, updatedByStaffId: actorStaffIdOf(actor), updatedAt: now() })
         .where(mine);
+      if (next.paused !== before.paused || next.waitMinutes !== before.waitMinutes) {
+        tellVisits(session, qrManifest, session.tenantId, await openVisits(tx, session));
+      }
       if (next.paused !== before.paused) {
         await recordActivity(tx, actor, {
           action: next.paused ? 'qr.orders_paused' : 'qr.orders_resumed',
@@ -423,7 +432,6 @@ export function registerCallStaffRoutes(
         });
       }
       tellScreens(session, qrManifest, session.tenantId);
-      tellVisits(session, qrManifest, session.tenantId, await openVisits(tx, session));
       return next;
     });
     return ctx.json(service);

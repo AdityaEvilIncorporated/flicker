@@ -39,6 +39,8 @@ function Visit({ code }: { code: string }) {
   const [ended, setEnded] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [feed] = useState(() => createLiveFeed());
+  // The page's data is asked for once the live connection is up, not before and again after.
+  const [listening, setListening] = useState(false);
   const onEnded = useCallback(() => setEnded(true), []);
 
   useEffect(() => {
@@ -71,12 +73,18 @@ function Visit({ code }: { code: string }) {
     if (visitId === undefined) return;
     const live = connectLive({
       url: `/api/visits/${encodeURIComponent(visitId)}/live`,
-      onReload: () => feed.emitReload(),
+      onReload: () => {
+        feed.emitReload();
+        setListening(true);
+      },
       onChange: (notices) => feed.emitChange(notices),
       onSignedOut: onEnded,
     });
     const release = keepConnected(live);
+    // Without a connection the page still works, only slower to change.
+    const giveUp = setTimeout(() => setListening(true), 3000);
     return () => {
+      clearTimeout(giveUp);
       release();
       live.close();
     };
@@ -130,6 +138,7 @@ function Visit({ code }: { code: string }) {
         </ErrorState>
       );
     case 'ready':
+      if (!listening) return <Loading />;
       return (
         <LiveProvider value={feed}>
           <Ordering

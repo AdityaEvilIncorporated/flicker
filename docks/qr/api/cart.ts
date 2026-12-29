@@ -99,6 +99,21 @@ export function cartItemToChosen(item: CartItemRow): ChosenItem {
   };
 }
 
+function sameAsSaved(saved: CartItemRow, sent: ChosenItem): boolean {
+  const choices = (list: readonly { choiceId: string; count: number }[]) =>
+    list
+      .map((choice) => `${choice.choiceId}:${choice.count}`)
+      .sort()
+      .join();
+  const amount = (a: ChosenItem['amount']) => (a.unit === 'piece' ? a.count : `${a.grams}g`);
+  return (
+    saved.variantId === sent.variantId &&
+    saved.note === sent.note &&
+    amount(saved.amount) === amount(sent.amount) &&
+    choices(saved.choices) === choices(sent.choices)
+  );
+}
+
 /** Records that this anonymous visit belongs to this place/sitting/cart so sitting end ends it. */
 export async function recordVisitLink(
   tx: Tx,
@@ -484,6 +499,18 @@ async function tellCartPhones(
   });
 }
 
+/** The cart as this phone sees it. Notes that the phone is here, so that it is told of changes. */
+export async function readCart(
+  tx: Tx,
+  visit: DinerVisit,
+  callDock: CallDock,
+  resolved: ResolvedPlace,
+) {
+  const openCart = await findOpenCart(tx, visit, resolved, 'read');
+  await recordVisitLink(tx, visit, resolved.sittingId, openCart?.id ?? null);
+  return serializeCart(tx, visit, callDock, visit, resolved, openCart);
+}
+
 async function priceOrThrow(callDock: CallDock, items: readonly ChosenItem[]) {
   const answer = await callDock('menu', menuCalls).priceItems({
     channel: 'dine_in',
@@ -566,9 +593,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
       const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
       const resolved = await resolvePlaceForDiner(tx, visit, callDock);
       await assertVisitSittingOpen(tx, visit, callDock, resolved);
-      const openCart = await findOpenCart(tx, visit, resolved, 'read');
-      await recordVisitLink(tx, visit, resolved.sittingId, openCart?.id ?? null);
-      return serializeCart(tx, visit, callDock, visit, resolved, openCart);
+      return readCart(tx, visit, callDock, resolved);
     });
     return c.json({ cart });
   });
@@ -598,6 +623,13 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
           if (already !== undefined) {
             if (already.cartId !== cart.id || already.itemId !== input.item.itemId) {
               throw new DockConflictError('id_used', 'This line id is already used');
+            }
+            if (!sameAsSaved(already, input.item)) {
+              // The first try arrived, and the diner changed the dish before trying again.
+              throw new DockConflictError(
+                already.state === 'sent' ? 'already_sent' : 'line_differs',
+                'This dish was added in another way',
+              );
             }
             await recordVisitLink(tx, visit, cart.sittingId ?? resolved.sittingId, cart.id);
             return {
