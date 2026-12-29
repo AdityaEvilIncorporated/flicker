@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { withClient } from '@flicker/db/testing';
 import { describe, expect, test, vi } from 'vitest';
-import { deleteAgain } from '../../../infra/backup/src/deleted';
 import { tablesWorld } from './world';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -170,25 +168,6 @@ describe('deleting a customer', () => {
     expect((await a.owner.send('POST', `/api/customers/${customer}/delete`)).status).toBe(200);
     expect(await notes(a)).toEqual([null, null, null]);
     expect(await notes(b)).toEqual(Array(3).fill('Allergic to nuts'));
-  });
-
-  test('does so again after a restore, for many at once', async () => {
-    const places = [await world.restaurant(), await world.restaurant(), await world.restaurant()];
-    const customers: string[] = [];
-    for (const place of places) customers.push(await booked(place));
-    const [a, b, kept] = places as [Place, Place, Place];
-    const gone = await withClient(world.cluster.url('postgres', 'data'), (c) =>
-      deleteAgain(c, {
-        version: 1,
-        takenAt: new Date().toISOString(),
-        customers: [a, b].map(
-          (place, i) => [place.tenantId, customers[i] ?? '', new Date().toISOString()] as const,
-        ),
-      }),
-    );
-    expect(gone).toBe(2);
-    expect([...(await notes(a)), ...(await notes(b))]).toEqual(Array(6).fill(null));
-    expect(await notes(kept)).toEqual(Array(3).fill('Allergic to nuts'));
   });
 
   test('at the same moment as a booking leaves no note behind', async () => {

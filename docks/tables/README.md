@@ -74,8 +74,8 @@ one you locked, lock the new id and read again, until they match (`confirmPlace`
 
 One row per party expected or waiting, with the customer's id and never their name or number. A party
 is waiting from the moment it arrived until it is seated, left or cancelled, and drops off the list
-after 24 hours. Deleting a customer empties the notes on their entries, by a trigger, so that it also
-holds after a restore. A table kept for a reservation is a wish: nothing stops others sitting there.
+after 24 hours. Deleting a customer empties the notes on their entries, by a trigger the base makes
+(`app.forget_with_customer`), so that it also holds after a restore. A table kept for a reservation is a wish: nothing stops others sitting there.
 
 - `GET /guests?day=2027-01-02`: who waits now, and that day's reservations, by the day in India
 - `POST /guests`: a walk-in, or a reservation when `bookedFor` is set. Then `/guests/:id/arrive`,
