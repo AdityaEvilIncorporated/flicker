@@ -70,6 +70,7 @@ async function setUp(page: Page) {
   const r = await lookUp<{ tenantId: string; outletId: string; email: string }>(
     '/restaurant?dock=tables',
   );
+  await elsewhereOnTheInternet(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await post(page, '/api/auth/email-otp/send', { email: r.email });
@@ -81,6 +82,11 @@ async function setUp(page: Page) {
   await post(page, '/api/devices', { id: randomUUID(), name: 'Till', outletId: r.outletId });
   await signIn(page, OWNER);
 }
+
+let phones = 0;
+/** Each test is another place, or the limit on sign-in emails from one address would stop them. */
+const elsewhereOnTheInternet = (page: Page) =>
+  page.setExtraHTTPHeaders({ 'cf-connecting-ip': `192.0.2.${(phones += 1)}` });
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' });
@@ -196,7 +202,6 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
       sectionId,
     }),
   ).toBe(200);
-  await comeBack(page);
   await expect(page.getByRole('alert')).toContainText('Someone else changed this table');
   await expect(button(page, 'Save table')).toBeDisabled();
   await button(page, 'Show the new values').click();
@@ -229,7 +234,7 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
   await stage(page, served, 'preparing');
   await stage(page, served, 'ready');
   await stage(page, served, 'served');
-  await comeBack(page);
+  // No reload and no tap: the floor hears of it.
   await expect(tile(page, 'T4')).toContainText('Ready');
   await expect(tile(page, 'T4')).toContainText('₹180');
   await expect(tile(page, 'T1')).toContainText('Bill due');
@@ -280,7 +285,6 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
   // Served but not paid at T4 after paying: paid tables free at once.
   await tile(page, 'T4').click();
   await post(page, `/api/docks/orders/orders/${ready}/paid`, { totalPaise: 18000 });
-  await comeBack(page);
   await link(page, 'Free table').click();
   await button(page, 'Mark free').click();
   await expect(page.getByRole('alert')).toContainText('has not been served');
@@ -290,13 +294,16 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
 
   // A table taken by someone else between the look and the tap.
   await tile(page, 'T7').click();
+  const seventh = await tableId(page, 'T7');
+  await page.route('**/api/docks/tables', (route) => route.abort());
   await post(page, '/api/docks/tables/sittings', {
     id: randomUUID(),
-    tableIds: [await tableId(page, 'T7')],
+    tableIds: [seventh],
     guests: 2,
   });
   await page.getByRole('button', { name: /^Seat/ }).click();
   await expect(page.getByText('Someone else has just taken that table.')).toBeVisible();
+  await page.unroute('**/api/docks/tables');
   await button(page, 'Dismiss').click();
 
   // Tablet: the floor with the table beside or above it.
@@ -349,7 +356,6 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
   });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
-  await comeBack(page);
   await expect(button(page, 'All (40)')).toBeVisible();
   const taps = await page.evaluate(async () => {
     const times: number[] = [];
@@ -365,6 +371,7 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
     }
     return times.sort((a, b) => a - b);
   });
+  // eslint-disable-next-line no-console
   console.log(`40 tables, CPU 6x slower: filter taps ${taps.map(Math.round).join(', ')} ms`);
   expect(taps[5]).toBeLessThan(200);
   await accessible(page, '22-forty');
@@ -392,6 +399,7 @@ test('a floor that cannot load says so and can be tried again', async ({ page })
 
 test('an owner on their own phone closes an unpaid table without a PIN', async ({ page }) => {
   const r = await lookUp<{ tenantId: string; email: string }>('/restaurant?dock=tables');
+  await elsewhereOnTheInternet(page);
   await page.goto('/');
   await post(page, '/api/auth/email-otp/send', { email: r.email });
   let otp: string | null = null;

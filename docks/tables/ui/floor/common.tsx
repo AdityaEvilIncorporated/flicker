@@ -25,18 +25,8 @@ export function useNow(everyMs = 30_000): number {
 }
 
 export function useFloor() {
-  const { data: floor, error, reload } = useServer<Floor>(FLOOR_PATH);
-  useEffect(() => {
-    const again = () => {
-      if (document.visibilityState === 'visible') reload({ background: true });
-    };
-    document.addEventListener('visibilitychange', again);
-    window.addEventListener('online', again);
-    return () => {
-      document.removeEventListener('visibilitychange', again);
-      window.removeEventListener('online', again);
-    };
-  }, [reload]);
+  // Asked again when the server says that something on the floor changed, and after a gap.
+  const { data: floor, error, reload } = useServer<Floor>(FLOOR_PATH, { live: { settings: true } });
   // A call or a problem turns a table red by time alone, which nothing announces.
   const ticking = floor?.sittings.some(
     (s) =>
