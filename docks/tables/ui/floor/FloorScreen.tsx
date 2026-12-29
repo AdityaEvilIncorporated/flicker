@@ -1,0 +1,178 @@
+import type { ScreenProps } from '@flicker/dock-sdk/ui';
+import { cx, Empty } from '@flicker/ui';
+import { useState } from 'react';
+import {
+  FloorWaiting,
+  Header,
+  Notes,
+  Pill,
+  useFloor,
+  useMe,
+  useNow,
+  useOnline,
+  useSave,
+} from './common';
+import { TableGrid } from './Grid';
+import { bySection, FLOOR_HREF, PLAN_HREF, type Floor } from './model';
+import { SeatSheet } from './SeatSheet';
+import { TableCard } from './TableCard';
+
+const tableHref = (sittingId: string) => `${FLOOR_HREF}/table/${sittingId}`;
+
+/** The floor, and one party's table: beside it on a wide screen, in its place on a phone. */
+export default function FloorScreen({ canChange, rest }: ScreenProps) {
+  const { floor, error, reload } = useFloor();
+  const me = useMe();
+  const online = useOnline();
+  const [filter, setFilter] = useState('all');
+  const [seatAt, setSeatAt] = useState<string>();
+  const { save, busy } = useSave(() => reload());
+  const now = useNow();
+
+  if (!floor) return <FloorWaiting error={error} reload={reload} />;
+
+  const [page = '', sittingId = '', step = ''] = rest.split('/');
+  const open = page === 'table' ? sittingId : undefined;
+  const mayServe = canChange && online && me.serve;
+  const free = floor.tables.find((t) => t.id === seatAt && t.sittingId === null);
+
+  async function seat(tableId: string, guests: number | null) {
+    const id = await save({
+      path: '/sittings',
+      body: { tableIds: [tableId], guests },
+      withId: true,
+    });
+    setSeatAt(undefined);
+    if (id) window.location.hash = tableHref(id);
+  }
+
+  return (
+    <div
+      className={cx(
+        open !== undefined && 'lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-4',
+      )}
+    >
+      <div className={cx('flex flex-col gap-3', open !== undefined && 'hidden lg:flex')}>
+        <Notes floor={floor} error={error} />
+        <Tables
+          floor={floor}
+          filter={filter}
+          setFilter={setFilter}
+          now={now}
+          current={open}
+          onFree={mayServe ? setSeatAt : undefined}
+          manage={me.manage && canChange}
+        />
+      </div>
+      {open !== undefined && (
+        <div className="flex flex-col gap-3">
+          <div className="lg:hidden">
+            <Notes floor={floor} error={error} />
+          </div>
+          <TableCard
+            key={open}
+            floor={floor}
+            sittingId={open}
+            step={step}
+            now={now}
+            canChange={canChange && online}
+            me={me}
+            reload={() => reload()}
+          />
+        </div>
+      )}
+      {free && mayServe && (
+        <SeatSheet
+          key={free.id}
+          table={free}
+          busy={busy}
+          onSeat={(guests) => void seat(free.id, guests)}
+          onClose={() => setSeatAt(undefined)}
+        />
+      )}
+    </div>
+  );
+}
+
+function Tables({
+  floor,
+  filter,
+  setFilter,
+  now,
+  current,
+  onFree,
+  manage,
+}: {
+  floor: Floor;
+  filter: string;
+  setFilter: (filter: string) => void;
+  now: number;
+  current: string | undefined;
+  onFree: ((tableId: string) => void) | undefined;
+  manage: boolean;
+}) {
+  if (floor.tables.length === 0) {
+    return (
+      <Empty
+        title="No tables yet"
+        action={
+          manage ? (
+            <a href={PLAN_HREF} className="min-h-touch content-center text-label-lg text-primary">
+              Set up tables
+            </a>
+          ) : undefined
+        }
+      >
+        {manage
+          ? 'Add them once, then seat guests from here.'
+          : 'Ask the owner or a manager to add them.'}
+      </Empty>
+    );
+  }
+  const sittings = new Map(floor.sittings.map((s) => [s.sittingId, s]));
+  const needs = floor.tables.filter((t) => t.needsMe);
+  const section = floor.sections.find((s) => s.id === filter);
+  const shown =
+    filter === 'needs'
+      ? needs
+      : section
+        ? floor.tables.filter((t) => t.sectionId === section.id)
+        : floor.tables;
+
+  return (
+    <>
+      <div role="group" aria-label="Show" className="-mx-1 flex gap-2 overflow-x-auto p-1">
+        <Pill on={filter === 'needs'} onClick={() => setFilter('needs')}>
+          Needs me ({needs.length})
+        </Pill>
+        <Pill on={filter !== 'needs' && !section} onClick={() => setFilter('all')}>
+          All ({floor.tables.length})
+        </Pill>
+        {floor.sections.map((s) => (
+          <Pill key={s.id} on={filter === s.id} onClick={() => setFilter(s.id)}>
+            {s.name}
+          </Pill>
+        ))}
+      </div>
+      {shown.length === 0 && (
+        <p className="py-6 text-center text-on-surface-variant">
+          {filter === 'needs' ? 'No table needs you now.' : 'No tables here.'}
+        </p>
+      )}
+      {bySection(floor, shown).map((group) => (
+        <section key={group.id ?? 'none'} className="flex flex-col gap-2">
+          {floor.sections.length > 0 && !section && <Header title={group.name} />}
+          <TableGrid
+            label={group.name}
+            tables={group.tables}
+            sittings={sittings}
+            now={now}
+            current={current}
+            hrefOf={tableHref}
+            onFree={onFree}
+          />
+        </section>
+      ))}
+    </>
+  );
+}
