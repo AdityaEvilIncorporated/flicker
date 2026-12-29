@@ -28,7 +28,13 @@ export const menuManifest = {
     sends: ['menu.item.changed', 'menu.item.sold_out', 'menu.item.back', 'menu.category.changed'],
     consumes: [],
   },
-  settings: {},
+  settings: {
+    whatsappNumber: {
+      label: 'WhatsApp number for takeaway orders. Empty turns ordering off.',
+      type: 'string',
+      default: '',
+    },
+  },
   setupQuestions: [],
   offline: {
     mode: 'none',
