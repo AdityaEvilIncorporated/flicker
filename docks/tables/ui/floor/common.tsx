@@ -49,7 +49,12 @@ export function useMe() {
     '/api/staff-session',
   );
   const has = (permission: string) => data?.permissions?.includes(permission) === true;
-  return { kind: data?.kind, serve: has('tables.serve'), manage: has('tables.manage') };
+  return {
+    kind: data?.kind,
+    serve: has('tables.serve'),
+    manage: has('tables.manage'),
+    phone: has('customers.phone'),
+  };
 }
 
 export function FloorWaiting({
@@ -126,6 +131,9 @@ const REFUSALS: Record<string, string> = {
   unpaid: 'Something is not paid.',
   owed_changed: 'The amount has changed.',
   not_served: 'Something paid has not been served.',
+  already_dealt: 'Someone else has already dealt with this party.',
+  not_found: 'That is no longer there.',
+  table_gone: 'One of those tables is no longer there.',
 };
 
 export function problemText(error: unknown): string {

@@ -1,6 +1,8 @@
 import type { ScreenProps } from '@flicker/dock-sdk/ui';
 import { cx, Empty, Loading, useToast } from '@flicker/ui';
+import { CalendarDays, Hourglass } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { BOOKINGS_HREF, WAITLIST_HREF } from '../guests/model';
 import {
   FloorWaiting,
   Header,
@@ -68,6 +70,21 @@ export default function FloorScreen({ canChange, rest }: ScreenProps) {
     >
       <div className={cx('flex flex-col gap-3', open !== undefined && 'hidden lg:flex')}>
         <Notes floor={floor} error={error} />
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            { href: WAITLIST_HREF, text: 'Waitlist', Icon: Hourglass },
+            { href: BOOKINGS_HREF, text: 'Reservations', Icon: CalendarDays },
+          ].map(({ href, text, Icon }) => (
+            <a
+              key={href}
+              href={href}
+              className="flex min-h-touch items-center justify-center gap-2 rounded border border-outline bg-surface-bright px-3 text-label-lg"
+            >
+              <Icon aria-hidden className="size-5" />
+              {text}
+            </a>
+          ))}
+        </div>
         <Tables
           floor={floor}
           filter={filter}

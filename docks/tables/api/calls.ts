@@ -1,5 +1,5 @@
 import type { TenantSession, Tx } from '@flicker/db';
-import { answerCalls, lockSittings, type CallerIdentity } from '@flicker/dock-sdk';
+import { answerCalls, type CallerIdentity } from '@flicker/dock-sdk';
 import { tablesCalls, type CallAnswer, type CallInput } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
 import { and, eq } from 'drizzle-orm';

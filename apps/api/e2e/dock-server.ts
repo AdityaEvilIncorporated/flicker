@@ -61,6 +61,13 @@ async function addRestaurant(url?: URL) {
         [tenantId],
       );
     }
+    if (url?.searchParams.has('kitchen')) {
+      await c.query(
+        `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
+         VALUES ($1, 'kitchen', true, true)`,
+        [tenantId],
+      );
+    }
   });
   await withClient(cluster.url('postgres', 'data'), (c) =>
     c.query(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Main')`, [
