@@ -9,6 +9,7 @@ import {
 } from '@flicker/dock-sdk/ui';
 import { Button, Empty, ErrorState, Loading } from '@flicker/ui';
 import { useCallback, useEffect, useState } from 'react';
+import type { Cart, Order } from './data';
 import { Ordering } from './Ordering';
 
 interface Place {
@@ -30,8 +31,13 @@ interface WhatsappOrders {
   readonly orders?: { readonly table: boolean };
 }
 
-/** The menu page of this table, where the order is written for WhatsApp. */
-const whatsappPage = (code: string, table: string) =>
+/** Sent and not yet on the table. */
+const underway = ({ status, stage }: Order) =>
+  status === 'waiting' ||
+  (status === 'accepted' && !['served', 'collected', 'cancelled'].includes(stage));
+
+/** The menu page of this table, where an order can be written for WhatsApp. */
+const tablePage = (code: string, table: string) =>
   `#/d/menu/view/${encodeURIComponent(code)}/t/${encodeURIComponent(table)}`;
 
 const problemOf = (error: unknown): 'gone' | 'off' | 'busy' | 'failed' => {
@@ -71,10 +77,6 @@ function Visit({ code }: { code: string }) {
           );
           onWhatsapp = menu.whatsapp !== null && menu.orders?.table === true;
         }
-        if (onWhatsapp && place.name !== null) {
-          window.location.replace(whatsappPage(code, place.name));
-          return;
-        }
         // Opens a visit, or carries on with the one this phone has here.
         const { visitId } = await callServer<{ visitId: string }>('/api/visits', {
           method: 'POST',
@@ -82,14 +84,17 @@ function Visit({ code }: { code: string }) {
           signal,
           quiet: true,
         });
-        // A table of the Tables dock is named only inside a visit.
         if (onWhatsapp) {
-          const { cart } = await callServer<{ cart: { placeName: string | null } }>(
-            `/api/visits/${encodeURIComponent(visitId)}/docks/qr/cart`,
-            { signal, quiet: true },
-          );
-          if (cart.placeName !== null) {
-            window.location.replace(whatsappPage(code, cart.placeName));
+          const base = `/api/visits/${encodeURIComponent(visitId)}/docks/qr`;
+          const [{ cart }, { orders }] = await Promise.all([
+            callServer<{ cart: Cart }>(`${base}/cart`, { signal, quiet: true }),
+            callServer<{ orders: readonly Order[] }>(`${base}/orders`, { signal, quiet: true }),
+          ]);
+          // A table of the Tables dock is named only inside a visit.
+          const name = place.name ?? cart.placeName;
+          // A meal begun here stays here, or it could be sent a second time on WhatsApp.
+          if (name !== null && cart.items.length === 0 && !orders.some(underway)) {
+            window.location.replace(tablePage(code, name));
             return;
           }
         }
@@ -124,7 +129,11 @@ function Visit({ code }: { code: string }) {
         title="This visit has ended"
         action={
           <a
-            href={`#/d/menu/view/${encodeURIComponent(code)}`}
+            href={
+              opened.state === 'ready' && opened.place.name !== null
+                ? tablePage(code, opened.place.name)
+                : `#/d/menu/view/${encodeURIComponent(code)}`
+            }
             className="inline-flex min-h-touch items-center justify-center rounded border border-outline px-4 text-label-lg"
           >
             See the menu

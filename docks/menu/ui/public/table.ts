@@ -2,12 +2,15 @@ import { plain } from './order';
 
 export const MOST_TABLES = 100;
 export const LONGEST_NAME = 24;
+/** QR ordering's places may be named at this length, and a name cut short could be another's. */
+const LONGEST_PLACE = 120;
 
 /** Cut by whole characters: half an emoji would stop the address being made. */
-const short = (text: string) => Array.from(text).slice(0, LONGEST_NAME).join('').trim();
+const short = (text: string, most = LONGEST_NAME) =>
+  Array.from(text).slice(0, most).join('').trim();
 
 /** A table's name as it is put in an address and a message. */
-export const tableName = (text: string) => short(plain(text));
+export const tableName = (text: string) => short(plain(text), LONGEST_PLACE);
 
 /** "Table 5" stays as it is, and "5" becomes "Table 5". */
 export const tableLabel = (name: string) => (/^table\b/i.test(name) ? name : `Table ${name}`);
