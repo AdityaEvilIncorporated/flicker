@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { Failure } from '../base/parts';
 import { offline } from '../offline/client';
 import { describe } from './kinds';
-import { Busy, CARD, NotADevice, useLocalRecords, useRecordKinds } from './parts';
+import { Busy, CARD, NotADevice, useLocalRecords, useRecordKinds, WARNING } from './parts';
 import { rupees, when } from './words';
 
 const SHOW_MS = 600;
@@ -97,22 +97,43 @@ export default function Send() {
   if (records === null) return <NotADevice />;
 
   const passable = new Set(kinds.kinds.map((k) => k.kind));
-  const can = records.filter((r) => passable.has(r.kind) && r.state !== 'stuck').reverse();
-  const ticked =
-    chosen ??
-    new Set(
-      can
-        .filter((r) => r.state === 'waiting')
-        .slice(0, MOST)
-        .map((r) => r.id),
-    );
+  // Oldest first, so that what is left for later is never what the rest depends on.
+  const can = records.filter((r) => passable.has(r.kind) && r.state !== 'stuck');
+  const waiting = can.filter((r) => r.state === 'waiting');
+  const ticked = chosen ?? new Set(waiting.slice(0, MOST).map((r) => r.id));
   const ids = can.filter((r) => ticked.has(r.id)).map((r) => r.id);
+  const unticked = waiting.filter((r) => !ticked.has(r.id)).length;
+  const cannot = records.filter((r) => r.state === 'waiting' && !passable.has(r.kind)).length;
+  const refused = records.filter((r) => r.state === 'stuck').length;
+  const leftOut = (cannot > 0 || refused > 0) && (
+    <div className={WARNING}>
+      {cannot > 0 && (
+        <p>
+          {cannot === 1 ? '1 waiting record' : `${cannot} waiting records`} cannot be sent by QR
+          yet. {cannot === 1 ? 'It stays' : 'They stay'} here and {cannot === 1 ? 'sends' : 'send'}{' '}
+          when the internet is back.
+        </p>
+      )}
+      {refused > 0 && (
+        <p>
+          {refused === 1 ? '1 refused record' : `${refused} refused records`} cannot be sent by QR.{' '}
+          <a href="#/records/review" className="underline">
+            See To check
+          </a>
+          .
+        </p>
+      )}
+    </div>
+  );
 
   if (can.length === 0) {
     return (
-      <Empty title="Nothing to send">
-        Records made on this device that another one can take in show here.
-      </Empty>
+      <>
+        {leftOut}
+        <Empty title="Nothing to send by QR">
+          Records made on this device that another one can take in show here.
+        </Empty>
+      </>
     );
   }
 
@@ -133,6 +154,7 @@ export default function Send() {
       <p className="text-on-surface-variant">
         Without internet, another phone of this restaurant can take these from your screen.
       </p>
+      {leftOut}
       <ul aria-label="Records to send" className={`${CARD} flex flex-col gap-1 py-2`}>
         {can.map((record) => {
           const view = describe(record.kind, record.body, kinds.kinds);
@@ -168,6 +190,12 @@ export default function Send() {
         Show {ids.length === 1 ? '1 record' : `${ids.length} records`}
       </Button>
       {ids.length > MOST && <p>Choose {MOST} or fewer.</p>}
+      {unticked > 0 && (
+        <p>
+          {unticked} more waiting {unticked === 1 ? 'record is' : 'records are'} not chosen. Show{' '}
+          {unticked === 1 ? 'it' : 'them'} after these.
+        </p>
+      )}
     </>
   );
 }

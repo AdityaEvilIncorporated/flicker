@@ -2,7 +2,7 @@ import { OfflineError, type SignedInPerson } from '@flicker/station/offline';
 import { QrError, type Preview, type Qr } from '@flicker/station/qr';
 import { Button, Chip, Dialog, PinPad } from '@flicker/ui';
 import { TriangleAlert } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Failure } from '../base/parts';
 import { offline } from '../offline/client';
 import { CARD, ViewLines, WARNING } from './parts';
@@ -67,7 +67,11 @@ export function Check({
   const needs = preview.items.flatMap((i) => (i.needs ? [i.needs] : []));
   const fresh = preview.items.filter((i) => !i.here && !i.clash).length;
 
+  /** Goes up when the PIN box is closed, so that a late answer about the PIN adds nothing. */
+  const turn = useRef(0);
   const close = () => {
+    turn.current += 1;
+    setBusy(false);
     setManagers(undefined);
     setManager(undefined);
     setError(undefined);
@@ -76,13 +80,16 @@ export function Check({
   const accept = async (pin?: string) => {
     setBusy(true);
     setError(undefined);
+    const mine = turn.current;
     try {
       const approvals =
         pin && manager ? await qr.approve(preview, { staffId: manager.staffId, pin }) : [];
+      if (mine !== turn.current) return;
       const { added } = await qr.accept(preview, approvals);
       onDone(added.length);
       return;
     } catch (caught) {
+      if (mine !== turn.current) return;
       setError(codeError(caught));
     }
     setBusy(false);

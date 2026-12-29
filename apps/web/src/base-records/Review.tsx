@@ -5,7 +5,7 @@ import { Failure, useSend, Waiting } from '../base/parts';
 import { offline } from '../offline/client';
 import { describe } from './kinds';
 import { Busy, CARD, useLocalRecords, useRecordKinds, useStaffNames, ViewLines } from './parts';
-import { reasonText, when } from './words';
+import { reasonText, stuckText, when } from './words';
 
 interface Held {
   id: string;
@@ -56,13 +56,30 @@ export default function Review() {
   return (
     <>
       <Failure>{failed}</Failure>
-      {stuck.map((record) => (
-        <article key={record.id} className={CARD}>
-          <h2 className="text-title">{describe(record.kind, record.body, kinds.kinds).title}</h2>
-          <p className="text-on-surface-variant">{when(record.madeAt)} · only on this device</p>
-          <p className="mt-2">{reasonText(record.outcome?.reason)}</p>
-        </article>
-      ))}
+      {stuck.map((record) => {
+        const view = describe(record.kind, record.body, kinds.kinds);
+        const who = names.get(record.staffId);
+        return (
+          <article
+            key={record.id}
+            aria-label={view.title}
+            className={`${CARD} flex flex-col gap-2`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-title">{view.title}</h2>
+                <p className="text-on-surface-variant">
+                  {when(record.madeAt)}
+                  {who && ` · ${who}`} · only on this device
+                </p>
+              </div>
+              <Chip status="overdue" label="Not sent" />
+            </div>
+            <p>{stuckText(record.outcome?.reason)}</p>
+            <ViewLines view={view} />
+          </article>
+        );
+      })}
       {data === undefined ? (
         <Waiting error={error} retry={() => reload()} />
       ) : (

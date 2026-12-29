@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { recordsRoute } from './route';
-import { actionText, reasonText, rupees, when } from './words';
+import { actionText, plainLines, reasonText, rupees, stuckText, when } from './words';
 
 describe('words for records', () => {
   it('names known and unknown actions', () => {
@@ -12,6 +12,22 @@ describe('words for records', () => {
     expect(reasonText('dock_off')).toBe('That feature is switched off.');
     expect(reasonText('something_new')).toBe('Look at it before going on.');
     expect(reasonText(undefined)).toBe('Look at it before going on.');
+  });
+
+  it('gives a refusal without a reason its own words', () => {
+    expect(stuckText(undefined)).toMatch(/^The server refused it/);
+    expect(stuckText('accepted_differently')).toBe(reasonText('accepted_differently'));
+  });
+
+  it('reads out a record that no feature can describe, without ids', () => {
+    const id = '3f2b8c1a-9d4e-4f6a-8b2c-1e5d7a9c0b3f';
+    expect(
+      plainLines({
+        orderId: id,
+        lines: [{ itemId: id, name: 'Dosa', quantity: 2, unitPricePaise: 4500 }],
+        note: '',
+      }),
+    ).toEqual([{ text: 'name: Dosa, quantity: 2, unit price: ₹45' }]);
   });
 
   it('writes rupees the Indian way', () => {

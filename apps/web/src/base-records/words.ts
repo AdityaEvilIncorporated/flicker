@@ -74,6 +74,47 @@ export function actionText(action: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** A refusal that came without a reason: nearly always another record under the same id. */
+export const stuckText = (reason: string | undefined): string =>
+  reason
+    ? reasonText(reason)
+    : 'The server refused it: it has something else saved as this record. Check what is there, and enter this again if it is missing.';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** "unitPricePaise" reads as "unit price". */
+const label = (key: string) =>
+  key
+    .replace(/Paise$/, '')
+    .replaceAll(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase();
+
+function fields(value: unknown, key: string): string[] {
+  if (value === null || value === undefined || value === '') return [];
+  if (Array.isArray(value)) return value.flatMap((v) => fields(v, key));
+  if (typeof value === 'object') {
+    return Object.entries(value).flatMap(([k, v]) => fields(v, k));
+  }
+  const text = String(value);
+  if (UUID.test(text)) return [];
+  const shown = key.endsWith('Paise') && typeof value === 'number' ? rupees(value) : text;
+  return [`${label(key)}: ${shown}`];
+}
+
+/**
+ * What is in a record that no feature here can describe, so that a person can still read it and
+ * enter it again. One line for each entry of a list, without the ids.
+ */
+export function plainLines(body: unknown): { text: string }[] {
+  if (typeof body !== 'object' || body === null) return [];
+  return Object.entries(body).flatMap(([key, value]) => {
+    const found = Array.isArray(value)
+      ? value.map((entry) => fields(entry, key).join(', '))
+      : fields(value, key);
+    return found.filter(Boolean).map((text) => ({ text }));
+  });
+}
+
 export const rupees = (paise: number): string =>
   `₹${(paise / 100).toLocaleString('en-IN', {
     minimumFractionDigits: paise % 100 === 0 ? 0 : 2,

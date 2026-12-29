@@ -31,8 +31,8 @@ export default function Update() {
       </p>
       {unsent > 0 && (
         <p>
-          {unsent === 1 ? '1 record is' : `${unsent} records are`} not sent yet. They stay here.
-          Your browser may ask before it reloads.
+          {unsent === 1 ? '1 record is' : `${unsent} records are`} not sent yet.{' '}
+          {unsent === 1 ? 'It stays' : 'They stay'} here.
         </p>
       )}
       <Button

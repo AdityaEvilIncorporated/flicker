@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { reloadQuietly } from '../offline/client';
 
 /** The new version that has been fetched and waits, if there is one. */
 export function useNewVersion(): ServiceWorker | undefined {
@@ -33,8 +34,7 @@ export function useNewVersion(): ServiceWorker | undefined {
 }
 
 export function takeNewVersion(worker: ServiceWorker): void {
-  navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), {
-    once: true,
-  });
+  // Quietly: staying on the old page would leave it without its files.
+  navigator.serviceWorker.addEventListener('controllerchange', reloadQuietly, { once: true });
   worker.postMessage('use-new-version');
 }

@@ -32,7 +32,8 @@ function problem(error: unknown): string {
 }
 
 export default function Data() {
-  const { online, waiting } = useOfflineStatus();
+  const { online, waiting, stuck } = useOfflineStatus();
+  const unsent = waiting + stuck;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [done, setDone] = useState(false);
@@ -60,12 +61,15 @@ export default function Data() {
           download.
         </p>
       </section>
-      {waiting > 0 && (
+      {unsent > 0 && (
         <p>
-          {waiting === 1 ? '1 record on this device is' : `${waiting} records on this device are`}{' '}
-          not sent yet, so the copy will not have {waiting === 1 ? 'it' : 'them'}.
+          {unsent === 1 ? '1 record on this device is' : `${unsent} records on this device are`} not
+          on the server, so the copy will not have {unsent === 1 ? 'it' : 'them'}.
         </p>
       )}
+      <p className="text-on-surface-variant">
+        The app cannot show yet when the last automatic backup ran.
+      </p>
       <Failure>{error}</Failure>
       {done && <p role="status">Downloaded. Look in this device’s Downloads.</p>}
       {!online && <p role="status">No connection. The download needs the internet.</p>}

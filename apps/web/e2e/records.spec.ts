@@ -182,6 +182,10 @@ test('waiting, sent and held records, the log and the download', async () => {
   await expect(page.getByRole('article')).toHaveCount(1);
   await button(page, 'Accept').click();
   await expect(page.getByRole('alert')).toContainText('It is still held.');
+  // The dismissed one no longer reads as held on the device's own list.
+  await go(page, '#/records');
+  await expect(page.getByText('Decided', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('Held', { exact: true })).toHaveCount(1);
 
   await go(page, '#/activity');
   await expect(page.getByRole('list', { name: 'Activity' })).toBeVisible();
@@ -286,4 +290,56 @@ test('scan a code, check it, give a manager’s PIN and take it in', async () =>
   await till.context().setOffline(false);
   await sender.context().setOffline(false);
   await expect.poll(async () => (await sales(r)).length).toBe(2);
+});
+
+test('what cannot go by QR is said, and a refused record can still be read', async () => {
+  test.setTimeout(90_000);
+  const r = await lookUp<Restaurant>('/restaurant');
+  const first = await openBrowser('first');
+  await setUpTill(first, r);
+  await signIn(first, CASHIER);
+  const second = await openBrowser('second');
+  await setUpSecondDevice(second, r);
+  await signIn(second, CASHIER);
+  await second.reload();
+  await unlock(second, CASHIER);
+
+  await second.context().setOffline(true);
+  await second.evaluate(() =>
+    (window as unknown as WithClient).flickerOffline.save('other.thing.add', { note: 'window' }),
+  );
+  await go(second, '#/records/send');
+  await expect(second.getByRole('heading', { name: 'Nothing to send by QR' })).toBeVisible();
+  await expect(second.getByText('1 waiting record cannot be sent by QR yet.')).toBeVisible();
+  await shot(second, '21-send-left-out');
+  await second.context().setOffline(false);
+  await expect(second.getByRole('status', { name: 'Sync' })).not.toContainText('waiting');
+
+  // The same id with something else in it, from two devices.
+  const id = randomUUID();
+  const saveAs = (page: Page, item: string) =>
+    page.evaluate(
+      ([i, record]) =>
+        (window as unknown as WithClient).flickerOffline.save(
+          'shop.sale.add',
+          { item: i },
+          { id: record ?? '' },
+        ),
+      [item, id] as const,
+    );
+  await saveAs(first, 'Masala dosa');
+  await expect.poll(async () => (await sales(r)).length).toBe(1);
+  await saveAs(second, 'Ghee roast');
+  await expect(second.getByRole('status', { name: 'Sync' })).toContainText('not sent');
+
+  for (const [hash, name] of [
+    ['#/records', '22-refused-queue'],
+    ['#/records/review', '23-refused-review'],
+  ] as const) {
+    await go(second, hash);
+    await expect(second.getByText('The server refused it')).toBeVisible();
+    await expect(second.getByText('Ghee roast')).toBeVisible();
+    await shot(second, name);
+  }
+  await expect(second.getByRole('article').filter({ hasText: 'Ghee roast' })).toContainText('Asha');
 });

@@ -1,5 +1,5 @@
 import type { QrKind, QrRequest, QrView } from '@flicker/station/qr';
-import { kindLabel } from './words';
+import { kindLabel, plainLines } from './words';
 
 /**
  * A feature whose records can be shown and passed by QR puts `docks/<id>/ui/records.ts` beside its
@@ -52,5 +52,5 @@ export function describe(kind: string, body: unknown, kinds: readonly QrKind[]):
       // Made by an older or newer app.
     }
   }
-  return { title: kindLabel(kind), lines: [] };
+  return { title: kindLabel(kind), lines: plainLines(body) };
 }

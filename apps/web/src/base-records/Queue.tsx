@@ -1,3 +1,4 @@
+import { callServer } from '@flicker/dock-sdk/ui';
 import type { LocalRecord } from '@flicker/station/offline';
 import { Button, Chip, Empty, type Status } from '@flicker/ui';
 import { QrCode, RefreshCw, ScanLine } from 'lucide-react';
@@ -12,23 +13,59 @@ import {
   useLocalRecords,
   useRecordKinds,
   useStaffNames,
+  ViewLines,
   WARNING,
 } from './parts';
-import { reasonText, rupees, when } from './words';
+import { rupees, stuckText, when } from './words';
 
-function state(record: LocalRecord): { status: Status; label: string } {
+/** The most the server lists at once: `LIST_LIMIT` in station/offline/server/service.ts. */
+const LIST_LIMIT = 200;
+
+/** What the server says is still open, asked after these records were read. */
+interface Open {
+  readonly of: readonly LocalRecord[];
+  readonly mayDecide: boolean;
+  readonly records: readonly { readonly id: string; readonly status: 'held' | 'review' }[];
+}
+
+/**
+ * The device's own copy never changes once a record is sent, so only the server can say whether
+ * one is still held.
+ */
+function useOpen(records: readonly LocalRecord[] | null | undefined) {
+  const [open, setOpen] = useState<Open>();
+  useEffect(() => {
+    if (!records?.some((r) => r.state === 'sent')) return undefined;
+    let current = true;
+    void callServer<Omit<Open, 'of'>>('/api/sync/records', { background: true }).then(
+      (answer) => current && setOpen({ ...answer, of: records }),
+      () => current && setOpen(undefined),
+    );
+    return () => void (current = false);
+  }, [records]);
+  // An older answer says nothing about a record that was sent since.
+  return open && open.of === records ? open : undefined;
+}
+
+function state(
+  record: LocalRecord,
+  open: Open | undefined,
+  me: string | undefined,
+): { status: Status; label: string } {
   if (record.state === 'waiting') return { status: 'queued', label: 'Waiting' };
   if (record.state === 'stuck') return { status: 'overdue', label: 'Not sent' };
-  switch (record.outcome?.status) {
-    case 'held':
-      return { status: 'overdue', label: 'Held' };
-    case 'review':
-      return { status: 'overdue', label: 'To check' };
-    case 'dismissed':
-      return { status: 'free', label: 'Dismissed' };
-    default:
-      return { status: 'synced', label: 'Sent' };
-  }
+  const then = record.outcome?.status;
+  if (then === 'dismissed') return { status: 'free', label: 'Dismissed' };
+  if (then !== 'held' && then !== 'review') return { status: 'synced', label: 'Sent' };
+  const label = then === 'held' ? 'Held' : 'To check';
+  const now = open?.records.find((r) => r.id === record.id);
+  if (now) return { status: 'overdue', label: now.status === 'held' ? 'Held' : 'To check' };
+  // Missing from the list means decided only for someone who would have been shown it.
+  const complete =
+    open && open.records.length < LIST_LIMIT && (open.mayDecide || record.staffId === me);
+  return complete
+    ? { status: 'free', label: 'Decided' }
+    : { status: 'overdue', label: `${label} when sent` };
 }
 
 export default function Queue() {
@@ -36,6 +73,9 @@ export default function Queue() {
   const kinds = useRecordKinds();
   const names = useStaffNames();
   const [sending, setSending] = useState(false);
+  const open = useOpen(records);
+  const [me, setMe] = useState<string>();
+  useEffect(() => void offline.person().then((p) => setMe(p?.staffId)), []);
   // What waits for a decision is only heard from the server, else up to a minute late.
   useEffect(() => void offline.refresh().catch(() => undefined), []);
 
@@ -90,10 +130,13 @@ export default function Queue() {
                       .join(' · ')}
                   </span>
                   {record.state === 'stuck' && (
-                    <span className="block">{reasonText(record.outcome?.reason)}</span>
+                    <>
+                      <span className="block">{stuckText(record.outcome?.reason)}</span>
+                      <ViewLines view={view} />
+                    </>
                   )}
                 </span>
-                <Chip {...state(record)} />
+                <Chip {...state(record, open, me)} />
               </li>
             );
           })}

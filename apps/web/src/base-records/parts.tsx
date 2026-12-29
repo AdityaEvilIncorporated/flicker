@@ -20,7 +20,7 @@ export function useLocalRecords() {
   const status = useOfflineStatus();
   const [records, setRecords] = useState<Awaited<ReturnType<typeof offline.records>> | null>();
   const [turn, setTurn] = useState(0);
-  const { waiting, stuck, syncing, device } = status;
+  const { waiting, stuck, syncing, device, attention } = status;
   useEffect(() => {
     let current = true;
     offline.records().then(
@@ -28,7 +28,7 @@ export function useLocalRecords() {
       () => current && setRecords(null),
     );
     return () => void (current = false);
-  }, [waiting, stuck, syncing, device, turn]);
+  }, [waiting, stuck, syncing, device, attention, turn]);
   return { records, status, reload: () => setTurn((n) => n + 1) };
 }
 
