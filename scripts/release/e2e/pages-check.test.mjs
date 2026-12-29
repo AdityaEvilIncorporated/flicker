@@ -10,7 +10,7 @@ const headers = readFileSync(new URL('../../../infra/edge/_headers', import.meta
 const folders = [];
 after(() => folders.forEach((f) => rmSync(f, { recursive: true, force: true })));
 
-function check(files) {
+function check(files, siteName) {
   const edge = mkdtempSync(join(tmpdir(), 'flicker-pages-'));
   folders.push(edge);
   for (const [name, text] of Object.entries({ _headers: headers, ...files })) {
@@ -18,7 +18,7 @@ function check(files) {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, text);
   }
-  return checkPages(edge);
+  return checkPages(edge, siteName);
 }
 const page = (body) => `<!doctype html><link rel="icon" href="data:,"><body>${body}</body>`;
 const withScript = (script) => ({
@@ -69,5 +69,17 @@ test('a refusal from anywhere but the API is still an error', () =>
     { ...withScript("console.error('Failed to load resource: a status of 401 (x)')") },
     /status of 401/,
   ));
+
+test('the name in the code is stopped once there is a real one', async () => {
+  const files = {
+    'index.html': page('<title>Flicker</title><p>Hello</p>'),
+    'manifest.webmanifest': '{"name":"Flicker"}',
+  };
+  assert.deepEqual((await check(files, 'My Cafe')).problems, [
+    'flicker-test: the installed app is not called My Cafe',
+    'flicker-test /: does not say My Cafe',
+  ]);
+  assert.deepEqual((await check(files, '')).problems, []);
+});
 
 test('no pages at all is an error', () => stops({}, /No pages were found/));

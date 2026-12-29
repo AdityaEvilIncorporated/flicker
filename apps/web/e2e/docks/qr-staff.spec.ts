@@ -84,7 +84,7 @@ async function signIn(page: Page, who: typeof OWNER) {
 
 let network = 100;
 
-async function setUp(page: Page, dock: 'qr' | 'qr-floor') {
+async function setUp(page: Page, dock: 'qr' | 'qr,tables') {
   const r = await lookUp<{ tenantId: string; outletId: string; email: string }>(
     `/restaurant?dock=${dock}`,
   );
@@ -361,7 +361,7 @@ test('with Tables: its tables get the codes, and the table card shows the order'
   browser,
 }) => {
   test.setTimeout(150_000);
-  await setUp(page, 'qr-floor');
+  await setUp(page, 'qr,tables');
   await addMenu(page);
   const tableId = randomUUID();
   const sectionId = randomUUID();
