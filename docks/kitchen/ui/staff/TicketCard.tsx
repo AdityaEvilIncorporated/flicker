@@ -1,5 +1,6 @@
 import { Button, Chip, cx } from '@flicker/ui';
 import { BIG, BOARD } from './common';
+import { useSettling } from './settle';
 import {
   amount,
   cooking,
@@ -27,6 +28,8 @@ export interface CardProps {
   showStation: boolean;
   /** False where nobody at the station can tap, so whoever serves finishes it. */
   hasScreen: boolean;
+  /** Its place on the board. */
+  place: number;
   onItem: (itemId: string) => void;
   onMove: (to: ItemState, items: readonly Item[]) => void;
   onSeen: () => void;
@@ -86,12 +89,15 @@ export default function TicketCard(props: CardProps) {
   const courses = ticket.items.some((i) => i.course !== null);
   const step = cancelled ? undefined : next(ticket.items, rights, props.hasScreen);
   const name = `${ticket.label}, ticket ${ticket.number}`;
+  const settling = useSettling(
+    [props.place, step?.to, ...(step?.items.map((i) => i.itemId) ?? []), ...held].join(),
+  );
 
   return (
     <li
       aria-label={name}
       className={cx(
-        'flex flex-col gap-2 rounded-lg border-2 bg-surface-bright p-3',
+        'flex flex-col gap-2 rounded-lg border-2 bg-surface-bright p-3 wrap-anywhere',
         cancelled || late.length > 0
           ? 'border-error'
           : ready
@@ -101,7 +107,7 @@ export default function TicketCard(props: CardProps) {
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-headline break-words">{ticket.label}</h3>
+          <h3 className="text-headline">{ticket.label}</h3>
           <p className="text-body-lg text-on-surface-variant">
             #{ticket.number} · {minutes(ticket.sentAt, now)} min
             {props.showStation && ` · ${ticket.stationName}`}
@@ -149,7 +155,7 @@ export default function TicketCard(props: CardProps) {
           );
           return (
             <li key={item.itemId}>
-              {struck || item.state === 'served' || locked ? (
+              {struck || locked || (item.state === 'served' && !rights.cook) ? (
                 <div className="flex min-h-14 items-center gap-3 py-2">{inside}</div>
               ) : (
                 <button
@@ -171,14 +177,14 @@ export default function TicketCard(props: CardProps) {
             key={course}
             look="secondary"
             className={BIG}
-            disabled={busy}
+            disabled={busy || settling}
             onClick={() => props.onStart(course)}
           >
             Start course {course}
           </Button>
         ))}
       {!locked && cancelled && rights.cook && (
-        <Button className={BIG} disabled={busy} onClick={props.onSeen}>
+        <Button className={BIG} disabled={busy || settling} onClick={props.onSeen}>
           Seen
         </Button>
       )}
@@ -188,7 +194,7 @@ export default function TicketCard(props: CardProps) {
           look={
             step.to === 'served' && !step.items.every((i) => !cooking(i)) ? 'secondary' : 'primary'
           }
-          disabled={busy}
+          disabled={busy || settling}
           aria-label={`${step.word}: ${name}`}
           onClick={() => props.onMove(step.to, step.items)}
         >

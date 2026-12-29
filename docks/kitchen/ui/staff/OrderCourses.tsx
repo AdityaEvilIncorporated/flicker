@@ -38,7 +38,7 @@ export default function OrderCourses({
   const courses = [...new Set(items.map((i) => i.course))].sort((a, b) => (a ?? 0) - (b ?? 0));
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 wrap-anywhere">
       <Header back={BOARD} title={first.label}>
         {first.typedHere && rights.known && canChange && (
           <a href={`${BOARD}/new/${orderId}`} className={LINK}>

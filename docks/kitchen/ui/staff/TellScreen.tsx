@@ -35,7 +35,7 @@ export default function TellScreen({ canChange }: ScreenProps) {
   const locked = !canChange || !online || error !== undefined;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 wrap-anywhere">
       <Header back={BOARD} title="Tell the kitchen" />
       <ConnectionNote error={error} loadedAt={data.loadedAt} />
       {data.tickets.length === 0 ? (
@@ -81,8 +81,18 @@ export default function TellScreen({ canChange }: ScreenProps) {
                     <ul>
                       {t.items.map((i) => (
                         <li key={i.itemId} className="text-title">
-                          {amount(i)} {itemName(i)}
-                          {i.choices.length > 0 && `, ${i.choices.map((c) => c.name).join(', ')}`}
+                          <span className={cx(i.state === 'cancelled' && 'line-through')}>
+                            {amount(i)} {itemName(i)}
+                            {i.choices.length > 0 && `, ${i.choices.map((c) => c.name).join(', ')}`}
+                          </span>
+                          {i.state === 'cancelled' && first.mark !== 'cancelled' && (
+                            <span className="block text-error">Cancelled. Do not make it.</span>
+                          )}
+                          {i.held && (
+                            <span className="block text-error">
+                              Hold, course {i.course}. Do not cook yet.
+                            </span>
+                          )}
                           {i.note && <span className="block text-secondary">Note: {i.note}</span>}
                         </li>
                       ))}

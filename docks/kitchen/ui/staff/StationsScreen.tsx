@@ -41,13 +41,15 @@ export default function StationsScreen({ canChange }: ScreenProps) {
       { routes: [{ kind, targetId, stationId: stationId || null }] },
       { method: 'PUT' },
     );
-  const choices = (fallback: string) => [
+  const choices = (fallback: string, from: readonly Station[] = found) => [
     { value: '', label: fallback },
-    ...found.map((s) => ({ value: s.id, label: s.name })),
+    ...from.map((s) => ({ value: s.id, label: s.name })),
   ];
+  // For a category the main station is the default, so it is not listed a second time.
+  const others = found.filter((s) => !s.main);
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    <div className="mx-auto flex w-full max-w-md flex-col gap-3 wrap-anywhere">
       <Header back={BOARD} title="Kitchen stations" />
       <ConnectionNote error={stations.error} />
       <SlipWarning stations={found} />
@@ -90,9 +92,9 @@ export default function StationsScreen({ canChange }: ScreenProps) {
                 <li key={c.id} className="flex flex-col gap-2 p-3">
                   <Select
                     label={c.name}
-                    value={c.stationId ?? ''}
+                    value={c.stationId === main.id ? '' : (c.stationId ?? '')}
                     disabled={locked || busy}
-                    options={choices(main.name)}
+                    options={choices(main.name, others)}
                     onChange={(v) => route('category', c.id, v)}
                   />
                   <details>

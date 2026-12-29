@@ -331,3 +331,73 @@ test('stations, telling the kitchen by voice, and switching off', async ({ page 
   await expect(link(page, 'New ticket')).toBeHidden();
   await accessible(page, '26-switched-off');
 });
+
+test('what a review found: held items, no screen, a wrong Served, double taps', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  const r = await lookUp<Restaurant>('/restaurant?dock=kitchen');
+  // The first question about who is signed in fails, once for each load until let through.
+  let answers = false;
+  await device(page, r, 'Till', [OWNER, KITCHEN]);
+  await signIn(page, KITCHEN);
+  await page.route('**/api/staff-session', (route) =>
+    !answers && route.request().method() === 'GET' && page.url().includes('/kitchen/')
+      ? route.abort()
+      : route.continue(),
+  );
+  await link(page, 'Home').click();
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Kitchen' })
+    .click();
+  await expect(page.getByText('Could not check who is signed in')).toBeVisible();
+  answers = true;
+  await expect(link(page, 'New ticket')).toBeVisible({ timeout: 10_000 });
+
+  await typeTicket(page, 'T1', 'Dosa');
+  await button(page, 'Add another item').click();
+  await page.getByLabel('Item', { exact: true }).nth(1).fill('Vada');
+  await button(page, 'Send to kitchen').click();
+
+  // Two taps make one step.
+  const t1 = card(page, /^T1/);
+  await t1.getByRole('button', { name: /^Start: / }).click();
+  const ready = t1.getByRole('button', { name: /^Ready: / });
+  await expect(ready).toBeDisabled();
+  await ready.click({ force: true });
+  await expect(ready).toBeEnabled();
+  await expect(t1).toContainText('Cooking');
+
+  // A wrong "Served" on one item is put back.
+  await t1.getByRole('button', { name: /Dosa/ }).click();
+  await button(page, 'Mark served').click();
+  await expect(t1.getByRole('button', { name: /Dosa/ })).toContainText('Served');
+  await t1.getByRole('button', { name: /Dosa/ }).click();
+  await button(page, 'Not served yet: put it back').click();
+  await expect(t1.getByRole('button', { name: /Dosa/ })).toContainText('Ready');
+
+  // The only station has no screen: its tickets are still reached.
+  await signIn(page, OWNER);
+  await page.goto('/#/d/kitchen/stations');
+  await page.getByRole('button', { name: /^Kitchen/ }).click();
+  await page.getByRole('switch', { name: 'Told by waiter' }).check();
+  await page.getByRole('switch', { name: 'Screen' }).uncheck();
+  await button(page, 'Save station').click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await page.goto('/#/d/kitchen/board');
+  await typeTicket(page, 'T2', 'Halwa');
+  await page.getByLabel('Course').selectOption('2');
+  await page.getByLabel('Hold until asked').check();
+  await button(page, 'Send to kitchen').click();
+  await expect(heading(page, 'Nothing to cook')).toBeHidden();
+  await button(page, 'Kitchen has no screen: 2 open').click();
+  await expect(card(page, /^T2/)).toBeVisible();
+
+  // The waiter is told not to have it cooked.
+  await page.goto('/#/d/kitchen/tell');
+  await expect(page.getByRole('list', { name: 'Not told yet' })).toContainText(
+    'Hold, course 2. Do not cook yet.',
+  );
+  await accessible(page, '30-tell-held');
+});

@@ -129,6 +129,12 @@ interface Who {
 export function useRights() {
   const { data, error, reload } = useServer<Who>('/api/staff-session');
   const role = data && (data.staff?.role ?? 'owner');
+  // Without this answer there are no buttons, so it is asked until it comes.
+  useEffect(() => {
+    if (!error || data) return;
+    const timer = setTimeout(() => reload({ background: true }), RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [error, data, reload]);
   return {
     known: role !== undefined,
     error,
@@ -170,7 +176,8 @@ export function problemText(error: unknown): string {
 
 /**
  * Sends one change at a time. With `once`, the same change tried again after a lost answer carries the
- * same id, so it is not made twice. Other changes are safe to repeat: the server takes "already so"
+ * same id, so it is not made twice. `once` says what the screen showed: when that has moved on, or
+ * after `forget`, a repeat is a new change. Other changes are safe to repeat: the server takes "already so"
  * as done, and a fresh id means a later, real repeat is not mistaken for the lost one.
  */
 export function useSave(after: () => void) {
@@ -182,14 +189,14 @@ export function useSave(after: () => void) {
   async function save(
     path: string,
     body?: unknown,
-    { method = 'POST', once = false }: { method?: 'POST' | 'PATCH' | 'PUT'; once?: boolean } = {},
+    { method = 'POST', once }: { method?: 'POST' | 'PATCH' | 'PUT'; once?: string } = {},
   ): Promise<boolean> {
     if (sending.current) return false;
     sending.current = true;
     setBusy(true);
-    const key = `${path} ${JSON.stringify(body)}`;
-    const recordId = (once ? ids.current.get(key) : undefined) ?? crypto.randomUUID();
-    if (once) ids.current.set(key, recordId);
+    const key = `${path} ${JSON.stringify(body)} ${once}`;
+    const recordId = (once === undefined ? undefined : ids.current.get(key)) ?? crypto.randomUUID();
+    if (once !== undefined) ids.current.set(key, recordId);
     const sent = (body as { id?: string } | undefined)?.id;
     try {
       await callServer(`${KITCHEN_PATH}${path}`, {
@@ -208,5 +215,6 @@ export function useSave(after: () => void) {
       after();
     }
   }
-  return { save, busy };
+  const forget = useCallback(() => ids.current.clear(), []);
+  return { save, busy, forget };
 }

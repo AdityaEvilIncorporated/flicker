@@ -17,7 +17,7 @@ export default function Done({ canChange }: { canChange: boolean }) {
   const locked = !canChange || !online || error !== undefined || !rights.cook;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 wrap-anywhere">
       <Header back={BOARD} title={`Done today (${data.today?.done ?? 0})`}>
         {data.today?.averageSeconds != null && (
           <p className="text-body-lg text-on-surface-variant">

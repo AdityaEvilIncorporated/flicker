@@ -1,8 +1,8 @@
-import { cx, Empty } from '@flicker/ui';
+import { Button, cx, Empty } from '@flicker/ui';
 import { Bell, BellOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAwake, useSound } from './alert';
-import { BOARD, CARDS, ConnectionNote, Header, LINK, SlipWarning, Waiting } from './common';
+import { BIG, BOARD, CARDS, ConnectionNote, Header, LINK, SlipWarning, Waiting } from './common';
 import { useNow, useOnline, useRights, useSave, useTickets } from './data';
 import ItemSheet from './ItemSheet';
 import TicketCard from './TicketCard';
@@ -29,7 +29,7 @@ export default function Board({ canChange }: { canChange: boolean }) {
   const now = useNow(data?.skew);
   const rights = useRights();
   const online = useOnline();
-  const { save, busy } = useSave(reload);
+  const { save, busy, forget } = useSave(reload);
   const sound = useSound();
   useAwake();
 
@@ -70,6 +70,9 @@ export default function Board({ canChange }: { canChange: boolean }) {
   const sheetTicket = data.tickets.find((t) => t.ticketId === picked?.ticketId);
   const sheetItem = sheetTicket?.items.find((i) => i.itemId === picked?.itemId);
   const toTell = stations.some((s) => s.spoken);
+  const tabs = stations.length > 1 || stations.some((s) => !s.screen);
+  const elsewhere =
+    station === '' && !lateOnly ? stations.filter((s) => !s.screen && s.openTickets) : [];
 
   const chip = (label: string, on: boolean, onClick: () => void) => (
     <button
@@ -89,7 +92,7 @@ export default function Board({ canChange }: { canChange: boolean }) {
   );
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 wrap-anywhere">
       <Header title={`Kitchen (${data.total})`}>
         <button
           type="button"
@@ -126,9 +129,14 @@ export default function Board({ canChange }: { canChange: boolean }) {
       </Header>
       <ConnectionNote error={error} loadedAt={data.loadedAt} />
       <SlipWarning stations={stations} />
+      {!rights.known && rights.error && (
+        <p role="alert" className="text-body-lg text-error">
+          Could not check who is signed in, so there are no buttons yet. Trying again.
+        </p>
+      )}
       <div role="group" aria-label="Show" className="flex gap-2 overflow-x-auto pb-1">
-        {stations.length > 1 && chip('All screens', station === '' && !lateOnly, () => choose(''))}
-        {stations.length > 1 &&
+        {tabs && chip('All screens', station === '' && !lateOnly, () => choose(''))}
+        {tabs &&
           stations.map((s) =>
             chip(`${s.name} (${s.openTickets ?? 0})`, station === s.id && !lateOnly, () =>
               choose(s.id),
@@ -137,15 +145,21 @@ export default function Board({ canChange }: { canChange: boolean }) {
         {(late.length > 0 || lateOnly) &&
           chip(`Late (${late.length})`, lateOnly, () => setLateOnly(!lateOnly))}
       </div>
-      {shown.length === 0 ? (
+      {elsewhere.map((s) => (
+        <Button key={s.id} look="secondary" className={BIG} onClick={() => choose(s.id)}>
+          {s.name} has no screen: {s.openTickets} open
+        </Button>
+      ))}
+      {shown.length === 0 && elsewhere.length > 0 ? null : shown.length === 0 ? (
         <Empty title={lateOnly ? 'Nothing is late' : 'Nothing to cook'}>
           {lateOnly ? 'Everything is within its time.' : 'New tickets appear here by themselves.'}
         </Empty>
       ) : (
         <ul aria-label="Tickets" className={CARDS}>
-          {shown.map((ticket) => (
+          {shown.map((ticket, place) => (
             <TicketCard
               key={ticket.ticketId}
+              place={place}
               ticket={ticket}
               now={now}
               rights={rights}
@@ -166,14 +180,18 @@ export default function Board({ canChange }: { canChange: boolean }) {
           ))}
         </ul>
       )}
-      {!locked && sheetTicket && sheetItem && sheetItem.state !== 'cancelled' && (
+      {sheetTicket && sheetItem && sheetItem.state !== 'cancelled' && (
         <ItemSheet
           ticket={sheetTicket}
           item={sheetItem}
           rights={rights}
           busy={busy}
+          locked={locked}
           save={save}
-          onClose={() => setPicked(undefined)}
+          onClose={() => {
+            forget();
+            setPicked(undefined);
+          }}
         />
       )}
     </div>
