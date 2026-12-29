@@ -1,5 +1,8 @@
 import { Store } from 'lucide-react';
 
+// The name people see, put in when the app is built.
+declare const SITE_NAME: string;
+
 /** Shown while the app finds out who is here. */
 export function Splash() {
   return (
@@ -10,7 +13,7 @@ export function Splash() {
       >
         <Store className="size-10" />
       </span>
-      <h1 className="text-headline">Flicker</h1>
+      <h1 className="text-headline">{SITE_NAME}</h1>
       <p role="status" className="sr-only">
         Loading
       </p>

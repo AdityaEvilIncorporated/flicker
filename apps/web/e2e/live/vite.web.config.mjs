@@ -12,6 +12,7 @@ export default mergeConfig(
     },
     define: {
       BROWSER_TEST: 'true',
+      SITE_NAME: '"Flicker"',
       SITE_URL: '""',
     },
     server: {
