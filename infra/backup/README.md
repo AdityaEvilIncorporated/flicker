@@ -24,16 +24,28 @@ Needs `pg_dump` and `pg_restore` of the server's version of Postgres or newer (M
 
 Make one now: `pnpm --filter @flicker/backup backup run`.
 
+## Who was deleted
+
+A backup made before a customer was deleted still holds them. So the ids of everybody deleted, with the restaurant and the time but no name or number, are also kept outside the database:
+
+- **When:** every 5 minutes `backup deleted` writes the whole list again if somebody was deleted since the last one, encrypted like a backup, and it is copied to the bucket. Every backup writes one as well. Each is a new file in the folder `deleted`, next to the backups.
+- **How long:** in the bucket 60 days, longer than any backup. On the server like the backups.
+- **What can still be lost:** if the server is lost, whoever was deleted in its last minutes, before the copy, is back. The restore says until when it knows.
+- **If a customer gets another personal field**, empty it in `deleteAgain` in `src/deleted.ts` too. A test compares the two ways of deleting.
+
 ## Restore, and test that it works
 
 The test and the real thing are the same command. Run the test once a month and after every change to the databases, on a computer that is not the server.
 
 1. Start an empty Postgres 16. It refuses a server that already holds Flicker data.
-2. Set `FLICKER_RESTORE_URL` to its superuser address and `FLICKER_BACKUP_PRIVATE_KEY` from the vault.
-3. `pnpm --filter @flicker/backup backup restore /path/to/2026-12-28T12-00-00Z`
+2. Get the backup's folder and the whole folder `deleted`, side by side. From the bucket: `gcloud storage cp -r gs://<bucket>/2026-12-28T12-00-00Z gs://<bucket>/deleted /path/to/`. Take `deleted` from the bucket on the day of the restore, also if you already have the backup.
+3. Set `FLICKER_RESTORE_URL` to its superuser address and `FLICKER_BACKUP_PRIVATE_KEY` from the vault.
+4. `pnpm --filter @flicker/backup backup restore /path/to/2026-12-28T12-00-00Z`
 
 It ends with "The copy is good" only if every row, right, row rule, key and setting is as it was, and a change goes through in every table that the app may change. Anything else is listed as a problem.
 
-After a real restore, go through devices and staff before opening: a device removed or a PIN changed after the backup works again as it did then. A customer deleted after the backup is back too: delete them again. If the old database can still be read, its activity log lists them as `customer.deleted`. No database role needs a password: on the server, Postgres asks Linux who is calling. Everybody who signs in by email signs in again: sign-ins and codes are left out, so that one which has ended does not come back. The list is `LEFT_OUT` in `src/backup.ts`.
+Customers deleted after the backup are deleted again, and the activity log gets a new entry for each. The command says how many, and until when deletions are known. Until this is done, only the superuser can open the restaurants' database. If the list is missing, cannot be read or is older than the backup, nothing is restored. Get the folder from the bucket again. If one file there is damaged, take it out of your copy: every newer list repeats what it held.
+
+After a real restore, go through devices and staff before opening: a device removed or a PIN changed after the backup works again as it did then. If the old database can still be read, its activity log lists customers deleted after the time the command showed as `customer.deleted`: delete those again. No database role needs a password: on the server, Postgres asks Linux who is calling. Everybody who signs in by email signs in again: sign-ins and codes are left out, so that one which has ended does not come back. The list is `LEFT_OUT` in `src/backup.ts`.
 
 If this program is ever lost, the files still open with the standard tools: `age --decrypt -i KEYFILE flicker_data.dump.age | pg_restore --list`.

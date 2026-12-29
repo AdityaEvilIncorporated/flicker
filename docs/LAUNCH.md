@@ -2,7 +2,7 @@
 
 What to do, in order, once stage 0 is approved. Real names, addresses and ids are in the password vault, never here. Commands run on the owner's Mac, in `~/Flicker/repo`, on the commit to be released.
 
-**Tried so far:** the server setup, installing, going back, restarts, making a backup, and the way from all four sites to the server, on a throwaway Ubuntu 24.04 machine and Cloudflare's local tools. Part A, for real, on 28 December 2026: all four sites reached a server on the Mac through the private link, and visitors' addresses, cookies and live updates got through, and two networks got separate request limits (A8). **Not tried:** the Google Cloud commands, and copying a backup to the real bucket.
+**Tried so far:** the server setup, installing, going back, restarts, making a backup, and the way from all four sites to the server, on a throwaway Ubuntu 24.04 machine and Cloudflare's local tools. Part A, for real, on 28 December 2026: all four sites reached a server on the Mac through the private link, and visitors' addresses, cookies and live updates got through, and two networks got separate request limits (A8). **Not tried:** the Google Cloud commands, copying a backup to the real bucket, and the timer that saves who was deleted (`flicker-deleted`).
 
 ## How it fits together
 
@@ -111,8 +111,8 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 6. Sign in with a real email, once on a phone and once on a computer.
 7. `bash scripts/release/server.sh superadmin`, with an email address no restaurant uses. Then sign in on the admin site, set up the authenticator and write the recovery codes on paper. Add a second superadmin under Team soon. Someone who loses both the phone and all recovery codes cannot get back in with that address: a superadmin takes them off the team and adds them with another address. If no superadmin is left who can sign in, run this command again with a new address.
 8. **Put the legal pages in.** On the admin site, signed in as superadmin, open Home, Public site, Edit. For Business details, Privacy policy, Terms of service and Refund policy: paste the approved text, look at the preview, press Publish and confirm. Plain text: a line that starts with `## ` is a heading, `- ` a list item. Then `node scripts/release/smoke.mjs --launch <the public site first, then the other three>`. It fails while a legal page or the business details have nothing published: do not tell anyone the address before it passes.
-9. `bash scripts/release/server.sh status` after the first backup, at most six hours later. It must show a time: `Last backup: Tue 2026-12-29 06:00:12 UTC (success)`. Without a time, none has run since the server last started, although it says success. The bucket must hold a new folder.
-10. Restore that backup on the Mac, as `infra/backup/README.md` says. No real restaurant before this has worked once.
+9. `bash scripts/release/server.sh status` after the first backup, at most six hours later. It must show a time: `Last backup: Tue 2026-12-29 06:00:12 UTC (success)`. Without a time, none has run since the server last started, although it says success. The bucket must hold a new folder, and `deleted` with at least one file. The line `Last list of deleted customers` must show a time in the last ten minutes.
+10. Restore that backup on the Mac, as `infra/backup/README.md` says. It needs the bucket's folder `deleted` next to the backup, so that deleted customers stay deleted. Without it, the restore stops. No real restaurant before this has worked once.
 11. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), and the site's first page. Add its `/privacy`, `/terms` and `/refunds` too: each visit refreshes the copy the site shows while the server is down. Check first that its free plan still allows business use; reports differ.
 
 ## Later releases
@@ -122,6 +122,8 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 **Going back.** Server: `server.sh rollback`. Pages: Cloudflare, the project, Deployments, "Rollback" on the one before.
 
 **If the backup itself is broken**, it also stops the install that would repair it. Copy the newest backup folder off the server first, then `server.sh install without-backup`.
+
+**If a backup has to be restored.** Follow `infra/backup/README.md`. Always take the newest `deleted` folder from the bucket, and open the server only after "The copy is good".
 
 **If it is down.** `server.sh status` first. `flicker-tunnel` not active: the token or Cloudflare. `flicker-api` not active: the last release or its settings. Both active: Cloudflare's status page.
 
