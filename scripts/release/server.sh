@@ -33,6 +33,11 @@ settings() {
   local base secret
   [ -n "${SITE_NAME:-}" ] || { echo 'SITE_NAME is not set' >&2; return 1; }
   base=$(sh scripts/secret.sh get flicker/public)
+  # The four addresses are made from it, so a wrong one must stop here.
+  [[ "$base" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || {
+    echo 'flicker/public in the vault must be only the name, such as example.com: small letters, no https:// and no slash' >&2
+    return 1
+  }
   secret() { sh scripts/secret.sh get "$1"; }
   echo "FLICKER_AUTH_SECRET=$(secret flicker/auth)"
   echo "FLICKER_AUTH_BASE_URL=https://app.$base"

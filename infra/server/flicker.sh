@@ -75,6 +75,15 @@ start_release() {
   systemctl restart flicker-api && healthy && [ "$(started)" = "$1" ]
 }
 
+# Nothing in a value may start a second setting or change its meaning, here or in a shell. So only
+# printable characters, without quotes, \, $ and the like. The name in emails may have spaces inside.
+allowed() {
+  case "$1" in
+    BREVO_SENDER_NAME) [[ "$2" =~ ^[A-Za-z0-9]([A-Za-z0-9\ .,_+-]*[A-Za-z0-9.])?$ ]] ;;
+    *) [[ "$2" =~ ^[A-Za-z0-9._:/,@+=-]+$ ]] ;;
+  esac
+}
+
 save_settings() {
   local line name value api='' backup='' token='' seen=' ' file
   while IFS= read -r line || [ -n "$line" ]; do
@@ -84,13 +93,12 @@ save_settings() {
     [[ "$line" == *=* && " $API_NAMES $BACKUP_NAMES TUNNEL_TOKEN " == *" $name "* ]] ||
       die 'A line is not NAME=value with a name this server knows'
     value=${line#*=}
-    # Only printable characters without quotes, spaces or $, so that nothing in a value can start
-    # a second setting or change its meaning.
-    [[ "$value" =~ ^[A-Za-z0-9._:/,@+=-]+$ ]] || die "The value of $name is empty or has a character that is not allowed"
+    allowed "$name" "$value" || die "The value of $name is empty or has a character that is not allowed"
     [[ "$seen" != *" $name "* ]] || die "$name was given twice"
     seen+="$name "
     if [[ " $API_NAMES " == *" $name "* ]]; then
-      api+="$name=$value"$'\n'
+      # In quotes, so that a space belongs to the value.
+      api+="$name=\"$value\""$'\n'
     elif [[ " $BACKUP_NAMES " == *" $name "* ]]; then
       backup+="$name=$value"$'\n'
     else
