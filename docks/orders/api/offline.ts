@@ -9,7 +9,7 @@ import { hasEnded, Refused } from './store';
 
 /**
  * What a device may save without internet and send later. The record's id is the order's id, or the
- * id of the change. Other docks cannot be asked here, so the lines keep the price that the device
+ * id of the change. Other docks are not asked here yet (T-051), so the lines keep the price that the device
  * worked out from its copy of the menu, and a table is only known to be free once Tables' message
  * about it has arrived.
  */
@@ -57,6 +57,11 @@ export const ordersSyncKinds = [
       orHold(async () => {
         const act = actFor(context);
         const orderId = context.record.id;
+        // Before looking for the order: a copy of it may be on its way in, and its table may be freed
+        // right after that.
+        if (body.place !== null) {
+          await lockSittings(context.tx, context.session, [body.place.sittingId]);
+        }
         // The same order may have arrived by another way, such as from the other device.
         if (
           (await findSent(act, {

@@ -1,7 +1,7 @@
 import { data, type TenantSession, type Tx } from '@flicker/db';
 import { businessDate } from '@flicker/money';
 import { billSeries } from '@flicker/station/devices';
-import { and, desc, eq, isNull, max, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, max, ne, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { MAX_NUMBER, type TokenNumber } from './rules';
 import { refuse } from './store';
@@ -151,16 +151,22 @@ export async function claimNumber(
 /**
  * For an order made without internet: the customer already holds this token, so it is kept as it is.
  * `doubtful` means that it cannot be told apart from another one, and staff should look.
+ *
+ * The letter may be another device's: that device passed the order on, and its own copy may arrive
+ * later or at the same moment. Whichever comes first must be saved alike. If the number is ever
+ * given to a second order, that one is doubtful.
  */
 export async function keepNumber(
   tx: Tx,
   session: TenantSession,
   given: TokenNumber,
-  deviceId: string,
 ): Promise<{ doubtful: boolean }> {
   await lock(tx, session, `numbers:${given.letter}`);
-  const own = await isLetterOf(tx, session, deviceId, given.letter);
-  return { doubtful: !own || (await isGivenOut(tx, session, given)) };
+  return {
+    doubtful:
+      !(await isLetterOfAnyDevice(tx, session, given.letter)) ||
+      (await isGivenOut(tx, session, given)),
+  };
 }
 
 async function isLetterOf(
@@ -178,6 +184,24 @@ async function isLetterOf(
         eq(t.letters.tenantId, tenantId),
         eq(t.letters.letter, letter),
         eq(t.letters.deviceId, deviceId),
+      ),
+    );
+  return found.length > 0;
+}
+
+async function isLetterOfAnyDevice(
+  tx: Tx,
+  { tenantId }: TenantSession,
+  letter: string,
+): Promise<boolean> {
+  const found = await tx
+    .select({ id: t.letters.id })
+    .from(t.letters)
+    .where(
+      and(
+        eq(t.letters.tenantId, tenantId),
+        eq(t.letters.letter, letter),
+        isNotNull(t.letters.deviceId),
       ),
     );
   return found.length > 0;

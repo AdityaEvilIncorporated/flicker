@@ -1,17 +1,18 @@
 # Status
 
-Updated 29 December 2026 at 02:35 UTC by Claude (cloud lead).
+Updated 29 December 2026 at 05:33 UTC by Antigravity (lead).
 
-**Now:** all Stage 0 build tasks are merged (T-001 to T-016, T-018 to T-024, T-032, T-033 and T-067): accounts, staff, roles and devices, the staff sign-in and settings screens, public signup and restaurant setup, the dock kit, live updates, offline storage and sync, passing records by QR, activity log, backup, export, the site pages and editable legal pages, the launch kit, the admin panel, the frame that shows feature screens and the pre-deploy page check (`pnpm pages`). `T-017` (Stage 0 check) is now claimed. For the features, the contracts between docks (T-030), calls between docks (T-031) and their follow-ups (T-064), Menu records (T-038), menu file reading (T-037), Orders records (T-048), Tables records (T-052), Kitchen records (T-056), public codes and diner visits (T-035) and the server part of customers (T-036) are merged. `pnpm check` and `pnpm pages` pass on `dev` (ESLint is now scoped per workspace in `tools/check/lint.mjs`). No dock is mounted in the server yet. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
-**Open:** T-042 (QR ordering records) and T-060 (live updates) are in review. Being built, 4 of 4: T-017, T-066, T-049 and T-053. Claude took over the three branches Antigravity left, more than two hours after its last push.
-**Checked:** everything the Antigravity lead merged now has a separate review, and what had to be fixed is merged (PR 46 to 53). `pnpm check`, `pnpm pages` and the browser tests pass with all of it together.
+**Now:** all Stage 0 build tasks and launch fixes are merged (T-001 to T-016, T-018 to T-024, T-032, T-033, T-067 and T-068): accounts, staff, roles and devices, the staff sign-in and settings screens, public signup and restaurant setup, the dock kit, live updates, offline storage and sync, passing records by QR, activity log, backup, export, the site pages and editable legal pages, the launch kit, the admin panel, the frame that shows feature screens and the pre-deploy page check (`pnpm pages`). `T-017` (Stage 0 check) is claimed and nearly PR-ready on `origin/task/T-017`. For the features, the contracts between docks (T-030), calls between docks (T-031) and their follow-ups (T-064), Menu records (T-038), menu file reading (T-037), Menu screens (T-039, PR #54), Orders records (T-048), Tables records (T-052), Kitchen records (T-056), public codes and diner visits (T-035) and customer records + screens (T-036, PR #26 & PR #45) are merged, plus review fixes (PRs #46 to #53). `pnpm check` and `pnpm pages` pass on `dev` (ESLint is now scoped per workspace in `tools/check/lint.mjs`). No dock is mounted in the server yet. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
+**Open:** 3 PRs in independent review (all CI green, mergeable): PR #55 (`T-042` QR ordering records), PR #56 (`T-060` live updates), and PR #57 (`T-066` offline calls between docks). 1 claimed: `T-017` (Stage 0 check). `T-049` and `T-053` reopened (no branches pushed after >30 min per D-020).
+**Checked:** everything the Antigravity lead merged earlier now has a separate review, and what had to be fixed is merged (PR 46 to 53). `pnpm check`, `pnpm pages` and the browser tests pass with all of it together.
 
 **Broken:** nothing known (`T-067` fixed `scripts/release/pages-check.mjs`). The databases are not tested on a Mac.
 
 ## What to do first
 
-1. Finish and merge T-017 (stage 0 check), T-042 and T-060. The Menu screens (T-039) are in. T-066, T-049 and T-053 are being built. Next: T-057, T-062, T-034, T-061 and T-063.
-2. The features have task files, T-030 to T-068 (D-009). The owner asked for the first five to start now, next to stage 0.
+1. Complete independent reviews and merge PR #57 (`T-066`), PR #55 (`T-042`), and PR #56 (`T-060`) into `dev`.
+2. Finish, review, and merge `T-017` (Stage 0 check) from `origin/task/T-017` (`04355ad`).
+3. Launch next wave (max 4 parallel, D-020): `T-049`, `T-053`, `T-057`, and `T-061`/`T-062` (resuming preserved local worktrees), plus `T-034` and `T-063`.
 
 The server needs the setting `FLICKER_JOBS_URL`, the control database as `flicker_jobs`.
 
