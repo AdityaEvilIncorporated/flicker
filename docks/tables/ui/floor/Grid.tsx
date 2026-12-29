@@ -1,0 +1,149 @@
+import { cx } from '@flicker/ui';
+import {
+  Armchair,
+  BellRing,
+  Check,
+  CircleCheckBig,
+  Circle,
+  ReceiptText,
+  TriangleAlert,
+} from 'lucide-react';
+import { memo } from 'react';
+import {
+  freeLine,
+  partyLine,
+  rupees,
+  since,
+  TILE,
+  type Sitting,
+  type Table,
+  type TileState,
+} from './model';
+
+const MARK: Record<TileState, { word: string; Icon: typeof Circle }> = {
+  free: { word: 'Free', Icon: Circle },
+  seated: { word: 'Seated', Icon: Armchair },
+  new_order: { word: 'New order', Icon: BellRing },
+  ready: { word: 'Ready', Icon: CircleCheckBig },
+  bill_due: { word: 'Bill due', Icon: ReceiptText },
+  paid: { word: 'Paid', Icon: Check },
+  overdue: { word: 'Overdue', Icon: TriangleAlert },
+};
+
+interface TileProps {
+  name: string;
+  state: TileState;
+  line: string;
+  foot: string;
+  href?: string | undefined;
+  onClick?: (() => void) | undefined;
+  current: boolean;
+}
+
+/** Drawn again only when what it says changes, so a full floor stays quick on a small phone. */
+const Tile = memo(
+  function Tile({ name, state, line, foot, href, onClick, current }: TileProps) {
+    const { word, Icon } = MARK[state];
+    const look = cx(
+      'flex h-28 w-full flex-col justify-between rounded-md border-2 p-3 text-left',
+      TILE[state],
+      current && 'outline-3 outline-offset-1 outline-primary',
+    );
+    const inside = (
+      <>
+        <span className="flex items-start justify-between gap-1">
+          <span className="min-w-0 truncate text-heading">{name}</span>
+          <span className="flex shrink-0 items-center gap-1 text-label">
+            <Icon aria-hidden className="size-4" />
+            {word}
+          </span>
+        </span>
+        <span className="truncate">{line}</span>
+        <span className="truncate text-label">{foot}</span>
+      </>
+    );
+    if (href !== undefined) {
+      return (
+        <a href={href} aria-current={current ? 'true' : undefined} className={look}>
+          {inside}
+        </a>
+      );
+    }
+    return (
+      <button type="button" onClick={onClick} disabled={!onClick} className={look}>
+        {inside}
+      </button>
+    );
+  },
+  (a, b) =>
+    a.name === b.name &&
+    a.state === b.state &&
+    a.line === b.line &&
+    a.foot === b.foot &&
+    a.href === b.href &&
+    a.current === b.current &&
+    !a.onClick === !b.onClick,
+);
+
+export function TableGrid({
+  label,
+  tables,
+  sittings,
+  now,
+  current,
+  hrefOf,
+  onFree,
+}: {
+  label: string;
+  tables: readonly Table[];
+  sittings: ReadonlyMap<string, Sitting>;
+  now: number;
+  /** The party that is open beside the floor. */
+  current?: string | undefined;
+  hrefOf: (sittingId: string) => string;
+  /** Missing when this person cannot seat anyone now. */
+  onFree?: ((tableId: string) => void) | undefined;
+}) {
+  return (
+    <ul
+      aria-label={label}
+      className={cx(
+        'grid grid-cols-2 gap-2 sm:grid-cols-3',
+        // Beside an open table there is less room.
+        current === undefined ? 'md:grid-cols-4' : 'lg:grid-cols-2 xl:grid-cols-3',
+      )}
+    >
+      {tables.map((table) => {
+        const party = table.sittingId === null ? undefined : sittings.get(table.sittingId);
+        const others = party?.tables.filter((t) => t.tableId !== table.id) ?? [];
+        return (
+          <li key={table.id}>
+            <Tile
+              name={table.name}
+              state={table.state}
+              line={party ? partyLine(party) : freeLine(table)}
+              foot={
+                party
+                  ? [
+                      others.length > 0
+                        ? `with ${others.map((t) => t.name).join(', ')}`
+                        : undefined,
+                      party.owedPaise === null ? undefined : rupees(party.owedPaise),
+                      since(party.startedAt, now),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : onFree
+                    ? 'Tap to seat'
+                    : ''
+              }
+              href={party && hrefOf(party.sittingId)}
+              onClick={!party && onFree ? () => onFree(table.id) : undefined}
+              current={party !== undefined && party.sittingId === current}
+            />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
