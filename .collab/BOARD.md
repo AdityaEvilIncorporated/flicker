@@ -69,7 +69,7 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | [T-023](tasks/T-023.md) | Launch kit follow-ups | T-021 | Strongest | Done |
 | [T-024](tasks/T-024.md) | Site pages the owner can edit | T-015, T-020 | Mid, with strongest review | Done |
 | [T-067](tasks/T-067.md) | Deploy check works again | T-021 | Mid, with strongest review | Done |
-| [T-068](tasks/T-068.md) | Launch guide and launch scripts fixed | T-021, T-024, T-067 | Strongest | Claimed |
+| [T-068](tasks/T-068.md) | Launch guide and launch scripts fixed | T-021, T-024, T-067 | Strongest | Done (PR 52) |
 | [T-032](tasks/T-032.md) | Dock screens in the apps | T-007, T-018 | Mid | Done |
 | [T-033](tasks/T-033.md) | Staff sign-in and settings screens | T-019, T-032 | Mid, with strongest review | Done |
 | [T-034](tasks/T-034.md) | Offline, backup and alert screens | T-011, T-012, T-013, T-014, T-032 | Mid | Open |
@@ -93,7 +93,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-036](tasks/T-036.md) | Customer records | T-007, T-010 | Strongest | Done (PR 26, PR 45) |
 | [T-037](tasks/T-037.md) | Menu file reading | T-003 | Mid, with strongest review | Done |
 | [T-038](tasks/T-038.md) | Menu records and rules | T-031 | Strongest | Done |
-| [T-039](tasks/T-039.md) | Menu screens for staff | T-032, T-037, T-038 | Mid | Open |
+| [T-039](tasks/T-039.md) | Menu screens for staff | T-032, T-037, T-038 | Mid | Claimed |
 | [T-040](tasks/T-040.md) | Public menu and WhatsApp order | T-032, T-035, T-038, T-062 | Mid, with strongest review | Open |
 | [T-041](tasks/T-041.md) | Menu offline and release check | T-011, T-013, T-039, T-040 | Strongest | Open |
 | [T-042](tasks/T-042.md) | QR ordering records and rules | T-031, T-035, T-064 | Strongest | Claimed (task/T-042) |
