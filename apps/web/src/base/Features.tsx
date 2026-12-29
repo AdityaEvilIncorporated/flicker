@@ -49,9 +49,12 @@ export function Features({
       await onChanged();
     });
 
+  /** Switched on, but the feature it needs is not. It must still be possible to switch it off. */
+  const waiting = (s: DockSwitch) => s.state === 'missing_dependency' && s.enabled === true;
+
   const groups: [string, (s: DockSwitch) => boolean][] = [
-    ['On', (s) => s.state === 'on' || s.state === 'stopped'],
-    ['Off', (s) => s.state === 'off' || s.state === 'missing_dependency'],
+    ['On', (s) => s.state === 'on' || s.state === 'stopped' || waiting(s)],
+    ['Off', (s) => s.state === 'off' || (s.state === 'missing_dependency' && !s.enabled)],
     ['Waiting for approval', (s) => s.state === 'unapproved'],
   ];
 
@@ -80,14 +83,14 @@ export function Features({
         </>
       );
     }
-    const on = dock.state === 'on';
+    const on = dock.state === 'on' || waiting(dock);
     return (
       <Toggle
         className="w-full"
         label={dock.name}
         hint={note}
         checked={on}
-        disabled={busy || !online || missing}
+        disabled={busy || !online || (missing && !dock.enabled)}
         onChange={() => {
           setError(undefined);
           if (on) setAsking({ dock });

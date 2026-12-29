@@ -26,6 +26,12 @@ export const ERROR_CATALOG = {
   LAST_OWNER: { status: 409, message: 'The last owner cannot be removed' },
   LAST_SUPERADMIN: { status: 409, message: 'The last superadmin cannot be removed' },
   CHANGED_MEANWHILE: { status: 409, message: 'Someone else changed this in the meantime' },
+  REFERENCE_USED: { status: 409, message: 'This UPI reference is already recorded' },
+  OPEN_WORK: { status: 409, message: 'This feature has unfinished work' },
+  OPEN_WORK_UNREADABLE: {
+    status: 503,
+    message: 'Unfinished work could not be read, so nothing was removed',
+  },
   PRICE_NOT_ALLOWED: { status: 403, message: 'This price is outside your limit' },
   TRIAL_NOT_ALLOWED: { status: 403, message: 'This trial is outside your limit' },
   APPROVAL_REQUIRED: { status: 403, message: 'A manager must approve this' },

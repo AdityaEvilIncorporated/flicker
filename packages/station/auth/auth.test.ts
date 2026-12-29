@@ -9,7 +9,7 @@ import {
   AUTH_COOKIE_NAMES,
   buildSessionSetCookieHeader,
 } from './cookies';
-import { createTestEmailAdapter, type EmailAdapter } from './email';
+import { createBrevoEmailAdapter, createTestEmailAdapter, type EmailAdapter } from './email';
 import { AUTH_SKIP_RECORD_ID_ROUTES, KNOWN_BETTER_AUTH_ENDPOINTS } from './manifest';
 import { createAuthService, getAuthSession, type AuthService } from './service';
 import { computeTotpStep, decodeBase32, generateTotpCode } from './totp';
@@ -137,6 +137,7 @@ function createHarness(overrides?: {
   totpConfirmIpLimit?: number;
   totpVerifyIpLimit?: number;
   signupDayTotal?: number;
+  issuer?: string;
 }) {
   const logs: string[] = [];
   const logger = createLogger({ write: (line) => logs.push(line) });
@@ -150,6 +151,7 @@ function createHarness(overrides?: {
     logger,
     ...(overrides?.dataDb !== undefined ? { dataDb: overrides.dataDb } : {}),
     ...(overrides?.now !== undefined ? { now: overrides.now } : {}),
+    ...(overrides?.issuer !== undefined ? { issuer: overrides.issuer } : {}),
     ...(overrides?.twoFactorMaxFailedAttempts !== undefined
       ? { twoFactorMaxFailedAttempts: overrides.twoFactorMaxFailedAttempts }
       : {}),
@@ -164,6 +166,7 @@ function createHarness(overrides?: {
       totpSetupIp: { limit: 50, windowMs: 60_000 },
       totpConfirmIp: { limit: overrides?.totpConfirmIpLimit ?? 50, windowMs: 60_000 },
       totpVerifyIp: { limit: overrides?.totpVerifyIpLimit ?? 50, windowMs: 60_000 },
+      recoveryCodesIp: { limit: 50, windowMs: 60_000 },
       selectTenantIp: { limit: 50, windowMs: 60_000 },
       signOutIp: { limit: 50, windowMs: 60_000 },
       ...(overrides?.signupDayTotal !== undefined
@@ -228,6 +231,10 @@ function readVerifiedCookiePair(res: Response): string {
   if (sessionCookie === undefined) throw new Error('session cookie missing');
   return sessionCookie.split(';', 1)[0] ?? '';
 }
+
+/** The session's own token in a cookie, without the signature. */
+const tokenOf = (cookie: string) =>
+  decodeURIComponent(cookie.slice(cookie.indexOf('=') + 1)).split('.')[0] ?? '';
 
 async function signInWithOtp(
   harness: ReturnType<typeof createHarness>,
@@ -381,7 +388,23 @@ describe('sign-in security invariants', () => {
       true,
     );
 
-    for (const line of [...logs, ...failingHarness.logs]) {
+    // A refusal by the provider leaves its number in the log, and nothing of what it said.
+    const refusedHarness = createHarness({
+      emailAdapter: createBrevoEmailAdapter({
+        apiKey: 'fake-key-value',
+        senderEmail: 'noreply@example.com',
+        fetch: async () => new Response(`provider-failure-${OWNER_EMAIL}`, { status: 403 }),
+      }),
+    });
+    const refusedRes = await postJson(refusedHarness.app, '/api/auth/email-otp/send', {
+      email: OWNER_EMAIL,
+    });
+    await refusedHarness.auth.flushBackgroundTasks();
+    expect(await refusedRes.json()).toEqual({ ok: true });
+    const refused = refusedHarness.logs.find((l) => l.includes('"auth.otp_send_failed"'));
+    expect(refused).toContain('"status":403');
+
+    for (const line of [...logs, ...failingHarness.logs, ...refusedHarness.logs]) {
       expect(line).not.toContain(OWNER_EMAIL);
       expect(line).not.toContain(UNKNOWN_EMAIL);
       expect(line).not.toContain('provider-failure');
@@ -607,9 +630,10 @@ describe('sign-in security invariants', () => {
     const rotatedCookie = readVerifiedCookiePair(confirmRes);
     expect(rotatedCookie).not.toBe(initialCookie);
 
+    // Kept a few minutes in case the answer was lost, and good only for the second step.
     expect(
       (await harness.app.request('/api/protected', { headers: { cookie: initialCookie } })).status,
-    ).toBe(401);
+    ).toBe(403);
     expect(
       (await harness.app.request('/api/protected', { headers: { cookie: rotatedCookie } })).status,
     ).toBe(200);
@@ -735,7 +759,7 @@ describe('sign-in security invariants', () => {
 
     expect(
       (await harness.app.request('/api/protected', { headers: { cookie: cookie1 } })).status,
-    ).toBe(401);
+    ).toBe(403);
     expect(
       (await harness.app.request('/api/protected', { headers: { cookie: cookie2 } })).status,
     ).toBe(401);
@@ -790,7 +814,7 @@ describe('sign-in security invariants', () => {
     const fullCookie = readVerifiedCookiePair(confirmRes);
     expect(
       (await harness.app.request('/api/protected', { headers: { cookie: pendingCookie } })).status,
-    ).toBe(401);
+    ).toBe(403);
     expect(
       (await harness.app.request('/api/protected', { headers: { cookie: fullCookie } })).status,
     ).toBe(200);
@@ -987,9 +1011,11 @@ describe('sign-in security invariants', () => {
     ).toBe(401);
     if (verifyTotpRes.status === 401) {
       await withClient(cluster.url('postgres', 'control'), async (c) => {
-        const { rowCount } = await c.query(`SELECT 1 FROM auth_sessions WHERE user_id = $1`, [
-          SIGNOUT_RACE_USER_ID,
-        ]);
+        // Not the first sign-in: turning two-step on keeps that one for a few minutes.
+        const { rowCount } = await c.query(
+          `SELECT 1 FROM auth_sessions WHERE user_id = $1 AND token <> $2`,
+          [SIGNOUT_RACE_USER_ID, tokenOf(initialCookie)],
+        );
         expect(rowCount).toBe(0);
       });
     }
@@ -1366,6 +1392,152 @@ describe('recovery codes', () => {
     const code = recoveryCodes[0] ?? '';
     const both = await Promise.all([recover(harness, a, code), recover(harness, b, code)]);
     expect(both.filter((res) => res.status === 200)).toHaveLength(1);
+  });
+});
+
+describe('turning on two-step sign-in', () => {
+  type Harness = ReturnType<typeof createHarness>;
+  const post = (h: Harness, path: string, body: unknown, cookie: string) =>
+    postJson(h.app, `/api/auth/${path}`, body, { cookie });
+  const sessionOf = async (h: Harness, cookie: string) => {
+    const res = await h.app.request('/api/auth/session', { headers: { cookie } });
+    return (await res.json()) as Record<string, unknown>;
+  };
+
+  /** An owner who has chosen their restaurant, with the authenticator's key in hand. */
+  async function readyToConfirm(now: () => number, issuer?: string) {
+    const harness = createHarness({ now, ...(issuer !== undefined ? { issuer } : {}) });
+    const { id, email } = await newPerson();
+    await withClient(cluster.url('postgres', 'control'), (c) =>
+      c.query('INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)', [TENANT_A, id]),
+    );
+    const cookie = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    expect((await post(harness, 'select-tenant', { tenantId: TENANT_A }, cookie)).status).toBe(200);
+    const setup = await post(harness, 'two-factor/setup', {}, cookie);
+    const body = (await setup.json()) as { totpURI: string; recoveryCodes: string[] };
+    const code = () =>
+      generateTotpCode(extractSecretFromTotpUri(body.totpURI), computeTotpStep(now()));
+    const turnOn = async () => {
+      const used = code();
+      const res = await post(harness, 'two-factor/confirm', { code: used }, cookie);
+      expect(res.status).toBe(200);
+      return { on: readVerifiedCookiePair(res), used };
+    };
+    return { harness, id, email, cookie, code, turnOn, ...body };
+  }
+
+  test('keeps the restaurant, and only while the person still belongs to it', async () => {
+    const { harness, id, turnOn } = await readyToConfirm(Date.now);
+    const { on } = await turnOn();
+    expect(await sessionOf(harness, on)).toMatchObject({
+      status: 'signed_in',
+      twoFactorEnabled: true,
+      activeTenantId: TENANT_A,
+    });
+    await withClient(cluster.url('postgres', 'control'), (c) =>
+      c.query('DELETE FROM tenant_members WHERE user_id = $1', [id]),
+    );
+    expect(await sessionOf(harness, on)).toMatchObject({ activeTenantId: null, tenants: [] });
+  });
+
+  test('a lost answer: the old sign-in passes the second step, and does nothing else', async () => {
+    const clock = movableClock();
+    const { harness, cookie, code, turnOn } = await readyToConfirm(clock.now);
+    const { used } = await turnOn();
+
+    expect(await sessionOf(harness, cookie)).toMatchObject({ status: 'two_factor_required' });
+    expect(await statusOf(harness, cookie)).toBe(403);
+    for (const [path, body] of [
+      ['two-factor/confirm', { code: used }],
+      ['two-factor/setup', {}],
+      ['two-factor/recovery-codes', { code: used }],
+      ['select-tenant', { tenantId: TENANT_A }],
+    ] as const) {
+      expect([path, (await post(harness, path, body, cookie)).status]).toEqual([path, 403]);
+    }
+    const verify = (typed: string) =>
+      post(harness, 'two-factor/verify-totp', { code: typed }, cookie);
+    expect((await verify(used)).status).toBe(401);
+    clock.forward(1);
+    const res = await verify(code());
+    expect(res.status).toBe(200);
+    expect(await sessionOf(harness, readVerifiedCookiePair(res))).toMatchObject({
+      status: 'signed_in',
+      activeTenantId: TENANT_A,
+    });
+    expect(await statusOf(harness, cookie)).toBe(401);
+  });
+
+  test('a lost answer: the old sign-in ends by itself after ten minutes', async () => {
+    const clock = movableClock();
+    const { harness, cookie, code, turnOn } = await readyToConfirm(clock.now);
+    await turnOn();
+    clock.forward(11);
+    expect(await statusOf(harness, cookie)).toBe(401);
+    const late = await post(harness, 'two-factor/verify-totp', { code: code() }, cookie);
+    expect(late.status).toBe(401);
+  });
+
+  test('new recovery codes take the authenticator again, and the old ones stop working', async () => {
+    const clock = movableClock();
+    const { harness, email, cookie, code, turnOn, recoveryCodes } = await readyToConfirm(clock.now);
+    const renew = (typed: string, from: string) =>
+      post(harness, 'two-factor/recovery-codes', { code: typed }, from);
+    // Not before two-step is on.
+    expect((await renew(code(), cookie)).status).toBe(403);
+    const { on, used } = await turnOn();
+    for (const wrong of [used, '000000']) expect((await renew(wrong, on)).status).toBe(401);
+    clock.forward(1);
+    // Someone who has only passed the email code is still at the second step.
+    const pending = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    expect((await renew(code(), pending)).status).toBe(403);
+
+    const res = await renew(code(), on);
+    expect(res.status).toBe(200);
+    const fresh = ((await res.json()) as { recoveryCodes: string[] }).recoveryCodes;
+    expect(new Set([...fresh, ...recoveryCodes]).size).toBe(16);
+    expect(await statusOf(harness, on)).toBe(200);
+    const recover = async (typed = '') =>
+      (await post(harness, 'two-factor/recover', { code: typed }, pending)).status;
+    expect(await recover(recoveryCodes[0])).toBe(401);
+    expect(await recover(fresh[0])).toBe(200);
+    for (const line of harness.logs) {
+      for (const one of fresh) expect(line).not.toContain(one);
+    }
+  });
+
+  test('new recovery codes: wrong tries count towards the lock', async () => {
+    const { harness, turnOn } = await readyToConfirm(Date.now);
+    const { on } = await turnOn();
+    const statuses: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      const res = await post(harness, 'two-factor/recovery-codes', { code: '000000' }, on);
+      statuses.push(res.status);
+    }
+    expect(statuses).toEqual([...Array<number>(9).fill(401), 429]);
+  });
+
+  test('new recovery codes are never shown on a shared device', async () => {
+    const clock = movableClock();
+    const { harness, code, turnOn } = await readyToConfirm(clock.now);
+    const { on } = await turnOn();
+    await withClient(cluster.url('postgres', 'control'), async (c) => {
+      const { rowCount } = await c.query(
+        'UPDATE auth_sessions SET shared_device = true WHERE token = $1',
+        [tokenOf(on)],
+      );
+      expect(rowCount).toBe(1);
+    });
+    clock.forward(1);
+    const res = await post(harness, 'two-factor/recovery-codes', { code: code() }, on);
+    expect(res.status).toBe(403);
+  });
+
+  test('the authenticator app shows the name from the settings', async () => {
+    const { totpURI, turnOn } = await readyToConfirm(Date.now, 'Public Name');
+    expect(new URL(totpURI).searchParams.get('issuer')).toBe('Public Name');
+    expect(decodeURIComponent(new URL(totpURI).pathname)).toMatch(/Public Name:/);
+    await turnOn();
   });
 });
 

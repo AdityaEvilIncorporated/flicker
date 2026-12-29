@@ -13,8 +13,9 @@ import type { LiveNotice } from '@flicker/station/live';
 import { connectLive, type LiveConnection } from '@flicker/station/live/client';
 import { codesForPlaces } from '@flicker/station/public';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { startApi, type RunningApi } from '../start';
+import { dayInIndia } from './billing';
 
 const cluster = testDatabases();
 const ORIGIN = 'https://admin.flicker.example.com';
@@ -22,6 +23,9 @@ const MARKER = 'Marker Asha 90000';
 const emailAdapter = createTestEmailAdapter();
 const logs: string[] = [];
 let api: RunningApi;
+
+/** What the menu feature says is unfinished. A test may change it. */
+let openInMenu = (): [] | { items: []; total: number } => [];
 
 const manifest: DockManifest = {
   id: 'menu',
@@ -50,7 +54,7 @@ const menu = defineDock({
     app.get('/items', (c) => c.json({ ok: true }));
     app.post('/items', (c) => c.json({ ok: true }, 201));
   },
-  openItems: async () => [],
+  openItems: async () => openInMenu(),
 });
 
 class Browser {
@@ -82,8 +86,8 @@ class Browser {
     expect(res.status, `${method} ${path}: ${JSON.stringify(res.body)}`).toBeLessThan(300);
     return res.body;
   }
-  async refused(method: string, path: string, body: object | undefined, code: string) {
-    const res = await this.send(method, path, body);
+  async refused(method: string, path: string, body: object | undefined, code: string, id?: string) {
+    const res = await this.send(method, path, body, id);
     expect([path, res.body.error?.code]).toEqual([path, code]);
   }
 }
@@ -103,12 +107,13 @@ async function signIn(email: string): Promise<Browser> {
   return browser;
 }
 
-async function setUpTwoStep(browser: Browser): Promise<void> {
+async function setUpTwoStep(browser: Browser): Promise<Uint8Array> {
   const { totpURI } = await browser.ok('POST', 'auth/two-factor/setup');
   const secret = decodeBase32(new URL(totpURI).searchParams.get('secret') ?? '');
   await browser.ok('POST', 'auth/two-factor/confirm', {
     code: generateTotpCode(secret, computeTotpStep(Date.now())),
   });
+  return secret;
 }
 
 interface MemberRow {
@@ -136,8 +141,8 @@ async function member(name: string, m: MemberRow) {
     ],
   );
   const browser = await signIn(email);
-  await setUpTwoStep(browser);
-  return { id, email, browser };
+  const secret = await setUpTwoStep(browser);
+  return { id, email, browser, secret };
 }
 
 /** A restaurant with an open request, and its owner. */
@@ -781,4 +786,301 @@ test('health shows the fault list, without what anybody typed', async () => {
   const health = await helper.browser.ok('GET', 'admin/health');
   expect(health.databases).toEqual({ control: 'ok', data: 'ok' });
   expect(health.report).toMatchObject({ ok: true, faults: [] });
+});
+
+describe('payments recorded by hand', () => {
+  const entry = (reference: string, over: object = {}) => ({
+    amountPaise: 50_000,
+    paidOn: '2026-01-05',
+    reference,
+    from: '2026-01-01',
+    to: '2026-01-31',
+    ...over,
+  });
+  const billing = (who: { browser: Browser }, id: string) =>
+    who.browser.ok('GET', `admin/restaurants/${id}/billing`);
+  const open = async (name: string) => {
+    const { id } = await request(name);
+    await approve(boss, id, [paid('menu', 50_000)]);
+    return { id, path: `admin/restaurants/${id}/payments` };
+  };
+
+  test('the same payment, twice or from two screens at once, is one entry', async () => {
+    const { id, path } = await open('Paying Cafe');
+    const changeId = randomUUID();
+    await boss.browser.ok('POST', path, entry('utr 1111'), changeId);
+    await boss.browser.ok('POST', path, entry('utr 1111'), changeId);
+    await boss.browser.ok('POST', path, entry('UTR1111'));
+    const both = await Promise.all([
+      boss.browser.send('POST', path, entry('UTR2222')),
+      boss.browser.send('POST', path, entry('UTR2222')),
+    ]);
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    await boss.browser.refused(
+      'POST',
+      path,
+      entry('UTR1111', { amountPaise: 1 }),
+      'REFERENCE_USED',
+    );
+    const found = await billing(boss, id);
+    expect(found.payments.map((p: { reference: string }) => p.reference).sort()).toEqual([
+      'UTR1111',
+      'UTR2222',
+    ]);
+    const history = await boss.browser.ok('GET', `admin/restaurants/${id}/history`);
+    expect(
+      history.entries.filter((e: { action: string }) => e.action === 'payment.recorded'),
+    ).toHaveLength(2);
+  });
+
+  test('a wrong entry is replaced or cancelled by a new one, never changed', async () => {
+    const { id, path } = await open('Correcting Cafe');
+    const first = randomUUID();
+    await boss.browser.ok('POST', path, entry('UTR3333', { amountPaise: 90_000 }), first);
+    const note = 'Typed the wrong amount';
+    await boss.browser.refused(
+      'POST',
+      path,
+      entry('UTR3333', { corrects: first }),
+      'VALIDATION_FAILED',
+    );
+    const second = randomUUID();
+    const fixed = entry('UTR3333', { corrects: first, note });
+    await boss.browser.ok('POST', path, fixed, second);
+    await boss.browser.ok('POST', path, fixed);
+    await boss.browser.refused('POST', path, { ...fixed, amountPaise: 10 }, 'CHANGED_MEANWHILE');
+    let found = await billing(boss, id);
+    expect(found.payments).toHaveLength(2);
+    expect(found.paidUntil).toBe('2026-01-31');
+    await boss.browser.ok('POST', path, { ...fixed, corrects: second, amountPaise: 0 });
+    found = await billing(boss, id);
+    expect(found.payments).toHaveLength(3);
+    expect(found.paidUntil).toBeNull();
+    // Cancelled, so the reference can be used for a real payment.
+    await boss.browser.ok('POST', path, entry('UTR3333'));
+    await expect(sql('UPDATE tenant_payments SET amount_paise = 1')).rejects.toThrow();
+    await expect(sql('DELETE FROM tenant_payments')).rejects.toThrow();
+    await expect(
+      sql(
+        `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from,
+           period_to, recorded_by)
+         VALUES ($1, $2, 5, '2026-01-01', 'UTR3333', '2026-01-01', '2026-01-02', $3)`,
+        [id, randomUUID(), boss.id],
+      ),
+    ).rejects.toThrow('already recorded');
+  });
+
+  test('what is due shows, and nothing is switched off', async () => {
+    const { id, path } = await open('Due Cafe');
+    const before = await billing(boss, id);
+    expect(before).toMatchObject({ paidUntil: null, monthPaise: 50_000, due: { months: 1 } });
+    const today = dayInIndia(Date.now());
+    await boss.browser.ok('POST', path, entry('UTR4444', { from: today, to: today }));
+    expect(await billing(boss, id)).toMatchObject({ paidUntil: today, due: null });
+    expect((await boss.browser.ok('GET', `admin/restaurants/${id}`)).status).toBe('active');
+  });
+
+  test('only with that right, only for their restaurants', async () => {
+    const { id, path } = await open('Guarded Cafe');
+    for (const over of [
+      { from: '9999-12-01', to: '9999-12-31' },
+      { from: '0206-01-01', to: '0206-01-31' },
+      { paidOn: '2024-12-31' },
+    ]) {
+      await boss.browser.refused('POST', path, entry('UTR8888', over), 'VALIDATION_FAILED');
+    }
+    const unsaveable = entry('UTR7777', { corrects: randomUUID(), note: 'Wrong one\0' });
+    await boss.browser.refused('POST', path, unsaveable, 'VALIDATION_FAILED');
+    await boss.browser.refused(
+      'POST',
+      path,
+      entry('UTR5555', { paidOn: '2999-01-01' }),
+      'VALIDATION_FAILED',
+    );
+    await clerk.browser.refused('POST', path, entry('UTR5555'), 'FORBIDDEN');
+    const cashier = await member('cashier', { mayApprove: false });
+    await cashier.browser.refused('GET', `admin/restaurants/${id}/billing`, undefined, 'NOT_FOUND');
+    await boss.browser.ok('POST', `admin/team/${cashier.id}`, {
+      ...(await rights(cashier.id, {})),
+      mayRecordPayments: true,
+    });
+    await cashier.browser.refused('POST', path, entry('UTR5555'), 'NOT_FOUND');
+    await assign(cashier.id, id);
+    await cashier.browser.ok('POST', path, entry('UTR5555'));
+    // Looking needs no right, only the restaurant. Adding does.
+    await assign(helper.id, id);
+    await helper.browser.ok('GET', `admin/restaurants/${id}/billing`);
+    await helper.browser.refused('POST', path, entry('UTR6666'), 'FORBIDDEN');
+  });
+
+  test('reusing X-Record-Id with a different payment conflicts, same reference works across restaurants, and pending is refused', async () => {
+    const first = await open('Replay One');
+    const second = await open('Replay Two');
+    const pending = await request('Pending Cafe');
+    await boss.browser.refused(
+      'POST',
+      `admin/restaurants/${pending.id}/payments`,
+      entry('UTRPEND1'),
+      'NOT_FOUND',
+    );
+    const key = randomUUID();
+    const payload = entry('UTRSAME1');
+    await boss.browser.ok('POST', first.path, payload, key);
+    await boss.browser.ok('POST', first.path, payload, key);
+    await boss.browser.refused(
+      'POST',
+      first.path,
+      entry('UTRSAME1', { amountPaise: 12_345 }),
+      'CONFLICT',
+      key,
+    );
+    // Same reference on a different restaurant is allowed.
+    await boss.browser.ok('POST', second.path, entry('UTRSAME1'));
+    // Different note on duplicate-reference retry is refused.
+    const fixId = randomUUID();
+    await boss.browser.ok(
+      'POST',
+      first.path,
+      entry('UTRSAME1', { corrects: key, note: 'First reason' }),
+      fixId,
+    );
+    await boss.browser.refused(
+      'POST',
+      first.path,
+      entry('UTRSAME1', { corrects: key, note: 'Other reason' }),
+      'CHANGED_MEANWHILE',
+    );
+    await boss.browser.refused(
+      'POST',
+      first.path,
+      entry('UTRSAME1', { corrects: key, note: 'Other reason' }),
+      'CONFLICT',
+      fixId,
+    );
+  });
+
+  test('tenant_payments RLS and check constraints hold at the database level', async () => {
+    const first = await open('DB Guard One');
+    const second = await open('DB Guard Two');
+    const p1 = randomUUID();
+    await boss.browser.ok('POST', first.path, entry('UTRDB001'), p1);
+
+    // flicker_app cannot read or insert tenant_payments.
+    await withClient(cluster.url('flicker_app', 'control'), async (c) => {
+      await expect(c.query('SELECT * FROM tenant_payments')).rejects.toMatchObject({
+        code: '42501',
+      });
+      await expect(
+        c.query(
+          `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from, period_to, recorded_by)
+           VALUES ($1, $2, 100, '2026-01-01', 'UTRAPP01', '2026-01-01', '2026-01-02', $3)`,
+          [first.id, randomUUID(), boss.id],
+        ),
+      ).rejects.toMatchObject({ code: '42501' });
+    });
+
+    // Assigned admin without may_record_payments cannot INSERT, and recorded_by spoofing is denied.
+    await assign(helper.id, first.id);
+    await withClient(cluster.url('flicker_admin', 'control'), async (c) => {
+      await c.query('BEGIN');
+      await c.query(`SELECT set_config('app.user_id', $1, true)`, [helper.id]);
+      await expect(
+        c.query(
+          `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from, period_to, recorded_by)
+           VALUES ($1, $2, 100, '2026-01-01', 'UTRHLP01', '2026-01-01', '2026-01-02', $3)`,
+          [first.id, randomUUID(), helper.id],
+        ),
+      ).rejects.toMatchObject({ code: '42501' });
+      await c.query('ROLLBACK');
+
+      await c.query('BEGIN');
+      await c.query(`SELECT set_config('app.user_id', $1, true)`, [boss.id]);
+      await expect(
+        c.query(
+          `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from, period_to, recorded_by)
+           VALUES ($1, $2, 100, '2026-01-01', 'UTRSPOOF', '2026-01-01', '2026-01-02', $3)`,
+          [first.id, randomUUID(), helper.id],
+        ),
+      ).rejects.toMatchObject({ code: '42501' });
+      await c.query('ROLLBACK');
+    });
+
+    // Self-correction, cross-tenant corrects FK, and whitespace-only note fail at DB level.
+    const selfId = randomUUID();
+    await expect(
+      sql(
+        `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from, period_to, corrects, note, recorded_by)
+         VALUES ($1, $2, 100, '2026-01-01', 'UTRSELF1', '2026-01-01', '2026-01-02', $2, 'Self fix', $3)`,
+        [first.id, selfId, boss.id],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      sql(
+        `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from, period_to, corrects, note, recorded_by)
+         VALUES ($1, $2, 100, '2026-01-01', 'UTRXTEN1', '2026-01-01', '2026-01-02', $3, 'Cross fix', $4)`,
+        [second.id, randomUUID(), p1, boss.id],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      sql(
+        `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from, period_to, corrects, note, recorded_by)
+         VALUES ($1, $2, 100, '2026-01-01', 'UTRWS001', '2026-01-01', '2026-01-02', $3, '     ', $4)`,
+        [first.id, randomUUID(), p1, boss.id],
+      ),
+    ).rejects.toThrow();
+  });
+});
+
+describe('removing a feature', () => {
+  afterEach(() => {
+    openInMenu = () => [];
+  });
+
+  test('shows the unfinished work first, and stops if it cannot be read', async () => {
+    const { id } = await request('Busy Cafe');
+    await approve(boss, id, [paid('menu', 50_000)]);
+    const at = `admin/restaurants/${id}`;
+    const { seen } = await boss.browser.ok('GET', at);
+    const gone = { lines: [], seen };
+    openInMenu = () => ({ items: [], total: 3 });
+    await boss.browser.refused('POST', `${at}/plan`, gone, 'OPEN_WORK');
+    await boss.browser.refused(
+      'POST',
+      `${at}/plan`,
+      { ...gone, openSeen: { menu: 2 } },
+      'OPEN_WORK',
+    );
+    expect(await boss.browser.ok('GET', `${at}/open-work?dock=menu`)).toEqual({
+      docks: [{ dockId: 'menu', open: 3 }],
+    });
+    await assign(clerk.id, id);
+    await clerk.browser.refused('GET', `${at}/open-work?dock=menu`, undefined, 'FORBIDDEN');
+    openInMenu = () => {
+      throw new Error('broken');
+    };
+    await boss.browser.refused(
+      'POST',
+      `${at}/plan`,
+      { ...gone, openSeen: { menu: 99 } },
+      'OPEN_WORK_UNREADABLE',
+    );
+    expect((await boss.browser.ok('GET', at)).lines).toHaveLength(1);
+    openInMenu = () => ({ items: [], total: 3 });
+    await boss.browser.ok('POST', `${at}/plan`, { ...gone, openSeen: { menu: 3 } });
+    expect((await boss.browser.ok('GET', at)).lines).toEqual([]);
+  });
+});
+
+test('someone taken off the team and put back signs in again', async () => {
+  const back = await member('back', {});
+  await back.browser.ok('GET', 'admin/me');
+  for (const active of [false, true]) {
+    await boss.browser.ok('POST', `admin/team/${back.id}`, await rights(back.id, { active }));
+  }
+  await back.browser.refused('GET', 'admin/me', undefined, 'UNAUTHORIZED');
+  const again = await signIn(back.email);
+  // The next code: each one works once.
+  const code = generateTotpCode(back.secret, computeTotpStep(Date.now()) + 1n);
+  await again.ok('POST', 'auth/two-factor/verify-totp', { code });
+  await again.ok('GET', 'admin/me');
 });

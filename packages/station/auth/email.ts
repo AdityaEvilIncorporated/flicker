@@ -17,6 +17,19 @@ export interface TestEmailAdapter extends EmailAdapter {
   clear(): void;
 }
 
+/**
+ * The mail was not taken. `status` is the provider's answer as a number, or missing when there was
+ * no answer. Nothing else about it is kept (L-039).
+ */
+export class EmailNotSentError extends Error {
+  readonly status: number | undefined;
+  constructor(status?: number) {
+    super('Email delivery failed');
+    this.name = 'EmailNotSentError';
+    this.status = status;
+  }
+}
+
 const CRLF_RE = /[\r\n]/;
 
 function assertNoCrlf(value: string, label: string): void {
@@ -127,13 +140,13 @@ export function createBrevoEmailAdapter(options: BrevoEmailAdapterOptions): Emai
         });
       } catch {
         // Never include recipient, body, API key, or network error details (L-039).
-        throw new Error('Email delivery failed');
+        throw new EmailNotSentError();
       }
       const ok = response.ok;
       await response.body?.cancel().catch(() => undefined);
       if (!ok) {
         // Never include recipient, body, API key, or provider response text (L-039).
-        throw new Error('Email delivery failed');
+        throw new EmailNotSentError(response.status);
       }
     },
   };

@@ -1,5 +1,5 @@
 import { formatPaise, priceForWeight } from '@flicker/money';
-import type { PublicItem, PublicMenu } from '../../client/public-menu';
+import type { PublicItem, PublicMenu, PublicPrices } from '../../client/public-menu';
 
 /** What the person has picked. Ids only: names and prices are read from the menu as it is now. */
 export interface Line {
@@ -46,20 +46,24 @@ export const findItem = (menu: PublicMenu, id: string): PublicItem | undefined =
   return undefined;
 };
 
-/** Whether it can go in a takeaway order at all. */
-export const canTakeAway = (item: PublicItem) =>
+/** The price of an order: eating here when it comes from a table, else taking away. */
+export const priceFor = (prices: PublicPrices, atTable: boolean) =>
+  atTable ? prices.price : prices.parcel;
+
+/** Whether it can go in this kind of order at all. */
+export const canOrder = (item: PublicItem, atTable = false) =>
   !item.soldOut &&
   (item.variants.length === 0
-    ? item.parcel !== null
-    : item.variants.some((v) => v.parcel !== null && !v.soldOut));
+    ? priceFor(item, atTable) !== null
+    : item.variants.some((v) => priceFor(v, atTable) !== null && !v.soldOut));
 
-/** The line at today's takeaway price, or null when it cannot be ordered as picked any more. */
-export function priceLine(menu: PublicMenu, line: Line): PricedLine | null {
+/** The line at today's price, or null when it cannot be ordered as picked any more. */
+export function priceLine(menu: PublicMenu, line: Line, atTable = false): PricedLine | null {
   const item = findItem(menu, line.itemId);
-  if (!item || !canTakeAway(item)) return null;
+  if (!item || !canOrder(item, atTable)) return null;
   const variant = item.variants.find((v) => v.id === line.variantId);
   if (item.variants.length > 0 ? !variant || variant.soldOut : line.variantId !== null) return null;
-  const unit = variant ? variant.parcel : item.parcel;
+  const unit = priceFor(variant ?? item, atTable);
   if (unit === null) return null;
 
   let extras = 0;
@@ -106,11 +110,11 @@ export interface Order {
   readonly plusTax: boolean;
 }
 
-export function priceOrder(menu: PublicMenu, lines: readonly Line[]): Order {
+export function priceOrder(menu: PublicMenu, lines: readonly Line[], atTable = false): Order {
   const priced: PricedLine[] = [];
   const gone: Line[] = [];
   for (const line of lines) {
-    const found = priceLine(menu, line);
+    const found = priceLine(menu, line, atTable);
     if (found) priced.push(found);
     else gone.push(line);
   }
@@ -121,6 +125,9 @@ export function priceOrder(menu: PublicMenu, lines: readonly Line[]): Order {
     plusTax: priced.some((l) => !l.taxIncluded),
   };
 }
+
+/** "table 5", or the name alone when it already says table. */
+const tableWords = (name: string) => (/^table\b/i.test(name) ? name : `table ${name}`);
 
 /**
  * One line of plain text. A line break or a hidden direction mark in a name would let it pose as
@@ -138,10 +145,13 @@ export function orderMessage(
   restaurant: string,
   order: Order,
   who: { readonly name: string; readonly time: string },
+  table = '',
 ): string {
   const name = plain(who.name);
   return [
-    `Takeaway order for ${plain(restaurant)}`,
+    table
+      ? `Order for ${tableWords(plain(table))} at ${plain(restaurant)}`
+      : `Takeaway order for ${plain(restaurant)}`,
     ...order.lines.map((l) => `${l.quantity} ${plain(l.label)}: ${money(l.paise)}`),
     `Total: ${money(order.totalPaise)}${order.plusTax ? ' plus tax' : ''}`,
     ...(who.time ? [`Pickup time: ${plain(who.time)}`] : []),

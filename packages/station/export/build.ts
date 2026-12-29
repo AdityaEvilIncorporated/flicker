@@ -47,6 +47,7 @@ export const CONTROL_LEFT_OUT: Readonly<Record<string, string>> = {
   signup_requests:
     'Asked and answered before the restaurant opened. The app has no right to read it.',
   tenant_members: 'Which people may sign in by email. The app has no right to read it.',
+  tenant_payments: 'Our own record of the payments we received.',
   tenant_prices: 'Owners are told the total and never the price of one feature.',
 };
 

@@ -13,6 +13,13 @@ Dock number 8. Table prefix: `dk_qr_`. Requires `menu` (D-013); optionally uses 
 - **With Orders off:** accepted orders are kept in `dk_qr_orders` (`storage = 'kept'`), sent to the kitchen when it is on, and listed by both staff routes and `qrCalls.listOpen`.
 - **Switched off:** writes return `403`, public pages return `403`; past orders, history and `qrCalls.listOpen` remain readable.
 
+## Diners' screens
+
+`ui/diner/`, opened by a printed code at `<order app>/#/d/qr/view/<code>`. A phone opens a visit when
+the page opens, because the cart is shared, and keeps one live connection. After a change to a cart or
+an order, `api/phones.ts` tells the other phones of that table or party to look again. Orders and the
+kitchen moving an order on reaches them the same way, through their events.
+
 ## Orders sent before anyone is seated
 
 They have no sitting, and a diner cannot open one. `attachUnseated` gives them their party's sitting when

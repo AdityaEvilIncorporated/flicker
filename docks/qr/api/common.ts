@@ -8,12 +8,13 @@ import {
   type OrderLine,
   type OrderStage,
   type PricedLine,
+  NOT_STORABLE,
+  storable,
 } from '@flicker/schemas';
 import { AppError, type StationEnv } from '@flicker/station';
 import { sendEvent, type CallDock } from '@flicker/station/events';
 import { readSettings } from '@flicker/station/settings';
 import { can, getPrincipal, type Principal } from '@flicker/station/staff';
-import { tellScreens } from '@flicker/station/live';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { z } from 'zod';
@@ -26,6 +27,7 @@ import {
   type QrHistoryActorKind,
 } from '../db/schema';
 import { qrManifest } from '../manifest';
+import { orderChanged } from './phones';
 
 /** An array for Postgres. Drizzle would turn a plain one into a list of values. */
 export const uuids = (ids: readonly string[]) => sql`${`{${ids.join(',')}}`}::uuid[]`;
@@ -39,12 +41,12 @@ export async function tellOrder(
   changeId: string,
 ): Promise<void> {
   await sendEvent(tx, session, qrManifest, { type, recordId: orderId, changeId });
-  tellScreens(session, qrManifest, orderId);
+  await orderChanged(tx, session, orderId);
 }
 
 export const qrId = z.uuid().toLowerCase();
-export const qrName = z.string().trim().min(1).max(120);
-export const qrNote = z.string().trim().min(1).max(300).nullable();
+export const qrName = z.string().trim().min(1).max(120).refine(storable, NOT_STORABLE);
+export const qrNote = z.string().trim().min(1).max(300).refine(storable, NOT_STORABLE).nullable();
 export const qrAmount = z.discriminatedUnion('unit', [
   z.strictObject({ unit: z.literal('piece'), count: z.int().min(1).max(999) }),
   z.strictObject({ unit: z.literal('gram'), grams: z.int().min(1).max(1_000_000) }),

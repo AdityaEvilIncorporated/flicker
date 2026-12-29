@@ -1,5 +1,13 @@
 import { readTaxClass } from '@flicker/money';
-import { channel, displayName, menuItem, recordId, taxClass } from '@flicker/schemas';
+import {
+  channel,
+  displayName,
+  menuItem,
+  recordId,
+  taxClass,
+  NOT_STORABLE,
+  storable,
+} from '@flicker/schemas';
 import { z } from 'zod';
 
 /** Lower case, as Postgres gives it back, so that one id is always one text. */
@@ -144,7 +152,7 @@ const importRow = z.strictObject({
   category: displayName,
   item: displayName,
   /** Empty when the item has no sizes. */
-  variant: z.string().trim().max(120),
+  variant: z.string().trim().max(120).refine(storable, NOT_STORABLE),
   soldBy: menuItem.shape.soldBy,
   pricePaise: price.min(1),
   /** Null when the file does not say. */

@@ -4,8 +4,14 @@ import { callReason, recordId, tablesCalls } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import type { CallDock } from '@flicker/station/events';
-import { tellScreens } from '@flicker/station/live';
-import { confirmVisit, openVisitsAt, VISIT_HOURS, type DinerVisit } from '@flicker/station/public';
+import { tellScreens, tellVisits } from '@flicker/station/live';
+import {
+  confirmVisit,
+  openVisits,
+  openVisitsAt,
+  VISIT_HOURS,
+  type DinerVisit,
+} from '@flicker/station/public';
 import { can, requirePermission, type Principal } from '@flicker/station/staff';
 import { and, asc, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import type { Hono } from 'hono';
@@ -417,6 +423,7 @@ export function registerCallStaffRoutes(
         });
       }
       tellScreens(session, qrManifest, session.tenantId);
+      tellVisits(session, qrManifest, session.tenantId, await openVisits(tx, session));
       return next;
     });
     return ctx.json(service);

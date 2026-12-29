@@ -7,6 +7,7 @@ import { helloDock } from '@flicker/dock-hello';
 import { kitchenConsumer, kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
+import { qrDock, qrEventConsumer } from '@flicker/dock-qr';
 import { tablesConsumer, tablesDock } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
@@ -26,7 +27,7 @@ await migrate(cluster.url('flicker_owner', 'data'), [
   MIGRATIONS.data,
   fileURLToPath(new URL('../../../docks/hello/db/migrations', import.meta.url)),
   fileURLToPath(new URL('../../../docks/menu/db/migrations', import.meta.url)),
-  ...['orders', 'tables', 'kitchen'].map((dock) =>
+  ...['orders', 'tables', 'kitchen', 'qr'].map((dock) =>
     fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
   ),
 ]);
@@ -34,10 +35,12 @@ await migrate(cluster.url('flicker_owner', 'data'), [
 /** `hello` unless the test asks for others, as in `?dock=menu,orders`. */
 async function addRestaurant(url?: URL) {
   const asked = url?.searchParams.get('dock')?.split(',') ?? [];
-  const docks = asked.filter((d) => ['menu', 'orders', 'tables', 'kitchen'].includes(d));
+  const docks = asked.filter((d) => ['menu', 'orders', 'tables', 'kitchen', 'qr'].includes(d));
   // The floor screens show what each table has ordered.
   if (docks.includes('tables') && !docks.includes('orders')) docks.push('orders');
   if (docks.length === 0) docks.push('hello');
+  // QR ordering needs Menu, so it brings it along.
+  if (docks.includes('qr') && !docks.includes('menu')) docks.push('menu');
   const [tenantId, outletId, userId] = [randomUUID(), randomUUID(), randomUUID()];
   const email = `owner-${userId}@example.com`;
   await withClient(cluster.url('postgres', 'control'), async (c) => {
@@ -92,13 +95,14 @@ const api = await startApi({
   },
   secret: 'unit-test-placeholder-only-value-not-real',
   baseUrl: 'http://localhost:4173',
-  allowedOrigins: ['http://localhost:4173'],
+  allowedOrigins: ['http://localhost:4173', 'http://127.0.0.1:4174'],
   allowLoopbackHttp: true,
   emailAdapter,
+  name: 'Public Name',
   logger: createLogger({ write: () => undefined }),
   port: PORT,
-  docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock],
-  eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer],
+  docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
+  eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
   syncKinds: ordersSyncKinds,
 });
 
@@ -112,9 +116,9 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
   '/stop': async (url) => {
     await withClient(cluster.url('postgres', 'control'), (c) =>
       c.query(
-        `INSERT INTO dock_controls (dock_id, emergency_stopped) VALUES ('hello', $1)
+        `INSERT INTO dock_controls (dock_id, emergency_stopped) VALUES ($2, $1)
          ON CONFLICT (dock_id) DO UPDATE SET emergency_stopped = excluded.emergency_stopped`,
-        [url.searchParams.get('on') === 'true'],
+        [url.searchParams.get('on') === 'true', url.searchParams.get('dock') ?? 'hello'],
       ),
     );
     return true;

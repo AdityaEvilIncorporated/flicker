@@ -8,6 +8,7 @@ import {
   text,
   timestamp,
   uuid,
+  date,
 } from 'drizzle-orm/pg-core';
 
 // Names and types only. Keys, checks and row rules live in migrations/control.
@@ -119,6 +120,9 @@ export const adminMembers = pgTable('admin_members', {
   mayApprove: boolean('may_approve').notNull().default(false),
   mayChangePrices: boolean('may_change_prices').notNull().default(false),
   trialDaysMax: integer('trial_days_max').notNull().default(0),
+  mayRecordPayments: boolean('may_record_payments').notNull().default(false),
+  /** Sign-ins from before this moment no longer open the panel. The database sets it. */
+  signedOutAt: timestamp('signed_out_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -170,6 +174,20 @@ export const tenantPrices = pgTable('tenant_prices', {
   pricePaise: bigint('price_paise', { mode: 'number' }).notNull(),
   trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
   setBy: uuid('set_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const tenantPayments = pgTable('tenant_payments', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  amountPaise: bigint('amount_paise', { mode: 'number' }).notNull(),
+  paidOn: date('paid_on').notNull(),
+  reference: text('reference').notNull(),
+  periodFrom: date('period_from').notNull(),
+  periodTo: date('period_to').notNull(),
+  corrects: uuid('corrects'),
+  note: text('note'),
+  recordedBy: uuid('recorded_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
