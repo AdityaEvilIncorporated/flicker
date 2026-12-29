@@ -46,13 +46,18 @@ Do **not** run `install`. It would open an empty server to everybody. Part B ins
    The copy is good
    Running <the version>
    Making the first backup
+   The data in use is the backup 2026-12-28T11-00-00Z. It runs.
    ```
 
-   Note the time after "until". On a server that had databases, a last line gives the names under which they are kept.
+   Note the time after "until". On a server that had databases, the last line also gives the names under which they are kept.
 
-**If it stops before "Running":** it puts the old databases back by itself, says so, and starts the server with them. Read the first problem it names. A damaged backup: take the one before. "Not enough disk": part D, if an earlier restore left something. If the connection broke, it goes on by itself: wait five minutes, then run `server.sh status`. The line "Last restore" shows how it ended, "Set aside, not dropped" or "Running" if it worked.
+The last line always says which data is in use. If the connection broke, the restore goes on by itself: wait five minutes, then `server.sh status` shows that line after "Last restore".
 
-**If it says "An earlier restore was cut off here":** the machine went down in the middle. The server stays closed, because what is in it is only half there. Do B3 again.
+**If it ends with the old databases:** something went wrong before "Starting", it has put them back, and the server runs with them. Read the first problem it names. A damaged backup: take the one before. "Not enough disk": part D, if an earlier restore left something. If it says that putting them back failed, nothing is lost, but ask an agent.
+
+**If it ends with "The data in use is the backup", but not all is well:** the restore itself worked, so do not repeat it. The old databases do not come back by themselves from "Starting" on, because tills may already have sent what they saved. The line before says what is wrong. Not healthy: the release, so look there or install another one with `server.sh install`. The tunnel: its token or Cloudflare.
+
+**If it says "An earlier restore was cut off here":** the machine went down in the middle. The server stays closed, because what is in it is only half there. The old databases are safe under their other names, and part D refuses to drop them until a restore has worked. Do B3 again.
 
 ## C. Before you tell anyone that it works
 

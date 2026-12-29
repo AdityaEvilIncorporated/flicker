@@ -44,11 +44,12 @@ describe('typing the names on the Mac', () => {
 describe('dropping databases on the server', () => {
   const OLD = 'flicker_data_before_20261228110000';
   const pattern = /^SET_ASIDE=.*$/m.exec(SERVER)[0];
-  const drop = (names, postgres = `echo ${OLD}`) =>
+  const drop = (names, postgres = `echo ${OLD}`, finished = 'return 0') =>
     bash(
       `die() { echo "$1" >&2; exit 1; }
        sql() { echo "SQL:$1"; }
        names_set_aside() { ${postgres}; }
+       restore_finished() { ${finished}; }
        ${pattern}
        ${take(SERVER, 'drop_old')}
        drop_old`,
@@ -73,8 +74,61 @@ describe('dropping databases on the server', () => {
     expect(stdout).not.toContain('SQL:');
   });
 
+  it('drops nothing while a restore is unfinished', () => {
+    const { status, stdout } = drop(`${OLD}\n`, `echo ${OLD}`, 'return 1');
+    expect([status, stdout]).toEqual([1, '']);
+  });
+
+  it.each([
+    ['worked', '/nonexistent/file', 'echo t', 0],
+    ['was cut off', '/', 'echo t', 1],
+    ['left a login closed or a database missing', '/nonexistent/file', 'echo f', 1],
+    ['cannot be asked about', '/nonexistent/file', 'return 1', 1],
+  ])('knows when a restore %s', (_, mark, answer, status) => {
+    const script = `UNFINISHED=${mark}; LOGINS=x; sql() { ${answer}; }
+      ${take(SERVER, 'restore_finished')}
+      restore_finished || exit 1`;
+    expect(bash(script).status).toBe(status);
+  });
+
   it('drops nothing when Postgres does not answer', () => {
     expect(drop(`${OLD}\n`, 'return 1').stdout).not.toContain('SQL:');
+  });
+});
+
+describe('putting the old databases back', () => {
+  /** A Postgres with only names in it, a file for each, that refuses its first questions. */
+  const run = (there, refusals) =>
+    bash(`cd "$(mktemp -d)"; touch ${there}; echo ${refusals} >../refusals.$$
+      sleep() { :; }
+      sql() {
+        local left; left=$(cat ../refusals.$$)
+        [ "$left" = 0 ] || { echo $((left - 1)) >../refusals.$$; return 1; }
+        case "$1" in
+          DROP*) set -- $1; rm -f "./$5" ;;
+          ALTER*) set -- $1; mv "$3" "$6" ;;
+          *count*) ls | grep -cx "$(echo "$1" | grep -o 'flicker_[a-z0-9_]*')" || true ;;
+        esac
+      }
+      put_back_names=' flicker_control flicker_data' new_names='' stamp=1
+      ${take(SERVER, 'wait_for_postgres')}
+      ${take(SERVER, 'put_back')}
+      wait_for_postgres && put_back
+      rm -f ../refusals.$$
+      ls`);
+
+  it('waits for a Postgres that is starting again', () => {
+    const { status, stdout } = run(
+      'flicker_control flicker_control_before_1 flicker_data_before_1',
+      20,
+    );
+    expect([status, stdout]).toEqual([0, 'flicker_control\nflicker_data\n']);
+  });
+
+  it('leaves alone what was never renamed', () => {
+    expect(run('flicker_control_before_1 flicker_data', 0).stdout).toBe(
+      'flicker_control\nflicker_data\n',
+    );
   });
 });
 

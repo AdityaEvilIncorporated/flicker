@@ -204,6 +204,7 @@ install_release() {
   local file=${1:-} sha=${2:-} option=${3:-} version previous dir
   [ -f "$file" ] && [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || die 'Usage: flicker install FILE SHA256'
   [ -z "$option" ] || [ "$option" = without-backup ] || die 'The only option is without-backup'
+  [ ! -e "$UNFINISHED" ] || die 'A restore was cut off on this server. Restore again first.'
   previous=$(running)
   check_release
   [ "$version" != "$previous" ] || die "$version is already running"
@@ -225,7 +226,8 @@ start_or_go_back() {
   echo "Starting $version"
   if start_release "$version"; then
     # What `rollback` returns to. The release that was running, not simply the next newest one.
-    [ -z "$previous" ] || printf '%s' "$previous" >"$ROOT/previous"
+    # Restoring with the release that runs changes nothing about that.
+    [ -z "$previous" ] || [ "$previous" = "$version" ] || printf '%s' "$previous" >"$ROOT/previous"
     systemctl start flicker-tunnel 2>/dev/null || true
     remove_old
     echo "Running $version"
@@ -234,6 +236,8 @@ start_or_go_back() {
     connected || die 'But the tunnel is not connected to Cloudflare. Look at: journalctl -u flicker-tunnel -n 50'
     return
   fi
+  # Only after a restore: there is nothing else to go back to.
+  [ "$version" != "$previous" ] || die "$version is not healthy. Look at: journalctl -u flicker-api -n 50"
   if [ -n "$previous" ]; then
     echo 'Not healthy, going back' >&2
     start_release "$previous" || die "Going back to $previous failed too. Look at: journalctl -u flicker-api -n 50"
@@ -260,6 +264,8 @@ rollback() {
 
 sql() { (cd / && runuser -u postgres -- psql -XAtq -v ON_ERROR_STOP=1 -d "${2:-postgres}" -c "$1"); }
 
+# There from before a restore renames anything until it worked or everything is back.
+UNFINISHED=$SETTINGS/restore-unfinished
 RESTORE_LOG=/var/log/flicker-restore.log
 LOGINS="'flicker_owner','flicker_app','flicker_auth','flicker_admin','flicker_jobs','flicker_backup'"
 SET_ASIDE='^flicker_(control|data)_before_[0-9]{14}$'
@@ -286,7 +292,7 @@ databases() {
 
 restore() {
   local file=${1:-} sha=${2:-} archive=${3:-} name=${4:-} version dir previous key typed='' line
-  local present node restored=1 need free
+  local present node need free
   [ -f "$file" ] && [[ "$sha" =~ ^[0-9a-f]{64}$ ]] && [ -f "$archive" ] &&
     [[ "$name" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z$ ]] ||
     die 'Usage: flicker restore FILE SHA256 BACKUPS NAME'
@@ -295,14 +301,14 @@ restore() {
   while IFS= read -r line || [ -n "$line" ]; do typed+=" $line "; done
 
   # What the trap needs is not local. It runs with the exit code of whatever ended this.
-  put_back_names='' new_names='' stamp=$(date -u +%Y%m%d%H%M%S) stage=checking
+  restored=$name put_back_names='' new_names='' stamp=$(date -u +%Y%m%d%H%M%S) stage=checking
   work=$(mktemp -d /var/tmp/flicker-restore.XXXXXX)
   # If the connection to the Mac breaks, it goes on to its end, and its words are in the log. tee
   # keeps writing there after the Mac stopped listening; without it, the next echo would end this.
   trap '' HUP PIPE
   exec > >(exec tee --output-error=warn "$RESTORE_LOG") 2>&1
   log_writer=$!
-  trap 'after_restore; exec >&- 2>&-; wait "$log_writer"' EXIT
+  trap 'after_restore $?; exec >&- 2>&-; wait "$log_writer"' EXIT
 
   previous=$(running)
   check_release
@@ -329,16 +335,17 @@ restore() {
 
   # After a restore that was cut off they are closed, and must stay so if this one fails too.
   logins_open=$(sql "SELECT coalesce(bool_and(rolcanlogin), true) FROM pg_roles WHERE rolname IN ($LOGINS)")
+  [ ! -e "$UNFINISHED" ] || logins_open=f
+  for line in flicker_control flicker_data; do
+    if [[ " $(echo $present) " == *" $line "* ]]; then put_back_names+=" $line"; else new_names+=" $line"; fi
+  done
   echo 'Stopping the server'
+  touch "$UNFINISHED"
+  sync "$UNFINISHED" "$SETTINGS"
   stage=changing had_release=$previous
   systemctl stop flicker-backup.timer flicker-deleted.timer flicker-backup flicker-deleted flicker-api
-  for line in flicker_control flicker_data; do
-    if [[ " $(echo $present) " == *" $line "* ]]; then
-      sql "ALTER DATABASE $line RENAME TO ${line}_before_$stamp"
-      put_back_names+=" $line"
-    else
-      new_names+=" $line"
-    fi
+  for line in $put_back_names; do
+    sql "ALTER DATABASE $line RENAME TO ${line}_before_$stamp"
   done
   echo 'Restoring'
   (cd / && runuser -u postgres -- "$node" "$dir/infra/backup/src/cli.mjs" restore "$work/$name") ||
@@ -348,50 +355,86 @@ restore() {
 
   # From here tills may send what they saved, so there is no way back to the old databases.
   stage=done
+  rm -f "$UNFINISHED"
   systemctl start flicker-backup.timer flicker-deleted.timer
   start_or_go_back
-  [ -z "$put_back_names" ] || echo "Set aside, not dropped:$(for line in $put_back_names; do echo -n " ${line}_before_$stamp"; done)"
 }
 
-# Whatever ended the restore. Nothing has written to the new databases yet, so they may go.
-after_restore() {
-  local name failed='' old
-  set +e
-  rm -rf "$work"
-  [ "$stage" = changing ] || return
-  echo 'Putting everything back as it was' >&2
+# After an out-of-memory kill Postgres restarts by itself and refuses everybody for some seconds.
+wait_for_postgres() {
+  local tries
+  for tries in $(seq 60); do
+    ! sql 'SELECT 1' >/dev/null 2>&1 || return 0
+    [ "$tries" = 60 ] || sleep 1
+  done
+  return 1
+}
+
+# Goes by what is there, not by how far the restore got, so it can be tried again.
+put_back() {
+  local name old there
   for name in $new_names; do
-    sql "DROP DATABASE IF EXISTS $name WITH (FORCE)" >&2 || failed=1
+    sql "DROP DATABASE IF EXISTS $name WITH (FORCE)" || return 1
   done
   for name in $put_back_names; do
     old="${name}_before_$stamp"
-    # Only while the old one is surely there.
-    if [ "$(sql "SELECT count(*) FROM pg_database WHERE datname = '$old'")" = 1 ]; then
-      sql "DROP DATABASE IF EXISTS $name WITH (FORCE)" >&2 &&
-        sql "ALTER DATABASE $old RENAME TO $name" >&2 || failed=1
-    else
-      failed=1
+    there=$(sql "SELECT count(*) FROM pg_database WHERE datname = '$old'") || return 1
+    # Only while the old one is surely there. If it is not, it was never renamed, or is back.
+    if [ "$there" = 1 ]; then
+      sql "DROP DATABASE IF EXISTS $name WITH (FORCE)" || return 1
+      sql "ALTER DATABASE $old RENAME TO $name" || return 1
     fi
   done
-  if [ -n "$failed" ]; then
-    echo 'That failed. The server stays closed. The old databases are there under these names:' >&2
-    names_set_aside >&2
-    return
-  fi
-  if [ "$logins_open" != t ]; then
-    echo 'An earlier restore was cut off here, so the server stays closed. Restore again.' >&2
-    return
-  fi
+}
+
+let_in() {
   sql "DO \$\$ DECLARE r name; BEGIN FOR r IN SELECT rolname FROM pg_roles WHERE rolname IN ($LOGINS)
-       LOOP EXECUTE format('ALTER ROLE %I LOGIN', r); END LOOP; END \$\$" >&2
+       LOOP EXECUTE format('ALTER ROLE %I LOGIN', r); END LOOP; END \$\$"
+}
+
+# Whatever ended the restore, with its exit code. The last line says which data is in use.
+after_restore() {
+  local code=$1 tries name kept='' result='It runs.'
+  set +e
+  rm -rf "$work"
+  if [ "$stage" = done ]; then
+    for name in $put_back_names; do kept+=" ${name}_before_$stamp"; done
+    [ "$code" = 0 ] || result='But it is not all well: see the line before this one.'
+    echo "The data in use is the backup $restored. $result${kept:+ The data from before is kept as$kept}"
+    return
+  fi
+  [ "$stage" = changing ] || return
+  # Nothing has written to the new databases yet, so they may go.
+  echo 'Putting everything back as it was'
+  systemctl start postgresql@16-main
+  for tries in 1 2 3; do
+    wait_for_postgres && put_back && { [ "$logins_open" != t ] || let_in; } && break
+    [ "$tries" != 3 ] || {
+      echo "That failed. The server stays closed. Nothing is lost: what was in use is kept with _before_$stamp in its name."
+      return
+    }
+    sleep 2
+  done
+  if [ "$logins_open" != t ]; then
+    echo 'An earlier restore was cut off here, so the server stays closed. Restore again.'
+    return
+  fi
+  rm -f "$UNFINISHED"
   systemctl start flicker-backup.timer flicker-deleted.timer
   if [ -z "$had_release" ]; then
-    echo 'Done. The server is empty, as before.' >&2
+    echo 'Done. The server is empty, as before.'
   elif systemctl start flicker-api && healthy; then
-    echo 'Done. It runs with the old databases again.' >&2
+    echo 'Done. It runs with the old databases again.'
   else
-    echo 'The old databases are back, but the server is not healthy.' >&2
+    echo 'The old databases are back, but the server is not healthy.'
   fi
+}
+
+# While a restore is unfinished, what it set aside may be the only whole copy.
+restore_finished() {
+  [ ! -e "$UNFINISHED" ] &&
+    [ "$(sql "SELECT (SELECT count(*) FROM pg_database WHERE datname IN ('flicker_control', 'flicker_data')) = 2
+                 AND (SELECT coalesce(bool_and(rolcanlogin), false) FROM pg_roles WHERE rolname IN ($LOGINS))")" = t ]
 }
 
 drop_old() {
@@ -399,6 +442,8 @@ drop_old() {
   while IFS= read -r name || [ -n "$name" ]; do [ -z "$name" ] || names+=" $name"; done
   [ -n "$names" ] || die 'No name was given'
   present=" $(echo $(names_set_aside)) "
+  restore_finished ||
+    die 'The last restore is not finished, so these may be the only whole copy. Nothing was dropped. Restore again first.'
   # All are checked before the first is dropped.
   for name in $names; do
     [[ "$name" =~ $SET_ASIDE && "$present" == *" $name "* ]] || die "$name is not a set-aside database. Nothing was dropped."
@@ -447,7 +492,7 @@ status() {
   echo "Last backup: $(systemctl show -p ExecMainExitTimestamp --value flicker-backup) ($(systemctl show -p Result --value flicker-backup))"
   echo "Last list of deleted customers: $(systemctl show -p ExecMainExitTimestamp --value flicker-deleted) ($(systemctl show -p Result --value flicker-deleted))"
   echo "Health: $(curl -s -m 5 "$HEALTH" || echo 'no answer')"
-  [ ! -f "$RESTORE_LOG" ] || echo "Last restore, $(date -u -r "$RESTORE_LOG" '+%F %T UTC'): $(tail -1 "$RESTORE_LOG")"
+  [ ! -f "$RESTORE_LOG" ] || echo "Last restore, $(date -u -r "$RESTORE_LOG" '+%F %T UTC'): $(tail -2 "$RESTORE_LOG" | paste -sd ' ')"
   names_set_aside | sed 's/^/Set aside by a restore: /' || true
   df -h --output=avail / | tail -1 | sed 's/^ */Free disk: /'
   free -m | awk '/^Mem/{print "Free memory: " $7 " MB"}'
