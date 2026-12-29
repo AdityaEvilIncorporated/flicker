@@ -413,9 +413,14 @@ test('a forgotten owner PIN, and the idle lock', async ({ page }) => {
   await button(page, 'Unlock as Meera').click();
   await typePin(page, '8642');
   await signedInAs(page, 'Meera');
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  // The finger is on the control before the time jumps, so the tap comes first. Otherwise something
+  // in the background can notice the time and lock the screen before it.
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).hover();
+  // A little ahead: the clock runs until it is paused, and refuses to stop in the past.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
   await page.clock.setSystemTime(await page.evaluate(() => Date.now() + 6 * 60_000));
-  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  await page.mouse.down();
+  await page.mouse.up();
   await expect(button(page, 'Unlock as Meera')).toBeVisible();
   expect(page.url()).not.toContain('#/settings');
 });
