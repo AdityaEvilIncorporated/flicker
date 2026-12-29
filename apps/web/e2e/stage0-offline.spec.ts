@@ -15,7 +15,7 @@ import {
 
 /**
  * Stage 0 offline browser tests:
- * 1. Full-disk / storage-quota handling (T-011) in real Chromium.
+ * 1. A full disk (T-011), pretended. A really full disk fails in other ways: docs/STAGE-0-REPORT.md.
  * 2. Cross-restaurant IndexedDB encryption & isolation at rest.
  */
 const save = (page: Page, item: string) =>

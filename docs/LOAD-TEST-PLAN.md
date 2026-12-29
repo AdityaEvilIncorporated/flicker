@@ -23,8 +23,8 @@ From `infra/cloud/create.sh`, `infra/server/setup.sh`, `infra/server/postgres.co
 - Run ONLY against a dedicated staging/trial VM or local replica with **made-up data** — never against production or real customer records.
 - Do NOT run load tests from the VM itself (that steals CPU/RAM from the API and Postgres). Run `k6` or `autocannon` from a separate machine inside `asia-south1` or over the real Cloudflare preview link depending on the scenario.
 - Test both paths separately:
-  1. **Direct server loopback** (measures Node + Postgres ceiling cleanly without Cloudflare rate limits or Worker quota burn).
-  2. **End-to-end through Cloudflare Pages → Worker → VPC link → QUIC tunnel** (smaller rate, verifies proxy latency, header forwarding, SSE streaming, and no premature disconnects).
+  1. **Straight to the server** (measures Node + Postgres without Cloudflare or its daily quota). The server has no open port, so forward one first: `gcloud compute ssh flicker --project "$FLICKER_PROJECT" --zone asia-south1-a --tunnel-through-iap -- -N -L 3000:127.0.0.1:3000`, then aim at `http://127.0.0.1:3000`. Google's tunnel adds its own delay: measure an idle `/api/health` first and subtract it. Send a different made-up `cf-connecting-ip` header for each pretend device and diner. Without it all requests count as one address and stop at 120 a minute.
+  2. **End-to-end through Cloudflare Pages → Worker → VPC link → QUIC tunnel** (smaller rate, verifies proxy latency, header forwarding, SSE streaming, and no premature disconnects). Here the address cannot be made up, so stay under 120 requests a minute from each network for callers who are not signed in, and 300 for each sign-in.
 
 ## Seeded Dataset
 
@@ -41,7 +41,7 @@ Populate a realistic pilot-scale database before running scenarios:
 | S1 | Baseline meal-hour steady state | 10 restaurants × 3 tills + 30 concurrent diner reads: 40 req/s total (65% GET read/switches/settings, 20% POST writes with unique `x-record-id`, 10% `/api/public/:code`, 5% `/api/health`) | 15 min | Confirm steady p95 latency, RSS stability, and zero swap thrashing |
 | S2 | Peak dinner burst (3× surge) | Ramp 20 → 120 req/s over 2 min, hold 5 min, ramp down | 9 min | Find saturation point, connection pool wait time, and event-loop lag |
 | S3 | Offline reconnect storm | 20 devices flush 25-record batches (`POST /api/sync`, ~40–50 KiB each) simultaneously after simulated outage | 2 min (3 waves) | Verify no duplicate writes, no 5xx spikes, memory stays under `MemoryMax=450M` |
-| S4 | Live SSE fan-out | 100 concurrent `GET /api/live` connections across 20 tenants while generating 20 state-changing mutations/s | 10 min | Measure memory per stream, recheck overhead, and graceful shutdown (`< 15s`) |
+| S4 | Live SSE fan-out | 100 staff `GET /api/live` connections across 20 tenants, then 500 diner ones as well, while generating 20 state-changing mutations/s. Limits: 10 per sign-in, 200 staff and 500 diners per restaurant, 5 per visit, 500 diners per address, 2,000 diners in all | 10 min | Measure memory per stream, recheck overhead, and graceful shutdown (`< 15s`) |
 | S5 | Backup during meal-hour load | Run S1 steady state + trigger `sudo systemctl start flicker-backup` mid-run (with GCS upload mocked or targeting a test bucket) | 10 min | Verify `Nice=10` / `IOSchedulingClass=idle` / `MemoryMax=300M` keep API p95 within SLO and avoid OOM |
 | S6 | Export contention | Run S1 + fire 3 simultaneous `POST /api/export` requests (2 owners + 1 repeat) | 5 min | Confirm exactly 1 returns `200`, others return `503` with `Retry-After: 30`, no temp files leaked in `/tmp`, API latency stays healthy |
 | S7 | Public site + legal KV fallback | 50 req/s against `/`, `/features`, `/privacy` (static + legal Pages Function); stop `flicker-api` mid-run for 2 min | 5 min | Confirm legal pages continue serving `200` from KV copy while API is down |
@@ -60,7 +60,7 @@ Populate a realistic pilot-scale database before running scenarios:
 | Swap usage | < 100 MB during S1; no sustained swap-in/out thrashing | Sustained `si`/`so` > 0 |
 | Postgres active connections | Peak ≤ 28 / 40 | ≥ 35 / 40 or `connectionTimeoutMillis` errors |
 | Node event-loop lag p99 | ≤ 50 ms | > 150 ms |
-| Graceful shutdown with 100 SSE streams | Clean stop in ≤ 5 s (below `15s` systemd limit) | Killed by SIGKILL |
+| Graceful shutdown with all SSE streams of S4 | Clean stop in ≤ 5 s (below `15s` systemd limit) | Killed by SIGKILL |
 | Duplicate or lost sync records (S3) | Exactly 0 duplicates, 0 lost | Any mismatch |
 | Cross-tenant data leaks | Exactly 0 | Any leak is a stop-ship blocker |
 
