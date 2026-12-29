@@ -3,8 +3,12 @@ import type { IsolationCases } from '@flicker/db/testing';
 
 const ids = (tenantId: string) => ({ tenant_id: tenantId, id: randomUUID() });
 const NOON = '2026-12-28T06:30:00Z';
-const letter = () =>
-  Array.from({ length: 3 }, () => 'ABCDEFGH'[Math.floor(Math.random() * 8)]).join('');
+// Never the same twice, as a restaurant's letters must differ. Random ones sometimes were not.
+let made = 0;
+const letter = () => {
+  const n = made++;
+  return [n >> 6, n >> 3, n].map((part) => 'ABCDEFGH'[part & 7]).join('');
+};
 
 /**
  * One entry per table. `pnpm check` runs these and fails when a table has none. Links are checked

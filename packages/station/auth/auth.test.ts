@@ -9,7 +9,7 @@ import {
   AUTH_COOKIE_NAMES,
   buildSessionSetCookieHeader,
 } from './cookies';
-import { createTestEmailAdapter, type EmailAdapter } from './email';
+import { createBrevoEmailAdapter, createTestEmailAdapter, type EmailAdapter } from './email';
 import { AUTH_SKIP_RECORD_ID_ROUTES, KNOWN_BETTER_AUTH_ENDPOINTS } from './manifest';
 import { createAuthService, getAuthSession, type AuthService } from './service';
 import { computeTotpStep, decodeBase32, generateTotpCode } from './totp';
@@ -388,7 +388,23 @@ describe('sign-in security invariants', () => {
       true,
     );
 
-    for (const line of [...logs, ...failingHarness.logs]) {
+    // A refusal by the provider leaves its number in the log, and nothing of what it said.
+    const refusedHarness = createHarness({
+      emailAdapter: createBrevoEmailAdapter({
+        apiKey: 'fake-key-value',
+        senderEmail: 'noreply@example.com',
+        fetch: async () => new Response(`provider-failure-${OWNER_EMAIL}`, { status: 403 }),
+      }),
+    });
+    const refusedRes = await postJson(refusedHarness.app, '/api/auth/email-otp/send', {
+      email: OWNER_EMAIL,
+    });
+    await refusedHarness.auth.flushBackgroundTasks();
+    expect(await refusedRes.json()).toEqual({ ok: true });
+    const refused = refusedHarness.logs.find((l) => l.includes('"auth.otp_send_failed"'));
+    expect(refused).toContain('"status":403');
+
+    for (const line of [...logs, ...failingHarness.logs, ...refusedHarness.logs]) {
       expect(line).not.toContain(OWNER_EMAIL);
       expect(line).not.toContain(UNKNOWN_EMAIL);
       expect(line).not.toContain('provider-failure');

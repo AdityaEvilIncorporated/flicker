@@ -124,7 +124,7 @@ describe('Brevo email adapter', () => {
         subject: 'Your code',
         text: 'marker-body-value',
       }),
-    ).rejects.toThrow(/^Email delivery failed$/);
+    ).rejects.toMatchObject({ message: 'Email delivery failed', status: 500 });
 
     const networkAdapter = createBrevoEmailAdapter({
       apiKey: 'fake-key-value',
@@ -141,6 +141,6 @@ describe('Brevo email adapter', () => {
         subject: 'Your code',
         text: 'marker-body-value',
       }),
-    ).rejects.toThrow(/^Email delivery failed$/);
+    ).rejects.toMatchObject({ message: 'Email delivery failed', status: undefined });
   });
 });
