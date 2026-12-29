@@ -98,7 +98,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-041](tasks/T-041.md) | Menu offline and release check | T-011, T-013, T-039, T-040 | Strongest | Open |
 | [T-042](tasks/T-042.md) | QR ordering records and rules | T-031, T-035, T-064 | Strongest | Done (PR 55) |
 | [T-043](tasks/T-043.md) | Waiter calls and reminders | T-013, T-042 | Mid, with strongest review | Done (PR 68) |
-| [T-044](tasks/T-044.md) | QR ordering screens for diners | T-032, T-042, T-060 | Mid | Merged (PR 71), fixes in review (PR 80) |
+| [T-044](tasks/T-044.md) | QR ordering screens for diners | T-032, T-042, T-060 | Mid | Done (PR 71, PR 80) |
 | [T-045](tasks/T-045.md) | QR ordering screens for staff | T-032, T-042, T-043 | Mid | In review (PR 77) |
 | [T-046](tasks/T-046.md) | Staff edits, disputes and offline orders | T-012, T-044, T-066 | Strongest | Open |
 | [T-047](tasks/T-047.md) | QR ordering release check | T-041, T-045, T-046 | Strongest | Open |
@@ -122,7 +122,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-065](tasks/T-065.md) | Setup while waiting and a practice order | T-016, T-049 | Mid, with strongest review | Open |
 | [T-066](tasks/T-066.md) | Calls to other docks from offline records | T-011, T-012, T-064 | Strongest | Done (PR 57) |
 | [T-069](tasks/T-069.md) | Screens save and show work while offline | T-011, T-049, T-066 | Strongest | In review (PR 78) |
-| [T-070](tasks/T-070.md) | Show when the last backup ran | T-014, T-034 | Mid, with strongest review | In review (PR 82) |
+| [T-070](tasks/T-070.md) | Show when the last backup ran | T-014, T-034 | Mid, with strongest review | Done (PR 82) |
 | [T-071](tasks/T-071.md) | Restoring onto the real server, and alarms for backups | T-061, T-068 | Strongest | Done (PR 70) |
 | [T-072](tasks/T-072.md) | A kitchen screen that stays readable | T-033, T-057 | Strongest | Open |
 | [T-073](tasks/T-073.md) | WhatsApp orders from a table | T-040 | Mid, with strongest review | First part done (PR 69), second in review (PR 81) |
