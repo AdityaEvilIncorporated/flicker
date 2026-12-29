@@ -19,10 +19,6 @@ export interface Dispute {
   readonly lineName: string;
 }
 
-type Amount =
-  | { readonly unit: 'piece'; readonly count?: number; readonly grams?: undefined }
-  | { readonly unit: 'gram'; readonly grams?: number; readonly count?: undefined };
-
 interface Shown {
   readonly lineId: string;
   readonly name: string;
@@ -36,7 +32,6 @@ interface Shown {
 }
 
 export interface ChangeLine extends Shown {
-  readonly amount: Amount;
   readonly choices: readonly { readonly name: string; readonly count: number }[];
   readonly note: string | null;
 }

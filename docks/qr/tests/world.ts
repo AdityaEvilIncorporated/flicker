@@ -23,10 +23,11 @@ import {
 import { fakeKitchen, fakeMenu, fakeOrders, fakeTables } from '@flicker/schemas/testing';
 import { mountExport } from '@flicker/station/export';
 import { createDinerService } from '@flicker/station/public';
+import type { StaffPrincipal } from '@flicker/station/staff';
 import { createTestRestaurants } from '@flicker/station/testing';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect } from 'vitest';
-import { createQrDock, createQrEventConsumer } from '../api/index';
+import { createQrDock, createQrEventConsumer, qrSyncKinds } from '../api/index';
 
 const ORIGIN = 'https://app.flicker.example.com';
 const SECRET = 'unit-test-placeholder-only-value-not-real';
@@ -377,6 +378,52 @@ export function qrWorld(
       );
     };
 
+    /** Hands over a diner's order that a waiter's device read from a code. */
+    const scan = (
+      staffId: string,
+      body: object,
+      { id = randomUUID() as string, accepted = false, off = [] as readonly string[] } = {},
+    ) =>
+      oneTransactionAtATime(world.dataDb).withTenant({ tenantId: place.tenantId }, async (tx) => {
+        const [kind] = qrSyncKinds;
+        if (kind === undefined) throw new Error('No such kind');
+        const session = { tenantId: place.tenantId };
+        const states = Object.fromEntries(
+          ['qr', 'menu', 'tables', 'orders', 'kitchen'].map(
+            (dock) => [dock, off.includes(dock) ? 'off' : 'on'] as const,
+          ),
+        );
+        const saved = await kind.save(
+          {
+            tx,
+            session,
+            record: { id, madeAt: new Date(), deviceId: randomUUID() },
+            staffId,
+            accepted,
+            log: () => Promise.resolve(),
+            callDock: createDockCalls(docks).from('qr', {
+              session,
+              states,
+              caller: {
+                kind: 'staff',
+                principal: {
+                  kind: 'staff',
+                  tenantId: place.tenantId,
+                  role: 'waiter',
+                  staffId,
+                  name: 'The waiter',
+                  sessionId: randomUUID(),
+                  device: { id: randomUUID() } as StaffPrincipal['device'],
+                },
+              },
+              tx,
+            }),
+          },
+          kind.body.parse(body),
+        );
+        return saved?.review ?? 'saved';
+      });
+
     const events = async (type: string) =>
       (
         await superuser<{ record_id: string }>(
@@ -399,6 +446,7 @@ export function qrWorld(
       approve,
       calls,
       deliver,
+      scan,
       events,
       switchDock,
       setting,

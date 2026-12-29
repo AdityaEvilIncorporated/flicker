@@ -104,3 +104,4 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
 
 export const qrDock = createQrDock();
 export { createQrEventConsumer, qrEventConsumer } from './events';
+export { qrSyncKinds } from './offline';

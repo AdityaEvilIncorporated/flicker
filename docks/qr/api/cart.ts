@@ -259,6 +259,32 @@ async function wasLeftBehind(tx: Tx, session: TenantSession, cart: CartRow): Pro
   return user === undefined;
 }
 
+/** Priced dishes as the lines of an order, with what was chosen to get them. */
+export const orderLineRows = (
+  { tenantId }: TenantSession,
+  orderId: string,
+  lines: readonly PricedLine[],
+  chosen: ReadonlyMap<string, Pick<ChosenItem, 'variantId' | 'choices'>>,
+) =>
+  lines.map((line) => ({
+    tenantId,
+    id: line.lineId,
+    orderId,
+    itemId: line.itemId,
+    categoryId: line.categoryId,
+    variantId: chosen.get(line.lineId)?.variantId ?? null,
+    name: line.name,
+    variantName: line.variantName,
+    chosenChoices: chosen.get(line.lineId)?.choices ?? [],
+    pricedChoices: line.choices,
+    parts: line.parts,
+    amount: line.amount,
+    unitPaise: line.unitPaise,
+    linePaise: line.linePaise,
+    taxClass: line.taxClass,
+    note: line.note,
+  }));
+
 type CartUse =
   /** Only looks, and changes nothing. */
   | 'read'
@@ -1006,31 +1032,15 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
             .returning();
           if (order === undefined) throw new AppError('DATABASE_ERROR');
 
-          const activeByLineId = new Map(activeItems.map((item) => [item.id, item]));
           const insertedLines = await tx
             .insert(dkQrOrderLines)
             .values(
-              priced.lines.map((line) => {
-                const source = activeByLineId.get(line.lineId);
-                return {
-                  tenantId: visit.tenantId,
-                  id: line.lineId,
-                  orderId: order.id,
-                  itemId: line.itemId,
-                  categoryId: line.categoryId,
-                  variantId: source?.variantId ?? null,
-                  name: line.name,
-                  variantName: line.variantName,
-                  chosenChoices: source?.choices ?? [],
-                  pricedChoices: line.choices,
-                  parts: line.parts,
-                  amount: line.amount,
-                  unitPaise: line.unitPaise,
-                  linePaise: line.linePaise,
-                  taxClass: line.taxClass,
-                  note: line.note,
-                };
-              }),
+              orderLineRows(
+                visit,
+                order.id,
+                priced.lines,
+                new Map(activeItems.map((item) => [item.id, item])),
+              ),
             )
             .returning();
 

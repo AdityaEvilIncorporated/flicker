@@ -75,6 +75,19 @@ export async function codesInUse(
     .where(and(eq(c.tenantId, session.tenantId), isNull(c.retiredAt)));
 }
 
+/** The place a printed code stands for. Undefined for one that was replaced or is of another restaurant. */
+export async function findCode(
+  tx: Tx,
+  session: TenantSession,
+  code: string,
+): Promise<{ readonly placeId: string } | undefined> {
+  const [row] = await tx
+    .select({ placeId: c.placeId })
+    .from(c)
+    .where(and(eq(c.tenantId, session.tenantId), eq(c.code, code), isNull(c.retiredAt)));
+  return row;
+}
+
 /** Stops this code and ends the visits at its place. False if it was not in use any more. */
 async function retire(tx: Tx, session: TenantSession, placeId: string, codeId: string) {
   const retired = await tx
