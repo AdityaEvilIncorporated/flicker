@@ -138,8 +138,12 @@ function EmailSecurity({
         </li>
         {data.twoFactorEnabled && (
           <li className={ROW}>
-            <RowText title="Recovery codes" note="For signing in without your phone" />
-            <Button look="quiet" onClick={() => go({ at: 'renew' })}>
+            <RowText title="Recovery codes" note="For when you lose your phone" />
+            <Button
+              look="quiet"
+              className="shrink-0 whitespace-nowrap"
+              onClick={() => go({ at: 'renew' })}
+            >
               Make new
             </Button>
           </li>
