@@ -14,11 +14,16 @@ function subscribeOnline(changed: () => void) {
 }
 export const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine);
 
-/** Loads, and asks again when the person comes back to the screen or the internet returns. */
+/**
+ * Loads, and keeps it fresh. Orders' own records arrive as they change. Another feature's answer,
+ * such as the menu, is asked again when the person comes back or the internet returns.
+ */
 export function useFresh<T>(path: string) {
-  const loaded = useServer<T>(path);
+  const live = path.startsWith(`${ORDERS_PATH}/`);
+  const loaded = useServer<T>(path, { live });
   const { reload } = loaded;
   useEffect(() => {
+    if (live) return;
     const again = () => {
       if (document.visibilityState === 'visible') reload({ background: true });
     };
@@ -28,7 +33,7 @@ export function useFresh<T>(path: string) {
       document.removeEventListener('visibilitychange', again);
       window.removeEventListener('online', again);
     };
-  }, [reload]);
+  }, [live, reload]);
   return loaded;
 }
 

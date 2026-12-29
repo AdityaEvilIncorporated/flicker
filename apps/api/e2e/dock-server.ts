@@ -4,14 +4,16 @@ import { fileURLToPath } from 'node:url';
 import { MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
 import { helloDock } from '@flicker/dock-hello';
+import { kitchenConsumer, kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
+import { tablesConsumer, tablesDock } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
 import { startApi } from '../src/start';
 
 /**
- * The real server for apps/web/e2e/docks, on a throwaway Postgres, with the sample dock, Menu and Orders. The second
+ * The real server for apps/web/e2e/docks, on a throwaway Postgres, with the sample dock and features. The second
  * port does what a person would do elsewhere: read the code in an email, stop a dock.
  */
 const PORT = 3000;
@@ -24,13 +26,15 @@ await migrate(cluster.url('flicker_owner', 'data'), [
   MIGRATIONS.data,
   fileURLToPath(new URL('../../../docks/hello/db/migrations', import.meta.url)),
   fileURLToPath(new URL('../../../docks/menu/db/migrations', import.meta.url)),
-  fileURLToPath(new URL('../../../docks/orders/db/migrations', import.meta.url)),
+  ...['orders', 'tables', 'kitchen'].map((dock) =>
+    fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
+  ),
 ]);
 
 /** `hello` unless the test asks for others, as in `?dock=menu,orders`. */
 async function addRestaurant(url?: URL) {
   const asked = url?.searchParams.get('dock')?.split(',') ?? [];
-  const docks: string[] = asked.filter((d) => d === 'menu' || d === 'orders');
+  const docks = asked.filter((d) => ['menu', 'orders', 'tables', 'kitchen'].includes(d));
   if (docks.length === 0) docks.push('hello');
   const [tenantId, outletId, userId] = [randomUUID(), randomUUID(), randomUUID()];
   const email = `owner-${userId}@example.com`;
@@ -91,8 +95,8 @@ const api = await startApi({
   emailAdapter,
   logger: createLogger({ write: () => undefined }),
   port: PORT,
-  docks: [helloDock, menuDock, ordersDock],
-  eventConsumers: [ordersEventConsumer],
+  docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock],
+  eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer],
   syncKinds: ordersSyncKinds,
 });
 

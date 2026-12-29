@@ -22,6 +22,8 @@
   },
   "devDependencies": {
     "@flicker/config": "workspace:*",
-    "@flicker/dock-hello": "workspace:*"
+    "@flicker/dock-hello": "workspace:*",
+    "@flicker/dock-kitchen": "workspace:*",
+    "@flicker/dock-tables": "workspace:*"
   }
 }

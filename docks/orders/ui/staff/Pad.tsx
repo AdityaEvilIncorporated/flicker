@@ -113,7 +113,7 @@ export type PageProps = PagesProps & { items: ReadonlyMap<string, MenuItem>; lin
 function titleOf(target: Target): string {
   if (target.kind === 'table') return target.name;
   if (target.kind === 'add') return `Add to ${orderTitle(target.order)}`;
-  return 'New order';
+  return 'Counter';
 }
 
 const backOf = (target: Target) =>
@@ -543,7 +543,7 @@ function Quick(props: PageProps) {
                 <button
                   type="button"
                   disabled={item.soldOut}
-                  aria-label={`${item.name}, ${priceTag(item)}${n ? `, ${n} picked` : ''}`}
+                  aria-pressed={n > 0}
                   onClick={() =>
                     cart.add({
                       amount: { unit: 'piece', count: 1 },

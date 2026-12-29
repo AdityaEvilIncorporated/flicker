@@ -14,7 +14,7 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
     <div className="flex flex-col gap-3">
       <div className={`${CARD} divide-y-0 p-6 text-center`}>
         <CircleCheckBig aria-hidden className="mx-auto size-10 text-primary" />
-        <h2 className="mt-2 text-heading">Order sent</h2>
+        <h2 className="mt-2 text-heading">Order taken</h2>
         {order.token ? (
           <p className="mt-2 text-on-surface-variant">
             Token <span className="block text-display text-on-surface">{order.token}</span>

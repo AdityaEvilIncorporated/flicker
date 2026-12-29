@@ -121,6 +121,12 @@ importers:
       '@flicker/dock-hello':
         specifier: workspace:*
         version: link:../../docks/hello
+      '@flicker/dock-kitchen':
+        specifier: workspace:*
+        version: link:../../docks/kitchen
+      '@flicker/dock-tables':
+        specifier: workspace:*
+        version: link:../../docks/tables
 
   apps/order:
     dependencies:

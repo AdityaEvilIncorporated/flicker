@@ -1,16 +1,7 @@
 import { callServer, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, Field, useToast } from '@flicker/ui';
 import { useState } from 'react';
-import {
-  CARD,
-  Header,
-  OfflineNote,
-  Pills,
-  problemText,
-  useFresh,
-  useSave,
-  Waiting,
-} from './common';
+import { CARD, OfflineNote, Pills, problemText, useFresh, useSave, Waiting } from './common';
 
 interface Settings {
   docks: { dockId: string; settings: { key: string; value: unknown }[] }[];
@@ -52,7 +43,6 @@ export default function SettingsScreen({ canChange }: ScreenProps) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
       <OfflineNote />
-      <Header title="Order settings" />
       {!values ? (
         <Waiting error={error} reload={reload} what="the settings" />
       ) : (

@@ -44,7 +44,7 @@ export default function PadScreen({ canChange, rest }: ScreenProps) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
       <OfflineNote>
-        No internet. What you pick stays here, and can be sent once the internet is back.
+        No internet. Orders cannot be saved now. What you pick stays here until you send it.
       </OfflineNote>
       {page === 'sent' ? (
         <Sent key={pageId} orderId={pageId} can={me.can} />
