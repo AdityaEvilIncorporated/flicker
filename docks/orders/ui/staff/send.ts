@@ -332,7 +332,9 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
       const name = line ? priceLine(line, items).name : 'An item';
       return `${name}: ${WHY[p.problem] ?? 'cannot be sold now'}`;
     });
-    return lines.length > 0 ? `${lines.join('. ')}. Nothing was sent.` : problemText(error);
+    if (lines.length > 0) return `${lines.join('. ')}. Nothing was sent.`;
+    // Not from the server: this device could not keep the token or the order.
+    return error instanceof ServerError ? problemText(error) : deviceProblem(error);
   };
 
   /**

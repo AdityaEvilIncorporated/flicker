@@ -1,6 +1,6 @@
 import { Button, Dialog, useToast } from '@flicker/ui';
 import { X } from 'lucide-react';
-import { useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
+import { deviceProblem, ServerError, useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
 import { useState } from 'react';
 import {
   CARD,
@@ -67,7 +67,9 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
         await send(`/orders/${orderId}/place`, { body: { token } });
         toast('Order sent');
       } catch (failure) {
-        toast(problemText(failure), { failed: true });
+        toast(failure instanceof ServerError ? problemText(failure) : deviceProblem(failure), {
+          failed: true,
+        });
       }
       reload();
     });
