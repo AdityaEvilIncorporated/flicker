@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { control, data, type Database, type PublicPlace, type TenantSession } from '@flicker/db';
-import { and, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import { deriveKey, hashToken, newToken, sameHash } from '../devices/credentials';
@@ -155,7 +155,11 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     scopeKey: (scope: T) => string,
     windowMs = MINUTE,
   ) => {
-    const share = counter(`${name}-address`, Math.max(1, Math.floor(limit * ADDRESS_SHARE)), windowMs);
+    const share = counter(
+      `${name}-address`,
+      Math.max(1, Math.floor(limit * ADDRESS_SHARE)),
+      windowMs,
+    );
     const total = counter(name, limit, windowMs);
     return {
       checkShare: (c: Context<StationEnv>, scope: T) =>
@@ -168,7 +172,8 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     };
   };
   const placeKey = ({ tenantId, placeId }: TenantSession & PlaceId) => `${tenantId}:${placeId}`;
-  const codeKey = ({ tenantId, placeId, codeId }: PublicPlace) => `${tenantId}:${placeId}:${codeId}`;
+  const codeKey = ({ tenantId, placeId, codeId }: PublicPlace) =>
+    `${tenantId}:${placeId}:${codeId}`;
   const tenantKey = ({ tenantId }: TenantSession) => tenantId;
 
   // Apart, so that people who only look cannot stop those who are seated.
@@ -182,12 +187,7 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     codeKey,
     HOUR,
   );
-  const startPlaceDay = scopedCounter(
-    'place-starts-day',
-    limits.startsAtPlacePerDay,
-    codeKey,
-    DAY,
-  );
+  const startPlaceDay = scopedCounter('place-starts-day', limits.startsAtPlacePerDay, codeKey, DAY);
   const startRestaurantDay = scopedCounter(
     'restaurant-starts-day',
     limits.startsPerRestaurantPerDay,
@@ -368,7 +368,7 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
             oldest: sql<Date | string | null>`min(${v.startedAt})`,
           })
           .from(v)
-          .where(and(eq(v.tenantId, tenantId), eq(v.codeId, codeId), gte(v.startedAt, dayAgo)));
+          .where(and(eq(v.tenantId, tenantId), eq(v.codeId, codeId), gt(v.startedAt, dayAgo)));
         if ((placeCount?.n ?? 0) >= limits.startsAtPlacePerDay) {
           throw new AppError('RATE_LIMITED', {
             retryAfterSeconds: retryAfterFrom(placeCount?.oldest, at),
@@ -380,7 +380,7 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
             oldest: sql<Date | string | null>`min(${v.startedAt})`,
           })
           .from(v)
-          .where(and(eq(v.tenantId, tenantId), gte(v.startedAt, dayAgo)));
+          .where(and(eq(v.tenantId, tenantId), gt(v.startedAt, dayAgo)));
         if ((tenantCount?.n ?? 0) >= limits.startsPerRestaurantPerDay) {
           throw new AppError('RATE_LIMITED', {
             retryAfterSeconds: retryAfterFrom(tenantCount?.oldest, at),

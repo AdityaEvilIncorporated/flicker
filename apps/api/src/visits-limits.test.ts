@@ -1,13 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { data, openDatabase, type Database } from '@flicker/db';
+import { openDatabase, type Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { defineDock, type DockDefinition } from '@flicker/dock-sdk';
 import { AppError, createLogger } from '@flicker/station';
-import {
-  createAuthService,
-  createTestEmailAdapter,
-  type AuthService,
-} from '@flicker/station/auth';
+import { createAuthService, createTestEmailAdapter, type AuthService } from '@flicker/station/auth';
 import { createLiveHub } from '@flicker/station/live';
 import {
   cleanupTenantVisits,
@@ -41,8 +37,11 @@ const emailAdapter = createTestEmailAdapter();
 const logs: string[] = [];
 const logger = createLogger({ write: (line) => logs.push(line) });
 
-const superuser = (name: 'control' | 'data', text: string, values: unknown[] = []) =>
-  withClient(cluster.url('postgres', name), (c) => c.query(text, values));
+const superuser = <T extends Record<string, unknown> = Record<string, unknown>>(
+  name: 'control' | 'data',
+  text: string,
+  values: unknown[] = [],
+) => withClient(cluster.url('postgres', name), (c) => c.query<T>(text, values));
 
 const sample: DockDefinition = defineDock({
   manifest: {
@@ -98,12 +97,7 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-  await Promise.allSettled([
-    controlDb.close(),
-    dataDb.close(),
-    jobsDataDb.close(),
-    auth.close(),
-  ]);
+  await Promise.allSettled([controlDb.close(), dataDb.close(), jobsDataDb.close(), auth.close()]);
 });
 
 async function seedTenant(status: 'active' | 'closed' = 'active') {
@@ -208,7 +202,10 @@ function sendVisit(
   });
 }
 
-async function repeat(n: number, work: (i: number) => Promise<Response>): Promise<number[]> {
+async function repeat(
+  n: number,
+  work: (i: number) => Response | Promise<Response>,
+): Promise<number[]> {
   const statuses: number[] = [];
   for (let i = 0; i < n; i++) {
     const res = await work(i);
@@ -581,9 +578,9 @@ describe('multi-layer visit creation limits', () => {
     const first = await sendVisit(app, '2001:db8:abcd:1::1', place.code);
     expect(first.status).toBe(201);
     const cookie = first.headers.getSetCookie()[0]?.split(';', 1)[0] ?? '';
-    expect(await repeat(5, () => sendVisit(app, '2001:db8:abcd:1::1', place.code, { cookie }))).toEqual(
-      [200, 200, 200, 200, 200],
-    );
+    expect(
+      await repeat(5, () => sendVisit(app, '2001:db8:abcd:1::1', place.code, { cookie })),
+    ).toEqual([200, 200, 200, 200, 200]);
 
     // A second address in the same /64 shares the IP bucket: only 1 more new visit allowed.
     expect((await sendVisit(app, '2001:db8:abcd:1::99', place.code)).status).toBe(201);
@@ -679,12 +676,24 @@ describe('HTTP flood tests against the running test API server', () => {
         const code = tables[Math.floor(i / 5)]?.code ?? '';
         return [await getPublic(wifiIp, code), await postVisit(wifiIp, code)] as const;
       });
-      expect(countStatus(tableStatuses.map((pair) => pair[0]), 200)).toBe(200);
-      expect(countStatus(tableStatuses.map((pair) => pair[1]), 201)).toBe(200);
+      expect(
+        countStatus(
+          tableStatuses.map((pair) => pair[0]),
+          200,
+        ),
+      ).toBe(200);
+      expect(
+        countStatus(
+          tableStatuses.map((pair) => pair[1]),
+          201,
+        ),
+      ).toBe(200);
 
       // Legitimate traffic B: 200 diners scanning one shared counter code from one Wi-Fi IP.
       const counterWifiIp = '203.0.113.51';
-      const counterStatuses = await inBatches(200, 20, () => postVisit(counterWifiIp, counter.code));
+      const counterStatuses = await inBatches(200, 20, () =>
+        postVisit(counterWifiIp, counter.code),
+      );
       expect(countStatus(counterStatuses, 201)).toBe(200);
 
       // Background cleanup started by startApi removes the 8-day-old ended visit.

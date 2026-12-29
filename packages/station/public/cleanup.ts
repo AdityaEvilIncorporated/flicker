@@ -145,11 +145,15 @@ export function createVisitCleanup(options: VisitCleanupOptions): VisitCleanup {
     for (const tenantId of tenantIds) {
       if (stopping) break;
       try {
-        totalDeleted += await cleanupTenantVisits(dataDb, { tenantId }, {
-          cutoff,
-          batchSize,
-          maxBatches: maxBatchesPerTenant,
-        });
+        totalDeleted += await cleanupTenantVisits(
+          dataDb,
+          { tenantId },
+          {
+            cutoff,
+            batchSize,
+            maxBatches: maxBatchesPerTenant,
+          },
+        );
       } catch (err) {
         logError(err);
       }

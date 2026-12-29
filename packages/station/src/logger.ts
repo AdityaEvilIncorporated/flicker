@@ -165,11 +165,7 @@ function sanitizeFields(fields: SafeLogFields | undefined): Record<string, unkno
   ) {
     out['failures'] = fields.failures;
   }
-  if (
-    fields.deleted !== undefined &&
-    Number.isSafeInteger(fields.deleted) &&
-    fields.deleted >= 0
-  ) {
+  if (fields.deleted !== undefined && Number.isSafeInteger(fields.deleted) && fields.deleted >= 0) {
     out['deleted'] = fields.deleted;
   }
   if (fields.screen !== undefined && SCREEN_RE.test(fields.screen)) {
