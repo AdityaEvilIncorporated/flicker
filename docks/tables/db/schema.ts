@@ -104,3 +104,20 @@ export const changes = pgTable('dk_tables_changes', {
   answer: jsonb('answer').$type<object>(),
   createdAt: at('created_at').notNull().defaultNow(),
 });
+
+export type Outcome = 'seated' | 'left' | 'no_show' | 'cancelled';
+
+export const guests = pgTable('dk_tables_guests', {
+  ...ids,
+  customerId: uuid('customer_id').notNull(),
+  guests: integer('guests').notNull(),
+  note: text('note'),
+  bookedFor: at('booked_for'),
+  arrivedAt: at('arrived_at'),
+  tableIds: uuid('table_ids').array().notNull().default([]),
+  outcome: text('outcome').$type<Outcome>(),
+  sittingId: uuid('sitting_id'),
+  endedAt: at('ended_at'),
+  endedBy: uuid('ended_by'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});

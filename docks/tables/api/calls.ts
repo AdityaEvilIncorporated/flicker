@@ -2,12 +2,10 @@ import type { TenantSession, Tx } from '@flicker/db';
 import { answerCalls, lockSittings, type CallerIdentity } from '@flicker/dock-sdk';
 import { tablesCalls, type CallAnswer, type CallInput } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
-import { sendEvent } from '@flicker/station/events';
-import { tellScreens } from '@flicker/station/live';
 import { and, eq } from 'drizzle-orm';
 import * as t from '../db/schema';
-import { tablesManifest } from '../manifest';
 import { areInUse, listTables } from './floor';
+import { saveIssue } from './issues';
 import { open, partyAt, waiterOf } from './parties';
 import { goesOnAs, loadParties, Refused, toSitting } from './store';
 
@@ -83,39 +81,11 @@ async function reportIssue(
   { tx, session, caller }: Asked,
   input: Input<'reportIssue'>,
 ): Promise<Answer<'reportIssue'>> {
-  const { changeId, issueId, kind, orderId, lineId, note } = input;
-  let sittingId = input.sittingId;
-  for (let i = 0; ; i++) {
-    await lockSittings(tx, session, [sittingId]);
-    const next = await goesOnAs(tx, session, sittingId);
-    if (next === undefined) return refused('not_found');
-    if (next === sittingId) break;
-    if (i >= FOLLOW_TRIES) throw new AppError('SERVICE_UNAVAILABLE');
-    sittingId = next;
-  }
-  const [party] = await loadParties(tx, session, { sittingId });
-  if (party === undefined || party.endedAt !== null) return refused('table_closed');
   const reportedBy =
     caller.kind === 'staff' && caller.principal.kind === 'staff' ? caller.principal.staffId : null;
-  const added = await tx
-    .insert(t.issues)
-    .values({
-      tenantId: session.tenantId,
-      id: issueId,
-      sittingId,
-      kind,
-      orderId,
-      lineId,
-      note,
-      reportedBy,
-    })
-    .onConflictDoNothing()
-    .returning({ id: t.issues.id });
-  if (added.length === 0) return refused('id_used');
-  const type = 'tables.issue.reported';
-  await sendEvent(tx, session, tablesManifest, { type, recordId: issueId, changeId });
-  tellScreens(session, tablesManifest, sittingId);
-  return { ok: true, value: { issueId } };
+  const problem = await saveIssue(tx, session, { ...input, reportedBy });
+  if (problem !== undefined) return refused(problem);
+  return { ok: true, value: { issueId: input.issueId } };
 }
 
 export const offers = answerCalls(tablesCalls)({
