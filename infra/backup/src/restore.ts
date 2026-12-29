@@ -8,7 +8,7 @@ import { DATABASES, ROLES, setup } from '@flicker/db';
 import pg from 'pg';
 import { dumpFile, MANIFEST_FILE, type DatabaseName, type Manifest } from './backup';
 import { decrypterFor } from './crypt';
-import { deleteAgain, readDeleted } from './deleted';
+import { deleteAgain, readDeleted, type DeletedList } from './deleted';
 import { differences, readFingerprint } from './fingerprint';
 import { onDatabase, startTool, toolEnv, withClient } from './postgres';
 import { BACKUP_ROLE, createBackupRole } from './role';
@@ -179,19 +179,15 @@ async function tryUpdates(c: pg.Client): Promise<{ tried: number; problems: stri
 }
 
 /**
- * Brings a backup back on an empty server and proves that the copy works: same rows and contents,
- * same rights and settings, and changes go through. This is both the regular test and the real
- * thing. Customers deleted after the backup are deleted again before anyone can use the copy. Without
- * a list that says who they are, it does not start. Roles come back without passwords, so nothing can sign in until the vault's are set.
+ * Everything that can be known about a backup without a database: the key fits, no file is damaged,
+ * and the lists of deleted customers can be read and are new enough. Changes nothing.
  */
-export async function restoreBackup(options: RestoreOptions): Promise<RestoreReport> {
-  const { url, folder } = options;
-  await refuseUnlessEmpty(url);
+export async function checkBackup(
+  options: Omit<RestoreOptions, 'url'>,
+): Promise<{ manifest: Manifest; deleted: DeletedList }> {
+  const { folder, identity } = options;
   const manifest = JSON.parse(
-    await decrypterFor(options.identity).decrypt(
-      await readFile(join(folder, MANIFEST_FILE)),
-      'text',
-    ),
+    await decrypterFor(identity).decrypt(await readFile(join(folder, MANIFEST_FILE)), 'text'),
   ) as Manifest;
   if (manifest.version !== 1) throw new Error('This backup was made by a newer version');
   for (const name of DATABASES) {
@@ -201,9 +197,22 @@ export async function restoreBackup(options: RestoreOptions): Promise<RestoreRep
   }
   const deleted = await readDeleted({
     directory: options.lists,
-    identity: options.identity,
+    identity,
     since: manifest.takenAt,
   });
+  return { manifest, deleted };
+}
+
+/**
+ * Brings a backup back on an empty server and proves that the copy works: same rows and contents,
+ * same rights and settings, and changes go through. This is both the regular test and the real
+ * thing. Customers deleted after the backup are deleted again before anyone can use the copy. Without
+ * a list that says who they are, it does not start. Roles come back without passwords, so nothing can sign in until the vault's are set.
+ */
+export async function restoreBackup(options: RestoreOptions): Promise<RestoreReport> {
+  const { url } = options;
+  await refuseUnlessEmpty(url);
+  const { manifest, deleted } = await checkBackup(options);
 
   // Rights point at roles, so those come first. A dump does not hold them.
   await setup(onDatabase(url, 'postgres'));

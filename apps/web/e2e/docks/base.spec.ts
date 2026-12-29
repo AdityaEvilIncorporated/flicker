@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
 
 /** The sign-in, staff, device, feature and security screens, used as a person would. */
 
@@ -370,6 +370,156 @@ test('two-step sign-in and recovery codes', async ({ page }) => {
   await button(page, 'Use a recovery code').click();
   await page.getByLabel('Recovery code').fill(recovery);
   await accessible(page, 'recovery-code');
+  await button(page, 'Sign in').click();
+  await signedInAs(page, 'Owner');
+});
+
+/** Signs an owner in and opens step 1 of two-step sign-in. */
+async function setUpTwoStep(page: Page, email: string) {
+  await page.goto('/');
+  await emailCode(page, email);
+  await settings(page, 'Security');
+  const setup = page.waitForResponse('**/api/auth/two-factor/setup');
+  await button(page, 'Set up').click();
+  const { totpURI } = (await (await setup).json()) as { totpURI: string };
+  return totpURI;
+}
+const recoveryCodes = (page: Page) =>
+  page.getByRole('list', { name: 'Recovery codes' }).locator('li');
+async function saved(page: Page) {
+  await page.getByLabel('I have saved these codes').check();
+  await button(page, 'Done').click();
+}
+/**
+ * The server does it, and the answer never reaches the browser. Not with `route.fetch()`, which puts
+ * the cookies of the answer into the browser all the same.
+ */
+async function loseAnswer(route: Route) {
+  const request = route.request();
+  const headers = await request.allHeaders();
+  const sent = Object.entries(headers).filter(([name]) => !/^(:|content-length|host)/.test(name));
+  const res = await fetch(request.url(), {
+    method: request.method(),
+    headers: Object.fromEntries(sent),
+    body: request.postData(),
+  });
+  expect(res.status).toBe(200);
+  await route.abort();
+}
+/** The app coming back to the front, twice, with time for its answers. */
+async function comeBack(page: Page) {
+  for (let i = 0; i < 2; i++) {
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('online'));
+    });
+    await page.waitForTimeout(700);
+  }
+}
+
+test('recovery codes stay until saved, whatever happens meanwhile', async ({ page }) => {
+  test.setTimeout(90_000);
+  const r = await lookUp<Restaurant>('/restaurant');
+  await fromAddress(page, 21);
+  const uri = await setUpTwoStep(page, r.email);
+  expect(new URL(uri).searchParams.get('issuer')).toBe('Public Name');
+
+  // Every question about who is here goes out with the old sign-in and comes back too late.
+  let refused = 0;
+  await page.route('**/api/staff-session', async (route) => {
+    refused += 1;
+    await route.fulfill({
+      status: 401,
+      json: { error: { code: 'UNAUTHORIZED', message: 'Not signed in' } },
+    });
+  });
+  // A slow answer: the server is done, and the app does not know yet.
+  await page.route('**/api/auth/two-factor/confirm', async (route) => {
+    const answer = await route.fetch();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await route.fulfill({ response: answer });
+  });
+  await page.getByLabel('6-digit code').fill(totp(uri));
+  await button(page, 'Turn on').click();
+  await expect(recoveryCodes(page)).toHaveCount(8);
+  await comeBack(page);
+  // The phone's back button.
+  await page.evaluate(() => window.history.back());
+  await page.waitForTimeout(500);
+  await expect(recoveryCodes(page)).toHaveCount(8);
+  await expect(page.getByRole('navigation')).toBeHidden();
+  expect(refused).toBe(0);
+
+  await page.unroute('**/api/staff-session');
+  const live = page.waitForRequest('**/api/live');
+  await saved(page);
+  await live;
+  await expect(page.getByText('On', { exact: true })).toBeVisible();
+  await comeBack(page);
+  await expect(page.getByText('On', { exact: true })).toBeVisible();
+  // Still signed in to the restaurant, not only by name.
+  await page.getByRole('navigation').getByRole('link', { name: 'Home' }).click();
+  await signedInAs(page, 'Owner');
+  expect(await page.evaluate(async () => (await fetch('/api/staff-session')).status)).toBe(200);
+});
+
+test('recovery codes are shown when the answer to turning it on is lost', async ({ page }) => {
+  test.setTimeout(90_000);
+  const r = await lookUp<Restaurant>('/restaurant');
+  await fromAddress(page, 22);
+  const uri = await setUpTwoStep(page, r.email);
+  await page.route('**/api/auth/two-factor/confirm', loseAnswer);
+  await page.getByLabel('6-digit code').fill(totp(uri));
+  await button(page, 'Turn on').click();
+  await expect(recoveryCodes(page)).toHaveCount(8);
+  await comeBack(page);
+  await saved(page);
+  await expect(heading(page, 'Enter your code once more')).toBeVisible();
+  await accessible(page, 'two-step-once-more');
+  await comeBack(page);
+  await page.getByLabel('6-digit code').fill(totp(uri, 1));
+  await button(page, 'Stay signed in').click();
+  await expect(page.getByText('On', { exact: true })).toBeVisible();
+  await comeBack(page);
+  await expect(page.getByText('On', { exact: true })).toBeVisible();
+});
+
+test('recovery codes never saved can be made again', async ({ page }) => {
+  test.setTimeout(90_000);
+  const r = await lookUp<Restaurant>('/restaurant');
+  await fromAddress(page, 23);
+  const uri = await setUpTwoStep(page, r.email);
+  await page.getByLabel('6-digit code').fill(totp(uri));
+  await button(page, 'Turn on').click();
+  await expect(recoveryCodes(page)).toHaveCount(8);
+  const old = await recoveryCodes(page).allInnerTexts();
+
+  // Closed before saving them.
+  await page.reload();
+  await expect(page.getByText('On', { exact: true })).toBeVisible();
+  await accessible(page, 'two-step-on');
+  await button(page, 'Make new').click();
+  await accessible(page, 'recovery-codes-renew');
+  await page.getByLabel('6-digit code').fill('000000');
+  await button(page, 'Make new codes').click();
+  await expect(page.getByText('That code did not work.', { exact: false })).toBeVisible();
+  await page.getByLabel('6-digit code').fill(totp(uri, 1));
+  await button(page, 'Make new codes').click();
+  await expect(recoveryCodes(page)).toHaveCount(8);
+  await accessible(page, 'recovery-codes-new');
+  const fresh = await recoveryCodes(page).allInnerTexts();
+  expect(new Set([...old, ...fresh]).size).toBe(16);
+  await saved(page);
+
+  await settings(page);
+  await button(page, 'Sign out').click();
+  await emailCode(page, r.email);
+  await button(page, 'Use a recovery code').click();
+  await page.getByLabel('Recovery code').fill(old[0] ?? '');
+  await button(page, 'Sign in').click();
+  await expect(page.getByText('That code did not work.', { exact: false })).toBeVisible();
+  await page.getByLabel('Recovery code').fill(fresh[0] ?? '');
   await button(page, 'Sign in').click();
   await signedInAs(page, 'Owner');
 });

@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page, type Route } from '@playwright/test';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const HELPER = 'http://127.0.0.1:3002';
@@ -16,12 +16,12 @@ const signUp = (name: string, docks: string) =>
   helper<{ id: string }>(`request?name=${encodeURIComponent(name)}&docks=${docks}`);
 
 /** What an authenticator app shows (RFC 6238). */
-function totp(secret: string): string {
+function totp(secret: string, stepsAhead = 0): string {
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   const bits = [...secret].map((l) => letters.indexOf(l).toString(2).padStart(5, '0')).join('');
   const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2)));
   const step = Buffer.alloc(8);
-  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + stepsAhead));
   const hash = createHmac('sha1', key).update(step).digest();
   const at = (hash.at(-1) ?? 0) & 15;
   return String((hash.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, '0');
@@ -72,8 +72,25 @@ async function check(page: Page, name: string) {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
 }
 
+/**
+ * The server does it, and the answer never reaches the browser. Not with `route.fetch()`, which puts
+ * the cookies of the answer into the browser all the same.
+ */
+async function loseAnswer(route: Route) {
+  const request = route.request();
+  const headers = await request.allHeaders();
+  const sent = Object.entries(headers).filter(([name]) => !/^(:|content-length|host)/.test(name));
+  const res = await fetch(request.url(), {
+    method: request.method(),
+    headers: Object.fromEntries(sent),
+    body: request.postData(),
+  });
+  expect(res.status).toBe(200);
+  await route.abort();
+}
+
 /** Signs in for the first time: email code, then a new authenticator. */
-async function signIn(browser: Browser, email: string, shots = false): Promise<Page> {
+async function signIn(browser: Browser, email: string, shots = false, lost = false): Promise<Page> {
   const page = await (await browser.newContext(SHOTS ? { deviceScaleFactor: 2 } : {})).newPage();
   pages.push(page);
   page.on('pageerror', (error) => crashes.push(String(error)));
@@ -95,7 +112,17 @@ async function signIn(browser: Browser, email: string, shots = false): Promise<P
   if (shots) await check(page, 'authenticator');
   await page.getByLabel('I have saved the recovery codes').check();
   await page.getByLabel('3. Code from the app').fill(totp(secret.replace(/\s/g, '')));
+  if (lost) await page.route('**/api/auth/two-factor/confirm', loseAnswer);
+  // The recovery codes are on the screen before it is on, and cannot be passed over.
+  await page.getByLabel('I have saved the recovery codes').uncheck();
+  await expect(page.getByRole('button', { name: 'Turn it on' })).toBeDisabled();
+  await page.getByLabel('I have saved the recovery codes').check();
   await page.getByRole('button', { name: 'Turn it on' }).click();
+  if (lost) {
+    await expect(page.getByText('your authenticator is on', { exact: false })).toBeVisible();
+    await page.getByLabel('6-digit code').fill(totp(secret.replace(/\s/g, ''), 1));
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  }
   await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
   return page;
 }
@@ -364,6 +391,13 @@ test('a draft never replaces a version its writer was not told about', async () 
   await boss.getByRole('button', { name: 'Discard mine' }).click();
   await expect(warning).toBeHidden();
   await expect(boss.getByRole('textbox')).toHaveValue('Made-up words of the second writer');
+});
+
+test('a lost answer while the authenticator is turned on keeps nobody out', async ({ browser }) => {
+  const { email } = await helper<{ email: string }>('superadmin?name=Second%20Superadmin');
+  const page = await signIn(browser, email, false, true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
 });
 
 test('stopping a feature shows on the home page, and signing out ends it', async () => {

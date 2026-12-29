@@ -4,6 +4,9 @@
 #   server.sh settings   send the settings from the password vault
 #   server.sh install    build this commit and install it
 #   server.sh rollback   go back to the release before
+#   server.sh restore    list the backups in the bucket
+#   server.sh restore BACKUP   put that backup in place, and set aside what is there now
+#   server.sh drop-old   drop the databases that a restore has set aside
 #   server.sh superadmin make yourself superadmin of the admin panel
 #   server.sh status     what is running
 # Needs FLICKER_PROJECT, and gcloud signed in to Flicker's own Google account.
@@ -26,6 +29,26 @@ confirm() {
   local answer
   read -r -p "$1 Type \"go live\" to continue: " answer
   [ "$answer" = 'go live' ] || { echo 'Nothing was changed'; exit 1; }
+}
+
+# Builds this commit. Sets `file` and `sha`.
+build() {
+  local made
+  made=$(node scripts/release/pack.mjs)
+  file=$(printf '%s\n' "$made" | sed -n 1p)
+  sha=$(printf '%s\n' "$made" | sed -n 2p)
+  [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo 'The release was not built' >&2; exit 1; }
+}
+# Shows databases, one a line, and asks for the name of each. Sets `typed`, or stops.
+type_names() {
+  local name answer
+  typed=''
+  printf '%s\n' "$1" | sed 's/^/  /'
+  for name in $(printf '%s\n' "$1" | cut -d' ' -f1); do
+    read -r -p "$2 $name? Type its name: " answer
+    [ "$answer" = "$name" ] || { echo 'Nothing was changed'; exit 1; }
+    typed="$typed$name"$'\n'
+  done
 }
 
 # Prints the settings. Only ever goes into a pipe, never to the screen or a file.
@@ -72,16 +95,52 @@ case "${1:-}" in
     option=${2:-}
     [ -z "$option" ] || [ "$option" = without-backup ] || { echo 'The only option is without-backup' >&2; exit 2; }
     confirm "This installs $(git log -1 --format='%h %s') on the real server. Do it outside meal hours."
-    made=$(node scripts/release/pack.mjs)
-    file=$(printf '%s\n' "$made" | sed -n 1p)
-    sha=$(printf '%s\n' "$made" | sed -n 2p)
-    [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo 'The release was not built' >&2; exit 1; }
+    build
     send "$file" '~/flicker-release.tar.gz'
     on_server "sudo flicker install ~/flicker-release.tar.gz $sha $option; code=\$?; rm -f ~/flicker-release.tar.gz; exit \$code"
     ;;
   rollback)
     confirm 'This goes back to the release before.'
     on_server 'sudo flicker rollback'
+    ;;
+  restore)
+    bucket="gs://$FLICKER_PROJECT-backup"
+    if [ -z "${2:-}" ]; then
+      echo 'The newest backups. The times are UTC, 5:30 behind India:'
+      gcloud storage ls --project "$FLICKER_PROJECT" "$bucket/" | sed -n 's|^gs://[^/]*/\(2[^/]*Z\)/$|\1|p' | sort | tail -12
+      echo 'Put one in place with: server.sh restore <one of these>'
+      exit
+    fi
+    [[ "$2" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z$ ]] || { echo 'That is not the name of a backup' >&2; exit 2; }
+    confirm "This puts the backup $2 on the real server, in place of what is there now."
+    # A missing key must stop here, before anything is fetched or changed.
+    key=$(sh scripts/secret.sh get flicker/backup-private-key)
+    now=$(on_server 'sudo flicker databases' </dev/null)
+    typed=''
+    if [ -n "$now" ]; then
+      echo 'On the server now. They are kept, under another name:'
+      type_names "$now" 'Set aside'
+    else
+      echo 'The server has no databases yet'
+    fi
+    build
+    # Still encrypted, here and on the way.
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    # The lists last, so that they are newer than the backup.
+    gcloud storage cp --project "$FLICKER_PROJECT" -r "$bucket/$2" "$work/"
+    gcloud storage cp --project "$FLICKER_PROJECT" -r "$bucket/deleted" "$work/"
+    COPYFILE_DISABLE=1 tar -cf "$work/flicker-backups.tar" -C "$work" "$2" deleted
+    send "$file" '~/flicker-release.tar.gz'
+    send "$work/flicker-backups.tar" '~/flicker-backups.tar'
+    printf '%s\n%s' "$key" "$typed" | on_server "sudo flicker restore ~/flicker-release.tar.gz $sha ~/flicker-backups.tar $2; code=\$?; rm -f ~/flicker-release.tar.gz ~/flicker-backups.tar; exit \$code"
+    ;;
+  drop-old)
+    confirm 'This drops databases that a restore has set aside. They cannot come back.'
+    old=$(on_server 'sudo flicker databases old' </dev/null)
+    [ -n "$old" ] || { echo 'There are none'; exit; }
+    type_names "$old" 'Drop'
+    printf '%s' "$typed" | on_server 'sudo flicker drop-old'
     ;;
   superadmin)
     confirm 'This gives someone every right in the admin panel.'
@@ -91,7 +150,7 @@ case "${1:-}" in
     ;;
   status) on_server 'sudo flicker status' ;;
   *)
-    echo 'Usage: server.sh setup | settings | install | rollback | superadmin | status' >&2
+    echo 'Usage: server.sh setup | settings | install | rollback | restore [BACKUP] | drop-old | superadmin | status' >&2
     exit 2
     ;;
 esac

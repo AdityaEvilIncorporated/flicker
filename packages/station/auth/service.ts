@@ -6,7 +6,7 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { makeSignature, symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import { emailOTP } from 'better-auth/plugins/email-otp';
 import { twoFactor } from 'better-auth/plugins/two-factor';
-import { and, eq, gt } from 'drizzle-orm';
+import { and, eq, gt, ne } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import pg from 'pg';
@@ -43,6 +43,8 @@ const TOTP_DIGITS = 6;
 const TOTP_WINDOW = 1;
 const TOTP_SECRET_BYTES = 20;
 const FRESH_SIGN_IN_MINUTES = 10;
+/** How long the browser that turned on two-step may still finish if the answer never arrived. */
+const LOST_ANSWER_MINUTES = 10;
 const RECOVERY_CODES = 8;
 /** 80 bits: 16 letters and digits, shown in groups of four. */
 const RECOVERY_CODE_BYTES = 10;
@@ -51,11 +53,13 @@ const PASSED_EVENTS = {
   confirm: 'auth.totp_confirm_succeeded',
   verify: 'auth.totp_verify_succeeded',
   recover: 'auth.recovery_code_used',
+  renew: 'auth.recovery_codes_renewed',
 } as const;
 const FAILED_EVENTS = {
   confirm: 'auth.totp_confirm_failed',
   verify: 'auth.totp_verify_failed',
   recover: 'auth.recovery_code_failed',
+  renew: 'auth.recovery_codes_renew_failed',
 } as const;
 
 const normalizedEmailSchema = z
@@ -103,6 +107,7 @@ export interface AuthRateLimitConfig {
   readonly totpSetupIp?: RateLimitOptions;
   readonly totpConfirmIp?: RateLimitOptions;
   readonly totpVerifyIp?: RateLimitOptions;
+  readonly recoveryCodesIp?: RateLimitOptions;
   readonly recoverIp?: RateLimitOptions;
   readonly selectTenantIp?: RateLimitOptions;
   readonly signOutIp?: RateLimitOptions;
@@ -297,6 +302,17 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   const recoveryCodeKey = deriveKey(secret, 'recovery-code');
   const hashRecoveryCode = (userId: string, code: string) =>
     createHmac('sha256', recoveryCodeKey).update(`${userId}.${code}`).digest('base64url');
+
+  /** New codes as the person sees them, and what is kept of them. */
+  const makeRecoveryCodes = (userId: string) => {
+    const codes = Array.from({ length: RECOVERY_CODES }, () =>
+      encodeBase32(randomBytes(RECOVERY_CODE_BYTES)),
+    );
+    return {
+      recoveryCodes: codes.map((code) => code.replace(/(.{4})(?=.)/g, '$1-')),
+      recoveryHashes: codes.map((code) => hashRecoveryCode(userId, code)).join(' '),
+    };
+  };
 
   const allowLoopbackHttp = options.allowLoopbackHttp ?? false;
   parseAllowedOrigins([options.baseUrl], { allowLoopbackHttp });
@@ -515,7 +531,11 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   async function logForOwner(
     c: Context<StationEnv>,
     session: Pick<AuthSessionInfo, 'userId' | 'accountKind'>,
-    action: 'sign_in.ended_everywhere' | 'sign_in.two_step_on' | 'sign_in.two_step_off',
+    action:
+      | 'sign_in.ended_everywhere'
+      | 'sign_in.two_step_on'
+      | 'sign_in.two_step_off'
+      | 'sign_in.recovery_codes_renewed',
   ): Promise<void> {
     const { dataDb } = options;
     if (dataDb === undefined || session.accountKind !== 'owner') return;
@@ -652,10 +672,12 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
    * The second step: `confirm` turns it on, `verify` passes it with the authenticator, and
    * `recover` passes it with a recovery code. A recovery code means the authenticator is lost, so
    * it also turns that authenticator off; an admin must then set up a new one straight away.
+   * `renew` is for someone signed in who never saved their recovery codes: the authenticator's code
+   * once more, and the old recovery codes stop working.
    */
-  async function verifyAndRotate(
+  async function passSecondStep(
     c: Context<StationEnv>,
-    mode: 'confirm' | 'verify' | 'recover',
+    mode: 'confirm' | 'verify' | 'recover' | 'renew',
   ): Promise<Response> {
     const { code } = await readJson(
       c,
@@ -674,6 +696,10 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
 
     const requestNowMs = wallNow();
     if (mode === 'confirm') assertMayTurnOnTwoStep(session, requestNowMs);
+    // The codes must not be shown on a till, or to someone who has not passed the second step.
+    if (mode === 'renew' && (session.sharedDevice || !isSessionFullyVerified(session))) {
+      throw new AppError('FORBIDDEN');
+    }
     const requestNow = new Date(requestNowMs);
     const expiryNow = new Date(Math.max(Date.now(), requestNowMs));
     const newExpiresAt = new Date(expiryNow.getTime() + sessionExpiresInSeconds * 1000);
@@ -682,6 +708,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
 
     type TotpOutcome =
       | { readonly ok: true; readonly newToken: string }
+      | { readonly ok: true; readonly recoveryCodes: readonly string[] }
       | {
           readonly ok: false;
           readonly reason: 'forbidden' | 'missing' | 'replay' | 'invalid' | 'locked';
@@ -801,22 +828,49 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         return { ok: false, reason: 'replay' };
       }
 
-      // Delete the current session first so signed-out or expired sessions are never resurrected.
-      const deletedCurrent = await tx
-        .delete(control.authSessions)
-        .where(
-          and(
-            eq(control.authSessions.id, session.sessionId),
-            gt(control.authSessions.expiresAt, expiryNow),
-          ),
-        )
-        .returning({
-          ipAddress: control.authSessions.ipAddress,
-          userAgent: control.authSessions.userAgent,
-          createdAt: control.authSessions.createdAt,
-          sharedDevice: control.authSessions.sharedDevice,
-        });
-      const oldSession = deletedCurrent[0];
+      // Taken first, so signed-out or expired sessions are never resurrected.
+      const isCurrent = and(
+        eq(control.authSessions.id, session.sessionId),
+        gt(control.authSessions.expiresAt, expiryNow),
+      );
+      if (mode === 'renew') {
+        const [current] = await tx
+          .select({ id: control.authSessions.id })
+          .from(control.authSessions)
+          .where(isCurrent)
+          .for('share');
+        if (current === undefined) return { ok: false, reason: 'invalid' };
+        const { recoveryCodes, recoveryHashes } = makeRecoveryCodes(session.userId);
+        await tx
+          .update(control.authTwoFactors)
+          .set({
+            backupCodes: recoveryHashes,
+            failedVerificationCount: 0,
+            lockedUntil: null,
+            lastUsedStep: matchedStep,
+            updatedAt: requestNow,
+          })
+          .where(eq(control.authTwoFactors.id, record.id));
+        return { ok: true, recoveryCodes };
+      }
+
+      const kept = {
+        ipAddress: control.authSessions.ipAddress,
+        userAgent: control.authSessions.userAgent,
+        createdAt: control.authSessions.createdAt,
+        sharedDevice: control.authSessions.sharedDevice,
+      };
+      // The answer to `confirm` holds the only copy of the new sign-in. If it is lost, the browser
+      // still has the old one, so that one stays for a few minutes, good only for the second step.
+      const lostAnswerEnds = new Date(expiryNow.getTime() + LOST_ANSWER_MINUTES * 60_000);
+      const [oldSession] =
+        mode === 'confirm'
+          ? await tx
+              .update(control.authSessions)
+              .set({ twoFactorVerified: false, expiresAt: lostAnswerEnds, updatedAt: expiryNow })
+              .where(isCurrent)
+              .returning(kept)
+          : await tx.delete(control.authSessions).where(isCurrent).returning(kept);
       if (oldSession === undefined) {
         return { ok: false, reason: 'invalid' };
       }
@@ -825,7 +879,12 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       if (mode !== 'verify') {
         await tx
           .delete(control.authSessions)
-          .where(eq(control.authSessions.userId, session.userId));
+          .where(
+            and(
+              eq(control.authSessions.userId, session.userId),
+              ne(control.authSessions.id, session.sessionId),
+            ),
+          );
       }
 
       const newToken = randomBytes(24).toString('base64url');
@@ -837,7 +896,10 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         ipAddress: oldSession.ipAddress,
         userAgent: oldSession.userAgent,
         twoFactorVerified: true,
-        activeTenantId: null,
+        // Still the same person here, so the restaurant they chose stays chosen: without one the
+        // staff app takes them for signed out. `resolveSession` just checked that it is theirs, and
+        // does so again on every request.
+        activeTenantId: session.activeTenantId,
         // Keeps the time of the email code. Anyone at a forgotten sign-in can add their own
         // authenticator and use it, so its codes do not make the sign-in new.
         createdAt: oldSession.createdAt,
@@ -884,6 +946,12 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       }
       logger.warn(FAILED_EVENTS[mode], { requestId, status: 401 });
       throw new AppError('UNAUTHORIZED');
+    }
+
+    if ('recoveryCodes' in outcome) {
+      logger.info(PASSED_EVENTS.renew, { requestId, status: 200 });
+      await logForOwner(c, session, 'sign_in.recovery_codes_renewed');
+      return c.json({ recoveryCodes: outcome.recoveryCodes });
     }
 
     await issueRotatedSessionCookie(c, outcome.newToken);
@@ -1225,12 +1293,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
             key: secret,
             data: `base32:${base32Secret}`,
           });
-          const recoveryCodes = Array.from({ length: RECOVERY_CODES }, () =>
-            encodeBase32(randomBytes(RECOVERY_CODE_BYTES)),
-          );
-          const recoveryHashes = recoveryCodes
-            .map((code) => hashRecoveryCode(session.userId, code))
-            .join(' ');
+          const { recoveryCodes, recoveryHashes } = makeRecoveryCodes(session.userId);
 
           if (existing !== undefined) {
             const lockExpired =
@@ -1265,7 +1328,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
           return {
             ok: true,
             totpURI: buildTotpUri(issuer, userRow.email, base32Secret),
-            recoveryCodes: recoveryCodes.map((code) => code.replace(/(.{4})(?=.)/g, '$1-')),
+            recoveryCodes,
           };
         });
 
@@ -1291,17 +1354,23 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     app.post(
       '/api/auth/two-factor/confirm',
       ipLimiter('auth:totp_confirm_ip', 10, rl?.totpConfirmIp),
-      (c) => verifyAndRotate(c, 'confirm'),
+      (c) => passSecondStep(c, 'confirm'),
     );
 
     app.post(
       '/api/auth/two-factor/verify-totp',
       ipLimiter('auth:totp_verify_ip', 10, rl?.totpVerifyIp),
-      (c) => verifyAndRotate(c, 'verify'),
+      (c) => passSecondStep(c, 'verify'),
     );
 
     app.post('/api/auth/two-factor/recover', ipLimiter('auth:recover_ip', 10, rl?.recoverIp), (c) =>
-      verifyAndRotate(c, 'recover'),
+      passSecondStep(c, 'recover'),
+    );
+
+    app.post(
+      '/api/auth/two-factor/recovery-codes',
+      ipLimiter('auth:recovery_codes_ip', 10, rl?.recoveryCodesIp),
+      (c) => passSecondStep(c, 'renew'),
     );
 
     app.get('/api/auth/session', async (c) => {

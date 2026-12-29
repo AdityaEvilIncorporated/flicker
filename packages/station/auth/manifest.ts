@@ -75,6 +75,7 @@ export const EXPOSED_AUTH_ROUTES = [
   { method: 'POST', path: '/api/auth/two-factor/confirm' },
   { method: 'POST', path: '/api/auth/two-factor/verify-totp' },
   { method: 'POST', path: '/api/auth/two-factor/recover' },
+  { method: 'POST', path: '/api/auth/two-factor/recovery-codes' },
   { method: 'POST', path: '/api/auth/select-tenant' },
   { method: 'GET', path: '/api/auth/session' },
   { method: 'POST', path: '/api/auth/sign-out' },

@@ -98,6 +98,7 @@ const api = await startApi({
   allowedOrigins: ['http://localhost:4173', 'http://127.0.0.1:4174'],
   allowLoopbackHttp: true,
   emailAdapter,
+  name: 'Public Name',
   logger: createLogger({ write: () => undefined }),
   port: PORT,
   docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock],

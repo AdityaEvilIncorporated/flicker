@@ -21,6 +21,9 @@ WorkingDirectory=/opt/flicker/current
 ExecStart=/opt/flicker/node/bin/node infra/backup/src/cli.mjs run
 # Also what flicker-deleted.service could not copy.
 ExecStart=/opt/flicker/node/bin/node infra/server/copy-backup.mjs
+# Only reached when all of it worked. The API sets off an alarm when this gets old.
+ExecStart=-/usr/bin/touch -c /var/lib/flicker-status/backup
+ReadWritePaths=-/var/lib/flicker-status
 Restart=on-failure
 RestartSec=20min
 TimeoutStartSec=30min
