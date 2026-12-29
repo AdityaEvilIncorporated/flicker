@@ -29,6 +29,7 @@ export interface CartItem {
 }
 
 export interface Cart {
+  readonly cartId: string | null;
   readonly placeName: string | null;
   readonly version: number;
   readonly items: readonly CartItem[];
@@ -42,7 +43,7 @@ export interface OrderLine {
   readonly amount: Amount;
   readonly linePaise: number;
   readonly taxClass: string;
-  readonly cancelled: { readonly at: string; readonly reason: string } | null;
+  readonly cancelled: { readonly at: string } | null;
   readonly state: ItemState | null;
 }
 

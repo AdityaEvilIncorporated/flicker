@@ -12,6 +12,12 @@ import { OrdersView } from './OrdersView';
 
 type Page = 'menu' | 'cart' | 'orders';
 
+/** Answers can arrive out of order. The one held is kept only while it is the newer of one cart. */
+function newerCart(answer: Cart, held: Cart): Cart {
+  const same = answer.cartId === held.cartId || answer.cartId === null;
+  return same && held.version > answer.version ? held : answer;
+}
+
 /** The page is kept in the browser's history, not in the address, so the phone's back button works. */
 function usePage() {
   const [page, setPage] = useState<Page>(
@@ -66,13 +72,11 @@ export function Ordering({
   const menu = useServer<DinerMenu>(`${base}/menu`);
   const state = useServer<DinerState>(`${base}/state`, { live: true });
   const [calling, setCalling] = useState(false);
-  // A change to the cart answers with the cart. It is shown until the next look at the server, so
+  // A change to the cart answers with the cart. It is shown until the server shows one as new, so
   // that "Send" never goes out with the cart as it was before the last change.
-  const [changed, setChanged] = useState<{ before: unknown; cart: Cart }>();
-  const loaded = useRef(state.data);
+  const [changed, setChanged] = useState<Cart>();
   const lateLook = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
-    loaded.current = state.data;
     clearTimeout(lateLook.current);
   }, [state.data]);
   useEffect(() => () => clearTimeout(lateLook.current), []);
@@ -143,10 +147,12 @@ export function Ordering({
             note,
           });
         }
-        if (answer.cart) setChanged({ before: loaded.current, cart: answer.cart });
+        const next = answer.cart;
+        if (next) setChanged((last) => (last ? newerCart(next, last) : next));
         // The notice of this change brings the new state. Look only if none comes.
         clearTimeout(lateLook.current);
-        lateLook.current = setTimeout(() => reloadState({ background: true }), 4000);
+        if (path === '/cart/send' || path.endsWith('/withdraw')) reloadState({ background: true });
+        else lateLook.current = setTimeout(() => reloadState({ background: true }), 4000);
         return undefined;
       } catch (error) {
         if (error instanceof ServerError && error.code === 'VISIT_ENDED') onEnded();
@@ -188,7 +194,7 @@ export function Ordering({
     );
   }
 
-  const theCart = changed && changed.before === state.data ? changed.cart : state.data.cart;
+  const theCart = changed ? newerCart(state.data.cart, changed) : state.data.cart;
   const list = state.data.orders;
   const name = theCart.placeName ?? placeName;
   const paused = state.data.service.paused;

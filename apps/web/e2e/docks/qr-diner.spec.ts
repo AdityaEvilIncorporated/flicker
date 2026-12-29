@@ -354,6 +354,64 @@ test('three phones at one table order together', async ({ page, browser }) => {
   for (const each of [first, second, third]) await each.context().close();
 });
 
+test('an older answer that arrives late does not replace a newer cart', async ({
+  page,
+  browser,
+}) => {
+  await setUp(page);
+  await addMenu(
+    page,
+    ['Dosa'],
+    [
+      { section: 0, name: 'Masala dosa', diet: 'veg', paise: 14_000 },
+      { section: 0, name: 'Egg dosa', diet: 'egg', paise: 16_000 },
+    ],
+  );
+  const made = (await staff(page, 'POST', '/api/docks/qr/places', {
+    id: randomUUID(),
+    kind: 'table',
+    name: 'Table 7',
+    section: null,
+  })) as { code: { code: string } };
+  const diner = await phone(browser, `${DINER}/#/d/qr/view/${made.code.code}`);
+  // No notices, so that the phone only looks when it decides to.
+  await diner.route('**/live*', (route) => route.abort());
+  await diner.reload();
+  await expect(diner.getByRole('heading', { name: 'Dosa', exact: true })).toBeVisible();
+
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let held = false;
+  let answered = () => {};
+  const late = new Promise<void>((resolve) => (answered = resolve));
+  await diner.route('**/docks/qr/state', async (route) => {
+    if (held) return route.continue();
+    held = true;
+    const old = await route.fetch();
+    await released;
+    await route.fulfill({ response: old });
+    answered();
+  });
+  const add = async (dish: RegExp) => {
+    await diner.getByRole('button', { name: dish }).click();
+    await button(diner, /Add to the cart/).click();
+  };
+  await add(/Masala dosa/);
+  await expect.poll(() => held, { timeout: 10_000 }).toBe(true);
+  await add(/Egg dosa/);
+  await expect(button(diner, /2 dishes in the cart/)).toBeVisible();
+  release();
+  await late;
+  await diner.waitForTimeout(500);
+  await button(diner, /2 dishes in the cart/).click();
+  await button(diner, 'Send to your waiter').click();
+  // Sent at the first try, and shown without waiting for the late look.
+  await expect(diner.getByText('Waiting for your waiter', { exact: true })).toBeVisible({
+    timeout: 2000,
+  });
+  await diner.context().close();
+});
+
 test('a code that opens nothing says so', async ({ page }) => {
   await page.goto(`${DINER}/#/d/qr/view/0000000000000000`);
   await expect(page.getByRole('heading', { name: 'This code does not work' })).toBeVisible();

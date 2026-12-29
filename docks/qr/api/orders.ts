@@ -307,7 +307,8 @@ async function withProgress(
         amount: line.amount,
         linePaise: line.linePaise,
         taxClass: line.taxClass ?? '',
-        cancelled: line.cancelled && { at: line.cancelled.at, reason: line.cancelled.reason },
+        // Why staff cancelled it is theirs, so only when.
+        cancelled: line.cancelled && { at: line.cancelled.at },
       })) ?? order.lines;
     return {
       ...order,

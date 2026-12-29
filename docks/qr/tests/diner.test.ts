@@ -117,7 +117,7 @@ describe('what Orders holds', () => {
     const after = (await phone.ok('GET', '/state')).orders[0];
     expect(after.lines).toHaveLength(3);
     expect(
-      after.lines.find((l: { lineId: string }) => l.lineId === dropped).cancelledAt,
+      after.lines.find((l: { lineId: string }) => l.lineId === dropped).cancelled,
     ).not.toBeNull();
     expect(after.totalPaise).toBe(2 * template.linePaise);
     expect((await phone.ok('GET', '/orders')).orders[0].totalPaise).toBe(after.totalPaise);
