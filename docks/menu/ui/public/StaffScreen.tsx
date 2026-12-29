@@ -35,7 +35,8 @@ export default function PublicMenuScreen({ canChange }: ScreenProps) {
     return <p>Menu is switched off, so diners cannot open it.</p>;
   }
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-6">
+    // Paper is white, in dark mode too.
+    <div className="mx-auto flex w-full max-w-md flex-col gap-6 print:text-black">
       <PrintedCodes />
       <WhatsappNumber />
     </div>
