@@ -71,7 +71,7 @@ const freeChoices = (tables: readonly Table[]): Choice[] =>
       state: t.state,
     }));
 
-export function MoveTable({ floor, party, reload }: CardProps) {
+export function MoveTable({ floor, party, online, reload }: CardProps) {
   const { save, busy } = useSave(reload);
   // Where they sat when the table was picked: a move made meanwhile is not undone.
   const [picked, setPicked] = useState<{ to: string; from: string[] }>();
@@ -102,14 +102,14 @@ export function MoveTable({ floor, party, reload }: CardProps) {
           onChoose={(to) => setPicked({ to, from: idsOf(party) })}
         />
       )}
-      <Button block busy={busy} disabled={!target} onClick={() => void go()}>
+      <Button block busy={busy} disabled={!target || !online} onClick={() => void go()}>
         {target ? `Move to ${target.title}` : 'Pick a table'}
       </Button>
     </section>
   );
 }
 
-export function JoinTables({ floor, party, reload }: CardProps) {
+export function JoinTables({ floor, party, online, reload }: CardProps) {
   const { save, busy } = useSave(reload);
   const [picked, setPicked] = useState<{ id: string; from: string[] }>();
   const parties: Choice[] = floor.sittings
@@ -135,7 +135,7 @@ export function JoinTables({ floor, party, reload }: CardProps) {
     // A party joins this one; a free table is added to it.
     const done = await save(
       other
-        ? { path: `/sittings/${picked.id}/merge`, body: { into: party.sittingId } }
+        ? { path: `/sittings/${picked.id}/merge`, body: { into: party.sittingId }, once: true }
         : {
             path: `/sittings/${party.sittingId}/move`,
             body: { from: picked.from, to: [...picked.from, picked.id] },
@@ -167,7 +167,7 @@ export function JoinTables({ floor, party, reload }: CardProps) {
           <span className="text-title">{rupees(total)}</span>
         </p>
       )}
-      <Button block busy={busy} disabled={!target} onClick={() => void go()}>
+      <Button block busy={busy} disabled={!target || !online} onClick={() => void go()}>
         {target ? `Join ${target.title}` : 'Pick a table'}
       </Button>
     </section>

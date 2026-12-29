@@ -16,7 +16,7 @@ const REASONS = [
 type Reason = (typeof REASONS)[number]['value'];
 
 /** Frees a paid table. With something unpaid, only a manager closes it, with a reason. */
-export function FreeTable({ party, me, reload }: CardProps) {
+export function FreeTable({ party, me, online, reload }: CardProps) {
   const { save, busy } = useSave(reload);
   const back = `${FLOOR_HREF}/table/${party.sittingId}`;
   const [unserved, setUnserved] = useState(false);
@@ -31,6 +31,9 @@ export function FreeTable({ party, me, reload }: CardProps) {
       return refusal.reason === 'unpaid';
     }
     if (refusal.reason === 'not_served') {
+      // Paid meanwhile: leave the closing page, so that the question shows.
+      setClosing(false);
+      setUnpaid(undefined);
       setUnserved(true);
       return true;
     }
@@ -38,7 +41,8 @@ export function FreeTable({ party, me, reload }: CardProps) {
   };
 
   async function free(body: object) {
-    const done = await save({ path: `/sittings/${party.sittingId}/free`, body }, refused);
+    const path = `/sittings/${party.sittingId}/free`;
+    const done = await save({ path, body, once: true }, refused);
     if (done) window.location.hash = FLOOR_HREF;
   }
 
@@ -49,6 +53,7 @@ export function FreeTable({ party, me, reload }: CardProps) {
         paise={unpaid.paise}
         owner={me.kind === 'owner'}
         busy={busy}
+        online={online}
         onBack={() => setClosing(false)}
         onClose={(details) => free({ unpaid: { owedPaise: unpaid.paise, ...details } })}
       />
@@ -81,7 +86,7 @@ export function FreeTable({ party, me, reload }: CardProps) {
       ) : unserved ? (
         <>
           <Warning>Something they paid for has not been served. Free the table anyway?</Warning>
-          <Button busy={busy} onClick={() => void free({ unservedOk: true })}>
+          <Button busy={busy} disabled={!online} onClick={() => void free({ unservedOk: true })}>
             Free anyway
           </Button>
         </>
@@ -90,6 +95,7 @@ export function FreeTable({ party, me, reload }: CardProps) {
           <p>Is {name} empty and ready for the next guests?</p>
           <Button
             busy={busy}
+            disabled={!online}
             icon={<BrushCleaning aria-hidden className="size-5" />}
             onClick={() => void free({})}
           >
@@ -124,6 +130,7 @@ function CloseUnpaid({
   paise,
   owner,
   busy,
+  online,
   onBack,
   onClose,
 }: {
@@ -132,6 +139,7 @@ function CloseUnpaid({
   /** Signed in by email: there is no PIN to ask for. */
   owner: boolean;
   busy: boolean;
+  online: boolean;
   onBack: () => void;
   onClose: (details: Details) => Promise<void>;
 }) {
@@ -162,7 +170,7 @@ function CloseUnpaid({
         <Button
           look="danger"
           busy={busy}
-          disabled={!ready}
+          disabled={!ready || !online}
           onClick={() => void onClose(details(null))}
         >
           Close unpaid
@@ -171,7 +179,7 @@ function CloseUnpaid({
         <ManagerPin
           sittingId={party.sittingId}
           paise={paise}
-          busy={busy}
+          busy={busy || !online}
           onApproved={(approvalId) => onClose(details(approvalId))}
         />
       ) : (
@@ -200,9 +208,11 @@ function ManagerPin({
   busy: boolean;
   onApproved: (approvalId: string) => Promise<void>;
 }) {
-  const { data } = useServer<{ staff: { id: string; name: string; role: string }[] }>(
-    '/api/device',
-  );
+  const {
+    data,
+    error: failed,
+    reload,
+  } = useServer<{ staff: { id: string; name: string; role: string }[] }>('/api/device');
   const managers = data?.staff.filter((s) => s.role === 'owner' || s.role === 'manager') ?? [];
   const [who, setWho] = useState('');
   const [error, setError] = useState<string>();
@@ -238,6 +248,13 @@ function ManagerPin({
     }
   }
 
+  if (!data && failed) {
+    return (
+      <Button look="secondary" onClick={() => reload()}>
+        Could not load the managers. Try again
+      </Button>
+    );
+  }
   if (!data) return <p className="text-on-surface-variant">Loading the managers…</p>;
   return (
     <div className="flex flex-col gap-3">

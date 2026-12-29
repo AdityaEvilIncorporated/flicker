@@ -1,6 +1,6 @@
 import type { ScreenProps } from '@flicker/dock-sdk/ui';
-import { cx, Empty } from '@flicker/ui';
-import { useState } from 'react';
+import { cx, Empty, Loading, useToast } from '@flicker/ui';
+import { useEffect, useState } from 'react';
 import {
   FloorWaiting,
   Header,
@@ -28,6 +28,17 @@ export default function FloorScreen({ canChange, rest }: ScreenProps) {
   const [seatAt, setSeatAt] = useState<string>();
   const { save, busy } = useSave(() => reload());
   const now = useNow();
+  const toast = useToast();
+  /** A party just seated, and the floor from before it was. */
+  const [seated, setSeated] = useState<{ id: string; before: Floor }>();
+
+  // Somebody else seats the table while the sheet is open: say why it closes.
+  const taken = floor?.tables.find((t) => t.id === seatAt && t.sittingId !== null)?.name;
+  useEffect(() => {
+    if (taken === undefined || busy) return;
+    toast(`Someone else has just seated ${taken}`, { failed: true });
+    setSeatAt(undefined);
+  }, [taken, busy, toast]);
 
   if (!floor) return <FloorWaiting error={error} reload={reload} />;
 
@@ -37,13 +48,16 @@ export default function FloorScreen({ canChange, rest }: ScreenProps) {
   const free = floor.tables.find((t) => t.id === seatAt && t.sittingId === null);
 
   async function seat(tableId: string, guests: number | null) {
+    const before = floor as Floor;
     const id = await save({
       path: '/sittings',
       body: { tableIds: [tableId], guests },
       withId: true,
     });
     setSeatAt(undefined);
-    if (id) window.location.hash = tableHref(id);
+    if (!id) return;
+    setSeated({ id, before });
+    window.location.hash = tableHref(id);
   }
 
   return (
@@ -69,16 +83,21 @@ export default function FloorScreen({ canChange, rest }: ScreenProps) {
           <div className="lg:hidden">
             <Notes floor={floor} error={error} />
           </div>
-          <TableCard
-            key={open}
-            floor={floor}
-            sittingId={open}
-            step={step}
-            now={now}
-            canChange={canChange && online}
-            me={me}
-            reload={() => reload()}
-          />
+          {seated?.id === open && seated.before === floor && !error ? (
+            <Loading />
+          ) : (
+            <TableCard
+              key={open}
+              floor={floor}
+              sittingId={open}
+              step={step}
+              now={now}
+              canChange={canChange}
+              online={online}
+              me={me}
+              reload={() => reload()}
+            />
+          )}
         </div>
       )}
       {free && mayServe && (

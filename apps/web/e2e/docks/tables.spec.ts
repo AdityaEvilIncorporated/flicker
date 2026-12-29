@@ -308,8 +308,10 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
 
   // Tablet: the floor with the table beside or above it.
   await page.setViewportSize({ width: 1024, height: 768 });
+  // The screen asks again by itself once the server can be reached.
+  await expect(tile(page, 'T7')).toContainText('Seated', { timeout: 20_000 });
   await tile(page, 'T7').click();
-  await expect(heading(page, 'Table T7')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Table T7' })).toBeVisible();
   await expect(tile(page, 'T8')).toBeVisible();
   await accessible(page, '19-split-tablet');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -421,4 +423,77 @@ test('an owner on their own phone closes an unpaid table without a PIN', async (
   await page.getByLabel('Reason').selectOption('complimentary');
   await button(page, 'Close unpaid').click();
   await expect(tile(page, 'T1')).toContainText('Free');
+});
+
+/** A restaurant with four tables in one of two sections, on the floor. */
+async function fourTables(page: Page) {
+  await setUp(page);
+  const hall = randomUUID();
+  await post(page, '/api/docks/tables/tables', {
+    id: randomUUID(),
+    sections: [{ id: hall, name: 'Hall' }],
+    tables: ['T1', 'T2'].map((name) => ({ id: randomUUID(), name, sectionId: hall, seats: 4 })),
+  });
+  await nav(page, 'Floor');
+}
+
+test('three sections with one letter get names that go on', async ({ page }) => {
+  await setUp(page);
+  await page.goto('/#/d/tables/plan');
+  await button(page, 'Add a section').click();
+  await button(page, 'Add a section').click();
+  await page.getByLabel('Letter').nth(1).fill('T');
+  await page.getByLabel('Letter').nth(2).fill('T');
+  await button(page, 'Save 16 tables').click();
+  await expect(page.getByText('16 tables, 64 seats')).toBeVisible();
+});
+
+test('paid while a manager closes it, with food not served, asks about the food', async ({
+  page,
+}) => {
+  await fourTables(page);
+  await seat(page, 'T1', '2');
+  const dosa = await order(page, 'T1', 'Dosa', 90);
+  await expect(page.getByRole('region', { name: 'Table T1' })).toContainText('₹90');
+  await link(page, 'Free table').click();
+  await button(page, 'Mark free').click();
+  await button(page, 'Close unpaid (manager)').click();
+  await page.getByLabel('Reason').selectOption('mistake');
+  await page.getByLabel('Note (optional)').fill('Typed twice');
+
+  // A blip of the connection keeps what was typed.
+  await page.context().setOffline(true);
+  await expect(button(page, 'Keep it open')).toBeVisible();
+  await page.context().setOffline(false);
+  await expect(page.getByLabel('Note (optional)')).toHaveValue('Typed twice');
+
+  await post(page, `/api/docks/orders/orders/${dosa}/paid`, { totalPaise: 9000 });
+  await page.getByLabel('Manager').selectOption({ label: MANAGER.name });
+  await pin(page, MANAGER.pin);
+  await expect(page.getByRole('alert')).toContainText('has not been served');
+  await button(page, 'Free anyway').click();
+  await expect(tile(page, 'T1')).toContainText('Free');
+});
+
+test('the same mark again after a lost answer is saved again', async ({ page }) => {
+  await fourTables(page);
+  await seat(page, 'T1', '2');
+  await page.route('**/bill', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await button(page, 'Mark bill due').click();
+  await expect(button(page, 'Clear bill mark')).toBeVisible();
+  await page.unroute('**/bill');
+  await button(page, 'Dismiss').click();
+
+  // Someone else clears it, and it is marked once more.
+  const sittingId = (await floorOf(page)).tables.find((t) => t.name === 'T1')?.sittingId;
+  expect(
+    await send(page, 'PUT', `/api/docks/tables/sittings/${sittingId}/bill`, { bill: 'none' }),
+  ).toBe(200);
+  await button(page, 'Mark bill due').click();
+  await expect(button(page, 'Clear bill mark')).toBeVisible();
+  await link(page, 'Back').click();
+  await expect(tile(page, 'T1')).toContainText('Bill due');
 });

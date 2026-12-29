@@ -144,11 +144,14 @@ export interface Change {
   body?: object;
   /** The body needs an id of its own for something new. It stays the same on a retry. */
   withId?: boolean;
+  /** Saving it twice would do harm, so a retry keeps the id. New things and versions do anyway. */
+  once?: boolean;
 }
 
 /**
- * Sends changes one at a time. One that got no answer keeps its id when tried again, so it is saved
- * once. Any other change forgets it, so the same thing can be done again later.
+ * Sends changes one at a time. One that must not happen twice keeps its id when it got no answer and
+ * is tried again. Anything else takes a new id each time: the same mark or count can be wanted again
+ * later, and an old id would be answered from memory without saving.
  */
 export function useSave(after: () => void) {
   const toast = useToast();
@@ -158,15 +161,16 @@ export function useSave(after: () => void) {
 
   /** True when saved. `onRefused` returns true when it has dealt with the refusal itself. */
   async function save(
-    { path, method = 'POST', body = {}, withId = false }: Change,
+    { path, method = 'POST', body = {}, withId = false, once = false }: Change,
     onRefused?: (refusal: Refusal) => boolean,
   ): Promise<string | undefined> {
     if (sending.current) return undefined;
     sending.current = true;
     setBusy(true);
     const key = `${method} ${path} ${JSON.stringify(body)}`;
+    const keep = withId || once || 'version' in body;
     const id = unanswered.current?.key === key ? unanswered.current.id : crypto.randomUUID();
-    unanswered.current = { key, id };
+    unanswered.current = keep ? { key, id } : undefined;
     try {
       await callServer(`${FLOOR_PATH}${path}`, {
         method,

@@ -25,7 +25,9 @@ export interface CardProps {
   floor: Floor;
   party: Sitting;
   now: number;
+  /** False while the dock is off or stopped. */
   canChange: boolean;
+  online: boolean;
   me: Me;
   reload: () => void;
 }
@@ -54,6 +56,7 @@ export function TableCard({
     );
   }
   const props = { floor, party, ...rest };
+  // Without the internet these stay, with what was typed, and their buttons wait.
   if (rest.me.serve && rest.canChange) {
     if (step === 'move') return <MoveTable {...props} />;
     if (step === 'join') return <JoinTables {...props} />;
@@ -62,10 +65,10 @@ export function TableCard({
   return <Card {...props} />;
 }
 
-function Card({ floor, party, now, canChange, me, reload }: CardProps) {
+function Card({ floor, party, now, canChange, online, me, reload }: CardProps) {
   const { save, busy } = useSave(reload);
   const [counting, setCounting] = useState(false);
-  const mayServe = canChange && me.serve;
+  const mayServe = canChange && online && me.serve;
   const path = `/sittings/${party.sittingId}`;
   const href = `${FLOOR_HREF}/table/${party.sittingId}`;
   const tableId = party.tables[0]?.tableId ?? '';

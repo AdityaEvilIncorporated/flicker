@@ -63,12 +63,10 @@ function Setup({ locked, reload }: { locked: boolean; reload: () => void }) {
   const total = zones.reduce((n, z) => n + z.count, 0);
   const change = (key: number, value: Partial<Zone>) =>
     setZones(zones.map((z) => (z.key === key ? { ...z, ...value } : z)));
-  const names = zones.map((z, i) =>
-    newNames(
-      z.prefix,
-      z.count,
-      zones.slice(0, i).flatMap((o) => newNames(o.prefix, o.count, [])),
-    ),
+  // One section after another, so that two with one letter go on from each other.
+  const names = zones.reduce<string[][]>(
+    (all, z) => [...all, newNames(z.prefix, z.count, all.flat())],
+    [],
   );
   const ready = total > 0 && total <= 200 && zones.every((z) => z.name.trim() !== '');
 
@@ -158,8 +156,14 @@ function Setup({ locked, reload }: { locked: boolean; reload: () => void }) {
   );
 }
 
+/** What the server compares with, to refuse if the floor is no longer this. */
+const asSeen = (floor: Floor) => ({
+  sectionIds: floor.sections.map((s) => s.id),
+  tables: floor.tables.map(({ id, sectionId }) => ({ id, sectionId })),
+});
+
 interface Draft {
-  from: string;
+  from: ReturnType<typeof asSeen>;
   sections: Section[];
   tables: Table[];
 }
@@ -175,10 +179,12 @@ function Editor({ floor, locked, reload }: { floor: Floor; locked: boolean; relo
   const [dragged, setDragged] = useState<string>();
   const sections = draft?.sections ?? floor.sections;
   const tables = draft?.tables ?? floor.tables;
-  const stale = draft !== undefined && draft.from !== layoutKey(floor);
+  // The floor already is what was arranged, also when the answer to saving it was lost.
+  if (draft && layoutKey(floor) === layoutKey({ ...floor, ...draft })) setDraft(undefined);
+  const stale = draft !== undefined && JSON.stringify(draft.from) !== JSON.stringify(asSeen(floor));
 
   const arrange = (next: Partial<Draft>) =>
-    setDraft({ from: draft?.from ?? layoutKey(floor), sections, tables, ...next });
+    setDraft({ from: draft?.from ?? asSeen(floor), sections, tables, ...next });
 
   /** Puts one table where another is, within the same section. */
   const place = (id: string, over: string) => {
@@ -193,6 +199,7 @@ function Editor({ floor, locked, reload }: { floor: Floor; locked: boolean; relo
       path: '/layout',
       method: 'PUT',
       body: {
+        from: draft?.from,
         sectionIds: sections.map((s) => s.id),
         tables: tables.map(({ id, sectionId, plan }) => ({ id, sectionId, plan })),
       },
@@ -359,6 +366,7 @@ function Editor({ floor, locked, reload }: { floor: Floor; locked: boolean; relo
       {section && (
         <EditSection
           section={section === 'new' ? undefined : section}
+          newest={floor.sections.find((s) => section !== 'new' && s.id === section.id)}
           reload={reload}
           onClose={() => setSection(undefined)}
         />
@@ -580,16 +588,21 @@ function AddTable({
 }
 
 function EditSection({
-  section,
+  section: given,
+  newest,
   reload,
   onClose,
 }: {
   /** Missing for a new one. As it was when opened. */
   section: Section | undefined;
+  /** As it is now. */
+  newest: Section | undefined;
   reload: () => void;
   onClose: () => void;
 }) {
-  const [name, setName] = useState(section?.name ?? '');
+  const [section, setOpened] = useState(given);
+  const [name, setName] = useState(given?.name ?? '');
+  const stale = section !== undefined && newest?.version !== section.version;
   const [sectionId] = useState(() => crypto.randomUUID());
   const { save, busy } = useSave(reload);
 
@@ -627,16 +640,32 @@ function EditSection({
       actions={
         <>
           {section && (
-            <Button look="secondary" busy={busy} onClick={() => void archive()}>
+            <Button look="secondary" busy={busy} disabled={stale} onClick={() => void archive()}>
               Remove section
             </Button>
           )}
-          <Button busy={busy} disabled={name.trim() === ''} onClick={() => void send()}>
+          <Button busy={busy} disabled={stale || name.trim() === ''} onClick={() => void send()}>
             Save section
           </Button>
         </>
       }
     >
+      {stale && (
+        <div role="alert" className="flex flex-col gap-2 rounded-md bg-secondary-container p-3">
+          <p>Someone else changed this section. What you typed here is not saved.</p>
+          {newest && (
+            <Button
+              look="secondary"
+              onClick={() => {
+                setOpened(newest);
+                setName(newest.name);
+              }}
+            >
+              Show the new values
+            </Button>
+          )}
+        </div>
+      )}
       <Field
         label="Section name"
         value={name}
