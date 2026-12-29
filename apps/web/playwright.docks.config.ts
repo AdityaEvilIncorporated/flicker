@@ -14,6 +14,13 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      // The diner app, for what a printed code opens.
+      command:
+        'pnpm --filter @flicker/order build && pnpm --filter @flicker/order preview --host 127.0.0.1 --port 4174',
+      url: 'http://127.0.0.1:4174',
+      reuseExistingServer: false,
+    },
+    {
       command: 'pnpm --filter @flicker/api exec tsx e2e/dock-server.ts',
       url: 'http://127.0.0.1:3000/api/health',
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },

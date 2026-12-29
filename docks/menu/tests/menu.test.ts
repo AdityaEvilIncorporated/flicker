@@ -161,6 +161,8 @@ describe('the dock', () => {
       ['POST', '/import/preview', {}],
       ['POST', '/import/read', new Blob(['Item,Price'], { type: 'text/csv' })],
       ['POST', '/import', { id }],
+      ['POST', '/public-code', {}],
+      ['POST', '/public-code/replace', { codeId: id }],
       ['GET', '/archive', undefined],
     ];
     // Every route that changes something is in this list, so a new one cannot be forgotten.

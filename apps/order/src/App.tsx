@@ -4,6 +4,7 @@ import {
   findDinerScreen,
   lazyOnce,
   LiveProvider,
+  parseHref,
   type DinerUi,
   type ScreenProps,
 } from '@flicker/dock-sdk/ui';
@@ -18,13 +19,13 @@ function onHashChange(changed: () => void) {
 }
 
 /**
- * `openDocks` is what the restaurant behind the scanned code has switched on. When `visitId` is
+ * `openDocks` is what the restaurant behind the scanned code has switched on, when known. When `visitId` is
  * given, the phone holds one visit-bound live connection and ends it immediately when the visit
  * ends.
  */
 export function App({
   uis = dinerUis,
-  openDocks = [],
+  openDocks,
   visitId,
   onVisitEnded,
 }: {
@@ -35,7 +36,10 @@ export function App({
 }) {
   const hash = useSyncExternalStore(onHashChange, () => window.location.hash);
   const { feed, ended } = useVisitLive(visitId, onVisitEnded);
-  const found = findDinerScreen(uis, openDocks, hash);
+  // A printed address names its dock. Without a list of what is open, the screen is shown and the
+  // server, which checks every request, says if the dock is off. It saves each diner one request.
+  const named = parseHref(hash)?.dockId;
+  const found = findDinerScreen(uis, openDocks ?? (named ? [named] : []), hash);
   const Screen = found && lazyOnce<ScreenProps>(found.screen.load);
 
   return (

@@ -47,11 +47,24 @@ export function warnings(s: OfflineStatus): string[] {
   return out;
 }
 
-export function SyncBadge() {
-  const shown = badge(useOfflineStatus());
+/** `link`: after sign-in, the badge opens what it is counting. */
+export function SyncBadge({ link = false }: { link?: boolean }) {
+  const status = useOfflineStatus();
+  const shown = badge(status);
+  const check = status.waiting + status.stuck === 0 && status.attention > 0;
   return (
     <div role="status" aria-label="Sync">
-      {shown && <Chip {...shown} />}
+      {shown &&
+        (link ? (
+          <a
+            href={check ? '#/records/review' : '#/records'}
+            className="flex min-h-touch items-center rounded-full"
+          >
+            <Chip {...shown} />
+          </a>
+        ) : (
+          <Chip {...shown} />
+        ))}
     </div>
   );
 }

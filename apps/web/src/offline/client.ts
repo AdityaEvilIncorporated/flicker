@@ -21,8 +21,16 @@ if (BROWSER_TEST) {
 // The records themselves survive a closed tab. The question makes sure that nobody clears the
 // browser or puts the device away for a week while something is still only here.
 window.addEventListener('beforeunload', (event) => {
-  if (offline.status().waiting > 0) event.preventDefault();
+  const { waiting, stuck } = offline.status();
+  if (waiting + stuck > 0 && !reloading) event.preventDefault();
 });
+
+let reloading = false;
+/** For a reload that the app does by itself, which must not stop at the question. */
+export function reloadQuietly(): void {
+  reloading = true;
+  window.location.reload();
+}
 
 /** Keeps the app itself on the device. */
 export function installServiceWorker(): void {
