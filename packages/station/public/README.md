@@ -50,7 +50,7 @@ Ended and expired visits are removed after 7 days (`VISIT_RETENTION_DAYS`) by `c
 
 ## Request limits
 
-The aim is that a full restaurant on one Wi-Fi works, while one phone or one leaked code cannot fill the database or shut anyone out.
+The aim is that a full restaurant on one Wi-Fi works, while one phone or one leaked code cannot fill the database, and one address cannot shut others out.
 
 | Count | Window | Limit | Why |
 |---|---|---|---|
@@ -72,7 +72,7 @@ The aim is that a full restaurant on one Wi-Fi works, while one phone or one lea
 - Re-scanning with an already open valid visit cookie returns that visit without creating a row or spending the per-code/per-restaurant caps.
 - Addresses come only from `cf-connecting-ip` (L-132), with IPv6 grouped by `/64`. `x-forwarded-for` is ignored.
 - A visit that has ended takes nothing from its place's active-visit count. Replacing a leaked code therefore gets rid of whoever had it.
-- Cloudflare counts a `/api/*` request before any of this runs. Protecting the free daily allowance needs Cloudflare-side rules; see `infra/edge/README.md`.
+- Cloudflare counts a `/api/*` request before any of this runs. Nothing here protects the free daily requests: see `infra/edge/README.md`.
 
 ## Live updates
 

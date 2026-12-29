@@ -47,6 +47,7 @@ The first line keeps Flicker's Cloudflare login apart from any other. The second
 7. `node scripts/release/smoke.mjs <the four preview addresses>`. Expect "All good on 4 addresses".
 8. **Check the visitor's address.** Run `curl -si <staff preview>/api/none | grep -i remaining` five times on Wi-Fi, then once on a phone's hotspot. Turn off any VPN, Cloudflare WARP included, or both look like one network. The hotspot must start again at 119. If it goes on counting down, the private link hides visitors' addresses and everyone shares one limit. Do not launch; the API must then read the address from another header.
 9. **Check that a visitor cannot fake an address.** `curl -s -o /dev/null -w '%{http_code}\n' -H 'cf-connecting-ip: 203.0.113.7' <staff preview>/api/none` must print 403: Cloudflare refuses it before it reaches us. Then run A8's command with `-H 'x-forwarded-for: 203.0.113.7'` added. The count must go on down, not start again at 119.
+10. **Check how requests are counted.** In Cloudflare, note today's requests under Workers & Pages. Run `for i in $(seq 100); do curl -s -o /dev/null <staff preview>/api/health; done`, wait ten minutes and look again. About 100 more is right. About 200 more means that each request counts twice: then the free plan holds 50,000 a day, not 100,000. Write the answer in `infra/edge/README.md`.
 
 ## B. Once, before launch
 
@@ -62,8 +63,8 @@ The first line keeps Flicker's Cloudflare login apart from any other. The second
 | 8. `pnpm dlx wrangler@4.177.0 kv namespace create flicker-legal` and note the id | Agent, with the owner | Free |
 | 9. The web address, saved as below | Agent | Free |
 | 10. The sites' own addresses, as described below | Owner, with an agent | Free |
-| 11. In Flicker's Cloudflare account: check that the account email receives Workers daily request alerts (75% and 100%) and review **Manage Account → Notifications** | Owner | Free |
-| 12. Before showing QR codes to diners, choose how to guard the 100,000/day free Workers quota (`infra/edge/README.md`): stay free on D-005, move to a Flicker-owned domain with 1 Free WAF rule, or plan Workers Paid (`$5`/month) | Owner | Free on D-005; paid options need approval |
+| 11. In Cloudflare, for each of the four sites: Settings, Runtime, Fail open / closed, choose **Fail closed**, for production. Otherwise no alarm goes off when the daily requests run out | Owner, with an agent | Free |
+| 12. Before any restaurant shows a QR code: choose what protects the daily requests. The choices are in `infra/edge/README.md` | Owner | Free, or as listed there |
 
 For B4 and B9. Copy the key first, so that it is never typed or shown. The web address is the bare name only, such as `example.com`: no `https://` and no slash.
 
@@ -101,8 +102,6 @@ gcloud compute instances start flicker --project "$FLICKER_PROJECT" --zone asia-
 bash scripts/release/server.sh status
 ```
 
-**Cloudflare free-plan limit on D-005.** On the current setup (`anatomlabs.in` in another account, DNS-only CNAMEs to Flicker's Pages sites), Flicker has no zone WAF to put a rate-limiting rule in front of Pages Functions. See `infra/edge/README.md` for what Cloudflare Free offers (checked 28 December 2026) and the exact rule if Flicker later uses its own domain: `starts_with(http.request.uri.path, "/api/")`, counted by `IP`, `10 s` period, block `10 s` (`200`–`300` requests per 10 s keeps a full restaurant on shared Wi-Fi working; note a slow attacker staying under the threshold can still spend 100,000/day). Ask the owner before buying a domain or turning on Workers Paid.
-
 ## C. Launch
 
 The owner runs these, outside meal hours. Each asks for the words "go live".
@@ -117,7 +116,7 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 8. **Put the legal pages in.** On the admin site, signed in as superadmin, open Home, Public site, Edit. For Business details, Privacy policy, Terms of service and Refund policy: paste the approved text, look at the preview, press Publish and confirm. Plain text: a line that starts with `## ` is a heading, `- ` a list item. Then `node scripts/release/smoke.mjs --launch <the public site first, then the other three>`. It fails while a legal page or the business details have nothing published: do not tell anyone the address before it passes.
 9. `bash scripts/release/server.sh status` after the first backup, at most six hours later. It must show a time: `Last backup: Tue 2026-12-29 06:00:12 UTC (success)`. Without a time, none has run since the server last started, although it says success. The bucket must hold a new folder.
 10. Restore that backup on the Mac, as `infra/backup/README.md` says. No real restaurant before this has worked once.
-11. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up — also fires within 5 minutes on Cloudflare Error 1027), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), and the site's first page. Add its `/privacy`, `/terms` and `/refunds` too: each visit refreshes the copy the site shows while the server is down. Check first that its free plan still allows business use; reports differ.
+11. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), and the site's first page. Add its `/privacy`, `/terms` and `/refunds` too: each visit refreshes the copy the site shows while the server is down. Check first that its free plan still allows business use; reports differ.
 
 ## Later releases
 
@@ -127,16 +126,17 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 
 **If the backup itself is broken**, it also stops the install that would repair it. Copy the newest backup folder off the server first, then `server.sh install without-backup`.
 
-**If it is down.** `server.sh status` first. `flicker-tunnel` not active: the token or Cloudflare. `flicker-api` not active: the last release or its settings. Both active: Cloudflare's status page, or check Workers requests for Error 1027 below.
+**If it is down.** `server.sh status` first. `flicker-tunnel` not active: the token or Cloudflare. `flicker-api` not active: the last release or its settings. Both active: the daily requests (next), then Cloudflare's status page.
 
-**When daily Cloudflare requests run out (Error 1027).** All `/api/*` calls on all four sites — and the public site's `/privacy`, `/terms` and `/refunds` Pages Functions — return Cloudflare Error 1027 until **05:30 IST (00:00 UTC)**. Static app files keep loading. Set-up tills treat the HTML error page as offline (`online: false`), keep PIN sign-in working for staff seen in the last 14 days, and hold new offline-capable records encrypted in the device outbox until `/api/*` answers again. Diners' QR ordering, email sign-in, live updates, new device setup, and voids/refunds pause until reset. Check:
-1. Confirm the owner received the Cloudflare email alert (75% / 100%) and UptimeRobot `/api/health` alert.
-2. Run `bash scripts/release/server.sh status` to confirm the VM, API, and tunnel are still healthy.
-3. In Cloudflare (**Workers & Pages → flicker-api → Metrics**), check whether the spike came from real traffic or abuse. If a restaurant's table code was leaked, have staff replace that code once API access returns (or at reset) — replacing it ends old visits and resets that place's visit-start limits immediately.
-4. Either wait for the **05:30 IST** reset (queued staff records sync automatically once `/api/*` returns) or, with owner approval, enable Workers Paid (`$5`/month) to restore service at once. Full notes: `infra/edge/README.md`.
+**When the daily requests run out.** `/api` on every site shows Cloudflare's error 1027 until 05:30 India time, and UptimeRobot reports the staff app as down. Set-up tills go on offline; QR ordering stops (`infra/edge/README.md`).
+
+1. `bash scripts/release/server.sh status`: the server and the tunnel are up.
+2. In Cloudflare, Workers & Pages, the day's requests are at the limit.
+3. Wait until 05:30, or the owner turns on Workers Paid ($5 a month or more), which helps at once. What tills have saved is sent by itself.
+4. If it was one table's code, that restaurant replaces the code once `/api` answers again. That stops new visits with it, but not the requests: if they go on, only the paid plan or a domain of our own helps.
 
 ## Dates
 
 - **Day 80 of the Google trial:** move to a paid account. Otherwise Google stops the server on day 90 and deletes it 30 days later.
-- **When a day passes 70,000 requests** (Cloudflare, Workers): plan the paid plan, $5 a month (ask the owner first; check the Rs 1,000–1,500/month budget). The free one stops at 100,000 a day at 05:30 IST, for all restaurants together (`infra/edge/README.md`).
+- **When a day passes 70,000 requests** (Cloudflare, Workers): plan the paid plan, $5 a month. The free one stops at 100,000 a day, for all restaurants together. If A10 showed that requests count twice, plan it at 35,000.
 - **Every month:** the restore test. **Every three months:** Node, the tunnel program and Wrangler versions in `infra/server/setup.sh` and `scripts/release/edge.mjs`.

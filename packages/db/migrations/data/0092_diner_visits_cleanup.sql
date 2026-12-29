@@ -8,6 +8,5 @@ CREATE INDEX diner_visits_ended_at ON diner_visits (tenant_id, ended_at)
 CREATE INDEX diner_visits_expires_at ON diner_visits (tenant_id, expires_at)
   WHERE ended_at IS NULL;
 CREATE INDEX diner_visits_code_started ON diner_visits (tenant_id, code_id, started_at);
-CREATE INDEX diner_visits_tenant_started ON diner_visits (tenant_id, started_at);
 
 GRANT SELECT, DELETE ON diner_visits TO flicker_jobs;

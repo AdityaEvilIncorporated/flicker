@@ -1,41 +1,34 @@
-# Cloudflare edge limits and fallback
+# Cloudflare: the free daily requests
 
-Checked against Cloudflare's official documentation on 28 December 2026. Do not enable any paid plan or buy a domain without the owner's approval.
+Checked against Cloudflare's guides on 29 December 2026. Nothing here has been tried on the real addresses yet.
 
-## What the Free plan includes
+## What the free plan gives
 
-- **Workers and Pages Functions:** `100,000` requests/day shared across the whole Flicker account, resetting at **00:00 UTC (05:30 IST)**. Static files on Pages are free and unlimited; `_routes.json` limits Functions to `["/api/*"]`.
-- **Service Binding (`function.mjs` → `worker.mjs`):** on Workers Free/Standard, the call from the Pages Function to the Worker through a Service Binding counts as **1 request** (not 2).
-- **WAF Rate Limiting rules (Free zone plan):** **1 rule per zone**. Expression fields are limited to `Path` and `Verified Bot` only (no `Host`, `Method`, or headers). Counting is by `IP` only, with a fixed **10 s** counting period and **10 s** mitigation timeout. Requests blocked by WAF do not run Pages Functions or Workers, so they do **not** spend the 100,000/day quota.
-- **Workers Rate Limiting binding (`ratelimits`):** available on Workers Free with per-location approximate counts (`10 s` or `60 s`). It runs *inside* the Worker, so blocked requests **still count** toward the 100,000/day quota. It protects the VM and Postgres, not the daily Worker quota.
+- [100,000 requests a day](https://developers.cloudflare.com/workers/platform/limits/) for Functions and Workers together, for the whole account and so for all restaurants. They start again at 05:30 India time (00:00 UTC). [Files that need no Function are free and unlimited](https://developers.cloudflare.com/pages/functions/pricing/).
+- One `/api` request runs a Function and then the Worker. Cloudflare says this counts once on the paid plan and does not say so for the free one. **Not known: it may count twice, which would leave 50,000.** Step A10 in `docs/LAUNCH.md` finds out.
+- [One rate limiting rule for a domain](https://developers.cloudflare.com/waf/rate-limiting-rules/): by path only, counted for each address over 10 seconds, blocking for 10 seconds. What it blocks never reaches a Function, so it costs nothing. It works only for a domain in our own Cloudflare account that goes through Cloudflare's proxy.
+- A limit inside the Worker is no help: the request has been counted by then.
 
-## Current cross-account limitation (D-005)
+## No limit at Cloudflare today
 
-Under D-005, the domain stays in another Cloudflare account and each Flicker site (`$BASE`, `app.$BASE`, `order.$BASE`, `admin.$BASE`) is a Pages custom domain reached through a **DNS-only** CNAME.
+Our addresses belong to a domain in another Cloudflare account (D-005), so the free rule cannot be used. Our server's own limits (`packages/station/public/README.md`) protect the server and the database, but not the daily requests: **one address that sends 100,000 requests can stop `/api` for every restaurant until 05:30.**
 
-Cloudflare WAF Rate Limiting rules run only on **proxied (orange-cloud)** zones in the account that owns the domain. Because Flicker's account has no zone for `$BASE`, Flicker cannot deploy a WAF Rate Limiting rule today, and the other account's WAF rules do not run on Flicker's subdomains.
+What the owner can choose from:
 
-## Options for the owner
+| Choice | Cost | What it does |
+|---|---|---|
+| Stay as we are | Free | Staff keep working offline and the owner is told (below). QR ordering stops until 05:30, or until the paid plan is turned on |
+| Workers Paid | At least $5 a month | 10 million requests a month instead of 100,000 a day, then $0.30 a million. Can be turned on the day it is needed. With the server it goes past the budget of Rs 1,500 |
+| A domain of our own, in our account | A yearly fee | Allows the free rule. Also allows the tunnel to serve `/api` without a Function, which would end the daily limit, but that needs work on the sites and a test. Decide before QR codes are printed: they carry the address |
 
-| Option | Cost | Stops a flood before 100k/day? | Notes |
-|---|---|---|---|
-| **Stay on D-005 Free** | Free | No | Origin limits protect Postgres and the VM; static pages stay free; one address sending >100,000 `/api/*` requests/day can still exhaust the quota until 05:30 IST. |
-| **Dedicated Flicker domain in Flicker's Cloudflare account** | Domain renewal (paid; ask owner) | Stops fast bursts | Gives Flicker its own proxied zone with **1 Free WAF rule** on `starts_with(http.request.uri.path, "/api/")`, by `IP`, `10 s` window, block `10 s` (e.g. `200`–`300` req / 10 s to avoid blocking a full restaurant on shared Wi-Fi). **Caveat:** because Free WAF uses a 10 s window, a patient attacker pacing just under that threshold can still consume 100,000 requests over ~1–2 hours. |
-| **Workers Paid** | `$5`/month + usage (paid; ask owner) | Removes the 100k/day cliff | `10 million` requests/month included (`+$0.30` per extra million) with budget alerts and an optional spending cap. Combined with the Mumbai VM (~Rs 1,300/month with tax), check against the Rs 1,000–1,500/month target before enabling. |
-| **Direct DNS to the server** | Free | Bypasses Workers | Exposes the server IP directly (`specs/architecture.md`); only with explicit owner approval. |
+The rule, if we get our own domain: path starts with `/api/`, 300 requests in 10 seconds for one address, block. A lower number would stop a full restaurant on one Wi-Fi. It stops a fast flood only: at just under 300, someone still uses up a day in about an hour. The sites' `pages.dev` addresses would go around the rule, so [redirect them](https://developers.cloudflare.com/pages/how-to/redirect-to-custom-domain/) too.
 
-We do **not** add a `ratelimits` binding to `worker.mjs` by default because it would not protect the 100k/day quota and adds an account-specific `namespace_id` before any paid/domain decision is made.
+## When the daily requests run out
 
-## When the 100,000/day allowance runs out (Error 1027)
+**Each of the four sites must be set to "Fail closed"** (`docs/LAUNCH.md`, B11). Cloudflare then answers with an error page, 1027. With "Fail open" it leaves the Function out and sends the app's first page with a 200, also for `/api/health`: the alarm would stay silent, and the public site would say that its privacy page has not been written.
 
-There is no public origin behind Pages (the VM only accepts traffic from the private tunnel), so fail-open is not possible on the service binding.
+What stops until 05:30: QR ordering, email sign-in, setting up a device, live updates, voids and refunds, the admin panel, and the public site's privacy, terms and refund pages.
 
-- **What breaks:** Cloudflare returns **Error 1027** (HTML error page) on `/api/*` across all four sites (`$BASE`, `app.$BASE`, `order.$BASE`, `admin.$BASE`) — and on the public site's `/privacy`, `/terms`, and `/refunds` Pages Functions (which share the same Workers daily request quota) — until **00:00 UTC (05:30 IST)**. Diners' QR ordering, email sign-in, new device setup, live updates (`/api/live`), and online-only actions (voids, refunds) wait until the reset or an upgrade.
-- **How staff keep working:**
-  - Static app files (`index.html`, JS, CSS, icons) are served directly by Cloudflare Pages outside `_routes.json`, so already-open and reloaded apps still load.
-  - Because Error 1027 is HTML (not JSON), the offline client (`packages/station/offline/client/client.ts`) fails `res.json()` and sets `online: false` — treating it the same as lost internet (not as `PIN_LOCKED`).
-  - Set-up tills continue offline PIN sign-in and manager approval for staff who signed in with internet in the last 14 days (per `packages/station/offline/README.md`).
-  - New offline-capable records are saved encrypted in the device outbox and automatically retry until `/api/*` answers JSON again, with no loss or duplication.
-- **How the owner is told:**
-  1. **Cloudflare email alerts (Free):** Cloudflare emails the account owner's registered address at **75%** and **100%** of the daily Workers free request quota.
-  2. **UptimeRobot (`docs/LAUNCH.md` step C11):** pings `/api/health` on `app.$BASE` every 5 minutes. Error 1027 stops it returning HTTP 200, alerting the owner within 5 minutes even while the VM and Postgres remain healthy.
+What goes on: the apps open, because their files need no Function. A till that is set up treats the error page as "no internet". Staff who used that till in the last 14 days sign in with their PIN, and what they save waits on the till and is sent once when the server answers again (tested in `packages/station/offline/offline.test.ts`, with both kinds of page).
+
+How the owner is told: UptimeRobot asks for `/api/health` on the staff app every 5 minutes, and an error page is an alarm. Cloudflare may also send an email as the limit comes near, but its guides do not promise one, so do not count on it. What to do then is in `docs/LAUNCH.md`, "When the daily requests run out".
