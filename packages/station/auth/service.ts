@@ -27,7 +27,7 @@ import {
   copyVerifiedSetCookies,
   HOST_COOKIE_ATTRIBUTES,
 } from './cookies';
-import type { EmailAdapter } from './email';
+import { type EmailAdapter, EmailNotSentError } from './email';
 import { encodeBase32, matchTotpStep } from './totp';
 
 const MIN_SECRET_LENGTH = 32;
@@ -448,10 +448,14 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
                 subject: `Your ${issuer} sign-in code`,
                 text: `Your ${issuer} sign-in code is ${otp}. It expires in ${minutes} minutes.`,
               });
-            } catch {
+            } catch (err) {
               // Never differentiate known vs unknown emails or leak mail details (L-039, L-069).
+              // The provider's number is safe, and says why: 401 the key, 403 the account.
               serviceLogger.error('auth.otp_send_failed', {
                 errorCode: 'SERVICE_UNAVAILABLE',
+                ...(err instanceof EmailNotSentError && err.status !== undefined
+                  ? { status: err.status }
+                  : {}),
               });
             }
           },

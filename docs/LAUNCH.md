@@ -112,7 +112,7 @@ export CLOUDSDK_ACTIVE_CONFIG_NAME=flicker
 export FLICKER_PROJECT=<Google project id>
 export FLICKER_LINK_PRODUCTION=<id from B3>
 export FLICKER_STORE_PRODUCTION=<id from B8>
-export SITE_NAME='<the name people see on the site and in every email>'
+export SITE_NAME='<the name people see on every site, the installed app and in every email>'
 export SITE_URL=https://<bare name>
 export SITE_APP_URL=https://app.<bare name>
 ```

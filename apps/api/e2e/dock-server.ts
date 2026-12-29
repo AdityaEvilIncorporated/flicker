@@ -6,7 +6,7 @@ import { startCluster, withClient } from '@flicker/db/testing';
 import { helloDock } from '@flicker/dock-hello';
 import { kitchenConsumer, kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
-import { ordersDock, ordersEventConsumer } from '@flicker/dock-orders';
+import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
 import { qrDock, qrEventConsumer } from '@flicker/dock-qr';
 import { tablesConsumer, tablesDock } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
@@ -14,7 +14,7 @@ import { createTestEmailAdapter } from '@flicker/station/auth';
 import { startApi } from '../src/start';
 
 /**
- * The real server for apps/web/e2e/docks, on a throwaway Postgres, with the sample dock, Menu and Kitchen. The second
+ * The real server for apps/web/e2e/docks, on a throwaway Postgres, with the sample dock and features. The second
  * port does what a person would do elsewhere: read the code in an email, stop a dock.
  */
 const PORT = 3000;
@@ -27,18 +27,20 @@ await migrate(cluster.url('flicker_owner', 'data'), [
   MIGRATIONS.data,
   fileURLToPath(new URL('../../../docks/hello/db/migrations', import.meta.url)),
   fileURLToPath(new URL('../../../docks/menu/db/migrations', import.meta.url)),
-  fileURLToPath(new URL('../../../docks/kitchen/db/migrations', import.meta.url)),
-  fileURLToPath(new URL('../../../docks/tables/db/migrations', import.meta.url)),
-  fileURLToPath(new URL('../../../docks/orders/db/migrations', import.meta.url)),
-  fileURLToPath(new URL('../../../docks/qr/db/migrations', import.meta.url)),
+  ...['orders', 'tables', 'kitchen', 'qr'].map((dock) =>
+    fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
+  ),
 ]);
 
-/** One dock for each restaurant, `hello` unless the test asks for another. */
+/** `hello` unless the test asks for others, as in `?dock=menu,orders`. */
 async function addRestaurant(url?: URL) {
-  const asked = url?.searchParams.get('dock');
+  const asked = url?.searchParams.get('dock')?.split(',') ?? [];
+  const docks = asked.filter((d) => ['menu', 'orders', 'tables', 'kitchen', 'qr'].includes(d));
+  // The floor screens show what each table has ordered.
+  if (docks.includes('tables') && !docks.includes('orders')) docks.push('orders');
+  if (docks.length === 0) docks.push('hello');
   // QR ordering needs Menu, so it brings it along.
-  const dock = asked === 'menu' || asked === 'tables' || asked === 'kitchen' ? asked : 'hello';
-  const docks = asked === 'qr' ? ['menu', 'qr'] : [dock];
+  if (docks.includes('qr') && !docks.includes('menu')) docks.push('menu');
   const [tenantId, outletId, userId] = [randomUUID(), randomUUID(), randomUUID()];
   const email = `owner-${userId}@example.com`;
   await withClient(cluster.url('postgres', 'control'), async (c) => {
@@ -53,11 +55,11 @@ async function addRestaurant(url?: URL) {
       tenantId,
       userId,
     ]);
-    for (const enabled of docks.includes('tables') ? [...docks, 'orders'] : docks) {
+    for (const dock of docks) {
       await c.query(
         `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
          VALUES ($1, $2, true, true)`,
-        [tenantId, enabled],
+        [tenantId, dock],
       );
     }
   });
@@ -98,8 +100,9 @@ const api = await startApi({
   emailAdapter,
   logger: createLogger({ write: () => undefined }),
   port: PORT,
-  docks: [helloDock, menuDock, tablesDock, ordersDock, kitchenDock, qrDock],
-  eventConsumers: [tablesConsumer, ordersEventConsumer, kitchenConsumer, qrEventConsumer],
+  docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
+  eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
+  syncKinds: ordersSyncKinds,
 });
 
 const answers: Record<string, (url: URL) => Promise<unknown>> = {
