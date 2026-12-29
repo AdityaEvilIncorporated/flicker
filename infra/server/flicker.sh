@@ -276,7 +276,7 @@ databases() {
   for name in $names; do
     case "$name" in
       flicker_control*) about="SELECT count(*) || ' restaurants' FROM tenants" ;;
-      *) about="SELECT coalesce('last entry in the activity log ' || to_char(max(created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC', 'nothing in the activity log') FROM activity_log" ;;
+      *) about="SELECT coalesce('last entry in the activity log ' || to_char(max(at) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC', 'nothing in the activity log') FROM activity_log" ;;
     esac
     about=$(sql "$about" "$name" 2>/dev/null) || about='cannot be read'
     echo "$name  $(sql "SELECT pg_size_pretty(pg_database_size('$name'))" || echo '?'), $about"
