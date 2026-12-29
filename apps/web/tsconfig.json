@@ -5,7 +5,8 @@
     "e2e",
     "playwright.config.ts",
     "playwright.docks.config.ts",
-    "playwright.signup.config.ts"
+    "playwright.signup.config.ts",
+    "playwright.stage0.config.ts"
   ],
   "exclude": ["src/service-worker.ts"],
   "compilerOptions": { "types": ["vite/client", "node"] }
