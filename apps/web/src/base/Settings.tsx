@@ -61,6 +61,16 @@ export default function Settings(props: SettingsProps) {
         {owner && <LinkRow href="#/settings/security" title="Security" />}
         {!away && <LinkRow href="#/settings/pin" title="Change my PIN" />}
       </ul>
+      <ul className={LIST}>
+        <LinkRow href="#/alerts" title="Alerts" />
+        {!away && <LinkRow href="#/records" title="On this device" note="Waiting, send and scan" />}
+        {person.permissions.includes('reports.view') && (
+          <LinkRow href="#/activity" title="Activity log" />
+        )}
+        {owner && <LinkRow href="#/data" title="Download my data" />}
+        <LinkRow href="#/install" title="Add to home screen" />
+        <LinkRow href="#/update" title="App update" />
+      </ul>
       {away ? (
         <Button look="secondary" block onClick={() => void signOut()}>
           Sign out
