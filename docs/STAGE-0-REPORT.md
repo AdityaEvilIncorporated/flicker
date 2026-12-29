@@ -9,7 +9,7 @@
 | What | Result |
 |---|---|
 | All automated checks (`pnpm check`, `pnpm pages`) | Pass |
-| Every role in a browser: superadmin, admin, owner, manager, cashier, waiter, kitchen, and a diner without a code | Pass, on phone and computer widths, light and dark |
+| Every role in a browser: superadmin, admin, owner, manager, cashier, waiter, kitchen, and a diner without a code | Pass. The main screens also at computer width and in dark mode |
 | Signup from first page to a working restaurant, with an owner and an admin | Pass |
 | Accessibility rules (WCAG 2.2 AA, by a program), keyboard, size of buttons | Pass |
 | Public pages on a slow phone line (400 kbit/s, slowed processor) | Each opens within 3 seconds, under 75 KB, no script |
