@@ -27,7 +27,6 @@ export from to
 facts() {
   echo '##### facts'
   fact clock date +%s
-  fact clock_checked timedatectl show -p NTPSynchronized --value
   fact host hostname
   fact os os_name
   fact kernel uname -r

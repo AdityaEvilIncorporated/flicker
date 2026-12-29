@@ -197,8 +197,8 @@ export function report({ from, to, savedAt, facts, saved, machine, address, cont
   const known = (value, what) => plain(value) || FILL(what);
   const version = facts.release_started || facts.release;
   const notes = [];
-  if (saved?.problem) notes.push(`The logs are NOT complete: ${saved.problem}.`);
-  if (saved && !facts.first_line) notes.push('The server has no log lines from this time.');
+  if (file && saved.problem) notes.push(`The logs are NOT complete: ${saved.problem}.`);
+  if (file && !facts.first_line) notes.push('The server has no log lines from this time.');
   if (seconds(facts.logs_since) > from + 60_000) {
     notes.push(`The server's logs only begin at ${clock(facts.logs_since)}.`);
   }
@@ -207,9 +207,6 @@ export function report({ from, to, savedAt, facts, saved, machine, address, cont
   }
   if (facts.release && facts.release_started && facts.release !== facts.release_started) {
     notes.push(`The program runs ${facts.release_started}, but ${facts.release} is installed.`);
-  }
-  if (facts.clock_checked && facts.clock_checked !== 'yes') {
-    notes.push("The server's clock was not in step with a time server.");
   }
   if (Math.abs(seconds(facts.clock) - savedAt) > 10 * 60_000) {
     notes.push(`The server's clock said ${clock(facts.clock)} when the logs were saved.`);
@@ -367,7 +364,10 @@ async function collect(words) {
         flag: 'wx',
         mode: 0o600,
       });
-    } else await rm(part);
+    } else {
+      saved.problem = 'the server did not send anything';
+      await rm(part);
+    }
   } catch (e) {
     // The six hours run on, so there is a draft even without logs.
     child.kill();

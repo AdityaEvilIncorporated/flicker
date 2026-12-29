@@ -65,7 +65,7 @@ describe('where it is written', () => {
 describe('the draft', () => {
   const at = { from: NOW - 3_600_000, to: NOW, savedAt: NOW };
   const saved = { problem: '', packed: 10, inside: 'a', outside: 'b' };
-  const facts = { clock: String(NOW / 1000), clock_checked: 'yes', first_line: '1798600000.1' };
+  const facts = { clock: String(NOW / 1000), first_line: '1798600000.1' };
   const draft = (more) =>
     report({ ...at, saved, facts, machine: {}, address: '', contact: '', file: 'x.age', ...more });
 
@@ -241,6 +241,7 @@ esac
     const text = readFileSync(join(dir, 'report.txt'), 'utf8');
     expect(text).toContain('The logs could not be saved');
     expect(text).toContain('192.0.2.7');
+    expect(text).not.toContain('Note:');
     expect(text).not.toMatch(/undefined|NaN|null/);
   });
 
@@ -258,7 +259,7 @@ it('changes nothing on the server', () => {
   // No output goes to a file, and no command in it can write one or touch a service.
   expect(code).not.toMatch(/>[^&(]/);
   expect(code).not.toMatch(
-    /\b(tee|touch|rm|mv|cp|mkdir|mktemp|install|restart|reload|stop|start|enable|kill)\b(?!-)/,
+    /\b(tee|touch|rm|mv|cp|mkdir|mktemp|install|timedatectl|restart|reload|stop|start|enable|kill)\b(?!-)/,
   );
   expect(code).not.toMatch(/--(rotate|vacuum|flush|sync)/);
 });
