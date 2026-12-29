@@ -103,7 +103,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-046](tasks/T-046.md) | Staff edits, disputes and offline orders | T-012, T-044, T-066 | Strongest | Open |
 | [T-047](tasks/T-047.md) | QR ordering release check | T-041, T-045, T-046 | Strongest | Open |
 | [T-048](tasks/T-048.md) | Order records and rules | T-031, T-064 | Strongest | Done |
-| [T-049](tasks/T-049.md) | Order pad and counter screens | T-032, T-048 | Mid | In review (PR 61) |
+| [T-049](tasks/T-049.md) | Order pad and counter screens | T-032, T-048 | Mid | Done (PR 61) |
 | [T-050](tasks/T-050.md) | Token status, pickup screen and pre-orders | T-013, T-032, T-035, T-036, T-048 | Mid, with strongest review | Open |
 | [T-051](tasks/T-051.md) | Orders offline and release check | T-011, T-012, T-049, T-050, T-066, T-069 | Strongest | Open |
 | [T-052](tasks/T-052.md) | Table records and rules | T-031, T-064 | Strongest | Done |
