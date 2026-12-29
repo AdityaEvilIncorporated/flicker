@@ -9,16 +9,18 @@ import {
   type DockUi,
 } from '@flicker/dock-sdk/ui';
 import { AppShell, Button, Loading, type NavItem } from '@flicker/ui';
-import { House, Settings as Gear, Users } from 'lucide-react';
+import { ContactRound, House, Settings as Gear, Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { PinScreen } from './base/PinScreen';
 import { ROLE_NAMES } from './base/roles';
 import { namesFromServer, namesOffline, type PinChoices } from './base/sign-in';
+import { CUSTOMERS_HASH, parseCustomerRoute } from './customers/format';
 import { DockPage } from './DockPage';
 import { Home } from './Home';
 import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
 import type { Person } from './session';
 
+const CustomersPage = lazy(() => import('./customers/CustomersPage'));
 const Settings = lazy(() => import('./base/Settings'));
 
 /** Everything after sign-in. Mounted afresh for each person. */
@@ -37,11 +39,14 @@ export function Staff({
   reload: () => Promise<unknown>;
   lock: () => void;
 }) {
-  const { role } = person;
+  const { role, permissions } = person;
   const entries = menuEntries(uis, switches, role);
   const past = pastEntries(uis, switches, role);
-  const found = findScreen(uis, switches, role, hash);
-  const settings = /^#\/settings(?:\/([a-z-]*))?$/.exec(hash);
+  const customerRoute = parseCustomerRoute(hash);
+  const found =
+    customerRoute !== null ? ({ kind: 'none' } as const) : findScreen(uis, switches, role, hash);
+  const canUseCustomers = permissions.includes('customers.use');
+  const settings = customerRoute === null ? /^#\/settings(?:\/([a-z-]*))?$/.exec(hash) : null;
   // The names to choose from while someone else takes over the device.
   const [switching, setSwitching] = useState<PinChoices>();
   const startSwitching = () =>
@@ -60,8 +65,18 @@ export function Staff({
       label: 'Home',
       href: '#/',
       icon: <House aria-hidden className="size-5" />,
-      current: found.kind === 'none' && !settings,
+      current: customerRoute === null && found.kind === 'none' && !settings,
     },
+    ...(canUseCustomers
+      ? [
+          {
+            label: 'Customers',
+            href: CUSTOMERS_HASH,
+            icon: <ContactRound aria-hidden className="size-5" />,
+            current: customerRoute !== null,
+          },
+        ]
+      : []),
     ...navEntries(entries).map(({ screen, href }) => ({
       label: screen.title,
       href,
@@ -76,11 +91,16 @@ export function Staff({
     },
   ];
 
-  const title = settings
-    ? 'Settings'
-    : found.kind === 'screen'
-      ? found.entry.screen.title
-      : person.name;
+  const title =
+    customerRoute !== null
+      ? customerRoute.kind === 'details'
+        ? 'Customer details'
+        : 'Customers'
+      : settings
+        ? 'Settings'
+        : found.kind === 'screen'
+          ? found.entry.screen.title
+          : person.name;
 
   if (switching) {
     return (
@@ -120,7 +140,15 @@ export function Staff({
         }
       >
         <OfflineWarnings />
-        {settings ? (
+        {customerRoute !== null ? (
+          <Suspense fallback={<Loading />}>
+            <CustomersPage
+              hash={hash}
+              permissions={permissions}
+              kind={person.staffId !== undefined ? 'staff' : 'owner'}
+            />
+          </Suspense>
+        ) : settings ? (
           <Suspense fallback={<Loading />}>
             <Settings
               person={person}

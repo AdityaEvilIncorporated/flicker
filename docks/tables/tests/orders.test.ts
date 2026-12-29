@@ -208,6 +208,55 @@ test('orders and calls go along when a party moves and joins another', async () 
   qr.open.calls.length = 0;
 });
 
+describe('a bill marked due by hand, when the party joins another', () => {
+  const due = { reason: 'unpaid', owedPaise: null };
+
+  test.each(['paid before', 'paid, not served yet'])('still holds the table: %s', async (when) => {
+    for (const dueJoins of [true, false]) {
+      const { waiter, table, other, sitting, deliver } = await seated();
+      const early = when === 'paid before';
+      const id = await order(sitting, table, { stage: early ? 'served' : 'preparing' });
+      orders.markPaid(id);
+      if (early) await deliver('orders.order.marked_paid', id);
+      const byHand = await waiter.seat([other]);
+      await waiter.ok('PUT', `/sittings/${byHand}/bill`, { bill: 'due' });
+
+      const [from, into] = dueJoins ? [byHand, sitting] : [sitting, byHand];
+      await waiter.ok('POST', `/sittings/${from}/merge`, { into });
+      expect((await waiter.free(into, { unservedOk: true })).body.refusal).toEqual(due);
+      expect(await waiter.state(table)).toBe('bill_due');
+      // A waiter settles it.
+      await waiter.ok('PUT', `/sittings/${into}/bill`, { bill: 'paid' });
+      expect((await waiter.free(into, { unservedOk: true })).status).toBe(200);
+    }
+  });
+
+  test('is kept through a second merge, but not once their own order was paid', async () => {
+    const { waiter, table, other, sitting, add, deliver } = await seated();
+    const [third = ''] = await add('T3');
+    const pay = async (at: string, tableId: string) => {
+      const id = await order(at, tableId, { stage: 'served' });
+      orders.markPaid(id);
+      await deliver('orders.order.marked_paid', id);
+    };
+    // Marked due, then paid at the order: nothing is left of the mark.
+    await waiter.ok('PUT', `/sittings/${sitting}/bill`, { bill: 'due' });
+    await pay(sitting, table);
+    const second = await waiter.seat([other]);
+    await waiter.ok('POST', `/sittings/${sitting}/merge`, { into: second });
+    expect(await waiter.state(table)).toBe('paid');
+
+    const last = await waiter.seat([third]);
+    await waiter.ok('PUT', `/sittings/${last}/bill`, { bill: 'due' });
+    await waiter.ok('POST', `/sittings/${last}/merge`, { into: second });
+    expect((await waiter.free(second)).body.refusal).toEqual(due);
+    const [fourth = ''] = await add('T4');
+    const goesOn = await waiter.seat([fourth]);
+    await waiter.ok('POST', `/sittings/${second}/merge`, { into: goesOn });
+    expect((await waiter.free(goesOn)).body.refusal).toEqual(due);
+  });
+});
+
 test('a diner who asks before anyone is seated shows on the free table', async () => {
   const place = await world.restaurant(['qr']);
   const [table = ''] = await place.add('T1');

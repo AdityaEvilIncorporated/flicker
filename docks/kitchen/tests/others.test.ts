@@ -177,6 +177,27 @@ describe('an order from Orders', () => {
     expect(await place.sent(orderId)).toEqual(before);
   });
 
+  test('put back on the board after it was served stays there when the party moves', async () => {
+    const place = await world.restaurant();
+    const orderId = await takeOrder([priced({ name: 'Idli' })]);
+    await place.hear('orders.order.accepted', orderId);
+    await place.kitchen.move('served', [await place.kitchen.item('Idli')]);
+    // Orders follows, and for Orders served is the end.
+    world.orders.setStage(orderId, 'served');
+    await place.hear('orders.order.stage_changed', orderId);
+    const { tickets } = await place.kitchen.ok('GET', '/done');
+    expect((await place.kitchen.move('preparing', tickets[0].items)).status).toBe(200);
+
+    const read = await world.orders.calls.readOrder({ orderId });
+    if (!read.ok || read.value.place === null) throw new Error('No place');
+    const moved = { ...read.value, place: { ...read.value.place, name: 'T9' } };
+    world.orders.answerNext('readOrder', { ok: true, value: moved });
+    await place.hear('orders.order.moved', orderId);
+    expect(await place.kitchen.board()).toMatchObject([
+      { label: 'T9', items: [{ name: 'Idli', state: 'preparing' }] },
+    ]);
+  });
+
   test('has the token as its name when there is no table', async () => {
     const place = await world.restaurant();
     for (const [channel, name] of [

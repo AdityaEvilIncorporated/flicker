@@ -33,7 +33,7 @@ Written 28 December 2026 by the outgoing lead (Claude). Everything needed to car
 
 | What | Where | Why |
 |---|---|---|
-| Screens zip, `stitch_tabula_restaurant_design_system.zip` | The Claude project's Library. The owner must save it to `~/Flicker/start/design/` on the Mac | Real restaurant names and phone numbers (D-004) |
+| Screens zip, original design system | The Claude project's Library. The owner must save it to `~/Flicker/start/design/` on the Mac | Real restaurant names and phone numbers (D-004) |
 | Product address and name (`$BASE`) | Vault item `flicker/public` | D-005 |
 | DNS prompt for Soma | The Claude project's Library, `address/soma-dns-prompt.md`. The owner runs it in Soma | It names the address |
 | Passwords and keys | Bitwarden, through `scripts/secret.sh`. The owner unlocks it with `flicker-unlock.command` on the Mac's Desktop | Never in git |

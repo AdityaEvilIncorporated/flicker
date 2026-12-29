@@ -235,8 +235,8 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   app.post('/sittings/:id/merge', mayServe, async (c) => {
     const id = idParam(c);
     const input = await readJson(c, mergeInput);
-    return save(c, { sittings: [id, input.into] }, input, async (doing) => {
-      await merge(doing, id, input.into);
+    return save(c, { sittings: [id, input.into] }, input, async (doing, docks) => {
+      await merge(doing, docks, id, input.into);
       return answerWith(doing, input.into);
     });
   });

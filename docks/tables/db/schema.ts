@@ -1,5 +1,14 @@
 import type { issueKind } from '@flicker/schemas';
-import { bigint, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import type { z } from 'zod';
 
 // Names and types only. Keys, checks and row rules live in db/migrations.
@@ -41,6 +50,7 @@ export const sittings = pgTable('dk_tables_sittings', {
   guests: integer('guests'),
   handlerStaffId: uuid('handler_staff_id'),
   bill: text('bill').$type<Bill>().notNull().default('none'),
+  billKept: boolean('bill_kept').notNull().default(false),
   startedAt: at('started_at').notNull().defaultNow(),
   endedAt: at('ended_at'),
   endedBy: uuid('ended_by'),
