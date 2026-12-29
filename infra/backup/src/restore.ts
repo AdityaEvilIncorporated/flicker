@@ -11,7 +11,7 @@ import { decrypterFor } from './crypt';
 import { deleteAgain, readDeleted } from './deleted';
 import { differences, readFingerprint } from './fingerprint';
 import { onDatabase, startTool, toolEnv, withClient } from './postgres';
-import { createBackupRole } from './role';
+import { BACKUP_ROLE, createBackupRole } from './role';
 
 export interface RestoreOptions {
   /** The superuser on a Postgres server that has no Flicker data. */
@@ -96,20 +96,13 @@ async function load(name: DatabaseName, options: RestoreOptions): Promise<void> 
 }
 
 /**
- * Lets nobody but the superuser into this database until the returned function is called. If the
- * restore breaks off in between, the server cannot open with deleted customers in it.
+ * Whether our own logins may sign in. They may not from before the first row is loaded until deleted
+ * customers are deleted again. If the restore breaks off anywhere in between, they stay locked out,
+ * and `setup` leaves them so: it changes no role that exists.
  */
-async function close(c: pg.Client): Promise<() => Promise<void>> {
-  const { rows } = await c.query<{ name: string; places: number }>(
-    `SELECT quote_ident(datname) AS name, datconnlimit AS places
-       FROM pg_database WHERE datname = current_database()`,
-  );
-  const [database] = rows;
-  if (database === undefined) throw new Error('Postgres did not name the database');
-  const limit = (places: number) =>
-    c.query(`ALTER DATABASE ${database.name} CONNECTION LIMIT ${places}`);
-  await limit(0);
-  return async () => void (await limit(database.places));
+async function letIn(c: pg.Client, allowed: boolean): Promise<void> {
+  const roles = [...Object.keys(ROLES), BACKUP_ROLE].map((r) => pg.escapeIdentifier(r));
+  await c.query(roles.map((r) => `ALTER ROLE ${r} ${allowed ? 'LOGIN' : 'NOLOGIN'}`).join('; '));
 }
 
 /**
@@ -215,6 +208,7 @@ export async function restoreBackup(options: RestoreOptions): Promise<RestoreRep
   // Rights point at roles, so those come first. A dump does not hold them.
   await setup(onDatabase(url, 'postgres'));
   await createBackupRole(onDatabase(url, 'postgres'));
+  await withClient(onDatabase(url, 'postgres'), (c) => letIn(c, false));
 
   const problems: string[] = [];
   let rows = 0;
@@ -223,10 +217,11 @@ export async function restoreBackup(options: RestoreOptions): Promise<RestoreRep
   for (const name of DATABASES) {
     await load(name, options);
     await withClient(onDatabase(url, name), async (c) => {
-      const open = name === 'flicker_data' ? await close(c) : undefined;
-      await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+      // Compared as it will be once open. Nobody else sees this, because it is undone.
+      await letIn(c, true);
       const copy = await readFingerprint(c);
-      await c.query('COMMIT');
+      await c.query('ROLLBACK');
       problems.push(
         ...differences(manifest.databases[name].fingerprint, copy).map((p) => `${name}: ${p}`),
       );
@@ -234,15 +229,15 @@ export async function restoreBackup(options: RestoreOptions): Promise<RestoreRep
       const updates = await tryUpdates(c);
       updatesTried += updates.tried;
       problems.push(...updates.problems.map((p) => `${name}: ${p}`));
-      if (open !== undefined) {
+      if (name === 'flicker_data') {
         deletedAgain = await deleteAgain(c, deleted);
         // Clears the old copies of those rows out of the table and its indexes.
         await c.query('VACUUM public.customers');
-        await open();
       }
       await c.query('ANALYZE');
     });
   }
+  await withClient(onDatabase(url, 'postgres'), (c) => letIn(c, true));
   if (updatesTried === 0) problems.push('No table had a row to try a change on');
   return {
     takenAt: manifest.takenAt,

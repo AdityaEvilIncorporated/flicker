@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } f
 import { cp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ROLES, setup } from '@flicker/db';
 import { startCluster, testDatabases, type TestCluster } from '@flicker/db/testing';
 import { mountCustomers } from '@flicker/station/customers';
 import { createTestRestaurants } from '@flicker/station/testing';
@@ -64,6 +65,29 @@ describe.skipIf(!hasTools && !needed)('deleted customers', () => {
       cluster.url('postgres', 'data'),
       async (c) => (await c.query<Record<string, unknown>>(sql, values)).rows,
     );
+  const LOGINS = [...Object.keys(ROLES), 'flicker_backup'];
+  /** 'in', or the code of the refusal. */
+  const signIn = (cluster: TestCluster, role: string) =>
+    withClient(
+      cluster
+        .url('postgres', /_(admin|auth)$/.test(role) ? 'control' : 'data')
+        .replace('postgres@', `${role}@`),
+      async (c) => (await c.query('SELECT 1')).rowCount === 1 && 'in',
+    ).catch((err: { code?: string }) => err.code);
+  /** Those of these customers that the app can still read with a name. */
+  const asApp = (cluster: TestCluster, ids: string[]) =>
+    withClient(cluster.url('flicker_app', 'data'), async (c) => {
+      const found: unknown[] = [];
+      for (const { tenantId } of [here, other]) {
+        await c.query(`SELECT set_config('app.tenant_id', $1, false)`, [tenantId]);
+        const { rows } = await c.query(
+          'SELECT id FROM customers WHERE id = ANY ($1) AND name IS NOT NULL',
+          [ids],
+        );
+        found.push(...rows);
+      }
+      return found;
+    });
   const CUSTOMER = 'SELECT to_jsonb(c) AS c FROM customers c WHERE id = $1';
 
   beforeAll(async () => {
@@ -119,7 +143,30 @@ describe.skipIf(!hasTools && !needed)('deleted customers', () => {
     await nothingRestored();
 
     await save(lists, { always: true });
-    const report = await restore();
+    // Meanwhile the app keeps trying, and must never read somebody who was deleted.
+    let done = false;
+    const seen: unknown[] = [];
+    let refused = 0;
+    const polling = (async () => {
+      const locked = `SELECT 1 FROM pg_roles WHERE rolname = 'flicker_app' AND NOT rolcanlogin`;
+      const isLocked = () =>
+        withClient(
+          empty.url('postgres', 'postgres'),
+          async (c) => (await c.query(locked)).rowCount === 1,
+        );
+      while (!done && !(await isLocked()));
+      while (!done) {
+        try {
+          seen.push(...(await asApp(empty, [gone, goneToo])));
+        } catch {
+          refused += 1;
+        }
+      }
+    })();
+    const report = await restore().finally(() => (done = true));
+    await polling;
+    expect(refused).toBeGreaterThan(0);
+    expect(seen).toEqual([]);
     expect(report.problems).toEqual([]);
     expect(report.deletedAgain).toBe(2);
     // Exactly as the app left them, so a new personal field cannot be forgotten here.
@@ -150,8 +197,52 @@ describe.skipIf(!hasTools && !needed)('deleted customers', () => {
         .map((r) => ({ ...r, actor_kind: 'platform', details: { afterRestore: true } }))
         .sort((a, b) => (a.record_id < b.record_id ? -1 : 1)),
     );
-    // The app can sign in again.
-    await withClient(empty.url('flicker_app', 'data'), (c) => c.query('SELECT 1'));
+    for (const role of LOGINS) expect(await signIn(empty, role)).toBe('in');
+  });
+
+  test('a restore that breaks off after loading leaves everybody out', async () => {
+    const id = await add(here);
+    const saved = await runBackup({ ...options, directory: join(folder, 'broken-off') });
+    await remove(here, id);
+    const directory = join(folder, 'broken-off-lists');
+    await save(directory);
+    const empty = await startCluster();
+    clusters.push(empty);
+
+    // Loads everything, and then says that the second database failed.
+    const tools = join(folder, 'tools');
+    mkdirSync(tools);
+    const real = spawnSync('sh', ['-c', 'command -v pg_restore'], { encoding: 'utf8' });
+    await writeFile(
+      join(tools, 'pg_restore'),
+      `#!/bin/sh
+'${real.stdout.trim()}' "$@" || exit
+[ -e '${tools}/first' ] && { echo 'pg_restore: error: made up' >&2; exit 1; }
+touch '${tools}/first'
+`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv('PATH', `${tools}:${process.env['PATH']}`);
+    try {
+      await expect(
+        restoreBackup({
+          url: empty.url('postgres', 'postgres'),
+          identity,
+          folder: saved,
+          lists: directory,
+        }),
+      ).rejects.toThrow('made up');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    // The customer is there, so nobody may get in, not even after what an install does first.
+    expect(await rows(empty, 'SELECT name FROM customers WHERE id = $1', [id])).toEqual([
+      { name: NAME },
+    ]);
+    for (const role of LOGINS) expect(await signIn(empty, role)).toBe('28000');
+    await setup(empty.url('postgres', 'postgres'));
+    await createBackupRole(empty.url('postgres', 'postgres'));
+    for (const role of LOGINS) expect(await signIn(empty, role)).toBe('28000');
   });
 
   test('a list holds ids only, is encrypted, and is written again only after a deletion', async () => {
