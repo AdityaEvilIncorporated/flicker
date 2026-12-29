@@ -55,13 +55,23 @@ The first line keeps Flicker's Cloudflare login apart from any other. The second
 | 1. Start Google Cloud's free trial on Flicker's account, make a project, and set a budget alert (Billing, Budgets & alerts) | Owner | Free for 90 days or $300, whichever ends first. It asks for a way to pay. If it wants a payment before the trial is active, stop |
 | 2. `brew install --cask gcloud-cli`, `gcloud auth login` with Flicker's Google account, then `FLICKER_PROJECT=<id> FLICKER_MACHINE=e2-medium bash infra/cloud/create.sh` makes the server and the backup bucket | Owner | From the credit, then about Rs 1,300 a month with tax |
 | 3. In Cloudflare, tunnel `flicker` as in A1, its token saved as `flicker/tunnel`. Then `pnpm dlx wrangler@4.177.0 vpc service create flicker --type http --http-port 3000 --ipv4 127.0.0.1 --tunnel-id <tunnel id>`, and note the id | Agent, with the owner | Free |
-| 4. Brevo: a sender address and a key. Copy the key, then `pbpaste \| sh scripts/secret.sh put flicker/brevo-key`. The same with the address and `flicker/brevo-sender` | Agent, with the owner | Free, 300 emails a day |
+| 4. Brevo: a sender address and a key. Save both as below | Agent, with the owner | Free, 300 emails a day |
 | 5. `sh scripts/secret.sh new flicker/auth`, and the backup key as in `infra/backup/README.md`. Public half: `flicker/backup-public-key` | Agent | Free |
 | 6. Write the private backup key on paper | Owner | Without it, no backup can be read |
 | 7. Approve the privacy, terms and refund wording. Keep it outside the repo | Owner | Free |
 | 8. `pnpm dlx wrangler@4.177.0 kv namespace create flicker-legal` and note the id | Agent, with the owner | Free |
-| 9. The web address, as the bare name only: `printf '%s' example.com \| sh scripts/secret.sh put flicker/public`. No `https://`, no slash. If it says "exists", look at it with `sh scripts/secret.sh get flicker/public` | Agent | Free |
+| 9. The web address, saved as below | Agent | Free |
 | 10. In Cloudflare, each of the four projects, Custom domains: the bare name for `flicker-site`, and `app.`, `order.` and `admin.` before it for the others. Cloudflare takes the bare name only if the domain itself is in the same account | Agent, with the owner | Free |
+
+For B4 and B9. Copy the key first, so that it is never typed or shown. The web address is the bare name only, such as `example.com`: no `https://` and no slash.
+
+```bash
+pbpaste | sh scripts/secret.sh put flicker/brevo-key
+printf '%s' '<sender address>' | sh scripts/secret.sh put flicker/brevo-sender
+printf '%s' '<bare name>' | sh scripts/secret.sh put flicker/public
+```
+
+If it says "exists", it was saved before. `sh scripts/secret.sh get flicker/public` shows the web address, which is no secret.
 
 The price is an estimate from list prices: server $7.34, its address $3.65, 20 GB disk about $1, then 18% GST. Backups are a few rupees.
 
@@ -99,7 +109,7 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 6. Sign in with a real email, once on a phone and once on a computer.
 7. `bash scripts/release/server.sh superadmin`, with an email address no restaurant uses. Then sign in on the admin site, set up the authenticator and write the recovery codes on paper. Add a second superadmin under Team soon. Someone who loses both the phone and all recovery codes cannot get back in with that address: a superadmin takes them off the team and adds them with another address. If no superadmin is left who can sign in, run this command again with a new address.
 8. **Put the legal pages in.** On the admin site, signed in as superadmin, open Home, Public site, Edit. For Business details, Privacy policy, Terms of service and Refund policy: paste the approved text, look at the preview, press Publish and confirm. Plain text: a line that starts with `## ` is a heading, `- ` a list item. Then `node scripts/release/smoke.mjs --launch <the public site first, then the other three>`. It fails while a legal page or the business details have nothing published: do not tell anyone the address before it passes.
-9. `bash scripts/release/server.sh status` after the first backup, at most six hours later. It must show a time: `Last backup: Tue 2026-12-29 06:00:12 UTC (success)`. Without a time, none has run yet, although it says success. The bucket must hold a new folder.
+9. `bash scripts/release/server.sh status` after the first backup, at most six hours later. It must show a time: `Last backup: Tue 2026-12-29 06:00:12 UTC (success)`. Without a time, none has run since the server last started, although it says success. The bucket must hold a new folder.
 10. Restore that backup on the Mac, as `infra/backup/README.md` says. No real restaurant before this has worked once.
 11. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), and the site's first page. Add its `/privacy`, `/terms` and `/refunds` too: each visit refreshes the copy the site shows while the server is down. Check first that its free plan still allows business use; reports differ.
 
