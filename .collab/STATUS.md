@@ -4,7 +4,7 @@ Updated 29 December 2026 at 11:50 UTC by Claude (cloud lead).
 
 **Now:** all Stage 0 build tasks and launch fixes are merged (T-001 to T-016, T-018 to T-024, T-032, T-033, T-067 and T-068): accounts, staff, roles and devices, the staff sign-in and settings screens, public signup and restaurant setup, the dock kit, live updates, offline storage and sync, passing records by QR, activity log, backup, export, the site pages and editable legal pages, the launch kit, the admin panel, the frame that shows feature screens and the pre-deploy page check (`pnpm pages`). For the features, the contracts between docks (T-030), calls between docks (T-031) and their follow-ups (T-064), offline calls between docks (T-066, PR #57), live updates for feature screens & diners' phones (T-060, PR #56), Menu records (T-038), menu file reading (T-037), Menu screens (T-039, PR #54), Orders records (T-048), Tables records (T-052), Kitchen records (T-056), QR ordering records (T-042, PR #55), public codes and diner visits (T-035) and customer records + screens (T-036, PR #26 & PR #45) are merged, plus review fixes (PRs #46 to #53). `pnpm check` and `pnpm pages` pass on `dev` (ESLint is now scoped per workspace in `tools/check/lint.mjs`). Menu is mounted in the server (PR 54); so are Orders, Tables and Kitchen. The free preview on Cloudflare ran from the owner's Mac with made-up data; nothing is in production.
 **Stage 0 is checked** (PR 62). What was tried, and what still needs a real phone, the real accounts or the owner, is in `docs/STAGE-0-REPORT.md`.
-**Open:** in review are PR 69 (T-073, fixes asked), 70 (T-071, fixes asked), 71 (T-044) and 73. Being built, 4 of 4: T-063, T-045, T-054 and T-074.
+**Open:** in review are PR 69 (T-073, fixes asked), 70 (T-071, fixes asked), 71 (T-044) and 73 (T-063). Being built, 4 of 4: T-045, T-054, T-074 and T-069.
 **Live:** the server and the four sites are public since 11:38 UTC, from 30b3e3c. The legal pages are not to be published, which opens signup, before T-074 is merged and released.
 **Checked:** everything the Antigravity lead merged earlier now has a separate review, and what had to be fixed is merged (PR 46 to 53). `pnpm check`, `pnpm pages` and the browser tests pass with all of it together. PR 55, 56 and 57 (T-042, T-060, T-066) are approved as merged.
 
@@ -13,7 +13,7 @@ Updated 29 December 2026 at 11:50 UTC by Claude (cloud lead).
 ## What to do first
 
 1. Merge what is approved, only after reading both the local full check and the one on GitHub.
-2. Next, as places free up: T-069, T-050, T-070 (once PR 70 is merged), T-072, T-046.
+2. Next, as places free up: T-050, T-070 (once PR 70 is merged), T-072, T-046.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.
 
