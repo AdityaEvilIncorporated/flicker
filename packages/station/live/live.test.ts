@@ -2,8 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { AppError } from '../src/errors';
 import { connectLive, type LiveConnection } from './client';
-import { createLiveHub, type LiveHub, type LiveScreen } from './hub';
-import { tellScreens, withNotices, type LiveNotice } from './notices';
+import { createLiveHub, type LiveHub, type LiveScreen, type VisitScreen } from './hub';
+import {
+  tellScreens,
+  tellVisit,
+  tellVisits,
+  tellVisitsEnded,
+  withNotices,
+  type LiveNotice,
+  type RecordLiveNotice,
+} from './notices';
+import { assertLiveNotice, assertRecordNotice, parseLiveId, parseLiveNotice } from './wire';
 
 const A = randomUUID();
 const B = randomUUID();
@@ -282,7 +291,10 @@ describe('the page', () => {
   }
   const from = (hub: LiveHub) => (init: RequestInit) =>
     new Response(
-      hub.open(screen(A, { after: new Headers(init.headers).get('last-event-id') ?? undefined })),
+      hub
+        .open(screen(A, { after: new Headers(init.headers).get('last-event-id') ?? undefined }))
+        // A real request also ends its answer when the page gives it up.
+        .pipeThrough(new TransformStream(), init.signal ? { signal: init.signal } : {}),
     );
 
   test('loads once, then hears of changes together and without repeats', async () => {
@@ -337,5 +349,400 @@ describe('the page', () => {
     );
     await settle(350);
     expect(seen.requests.length).toBeGreaterThan(1);
+  });
+
+  test('connects afresh at once when the browser is online again', async () => {
+    const hub = createLiveHub();
+    const seen = page(from(hub));
+    await settle(30);
+    connection?.retryNow();
+    await settle(5);
+    expect(seen.requests).toHaveLength(2);
+    hub.publish(A, settings('menu'));
+    await settle(150);
+    // It loads again, because a load the last notice asked for may have failed without a network.
+    expect(seen.reloads).toBe(2);
+    expect(seen.changes).toEqual([[settings('menu')]]);
+    hub.stop();
+  });
+
+  test('waking up replaces a line that went quiet, and keeps one that did not', async () => {
+    const hub = createLiveHub(); // Its first sign of life is 30 seconds away.
+    const seen = page(from(hub));
+    await settle(30);
+    connection?.wake();
+    await settle(30);
+    expect(seen.requests).toHaveLength(1);
+    await settle(70); // Quiet for over half of the 200 ms after which the page gives up.
+    connection?.wake();
+    await settle(5);
+    expect(seen.requests).toHaveLength(2);
+    hub.stop();
+  });
+
+  test('a notice it does not know is skipped, and is no gap', async () => {
+    const run = randomUUID();
+    const change = (n: number, notice: object) =>
+      `id: ${run}.${n}\nevent: change\ndata: ${JSON.stringify(notice)}\n\n`;
+    const seen = page(
+      () =>
+        new Response(
+          new ReadableStream({
+            start: (c) =>
+              c.enqueue(
+                new TextEncoder().encode(
+                  `id: ${run}.0\nevent: reload\ndata: {}\n\n${change(1, { kind: 'later' })}${change(2, settings('menu'))}`,
+                ),
+              ),
+          }),
+        ),
+    );
+    await settle(150);
+    expect(seen.reloads).toBe(1);
+    expect(seen.changes).toEqual([[settings('menu')]]);
+  });
+
+  test('stops immediately on visit_ended without retrying', async () => {
+    const seen = page(
+      () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(new TextEncoder().encode('id: ended\nevent: visit_ended\ndata: {}\n\n'));
+              c.close();
+            },
+          }),
+        ),
+    );
+    await settle(120);
+    expect(seen.signedOut).toBe(1);
+    expect(seen.requests).toHaveLength(1);
+  });
+
+  test('reloads if a change event skips a sequence number', async () => {
+    const run = randomUUID();
+    const recordId = randomUUID();
+    const seen = page(
+      () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              const enc = new TextEncoder();
+              c.enqueue(enc.encode(`id: ${run}.0\nevent: reload\ndata: {}\n\n`));
+              c.enqueue(
+                enc.encode(
+                  `id: ${run}.2\nevent: change\ndata: ${JSON.stringify({ kind: 'record', dockId: 'cart', recordId })}\n\n`,
+                ),
+              );
+              c.close();
+            },
+          }),
+        ),
+    );
+    await settle(80);
+    expect(seen.reloads).toBeGreaterThanOrEqual(2);
+    expect(seen.changes).toEqual([]);
+  });
+
+  test('drops notices carrying names, prices, or notes', async () => {
+    const run = randomUUID();
+    const recordId = randomUUID();
+    const seen = page(
+      () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              const enc = new TextEncoder();
+              c.enqueue(enc.encode(`id: ${run}.0\nevent: reload\ndata: {}\n\n`));
+              c.enqueue(
+                enc.encode(
+                  `id: ${run}.1\nevent: change\ndata: ${JSON.stringify({ kind: 'record', dockId: 'cart', recordId, note: 'extra spicy', price: 250 })}\n\n`,
+                ),
+              );
+            },
+          }),
+        ),
+    );
+    await settle(150);
+    expect(seen.changes).toEqual([]);
+  });
+});
+
+describe('wire validation', () => {
+  const id = randomUUID();
+
+  test('accepts only strict ids-only notices and rejects extra fields or personal data', () => {
+    expect(parseLiveNotice({ kind: 'switches' })).toEqual({ kind: 'switches' });
+    expect(parseLiveNotice({ kind: 'settings', dockId: 'menu-1' })).toEqual({
+      kind: 'settings',
+      dockId: 'menu-1',
+    });
+    expect(
+      parseLiveNotice({ kind: 'record', dockId: 'orders', recordId: id.toUpperCase() }),
+    ).toEqual({
+      kind: 'record',
+      dockId: 'orders',
+      recordId: id.toLowerCase(),
+    });
+    expect(parseLiveId(id.toUpperCase())).toBe(id.toLowerCase());
+    expect(() => parseLiveId('Asha +919000012345')).toThrow('uuid required');
+
+    for (const bad of [
+      null,
+      [],
+      'switches',
+      { kind: 'switches', extra: 'x' },
+      JSON.parse('{"kind":"switches","__proto__":{"a":1}}'),
+      { kind: 'settings', dockId: 'Menu' },
+      { kind: 'settings', dockId: 'menu', name: 'Paneer' },
+      { kind: 'record', dockId: 'orders', recordId: 'Asha' },
+      { kind: 'record', dockId: 'orders', recordId: id, price: 19900 },
+      { kind: 'record', dockId: 'orders', recordId: id, note: 'no onion' },
+      { kind: 'record', dockId: 'orders', recordId: id, phone: '9000012345' },
+    ]) {
+      expect(parseLiveNotice(bad)).toBeUndefined();
+      expect(() => assertLiveNotice(bad)).toThrow('Invalid live notice: ids only');
+    }
+
+    expect(() => assertRecordNotice({ kind: 'switches' })).toThrow('record ids only');
+    expect(() => assertRecordNotice({ kind: 'settings', dockId: 'menu' })).toThrow(
+      'record ids only',
+    );
+  });
+});
+
+describe('visit channels on the hub', () => {
+  const visitScreen = (
+    tenantId: string,
+    visitId: string,
+    more: Partial<VisitScreen> = {},
+  ): VisitScreen => ({
+    tenantId,
+    visitId,
+    address: 'local',
+    after: undefined,
+    stillAllowed: async () => true,
+    ...more,
+  });
+  const recordNotice = (dockId: string, recordId: string): RecordLiveNotice => ({
+    kind: 'record',
+    dockId,
+    recordId,
+  });
+
+  test('isolates visits across same table, different tables, different tenants, and staff', async () => {
+    const hub = createLiveHub();
+    const visit1 = randomUUID();
+    const visit2 = randomUUID();
+    const sharedId = randomUUID();
+    const cart1 = randomUUID();
+    const cart2 = randomUUID();
+    const staffRec = randomUUID();
+
+    const sA = reader(hub.open(screen(A)));
+    const sB = reader(hub.open(screen(B)));
+    const vA1 = reader(hub.openVisit(visitScreen(A, visit1)));
+    const vA2 = reader(hub.openVisit(visitScreen(A, visit2)));
+    const vAShared = reader(hub.openVisit(visitScreen(A, sharedId)));
+    const vBShared = reader(hub.openVisit(visitScreen(B, sharedId)));
+
+    hub.publishVisit(A, visit1, recordNotice('cart', cart1));
+    hub.publishVisit(A, visit2, recordNotice('cart', cart2));
+    hub.publishVisit(A, sharedId, recordNotice('cart', cart1));
+    hub.publish(A, recordNotice('orders', staffRec));
+    hub.publishAll({ kind: 'switches' });
+    await settle();
+
+    expect(vA1.text).toContain(cart1);
+    expect(vA1.text).not.toContain(cart2);
+    expect(vA1.text).not.toContain(staffRec);
+    expect(vA1.text).not.toContain('switches');
+
+    expect(vA2.text).toContain(cart2);
+    expect(vA2.text).not.toContain(cart1);
+    expect(vA2.text).not.toContain(staffRec);
+    expect(vA2.text).not.toContain('switches');
+
+    expect(vAShared.text).toContain(cart1);
+    expect(vBShared.text).not.toContain(cart1);
+    expect(vBShared.text).not.toContain('switches');
+
+    expect(sA.text).toContain(staffRec);
+    expect(sA.text).toContain('switches');
+    expect(sA.text).not.toContain(cart1);
+    expect(sB.text).not.toContain(staffRec);
+    expect(sB.text).toContain('switches');
+    // Independent per-visit sequence numbers.
+    expect(lastId(vA1.text)).toMatch(/\.1$/);
+    expect(lastId(vA2.text)).toMatch(/\.1$/);
+    hub.stop();
+  });
+
+  test('ends visits immediately, frees channels, and preserves other visits', async () => {
+    const hub = createLiveHub();
+    const visit1 = randomUUID();
+    const visit2 = randomUUID();
+    let allowed1 = true;
+    const v1 = reader(
+      hub.openVisit(visitScreen(A, visit1, { stillAllowed: async () => allowed1 })),
+    );
+    const v2 = reader(hub.openVisit(visitScreen(A, visit2)));
+    const vB = reader(hub.openVisit(visitScreen(B, visit1)));
+    await settle();
+    expect(hub.counts()).toEqual({ staff: 0, diners: 3, visitChannels: 3 });
+
+    allowed1 = false;
+    hub.recheckVisits(A, [visit1]);
+    await settle();
+
+    expect(v1.ended).toBe(true);
+    expect(v1.text).toContain('event: visit_ended');
+    expect(v2.ended).toBe(false);
+    expect(vB.ended).toBe(false);
+    expect(hub.counts()).toEqual({ staff: 0, diners: 2, visitChannels: 2 });
+
+    const later = randomUUID();
+    hub.publishVisit(A, visit1, recordNotice('cart', later));
+    hub.publishVisit(A, visit2, recordNotice('cart', later));
+    await settle();
+    expect(v1.text).not.toContain(later);
+    expect(v2.text).toContain(later);
+    hub.stop();
+    expect(hub.counts()).toEqual({ staff: 0, diners: 0, visitChannels: 0 });
+  });
+
+  test('transient error on visit check closes without visit_ended so client can retry', async () => {
+    const hub = createLiveHub({ beatMs: 25 });
+    const visit1 = randomUUID();
+    const stillAllowed = vi.fn(async () => true);
+    const v1 = reader(hub.openVisit(visitScreen(A, visit1, { stillAllowed, jitter: true })));
+    await settle(60);
+    stillAllowed.mockRejectedValue(new Error('db down'));
+    hub.recheckVisits(A, [visit1]);
+    await settle(40);
+    expect(v1.ended).toBe(true);
+    expect(v1.text).not.toContain('event: visit_ended');
+    hub.stop();
+  });
+
+  test('replays missed visit notices or sends reload after exceeding visitKeep', async () => {
+    const hub = createLiveHub({ visitKeep: 2 });
+    const visit1 = randomUUID();
+    const r1 = randomUUID();
+    const r2 = randomUUID();
+    const r3 = randomUUID();
+
+    const first = reader(hub.openVisit(visitScreen(A, visit1)));
+    await settle();
+    const after0 = lastId(first.text);
+    await first.cancel();
+    hub.publishVisit(A, visit1, recordNotice('cart', r1));
+    hub.publishVisit(A, visit1, recordNotice('cart', r2));
+
+    const back = reader(hub.openVisit(visitScreen(A, visit1, { after: after0 })));
+    await settle();
+    expect(back.text).not.toContain('event: reload');
+    expect(back.text).toContain(r1);
+    expect(back.text).toContain(r2);
+    await back.cancel();
+
+    hub.publishVisit(A, visit1, recordNotice('cart', r3));
+    const tooLate = reader(hub.openVisit(visitScreen(A, visit1, { after: after0 })));
+    await settle();
+    expect(tooLate.text).toContain('event: reload');
+    hub.stop();
+  });
+
+  test('enforces maxPerVisit and maxDinersPerTenant and releases slots on cancel', async () => {
+    const hub = createLiveHub({ maxPerVisit: 2, maxDinersPerTenant: 3 });
+    const v1 = randomUUID();
+    const v2 = randomUUID();
+    const s1 = reader(hub.openVisit(visitScreen(A, v1)));
+    hub.openVisit(visitScreen(A, v1));
+    expect(refusal(() => hub.openVisit(visitScreen(A, v1)))).toBe('RATE_LIMITED');
+    hub.openVisit(visitScreen(A, v2));
+    expect(refusal(() => hub.openVisit(visitScreen(A, randomUUID())))).toBe('RATE_LIMITED');
+    expect(refusal(() => hub.openVisit(visitScreen(B, v1)))).toBeUndefined();
+    await s1.cancel();
+    expect(refusal(() => hub.openVisit(visitScreen(A, v1)))).toBeUndefined();
+    hub.stop();
+    expect(refusal(() => hub.openVisit(visitScreen(A, v1)))).toBe('SERVICE_UNAVAILABLE');
+  });
+
+  test('one address takes only its share of a restaurant and of the server', async () => {
+    const hub = createLiveHub({ maxPerAddressInTenant: 2, maxPerAddress: 3 });
+    const open = (tenantId: string, address: string) => () =>
+      hub.openVisit(visitScreen(tenantId, randomUUID(), { address }));
+    const first = reader(open(A, 'one')());
+    open(A, 'one')();
+    expect(refusal(open(A, 'one'))).toBe('RATE_LIMITED');
+    expect(refusal(open(A, 'two'))).toBeUndefined();
+    expect(refusal(open(B, 'one'))).toBeUndefined();
+    expect(refusal(open(B, 'one'))).toBe('RATE_LIMITED');
+    await first.cancel();
+    expect(refusal(open(A, 'one'))).toBeUndefined();
+    hub.stop();
+  });
+
+  test('a full restaurant on one Wi-Fi fits', () => {
+    const hub = createLiveHub();
+    for (let i = 0; i < 200; i++) hub.openVisit(visitScreen(A, randomUUID()));
+    expect(hub.counts().diners).toBe(200);
+    hub.stop();
+  });
+
+  test('all restaurants together stay within what the server holds, without costing staff', async () => {
+    const hub = createLiveHub({ maxDiners: 2 });
+    const first = reader(hub.openVisit(visitScreen(A, randomUUID())));
+    hub.openVisit(visitScreen(B, randomUUID()));
+    expect(refusal(() => hub.openVisit(visitScreen(B, randomUUID())))).toBe('RATE_LIMITED');
+    expect(refusal(() => hub.open(screen(B)))).toBeUndefined();
+    await first.cancel();
+    expect(refusal(() => hub.openVisit(visitScreen(B, randomUUID())))).toBeUndefined();
+    expect(hub.counts().diners).toBe(2);
+    hub.stop();
+    expect(hub.counts().diners).toBe(0);
+  });
+
+  test('tellVisit, tellVisits, and tellVisitsEnded wait for commit and drop on failure', async () => {
+    const v1 = randomUUID();
+    const v2 = randomUUID();
+    const rec = randomUUID();
+    const publish = vi.fn();
+    const publishVisit = vi.fn();
+    const visitsEnded = vi.fn();
+
+    await withNotices(
+      async () => {
+        tellVisit({ tenantId: A, visitId: v1.toUpperCase() }, { id: 'cart' }, rec.toUpperCase());
+        tellVisits({ tenantId: A }, { id: 'cart' }, rec, [v1, v1.toUpperCase(), v2]);
+        tellVisitsEnded({ tenantId: A }, [v2, v2.toUpperCase()]);
+        expect(publishVisit).not.toHaveBeenCalled();
+        expect(visitsEnded).not.toHaveBeenCalled();
+      },
+      publish,
+      { publishVisit, visitsEnded },
+    );
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(visitsEnded).toHaveBeenCalledExactlyOnceWith([{ tenantId: A, visitIds: [v2] }]);
+    expect(publishVisit).toHaveBeenCalledExactlyOnceWith([
+      { tenantId: A, visitId: v1, notice: { kind: 'record', dockId: 'cart', recordId: rec } },
+      { tenantId: A, visitId: v1, notice: { kind: 'record', dockId: 'cart', recordId: rec } },
+      { tenantId: A, visitId: v2, notice: { kind: 'record', dockId: 'cart', recordId: rec } },
+    ]);
+
+    const failing = withNotices(
+      async () => {
+        tellVisit({ tenantId: A, visitId: v1 }, { id: 'cart' }, rec);
+        tellVisitsEnded({ tenantId: A }, [v1]);
+        throw new Error('rollback');
+      },
+      publish,
+      { publishVisit, visitsEnded },
+    );
+    await expect(failing).rejects.toThrow('rollback');
+    expect(publishVisit).toHaveBeenCalledTimes(1);
+    expect(visitsEnded).toHaveBeenCalledTimes(1);
   });
 });

@@ -18,7 +18,13 @@ import {
 import { mountCustomers } from '@flicker/station/customers';
 import type { EventDispatcher } from '@flicker/station/events';
 import { mountExport } from '@flicker/station/export';
-import { createLiveHub, liveMiddleware, mountLive, type LiveHub } from '@flicker/station/live';
+import {
+  createLiveHub,
+  liveMiddleware,
+  mountDinerLive,
+  mountLive,
+  type LiveHub,
+} from '@flicker/station/live';
 import { DINER_ADDRESS_LIMIT, findVisit, type DinerService } from '@flicker/station/public';
 import type { OfflineService } from '@flicker/station/offline/server';
 import { mountSettings } from '@flicker/station/settings';
@@ -249,6 +255,7 @@ export function createApp(options: AppOptions) {
           .filter((id) => states[id] === 'on');
       },
     });
+    mountDinerLive(app, { hub: live, diners: options.diners });
   }
   if (options.staff !== undefined) {
     const { staff, docks = [], databases, baseCapabilities } = options;

@@ -413,7 +413,8 @@ test('a forgotten owner PIN, and the idle lock', async ({ page }) => {
   await button(page, 'Unlock as Meera').click();
   await typePin(page, '8642');
   await signedInAs(page, 'Meera');
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  // A little ahead: the clock runs on until it is paused, and cannot be paused in the past.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 2_000));
   await page.clock.setSystemTime(await page.evaluate(() => Date.now() + 6 * 60_000));
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
   await expect(button(page, 'Unlock as Meera')).toBeVisible();

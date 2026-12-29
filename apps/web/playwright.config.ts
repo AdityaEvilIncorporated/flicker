@@ -7,7 +7,7 @@ const out = 'node_modules/.browser-test';
 /** Run with `pnpm --filter @flicker/web a11y`. Needs a browser, so it is not part of `pnpm check`. */
 export default defineConfig({
   testDir: 'e2e',
-  testIgnore: ['docks/**', 'signup/**'],
+  testIgnore: ['docks/**', 'live/**', 'signup/**'],
   reporter: 'line',
   use: { baseURL: `http://localhost:${port}` },
   webServer: [

@@ -53,10 +53,11 @@ Counted per minute. The aim is that a full restaurant on one Wi-Fi works, and th
 | Visits opened from one address | 300 | The same people at many tables |
 | All diner requests from one address | 3,000 | 200 phones sending 15 each. Tills on the same Wi-Fi have counts of their own |
 
+- Open live connections are counted by how many there are, not per minute: 5 for a visit, 500 for a restaurant and 250 of those from one address, 2,000 on the server and 500 of those from one address.
 - One address gets at most a third of what a place shares, so a stranger elsewhere cannot use it all up. Someone on the restaurant's own Wi-Fi can still use up that Wi-Fi's share.
 - A visit that has ended takes nothing from its place. Replacing a leaked code therefore gets rid of whoever had it.
 - Cloudflare has already counted a request before any of this. Protecting its free daily number needs a limit there.
 
-## Not here
+## Live updates
 
-Live updates for diners' phones. `GET /api/live` is for staff only.
+A phone with an open visit connects to `GET /api/visits/:visitId/live` for ids-only updates bound to that visit only. The connection closes immediately when the visit ends. See `packages/station/live/README.md`.
