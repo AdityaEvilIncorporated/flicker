@@ -43,12 +43,16 @@ First, in the same Terminal window: `export CLOUDFLARE_ACCOUNT_ID=<Flicker's>`. 
 | 5. `sh scripts/secret.sh new flicker/auth`, and the backup key as in `infra/backup/README.md`. Public half: `flicker/backup-public-key` | Agent | Free |
 | 6. Write the private backup key on paper | Owner | Without it, no backup can be read |
 | 7. Approve the privacy, terms and refund pages | Owner | Free |
+| 8. In Flicker's Cloudflare account: **Manage Account → Notifications**, confirm email alerts are on for Workers daily request limits (75% and 100%) | Owner | Free |
+| 9. Before showing QR codes to diners, choose how to guard the 100,000/day free Workers quota (`infra/edge/README.md`): stay free on D-005, move to a Flicker-owned domain with 1 Free WAF rule, or plan Workers Paid (`$5`/month) | Owner | Free on D-005; paid options need approval |
 
 The price is an estimate from list prices: server $7.34, its address $3.65, 20 GB disk about $1, then 18% GST. Backups are a few rupees.
 
 Settings the scripts need, none of them secret: `FLICKER_PROJECT`, `CLOUDFLARE_ACCOUNT_ID`, `FLICKER_LINK_PRODUCTION`, `SITE_NAME`, `SITE_URL`, `SITE_APP_URL`, and `SITE_EMAIL` and `SITE_PHONE` when there are any.
 
 **Getting the most from the trial.** The 90 days run out long before the $300 does, so start it only when the server is needed: when T-016 is in review, a few days before launch, in case the payment method is refused. Until it ends, use an `e2-medium` (`FLICKER_MACHINE=e2-medium`) and do the load test then. Before day 80, change to the smallest size the test allows: stop the server, `gcloud compute instances set-machine-type`, start it.
+
+**Cloudflare free-plan limit on D-005.** On the current setup (`anatomlabs.in` in another account, DNS-only CNAMEs to Flicker's Pages sites), Flicker has no zone WAF to put a rate-limiting rule in front of Pages Functions. See `infra/edge/README.md` for what Cloudflare Free offers (checked 28 December 2026) and the exact rule if Flicker later uses its own domain: `starts_with(http.request.uri.path, "/api/")`, counted by `IP`, `10 s` period, block `10 s` (`200`–`300` requests per 10 s keeps a full restaurant on shared Wi-Fi working; note a slow attacker staying under the threshold can still spend 100,000/day). Ask the owner before buying a domain or turning on Workers Paid.
 
 ## C. Launch
 
@@ -62,7 +66,7 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 6. Sign in with a real email, once on a phone and once on a computer.
 7. `bash scripts/release/server.sh status` after the first backup. "Last backup" must say success, and the bucket must hold a new folder.
 8. Restore that backup on the Mac, as `infra/backup/README.md` says. No real restaurant before this has worked once.
-9. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), and the site's first page. Check first that its free plan still allows business use; reports differ.
+9. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up — also fires within 5 minutes on Cloudflare Error 1027), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), and the site's first page. Check first that its free plan still allows business use; reports differ.
 
 ## Later releases
 
@@ -72,10 +76,16 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 
 **If the backup itself is broken**, it also stops the install that would repair it. Copy the newest backup folder off the server first, then `server.sh install without-backup`.
 
-**If it is down.** `server.sh status` first. `flicker-tunnel` not active: the token or Cloudflare. `flicker-api` not active: the last release or its settings. Both active: Cloudflare's status page.
+**If it is down.** `server.sh status` first. `flicker-tunnel` not active: the token or Cloudflare. `flicker-api` not active: the last release or its settings. Both active: Cloudflare's status page, or check Workers requests for Error 1027 below.
+
+**When daily Cloudflare requests run out (Error 1027).** All `/api/*` calls on all four sites return Cloudflare Error 1027 until **05:30 IST (00:00 UTC)**. Static app files keep loading. Set-up tills treat the HTML error page as offline (`online: false`), keep PIN sign-in working for staff seen in the last 14 days, and hold new offline-capable records encrypted in the device outbox until `/api/*` answers again. Diners' QR ordering, email sign-in, live updates, new device setup, and voids/refunds pause until reset. Check:
+1. Confirm the owner received the Cloudflare email alert (75% / 100%) and UptimeRobot `/api/health` alert.
+2. Run `bash scripts/release/server.sh status` to confirm the VM, API, and tunnel are still healthy.
+3. In Cloudflare (**Workers & Pages → flicker-api → Metrics**), check whether the spike came from real traffic or abuse. If a restaurant's table code was leaked, have staff replace that code once API access returns (or at reset) — replacing it ends old visits and resets that place's visit-start limits immediately.
+4. Either wait for the **05:30 IST** reset (queued staff records sync automatically once `/api/*` returns) or, with owner approval, enable Workers Paid (`$5`/month) to restore service at once. Full notes: `infra/edge/README.md`.
 
 ## Dates
 
 - **Day 80 of the Google trial:** move to a paid account. Otherwise Google stops the server on day 90 and deletes it 30 days later.
-- **When a day passes 70,000 requests** (Cloudflare, Workers): plan the paid plan, $5 a month. The free one stops at 100,000 a day, for all restaurants together.
+- **When a day passes 70,000 requests** (Cloudflare, Workers): plan the paid plan, $5 a month (ask the owner first; check the Rs 1,000–1,500/month budget). The free one stops at 100,000 a day at 05:30 IST, for all restaurants together (`infra/edge/README.md`).
 - **Every month:** the restore test. **Every three months:** Node, the tunnel program and Wrangler versions in `infra/server/setup.sh` and `scripts/release/edge.mjs`.

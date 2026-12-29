@@ -931,7 +931,7 @@ describe('request limits', () => {
     const start = (address: string) =>
       new Phone(app, address).send('POST', '/api/visits', { code });
     expect(count(await repeat(200, () => start('203.0.113.7')), 201)).toBe(200);
-    expect(count(await repeat(260, () => start('198.18.0.1')), 201)).toBe(250);
+    expect(count(await repeat(260, () => start('198.18.0.1')), 201)).toBe(200);
     expect((await start('203.0.113.8')).status).toBe(201);
   });
 

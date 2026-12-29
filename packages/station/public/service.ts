@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { control, data, type Database, type PublicPlace, type TenantSession } from '@flicker/db';
-import { and, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import { deriveKey, hashToken, newToken, sameHash } from '../devices/credentials';
@@ -11,7 +11,9 @@ import { readJson } from '../src/record-id';
 import { readVisitCookie, readVisitCookies, setVisitCookie } from './cookies';
 import type { DinerVisit } from './visits';
 
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 export const VISIT_HOURS = 12;
 /** A scan carries on with a visit only if it lasts through a long meal. Otherwise it opens a new one. */
 const REUSE_IF_LEFT_MS = 6 * HOUR;
@@ -19,25 +21,39 @@ const REUSE_IF_LEFT_MS = 6 * HOUR;
 export const PUBLIC_CACHE_SECONDS = 60;
 
 /**
- * Requests a minute. The numbers are explained in README.md. Of each count that a whole place
- * shares, one address gets a third at most, so that a stranger cannot use it all up.
+ * Multi-layer diner request limits (see README.md). Of each shared count, one address gets a third
+ * at most so a stranger cannot use it all up. Place-start counters key on `codeId` so replacing a
+ * leaked code restores that place immediately, while the restaurant daily cap limits rotation.
  */
 export interface DinerLimits {
   readonly visit: number;
-  /** Opening pages looked at with one code. */
+  /** Opening pages looked at with one code per minute. */
   readonly pagesAtPlace: number;
-  /** Requests from the open visits at one place. */
+  /** Requests from the open visits at one place per minute. */
   readonly visitsAtPlace: number;
-  /** Visits opened. */
+  /** Visits opened per minute at one active code. */
   readonly startsAtPlace: number;
+  /** Visits opened per hour at one active code. */
+  readonly startsAtPlacePerHour: number;
+  /** Visits opened per day at one active code (enforced in memory and in Postgres). */
+  readonly startsAtPlacePerDay: number;
+  /** Visits opened per day across all codes in one restaurant (memory and Postgres). */
+  readonly startsPerRestaurantPerDay: number;
+  /** Visit-start attempts per minute from one address. */
   readonly startsFromAddress: number;
+  /** Visit-start attempts per day from one address. */
+  readonly startsFromAddressPerDay: number;
 }
 const LIMITS: DinerLimits = {
   visit: 120,
   pagesAtPlace: 3_000,
   visitsAtPlace: 3_000,
-  startsAtPlace: 750,
+  startsAtPlace: 600,
+  startsAtPlacePerHour: 900,
+  startsAtPlacePerDay: 1_500,
+  startsPerRestaurantPerDay: 6_000,
   startsFromAddress: 300,
+  startsFromAddressPerDay: 5_000,
 };
 const ADDRESS_SHARE = 1 / 3;
 /** For everything diners send from one internet address. Counted before any route runs. */
@@ -90,6 +106,13 @@ export function getVisit(c: Context<StationEnv>): DinerVisit {
 
 const startBody = z.strictObject({ code: z.string() });
 
+function retryAfterFrom(oldest: Date | string | null | undefined, at: number): number {
+  if (oldest === null || oldest === undefined) return 60;
+  const oldestMs = oldest instanceof Date ? oldest.getTime() : Date.parse(oldest);
+  if (!Number.isFinite(oldestMs)) return 60;
+  return Math.max(1, Math.ceil((oldestMs + DAY - at) / 1000));
+}
+
 /** Printed codes and the visits they open, for people without a login. */
 export function createDinerService(options: DinerServiceOptions): DinerService {
   const { control: controlDb, data: dataDb } = options.databases;
@@ -99,10 +122,11 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
 
   const counting = new WeakMap<Context<StationEnv>, string>();
   /** Counts one request, and refuses it if there were too many. */
-  const counter = (name: string, limit: number) => {
+  const counter = (name: string, limit: number, windowMs = MINUTE) => {
     const middleware = createRateLimiter({
       keyPrefix: name,
       limit,
+      windowMs,
       keyGenerator: (c) => counting.get(c) ?? 'none',
       ...(options.now !== undefined ? { now: options.now } : {}),
     });
@@ -112,21 +136,69 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     };
   };
   const countVisit = counter('visit', limits.visit);
-  /** Counts for a whole place. Refused by its own share, an address takes nothing from the rest. */
-  const placeCounter = (name: string, limit: number) => {
-    const countShare = counter(`${name}-address`, Math.max(1, Math.floor(limit * ADDRESS_SHARE)));
-    const countAll = counter(name, limit);
-    return async (c: Context<StationEnv>, { tenantId, placeId }: TenantSession & PlaceId) => {
-      const place = `${tenantId}:${placeId}`;
-      await countShare(c, `${place}:${clientAddress(c)}`);
-      await countAll(c, place);
+  /** Counts for a shared scope. Checked share-first so a rejected address takes nothing from others. */
+  const scopedCounter = <T>(
+    name: string,
+    limit: number,
+    scopeKey: (scope: T) => string,
+    windowMs = MINUTE,
+  ) => {
+    const share = counter(`${name}-address`, Math.max(1, Math.floor(limit * ADDRESS_SHARE)), windowMs);
+    const total = counter(name, limit, windowMs);
+    return {
+      checkShare: (c: Context<StationEnv>, scope: T) =>
+        share(c, `${scopeKey(scope)}:${clientAddress(c)}`),
+      checkTotal: (c: Context<StationEnv>, scope: T) => total(c, scopeKey(scope)),
+      run: async (c: Context<StationEnv>, scope: T) => {
+        await share(c, `${scopeKey(scope)}:${clientAddress(c)}`);
+        await total(c, scopeKey(scope));
+      },
     };
   };
+  const placeKey = ({ tenantId, placeId }: TenantSession & PlaceId) => `${tenantId}:${placeId}`;
+  const codeKey = ({ tenantId, placeId, codeId }: PublicPlace) => `${tenantId}:${placeId}:${codeId}`;
+  const tenantKey = ({ tenantId }: TenantSession) => tenantId;
+
   // Apart, so that people who only look cannot stop those who are seated.
-  const countPage = placeCounter('place-pages', limits.pagesAtPlace);
-  const countVisitAtPlace = placeCounter('place-visits', limits.visitsAtPlace);
-  const countStartAtPlace = placeCounter('place-starts', limits.startsAtPlace);
-  const countStartFromAddress = counter('visit-start-address', limits.startsFromAddress);
+  const countPage = scopedCounter('place-pages', limits.pagesAtPlace, codeKey).run;
+  const countVisitAtPlace = scopedCounter('place-visits', limits.visitsAtPlace, placeKey).run;
+
+  const startPlaceMinute = scopedCounter('place-starts', limits.startsAtPlace, codeKey, MINUTE);
+  const startPlaceHour = scopedCounter(
+    'place-starts-hour',
+    limits.startsAtPlacePerHour,
+    codeKey,
+    HOUR,
+  );
+  const startPlaceDay = scopedCounter(
+    'place-starts-day',
+    limits.startsAtPlacePerDay,
+    codeKey,
+    DAY,
+  );
+  const startRestaurantDay = scopedCounter(
+    'restaurant-starts-day',
+    limits.startsPerRestaurantPerDay,
+    tenantKey,
+    DAY,
+  );
+  const checkStartLimits = async (c: Context<StationEnv>, place: PublicPlace) => {
+    // Check every per-address share first so an exhausted IP never consumes shared totals.
+    await startPlaceMinute.checkShare(c, place);
+    await startPlaceHour.checkShare(c, place);
+    await startPlaceDay.checkShare(c, place);
+    await startRestaurantDay.checkShare(c, place);
+    await startRestaurantDay.checkTotal(c, place);
+    await startPlaceDay.checkTotal(c, place);
+    await startPlaceHour.checkTotal(c, place);
+    await startPlaceMinute.checkTotal(c, place);
+  };
+  const countStartFromAddress = counter('visit-start-address', limits.startsFromAddress, MINUTE);
+  const countStartFromAddressDay = counter(
+    'visit-start-address-day',
+    limits.startsFromAddressPerDay,
+    DAY,
+  );
 
   /** The restaurant's name, or undefined if it is not open for business here. */
   async function activeName({ tenantId }: TenantSession): Promise<string | undefined> {
@@ -239,15 +311,18 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     });
 
     app.post('/api/visits', async (c) => {
-      await countStartFromAddress(c, clientAddress(c));
+      const address = clientAddress(c);
+      await countStartFromAddress(c, address);
+      await countStartFromAddressDay(c, address);
       const { code } = await readJson(c, startBody);
       const place = await findPlace(code);
       const open = await findOpenVisit(c, place);
       if (open !== undefined) return c.json(view(open));
 
       const { tenantId, placeId, codeId } = place;
-      await countStartAtPlace(c, place);
+      await checkStartLimits(c, place);
       const at = now();
+      const dayAgo = new Date(at - DAY);
       const visit = {
         tenantId,
         placeId,
@@ -264,7 +339,35 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
           .where(and(eq(codes.tenantId, tenantId), eq(codes.id, codeId), isNull(codes.retiredAt)))
           .for('share');
         if (live.length === 0) throw new AppError('NOT_FOUND');
-        await tx.insert(data.dinerVisits).values({
+
+        // Persistent backstop so a restart cannot reset the daily caps on a leaked code or restaurant.
+        const v = data.dinerVisits;
+        const [placeCount] = await tx
+          .select({
+            n: sql<number>`count(*)::int`,
+            oldest: sql<Date | string | null>`min(${v.startedAt})`,
+          })
+          .from(v)
+          .where(and(eq(v.tenantId, tenantId), eq(v.codeId, codeId), gte(v.startedAt, dayAgo)));
+        if ((placeCount?.n ?? 0) >= limits.startsAtPlacePerDay) {
+          throw new AppError('RATE_LIMITED', {
+            retryAfterSeconds: retryAfterFrom(placeCount?.oldest, at),
+          });
+        }
+        const [tenantCount] = await tx
+          .select({
+            n: sql<number>`count(*)::int`,
+            oldest: sql<Date | string | null>`min(${v.startedAt})`,
+          })
+          .from(v)
+          .where(and(eq(v.tenantId, tenantId), gte(v.startedAt, dayAgo)));
+        if ((tenantCount?.n ?? 0) >= limits.startsPerRestaurantPerDay) {
+          throw new AppError('RATE_LIMITED', {
+            retryAfterSeconds: retryAfterFrom(tenantCount?.oldest, at),
+          });
+        }
+
+        await tx.insert(v).values({
           tenantId,
           id: visit.visitId,
           codeId,

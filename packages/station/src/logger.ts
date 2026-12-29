@@ -33,7 +33,9 @@ export type SafeLogEvent =
   | 'staff.signed_in'
   | 'staff.pin_incorrect'
   | 'staff.pin_locked'
-  | 'staff.approval_given';
+  | 'staff.approval_given'
+  | 'visits.cleanup_done'
+  | 'visits.cleanup_failed';
 
 export type SafeHttpMethod =
   'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' | 'OTHER';
@@ -53,6 +55,7 @@ export interface SafeLogFields {
   readonly dockId?: string;
   readonly eventType?: string;
   readonly failures?: number;
+  readonly deleted?: number;
   /** A screen's name from a dock's manifest. */
   readonly screen?: string;
 }
@@ -160,6 +163,13 @@ function sanitizeFields(fields: SafeLogFields | undefined): Record<string, unkno
     fields.failures >= 0
   ) {
     out['failures'] = fields.failures;
+  }
+  if (
+    fields.deleted !== undefined &&
+    Number.isSafeInteger(fields.deleted) &&
+    fields.deleted >= 0
+  ) {
+    out['deleted'] = fields.deleted;
   }
   if (fields.screen !== undefined && SCREEN_RE.test(fields.screen)) {
     out['screen'] = fields.screen;

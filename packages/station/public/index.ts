@@ -1,3 +1,11 @@
+export {
+  cleanupTenantVisits,
+  createVisitCleanup,
+  VISIT_RETENTION_DAYS,
+  type CleanupTenantOptions,
+  type VisitCleanup,
+  type VisitCleanupOptions,
+} from './cleanup';
 export { codesForPlaces, replaceCode, retireCode, type PlaceCode } from './codes';
 export {
   createDinerService,

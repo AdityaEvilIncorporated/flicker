@@ -1,10 +1,14 @@
-import { openDatabase, type Database } from '@flicker/db';
+import { control, openDatabase, type Database } from '@flicker/db';
 import type { DockDefinition } from '@flicker/dock-sdk';
 import type { SafeLogger } from '@flicker/station';
 import { createAuthService, type EmailAdapter } from '@flicker/station/auth';
 import type { EventConsumer } from '@flicker/station/events';
 import { createLiveHub, type LiveHubOptions } from '@flicker/station/live';
-import { createDinerService } from '@flicker/station/public';
+import {
+  createDinerService,
+  createVisitCleanup,
+  type VisitCleanupOptions,
+} from '@flicker/station/public';
 import type { SyncKind } from '@flicker/station/offline/server';
 import { createStaffService } from '@flicker/station/staff';
 import { serve } from '@hono/node-server';
@@ -28,6 +32,8 @@ export interface StartOptions extends Pick<
     readonly auth: string;
     /** `flicker_jobs` on the control database. */
     readonly jobs: string;
+    /** `flicker_jobs` on the restaurant data, for retention clean-up of ended visits. */
+    readonly jobsData?: string;
   };
   readonly secret: string;
   readonly baseUrl: string;
@@ -40,6 +46,10 @@ export interface StartOptions extends Pick<
   /** What devices may save without the internet and send later. */
   readonly syncKinds?: readonly SyncKind[];
   readonly eventTiming?: Pick<ApiEventsOptions, 'sweepMs' | 'retryDelayMs' | 'handlerTimeoutMs'>;
+  readonly visitCleanup?: Pick<
+    VisitCleanupOptions,
+    'retentionDays' | 'intervalMs' | 'initialDelayMs' | 'batchSize' | 'maxBatchesPerTenant'
+  >;
   readonly live?: LiveHubOptions;
   /** The server cannot listen any more. */
   readonly onError?: () => void;
@@ -85,10 +95,12 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
     opened.push(auth);
     const staff = createStaffService({ databases, auth, secret: options.secret });
     const diners = createDinerService({ databases, secret: options.secret });
+    const jobsControl =
+      docks.length > 0 || urls.jobsData !== undefined ? open(urls.jobs, 1) : undefined;
     const events =
-      docks.length > 0
+      docks.length > 0 && jobsControl !== undefined
         ? createApiEvents({
-            databases: { ...databases, jobs: open(urls.jobs, 1) },
+            databases: { ...databases, jobs: jobsControl },
             docks,
             consumers: options.eventConsumers ?? [],
             ...(options.baseCapabilities !== undefined
@@ -97,6 +109,20 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
             live,
             logger,
             ...options.eventTiming,
+          })
+        : undefined;
+    const visitCleanup =
+      urls.jobsData !== undefined && jobsControl !== undefined
+        ? createVisitCleanup({
+            dataDb: open(urls.jobsData, 1),
+            async listTenants() {
+              const rows = await jobsControl.withoutTenant((tx) =>
+                tx.select({ id: control.tenants.id }).from(control.tenants),
+              );
+              return rows.map((r) => r.id);
+            },
+            logger,
+            ...options.visitCleanup,
           })
         : undefined;
     const offline = createApiOffline({
@@ -144,6 +170,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
     const port = typeof address === 'object' && address !== null ? address.port : options.port;
     logger.info('server.started', { port });
     events?.start();
+    visitCleanup?.start();
 
     const finish = async (): Promise<boolean> => {
       // Their answers never end by themselves, so the server would wait for them.
@@ -163,6 +190,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       const finished = Promise.all([
         new Promise<void>((resolve) => server.close(() => resolve())),
         events?.stop(),
+        visitCleanup?.stop(),
       ]).then(() => true);
       const inTime = await Promise.race([finished, tooLate]);
       clearTimeout(timer);
