@@ -27,7 +27,12 @@ async function lockParty(context: EventHandlerContext): Promise<Sitting | undefi
       throw new Error(`Tables did not say where a party is: ${answer.refusal.reason}`);
     }
     const { sitting } = answer.value;
-    if (sitting === null || locked.has(sitting.sittingId)) return sitting ?? undefined;
+    if (
+      sitting === null ||
+      (locked.has(sitting.sittingId) && sitting.mergedSittingIds.every((id) => locked.has(id)))
+    ) {
+      return sitting ?? undefined;
+    }
     locked = new Set([event.recordId, sitting.sittingId, ...sitting.mergedSittingIds]);
     await lockSittings(tx, session, [...locked]);
   }

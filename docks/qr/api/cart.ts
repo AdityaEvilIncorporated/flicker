@@ -15,7 +15,7 @@ import {
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import type { CallDock } from '@flicker/station/events';
 import { confirmVisit, openVisitsAt, type DinerVisit } from '@flicker/station/public';
-import { and, asc, count, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, ne, or, type SQL } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import {
@@ -50,6 +50,7 @@ import {
 import {
   findLocalPlace,
   isSittingEnded,
+  moveDishes,
   resolvePlaceForDiner,
   unseatedAt,
   upsertSittingMirror,
@@ -253,7 +254,11 @@ type CartUse =
 export async function findOpenCart(
   tx: Tx,
   visit: DinerVisit,
-  { sittingId, moved }: Pick<ResolvedPlace, 'sittingId' | 'moved'>,
+  {
+    sittingId,
+    moved,
+    placeId: resolvedPlaceId,
+  }: Pick<ResolvedPlace, 'sittingId' | 'moved' | 'placeId'>,
   use: CartUse,
 ): Promise<CartRow | undefined> {
   const c = dkQrCarts;
@@ -298,6 +303,40 @@ export async function findOpenCart(
   }
   if (before !== undefined) {
     if (sittingId === null || use === 'read') return before;
+    if (moved) {
+      // They left before tables.sitting.started ran: take only this phone's active items so a
+      // new guest's items at the old table are never pulled into the moved sitting.
+      const [others] = await tx
+        .select({ id: dkQrCartItems.id })
+        .from(dkQrCartItems)
+        .where(
+          and(
+            eq(dkQrCartItems.tenantId, tenantId),
+            eq(dkQrCartItems.cartId, before.id),
+            eq(dkQrCartItems.state, 'active'),
+            ne(dkQrCartItems.addedByVisitId, visitId),
+          ),
+        )
+        .limit(1);
+      const joined = await moveDishes(
+        tx,
+        visit,
+        before,
+        { sittingId, placeId: resolvedPlaceId },
+        others === undefined ? 'all' : [visitId],
+      );
+      await tx
+        .update(dkQrVisitLinks)
+        .set({ sittingId, cartId: joined, updatedAt: new Date() })
+        .where(
+          and(
+            eq(dkQrVisitLinks.tenantId, tenantId),
+            eq(dkQrVisitLinks.visitId, visitId),
+            eq(dkQrVisitLinks.cartId, before.id),
+          ),
+        );
+      return find(eq(c.id, joined));
+    }
     const [claimed] = await tx
       .update(c)
       .set({ sittingId, updatedAt: new Date() })
@@ -309,7 +348,12 @@ export async function findOpenCart(
   if (use !== 'create') return undefined;
   await tx
     .insert(c)
-    .values({ tenantId, id: randomUUID(), placeId, sittingId })
+    .values({
+      tenantId,
+      id: randomUUID(),
+      placeId: sittingId !== null ? resolvedPlaceId : placeId,
+      sittingId,
+    })
     .onConflictDoNothing();
   return find(sittingId !== null ? eq(c.sittingId, sittingId) : unseated);
 }
@@ -368,7 +412,9 @@ async function serializeCart(
       problems: [],
     };
   }
-  const items = await loadActiveCartItems(tx, session, cart.id);
+  const ownOnly = cart.sittingId === null && resolved.moved;
+  const loaded = await loadActiveCartItems(tx, session, cart.id);
+  const items = ownOnly ? loaded.filter((item) => item.addedByVisitId === visit.visitId) : loaded;
   let pricedByLine = new Map<string, PricedLine>();
   let totalPaise = 0;
   let problems: readonly unknown[] = [];
@@ -394,7 +440,7 @@ async function serializeCart(
     placeName: resolved.name,
     sittingId: cart.sittingId ?? resolved.sittingId,
     version: cart.version,
-    note: cart.note,
+    note: ownOnly ? null : cart.note,
     items: items.map((item) => {
       const priced = pricedByLine.get(item.id);
       return {
@@ -800,7 +846,9 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
                 eq(dkQrOrders.status, 'waiting'),
                 or(
                   inArray(dkQrOrders.sittingId, sittingScope),
-                  await unseatedAt(tx, visit, visit.placeId),
+                  resolved.moved
+                    ? and(isNull(dkQrOrders.sittingId), eq(dkQrOrders.sentByVisitId, visit.visitId))
+                    : await unseatedAt(tx, visit, visit.placeId),
                 ),
               ),
             );

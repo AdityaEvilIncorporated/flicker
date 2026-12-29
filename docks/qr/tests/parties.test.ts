@@ -173,6 +173,34 @@ describe('a cart filled before the waiter seats the party', () => {
     expect([await dishes(phone), await dishes(stranger)]).toEqual([1, 2]);
   });
 
+  test('a moved phone reading or adding before the sitting event never sees or takes another guest’s dishes', async () => {
+    const { scan, seat } = await floor();
+    const [phone, stranger] = [await scan(t1), await scan(t1)];
+    await add(phone);
+    await add(stranger);
+    await add(stranger);
+    const party = await seat(t1);
+    world.tables.move(party, t2, [phone.visitId]);
+    // Reading before tables.sitting.started delivers shows only the moved phone's own dish.
+    expect(await dishes(phone)).toBe(1);
+    // Writing splits only the moved phone's dish into the moved sitting.
+    await add(phone);
+    expect([await dishes(phone), await dishes(stranger)]).toEqual([2, 2]);
+  });
+
+  test('new guests waiting at an old table do not fill a moved party’s waiting limit', async () => {
+    const { shop, scan, seat, order } = await floor();
+    await shop.setting('maxWaitingPerPlace', 1);
+    const phone = await scan(t1);
+    const stranger = await scan(t1);
+    const party = await seat(t1);
+    world.tables.move(party, t2, [phone.visitId]);
+    // Stranger sends an unseated order at the old table t1.
+    await order(stranger);
+    // Moved phone at t2 is still allowed to send its own order.
+    await expect(order(phone)).resolves.toMatch(/^[0-9a-f-]{36}$/);
+  });
+
   test('is joined with that of their other table, before and after they have one', async () => {
     const { shop, scan, seat, read } = await floor();
     const [one, two] = [await scan(t1), await scan(t2)];

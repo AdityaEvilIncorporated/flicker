@@ -359,7 +359,7 @@ async function attachUnseatedDishes(
 }
 
 /** Puts what is in a cart, or what these phones added to it, into a party's one cart. */
-async function moveDishes(
+export async function moveDishes(
   tx: Tx,
   session: TenantSession,
   from: typeof dkQrCarts.$inferSelect,
