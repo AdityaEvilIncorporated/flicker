@@ -26,6 +26,14 @@ export type Line = {
   on: boolean;
 };
 
+/** As the owner gave them. Null: not given yet. A GSTIN of null: not registered, as they say. */
+export type Legal = {
+  legalName: string;
+  address: string;
+  gstin: string | null;
+  fssai: string;
+} | null;
+
 export type RequestRow = {
   id: string;
   name: string;
@@ -44,6 +52,7 @@ export type RequestPage = Omit<RequestRow, 'state' | 'answered'> & {
   question: string | null;
   answer: string | null;
   declineReason: string | null;
+  legal: Legal;
   list: ListPrice[];
   seen: string | null;
 };
@@ -61,6 +70,7 @@ export type RestaurantRow = {
 export type Advice = { restaurantId: string; name: string; note: string; by: string; at: string };
 export type RestaurantPage = Omit<RestaurantRow, 'onTrial'> & {
   createdAt: string;
+  legal: Legal;
   lines: Line[];
   list: ListPrice[];
   stopped: string[];
