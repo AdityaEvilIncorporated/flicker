@@ -84,6 +84,9 @@ importers:
       '@flicker/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@flicker/dock-kitchen':
+        specifier: workspace:*
+        version: link:../../docks/kitchen
       '@flicker/dock-menu':
         specifier: workspace:*
         version: link:../../docks/menu
@@ -299,6 +302,9 @@ importers:
       hono:
         specifier: 5.0.6
         version: 5.0.6
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
       zod:
         specifier: 4.6.7
         version: 4.6.7
