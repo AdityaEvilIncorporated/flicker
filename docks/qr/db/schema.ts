@@ -4,11 +4,12 @@ import {
   integer,
   jsonb,
   pgTable,
+  smallint,
   text,
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { Amount, Channel, OrderStage } from '@flicker/schemas';
+import type { Amount, CallReason, Channel, OrderStage } from '@flicker/schemas';
 
 export type QrPlaceKind = 'table' | 'room' | 'outdoor';
 export type QrPlaceOwner = 'spot' | 'table';
@@ -147,6 +148,7 @@ export const dkQrOrders = pgTable('dk_qr_orders', {
   sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
   editedAt: timestamp('edited_at', { withTimezone: true }),
   revision: integer('revision').notNull().default(1),
+  reminders: integer('reminders').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -204,6 +206,39 @@ export const dkQrSuperWaiters = pgTable('dk_qr_super_waiters', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export type QrCallClosedAs = 'done' | 'cancelled' | 'left' | 'merged';
+
+export const dkQrCalls = pgTable('dk_qr_calls', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  placeId: uuid('place_id').notNull(),
+  placeKind: text('place_kind').$type<QrPlaceKind>().notNull(),
+  placeName: text('place_name').notNull(),
+  placeOwner: text('place_owner').$type<QrPlaceOwner>().notNull(),
+  sittingId: uuid('sitting_id'),
+  reason: text('reason').$type<CallReason>().notNull(),
+  note: text('note'),
+  openedAt: timestamp('opened_at', { withTimezone: true }).notNull(),
+  openedByVisitId: uuid('opened_by_visit_id').notNull(),
+  handlerStaffId: uuid('handler_staff_id'),
+  alertLevel: smallint('alert_level').notNull().default(0),
+  takenAt: timestamp('taken_at', { withTimezone: true }),
+  takenByStaffId: uuid('taken_by_staff_id'),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  closedAs: text('closed_as').$type<QrCallClosedAs>(),
+  closedByStaffId: uuid('closed_by_staff_id'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const dkQrService = pgTable('dk_qr_service', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  paused: boolean('paused').notNull().default(false),
+  waitMinutes: integer('wait_minutes'),
+  updatedByStaffId: uuid('updated_by_staff_id'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const qrSchemaTables = [
   dkQrPlaces,
   dkQrSittings,
@@ -215,4 +250,6 @@ export const qrSchemaTables = [
   dkQrSendRequests,
   dkQrOrderHistory,
   dkQrSuperWaiters,
+  dkQrCalls,
+  dkQrService,
 ] as const;

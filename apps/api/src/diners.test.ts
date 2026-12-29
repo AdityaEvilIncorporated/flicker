@@ -737,9 +737,13 @@ describe('every route', () => {
   const isSignIn = (path: string) => /^\/api\/auth(\/|$)/.test(path);
   const DINER = [
     'DELETE /api/visits/:visitId/docks/qr/cart/items/:lineId',
+    'GET /api/visits/:visitId/docks/qr/calls',
     'GET /api/visits/:visitId/docks/qr/cart',
     'GET /api/visits/:visitId/docks/qr/menu',
     'GET /api/visits/:visitId/docks/qr/orders',
+    'GET /api/visits/:visitId/docks/qr/service',
+    'POST /api/visits/:visitId/docks/qr/calls',
+    'POST /api/visits/:visitId/docks/qr/calls/:callId/cancel',
     'PATCH /api/visits/:visitId/docks/qr/cart/items/:lineId',
     'POST /api/visits/:visitId/docks/qr/cart/items',
     'POST /api/visits/:visitId/docks/qr/cart/send',

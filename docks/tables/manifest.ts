@@ -30,7 +30,14 @@ export const tablesManifest = {
       'tables.sitting.ended',
       'tables.issue.reported',
     ],
-    consumes: ['orders.order.marked_paid', 'qr.order.accepted', 'qr.order.marked_paid'],
+    consumes: [
+      'orders.order.marked_paid',
+      'qr.order.accepted',
+      'qr.order.marked_paid',
+      'qr.call.opened',
+      'qr.call.taken',
+      'qr.call.closed',
+    ],
   },
   settings: {
     callOverdueMinutes: {
