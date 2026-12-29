@@ -296,5 +296,31 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     );
   }
 
-  return { openPlace, openVisit, mount };
+  const captureVisitCheck = (c: Context<StationEnv>, visitId: string): (() => Promise<boolean>) => {
+    // Capture only this visit's cookie value (never the full request/context or other visits).
+    const cookieValue = getVisitCookieValue(c, visitId);
+    return async () => {
+      const credential = parseVisitCookieValue(cookieValue, key, visitId, now());
+      if (credential === undefined) return false;
+      const { tenantId } = credential;
+      const v = data.dinerVisits;
+      const [found] = await dataDb.withTenant({ tenantId }, (tx) =>
+        tx
+          .select({ tokenHash: v.tokenHash })
+          .from(v)
+          .where(
+            and(
+              eq(v.tenantId, tenantId),
+              eq(v.id, visitId),
+              isNull(v.endedAt),
+              gt(v.expiresAt, new Date(now())),
+            ),
+          ),
+      );
+      if (found === undefined || !sameHash(found.tokenHash, credential.tokenHash)) return false;
+      return (await activeName({ tenantId })) !== undefined;
+    };
+  };
+
+  return { openPlace, openVisit, captureVisitCheck, mount };
 }

@@ -153,3 +153,25 @@ describe('calling the server', () => {
     await expect(callServer('/api/x')).rejects.toMatchObject({ code: 'OFFLINE' });
   });
 });
+
+describe('live feed', () => {
+  test('fans out reloads and changes to active subscribers without leaking after unsubscribe', async () => {
+    const { createLiveFeed } = await import('./live');
+    const feed = createLiveFeed();
+    const seenA: unknown[] = [];
+    const seenB: unknown[] = [];
+    const stopA = feed.subscribe((s) => seenA.push(s));
+    const stopB = feed.subscribe((s) => seenB.push(s));
+    feed.emitChange([]);
+    expect(seenA).toEqual([]);
+    const notices = [
+      { kind: 'record', dockId: 'menu', recordId: '11111111-1111-4111-8111-111111111111' },
+    ] as const;
+    feed.emitChange(notices);
+    stopA();
+    feed.emitReload();
+    stopB();
+    expect(seenA).toEqual([{ kind: 'change', notices }]);
+    expect(seenB).toEqual([{ kind: 'change', notices }, { kind: 'reload' }]);
+  });
+});

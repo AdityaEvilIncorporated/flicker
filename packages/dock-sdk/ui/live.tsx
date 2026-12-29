@@ -9,13 +9,7 @@ import { createContext, useContext, useEffect, useRef, type ReactNode } from 're
 
 // Runs in the browser. Nothing here may import server code.
 
-export {
-  BACKGROUND_HEADERS,
-  connectLive,
-  type LiveConnection,
-  type LiveNotice,
-  type LiveOptions,
-};
+export { BACKGROUND_HEADERS, connectLive, type LiveConnection, type LiveNotice, type LiveOptions };
 
 export type LiveSignal =
   | { readonly kind: 'reload' }
@@ -66,6 +60,8 @@ export interface DockLiveOptions {
   readonly recordIds?: readonly string[];
   /** Also notify when this dock's settings change. */
   readonly settings?: boolean;
+  /** Set to false to pause subscribing. Defaults to true. */
+  readonly enabled?: boolean;
 }
 
 export type DockLiveUpdate =
@@ -83,6 +79,7 @@ export function useDockLive(
 ): void {
   const feed = useContext(LiveContext);
   const dockId = useContext(DockScopeContext);
+  const enabled = options?.enabled ?? true;
   const callbackRef = useRef(onUpdate);
   const settingsRef = useRef(options?.settings ?? false);
   const idsKey = options?.recordIds?.map((id) => id.toLowerCase()).join(',');
@@ -100,7 +97,7 @@ export function useDockLive(
   }, [idsKey]);
 
   useEffect(() => {
-    if (feed === undefined || dockId === undefined) return;
+    if (!enabled || feed === undefined || dockId === undefined) return;
     return feed.subscribe((signal) => {
       if (signal.kind === 'reload') {
         callbackRef.current({ kind: 'reload' });
@@ -121,5 +118,5 @@ export function useDockLive(
       if (recordIds.length > 0) callbackRef.current({ kind: 'record', recordIds });
       if (settingsChanged) callbackRef.current({ kind: 'settings' });
     });
-  }, [feed, dockId]);
+  }, [enabled, feed, dockId]);
 }

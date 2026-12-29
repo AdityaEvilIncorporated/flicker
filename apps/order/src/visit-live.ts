@@ -22,7 +22,7 @@ export function useVisitLive(
   useEffect(() => {
     if (visitId === undefined || !VISIT_ID_RE.test(visitId)) return;
     const live = connectLive({
-      url: `/api/visits/${encodeURIComponent(visitId.toLowerCase())}/live`,
+      url: `/api/visits/${encodeURIComponent(visitId)}/live`,
       onReload: () => feed.emitReload(),
       onChange: (notices) => feed.emitChange(notices),
       onSignedOut: () => {

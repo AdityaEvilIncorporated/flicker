@@ -1,11 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { TenantSession } from '@flicker/db';
-import {
-  assertLiveNotice,
-  parseLiveId,
-  type LiveNotice,
-  type RecordLiveNotice,
-} from './wire';
+import { assertLiveNotice, parseLiveId, type LiveNotice, type RecordLiveNotice } from './wire';
 
 export type { LiveNotice, RecordLiveNotice } from './wire';
 

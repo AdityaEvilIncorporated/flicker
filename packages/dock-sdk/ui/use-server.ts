@@ -52,13 +52,13 @@ export function useServer<T>(path: string, options?: UseServerOptions): Loaded<T
   }, [reload]);
 
   const liveEnabled = options?.live !== undefined && options.live !== false;
-  const liveOptions = typeof options?.live === 'object' ? options.live : undefined;
-  useDockLive(
-    () => {
-      if (liveEnabled) reload({ background: true });
-    },
-    liveOptions,
-  );
+  const liveOptions: DockLiveOptions =
+    typeof options?.live === 'object'
+      ? { ...options.live, enabled: liveEnabled }
+      : { enabled: liveEnabled };
+  useDockLive(() => {
+    reload({ background: true });
+  }, liveOptions);
 
   // An answer for another address is not this screen's answer.
   const ours = result.path === path ? result : undefined;

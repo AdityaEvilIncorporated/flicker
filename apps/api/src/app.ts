@@ -255,6 +255,7 @@ export function createApp(options: AppOptions) {
           .filter((id) => states[id] === 'on');
       },
     });
+    mountDinerLive(app, { hub: live, diners: options.diners });
   }
   if (options.staff !== undefined) {
     const { staff, docks = [], databases, baseCapabilities } = options;

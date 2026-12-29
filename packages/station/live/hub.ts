@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../src/errors';
-import { assertLiveNotice, assertRecordNotice, parseLiveId, type LiveNotice, type RecordLiveNotice } from './wire';
+import {
+  assertLiveNotice,
+  assertRecordNotice,
+  parseLiveId,
+  type LiveNotice,
+  type RecordLiveNotice,
+} from './wire';
 
 export interface LiveHubOptions {
   /** How often each connection gets a sign of life and its sign-in is checked again. */
@@ -251,9 +257,9 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
       end(last, removeEmpty = false) {
         if (!connections.has(connection)) return;
         forget(removeEmpty);
-        if ((controller.desiredSize ?? 0) < MAX_WAITING_BYTES) {
-          // Something is still waiting to be read. Closing would wait for that, for ever if the
-          // screen has stopped reading, and keep the server from stopping. So cut it off.
+        if ((controller.desiredSize ?? 0) <= (last === undefined ? MAX_WAITING_BYTES - 1 : 0)) {
+          // Something is still waiting to be read (or the buffer is full). Closing would wait for
+          // that, for ever if the screen has stopped reading, and keep the server from stopping.
           controller.error(new Error('The screen stopped reading'));
           return;
         }
