@@ -8,6 +8,7 @@ import { getPrincipal, requirePermission } from '@flicker/station/staff';
 import type { Context, Hono } from 'hono';
 import { tablesManifest } from '../manifest';
 import { offers } from './calls';
+import { registerGuestRoutes } from './guests';
 import {
   add,
   areInUse,
@@ -275,6 +276,8 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       return answerWith(doing, id);
     });
   });
+
+  registerGuestRoutes(app, deps, { save, idParam, now });
 
   // The floor plan
 

@@ -68,6 +68,23 @@ one you locked, lock the new id and read again, until they match (`confirmPlace`
   it moved. An `event` caller has no visit, so keep the sitting's id from the diner's first request
 - What a diner sent before a waiter seated them has no sitting's id. On `tables.sitting.started`, read the
   sitting and give its id to what waits at its tables. Otherwise it stays behind when the party moves
-- `reportIssue` saves a problem. Listing and closing problems is T-054
+- `reportIssue` saves a problem
+
+## Waitlist, reservations and problems
+
+One row per party expected or waiting, with the customer's id and never their name or number. A party
+is waiting from the moment it arrived until it is seated, left or cancelled, and drops off the list
+after 24 hours. Deleting a customer empties the notes on their entries, by a trigger the base makes
+(`app.forget_with_customer`), so that it also holds after a restore. A table kept for a reservation is a wish: nothing stops others sitting there.
+
+- `GET /guests?day=2027-01-02`: who waits now, and that day's reservations, by the day in India
+- `POST /guests`: a walk-in, or a reservation when `bookedFor` is set. Then `/guests/:id/arrive`,
+  `/close` (`left`, `no_show`, `cancelled`) and `/seat`
+- `GET /issues`, `POST /sittings/:id/issues`, `POST /issues/:id/close`. A problem stays listed after
+  its table is freed, until somebody closes it
+- The kitchen's screen shows open problems through the `kitchen.board` slot, so only while Kitchen is on
+
+Who may: keeping the lists needs `customers.use`, seating `tables.serve`. Problems are reported with
+`orders.take`, read with that or `kitchen.status`, and closed with `tables.serve` or `kitchen.status`.
 
 Run the tests with `node tools/dock-matrix-test/run.mjs tables`.

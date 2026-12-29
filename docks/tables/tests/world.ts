@@ -13,6 +13,7 @@ import {
 import { standInDock } from '@flicker/dock-sdk/testing';
 import { ordersCalls, qrCalls, tablesCalls, type OrderStage } from '@flicker/schemas';
 import { fakeOrders, fakeQr } from '@flicker/schemas/testing';
+import { mountCustomers } from '@flicker/station/customers';
 import { mountExport } from '@flicker/station/export';
 import { createTestRestaurants } from '@flicker/station/testing';
 import { afterAll, beforeAll, expect } from 'vitest';
@@ -62,6 +63,7 @@ export function tablesWorld(more: { readonly ordersDock?: DockDefinition } = {})
       resolveSession: world.staff.resolveTenantSession,
     });
     mountExport(world.app, world);
+    mountCustomers(world.app, world);
   });
   afterAll(async () => {
     await world.close();

@@ -1,6 +1,7 @@
 import { data, type Tx } from '@flicker/db';
 import {
   customerInput,
+  displayName,
   phoneNumber,
   recordId,
   type CustomerChange,
@@ -224,6 +225,43 @@ export async function addCustomer(
   const existing = record.id !== id.toLowerCase();
   if (existing) await tx.insert(repeats).values({ tenantId, id, customerId: record.id });
   return { customer: await toCustomer(tx, tenantId, record), added: !replay, existing };
+}
+
+/**
+ * Keeps them from being deleted until this transaction ends, so that what a dock writes about them
+ * now is there to be emptied. Deleted ones are not found.
+ */
+export async function holdCustomer(tx: Tx, tenantId: string, id: string): Promise<void> {
+  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id)).for('share');
+  if (row === undefined || row.deletedAt !== null) throw new AppError('NOT_FOUND');
+}
+
+/**
+ * Gives a name to a record that has only a number. A name that is there is never replaced: that
+ * needs `changeCustomer`, and the right to see the number.
+ */
+export async function nameCustomer(
+  tx: Tx,
+  actor: Principal,
+  id: string,
+  name: string,
+): Promise<Customer> {
+  assertMay(actor, 'customers.use');
+  const { tenantId } = actor;
+  const row = await lockCustomer(tx, tenantId, id);
+  if (row.name !== null) return toCustomer(tx, tenantId, row);
+  const [saved] = await tx
+    .update(t)
+    .set({ name: displayName.parse(name), updatedAt: new Date() })
+    .where(isCustomer(tenantId, id))
+    .returning();
+  if (saved === undefined) throw new AppError('NOT_FOUND');
+  await recordActivity(tx, actor, {
+    action: 'customer.changed',
+    recordId: id,
+    details: { nameChanged: true },
+  });
+  return toCustomer(tx, tenantId, saved);
 }
 
 /** Changes the name or number. Someone else having the number is a `CONFLICT`. */

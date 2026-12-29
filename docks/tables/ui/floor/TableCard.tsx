@@ -1,7 +1,9 @@
 import { DockSlot } from '@flicker/dock-sdk/ui';
 import { Button, Empty, Field, Sheet } from '@flicker/ui';
-import { ArrowLeftRight, BrushCleaning, Merge, Users } from 'lucide-react';
+import { ArrowLeftRight, BrushCleaning, Merge, TriangleAlert, Users } from 'lucide-react';
 import { useState } from 'react';
+import { kindText } from '../guests/model';
+import { ReportProblem } from '../guests/ReportProblem';
 import { Header, StateChip, useSave } from './common';
 import { FreeTable } from './FreeTable';
 import { JoinTables, MoveTable } from './MoveMerge';
@@ -56,6 +58,7 @@ export function TableCard({
     );
   }
   const props = { floor, party, ...rest };
+  if (step === 'problem' && rest.canChange) return <ReportProblem {...props} />;
   // Without the internet these stay, with what was typed, and their buttons wait.
   if (rest.me.serve && rest.canChange) {
     if (step === 'move') return <MoveTable {...props} />;
@@ -119,9 +122,18 @@ function Card({ floor, party, now, canChange, online, me, reload }: CardProps) {
             </li>
           ))}
           {party.issues.map((i) => (
-            <li key={i.issueId} className="flex justify-between gap-2 p-3">
-              <span>Problem: {i.note ?? i.kind.replaceAll('_', ' ')}</span>
+            <li key={i.issueId} className="flex items-center justify-between gap-2 p-3">
+              <span className="min-w-0 grow">Problem: {i.note ?? kindText(i.kind)}</span>
               <span className="text-on-surface-variant">{since(i.reportedAt, now)}</span>
+              {mayServe && (
+                <Button
+                  look="quiet"
+                  busy={busy}
+                  onClick={() => void save({ path: `/issues/${i.issueId}/close`, once: true })}
+                >
+                  Sorted
+                </Button>
+              )}
             </li>
           ))}
         </ul>
@@ -129,6 +141,12 @@ function Card({ floor, party, now, canChange, online, me, reload }: CardProps) {
 
       {/* What Orders and QR ordering show for this table. Nothing when they are off. */}
       <DockSlot name="table.card" context={{ tableId, sittingId: party.sittingId }} />
+
+      {canChange && online && (
+        <Action href={`${href}/problem`} icon={<TriangleAlert aria-hidden className="size-5" />}>
+          Report a problem
+        </Action>
+      )}
 
       {mayServe && (
         <>
