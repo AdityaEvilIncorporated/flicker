@@ -69,8 +69,15 @@ const isSignedOutAnswer = (message, base) =>
   message.location().url.startsWith(`${base}/api/`) &&
   /^Failed to load resource: .* 401 /.test(message.text());
 
-/** Opens every page of every site in `edge`. Gives the number of pages and what was wrong. */
-export async function checkPages(edge) {
+/** The name in the code. Visitors must see the real one, once there is one (D-002). */
+const CODE_NAME = /\bFlicker\b/;
+
+/**
+ * Opens every page of every site in `edge`. Gives the number of pages and what was wrong.
+ * With a `siteName`, a page that still says the name in the code is wrong too.
+ */
+export async function checkPages(edge, siteName = process.env.SITE_NAME?.trim()) {
+  const wrongName = (text) => siteName && !CODE_NAME.test(siteName) && CODE_NAME.test(text);
   const problems = [];
   let count = 0;
   const browser = await chromium.launch();
@@ -79,6 +86,9 @@ export async function checkPages(edge) {
       const dir = join(edge, name, 'public');
       const server = await serve(dir);
       const base = `http://127.0.0.1:${server.address().port}`;
+      const manifest = join(dir, 'manifest.webmanifest');
+      if (existsSync(manifest) && wrongName(readFileSync(manifest, 'utf8')))
+        problems.push(`${name}: the installed app is not called ${siteName}`);
       for (const html of globSync('**/*.html', { cwd: dir })) {
         const path = `/${html.replace(/(^|\/)index\.html$/, '$1').replace(/\.html$/, '')}`;
         const page = await browser.newPage();
@@ -90,7 +100,9 @@ export async function checkPages(edge) {
         page.on('pageerror', (e) => note(e.message));
         page.on('requestfailed', (r) => note(`${r.url()} was not loaded`));
         await page.goto(base + path, { waitUntil: 'networkidle' });
-        if (!(await page.locator('body').innerText()).trim()) note('is empty');
+        const text = await page.locator('body').innerText();
+        if (!text.trim()) note('is empty');
+        if (wrongName(`${await page.title()} ${text}`)) note(`does not say ${siteName}`);
         await page.close();
         count += 1;
       }
