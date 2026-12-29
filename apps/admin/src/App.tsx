@@ -9,7 +9,7 @@ import { Prices } from './pages/Prices';
 import { Request, Requests } from './pages/Requests';
 import { Restaurant } from './pages/Restaurant';
 import { Restaurants } from './pages/Restaurants';
-import { Site } from './pages/Site';
+import { Site, type Draft } from './pages/Site';
 import { Member, Team } from './pages/Team';
 import { useRoute } from './route';
 import { SignIn, useSignIn, Waiting } from './SignIn';
@@ -55,7 +55,7 @@ type Page = { title: string; under: string; body: ReactNode };
 function pageFor(
   [first = '', second, third]: string[],
   me: Me,
-  drafts: Map<SitePage, string>,
+  drafts: Map<SitePage, Draft>,
 ): Page | undefined {
   const boss = me.level === 'superadmin';
   const mayApprove = boss || me.mayApprove;
@@ -135,7 +135,7 @@ function PanelBody({
   route: string[];
   signOutButton: ReactNode;
 }) {
-  const [drafts] = useState(() => new Map<SitePage, string>());
+  const [drafts] = useState(() => new Map<SitePage, Draft>());
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (drafts.size > 0) event.preventDefault();
