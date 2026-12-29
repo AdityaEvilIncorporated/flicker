@@ -29,6 +29,7 @@ async function main() {
   const authUrl = requiredEnv('FLICKER_AUTH_URL');
   const adminUrl = requiredEnv('FLICKER_ADMIN_URL');
   const jobsUrl = requiredEnv('FLICKER_JOBS_URL');
+  const jobsDataUrl = requiredEnv('FLICKER_JOBS_DATA_URL');
   const authBaseUrl = requiredEnv('FLICKER_AUTH_BASE_URL');
   const authSigningValue = requiredEnv('FLICKER_AUTH_SECRET');
   const brevoKey = requiredEnv('BREVO_API_KEY');
@@ -48,7 +49,14 @@ async function main() {
 
   let closing = false;
   const api = await startApi({
-    urls: { control: controlUrl, data: dataUrl, auth: authUrl, admin: adminUrl, jobs: jobsUrl },
+    urls: {
+      control: controlUrl,
+      data: dataUrl,
+      auth: authUrl,
+      admin: adminUrl,
+      jobs: jobsUrl,
+      jobsData: jobsDataUrl,
+    },
     secret: authSigningValue,
     baseUrl: authBaseUrl,
     allowedOrigins,
