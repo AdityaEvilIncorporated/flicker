@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { appConfig } from '@flicker/config/vite';
+import { appConfig, siteName } from '@flicker/config/vite';
 import { build, mergeConfig } from 'vite';
 
 const source = fileURLToPath(new URL('src/service-worker.ts', import.meta.url));
@@ -40,6 +40,7 @@ export default mergeConfig(appConfig({ url: import.meta.url, port: 5173, firstLo
   plugins: [serviceWorker()],
   define: {
     BROWSER_TEST: JSON.stringify(process.env.FLICKER_BROWSER_TEST === '1'),
+    SITE_NAME: JSON.stringify(siteName()),
     // The public site, for the links to its terms. The same setting the site itself is built with.
     SITE_URL: JSON.stringify(process.env.SITE_URL?.trim().replace(/\/+$/, '') ?? ''),
   },
