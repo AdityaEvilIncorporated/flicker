@@ -42,7 +42,12 @@ export const isolationCases: IsolationCases = {
     change: { closed_at: new Date() },
   },
   dk_tables_guests: {
-    row: (tenantId) => ({ ...ids(tenantId), customer_id: randomUUID(), guests: 2 }),
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      customer_id: randomUUID(),
+      guests: 2,
+      arrived_at: new Date(),
+    }),
     change: { guests: 3 },
   },
   dk_tables_changes: {
