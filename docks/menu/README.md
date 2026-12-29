@@ -54,6 +54,10 @@ day (a copy in the browser, shown when the server does not answer). Photos are a
 an item is opened, to spare the free daily requests. Nothing a diner picks is sent to us: the order
 goes from their phone to the restaurant's WhatsApp.
 
+A code printed for a table adds `/t/<name>` to the address. The order then has eat-here prices and
+names the table. The name is only in the address, so this needs no other feature and nothing is saved.
+A restaurant with QR ordering uses that feature's table codes, whose orders go to staff.
+
 `ui/public/StaffScreen.tsx` is where the owner or a manager prints the code (`POST /public-code`,
 `/public-code/replace`) and sets the number (the `whatsappNumber` setting, empty means off).
 

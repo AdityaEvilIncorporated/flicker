@@ -4,8 +4,8 @@ import { useState } from 'react';
 import type { PublicItem } from '../../client/public-menu';
 import { DietMark, DIETS, Stepper } from './common';
 import { menuAddress } from './load';
-import { amountText, GRAM_STEP, MAX_GRAMS, MAX_PIECES, money, type Line } from './order';
-import { priceText } from './prices';
+import { amountText, GRAM_STEP, MAX_GRAMS, MAX_PIECES, money, priceFor, type Line } from './order';
+import { priceText, takeawayOnly } from './prices';
 
 const OPTION = 'flex min-h-touch items-center gap-3 py-1';
 
@@ -27,21 +27,24 @@ export function ItemSheet({
   code,
   item,
   ordering,
+  atTable,
   full,
   onAdd,
   onClose,
 }: {
   code: string;
   item: PublicItem;
-  /** Takeaway ordering is on and this item can be taken away. */
+  /** WhatsApp ordering is on and this item can be in the order. */
   ordering: boolean;
+  /** The order is eaten here, so it has eat-here prices. */
+  atTable: boolean;
   /** The order has as many lines as a message can carry. */
   full: boolean;
   onAdd: (line: Line) => void;
   onClose: () => void;
 }) {
   const [variantId, setVariant] = useState(
-    () => item.variants.find((v) => v.parcel !== null && !v.soldOut)?.id ?? null,
+    () => item.variants.find((v) => priceFor(v, atTable) !== null && !v.soldOut)?.id ?? null,
   );
   const [picked, setPicked] = useState<Readonly<Record<string, number>>>({});
   const weighed = item.unit === 'weight';
@@ -49,7 +52,7 @@ export function ItemSheet({
   const [quantity, setQuantity] = useState(step);
 
   const variant = item.variants.find((v) => v.id === variantId);
-  const unit = variant ? variant.parcel : item.parcel;
+  const unit = priceFor(variant ?? item, atTable);
   const countOf = (group: PublicItem['groups'][number]) =>
     group.choices.reduce((sum, c) => sum + (picked[c.id] ?? 0), 0);
   const missing = item.groups.find((g) => countOf(g) < g.min);
@@ -61,7 +64,7 @@ export function ItemSheet({
 
   // What the menu says for eating here. Takeaway is named wherever it costs something else.
   const here = variant ? variant.price : item.price;
-  const away = ordering && unit !== null && unit !== here;
+  const away = ordering && !atTable && unit !== null && unit !== here;
   // Picked, and sold out or gone since the sheet was opened.
   const sizeGone = item.variants.length > 0 && (!variant || variant.soldOut || unit === null);
   const choiceGone = item.groups.flatMap((g) => g.choices).find((c) => c.soldOut && picked[c.id]);
@@ -93,6 +96,9 @@ export function ItemSheet({
         <p className="text-right text-label">Takeaway {money(unit)}</p>
       )}
       {item.soldOut && <p className="text-label">Sold out</p>}
+      {atTable && takeawayOnly(item) && (
+        <p className="text-label">Takeaway only. It cannot be ordered from a table.</p>
+      )}
       {item.description && <p className="break-words">{item.description}</p>}
       {item.parts.length > 0 && (
         <p className="break-words text-on-surface-variant">{item.parts.join(', ')}</p>
@@ -103,8 +109,10 @@ export function ItemSheet({
           <legend className="text-title">Size</legend>
           {item.variants.map((v) => {
             const shown = v.price ?? v.parcel;
-            const takeaway = ordering && v.parcel !== null && v.parcel !== shown ? v.parcel : null;
-            const out = v.soldOut || (ordering && v.parcel === null);
+            const takeaway =
+              ordering && !atTable && v.parcel !== null && v.parcel !== shown ? v.parcel : null;
+            const notSold = ordering && priceFor(v, atTable) === null;
+            const out = v.soldOut || notSold;
             return (
               <label key={v.id} className={cx(OPTION, out && 'text-on-surface-variant')}>
                 {ordering && (
@@ -120,7 +128,7 @@ export function ItemSheet({
                 <span className="min-w-0 grow break-words">
                   {v.name}
                   {v.soldOut && ' (sold out)'}
-                  {ordering && !v.soldOut && v.parcel === null && ' (not for takeaway)'}
+                  {notSold && !v.soldOut && (atTable ? ' (takeaway only)' : ' (not for takeaway)')}
                 </span>
                 {shown !== null && (
                   <span className="text-right">
