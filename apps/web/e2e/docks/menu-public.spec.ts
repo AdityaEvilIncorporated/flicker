@@ -1,0 +1,275 @@
+import { randomUUID } from 'node:crypto';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+/**
+ * The printed menu and the WhatsApp order: the owner in the staff app, a diner with no login in the
+ * diner app, both against the real server. All names and numbers are made up.
+ */
+
+const DINER = 'http://127.0.0.1:4174';
+
+const lookUp = async <T>(path: string) =>
+  (await (await fetch(`http://127.0.0.1:3001${path}`)).json()) as T;
+
+const OWNER = { id: randomUUID(), name: 'Meera', role: 'owner', pin: '2580' };
+
+async function post(page: Page, path: string, body: Record<string, unknown>) {
+  const status = await page.evaluate(
+    async ([to, json, id]) => {
+      const res = await fetch(to, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-record-id': id },
+        body: json,
+      });
+      return res.status;
+    },
+    [path, JSON.stringify(body), String(body['id'] ?? randomUUID())] as const,
+  );
+  expect([200, 201], path).toContain(status);
+}
+
+let network = 0;
+
+async function setUp(page: Page) {
+  const r = await lookUp<{ tenantId: string; outletId: string; email: string }>(
+    '/restaurant?dock=menu',
+  );
+  // Sign-in codes are counted by network address. These tests take one of their own, so that they
+  // do not use up what the other dock tests need in the same minute.
+  await page.setExtraHTTPHeaders({ 'cf-connecting-ip': `198.51.100.${++network}` });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await post(page, '/api/auth/email-otp/send', { email: r.email });
+  let otp: string | null = null;
+  await expect.poll(async () => (otp = await lookUp(`/otp?email=${r.email}`))).toBeTruthy();
+  await post(page, '/api/auth/email-otp/verify', { email: r.email, otp });
+  await post(page, '/api/auth/select-tenant', { tenantId: r.tenantId });
+  await post(page, '/api/staff', OWNER);
+  await post(page, '/api/devices', { id: randomUUID(), name: 'Till', outletId: r.outletId });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page
+    .getByRole('list', { name: 'Staff' })
+    .getByRole('button', { name: /^Meera/ })
+    .click();
+  for (const digit of OWNER.pin)
+    await page.getByRole('button', { name: digit, exact: true }).click();
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+}
+
+interface Sample {
+  name: string;
+  diet: string;
+  paise: number;
+  section: number;
+  extra?: Record<string, unknown>;
+}
+
+/** Sections and dishes, added the way the menu screens add them. */
+async function addMenu(page: Page, sections: string[], dishes: Sample[]) {
+  const categories = sections.map(() => randomUUID());
+  for (const [i, name] of sections.entries()) {
+    await post(page, '/api/docks/menu/categories', { id: categories[i], record: { name } });
+  }
+  const taxId = randomUUID();
+  await post(page, '/api/docks/menu/taxes', {
+    id: taxId,
+    record: { name: 'GST 5%', taxClass: 'gst_5' },
+  });
+  for (const dish of dishes) {
+    await post(page, '/api/docks/menu/items', {
+      id: randomUUID(),
+      record: {
+        categoryId: categories[dish.section],
+        taxId,
+        photoId: null,
+        name: dish.name,
+        description: null,
+        diet: dish.diet,
+        soldBy: 'piece',
+        channels: ['dine_in', 'parcel'],
+        prices: { pricePaise: dish.paise, parcelPaise: null, deliveryPaise: null },
+        variants: [],
+        groups: [],
+        parts: [],
+        ...dish.extra,
+      },
+    });
+  }
+}
+
+async function accessible(page: Page, name: string) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(
+    violations.map((v) => `${v.id} ${v.nodes[0]?.html ?? ''}`),
+    name,
+  ).toEqual([]);
+  const sideways = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(sideways, `${name} horizontal overflow`).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: `test-results/menu-public/${name}.png` });
+}
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
+
+/** The owner opens Public menu, saves a number and reads the printed address off the screen. */
+async function publish(page: Page, number: string) {
+  await page.goto('/#/d/menu/public');
+  await page.getByLabel("Restaurant's WhatsApp number").fill(number);
+  await button(page, 'Save number').click();
+  await expect(page.getByText('Number saved')).toBeVisible();
+  const address = await page.getByText(/#\/d\/menu\/view\//).textContent();
+  return `${DINER}/${address?.slice(address.indexOf('#')) ?? ''}`;
+}
+
+test('a diner reads the menu and writes an order for WhatsApp', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await setUp(page);
+  await addMenu(
+    page,
+    ['Dosa', 'Drinks'],
+    [
+      {
+        section: 0,
+        name: 'Masala dosa',
+        diet: 'veg',
+        paise: 14_000,
+        extra: {
+          description: 'Crisp dosa with potato filling',
+          prices: { pricePaise: 14_000, parcelPaise: 15_000, deliveryPaise: null },
+          groups: [
+            {
+              id: randomUUID(),
+              name: 'Extras',
+              min: 0,
+              max: 2,
+              choices: [{ id: randomUUID(), name: 'Extra ghee', pricePaise: 2500 }],
+            },
+          ],
+        },
+      },
+      { section: 0, name: 'Egg dosa', diet: 'egg', paise: 12_000 },
+      {
+        section: 1,
+        name: 'Filter coffee',
+        diet: 'veg',
+        paise: 4500,
+        extra: {
+          prices: null,
+          variants: ['Small', 'Large'].map((name, i) => ({
+            id: randomUUID(),
+            name,
+            pricePaise: 4500 + i * 2000,
+            parcelPaise: null,
+            deliveryPaise: null,
+          })),
+        },
+      },
+      { section: 1, name: 'Tea & <b>"Chai"</b> #1?', diet: 'veg', paise: 2000 },
+    ],
+  );
+  const address = await publish(page, '90000 00001');
+  await accessible(page, '01-staff');
+  await page.emulateMedia({ media: 'print' });
+  await page.screenshot({ path: 'test-results/menu-public/07-print.png', fullPage: true });
+  await page.emulateMedia({ media: 'screen' });
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const diner = await context.newPage();
+  let requests = 0;
+  diner.on('request', (r) => {
+    if (r.url().includes('/api/')) requests += 1;
+  });
+  await diner.goto(address);
+  await expect(diner.getByRole('heading', { name: 'Cafe' })).toBeVisible();
+  await expect(diner.getByText('Prices do not include tax.')).toBeVisible();
+  await expect(diner).toHaveTitle('Cafe');
+  expect(requests, 'one request for one diner').toBe(1);
+  await accessible(diner, '02-menu');
+
+  await diner.getByRole('button', { name: 'Egg', exact: true }).click();
+  await expect(diner.getByText('Masala dosa')).toBeHidden();
+  await expect(diner.getByText('Egg dosa')).toBeVisible();
+  await diner.getByRole('button', { name: 'Egg', exact: true }).click();
+
+  await button(diner, /^Veg Masala dosa/).click();
+  await diner.getByRole('button', { name: 'More Extra ghee' }).click();
+  await accessible(diner, '03-item');
+  await button(diner, 'Add to order · ₹175').click();
+  await button(diner, /Filter coffee/).click();
+  await diner.getByLabel(/^Large/).check();
+  await button(diner, 'More quantity').click();
+  await button(diner, 'Add to order · ₹130').click();
+  await button(diner, /Chai/).click();
+  await button(diner, 'Add to order · ₹20').click();
+
+  await button(diner, 'View order · ₹325').click();
+  await diner.getByLabel('Your name (optional)').fill('Anu');
+  await diner.getByLabel('Pickup time (optional)').fill('21:15');
+  await accessible(diner, '04-order');
+  const href = await diner.getByRole('link', { name: 'Open WhatsApp' }).getAttribute('href');
+  const sent = new URL(href ?? '');
+  expect(sent.origin + sent.pathname).toBe('https://wa.me/919000000001');
+  expect(sent.searchParams.get('text')).toBe(
+    [
+      'Takeaway order for Cafe',
+      '1 x Masala dosa + Extra ghee: ₹175',
+      '2 x Filter coffee (Large): ₹130',
+      '1 x Tea & <b>"Chai"</b> #1?: ₹20',
+      'Total: ₹325 plus tax',
+      'Pickup time: 21:15',
+      'Name: Anu',
+    ].join('\n'),
+  );
+
+  // No signal: the copy kept on the phone is shown, and says it is a copy.
+  await diner.route('**/api/**', (route) => route.abort());
+  await diner.reload();
+  await expect(diner.getByText(/This is the menu as it was at/)).toBeVisible();
+  await expect(diner.getByText('Egg dosa')).toBeVisible();
+  await accessible(diner, '05-saved-copy');
+  await diner.unroute('**/api/**');
+  await button(diner, 'Try again').click();
+  await expect(diner.getByText(/This is the menu as it was at/)).toBeHidden();
+  await context.close();
+});
+
+test('two hundred items open quickly on a slow phone', async ({ page, browser }) => {
+  test.setTimeout(150_000);
+  await setUp(page);
+  const sections = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
+  await addMenu(
+    page,
+    sections,
+    Array.from({ length: 200 }, (_, i) => ({
+      section: i % sections.length,
+      name: `Dish number ${i + 1}`,
+      diet: ['veg', 'egg', 'non_veg'][i % 3] ?? 'veg',
+      paise: 5000 + i * 100,
+      extra: { description: 'Made to order with what is fresh today' },
+    })),
+  );
+  const address = await publish(page, '9000000002');
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const diner = await context.newPage();
+  const slow = await context.newCDPSession(diner);
+  await slow.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  await slow.send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency: 150,
+    downloadThroughput: 200_000,
+    uploadThroughput: 100_000,
+  });
+  const started = Date.now();
+  await diner.goto(address);
+  await expect(diner.getByText('Dish number 1', { exact: true })).toBeVisible({ timeout: 20_000 });
+  const took = Date.now() - started;
+  expect(took).toBeLessThan(8000);
+  await accessible(diner, '06-long-menu');
+  await context.close();
+});
