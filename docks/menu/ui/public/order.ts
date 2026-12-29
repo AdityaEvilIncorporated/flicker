@@ -128,7 +128,8 @@ export function priceOrder(menu: PublicMenu, lines: readonly Line[]): Order {
  */
 export const plain = (text: string) =>
   text
-    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
+    // No look-behind here: iPhones before iOS 16.4 could not load the page at all.
+    .replace(/\p{Surrogate}/gu, '')
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069\s]+/g, ' ')
     .trim();

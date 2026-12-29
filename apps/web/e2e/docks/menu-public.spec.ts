@@ -164,7 +164,8 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
             id: randomUUID(),
             name,
             pricePaise: 4500 + i * 2000,
-            parcelPaise: null,
+            // Only the large costs more to take away.
+            parcelPaise: i === 1 ? 7500 : null,
             deliveryPaise: null,
           })),
         },
@@ -198,16 +199,21 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
 
   await button(diner, /^Veg Masala dosa/).click();
   await diner.getByRole('button', { name: 'More Extra ghee' }).click();
+  await expect(diner.getByRole('dialog')).toContainText('₹140');
+  await expect(diner.getByRole('dialog')).toContainText('Takeaway ₹150');
   await accessible(diner, '03-item');
-  await button(diner, 'Add to order · ₹175').click();
+  await button(diner, 'Add to order · ₹175 takeaway').click();
   await button(diner, /Filter coffee/).click();
+  // Each size shows what it costs to eat here, and takeaway beside it where that differs.
+  await expect(diner.getByRole('dialog')).toContainText(/Small₹45Large₹65Takeaway ₹75/);
   await diner.getByLabel(/^Large/).check();
   await button(diner, 'More quantity').click();
-  await button(diner, 'Add to order · ₹130').click();
+  await accessible(diner, '03b-sizes');
+  await button(diner, 'Add to order · ₹150 takeaway').click();
   await button(diner, /Chai/).click();
   await button(diner, 'Add to order · ₹20').click();
 
-  await button(diner, 'View order · ₹325').click();
+  await button(diner, 'View order · ₹345').click();
   await diner.getByLabel('Your name (optional)').fill('Anu');
   await diner.getByLabel('Pickup time (optional)').fill('21:15');
   await accessible(diner, '04-order');
@@ -218,9 +224,9 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
     [
       'Takeaway order for Cafe',
       '1 x Masala dosa + Extra ghee: ₹175',
-      '2 x Filter coffee (Large): ₹130',
+      '2 x Filter coffee (Large): ₹150',
       '1 x Tea & <b>"Chai"</b> #1?: ₹20',
-      'Total: ₹325 plus tax',
+      'Total: ₹345 plus tax',
       'Pickup time: 21:15',
       'Name: Anu',
     ].join('\n'),
