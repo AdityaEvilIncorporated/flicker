@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-import type { TenantSession, Tx } from '@flicker/db';
 import {
   answerCalls,
   asRead,
@@ -12,14 +10,28 @@ import { MAX_FILE_BYTES, MenuFileError, readMenuFile } from '@flicker/menu-impor
 import { channel, menuCalls, recordId } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
-import { sendEvents } from '@flicker/station/events';
-import { tellScreens } from '@flicker/station/live';
-import { getPrincipal, requirePermission, type Principal } from '@flicker/station/staff';
-import { and, count, desc, eq, inArray, isNotNull, isNull, lt, notExists, sql } from 'drizzle-orm';
+import { getPrincipal, requirePermission } from '@flicker/station/staff';
+import { and, count, desc, eq, isNotNull, lt, notExists, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import * as t from '../db/schema';
 import { menuManifest } from '../manifest';
 import { priceItems, readMenu } from './calls';
+import {
+  addCategory,
+  addItem,
+  addTimedMenu,
+  archiveCategory,
+  archiveItem,
+  archiveItems,
+  archiveTimedMenu,
+  editCategory,
+  editItem,
+  editTimedMenu,
+  lastCategory,
+  store,
+  tellAll,
+  type Change,
+} from './changes';
 import { planImport } from './import';
 import {
   adding,
@@ -30,7 +42,6 @@ import {
   itemInput,
   MAX_CATEGORIES,
   MAX_TAXES,
-  MAX_TIMED_MENUS,
   nameKey,
   orderInput,
   restoreInput,
@@ -39,17 +50,7 @@ import {
   timedMenuInput,
   versionOnly,
 } from './input';
-import {
-  checkItem,
-  combosWith,
-  dropPhoto,
-  priceList,
-  requireNewItem,
-  requirePhoto,
-  saveItems,
-  toDraft,
-  type ItemDraft,
-} from './items';
+import { checkItem, combosWith, toDraft } from './items';
 import { cleanJpeg, MAX_PHOTO_BYTES, MAX_PHOTOS_BYTES } from './photo';
 import { registerMenuCodeRoutes, registerMenuPublicRoutes } from './public';
 import { markSoldOut } from './sold-out';
@@ -62,83 +63,10 @@ const UNUSED_PHOTO_HOURS = 24;
 
 type Ctx = Context<StationEnv>;
 
-interface Change {
-  readonly tx: Tx;
-  readonly session: TenantSession;
-  readonly principal: Principal;
-  readonly changeId: string;
-  /** Tells other docks and open screens. Call it after changing the records. */
-  readonly tell: (
-    type: 'menu.item.changed' | 'menu.category.changed',
-    ids: readonly string[],
-  ) => Promise<void>;
-  readonly log: (action: string, details?: LogDetails) => Promise<void>;
-}
-interface LogDetails {
-  readonly recordId?: string;
-  readonly amountPaise?: number;
-  readonly details?: Readonly<Record<string, string | number | readonly string[]>>;
-}
-
 function idParam(c: Ctx): string {
   const parsed = recordId.safeParse(c.req.param('id'));
   if (!parsed.success) throw new AppError('INVALID_RECORD_ID');
   return parsed.data.toLowerCase();
-}
-
-/** Says in the log which prices changed. An entry has room for the first 12. */
-async function logPrices(change: Change, was: Item | undefined, now: ItemDraft): Promise<void> {
-  const before: ReadonlyMap<string, number> =
-    was === undefined ? new Map() : priceList(toDraft(was));
-  const after = priceList(now);
-  const changed = [...new Set([...before.keys(), ...after.keys()])].filter(
-    (key) => before.get(key) !== after.get(key),
-  );
-  if (was !== undefined && changed.length === 0 && was.taxId === now.taxId) return;
-  const listed = (prices: ReadonlyMap<string, number>) =>
-    changed.slice(0, 12).flatMap((key) => {
-      const paise = prices.get(key);
-      return paise === undefined ? [] : [`${key}:${paise}`];
-    });
-  await change.log(was === undefined ? 'menu.item_added' : 'menu.price_changed', {
-    recordId: now.id,
-    ...(now.prices === null ? {} : { amountPaise: now.prices.pricePaise }),
-    details: {
-      ...(was === undefined ? {} : { was: listed(before), wasTax: was.taxId }),
-      now: listed(after),
-      tax: now.taxId,
-      changes: changed.length,
-    },
-  });
-}
-
-/** Saves items and tells everyone. The menu is locked and the drafts are checked. */
-async function store(change: Change, before: readonly Item[], drafts: readonly ItemDraft[]) {
-  const { tx, session } = change;
-  await saveItems(tx, session, drafts);
-  const old = new Map(before.map((i) => [i.id, i]));
-  for (const draft of drafts) {
-    const was = old.get(draft.id);
-    await logPrices(change, was?.archived === true ? undefined : was, draft);
-    if (was !== undefined && was.photoId !== draft.photoId)
-      await dropPhoto(tx, session, was.photoId);
-  }
-  await change.tell(
-    'menu.item.changed',
-    drafts.map((d) => d.id),
-  );
-}
-
-async function archiveItems(change: Change, items: readonly Item[]): Promise<void> {
-  const ids = items.map((i) => i.id);
-  if (ids.length === 0) return;
-  const { tx, session } = change;
-  await tx
-    .update(t.items)
-    .set({ archivedAt: sql`now()`, updatedAt: sql`now()`, version: sql`${t.items.version} + 1` })
-    .where(and(eq(t.items.tenantId, session.tenantId), inArray(t.items.id, ids)));
-  for (const recordId of ids) await change.log('menu.item_archived', { recordId });
-  await change.tell('menu.item.changed', ids);
 }
 
 function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {
@@ -161,12 +89,8 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
           work({
             tx,
             session,
-            principal,
             changeId,
-            async tell(type, ids) {
-              await sendEvents(tx, session, menuManifest, { type, recordIds: ids, changeId });
-              for (const id of ids) tellScreens(session, menuManifest, id);
-            },
+            tell: tellAll(tx, session, changeId),
             log: (what, details = {}) =>
               recordActivity(tx, principal, { action: what as `menu.${string}`, ...details }),
           }),
@@ -245,56 +169,21 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   app.post('/categories', mayManage, async (c) => {
     const input = await readJson(c, adding(categoryInput));
-    return save(c, 'add_category', input, async ({ tx, session, tell }) => {
-      const { tenantId } = session;
-      const { id } = input;
-      const { name } = input.record;
-      const { categories } = await loadMenu(tx, session);
-      if (categories.some((x) => nameKey(x.name) === nameKey(name))) refuse('name_taken');
-      if (categories.length >= MAX_CATEGORIES) refuse('menu_full', { most: MAX_CATEGORIES });
-      await tx
-        .insert(t.categories)
-        .values({ tenantId, id, name, position: lastCategory(tenantId, 1) });
-      await tell('menu.category.changed', [id]);
-      return { id, version: 1 };
-    });
+    return save(c, 'add_category', input, (change) => addCategory(change, input));
   });
 
   app.put('/categories/:id', mayManage, async (c) => {
     const id = idParam(c);
     const input = await readJson(c, editing(categoryInput));
-    return save(c, 'edit_category', input, async ({ tx, session, tell }) => {
-      const { categories } = await loadMenu(tx, session);
-      const { name } = input.record;
-      const { version } = current(categories, id, input.version);
-      if (categories.some((x) => x.id !== id && nameKey(x.name) === nameKey(name))) {
-        refuse('name_taken');
-      }
-      await tx
-        .update(t.categories)
-        .set({ name, version: version + 1, updatedAt: sql`now()` })
-        .where(and(eq(t.categories.tenantId, session.tenantId), eq(t.categories.id, id)));
-      await tell('menu.category.changed', [id]);
-      return { id, version: version + 1 };
-    });
+    return save(c, 'edit_category', input, (change) => editCategory(change, { ...input, id }));
   });
 
   app.post('/categories/:id/archive', mayManage, async (c) => {
     const id = idParam(c);
     const input = await readJson(c, versionOnly);
-    return save(c, 'archive_category', input, async ({ tx, session, tell, log }) => {
-      const menu = await loadMenu(tx, session);
-      const { version } = current(menu.categories, id, input.version);
-      const left = menu.items.filter((i) => i.categoryId === id).length;
-      if (left > 0) refuse('category_not_empty', { items: left });
-      await tx
-        .update(t.categories)
-        .set({ archivedAt: sql`now()`, version: version + 1, updatedAt: sql`now()` })
-        .where(and(eq(t.categories.tenantId, session.tenantId), eq(t.categories.id, id)));
-      await log('menu.category_archived', { recordId: id });
-      await tell('menu.category.changed', [id]);
-      return { id, version: version + 1 };
-    });
+    return save(c, 'archive_category', input, (change) =>
+      archiveCategory(change, { ...input, id }),
+    );
   });
 
   /** The order people see categories in: all of them, first to last. */
@@ -385,43 +274,19 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   app.post('/items', mayManage, async (c) => {
     const input = await readJson(c, adding(itemInput));
-    return save(c, 'add_item', input, async (change) => {
-      const { tx, session } = change;
-      const draft = { ...input.record, id: input.id };
-      await requireNewItem(tx, session, draft.id);
-      await requirePhoto(tx, session, draft.photoId);
-      checkItem(await loadMenu(tx, session), draft);
-      await store(change, [], [draft]);
-      return { id: draft.id, version: 1 };
-    });
+    return save(c, 'add_item', input, (change) => addItem(change, input));
   });
 
   app.put('/items/:id', mayManage, async (c) => {
     const id = idParam(c);
     const input = await readJson(c, editing(itemInput));
-    return save(c, 'edit_item', input, async (change) => {
-      const { tx, session } = change;
-      const menu = await loadMenu(tx, session);
-      const { version } = current(menu.items, id, input.version);
-      const draft = { ...input.record, id };
-      await requirePhoto(tx, session, draft.photoId);
-      checkItem(menu, draft);
-      await store(change, menu.items, [draft]);
-      return { id, version: version + 1 };
-    });
+    return save(c, 'edit_item', input, (change) => editItem(change, { ...input, id }));
   });
 
   app.post('/items/:id/archive', mayManage, async (c) => {
     const id = idParam(c);
     const input = await readJson(c, versionOnly);
-    return save(c, 'archive_item', input, async (change) => {
-      const menu = await loadMenu(change.tx, change.session);
-      const item = current(menu.items, id, input.version);
-      const comboIds = combosWith(menu, id);
-      if (comboIds.length > 0) refuse('used_in_combo', { itemId: id, comboIds });
-      await archiveItems(change, [item]);
-      return { id, version: item.version + 1 };
-    });
+    return save(c, 'archive_item', input, (change) => archiveItem(change, { ...input, id }));
   });
 
   /** Back on the menu as it was. Another category or tax can be given if its own is gone. */
@@ -501,63 +366,31 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   app.post('/timed-menus', mayManage, async (c) => {
     const input = await readJson(c, adding(timedMenuInput));
-    return save(c, 'add_timed_menu', input, async ({ tx, session, tell }) => {
-      const { id } = input;
-      const { itemIds, ...record } = input.record;
-      const { timedMenus, items } = await loadMenu(tx, session);
-      if (timedMenus.some((m) => nameKey(m.name) === nameKey(record.name))) refuse('name_taken');
-      if (timedMenus.length >= MAX_TIMED_MENUS) refuse('menu_full', { most: MAX_TIMED_MENUS });
-      requireItems(items, itemIds);
-      await tx.insert(t.timedMenus).values({ tenantId: session.tenantId, id, ...record });
-      await setTimedItems(tx, session, id, itemIds);
-      await tell('menu.item.changed', itemIds);
-      return { id, version: 1 };
-    });
+    return save(c, 'add_timed_menu', input, (change) => addTimedMenu(change, input));
   });
 
   app.put('/timed-menus/:id', mayManage, async (c) => {
     const id = idParam(c);
     const input = await readJson(c, editing(timedMenuInput));
-    return save(c, 'edit_timed_menu', input, async ({ tx, session, tell }) => {
-      const { itemIds, ...record } = input.record;
-      const { timedMenus, items } = await loadMenu(tx, session);
-      const was = current(timedMenus, id, input.version);
-      if (timedMenus.some((m) => m.id !== id && nameKey(m.name) === nameKey(record.name))) {
-        refuse('name_taken');
-      }
-      requireItems(items, itemIds);
-      await tx
-        .update(t.timedMenus)
-        .set({ ...record, version: was.version + 1, updatedAt: sql`now()` })
-        .where(and(eq(t.timedMenus.tenantId, session.tenantId), eq(t.timedMenus.id, id)));
-      await setTimedItems(tx, session, id, itemIds);
-      await tell('menu.item.changed', [...new Set([...was.itemIds, ...itemIds])]);
-      return { id, version: was.version + 1 };
-    });
+    return save(c, 'edit_timed_menu', input, (change) => editTimedMenu(change, { ...input, id }));
   });
 
   /** Its items are then on at all hours, unless another timed menu has them. */
   app.post('/timed-menus/:id/archive', mayManage, async (c) => {
     const id = idParam(c);
     const input = await readJson(c, versionOnly);
-    return save(c, 'archive_timed_menu', input, async ({ tx, session, tell, log }) => {
-      const was = current((await loadMenu(tx, session)).timedMenus, id, input.version);
-      await tx
-        .update(t.timedMenus)
-        .set({ archivedAt: sql`now()`, version: was.version + 1, updatedAt: sql`now()` })
-        .where(and(eq(t.timedMenus.tenantId, session.tenantId), eq(t.timedMenus.id, id)));
-      await log('menu.timed_menu_archived', { recordId: id });
-      await tell('menu.item.changed', was.itemIds);
-      return { id, version: was.version + 1 };
-    });
+    return save(c, 'archive_timed_menu', input, (change) =>
+      archiveTimedMenu(change, { ...input, id }),
+    );
   });
 
   // Sold out
 
   app.post('/sold-out', requirePermission('stock.mark'), async (c) => {
     const input = await readJson(c, soldOutInput);
-    return save(c, 'mark_sold_out', input, async ({ tx, session, principal, changeId }) => {
-      const staffId = principal.kind === 'staff' ? principal.staffId : null;
+    return save(c, 'mark_sold_out', input, async ({ tx, session, changeId }) => {
+      const principal = getPrincipal(c);
+      const staffId = principal?.kind === 'staff' ? principal.staffId : null;
       const mark = { ...input, id: changeId, markedAt: new Date(input.markedAt), staffId };
       const answer = await markSoldOut(tx, session, mark, now());
       if (answer === 'not_found') throw new AppError('NOT_FOUND');
@@ -685,42 +518,6 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   });
 }
 
-/** Behind every category there is, by this many places. */
-const lastCategory = (tenantId: string, places: number) =>
-  sql`(SELECT coalesce(max(position), 0) FROM dk_menu_categories WHERE tenant_id = ${tenantId}) + ${places}::int`;
-
-function requireItems(items: readonly Item[], ids: readonly string[]): void {
-  const live = new Set(items.map((i) => i.id));
-  const missing = ids.filter((id) => !live.has(id));
-  if (missing.length > 0) refuse('not_on_menu', { itemIds: missing });
-}
-
-async function setTimedItems(
-  tx: Tx,
-  { tenantId }: TenantSession,
-  timedMenuId: string,
-  itemIds: readonly string[],
-): Promise<void> {
-  // Archived items are not in the editor. They keep their hours for when they come back.
-  const live = tx
-    .select({ id: t.items.id })
-    .from(t.items)
-    .where(and(eq(t.items.tenantId, tenantId), isNull(t.items.archivedAt)));
-  await tx
-    .delete(t.timedItems)
-    .where(
-      and(
-        eq(t.timedItems.tenantId, tenantId),
-        eq(t.timedItems.timedMenuId, timedMenuId),
-        inArray(t.timedItems.itemId, live),
-      ),
-    );
-  if (itemIds.length === 0) return;
-  await tx
-    .insert(t.timedItems)
-    .values(itemIds.map((itemId) => ({ tenantId, id: randomUUID(), timedMenuId, itemId })));
-}
-
 export function createMenuDock(options: { readonly now?: () => Date } = {}) {
   const now = options.now ?? (() => new Date());
   return defineDock({
@@ -743,7 +540,7 @@ export function createMenuDock(options: { readonly now?: () => Date } = {}) {
         staff: 'stock.mark',
         answer: async ({ tx, session, caller }, input) => {
           const staffId =
-            caller.kind === 'staff' && caller.principal.kind === 'staff'
+            caller.kind === 'staff' && caller.principal?.kind === 'staff'
               ? caller.principal.staffId
               : null;
           const mark = {
@@ -770,3 +567,4 @@ export function createMenuDock(options: { readonly now?: () => Date } = {}) {
   });
 }
 export const menuDock = createMenuDock();
+export { menuSyncKinds } from './offline';

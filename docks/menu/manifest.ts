@@ -39,8 +39,8 @@ export const menuManifest = {
   },
   setupQuestions: [],
   offline: {
-    mode: 'none',
-    qrSupported: false,
+    mode: 'queue',
+    qrSupported: true,
   },
   behaviour: {
     alone: 'Keeps the menu with its prices, taxes, hours and sold-out marks, for staff to read.',
