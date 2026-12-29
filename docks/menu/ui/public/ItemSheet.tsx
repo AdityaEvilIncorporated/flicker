@@ -59,6 +59,13 @@ export function ItemSheet({
   const total =
     unit === null ? 0 : weighed ? priceForWeight(unit, quantity) : (unit + extras) * quantity;
 
+  // What the menu says for eating here. Takeaway is named wherever it costs something else.
+  const here = variant ? variant.price : item.price;
+  const away = ordering && unit !== null && unit !== here;
+  // Picked, and sold out or gone since the sheet was opened.
+  const sizeGone = item.variants.length > 0 && (!variant || variant.soldOut || unit === null);
+  const choiceGone = item.groups.flatMap((g) => g.choices).find((c) => c.soldOut && picked[c.id]);
+
   const set = (id: string, times: number) => setPicked((was) => ({ ...was, [id]: times }));
   const add = () => {
     // Only choices the item still has: the menu may have been loaded again meanwhile.
@@ -82,6 +89,10 @@ export function ItemSheet({
         {DIETS[item.diet].word}
         <span className="ml-auto text-label-lg">{priceText(item)}</span>
       </p>
+      {item.variants.length === 0 && away && here !== null && (
+        <p className="text-right text-label">Takeaway {money(unit)}</p>
+      )}
+      {item.soldOut && <p className="text-label">Sold out</p>}
       {item.description && <p className="break-words">{item.description}</p>}
       {item.parts.length > 0 && (
         <p className="break-words text-on-surface-variant">{item.parts.join(', ')}</p>
@@ -91,7 +102,8 @@ export function ItemSheet({
         <fieldset>
           <legend className="text-title">Size</legend>
           {item.variants.map((v) => {
-            const shown = ordering ? v.parcel : (v.price ?? v.parcel);
+            const shown = v.price ?? v.parcel;
+            const takeaway = ordering && v.parcel !== null && v.parcel !== shown ? v.parcel : null;
             const out = v.soldOut || (ordering && v.parcel === null);
             return (
               <label key={v.id} className={cx(OPTION, out && 'text-on-surface-variant')}>
@@ -108,8 +120,16 @@ export function ItemSheet({
                 <span className="min-w-0 grow break-words">
                   {v.name}
                   {v.soldOut && ' (sold out)'}
+                  {ordering && !v.soldOut && v.parcel === null && ' (not for takeaway)'}
                 </span>
-                {shown !== null && <span>{money(shown)}</span>}
+                {shown !== null && (
+                  <span className="text-right">
+                    {money(shown)}
+                    {takeaway !== null && (
+                      <span className="block text-caption">Takeaway {money(takeaway)}</span>
+                    )}
+                  </span>
+                )}
               </label>
             );
           })}
@@ -155,7 +175,8 @@ export function ItemSheet({
                     name={group.id}
                     className="size-5 accent-primary"
                     checked={times > 0}
-                    disabled={choice.soldOut}
+                    // A tick made before it ran out can still be taken off.
+                    disabled={choice.soldOut && times === 0}
                     onChange={(e) =>
                       setPicked((was) => ({
                         ...was,
@@ -201,12 +222,22 @@ export function ItemSheet({
               }
             />
           </div>
-          <Button block disabled={full || missing !== undefined || unit === null} onClick={add}>
+          <Button
+            block
+            disabled={
+              full || unit === null || sizeGone || choiceGone !== undefined || missing !== undefined
+            }
+            onClick={add}
+          >
             {full
               ? 'Your order is full'
-              : missing
-                ? `Choose ${missing.name}`
-                : `Add to order · ${money(total)}`}
+              : sizeGone
+                ? 'Choose a size'
+                : choiceGone
+                  ? `${choiceGone.name} is sold out`
+                  : missing
+                    ? `Choose ${missing.name}`
+                    : `Add to order · ${money(total)}${away ? ' takeaway' : ''}`}
           </Button>
         </div>
       )}

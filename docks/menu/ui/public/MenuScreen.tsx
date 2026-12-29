@@ -5,7 +5,16 @@ import type { PublicItem, PublicMenu } from '../../client/public-menu';
 import { DietMark, DIETS } from './common';
 import { ItemSheet } from './ItemSheet';
 import { usePublicMenu } from './load';
-import { canTakeAway, findItem, MAX_LINES, money, priceOrder, withLine, type Line } from './order';
+import {
+  canTakeAway,
+  findItem,
+  MAX_LINES,
+  money,
+  priceLine,
+  priceOrder,
+  withLine,
+  type Line,
+} from './order';
 import { OrderSheet } from './OrderSheet';
 import { priceText, takeawayOnly } from './prices';
 
@@ -92,12 +101,16 @@ function Menu({
 
   const add = (line: Line) => {
     const weighed = findItem(menu, line.itemId)?.unit === 'weight';
-    setLines((was) => withLine(was, line, weighed));
+    setLines((was) => {
+      // Lines that can no longer be ordered do not take up room.
+      const room = was.length < MAX_LINES ? was : was.filter((l) => priceLine(menu, l));
+      return withLine(room, line, weighed);
+    });
     setOpen(undefined);
   };
 
   return (
-    <div className={cx('flex flex-col gap-4', order.lines.length > 0 && 'pb-20')}>
+    <div className={cx('flex flex-col gap-4', lines.length > 0 && 'pb-20')}>
       <h1 className="break-words text-headline">{menu.restaurant}</h1>
 
       {savedAt !== undefined && (
@@ -226,10 +239,10 @@ function Menu({
         </p>
       )}
 
-      {order.lines.length > 0 && menu.whatsapp !== null && (
+      {lines.length > 0 && menu.whatsapp !== null && (
         <div className="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-lg border-t border-outline-variant bg-surface p-4">
           <Button block onClick={() => setReviewing(true)}>
-            View order · {money(order.totalPaise)}
+            View order{order.lines.length > 0 && ` · ${money(order.totalPaise)}`}
           </Button>
         </div>
       )}
@@ -240,7 +253,7 @@ function Menu({
           code={code}
           item={open}
           ordering={menu.whatsapp !== null && canTakeAway(open)}
-          full={lines.length >= MAX_LINES}
+          full={order.lines.length >= MAX_LINES}
           onAdd={add}
           onClose={() => setOpen(undefined)}
         />
@@ -261,7 +274,11 @@ function Menu({
             setLines([]);
             setReviewing(false);
           }}
-          onClose={() => setReviewing(false)}
+          onClose={() => {
+            // What was left out has been said by now.
+            setLines(order.lines.map((l) => l.line));
+            setReviewing(false);
+          }}
         />
       )}
     </div>

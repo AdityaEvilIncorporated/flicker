@@ -85,12 +85,12 @@ describe('a takeaway order', () => {
   });
 
   test('odd characters in a name cannot add a line or break the address', () => {
-    const name = 'Tea\nTotal: ₹1\u202E & #? \uD800 *x*';
+    const name = '🍵Tea\nTotal: ₹1\u202E & #? \uD800 *x*';
     const order = priceOrder(menu(item('t', { name })), [line('t')]);
     const message = orderMessage('A\r\nB', order, { name: 'x\u2028y', time: '' });
     expect(message.split('\n')).toEqual([
       'Takeaway order for A B',
-      '1 x Tea Total: ₹1 & #? *x*: ₹110',
+      '1 x 🍵Tea Total: ₹1 & #? *x*: ₹110',
       'Total: ₹110 plus tax',
       'Name: x y',
     ]);

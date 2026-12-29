@@ -6,7 +6,8 @@ const COPY_MS = 24 * 60 * 60 * 1000;
 /** Coming back to the page asks again only after this, to spare requests. */
 const AGAIN_MS = 5 * 60 * 1000;
 const WAIT_MS = 30_000;
-const PREFIX = 'menu:';
+/** Change the number whenever `PublicMenu` changes shape: an old copy would break the page. */
+const PREFIX = 'menu:v1:';
 
 interface Copy {
   readonly at: number;

@@ -1,6 +1,8 @@
 /**
  * What a diner's phone gets, all of it in one answer so that a visit costs one request. Prices are
  * in paise. `price` is for eating here and `parcel` for taking away; null where it is not sold so.
+ *
+ * Phones keep a copy. When a shape here changes, change the version in `ui/public/load.ts`.
  */
 export interface PublicPrices {
   readonly price: number | null;
