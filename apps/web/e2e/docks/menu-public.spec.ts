@@ -31,9 +31,9 @@ async function post(page: Page, path: string, body: Record<string, unknown>) {
 
 let network = 0;
 
-async function setUp(page: Page) {
+async function setUp(page: Page, docks = 'menu') {
   const r = await lookUp<{ tenantId: string; outletId: string; email: string }>(
-    '/restaurant?dock=menu',
+    `/restaurant?dock=${docks}`,
   );
   // Sign-in codes are counted by network address. These tests take one of their own, so that they
   // do not use up what the other dock tests need in the same minute.
@@ -295,6 +295,88 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
   await button(diner, 'Try again').click();
   await expect(diner.getByText(/This is the menu as it was at/)).toBeHidden();
   await context.close();
+});
+
+test('with QR ordering on, a table has WhatsApp or the app, never both', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  await setUp(page, 'menu,qr,tables');
+  await addMenu(page, ['Dosa'], [{ section: 0, name: 'Masala dosa', diet: 'veg', paise: 14_000 }]);
+  const sectionId = randomUUID();
+  const tableId = randomUUID();
+  await post(page, '/api/docks/tables/tables', {
+    id: randomUUID(),
+    sections: [{ id: sectionId, name: 'Hall' }],
+    tables: [{ id: tableId, name: 'T7', sectionId, seats: 4 }],
+  });
+  const code = await page.evaluate(
+    async ([placeId, id]) => {
+      const res = await fetch('/api/docks/qr/places/codes', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-record-id': id },
+        body: JSON.stringify({ placeIds: [placeId] }),
+      });
+      return ((await res.json()) as { codes: { code: string }[] }).codes[0]?.code ?? '';
+    },
+    [tableId, randomUUID()] as const,
+  );
+  const printed = `${DINER}/#/d/qr/view/${code}`;
+  const menuPage = await publish(page, '9000000001');
+  const choice = page.getByLabel('Table orders go to');
+  await expect(choice).toHaveValue('other');
+
+  // A diner who has not looked before, so that nothing is kept on the phone.
+  const look = async (address: string) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const diner = await context.newPage();
+    await diner.goto(address);
+    return { context, diner };
+  };
+
+  // The app: a menu's table code shows the menu only, and says where to order.
+  const first = await look(`${menuPage}/t/7`);
+  await expect(first.diner.getByText(/scan the ordering code at your table/)).toBeVisible();
+  await button(first.diner, /^Veg Masala dosa/).click();
+  await expect(first.diner.getByRole('dialog')).toBeVisible();
+  await expect(first.diner.getByRole('button', { name: /^Add to order/ })).toHaveCount(0);
+  await accessible(first.diner, '11-table-in-app');
+  await first.context.close();
+
+  await choice.selectOption('whatsapp');
+  await expect(page.getByText('Saved')).toBeVisible();
+  await expect(choice).toHaveValue('whatsapp');
+  await accessible(page, '12-where-orders-go');
+
+  // QR ordering's own code leads to the order for WhatsApp, under the table's name.
+  const second = await look(printed);
+  await expect(second.diner).toHaveURL(`${DINER}/#/d/menu/view/${code}/t/T7`);
+  await expect(second.diner.getByText('Table T7')).toBeVisible();
+  await button(second.diner, /^Veg Masala dosa/).click();
+  await button(second.diner, 'Add to order · ₹140').click();
+  await button(second.diner, 'View order · ₹140').click();
+  const link = await second.diner.getByRole('link', { name: 'Open WhatsApp' }).getAttribute('href');
+  expect(new URL(link ?? '').searchParams.get('text')).toContain('Order for table T7 at Cafe');
+  await accessible(second.diner, '13-qr-code-to-whatsapp');
+  await second.context.close();
+
+  // Takeaway is switched by itself.
+  await page.getByRole('switch', { name: 'Takeaway orders on WhatsApp' }).click();
+  await expect(page.getByRole('switch', { name: 'Takeaway orders on WhatsApp' })).not.toBeChecked();
+  const third = await look(menuPage);
+  await button(third.diner, /^Veg Masala dosa/).click();
+  await expect(third.diner.getByRole('dialog')).toBeVisible();
+  await expect(third.diner.getByRole('button', { name: /^Add to order/ })).toHaveCount(0);
+  await third.context.close();
+
+  // Back to the app: the same printed code takes the order there.
+  await choice.selectOption('other');
+  await expect(choice).toHaveValue('other');
+  const fourth = await look(printed);
+  await expect(fourth.diner.getByRole('heading', { name: 'Dosa', exact: true })).toBeVisible();
+  expect(fourth.diner.url()).toBe(printed);
+  await fourth.context.close();
 });
 
 test('two hundred items open quickly on a slow phone', async ({ page, browser }) => {

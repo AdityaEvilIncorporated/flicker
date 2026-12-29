@@ -30,10 +30,12 @@ export const menuManifest = {
   },
   settings: {
     whatsappNumber: {
-      label: 'WhatsApp number for takeaway orders. Empty turns ordering off.',
+      label: 'WhatsApp number for orders. Empty turns WhatsApp ordering off.',
       type: 'string',
       default: '',
     },
+    whatsappTakeaway: { label: 'Takeaway orders on WhatsApp', type: 'boolean', default: true },
+    whatsappTables: { label: 'Table orders on WhatsApp', type: 'boolean', default: true },
   },
   setupQuestions: [],
   offline: {

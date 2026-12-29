@@ -7,17 +7,21 @@ const COPY_MS = 24 * 60 * 60 * 1000;
 const AGAIN_MS = 5 * 60 * 1000;
 const WAIT_MS = 30_000;
 /** Change the number whenever `PublicMenu` changes shape: an old copy would break the page. */
-const PREFIX = 'menu:v1:';
+const PREFIX = 'menu:v2:';
 
 interface Copy {
   readonly at: number;
   readonly menu: PublicMenu;
+  /** Set once a table's address was opened: QR ordering takes this restaurant's table orders. */
+  readonly inApp?: boolean | undefined;
 }
 
 export interface MenuState {
   readonly menu: PublicMenu | undefined;
   /** When the menu shown was fetched. */
   readonly at: number;
+  /** Not known until a table's address has had an answer. */
+  readonly inApp: boolean | undefined;
   /** 'gone': the code opens nothing. 'failed': no answer, so what is shown is the saved copy. */
   readonly problem: 'gone' | 'failed' | undefined;
 }
@@ -46,11 +50,24 @@ function writeCopy(code: string, copy: Copy | undefined) {
 
 export const menuAddress = (code: string) => `/api/public/${encodeURIComponent(code)}/docks/menu`;
 
+/**
+ * Whether QR ordering takes table orders here, so that one meal is never offered twice. A server
+ * without QR ordering, or with it off for this restaurant, says 404 or 403. It is asked by address:
+ * no dock imports another.
+ */
+async function askInApp(code: string, signal: AbortSignal): Promise<boolean> {
+  const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/qr/place`, { signal });
+  if (res.status === 404 || res.status === 403) return false;
+  if (!res.ok) throw new Error(String(res.status));
+  const place = (await res.json()) as { whatsapp?: boolean };
+  return place.whatsapp !== true;
+}
+
 /** Shows the saved copy at once, then what the server says now. */
-export function usePublicMenu(code: string) {
+export function usePublicMenu(code: string, atTable: boolean) {
   const [state, setState] = useState<MenuState>(() => {
     const copy = readCopy(code);
-    return { menu: copy?.menu, at: copy?.at ?? 0, problem: undefined };
+    return { menu: copy?.menu, at: copy?.at ?? 0, inApp: copy?.inApp, problem: undefined };
   });
   const asked = useRef(0);
   const asking = useRef(false);
@@ -66,22 +83,23 @@ export function usePublicMenu(code: string) {
       // Unknown or replaced code, or the menu is switched off: the copy must go too.
       if (res.status === 404 || res.status === 403) {
         writeCopy(code, undefined);
-        setState({ menu: undefined, at: 0, problem: 'gone' });
+        setState({ menu: undefined, at: 0, inApp: undefined, problem: 'gone' });
         return;
       }
       if (!res.ok) throw new Error(String(res.status));
       const menu = (await res.json()) as PublicMenu;
       if (!Array.isArray(menu.categories)) throw new Error('Not a menu');
+      const inApp = atTable ? await askInApp(code, stop.signal) : readCopy(code)?.inApp;
       const at = Date.now();
-      writeCopy(code, { at, menu });
-      setState({ menu, at, problem: undefined });
+      writeCopy(code, { at, menu, inApp });
+      setState({ menu, at, inApp, problem: undefined });
     } catch {
       setState((was) => ({ ...was, problem: 'failed' }));
     } finally {
       clearTimeout(timer);
       asking.current = false;
     }
-  }, [code]);
+  }, [code, atTable]);
 
   useEffect(() => {
     void load();

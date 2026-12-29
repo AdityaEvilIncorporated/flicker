@@ -61,6 +61,11 @@ export const qrManifest = {
     ],
   },
   settings: {
+    tableOrdersOnWhatsapp: {
+      label: 'Table orders go to WhatsApp instead of the app',
+      type: 'boolean',
+      default: false,
+    },
     acceptMode: {
       label: 'Orders staff must accept (every_order or first_order)',
       type: 'string',
