@@ -4,13 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
 import { helloDock } from '@flicker/dock-hello';
+import { kitchenConsumer, kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
 import { startApi } from '../src/start';
 
 /**
- * The real server for apps/web/e2e/docks, on a throwaway Postgres, with the sample dock and Menu. The second
+ * The real server for apps/web/e2e/docks, on a throwaway Postgres, with the sample dock, Menu and Kitchen. The second
  * port does what a person would do elsewhere: read the code in an email, stop a dock.
  */
 const PORT = 3000;
@@ -23,11 +24,13 @@ await migrate(cluster.url('flicker_owner', 'data'), [
   MIGRATIONS.data,
   fileURLToPath(new URL('../../../docks/hello/db/migrations', import.meta.url)),
   fileURLToPath(new URL('../../../docks/menu/db/migrations', import.meta.url)),
+  fileURLToPath(new URL('../../../docks/kitchen/db/migrations', import.meta.url)),
 ]);
 
 /** One dock for each restaurant, `hello` unless the test asks for another. */
 async function addRestaurant(url?: URL) {
-  const dock = url?.searchParams.get('dock') === 'menu' ? 'menu' : 'hello';
+  const asked = url?.searchParams.get('dock');
+  const dock = asked === 'menu' || asked === 'kitchen' ? asked : 'hello';
   const [tenantId, outletId, userId] = [randomUUID(), randomUUID(), randomUUID()];
   const email = `owner-${userId}@example.com`;
   await withClient(cluster.url('postgres', 'control'), async (c) => {
@@ -85,7 +88,8 @@ const api = await startApi({
   emailAdapter,
   logger: createLogger({ write: () => undefined }),
   port: PORT,
-  docks: [helloDock, menuDock],
+  docks: [helloDock, menuDock, kitchenDock],
+  eventConsumers: [kitchenConsumer],
 });
 
 const answers: Record<string, (url: URL) => Promise<unknown>> = {
