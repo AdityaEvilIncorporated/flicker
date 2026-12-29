@@ -39,7 +39,16 @@ gc storage buckets describe "gs://$BUCKET" >/dev/null 2>&1 ||
     --public-access-prevention
 lifecycle=$(mktemp)
 trap 'rm -f "$lifecycle"' EXIT
-echo '{"rule":[{"action":{"type":"Delete"},"condition":{"age":35}}]}' >"$lifecycle"
+# Backup folders start with the year. The lists of deleted customers stay longer than any backup,
+# because an old backup may be restored only with a list newer than itself.
+# Google keeps what is deleted for 7 more days (soft delete), so 28 days here are 35 in all: the five
+# weeks that customers are told.
+cat >"$lifecycle" <<'RULES'
+{"rule":[
+  {"action":{"type":"Delete"},"condition":{"age":28,"matchesPrefix":["2"]}},
+  {"action":{"type":"Delete"},"condition":{"age":60,"matchesPrefix":["deleted/"]}}
+]}
+RULES
 gc storage buckets update "gs://$BUCKET" --lifecycle-file "$lifecycle"
 # The server may add backups but never read, change or delete one, so a break-in cannot either.
 gc storage buckets add-iam-policy-binding "gs://$BUCKET" \

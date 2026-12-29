@@ -150,6 +150,8 @@ export function problemText(error: unknown): string {
       return 'The cart is full. Send it first.';
     case 'waiting_limit_reached':
       return 'Orders are already waiting for your waiter. Please wait for them.';
+    case 'call_closed':
+      return 'That call is over. Call again if you need to.';
     case 'already_taken':
       return 'Your waiter is already on the way.';
     case 'orders_paused':

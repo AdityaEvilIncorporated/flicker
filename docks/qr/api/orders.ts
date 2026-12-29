@@ -77,6 +77,7 @@ import {
 } from './common';
 import { orderChanged } from './phones';
 import {
+  attachOpenCalls,
   attachOpenCart,
   ensureSpotSitting,
   findLocalPlace,
@@ -957,6 +958,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
               localPlace.sittingId ?? order.sittingId ?? randomUUID(),
             );
             await attachOpenCart(tx, session, localPlace.id, sittingId);
+            await attachOpenCalls(tx, session, localPlace.id, sittingId, changeId);
           } else {
             const tables = callDock('tables', tablesCalls);
             // Sent before they were seated: Tables knows whose phone it is, also after they moved.

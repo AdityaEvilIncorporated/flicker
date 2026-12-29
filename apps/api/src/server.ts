@@ -1,4 +1,6 @@
+import { kitchenConsumer, kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
+import { tablesConsumer, tablesDock } from '@flicker/dock-tables';
 import { createLogger, parseAllowedOriginsEnv } from '@flicker/station';
 import { createBrevoEmailAdapter } from '@flicker/station/auth';
 import { startApi } from './start';
@@ -69,7 +71,8 @@ async function main() {
     logger,
     port,
     // Each feature joins here when its screens are built.
-    docks: [menuDock],
+    docks: [menuDock, tablesDock, kitchenDock],
+    eventConsumers: [tablesConsumer, kitchenConsumer],
     onError: () => {
       logger.error('server.error');
       shutdown(1);

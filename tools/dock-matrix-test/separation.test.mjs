@@ -26,7 +26,8 @@ beforeAll(async () => {
     const cases = existsSync(file) ? (await import(pathToFileURL(file).href)).isolationCases : {};
     docks.push({ id, tables, cases });
   }
-});
+  // Reading every dock takes close to the usual 10 seconds when all tests run at once.
+}, 30_000);
 
 describe('all docks together', () => {
   test('every table has forced row rules and the right grants', async () => {

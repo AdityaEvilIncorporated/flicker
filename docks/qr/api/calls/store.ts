@@ -5,6 +5,7 @@ import { openVisitsAt } from '@flicker/station/public';
 import { and, asc, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
 import { dkQrCalls, dkQrService, dkQrVisitLinks, type QrCallClosedAs } from '../../db/schema';
 import { qrManifest } from '../../manifest';
+import { TAKEN_HOLDS_MS } from './levels';
 
 // Kept apart from the routes, so that orders and parties can use it without going round in a circle.
 
@@ -86,9 +87,17 @@ export async function closeCalls(
   return closed.length;
 }
 
+type Standing = 'over' | 'coming' | 'waiting';
+
+/** Whether somebody still has to go, is on the way, or said so long ago and never marked it done. */
+function standing(call: CallRow, now: Date): Standing {
+  if (call.takenAt === null) return 'waiting';
+  return now.getTime() - call.takenAt.getTime() >= TAKEN_HOLDS_MS ? 'over' : 'coming';
+}
+
 /**
- * Gives these calls to a party. Where it already has an open call for the same reason, the older of
- * the two stays.
+ * Gives these calls to a party. Where it already has an open call for the same reason, one stays:
+ * the one somebody is coming for, else the older of the unanswered. One taken long ago ends as done.
  */
 export async function moveCalls(
   tx: Tx,
@@ -99,6 +108,7 @@ export async function moveCalls(
     readonly placeOf: (call: CallRow) => { placeId: string; placeName: string } | undefined;
   },
   changeId: string,
+  now: Date,
 ): Promise<void> {
   for (const call of calls) {
     const [there] = await tx
@@ -107,9 +117,27 @@ export async function moveCalls(
       .where(and(isOpenCall(session), eq(c.sittingId, target.sittingId), eq(c.reason, call.reason)))
       .for('update');
     if (there !== undefined && there.id !== call.id) {
-      const newer = there.openedAt.getTime() > call.openedAt.getTime() ? there : call;
-      await closeCalls(tx, session, eq(c.id, newer.id), 'merged', changeId);
-      if (newer.id === call.id) continue;
+      const mine = standing(call, now);
+      const other = standing(there, now);
+      if (mine === 'over') {
+        await closeCalls(tx, session, eq(c.id, call.id), 'done', changeId, { now });
+        continue;
+      }
+      if (other === 'over') {
+        await closeCalls(tx, session, eq(c.id, there.id), 'done', changeId, { now });
+      } else {
+        const stays =
+          mine !== other
+            ? mine === 'coming'
+              ? call
+              : there
+            : there.openedAt.getTime() > call.openedAt.getTime()
+              ? call
+              : there;
+        const goes = stays === call ? there : call;
+        await closeCalls(tx, session, eq(c.id, goes.id), 'merged', changeId, { now });
+        if (goes === call) continue;
+      }
     }
     await tx
       .update(c)

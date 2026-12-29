@@ -181,6 +181,16 @@ describe('who hears it', () => {
     expect(await shop.events('qr.call.closed')).toEqual([callId]);
   });
 
+  test('a call sent again after it ended is answered as over', async () => {
+    const { waiter, scan } = await floor();
+    const phone = await scan(t1);
+    const id = randomUUID();
+    await ring(phone, 'water', id);
+    await waiter.ok('POST', `/calls/${id}/done`, {});
+    const again = await ring(phone, 'water', id);
+    expect([again.status, again.body.reason]).toEqual([409, 'call_closed']);
+  });
+
   test('a diner may take back a call nobody answered', async () => {
     const { waiter, scan, listed } = await floor();
     const phone = await scan(t1);
@@ -226,6 +236,56 @@ describe('calls follow the party', () => {
     await shop.deliver('tables.sitting.merged', first);
     expect(await listed()).toMatchObject([{ callId: older, sittingId: second }]);
     expect(await stored(newer)).toMatchObject({ closed_as: 'merged' });
+  });
+
+  test('an old taken call does not swallow a new unanswered one when parties join', async () => {
+    const { shop, waiter, scan, seat, listed, stored } = await floor();
+    const first = await seat(t1);
+    const second = await seat(t2);
+    const old = (await ring(await scan(t2))).body.call.callId;
+    await waiter.ok('POST', `/calls/${old}/take`, {});
+    later(1200);
+    const fresh = (await ring(await scan(t1))).body.call.callId;
+    world.tables.merge(first, second);
+    await shop.deliver('tables.sitting.merged', first);
+    expect(await listed()).toMatchObject([{ callId: fresh, takenByStaffId: null }]);
+    expect(await stored(old)).toMatchObject({ closed_as: 'done' });
+  });
+
+  test('when parties join, the call somebody is coming for stays', async () => {
+    const { shop, waiter, scan, seat, listed, stored } = await floor();
+    const first = await seat(t1);
+    const second = await seat(t2);
+    const unanswered = (await ring(await scan(t2))).body.call.callId;
+    later(10);
+    const coming = (await ring(await scan(t1))).body.call.callId;
+    await waiter.ok('POST', `/calls/${coming}/take`, {});
+    world.tables.merge(first, second);
+    await shop.deliver('tables.sitting.merged', first);
+    expect(await listed()).toMatchObject([{ callId: coming }]);
+    expect(await stored(unanswered)).toMatchObject({ closed_as: 'merged' });
+  });
+
+  test('a room keeps one call per reason when its first order is accepted', async () => {
+    const { shop, waiter } = await floor(['menu']);
+    const room = await shop.createPlace('room', 'Room 1');
+    const phone = await shop.phone().openVisit(room.code);
+    const callId = (await ring(phone)).body.call.callId;
+    const orderId = randomUUID();
+    await phone.ok('POST', '/cart/items', {
+      item: {
+        lineId: randomUUID(),
+        itemId: sample.dosa,
+        variantId: null,
+        choices: [],
+        amount: { unit: 'piece', count: 1 },
+        note: null,
+      },
+    });
+    await phone.ok('POST', '/cart/send', { orderId });
+    await waiter.ok('POST', `/orders/${orderId}/accept`, {});
+    const again = await ring(phone);
+    expect([again.status, again.body.call.callId]).toEqual([200, callId]);
   });
 
   test('freeing a room ends its calls', async () => {
@@ -298,6 +358,19 @@ describe('waiting orders, pausing and the other docks', () => {
     await cashier.ok('PUT', '/service', { paused: false });
     expect(await phone.ok('GET', '/service')).toEqual({ paused: false, waitMinutes: 25 });
     expect((await phone.call('POST', '/cart/send', { orderId: randomUUID() })).status).toBe(201);
+  });
+
+  test('a pause and a waiting time set at the same moment both hold', async () => {
+    const { shop, manager } = await floor();
+    const cashier = await shop.till('cashier');
+    for (let i = 1; i <= 10; i++) {
+      await cashier.ok('PUT', '/service', { paused: false });
+      await Promise.all([
+        cashier.ok('PUT', '/service', { paused: true }),
+        manager.ok('PUT', '/service', { waitMinutes: i }),
+      ]);
+      expect(await cashier.ok('GET', '/service')).toEqual({ paused: true, waitMinutes: i });
+    }
   });
 
   test('open calls are listed to other docks, and counted when QR is switched off', async () => {

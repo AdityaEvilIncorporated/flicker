@@ -247,6 +247,7 @@ export async function attachUnseated(
   callDock: CallDock,
   sitting: Sitting,
   changeId: string,
+  now: Date = new Date(),
 ): Promise<void> {
   const tables = callDock('tables', tablesCalls);
   const partyOf = async (visitId: string, tableId: string) => {
@@ -314,6 +315,7 @@ export async function attachUnseated(
       },
     },
     changeId,
+    now,
   );
 
   await attachUnseatedDishes(tx, session, sitting, partyOf);
@@ -566,6 +568,31 @@ export async function ensureSpotSitting(
     .set({ sittingId: proposedSittingId, sittingStartedAt: startedAt, updatedAt: startedAt })
     .where(and(eq(dkQrPlaces.tenantId, session.tenantId), eq(dkQrPlaces.id, place.id)));
   return proposedSittingId;
+}
+
+/** Calls made at a room or spot before its first order was accepted belong to its new sitting. */
+export async function attachOpenCalls(
+  tx: Tx,
+  session: TenantSession,
+  placeId: string,
+  sittingId: string,
+  changeId: string,
+): Promise<void> {
+  // One whose phone has gone is an earlier guest's.
+  await closeLeftCalls(tx, session, changeId, new Date());
+  const calls = await loadOpenCalls(
+    tx,
+    session,
+    and(isNull(dkQrCalls.sittingId), eq(dkQrCalls.placeId, placeId)),
+  );
+  await moveCalls(
+    tx,
+    session,
+    calls,
+    { sittingId, placeOf: () => undefined },
+    changeId,
+    new Date(),
+  );
 }
 
 /** The cart people here filled before their first order was accepted belongs to their new sitting. */
@@ -854,9 +881,9 @@ export async function mergeTableSittingRecords(
   session: TenantSession,
   oldSittingId: string,
   target: Sitting,
+  now: Date = new Date(),
 ): Promise<void> {
   if (oldSittingId === target.sittingId) return;
-  const now = new Date();
   const targetPlace = target.tables[0];
 
   await upsertSittingMirror(tx, session, {
@@ -941,6 +968,7 @@ export async function mergeTableSittingRecords(
       },
     },
     randomUUID(),
+    now,
   );
 
   const [oldCart] = await tx

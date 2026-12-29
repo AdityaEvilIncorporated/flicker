@@ -18,6 +18,7 @@ import { goesOnAs, loadParties } from './store';
 // that its tile says "Paid" and not "Seated".
 
 const o = t.orders;
+type EventHandler = (context: EventHandlerContext) => Promise<void>;
 
 async function remember(
   tx: Tx,
@@ -64,12 +65,26 @@ async function findKept(
   return undefined;
 }
 
-/** A waiter call changes what a table shows, so the floor screens look again. */
-const lookAgain = async ({ session, event }: EventHandlerContext) => {
+/**
+ * The floor shows what Orders and QR ordering know, and a screen hears only its own dock. So a change
+ * over there is passed on: nothing is saved, open floor screens just ask again.
+ */
+const lookAgain: EventHandler = async ({ session, event }) => {
   tellScreens(session, tablesManifest, event.recordId);
 };
 
 export const tablesConsumer = defineEventConsumer(tablesManifest, {
+  'orders.order.accepted': lookAgain,
+  'orders.order.lines_added': lookAgain,
+  'orders.order.line_cancelled': lookAgain,
+  'orders.order.cancelled': lookAgain,
+  'orders.order.stage_changed': lookAgain,
+  'orders.order.moved': lookAgain,
+  'qr.order.sent': lookAgain,
+  'qr.order.rejected': lookAgain,
+  'qr.order.withdrawn': lookAgain,
+  'qr.order.stage_changed': lookAgain,
+
   'orders.order.marked_paid': async ({ tx, session, event, callDock }) => {
     const answer = await callDock('orders', ordersCalls).readOrder({ orderId: event.recordId });
     if (!answer.ok) {

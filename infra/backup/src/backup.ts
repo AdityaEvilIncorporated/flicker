@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { DATABASES } from '@flicker/db';
-import { Encrypter } from 'age-encryption';
 import pg from 'pg';
+import { encrypterFor, flush } from './crypt';
 import { readFingerprint, type Fingerprint } from './fingerprint';
 import { startTool, toolEnv } from './postgres';
 
@@ -38,7 +38,7 @@ export const MANIFEST_FILE = 'manifest.json.age';
 export const dumpFile = (name: DatabaseName) => `${name}.dump.age`;
 
 const FOLDER_RE = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})Z$/;
-const UNFINISHED = '.unfinished-';
+export const UNFINISHED = '.unfinished-';
 
 /** When a backup folder was made, or undefined if it is not one of ours. */
 export function folderTime(name: string): Date | undefined {
@@ -53,22 +53,6 @@ export interface BackupOptions {
   readonly recipient: string;
   readonly directory: string;
   readonly now?: () => number;
-}
-
-function encrypterFor(recipient: string): Encrypter {
-  const encrypter = new Encrypter();
-  encrypter.addRecipient(recipient);
-  return encrypter;
-}
-
-/** Forces a file or folder onto the disk, so that a power cut cannot leave an empty backup. */
-async function flush(path: string): Promise<void> {
-  const handle = await open(path, 'r');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
 }
 
 /** Dumps one database, encrypted on the way, so that nothing readable touches the disk. */
@@ -191,12 +175,16 @@ export const KEEP_DAILY_DAYS = 35;
 
 /**
  * Which backups to delete: all are kept for a week, then the last of each day in India until five
- * weeks. The newest is always kept, however old it is.
+ * weeks. The newest is always kept, however old it is. The lists of deleted customers go the same way.
  */
-export function outdated(names: readonly string[], now: number): string[] {
+export function outdated(
+  names: readonly string[],
+  now: number,
+  timeOf: (name: string) => Date | undefined = folderTime,
+): string[] {
   const found = names
     .flatMap((name) => {
-      const time = folderTime(name)?.getTime();
+      const time = timeOf(name)?.getTime();
       return time === undefined ? [] : [{ name, time }];
     })
     .sort((a, b) => b.time - a.time);
@@ -214,15 +202,19 @@ export function outdated(names: readonly string[], now: number): string[] {
 }
 
 /** Deletes outdated backups, and what a run that was cut off left behind. Run after a good backup. */
-export async function prune(directory: string, now = Date.now()): Promise<string[]> {
+export async function prune(
+  directory: string,
+  now = Date.now(),
+  timeOf: (name: string) => Date | undefined = folderTime,
+): Promise<string[]> {
   const names = await readdir(directory);
   const cutOff = names.filter((name) => {
     const time = name.startsWith(UNFINISHED)
-      ? folderTime(name.slice(UNFINISHED.length))?.getTime()
+      ? timeOf(name.slice(UNFINISHED.length))?.getTime()
       : undefined;
     return time !== undefined && now - time > DAY_MS;
   });
-  const gone = [...outdated(names, now), ...cutOff];
+  const gone = [...outdated(names, now, timeOf), ...cutOff];
   for (const name of gone) await rm(join(directory, name), { recursive: true });
   return gone;
 }
