@@ -53,8 +53,8 @@ The first line keeps Flicker's Cloudflare login apart from any other. The second
 
 | Step | Who | Cost |
 |---|---|---|
-| 1. Start Google Cloud's free trial on Flicker's account, make a project, and set a budget alert (Billing, Budgets & alerts) | Owner | Free for 90 days or $300, whichever ends first. It asks for a way to pay. If it wants a payment before the trial is active, stop |
-| 2. `brew install --cask gcloud-cli`, `gcloud auth login` with Flicker's Google account, `gcloud auth list` to see that it is the active one (`*`), then `FLICKER_PROJECT=<id> FLICKER_MACHINE=e2-medium bash infra/cloud/create.sh` makes the server and the backup bucket | Owner | From the credit, then about Rs 1,300 a month with tax |
+| 1. Start Google Cloud's free trial on Flicker's account, then make a project with a budget alert, as below | Owner | Free for 90 days or $300, whichever ends first. It asks for a way to pay. If it wants a payment before the trial is active, stop |
+| 2. Make the server and the backup bucket, as below | Owner | From the credit, then about Rs 1,300 a month with tax |
 | 3. In Cloudflare, tunnel `flicker` as in A1, its token saved as `flicker/tunnel`. Then `pnpm dlx wrangler@4.177.0 vpc service create flicker --type http --http-port 3000 --ipv4 127.0.0.1 --tunnel-id <tunnel id>`, and note the id | Agent, with the owner | Free |
 | 4. Brevo: a sender address and a key. Save both as below | Agent, with the owner | Free, 300 emails a day |
 | 5. `sh scripts/secret.sh new flicker/auth`, and the backup key as in `infra/backup/README.md`. Public half: `flicker/backup-public-key` | Agent | Free |
@@ -65,6 +65,33 @@ The first line keeps Flicker's Cloudflare login apart from any other. The second
 | 10. The sites' own addresses, as described below | Owner, with an agent | Free |
 | 11. In Cloudflare, for each of the four sites: Settings, Runtime, Fail open / closed, choose **Fail closed**, for production. Otherwise no alarm goes off when the daily requests run out | Owner, with an agent | Free |
 | 12. Before any restaurant shows a QR code: choose what protects the daily requests. The choices are in `infra/edge/README.md` | Owner | Free, or as listed there |
+
+For B1. The first four lines are needed once on a computer. They keep Flicker's Google sign-in apart from any other, which stays as it was. Sign in with Flicker's account.
+
+```bash
+brew install --cask gcloud-cli
+gcloud config configurations create flicker --no-activate
+export CLOUDSDK_ACTIVE_CONFIG_NAME=flicker
+gcloud auth login
+
+export FLICKER_PROJECT=<a new project id>
+BILL=$(gcloud billing accounts list --filter=open=true --format='value(name.basename())')
+gcloud projects create "$FLICKER_PROJECT" --name=Flicker
+gcloud billing projects link "$FLICKER_PROJECT" --billing-account="$BILL"
+gcloud services enable billingbudgets.googleapis.com --project "$FLICKER_PROJECT"
+```
+
+Expect `billingEnabled: true`. Wait about three minutes, because a new project refuses its own owner at first (`USER_PROJECT_DENIED`). Then set the alert. It sends an email when the month's cost, after credits, reaches 10%, 50% and 100% of Rs 1,500. It does not stop anything.
+
+```bash
+gcloud billing budgets create --billing-account="$BILL" --billing-project="$FLICKER_PROJECT" --display-name=Flicker --budget-amount=1500INR --threshold-rule=percent=0.1 --threshold-rule=percent=0.5 --threshold-rule=percent=1.0
+```
+
+For B2, in the same window. It can be run again if it stops halfway: what exists is left as it is.
+
+```bash
+FLICKER_MACHINE=e2-medium bash infra/cloud/create.sh
+```
 
 For B4 and B9. Copy the key first, so that it is never typed or shown. The web address is the bare name only, such as `example.com`: no `https://` and no slash.
 
@@ -81,6 +108,7 @@ The price is an estimate from list prices: server $7.34, its address $3.65, 20 G
 Settings the scripts need, none of them secret. Set them in the window that part C runs in, after the lines at the start of part A:
 
 ```bash
+export CLOUDSDK_ACTIVE_CONFIG_NAME=flicker
 export FLICKER_PROJECT=<Google project id>
 export FLICKER_LINK_PRODUCTION=<id from B3>
 export FLICKER_STORE_PRODUCTION=<id from B8>
