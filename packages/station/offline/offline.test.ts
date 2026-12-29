@@ -1051,6 +1051,39 @@ describe('PINs without the internet', () => {
     expect(await sales(shop)).toHaveLength(1);
   });
 
+  // When the free daily requests are used up, Cloudflare answers every /api address with its own
+  // page: error 1027, or the app's first page if a site is set to "fail open" (infra/edge/README.md).
+  test.each([429, 200])(
+    'staff carry on while a web page answers %i instead of us',
+    async (status) => {
+      await till.signIn(shop.people.cashier);
+      till.reopen();
+      let spent = true;
+      const page = () =>
+        new Response('<!doctype html><title>Error 1027</title>', {
+          status,
+          headers: { 'content-type': 'text/html' },
+        });
+      const tab = openTab(till, async (path, init) => (spent ? page() : till.request(path, init)));
+      try {
+        const { id: staffId, pin } = shop.people.cashier;
+        await tab.signInOffline({ staffId, pin });
+        await tab.save('shop.sale.add', tea());
+        await tab.sync();
+        expect(tab.status()).toMatchObject({ online: false, waiting: 1 });
+        expect(await sales(shop)).toHaveLength(0);
+
+        spent = false;
+        await tab.sync();
+        await tab.sync();
+        expect(tab.status()).toMatchObject({ online: true, waiting: 0 });
+        expect(await sales(shop)).toHaveLength(1);
+      } finally {
+        tab.close();
+      }
+    },
+  );
+
   test('five wrong PINs lock, also when sent together and after a restart', async () => {
     await till.signIn(shop.people.cashier);
     till.net.up = false;

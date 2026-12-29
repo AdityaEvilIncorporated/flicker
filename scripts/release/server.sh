@@ -30,24 +30,29 @@ confirm() {
 
 # Prints the settings. Only ever goes into a pipe, never to the screen or a file.
 settings() {
-  local base secret
+  local base auth key sender tunnel backup
   [ -n "${SITE_NAME:-}" ] || { echo 'SITE_NAME is not set' >&2; return 1; }
-  base=$(sh scripts/secret.sh get flicker/public)
+  # One at a time, so that a missing one stops here and nothing is sent.
+  base=$(sh scripts/secret.sh get flicker/web-address) || return 1
+  auth=$(sh scripts/secret.sh get flicker/auth) || return 1
+  key=$(sh scripts/secret.sh get flicker/brevo-key) || return 1
+  sender=$(sh scripts/secret.sh get flicker/brevo-sender) || return 1
+  tunnel=$(sh scripts/secret.sh get flicker/tunnel) || return 1
+  backup=$(sh scripts/secret.sh get flicker/backup-public-key) || return 1
   # The four addresses are made from it, so a wrong one must stop here.
   [[ "$base" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || {
-    echo 'flicker/public in the vault must be only the name, such as example.com: small letters, no https:// and no slash' >&2
+    echo 'flicker/web-address in the vault must be only the name, such as example.com: small letters, no https:// and no slash' >&2
     return 1
   }
-  secret() { sh scripts/secret.sh get "$1"; }
-  echo "FLICKER_AUTH_SECRET=$(secret flicker/auth)"
+  echo "FLICKER_AUTH_SECRET=$auth"
   echo "FLICKER_AUTH_BASE_URL=https://app.$base"
   echo "FLICKER_ALLOWED_ORIGINS=https://$base,https://app.$base,https://order.$base,https://admin.$base"
-  echo "BREVO_API_KEY=$(secret flicker/brevo-key)"
-  echo "BREVO_SENDER_EMAIL=$(secret flicker/brevo-sender)"
+  echo "BREVO_API_KEY=$key"
+  echo "BREVO_SENDER_EMAIL=$sender"
   echo "BREVO_SENDER_NAME=$SITE_NAME"
-  echo "TUNNEL_TOKEN=$(secret flicker/tunnel)"
+  echo "TUNNEL_TOKEN=$tunnel"
   echo "FLICKER_BACKUP_BUCKET=$FLICKER_PROJECT-backup"
-  echo "FLICKER_BACKUP_PUBLIC_KEY=$(secret flicker/backup-public-key)"
+  echo "FLICKER_BACKUP_PUBLIC_KEY=$backup"
 }
 
 case "${1:-}" in
