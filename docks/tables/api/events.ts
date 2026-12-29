@@ -1,6 +1,10 @@
 import type { TenantSession, Tx } from '@flicker/db';
 import { ordersCalls, qrCalls, type KeptOrder } from '@flicker/schemas';
-import { defineEventConsumer, type CallDock } from '@flicker/station/events';
+import {
+  defineEventConsumer,
+  type CallDock,
+  type EventHandlerContext,
+} from '@flicker/station/events';
 import { tellScreens } from '@flicker/station/live';
 import { and, eq, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
@@ -60,6 +64,11 @@ async function findKept(
   return undefined;
 }
 
+/** A waiter call changes what a table shows, so the floor screens look again. */
+const lookAgain = async ({ session, event }: EventHandlerContext) => {
+  tellScreens(session, tablesManifest, event.recordId);
+};
+
 export const tablesConsumer = defineEventConsumer(tablesManifest, {
   'orders.order.marked_paid': async ({ tx, session, event, callDock }) => {
     const answer = await callDock('orders', ordersCalls).readOrder({ orderId: event.recordId });
@@ -89,4 +98,8 @@ export const tablesConsumer = defineEventConsumer(tablesManifest, {
     if (known === undefined) return;
     await remember(tx, session, { orderId: event.recordId, ...known, paid: true });
   },
+
+  'qr.call.opened': lookAgain,
+  'qr.call.taken': lookAgain,
+  'qr.call.closed': lookAgain,
 });

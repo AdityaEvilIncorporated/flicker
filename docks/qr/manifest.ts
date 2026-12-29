@@ -23,6 +23,8 @@ export const qrManifest = {
     'dk_qr_send_requests',
     'dk_qr_order_history',
     'dk_qr_super_waiters',
+    'dk_qr_calls',
+    'dk_qr_service',
   ],
   capabilities: {
     provides: ['qr.ordering'],
@@ -38,6 +40,9 @@ export const qrManifest = {
       'qr.order.withdrawn',
       'qr.order.stage_changed',
       'qr.order.marked_paid',
+      'qr.call.opened',
+      'qr.call.taken',
+      'qr.call.closed',
       'qr.sitting.ended',
     ],
     consumes: [
@@ -98,6 +103,6 @@ export const qrManifest = {
     alone:
       'Manages table, room and outdoor QR places, shared carts and orders. Requires Menu for items and prices, and keeps its own places and accepted orders when Tables or Orders are off.',
     whenOff:
-      'Blocks new places, cart changes, sends and accepts; existing orders, history and open-order lookups stay readable.',
+      'Blocks new places, cart changes, sends, accepts and waiter calls; existing orders, history and open-order lookups stay readable.',
   },
 } as const satisfies DockManifest;

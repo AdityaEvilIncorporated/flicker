@@ -117,4 +117,21 @@ export const isolationCases: IsolationCases = {
     }),
     change: { active: false },
   },
+  dk_qr_calls: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      place_id: randomUUID(),
+      place_kind: 'table',
+      place_name: 'Table 1',
+      place_owner: 'table',
+      reason: 'water',
+      opened_at: new Date().toISOString(),
+      opened_by_visit_id: randomUUID(),
+    }),
+    change: { note: 'Cold water' },
+  },
+  dk_qr_service: {
+    row: (tenantId) => ids(tenantId),
+    change: { paused: true },
+  },
 };

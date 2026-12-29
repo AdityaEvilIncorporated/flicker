@@ -57,10 +57,12 @@ export function qrWorld(
     readonly menuDock?: DockDefinition;
     readonly tablesDock?: DockDefinition;
     readonly ordersDock?: DockDefinition;
+    /** A pretend clock for waiter calls. */
+    readonly now?: () => Date;
   } = {},
 ) {
   const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
-  const qr = createQrDock();
+  const qr = createQrDock(options.now !== undefined ? { now: options.now } : {});
   const pretend = () => ({
     menu: fakeMenu(),
     tables: fakeTables(),
