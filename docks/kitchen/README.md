@@ -21,7 +21,8 @@ once is safe: a line is made once. Mount it with `docks: [kitchenDock], eventCon
 - **An event only says that an order changed.** The order is read as it is now, so late, repeated and
   swapped events end the same. If Orders does not answer, the event is tried again
 - An order that Orders calls served or collected leaves the board. Lines the kitchen never got are then
-  not made any more
+  not made any more. This happens once: what the cook puts back afterwards stays, also when Orders sends
+  another event
 - A combo is one item for each part, at that part's own station. For other docks the line is as far as
   its slowest part
 - Station: the one chosen for the item, else for its category, else the main one. The main station is
