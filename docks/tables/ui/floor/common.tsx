@@ -283,8 +283,8 @@ export function useSave(after: () => void) {
         }
       }
       if (here && local) {
+        // No message over the page: the tile and the table say "Not sent yet".
         await local.device.save(local.kind, local.body, id);
-        toast('Saved on this device. It is sent when the internet is back.');
       }
       unanswered.current = undefined;
       return { id, here };

@@ -54,8 +54,28 @@ owner) changes the floor plan. The bodies are in `api/input.ts`. Send the same `
   `bill`, `free`
 - `move` takes `from`, the tables the screen showed, and `to`, all tables they have afterwards. With one
   more or one fewer it adds a table or gives one back
-- `POST /tables` adds sections and tables, `PUT /layout` puts all of them in place (`from` is the order the screen showed) (`from` is the order the screen showed), then `/tables/:id`,
+- `POST /tables` adds sections and tables, `PUT /layout` puts all of them in place (`from` is the order
+  the screen showed), then `/tables/:id`,
   `/sections/:id`, their `/archive`, `POST /codes` and `POST /tables/:id/code`
+
+## Without internet
+
+A device saves four kinds of record (`offline-bodies.ts`): `tables.sitting.seat`, `move`, `merge` and
+`free`. The server takes them in `api/offline.ts`, under the same id and with the same rules as the routes,
+so a change that went both ways happens once. They pass by QR too (`ui/records.ts`). `ui/floor/unsent.ts`
+draws the last floor with this device's own changes on it.
+
+| It arrives and | Then |
+|---|---|
+| Others were seated there meanwhile | Saved as one party with them, for someone to check. The guests stay as counted first |
+| The party was moved meanwhile | A move or freeing it is held, and a manager can accept. A merge still happens |
+| The party joined another meanwhile | It is held. Do it again from the floor |
+| Others sit at the table they move to | It is held |
+| Freed already, moved there already, one party already | Saved, nothing changes |
+| Something is unpaid | Freeing is held, also when a manager accepts. Mark it paid, then accept, or close it from the floor |
+| Something was not served | Freeing is held unless the waiter said so. A manager can accept |
+
+Guests, bill marks, problems, the waitlist, reservations and closing unpaid need the internet.
 
 ## Asking it from another dock
 

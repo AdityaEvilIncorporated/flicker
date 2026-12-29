@@ -4,7 +4,8 @@ import { tablesWorld } from './world';
 
 /**
  * The old app's acceptance tests for tables, on these routes, with the same results (D-018). Where a
- * result differs, a comment says why.
+ * result differs, a comment says why. The old notice without internet, which stopped all saving, is
+ * apps/web/e2e/docks/offline-tables.spec.ts: a device now goes on and sends its changes later.
  */
 vi.setConfig({ testTimeout: 30_000 });
 const world = tablesWorld();
@@ -74,4 +75,51 @@ test('move and merge', async () => {
   await waiter.ok('POST', `/sittings/${tikka}/move`, { from: [b, c], to: [b] });
   expect(await waiter.state(c)).toBe('free');
   expect((await ordersAt(b)).sort()).toEqual([first, second].sort());
+});
+
+test('a table is taken from the first order until a waiter frees it, and an order that fails takes none', async () => {
+  // `occupied` is the party at the table now. Ordering is tested in Orders, tickets in Kitchen.
+  const place = await world.restaurant(['orders']);
+  const [a = '', b = ''] = await place.add('A', 'B');
+  const waiter = await place.till('waiter');
+  expect(await waiter.state(a)).toBe('free');
+  const party = await waiter.seat([a]);
+  const orderId = await world.order(party, a);
+  expect(await waiter.state(a)).toBe('seated');
+  expect(await waiter.state(b)).toBe('free');
+
+  world.orders.setStage(orderId, 'cancelled');
+  // Was free by itself once its last item was cancelled. The guests may still sit there and order
+  // something else, so only a waiter frees a table.
+  expect(await waiter.state(a)).toBe('seated');
+  expect((await waiter.free(party)).status).toBe(200);
+  expect(await waiter.state(a)).toBe('free');
+});
+
+test('a table with something to pay is kept, and paying lets a waiter free it', async () => {
+  // The bill itself, its number, part payments and the lock on a billed order belong to Billing.
+  const place = await world.restaurant(['orders']);
+  const [a = ''] = await place.add('A');
+  const waiter = await place.till('waiter');
+  const party = await waiter.seat([a]);
+  const orderId = await world.order(party, a, { stage: 'served', paise: 26_300 });
+  // Was `billed`.
+  expect(await waiter.state(a)).toBe('bill_due');
+  expect((await waiter.refused('POST', `/sittings/${party}/free`, {})).reason).toBe('unpaid');
+
+  world.orders.markPaid(orderId);
+  await place.deliver('orders.order.marked_paid', orderId);
+  // Was free at once. Paid guests may still sit there, so only a waiter frees a table.
+  expect(await waiter.state(a)).not.toBe('free');
+  expect((await waiter.free(party)).status).toBe(200);
+  expect(await waiter.state(a)).toBe('free');
+});
+
+test('the owner gets the codes to print, and a waiter does not', async () => {
+  // Was one SVG picture for each table. The code is all a sheet needs; the sheet is not built yet.
+  const place = await world.restaurant();
+  const [a = ''] = await place.add('A');
+  expect((await place.owner.ok('POST', '/codes', { tableIds: [a] })).codes).toHaveLength(1);
+  const waiter = await place.till('waiter');
+  expect((await waiter.call('POST', '/codes', { tableIds: [a] })).status).toBe(403);
 });
