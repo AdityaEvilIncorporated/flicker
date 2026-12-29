@@ -116,7 +116,7 @@ export function LockedScreen({
         </Contain>
       </LiveProvider>
       <Sheet open={asking !== undefined} onClose={close} title="Enter your PIN">
-        {names}
+        <div>{names}</div>
       </Sheet>
     </AppShell>
   );
