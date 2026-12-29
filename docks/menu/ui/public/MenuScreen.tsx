@@ -120,7 +120,7 @@ function Menu({
   // Where this page's order goes. A table waits to hear that QR ordering does not take it.
   const wanted = atTable ? menu.orders.table && inApp === false : menu.orders.takeaway;
   // Takeaway sent in the app is never offered on WhatsApp too.
-  const sendsHere = !atTable && takeawayInApp === true;
+  const sendsHere = fresh && !atTable && takeawayInApp === true;
   const digits = fresh && wanted && !sendsHere ? menu.whatsapp : null;
   const orders = sendsHere || digits !== null;
 

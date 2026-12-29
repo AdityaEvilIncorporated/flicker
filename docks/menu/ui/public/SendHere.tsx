@@ -1,6 +1,6 @@
 import { callServer, ServerError } from '@flicker/dock-sdk/ui';
 import { Button, Field } from '@flicker/ui';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import type { PublicMenu } from '../../client/public-menu';
 import { findItem, type Order } from './order';
 
@@ -15,6 +15,21 @@ const REFUSALS: Record<string, string> = {
   wrong_time: 'Pick a time that is still to come.',
   too_many: 'Orders are waiting for an answer. Please call or ask at the counter.',
 };
+
+interface Form {
+  name: string;
+  phone: string;
+  time: string;
+  /** The same order tried again has the same ids, so it is never taken twice. */
+  tried?: { for: string; id: string; lineIds: string[] };
+}
+const EMPTY: Form = { name: '', phone: '', time: '' };
+
+/**
+ * What was typed and tried, for each restaurant, while the page is open. The order sheet closes when
+ * the server stops answering, and an order sent again after it comes back must still be the same one.
+ */
+const forms = new Map<string, Form>();
 
 /**
  * A takeaway order sent to the restaurant's own screens. It is asked for by address: no dock
@@ -31,13 +46,15 @@ export function SendHere({
   order: Order;
   onSent: () => void;
 }) {
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [time, setTime] = useState('');
+  const [form, setForm] = useState(() => forms.get(code) ?? EMPTY);
+  const { name, phone, time } = form;
+  const change = (part: Partial<Form>) => {
+    const next = { ...(forms.get(code) ?? EMPTY), ...part };
+    forms.set(code, next);
+    setForm(next);
+  };
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  /** The same order tried again has the same ids, so it is never taken twice. */
-  const tried = useRef<{ for: string; id: string; lineIds: string[] }>(undefined);
   const ready = name.trim() !== '' && phone.replace(/\D/g, '').length >= 10;
 
   async function send() {
@@ -45,14 +62,16 @@ export function SendHere({
     const pickupAt =
       time === '' ? null : new Date(`${day.format(new Date())}T${time}:00+05:30`).toISOString();
     const content = JSON.stringify([order.lines.map((l) => l.line), name, phone, time]);
-    if (tried.current?.for !== content) {
-      tried.current = {
+    let { tried } = forms.get(code) ?? EMPTY;
+    if (tried?.for !== content) {
+      tried = {
         for: content,
         id: crypto.randomUUID(),
         lineIds: order.lines.map(() => crypto.randomUUID()),
       };
+      change({ tried });
     }
-    const { id, lineIds } = tried.current;
+    const { id, lineIds } = tried;
     setBusy(true);
     setProblem(undefined);
     try {
@@ -87,6 +106,7 @@ export function SendHere({
           },
         },
       );
+      forms.delete(code);
       onSent();
       window.location.hash = `#/d/orders/view/${encodeURIComponent(code)}/${status}`;
     } catch (error) {
@@ -112,7 +132,7 @@ export function SendHere({
         value={name}
         maxLength={40}
         autoComplete="name"
-        onChange={(e) => setName(e.target.value)}
+        onChange={(e) => change({ name: e.target.value })}
       />
       <Field
         label="Mobile number"
@@ -121,13 +141,13 @@ export function SendHere({
         value={phone}
         maxLength={20}
         autoComplete="tel"
-        onChange={(e) => setPhone(e.target.value)}
+        onChange={(e) => change({ phone: e.target.value })}
       />
       <Field
         label="Pickup time (optional)"
         type="time"
         value={time}
-        onChange={(e) => setTime(e.target.value)}
+        onChange={(e) => change({ time: e.target.value })}
       />
       <p className="text-caption text-on-surface-variant">
         These are takeaway prices. You pay when you collect. The restaurant saves your name and

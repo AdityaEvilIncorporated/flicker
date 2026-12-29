@@ -288,6 +288,27 @@ test('a takeaway order sent in the app waits for the restaurant', async ({ page,
   await phone.getByLabel('Your name').fill('Asha');
   await phone.getByLabel('Mobile number').fill('9000012345');
   await accessible(phone, 'takeaway-send');
+
+  // The order arrives and its answer is lost. Then the menu stops answering, which closes the sheet.
+  await phone.route(
+    '**/docks/orders/preorders',
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await phone.getByRole('button', { name: 'Send order' }).click();
+  await expect(phone.getByRole('alert')).toContainText('it will not be taken twice');
+  await phone.route('**/api/public/*/docks/menu', (route) => route.abort());
+  await phone.evaluate(() => window.dispatchEvent(new Event('online')));
+  // Nothing is offered until the server answers again.
+  await expect(phone.getByRole('button', { name: 'Send order' })).toHaveCount(0);
+  await expect(phone.getByRole('button', { name: /^View order/ })).toHaveCount(0);
+  await phone.unroute('**/api/public/*/docks/menu');
+  await phone.getByRole('button', { name: 'Try again' }).click();
+  await expect(phone.getByLabel('Your name')).toHaveValue('Asha');
+  // The same order: the restaurant has one card for it, below.
   await phone.getByRole('button', { name: 'Send order' }).click();
   await expect(phone.getByRole('status')).toHaveText('Waiting for the restaurant to accept');
 

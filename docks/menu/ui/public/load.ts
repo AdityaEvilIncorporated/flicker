@@ -22,7 +22,7 @@ export interface MenuState {
   readonly fresh: boolean;
   /** QR ordering takes table orders here. Unknown until it answers, and never from a copy. */
   readonly inApp: boolean | undefined;
-  /** Takeaway orders are sent in the app. Never from a copy; kept when a later ask fails. */
+  /** Takeaway orders are sent in the app. Unknown until it answers, and never from a copy. */
   readonly takeawayInApp: boolean | undefined;
   /** 'gone': the code opens nothing. 'failed': no answer, so what is shown is the saved copy. */
   readonly problem: 'gone' | 'failed' | undefined;
@@ -128,8 +128,7 @@ export function usePublicMenu(code: string, atTable: boolean) {
         ...was,
         fresh: false,
         inApp: undefined,
-        // takeawayInApp stays as last answered: closing the order sheet would lose the ids that
-        // stop an order sent twice. The server refuses a new one if the restaurant has changed.
+        takeawayInApp: undefined,
         problem: 'failed',
       }));
     } finally {
