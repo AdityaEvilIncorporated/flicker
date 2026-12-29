@@ -10,7 +10,15 @@ import type { DockDefinition, DockState } from './manifest';
 
 /** On whose behalf a dock asks. The base sets it, so a dock cannot pretend to ask for someone else. */
 export type CallerIdentity =
-  | { readonly kind: 'staff'; readonly principal: Principal }
+  | {
+      readonly kind: 'staff';
+      readonly principal: Principal;
+      /**
+       * Only for a record made without internet that was held: the manager who accepted it. The base
+       * lets it through if either of the two has the right.
+       */
+      readonly acceptedBy?: Principal;
+    }
   | { readonly kind: 'diner'; readonly visit: DinerVisit }
   /** An event handler: the restaurant itself, with no person and no role. */
   | { readonly kind: 'event' };
@@ -163,7 +171,9 @@ function fits(schema: DockCall['input'], value: unknown, message: string): unkno
 
 function hasRight(caller: CallerIdentity, { staff }: CallAnswerer<DockCall>): boolean {
   if (caller.kind !== 'staff') return true;
-  return staff === 'any_role' || (staff !== undefined && can(caller.principal.role, staff));
+  if (staff === undefined || staff === 'any_role') return staff !== undefined;
+  const { principal, acceptedBy } = caller;
+  return can(principal.role, staff) || (acceptedBy !== undefined && can(acceptedBy.role, staff));
 }
 
 /** The calls begun in one transaction, or while answering one call. */

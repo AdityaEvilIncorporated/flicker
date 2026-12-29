@@ -23,8 +23,24 @@ Pass it to the server beside the dock: `syncKinds: [addOrder]`.
 - Work only through `tx`, and only add rows. The work and the mark "arrived" are saved together, so a record has one effect however often it is sent.
 - Money that was really taken is saved, with `review`. Never refuse it.
 - `throw new SyncHold('sold_out')` when a manager must decide first. With `accepted: true` a manager already has, so let it through.
+- To do in another dock what the route does with internet, use `callDock` from the context, with `record.id` as the `changeId`. See "Asking another dock" below.
 - `await log({ action: 'orders.discount', recordId: record.id })` adds to the activity log for the person who made the record. The approval itself, and what a manager decides about a held record, are logged already.
 - Changing something that exists is a new entry too ("price changed to"), with its own id. Voids and refunds need the internet and use normal routes.
+
+### Asking another dock
+
+```ts
+async save({ tx, session, record, accepted, callDock }, body) {
+  await lockSittings(tx, session, [body.sittingId]); // first, if it is about a sitting (D-019)
+  const opened = await callDock('tables', tablesCalls).openSitting({ changeId: record.id, ... });
+  if (!opened.ok) throw new SyncHold(opened.refusal.reason); // kept, shown, a manager decides
+```
+
+- The rules are those in `packages/dock-sdk/README.md`, "Calls between docks". Both docks' changes are saved with the record or not at all.
+- You choose what a refusal means: `SyncHold` keeps the record for a manager, `review` saves it and shows it. With `accepted` a manager has already seen it: hold it again only if it cannot work without the other dock, as when that is `not_available`.
+- The other dock is told who made the record, on which device, with the role they have now. For a held record that a manager accepts, the right of either of the two is enough, and `caller.acceptedBy` names the manager. A check of its own that needs an open sign-in refuses.
+- A manager's approval inside the record is not passed on. If the other dock needs one, it refuses.
+- The base's own records (without `dockId`) cannot ask docks.
 
 ## In a screen: the browser
 

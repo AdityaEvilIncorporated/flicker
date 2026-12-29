@@ -25,7 +25,7 @@ import {
   type SyncRecord,
   type SyncResult,
 } from '../wire';
-import { KIND_RE, MAX_KIND_LENGTH, type SyncKind } from './kinds';
+import { KIND_RE, MAX_KIND_LENGTH, type CallsFor, type SyncKind } from './kinds';
 import { createPasses, storeKey } from './pass';
 import { createReceiver, DECIDE_PERMISSION, DECISIONS, isPassing } from './receive';
 
@@ -33,6 +33,11 @@ export interface OfflineServiceOptions extends StaffServiceOptions {
   readonly kinds?: readonly SyncKind[];
   /** Which docks this restaurant can use now. Asked on every request, like the dock switches. */
   readonly dockStates: (session: TenantSession) => Promise<Readonly<Record<string, boolean>>>;
+  /**
+   * How a record's dock asks the others. `session` is the one that `dockStates` was last asked with,
+   * so the switches are known without a second connection. Left out, records cannot ask.
+   */
+  readonly callsFor?: CallsFor;
   /** Told after records are saved, so that messages between docks leave at once. */
   readonly onSaved?: (tenantId: string) => void;
 }
@@ -81,7 +86,13 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
     if (kinds.has(kind.kind)) throw new Error(`Duplicate record kind: ${kind.kind}`);
     kinds.set(kind.kind, kind);
   }
-  const receiver = createReceiver({ dataDb, passes, kinds, now });
+  const receiver = createReceiver({
+    dataDb,
+    passes,
+    kinds,
+    now,
+    ...(options.callsFor !== undefined ? { callsFor: options.callsFor } : {}),
+  });
   const t = data.syncRecords;
 
   async function stateFor(device: ActiveDevice): Promise<OfflineState> {
@@ -257,8 +268,9 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
           const actor = requirePin(await access.resolvePrincipal(c));
           const id = recordId.parse(c.req.param('id')).toLowerCase();
           const { decision } = await readJson(c, decideBody);
-          const docks = await options.dockStates({ tenantId: actor.tenantId });
-          const result = await receiver.decide(actor, id, decision, docks);
+          const session = { tenantId: actor.tenantId };
+          const docks = await options.dockStates(session);
+          const result = await receiver.decide(session, actor, id, decision, docks);
           if (result.status === 'saved' || result.status === 'review') {
             options.onSaved?.(actor.tenantId);
           }

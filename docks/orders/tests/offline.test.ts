@@ -76,6 +76,23 @@ describe('an order taken without internet', () => {
     await expect(mistake).rejects.toMatchObject(held('id_used'));
   });
 
+  test('a copy from another device comes first: saved the same, and a real clash still shows', async () => {
+    const { shop, till, token } = await shopWithTill();
+    const other = await shop.till('waiter', 'Two');
+    const id = randomUUID();
+    const body = offline({ token });
+    expect(await shop.sync('add', other.deviceId, body, { id })).toBe('saved');
+    expect(await shop.sync('add', till.deviceId, body, { id })).toBe('saved');
+    expect(await till.read(id)).toMatchObject({ token: 'A-1', tokenDoubtful: false });
+    expect((await till.token()).number).toBe(2);
+
+    const clash = offline({ token });
+    expect(await shop.sync('add', till.deviceId, clash)).toBe('token_twice');
+    // No device was ever given this letter.
+    const unknown = offline({ token: { ...token, letter: 'ZZ' } });
+    expect(await shop.sync('add', till.deviceId, unknown)).toBe('token_twice');
+  });
+
   test('two devices never give out the same token, and a clash is kept and shown', async () => {
     const { shop, till, token } = await shopWithTill();
     const other = await shop.till('waiter', 'Two');

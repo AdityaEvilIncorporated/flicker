@@ -2,11 +2,19 @@ import { createHash } from 'node:crypto';
 import { data, type Database, type TenantSession, type Tx } from '@flicker/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { recordActivity } from '../../activity/record';
+import type { CallDock } from '../../events/consumer';
 import { AppError, extractPgCode } from '../../src/errors';
 import { confirmActor, type StaffPrincipal } from '../../staff/access';
 import { can, type ApprovalAction, type Permission } from '../../staff/roles';
 import type { StoredStatus, SyncRecord, SyncResult } from '../wire';
-import { checkReason, SyncHold, type SyncContext, type SyncKind } from './kinds';
+import {
+  checkReason,
+  SyncHold,
+  type CallsFor,
+  type SyncCaller,
+  type SyncContext,
+  type SyncKind,
+} from './kinds';
 import type { PassClaims, Passes } from './pass';
 
 /** Who may cancel a bill may also decide about records that did not fit. */
@@ -30,6 +38,7 @@ export interface ReceiveOptions {
   readonly dataDb: Database;
   readonly passes: Passes;
   readonly kinds: ReadonlyMap<string, SyncKind>;
+  readonly callsFor?: CallsFor;
   readonly now: () => number;
 }
 type DockStates = Readonly<Record<string, boolean>>;
@@ -37,6 +46,27 @@ type Outcome = { readonly status: StoredStatus; readonly reason: string | null }
 
 const t = data.syncRecords;
 const held = (reason: string): Outcome => ({ status: 'held', reason });
+
+const noDocks: CallDock = () => {
+  throw new Error('No docks to call here');
+};
+
+/** Belongs to no sign-in, so whatever needs one that is open refuses. It may be long over. */
+const NO_SIGN_IN = '00000000-0000-0000-0000-000000000000';
+
+/** Who made a record, as other docks and the activity log know people. */
+const makerOf = (
+  person: typeof data.staff.$inferSelect,
+  { id, outletId, name, billSeries, idleLockMinutes }: typeof data.devices.$inferSelect,
+): StaffPrincipal => ({
+  kind: 'staff',
+  tenantId: person.tenantId,
+  role: person.role,
+  staffId: person.id,
+  name: person.name,
+  sessionId: NO_SIGN_IN,
+  device: { tenantId: person.tenantId, id, outletId, name, billSeries, idleLockMinutes },
+});
 
 /** What the driver says when the connection is gone: it has no SQLSTATE then. */
 const LOST_CODES =
@@ -77,7 +107,7 @@ const fingerprint = (r: SyncRecord) =>
     .update(JSON.stringify([r.kind, r.fromRequest === true ? 'request' : r.madeAt, r.body]))
     .digest('hex');
 
-export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
+export function createReceiver({ dataDb, passes, kinds, callsFor, now }: ReceiveOptions) {
   /** Tries of records that were too slow. In memory: after a restart they get their tries again. */
   const slowTries = new Map<string, number>();
 
@@ -102,19 +132,20 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
       return { problem: 'pin_changed' };
     }
     const [device] = await tx
-      .select({ revokedAt: data.devices.revokedAt })
+      .select()
       .from(data.devices)
       .where(and(eq(data.devices.tenantId, claims.tenantId), eq(data.devices.id, claims.deviceId)))
       .for('share');
     if (device === undefined || device.revokedAt !== null) return { problem: 'device_removed' };
-    return { person };
+    return { person, device };
   }
 
   /** Runs the dock's work in a savepoint, so that a failure undoes the work and keeps the record. */
   async function apply(
     kind: SyncKind,
     body: unknown,
-    context: Omit<SyncContext, 'log'>,
+    context: Omit<SyncContext, 'log' | 'callDock' | 'staffId'>,
+    caller: SyncCaller,
     docks: DockStates,
     approval?: ApprovalAction,
   ): Promise<Outcome> {
@@ -124,14 +155,8 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
         await tx.execute(
           sql`SELECT set_config('statement_timeout', ${String(QUERY_TIMEOUT_MS)}, true)`,
         );
-        const { session, record, staffId, approvedBy } = context;
-        // The log reads only who and which device. There is no sign-in to name: it may be long over.
-        const maker = {
-          kind: 'staff',
-          tenantId: session.tenantId,
-          staffId,
-          device: { id: record.deviceId },
-        } as StaffPrincipal;
+        const { session, record, approvedBy } = context;
+        const { maker } = caller;
         const log: SyncContext['log'] = (activity) =>
           recordActivity(tx, maker, {
             ...activity,
@@ -145,7 +170,14 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
             details: { for: approval, synced: true },
           });
         }
-        const answer = await kind.save({ ...context, tx, log }, body);
+        const callDock =
+          kind.dockId !== undefined && callsFor !== undefined
+            ? callsFor(kind.dockId, session, tx, caller)
+            : noDocks;
+        const answer = await kind.save(
+          { ...context, staffId: maker.staffId, tx, log, callDock },
+          body,
+        );
         return answer ? checkReason(answer.review) : undefined;
       });
       return result === undefined
@@ -156,6 +188,38 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
       if (isPassing(err) || (isTooSlow(err) && !context.accepted)) throw err;
       return held(extractPgCode(err) === '23503' ? 'missing_record' : 'failed');
     }
+  }
+
+  /**
+   * For a held record that a manager accepts. Its maker may have left, or have another role by now:
+   * the manager answers for it. A record that nobody can be shown to have made is the manager's.
+   */
+  async function callerOf(
+    tx: Tx,
+    row: Pick<typeof t.$inferSelect, 'tenantId' | 'staffId' | 'deviceId'>,
+    acceptedBy: StaffPrincipal,
+  ): Promise<SyncCaller> {
+    const [person] = await tx
+      .select()
+      .from(data.staff)
+      .where(
+        and(
+          eq(data.staff.tenantId, row.tenantId),
+          eq(data.staff.id, row.staffId ?? acceptedBy.staffId),
+        ),
+      );
+    const [device] = await tx
+      .select()
+      .from(data.devices)
+      .where(and(eq(data.devices.tenantId, row.tenantId), eq(data.devices.id, row.deviceId)));
+    // The database keeps both for as long as the record.
+    if (person === undefined || device === undefined) throw new Error('The maker is missing');
+    const maker = makerOf(person, device);
+    return {
+      // A deactivated maker's old role must never grant rights on manager accept.
+      maker: person.active ? maker : { ...maker, role: acceptedBy.role },
+      acceptedBy,
+    };
   }
 
   function parseBody(kind: SyncKind, text: string): { body: unknown } | undefined {
@@ -186,7 +250,7 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
     ) {
       return held('wrong_time');
     }
-    const { person, problem } = await findPerson(tx, claims);
+    const { person, device, problem } = await findPerson(tx, claims);
     if (person === undefined) return held(problem);
 
     const kind = kinds.get(record.kind);
@@ -229,10 +293,10 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
         tx,
         session,
         record: { id: record.id, madeAt: new Date(madeAt), deviceId: claims.deviceId },
-        staffId: person.id,
         ...(approvedBy !== undefined ? { approvedBy } : {}),
         accepted: false,
       },
+      { maker: makerOf(person, device) },
       docks,
       approvedBy !== undefined && approvedBy !== person.id ? action : undefined,
     );
@@ -344,15 +408,15 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
 
     /** A manager decides. Deciding twice changes nothing. */
     async decide(
+      session: TenantSession,
       actor: StaffPrincipal,
       id: string,
       decision: Decision,
       docks: DockStates,
     ): Promise<SyncResult> {
-      const session = { tenantId: actor.tenantId };
       const isRecord = and(eq(t.tenantId, actor.tenantId), eq(t.id, id));
       return dataDb.withTenant(session, async (tx) => {
-        await confirmActor(tx, actor, DECIDE_PERMISSION);
+        const role = await confirmActor(tx, actor, DECIDE_PERMISSION);
         const [row] = await tx.select().from(t).where(isRecord).for('update');
         if (row === undefined) throw new AppError('NOT_FOUND');
         if (row.status !== (decision === 'seen' ? 'review' : 'held')) return answer(id, row);
@@ -368,11 +432,11 @@ export function createReceiver({ dataDb, passes, kinds, now }: ReceiveOptions) {
               tx,
               session,
               record: { id, madeAt: row.madeAt, deviceId: row.deviceId },
-              staffId: row.staffId ?? actor.staffId,
               approvedBy: actor.staffId,
               accepted: true,
             };
-            outcome = await apply(kind, parsed.body, context, docks);
+            const caller = await callerOf(tx, row, { ...actor, role });
+            outcome = await apply(kind, parsed.body, context, caller, docks);
           }
         } else {
           outcome = {

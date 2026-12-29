@@ -301,9 +301,9 @@ export async function beginOrder(
   let number: TokenNumber | null = null;
   let doubtful = false;
   if (!draft && place === null) {
-    if (act.offline && act.deviceId !== null) {
+    if (act.offline) {
       number = start.token;
-      if (number !== null) ({ doubtful } = await keepNumber(tx, session, number, act.deviceId));
+      if (number !== null) ({ doubtful } = await keepNumber(tx, session, number));
     } else {
       // Only this dock's own screens know the numbers of their device.
       const deviceId = start.accepted ? null : act.deviceId;
