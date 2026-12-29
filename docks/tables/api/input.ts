@@ -1,4 +1,4 @@
-import { recordId } from '@flicker/schemas';
+import { recordId, NOT_STORABLE, storable } from '@flicker/schemas';
 import { z } from 'zod';
 
 /** As many as the list of tables for other docks holds. */
@@ -9,7 +9,7 @@ export const MAX_TABLES_OF_A_PARTY = 50;
 
 const id = recordId.toLowerCase();
 /** Short enough for a tile. */
-const shortName = z.string().trim().min(1).max(40);
+const shortName = z.string().trim().min(1).max(40).refine(storable, NOT_STORABLE);
 const distinct = <T>(key: (entry: T) => string) =>
   [(list: readonly T[]) => new Set(list.map(key)).size === list.length, 'The same twice'] as const;
 
@@ -101,7 +101,7 @@ export const freeInput = z.strictObject({
       /** What the manager saw. Null when there was only a mark and no amount. */
       owedPaise: z.int().min(1).nullable(),
       reason: z.enum(['left_without_paying', 'complimentary', 'mistake', 'other']),
-      note: z.string().trim().min(1).max(300).nullable(),
+      note: z.string().trim().min(1).max(300).refine(storable, NOT_STORABLE).nullable(),
       /** From `POST /api/approvals`. Null for an owner signed in by email, who has no PIN here. */
       approvalId: id.nullable(),
     })

@@ -263,11 +263,59 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await expect(second.getByText('Your waiter is coming')).toBeVisible({ timeout: 4000 });
   await button(second, 'Close').click();
 
+  // Soft-cancelled line edited out by staff renders as Cancelled with a struck-through price.
+  await third.getByRole('button', { name: /Masala dosa/ }).click();
+  await button(third, /Add to the cart/).click();
+  await third.getByRole('button', { name: /Filter coffee/ }).click();
+  await button(third, /Add to the cart/).click();
+  await button(third, /2 dishes in the cart/).click();
+  await button(third, 'Send to your waiter').click();
+  await expect.poll(async () => (await waiting(page)).length).toBe(1);
+  const [editedOrder] = await waiting(page);
+  const detail = (await staff(page, 'GET', `/api/docks/qr/orders/${editedOrder?.orderId}`)) as {
+    order: {
+      lines: {
+        lineId: string;
+        itemId: string;
+        name: string;
+        amount: { unit: 'piece' | 'gram'; count?: number; grams?: number };
+        variantId: string | null;
+        note: string | null;
+      }[];
+    };
+  };
+  const keepLine = detail.order.lines.find((l) => l.name === 'Masala dosa');
+  expect(keepLine).toBeDefined();
+  await staff(page, 'PATCH', `/api/docks/qr/orders/${editedOrder?.orderId}`, {
+    items: [
+      {
+        lineId: keepLine?.lineId,
+        itemId: keepLine?.itemId,
+        variantId: keepLine?.variantId,
+        choices: [],
+        amount: keepLine?.amount,
+        note: keepLine?.note,
+      },
+    ],
+  });
+  await expect(third.getByText('Cancelled', { exact: true })).toBeVisible({ timeout: 4000 });
+  const coffeeRow = third.locator('li').filter({ hasText: 'Filter coffee' });
+  await expect(coffeeRow.locator('.line-through')).toBeVisible();
+  await staff(page, 'POST', `/api/docks/qr/orders/${editedOrder?.orderId}/reject`, {
+    reason: 'Edited for test',
+  });
+  await expect.poll(async () => (await waiting(page)).length).toBe(0);
+  await third.goBack();
+
   // Paused: the menu stays, adding does not.
   await staff(page, 'PUT', '/api/docks/qr/service', { paused: true, waitMinutes: 20 });
   await expect(second.getByRole('heading', { name: 'Dosa', exact: true })).toBeVisible();
-  await second.reload();
-  await expect(second.getByText('Ordering is paused right now')).toBeVisible();
+  await expect(second.getByText('Ordering is paused right now')).toBeVisible({ timeout: 4000 });
+  const seeOrders = second.getByRole('button', { name: /Your orders/ });
+  await expect(seeOrders).toBeVisible({ timeout: 5000 });
+  await seeOrders.click();
+  await expect(second.getByText('Food is taking about 20 minutes just now.')).toBeVisible();
+  await second.goBack();
   await second.getByRole('button', { name: /Masala dosa/ }).click();
   await expect(button(second, /Add to the cart/)).toBeHidden();
   await button(second, 'Close').click();

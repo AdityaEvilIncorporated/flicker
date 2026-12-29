@@ -9,6 +9,7 @@ const boss: Me = {
   mayApprove: false,
   mayChangePrices: false,
   trialDaysMax: 0,
+  mayRecordPayments: false,
 };
 const clerk: Me = { ...boss, level: 'admin', mayApprove: true, trialDaysMax: 14 };
 const list: ListPrice[] = [

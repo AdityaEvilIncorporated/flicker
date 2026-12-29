@@ -36,11 +36,11 @@ await migrate(cluster.url('flicker_owner', 'data'), [
 async function addRestaurant(url?: URL) {
   const asked = url?.searchParams.get('dock')?.split(',') ?? [];
   const docks = asked.filter((d) => ['menu', 'orders', 'tables', 'kitchen', 'qr'].includes(d));
-  // QR ordering needs Menu, so it brings it along.
-  if (docks.includes('qr') && !docks.includes('menu')) docks.push('menu');
   // The floor screens show what each table has ordered.
   if (docks.includes('tables') && !docks.includes('orders')) docks.push('orders');
   if (docks.length === 0) docks.push('hello');
+  // QR ordering needs Menu, so it brings it along.
+  if (docks.includes('qr') && !docks.includes('menu')) docks.push('menu');
   const [tenantId, outletId, userId] = [randomUUID(), randomUUID(), randomUUID()];
   const email = `owner-${userId}@example.com`;
   await withClient(cluster.url('postgres', 'control'), async (c) => {
@@ -98,6 +98,7 @@ const api = await startApi({
   allowedOrigins: ['http://localhost:4173', 'http://127.0.0.1:4174'],
   allowLoopbackHttp: true,
   emailAdapter,
+  name: 'Public Name',
   logger: createLogger({ write: () => undefined }),
   port: PORT,
   docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock],

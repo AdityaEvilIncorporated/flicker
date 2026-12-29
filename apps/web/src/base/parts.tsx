@@ -3,6 +3,7 @@ import { Button, ErrorState, Loading } from '@flicker/ui';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { errorText } from './errors';
+import { useHeld } from './hold';
 import { isNoAnswer } from './sign-in';
 
 export const LIST =
@@ -18,12 +19,15 @@ export function Page({
   back?: string | undefined;
   children: ReactNode;
 }) {
+  const held = useHeld();
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
-      <a href={back} className="flex min-h-touch items-center gap-2 self-start text-primary">
-        <ArrowLeft aria-hidden className="size-5" />
-        Back
-      </a>
+      {!held && (
+        <a href={back} className="flex min-h-touch items-center gap-2 self-start text-primary">
+          <ArrowLeft aria-hidden className="size-5" />
+          Back
+        </a>
+      )}
       {children}
     </div>
   );

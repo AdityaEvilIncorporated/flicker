@@ -27,6 +27,7 @@ function limitWords(m: MemberRow): string {
   const can = [
     m.mayApprove && 'approves at set prices',
     m.mayChangePrices && 'changes prices',
+    m.mayRecordPayments && 'records payments',
     m.trialDaysMax > 0 && `gives trials up to ${count(m.trialDaysMax, 'day')}`,
   ].filter(Boolean);
   return `${count(m.tenantIds.length, 'restaurant')}, ${can.join(', ') || 'only looks'}`;
@@ -91,6 +92,7 @@ function Add({ onClose }: { onClose: () => void }) {
         level: 'admin',
         mayApprove: false,
         mayChangePrices: false,
+        mayRecordPayments: false,
         trialDaysMax: 0,
         tenantIds: [],
       },
@@ -165,6 +167,7 @@ function Edit({ member, restaurants }: { member: MemberRow; restaurants: Restaur
   const [level, setLevel] = useState(member.level);
   const [mayApprove, setMayApprove] = useState(member.mayApprove);
   const [mayChangePrices, setMayChangePrices] = useState(member.mayChangePrices);
+  const [mayRecordPayments, setMayRecordPayments] = useState(member.mayRecordPayments);
   const [days, setDays] = useState(String(member.trialDaysMax));
   const [tenantIds, setTenantIds] = useState(member.tenantIds);
   const { busy, run } = useChange();
@@ -176,6 +179,7 @@ function Edit({ member, restaurants }: { member: MemberRow; restaurants: Restaur
       level,
       mayApprove,
       mayChangePrices,
+      mayRecordPayments,
       trialDaysMax,
       assigned: tenantIds.filter((t) => !member.tenantIds.includes(t)),
       unassigned: member.tenantIds.filter((t) => !tenantIds.includes(t)),
@@ -219,6 +223,12 @@ function Edit({ member, restaurants }: { member: MemberRow; restaurants: Restaur
                 hint="Not below the lowest price in the price list"
                 checked={mayChangePrices}
                 onChange={setMayChangePrices}
+              />
+              <Toggle
+                label="Record payments"
+                hint="Payments received by UPI, and corrections to them"
+                checked={mayRecordPayments}
+                onChange={setMayRecordPayments}
               />
               <Field
                 className="py-3"

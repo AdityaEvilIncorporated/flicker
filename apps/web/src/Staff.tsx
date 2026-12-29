@@ -11,6 +11,7 @@ import {
 import { AppShell, Button, Loading, type NavItem } from '@flicker/ui';
 import { ContactRound, House, Settings as Gear, Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { useHeld } from './base/hold';
 import { PinScreen } from './base/PinScreen';
 import { ROLE_NAMES } from './base/roles';
 import { recordsRoute } from './base-records/route';
@@ -42,6 +43,7 @@ export function Staff({
   lock: () => void;
 }) {
   const { role, permissions } = person;
+  const held = useHeld();
   const entries = menuEntries(uis, switches, role);
   const past = pastEntries(uis, switches, role);
   const customerRoute = parseCustomerRoute(hash);
@@ -129,10 +131,10 @@ export function Staff({
       <AppShell
         title={title}
         {...(title === ROLE_NAMES[role] ? {} : { subtitle: ROLE_NAMES[role] })}
-        nav={nav}
+        nav={held ? [] : nav}
         status={
           <div className="flex shrink-0 items-center gap-2">
-            <SyncBadge link />
+            <SyncBadge link={!held} />
             {person.staffId !== undefined && (
               <Button
                 look="secondary"

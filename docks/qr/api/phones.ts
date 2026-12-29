@@ -46,6 +46,8 @@ export async function tellPhonesOfOrder(
     .from(dkQrOrders)
     .where(and(eq(dkQrOrders.tenantId, session.tenantId), eq(dkQrOrders.id, orderId)));
   if (order === undefined) return false;
+  // Keep placeIds because accepting a local spot order creates a sitting without backfilling
+  // dkQrVisitLinks for phones whose cart was already emptied on send; notices carry ids only.
   await tellPhones(tx, session, orderId, {
     placeIds: [order.placeId],
     sittingIds: [order.sittingId],

@@ -16,7 +16,7 @@ export type AppShellProps = {
 export function AppShell({ title, subtitle, status, nav = [], children }: AppShellProps) {
   return (
     <div className={cx('flex min-h-dvh flex-col', nav.length > 0 && 'lg:pl-60 print:pl-0')}>
-      <header className="print:hidden sticky top-0 z-10 flex min-h-14 items-center justify-between gap-3 border-b border-outline-variant bg-surface px-4 py-2">
+      <header className="sticky top-0 z-10 flex print:hidden min-h-14 items-center justify-between gap-3 border-b border-outline-variant bg-surface px-4 py-2">
         <div className="min-w-0">
           <h1 className="truncate text-title">{title}</h1>
           {subtitle && <p className="truncate text-caption text-on-surface-variant">{subtitle}</p>}
@@ -25,7 +25,7 @@ export function AppShell({ title, subtitle, status, nav = [], children }: AppShe
       </header>
       <main
         className={cx(
-          'mx-auto w-full max-w-5xl grow p-4 lg:p-6 print:max-w-none print:p-0',
+          'mx-auto w-full max-w-5xl grow p-4 lg:p-6',
           nav.length > 0 && 'pb-24 lg:pb-6',
         )}
       >
@@ -34,7 +34,7 @@ export function AppShell({ title, subtitle, status, nav = [], children }: AppShe
       {nav.length > 0 && (
         <nav
           aria-label="Main"
-          className="print:hidden fixed inset-x-0 bottom-0 z-10 flex border-t border-outline-variant bg-surface-bright pb-[env(safe-area-inset-bottom)] lg:inset-y-0 lg:right-auto lg:w-60 lg:flex-col lg:gap-1 lg:border-t-0 lg:border-r lg:p-3"
+          className="fixed inset-x-0 bottom-0 z-10 flex print:hidden border-t border-outline-variant bg-surface-bright pb-[env(safe-area-inset-bottom)] lg:inset-y-0 lg:right-auto lg:w-60 lg:flex-col lg:gap-1 lg:border-t-0 lg:border-r lg:p-3"
         >
           {nav.map((item) => (
             <a

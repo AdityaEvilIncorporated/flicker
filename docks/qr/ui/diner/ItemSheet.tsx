@@ -1,7 +1,16 @@
 import type { ChosenItem, MenuItem } from '@flicker/schemas';
 import { Button, cx, DietMark, DIETS, Field, Sheet, Stepper } from '@flicker/ui';
 import { useState } from 'react';
-import { GRAM_STEP, grams, MAX_GRAMS, MAX_PIECES, money, priceText, sheetTotal } from './data';
+import {
+  GRAM_STEP,
+  grams,
+  MAX_GRAMS,
+  MAX_PIECES,
+  money,
+  priceText,
+  sheetTotal,
+  taxWord,
+} from './data';
 
 const OPTION = 'flex min-h-touch items-center gap-3 py-1';
 
@@ -67,7 +76,12 @@ export function ItemSheet({
       <p className="flex items-center gap-2 text-label">
         <DietMark diet={item.diet} silent />
         {DIETS[item.diet].word}
-        <span className="ml-auto text-label-lg">{priceText(item)}</span>
+        <span className="ml-auto text-right">
+          <span className="block text-label-lg">{priceText(item)}</span>
+          <span className="block text-caption text-on-surface-variant">
+            {taxWord([item.taxClass])}
+          </span>
+        </span>
       </p>
       {item.description && <p className="break-words">{item.description}</p>}
       {item.parts.length > 0 && (
@@ -93,7 +107,7 @@ export function ItemSheet({
                 {v.name}
                 {v.soldOut && ' (sold out)'}
               </span>
-              <span>{money(v.unitPaise)}</span>
+              <span className="shrink-0 whitespace-nowrap">{money(v.unitPaise)}</span>
             </label>
           ))}
         </fieldset>
@@ -119,7 +133,9 @@ export function ItemSheet({
                     {choice.name}
                     {choice.soldOut && ' (sold out)'}
                   </span>
-                  {choice.unitPaise > 0 && <span>+ {money(choice.unitPaise)}</span>}
+                  {choice.unitPaise > 0 && (
+                    <span className="shrink-0 whitespace-nowrap">+ {money(choice.unitPaise)}</span>
+                  )}
                 </>
               );
               // One of several is a tick. Where more may be chosen, one can be taken twice.

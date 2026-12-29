@@ -43,7 +43,7 @@ const STATE_WORDS = {
 } as const;
 
 const lineState = (line: OrderLine) =>
-  line.cancelledAt ? 'Cancelled' : line.state ? STATE_WORDS[line.state] : undefined;
+  line.cancelled !== null ? 'Cancelled' : line.state ? STATE_WORDS[line.state] : undefined;
 
 export function OrdersView({
   orders,
@@ -81,7 +81,11 @@ export function OrdersView({
   return (
     <div className="flex flex-col gap-4">
       {waitMinutes !== null &&
-        orders.some((o) => o.status === 'waiting' || lookOf(o).word === 'Being made') && (
+        orders.some(
+          (o) =>
+            o.status === 'waiting' ||
+            (o.status === 'accepted' && (o.stage === 'accepted' || o.stage === 'preparing')),
+        ) && (
           <p className="rounded-md border border-outline-variant bg-surface-bright p-3">
             Food is taking about <strong>{waitMinutes} minutes</strong> just now.
           </p>
@@ -114,7 +118,7 @@ export function OrdersView({
                       <span className="block text-caption">{lineState(line)}</span>
                     )}
                   </span>
-                  <span className={cx('shrink-0', line.cancelledAt && 'line-through')}>
+                  <span className={cx('shrink-0', line.cancelled !== null && 'line-through')}>
                     {money(line.linePaise)}
                   </span>
                 </li>

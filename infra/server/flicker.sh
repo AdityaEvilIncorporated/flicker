@@ -4,6 +4,14 @@
 #   flicker install FILE SHA    install a release file, and go back by itself if it is not healthy
 #                               add without-backup only to repair the backup itself
 #   flicker rollback            go back to the release before this one
+#   flicker restore FILE SHA BACKUPS NAME
+#                               put the backup NAME in place, out of the tar file BACKUPS, and run
+#                               the release FILE on it. Reads from stdin the private backup key,
+#                               then the names of the databases it may set aside, a line each.
+#                               Those are renamed, not dropped, and come back if it fails.
+#   flicker databases           the databases in use, and what they hold
+#   flicker databases old       those that a restore has set aside
+#   flicker drop-old            drop set-aside databases: reads their names from stdin
 #   flicker superadmin          make someone a superadmin of the admin panel: reads their email
 #                               address and their name from stdin, on two lines
 #   flicker status              what is running
@@ -150,23 +158,57 @@ write_private() {
   mv "$SETTINGS/$1.new" "$SETTINGS/$1"
 }
 
-install_release() {
-  local file=${1:-} sha=${2:-} option=${3:-} version previous dir
-  [ -f "$file" ] && [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || die 'Usage: flicker install FILE SHA256'
-  [ -z "$option" ] || [ "$option" = without-backup ] || die 'The only option is without-backup'
+# These work on the variables of the command that calls them: file, sha, version, dir, previous.
+check_release() {
   [ -f "$SETTINGS/api.env" ] || die 'Send the settings first'
   echo "$sha  $file" | sha256sum --check --quiet || die 'The file is not the one that was built'
   version=$(tar -xzOf "$file" ./VERSION)
   [[ "$version" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$ ]] || die 'The release has no proper version'
-  previous=$(running)
-  [ "$version" != "$previous" ] || die "$version is already running"
-
   dir="$ROOT/releases/$version"
+}
+
+unpack_release() {
   rm -rf "$dir" "$dir.part"
   mkdir "$dir.part"
   tar -xzf "$file" -C "$dir.part" --no-same-owner --no-same-permissions
   chmod -R u=rwX,go=rX "$dir.part"
   mv "$dir.part" "$dir"
+}
+
+prepare_databases() {
+  echo 'Preparing the databases'
+  # The checks inside use the same programs as the server, but other rights.
+  local node="$ROOT/node/bin/node" cli="$dir/packages/db/src/cli.mjs"
+  (cd / && runuser -u postgres -- env FLICKER_SETUP_URL="postgresql://postgres@$SOCKET/postgres" \
+    "$node" "$cli" setup) || return 1
+  if [ -f "$dir/infra/backup/src/cli.mjs" ]; then
+    (cd / && runuser -u postgres -- env FLICKER_SUPERUSER_URL="postgresql://postgres@$SOCKET/postgres" \
+      "$node" "$dir/infra/backup/src/cli.mjs" role) || return 1
+  fi
+  (cd / && runuser -u flicker-migrate -- env \
+    FLICKER_CONTROL_OWNER_URL="postgresql://flicker_owner@$SOCKET/flicker_control" \
+    FLICKER_DATA_OWNER_URL="postgresql://flicker_owner@$SOCKET/flicker_data" \
+    "$node" "$cli" migrate)
+}
+
+# On an empty or restored server, so that it does not wait six hours for its first backup.
+first_backup() {
+  [ -f "$SETTINGS/backup.env" ] || return 0
+  echo 'Making the first backup'
+  systemctl reset-failed flicker-backup 2>/dev/null || true
+  systemctl start flicker-backup ||
+    echo 'But the first backup failed. Look at: journalctl -u flicker-backup -n 50' >&2
+}
+
+install_release() {
+  local file=${1:-} sha=${2:-} option=${3:-} version previous dir
+  [ -f "$file" ] && [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || die 'Usage: flicker install FILE SHA256'
+  [ -z "$option" ] || [ "$option" = without-backup ] || die 'The only option is without-backup'
+  [ ! -e "$UNFINISHED" ] || die 'A restore was cut off on this server. Restore again first.'
+  previous=$(running)
+  check_release
+  [ "$version" != "$previous" ] || die "$version is already running"
+  unpack_release
 
   if [ -n "$previous" ] && [ -f "$SETTINGS/backup.env" ] && [ -z "$option" ]; then
     echo 'Backing up first'
@@ -176,31 +218,26 @@ install_release() {
     systemctl start flicker-backup || die 'The backup failed, so nothing was changed'
   fi
 
-  echo 'Preparing the databases'
-  # The checks inside use the same programs as the server, but other rights.
-  local node="$ROOT/node/bin/node" cli="$dir/packages/db/src/cli.mjs"
-  (cd / && runuser -u postgres -- env FLICKER_SETUP_URL="postgresql://postgres@$SOCKET/postgres" \
-    "$node" "$cli" setup)
-  if [ -f "$dir/infra/backup/src/cli.mjs" ]; then
-    (cd / && runuser -u postgres -- env FLICKER_SUPERUSER_URL="postgresql://postgres@$SOCKET/postgres" \
-      "$node" "$dir/infra/backup/src/cli.mjs" role)
-  fi
-  (cd / && runuser -u flicker-migrate -- env \
-    FLICKER_CONTROL_OWNER_URL="postgresql://flicker_owner@$SOCKET/flicker_control" \
-    FLICKER_DATA_OWNER_URL="postgresql://flicker_owner@$SOCKET/flicker_data" \
-    "$node" "$cli" migrate) || die 'The databases could not be prepared. The old release keeps running.'
+  prepare_databases || die 'The databases could not be prepared. The old release keeps running.'
+  start_or_go_back
+}
 
+start_or_go_back() {
   echo "Starting $version"
   if start_release "$version"; then
     # What `rollback` returns to. The release that was running, not simply the next newest one.
-    [ -z "$previous" ] || printf '%s' "$previous" >"$ROOT/previous"
+    # Restoring with the release that runs changes nothing about that.
+    [ -z "$previous" ] || [ "$previous" = "$version" ] || printf '%s' "$previous" >"$ROOT/previous"
     systemctl start flicker-tunnel 2>/dev/null || true
     remove_old
     echo "Running $version"
+    [ -n "$previous" ] && [ -z "${restored:-}" ] || first_backup
     # Not a fault of the release, so it stays. But nobody can reach it yet.
     connected || die 'But the tunnel is not connected to Cloudflare. Look at: journalctl -u flicker-tunnel -n 50'
     return
   fi
+  # Only after a restore: there is nothing else to go back to.
+  [ "$version" != "$previous" ] || die "$version is not healthy. Look at: journalctl -u flicker-api -n 50"
   if [ -n "$previous" ]; then
     echo 'Not healthy, going back' >&2
     start_release "$previous" || die "Going back to $previous failed too. Look at: journalctl -u flicker-api -n 50"
@@ -225,6 +262,198 @@ rollback() {
   echo "Running $target"
 }
 
+sql() { (cd / && runuser -u postgres -- psql -XAtq -v ON_ERROR_STOP=1 -d "${2:-postgres}" -c "$1"); }
+
+# There from before a restore renames anything until it worked or everything is back.
+UNFINISHED=$SETTINGS/restore-unfinished
+RESTORE_LOG=/var/log/flicker-restore.log
+LOGINS="'flicker_owner','flicker_app','flicker_auth','flicker_admin','flicker_jobs','flicker_backup'"
+SET_ASIDE='^flicker_(control|data)_before_[0-9]{14}$'
+
+# The two databases in use, or those set aside. Fails if Postgres does not answer: that must never
+# look like "there are none" (L-127).
+names_in_use() { sql "SELECT datname FROM pg_database WHERE datname IN ('flicker_control', 'flicker_data') ORDER BY 1"; }
+names_set_aside() { sql "SELECT datname FROM pg_database WHERE datname ~ '$SET_ASIDE' ORDER BY 1"; }
+
+# One line for each: the name, then what the owner needs to know before typing it.
+databases() {
+  local names name about
+  if [ "${1:-}" = old ]; then names=$(names_set_aside); else names=$(names_in_use); fi ||
+    die 'Postgres does not answer'
+  for name in $names; do
+    case "$name" in
+      flicker_control*) about="SELECT count(*) || ' restaurants' FROM tenants" ;;
+      *) about="SELECT coalesce('last entry in the activity log ' || to_char(max(at) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC', 'nothing in the activity log') FROM activity_log" ;;
+    esac
+    about=$(sql "$about" "$name" 2>/dev/null) || about='cannot be read'
+    echo "$name  $(sql "SELECT pg_size_pretty(pg_database_size('$name'))" || echo '?'), $about"
+  done
+}
+
+restore() {
+  local file=${1:-} sha=${2:-} archive=${3:-} name=${4:-} version dir previous key typed='' line
+  local present node need free
+  [ -f "$file" ] && [[ "$sha" =~ ^[0-9a-f]{64}$ ]] && [ -f "$archive" ] &&
+    [[ "$name" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z$ ]] ||
+    die 'Usage: flicker restore FILE SHA256 BACKUPS NAME'
+  IFS= read -r key || true
+  [[ "$key" =~ ^AGE-[0-9A-Z-]{40,}$ ]] || die 'The first line is not a private backup key'
+  while IFS= read -r line || [ -n "$line" ]; do typed+=" $line "; done
+
+  # What the trap needs is not local. It runs with the exit code of whatever ended this.
+  restored=$name put_back_names='' new_names='' stamp=$(date -u +%Y%m%d%H%M%S) stage=checking
+  work=$(mktemp -d /var/tmp/flicker-restore.XXXXXX)
+  # If the connection to the Mac breaks, it goes on to its end, and its words are in the log. tee
+  # keeps writing there after the Mac stopped listening; without it, the next echo would end this.
+  trap '' HUP PIPE
+  exec > >(exec tee --output-error=warn "$RESTORE_LOG") 2>&1
+  log_writer=$!
+  trap 'after_restore $?; exec >&- 2>&-; wait "$log_writer"' EXIT
+
+  previous=$(running)
+  check_release
+  # The running one stays as it is: the server may need it again.
+  [ "$version" = "$previous" ] || unpack_release
+  node="$ROOT/node/bin/node"
+  tar -xf "$archive" -C "$work" --no-same-owner --no-same-permissions
+  [ -d "$work/$name" ] || die "$name is not in the file"
+  chown -R postgres: "$work"
+  export FLICKER_BACKUP_PRIVATE_KEY=$key
+  export FLICKER_RESTORE_URL="postgresql://postgres@$SOCKET/postgres"
+  echo 'Checking the backup'
+  (cd / && runuser -u postgres -- "$node" "$dir/infra/backup/src/cli.mjs" check "$work/$name") ||
+    die 'This backup cannot be used. Nothing was changed.'
+
+  present=$(names_in_use) || die 'Postgres does not answer. Nothing was changed.'
+  for line in $present; do
+    [[ "$typed" == *" $line "* ]] || die "$line exists and its name was not typed. Nothing was changed."
+  done
+  # The backup is compressed, and the old databases stay beside the new ones.
+  need=$(($(du -sk "$work/$name" | cut -f1) * 10 + 1000000))
+  free=$(df --output=avail /var/lib/postgresql | tail -1)
+  [ "$free" -gt "$need" ] || die "Not enough disk: about $((need / 1000)) MB must be free. Nothing was changed."
+
+  # After a restore that was cut off they are closed, and must stay so if this one fails too.
+  logins_open=$(sql "SELECT coalesce(bool_and(rolcanlogin), true) FROM pg_roles WHERE rolname IN ($LOGINS)")
+  [ ! -e "$UNFINISHED" ] || logins_open=f
+  for line in flicker_control flicker_data; do
+    if [[ " $(echo $present) " == *" $line "* ]]; then put_back_names+=" $line"; else new_names+=" $line"; fi
+  done
+  echo 'Stopping the server'
+  touch "$UNFINISHED"
+  sync "$UNFINISHED" "$SETTINGS"
+  stage=changing had_release=$previous
+  systemctl stop flicker-backup.timer flicker-deleted.timer flicker-backup flicker-deleted flicker-api
+  for line in $put_back_names; do
+    sql "ALTER DATABASE $line RENAME TO ${line}_before_$stamp"
+  done
+  echo 'Restoring'
+  (cd / && runuser -u postgres -- "$node" "$dir/infra/backup/src/cli.mjs" restore "$work/$name") ||
+    die 'The restore did not work.'
+  unset FLICKER_BACKUP_PRIVATE_KEY key
+  prepare_databases || die 'The restored databases could not be prepared.'
+
+  # From here tills may send what they saved, so there is no way back to the old databases.
+  stage=done
+  rm -f "$UNFINISHED"
+  systemctl start flicker-backup.timer flicker-deleted.timer
+  start_or_go_back
+}
+
+# After an out-of-memory kill Postgres restarts by itself and refuses everybody for some seconds.
+wait_for_postgres() {
+  local tries
+  for tries in $(seq 60); do
+    ! sql 'SELECT 1' >/dev/null 2>&1 || return 0
+    [ "$tries" = 60 ] || sleep 1
+  done
+  return 1
+}
+
+# Goes by what is there, not by how far the restore got, so it can be tried again.
+put_back() {
+  local name old there
+  for name in $new_names; do
+    sql "DROP DATABASE IF EXISTS $name WITH (FORCE)" || return 1
+  done
+  for name in $put_back_names; do
+    old="${name}_before_$stamp"
+    there=$(sql "SELECT count(*) FROM pg_database WHERE datname = '$old'") || return 1
+    # Only while the old one is surely there. If it is not, it was never renamed, or is back.
+    if [ "$there" = 1 ]; then
+      sql "DROP DATABASE IF EXISTS $name WITH (FORCE)" || return 1
+      sql "ALTER DATABASE $old RENAME TO $name" || return 1
+    fi
+  done
+}
+
+let_in() {
+  sql "DO \$\$ DECLARE r name; BEGIN FOR r IN SELECT rolname FROM pg_roles WHERE rolname IN ($LOGINS)
+       LOOP EXECUTE format('ALTER ROLE %I LOGIN', r); END LOOP; END \$\$"
+}
+
+# Whatever ended the restore, with its exit code. The last line says which data is in use.
+after_restore() {
+  local code=$1 tries name kept='' result='It runs.'
+  set +e
+  rm -rf "$work"
+  if [ "$stage" = done ]; then
+    for name in $put_back_names; do kept+=" ${name}_before_$stamp"; done
+    [ "$code" = 0 ] || result='But it is not all well: see the line before this one.'
+    echo "The data in use is the backup $restored. $result${kept:+ The data from before is kept as$kept}"
+    return
+  fi
+  [ "$stage" = changing ] || return
+  # Nothing has written to the new databases yet, so they may go.
+  echo 'Putting everything back as it was'
+  systemctl start postgresql@16-main
+  for tries in 1 2 3; do
+    wait_for_postgres && put_back && { [ "$logins_open" != t ] || let_in; } && break
+    [ "$tries" != 3 ] || {
+      echo "That failed. The server stays closed. Nothing is lost: what was in use is kept with _before_$stamp in its name."
+      return
+    }
+    sleep 2
+  done
+  if [ "$logins_open" != t ]; then
+    echo 'An earlier restore was cut off here, so the server stays closed. Restore again.'
+    return
+  fi
+  rm -f "$UNFINISHED"
+  systemctl start flicker-backup.timer flicker-deleted.timer
+  if [ -z "$had_release" ]; then
+    echo 'Done. The server is empty, as before.'
+  elif systemctl start flicker-api && healthy; then
+    echo 'Done. It runs with the old databases again.'
+  else
+    echo 'The old databases are back, but the server is not healthy.'
+  fi
+}
+
+# While a restore is unfinished, what it set aside may be the only whole copy.
+restore_finished() {
+  [ ! -e "$UNFINISHED" ] &&
+    [ "$(sql "SELECT (SELECT count(*) FROM pg_database WHERE datname IN ('flicker_control', 'flicker_data')) = 2
+                 AND (SELECT coalesce(bool_and(rolcanlogin), false) FROM pg_roles WHERE rolname IN ($LOGINS))")" = t ]
+}
+
+drop_old() {
+  local present name names=''
+  while IFS= read -r name || [ -n "$name" ]; do [ -z "$name" ] || names+=" $name"; done
+  [ -n "$names" ] || die 'No name was given'
+  present=" $(echo $(names_set_aside)) "
+  restore_finished ||
+    die 'The last restore is not finished, so these may be the only whole copy. Nothing was dropped. Restore again first.'
+  # All are checked before the first is dropped.
+  for name in $names; do
+    [[ "$name" =~ $SET_ASIDE && "$present" == *" $name "* ]] || die "$name is not a set-aside database. Nothing was dropped."
+  done
+  for name in $names; do
+    sql "DROP DATABASE $name"
+    echo "Dropped $name"
+  done
+}
+
 remove_old() {
   local keep_a keep_b name
   keep_a=$(running)
@@ -244,15 +473,27 @@ superadmin() {
     "$ROOT/node/bin/node" "$release/packages/db/src/cli.mjs" superadmin)
 }
 
+# After a run that worked to the end, the copy to the bucket included.
+when() {
+  local at
+  at=$(stat -c %Y "/var/lib/flicker-status/$1" 2>/dev/null || echo 0)
+  if [ "$at" = 0 ]; then echo never; else date -u -d "@$at" '+%a %F %T UTC'; fi
+}
+
 status() {
   echo "Release: $(running)"
   for unit in flicker-api flicker-tunnel postgresql@16-main flicker-backup.timer flicker-deleted.timer; do
     echo "$unit: $(systemctl is-active "$unit" || true)"
   done
   echo "Tunnel: $(curl -s -m 2 "$TUNNEL" || echo 'no answer')"
+  echo "Last good backup: $(when backup)"
+  echo "Last good list of deleted customers: $(when deleted)"
+  echo "Backup alarm: $(curl -s -m 5 "$HEALTH/backups" || echo 'no answer')"
   echo "Last backup: $(systemctl show -p ExecMainExitTimestamp --value flicker-backup) ($(systemctl show -p Result --value flicker-backup))"
   echo "Last list of deleted customers: $(systemctl show -p ExecMainExitTimestamp --value flicker-deleted) ($(systemctl show -p Result --value flicker-deleted))"
   echo "Health: $(curl -s -m 5 "$HEALTH" || echo 'no answer')"
+  [ ! -f "$RESTORE_LOG" ] || echo "Last restore, $(date -u -r "$RESTORE_LOG" '+%F %T UTC'): $(tail -2 "$RESTORE_LOG" | paste -sd ' ')"
+  names_set_aside | sed 's/^/Set aside by a restore: /' || true
   df -h --output=avail / | tail -1 | sed 's/^ */Free disk: /'
   free -m | awk '/^Mem/{print "Free memory: " $7 " MB"}'
 }
@@ -262,7 +503,10 @@ case "${1:-}" in
   settings) lock; save_settings ;;
   install) lock; install_release "${2:-}" "${3:-}" "${4:-}" ;;
   rollback) lock; rollback ;;
+  restore) lock; restore "${2:-}" "${3:-}" "${4:-}" "${5:-}" ;;
+  databases) databases "${2:-}" ;;
+  drop-old) lock; drop_old ;;
   superadmin) lock; superadmin ;;
   status) status ;;
-  *) die 'Usage: flicker settings | install FILE SHA256 | rollback | superadmin | status' ;;
+  *) die 'Usage: flicker settings | install FILE SHA256 | rollback | restore | databases [old] | drop-old | superadmin | status' ;;
 esac

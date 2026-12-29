@@ -60,7 +60,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const region = (
     <div
       role="status"
-      className="print:hidden pointer-events-none fixed inset-x-4 bottom-20 z-50 flex flex-col items-center gap-2 lg:bottom-6"
+      className="pointer-events-none fixed inset-x-4 bottom-20 z-50 flex flex-col items-center gap-2 lg:bottom-6 print:hidden"
     >
       {!hidden &&
         toasts.map((t) => (

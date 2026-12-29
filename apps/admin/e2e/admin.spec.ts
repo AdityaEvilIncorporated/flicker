@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page, type Route } from '@playwright/test';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const HELPER = 'http://127.0.0.1:3002';
@@ -16,12 +16,12 @@ const signUp = (name: string, docks: string) =>
   helper<{ id: string }>(`request?name=${encodeURIComponent(name)}&docks=${docks}`);
 
 /** What an authenticator app shows (RFC 6238). */
-function totp(secret: string): string {
+function totp(secret: string, stepsAhead = 0): string {
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   const bits = [...secret].map((l) => letters.indexOf(l).toString(2).padStart(5, '0')).join('');
   const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2)));
   const step = Buffer.alloc(8);
-  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + stepsAhead));
   const hash = createHmac('sha1', key).update(step).digest();
   const at = (hash.at(-1) ?? 0) & 15;
   return String((hash.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, '0');
@@ -72,8 +72,25 @@ async function check(page: Page, name: string) {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
 }
 
+/**
+ * The server does it, and the answer never reaches the browser. Not with `route.fetch()`, which puts
+ * the cookies of the answer into the browser all the same.
+ */
+async function loseAnswer(route: Route) {
+  const request = route.request();
+  const headers = await request.allHeaders();
+  const sent = Object.entries(headers).filter(([name]) => !/^(:|content-length|host)/.test(name));
+  const res = await fetch(request.url(), {
+    method: request.method(),
+    headers: Object.fromEntries(sent),
+    body: request.postData(),
+  });
+  expect(res.status).toBe(200);
+  await route.abort();
+}
+
 /** Signs in for the first time: email code, then a new authenticator. */
-async function signIn(browser: Browser, email: string, shots = false): Promise<Page> {
+async function signIn(browser: Browser, email: string, shots = false, lost = false): Promise<Page> {
   const page = await (await browser.newContext(SHOTS ? { deviceScaleFactor: 2 } : {})).newPage();
   pages.push(page);
   page.on('pageerror', (error) => crashes.push(String(error)));
@@ -95,7 +112,17 @@ async function signIn(browser: Browser, email: string, shots = false): Promise<P
   if (shots) await check(page, 'authenticator');
   await page.getByLabel('I have saved the recovery codes').check();
   await page.getByLabel('3. Code from the app').fill(totp(secret.replace(/\s/g, '')));
+  if (lost) await page.route('**/api/auth/two-factor/confirm', loseAnswer);
+  // The recovery codes are on the screen before it is on, and cannot be passed over.
+  await page.getByLabel('I have saved the recovery codes').uncheck();
+  await expect(page.getByRole('button', { name: 'Turn it on' })).toBeDisabled();
+  await page.getByLabel('I have saved the recovery codes').check();
   await page.getByRole('button', { name: 'Turn it on' }).click();
+  if (lost) {
+    await expect(page.getByText('your authenticator is on', { exact: false })).toBeVisible();
+    await page.getByLabel('6-digit code').fill(totp(secret.replace(/\s/g, ''), 1));
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  }
   await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
   return page;
 }
@@ -204,6 +231,35 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await expect(boss.getByText('₹450 to ₹480 a month')).toBeVisible();
   await check(boss, 'history');
 
+  // A payment, recorded and then corrected. Nothing is changed or lost.
+  await boss.getByRole('tab', { name: 'Billing' }).click();
+  await expect(boss.getByText('Nothing paid yet')).toBeVisible();
+  await check(boss, 'billing-empty');
+  await boss.getByRole('button', { name: 'Record payment' }).click();
+  await dialog(boss).getByLabel('Amount').fill('400');
+  await dialog(boss).getByLabel('UPI reference').fill('4123 4567 8901');
+  await check(boss, 'payment');
+  await dialog(boss).getByRole('button', { name: 'Save payment' }).click();
+  await expect(dialog(boss)).toBeHidden();
+  await expect(boss.getByText('₹400 · 412345678901')).toBeVisible();
+  await boss.getByRole('button', { name: 'Correct 412345678901' }).click();
+  await dialog(boss).getByLabel('Amount').fill('480');
+  await dialog(boss).getByLabel('Why').fill('Typed the wrong amount');
+  await dialog(boss).getByRole('button', { name: 'Save payment' }).click();
+  await expect(dialog(boss)).toBeHidden();
+  await expect(boss.getByText('Replaced', { exact: true })).toBeVisible();
+  await expect(boss.getByText('₹480 · 412345678901')).toBeVisible();
+  await expect(boss.getByText('Nothing paid yet')).toBeHidden();
+  await check(boss, 'billing');
+
+  // Removing a feature shows its unfinished work before it can be saved.
+  await boss.getByRole('tab', { name: 'Features and prices' }).click();
+  await boss.getByRole('checkbox', { name: 'QR ordering' }).uncheck();
+  await boss.getByRole('button', { name: 'Save changes' }).click();
+  await expect(dialog(boss).getByRole('list', { name: 'Unfinished work' })).toBeVisible();
+  await check(boss, 'remove');
+  await dialog(boss).getByRole('button', { name: 'Cancel' }).click();
+
   await boss.goto('/#/restaurants');
   await boss.getByLabel('Search').fill('nothing like it');
   await expect(boss.getByText('No restaurant matches.')).toBeVisible();
@@ -233,9 +289,17 @@ test('an admin with rights approves at set prices and no more', async ({ browser
   const clerk = await addMember(browser, 'Test Admin', async (page) => {
     await page.getByRole('switch', { name: 'Approve signups at set prices' }).check();
     await page.getByLabel('Longest trial in days').fill('7');
+    await page.getByRole('switch', { name: 'Record payments' }).check();
     await check(page, 'member');
   });
   await check(boss, 'team');
+  await clerk.goto(`/#/restaurants/${cafe.id}/billing`);
+  await clerk.getByRole('button', { name: 'Record payment' }).click();
+  await dialog(clerk).getByLabel('Amount').fill('480');
+  await dialog(clerk).getByLabel('UPI reference').fill('MADEUP0002');
+  await dialog(clerk).getByRole('button', { name: 'Save payment' }).click();
+  await expect(dialog(clerk)).toBeHidden();
+  await expect(clerk.getByText('₹480 · MADEUP0002')).toBeVisible();
   await expect(clerk.getByRole('link', { name: 'Team' })).toBeHidden();
   await expect(clerk.getByText('Legal pages and business details')).toBeHidden();
   await clerk.goto('/#/site/privacy');
@@ -273,6 +337,12 @@ test('an admin without rights only looks and recommends; a superadmin decides', 
   await expect(looker.getByRole('tab', { name: 'Features and prices' })).toBeHidden();
   await expect(looker.getByRole('button', { name: 'Suspend restaurant' })).toBeHidden();
   await why(looker, 'Recommend to suspend', 'No answer to three calls');
+  // They see what was paid, and cannot add to it.
+  await looker.getByRole('tab', { name: 'Billing' }).click();
+  await expect(looker.getByText('₹480 · MADEUP0002')).toBeVisible();
+  await expect(looker.getByRole('button', { name: 'Record payment' })).toHaveCount(0);
+  await expect(looker.getByRole('button', { name: /^Correct/ })).toHaveCount(0);
+  await check(looker, 'billing-looker');
 
   await boss.goto('/#/');
   await boss.reload();
@@ -364,6 +434,13 @@ test('a draft never replaces a version its writer was not told about', async () 
   await boss.getByRole('button', { name: 'Discard mine' }).click();
   await expect(warning).toBeHidden();
   await expect(boss.getByRole('textbox')).toHaveValue('Made-up words of the second writer');
+});
+
+test('a lost answer while the authenticator is turned on keeps nobody out', async ({ browser }) => {
+  const { email } = await helper<{ email: string }>('superadmin?name=Second%20Superadmin');
+  const page = await signIn(browser, email, false, true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
 });
 
 test('stopping a feature shows on the home page, and signing out ends it', async () => {
