@@ -14,12 +14,14 @@
   "dependencies": {
     "@flicker/db": "workspace:*",
     "@flicker/dock-sdk": "workspace:*",
+    "@flicker/menu-import": "workspace:*",
     "@flicker/money": "workspace:*",
     "@flicker/schemas": "workspace:*",
     "@flicker/station": "workspace:*",
     "@flicker/ui": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "5.0.6",
+    "lucide-react": "1.96.0",
     "zod": "4.6.7"
   },
   "peerDependencies": {
