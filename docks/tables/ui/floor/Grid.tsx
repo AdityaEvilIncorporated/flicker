@@ -125,6 +125,8 @@ export function TableGrid({
               foot={
                 party
                   ? [
+                      party.unsent ? 'Not sent yet' : undefined,
+                      party.notes?.length ? 'Check' : undefined,
                       others.length > 0
                         ? `with ${others.map((t) => t.name).join(', ')}`
                         : undefined,
@@ -133,9 +135,11 @@ export function TableGrid({
                     ]
                       .filter(Boolean)
                       .join(' · ')
-                  : onFree
-                    ? 'Tap to seat'
-                    : ''
+                  : table.unsent
+                    ? 'Not sent yet'
+                    : onFree
+                      ? 'Tap to seat'
+                      : ''
               }
               href={party && hrefOf(party.sittingId)}
               onClick={!party && onFree ? () => onFree(table.id) : undefined}

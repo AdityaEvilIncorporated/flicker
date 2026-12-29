@@ -1,18 +1,28 @@
-import { callServer, ServerError, useServer } from '@flicker/dock-sdk/ui';
+import {
+  callServer,
+  deviceProblem,
+  isNoAnswer,
+  ServerError,
+  useDevice,
+  useDeviceRecords,
+  useOnline,
+  useOpenRecords,
+  useServer,
+  useSignedIn,
+} from '@flicker/dock-sdk/ui';
 import { Button, Chip, cx, ErrorState, Loading, useToast } from '@flicker/ui';
-import { ArrowLeft, CloudOff } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { CHIP, FLOOR_PATH, type Floor, type TileState } from './model';
+import { ArrowLeft, CloudOff, QrCode } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { atText, CHIP, FLOOR_PATH, type Floor, type TileState } from './model';
+import { withDevice } from './unsent';
 
-function subscribeOnline(changed: () => void) {
-  window.addEventListener('online', changed);
-  window.addEventListener('offline', changed);
-  return () => {
-    window.removeEventListener('online', changed);
-    window.removeEventListener('offline', changed);
-  };
+export { useOnline };
+
+/** Whether a table can be seated, moved, joined or freed now: on the server, or on this device. */
+export function useCanSave(): boolean {
+  const device = useDevice();
+  return useOnline() || device !== undefined;
 }
-export const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine);
 
 /** The time, so that minutes on the screen move on. */
 export function useNow(everyMs = 30_000): number {
@@ -24,14 +34,26 @@ export function useNow(everyMs = 30_000): number {
   return now;
 }
 
+/** The floor, with what this device saved since. Works without internet. */
 export function useFloor() {
   // Asked again when the server says that something on the floor changed, and after a gap.
   // Kept on the device, so that it can be read without internet (T-069).
-  const {
-    data: floor,
-    error,
-    reload,
-  } = useServer<Floor>(FLOOR_PATH, { live: { settings: true }, keep: true });
+  const { data, error, loadedAt, reload } = useServer<Floor>(FLOOR_PATH, {
+    live: { settings: true },
+    keep: true,
+  });
+  const records = useDeviceRecords();
+  const open = useOpenRecords();
+  const floor = useMemo(
+    () => (data && records ? withDevice(data, { loadedAt, records, open }) : undefined),
+    [data, loadedAt, records, open],
+  );
+  // Once the server took something that this answer cannot have yet, ask again.
+  const sentAt = Math.max(0, ...(records ?? []).map((r) => r.sentAt ?? 0));
+  const behind = loadedAt !== undefined && sentAt >= loadedAt;
+  useEffect(() => {
+    if (behind) reload({ background: true });
+  }, [behind, sentAt, reload]);
   // A call or a problem turns a table red by time alone, which nothing announces.
   const ticking = floor?.sittings.some(
     (s) =>
@@ -45,20 +67,17 @@ export function useFloor() {
     }, 30_000);
     return () => clearInterval(timer);
   }, [ticking, reload]);
-  return { floor, error, reload };
+  return { floor, error, loadedAt, reload };
 }
 
 /** Who is here, to offer only what they may do. The server checks every change itself. */
 export function useMe() {
-  const { data } = useServer<{ kind: 'staff' | 'owner'; permissions?: string[] }>(
-    '/api/staff-session',
-  );
-  const has = (permission: string) => data?.permissions?.includes(permission) === true;
+  const { person, can } = useSignedIn();
   return {
-    kind: data?.kind,
-    serve: has('tables.serve'),
-    manage: has('tables.manage'),
-    phone: has('customers.phone'),
+    kind: person.staffId === undefined ? ('owner' as const) : ('staff' as const),
+    serve: can('tables.serve'),
+    manage: can('tables.manage'),
+    phone: can('customers.phone'),
   };
 }
 
@@ -80,22 +99,50 @@ export function FloorWaiting({
   );
 }
 
-/** Also shown when the last answer is old because asking again failed. */
-export function Notes({ floor, error }: { floor: Floor; error: ServerError | undefined }) {
+/**
+ * Also shown when the last answer is old because asking again failed. `saves`: this screen goes on
+ * without internet, on a device that keeps what is done there.
+ */
+export function Notes({
+  floor,
+  error,
+  loadedAt,
+  saves = false,
+}: {
+  floor: Floor;
+  error: ServerError | undefined;
+  loadedAt?: number | undefined;
+  saves?: boolean;
+}) {
   const online = useOnline();
+  const device = useDevice();
   const old = !online || error !== undefined;
+  const mine = floor.tables.some((t) => t.unsent);
   return (
     <>
       {old && (
-        <p
-          role="status"
-          className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
-        >
-          <CloudOff aria-hidden className="size-5 shrink-0" />
-          {online
-            ? 'Could not refresh. This may be out of date.'
-            : 'No internet. This may be out of date, and a change needs a connection.'}
-        </p>
+        <div className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container">
+          <p role="status" className="flex gap-2">
+            <CloudOff aria-hidden className="size-5 shrink-0" />
+            <span>
+              {online
+                ? 'Could not refresh. This may be out of date.'
+                : saves && device
+                  ? 'No internet. You see this device’s own changes, and others may have changed tables too.'
+                  : 'No internet. This may be out of date, and a change needs a connection.'}
+              {!online && loadedAt !== undefined && ` Last updated ${atText(loadedAt)}.`}
+            </span>
+          </p>
+          {!online && saves && device && mine && (
+            <a
+              href="#/records/send"
+              className="flex min-h-touch items-center justify-center gap-2 rounded border border-outline bg-surface-bright px-3 text-label-lg text-on-surface"
+            >
+              <QrCode aria-hidden className="size-5" />
+              Send by QR
+            </a>
+          )}
+        </div>
       )}
       {floor.unknown.length > 0 && (
         <p role="status" className="text-caption text-on-surface-variant">
@@ -161,44 +208,89 @@ export interface Change {
   once?: boolean;
   /** Given what the server answered. */
   saved?: (answer: unknown) => void;
+  /** The same change as a record of this device, for when the server does not answer. */
+  offline?: { readonly kind: `tables.sitting.${string}`; readonly body: object };
+  /** Says why it failed in its own place, instead of over the page. */
+  failed?: (text: string) => void;
 }
+export interface Saved {
+  readonly id: string;
+  /** It is on this device, and not on the server yet. */
+  readonly here: boolean;
+}
+
+/** How long to wait for the server before a change is kept on the device instead. */
+const ANSWER_MS = 8_000;
 
 /**
  * Sends changes one at a time. One that must not happen twice keeps its id when it got no answer and
  * is tried again. Anything else takes a new id each time: the same mark or count can be wanted again
  * later, and an old id would be answered from memory without saving.
+ *
+ * With `offline`, a change that gets no answer is saved on this device under the same id, so that it
+ * happens once whatever arrived. While others wait there it goes behind them, or it would come first.
  */
 export function useSave(after: () => void) {
   const toast = useToast();
+  const device = useDevice();
   const [busy, setBusy] = useState(false);
   const unanswered = useRef<{ key: string; id: string }>(undefined);
   const sending = useRef(false);
 
   /** True when saved. `onRefused` returns true when it has dealt with the refusal itself. */
   async function save(
-    { path, method = 'POST', body = {}, withId = false, once = false, saved }: Change,
+    {
+      path,
+      method = 'POST',
+      body = {},
+      withId = false,
+      once = false,
+      saved,
+      offline,
+      failed,
+    }: Change,
     onRefused?: (refusal: Refusal) => boolean,
-  ): Promise<string | undefined> {
+  ): Promise<Saved | undefined> {
     if (sending.current) return undefined;
     sending.current = true;
     setBusy(true);
     const key = `${method} ${path} ${JSON.stringify(body)}`;
-    const keep = withId || once || 'version' in body;
+    const local = device && offline ? { device, ...offline } : undefined;
+    const keep = withId || once || 'version' in body || local !== undefined;
     const id = unanswered.current?.key === key ? unanswered.current.id : crypto.randomUUID();
     unanswered.current = keep ? { key, id } : undefined;
+    const say = failed ?? ((text: string) => toast(text, { failed: true }));
     try {
-      const answer = await callServer(`${FLOOR_PATH}${path}`, {
-        method,
-        body: withId ? { id, ...body } : body,
-        recordId: id,
-      });
+      let here = local !== undefined && !local.device.online();
+      if (local && !here) here = (await local.device.records()).some((r) => r.state === 'waiting');
+      if (!here) {
+        try {
+          const answer = await callServer(`${FLOOR_PATH}${path}`, {
+            method,
+            body: withId ? { id, ...body } : body,
+            recordId: id,
+            ...(local ? { timeoutMs: ANSWER_MS } : {}),
+          });
+          saved?.(answer);
+        } catch (error) {
+          if (!local || !isNoAnswer(error)) {
+            const refusal = refusalOf(error);
+            if (refusal) unanswered.current = undefined;
+            if (!(refusal && onRefused?.(refusal))) say(problemText(error));
+            return undefined;
+          }
+          here = true;
+        }
+      }
+      if (here && local) {
+        await local.device.save(local.kind, local.body, id);
+        toast('Saved on this device. It is sent when the internet is back.');
+      }
       unanswered.current = undefined;
-      saved?.(answer);
-      return id;
+      return { id, here };
     } catch (error) {
-      const refusal = refusalOf(error);
-      if (refusal) unanswered.current = undefined;
-      if (!(refusal && onRefused?.(refusal))) toast(problemText(error), { failed: true });
+      // Neither the server nor this device has it for sure. Trying again is the same change.
+      say(deviceProblem(error));
       return undefined;
     } finally {
       sending.current = false;

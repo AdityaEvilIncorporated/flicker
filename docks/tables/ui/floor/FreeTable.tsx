@@ -1,9 +1,9 @@
 import { callServer, ServerError, useServer } from '@flicker/dock-sdk/ui';
-import { Button, Field, PinPad, Select, useToast } from '@flicker/ui';
+import { Button, Field, PinPad, Select } from '@flicker/ui';
 import { BrushCleaning, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Header, StateChip, useSave, type Refusal } from './common';
-import { FLOOR_HREF, rupees, tableNames } from './model';
+import { FLOOR_HREF, refsOf, rupees, tableNames } from './model';
 import type { CardProps } from './TableCard';
 
 const REASONS = [
@@ -16,7 +16,7 @@ const REASONS = [
 type Reason = (typeof REASONS)[number]['value'];
 
 /** Frees a paid table. With something unpaid, only a manager closes it, with a reason. */
-export function FreeTable({ party, me, online, reload }: CardProps) {
+export function FreeTable({ party, me, online, canSave, reload }: CardProps) {
   const { save, busy } = useSave(reload);
   const back = `${FLOOR_HREF}/table/${party.sittingId}`;
   const [unserved, setUnserved] = useState(false);
@@ -40,9 +40,29 @@ export function FreeTable({ party, me, online, reload }: CardProps) {
     return false;
   };
 
-  async function free(body: object) {
-    const path = `/sittings/${party.sittingId}/free`;
-    const done = await save({ path, body, once: true }, refused);
+  /** `paid`: their bill was only marked by hand, and the waiter says that they paid it. */
+  async function free({ unservedOk = false, paid = false } = {}) {
+    const { sittingId } = party;
+    const done = await save(
+      {
+        path: `/sittings/${sittingId}/free`,
+        body: unservedOk ? { unservedOk } : {},
+        once: true,
+        offline: {
+          kind: 'tables.sitting.free',
+          body: { sittingId, tables: refsOf(party), unservedOk, paid },
+        },
+      },
+      refused,
+    );
+    if (done) window.location.hash = FLOOR_HREF;
+  }
+
+  /** Never saved on a device: a manager's PIN is checked by the server. */
+  async function closeUnpaid(details: Details, failed?: (text: string) => void) {
+    const body = { unpaid: { owedPaise: unpaid?.paise ?? null, ...details } };
+    const change = { path: `/sittings/${party.sittingId}/free`, body, once: true };
+    const done = await save(failed ? { ...change, failed } : change, refused);
     if (done) window.location.hash = FLOOR_HREF;
   }
 
@@ -55,10 +75,13 @@ export function FreeTable({ party, me, online, reload }: CardProps) {
         busy={busy}
         online={online}
         onBack={() => setClosing(false)}
-        onClose={(details) => free({ unpaid: { owedPaise: unpaid.paise, ...details } })}
+        onClose={closeUnpaid}
       />
     );
   }
+
+  if ((!online || party.unsent) && canSave)
+    return <FreeOffline {...{ party, busy, back, onFree: free }} />;
 
   return (
     <section className="flex flex-col gap-3">
@@ -107,6 +130,53 @@ export function FreeTable({ party, me, online, reload }: CardProps) {
   );
 }
 
+/**
+ * The server is not there to say what is unpaid, so the waiter is asked, with what was known last.
+ * It checks when this arrives, and keeps the table for a manager if something is still unpaid.
+ */
+function FreeOffline({
+  party,
+  busy,
+  back,
+  onFree,
+}: {
+  party: CardProps['party'];
+  busy: boolean;
+  back: string;
+  onFree: (how: { unservedOk: boolean; paid: boolean }) => Promise<void>;
+}) {
+  const name = tableNames(party);
+  const marked = party.owedPaise === null && party.bill === 'due';
+  const owed = party.owedPaise !== null || marked;
+  const unserved = party.notServed > 0;
+  return (
+    <section className="flex flex-col gap-3">
+      <Header back={back} title={`Free ${name}`}>
+        <StateChip state={party.state} />
+      </Header>
+      {owed && (
+        <Warning>
+          {marked ? 'The bill was' : `${rupees(party.owedPaise ?? 0)} was`} not paid when this was
+          last updated. Free the table only if they have paid since.
+        </Warning>
+      )}
+      {unserved && <Warning>Something they ordered had not been served.</Warning>}
+      {!owed && !unserved && <p>Is {name} empty and ready for the next guests?</p>}
+      <p className="text-on-surface-variant">
+        Saved on this device and checked when the internet is back. If something is unpaid then, a
+        manager is asked.
+      </p>
+      <Button
+        busy={busy}
+        icon={<BrushCleaning aria-hidden className="size-5" />}
+        onClick={() => void onFree({ unservedOk: unserved, paid: marked })}
+      >
+        {owed ? 'They paid, mark free' : unserved ? 'Free anyway' : 'Mark free'}
+      </Button>
+    </section>
+  );
+}
+
 function Warning({ children }: { children: React.ReactNode }) {
   return (
     <p
@@ -141,7 +211,7 @@ function CloseUnpaid({
   busy: boolean;
   online: boolean;
   onBack: () => void;
-  onClose: (details: Details) => Promise<void>;
+  onClose: (details: Details, failed?: (text: string) => void) => Promise<void>;
 }) {
   const [reason, setReason] = useState<Reason>('');
   const [note, setNote] = useState('');
@@ -180,7 +250,7 @@ function CloseUnpaid({
           sittingId={party.sittingId}
           paise={paise}
           busy={busy || !online}
-          onApproved={(approvalId) => onClose(details(approvalId))}
+          onApproved={(approvalId, failed) => onClose(details(approvalId), failed)}
         />
       ) : (
         <p className="text-on-surface-variant">Choose a reason, then a manager enters their PIN.</p>
@@ -206,7 +276,7 @@ function ManagerPin({
   sittingId: string;
   paise: number | null;
   busy: boolean;
-  onApproved: (approvalId: string) => Promise<void>;
+  onApproved: (approvalId: string, failed: (text: string) => void) => Promise<void>;
 }) {
   const {
     data,
@@ -217,7 +287,6 @@ function ManagerPin({
   const [who, setWho] = useState('');
   const [error, setError] = useState<string>();
   const [checking, setChecking] = useState(false);
-  const toast = useToast();
   const chosen = who || managers[0]?.id;
 
   async function approve(pin: string) {
@@ -237,12 +306,12 @@ function ManagerPin({
           ...(paise === null ? {} : { amountPaise: paise }),
         },
       });
-      await onApproved(id);
+      await onApproved(id, setError);
     } catch (e) {
-      const text =
-        e instanceof ServerError ? (PIN_PROBLEMS[e.code] ?? e.message) : 'Could not check the PIN.';
-      setError(text);
-      toast(text, { failed: true });
+      // On the pad only: a message over the page would cover the key that sends the PIN.
+      setError(
+        e instanceof ServerError ? (PIN_PROBLEMS[e.code] ?? e.message) : 'Could not check the PIN.',
+      );
     } finally {
       setChecking(false);
     }
