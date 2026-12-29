@@ -23,6 +23,7 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-018 | 2026-12-28 | Settles D-006. The old acceptance tests are rewritten dock by dock with the same expected results. A different result is used only where Flicker needs one, and each is listed with its reason in the pull request. Golden bills stay untouched. | Owner |
 | D-019 | 2026-12-28 | Calls between docks, after the review of T-031: freeing a table and saving an order on it both take one lock on the sitting first, through the base. A repeat of a saved change gets its remembered answer even if the other dock has been switched off since. See T-064. | Agent, can be changed |
 | D-020 | 2026-12-28 | At most 4 tasks are being built at once, counted across all agents together, Antigravity included. Finish and merge before claiming more, and never claim tasks in bulk. Only the owner can raise it. | Owner |
+| D-021 | 2026-12-29 | Each restaurant chooses where diners' orders go, apart for table and takeaway: WhatsApp (the basic setup), or straight to the app. The app needs QR ordering for tables, and Orders for takeaway (T-050). A diner is never offered both for one meal, so nothing arrives twice. | Owner |
 
 ## Waiting for the owner
 

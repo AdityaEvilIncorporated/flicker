@@ -25,6 +25,7 @@ import { and, asc, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import {
+  dkQrCalls,
   dkQrCartItems,
   dkQrCarts,
   dkQrOrders,
@@ -52,6 +53,7 @@ import {
   uniqueIds,
   uuids,
 } from './common';
+import { callsOf, closeCalls, closeLeftCalls, loadOpenCalls, moveCalls } from './calls/store';
 
 export interface ResolvedPlace {
   /** Where they sit now. After a move that is not the place they scanned. */
@@ -244,6 +246,7 @@ export async function attachUnseated(
   callDock: CallDock,
   sitting: Sitting,
   changeId: string,
+  now: Date = new Date(),
 ): Promise<void> {
   const tables = callDock('tables', tablesCalls);
   const partyOf = async (visitId: string, tableId: string) => {
@@ -290,6 +293,29 @@ export async function attachUnseated(
     });
     tellScreens(session, qrManifest, order.id);
   }
+
+  const unseatedCalls = await loadOpenCalls(tx, session, isNull(dkQrCalls.sittingId));
+  const theirCalls = [];
+  for (const call of unseatedCalls) {
+    if (call.placeOwner !== 'table') continue;
+    if (!(await openVisitsAt(tx, session, [call.placeId])).includes(call.openedByVisitId)) continue;
+    if ((await partyOf(call.openedByVisitId, call.placeId)) !== sitting.sittingId) continue;
+    theirCalls.push(call);
+  }
+  await moveCalls(
+    tx,
+    session,
+    theirCalls,
+    {
+      sittingId: sitting.sittingId,
+      placeOf: (call) => {
+        const table = tableOf(sitting, call.placeId);
+        return table && { placeId: table.tableId, placeName: table.name };
+      },
+    },
+    changeId,
+    now,
+  );
 
   await attachUnseatedDishes(tx, session, sitting, partyOf);
 }
@@ -431,6 +457,20 @@ export async function followMovedParty(
     )
     .returning({ id: dkQrOrders.id });
   for (const { id } of moved) tellScreens(session, qrManifest, id);
+
+  const movedCalls = await tx
+    .update(dkQrCalls)
+    .set({ placeId: main.tableId, placeName: main.name, updatedAt: new Date() })
+    .where(
+      and(
+        eq(dkQrCalls.tenantId, session.tenantId),
+        inArray(dkQrCalls.sittingId, [sitting.sittingId, ...sitting.mergedSittingIds]),
+        isNull(dkQrCalls.closedAt),
+        sql`${dkQrCalls.placeId} <> ALL (${uuids(sitting.tables.map((t) => t.tableId))})`,
+      ),
+    )
+    .returning({ id: dkQrCalls.id });
+  for (const { id } of movedCalls) tellScreens(session, qrManifest, id);
 }
 
 /**
@@ -527,6 +567,31 @@ export async function ensureSpotSitting(
     .set({ sittingId: proposedSittingId, sittingStartedAt: startedAt, updatedAt: startedAt })
     .where(and(eq(dkQrPlaces.tenantId, session.tenantId), eq(dkQrPlaces.id, place.id)));
   return proposedSittingId;
+}
+
+/** Calls made at a room or spot before its first order was accepted belong to its new sitting. */
+export async function attachOpenCalls(
+  tx: Tx,
+  session: TenantSession,
+  placeId: string,
+  sittingId: string,
+  changeId: string,
+): Promise<void> {
+  // One whose phone has gone is an earlier guest's.
+  await closeLeftCalls(tx, session, changeId, new Date());
+  const calls = await loadOpenCalls(
+    tx,
+    session,
+    and(isNull(dkQrCalls.sittingId), eq(dkQrCalls.placeId, placeId)),
+  );
+  await moveCalls(
+    tx,
+    session,
+    calls,
+    { sittingId, placeOf: () => undefined },
+    changeId,
+    new Date(),
+  );
 }
 
 /** The cart people here filled before their first order was accepted belongs to their new sitting. */
@@ -658,6 +723,14 @@ async function freeLocalPlace(
 
   const endedVisits = await endVisits(tx, session, { placeId: place.id });
 
+  await closeCalls(
+    tx,
+    session,
+    callsOf(endedSittingId !== null ? [endedSittingId] : [], [place.id]),
+    'left',
+    changeId,
+  );
+
   if (endedSittingId !== null) {
     await sendEvent(tx, session, qrManifest, {
       type: 'qr.sitting.ended',
@@ -704,6 +777,9 @@ export async function closeTableSittingRecords(
         ),
       );
   }
+
+  await closeCalls(tx, session, callsOf(allSittingIds, []), 'left', changeId);
+  await closeLeftCalls(tx, session, changeId, new Date());
 
   // What had no sitting yet is known by its phone: freeing the table ended their visits, and only theirs.
   const unseated = await tx
@@ -804,9 +880,9 @@ export async function mergeTableSittingRecords(
   session: TenantSession,
   oldSittingId: string,
   target: Sitting,
+  now: Date = new Date(),
 ): Promise<void> {
   if (oldSittingId === target.sittingId) return;
-  const now = new Date();
   const targetPlace = target.tables[0];
 
   await upsertSittingMirror(tx, session, {
@@ -878,6 +954,21 @@ export async function mergeTableSittingRecords(
       tellScreens(session, qrManifest, order.id);
     }
   }
+
+  await moveCalls(
+    tx,
+    session,
+    await loadOpenCalls(tx, session, eq(dkQrCalls.sittingId, oldSittingId)),
+    {
+      sittingId: target.sittingId,
+      placeOf: (call) => {
+        const table = tableOf(target, call.placeId);
+        return table && { placeId: table.tableId, placeName: table.name };
+      },
+    },
+    randomUUID(),
+    now,
+  );
 
   const [oldCart] = await tx
     .select()

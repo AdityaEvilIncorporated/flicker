@@ -1,0 +1,51 @@
+import { defineDockUi } from '@flicker/dock-sdk/ui';
+import { ClipboardList, Plus, SlidersHorizontal, Ticket } from 'lucide-react';
+
+/** Kept small: the app reads this at start. Screens are fetched when first opened. */
+export default defineDockUi({
+  id: 'orders',
+  screens: [
+    {
+      path: 'pad',
+      title: 'New order',
+      hint: 'Counter, parcel and phone',
+      icon: Plus,
+      roles: ['owner', 'manager', 'cashier', 'waiter'],
+      nav: true,
+      landsFor: ['cashier'],
+      load: () => import('./staff/PadScreen'),
+    },
+    {
+      path: 'open',
+      title: 'Orders',
+      hint: 'Open and finished orders',
+      icon: ClipboardList,
+      roles: ['owner', 'manager', 'cashier', 'waiter'],
+      nav: true,
+      load: () => import('./staff/OrdersScreen'),
+    },
+    {
+      path: 'tokens',
+      title: 'Tokens',
+      hint: 'Ready and being made',
+      icon: Ticket,
+      roles: ['owner', 'manager', 'cashier', 'waiter'],
+      load: () => import('./staff/TokensScreen'),
+    },
+    {
+      path: 'settings',
+      title: 'Order settings',
+      hint: 'Payment and token letter',
+      icon: SlidersHorizontal,
+      roles: ['owner', 'manager'],
+      load: () => import('./staff/SettingsScreen'),
+    },
+  ],
+  parts: [
+    {
+      slot: 'table.card',
+      roles: ['owner', 'manager', 'cashier', 'waiter'],
+      load: () => import('./staff/TableOrders'),
+    },
+  ],
+});

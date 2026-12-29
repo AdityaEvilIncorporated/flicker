@@ -21,15 +21,33 @@ by the phone that sent the order, never by the table alone: other guests may sit
 phone's visit has ended, accepting is refused as `table_closed`, and other phones neither see the order
 nor have it counted against their limit. Dishes in a cart follow the phone that added them.
 
+## Waiter calls
+
+- Reasons: water, order help, bill, clean, other. One open call per reason for a party, or for a table
+  nobody seated yet.
+- The last handler hears first (Tables says who), after 30 s all waiters, after 2 min also the manager.
+  Without a last handler all waiters hear at once. `GET /calls` answers `ringsForMe` for whoever asks.
+- "I've got it" stops the alerts, and the first tap wins. A sign-in by email has no name to put on a
+  call, so it can only mark one done. A taken call that was never marked done stops blocking a new one
+  after 2 minutes.
+- A waiting order is brought up again every 2 minutes, also to the manager.
+- `onTick` (run by the server every 5 s) spreads the alerts and tells the screens. Everything is worked
+  out from saved times, so a restart loses nothing.
+- A call follows its party when it is seated, moved or joined, and ends when the table is freed.
+- Pausing stops new orders from being sent; calls still work. The waiting time shown to diners is the
+  number of minutes staff set.
+- A closed tab or a locked phone does not ring: there are no push messages. **Not tried on a real
+  phone.** The alert shows again when the screen is opened.
+
 ## Settings (`data.dock_settings`)
 
 - `acceptMode`: `'every_order'` (default) or `'first_order'` (auto-accepts later orders in a sitting that already has an accepted order).
 - `approverMode`: `'any_waiter'` (default), `'super_waiters'`, `'reception_or_manager'`, or `'manager_only'`.
 - `maxWaitingPerPlace`: integer 1..50 (default `5`).
 
-## Tables (migration `0800`)
+## Tables (migrations `0800`, `0820`)
 
-All ten tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`, `tenant_id` in every unique key and foreign key, forced RLS via `app.protect`, and no `DELETE` grant for `flicker_app`. `dk_qr_send_requests` and `dk_qr_order_history` are append-only (`SELECT`, `INSERT` only). All tables include `id` and `tenant_id` for automatic inclusion in the owner's CSV export.
+All twelve tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`, `tenant_id` in every unique key and foreign key, forced RLS via `app.protect`, and no `DELETE` grant for `flicker_app`. `dk_qr_send_requests` and `dk_qr_order_history` are append-only (`SELECT`, `INSERT` only). All tables include `id` and `tenant_id` for automatic inclusion in the owner's CSV export.
 
 ## Routes
 
@@ -44,6 +62,9 @@ All ten tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`, `
 - `DELETE /cart/items/:lineId` — soft-remove an active cart item.
 - `POST /cart/send` — lock cart, enforce waiting limit, compute prices via Menu, create one order idempotently (auto-accepting on subsequent orders when `acceptMode = 'first_order'`).
 - `GET /orders` — orders for the current place/sitting.
+- `GET /service` — whether orders are paused, and the waiting time in minutes (or null).
+- `GET /calls`, `POST /calls` (`id`, `reason`, `note`; the request's record id is the call's),
+  `POST /calls/:callId/cancel` (until someone has taken it).
 - `POST /orders/:orderId/withdraw` — withdraw while `waiting` (optionally restoring items to the cart with fresh `lineId`s).
 
 ### Staff (`/api/docks/qr`)
@@ -62,12 +83,15 @@ All ten tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`, `
 - `POST /orders/:orderId/reject` — reject a waiting order with a reason.
 - `PATCH /orders/:orderId/stage` — move a kept order through `orderStage`. Cancelling needs `reason`, and an approval for `orders.cancel_accepted`.
 - `POST /orders/:orderId/mark-paid` — mark a kept order paid at the counter (label only).
+- `GET /calls` — open calls, and orders waiting 2 minutes or more.
+- `POST /calls/:callId/take`, `POST /calls/:callId/done` — `calls.answer` (waiters, manager, owner).
+- `GET /service`, `PUT /service` (`paused`, `waitMinutes`) — cashier, manager or owner to change.
 - `GET /super-waiters` — list super waiters.
 - `PUT /super-waiters/:staffId` — enable or disable a super waiter.
 
 ## Contracts and events
 
-- Answers `qrCalls.listOpen` (`calls: []` until T-043, plus all waiting orders and open kept orders).
+- Answers `qrCalls.listOpen` (open calls, all waiting orders and open kept orders).
 - `qrEventConsumer` goes to the server beside the dock.
 - A kitchen ticket of an order kept here keeps the old table's name after the party moves: Kitchen has no
   call to rename it.
