@@ -54,6 +54,8 @@ export function OrderView({
   const toast = useToast();
   const { run, busy } = useAction(() => reload());
   const [problems, setProblems] = useState<readonly Problem[]>([]);
+  /** Every new price staff have said yes to, so that a second change does not undo the first. */
+  const [prices, setPrices] = useState<ReadonlyMap<string, Problem>>(new Map());
   const [rejecting, setRejecting] = useState(false);
 
   if (!data) {
@@ -67,15 +69,17 @@ export function OrderView({
   const { order, mayDecide } = data;
   const path = `${QR_PATH}/orders/${order.orderId}`;
   const waiting = order.status === 'waiting';
-  const mayChange = canChange && online;
 
-  if (editing && waiting && mayDecide && mayChange) {
+  // A gap in the internet keeps the form and what was typed in it. Only saving waits.
+  if (editing && waiting && mayDecide && canChange) {
     return (
       <EditOrder
-        key={order.revision}
         order={order}
+        online={online}
+        reload={() => reload()}
         onDone={() => {
           setProblems([]);
+          setPrices(new Map());
           reload();
           window.location.hash = `${ORDERS_HREF}/${order.orderId}`;
         }}
@@ -88,16 +92,19 @@ export function OrderView({
   /** Only new prices: staff can say yes to them. Anything else needs an edit. */
   const onlyPrices = problems.length > 0 && problems.every((p) => p.problem === 'price_changed');
 
-  const accept = (agreedPrices: boolean) =>
-    run(
+  const accept = (withPrices: boolean) => {
+    const agreed = new Map(prices);
+    if (withPrices) for (const p of problems) agreed.set(p.lineId, p);
+    setPrices(agreed);
+    return run(
       async () => {
         await callServer(`${path}/accept`, {
           method: 'POST',
           body: {
             expectedRevision: order.revision,
-            ...(agreedPrices
+            ...(agreed.size > 0
               ? {
-                  agreed: problems.map((p) => ({
+                  agreed: [...agreed.values()].map((p) => ({
                     lineId: p.lineId,
                     linePaise: p.nowPaise,
                     taxClass: p.nowTaxClass,
@@ -115,11 +122,15 @@ export function OrderView({
         return found.length > 0;
       },
     );
+  };
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
       <Header back={ORDERS_HREF} title={waiting ? 'New QR order' : 'QR order'} />
       <Stale error={error} />
+      {editing && !waiting && (
+        <Warning>This order is no longer waiting. Your changes were not saved.</Warning>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-outline-variant bg-surface-bright p-3">
         <span className="text-title">{order.placeName}</span>
         {waiting ? (
@@ -189,7 +200,7 @@ export function OrderView({
       )}
 
       {order.status === 'accepted' && order.storage === 'kept' && canChange && (
-        <Kept order={order} online={online} busy={busy} run={run} me={me} />
+        <Kept order={order} online={online} busy={busy} run={run} me={me} reload={() => reload()} />
       )}
 
       <Reject
@@ -300,12 +311,14 @@ function Kept({
   busy,
   run,
   me,
+  reload,
 }: {
   order: Order;
   online: boolean;
   busy: boolean;
   run: ReturnType<typeof useAction>['run'];
   me: ReturnType<typeof useMe>;
+  reload: () => void;
 }) {
   const [cancelling, setCancelling] = useState(false);
   const [why, setWhy] = useState('');
@@ -313,8 +326,9 @@ function Kept({
   const next = NEXT[order.stage];
   if (order.stage === 'cancelled') return null;
 
-  const stage = (to: Stage, more: object = {}) =>
-    run(() => callServer(`${path}/stage`, { method: 'PATCH', body: { stage: to, ...more } }));
+  const move = (to: Stage, more: object = {}) =>
+    callServer(`${path}/stage`, { method: 'PATCH', body: { stage: to, ...more } });
+  const stage = (to: Stage, more: object = {}) => run(() => move(to, more));
   // A manager's role may cancel alone. Anyone else needs a manager's PIN.
   const needsPin = !me.manage;
 
@@ -354,8 +368,13 @@ function Kept({
               recordId={order.orderId}
               amountPaise={order.totalPaise}
               onApproved={async (approvalId) => {
-                await stage('cancelled', { reason: why.trim(), approvalId });
-                setCancelling(false);
+                // What goes wrong is shown on the pad, so it is not caught here.
+                try {
+                  await move('cancelled', { reason: why.trim(), approvalId });
+                  setCancelling(false);
+                } finally {
+                  reload();
+                }
               }}
             />
           )

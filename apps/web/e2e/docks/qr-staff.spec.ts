@@ -153,6 +153,16 @@ async function orderFrom(diner: Page, dishes: string[]) {
   await expect(diner.getByText('Waiting for your waiter')).toBeVisible();
 }
 
+/** Another order from the table, accepted while this screen is looking at something else. */
+async function orderAndAccept(page: Page, diner: Page) {
+  await button(diner, 'Add more').click();
+  await orderFrom(diner, ['Filter coffee']);
+  const { orders } = (await send(page, 'GET', '/api/docks/qr/orders?status=waiting')).body as {
+    orders: { orderId: string }[];
+  };
+  await post(page, `/api/docks/qr/orders/${orders[0]?.orderId}/accept`, {});
+}
+
 const back = async (diner: Page) => {
   await button(diner, 'Add more').click();
 };
@@ -165,7 +175,7 @@ const addressOn = async (page: Page) => {
 };
 
 test('places, orders, calls and settings, without Tables', async ({ page, browser }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   await setUp(page, 'qr');
   await addMenu(page);
 
@@ -205,7 +215,7 @@ test('places, orders, calls and settings, without Tables', async ({ page, browse
   await accessible(page, '05-no-orders');
 
   // One tap accepts.
-  const diner = await phone(browser, address);
+  let diner = await phone(browser, address);
   await orderFrom(diner, ['Masala dosa', 'Filter coffee']);
   await expect(button(page, 'Accept the order of T4')).toBeVisible({ timeout: 6000 });
   await accessible(page, '06-waiting');
@@ -223,6 +233,12 @@ test('places, orders, calls and settings, without Tables', async ({ page, browse
   await button(page, 'More Masala dosa').click();
   await button(page, 'Remove Filter coffee').click();
   await accessible(page, '08-edit');
+  // A gap in the internet keeps what was typed.
+  await page.context().setOffline(true);
+  await expect(button(page, 'Save changes')).toBeDisabled();
+  await page.context().setOffline(false);
+  await expect(button(page, 'Save changes')).toBeEnabled();
+  await expect(page.getByText('Filter coffee')).toBeHidden();
   await button(page, 'Save changes').click();
   await expect(page.getByText('2 × Masala dosa')).toBeVisible();
   await expect(page.getByText('Filter coffee')).toBeHidden();
@@ -259,6 +275,10 @@ test('places, orders, calls and settings, without Tables', async ({ page, browse
   await page.getByRole('dialog').getByLabel('Why').fill('Guests left');
   await expect(page.getByRole('dialog').getByLabel('Manager')).toBeVisible();
   await accessible(page, '12-cancel-pin');
+  // A wrong PIN is told on the pad, and nothing lies over its keys.
+  await pin(page, '1111');
+  await expect(page.getByRole('dialog').getByText('That PIN is not right.')).toBeVisible();
+  await expect(page.getByText('That PIN is not right.')).toHaveCount(1);
   await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 
   // Only the chosen may accept.
@@ -281,6 +301,10 @@ test('places, orders, calls and settings, without Tables', async ({ page, browse
   await expect(button(page, /^Wait time/)).toContainText('20 min');
 
   await signIn(page, WAITER);
+  // Another phone at the table. A phone may ask only so often a minute, which a person never reaches
+  // and this test, many minutes of work in one, does.
+  await diner.context().close();
+  diner = await phone(browser, address);
   await orderFrom(diner, ['Filter coffee']);
   await go(page, '#/d/qr/orders');
   await expect(page.getByText('You are not one of those who accept orders here.')).toBeVisible();
@@ -306,7 +330,8 @@ test('places, orders, calls and settings, without Tables', async ({ page, browse
   await accessible(page, '17-offline');
   await page.context().setOffline(false);
   await button(page, 'Accept the order of T4').click();
-  await expect(diner.getByText('Accepted', { exact: true }).first()).toBeVisible();
+  await expect(button(page, 'Accept the order of T4')).toBeHidden();
+  await expect(diner.getByText('Accepted', { exact: true }).first()).toBeVisible({ timeout: 8000 });
 
   // The counter pauses; it cannot choose who accepts.
   await signIn(page, CASHIER);
@@ -319,7 +344,12 @@ test('places, orders, calls and settings, without Tables', async ({ page, browse
   await go(page, '#/d/qr/orders');
   await expect(link(page, 'New orders are paused')).toBeVisible();
 
-  // Freeing a place with unpaid food takes a manager's PIN.
+  // Freeing a place with unpaid food takes a manager's PIN. Anyone accepts again from here.
+  await signIn(page, MANAGER);
+  expect(
+    (await send(page, 'PATCH', '/api/settings/qr', { approverMode: 'any_waiter' })).status,
+  ).toBe(200);
+  expect((await send(page, 'PUT', '/api/docks/qr/service', { paused: false })).status).toBe(200);
   await signIn(page, WAITER);
   await go(page, '#/d/qr/places');
   await expect(button(page, 'Add place')).toBeHidden();
@@ -329,6 +359,12 @@ test('places, orders, calls and settings, without Tables', async ({ page, browse
   await expect(page.getByRole('dialog').getByLabel('Manager')).toBeVisible();
   await accessible(page, '19-free-pin');
   await page.getByRole('dialog').getByLabel('Manager').selectOption({ label: 'Dev' });
+  // More is accepted while the page is open. The old sum is refused and the new one shown.
+  await expect(page.getByRole('dialog').getByText(/₹230\.00 is not paid/)).toBeVisible();
+  await orderAndAccept(page, diner);
+  await pin(page, MANAGER.pin);
+  await expect(page.getByRole('dialog').getByText(/₹275\.00 is not paid/)).toBeVisible();
+  await accessible(page, '19b-sum-changed');
   await pin(page, MANAGER.pin);
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(diner.getByRole('heading', { name: 'This visit has ended' })).toBeVisible({
@@ -346,6 +382,8 @@ test('places, orders, calls and settings, without Tables', async ({ page, browse
 
   // Switched off: the owner reads, and nothing is offered.
   await signIn(page, OWNER);
+  // One device may ask only so often a minute, and this test has asked a minute's worth by now.
+  await page.waitForTimeout(61_000);
   await post(page, '/api/docks/qr/disable', { confirm: true });
   await page.reload();
   await signIn(page, OWNER);
@@ -389,7 +427,43 @@ test('with Tables: its tables get the codes, and the table card shows the order'
   await go(page, '#/');
   await expect(link(page, '1 QR order waiting')).toBeVisible({ timeout: 6000 });
   await accessible(page, '32-home');
+  // Someone else saves while the form is open: theirs is shown, and it says so.
   await link(page, '1 QR order waiting').click();
+  await page.getByRole('list', { name: 'Waiting' }).getByRole('link', { name: /T1/ }).click();
+  await button(page, 'Edit').click();
+  await button(page, 'More Masala dosa').click();
+  const [theirs] = (
+    (await send(page, 'GET', '/api/docks/qr/orders?status=waiting')).body as {
+      orders: {
+        orderId: string;
+        lines: {
+          lineId: string;
+          itemId: string;
+          variantId: string | null;
+          cancelled: unknown;
+        }[];
+      }[];
+    }
+  ).orders;
+  const line = theirs?.lines.find((l) => l.cancelled === null);
+  const saved = await send(page, 'PATCH', `/api/docks/qr/orders/${theirs?.orderId}`, {
+    items: [
+      {
+        lineId: line?.lineId,
+        itemId: line?.itemId,
+        variantId: line?.variantId,
+        choices: [],
+        amount: { unit: 'piece', count: 9 },
+        note: null,
+      },
+    ],
+  });
+  expect(saved.status).toBe(200);
+  await expect(page.getByText(/This order has changed/)).toBeVisible({ timeout: 8000 });
+  await expect(page.getByRole('list').getByText('9', { exact: true })).toBeVisible();
+  await accessible(page, '08b-changed');
+  await button(page, 'Keep as it was').click();
+  await go(page, '#/d/qr/orders');
   await button(page, 'Accept the order of T1').click();
   await expect(diner.getByText('Accepted', { exact: true })).toBeVisible({ timeout: 6000 });
 

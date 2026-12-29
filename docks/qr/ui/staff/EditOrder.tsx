@@ -16,11 +16,32 @@ import {
 } from './model';
 
 /** Amounts and removed lines, on one screen. The server prices it again from the menu. */
-export function EditOrder({ order, onDone }: { order: Order; onDone: () => void }) {
+export function EditOrder({
+  order,
+  online,
+  onDone,
+  reload,
+}: {
+  order: Order;
+  online: boolean;
+  onDone: () => void;
+  reload: () => void;
+}) {
   const [lines, setLines] = useState(() => liveLines(order));
+  /** The revision the form started from, and whether it had to start again. */
+  const [base, setBase] = useState(order.revision);
+  const [replaced, setReplaced] = useState(false);
   const [problems, setProblems] = useState<readonly Problem[]>([]);
-  const { run, busy } = useAction(() => {});
+  const { run, busy } = useAction(reload);
   const back = `${ORDERS_HREF}/${order.orderId}`;
+
+  // Someone else saved first: show theirs, and say so. Our own save also raises the revision.
+  if (order.revision !== base && !busy) {
+    setBase(order.revision);
+    setLines(liveLines(order));
+    setProblems([]);
+    setReplaced(true);
+  }
 
   const change = (lineId: string, amount: Amount) =>
     setLines((all) => all.map((l) => (l.lineId === lineId ? { ...l, amount } : l)));
@@ -36,6 +57,7 @@ export function EditOrder({ order, onDone }: { order: Order; onDone: () => void 
         await callServer(`${QR_PATH}/orders/${order.orderId}`, {
           method: 'PATCH',
           body: {
+            expectedRevision: base,
             items: lines.map((l) => ({
               lineId: l.lineId,
               itemId: l.itemId,
@@ -58,6 +80,14 @@ export function EditOrder({ order, onDone }: { order: Order; onDone: () => void 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
       <Header back={back} title={`Edit order, ${order.placeName}`} />
+      {replaced && (
+        <Warning>This order has changed. It is shown as it is now: make your change again.</Warning>
+      )}
+      {!online && (
+        <p role="status" className="text-on-surface-variant">
+          No internet. What you changed stays here; save it when the connection is back.
+        </p>
+      )}
       {problems.length > 0 && (
         <Warning>
           {problems.map((p) => (
@@ -107,7 +137,7 @@ export function EditOrder({ order, onDone }: { order: Order; onDone: () => void 
           To remove the last item, reject the order.
         </p>
       )}
-      <Button busy={busy} disabled={wrong} onClick={() => void save()}>
+      <Button busy={busy} disabled={wrong || !online} onClick={() => void save()}>
         Save changes
       </Button>
       <Button look="secondary" onClick={() => (window.location.hash = back)}>

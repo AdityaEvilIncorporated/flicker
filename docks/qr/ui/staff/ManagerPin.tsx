@@ -1,5 +1,5 @@
 import { callServer, ServerError, useServer } from '@flicker/dock-sdk/ui';
-import { Button, PinPad, Select, useToast } from '@flicker/ui';
+import { Button, PinPad, Select } from '@flicker/ui';
 import { useState } from 'react';
 import { failureText } from './model';
 
@@ -14,6 +14,7 @@ export function ManagerPin({
   recordId: string;
   /** What the manager sees. The server refuses if it has changed since. */
   amountPaise: number;
+  /** Throws what went wrong, to be shown on the pad. A toast would cover its keys. */
   onApproved: (approvalId: string) => Promise<unknown>;
 }) {
   const { data, error, reload } = useServer<{
@@ -22,7 +23,6 @@ export function ManagerPin({
   const [who, setWho] = useState('');
   const [problem, setProblem] = useState<string>();
   const [checking, setChecking] = useState(false);
-  const toast = useToast();
 
   if (!data) {
     return error ? (
@@ -48,12 +48,11 @@ export function ManagerPin({
       });
       await onApproved(id);
     } catch (e) {
-      const text =
-        e instanceof ServerError && e.code === 'PIN_INCORRECT'
-          ? 'That PIN is not right.'
-          : failureText(e);
-      setProblem(text);
-      toast(text, { failed: true });
+      if (e instanceof ServerError) {
+        setProblem(e.code === 'PIN_INCORRECT' ? 'That PIN is not right.' : failureText(e));
+      } else {
+        setProblem(e instanceof Error ? e.message : failureText(e));
+      }
     } finally {
       setChecking(false);
     }

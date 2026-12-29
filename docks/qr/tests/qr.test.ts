@@ -399,6 +399,49 @@ describe('accept, edit, reject, settings, and withdraw', () => {
     ]);
   });
 
+  test('an edit from an old copy is refused, and the longest waiting can be listed first', async () => {
+    const shop = await world.restaurant(['menu']);
+    const place = await shop.createPlace('table', 'T-Edit');
+    const phone = await shop.phone().openVisit(place.code);
+    const waiter = await shop.till('waiter');
+    const send = async () => {
+      await phone.ok('POST', '/cart/items', { item: dosa(1) });
+      const orderId = randomUUID();
+      await phone.ok('POST', '/cart/send', { orderId });
+      return orderId;
+    };
+    const first = await send();
+    const second = await send();
+
+    const { order } = await waiter.ok('GET', `/orders/${first}`);
+    const line = order.lines[0];
+    const edit = (count: number) => ({
+      expectedRevision: order.revision,
+      items: [
+        {
+          lineId: line.lineId,
+          itemId: line.itemId,
+          variantId: line.variantId,
+          choices: line.chosenChoices,
+          amount: { unit: 'piece', count },
+          note: line.note,
+        },
+      ],
+    });
+    await waiter.ok('PATCH', `/orders/${first}`, edit(9));
+    const stale = await waiter.call('PATCH', `/orders/${first}`, edit(3));
+    expect(stale.status).toBe(409);
+    expect(stale.body.reason).toBe('order_changed');
+    expect((await waiter.ok('GET', `/orders/${first}`)).order.lines[0].amount.count).toBe(9);
+
+    const ids = (page: { orders: { orderId: string }[] }) => page.orders.map((o) => o.orderId);
+    const oldest = await waiter.ok('GET', '/orders?status=waiting&sort=oldest&limit=1');
+    expect(ids(oldest)).toEqual([first]);
+    const after = await waiter.ok('GET', `/orders?sort=oldest&limit=1&after=${oldest.next}`);
+    expect(ids(after)).toEqual([second]);
+    expect(ids(await waiter.ok('GET', '/orders?limit=1'))).toEqual([second]);
+  });
+
   test('enforces approverMode settings and first_order auto-accept', async () => {
     const shop = await world.restaurant(['menu', 'orders']);
     const place = await shop.createPlace('table', 'T-Settings');

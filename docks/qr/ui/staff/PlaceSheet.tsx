@@ -119,25 +119,37 @@ export function PlaceSheet({
     if (showsCode) loadCode();
   }, [showsCode, loadCode]);
 
-  const free = (approvalId?: string) =>
-    run(
-      async () => {
-        await callServer(`${path}/free`, {
-          method: 'POST',
-          body: {
-            ...(unfinished ? { confirm: true } : {}),
-            ...(approvalId ? { approvalId } : {}),
-          },
+  /** Frees it, or keeps what the server says is still open. Gives false for the second. */
+  async function freeIt(body: object): Promise<boolean> {
+    try {
+      await callServer(`${path}/free`, { method: 'POST', body });
+    } catch (error) {
+      if (reasonOf(error) !== 'open_orders' || !(error instanceof ServerError)) throw error;
+      setUnfinished(error.body as Unfinished);
+      return false;
+    }
+    toast(`${place.name} is free`);
+    onClose();
+    return true;
+  }
+  const free = () => run(() => freeIt(unfinished ? { confirm: true } : {}));
+
+  /** With a manager's yes. What goes wrong is thrown, to be shown on the pad. */
+  async function freeUnpaid(approvalId: string) {
+    try {
+      await freeIt({ confirm: true, approvalId });
+    } catch (error) {
+      if (!(error instanceof ServerError) || error.code !== 'APPROVAL_REQUIRED') throw error;
+      // The sum the manager saw is no longer the sum. Ask again what is open now.
+      if (!(await freeIt({}))) {
+        throw new Error('This has changed. Check the sum, then enter the PIN again.', {
+          cause: error,
         });
-        toast(`${place.name} is free`);
-        onClose();
-      },
-      (error) => {
-        if (reasonOf(error) !== 'open_orders' || !(error instanceof ServerError)) return false;
-        setUnfinished(error.body as Unfinished);
-        return true;
-      },
-    );
+      }
+    } finally {
+      reload();
+    }
+  }
 
   const archive = (confirm: boolean) =>
     run(
@@ -290,7 +302,7 @@ export function PlaceSheet({
               action="tables.close_unpaid"
               recordId={place.placeId}
               amountPaise={unfinished.unpaidPaise}
-              onApproved={(approvalId) => free(approvalId)}
+              onApproved={freeUnpaid}
             />
           ) : (
             <Button

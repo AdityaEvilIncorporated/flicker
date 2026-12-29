@@ -1,7 +1,7 @@
 import { callServer, useServer } from '@flicker/dock-sdk/ui';
 import { Button, Empty, useToast } from '@flicker/ui';
 import { BellRing, ChevronRight, Clock, Pause } from 'lucide-react';
-import { Header, Rows, Stale, useAction, useNow, useOnline, Waiting } from './common';
+import { Header, Rows, Stale, useAction, useMe, useNow, useOnline, Waiting } from './common';
 import {
   amountText,
   CALLS_HREF,
@@ -54,13 +54,39 @@ const summary = (order: Order) =>
     .map((line) => `${amountText(line.amount)} ${lineTitle(line)}`)
     .join(', ');
 
+/** A way to the settings only for those who may end the pause. */
+function Paused({ link }: { link: boolean }) {
+  const look =
+    'flex min-h-touch items-center gap-2 rounded-md bg-secondary-container px-3 text-on-secondary-container';
+  const words = (
+    <>
+      <Pause aria-hidden className="size-5" />
+      New orders are paused
+    </>
+  );
+  return link ? (
+    <a href={SETTINGS_HREF} className={look}>
+      {words}
+    </a>
+  ) : (
+    <p role="status" className={look}>
+      {words}
+    </p>
+  );
+}
+
 /** What waits for a yes, oldest first. One tap accepts. */
 export function OrderList({ canChange }: { canChange: boolean }) {
-  const waiting = useServer<OrderPage>(`${QR_PATH}/orders?status=waiting&limit=50`, { live: true });
-  const kept = useServer<OrderPage>(`${QR_PATH}/orders?open=kept&limit=50`, { live: true });
+  const waiting = useServer<OrderPage>(`${QR_PATH}/orders?status=waiting&sort=oldest&limit=50`, {
+    live: true,
+  });
+  const kept = useServer<OrderPage>(`${QR_PATH}/orders?open=kept&sort=oldest&limit=50`, {
+    live: true,
+  });
   const calls = useServer<Calls>(`${QR_PATH}/calls`, { live: true });
   const service = useServer<Service>(`${QR_PATH}/service`, { live: true });
   const online = useOnline();
+  const me = useMe();
   const now = useNow();
   const toast = useToast();
   const reload = () => {
@@ -80,8 +106,8 @@ export function OrderList({ canChange }: { canChange: boolean }) {
       <Waiting what="the orders" error={waiting.error ?? kept.error} reload={() => reload()} />
     );
   }
-  const orders = [...waiting.data.orders].reverse();
-  const accepted = [...kept.data.orders].reverse();
+  const { orders } = waiting.data;
+  const accepted = kept.data.orders;
   const mayAccept = canChange && online && waiting.data.mayDecide;
 
   const accept = (order: Order) =>
@@ -106,15 +132,7 @@ export function OrderList({ canChange }: { canChange: boolean }) {
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
       <Header title="QR orders" />
       <Stale error={waiting.error ?? kept.error} />
-      {service.data?.paused && (
-        <a
-          href={SETTINGS_HREF}
-          className="flex min-h-touch items-center gap-2 rounded-md bg-secondary-container px-3 text-on-secondary-container"
-        >
-          <Pause aria-hidden className="size-5" />
-          New orders are paused
-        </a>
-      )}
+      {service.data?.paused && <Paused link={me.pause} />}
       {openCalls.length > 0 && (
         <a
           href={CALLS_HREF}
