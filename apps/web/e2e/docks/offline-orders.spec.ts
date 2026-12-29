@@ -75,9 +75,13 @@ async function readyTill(people: (typeof WAITER)[]) {
   await addMenu(page);
   const tableId = await addTable(page, 'T-3');
   for (const who of people) {
+    // What the pad keeps for later. Some people start on it, so listen before they sign in.
+    const kept = Promise.all(
+      ['channel=parcel', '/orders?open=true'].map((part) =>
+        page.waitForResponse((r) => r.url().includes(part)),
+      ),
+    );
     await signIn(page, who);
-    // What the pad keeps for later is asked for one after the other, the open orders last.
-    const kept = page.waitForResponse((r) => r.url().includes('/orders?open=true'));
     await pad(page);
     await kept;
     await expect(page.getByRole('list', { name: 'Items' })).toBeVisible();
