@@ -27,9 +27,17 @@ fetch() { # address, sha256, file
 # The API restarts together with the database. So the database only does when a changed setting needs
 # it, and otherwise reads its settings while it runs.
 update_database() {
-  local before after
+  local before after wrong
   ask() { (cd / && runuser -u postgres -- psql -XAtqc "$1"); }
   systemctl start postgresql@16-main
+  # A reload keeps the old rules when the new ones are wrong, and says so only in the log.
+  wrong=$(ask "SELECT 'pg_hba.conf, line ' || line_number || ': ' || error FROM pg_hba_file_rules WHERE error IS NOT NULL
+               UNION ALL SELECT 'pg_ident.conf, line ' || line_number || ': ' || error FROM pg_ident_file_mappings WHERE error IS NOT NULL")
+  if [ -n "$wrong" ]; then
+    echo "$wrong" >&2
+    echo 'Setup stopped. The database goes on with its old rules, but would not start again with this file. Correct it and run setup again.' >&2
+    exit 1
+  fi
   before=$(ask 'SELECT pg_conf_load_time()')
   after=$before
   systemctl reload postgresql@16-main
@@ -43,6 +51,25 @@ update_database() {
     [ "$(ask 'SELECT count(*) FROM pg_settings WHERE pending_restart')" != 0 ]; then
     systemctl restart postgresql@16-main
   fi
+}
+
+# The API stops together with the database, and does not come back by itself when a setup repairs it.
+start_api() {
+  [ -e /opt/flicker/current ] && [ -f /etc/flicker/api.env ] || return 0
+  if [ -e /etc/flicker/restore-unfinished ]; then
+    echo 'Setup is done, but a restore was cut off on this server, so the API was not started. Restore again.' >&2
+    return 1
+  fi
+  ! systemctl is-active -q flicker-api || return 0
+  echo 'The API was stopped. Starting it'
+  systemctl reset-failed flicker-api 2>/dev/null || true
+  systemctl start flicker-api || true
+  for _ in $(seq 30); do
+    sleep 1
+    ! curl -fs -o /dev/null -m 5 http://127.0.0.1:3000/api/health || return 0
+  done
+  echo 'Setup is done, but the API does not run. Look at: journalctl -u flicker-api -n 50' >&2
+  return 1
 }
 
 echo '1 of 6: system packages'
@@ -132,6 +159,7 @@ if [ -d /run/systemd/system ]; then
   systemctl enable -q flicker-api flicker-tunnel
   systemctl enable -q --now flicker-backup.timer flicker-deleted.timer flicker-logs.timer
   systemctl start flicker-logs || echo 'The logs do not have room for 180 days. See: flicker status' >&2
+  start_api
 else
   pg_ctlcluster 16 main restart
 fi
