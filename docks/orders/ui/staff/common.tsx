@@ -244,7 +244,7 @@ export const CARD =
 export const ROW = 'flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left';
 /** Stays in reach above the bottom bar while the list scrolls. */
 export const FOOT =
-  'sticky bottom-16 z-[5] -mx-4 flex gap-2 border-t border-outline-variant bg-surface px-4 py-3 lg:bottom-0';
+  'sticky bottom-16 z-[5] -mx-4 flex flex-wrap gap-2 border-t border-outline-variant bg-surface px-4 py-3 lg:bottom-0';
 
 /** A choice among a few, shown side by side. */
 export function Pills<V extends string>({
@@ -280,5 +280,19 @@ export function Pills<V extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+/** Why something was not saved, in the page, where it hides no button. */
+export function Problem({ text }: { text: string | undefined }) {
+  return (
+    text && (
+      <p
+        role="alert"
+        className="w-full rounded-md border border-error bg-error-container p-3 text-on-error-container"
+      >
+        {text}
+      </p>
+    )
   );
 }

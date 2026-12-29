@@ -1,7 +1,7 @@
-import { callServer } from '@flicker/dock-sdk/ui';
+import { callServer, ServerError } from '@flicker/dock-sdk/ui';
 import { Button, Empty, Field, Select, useToast } from '@flicker/ui';
-import { useEffect, useRef, useState } from 'react';
-import { CARD, FOOT, Header } from './common';
+import { useRef, useState } from 'react';
+import { CARD, FOOT, Header, Problem } from './common';
 import { itemsText, pieces } from './model';
 import { Lines, Total, type PageProps } from './Pad';
 import { useSend } from './send';
@@ -26,21 +26,12 @@ export function PhoneOrder(props: PageProps) {
   const [name, setName] = useState('');
   const [pickup, setPickup] = useState('20');
   const [looking, setLooking] = useState(false);
-  const { busy, sendOrder } = useSend(props);
+  const { busy, sendOrder, problem } = useSend(props);
   const toast = useToast();
   const newId = useRef<{ for: string; id: string }>(undefined);
   const usesList = can('customers.use');
   const digits = phone.replace(/\D/g, '');
   const blocked = lines.length === 0 || lines.some((l) => l.paise === undefined);
-
-  // Phone orders are parcels, at parcel prices.
-  const { setChannel } = cart;
-  const channel = cart.cart.channel;
-  const latest = useRef(setChannel);
-  latest.current = setChannel;
-  useEffect(() => {
-    if (channel !== 'parcel') latest.current('parcel');
-  }, [channel]);
 
   async function caller(): Promise<string | null> {
     if (!usesList || (digits === '' && name.trim() === '')) return null;
@@ -72,8 +63,14 @@ export function PhoneOrder(props: PageProps) {
     let customerId: string | null;
     try {
       customerId = await caller();
-    } catch {
-      toast('Could not save the caller. Check the number.', { failed: true });
+    } catch (error) {
+      const offline = error instanceof ServerError && error.code === 'OFFLINE';
+      toast(
+        offline
+          ? 'No connection, so the order was not sent.'
+          : 'Could not save the caller. Check the number.',
+        { failed: true },
+      );
       return;
     } finally {
       setLooking(false);
@@ -124,6 +121,7 @@ export function PhoneOrder(props: PageProps) {
       )}
       <p className="text-on-surface-variant">Paid at pickup.</p>
       <div className={FOOT}>
+        <Problem text={problem} />
         <Button block busy={busy || looking} disabled={blocked} onClick={() => void confirm()}>
           Send phone order
         </Button>

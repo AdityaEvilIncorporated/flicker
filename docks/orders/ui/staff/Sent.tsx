@@ -1,5 +1,6 @@
 import { Button } from '@flicker/ui';
 import { CircleCheckBig } from 'lucide-react';
+import { useState } from 'react';
 import { CARD, StageChip, useFresh, useSave, Waiting } from './common';
 import { orderHref, PAD_HREF, rupees, type Order } from './model';
 
@@ -7,9 +8,13 @@ import { orderHref, PAD_HREF, rupees, type Order } from './model';
 export function Sent({ orderId, can }: { orderId: string; can: (p: string) => boolean }) {
   const { data, error, reload } = useFresh<{ order: Order }>(`/api/docks/orders/orders/${orderId}`);
   const { change, busy } = useSave();
+  // The sum first shown here. A later one is only taken once the person has seen it.
+  const [seen, setSeen] = useState<number>();
   if (!data) return <Waiting error={error} reload={reload} what="the order" />;
   const { order } = data;
-  const due = order.totalPaise - order.markedPaidPaise;
+  if (seen === undefined) setSeen(order.totalPaise);
+  const amount = seen ?? order.totalPaise;
+  const due = amount - order.markedPaidPaise;
   return (
     <div className="flex flex-col gap-3">
       <div className={`${CARD} divide-y-0 p-6 text-center`}>
@@ -31,18 +36,26 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
           )}
         </p>
       </div>
-      {!order.markedPaid && !order.place && can('payments.collect') && (
-        <Button
-          busy={busy}
-          onClick={() =>
-            void change(`/orders/${orderId}/paid`, { totalPaise: order.totalPaise }, () =>
-              reload(),
-            ).then((done) => done && reload())
-          }
-        >
-          Mark {rupees(due)} as paid
+      {!order.markedPaid && amount !== order.totalPaise && (
+        <Button look="urgent" onClick={() => setSeen(order.totalPaise)}>
+          The total is now {rupees(order.totalPaise)}. Show it
         </Button>
       )}
+      {!order.markedPaid &&
+        amount === order.totalPaise &&
+        !order.place &&
+        can('payments.collect') && (
+          <Button
+            busy={busy}
+            onClick={() =>
+              void change(`/orders/${orderId}/paid`, { totalPaise: amount }, () => reload()).then(
+                (done) => done && reload(),
+              )
+            }
+          >
+            Mark {rupees(due)} as paid
+          </Button>
+        )}
       <Button
         look={order.markedPaid || order.place ? 'primary' : 'secondary'}
         onClick={() => (window.location.hash = PAD_HREF)}

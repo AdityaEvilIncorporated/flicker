@@ -2,7 +2,7 @@ import { Button, Empty, Sheet } from '@flicker/ui';
 import { NotebookPen, PauseCircle, Phone, Search, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useCart, type CartControl } from './cart';
-import { CARD, FOOT, Header, Pills, ROW, useFresh, Waiting } from './common';
+import { CARD, FOOT, Header, Pills, Problem, ROW, useFresh, Waiting } from './common';
 import {
   itemsText,
   OPEN_HREF,
@@ -21,7 +21,7 @@ import {
 } from './model';
 import type { Target } from './PadScreen';
 import { PhoneOrder } from './PhoneOrder';
-import { ChooseSheet, NoteSheet, Stepper, TypedForm, WeighSheet } from './sheets';
+import { ChooseSheet, NoteSheet, Stepper, TypedForm } from './sheets';
 import { useSend } from './send';
 
 export interface PadProps {
@@ -35,12 +35,21 @@ export interface PadProps {
   target: Target;
 }
 
+/** One cart for each place the food can go, and another for quick sell. */
+function cartKey(who: string, target: Target, quick: boolean): string {
+  if (target.kind === 'add') return `${who}/add/${target.order.orderId}`;
+  if (target.kind === 'table') {
+    return target.party ? `${who}/party/${target.party}` : `${who}/free/${target.tableId}`;
+  }
+  return `${who}/${quick ? 'quick' : 'counter'}`;
+}
+
 export function Pad(props: PadProps) {
   const { page, who, base, target, menuOn } = props;
-  const spot =
-    target.kind === 'table' ? target.tableId : target.kind === 'add' ? target.order.orderId : '';
-  const cart = useCart(`${who}/${target.kind}/${spot}/${page === 'quick' ? 'quick' : 'pad'}`);
-  const channel = target.kind === 'add' ? target.order.channel : cart.cart.channel;
+  const cart = useCart(cartKey(who, target, page === 'quick'));
+  // A phone order is a parcel, at parcel prices. A look at it changes nothing at the counter.
+  const channel =
+    target.kind === 'add' ? target.order.channel : page === 'phone' ? 'parcel' : cart.cart.channel;
   if (!menuOn) return <Pages {...props} cart={cart} categories={[]} kitchen={NO_KITCHEN} />;
   return <WithMenu key={`${base}/${channel}`} {...props} cart={cart} channel={channel} />;
 }
@@ -102,10 +111,20 @@ function Pages(props: PagesProps) {
   );
   const lines = cart.cart.lines.map((l) => priceLine(l, items));
   const shared = { ...props, items, lines };
-  if (page === 'cart') return <CartPage {...shared} />;
-  if (page === 'quick') return <Quick {...shared} />;
-  if (page === 'phone') return <PhoneOrder {...shared} />;
-  return <Items {...shared} />;
+  return (
+    // Nothing can be tapped while the cart is on its way.
+    <fieldset disabled={cart.locked} className="contents">
+      {page === 'cart' ? (
+        <CartPage {...shared} />
+      ) : page === 'quick' ? (
+        <Quick key="quick" {...shared} />
+      ) : page === 'phone' ? (
+        <PhoneOrder {...shared} />
+      ) : (
+        <Items {...shared} />
+      )}
+    </fieldset>
+  );
 }
 
 export type PageProps = PagesProps & { items: ReadonlyMap<string, MenuItem>; lines: Priced[] };
@@ -141,12 +160,7 @@ function usePick(cart: CartControl) {
     setOpen(undefined);
   };
   const close = () => setOpen(undefined);
-  const sheet =
-    open === undefined ? null : open.soldBy === 'weight' ? (
-      <WeighSheet item={open} onAdd={add} onClose={close} />
-    ) : (
-      <ChooseSheet item={open} onAdd={add} onClose={close} />
-    );
+  const sheet = open && <ChooseSheet item={open} onAdd={add} onClose={close} />;
   return { pick, sheet };
 }
 
@@ -412,7 +426,7 @@ const WAYS = [
 
 function CartPage(props: PageProps) {
   const { base, target, cart, lines } = props;
-  const { busy, sendOrder } = useSend(props);
+  const { busy, sendOrder, problem } = useSend(props);
   const [holding, setHolding] = useState(false);
   const blocked = lines.length === 0 || lines.some((l) => l.paise === undefined);
 
@@ -453,6 +467,7 @@ function CartPage(props: PageProps) {
       <Lines {...props} />
       <Total lines={lines} />
       <div className={FOOT}>
+        <Problem text={problem} />
         <Button block look="secondary" onClick={() => (window.location.hash = base)}>
           Add more
         </Button>
@@ -512,7 +527,7 @@ function Quick(props: PageProps) {
     items: c.items.filter((i) => !needsChoice(i) && i.soldBy === 'piece'),
   }));
   const find = useFind(plain.filter((c) => c.items.length > 0));
-  const { busy, sendOrder } = useSend(props);
+  const { busy, sendOrder, problem } = useSend(props);
   const total = totalOf(lines);
   const blocked = lines.length === 0 || lines.some((l) => l.paise === undefined);
   const takesMoney = can('payments.collect');
@@ -566,7 +581,8 @@ function Quick(props: PageProps) {
       )}
       {lines.length > 0 && (
         <div className={FOOT}>
-          <Button look="secondary" onClick={cart.clear}>
+          <Problem text={problem} />
+          <Button look="secondary" onClick={() => cart.reset()}>
             Clear
           </Button>
           <Button

@@ -36,7 +36,8 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
   const { change, run, busy } = useSave();
   const toast = useToast();
   const docks = useDocks();
-  const [asking, setAsking] = useState(false);
+  // The sum as it was when asked: it must not change under the finger.
+  const [asking, setAsking] = useState<{ totalPaise: number; due: number }>();
   if (!data) return <Waiting error={error} reload={reload} what="the order" />;
   const { order } = data;
   const { stage, place } = order;
@@ -141,7 +142,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
             stage !== 'draft' &&
             stage !== 'cancelled' &&
             can('payments.collect') && (
-              <Button busy={busy} onClick={() => setAsking(true)}>
+              <Button busy={busy} onClick={() => setAsking({ totalPaise: order.totalPaise, due })}>
                 Mark {rupees(due)} as paid
               </Button>
             )}
@@ -192,19 +193,19 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
       )}
       {!canChange && docks.isOn && <p>Orders is off. This order can only be read.</p>}
       <Dialog
-        open={asking}
-        onClose={() => setAsking(false)}
-        title={`Take ${rupees(due)}?`}
+        open={asking !== undefined}
+        onClose={() => setAsking(undefined)}
+        title={`Take ${rupees(asking?.due ?? 0)}?`}
         actions={
           <>
-            <Button look="secondary" onClick={() => setAsking(false)}>
+            <Button look="secondary" onClick={() => setAsking(undefined)}>
               Not yet
             </Button>
             <Button
               busy={busy}
               onClick={() => {
-                setAsking(false);
-                void update('/paid', { totalPaise: order.totalPaise });
+                setAsking(undefined);
+                if (asking) void update('/paid', { totalPaise: asking.totalPaise });
               }}
             >
               Mark as paid

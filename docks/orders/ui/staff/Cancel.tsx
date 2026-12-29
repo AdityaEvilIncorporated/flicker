@@ -37,6 +37,8 @@ export function Cancel({ orderId, lineId }: { orderId: string; lineId: string })
   const [pinError, setPinError] = useState<string>();
   const [chosen, setChosen] = useState('');
   const recordId = useRef(crypto.randomUUID());
+  // What the manager is shown. If it changes, the PIN starts again.
+  const [seen, setSeen] = useState<{ paise: number; changed: boolean }>();
 
   if (!data || !me) return <Waiting error={error} reload={reload} what="the order" />;
   const { order } = data;
@@ -45,6 +47,7 @@ export function Cancel({ orderId, lineId }: { orderId: string; lineId: string })
   if (lineId !== 'all' && !line) return <a href={back}>Back to the order</a>;
 
   const amountPaise = line ? line.linePaise : order.totalPaise;
+  if (seen?.paise !== amountPaise) setSeen({ paise: amountPaise, changed: seen !== undefined });
   const what = line ? `${amountText(line.amount)} ${lineName(line)}` : 'the whole order';
   const needsPin = IN_KITCHEN.has(order.stage) && !can('orders.cancel_accepted');
   const why = reason === 'Other' ? other.trim() : reason;
@@ -79,6 +82,11 @@ export function Cancel({ orderId, lineId }: { orderId: string; lineId: string })
         </p>
         <p>{orderTitle(order)}</p>
       </div>
+      {seen?.changed && (
+        <p role="alert" className="text-error">
+          The amount changed to {rupees(amountPaise)}. Check it, then enter the PIN again.
+        </p>
+      )}
       <Select label="Reason" value={reason} options={REASONS} onChange={setReason} />
       {reason === 'Other' && (
         <Field
@@ -90,6 +98,7 @@ export function Cancel({ orderId, lineId }: { orderId: string; lineId: string })
       )}
       {needsPin ? (
         <ManagerPin
+          key={amountPaise}
           chosen={chosen}
           onChoose={setChosen}
           error={pinError}

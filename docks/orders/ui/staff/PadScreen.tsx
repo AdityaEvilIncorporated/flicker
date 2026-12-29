@@ -1,4 +1,6 @@
 import type { ScreenProps } from '@flicker/dock-sdk/ui';
+import { useState } from 'react';
+import { handOver } from './cart';
 import { OfflineNote, useDocks, useFresh, useMe, Waiting } from './common';
 import { Pad } from './Pad';
 import { Sent } from './Sent';
@@ -7,7 +9,8 @@ import { Button, Empty } from '@flicker/ui';
 
 export type Target =
   | { kind: 'counter' }
-  | { kind: 'table'; tableId: string; name: string; sittingId: string }
+  /** `party` is who it is picked for, or null while nobody sits there. */
+  | { kind: 'table'; tableId: string; name: string; party: string | null }
   | { kind: 'add'; order: Order };
 
 /**
@@ -44,17 +47,12 @@ export default function PadScreen({ canChange, rest }: ScreenProps) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
       <OfflineNote>
-        No internet. Orders cannot be saved now. What you pick stays here until you send it.
+        No internet, so orders cannot be saved. What you pick is kept only while the app stays open.
       </OfflineNote>
       {page === 'sent' ? (
         <Sent key={pageId} orderId={pageId} can={me.can} />
       ) : first === 'table' ? (
-        <AtTable
-          key={rest.split('/')[1]}
-          tableId={id}
-          tablesOn={docks.isOn('tables')}
-          {...shared}
-        />
+        <AtTable key={id} at={id} tablesOn={docks.isOn('tables')} {...shared} />
       ) : first === 'add' ? (
         <Adding key={id} orderId={id} {...shared} />
       ) : (
@@ -76,11 +74,9 @@ interface Floor {
   tables: { id: string; name: string; sittingId: string | null }[];
 }
 
-function AtTable({
-  tableId,
-  tablesOn,
-  ...shared
-}: Shared & { tableId: string; tablesOn: boolean }) {
+/** `at` is the table, and after `~` the party, when the link came from their table card. */
+function AtTable({ at, tablesOn, ...shared }: Shared & { at: string; tablesOn: boolean }) {
+  const [tableId = '', linked] = at.split('~');
   const { data, error, reload } = useFresh<Floor>('/api/docks/tables');
   const table = data?.tables.find((t) => t.id === tableId);
   const counter = <Button onClick={() => (window.location.hash = PAD_HREF)}>Counter order</Button>;
@@ -93,27 +89,27 @@ function AtTable({
   }
   if (!data) return <Waiting error={error} reload={reload} what="the table" />;
   if (!table) return <Empty title="That table is no longer there" action={counter} />;
+  return <Party {...shared} at={at} table={table} party={linked ?? table.sittingId} />;
+}
+
+/** Keeps to the party it began with, also if they move or leave while their order is picked. */
+function Party({
+  at,
+  table,
+  party,
+  ...shared
+}: Shared & { at: string; table: Floor['tables'][number]; party: string | null }) {
+  const [pinned] = useState(() => {
+    if (party) handOver(`${shared.who}/free/${table.id}`, `${shared.who}/party/${party}`);
+    return party;
+  });
   return (
     <Pad
       {...shared}
-      base={`${PAD_HREF}/table/${tableId}`}
-      target={{
-        kind: 'table',
-        tableId,
-        name: table.name,
-        // Nobody sits there yet: sending the order seats them.
-        sittingId: table.sittingId ?? newSitting(tableId),
-      }}
+      base={`${PAD_HREF}/table/${at}`}
+      target={{ kind: 'table', tableId: table.id, name: table.name, party: pinned }}
     />
   );
-}
-
-/** The same id for one table until an order is sent, so that a second try seats one party. */
-const sittings = new Map<string, string>();
-function newSitting(tableId: string): string {
-  const id = sittings.get(tableId) ?? crypto.randomUUID();
-  sittings.set(tableId, id);
-  return id;
 }
 
 function Adding({ orderId, ...shared }: Shared & { orderId: string }) {

@@ -6,6 +6,7 @@ import { itemsText, orderHref, PAD_HREF, pieces, rupees, type Order } from './mo
 /** On the table card of whoever shows one: this table's open orders, and a new one. */
 export default function TableOrders({ context }: PartProps) {
   const tableId = context['tableId'] ?? '';
+  const sittingId = context['sittingId'];
   const { data, error } = useFresh<{ orders: Order[] }>(
     '/api/docks/orders/orders?open=true&limit=200',
   );
@@ -27,7 +28,11 @@ export default function TableOrders({ context }: PartProps) {
           ))}
         </ul>
       )}
-      <Button onClick={() => (window.location.hash = `${PAD_HREF}/table/${tableId}`)}>
+      <Button
+        onClick={() =>
+          (window.location.hash = `${PAD_HREF}/table/${tableId}${sittingId ? `~${sittingId}` : ''}`)
+        }
+      >
         Take order
       </Button>
     </section>

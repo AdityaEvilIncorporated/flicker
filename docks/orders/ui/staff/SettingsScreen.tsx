@@ -1,4 +1,4 @@
-import { callServer, type ScreenProps } from '@flicker/dock-sdk/ui';
+import { callServer, ServerError, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, Field, useToast } from '@flicker/ui';
 import { useState } from 'react';
 import { CARD, OfflineNote, Pills, problemText, useFresh, useSave, Waiting } from './common';
@@ -82,7 +82,9 @@ function Letter() {
       quiet: true,
     }).then(
       (r) => setCurrent(r.letter),
-      () => setNone(true),
+      (error: unknown) => {
+        if (error instanceof ServerError && error.code === 'DEVICE_REQUIRED') setNone(true);
+      },
     );
   }
   if (none) {

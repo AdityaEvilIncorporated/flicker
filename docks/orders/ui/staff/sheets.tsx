@@ -46,7 +46,7 @@ const OPTION = 'flex min-h-touch items-center gap-3 rounded-md border px-3 text-
 const picked = (on: boolean) =>
   on ? 'border-primary bg-primary-container text-on-primary-container' : 'border-outline-variant';
 
-/** Size, add-ons and how many, for an item that has something to choose. */
+/** Size and add-ons, then how many, or how much for what is sold by weight. */
 export function ChooseSheet({
   item,
   onAdd,
@@ -61,7 +61,9 @@ export function ChooseSheet({
   );
   const [chosen, setChosen] = useState<Record<string, number>>({});
   const [count, setCount] = useState(1);
-
+  const [text, setText] = useState('');
+  const byWeight = item.soldBy === 'weight';
+  const grams = Number(text);
   const inGroup = (g: MenuItem['groups'][number]) =>
     g.choices.reduce((sum, c) => sum + (chosen[c.choiceId] ?? 0), 0);
   const missing = item.groups.find((g) => inGroup(g) < g.min);
@@ -82,6 +84,10 @@ export function ChooseSheet({
     });
   }
 
+  const amount: Amount = byWeight ? { unit: 'gram', grams } : { unit: 'piece', count };
+  const price = byWeight ? (grams > 0 ? priceForWeight(unit, grams) : 0) : unit * count;
+  const sized = item.variants.length === 0 || variantId !== null;
+
   return (
     <Sheet
       open
@@ -90,10 +96,10 @@ export function ChooseSheet({
       actions={
         <Button
           block
-          disabled={missing !== undefined || (item.variants.length > 0 && variantId === null)}
+          disabled={missing !== undefined || !sized || (byWeight && !(grams > 0))}
           onClick={() =>
             onAdd({
-              amount: { unit: 'piece', count },
+              amount,
               note: null,
               menu: {
                 itemId: item.itemId,
@@ -103,10 +109,15 @@ export function ChooseSheet({
             })
           }
         >
-          {missing ? `Choose ${missing.name}` : `Add ${rupees(unit * count)}`}
+          {missing
+            ? `Choose ${missing.name}`
+            : byWeight && !(grams > 0)
+              ? 'Enter the weight'
+              : `Add ${rupees(price)}`}
         </Button>
       }
     >
+      {byWeight && <p className="-mt-3 text-on-surface-variant">{rupees(unit)} per kg</p>}
       {item.variants.length > 0 && (
         <div role="group" aria-label="Size" className="flex flex-col gap-2">
           {item.variants.map((v) => (
@@ -148,66 +159,42 @@ export function ChooseSheet({
           ))}
         </div>
       ))}
-      <div className="flex items-center justify-between">
-        <span className="text-label">How many</span>
-        <Stepper
-          count={count}
-          name={item.name}
-          min={1}
-          onChange={(n) => setCount(Math.min(999, n))}
-        />
-      </div>
+      {byWeight ? (
+        <Weight text={text} price={price} onChange={setText} />
+      ) : (
+        <div className="flex items-center justify-between">
+          <span className="text-label">How many</span>
+          <Stepper
+            count={count}
+            name={item.name}
+            min={1}
+            onChange={(n) => setCount(Math.min(999, n))}
+          />
+        </div>
+      )}
     </Sheet>
   );
 }
 
 const WEIGHTS = [100, 250, 500, 1000];
 
-export function WeighSheet({
-  item,
-  onAdd,
-  onClose,
+function Weight({
+  text,
+  price,
+  onChange,
 }: {
-  item: MenuItem;
-  onAdd: (line: Omit<CartLine, 'lineId'>) => void;
-  onClose: () => void;
+  text: string;
+  price: number;
+  onChange: (next: string) => void;
 }) {
-  const [text, setText] = useState('');
   const grams = Number(text);
-  const unit = item.unitPaise ?? item.variants[0]?.unitPaise ?? 0;
-  const price = grams > 0 ? priceForWeight(unit, grams) : 0;
-  const press = (digits: string) =>
-    setText((now) => {
-      const next = `${now}${digits}`.replace(/^0+/, '');
-      return Number(next) > 1_000_000 ? now : next;
-    });
+  const press = (digits: string) => {
+    const next = `${text}${digits}`.replace(/^0+/, '');
+    if (Number(next) <= 1_000_000) onChange(next);
+  };
   const key = 'h-12 rounded-md border border-outline-variant bg-surface-bright text-heading';
   return (
-    <Sheet
-      open
-      onClose={onClose}
-      title={item.name}
-      actions={
-        <Button
-          block
-          disabled={!(grams > 0)}
-          onClick={() =>
-            onAdd({
-              amount: { unit: 'gram', grams },
-              note: null,
-              menu: {
-                itemId: item.itemId,
-                variantId: item.variants[0]?.variantId ?? null,
-                choices: [],
-              },
-            })
-          }
-        >
-          {grams > 0 ? `Add ${rupees(price)}` : 'Enter the weight'}
-        </Button>
-      }
-    >
-      <p className="-mt-3 text-on-surface-variant">{rupees(unit)} per kg</p>
+    <>
       <p
         role="status"
         className="flex justify-between rounded-md border border-outline-variant p-3 text-heading"
@@ -221,7 +208,7 @@ export function WeighSheet({
             key={w}
             type="button"
             className={key + ' text-label-lg'}
-            onClick={() => setText(String(w))}
+            onClick={() => onChange(String(w))}
           >
             {weightText(w)}
           </button>
@@ -237,12 +224,12 @@ export function WeighSheet({
           type="button"
           aria-label="Delete a digit"
           className={key + ' grid place-items-center'}
-          onClick={() => setText((now) => now.slice(0, -1))}
+          onClick={() => onChange(text.slice(0, -1))}
         >
           <Delete aria-hidden className="size-5" />
         </button>
       </div>
-    </Sheet>
+    </>
   );
 }
 

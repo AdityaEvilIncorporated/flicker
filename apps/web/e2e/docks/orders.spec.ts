@@ -113,6 +113,14 @@ async function addMenu(page: Page) {
     item(dosa, taxId, 'Masala dosa', price(14000)),
     item(dosa, taxId, 'Medu vada', price(7500)),
     item(dosa, taxId, 'Kaju sweet', { ...price(90000), soldBy: 'weight' }),
+    item(dosa, taxId, 'Burfi', {
+      soldBy: 'weight',
+      prices: null,
+      variants: [
+        { id: randomUUID(), name: 'Plain', ...price(50000).prices },
+        { id: randomUUID(), name: 'Pista', ...price(120000).prices },
+      ],
+    }),
     item(drinks, taxId, 'Filter coffee', price(4500, 5000)),
     item(drinks, taxId, 'Lassi', {
       prices: null,
@@ -213,13 +221,12 @@ test('a cashier and a waiter take, change and hand over orders', async ({ page }
 
   // Without internet the order stays on the screen.
   await page.context().setOffline(true);
-  await expect(page.getByText('No internet. Orders cannot be saved now')).toBeVisible();
+  await expect(page.getByText('No internet, so orders cannot be saved')).toBeVisible();
   await button(page, 'Send order').click();
   await expect(page.getByText('No answer from the server')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Order' })).toContainText('Lassi');
   await accessible(page, '07-offline');
   await page.context().setOffline(false);
-  await button(page, 'Dismiss').click();
 
   // The answer is lost after the server saved: sending again makes no second order.
   const before = await openOrders(page);
@@ -230,7 +237,6 @@ test('a cashier and a waiter take, change and hand over orders', async ({ page }
   await button(page, 'Send order').click();
   await expect(page.getByText('No answer from the server')).toBeVisible();
   await page.unroute('**/api/docks/orders/orders');
-  await button(page, 'Dismiss').click();
   await button(page, 'Send order').click();
   await expect(heading(page, 'Order taken')).toBeVisible();
   expect(await openOrders(page)).toBe(before + 1);
@@ -245,7 +251,7 @@ test('a cashier and a waiter take, change and hand over orders', async ({ page }
   await expect(page.getByText('Order held')).toBeVisible();
   await expect(button(page, 'Send now')).toBeVisible();
   await accessible(page, '09-held');
-  await button(page, 'Dismiss').click();
+  while (await button(page, 'Dismiss').count()) await button(page, 'Dismiss').first().click();
   await button(page, 'Send now').click();
   await expect(button(page, 'Send now')).toBeHidden();
 
@@ -372,4 +378,181 @@ test('an order for a table seats it, and has no token', async ({ page }) => {
   await expect(heading(page, 'T-3')).toBeVisible();
   await expect(button(page, 'Mark served')).toBeVisible();
   await accessible(page, '31-table-order');
+});
+
+async function call(page: Page, path: string, body?: object) {
+  return page.evaluate(
+    async ([to, json, id]) => {
+      const res = await fetch(to, {
+        method: json ? 'POST' : 'GET',
+        headers: { 'content-type': 'application/json', 'x-record-id': id },
+        ...(json ? { body: json } : {}),
+      });
+      return (await res.json()) as unknown;
+    },
+    [
+      path,
+      body ? JSON.stringify(body) : '',
+      String((body as { id?: string })?.id ?? randomUUID()),
+    ] as const,
+  );
+}
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('missing');
+  return value;
+}
+
+interface Listed {
+  orderId: string;
+  stage: string;
+  markedPaid: boolean;
+  totalPaise: number;
+  place: { name: string } | null;
+  lines: { name: string; variantName: string | null }[];
+}
+const listed = async (page: Page) =>
+  ((await call(page, '/api/docks/orders/orders?open=true&limit=200')) as { orders: Listed[] })
+    .orders;
+const names = (orders: Listed[]) => orders.map((o) => o.lines.map((l) => l.name).sort());
+
+const SEND = '**/api/docks/orders/orders';
+
+test('nothing picked is lost, sent twice or changed unseen', async ({ page }) => {
+  test.setTimeout(150_000);
+  await setUp(page, 'menu,orders');
+  await addMenu(page);
+  await signIn(page, MANAGER);
+  await nav(page, 'New order');
+
+  // Quick sell has a cart of its own.
+  await add(page, 'Masala dosa');
+  await link(page, 'Quick').click();
+  await button(page, /^Medu vada/).click();
+  // While it is on its way, nothing more can be tapped into it.
+  await page.route(SEND, async (route) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await route.continue();
+  });
+  await button(page, /^Collect/).click();
+  await expect(button(page, /^Filter coffee/)).toBeDisabled();
+  await expect(heading(page, 'Order taken')).toBeVisible();
+  await page.unroute(SEND);
+  expect(names(await listed(page))).toEqual([['Medu vada']]);
+  await button(page, 'New order').click();
+  await expect(button(page, /1 item · ₹140/)).toBeVisible();
+
+  // The answer is lost, then more is picked: it is added to what was saved, not thrown away.
+  await button(page, /Review order/).click();
+  await page.route(SEND, async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await button(page, 'Send order').click();
+  await expect(page.getByRole('alert')).toContainText('No answer from the server');
+  await page.unroute(SEND);
+  await button(page, 'Add more').click();
+  await add(page, 'Filter coffee');
+  await button(page, /Review order/).click();
+  await button(page, 'Send order').click();
+  await expect(page.getByText('The items added since are not on it yet')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Order' })).toContainText('Filter coffee');
+  await expect(page.getByRole('list', { name: 'Order' })).not.toContainText('Masala dosa');
+  await button(page, 'Add to order').click();
+  await expect(page.getByRole('list', { name: 'Lines' })).toContainText('Filter coffee');
+  expect(names(await listed(page))).toContainEqual(['Filter coffee', 'Masala dosa']);
+  expect(await listed(page)).toHaveLength(2);
+
+  // The sum asked about does not change under the finger.
+  const { orderId } = must((await listed(page)).find((o) => !o.markedPaid));
+  await page.goto(`/#/d/orders/open/${orderId}`);
+  await button(page, 'Mark ₹185 as paid').click();
+  const dialog = page.getByRole('dialog');
+  // Someone adds to the order while the question is open.
+  await call(page, `/api/docks/orders/orders/${orderId}/lines`, {
+    lines: [
+      {
+        lineId: randomUUID(),
+        amount: { unit: 'piece', count: 1 },
+        note: null,
+        typed: { name: 'Water', unitPaise: 2000, taxClass: null },
+      },
+    ],
+    totalPaise: 2000,
+  });
+  await expect(page.getByRole('list', { name: 'Lines', includeHidden: true })).toContainText(
+    'Water',
+  );
+  await expect(dialog).toContainText('Take ₹185?');
+  await dialog.getByRole('button', { name: 'Mark as paid' }).click();
+  await expect(page.getByText('The price changed')).toBeVisible();
+  await expect(button(page, 'Mark ₹205 as paid')).toBeVisible();
+  expect(must((await listed(page)).find((o) => o.orderId === orderId)).markedPaid).toBe(false);
+
+  while (await button(page, 'Dismiss').count()) await button(page, 'Dismiss').first().click();
+
+  // What is sold by weight has sizes too.
+  await nav(page, 'New order');
+  await add(page, 'Burfi');
+  await button(page, /^Pista/).click();
+  await button(page, '250 g').click();
+  await button(page, 'Add ₹300').click();
+  await button(page, /Review order/).click();
+  await button(page, 'Send order').click();
+  await expect(heading(page, 'Order taken')).toBeVisible();
+  expect((await listed(page)).some((o) => o.lines.some((l) => l.variantName === 'Pista'))).toBe(
+    true,
+  );
+});
+
+test('a table order follows its party, and the next party is served', async ({ page }) => {
+  test.setTimeout(120_000);
+  await setUp(page, 'menu,orders,tables');
+  await addMenu(page);
+  const [first, second] = [randomUUID(), randomUUID()];
+  await post(page, '/api/docks/tables/tables', {
+    id: randomUUID(),
+    tables: [
+      { id: first, name: 'T-3', sectionId: null, seats: 4, shape: 'square' },
+      { id: second, name: 'T-4', sectionId: null, seats: 4, shape: 'square' },
+    ],
+  });
+  await signIn(page, WAITER);
+  const pick = async () => {
+    await page.goto(`/#/d/orders/pad/table/${first}`);
+    await expect(heading(page, 'T-3')).toBeVisible();
+    await add(page, 'Masala dosa');
+    await button(page, /Review order/).click();
+  };
+  const sendIt = async () => {
+    await button(page, 'Send order').click();
+    await expect(heading(page, 'Order taken')).toBeVisible();
+  };
+  await pick();
+  await sendIt();
+  const [order] = await listed(page);
+  await call(page, `/api/docks/orders/orders/${must(order).orderId}/stage`, { stage: 'served' });
+  await call(page, `/api/docks/orders/orders/${must(order).orderId}/paid`, { totalPaise: 14000 });
+  const sittingAt = async (tableId: string) => {
+    const floor = (await call(page, '/api/docks/tables')) as {
+      tables: { id: string; sittingId: string | null }[];
+    };
+    return must(floor.tables.find((t) => t.id === tableId)?.sittingId);
+  };
+  await call(page, `/api/docks/tables/sittings/${await sittingAt(first)}/free`, {});
+
+  // The next party, at the same table, from the same app.
+  await pick();
+  await sendIt();
+  expect((await listed(page)).map((o) => o.place?.name)).toEqual(['T-3']);
+
+  // The party moves while more is being picked for them.
+  await pick();
+  await call(page, `/api/docks/tables/sittings/${await sittingAt(first)}/move`, {
+    from: [first],
+    to: [second],
+  });
+  await comeBack(page);
+  await sendIt();
+  expect((await listed(page)).map((o) => o.place?.name)).toEqual(['T-4', 'T-4']);
 });
