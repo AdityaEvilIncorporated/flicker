@@ -1,9 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import type { Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import {
   answerCalls,
   defineDock,
+  lockSittings,
   type DinerRouteDeps,
   type DockDefinition,
   type DockManifest,
@@ -13,6 +14,7 @@ import type { DockCallSet } from '@flicker/schemas';
 import { createLogger, type StationEnv } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
 import { defineEventConsumer, sendEvent } from '@flicker/station/events';
+import { defineSyncKind, SyncHold } from '@flicker/station/offline/server';
 import { codesForPlaces } from '@flicker/station/public';
 import { sql } from 'drizzle-orm';
 import type { Context } from 'hono';
@@ -212,6 +214,39 @@ const notesEvents = defineEventConsumer(notesManifest, {
   },
 });
 
+/** A note made without internet. It asks Keep on arrival, as the route does with internet. */
+const offlineNote = defineSyncKind({
+  kind: 'test-notes.note.add',
+  dockId: 'test-notes',
+  // The kitchen may write notes, but Keep files only for who may take orders.
+  permission: 'stock.mark',
+  body: z.strictObject({
+    full: z.boolean().default(false),
+    then: z.enum(['hold', 'fail', 'forget']).default('hold'),
+    sittingId: z.uuid().optional(),
+  }),
+  async save({ tx, session, record, accepted, callDock }, body) {
+    if (body.sittingId !== undefined) await lockSittings(tx, session, [body.sittingId]);
+    await tx.execute(
+      sql`INSERT INTO dk_test_notes_notes (tenant_id, id) VALUES (${session.tenantId}, ${record.id})
+          ON CONFLICT DO NOTHING`,
+    );
+    const keep = callDock('test-keep', keepCalls);
+    const file = { changeId: record.id, noteId: record.id, full: body.full };
+    if (body.then === 'forget') {
+      void keep.file(file);
+      return undefined;
+    }
+    const filed = await keep.file(file);
+    if (body.then === 'fail') throw new Error('Notes gives up');
+    // A manager may take the note without its filing, but not when Keep is only away for a while.
+    if (!filed.ok && !(accepted && filed.refusal.reason === 'full')) {
+      throw new SyncHold(filed.refusal.reason);
+    }
+    return undefined;
+  },
+});
+
 const emailAdapter = createTestEmailAdapter();
 let api: RunningApi;
 
@@ -336,6 +371,7 @@ beforeAll(async () => {
     port: 0,
     docks: [notesDock, keepDock],
     eventConsumers: [notesEvents],
+    syncKinds: [offlineNote],
     eventTiming: { sweepMs: 50, retryDelayMs: () => 50, handlerTimeoutMs: 1_000 },
   });
 });
@@ -496,5 +532,192 @@ describe('calls between docks on the running server', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect((await owner.lists()).filed).toEqual(yes([id]));
+  });
+});
+
+interface Made {
+  id: string;
+  kind: string;
+  madeAt: string;
+  pass: string;
+  body: string;
+}
+
+/** A restaurant with one shared device for each role, each with someone's PIN entered on it. */
+async function withTills<R extends string>(...roles: R[]) {
+  const place = await restaurant();
+  const { owner, email, tenantId, outletId } = place;
+  const till = async (role: R) => {
+    const staffId = randomUUID();
+    await owner.ok('POST', 'staff', { id: staffId, name: `The ${role}`, role, pin: PIN });
+    const browser = await signIn(email, tenantId);
+    const deviceId = randomUUID();
+    await browser.ok('POST', 'devices', { id: deviceId, name: `Till ${role}`, outletId });
+    await browser.ok('POST', 'staff-session', { staffId, pin: PIN });
+    const { pass } = await browser.ok('POST', 'offline/start');
+    /** What this device saves while there is no internet. */
+    const make = (body: object = {}, id: string = randomUUID()): Made => ({
+      id,
+      kind: 'test-notes.note.add',
+      madeAt: new Date().toISOString(),
+      pass: String(pass),
+      body: JSON.stringify(body),
+    });
+    const send = async (...records: Made[]) =>
+      (await browser.ok('POST', 'sync', { tenantId, records }))['results'];
+    const decide = (id: string, decision: string) =>
+      browser.ok('POST', `sync/records/${id}/decide`, { decision });
+    return { browser, staffId, deviceId, make, send, decide };
+  };
+  // No shared device without an owner who has a PIN.
+  await owner.ok('POST', 'staff', { id: randomUUID(), name: 'O', role: 'owner', pin: PIN });
+  const tills = {} as Record<R, Awaited<ReturnType<typeof till>>>;
+  for (const role of roles) tills[role] = await till(role);
+  return { ...place, tills };
+}
+
+/** The record as another device has it after scanning a QR code: a proof in place of the pass. */
+function byQr(record: Made): Made {
+  const [, claims = '', signature = ''] = record.pass.split('.');
+  const text = JSON.stringify([record.id, record.kind, record.madeAt, record.body]);
+  const proof = createHmac('sha256', signature).update(text).digest('base64url');
+  return { ...record, pass: `r1.${claims}.${proof}` };
+}
+
+const saved = (id: string) => ({ id, status: 'saved' });
+const held = (id: string, reason: string) => ({ id, status: 'held', reason });
+
+describe('calls from records made without internet, on the running server', () => {
+  test('both on: the note and its filing are saved, for the person who made it', async () => {
+    const { owner, tills } = await withTills('waiter');
+    const { waiter } = tills;
+    const note = waiter.make();
+    expect(await waiter.send(note)).toEqual([saved(note.id)]);
+    expect(await owner.lists()).toEqual({ notes: [note.id], filed: yes([note.id]) });
+    // With internet the same note gets the first answer: the base knows it as the same change.
+    expect((await waiter.browser.note({ id: note.id })).answer).toEqual(yes({ by: 'waiter' }));
+    expect((await owner.lists()).filed).toEqual(yes([note.id]));
+  });
+
+  test('by internet and by QR, at the same moment and again: one effect in both docks', async () => {
+    const { owner, tills } = await withTills('waiter', 'manager');
+    const { waiter, manager } = tills;
+    const note = waiter.make();
+    const both = () =>
+      Promise.all([waiter.send(note), manager.send(byQr(note)), waiter.send(note)]);
+    const once = [saved(note.id)];
+    expect(await both()).toEqual([once, once, once]);
+    expect(await both()).toEqual([once, once, once]);
+    expect(await owner.lists()).toEqual({ notes: [note.id], filed: yes([note.id]) });
+
+    // Made with the rights of who made it, not of the manager whose device brought it.
+    const { tills: more, owner: other } = await withTills('kitchen', 'manager');
+    const theirs = more.kitchen.make();
+    expect(await more.manager.send(byQr(theirs))).toEqual([held(theirs.id, 'not_allowed')]);
+    expect(await other.lists()).toEqual({ notes: [], filed: yes([]) });
+  });
+
+  test.each([
+    ['off', () => setKeep(true, false)],
+    ['stopped', () => setKeep(true, true, true)],
+    ['not approved', () => setKeep(false, true)],
+  ])('%s: the record is held, and a manager can save it once Keep is back', async (_, turn) => {
+    const { owner, tills } = await withTills('waiter', 'manager');
+    const { waiter, manager } = tills;
+    const note = waiter.make();
+    await turn();
+    const kept = held(note.id, 'not_available');
+    expect(await waiter.send(note)).toEqual([kept]);
+    expect(await waiter.send(note)).toEqual([kept]);
+    expect(await manager.decide(note.id, 'accept')).toEqual(kept);
+    expect((await owner.lists()).notes).toEqual([]);
+    expect(await manager.browser.ok('GET', 'sync/records')).toMatchObject({
+      records: [{ ...kept, staffId: waiter.staffId, body: note.body }],
+    });
+
+    await setKeep(true, true);
+    expect(await manager.decide(note.id, 'accept')).toEqual(saved(note.id));
+    expect(await owner.lists()).toEqual({ notes: [note.id], filed: yes([note.id]) });
+  });
+
+  test('a refusal keeps the record and nothing else, and the next record goes on', async () => {
+    const { owner, tills } = await withTills('waiter', 'manager');
+    const { waiter, manager } = tills;
+    const [full, next] = [waiter.make({ full: true }), waiter.make()];
+    expect(await waiter.send(full, next)).toEqual([held(full.id, 'full'), saved(next.id)]);
+    expect(await owner.lists()).toEqual({ notes: [next.id], filed: yes([next.id]) });
+    expect(await manager.decide(full.id, 'accept')).toEqual(saved(full.id));
+    expect(await owner.lists()).toEqual({
+      notes: [full.id, next.id].sort(),
+      filed: yes([next.id]),
+    });
+  });
+
+  test.each([['fail'], ['forget']])(
+    'if the asking dock goes wrong (%s), neither dock saves and the record is held',
+    async (then) => {
+      const { owner, tills } = await withTills('waiter');
+      const note = tills.waiter.make({ then });
+      expect(await tills.waiter.send(note)).toEqual([held(note.id, 'failed')]);
+      expect(await owner.lists()).toEqual({ notes: [], filed: yes([]) });
+    },
+  );
+
+  test('Keep checks the right of the maker, and of the manager who accepts it', async () => {
+    const { owner, tills } = await withTills('kitchen', 'manager');
+    const { kitchen, manager } = tills;
+    const note = kitchen.make();
+    expect(await kitchen.send(note)).toEqual([held(note.id, 'not_allowed')]);
+    expect(await manager.decide(note.id, 'accept')).toEqual(saved(note.id));
+    expect(await owner.lists()).toEqual({ notes: [note.id], filed: yes([note.id]) });
+    // Keep was still told who made it.
+    const answers = await superuser(
+      'data',
+      `SELECT answer FROM dock_changes WHERE change_id = $1`,
+      [note.id],
+    );
+    expect(answers.rows).toEqual([{ answer: yes({ by: 'kitchen' }) }]);
+  });
+
+  test('a sitting that someone holds makes the record wait its turn', async () => {
+    const { owner, tenantId, tills } = await withTills('waiter');
+    const sittingId = randomUUID();
+    const note = tills.waiter.make({ sittingId });
+    let done = false;
+    let free = (): void => undefined;
+    let hold = (): void => undefined;
+    const isFree = new Promise<void>((resolve) => (free = resolve));
+    const isHeld = new Promise<void>((resolve) => (hold = resolve));
+    const holder = notesDb?.withTenant({ tenantId }, async (tx) => {
+      await lockSittings(tx, { tenantId }, [sittingId]);
+      hold();
+      await isFree;
+    });
+    await isHeld;
+    const sending = tills.waiter.send(note).finally(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(done).toBe(false);
+    expect((await owner.lists()).notes).toEqual([]);
+    free();
+    await holder;
+    expect(await sending).toEqual([saved(note.id)]);
+    expect((await owner.lists()).filed).toEqual(yes([note.id]));
+  });
+
+  test('two restaurants stay apart, with the same ids and at the same moment', async () => {
+    const [a, b] = [await withTills('waiter'), await withTills('waiter')];
+    const id = randomUUID();
+    const [ofA, ofB] = [a.tills.waiter.make({}, id), b.tills.waiter.make({}, id)];
+    expect(await Promise.all([a.tills.waiter.send(ofA), b.tills.waiter.send(ofB)])).toEqual([
+      [saved(id)],
+      [saved(id)],
+    ]);
+    const onlyA = a.tills.waiter.make();
+    // One restaurant's record on the other's device is not taken, and asks nobody.
+    expect(await b.tills.waiter.send(byQr(onlyA))).toEqual([{ id: onlyA.id, status: 'refused' }]);
+    expect(await a.tills.waiter.send(onlyA)).toEqual([saved(onlyA.id)]);
+    const both = [id, onlyA.id].sort();
+    expect(await a.owner.lists()).toEqual({ notes: both, filed: yes(both) });
+    expect(await b.owner.lists()).toEqual({ notes: [id], filed: yes([id]) });
   });
 });
