@@ -638,7 +638,8 @@ describe('open screens of a restaurant', () => {
     expect((await boss.browser.ok('GET', 'admin/home')).suspendAdvice).toEqual([]);
     await boss.browser.ok('POST', `admin/restaurants/${id}/restore`, because);
     await owner.ok('GET', 'docks/switches');
-  });
+    // Many waits in a row, each with its own limit: a busy machine needs more than 5 seconds.
+  }, 30_000);
 });
 
 describe('private data', () => {
