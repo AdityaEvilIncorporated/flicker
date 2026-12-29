@@ -301,10 +301,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       const earlier = await findSent(act, {
         orderId,
         channel: input.channel,
-        place:
-          table === null
-            ? null
-            : { kind: 'table', placeId: table.tableId, sittingId: table.sittingId },
+        place: table === null ? null : { kind: 'table' },
         phone: input.phone,
         note: input.note,
         draft: input.draft,

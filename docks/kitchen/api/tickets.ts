@@ -521,9 +521,24 @@ export async function moveItems(
   return 'moved';
 }
 
-/** The order was handed over, so nothing of it is still to be made. */
+/**
+ * The order was handed over, so nothing of it is still to be made. Only the first time: later events
+ * still call it served, and must not take away what the cook has put back since.
+ */
 export async function serveOrder(work: Work, orderId: string): Promise<void> {
   await lockKitchen(work.tx, work.session);
+  const ended = await work.tx
+    .update(t.orders)
+    .set({ endedAt: work.now })
+    .where(
+      and(
+        eq(t.orders.tenantId, work.session.tenantId),
+        eq(t.orders.id, orderId),
+        isNull(t.orders.endedAt),
+      ),
+    )
+    .returning({ id: t.orders.id });
+  if (ended.length === 0) return;
   await changing(work, [orderId], async () => {
     const left = await work.tx
       .select()

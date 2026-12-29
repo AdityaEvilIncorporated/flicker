@@ -9,6 +9,7 @@ const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toIS
 const facts = (changes: Partial<Facts> = {}): Facts => ({
   seated: true,
   bill: 'none',
+  billKept: false,
   paidBefore: false,
   orders: [],
   waitingOrders: 0,
@@ -82,6 +83,9 @@ test('only accepted and unpaid orders are owed', () => {
   });
   expect(owes(facts({ orders: [order('served', false, 0)] }))).toBeNull();
   expect(owes(facts({ bill: 'due' }))).toEqual({ paise: null });
+  const paidByOthers = { bill: 'due' as const, paidBefore: true };
+  expect(owes(facts(paidByOthers))).toBeNull();
+  expect(owes(facts({ ...paidByOthers, billKept: true, orders: mix }))).toEqual({ paise: null });
   expect(notServed(mix)).toHaveLength(1);
 });
 

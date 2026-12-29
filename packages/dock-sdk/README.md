@@ -99,7 +99,8 @@ if (!answer.ok) // your choice: go on without it, or throw to undo everything
 - The base remembers each `changeId` for 400 days. The same kind of caller asking the same again gets the
   first answer, also when the dock is off since. Anything else with that id is `id_used`
 - Before you change a sitting or save something on it, and before you lock any row, take
-  `await lockSittings(tx, session, [sittingId])`. Then read it: it may have ended while you waited
+  `await lockSittings(tx, session, [sittingId])`. Then read it: it may have ended while you waited.
+  If the answer names another sitting, they joined that party: lock that id too and read again
 - Public pages cannot ask other docks. Diner routes can, as `diner`. Until the other dock exists, test
   with `standInDock` (`@flicker/dock-sdk/testing`) around `fakeMenu`
 

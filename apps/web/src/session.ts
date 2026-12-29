@@ -21,6 +21,7 @@ export interface Person {
   readonly role: Role;
   /** Missing for an owner signed in by email on their own browser, which never locks. */
   readonly staffId?: string;
+  readonly permissions: readonly string[];
 }
 
 export type Session =
@@ -37,7 +38,7 @@ export type Session =
       readonly idleMinutes: number;
     };
 
-type Who = { restaurantId: string } & (
+type Who = { restaurantId: string; permissions?: readonly string[] } & (
   | {
       kind: 'staff';
       staff: { id: string; name: string; role: Role };
@@ -89,10 +90,17 @@ async function withoutInternet(): Promise<Session> {
     const saved = who && (await offline.readCopy<Saved>('session'));
     if (who && saved) {
       const { restaurantId, switches, idleMinutes } = saved;
-      const { staffId, name, role } = who;
+      // This person's own rights: the saved copy is from whoever was online last.
+      const { staffId, name, role, permissions } = who;
       return {
         kind: 'ready',
-        person: { id: `${restaurantId}/${staffId}`, staffId, name, role: role as Role },
+        person: {
+          id: `${restaurantId}/${staffId}`,
+          staffId,
+          name,
+          role: role as Role,
+          permissions,
+        },
         switches,
         idleMinutes,
       };
@@ -138,10 +146,16 @@ async function load(background: boolean): Promise<Session> {
         return await atThePin();
       }
     }
+    const permissions = who.permissions ?? [];
     const person: Person =
       who.kind === 'staff'
-        ? { ...who.staff, staffId: who.staff.id, id: `${who.restaurantId}/${who.staff.id}` }
-        : { name: 'Owner', role: 'owner', id: `${who.restaurantId}/owner` };
+        ? {
+            ...who.staff,
+            staffId: who.staff.id,
+            id: `${who.restaurantId}/${who.staff.id}`,
+            permissions,
+          }
+        : { name: 'Owner', role: 'owner', id: `${who.restaurantId}/owner`, permissions };
     const switches = await loadSwitches(background);
     const idleMinutes = who.kind === 'staff' ? who.idleLockMinutes : DEFAULT_IDLE_MINUTES;
     flags.setDevice(who.kind === 'staff');
@@ -151,7 +165,11 @@ async function load(background: boolean): Promise<Session> {
     }
     return { kind: 'ready', person, switches, idleMinutes };
   } catch (error) {
-    if (isCode(error, 'PIN_REQUIRED')) return atThePin();
+    if (isCode(error, 'PIN_REQUIRED')) {
+      // Or the person the server just turned away would be let back in once the internet drops.
+      offline.lock();
+      return atThePin();
+    }
     if (isNoAnswer(error)) return withoutInternet();
     return refusal(error);
   }

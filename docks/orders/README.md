@@ -12,6 +12,7 @@ and `readOrder`. It sends the seven `orders.order.*` events.
 - A draft, or an order that waits for payment, sends no event. When it is accepted, the other docks get
   all of it. `readOrder` finds it earlier
 - The order id and the line ids decide what is a repeat. The same id with other lines is `id_used`
+- A repeat at a table is a yes wherever the party sits by now
 - An event says which order, not what changed. Read the order and compare
 
 ## Rules
@@ -67,7 +68,8 @@ A refusal is `409 { refusal: { reason, ... } }`, and nothing was saved. Those a 
 `ordersSyncKinds` has `orders.order.add`, `add_lines`, `mark_paid` and `set_stage`. Other docks cannot be
 asked while such a record is saved, so the lines keep the price the device worked out.
 
-- What no longer fits is held for a manager, such as `table_closed` or `wrong_step`
+- What no longer fits is held for a manager, such as `table_closed` or `wrong_step`. Lines that a manager
+  accepts after the party left put the order back on the open list, because they are unpaid
 - Saved, and shown for review: `token_twice`, `paid_twice`, `paid_cancelled`, `other_amount`. Money that
   was taken is always kept
 - Cancelling without internet is not here yet (T-051)

@@ -28,13 +28,7 @@ const useWide = () =>
     () => window.matchMedia(WIDE).matches,
   );
 
-export function Site({
-  page,
-  drafts,
-}: {
-  page: string | undefined;
-  drafts: Map<SitePage, string>;
-}) {
+export function Site({ page, drafts }: { page: string | undefined; drafts: Map<SitePage, Draft> }) {
   const list = useLoad<Listed>('site');
   const wide = useWide();
   const chosen = SITE_PAGES.find((p) => p === page) ?? (wide ? 'privacy' : undefined);
@@ -86,10 +80,13 @@ export function Site({
   );
 }
 
+/** Unpublished text, and the newest version there was when it was started. */
+export type Draft = { text: string; base: number };
+
 type EditorProps = {
   page: SitePage;
   wide: boolean;
-  drafts: Map<SitePage, string>;
+  drafts: Map<SitePage, Draft>;
   onPublished: () => void;
 };
 
@@ -103,7 +100,15 @@ function Editor(props: EditorProps) {
 }
 
 /** What is about to be published: the text in the box, or an earlier version. */
-type Pending = { body: string; earlier?: Version };
+type Pending = {
+  body: string;
+  earlier?: Version;
+  /** The newest version the person was told about when they were asked to confirm. */
+  seen?: number;
+};
+
+const newer = (version: Version) =>
+  `${version.by ?? 'Someone who has left'} published on ${dayAndTime(version.publishedAt)}`;
 
 function PageEditor({
   page,
@@ -113,20 +118,24 @@ function PageEditor({
   data,
   detail,
 }: EditorProps & { data: Detail; detail: Loaded<Detail> }) {
-  const [typed, setTyped] = useState(() => drafts.get(page));
+  const [draft, setDraft] = useState(() => drafts.get(page));
   const [pending, setPending] = useState<Pending>();
   const [viewing, setViewing] = useState<Pending>();
   const { busy, run } = useChange();
   const toast = useToast();
   const name = NAMES[page];
   const newest = data.versions[0];
-  const text = typed ?? data.body;
-  const changed = typed !== undefined && typed.trim() !== data.body;
+  const number = newest?.number ?? 0;
+  const text = draft?.text ?? data.body;
+  const changed = draft !== undefined && draft.text.trim() !== data.body;
+  // Someone published after this draft was started, so publishing it would replace words its
+  // writer may never have read.
+  const overtaken = changed && draft.base !== number;
 
   useEffect(() => {
-    if (changed) drafts.set(page, typed);
+    if (changed) drafts.set(page, draft);
     else drafts.delete(page);
-  }, [drafts, page, typed, changed]);
+  }, [drafts, page, draft, changed]);
 
   const fetchVersion = (version: Version, then: (found: Pending) => void) =>
     send<{ body: string }>('GET', `admin/site/${page}/${version.number}`).then(
@@ -134,8 +143,10 @@ function PageEditor({
       (error: unknown) => toast(wordsFor(error), { failed: true }),
     );
 
-  const publish = ({ body }: Pending) =>
-    run(`site/${page}`, { body, seen: newest?.number ?? 0 }).then(
+  const ask = (what: Pending) => setPending({ ...what, seen: number });
+
+  const publish = ({ body, seen }: Pending) =>
+    run(`site/${page}`, { body, seen }).then(
       () => {
         setPending(undefined);
         toast(`${name} published`);
@@ -157,7 +168,7 @@ function PageEditor({
       rows={18}
       maxLength={SITE_TEXT_MAX}
       value={text}
-      onChange={(e) => setTyped(e.target.value)}
+      onChange={(e) => setDraft({ text: e.target.value, base: changed ? draft.base : number })}
     />
   );
   const preview = (
@@ -204,7 +215,7 @@ function PageEditor({
                     <Button
                       look="secondary"
                       aria-label={`Publish again: version ${version.number} of ${dayAndTime(version.publishedAt)}`}
-                      onClick={() => void fetchVersion(version, setPending)}
+                      onClick={() => void fetchVersion(version, ask)}
                     >
                       Publish again
                     </Button>
@@ -227,14 +238,27 @@ function PageEditor({
           <p role="status" className="text-caption text-on-surface-variant">
             {changed ? 'Unpublished changes' : ''}
           </p>
-          <Button
-            disabled={!changed || text.trim() === ''}
-            onClick={() => setPending({ body: text })}
-          >
+          <Button disabled={!changed || text.trim() === ''} onClick={() => ask({ body: text })}>
             Publish
           </Button>
         </div>
       </div>
+      {overtaken && newest && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-md border border-error bg-error-container p-3 text-on-error-container"
+        >
+          <p className="grow">
+            {newer(newest)} after you started writing. Publishing yours replaces it.
+          </p>
+          <Button look="secondary" onClick={() => void fetchVersion(newest, setViewing)}>
+            View theirs
+          </Button>
+          <Button look="secondary" onClick={() => setDraft(undefined)}>
+            Discard mine
+          </Button>
+        </div>
+      )}
       {wide ? (
         <>
           <div className="grid grid-cols-2 items-start gap-4">
@@ -273,6 +297,11 @@ function PageEditor({
             ? `Visitors will see the version of ${dayAndTime(pending.earlier.publishedAt)} again. The one they see now stays in history.`
             : 'Visitors will see this version. The old one stays in history.'}
         </p>
+        {overtaken && newest && !pending?.earlier && (
+          <p className="text-label-lg">
+            {newer(newest)} after you started writing. Yours replaces it.
+          </p>
+        )}
       </Confirm>
       <Sheet
         open={viewing !== undefined}

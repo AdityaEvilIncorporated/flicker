@@ -118,6 +118,14 @@ describe('legal pages on the site', () => {
     expect(html).not.toContain('not been written');
   });
 
+  it('still answers in plain words when no store is bound', async () => {
+    const { env, visit } = site(down);
+    delete env.LEGAL;
+    const { response, html } = await visit();
+    expect(response.status).toBe(503);
+    expect(html).toContain('cannot be loaded just now');
+  });
+
   it('leaves the built page as it is when nothing is published', async () => {
     const { visit, writes } = site(() => Response.json({ published: null, business: [] }));
     const { response, html } = await visit();
