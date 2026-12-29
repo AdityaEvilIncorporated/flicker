@@ -21,6 +21,7 @@ export interface Person {
   readonly role: Role;
   /** Missing for an owner signed in by email on their own browser, which never locks. */
   readonly staffId?: string;
+  readonly permissions: readonly string[];
 }
 
 export type Session =
@@ -37,7 +38,7 @@ export type Session =
       readonly idleMinutes: number;
     };
 
-type Who = { restaurantId: string } & (
+type Who = { restaurantId: string; permissions?: readonly string[] } & (
   | {
       kind: 'staff';
       staff: { id: string; name: string; role: Role };
@@ -51,6 +52,7 @@ interface Saved {
   readonly restaurantId: string;
   readonly switches: readonly DockSwitch[];
   readonly idleMinutes: number;
+  readonly permissions?: readonly string[];
 }
 
 const DEFAULT_IDLE_MINUTES = 5;
@@ -88,11 +90,17 @@ async function withoutInternet(): Promise<Session> {
     const who = await offline.person();
     const saved = who && (await offline.readCopy<Saved>('session'));
     if (who && saved) {
-      const { restaurantId, switches, idleMinutes } = saved;
+      const { restaurantId, switches, idleMinutes, permissions } = saved;
       const { staffId, name, role } = who;
       return {
         kind: 'ready',
-        person: { id: `${restaurantId}/${staffId}`, staffId, name, role: role as Role },
+        person: {
+          id: `${restaurantId}/${staffId}`,
+          staffId,
+          name,
+          role: role as Role,
+          permissions: permissions ?? [],
+        },
         switches,
         idleMinutes,
       };
@@ -138,15 +146,21 @@ async function load(background: boolean): Promise<Session> {
         return await atThePin();
       }
     }
+    const permissions = who.permissions ?? [];
     const person: Person =
       who.kind === 'staff'
-        ? { ...who.staff, staffId: who.staff.id, id: `${who.restaurantId}/${who.staff.id}` }
-        : { name: 'Owner', role: 'owner', id: `${who.restaurantId}/owner` };
+        ? {
+            ...who.staff,
+            staffId: who.staff.id,
+            id: `${who.restaurantId}/${who.staff.id}`,
+            permissions,
+          }
+        : { name: 'Owner', role: 'owner', id: `${who.restaurantId}/owner`, permissions };
     const switches = await loadSwitches(background);
     const idleMinutes = who.kind === 'staff' ? who.idleLockMinutes : DEFAULT_IDLE_MINUTES;
     flags.setDevice(who.kind === 'staff');
     if (who.kind === 'staff') {
-      const saved: Saved = { restaurantId: who.restaurantId, switches, idleMinutes };
+      const saved: Saved = { restaurantId: who.restaurantId, switches, idleMinutes, permissions };
       void offline.saveCopy('session', saved).catch(() => undefined);
     }
     return { kind: 'ready', person, switches, idleMinutes };
