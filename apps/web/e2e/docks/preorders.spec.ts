@@ -308,6 +308,15 @@ test('a takeaway order sent in the app waits for the restaurant', async ({ page,
   await phone.unroute('**/api/public/*/docks/menu');
   await phone.getByRole('button', { name: 'Try again' }).click();
   await expect(phone.getByLabel('Your name')).toHaveValue('Asha');
+
+  // The restaurant changes to WhatsApp meanwhile. An order it may have is not offered there too.
+  await open(page, '#/d/menu/public');
+  await choice.selectOption('whatsapp');
+  await expect(choice).toHaveValue('whatsapp');
+  await phone.getByRole('button', { name: 'Close' }).click();
+  await phone.getByRole('button', { name: /^View order/ }).click();
+  await expect(phone.getByRole('button', { name: 'Send order' })).toBeVisible();
+  await expect(phone.getByRole('link', { name: 'Open WhatsApp' })).toHaveCount(0);
   // The same order: the restaurant has one card for it, below.
   await phone.getByRole('button', { name: 'Send order' }).click();
   await expect(phone.getByRole('status')).toHaveText('Waiting for the restaurant to accept');

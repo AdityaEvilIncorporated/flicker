@@ -21,7 +21,7 @@ interface Form {
   phone: string;
   time: string;
   /** The same order tried again has the same ids, so it is never taken twice. */
-  tried?: { for: string; id: string; lineIds: string[] };
+  tried?: { for: string; id: string; lineIds: string[] } | undefined;
 }
 const EMPTY: Form = { name: '', phone: '', time: '' };
 
@@ -30,6 +30,12 @@ const EMPTY: Form = { name: '', phone: '', time: '' };
  * the server stops answering, and an order sent again after it comes back must still be the same one.
  */
 const forms = new Map<string, Form>();
+
+/**
+ * An order was sent and no clear answer came, so the restaurant may have it. Until it is answered,
+ * it is not offered on WhatsApp, whatever has been chosen since.
+ */
+export const unanswered = (code: string) => forms.get(code)?.tried !== undefined;
 
 /**
  * A takeaway order sent to the restaurant's own screens. It is asked for by address: no dock
@@ -62,7 +68,8 @@ export function SendHere({
     const pickupAt =
       time === '' ? null : new Date(`${day.format(new Date())}T${time}:00+05:30`).toISOString();
     const content = JSON.stringify([order.lines.map((l) => l.line), name, phone, time]);
-    let { tried } = forms.get(code) ?? EMPTY;
+    const earlier = forms.get(code)?.tried;
+    let tried = earlier;
     if (tried?.for !== content) {
       tried = {
         for: content,
@@ -114,9 +121,14 @@ export function SendHere({
         error instanceof ServerError
           ? (error.body as { refusal?: { reason?: string } } | undefined)?.refusal?.reason
           : undefined;
+      const badNumber = error instanceof ServerError && error.status === 400;
+      // A clear no: this try was not taken. One before it may still be without an answer.
+      if (reason !== undefined || badNumber) {
+        change({ tried: earlier?.for === content ? undefined : earlier });
+      }
       setProblem(
         (reason && REFUSALS[reason]) ??
-          (error instanceof ServerError && error.status === 400
+          (badNumber
             ? 'Check your mobile number.'
             : 'No answer. Check your internet and try again here: it will not be taken twice.'),
       );

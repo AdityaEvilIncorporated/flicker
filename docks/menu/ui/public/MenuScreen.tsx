@@ -5,6 +5,7 @@ import type { PublicItem, PublicMenu } from '../../client/public-menu';
 import { DietMark, DIETS } from './common';
 import { ItemSheet } from './ItemSheet';
 import { usePublicMenu } from './load';
+import { unanswered } from './SendHere';
 import {
   canOrder,
   findItem,
@@ -119,8 +120,8 @@ function Menu({
   const order = priceOrder(menu, lines, atTable);
   // Where this page's order goes. A table waits to hear that QR ordering does not take it.
   const wanted = atTable ? menu.orders.table && inApp === false : menu.orders.takeaway;
-  // Takeaway sent in the app is never offered on WhatsApp too.
-  const sendsHere = fresh && !atTable && takeawayInApp === true;
+  // Takeaway sent in the app is never offered on WhatsApp too, also while its answer is not known.
+  const sendsHere = fresh && !atTable && (takeawayInApp === true || unanswered(code));
   const digits = fresh && wanted && !sendsHere ? menu.whatsapp : null;
   const orders = sendsHere || digits !== null;
 
