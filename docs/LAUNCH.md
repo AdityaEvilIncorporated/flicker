@@ -2,7 +2,7 @@
 
 What to do, in order, once stage 0 is approved. Real names, addresses and ids are in the password vault, never here. Commands run on the owner's Mac, in `~/Flicker/repo`, on the commit to be released.
 
-**Tried so far:** the server setup, installing, going back, restarts, making a backup, and the way from all four sites to the server, on a throwaway Ubuntu 24.04 machine and Cloudflare's local tools. Part A, for real, on 28 December 2026: all four sites reached a server on the Mac through the private link, and visitors' addresses, cookies and live updates got through, and two networks got separate request limits (A8). **Not tried:** the Google Cloud commands, and copying a backup to the real bucket.
+**Tried so far:** the server setup, installing, going back, restarts, making a backup, and the way from all four sites to the server, on a throwaway Ubuntu 24.04 machine and Cloudflare's local tools. Part A, for real, on 28 December 2026: all four sites reached a server on the Mac through the private link, and visitors' addresses, cookies and live updates got through, and two networks got separate request limits (A8). **Not tried:** the Google Cloud commands, copying a backup to the real bucket, and the timer that saves who was deleted (`flicker-deleted`).
 
 ## How it fits together
 
@@ -53,8 +53,8 @@ The first line keeps Flicker's Cloudflare login apart from any other. The second
 
 | Step | Who | Cost |
 |---|---|---|
-| 1. Start Google Cloud's free trial on Flicker's account, make a project, and set a budget alert (Billing, Budgets & alerts) | Owner | Free for 90 days or $300, whichever ends first. It asks for a way to pay. If it wants a payment before the trial is active, stop |
-| 2. `brew install --cask gcloud-cli`, `gcloud auth login` with Flicker's Google account, `gcloud auth list` to see that it is the active one (`*`), then `FLICKER_PROJECT=<id> FLICKER_MACHINE=e2-medium bash infra/cloud/create.sh` makes the server and the backup bucket | Owner | From the credit, then about Rs 1,300 a month with tax |
+| 1. Start Google Cloud's free trial on Flicker's account, then make a project with a budget alert, as below | Owner | Free for 90 days or $300, whichever ends first. It asks for a way to pay. If it wants a payment before the trial is active, stop |
+| 2. Make the server and the backup bucket, as below | Owner | From the credit, then about Rs 1,300 a month with tax |
 | 3. In Cloudflare, tunnel `flicker` as in A1, its token saved as `flicker/tunnel`. Then `pnpm dlx wrangler@4.177.0 vpc service create flicker --type http --http-port 3000 --ipv4 127.0.0.1 --tunnel-id <tunnel id>`, and note the id | Agent, with the owner | Free |
 | 4. Brevo: a sender address and a key. Save both as below | Agent, with the owner | Free, 300 emails a day |
 | 5. `sh scripts/secret.sh new flicker/auth`, and the backup key as in `infra/backup/README.md`. Public half: `flicker/backup-public-key` | Agent | Free |
@@ -65,6 +65,33 @@ The first line keeps Flicker's Cloudflare login apart from any other. The second
 | 10. The sites' own addresses, as described below | Owner, with an agent | Free |
 | 11. In Cloudflare, for each of the four sites: Settings, Runtime, Fail open / closed, choose **Fail closed**, for production. Otherwise no alarm goes off when the daily requests run out | Owner, with an agent | Free |
 | 12. Before any restaurant shows a QR code: choose what protects the daily requests. The choices are in `infra/edge/README.md` | Owner | Free, or as listed there |
+
+For B1. The first four lines are needed once on a computer. They keep Flicker's Google sign-in apart from any other, which stays as it was. Sign in with Flicker's account.
+
+```bash
+brew install --cask gcloud-cli
+gcloud config configurations create flicker --no-activate
+export CLOUDSDK_ACTIVE_CONFIG_NAME=flicker
+gcloud auth login
+
+export FLICKER_PROJECT=<a new project id>
+BILL=$(gcloud billing accounts list --filter=open=true --format='value(name.basename())')
+gcloud projects create "$FLICKER_PROJECT" --name=Flicker
+gcloud billing projects link "$FLICKER_PROJECT" --billing-account="$BILL"
+gcloud services enable billingbudgets.googleapis.com --project "$FLICKER_PROJECT"
+```
+
+Expect `billingEnabled: true`. Wait about three minutes, because a new project refuses its own owner at first (`USER_PROJECT_DENIED`). Then set the alert. It sends an email when the month's cost, after credits, reaches 10%, 50% and 100% of Rs 1,500. It does not stop anything.
+
+```bash
+gcloud billing budgets create --billing-account="$BILL" --billing-project="$FLICKER_PROJECT" --display-name=Flicker --budget-amount=1500INR --threshold-rule=percent=0.1 --threshold-rule=percent=0.5 --threshold-rule=percent=1.0
+```
+
+For B2, in the same window. It can be run again if it stops halfway: what exists is left as it is. If the bucket was made before T-061 was merged, run it once more: the old rule also deletes the lists of deleted customers after 35 days, and this replaces the rule.
+
+```bash
+FLICKER_MACHINE=e2-medium bash infra/cloud/create.sh
+```
 
 For B4 and B9. Copy the key first, so that it is never typed or shown. The web address is the bare name only, such as `example.com`: no `https://` and no slash.
 
@@ -81,6 +108,7 @@ The price is an estimate from list prices: server $7.34, its address $3.65, 20 G
 Settings the scripts need, none of them secret. Set them in the window that part C runs in, after the lines at the start of part A:
 
 ```bash
+export CLOUDSDK_ACTIVE_CONFIG_NAME=flicker
 export FLICKER_PROJECT=<Google project id>
 export FLICKER_LINK_PRODUCTION=<id from B3>
 export FLICKER_STORE_PRODUCTION=<id from B8>
@@ -114,8 +142,8 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 6. Sign in with a real email, once on a phone and once on a computer.
 7. `bash scripts/release/server.sh superadmin`, with an email address no restaurant uses. Then sign in on the admin site, set up the authenticator and write the recovery codes on paper. Add a second superadmin under Team soon. Someone who loses both the phone and all recovery codes cannot get back in with that address: a superadmin takes them off the team and adds them with another address. If no superadmin is left who can sign in, run this command again with a new address.
 8. **Put the legal pages in.** On the admin site, signed in as superadmin, open Home, Public site, Edit. For Business details, Privacy policy, Terms of service and Refund policy: paste the approved text, look at the preview, press Publish and confirm. Plain text: a line that starts with `## ` is a heading, `- ` a list item. Then `node scripts/release/smoke.mjs --launch <the public site first, then the other three>`. It fails while a legal page or the business details have nothing published: do not tell anyone the address before it passes.
-9. `bash scripts/release/server.sh status` after the first backup, at most six hours later. It must show a time: `Last backup: Tue 2026-12-29 06:00:12 UTC (success)`. Without a time, none has run since the server last started, although it says success. The bucket must hold a new folder.
-10. Restore that backup on the Mac, as `infra/backup/README.md` says. No real restaurant before this has worked once.
+9. `bash scripts/release/server.sh status` after the first backup, at most six hours later. It must show a time: `Last backup: Tue 2026-12-29 06:00:12 UTC (success)`. Without a time, none has run since the server last started, although it says success. The bucket must hold a new folder, and `deleted` with at least one file. The line `Last list of deleted customers` must show a time in the last ten minutes.
+10. Restore that backup on the Mac, as `infra/backup/README.md` says. It needs the bucket's folder `deleted` next to the backup, so that deleted customers stay deleted. Without it, the restore stops. No real restaurant before this has worked once.
 11. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), and the site's first page. Add its `/privacy`, `/terms` and `/refunds` too: each visit refreshes the copy the site shows while the server is down. Check first that its free plan still allows business use; reports differ.
 
 ## Later releases
@@ -125,6 +153,8 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 **Going back.** Server: `server.sh rollback`. Pages: Cloudflare, the project, Deployments, "Rollback" on the one before.
 
 **If the backup itself is broken**, it also stops the install that would repair it. Copy the newest backup folder off the server first, then `server.sh install without-backup`.
+
+**If a backup has to be restored.** Follow `infra/backup/README.md`. Always take the newest `deleted` folder from the bucket, and open the server only after "The copy is good".
 
 **If it is down.** `server.sh status` first. `flicker-tunnel` not active: the token or Cloudflare. `flicker-api` not active: the last release or its settings. Both active: the daily requests (next), then Cloudflare's status page.
 

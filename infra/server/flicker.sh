@@ -246,11 +246,12 @@ superadmin() {
 
 status() {
   echo "Release: $(running)"
-  for unit in flicker-api flicker-tunnel postgresql@16-main flicker-backup.timer; do
+  for unit in flicker-api flicker-tunnel postgresql@16-main flicker-backup.timer flicker-deleted.timer; do
     echo "$unit: $(systemctl is-active "$unit" || true)"
   done
   echo "Tunnel: $(curl -s -m 2 "$TUNNEL" || echo 'no answer')"
   echo "Last backup: $(systemctl show -p ExecMainExitTimestamp --value flicker-backup) ($(systemctl show -p Result --value flicker-backup))"
+  echo "Last list of deleted customers: $(systemctl show -p ExecMainExitTimestamp --value flicker-deleted) ($(systemctl show -p Result --value flicker-deleted))"
   echo "Health: $(curl -s -m 5 "$HEALTH" || echo 'no answer')"
   df -h --output=avail / | tail -1 | sed 's/^ */Free disk: /'
   free -m | awk '/^Mem/{print "Free memory: " $7 " MB"}'

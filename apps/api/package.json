@@ -11,6 +11,8 @@
     "@flicker/db": "workspace:*",
     "@flicker/dock-kitchen": "workspace:*",
     "@flicker/dock-menu": "workspace:*",
+    "@flicker/dock-orders": "workspace:*",
+    "@flicker/dock-tables": "workspace:*",
     "@flicker/dock-sdk": "workspace:*",
     "@flicker/schemas": "workspace:*",
     "@flicker/station": "workspace:*",

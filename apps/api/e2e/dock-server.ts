@@ -6,6 +6,8 @@ import { startCluster, withClient } from '@flicker/db/testing';
 import { helloDock } from '@flicker/dock-hello';
 import { kitchenConsumer, kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
+import { ordersDock, ordersEventConsumer } from '@flicker/dock-orders';
+import { tablesConsumer, tablesDock } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
 import { startApi } from '../src/start';
@@ -25,12 +27,14 @@ await migrate(cluster.url('flicker_owner', 'data'), [
   fileURLToPath(new URL('../../../docks/hello/db/migrations', import.meta.url)),
   fileURLToPath(new URL('../../../docks/menu/db/migrations', import.meta.url)),
   fileURLToPath(new URL('../../../docks/kitchen/db/migrations', import.meta.url)),
+  fileURLToPath(new URL('../../../docks/tables/db/migrations', import.meta.url)),
+  fileURLToPath(new URL('../../../docks/orders/db/migrations', import.meta.url)),
 ]);
 
 /** One dock for each restaurant, `hello` unless the test asks for another. */
 async function addRestaurant(url?: URL) {
   const asked = url?.searchParams.get('dock');
-  const dock = asked === 'menu' || asked === 'kitchen' ? asked : 'hello';
+  const dock = asked === 'menu' || asked === 'tables' || asked === 'kitchen' ? asked : 'hello';
   const [tenantId, outletId, userId] = [randomUUID(), randomUUID(), randomUUID()];
   const email = `owner-${userId}@example.com`;
   await withClient(cluster.url('postgres', 'control'), async (c) => {
@@ -50,6 +54,13 @@ async function addRestaurant(url?: URL) {
        VALUES ($1, $2, true, true)`,
       [tenantId, dock],
     );
+    if (dock === 'tables') {
+      await c.query(
+        `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
+         VALUES ($1, 'orders', true, true)`,
+        [tenantId],
+      );
+    }
   });
   await withClient(cluster.url('postgres', 'data'), (c) =>
     c.query(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Main')`, [
@@ -88,8 +99,8 @@ const api = await startApi({
   emailAdapter,
   logger: createLogger({ write: () => undefined }),
   port: PORT,
-  docks: [helloDock, menuDock, kitchenDock],
-  eventConsumers: [kitchenConsumer],
+  docks: [helloDock, menuDock, tablesDock, ordersDock, kitchenDock],
+  eventConsumers: [tablesConsumer, ordersEventConsumer, kitchenConsumer],
 });
 
 const answers: Record<string, (url: URL) => Promise<unknown>> = {

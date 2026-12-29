@@ -14,6 +14,7 @@ import {
 import { generateX25519Identity, identityToRecipient } from 'age-encryption';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { dumpFile, folderTime, outdated, prune, runBackup, type BackupOptions } from './backup';
+import { saveDeleted } from './deleted';
 import { differences, readFingerprint } from './fingerprint';
 import { onlyHarmless, withClient } from './postgres';
 import { restoreBackup } from './restore';
@@ -110,14 +111,20 @@ describe.skipIf(!hasTools && !needed)('backup and restore', () => {
       directory: join(folder, 'backups'),
     };
     saved = await runBackup(options);
+    await saveDeleted({
+      url: options.urls.flicker_data,
+      recipient: options.recipient,
+      directory: lists,
+    });
   }, 90_000);
   afterAll(async () => {
     await empty?.stop();
     rmSync(folder, { recursive: true, force: true });
   }, 30_000);
 
+  const lists = join(folder, 'deleted');
   const restore = (from: string, key = identity) =>
-    restoreBackup({ url: empty.url('postgres', 'postgres'), identity: key, folder: from });
+    restoreBackup({ url: empty.url('postgres', 'postgres'), identity: key, folder: from, lists });
 
   test('the login can read everything and change nothing', async () => {
     await withClient(backupUrl('data'), async (c) => {
@@ -179,6 +186,7 @@ describe.skipIf(!hasTools && !needed)('backup and restore', () => {
     const report = await restore(saved);
     expect(report.problems).toEqual([]);
     expect(report.rows).toBeGreaterThan(600);
+    expect(report.deletedAgain).toBe(0);
     expect(report.updatesTried).toBeGreaterThanOrEqual(3);
 
     // Sign-ins are left out on purpose, and the person is not.
