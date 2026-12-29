@@ -45,7 +45,7 @@ After every run of `flicker-backup`, failed ones too, `infra/server/note-backup.
 
 **The real server: follow `infra/server/RESTORE.md`.** This part is the monthly test. Both use the same command underneath, `backup restore`. `backup check` with the same folder only looks whether the key fits and no file is damaged. Run the test once a month and after every change to the databases, on a computer that is not the server.
 
-1. Start an empty Postgres 16. It refuses a server that already holds Flicker data.
+1. Start an empty Postgres 16. It refuses a server that already holds Flicker data. Not an Alpine image: it cannot store the text setting `C.UTF-8`, so a good backup ends with "Do not use this copy". The one that the project's tests use works. `pg_restore` must be version 16 as well.
 2. Get the backup's folder and the whole folder `deleted`, side by side. From the bucket: `gcloud storage cp -r gs://<bucket>/2026-12-28T12-00-00Z gs://<bucket>/deleted /path/to/`. Take `deleted` from the bucket on the day of the restore, also if you already have the backup.
 3. Set `FLICKER_RESTORE_URL` to its superuser address and `FLICKER_BACKUP_PRIVATE_KEY` from the vault.
 4. `pnpm --filter @flicker/backup backup restore /path/to/2026-12-28T12-00-00Z`
