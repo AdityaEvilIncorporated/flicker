@@ -229,19 +229,44 @@ test('places, orders, calls and settings, without Tables', async ({ page, browse
   await page.getByRole('list', { name: 'Waiting' }).getByRole('link', { name: /T4/ }).click();
   await expect(heading(page, 'New QR order')).toBeVisible();
   await accessible(page, '07-new-order');
-  await button(page, 'Edit').click();
+  await button(page, 'Change').click();
   await button(page, 'More Masala dosa').click();
   await button(page, 'Remove Filter coffee').click();
-  await accessible(page, '08-edit');
+  await page.getByLabel('Reason, shown to the guests').fill('No coffee today');
+  await accessible(page, '08-change');
   // A gap in the internet keeps what was typed.
   await page.context().setOffline(true);
-  await expect(button(page, 'Save changes')).toBeDisabled();
+  await expect(button(page, 'Ask on their phone')).toBeDisabled();
   await page.context().setOffline(false);
-  await expect(button(page, 'Save changes')).toBeEnabled();
-  await expect(page.getByText('Filter coffee')).toBeHidden();
-  await button(page, 'Save changes').click();
+  await expect(button(page, 'Ask on their phone')).toBeEnabled();
+  await expect(button(page, 'Remove Filter coffee')).toBeHidden();
+  await button(page, 'Ask on their phone').click();
+  // It waits for the guests, and cannot be accepted meanwhile.
+  await expect(page.getByText('Waiting for the guests to say OK')).toBeVisible();
+  await expect(button(page, 'Accept')).toBeHidden();
+  await accessible(page, '08a-asked');
+  await button(diner, /OK, looks good \(₹280\)/).click();
+  await expect(page.getByText('Waiting for the guests to say OK')).toBeHidden({ timeout: 6000 });
   await expect(page.getByText('2 × Masala dosa')).toBeVisible();
-  await expect(page.getByText('Filter coffee')).toBeHidden();
+  // Said at the table, and labelled so on both screens.
+  await button(page, 'Change').click();
+  await button(page, 'Less Masala dosa').click();
+  await button(page, 'Confirmed at table').click();
+  await expect(page.getByText('1 × Masala dosa')).toBeVisible();
+  await expect(diner.getByText('Changed by your waiter, confirmed at the table')).toBeVisible({
+    timeout: 6000,
+  });
+  await accessible(page, '08c-confirmed-at-table');
+  // They did not order it: staff see it here, and nothing comes off by itself.
+  await button(diner, /I didn’t order this: Masala dosa/)
+    .first()
+    .click();
+  await button(diner, 'Tell the waiter').click();
+  await expect(page.getByText(/The guests say they did not order/)).toBeVisible({ timeout: 6000 });
+  await expect(page.getByText('1 × Masala dosa')).toBeVisible();
+  await accessible(page, '08d-dispute');
+  await button(page, 'Sorted: Masala dosa').click();
+  await expect(page.getByText(/The guests say they did not order/)).toBeHidden({ timeout: 6000 });
   await button(page, 'Reject').click();
   await accessible(page, '09-reject');
   await button(page, 'Reject order').click();
@@ -285,7 +310,23 @@ test('places, orders, calls and settings, without Tables', async ({ page, browse
   await signIn(page, MANAGER);
   await go(page, '#/d/qr/settings');
   await expect(button(page, /^Who can accept/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Changes to orders' })).toContainText(
+    'Confirmed at table by staff1',
+  );
   await accessible(page, '13-settings');
+  // WhatsApp without a number: what really happens, and what to do.
+  const goTo = link(page, /^Table orders go to/);
+  await expect(goTo).toContainText('The app');
+  const choose = async (tableOrdersOnWhatsapp: boolean) =>
+    expect((await send(page, 'PATCH', '/api/settings/qr', { tableOrdersOnWhatsapp })).status).toBe(
+      200,
+    );
+  await choose(true);
+  await expect(goTo).toContainText('The app');
+  await expect(goTo).toContainText('no number is saved. Add the number.', { timeout: 6000 });
+  await accessible(page, '13b-no-number');
+  await choose(false);
+  await expect(goTo).not.toContainText('number', { timeout: 6000 });
   await button(page, /^Who can accept/).click();
   await page.getByRole('radio', { name: 'Chosen waiters' }).check();
   await page.getByRole('checkbox', { name: 'Asha' }).check();
@@ -430,7 +471,7 @@ test('with Tables: its tables get the codes, and the table card shows the order'
   // Someone else saves while the form is open: theirs is shown, and it says so.
   await link(page, '1 QR order waiting').click();
   await page.getByRole('list', { name: 'Waiting' }).getByRole('link', { name: /T1/ }).click();
-  await button(page, 'Edit').click();
+  await button(page, 'Change').click();
   await button(page, 'More Masala dosa').click();
   const [theirs] = (
     (await send(page, 'GET', '/api/docks/qr/orders?status=waiting')).body as {
@@ -446,7 +487,10 @@ test('with Tables: its tables get the codes, and the table card shows the order'
     }
   ).orders;
   const line = theirs?.lines.find((l) => l.cancelled === null);
-  const saved = await send(page, 'PATCH', `/api/docks/qr/orders/${theirs?.orderId}`, {
+  const saved = await send(page, 'POST', `/api/docks/qr/orders/${theirs?.orderId}/changes`, {
+    id: randomUUID(),
+    kind: 'edit',
+    confirmedAtTable: true,
     items: [
       {
         lineId: line?.lineId,
@@ -458,7 +502,7 @@ test('with Tables: its tables get the codes, and the table card shows the order'
       },
     ],
   });
-  expect(saved.status).toBe(200);
+  expect(saved.status).toBeLessThan(300);
   await expect(page.getByText(/This order has changed/)).toBeVisible({ timeout: 8000 });
   await expect(page.getByRole('list').getByText('9', { exact: true })).toBeVisible();
   await accessible(page, '08b-changed');
