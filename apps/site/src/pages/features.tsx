@@ -22,7 +22,7 @@ const DOCKS = [
   {
     name: 'QR ordering',
     Icon: QrCode,
-    text: 'Diners order from their own phone and call a waiter.',
+    text: 'Your diners order from you on their own phone and call your waiter.',
   },
   {
     name: 'Orders',
