@@ -180,6 +180,14 @@ sign-in. A dock opts in with `setup`:
   until the request is approved, such as a practice order
 - A text setting asked at setup lists its answers in `setupQuestions[].choices`, in the owner's words
 
+## Several windows
+
+All windows of a browser share one sign-in, so another one may open a different restaurant. Every save
+through `callServer` therefore names the restaurant on the screen (`X-Restaurant`). If the sign-in is
+for another one by then, the server saves nothing and answers `OTHER_RESTAURANT` in plain words. A
+save that uses `fetch` itself adds `restaurantHeader()`. The header can only stop a save: the
+restaurant still comes from the sign-in.
+
 ## Work by the clock
 
 For what falls due (a call nobody answered), give `defineDock` an `onTick({ tx, session, now })`. The

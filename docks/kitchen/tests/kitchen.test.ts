@@ -3,6 +3,7 @@ import { schemaDrift, withClient } from '@flicker/db/testing';
 import { runDockMatrix } from '@flicker/dock-sdk/testing';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import * as schema from '../db/schema';
+import { MOST_STATIONS_KEPT } from '../api/input';
 import { kitchenManifest } from '../manifest';
 import { kitchenWorld, NOON, typed } from './world';
 
@@ -197,6 +198,31 @@ describe('stations', () => {
     expect(
       await kitchen.call('POST', '/stations', { ...none, ...off, screen: true, name: 'dosa' }),
     ).toMatchObject(refusal('name_taken'));
+  });
+
+  test('removed stations count towards a limit, and what is there still works', async () => {
+    const { kitchen, tenantId } = await world.restaurant();
+    const dosa = await kitchen.station('Dosa');
+    await world.superuser(
+      `INSERT INTO dk_kitchen_stations (tenant_id, id, name, target_minutes, screen, slip, spoken,
+                                        archived_at)
+       SELECT $1, gen_random_uuid(), 'Old ' || n, 10, true, false, false, now()
+         FROM generate_series(1, $2::int - 1
+                - (SELECT count(*)::int FROM dk_kitchen_stations WHERE tenant_id = $1)) n`,
+      [tenantId, MOST_STATIONS_KEPT],
+    );
+    const drinks = await kitchen.station('Drinks');
+    await kitchen.ok('POST', `/stations/${drinks}/archive`);
+    const more = { id: randomUUID(), name: 'Tandoor', targetMinutes: 5 };
+    const outputs = { screen: true, slip: false, spoken: false };
+    expect(await kitchen.call('POST', '/stations', { ...more, ...outputs })).toMatchObject(
+      refusal('archive_full', { most: MOST_STATIONS_KEPT }),
+    );
+    await kitchen.ok('PATCH', `/stations/${dosa}`, { name: 'Tandoor' });
+    const kept = await world.superuser('SELECT 1 FROM dk_kitchen_stations WHERE tenant_id = $1', [
+      tenantId,
+    ]);
+    expect(kept).toHaveLength(MOST_STATIONS_KEPT);
   });
 
   test('a station with open tickets is not removed, and later its items go to the main one', async () => {

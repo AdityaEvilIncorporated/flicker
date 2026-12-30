@@ -81,9 +81,9 @@ export interface ResolvedPlace {
   readonly sittingEnded: boolean;
 }
 
-const MAX_PLACES = 500;
+export const MAX_PLACES = 500;
 /** With removed ones, which stay for ever because old orders name them. */
-const MOST_PLACES_KEPT = 5000;
+export const MOST_PLACES_KEPT = 5000;
 
 const createPlaceBody = z.strictObject({
   id: recordId,

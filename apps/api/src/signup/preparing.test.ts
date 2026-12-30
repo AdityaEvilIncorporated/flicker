@@ -15,6 +15,7 @@ import {
 } from '@flicker/station/auth';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { startApi, type RunningApi } from '../start';
+import { MOST_LOGGED } from './room';
 
 vi.setConfig({ testTimeout: 60_000 });
 const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
@@ -30,6 +31,8 @@ class Browser {
   readonly ip = [10, 2, ...crypto.getRandomValues(new Uint8Array(2))].join('.');
   /** Says that the owner is setting up the restaurant that waits. */
   preparing = false;
+  /** The restaurant that the screen shows. */
+  shows: string | undefined;
   async send(method: string, path: string, body?: object) {
     const id = (body as { id?: string } | undefined)?.id ?? randomUUID();
     const res = await fetch(`http://127.0.0.1:${api.port}/api/${path}`, {
@@ -39,6 +42,7 @@ class Browser {
         cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join('; '),
         'cf-connecting-ip': this.ip,
         ...(this.preparing ? { 'x-preparing': '1' } : {}),
+        ...(this.shows !== undefined ? { 'x-restaurant': this.shows } : {}),
         ...(method !== 'GET' ? { 'x-record-id': id } : {}),
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
@@ -289,6 +293,83 @@ describe('setting up while the request waits', () => {
     ).toBeGreaterThanOrEqual(400);
     expect((await mine.browser.ok('GET', 'docks/tables')).tables).toMatchObject([{ name: 'T1' }]);
   });
+
+  test('a save goes only into the restaurant on the screen', async () => {
+    const { browser, id } = await waiting();
+    await approve(id, allPaid);
+    browser.preparing = false;
+    await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
+    browser.shows = id;
+    await browser.ok('POST', 'docks/tables/tables', addTable());
+    browser.shows = randomUUID();
+    const table = addTable();
+    const refused = await browser.send('POST', 'docks/tables/tables', table);
+    expect(refused).toMatchObject({ status: 409, body: { error: { code: 'OTHER_RESTAURANT' } } });
+    expect(await browser.code('PATCH', 'settings/orders', { counterPayFirst: false })).toBe(
+      'OTHER_RESTAURANT',
+    );
+    browser.shows = id;
+    expect((await browser.ok('GET', 'docks/tables')).tables).toHaveLength(1);
+    // The same for one that is only being prepared.
+    const next = await waiting();
+    next.browser.shows = id;
+    expect(await next.browser.code('POST', 'docks/tables/tables', table)).toBe('OTHER_RESTAURANT');
+    next.browser.shows = next.id;
+    await next.browser.ok('POST', 'docks/tables/tables', table);
+  });
+
+  test.each([
+    ['dk_menu_changes', `'edit', 'x', '{}'`, 'action, request_hash, answer', MOST_LOGGED.changes],
+    ['dk_tables_changes', `'x', '{}'`, 'request_hash, answer', MOST_LOGGED.changes],
+    [
+      'dk_kitchen_changes',
+      `'edit', 'x', '{}'`,
+      'action, request_hash, answer',
+      MOST_LOGGED.changes,
+    ],
+    ['activity_log', `'platform', 'test.filled'`, 'actor_kind, action', MOST_LOGGED.activity_log],
+    [
+      'events',
+      `'menu.item.changed', gen_random_uuid(), gen_random_uuid(), now()`,
+      'type, record_id, change_id, sorted_at',
+      MOST_LOGGED.events,
+    ],
+  ])(
+    'a full %s stops the changes, not the reading, until approval',
+    async (log, row, columns, most) => {
+      const { browser, id } = await waiting();
+      await sql(
+        `INSERT INTO ${log} (tenant_id, id, ${columns})
+       SELECT $1, gen_random_uuid(), ${row}
+         FROM generate_series(1, $2::int - 1
+                - (SELECT count(*)::int FROM ${log} WHERE tenant_id = $1))`,
+        [id, most],
+        'data',
+      );
+      const category = () => ({
+        id: randomUUID(),
+        record: { name: `C ${randomUUID().slice(0, 8)}` },
+      });
+      await browser.ok('POST', 'docks/menu/categories', category());
+      await sql(
+        `INSERT INTO ${log} (tenant_id, id, ${columns}) SELECT $1, gen_random_uuid(), ${row}`,
+        [id],
+        'data',
+      );
+      const person = { id: randomUUID(), name: 'Ravi', role: 'waiter', pin: '7261' };
+      // Whichever log is full, nothing more is saved anywhere.
+      expect(await browser.code('POST', 'docks/menu/categories', category())).toBe('SETUP_FULL');
+      expect(await browser.code('POST', 'staff', person)).toBe('SETUP_FULL');
+      expect((await browser.ok('GET', 'docks/menu')).menu.categories).toHaveLength(1);
+      // Another restaurant that waits is not held back.
+      await (await waiting()).browser.ok('POST', 'docks/menu/categories', category());
+
+      await approve(id, allPaid);
+      browser.preparing = false;
+      await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
+      await browser.ok('POST', 'docks/menu/categories', category());
+    },
+  );
 
   test('not without a request, not signed in, and not after a no', async () => {
     const nobody = new Browser();
