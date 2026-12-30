@@ -6,13 +6,7 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { recordActivity } from '../activity/record';
 import { isFreshSignIn } from '../auth/service';
-import {
-  clearStaffCookie,
-  hashToken,
-  newToken,
-  renewDeviceCookie,
-  setStaffCookie,
-} from '../devices/credentials';
+import { hashToken, newToken, renewDeviceCookie, setStaffCookie } from '../devices/credentials';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { insertIdempotent } from '../src/idempotency';
@@ -68,7 +62,7 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
   const log = (c: Context<StationEnv>, event: 'staff.changed' | 'staff.signed_in') =>
     c.get('logger').info(event, { requestId: c.get('requestId') });
 
-  app.get('/api/staff', access.requireStaff('staff.manage'), async (c) => {
+  app.get('/api/staff', access.requireStaff('staff.manage', { preparing: true }), async (c) => {
     const { tenantId } = await access.resolvePrincipal(c);
     const rows = await dataDb.withTenant({ tenantId }, (tx) =>
       tx
@@ -80,7 +74,7 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
     return c.json({ staff: rows.map(view) });
   });
 
-  app.post('/api/staff', access.requireStaff('staff.manage'), async (c) => {
+  app.post('/api/staff', access.requireStaff('staff.manage', { preparing: true }), async (c) => {
     const actor = await access.resolvePrincipal(c);
     const { tenantId } = actor;
     const body = await readJson(c, createBody);
@@ -119,60 +113,66 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
     return c.json(view(record), replay ? 200 : 201);
   });
 
-  app.patch('/api/staff/:id', access.requireStaff('staff.manage'), async (c) => {
-    const actor = await access.resolvePrincipal(c);
-    const { tenantId } = actor;
-    const staffId = recordId.parse(c.req.param('id')).toLowerCase();
-    const body = await readJson(c, changeBody);
-    if (body.pin !== undefined) assertPinNotEasy(body.pin);
-    const pinHash =
-      body.pin !== undefined ? await hashPin(access.pinKey, staffId, body.pin) : undefined;
-    const at = new Date(access.now());
+  app.patch(
+    '/api/staff/:id',
+    access.requireStaff('staff.manage', { preparing: true }),
+    async (c) => {
+      const actor = await access.resolvePrincipal(c);
+      const { tenantId } = actor;
+      const staffId = recordId.parse(c.req.param('id')).toLowerCase();
+      const body = await readJson(c, changeBody);
+      if (body.pin !== undefined) assertPinNotEasy(body.pin);
+      const pinHash =
+        body.pin !== undefined ? await hashPin(access.pinKey, staffId, body.pin) : undefined;
+      const at = new Date(access.now());
 
-    const saved = await dataDb.withTenant({ tenantId }, async (tx) => {
-      // One change at a time, so two owners cannot remove each other and leave none.
-      const actorRole = await confirmActor(tx, actor, 'staff.manage');
-      const isPerson = and(eq(data.staff.tenantId, tenantId), eq(data.staff.id, staffId));
-      const [person] = await tx.select().from(data.staff).where(isPerson).for('update');
-      if (person === undefined) throw new AppError('NOT_FOUND');
-      if (!canManageRole(actorRole, person.role)) throw new AppError('FORBIDDEN');
-      if (body.role !== undefined && !canManageRole(actorRole, body.role)) {
-        throw new AppError('FORBIDDEN');
-      }
-      const next = { role: body.role ?? person.role, active: body.active ?? person.active };
-      const stopsBeingOwner =
-        person.role === 'owner' && person.active && (next.role !== 'owner' || !next.active);
-      if (stopsBeingOwner && !(await hasActiveOwner(tx, tenantId, staffId))) {
-        throw new AppError('LAST_OWNER');
-      }
-      const [changed] = await tx
-        .update(data.staff)
-        .set({
-          ...next,
-          ...(body.name !== undefined ? { name: body.name } : {}),
-          ...(pinHash !== undefined ? { pinHash } : {}),
-          updatedAt: at,
-        })
-        .where(isPerson)
-        .returning();
-      if (changed === undefined) throw new AppError('NOT_FOUND');
-      if (pinHash !== undefined) await clearTries(tx, tenantId, staffId);
-      if (pinHash !== undefined || !changed.active) await endSessions(tx, tenantId, staffId, at);
-      await recordActivity(tx, actor, {
-        action: 'staff.changed',
-        recordId: staffId,
-        details: {
-          ...(changed.name !== person.name ? { nameChanged: true } : {}),
-          ...(pinHash !== undefined ? { pinChanged: true } : {}),
-          ...(changed.role !== person.role ? { roleFrom: person.role, roleTo: changed.role } : {}),
-          ...(changed.active !== person.active ? { active: changed.active } : {}),
-        },
+      const saved = await dataDb.withTenant({ tenantId }, async (tx) => {
+        // One change at a time, so two owners cannot remove each other and leave none.
+        const actorRole = await confirmActor(tx, actor, 'staff.manage');
+        const isPerson = and(eq(data.staff.tenantId, tenantId), eq(data.staff.id, staffId));
+        const [person] = await tx.select().from(data.staff).where(isPerson).for('update');
+        if (person === undefined) throw new AppError('NOT_FOUND');
+        if (!canManageRole(actorRole, person.role)) throw new AppError('FORBIDDEN');
+        if (body.role !== undefined && !canManageRole(actorRole, body.role)) {
+          throw new AppError('FORBIDDEN');
+        }
+        const next = { role: body.role ?? person.role, active: body.active ?? person.active };
+        const stopsBeingOwner =
+          person.role === 'owner' && person.active && (next.role !== 'owner' || !next.active);
+        if (stopsBeingOwner && !(await hasActiveOwner(tx, tenantId, staffId))) {
+          throw new AppError('LAST_OWNER');
+        }
+        const [changed] = await tx
+          .update(data.staff)
+          .set({
+            ...next,
+            ...(body.name !== undefined ? { name: body.name } : {}),
+            ...(pinHash !== undefined ? { pinHash } : {}),
+            updatedAt: at,
+          })
+          .where(isPerson)
+          .returning();
+        if (changed === undefined) throw new AppError('NOT_FOUND');
+        if (pinHash !== undefined) await clearTries(tx, tenantId, staffId);
+        if (pinHash !== undefined || !changed.active) await endSessions(tx, tenantId, staffId, at);
+        await recordActivity(tx, actor, {
+          action: 'staff.changed',
+          recordId: staffId,
+          details: {
+            ...(changed.name !== person.name ? { nameChanged: true } : {}),
+            ...(pinHash !== undefined ? { pinChanged: true } : {}),
+            ...(changed.role !== person.role
+              ? { roleFrom: person.role, roleTo: changed.role }
+              : {}),
+            ...(changed.active !== person.active ? { active: changed.active } : {}),
+          },
+        });
+        return changed;
       });
-      return changed;
-    });
-    log(c, 'staff.changed');
-    return c.json(view(saved));
-  });
+      log(c, 'staff.changed');
+      return c.json(view(saved));
+    },
+  );
 
   /**
    * The way back in when an owner forgets their PIN and has no other browser. It is the one thing
@@ -248,11 +248,15 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
   });
 
   // Asking who is signed in is something screens do by themselves, so it is not activity.
-  app.get('/api/staff-session', access.requireStaff(undefined, { activity: false }), async (c) => {
-    const principal = await access.resolvePrincipal(c);
-    // The restaurant too, so a screen can tell one owner's two restaurants apart.
-    return c.json({ ...principalView(principal), restaurantId: principal.tenantId });
-  });
+  app.get(
+    '/api/staff-session',
+    access.requireStaff(undefined, { activity: false, preparing: true }),
+    async (c) => {
+      const principal = await access.resolvePrincipal(c);
+      // The restaurant too, so a screen can tell one owner's two restaurants apart.
+      return c.json({ ...principalView(principal), restaurantId: principal.tenantId });
+    },
+  );
 
   /** Sent at most once a minute while someone is touching the screen without saving anything. */
   app.post('/api/staff-session/touch', access.requireStaff(), (c) => c.json({ ok: true }));
@@ -267,7 +271,8 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
         .set({ endedAt: new Date(access.now()) })
         .where(and(eq(s.tenantId, device.tenantId), eq(s.deviceId, device.id), isNull(s.endedAt))),
     );
-    clearStaffCookie(c);
+    // The cookie stays: it opens nothing any more. On a slow line this answer can arrive after the
+    // next person's PIN, and clearing it then would sign them out instead.
     return c.json({ ok: true });
   });
 

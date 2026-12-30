@@ -413,6 +413,19 @@ test('an order changed after its answer was lost, also after a reload, is not ta
   await phone.getByRole('button', { name: 'Send this as a second order' }).click();
   await expect(phone.getByRole('status')).toHaveText('Waiting for the restaurant to accept');
   await cards(3);
-  expect(await phone.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('tries');
+  const remembers = () => phone.evaluate(() => JSON.stringify({ ...localStorage }));
+  expect(await remembers()).not.toContain('tries');
+
+  // Orders is switched off while an answer is missing: the phone is not kept from other ways.
+  await pick();
+  await fill('Asha', '9000012347');
+  await lose(false);
+  await noAnswer();
+  expect(await remembers()).toContain('tries');
+  await signIn(page, OWNER);
+  await post(page, '/api/docks/orders/disable', { confirm: true });
+  await send.click();
+  await expect(phone.getByRole('alert')).toContainText('no longer takes orders on this page');
+  expect(await remembers()).not.toContain('tries');
   await context.close();
 });

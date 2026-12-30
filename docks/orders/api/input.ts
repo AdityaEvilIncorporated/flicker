@@ -81,12 +81,18 @@ export const newOrder = z
     /** Kept back as a draft: the kitchen hears nothing until it is placed. */
     draft: z.boolean().default(false),
     remindAt: moment.nullable().default(null),
+    /** To try things out. Marked as practice everywhere, and never counted. */
+    practice: z.boolean().default(false),
   })
   .refine((o) => o.table === null || o.phone === null, 'A phone order has no table')
   .refine((o) => o.table === null || o.channel === 'dine_in', 'An order at a table is eaten there')
   .refine((o) => o.table === null || o.token === null, 'An order at a table has no token')
   .refine((o) => !o.draft || o.token === null, 'A held order gets its token when it is placed')
-  .refine((o) => o.draft || o.remindAt === null, 'Only a held order has a reminder');
+  .refine((o) => o.draft || o.remindAt === null, 'Only a held order has a reminder')
+  .refine(
+    (o) => !o.practice || (o.table === null && o.phone === null && !o.draft && o.token === null),
+    'A practice order has no table, phone number or token, and is not held',
+  );
 export type NewOrder = z.output<typeof newOrder>;
 
 export const placeInput = z.strictObject({ token: token.nullable().default(null) });

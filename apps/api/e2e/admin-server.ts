@@ -3,8 +3,13 @@ import { createServer } from 'node:http';
 import { mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MIGRATIONS, migrate, setup } from '@flicker/db';
+import { discoverDockMigrationDirs, MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
+import { kitchenConsumer, kitchenDock } from '@flicker/dock-kitchen';
+import { menuDock } from '@flicker/dock-menu';
+import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
+import { qrDock, qrEventConsumer } from '@flicker/dock-qr';
+import { tablesConsumer, tablesDock } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
 import { startApi } from '../src/start';
@@ -19,10 +24,16 @@ const ORIGIN = 'http://localhost:4175';
 /** The staff app, where an owner signs up (apps/web/e2e/signup). */
 const WEB_ORIGIN = 'http://localhost:4173';
 
+/** The features themselves too, for the owner who sets them up. The admin tests need none. */
+const withDocks = process.env['FLICKER_E2E_DOCKS'] === '1';
+
 const cluster = await startCluster();
 await setup(cluster.url('provider', 'postgres'));
 await migrate(cluster.url('flicker_owner', 'control'), MIGRATIONS.control);
-await migrate(cluster.url('flicker_owner', 'data'), MIGRATIONS.data);
+await migrate(
+  cluster.url('flicker_owner', 'data'),
+  withDocks ? [MIGRATIONS.data, ...discoverDockMigrationDirs()] : MIGRATIONS.data,
+);
 
 const control = (text: string, values: unknown[]) =>
   withClient(cluster.url('postgres', 'control'), (c) => c.query(text, values));
@@ -103,6 +114,13 @@ const api = await startApi({
   logger: createLogger({ write: () => undefined }),
   port: PORT,
   backupStatus,
+  ...(withDocks
+    ? {
+        docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
+        eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
+        syncKinds: ordersSyncKinds,
+      }
+    : {}),
 });
 
 const answers: Record<string, (url: URL) => Promise<unknown>> = {

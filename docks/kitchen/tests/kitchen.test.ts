@@ -294,6 +294,29 @@ describe('a typed ticket', () => {
     );
   });
 
+  test('a practice ticket is marked, has no number, and is left out of the figures', async () => {
+    const { kitchen } = await world.restaurant();
+    await kitchen.type('T1', ['Idli']);
+    const { orderId } = await kitchen.type('', ['Tea'], { to: { practice: true } });
+    await kitchen.type('', ['Bun'], { to: { orderId } });
+    await kitchen.type('T2', ['Idli']);
+    expect((await kitchen.board()).map((k) => [k.label, k.number, k.practice])).toEqual(
+      expect.arrayContaining([
+        ['T1', 1, false],
+        ['Practice', 0, true],
+        ['T2', 2, false],
+      ]),
+    );
+    await kitchen.move('preparing', [await kitchen.item('Tea')]);
+    world.wait(5);
+    await kitchen.move('ready', [await kitchen.item('Tea')]);
+    await kitchen.move('served', [await kitchen.item('Tea')]);
+    expect(await kitchen.ok('GET', '/done')).toMatchObject({
+      tickets: [{ practice: true }],
+      today: { done: 0, averageSeconds: null },
+    });
+  });
+
   test('numbers start again each day in India', async () => {
     const { kitchen } = await world.restaurant();
     world.clock.now = new Date('2026-12-28T18:29:00Z'); // 23:59

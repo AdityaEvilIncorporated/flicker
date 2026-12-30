@@ -154,7 +154,9 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
             : `${rupees(-due)} more was paid than is now on the order.`}
         </p>
       )}
-      {takes && connected && !place && stage !== 'cancelled' && <StatusLink orderId={orderId} />}
+      {takes && connected && !place && !order.practice && stage !== 'cancelled' && (
+        <StatusLink orderId={orderId} />
+      )}
       {changes && (
         <div className="flex flex-col gap-2">
           {takes && stage === 'draft' && (

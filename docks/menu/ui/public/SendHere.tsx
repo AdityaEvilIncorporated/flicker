@@ -2,6 +2,7 @@ import { callServer, ServerError } from '@flicker/dock-sdk/ui';
 import { Button, Field } from '@flicker/ui';
 import { useState } from 'react';
 import type { PublicMenu } from '../../client/public-menu';
+import { ordersAreOff } from './load';
 import { findItem, type Order } from './order';
 import { tries } from './tries';
 
@@ -150,6 +151,15 @@ export function SendHere({
       if (reason === 'app_off') tries.clear(code);
       if (reason === 'already_here' && status !== undefined) {
         setFirst(status);
+        return;
+      }
+      const refused = error instanceof ServerError && [403, 404].includes(error.status);
+      if (refused && (await ordersAreOff(code))) {
+        change({ tried: undefined });
+        tries.clear(code);
+        setProblem(
+          'The restaurant no longer takes orders on this page. Reload it to see how to order. If you sent this order before, ask them first.',
+        );
         return;
       }
       setProblem(

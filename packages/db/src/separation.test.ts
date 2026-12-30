@@ -60,6 +60,9 @@ const CONTROL_EXCEPTIONS = {
     'public.tenant_legal.auth_reads_own',
     'public.tenant_legal.auth_adds_own',
     'public.tenant_legal.admin_reads',
+    // The owner's own plan, as flicker_auth, without names and notes. Tested in preparing.test.ts.
+    'public.tenant_prices.auth_plan_reads',
+    'public.tenant_payments.auth_plan_reads',
   ],
 };
 

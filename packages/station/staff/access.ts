@@ -22,7 +22,18 @@ export interface StaffServiceOptions {
    * signs out every device and makes every PIN stop working until it is set again.
    */
   readonly secret: string;
+  /**
+   * The restaurant this person asked for and that still waits for an answer. Left out, nobody can
+   * set anything up before they are approved.
+   */
+  readonly findWaiting?: (userId: string) => Promise<WaitingRestaurant | undefined>;
   readonly now?: () => number;
+}
+
+export interface WaitingRestaurant {
+  readonly tenantId: string;
+  /** The features that were asked for. */
+  readonly dockIds: readonly string[];
 }
 
 export interface ActiveDevice {
@@ -60,6 +71,11 @@ export interface OwnerPrincipal {
   readonly tenantId: string;
   readonly role: 'owner';
   readonly userId: string;
+  /**
+   * Set while the request for this restaurant waits: the features that were asked for. Only
+   * addresses that say `preparing` let such an owner in.
+   */
+  readonly preparing?: readonly string[];
 }
 export type Principal = StaffPrincipal | OwnerPrincipal;
 
@@ -70,7 +86,21 @@ export interface AccessOptions {
    * because it can only lock the device sooner.
    */
   readonly activity?: boolean;
+  /**
+   * Also for an owner who sets up while the request waits. Everything else refuses them, so say it
+   * only where nothing reaches a guest and nothing is sold.
+   */
+  readonly preparing?: boolean;
 }
+
+/** The screen says that it sets up the restaurant that waits, not the one the owner works in. */
+export const PREPARING_HEADER = 'X-Preparing';
+/** A picture's address cannot carry a header. */
+const PREPARING_QUERY = 'preparing';
+
+const wantsToPrepare = (c: Context<StationEnv>): boolean =>
+  c.req.header(PREPARING_HEADER) === '1' ||
+  (c.req.method === 'GET' && c.req.query(PREPARING_QUERY) === '1');
 
 const principals = new WeakMap<Request, Principal>();
 
@@ -334,16 +364,37 @@ export function createAccess(options: StaffServiceOptions) {
   }
 
   /**
+   * The owner of a restaurant that waits. Which one follows from the sign-in alone: the header only
+   * chooses between it and the restaurant they work in.
+   */
+  async function findPreparing(c: Context<StationEnv>): Promise<OwnerPrincipal> {
+    const session = await options.auth.readSession(c);
+    if (session === null) throw new AppError('UNAUTHORIZED');
+    if (session.accountKind !== 'owner' || session.sharedDevice) throw new AppError('FORBIDDEN');
+    const waiting = await options.findWaiting?.(session.userId);
+    // Answered since: the screen has to look again.
+    if (waiting === undefined) throw new AppError('CHANGED_MEANWHILE');
+    const { tenantId, dockIds } = waiting;
+    return { kind: 'owner', role: 'owner', tenantId, userId: session.userId, preparing: dockIds };
+  }
+
+  /**
    * On a shared device only a PIN counts. Otherwise an owner's email sign-in, forgotten on the
    * till, would give everyone the owner's rights once the device locks.
    */
   async function resolvePrincipal(
     c: Context<StationEnv>,
-    { activity = c.req.header('x-background') !== '1' }: AccessOptions = {},
+    { activity = c.req.header('x-background') !== '1', preparing = false }: AccessOptions = {},
   ): Promise<Principal> {
     const known = getPrincipal(c);
     if (known !== undefined) return known;
     const device = await findDevice(c);
+    if (wantsToPrepare(c)) {
+      if (!preparing || device !== undefined) throw new AppError('FORBIDDEN');
+      const owner = await findPreparing(c);
+      principals.set(c.req.raw, owner);
+      return owner;
+    }
     let principal: Principal | undefined;
     if (device !== undefined) {
       principal = await findStaff(c, device, activity);
@@ -377,8 +428,11 @@ export function createAccess(options: StaffServiceOptions) {
   }
 
   /** For the dock kit: the restaurant of whoever is signed in. */
-  async function resolveTenantSession(c: Context<StationEnv>): Promise<TenantSession> {
-    return { tenantId: (await resolvePrincipal(c)).tenantId };
+  async function resolveTenantSession(
+    c: Context<StationEnv>,
+    access?: Pick<AccessOptions, 'preparing'>,
+  ): Promise<TenantSession> {
+    return { tenantId: (await resolvePrincipal(c, access)).tenantId };
   }
 
   return {

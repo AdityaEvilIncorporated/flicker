@@ -619,7 +619,9 @@ describe('idle lock', () => {
     expect((await till.get('/api/staff-session')).code).toBe('PIN_REQUIRED');
     for (const [k, v] of now) till.jar.set(k, v);
     expect((await till.get('/api/staff-session')).status).toBe(200);
-    await till.post('/api/staff-session/lock');
+    const lock = await till.post('/api/staff-session/lock');
+    // Its answer may arrive after the next person's PIN, so it must leave the cookie alone.
+    expect(lock.headers.get('set-cookie')).toBeNull();
     for (const [k, v] of now) till.jar.set(k, v);
     expect((await till.get('/api/staff-session')).code).toBe('PIN_REQUIRED');
   });

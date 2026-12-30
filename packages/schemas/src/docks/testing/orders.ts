@@ -85,6 +85,11 @@ export function fakeOrders() {
 
   return {
     ...fake,
+    markPractice(orderId: string) {
+      const order = orders.get(orderId);
+      if (!order) throw new Error('No such order');
+      order.practice = true;
+    },
     setStage(orderId: string, stage: OrderStage) {
       const order = orders.get(orderId);
       if (!order) throw new Error('No such order');

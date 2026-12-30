@@ -56,6 +56,7 @@ function cartKey(who: string, target: Target, page: string): string {
   if (target.kind === 'table') {
     return target.party ? `${who}/party/${target.party}` : `${who}/free/${target.tableId}`;
   }
+  if (target.kind === 'practice') return `${who}/practice`;
   return `${who}/${page === 'quick' || page === 'preorder' ? page : 'counter'}`;
 }
 
@@ -160,7 +161,7 @@ export type PageProps = PagesProps & { items: ReadonlyMap<string, Item>; lines: 
 function titleOf(target: Target): string {
   if (target.kind === 'table') return target.name;
   if (target.kind === 'add') return `Add to ${orderTitle(target.order)}`;
-  return 'Counter';
+  return target.kind === 'practice' ? 'Practice order' : 'Counter';
 }
 
 const backOf = (target: Target) =>
@@ -168,7 +169,9 @@ const backOf = (target: Target) =>
     ? orderHref(target.order.orderId)
     : target.kind === 'table'
       ? '#/'
-      : undefined;
+      : target.kind === 'practice'
+        ? '#/setup'
+        : undefined;
 
 const needsChoice = (item: MenuItem) => item.variants.length > 0 || item.groups.length > 0;
 
@@ -265,6 +268,12 @@ function Items(props: PageProps) {
           )
         }
       />
+      {target.kind === 'practice' && (
+        <Reason>
+          It goes the whole way, like a real one, and is marked as practice. It has no token and is
+          never counted.
+        </Reason>
+      )}
       {!menuOn ? (
         <>
           <TypedForm onAdd={cart.add} />
@@ -473,7 +482,8 @@ function CartPage(props: PageProps) {
         back={base}
         title={titleOf(target)}
         action={
-          target.kind !== 'add' && (
+          target.kind !== 'add' &&
+          target.kind !== 'practice' && (
             <Button
               look="secondary"
               icon={<PauseCircle aria-hidden className="size-5" />}
@@ -485,8 +495,10 @@ function CartPage(props: PageProps) {
           )
         }
       />
-      {!online && target.kind !== 'add' && <Reason>Holding an order needs the internet.</Reason>}
-      {target.kind === 'counter' && (
+      {!online && target.kind !== 'add' && target.kind !== 'practice' && (
+        <Reason>Holding an order needs the internet.</Reason>
+      )}
+      {(target.kind === 'counter' || target.kind === 'practice') && (
         <Pills
           label="Where it is eaten"
           value={cart.cart.channel === 'parcel' ? 'parcel' : 'dine_in'}
@@ -502,7 +514,11 @@ function CartPage(props: PageProps) {
           Add more
         </Button>
         <Button block busy={busy} disabled={blocked} onClick={() => void sendOrder()}>
-          {target.kind === 'add' ? 'Add to order' : 'Send order'}
+          {target.kind === 'add'
+            ? 'Add to order'
+            : target.kind === 'practice'
+              ? 'Send practice order'
+              : 'Send order'}
         </Button>
       </div>
       <HoldSheet

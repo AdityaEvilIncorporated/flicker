@@ -454,6 +454,33 @@ describe('cancelled without internet', () => {
     expect(await till.read(order.orderId)).toMatchObject({ stage: 'waiting', totalPaise: 6_000 });
   });
 
+  test('a practice order is never real money in the activity log', async () => {
+    const { shop, till } = await shopWithTill();
+    const lines = [typed('Tea'), typed('Bun', 2_500)];
+    const body = orderInput({ practice: true, lines, totalPaise: 7_500 });
+    const practice = await till.ok('/orders', body);
+    const real = await till.take(two());
+    for (const order of [practice, real]) {
+      const [tea] = order.lines;
+      if (tea === undefined) throw new Error('A line');
+      const one = { lineIds: [tea.lineId], all: false, amountPaise: tea.linePaise };
+      await shop.sync('cancel', till.deviceId, cancelOf(order, one));
+      await shop.sync('cancel', till.deviceId, cancelOf(order));
+    }
+    const logged = async (orderId: string) =>
+      (
+        await world.superuser<{ action: string }>(
+          `SELECT action FROM activity_log WHERE record_id = $1 ORDER BY action`,
+          [orderId],
+        )
+      ).map((r) => r.action);
+    expect(await logged(practice.orderId)).toEqual([
+      'orders.practice_cancelled',
+      'orders.practice_line_cancelled',
+    ]);
+    expect(await logged(real.orderId)).toEqual(['orders.cancelled', 'orders.line_cancelled']);
+  });
+
   test('what no longer fits is held, and another restaurant cannot be reached', async () => {
     const { shop, till } = await shopWithTill();
     const order = await till.take();

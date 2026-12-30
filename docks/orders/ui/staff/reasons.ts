@@ -13,7 +13,8 @@ export const REASONS: Readonly<Record<string, string>> = {
   paid_twice: 'It was marked as paid twice.',
   price_changed: 'A price is not the one on the menu now. The order keeps what the guest was told.',
   price_unchecked: 'A price could not be compared with the menu. The order keeps it.',
-  sold_out: 'Something on it was already sold out.',
+  sold_out:
+    'Something on it was already sold out, so its price was not compared with the menu. The order keeps it.',
   table_closed: 'The table was freed before this arrived.',
   table_not_found: 'That table is no longer there.',
   table_taken: 'Others were seated at that table meanwhile. The order is now with theirs.',
