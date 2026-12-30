@@ -241,7 +241,6 @@ for (const mix of mixes) {
 
     // What a visit costs of the free daily requests. A sudden rise should not go unseen.
     for (const { asked } of [one, two]) {
-      console.log(`${docks.join('+') || 'menu only'}: ${asked.length} requests by one phone`);
       expect(asked.length, asked.join('\n')).toBeLessThan(45);
     }
     for (const { page } of [one, two, next]) await page.context().close();

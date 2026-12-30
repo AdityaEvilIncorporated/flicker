@@ -239,10 +239,11 @@ for (let i = 0; i < 300 && accepted.size < TABLES * 2; i++) await wait(100);
 const burst = log;
 clearInterval(watch);
 
+const say = (text: string) => process.stdout.write(`${text}\n`);
 const at = (list: readonly number[], part: number) =>
   Math.round([...list].sort((a, b) => a - b)[Math.floor((list.length - 1) * part)] ?? NaN);
 function table(name: string, list: readonly Asked[]) {
-  console.log(`\n${name}`);
+  say(`\n${name}`);
   const rows = new Map<string, Asked[]>();
   const add = (key: string, a: Asked) => rows.set(key, [...(rows.get(key) ?? []), a]);
   for (const a of list) {
@@ -253,20 +254,20 @@ function table(name: string, list: readonly Asked[]) {
   for (const [what, all] of [...rows].sort(([a], [b]) => a.localeCompare(b))) {
     const ms = all.map((a) => a.ms);
     const failed = all.filter((a) => a.status >= 400).map((a) => a.status);
-    console.log(
+    say(
       `${what.padEnd(48)} ${String(all.length).padStart(5)}  p50 ${at(ms, 0.5)}  p95 ${at(ms, 0.95)}  p99 ${at(ms, 0.99)} ms` +
         (failed.length > 0 ? `  FAILED ${failed.length}: ${[...new Set(failed)].join()}` : ''),
     );
   }
 }
-console.log(`docks: menu, qr, ${docks.join(', ')}. Processor: ${share || 'not held back'}`);
+say(`docks: menu, qr, ${docks.join(', ')}. Processor: ${share || 'not held back'}`);
 table('The minute', minute);
 table('All 30 in one second, and what follows', burst);
 
 const held = await shop.owner.ok('GET', `${QR}/orders?status=accepted&limit=1`);
 const diners = minute.filter((a) => a.who === 'diner').length;
 const staff = minute.filter((a) => a.who === 'staff').length;
-console.log(`
+say(`
 Orders sent ${sentAt.size}, accepted ${accepted.size}, on the server ${held.total}
 A waiter's screen had an order after: p50 ${at(seenAfter, 0.5)}, p95 ${at(seenAfter, 0.95)} ms
 30 sends in one second answered within ${Math.round(burstMs)} ms
