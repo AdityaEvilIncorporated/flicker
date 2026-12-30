@@ -144,7 +144,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-084](tasks/T-084.md) | Saving the logs after a security incident | T-075, T-079 | Strongest | Done (PR 90) |
 | [T-085](tasks/T-085.md) | Words that say the restaurant takes the order | T-044, T-045, T-050 | Mid, with strongest review | Done (PR 94) |
 | [T-086](tasks/T-086.md) | Dishes staff add in Orders wait for the guests' yes | T-046, T-051 | Strongest | Done (PR 104, PR 109) |
-| [T-087](tasks/T-087.md) | Practice in Tables and QR ordering | T-046, T-051, T-065 | Strongest | Claimed |
+| [T-087](tasks/T-087.md) | Practice in Tables and QR ordering | T-046, T-051, T-065 | Strongest | In review (PR 124), one fix needed |
 | [T-088](tasks/T-088.md) | Small faults in the setup while waiting | T-041, T-065 | Mid, with strongest review | Done (PR 105) |
 | [T-089](tasks/T-089.md) | Punch card records and rules | T-031, T-036, T-061 | Strongest | Done (PR 102) |
 | [T-090](tasks/T-090.md) | Bill records and rules | T-031, T-048, T-051 | Strongest | Done (PR 100) |
@@ -163,11 +163,12 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-103](tasks/T-103.md) | Calmer screens inside the apps | T-077, T-078, T-086 | Mid | Open |
 | [T-104](tasks/T-104.md) | Limits and mix-ups with several windows | T-077, T-088 | Strongest | Done (PR 114) |
 | [T-105](tasks/T-105.md) | Busy, not broken | T-047 | Mid, with strongest review | Open |
-| T-106 | A way back on every screen, and a calmer sign-up | T-016, T-065 | Strong | Claimed |
+| T-106 | A way back on every screen, and a calmer sign-up | T-016, T-065 | Strong | In review (PR 122) |
 | [T-109](tasks/T-109.md) | Each role sees and may do only what it needs | T-093 for the bar | Strongest | Done (PR 119) |
-| [T-110](tasks/T-110.md) | The table page, without its traps | T-109, T-093 | Strongest | Claimed |
+| [T-110](tasks/T-110.md) | The table page, without its traps | T-109, T-093 | Strongest | Done (PR 123) |
 | [T-111](tasks/T-111.md) | Calling a waiter when tables order by WhatsApp | T-073 | Mid, with strongest review | Open |
 | [T-112](tasks/T-112.md) | Setting up several phones in a row | T-019 | Strongest | Open |
 | [T-107](tasks/T-107.md) | See a restaurant that fills the disk | T-104 | Mid, with strongest review | Open |
 | [T-113](tasks/T-113.md) | No order is billed twice, and no bill is forgotten | T-093 | Strongest | Done (PR 121) |
-| [T-114](tasks/T-114.md) | Payment keys reach the server safely | T-100 | Strongest | Open, before any live payment key |
+| [T-114](tasks/T-114.md) | Payment keys reach the server safely | T-100 | Strongest | In PR 120 |
+| T-116 | A restore no longer stops when a restaurant is approved | T-071 | Strongest | Done (PR 125) |
