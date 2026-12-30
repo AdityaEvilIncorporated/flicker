@@ -140,6 +140,7 @@ export function OrderList({ canChange }: { canChange: boolean }) {
   if (!waiting.data || !kept.data) {
     return (
       <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+        {orderingOff && <OrderingOff />}
         <Waiting what="the orders" error={waiting.error ?? kept.error} reload={() => reload()} />
         {scan}
       </div>

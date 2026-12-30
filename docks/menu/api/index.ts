@@ -11,7 +11,7 @@ import { channel, menuCalls, recordId } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { getPrincipal, requirePermission } from '@flicker/station/staff';
-import { and, count, desc, eq, isNotNull, lt, notExists, sql } from 'drizzle-orm';
+import { and, count, desc, eq, isNotNull, isNull, lt, notExists, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import * as t from '../db/schema';
 import { menuManifest } from '../manifest';

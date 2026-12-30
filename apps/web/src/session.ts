@@ -164,11 +164,12 @@ async function whilePreparing(background: boolean): Promise<Session> {
       permissions: who.permissions ?? [],
       preparing: true,
     };
-    const switches = await loadSwitches(background);
+    const { switches, orderingOff } = await loadSwitches(background);
     return {
       kind: 'ready',
       person,
       switches,
+      orderingOff,
       idleMinutes: DEFAULT_IDLE_MINUTES,
       kitchenScreen: false,
     };
