@@ -1,7 +1,7 @@
 import type { TenantSession, Tx } from '@flicker/db';
 import { and, eq, isNull, lte, or } from 'drizzle-orm';
 import { sendEvent } from '@flicker/station/events';
-import { tellScreens } from '@flicker/station/live';
+import { tellPublic, tellScreens } from '@flicker/station/live';
 import * as t from '../db/schema';
 import { menuManifest } from '../manifest';
 import { combosWith } from './items';
@@ -91,6 +91,7 @@ export async function markSoldOut(
       changeId: mark.id,
     });
     tellScreens(session, menuManifest, id);
+    tellPublic(session, menuManifest, id);
   }
   return { targetId, soldOut };
 }

@@ -350,7 +350,7 @@ export function qrWorld(
       })('qr', qrCalls);
 
     const deliver = async (
-      type: `tables.sitting.${'started' | 'moved' | 'merged' | 'ended'}`,
+      type: `tables.sitting.${'started' | 'moved' | 'merged' | 'ended'}` | 'menu.item.sold_out',
       recordId: string,
       states: Readonly<Record<string, DockState>> = {
         qr: 'on',

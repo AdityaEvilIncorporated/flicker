@@ -193,9 +193,19 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await check(owner, '8-approved');
   await owner.getByRole('button', { name: 'Set up the restaurant' }).click();
   await expect(owner.getByRole('heading', { name: 'Set up' })).toBeVisible();
+  // Menu's own question. The answer is saved when the owner leaves the field.
+  const number = owner.getByLabel(/^Which WhatsApp number should orders go to/);
+  await number.fill('98765 43210');
+  const saved = owner.waitForResponse((r) => r.url().endsWith('/api/settings/menu'));
+  await number.blur();
+  expect((await saved).status()).toBe(200);
   await check(owner, '9-setup');
+  await owner.reload();
+  await owner.getByRole('button', { name: 'Set up the restaurant' }).click();
+  await expect(number).toHaveValue('98765 43210');
   await owner.getByRole('button', { name: 'Go to your restaurant' }).click();
-  await expect(owner.getByText('Nothing here yet')).toBeVisible();
+  const menu = owner.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Menu' });
+  await expect(menu).toBeVisible();
   await expect(owner.getByText('Add your legal details')).toBeHidden();
   await check(owner, '10-home');
 
@@ -216,7 +226,7 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await owner.route('**/api/legal', (route) => route.fulfill({ json: { legal: null } }));
   await owner.goto('/#/');
   await owner.reload();
-  await expect(owner.getByText('Nothing here yet')).toBeVisible();
+  await expect(menu).toBeVisible();
   await check(owner, '13-home-asks');
   await owner.getByRole('link', { name: /Add your legal details/ }).click();
   await expect(owner.getByLabel('Legal name')).toHaveValue('');

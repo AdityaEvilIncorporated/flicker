@@ -1,5 +1,5 @@
 import { kitchenConsumer, kitchenDock } from '@flicker/dock-kitchen';
-import { menuDock } from '@flicker/dock-menu';
+import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
 import { qrDock, qrEventConsumer } from '@flicker/dock-qr';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
@@ -78,7 +78,7 @@ async function main() {
     // Each feature joins here when its screens are built.
     docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
     eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
-    syncKinds: [...ordersSyncKinds, ...tablesSyncKinds],
+    syncKinds: [...menuSyncKinds, ...ordersSyncKinds, ...tablesSyncKinds],
     onError: () => {
       logger.error('server.error');
       shutdown(1);

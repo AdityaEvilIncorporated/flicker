@@ -92,6 +92,8 @@ export interface DinerService {
    * streams. Returns false when ended/invalid; throws on transient database errors.
    */
   readonly captureVisitCheck: (c: Context<StationEnv>, visitId: string) => () => Promise<boolean>;
+  /** The same for the code that `openPlace` let in: false once it is replaced or retired. */
+  readonly placeCheck: (c: Context<StationEnv>) => () => Promise<boolean>;
   mount(app: Hono<StationEnv>, options: DinerRoutesOptions): void;
 }
 
@@ -407,5 +409,15 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     };
   };
 
-  return { openPlace, openVisit, captureVisitCheck, mount };
+  const placeCheck = (c: Context<StationEnv>): (() => Promise<boolean>) => {
+    const { tenantId, codeId } = getPublicPlace(c);
+    const code = c.req.param('code') ?? '';
+    return async () => {
+      const place = await dataDb.findPublicPlace(code);
+      if (place?.codeId !== codeId) return false;
+      return (await activeName({ tenantId })) !== undefined;
+    };
+  };
+
+  return { openPlace, openVisit, captureVisitCheck, placeCheck, mount };
 }

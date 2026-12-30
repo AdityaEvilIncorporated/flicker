@@ -737,6 +737,8 @@ describe('every route', () => {
     'GET /api/public/:code/docks/qr/place',
     'GET /api/public/:code/docks/sample/broken',
     'GET /api/public/:code/docks/sample/menu',
+    // Says only that something on the public menu changed: proved in live.test.ts.
+    'GET /api/public/:code/live',
     // The public site's legal pages.
     'GET /api/site/:page',
     'POST /api/visits',

@@ -4,6 +4,7 @@ Dock number 8. Table prefix: `dk_qr_`. Requires `menu` (D-013); optionally uses 
 
 ## Behaviour
 
+- **When the menu changes:** Menu's events tell every open phone of the restaurant to load the menu again (`menu-notice.ts`).
 - **With Menu:** reads the dine-in menu and computes all prices on the server when an order is sent and again when staff accept. Diners never send prices (`chosenItem` strict schema).
 - **With Tables on:** tables come from Tables. Rooms and outdoor spots are kept in `dk_qr_places`, and so
   is an own table whose party is still there. Tables says which party a phone belongs to, also after it

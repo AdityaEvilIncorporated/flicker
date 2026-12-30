@@ -48,9 +48,13 @@ station line.
 ## Diners
 
 A printed code opens `<order app>/#/d/menu/view/<code>`, which asks
-`GET /api/public/<code>/docks/menu` once. That one answer has the restaurant's name, what is on now
-with eat-here and takeaway prices, and the WhatsApp number. Phones keep it a minute (HTTP) and a
-day (a copy in the browser, shown when the server does not answer). Photos are asked for only when
+`GET /api/public/<code>/docks/menu`. That one answer has the restaurant's name, what is on now
+with eat-here and takeaway prices, and the WhatsApp number. Phones keep a copy
+for a day, shown when the server does not answer. The page also holds one connection open
+(`GET /api/public/<code>/live`), on which `tellPublic` says that something on the menu changed. It
+then asks again, so a price or a sold-out mark shows within a second or so. That is two requests to
+open the menu and one for each change while it is looked at. Without the connection the page works,
+and asks again when it is opened or looked at after five minutes. Photos are asked for only when
 an item is opened, to spare the free daily requests. Nothing a diner picks is sent to us: the order
 goes from their phone to the restaurant's WhatsApp.
 
@@ -65,6 +69,30 @@ own table codes work either way: with WhatsApp chosen they lead to the page abov
 `ui/public/StaffScreen.tsx` is where the owner or a manager prints the code (`POST /public-code`,
 `/public-code/replace`), sets the number (the `whatsappNumber` setting, empty means off) and
 chooses where orders go.
+
+## Without internet
+
+A device of the restaurant saves adding, changing and archiving items, combos, categories and timed
+menus, and sold-out marks (`offline-bodies.ts`). The server takes them in `api/offline.ts` with the
+rules of the routes, so a change that went both ways happens once. They pass by QR too
+(`ui/records.ts`); a price change that comes in by QR needs a manager. `ui/staff/unsent.ts` draws the
+last menu with this device's own changes on it.
+
+| It arrives and | Then |
+|---|---|
+| Somebody else changed the same item meanwhile | It is held (`changed_by_someone`). What is on the menu stays. The item says "Check" and shows both |
+| A manager accepts it | Only what that person changed goes on. What others changed besides stays |
+| The menu says the same already | Saved, nothing changes |
+| The size or choice it changes is gone, or the item was archived | It is held, also when a manager accepts, until that is put right |
+| Its name is taken, its category or tax is gone, it is part of a combo | It is held |
+| Another device marked it sold out or back | The later tap counts, whichever arrives first. Both are in the history |
+
+A change carries what the device showed before it (`was`). The server compares that with the menu now,
+not the version number, because a device guesses the versions of what it has not sent.
+
+New taxes, the order of categories, bringing back what was archived, uploads, photos, the printed code
+and the settings need the internet. So does an owner signed in by email on their own browser: it keeps
+no records.
 
 ## Photos
 

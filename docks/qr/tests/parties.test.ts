@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { sample, sampleTables } from '@flicker/schemas/testing';
+import { withNotices, type VisitNotice } from '@flicker/station/live';
 import { describe, expect, test, vi } from 'vitest';
+import { MENU_NOTICE } from '../menu-notice';
 import { qrWorld } from './world';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -336,4 +338,20 @@ test('what an earlier party left unpaid is not asked of the next', async () => {
   await shop.owner.ok('POST', `/places/${room.placeId}/archive`, {});
   const off = await shop.owner.send('POST', '/api/docks/qr/disable', {}, randomUUID());
   expect((await off.json()) as object).toMatchObject({ openItemsTotal: 0 });
+});
+
+test('a dish that runs out reaches every open phone of that restaurant, and no other', async () => {
+  const [here, there] = [await floor(), await floor()];
+  const phones = [await here.scan(t1), await here.scan(t2)];
+  await there.scan(t1);
+  const told: VisitNotice[] = [];
+  await withNotices(
+    () => here.shop.deliver('menu.item.sold_out', sample.dosa),
+    () => undefined,
+    { publishVisit: (notices) => told.push(...notices) },
+  );
+  expect(told.map((n) => n.visitId).sort()).toEqual(phones.map((p) => p.visitId).sort());
+  for (const { notice } of told) {
+    expect(notice).toEqual({ kind: 'record', dockId: 'qr', recordId: MENU_NOTICE });
+  }
 });

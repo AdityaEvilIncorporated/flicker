@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
+import { menuDock } from '@flicker/dock-menu';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
 import { startApi } from '../src/start';
@@ -103,6 +104,8 @@ const api = await startApi({
   logger: createLogger({ write: () => undefined }),
   port: PORT,
   backupStatus,
+  // With its own setup question.
+  docks: [menuDock],
 });
 
 const answers: Record<string, (url: URL) => Promise<unknown>> = {
