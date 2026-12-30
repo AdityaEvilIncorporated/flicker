@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Browser, type Page } from '@playwright/test';
+import { ownAddress } from '../address';
 
 /** What the browser tests of the order screens share: a restaurant, its people and its menu. */
 
@@ -73,9 +74,7 @@ export interface Restaurant {
 /** The owner signs in by email on this browser. */
 async function ownerSignsIn(page: Page, r: Restaurant) {
   // Its own address, so that the sign-in limit counts each test alone.
-  await page.setExtraHTTPHeaders({
-    'cf-connecting-ip': `198.51.100.${Math.ceil(Math.random() * 250)}`,
-  });
+  await page.setExtraHTTPHeaders(ownAddress());
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   const before = await lookUp<string | null>(`/otp?email=${r.email}`);
@@ -219,3 +218,27 @@ export interface Listed {
 export const listed = async (page: Page) =>
   ((await call(page, '/api/docks/orders/orders?open=true&limit=200')) as { orders: Listed[] })
     .orders;
+
+/** The diner app. */
+export const DINER = 'http://127.0.0.1:4174';
+export const go = (page: Page, hash: string) =>
+  page.evaluate((to) => (window.location.hash = to), hash);
+
+/** A diner's phone on a page of a restaurant with the menu of `addMenu`. */
+export async function phoneAt(browser: Browser, address: string) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+  });
+  const phone = await context.newPage();
+  await phone.goto(address);
+  await expect(phone.getByRole('heading', { name: 'Tiffin' })).toBeVisible();
+  return phone;
+}
+
+export async function saveNumber(page: Page, number: string) {
+  await go(page, '#/d/menu/public');
+  await page.getByLabel("Restaurant's WhatsApp number").fill(number);
+  await button(page, 'Save number').click();
+  await expect(page.getByText(/Number saved|WhatsApp ordering is off/).first()).toBeVisible();
+}

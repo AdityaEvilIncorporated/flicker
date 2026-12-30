@@ -1,6 +1,6 @@
 import { LiveProvider } from '@flicker/dock-sdk/ui';
-import { AppShell, Button, Empty, ErrorState, Loading, ToastProvider } from '@flicker/ui';
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import { AppShell, Button, Empty, ErrorState, Loading, ToastProvider, useToast } from '@flicker/ui';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useIdleLock } from './base/idle';
 import { PinScreen } from './base/PinScreen';
 import { BOARD_QUIET_MS, useQuietUpdates } from './base/updates';
@@ -73,6 +73,16 @@ function SignedIn({ hash }: { hash: string }) {
   useEffect(() => {
     if (ready) setNoBoard(false);
   }, [ready]);
+
+  const toast = useToast();
+  const preparing = session.kind === 'ready' ? session.person.preparing === true : undefined;
+  const wasPreparing = useRef(preparing);
+  useEffect(() => {
+    if (wasPreparing.current === true && preparing === false) {
+      toast('Your restaurant is approved. You can go on here.');
+    }
+    wasPreparing.current = preparing;
+  }, [preparing, toast]);
 
   if (session.kind === 'loading') return <Splash />;
   if (session.kind === 'ready') {

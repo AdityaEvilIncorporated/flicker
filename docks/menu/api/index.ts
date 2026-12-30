@@ -50,7 +50,7 @@ import {
   timedMenuInput,
   versionOnly,
 } from './input';
-import { checkItem, combosWith, toDraft } from './items';
+import { checkItem, combosWith, requireRoom, toDraft } from './items';
 import { cleanJpeg, MAX_PHOTO_BYTES, MAX_PHOTOS_BYTES } from './photo';
 import { registerMenuCodeRoutes, registerMenuPublicRoutes } from './public';
 import { markSoldOut } from './sold-out';
@@ -246,6 +246,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       if (taxes.some((x) => nameKey(x.name) === nameKey(record.name))) refuse('name_taken');
       if (taxes.length >= MAX_TAXES) refuse('menu_full', { most: MAX_TAXES });
       await tx.insert(t.taxes).values({ tenantId: session.tenantId, id, ...record });
+      await requireRoom(tx, session, ['taxes']);
       await log('menu.tax_added', { recordId: id, details: { taxClass: record.taxClass } });
       return { id, version: 1 };
     });
@@ -524,6 +525,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         await tx.insert(t.taxes).values({ tenantId, id, taxClass, name });
         await log('menu.tax_added', { recordId: id, details: { taxClass } });
       }
+      await requireRoom(tx, session, ['categories', 'taxes']);
       await archiveItems(change, gone);
       await store(change, menu.items, [...drafts.values()]);
       await tell(

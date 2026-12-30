@@ -6,8 +6,14 @@ const port = 4173;
 export default defineConfig({
   testDir: 'e2e/docks',
   reporter: 'line',
-  // One server for all. An emergency stop is for every restaurant, so two tests must not overlap.
-  workers: 1,
+  // One server for all, but a restaurant of its own for each test.
+  workers: 2,
+  projects: [
+    { name: 'docks', testIgnore: 'platform.spec.ts' },
+    // Stops things for every restaurant, so it waits for the others and runs alone. To run only
+    // this: `--project=platform --no-deps`.
+    { name: 'platform', testMatch: 'platform.spec.ts', dependencies: ['docks'], workers: 1 },
+  ],
   use: { baseURL: `http://localhost:${port}`, viewport: { width: 390, height: 844 } },
   webServer: [
     {
