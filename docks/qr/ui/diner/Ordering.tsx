@@ -3,6 +3,7 @@ import type { ChosenItem } from '@flicker/schemas';
 import { Button, Empty, ErrorState, Loading } from '@flicker/ui';
 import { ArrowLeft, ConciergeBell, CloudOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { MENU_NOTICE } from '../../menu-notice';
 import type { Cart, DinerMenu, DinerState } from './data';
 import { money, problemText, reasonOf } from './data';
 import { CallSheet } from './CallSheet';
@@ -69,7 +70,7 @@ export function Ordering({
   onEnded: () => void;
 }) {
   const base = `/api/visits/${encodeURIComponent(visitId)}/docks/qr`;
-  const menu = useServer<DinerMenu>(`${base}/menu`);
+  const menu = useServer<DinerMenu>(`${base}/menu`, { live: { recordIds: [MENU_NOTICE] } });
   const state = useServer<DinerState>(`${base}/state`, { live: true });
   const [calling, setCalling] = useState(false);
   // A change to the cart answers with the cart. It is shown until the server shows one as new, so

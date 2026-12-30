@@ -1,5 +1,5 @@
 import { Hono, type MiddlewareHandler } from 'hono';
-import { getVisit, type DinerService } from '../public';
+import { getPublicPlace, getVisit, type DinerService } from '../public';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import type { SafeLogger } from '../src/logger';
@@ -45,6 +45,9 @@ export function liveMiddleware(hub: LiveHub): MiddlewareHandler<StationEnv> {
           for (const { tenantId, visitId, notice } of notices) {
             hub.publishVisit(tenantId, visitId, notice);
           }
+        },
+        publishPublic: (notices) => {
+          for (const { tenantId, notice } of notices) hub.publishPublic(tenantId, notice);
         },
         visitsEnded: (ended) => {
           for (const { tenantId, visitIds } of ended) hub.recheckVisits(tenantId, visitIds);
@@ -109,10 +112,17 @@ export function mountLive(app: Hono<StationEnv>, { hub, staff, logger }: LiveOpt
 
 export interface DinerLiveOptions {
   readonly hub: LiveHub;
-  readonly diners: Pick<DinerService, 'openVisit' | 'captureVisitCheck'>;
+  readonly diners: Pick<
+    DinerService,
+    'openVisit' | 'captureVisitCheck' | 'openPlace' | 'placeCheck'
+  >;
 }
 
-/** `GET /api/visits/:visitId/live`: one long answer bound strictly to that diner visit. */
+/**
+ * `GET /api/visits/:visitId/live`: one long answer bound strictly to that diner visit.
+ * `GET /api/public/:code/live`: one for a page that anyone with the printed code may read. It says
+ * only that something on such a page changed.
+ */
 export function mountDinerLive(app: Hono<StationEnv>, { hub, diners }: DinerLiveOptions): void {
   app.get('/api/visits/:visitId/live', diners.openVisit, (c) => {
     const visit = getVisit(c);
@@ -125,6 +135,24 @@ export function mountDinerLive(app: Hono<StationEnv>, { hub, diners }: DinerLive
       after: c.req.header('last-event-id'),
       jitter: true,
       stillAllowed,
+    });
+    return c.body(stream, 200, SSE_HEADERS);
+  });
+
+  const neverKept: MiddlewareHandler<StationEnv> = async (c, next) => {
+    await next();
+    // `openPlace` lets phones keep an answer for a minute. This one is never finished.
+    if (c.res.ok) c.res.headers.set('Cache-Control', SSE_HEADERS['Cache-Control']);
+  };
+  app.get('/api/public/:code/live', neverKept, diners.openPlace, (c) => {
+    const { tenantId } = getPublicPlace(c);
+    if (c.req.raw.method === 'HEAD') return c.body(null, 204);
+    const stream = hub.openPublic({
+      tenantId,
+      address: clientAddress(c),
+      after: c.req.header('last-event-id'),
+      jitter: true,
+      stillAllowed: diners.placeCheck(c),
     });
     return c.body(stream, 200, SSE_HEADERS);
   });

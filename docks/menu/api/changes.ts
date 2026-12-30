@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { TenantSession, Tx } from '@flicker/db';
 import { sendEvents } from '@flicker/station/events';
-import { tellScreens } from '@flicker/station/live';
+import { tellPublic, tellScreens } from '@flicker/station/live';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import * as t from '../db/schema';
@@ -49,7 +49,11 @@ export const tellAll =
   (tx: Tx, session: TenantSession, changeId: string): Change['tell'] =>
   async (type, ids) => {
     await sendEvents(tx, session, menuManifest, { type, recordIds: ids, changeId });
-    for (const id of ids) tellScreens(session, menuManifest, id);
+    for (const id of ids) {
+      tellScreens(session, menuManifest, id);
+      // Whether it is on the public menu now is for the page to find out.
+      tellPublic(session, menuManifest, id);
+    }
   };
 
 /** Says in the log which prices changed. An entry has room for the first 12. */

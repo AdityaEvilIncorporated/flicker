@@ -25,6 +25,14 @@ export interface LiveHubOptions {
   readonly maxPerAddressInTenant?: number;
   /** Phones behind one internet address in all restaurants together. */
   readonly maxPerAddress?: number;
+  /**
+   * Pages behind a printed code, open without a visit. Counted apart from visits, so that people who
+   * only look never take the place of those who are seated.
+   */
+  readonly maxPublic?: number;
+  readonly maxPublicPerTenant?: number;
+  readonly maxPublicPerAddressInTenant?: number;
+  readonly maxPublicPerAddress?: number;
 }
 
 export interface LiveScreen {
@@ -55,14 +63,21 @@ export interface VisitScreen {
   readonly jitter?: boolean;
 }
 
+/** A page behind a printed code. Anyone may read it, so there is no visit. */
+export type PublicScreen = Omit<VisitScreen, 'visitId'>;
+
 export interface LiveHub {
   /** Opens one long answer for one staff screen. */
   open(screen: LiveScreen): ReadableStream<Uint8Array>;
   /** Opens one long answer bound strictly to one diner visit. */
   openVisit(screen: VisitScreen): ReadableStream<Uint8Array>;
+  /** Opens one long answer for a public page of one restaurant. */
+  openPublic(screen: PublicScreen): ReadableStream<Uint8Array>;
   publish(tenantId: string, notice: LiveNotice): void;
   /** Publishes an ids-only record notice to one diner visit channel only. */
   publishVisit(tenantId: string, visitId: string, notice: RecordLiveNotice): void;
+  /** Publishes an ids-only record notice to every open public page of one restaurant. */
+  publishPublic(tenantId: string, notice: RecordLiveNotice): void;
   /** For a change that concerns every staff screen, such as an emergency stop. */
   publishAll(notice: LiveNotice): void;
   /** Checks now whether these staff screens are still signed in, and disconnects those that are not. */
@@ -86,6 +101,10 @@ const DEFAULT_MAX_DINERS_PER_TENANT = 500;
 const DEFAULT_MAX_DINERS = 2_000;
 const DEFAULT_MAX_PER_ADDRESS_IN_TENANT = 250;
 const DEFAULT_MAX_PER_ADDRESS = 500;
+const DEFAULT_MAX_PUBLIC = 1_000;
+const DEFAULT_MAX_PUBLIC_PER_TENANT = 300;
+const DEFAULT_MAX_PUBLIC_PER_ADDRESS_IN_TENANT = 150;
+const DEFAULT_MAX_PUBLIC_PER_ADDRESS = 300;
 /** A screen that lets this much pile up has stopped reading. */
 const MAX_WAITING_BYTES = 64 * 1024;
 
@@ -134,6 +153,12 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
   const maxPerAddressInTenant = options.maxPerAddressInTenant ?? DEFAULT_MAX_PER_ADDRESS_IN_TENANT;
   const maxPerAddress = options.maxPerAddress ?? DEFAULT_MAX_PER_ADDRESS;
 
+  const maxPublic = options.maxPublic ?? DEFAULT_MAX_PUBLIC;
+  const maxPublicPerTenant = options.maxPublicPerTenant ?? DEFAULT_MAX_PUBLIC_PER_TENANT;
+  const maxPublicPerAddressInTenant =
+    options.maxPublicPerAddressInTenant ?? DEFAULT_MAX_PUBLIC_PER_ADDRESS_IN_TENANT;
+  const maxPublicPerAddress = options.maxPublicPerAddress ?? DEFAULT_MAX_PUBLIC_PER_ADDRESS;
+
   const channels = new Map<string, Channel>();
   const visitChannels = new Map<string, Channel>();
   const visitTenants = new Map<string, string>();
@@ -144,6 +169,8 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
 
   const visitKey = (tenantId: string, visitId: string): string =>
     `${tenantId}:${parseLiveId(visitId)}`;
+  /** Not an id, so it is never a visit's. */
+  const publicKey = (tenantId: string): string => `${tenantId}:public`;
 
   /** Forgets restaurants whose staff screens have all been gone for a while. */
   function tidyStaff(): void {
@@ -182,8 +209,7 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
     return channel;
   }
 
-  function visitChannelOf(tenantId: string, visitId: string): { key: string; channel: Channel } {
-    const key = visitKey(tenantId, visitId);
+  function dinerChannelOf(tenantId: string, key: string): Channel {
     let channel = visitChannels.get(key);
     if (channel === undefined) {
       tidyVisits();
@@ -191,7 +217,7 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
       visitChannels.set(key, channel);
       visitTenants.set(key, tenantId);
     }
-    return { key, channel };
+    return channel;
   }
 
   /** What the screen missed, or undefined if that is not known. */
@@ -343,24 +369,40 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
   }
 
   function openVisit(screen: VisitScreen): ReadableStream<Uint8Array> {
-    if (stopped) throw new AppError('SERVICE_UNAVAILABLE');
-    const id = parseLiveId(screen.visitId);
     const { tenantId, address } = screen;
-    const counted: readonly (readonly [string, number])[] = [
+    return openDiner(screen, visitKey(tenantId, screen.visitId), maxPerVisit, [
       ['all', maxDiners],
       [`tenant ${tenantId}`, maxDinersPerTenant],
       [`address ${address}`, maxPerAddress],
       [`tenant ${tenantId} address ${address}`, maxPerAddressInTenant],
-    ];
+    ]);
+  }
+
+  function openPublic(screen: PublicScreen): ReadableStream<Uint8Array> {
+    const { tenantId, address } = screen;
+    return openDiner(screen, publicKey(tenantId), maxPublicPerTenant, [
+      ['public', maxPublic],
+      [`public address ${address}`, maxPublicPerAddress],
+      [`public tenant ${tenantId} address ${address}`, maxPublicPerAddressInTenant],
+    ]);
+  }
+
+  function openDiner(
+    screen: PublicScreen,
+    key: string,
+    maxInChannel: number,
+    counted: readonly (readonly [string, number])[],
+  ): ReadableStream<Uint8Array> {
+    if (stopped) throw new AppError('SERVICE_UNAVAILABLE');
     if (counted.some(([name, limit]) => (dinerCounts.get(name) ?? 0) >= limit)) {
       throw new AppError('RATE_LIMITED', { retryAfterSeconds: 60 });
     }
-    const { key, channel } = visitChannelOf(screen.tenantId, id);
-    if (channel.connections.size >= maxPerVisit) {
+    const channel = dinerChannelOf(screen.tenantId, key);
+    if (channel.connections.size >= maxInChannel) {
       throw new AppError('RATE_LIMITED', { retryAfterSeconds: 60 });
     }
     return openStream(channel, {
-      signIn: `visit:${screen.tenantId}:${id}`,
+      signIn: `visit:${key}`,
       cookies: new Set(),
       after: screen.after,
       stillAllowed: screen.stillAllowed,
@@ -394,6 +436,7 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
   return {
     open,
     openVisit,
+    openPublic,
     publish(tenantId, notice) {
       const checked = assertLiveNotice(notice);
       // Without a channel no screen has been connected, so there is nobody to catch up either.
@@ -403,6 +446,11 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
     publishVisit(tenantId, visitId, notice) {
       const checked = assertRecordNotice(notice);
       const channel = visitChannels.get(visitKey(tenantId, visitId));
+      if (channel !== undefined) publishTo(channel, checked, visitKeep);
+    },
+    publishPublic(tenantId, notice) {
+      const checked = assertRecordNotice(notice);
+      const channel = visitChannels.get(publicKey(tenantId));
       if (channel !== undefined) publishTo(channel, checked, visitKeep);
     },
     publishAll(notice) {
@@ -437,7 +485,8 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
     counts() {
       let staff = 0;
       for (const channel of channels.values()) staff += channel.connections.size;
-      return { staff, diners: dinerCounts.get('all') ?? 0, visitChannels: visitChannels.size };
+      const diners = (dinerCounts.get('all') ?? 0) + (dinerCounts.get('public') ?? 0);
+      return { staff, diners, visitChannels: visitChannels.size };
     },
     stop() {
       stopped = true;
