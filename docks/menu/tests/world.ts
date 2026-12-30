@@ -139,7 +139,7 @@ export function menuWorld() {
       const session = { tenantId: place.tenantId };
       const device = {
         ...{ tenantId: place.tenantId, id: deviceId, outletId: place.tenantId },
-        ...{ name: 'Offline', billSeries: 'A', idleLockMinutes: 5 },
+        ...{ name: 'Offline', billSeries: 'A', idleLockMinutes: 5, kitchenScreen: false },
       };
       const maker = {
         ...({ kind: 'staff', role: 'manager', name: 'Somebody', staffId: by, device } as const),
