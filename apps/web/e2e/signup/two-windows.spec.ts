@@ -27,6 +27,7 @@ test('a save is refused in plain words while another window has a different rest
   context,
   page,
 }) => {
+  await helper('legal');
   const first = await helper<{ id: string; email: string }>('request?docks=menu');
   await context.setExtraHTTPHeaders(ownAddress());
   await page.goto(`${WEB}/#signup`);
@@ -42,6 +43,8 @@ test('a save is refused in plain words while another window has a different rest
   await open(page, first.id);
   await page.goto(`${WEB}/#/d/menu/items/categories`);
   await page.reload();
+  await page.getByRole('checkbox', { name: /I agree/ }).check();
+  await page.getByRole('button', { name: /^Agree/ }).click();
   await page.getByRole('button', { name: 'Add category' }).click();
   const name = page.getByLabel('Category name');
   await name.fill('Breakfast');
