@@ -371,8 +371,10 @@ test('every kind that a device saves can be read and passed on', () => {
   expect(view('add', body({ lines: [menu] }), { menu: true }).needs).toBeUndefined();
   expect(view('cancel', cancelled())).toMatchObject({
     title: 'Order cancelled',
-    lines: [{ text: 'Counter A-7: 1× Tea' }, { text: 'Reason: Entered by mistake' }],
-    totalPaise: 5_000,
+    lines: [
+      { text: 'Counter A-7: 1× Tea', amountPaise: 5_000 },
+      { text: 'Reason: Entered by mistake' },
+    ],
     needs: 'orders.cancel_accepted',
   });
   expect(view('mark_paid', { orderId: id(1), amountPaise: 5_000 })).toMatchObject({

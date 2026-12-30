@@ -40,6 +40,9 @@ example (`docks/orders/ui/staff`).
 - **Save:** `await device.save(kind, body, id)` with a kind of your own dock from `defineSyncKind`.
   Make the `id` when the form opens. If it fails, nothing was saved: show `deviceProblem(error)`.
   Import the kind's schema as a type only, or the screen loads all of Zod.
+- **A manager's PIN:** `device.approvers(action)` are those whose PIN works here without internet, and
+  `device.approve({ staffId, pin, action, recordId })` checks it. Give the answer to `save` as the last
+  argument, with the same id. `docks/orders/ui/staff/Cancel.tsx` is the example.
 - **No answer is not "no".** Give a change `timeoutMs`. When `isNoAnswer(error)`, save the same change
   on the device under the same id. The server must know it again: the route and `save` of the kind
   have to give the same record, so compare what they store in a test.

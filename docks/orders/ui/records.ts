@@ -75,8 +75,7 @@ export const kinds: readonly QrKind[] = [
     body: offlineCancel,
     view: ({ all, what, reason, amountPaise }) => ({
       title: all ? 'Order cancelled' : 'Item cancelled',
-      lines: [{ text: what }, { text: `Reason: ${reason}` }],
-      totalPaise: amountPaise,
+      lines: [{ text: what, amountPaise }, { text: `Reason: ${reason}` }],
     }),
     approval: ({ what, amountPaise }) => ({
       action: 'orders.cancel_accepted',

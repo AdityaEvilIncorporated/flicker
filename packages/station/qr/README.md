@@ -16,6 +16,8 @@ export const orderQr = defineQrKind({
 });
 ```
 
+`approval` also gets the docks that are on, for a rule that depends on them.
+
 A diner's phone has no key, so its code is only a wish. Say what record it becomes:
 
 ```ts
