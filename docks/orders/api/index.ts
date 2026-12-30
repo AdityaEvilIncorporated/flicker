@@ -121,6 +121,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
             offline: false,
             tables: deps.callDock(c, 'tables', tablesCalls, tx),
             guests: deps.callDock(c, 'qr', qrCalls, tx),
+            qrIsOn: getAllDockStates(c)['qr'] === 'on',
             ...whoIs(principal, tx),
           },
           principal,

@@ -31,12 +31,14 @@ import {
   amountText,
   clockText,
   FINISHED,
+  isSettled,
   lineName,
   OPEN_HREF,
   orderHref,
   orderTitle,
   PAD_HREF,
   rupees,
+  SETTLED,
   type Stage,
 } from './model';
 import { useOrder } from './orders';
@@ -201,8 +203,9 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
             <p className="text-on-surface-variant">Pay first: hand over after it is paid.</p>
           )}
           {takes && open && !cancels && <Reason>Cancelling needs the internet.</Reason>}
+          {takes && open && isSettled(order) && <Reason>{SETTLED}</Reason>}
           <div className={FOOT}>
-            {takes && open && (
+            {takes && open && !isSettled(order) && (
               <Button
                 block
                 look="secondary"

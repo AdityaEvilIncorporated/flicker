@@ -260,6 +260,11 @@ export const taxWords = (lines: readonly Priced[]) =>
 export const lineName = (l: Pick<OrderLine, 'name' | 'variantName'>) =>
   [l.name, l.variantName].filter(Boolean).join(', ');
 
+/** The guests of a QR order have paid it, so nothing more goes on it. */
+export const isSettled = (order: Pick<Order, 'guests' | 'markedPaid'>) =>
+  order.markedPaid && order.guests?.asks === true;
+export const SETTLED = 'The guests have paid this order. Take a new order for the table.';
+
 /** `2× Tea, 1× Vada` */
 export const dishesText = (lines: readonly Pick<OrderLine, 'name' | 'variantName' | 'amount'>[]) =>
   lines.map((l) => `${amountText(l.amount)} ${lineName(l)}`).join(', ');

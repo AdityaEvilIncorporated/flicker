@@ -209,7 +209,10 @@ export function toStaffView(order: Order) {
 
 /** Only for an order that came by QR: what its guests have to say yes to. */
 export interface Guests {
-  /** Whether a dish that is added now waits for them. Not while QR ordering is off. */
+  /**
+   * Whether a dish that is added now waits for them. Not while QR ordering is off. Once they have paid,
+   * such an order takes no more.
+   */
   readonly asks: boolean;
   /** Not on the order, the bill or in the kitchen. */
   readonly waiting: readonly GuestQuestion[];
@@ -228,8 +231,7 @@ export async function toStaffViews(
       o.place !== null &&
       o.row.closedAt === null &&
       o.row.stage !== 'draft' &&
-      !FINISHED.has(o.row.stage) &&
-      !isPaid(o),
+      !FINISHED.has(o.row.stage),
   );
   const read =
     live.length === 0 ? undefined : await qr.readQuestions({ orderIds: live.map((o) => o.row.id) });
@@ -245,7 +247,7 @@ export async function toStaffViews(
         : {
             asks: qrIsOn,
             waiting: questions.filter((q) => q.status === 'waiting'),
-            declined: last?.status === 'declined' ? last : null,
+            declined: last?.status === 'declined' && !isPaid(order) ? last : null,
           };
     return { ...toStaffView(order), guests };
   });

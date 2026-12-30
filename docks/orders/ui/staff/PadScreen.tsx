@@ -11,7 +11,16 @@ import { handOver } from './cart';
 import { OfflineNote, useFresh, Waiting } from './common';
 import { Pad } from './Pad';
 import { Sent } from './Sent';
-import { FLOOR_PATH, menuPath, OPEN_HREF, OPEN_PATH, PAD_HREF } from './model';
+import {
+  FLOOR_PATH,
+  isSettled,
+  menuPath,
+  OPEN_HREF,
+  OPEN_PATH,
+  orderHref,
+  PAD_HREF,
+  SETTLED,
+} from './model';
 import { useOrder } from './orders';
 import { readyLetter } from './token';
 import { partyOnDevice, withDevice, type ShownOrder } from './unsent';
@@ -153,6 +162,21 @@ function Adding({ orderId, ...shared }: Shared & { orderId: string }) {
   const { order, error, reload } = useOrder(orderId);
   const device = useDevice();
   if (!order) return <Waiting error={error} reload={reload} what="the order" />;
+  // Said before anything is picked, also to who had this page open.
+  if (isSettled(order)) {
+    return (
+      <Empty
+        title="This order is paid"
+        action={
+          <Button onClick={() => (window.location.hash = orderHref(orderId))}>
+            Back to the order
+          </Button>
+        }
+      >
+        {SETTLED}
+      </Empty>
+    );
+  }
   return (
     <>
       <OfflineNote>

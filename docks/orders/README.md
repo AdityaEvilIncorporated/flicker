@@ -41,7 +41,9 @@ no order can be taken or changed, and orders already taken stay readable.
 - This dock asks QR ordering whose order it is (`readQuestions`) and stores nothing about it. With QR
   ordering off, or for any other order, a dish goes on at once
 - Known by its line ids: a copy that comes later, from any device, asks nothing again, also after a no
-- A paid order takes no more (`order_paid`): take a new order for the table
+- A paid order takes no more (`order_paid`): take a new order for the table. Its page says so in place of
+  "Add items". What was added without internet is held, and if a manager accepts it, it goes on without
+  asking and the rest is due
 - Without internet the record says `guestsDecide`, so that a cook who gets it by QR makes nothing. The
   server finds out by itself. If the party left first, a manager decides, as for any order
 - A **new** order that staff take for the same table does not wait: only additions to the guests' order do

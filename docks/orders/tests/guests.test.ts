@@ -119,19 +119,27 @@ test.each([
 });
 
 test('a paid or finished order asks nobody', async () => {
-  const { till, order, asked } = await atTable();
-  const owner = await atTableOwner(order.orderId, till);
+  const { shop, till, order, asked } = await atTable();
+  const owner = atTableOwner(order.orderId, till);
   const path = `/orders/${order.orderId}/lines`;
   const more = { lines: [typed('Vada')], totalPaise: 5_000 };
   await owner.pay();
   expect(await till.refused(path, more)).toMatchObject({ reason: 'order_paid' });
+  // The screens say so before a dish is picked.
+  expect(await till.read(order.orderId)).toMatchObject({
+    markedPaid: true,
+    guests: { asks: true },
+  });
+  expect((await shop.orders.call('GET', '/orders')).body.orders[0].guests).toMatchObject({
+    asks: true,
+  });
   await till.step(order, 'served');
   expect(await till.refused(path, more)).toMatchObject({ reason: 'order_closed' });
   expect(asked()).toEqual([]);
 });
 
 /** A waiter may not take money, so the mark is made without internet by a manager's record. */
-async function atTableOwner(orderId: string, till: { deviceId: string }) {
+function atTableOwner(orderId: string, till: { deviceId: string }) {
   return {
     pay: () =>
       world.superuser(
@@ -141,6 +149,51 @@ async function atTableOwner(orderId: string, till: { deviceId: string }) {
       ),
   };
 }
+
+test('with QR ordering off, a paid order takes a dish as any other does', async () => {
+  const { shop, till, order } = await atTable({ others: ['tables'] });
+  await shop.turn('qr', false);
+  await atTableOwner(order.orderId, till).pay();
+  const now = await till.add(order, [typed('Vada')], 5_000);
+  expect(now).toMatchObject({ totalPaise: 10_000, markedPaid: false, markedPaidPaise: 5_000 });
+});
+
+test.each([true, false])(
+  'added without internet to a paid order: a manager can accept it (by QR: %s)',
+  async (byQr) => {
+    const { shop, till, order, asked } = await atTable({ byQr });
+    await atTableOwner(order.orderId, till).pay();
+    const id = randomUUID();
+    const body = { orderId: order.orderId, lines: [orderLine({ name: 'Vada' })] };
+    if (byQr) {
+      await expect(shop.sync('add_lines', till.deviceId, body, { id })).rejects.toMatchObject({
+        reason: 'order_paid',
+      });
+      expect((await till.read(order.orderId)).lines).toHaveLength(1);
+    }
+    for (let i = 0; i < 2; i++) {
+      expect(await shop.sync('add_lines', till.deviceId, body, { id, accepted: true })).toBe(
+        'saved',
+      );
+    }
+    const now = await till.read(order.orderId);
+    expect(now).toMatchObject({ totalPaise: 10_000, markedPaid: false, markedPaidPaise: 5_000 });
+    expect(now.lines).toHaveLength(2);
+    expect(await shop.events(order.orderId)).toContain('lines_added');
+    // Staff see it to take the rest, and nobody asked the guests.
+    const { body: list } = await till.call('GET', '/orders');
+    expect(list.orders.map((o: { orderId: string }) => o.orderId)).toEqual([order.orderId]);
+    expect(asked()).toEqual([]);
+  },
+);
+
+test('accepted for another reason, the guests of an unpaid order are still asked', async () => {
+  const { shop, till, order, asked } = await atTable();
+  const body = { orderId: order.orderId, lines: [orderLine({ name: 'Vada' })], guestsDecide: true };
+  expect(await shop.sync('add_lines', till.deviceId, body, { accepted: true })).toBe('saved');
+  expect(asked()).toHaveLength(1);
+  expect((await till.read(order.orderId)).totalPaise).toBe(5_000);
+});
 
 test('added without internet it waits too, and arrives once', async () => {
   const { shop, till, order, answer, asked } = await atTable();

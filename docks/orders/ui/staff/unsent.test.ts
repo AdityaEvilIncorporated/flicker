@@ -2,7 +2,15 @@ import { kitchenLabel } from '@flicker/schemas';
 import type { DeviceRecord, OpenRecord } from '@flicker/dock-sdk/ui';
 import { expect, test, vi } from 'vitest';
 import { offlineCancel, offlineLines, offlineOrder } from '../../offline-bodies';
-import { cookLabel, priceLine, toSavedLine, type CartLine, type Item, type Order } from './model';
+import {
+  cookLabel,
+  isSettled,
+  priceLine,
+  toSavedLine,
+  type CartLine,
+  type Item,
+  type Order,
+} from './model';
 import { nextToken } from './token';
 import { partyOnDevice, staysOpen, withDevice, type OnDevice } from './unsent';
 import { forKitchen, kinds } from '../records';
@@ -78,6 +86,18 @@ const listed = (changes: Partial<Order> = {}): Order => {
   delete order.where;
   return { ...order, ...changes };
 };
+
+test('an order that came by QR takes no more once it is paid, also when only this device knows', () => {
+  const guests = { asks: true, waiting: [], declined: null };
+  const paid = { orderId: id(1), amountPaise: listed().totalPaise };
+  const settled = (order: Order) =>
+    withDevice([order], here([record(2, 'mark_paid', paid)])).map(isSettled);
+  expect(isSettled(listed({ guests }))).toBe(false);
+  expect(settled(listed({ guests }))).toEqual([true]);
+  // Any other order, and one while QR ordering is off, takes more.
+  expect(settled(listed())).toEqual([false]);
+  expect(settled(listed({ guests: { ...guests, asks: false } }))).toEqual([false]);
+});
 
 test('dishes for an order that came by QR wait for its guests, on the device too', () => {
   const guests = { asks: true, waiting: [], declined: null };

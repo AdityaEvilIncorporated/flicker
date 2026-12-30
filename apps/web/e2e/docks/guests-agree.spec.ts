@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { accessible, addMenu, button, call, post, setUp, signIn, WAITER } from './till';
+import { accessible, addMenu, button, call, CASHIER, post, setUp, signIn, WAITER } from './till';
 
 /**
  * A waiter adds dishes in Orders to an order that came by QR (T-086), with the guests' phone at the
@@ -117,4 +117,26 @@ test('dishes added in Orders wait for the guests, with and without internet', as
   );
   expect(order).toMatchObject({ totalPaise: 36_500 });
   expect(order.lines).toHaveLength(4);
+
+  // Once they have paid, nobody can begin to add to it, with or without internet.
+  const paid = page.getByText('The guests have paid this order. Take a new order for the table.');
+  await signIn(page, CASHIER);
+  await page.goto(`/#/d/orders/open/${orderId}`);
+  await expect(button(page, 'Add items')).toBeVisible();
+  await button(page, /^Mark .* as paid$/).click();
+  await button(page, 'Mark as paid').click();
+  await expect(paid).toBeVisible(SOON);
+  await expect(button(page, 'Add items')).toBeHidden();
+  await accessible(page, '94-paid');
+  await page.goto('/#/d/orders/open');
+  await expect(page.getByRole('list', { name: 'Orders' })).toContainText('T4');
+  await context.setOffline(true);
+  await page.goto(`/#/d/orders/open/${orderId}`);
+  await expect(paid).toBeVisible();
+  await expect(button(page, 'Add items')).toBeHidden();
+  await page.goto(`/#/d/orders/pad/add/${orderId}`);
+  await expect(page.getByText('This order is paid')).toBeVisible();
+  await expect(paid).toBeVisible();
+  await accessible(page, '95-paid-pad');
+  await context.setOffline(false);
 });
