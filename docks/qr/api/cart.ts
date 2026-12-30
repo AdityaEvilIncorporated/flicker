@@ -869,25 +869,31 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
           });
 
           // Exact retry of the same send request returns the original order.
-          const [priorReq] = await tx
-            .select({ orderId: dkQrSendRequests.orderId })
-            .from(dkQrSendRequests)
-            .where(
-              and(
-                eq(dkQrSendRequests.tenantId, visit.tenantId),
-                eq(dkQrSendRequests.id, requestRecordId),
-              ),
-            );
-          if (priorReq !== undefined) {
+          const sentBefore = async () => {
+            const [priorReq] = await tx
+              .select({ orderId: dkQrSendRequests.orderId })
+              .from(dkQrSendRequests)
+              .where(
+                and(
+                  eq(dkQrSendRequests.tenantId, visit.tenantId),
+                  eq(dkQrSendRequests.id, requestRecordId),
+                ),
+              );
+            if (priorReq === undefined) return undefined;
             if (priorReq.orderId !== input.orderId) {
               throw new DockConflictError('id_used', 'This request id is already used');
             }
             const existingOrder = await loadOrderWithLines(tx, visit, priorReq.orderId);
             if (existingOrder === undefined) throw new AppError('CONFLICT');
             return { order: existingOrder, replay: true, alreadySent: true };
-          }
+          };
+          const earlier = await sentBefore();
+          if (earlier !== undefined) return earlier;
 
           const cart = await findOpenCart(tx, visit, resolved, 'change');
+          // The first try may have been saved while this one waited for the cart.
+          const meanwhile = await sentBefore();
+          if (meanwhile !== undefined) return meanwhile;
           const theirs = input.cartVersion ?? cart?.version;
           // Two phones pressing Send on the same cart version produce exactly one order.
           if (cart !== undefined && theirs !== undefined && theirs !== cart.version) {
