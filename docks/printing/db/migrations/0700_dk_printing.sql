@@ -25,7 +25,7 @@ SELECT app.protect('dk_printing_printers');
 GRANT SELECT, INSERT, UPDATE ON dk_printing_printers TO flicker_app;
 GRANT SELECT ON dk_printing_printers TO flicker_jobs;
 
--- One row for a restaurant, with its own id. Without it the defaults in the code count.
+-- One row for a restaurant: the code gives it the restaurant's own id. Without it the defaults in the code count.
 CREATE TABLE dk_printing_settings (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
@@ -37,7 +37,6 @@ CREATE TABLE dk_printing_settings (
   pbm bytea CHECK (length(pbm) <= 12000),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id),
-  CHECK (id = tenant_id),
   CHECK (num_nulls(logo_id, pbm) IN (0, 2))
 );
 SELECT app.protect('dk_printing_settings');

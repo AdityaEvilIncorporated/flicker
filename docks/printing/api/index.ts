@@ -243,7 +243,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
             and(
               eq(t.jobs.tenantId, tenantId),
               eq(t.jobs.forPrinterId, id),
-              inArray(t.jobs.state, ['waiting', 'failed']),
+              inArray(t.jobs.state, [...OPEN]),
               ne(t.jobs.kind, 'test'),
             ),
           );
