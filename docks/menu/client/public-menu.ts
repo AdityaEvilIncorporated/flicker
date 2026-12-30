@@ -1,3 +1,5 @@
+import type { Look } from './look';
+
 /**
  * What a diner's phone gets, all of it in one answer so that a visit costs one request. Prices are
  * in paise. `price` is for eating here and `parcel` for taking away; null where it is not sold so.
@@ -49,6 +51,7 @@ export interface PublicItem extends PublicPrices {
 
 export interface PublicMenu {
   readonly restaurant: string;
+  readonly look: Look;
   /** Digits with the country code, or null while WhatsApp ordering is off. */
   readonly whatsapp: string | null;
   /** Which orders the restaurant takes on that number. */

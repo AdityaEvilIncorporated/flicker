@@ -16,6 +16,14 @@ export const isolationCases: IsolationCases = {
     row: (tenantId) => ({ ...ids(tenantId), name: 'GST 5%', tax_class: 'gst_5' }),
     change: { tax_class: 'gst_18' },
   },
+  dk_menu_look: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      theme: 'warm',
+      show_photos: true,
+    }),
+    change: { theme: 'dark' },
+  },
   dk_menu_photos: {
     row: (tenantId) => ({ ...ids(tenantId), jpeg: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) }),
     change: {},

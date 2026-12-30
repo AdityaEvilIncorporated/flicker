@@ -5,6 +5,7 @@ import { menuCalls } from '@flicker/schemas';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as schema from '../db/schema';
+import { PLAIN_LOOK } from '../client/look';
 import { testJpeg } from './jpeg';
 import { line, menuWorld, NOON, rupees } from './world';
 
@@ -162,6 +163,7 @@ describe('the dock', () => {
       ['POST', '/import/read', new Blob(['Item,Price'], { type: 'text/csv' })],
       ['POST', '/import', { id }],
       ['POST', '/public-code', {}],
+      ['PUT', '/look', { ...PLAIN_LOOK, version }],
       ['POST', '/public-code/replace', { codeId: id }],
       ['GET', '/archive', undefined],
     ];
