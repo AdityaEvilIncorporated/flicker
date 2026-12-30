@@ -69,7 +69,10 @@ export function registerOrdersPublicRoutes(app: PublicRoutes, deps: PublicRouteD
     const { takeawayOrdersOnWhatsapp } = await deps.dataDb.withTenant(session, (tx) =>
       readSettings(tx, session, ordersManifest),
     );
-    return c.json({ restaurant: restaurantName, app: !takeawayOrdersOnWhatsapp });
+    return c.json({
+      restaurant: restaurantName,
+      app: !takeawayOrdersOnWhatsapp && !deps.isOrderingStopped(c),
+    });
   });
 }
 
@@ -209,7 +212,7 @@ export function registerOrdersDinerRoutes(
         if ((await findSent(act, sent)) === undefined) {
           const { takeawayOrdersOnWhatsapp } = await readSettings(tx, session, ordersManifest);
           // Throwing also undoes the customer that was just saved.
-          if (takeawayOrdersOnWhatsapp) refuse('app_off');
+          if (takeawayOrdersOnWhatsapp || deps.isOrderingStopped(c)) refuse('app_off');
           if (input.pickupAt !== null) {
             const ahead = new Date(input.pickupAt).getTime() - at.getTime();
             if (ahead < -5 * 60_000 || ahead > DAYS_AHEAD * 86_400_000) refuse('wrong_time');

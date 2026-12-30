@@ -145,6 +145,20 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
     );
     return true;
   },
+  // As the admin panel's switch does it, for one restaurant or, without an id, for all.
+  '/ordering': async (url) => {
+    const id = url.searchParams.get('id') ?? undefined;
+    const at = url.searchParams.get('on') === 'true' ? null : new Date();
+    await withClient(cluster.url('postgres', 'control'), (c) =>
+      id === undefined
+        ? c.query('UPDATE ordering_control SET stopped_at = $1', [at])
+        : c.query('UPDATE tenants SET ordering_stopped_at = $1 WHERE id = $2', [at, id]),
+    );
+    if (id === undefined) api.live.publishAll({ kind: 'switches' });
+    else api.live.publish(id, { kind: 'switches' });
+    api.live.reloadDiners(id);
+    return true;
+  },
 };
 const helper = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');

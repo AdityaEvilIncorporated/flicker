@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { withClient } from '@flicker/db/testing';
 import { sample } from '@flicker/schemas/testing';
 import { describe, expect, it } from 'vitest';
 import { chosen, NOON, ordersWorld } from './world';
@@ -185,6 +186,39 @@ describe('takeaway from a phone', () => {
       [place.tenantId],
     );
     expect(saved?.n).toBe(1);
+  });
+
+  it('is refused while our team has ordering in the app turned off, and staff go on', async () => {
+    const { place, code } = await setup();
+    await appOn(place);
+    const phone = await phoneAt(code);
+    const sent = await order();
+    const first = await phone('POST', '/preorders', sent);
+    expect(first.status).toBe(200);
+    const stop = (at: string) =>
+      withClient(w.cluster.url('postgres', 'control'), (c) =>
+        c.query(`UPDATE tenants SET ordering_stopped_at = ${at} WHERE id = $1`, [place.tenantId]),
+      );
+    const goesToApp = async () =>
+      (
+        (await (await w.get().app.request(`/api/public/${code}/docks/orders/place`)).json()) as {
+          app: boolean;
+        }
+      ).app;
+    expect(await goesToApp()).toBe(true);
+    await stop('now()');
+    expect(await goesToApp()).toBe(false);
+    const next = () => order({ phone: '9000054321' });
+    expect(await phone('POST', '/preorders', await next())).toMatchObject({
+      status: 409,
+      body: { refusal: { reason: 'app_off' } },
+    });
+    // The answer to the first may have been lost. Refused now, the meal would be ordered twice.
+    expect((await phone('POST', '/preorders', sent)).body).toEqual(first.body);
+    expect((await place.orders.call('POST', `/preorders/${sent.id}/accept`, {})).status).toBe(200);
+    expect((await phone('GET', `/status/${first.body.status}`)).body.order.stage).toBe('scheduled');
+    await stop('NULL');
+    expect((await phone('POST', '/preorders', await next())).status).toBe(200);
   });
 
   it('keeps the name typed, leaves the saved one, and empties it on deletion', async () => {

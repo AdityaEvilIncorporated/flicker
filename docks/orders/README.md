@@ -68,6 +68,7 @@ A refusal is `409 { refusal: { reason, ... } }`, and nothing was saved. Those a 
 - A pre-order is a held order with a pickup time. Staff send it to the kitchen; they are reminded half an hour before
 - With the setting `takeawayOrdersOnWhatsapp` off, a diner's takeaway order comes here (`POST .../preorders` on a visit). It is held until staff accept it, so nothing reaches the kitchen from outside. Menu keeps `takeawayInApp` beside it, so that a diner's page asks Orders only where this is chosen
 - One phone number can leave 3 orders waiting, a restaurant 40. A diner may order up to 7 days ahead
+- When our team turns off ordering in the app (T-083), a diner's new takeaway order is refused with `app_off`, and the public `/place` says `app: false`, so the menu page offers WhatsApp or the counter. The same order sent again still gets its answer. Staff go on taking, accepting and finishing orders
 - An order's status page is `<order app>/#/d/orders/view/<restaurant code>/<order code>`. Both codes are needed, the order's has 80 random bits, and the page shows no name or number. It stops a day after the order is finished
 - The pickup screen is `<order app>/#/d/orders/pickup/<restaurant code>`: today's token numbers only, with no sign-in
 - The restaurant code is the one on its printed menu. Replacing it ends both addresses: make them again

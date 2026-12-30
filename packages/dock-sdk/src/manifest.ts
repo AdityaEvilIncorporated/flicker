@@ -189,6 +189,11 @@ export interface PublicRouteDeps {
   readonly getSession: (c: Context<StationEnv>) => TenantSession;
   /** The scanned place. Its id is the dock's own: check that the dock knows it. */
   readonly getPlace: (c: Context<StationEnv>) => OpenPlace;
+  /**
+   * Our team has turned off ordering in the app (T-083). Refuse what a diner would send as a new
+   * order. Everything else goes on: the menu, calls, and orders already sent.
+   */
+  readonly isOrderingStopped: (c: Context<StationEnv>) => boolean;
 }
 
 export interface LockedRouteDeps {
@@ -199,6 +204,11 @@ export interface LockedRouteDeps {
 export interface DinerRouteDeps extends DockRouteDeps {
   /** The phone asking. Show only what belongs to this visit or its place. */
   readonly getVisit: (c: Context<StationEnv>) => DinerVisit;
+  /**
+   * Our team has turned off ordering in the app (T-083). Refuse what a diner would send as a new
+   * order. Everything else goes on: the menu, calls, and orders already sent.
+   */
+  readonly isOrderingStopped: (c: Context<StationEnv>) => boolean;
 }
 
 export interface DockTickContext {

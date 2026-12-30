@@ -3,7 +3,7 @@ import type { ChosenItem } from '@flicker/schemas';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { MENU_NOTICE } from '../../menu-notice';
 import type { Cart, DinerMenu, DinerState } from './data';
-import { problemText, reasonOf } from './data';
+import { problemText, reasonOf, underway } from './data';
 import {
   addEdit,
   isCartItemPath,
@@ -210,6 +210,52 @@ export function useTable(visitId: string, onEnded: () => void) {
     if (!failed) reloadState({ background: true });
   }, [send, setEdits, onEnded, reloadMenu, reloadState]);
 
+  /**
+   * Before the same meal is ordered on WhatsApp: asks again whether that is still right, and empties
+   * the cart. If it is not, the new state shows why, and the cart is left as it is.
+   */
+  const emptyCart = useCallback(async (): Promise<{ empty: boolean; problem?: string }> => {
+    try {
+      // The server must know every dish to leave it out, if a waiter scanned it from this phone.
+      await flush();
+      if (waiting.current.length > 0) {
+        return {
+          empty: false,
+          problem: 'Your last changes are still being sent. Try again in a moment.',
+        };
+      }
+      // A dish that an answer still under way adds in between goes too.
+      for (let look = 0; look < 3; look++) {
+        const {
+          service,
+          orders,
+          cart: now,
+        } = await callServer<DinerState>(`${base}/state`, {
+          quiet: true,
+          timeoutMs: PATIENCE_MS,
+        });
+        if (!service.off || orders.some(underway)) {
+          reloadState({ background: true });
+          return { empty: false };
+        }
+        if (now.items.length === 0) return { empty: true };
+        for (const { lineId } of now.items) {
+          try {
+            await send(`/cart/items/${lineId}`, 'DELETE');
+          } catch (error) {
+            // Removed on another phone: the next look says so.
+            if (!(error instanceof ServerError) || mayPass(error)) throw error;
+          }
+        }
+      }
+      return { empty: false, problem: 'The cart changed just now. Check it, then try again.' };
+    } catch (error) {
+      if (error instanceof ServerError && error.code === 'VISIT_ENDED') onEnded();
+      reloadState({ background: true });
+      return { empty: false, problem: problemText(error) };
+    }
+  }, [base, send, flush, onEnded, reloadState]);
+
   const pending = edits.length > 0;
   const lastHeard = state.loadedAt;
   useEffect(() => {
@@ -224,6 +270,7 @@ export function useTable(visitId: string, onEnded: () => void) {
     state,
     cart,
     change,
+    emptyCart,
     /** Nothing gets through now, as far as this phone can tell. */
     weak: !online || noAnswer || (state.error !== undefined && unheard(state.error)),
     notice,

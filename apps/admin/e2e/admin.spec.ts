@@ -355,6 +355,44 @@ test('an admin without rights only looks and recommends; a superadmin decides', 
   await why(boss, 'Open again', 'The owner called back');
   await expect(boss.getByRole('button', { name: 'Suspend restaurant' })).toBeVisible();
 
+  // Ordering in the app, for one restaurant and for all. Someone who may not decide only sees it.
+  await boss.getByRole('button', { name: 'Turn off ordering in the app' }).click();
+  await dialog(boss).getByLabel('Reason').fill('Orders arrive twice');
+  await check(boss, 'ordering-why');
+  await dialog(boss).getByRole('button', { name: 'Turn off' }).click();
+  await expect(boss.getByText('Orders arrive twice · By Test Superadmin')).toBeVisible();
+  await check(boss, 'ordering-off');
+  await boss.goto('/#/');
+  await boss.reload();
+  await expect(boss.getByText('Ordering in the app is off for Test Cafe')).toBeVisible();
+  await boss.getByRole('button', { name: 'Turn off for everyone' }).click();
+  await dialog(boss).getByLabel('Reason').fill('A fault everywhere');
+  await dialog(boss).getByRole('button', { name: 'Turn off' }).click();
+  await expect(boss.getByText('Ordering in the app is off for everyone')).toBeVisible();
+  await check(boss, 'home-ordering-off');
+  await looker.goto('/#/');
+  await looker.reload();
+  await expect(looker.getByText('Ordering in the app is off for everyone')).toBeVisible();
+  await expect(looker.getByRole('button', { name: /^Turn o/ })).toHaveCount(0);
+  await looker.getByRole('link', { name: 'Open: Test Cafe' }).click();
+  await expect(looker.getByText(/^Off for every restaurant since/)).toBeVisible();
+  await expect(looker.getByText(/^Off here since/)).toBeVisible();
+  await expect(looker.getByRole('button', { name: /^Turn o/ })).toHaveCount(0);
+  await check(looker, 'ordering-off-looker');
+  await boss.getByRole('button', { name: 'Turn on for everyone' }).click();
+  await dialog(boss).getByLabel('Reason').fill('The fault is mended');
+  await dialog(boss).getByRole('button', { name: 'Turn on' }).click();
+  await expect(boss.getByText('Ordering in the app is off for everyone')).toBeHidden();
+  await expect(boss.getByText('Ordering in the app is off for Test Cafe')).toBeVisible();
+  await boss.goto(`/#/restaurants/${cafe.id}`);
+  await boss.getByRole('button', { name: 'Turn on again' }).click();
+  await dialog(boss).getByLabel('Reason').fill('The fault is mended');
+  await dialog(boss).getByRole('button', { name: 'Turn on' }).click();
+  await expect(boss.getByRole('button', { name: 'Turn off ordering in the app' })).toBeVisible();
+  await boss.getByRole('tab', { name: 'History' }).click();
+  await expect(boss.getByText('Turned off ordering in the app')).toBeVisible();
+  await expect(boss.getByText('Turned on ordering in the app again')).toBeVisible();
+
   // Someone taken off the team is out at the next tap.
   await boss.goto('/#/team');
   await boss.getByRole('link', { name: 'Open Test Helper' }).click();

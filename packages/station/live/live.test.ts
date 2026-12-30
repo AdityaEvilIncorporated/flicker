@@ -118,6 +118,46 @@ describe('the hub', () => {
     hub.stop();
   });
 
+  test('phones and public pages of one restaurant are told to load again, or of all', async () => {
+    const hub = createLiveHub({ reloadSpreadMs: 20 });
+    const visit = randomUUID();
+    const phone = (tenantId: string, after?: string) =>
+      reader(
+        hub.openVisit({
+          tenantId,
+          visitId: visit,
+          address: '10.0.0.1',
+          after,
+          stillAllowed: async () => true,
+        }),
+      );
+    const a = phone(A);
+    const page = reader(
+      hub.openPublic({
+        tenantId: A,
+        address: '10.0.0.1',
+        after: undefined,
+        stillAllowed: async () => true,
+      }),
+    );
+    const b = phone(B);
+    const staff = reader(hub.open(screen(A)));
+    const reloads = () =>
+      [a, page, b, staff].map((r) => [...r.text.matchAll(/event: reload/g)].length);
+    await settle();
+    const known = lastId(a.text);
+    expect(reloads()).toEqual([1, 1, 1, 1]);
+    hub.reloadDiners(A);
+    await vi.waitFor(() => expect(reloads()).toEqual([2, 2, 1, 1]));
+    hub.reloadDiners();
+    await vi.waitFor(() => expect(reloads()).toEqual([3, 3, 2, 1]));
+    // A phone that was away in that moment hears of it when it is back.
+    const back = phone(A, known);
+    await settle();
+    expect([...back.text.matchAll(/event: reload/g)]).toHaveLength(2);
+    hub.stop();
+  });
+
   test('a returning screen gets exactly what it missed', async () => {
     const hub = createLiveHub();
     const first = reader(hub.open(screen(A)));
