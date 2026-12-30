@@ -108,6 +108,20 @@ describe('making a bill', () => {
     expect((await kitchen.call('GET', `/billed?orders=${one}`)).status).toBe(403);
   });
 
+  test('one bill for a table that ordered six times', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    const place = { kind: 'table', placeId: randomUUID(), name: '4', sittingId: randomUUID() };
+    const orderIds: string[] = [];
+    for (let i = 0; i < 6; i++) orderIds.push(await shop.order(undefined, place));
+    expect((await till.issue({ orderIds })).totalPaise).toBe(6 * 10_500);
+    const again = await till.input({ lines: [typed()] });
+    for (const orderId of orderIds) {
+      const refusal = await till.refused('/bills', { ...again, lines: [], orderIds: [orderId] });
+      expect(refusal.reason).toBe('already_billed');
+    }
+  });
+
   test('orders that cannot be billed: practice, held, cancelled, unknown, other tables, off', async () => {
     const shop = await world.restaurant();
     const till = await shop.till();

@@ -1,7 +1,8 @@
 import { canTaxServiceCharge, readTaxClass, TAX_REGIMES } from '@flicker/money';
-import { chosenItem, displayName, MAX_LINES, recordId, taxClass } from '@flicker/schemas';
+import { chosenItem, displayName, recordId, taxClass } from '@flicker/schemas';
 import { isFssai, isGstin } from '@flicker/station/legal/check';
 import { z } from 'zod';
+import { MAX_BILL_LINES, MAX_ORDERS } from './calc';
 
 /**
  * What a device saves without internet and sends later. It runs on the server and in the browser, so
@@ -15,10 +16,7 @@ export const amountPaise = z.int().min(0).max(1_000_000_000_000);
 /** Why a discount, void or refund was given. */
 export const reason = displayName;
 export const label = displayName.nullable();
-/** The most orders one bill is made for. */
-export const MAX_ORDERS = 5;
-/** The most lines on a bill, with those of every order. */
-export const MAX_BILL_LINES = MAX_ORDERS * MAX_LINES;
+export { MAX_BILL_LINES, MAX_ORDERS };
 export const MAX_PEOPLE = 100;
 
 const knownTax = taxClass.refine((code) => readTaxClass(code) !== null, 'Not a tax this app knows');

@@ -4,12 +4,10 @@ import { Button } from '@flicker/ui';
 import { useMemo } from 'react';
 import { CARD, Hint, ROW } from './common';
 import { useBilled, useMine } from './data';
-import { putFrom, putParty } from './handover';
-import { billHref, itemsText, makeHref, pieces, shortNumber } from './model';
+import { forOneBill, putFrom, putParty, type Tapped } from './handover';
+import { billHref, itemsText, leftText, makeHref, pieces, shortNumber } from './model';
 
 const MAX_ORDERS_ASKED = 100;
-/** The most orders one bill is made for, as on the server. */
-const MAX_ORDERS = 5;
 
 function readParties(text: string | undefined): PartyToBill[] {
   try {
@@ -44,11 +42,11 @@ function Parties({ parties, look }: { parties: readonly PartyToBill[]; look: str
     const orders = party.orders
       .filter((o) => ids.includes(o.orderId))
       .map((o) => ({ ...o, lines: o.lines.filter((l) => !billed.has(l.lineId)) }))
-      .filter((o) => o.lines.length > 0)
-      .slice(0, MAX_ORDERS);
-    return orders.length > 0 ? [{ ...party, orders }] : [];
+      .filter((o) => o.lines.length > 0);
+    const unasked = party.orders.filter((o) => !ids.includes(o.orderId)).length;
+    return orders.length > 0 ? [forOneBill({ ...party, orders }, unasked)] : [];
   });
-  const make = (party: PartyToBill) => {
+  const make = (party: Tapped) => {
     putParty(party);
     window.location.hash = makeHref(
       party.orders.map((o) => o.orderId),
@@ -68,6 +66,11 @@ function Parties({ parties, look }: { parties: readonly PartyToBill[]; look: str
                 <span className="block text-caption text-on-surface-variant">
                   {itemsText(pieces(party.orders.flatMap((o) => o.lines)))}
                 </span>
+                {party.left > 0 && (
+                  <span className="block text-caption">
+                    {leftText(party.orders.length, party.left)}
+                  </span>
+                )}
               </span>
               {mayMake && (
                 <Button onClick={() => make(party)} aria-label={`Make bill for ${party.label}`}>
@@ -105,6 +108,9 @@ function Parties({ parties, look }: { parties: readonly PartyToBill[]; look: str
           Bill {shortNumber(number)}
         </a>
       ))}
+      {party && mayMake && party.left > 0 && (
+        <Hint>{leftText(party.orders.length, party.left)}</Hint>
+      )}
       {party && mayMake && (
         <Button look="secondary" onClick={() => make(party)}>
           {bills.size > 0 ? 'Make bill for the rest' : 'Make bill'}

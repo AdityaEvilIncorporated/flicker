@@ -1,10 +1,21 @@
 import type { DeviceRecord, DockDevice, OpenRecord } from '@flicker/dock-sdk/ui';
 import { expect, test } from 'vitest';
 import type { BillLine, OfflineBill } from '../offline-bodies';
+import { MAX_BILL_LINES, MAX_ORDERS } from '../calc';
+import { forOneBill } from './handover';
 import { rupees } from './model';
 import { nextNumber, type Mine } from './numbers';
 import { kinds } from './records';
-import { billedHere, fromRecord, KIND, partsOf, withDevice, type ShownBill } from './shown';
+import {
+  billedLines,
+  fromRecord,
+  KIND,
+  partsOf,
+  withDevice,
+  type KnownLines,
+  type News,
+  type ShownBill,
+} from './shown';
 import { taxLines } from './taxes';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -60,7 +71,14 @@ const shown = (
   records: DeviceRecord[],
   opened: OpenRecord[] = [],
   bills: ShownBill[] = [],
-): ShownBill[] => withDevice(bills, { loadedAt: LOADED, records, open: opened });
+  news: News[] = [],
+): ShownBill[] => withDevice(bills, { loadedAt: LOADED, news, records, open: opened });
+/** The billed lines of the one order, which the server was asked about at `LOADED`. */
+const billed = (records: DeviceRecord[], news: News[] = [], known = asked()) => [
+  ...billedLines([id(50)], { known, news, records }).values(),
+];
+const asked = (lines: KnownLines['lines'] = [], at = LOADED) =>
+  new Map<string, KnownLines>([[id(50), { at, lines }]]);
 
 test('a bill has no service charge unless it was agreed to', () => {
   const plain = made();
@@ -125,12 +143,12 @@ test('what is only on this device is shown, once, with what was done to it', () 
   expect(others).toEqual([]);
   expect(bill).toMatchObject({ where: 'device', unsent: true, payablePaise: 51_500 });
   expect(bill?.split?.parts).toHaveLength(2);
-  expect(billedHere(records, LOADED)).toHaveLength(3);
+  expect(billed(records)).toHaveLength(3);
 
   // Sent before the list was asked for: the list has the last word.
   const sent = { state: 'sent', sentAt: LOADED - 1, outcome: { status: 'saved' } };
   expect(shown([record(1, KIND.issue, body(), sent)])).toEqual([]);
-  expect(billedHere([record(1, KIND.issue, body(), sent)], LOADED)).toEqual([]);
+  expect(billed([record(1, KIND.issue, body(), sent)])).toEqual([]);
   // Sent after it: shown from here until the next answer.
   const news = { ...sent, sentAt: LOADED + 1 };
   expect(shown([record(1, KIND.issue, body(), news)])).toMatchObject([{ unsent: false }]);
@@ -145,11 +163,69 @@ test('a bill that waits for a manager or was refused says so', () => {
   expect(bill?.where).toBe('held');
   expect(bill?.notes).toHaveLength(1);
   // Nobody should bill the food again meanwhile.
-  expect(billedHere(records, LOADED)).toHaveLength(3);
+  expect(billed(records)).toHaveLength(3);
 
   const refused = [record(1, KIND.issue, body(), { state: 'stuck' })];
   expect(shown(refused)).toMatchObject([{ where: 'refused' }]);
-  expect(billedHere(refused, LOADED)).toEqual([]);
+  expect(billed(refused)).toEqual([]);
+});
+
+test('a bill the server just made or voided counts until it is asked again', () => {
+  const voided = (bill: ShownBill): ShownBill => ({
+    ...bill,
+    void: {
+      kind: 'void',
+      reason: 'Mistake',
+      at: AT,
+      staffId: null,
+      approvedBy: null,
+      otherBillId: null,
+    },
+  });
+  const after = [{ at: LOADED + 1, bill: made() }];
+  expect(shown([], [], [], after)).toMatchObject([{ billId: id(1), unsent: false }]);
+  expect(billed([], after)).toHaveLength(3);
+  // Never asked about the order: what is here has to do.
+  expect(billed([], after, new Map())).toHaveLength(3);
+  const before = [{ at: LOADED - 1, bill: made() }];
+  expect(shown([], [], [], before)).toEqual([]);
+  expect(billed([], before)).toEqual([]);
+
+  // Made here, sent, and then voided: free again, whatever this device remembers of it.
+  const sent = { state: 'sent', sentAt: LOADED + 1, outcome: { status: 'saved' } };
+  const records = [record(1, KIND.issue, body(), sent)];
+  const gone = [{ at: LOADED + 2, bill: voided(made()) }];
+  const lines = [{ orderId: id(50), lineId: id(14_000), billId: id(1), number: 'A/2627/000007' }];
+  expect(billed(records, [], asked(lines))).toHaveLength(3);
+  expect(billed(records, gone, asked(lines))).toEqual([]);
+  expect(shown(records, [], [made()], gone)).toMatchObject([{ void: { kind: 'void' } }]);
+  // Voided on another device, and the server was asked after that.
+  expect(billed(records, [], asked([], LOADED + 2))).toEqual([]);
+  expect(billed(records, [], new Map())).toHaveLength(3);
+});
+
+test('a party with more than fits on one bill is told how much is left', () => {
+  const party = (orders: number, lines: number) => ({
+    label: 'Table 4',
+    orders: Array.from({ length: orders }, (_, i) => ({
+      orderId: id(i),
+      unsent: false,
+      lines: Array.from({ length: lines }, () => ({
+        ...line('Dosa', 1, 100),
+        choices: [],
+        lineId: id(1),
+      })),
+    })),
+  });
+  const fits = (orders: number, lines: number, more = 0) => {
+    const one = forOneBill(party(orders, lines), more);
+    return [one.orders.length, one.left];
+  };
+  expect(fits(6, 1)).toEqual([6, 0]);
+  expect(fits(MAX_ORDERS, 1)).toEqual([MAX_ORDERS, 0]);
+  expect(fits(MAX_ORDERS + 3, 1)).toEqual([MAX_ORDERS, 3]);
+  expect(fits(7, MAX_BILL_LINES / 5)).toEqual([5, 2]);
+  expect(fits(2, 1, 4)).toEqual([2, 4]);
 });
 
 test('something from an app of another version breaks nothing', () => {
