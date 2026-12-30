@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { TenantSession, Tx } from '@flicker/db';
+import type { PrintingCalls } from '@flicker/schemas';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { DEFAULT_TARGET_MINUTES } from './input';
@@ -12,6 +13,8 @@ export interface Work {
   /** The request's record id, the call's `changeId` or the event's id. */
   readonly changeId: string;
   readonly staffId: string | null;
+  /** The Printing dock, asked for whoever makes this change. It may be off or not there. */
+  readonly printing: Pick<PrintingCalls, 'print' | 'readKitchenPrinting'>;
 }
 
 export type Refusal = { readonly reason: string } & Readonly<Record<string, unknown>>;
@@ -38,7 +41,7 @@ export async function lockKitchen(tx: Tx, { tenantId }: TenantSession): Promise<
 
 /** Runs a change once. The same change sent again does nothing and gets the first answer. */
 export async function changeOnce<T extends object>(
-  { tx, session, changeId }: Work,
+  { tx, session, changeId }: Pick<Work, 'tx' | 'session' | 'changeId'>,
   action: string,
   /** Everything asked for. The same id with something else is a mistake, not a retry. */
   request: unknown,
@@ -66,7 +69,7 @@ export async function changeOnce<T extends object>(
  * only the action is compared.
  */
 export async function changeFromDevice<T>(
-  { tx, session, changeId }: Work,
+  { tx, session, changeId }: Pick<Work, 'tx' | 'session' | 'changeId'>,
   action: string,
   body: object,
   change: () => Promise<T>,

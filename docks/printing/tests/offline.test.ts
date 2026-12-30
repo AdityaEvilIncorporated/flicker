@@ -30,6 +30,7 @@ describe('a slip that was printed without internet', () => {
     expect((await other.sell({ ...slip, changeId: id(), asked: true })).value).toEqual({
       state: 'printed',
       jobId: record,
+      losesText: false,
     });
     expect(await other.take(printerId)).toBeNull();
     expect(await shop.rows('jobs')).toHaveLength(1);

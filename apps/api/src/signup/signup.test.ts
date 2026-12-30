@@ -9,6 +9,7 @@ import {
   generateTotpCode,
 } from '@flicker/station/auth';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { addDays, dayInIndia } from '../admin/billing';
 import { startApi, type RunningApi } from '../start';
 
 const cluster = testDatabases();
@@ -579,9 +580,13 @@ describe('the agreement', () => {
     { dockId: 'qr', kind: 'trial', pricePaise: 200_00, days: 30 },
   ];
   const agreement = (browser: Browser) => browser.ok('GET', 'agreement');
-  const yesTo = (offer: { seen: string; versions: Record<string, number | null> }, over = {}) => ({
+  const yesTo = (
+    offer: { seen: string; seenSetup: string | null; versions: Record<string, number | null> },
+    over = {},
+  ) => ({
     ...AGREED,
     seen: offer.seen,
+    seenSetup: offer.seenSetup,
     terms: offer.versions.terms,
     privacy: offer.versions.privacy,
     refunds: offer.versions.refunds,
@@ -691,6 +696,156 @@ describe('the agreement', () => {
     // A late repeat of the first yes, under another id, is refused and adds nothing.
     await browser.refused('POST', 'agreement', yesTo(first), 'CHANGED_MEANWHILE');
     expect((await agreement(browser)).entries).toHaveLength(2);
+  });
+
+  describe('with a setup cost', () => {
+    const LINES = [PLAN[0] as object];
+    const setSetup = async (id: string, pricePaise: number) => {
+      const { seen, setup } = await boss.ok('GET', `admin/restaurants/${id}`);
+      await boss.ok('POST', `admin/restaurants/${id}/plan`, {
+        lines: LINES,
+        seen,
+        setup: { pricePaise, seen: setup.seen },
+      });
+    };
+    async function openedWith(pricePaise: number) {
+      const made = await owner({ dockIds: ['menu'] });
+      await boss.ok('POST', `admin/requests/${made.id}/approve`, {
+        lines: LINES,
+        seen: null,
+        setup: { pricePaise, seen: null },
+      });
+      await made.browser.ok('POST', 'auth/select-tenant', { tenantId: made.id });
+      return made;
+    }
+    const pay = (id: string, body: object) =>
+      boss.ok('POST', `admin/restaurants/${id}/payments`, {
+        paidOn: dayInIndia(Date.now()),
+        reference: randomUUID(),
+        ...body,
+      });
+
+    test('it is agreed to, due and paid once, and a later price does not bring it back', async () => {
+      const { browser, id } = await openedWith(5000_00);
+      const { offer } = await agreement(browser);
+      expect(offer).toMatchObject({ setupPaise: 5000_00, monthPaise: 300_00, was: null });
+      expect(await billing(id)).toMatchObject({
+        due: null,
+        setup: { paise: 0, paidPaise: 0, offeredPaise: 5000_00 },
+      });
+      // A yes to a page that did not show it is no yes.
+      await browser.refused(
+        'POST',
+        'agreement',
+        yesTo(offer, { seenSetup: null }),
+        'CHANGED_MEANWHILE',
+      );
+      await browser.ok('POST', 'agreement', yesTo(offer));
+      const owed = { months: 1, paise: 5300_00, setupPaise: 5000_00 };
+      expect(await due(id)).toMatchObject(owed);
+      const [entry] = (await agreement(browser)).entries;
+      expect(entry).toMatchObject({ setupPaise: 5000_00, monthPaise: 300_00 });
+      expect((await file(browser, entry.id)).text).toContain('₹5,000 once, for the setup.');
+
+      const from = dayInIndia(Date.now());
+      await pay(id, { amountPaise: 5300_00, setupPaise: 5000_00, from, to: addDays(from, 27) });
+      expect(await billing(id)).toMatchObject({
+        due: null,
+        setup: { paise: 5000_00, paidPaise: 5000_00, offeredPaise: null },
+      });
+      expect(await browser.ok('GET', 'plan')).toMatchObject({
+        due: null,
+        setup: { paise: 5000_00, paidPaise: 5000_00 },
+      });
+
+      await reprice(id, [{ dockId: 'menu', kind: 'paid', pricePaise: 400_00 }]);
+      const next = (await agreement(browser)).offer;
+      expect(next).toMatchObject({
+        setupPaise: 5000_00,
+        setupPaidPaise: 5000_00,
+        was: { setupPaise: 5000_00 },
+      });
+      await browser.ok('POST', 'agreement', yesTo(next));
+      expect(await billing(id)).toMatchObject({ due: null, setup: { paidPaise: 5000_00 } });
+    });
+
+    test('a price agreed to before stays as it is until a yes to the new cost', async () => {
+      const { browser, id } = await opened(LINES);
+      await browser.ok('POST', 'agreement', yesTo((await agreement(browser)).offer));
+      const [before] = (await agreement(browser)).entries;
+      expect(before.setupPaise).toBe(0);
+      await setSetup(id, 2000_00);
+      expect(await due(id)).toMatchObject({ paise: 300_00, setupPaise: 0 });
+      const { offer, entries } = await agreement(browser);
+      expect(entries).toEqual([before]);
+      expect(offer).toMatchObject({ setupPaise: 2000_00, was: { setupPaise: 0 } });
+      expect(await boss.ok('GET', `admin/restaurants/${id}/agreements`)).toMatchObject({
+        waiting: { setupPaise: 2000_00 },
+      });
+
+      // Changed again while the owner was reading.
+      await setSetup(id, 3000_00);
+      await browser.refused('POST', 'agreement', yesTo(offer), 'CHANGED_MEANWHILE');
+      await browser.ok('POST', 'agreement', yesTo((await agreement(browser)).offer));
+      expect(await due(id)).toMatchObject({ paise: 3300_00, setupPaise: 3000_00 });
+      // Less needs no yes.
+      await setSetup(id, 1000_00);
+      expect(await due(id)).toMatchObject({ paise: 1300_00, setupPaise: 1000_00 });
+      await setSetup(id, 0);
+      expect(await due(id)).toMatchObject({ paise: 300_00, setupPaise: 0 });
+    });
+
+    test('a cost that was taken away and set again is asked for as new', async () => {
+      const { browser, id } = await openedWith(5000_00);
+      await browser.ok('POST', 'agreement', yesTo((await agreement(browser)).offer));
+      await setSetup(id, 0);
+      expect(await due(id)).toMatchObject({ setupPaise: 0 });
+      await setSetup(id, 5000_00);
+      const { offer } = await agreement(browser);
+      expect(offer).toMatchObject({ setupPaise: 5000_00, setupPaidPaise: 0 });
+      expect(offer.was.setupPaise).toBe(0);
+      expect(await due(id)).toMatchObject({ setupPaise: 0 });
+      await browser.ok('POST', 'agreement', yesTo(offer));
+      expect(await due(id)).toMatchObject({ setupPaise: 5000_00 });
+    });
+
+    test('one restaurant’s cost is not another’s, and the database takes only the true one', async () => {
+      const a = await openedWith(5000_00);
+      const b = await openedWith(100_00);
+      const theirs = (await agreement(b.browser)).offer;
+      const mine = (await agreement(a.browser)).offer;
+      expect([mine.setupPaise, theirs.setupPaise]).toEqual([5000_00, 100_00]);
+      await a.browser.refused(
+        'POST',
+        'agreement',
+        yesTo(mine, { seenSetup: theirs.seenSetup }),
+        'CHANGED_MEANWHILE',
+      );
+      await a.browser.ok('POST', 'agreement', yesTo(mine));
+      expect(await due(b.id)).toBeNull();
+      expect((await billing(b.id)).setup).toMatchObject({ paise: 0, offeredPaise: 100_00 });
+
+      const [user] = await sql(`SELECT id FROM auth_users WHERE email = $1`, [a.email]);
+      const visible = await withClient(cluster.url('flicker_auth', 'control'), async (c) => {
+        await c.query(`SELECT set_config('app.user_id', $1, false)`, [user.id]);
+        await expect(c.query(`SELECT set_by FROM tenant_setup_prices`)).rejects.toMatchObject({
+          code: '42501',
+        });
+        return (await c.query(`SELECT tenant_id FROM tenant_setup_prices`)).rows;
+      });
+      expect(visible).toEqual([{ tenant_id: a.id }]);
+      const copy = (over: string) =>
+        sql(
+          `INSERT INTO tenant_agreements SELECT (jsonb_populate_record(a, jsonb_build_object('id', gen_random_uuid()) || $2)).*
+             FROM tenant_agreements a WHERE tenant_id = $1`,
+          [a.id, over],
+        );
+      for (const wrong of [{ setup_paise: 1 }, { setup_id: null, setup_paise: 0 }]) {
+        await expect(copy(JSON.stringify(wrong)), JSON.stringify(wrong)).rejects.toMatchObject({
+          code: '40001',
+        });
+      }
+    });
   });
 
   test('a lower price saved at the moment of the yes is the one that counts', async () => {
@@ -927,10 +1082,12 @@ describe('the agreement', () => {
       `SELECT column_name FROM information_schema.columns WHERE table_name = 'tenant_agreements'`,
     );
     // The download holds every column, so none may be the price of one feature.
-    expect(columns.map((c) => c.column_name).filter((n: string) => n.includes('paise'))).toEqual([
-      'month_paise',
-      'after_trials_paise',
-    ]);
+    expect(
+      columns
+        .map((c) => c.column_name)
+        .filter((n: string) => n.includes('paise'))
+        .sort(),
+    ).toEqual(['after_trials_paise', 'month_paise', 'setup_paise']);
   });
 });
 

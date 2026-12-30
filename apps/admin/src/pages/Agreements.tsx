@@ -25,7 +25,11 @@ export function Agreements({ id }: { id: string }) {
                 label={entries.length > 0 ? 'New price not agreed yet' : 'Not agreed yet'}
               />
               <p className="text-on-surface-variant">
-                {rupees(waiting.monthPaise)} a month was offered on {day(waiting.since)}. A higher
+                {rupees(waiting.monthPaise)} a month
+                {waiting.setupPaise !== null &&
+                  waiting.setupPaise > 0 &&
+                  ` and ${rupees(waiting.setupPaise)} once for the setup`}{' '}
+                {waiting.setupPaise ? 'were' : 'was'} offered on {day(waiting.since)}. A higher
                 price or a new feature counts as due only after the owner’s yes.
               </p>
             </div>
@@ -38,7 +42,7 @@ export function Agreements({ id }: { id: string }) {
                 {entries.map((e) => (
                   <Row
                     key={e.id}
-                    title={`${rupees(e.monthPaise)} a month`}
+                    title={`${rupees(e.monthPaise)} a month${e.setupPaise > 0 ? `, ${rupees(e.setupPaise)} once for the setup` : ''}`}
                     text={
                       <>
                         <span className="block">{e.features.map(featureText).join(', ')}</span>

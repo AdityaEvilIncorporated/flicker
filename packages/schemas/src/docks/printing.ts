@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { change, refusal, type Callable } from './call';
+import { change, finishing, readWhenOn, refusal, type Callable } from './call';
 import { amount, amountPaise, id, moment, name, note, unitPrice } from './common';
 
 /**
@@ -10,8 +10,11 @@ import { amount, amountPaise, id, moment, name, note, unitPrice } from './common
 const text = (max: number) => name.max(max);
 const signedPaise = z.int().min(-1_000_000_000_000).max(1_000_000_000_000);
 
-/** Where it is for: a table by its name, or an order by its token, such as `Parcel A12`. */
-const place = z.strictObject({ kind: z.enum(['table', 'order']), name });
+/**
+ * Where it is for: a table by its name, or an order by its token. `label` is what people call it, whole,
+ * such as `T4` or `Parcel A-12`.
+ */
+const place = z.strictObject({ kind: z.enum(['table', 'order', 'label']), name });
 
 export const billSlip = z.strictObject({
   kind: z.literal('bill'),
@@ -25,7 +28,8 @@ export const billSlip = z.strictObject({
   /** The bill's own number, as it was given out. */
   number: text(30),
   issuedAt: moment,
-  place,
+  /** Null for what was typed without a table or an order. */
+  place: place.nullable(),
   lines: z
     .array(
       z.strictObject({
@@ -38,7 +42,8 @@ export const billSlip = z.strictObject({
       }),
     )
     .min(1)
-    .max(500),
+    // Several full orders on one bill.
+    .max(1_000),
   subtotalPaise: amountPaise,
   discount: z.strictObject({ label: text(30), amountPaise }).nullable(),
   /** Only when the diner agreed. `takenOffPaise`, with its tax, once it was removed from the bill. */
@@ -75,14 +80,15 @@ export type BillSlip = z.infer<typeof billSlip>;
 /** For the cook. There is no field for a price, on purpose. */
 export const kitchenSlip = z.strictObject({
   kind: z.literal('kitchen'),
-  mark: z.enum(['new', 'added', 'cancelled']),
+  /** `held`: do not start these yet. `released`: start them now. */
+  mark: z.enum(['new', 'added', 'cancelled', 'held', 'released']),
   /** The ticket's number of the day. */
   number: z.int().min(0).max(1_000_000),
   place,
   /** When the restaurant has more than one station. */
   station: name.nullable(),
   sentAt: moment,
-  /** Who took the order. Null when a diner sent it. */
+  /** Who took the order. Null when a diner sent it, or when it is not known. */
   staffName: name.nullable(),
   lines: z
     .array(
@@ -92,6 +98,8 @@ export const kitchenSlip = z.strictObject({
         choices: z.array(z.strictObject({ name, count: z.int().min(1).max(20) })).max(50),
         amount,
         note,
+        /** The course it waits for. It is listed apart, so that nobody starts it. */
+        heldCourse: z.int().min(1).max(9).nullable(),
       }),
     )
     .min(1)
@@ -123,7 +131,8 @@ export const printingCalls = {
    * gives the job that is there, and it does not print again. For more paper send `copy`.
    */
   print: change(
-    ['staff', 'event'],
+    // For a diner only a kitchen slip, of what they ordered.
+    ['staff', 'diner', 'event'],
     {
       /**
        * What is printed: the bill, or the kitchen's ticket. A device that prints without internet
@@ -149,10 +158,13 @@ export const printingCalls = {
       madeOffline: z.boolean(),
       content: slipContent,
     },
-    /** `jobId` is null when the restaurant never prints these. */
+    /**
+     * `jobId` is null when the restaurant never prints these. `losesText`: thermal printers cannot
+     * write all of it, such as a dish in Hindi. The slip says so. Tell a person too.
+     */
     z.discriminatedUnion('state', [
-      z.strictObject({ state: z.literal('not_wanted'), jobId: z.null() }),
-      z.strictObject({ state: jobState, jobId: id }),
+      z.strictObject({ state: z.literal('not_wanted'), jobId: z.null(), losesText: z.boolean() }),
+      z.strictObject({ state: jobState, jobId: id, losesText: z.boolean() }),
     ]),
     [
       /** No such outlet, or there are several and none was named. */
@@ -160,6 +172,31 @@ export const printingCalls = {
       /** They were deleted, or are not on the list. Ask again without what is about them. */
       refusal('customer_gone'),
     ],
+  ),
+
+  /**
+   * What is on this slip is no longer right, such as a bill whose service charge was taken off. If it
+   * has not come out yet it never will. `printed` when it has, or may have: then more paper is a copy.
+   */
+  withdraw: finishing(
+    change(
+      ['staff'],
+      { kind: z.enum(['bill', 'kitchen']), thingId: id, partId: id.nullable() },
+      z.strictObject({
+        /** What the job was before. Null when there was none. */
+        state: jobState.nullable(),
+        printed: z.boolean(),
+      }),
+      [],
+    ),
+  ),
+
+  /** Whether kitchen slips come out of anything: there is a printer for them, and they are wanted. */
+  readKitchenPrinting: readWhenOn(
+    ['staff', 'event'],
+    z.strictObject({}),
+    z.strictObject({ prints: z.boolean() }),
+    [],
   ),
 };
 export type PrintingCalls = Callable<typeof printingCalls>;

@@ -1,90 +1,104 @@
-import {
-  Armchair,
-  ChartColumn,
-  Banknote,
-  ChefHat,
-  ClipboardList,
-  Printer,
-  QrCode,
-  ReceiptText,
-  Stamp,
-  UtensilsCrossed,
-  Wallet,
-} from 'lucide-react';
-import { Card, ComingSoon, LinkButton, PageTitle, Ready } from '../parts';
+import { cx } from '@flicker/ui';
+import { PageTitle, PlainLink } from '../parts';
 
-/** In build order (specs/release.md). Move one to ready only when it can be used. */
-const DOCKS = [
+type Feature = { name: string; text: string; ready?: boolean };
+
+/** Move one to ready only when a restaurant can use it. */
+const GROUPS: { title: string; features: Feature[] }[] = [
   {
-    name: 'Menu',
-    Icon: UtensilsCrossed,
-    text: 'Items, prices, veg and non-veg marks, photos and Excel upload.',
-    ready: true,
+    title: 'At the table',
+    features: [
+      {
+        name: 'Menu',
+        text: 'Items, prices, veg and non-veg marks and photos. Upload it from Excel.',
+        ready: true,
+      },
+      {
+        name: 'QR ordering',
+        text: 'Your diners scan the code on the table, see your menu, send you the order on WhatsApp and call your waiter. Ordering in the app itself comes later.',
+        ready: true,
+      },
+      { name: 'Tables', text: 'Which tables are free, waiting or ready to pay.', ready: true },
+    ],
   },
   {
-    name: 'QR ordering',
-    Icon: QrCode,
-    text: 'Your diners scan the code on the table, see your menu, send you the order on WhatsApp and call your waiter. Ordering in the app itself comes later.',
-    ready: true,
+    title: 'In the kitchen',
+    features: [
+      {
+        name: 'Kitchen screen',
+        text: 'Tickets by station, with timers and ready alerts.',
+        ready: true,
+      },
+      { name: 'Printing', text: 'Kitchen tickets and bills on thermal printers.' },
+    ],
   },
   {
-    name: 'Orders',
-    Icon: ClipboardList,
-    text: 'Counter orders, tokens, parcels and a pickup screen.',
-    ready: true,
+    title: 'At the counter',
+    features: [
+      { name: 'Orders', text: 'Counter orders, tokens, parcels and a pickup screen.', ready: true },
+      { name: 'Billing and GST', text: 'GST bills, split bills, discounts and refunds.' },
+      { name: 'Payments', text: 'Cash, card and UPI QR, with change and part payments.' },
+      { name: 'Punch card', text: 'A stamp card for guests who come back.' },
+      { name: 'Shifts and cash', text: 'Opening and closing the drawer, and handover.' },
+      { name: 'Reports', text: 'What sold, when, and for how much.' },
+    ],
   },
-  {
-    name: 'Tables',
-    Icon: Armchair,
-    text: 'A floor view showing which tables are free, waiting or due.',
-    ready: true,
-  },
-  {
-    name: 'Kitchen screen',
-    Icon: ChefHat,
-    text: 'Tickets by station, preparation timers and ready alerts.',
-    ready: true,
-  },
-  { name: 'Punch card', Icon: Stamp, text: 'A digital stamp card for returning guests.' },
-  {
-    name: 'Billing and GST',
-    Icon: ReceiptText,
-    text: 'GST bills, split bills, discounts and refunds.',
-  },
-  { name: 'Payments', Icon: Wallet, text: 'Cash, card and UPI QR, with change and part payments.' },
-  { name: 'Printing', Icon: Printer, text: 'Kitchen tickets and bills on thermal printers.' },
-  {
-    name: 'Shifts and cash',
-    Icon: Banknote,
-    text: 'Open and close the drawer, petty cash and handover.',
-  },
-  { name: 'Reports', Icon: ChartColumn, text: 'What sold, when, and for how much.' },
 ];
+
+/** Set out like a printed menu, with the state where the price would be. */
+export function FeatureList({ under: Heading }: { under: 'h2' | 'h3' }) {
+  return (
+    <div className="lg:columns-2 lg:gap-14">
+      {GROUPS.map(({ title, features }) => (
+        <section key={title} className="mb-8 break-inside-avoid">
+          <Heading className="mb-1 text-headline font-semibold">{title}</Heading>
+          <ul>
+            {features.map(({ name, text, ready }) => (
+              <li key={name} className="py-3">
+                <p className="flex items-baseline gap-2">
+                  <span
+                    className={cx(
+                      'text-lg leading-6 font-semibold',
+                      !ready && 'text-on-surface-variant',
+                    )}
+                  >
+                    {name}
+                  </span>
+                  <span
+                    aria-hidden
+                    className="grow -translate-y-1 border-b-2 border-dotted border-outline-variant"
+                  />
+                  <span
+                    className={
+                      ready ? 'text-label-lg text-primary' : 'text-body text-on-surface-variant'
+                    }
+                  >
+                    {ready ? 'Ready' : 'Being built'}
+                  </span>
+                </p>
+                <p className="max-w-prose text-[0.9375rem] leading-5.5 text-on-surface-variant">
+                  {text}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
 
 export function Features() {
   return (
-    <>
-      <PageTitle title="Features">
-        Take only what your outlet needs. Each feature works on its own, except QR ordering, which
-        needs Menu. Menu, orders, tables and kitchen keep working when the internet drops.
-      </PageTitle>
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4">
-        {DOCKS.map(({ name, Icon, text, ready }) => (
-          <li key={name}>
-            <Card className="flex h-full flex-col gap-2">
-              <span className="flex items-center justify-between gap-2">
-                <Icon aria-hidden className="size-5 text-primary" />
-                {ready ? <Ready /> : <ComingSoon />}
-              </span>
-              <h2 className="text-title">{name}</h2>
-              <p className="text-on-surface-variant">{text}</p>
-            </Card>
-          </li>
-        ))}
-      </ul>
-      <LinkButton href="/pricing" className="self-stretch sm:self-start">
-        Ask about pricing
-      </LinkButton>
-    </>
+    <div className="grid gap-8 lg:grid-cols-[18rem_1fr] lg:gap-18 lg:pt-6">
+      <div className="flex flex-col items-start gap-4">
+        <PageTitle title="Features">
+          Take only what your outlet needs. Each feature works on its own, except QR ordering, which
+          needs Menu. Menu, orders, tables and kitchen keep working when the internet drops.
+        </PageTitle>
+        <PlainLink href="/pricing">How pricing works</PlainLink>
+      </div>
+      <FeatureList under="h2" />
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 # Billing and GST (`billing`)
 
 Dock number 3. Table prefix `dk_billing_`. Bills, their numbers, tax rules, voids, refunds, splits and
-the service charge. Taking payments (D04) and printing (D07) are built later.
+the service charge. Taking payments (D04) is built later.
 
 Works alone: staff type the items. With Orders, the lines, prices and taxes come from the order. When it
 is off, no bill can be made or changed, and old bills stay readable.
@@ -70,6 +70,7 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`.
 | `GET /billed?orders=a,b` | `payments.collect` | which lines of these orders are on a bill that counts |
 | `POST /bills/:id/void`, `/refunds` | `bills.issue` | with a manager's approval |
 | `POST /bills/:id/service-charge/off` | everyone | one tap |
+| `POST /bills/:id/print` | `payments.collect` | also while read-only |
 | `POST /bills/:id/split` | `payments.collect` | by person or by item |
 
 ## Screens
@@ -87,6 +88,22 @@ and refund.
 - A manager's yes for a discount is for that bill and that amount. If the bill changes, it is asked again
 - `ui/shown.ts` puts what this device saved on top of what the server gave. `ui/data.ts` keeps today's
   bills, the billed lines, the numbers and the tax settings for when the internet goes
+
+## On paper
+
+`api/print.ts` gives each bill to Printing (D07), if it is on, in the transaction that saves the bill. The
+bill is saved whatever it answers. `slip` in the answer of `POST /bills` and `POST /bills/:id/print` is
+null without Printing, or `{ state, copy, losesText }`. `not_asked`: it did not work. With `losesText` the
+printer cannot write all of it, such as a dish in Hindi: the paper says so, and the screen must too.
+
+- The slip is named `thingId` the bill, `partId` null. After the service charge came off or the bill was
+  voided it is another slip, `partId` the id of that change. A device without internet uses the same names
+- A slip with the old words that has not come out is withdrawn. After a service charge came off, the new
+  one takes its place. A void prints only when somebody asks
+- `POST /bills/:id/print`: the bill if it never came out. If it did, or may have because the printer
+  did not answer, a copy that says so. A bill older than
+  14 days is always a copy, because Printing forgets after 15
+- A bill that is void from the start does not print by itself
 
 ## Without internet
 

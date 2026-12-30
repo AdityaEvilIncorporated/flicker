@@ -16,7 +16,16 @@ import {
 import type { SentLine } from '../plan';
 import { goTo } from '../route';
 import type { Entry, Me, PrivateData, RestaurantPage } from '../types';
-import { actionWords, clock, day, dayAndTime, featureName, rupees, stopWords } from '../words';
+import {
+  actionWords,
+  clock,
+  day,
+  dayAndTime,
+  featureName,
+  paidFor,
+  rupees,
+  stopWords,
+} from '../words';
 import { Agreements } from './Agreements';
 import { Billing } from './Billing';
 import { PlanEditor } from './PlanEditor';
@@ -35,8 +44,13 @@ export function Restaurant({ id, tab, me }: { id: string; tab: string | undefine
           const mayPlan =
             (boss || me.mayApprove || me.mayChangePrices) &&
             (r.status === 'active' || r.status === 'suspended');
-          const save = (lines: SentLine[], openSeen: Record<string, number>) =>
-            run(`restaurants/${id}/plan`, { lines, seen: r.seen, openSeen }).then(
+          const save = (lines: SentLine[], openSeen: Record<string, number>, pricePaise: number) =>
+            run(`restaurants/${id}/plan`, {
+              lines,
+              seen: r.seen,
+              openSeen,
+              setup: { pricePaise, seen: r.setup.seen },
+            }).then(
               () => {
                 toast('Saved');
                 page.reload();
@@ -88,11 +102,13 @@ export function Restaurant({ id, tab, me }: { id: string; tab: string | undefine
                           content: (
                             <PlanEditor
                               // A saved change starts the form again from what is there now.
-                              key={[r.seen, ...r.lines.map((l) => l.lastDay)].join()}
+                              key={[r.seen, r.setup.seen, ...r.lines.map((l) => l.lastDay)].join()}
                               me={me}
                               restaurant={r.name}
                               lines={r.lines}
                               list={r.list}
+                              setup={r.setup}
+                              setupList={r.setupList}
                               stopped={r.stopped}
                               action="Save changes"
                               busy={busy}
@@ -345,11 +361,13 @@ function History({ id }: { id: string }) {
 type PlanDetails = {
   lines?: { dock: string; kind: string; paise: number }[];
   totalPaise?: { from: number; to: number };
+  setupPaise?: { from: number; to: number };
 };
 function priceWords({ details }: Entry): string {
-  const paid = details as { paise?: number; from?: string; to?: string };
-  if (paid.paise !== undefined && paid.from && paid.to) {
-    return `${rupees(paid.paise)} for ${day(paid.from)} to ${day(paid.to)}`;
+  const paid = details as { paise?: number; setupPaise?: number; from?: string; to?: string };
+  if (paid.paise !== undefined) {
+    const what = paidFor(paid.setupPaise ?? 0, paid.from, paid.to);
+    return what === '' ? rupees(paid.paise) : `${rupees(paid.paise)} for ${what}`;
   }
   const { until, lastDay, docks } = details as {
     until?: string;
@@ -361,7 +379,7 @@ function priceWords({ details }: Entry): string {
     const names = docks.map(featureName).join(', ');
     return lastDay ? `${names}, last day ${day(lastDay)}` : names;
   }
-  const { lines, totalPaise } = details as PlanDetails;
+  const { lines, totalPaise, setupPaise } = details as PlanDetails;
   if (!lines || !totalPaise) return '';
   const each = lines.map(({ dock, kind, paise }) => {
     const name = featureName(dock);
@@ -369,7 +387,13 @@ function priceWords({ details }: Entry): string {
     if (kind === 'free') return `${name} free`;
     return `${name} ${kind === 'trial' ? 'trial, then ' : ''}${rupees(paise)}`;
   });
-  return `${each.join(', ')} · ${rupees(totalPaise.from)} to ${rupees(totalPaise.to)} a month`;
+  return [
+    each.join(', '),
+    each.length > 0 && `${rupees(totalPaise.from)} to ${rupees(totalPaise.to)} a month`,
+    setupPaise && `Setup ${rupees(setupPaise.from)} to ${rupees(setupPaise.to)}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 const ROLES: Record<string, string> = {

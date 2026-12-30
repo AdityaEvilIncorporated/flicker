@@ -1,5 +1,5 @@
 import { defineDock, toPage, type DockDefinition, type DockRouteDeps } from '@flicker/dock-sdk';
-import { ordersCalls, recordId } from '@flicker/schemas';
+import { ordersCalls, printingCalls, recordId, type PrintingCalls } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { tellScreens } from '@flicker/station/live';
@@ -27,10 +27,12 @@ import {
   voidInput,
 } from './input';
 import { billedOf, issueBill, preview, voidBill, type Approve, type DeviceAct } from './issue';
+import { printAgain, printChanged, printNew, type Asked } from './print';
 import { copyBusiness, findRules, newestRules, numbersFor, sameRules, saveRules } from './setup';
 import {
   findBill,
   lock,
+  lockBill,
   payablePaise,
   Refused,
   refuse,
@@ -77,6 +79,11 @@ function onDevice(act: Act): DeviceAct {
   if (staffId === null || deviceId === null) throw new AppError('DEVICE_REQUIRED');
   return { ...act, staffId, deviceId };
 }
+
+/** What is done about paper, once the bill is saved. It never stops the bill. */
+type Saved = (printing: PrintingCalls, bill: Bill, act: Act) => Promise<unknown>;
+
+const noPaper: Saved = async () => undefined;
 
 function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {
   const mayIssue = requirePermission('bills.issue');
@@ -125,12 +132,17 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     billId: string,
     work: (act: Act, principal: Principal) => Promise<{ repeat: boolean }>,
     show: (bill: Bill) => object = (bill) => ({ bill: toView(bill) }),
+    onSaved: Saved = printChanged,
   ): Promise<Response> {
     return answer(c, async () => {
       const { bill, repeat } = await run(c, async (act, principal) => {
         const { repeat } = await work(act, principal);
         const bill = await findBill(act.tx, act.session, billId);
         if (bill === undefined) throw new Error('The bill is not there');
+        // Not again for a repeat: what came of it may be on paper already.
+        if (!repeat) {
+          await onSaved(deps.callDock(c, 'printing', printingCalls, act.tx), bill, act);
+        }
         return { bill, repeat };
       });
       if (repeat) c.header('X-Idempotent-Replay', 'true');
@@ -209,19 +221,44 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     );
   });
 
+  /** `slip` says what came of the paper. Null when nobody prints here. */
   app.post('/bills', mayIssue, async (c) => {
     const input = await readJson(c, newBill);
     // From the other database, so before the transaction.
     const details = await deps.readBusiness(c);
-    return change(c, input.id, (act, principal) =>
-      issueBill(
-        onDevice(act),
-        deps.callDock(c, 'orders', ordersCalls, act.tx),
-        input,
-        details,
-        approveBy(principal, act),
-        deps.readOnlySince(c),
-      ),
+    let slip: Asked | null = null;
+    return change(
+      c,
+      input.id,
+      (act, principal) =>
+        issueBill(
+          onDevice(act),
+          deps.callDock(c, 'orders', ordersCalls, act.tx),
+          input,
+          details,
+          approveBy(principal, act),
+          deps.readOnlySince(c),
+        ),
+      (bill) => ({ bill: toView(bill), slip }),
+      async (printing, bill, act) => {
+        if (input.corrects !== null) {
+          const old = await findBill(act.tx, act.session, input.corrects.billId);
+          if (old !== undefined) await printChanged(printing, old);
+        }
+        slip = await printNew(printing, bill);
+      },
+    );
+  });
+
+  /** Prints the bill, or a copy once it has been printed. */
+  app.post('/bills/:id/print', mayCollect, async (c) => {
+    const billId = param(c, 'id');
+    return answer(c, () =>
+      run(c, async (act) => {
+        const bill = await lockBill(act, billId);
+        const printing = deps.callDock(c, 'printing', printingCalls, act.tx);
+        return { slip: await printAgain(printing, bill, act.at) };
+      }),
     );
   });
 
@@ -305,8 +342,12 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   app.post('/bills/:id/refunds', mayIssue, async (c) => {
     const billId = param(c, 'id');
     const input = await readJson(c, refundInput);
-    return change(c, billId, (act, principal) =>
-      refundBill(act, { ...input, billId }, approveBy(principal, act)),
+    return change(
+      c,
+      billId,
+      (act, principal) => refundBill(act, { ...input, billId }, approveBy(principal, act)),
+      undefined,
+      noPaper,
     );
   });
 
@@ -325,7 +366,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   app.post('/bills/:id/split', mayCollect, async (c) => {
     const billId = param(c, 'id');
     const input = await readJson(c, splitInput);
-    return change(c, billId, (act) => splitBill(act, { ...input, billId }));
+    return change(c, billId, (act) => splitBill(act, { ...input, billId }), undefined, noPaper);
   });
 }
 
@@ -346,6 +387,7 @@ export function createBillingDock({
         'POST /bills/:id/refunds',
         'POST /bills/:id/service-charge/off',
         'POST /bills/:id/split',
+        'POST /bills/:id/print',
       ],
     },
     // Nothing stays open here: a bill is finished when it is made. Payments knows what is unpaid.

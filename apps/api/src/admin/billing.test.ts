@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import { account, addMonths, agreedPrices, dayInIndia, monthlyOn, type PriceRow } from './billing';
+import {
+  account,
+  addMonths,
+  agreedPrices,
+  agreedSetup,
+  dayInIndia,
+  monthlyOn,
+  type PriceRow,
+} from './billing';
 
 const price = (at: string, paise: number, kind = 'paid', dockId = 'menu'): PriceRow => ({
   dockId,
@@ -81,6 +89,36 @@ describe('what is paid and due', () => {
   test('the months in which nothing was to be paid are not counted', () => {
     const removed = [...rows, price('2027-02-01', 0, 'removed')];
     expect(account(removed, [jan], '2027-06-01')).toEqual({ paidUntil: '2027-01-31', due: null });
+  });
+});
+
+describe('a setup cost', () => {
+  const at = (day: string) => new Date(`${day}T10:00:00+05:30`);
+  const row = (id: string, day: string, pricePaise: number) => ({
+    id,
+    pricePaise,
+    createdAt: at(day),
+  });
+  const yes = (day: string, setupId: string | null) => ({ at: at(day), setupId });
+
+  test('counts from the yes, a higher one only after another yes, a lower one at once', () => {
+    const rows = [row('a', '2027-01-01', 500)];
+    expect(agreedSetup([], [])).toEqual({ paise: 0, since: null });
+    expect(agreedSetup(rows, [yes('2027-01-02', null)])).toEqual({ paise: 0, since: null });
+    const yeses = [yes('2027-01-03', 'a')];
+    const first = { paise: 500, since: '2027-01-03' };
+    expect(agreedSetup(rows, yeses)).toEqual(first);
+    const higher = [...rows, row('b', '2027-01-10', 900)];
+    expect(agreedSetup(higher, yeses)).toEqual(first);
+    const lower = [...higher, row('c', '2027-01-11', 300)];
+    expect(agreedSetup(lower, yeses)).toEqual({ paise: 300, since: '2027-01-03' });
+    const none = [...lower, row('d', '2027-01-12', 0)];
+    expect(agreedSetup(none, yeses)).toEqual({ paise: 0, since: null });
+    const again = [...none, row('e', '2027-02-01', 100)];
+    expect(agreedSetup(again, [...yeses, yes('2027-02-05', 'e')])).toEqual({
+      paise: 100,
+      since: '2027-02-05',
+    });
   });
 });
 

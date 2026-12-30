@@ -94,11 +94,14 @@ function indiaTime(iso: string): { date: string; time: string } {
   return { date: businessDate(at).split('-').reverse().join('-'), time };
 }
 
-const placeText = ({ kind, name }: BillSlip['place']) =>
-  kind === 'table' ? `Table ${toPrintable(name)}` : `Order ${toPrintable(name)}`;
+type Place = KitchenSlip['place'];
+const placeText = ({ kind, name }: Place) =>
+  ({ table: 'Table ', order: 'Order ', label: '' })[kind] + toPrintable(name);
 /** The receipt code tells an order from a table by its `#`. */
-const placeLabel = ({ kind, name }: BillSlip['place']) =>
+const placeLabel = ({ kind, name }: Place) =>
   kind === 'table' ? name : `#${name.replace(/^#+/, '')}`;
+
+const whereText = ({ place }: BillSlip) => (place === null ? '' : placeText(place));
 
 /** Pieces, or kilograms, without rounding: 1250 g is 1.25. */
 const quantity = (amount: BillSlip['lines'][number]['amount']) =>
@@ -125,9 +128,9 @@ function toPayLines({ serviceCharge, totalPaise }: BillSlip, width: number): Pri
 
 /** What the receipt code would cut off, and with it part of a number or an amount. */
 const fitsColumns = (bill: BillSlip) =>
-  !(bill.place.kind === 'table' && bill.place.name.startsWith('#')) &&
+  !(bill.place?.kind === 'table' && bill.place.name.startsWith('#')) &&
   toPrintable(bill.business.name).length <= COLS &&
-  `Invoice: ${bill.number} ${placeText(bill.place)}`.length <= COLS &&
+  `Invoice: ${bill.number} ${whereText(bill)}`.length <= COLS &&
   bill.lines.every(
     (l) =>
       String(quantity(l.amount)).length <= 4 &&
@@ -148,7 +151,7 @@ function wideBill(bill: BillSlip): PrintLine[] {
     regime: bill.regime,
     invoiceNumber: bill.number,
     ...indiaTime(bill.issuedAt),
-    table: placeLabel(bill.place),
+    table: bill.place === null ? '' : placeLabel(bill.place),
     lines: bill.lines.map((l) => ({
       name: l.name,
       variant: l.variantName,
@@ -168,6 +171,11 @@ function wideBill(bill: BillSlip): PrintLine[] {
     void: bill.void,
   };
   const lines = documentLines(doc);
+  if (bill.place === null || bill.place.kind === 'label') {
+    // The receipt code would call it a table.
+    const at = lines.findIndex((l) => l.text.startsWith(`Invoice: ${toPrintable(bill.number)}`));
+    lines.splice(at, 1, ...edges(`Invoice: ${bill.number}`, whereText(bill), COLS));
+  }
   // Counted from the end, where every line is known. A dish may be called anything.
   const thanks = 2;
   const paid = payments.length + (bill.changePaise === 0 ? 0 : 1);
@@ -203,7 +211,7 @@ function narrowBill(bill: BillSlip, width: number): PrintLine[] {
     ...(bill.void ? centred('*** VOID ***', width, { bold: true }) : []),
     rule,
     ...wrap(`Invoice: ${bill.number}`, width).map((l) => T(l)),
-    ...wrap(placeText(bill.place), width).map((l) => T(l)),
+    ...wrap(whereText(bill), width).map((l) => T(l)),
     ...edges(date, time, width),
     double,
     ...bill.lines.flatMap((l) => [
@@ -255,7 +263,15 @@ function dish(line: KitchenSlip['lines'][number]) {
 const orderNote = ({ note }: KitchenSlip, width: number) =>
   note === null ? [] : wrap(`Order note: ${note}`, width).map((l) => T(l, { bold: true }));
 
+/** What the receipt code has no words for. */
+const needsOwnLayout = ({ place, mark, lines }: KitchenSlip) =>
+  place.kind === 'label' ||
+  mark === 'held' ||
+  mark === 'released' ||
+  lines.some((l) => l.heldCourse !== null);
+
 function wideKitchen(slip: KitchenSlip): PrintLine[] {
+  if (needsOwnLayout(slip)) return narrowKitchen(slip, COLS);
   const doc: KotDoc | CancelDoc = {
     type: 'kot',
     number: slip.number,
@@ -276,40 +292,69 @@ function wideKitchen(slip: KitchenSlip): PrintLine[] {
   return [...lines.slice(0, end), ...orderNote(slip, COLS), ...lines.slice(end)];
 }
 
+const KITCHEN_HEAD: Readonly<Record<KitchenSlip['mark'], readonly [string | null, string]>> = {
+  new: [null, 'KITCHEN TICKET'],
+  added: [null, 'KITCHEN TICKET'],
+  cancelled: ['CANCELLED', 'CANCELLED ITEMS'],
+  held: ['HOLD', 'DO NOT START THESE YET'],
+  released: ['START NOW', 'THESE WERE ON HOLD'],
+};
+
+function dishLines(line: KitchenSlip['lines'][number], width: number): PrintLine[] {
+  const { qty, name, variant, addons, note } = dish(line);
+  const whole = `${name}${variant === null ? '' : ` (${variant})`}${
+    addons.length > 0 ? ` + ${addons.join(', ')}` : ''
+  }`;
+  return [
+    ...wrap(`${qty} x ${whole}`, width - 2).map((l, i) =>
+      T(i === 0 ? l : `  ${l}`, { bold: true }),
+    ),
+    ...(note === null ? [] : wrap(`Note: ${note}`, width - 2).map((l) => T(`  ${l}`))),
+  ];
+}
+
 function narrowKitchen(slip: KitchenSlip, width: number): PrintLine[] {
   const { date, time } = indiaTime(slip.sentAt);
   const rule = T('-'.repeat(width));
-  const cancelled = slip.mark === 'cancelled';
+  const [shout, title] = KITCHEN_HEAD[slip.mark];
+  // On a slip that is about holding, the head says it for all of them.
+  const waits = (l: KitchenSlip['lines'][number]) =>
+    (slip.mark === 'new' || slip.mark === 'added') && l.heldCourse !== null;
+  const now = slip.lines.filter((l) => !waits(l));
+  const later = slip.lines.filter(waits);
+  const courses = [...new Set(later.map((l) => l.heldCourse))].sort(
+    (a, b) => Number(a) - Number(b),
+  );
   return [
-    ...(cancelled ? centred('CANCELLED', width / 2, BIG) : []),
-    ...centred(cancelled ? 'CANCELLED ITEMS' : 'KITCHEN TICKET', width),
+    ...(shout === null ? [] : centred(shout, width / 2, BIG)),
+    ...centred(title, width),
     T('='.repeat(width)),
     ...wrap(
-      placeText(slip.place).replace(/^\w+/, (w) => w.toUpperCase()),
+      placeText(slip.place).replace(/^\w+/, (w) =>
+        slip.place.kind === 'label' ? w : w.toUpperCase(),
+      ),
       width / 2,
     ).map((l) => T(l, BIG)),
-    T(`KOT #${slip.number}`, { bold: true }),
+    // A practice order has no number.
+    ...(slip.number === 0 ? [] : [T(`KOT #${slip.number}`, { bold: true })]),
     ...edges(date, time, width),
-    ...wrap(`Staff: ${slip.staffName ?? '-'}`, width).map((l) => T(l)),
+    ...(slip.staffName === null && slip.place.kind === 'label'
+      ? []
+      : wrap(`Staff: ${slip.staffName ?? '-'}`, width).map((l) => T(l))),
     ...(slip.station !== null
       ? wrap(`Station: ${slip.station}`, width).map((l) => T(l, { bold: true }))
       : []),
     rule,
-    ...slip.lines.flatMap((line) => {
-      const { qty, name, variant, addons, note } = dish(line);
-      const whole = `${name}${variant === null ? '' : ` (${variant})`}${
-        addons.length > 0 ? ` + ${addons.join(', ')}` : ''
-      }`;
-      return [
-        ...wrap(`${qty} x ${whole}`, width - 2).map((l, i) =>
-          T(i === 0 ? l : `  ${l}`, { bold: true }),
-        ),
-        ...(note === null ? [] : wrap(`Note: ${note}`, width - 2).map((l) => T(`  ${l}`))),
-      ];
-    }),
+    ...now.flatMap((l) => dishLines(l, width)),
+    ...courses.flatMap((course, i) => [
+      ...(i > 0 || now.length > 0 ? [rule] : []),
+      ...centred(`HOLD COURSE ${course}`, width / 2, BIG),
+      ...centred('Do not start yet', width),
+      ...later.filter((l) => l.heldCourse === course).flatMap((l) => dishLines(l, width)),
+    ]),
     ...orderNote(slip, width),
     rule,
-    ...(cancelled
+    ...(slip.mark === 'cancelled'
       ? wrap(`Reason: ${slip.reason ?? '-'}`, width).map((l) => T(l, { bold: true }))
       : []),
   ];
@@ -325,8 +370,48 @@ function testLines({ outlet, at }: TestSlip, width: number): PrintLine[] {
   });
 }
 
+/** True for letters that these printers do not know, such as Hindi. */
+const isLost = (text: string) => /(?![ -~])[\p{L}\p{N}]/u.test(text.normalize('NFKD'));
+
+/** A name never goes missing without a word: what is left of it, and that this is not all. */
+function said(text: string): string {
+  if (!isLost(text)) return text;
+  const left = oneLine(toPrintable(text));
+  return /[a-z0-9]/i.test(left) ? `${left} [NAME NOT COMPLETE]` : '[NAME NOT PRINTED]';
+}
+const saidOrNull = (text: string | null) => (text === null ? null : said(text));
+const saidWords = (text: string | null) => (text !== null && isLost(text) ? '[NOT PRINTED]' : text);
+
+/** The slip with a mark at each name and note that these printers cannot write. */
+const markedBill = (bill: BillSlip): BillSlip => ({
+  ...bill,
+  place: bill.place && { ...bill.place, name: said(bill.place.name) },
+  lines: bill.lines.map((l) => ({
+    ...l,
+    name: said(l.name),
+    variantName: saidOrNull(l.variantName),
+  })),
+});
+const markedKitchen = (slip: KitchenSlip): KitchenSlip => ({
+  ...slip,
+  place: { ...slip.place, name: said(slip.place.name) },
+  station: saidOrNull(slip.station),
+  staffName: saidOrNull(slip.staffName),
+  note: saidWords(slip.note),
+  reason: saidWords(slip.reason),
+  lines: slip.lines.map((l) => ({
+    ...l,
+    name: said(l.name),
+    variantName: saidOrNull(l.variantName),
+    choices: l.choices.map((c) => ({ ...c, name: said(c.name) })),
+    note: saidWords(l.note),
+  })),
+});
+const CANNOT_WRITE = 'This printer cannot write some of the names above.';
+
 /** The lines of a slip, ready for a printer, a print window or a preview. */
-export function slipLines({ content, paper, copy, practice, footer }: Slip): PrintLine[] {
+export function slipLines(slip: Slip): PrintLine[] {
+  const { content, paper, copy, practice, footer } = slip;
   const width = WIDTH[paper];
   const top = [
     ...(practice ? centred('Practice', width / 2, BIG) : []),
@@ -334,25 +419,31 @@ export function slipLines({ content, paper, copy, practice, footer }: Slip): Pri
   ];
   if (content.kind === 'test') return [...top, ...testLines(content, width)];
   if (content.kind === 'kitchen') {
+    const marked = markedKitchen(content);
     const added = content.mark === 'added' ? centred('*** ADDED ***', width, { bold: true }) : [];
-    const body = paper === 80 ? wideKitchen(content) : narrowKitchen(content, width);
-    return [...top, ...added, ...body];
+    const body = paper === 80 ? wideKitchen(marked) : narrowKitchen(marked, width);
+    const ask = losesText(slip)
+      ? wrap(`${CANNOT_WRITE} Ask the waiter.`, width).map((l) => T(l, { bold: true }))
+      : [];
+    return [...top, ...added, ...body, ...ask];
   }
-  const body =
-    paper === 80 && fitsColumns(content) ? wideBill(content) : narrowBill(content, width);
+  const bill = markedBill(content);
+  const body = paper === 80 && fitsColumns(bill) ? wideBill(bill) : narrowBill(bill, width);
   const words = (footer ?? '').split('\n').flatMap((l) => centred(l, width));
   return [...top, ...body, ...words];
 }
 
 /**
- * True when the slip has letters that these printers do not know, such as Hindi. They are left out, so
- * a dish may have no name on the paper: print it as a picture, or tell the person.
+ * True when these printers cannot write all that matters on the slip, such as a dish in Hindi. The slip
+ * says so at that place. Print it as a picture, or tell the person.
  */
-export function losesText({ content, footer }: Slip): boolean {
+export function losesText({ content, footer }: Pick<Slip, 'content' | 'footer'>): boolean {
   const lost = (value: unknown): boolean => {
-    if (typeof value === 'string') return /(?![ -~])[\p{L}\p{N}]/u.test(value.normalize('NFKD'));
+    if (typeof value === 'string') return isLost(value);
     return typeof value === 'object' && value !== null && Object.values(value).some(lost);
   };
+  // The cook can do without the names of the station and the waiter. The footer is for bills.
+  if (content.kind === 'kitchen') return lost({ ...content, station: null, staffName: null });
   return lost(content) || lost(footer);
 }
 

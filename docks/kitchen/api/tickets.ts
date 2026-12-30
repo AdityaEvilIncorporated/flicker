@@ -7,6 +7,7 @@ import { and, eq, inArray, isNull, max, ne, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { kitchenManifest } from '../manifest';
 import type { OpenState, TicketMark } from '../db/schema';
+import { printTickets, type AddedWith } from './print';
 import { lockKitchen, loadStations, saveMainStation, type Station, type Work } from './store';
 
 /** A line as the kitchen takes it, from another dock or typed by staff. */
@@ -14,6 +15,8 @@ export type NewLine = Omit<TicketLine, 'choices' | 'parts'> &
   Partial<Pick<TicketLine, 'choices' | 'parts'>> & {
     /** Chosen by whoever typed it. Left out, Kitchen's own routing decides. */
     readonly stationId?: string | null;
+    /** Left out, it was added with this ticket. */
+    readonly added?: AddedWith | undefined;
   };
 
 export interface NewTicket {
@@ -23,6 +26,8 @@ export interface NewTicket {
   readonly typed: boolean;
   /** Made to try things out: no number, and left out of the day's figures. */
   readonly practice?: boolean;
+  /** Whose kitchen printer. Left out, that of whoever makes the change, or the only one. */
+  readonly outletId?: string | null;
   readonly note: string | null;
   readonly lines: readonly NewLine[];
 }
@@ -311,6 +316,12 @@ export async function takeTicket(work: Work, ticket: NewTicket): Promise<'taken'
     for (let i = 0; i < rows.length; i += ROWS_AT_ONCE) {
       await tx.insert(t.items).values(rows.slice(i, i + ROWS_AT_ONCE));
     }
+    await printTickets(work, [...ticketOf.values()], {
+      addedWith: new Map(
+        fresh.map((l) => [l.lineId, l.added ?? { with: ticketId, offline: false }]),
+      ),
+      outletId: ticket.outletId ?? null,
+    });
     return rows.slice(0, 1).map((r) => ({ orderId, ticketId: r.ticketId }));
   });
   return 'taken';
@@ -336,7 +347,17 @@ export async function renameOrder(work: Work, orderId: string, label: string): P
 /** Stops lines for good. One the kitchen never got is remembered, in case its ticket still comes. */
 export async function cancelLines(
   work: Work,
-  { orderId, lineIds, reason }: { orderId: string; lineIds: readonly string[]; reason: string },
+  {
+    orderId,
+    lineIds,
+    reason,
+    outletId = null,
+  }: {
+    orderId: string;
+    lineIds: readonly string[];
+    reason: string;
+    outletId?: string | null;
+  },
 ): Promise<'cancelled' | 'id_used'> {
   const { tx, session, now, changeId } = work;
   const { tenantId } = session;
@@ -375,12 +396,13 @@ export async function cancelLines(
     // Nothing is left to stop once it was served.
     const toStop = stopped.filter((i) => i.cancelledFrom !== 'served');
     if (toStop.length > 0) {
-      await sendTickets(
+      const sent = await sendTickets(
         work,
         await loadStations(tx, session),
         { batchId: changeId, orderId, mark: 'cancelled', reason },
         toStop,
       );
+      await printTickets(work, [...sent.values()], { outletId });
     }
     return stopped;
   });
@@ -428,12 +450,13 @@ export async function setCourse(
       // A screen shows it on the ticket itself. Paper and people have to be told.
       const stations = await loadStations(tx, session);
       const others = new Set(stations.filter((s) => s.slip || s.spoken).map((s) => s.id));
-      await sendTickets(
+      const sent = await sendTickets(
         work,
         stations,
         { batchId: changeId, orderId, mark: held ? 'held' : 'released' },
         change.filter((i) => others.has(i.stationId)),
       );
+      await printTickets(work, [...sent.values()]);
       return change;
     });
   }
@@ -651,6 +674,8 @@ export async function toldFromDevice(
 
 export interface TypedTicket {
   readonly id: string;
+  /** A device that had no internet made it, and may have printed it. */
+  readonly offline?: boolean;
   readonly to:
     { readonly label: string } | { readonly practice: true } | { readonly orderId: string };
   readonly note: string | null;
@@ -663,7 +688,7 @@ export interface TypedTicket {
 /** A ticket that staff typed: a new order, or more for one that was typed here before. */
 export async function typeTicket(
   work: Work,
-  { id, to, note, lines }: TypedTicket,
+  { id, offline = false, to, note, lines }: TypedTicket,
 ): Promise<
   { readonly orderId: string } | { readonly refused: 'not_found' | 'not_typed_here' | 'id_used' }
 > {
@@ -687,7 +712,13 @@ export async function typeTicket(
     typed: true,
     practice,
     note,
-    lines: lines.map((l) => ({ ...l, itemId: null, categoryId: null, variantName: null })),
+    lines: lines.map((l) => ({
+      ...l,
+      itemId: null,
+      categoryId: null,
+      variantName: null,
+      added: { with: id, offline },
+    })),
   });
   return taken === 'id_used' ? { refused: 'id_used' } : { orderId };
 }

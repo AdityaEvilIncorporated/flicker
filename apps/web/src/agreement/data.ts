@@ -1,5 +1,6 @@
 import type { Block } from '@flicker/schemas';
 import type { LegalDetails } from '@flicker/station/legal/check';
+import { rupees } from '../base-records/words';
 
 export const AGREEMENT_PATH = '/api/agreement';
 export const AGREEMENT_HASH = '#/settings/agreement';
@@ -23,13 +24,19 @@ interface Terms {
   readonly features: readonly AgreedFeature[];
   readonly monthPaise: number;
   readonly afterTrialsPaise: number;
+  /** Paid once. 0: none. */
+  readonly setupPaise: number;
   readonly versions: Versions;
 }
 export interface Offer extends Terms {
   /** Sent back with the yes, so that it is to what was on the screen. */
   readonly seen: string;
+  readonly seenSetup: string | null;
+  /** The part of the setup cost that is paid already. */
+  readonly setupPaidPaise: number;
   readonly hasLegal: boolean;
-  readonly was: Pick<Terms, 'features' | 'monthPaise'> | null;
+  /** `setupPaise` is what counts now, not what the last yes was to. */
+  readonly was: Pick<Terms, 'features' | 'monthPaise' | 'setupPaise'> | null;
 }
 export interface Entry extends Terms {
   readonly id: string;
@@ -48,6 +55,23 @@ export interface PublishedText {
   readonly publishedAt: string;
   readonly blocks: readonly Block[];
 }
+
+/** Whether the setup cost is part of what is new. */
+export const newSetup = ({ setupPaise, was }: Offer) => setupPaise !== (was?.setupPaise ?? 0);
+
+/** What the form says of it, or undefined when there is none. */
+export function setupText(offer: Offer): string | undefined {
+  const { setupPaise, setupPaidPaise } = offer;
+  if (setupPaise === 0) return newSetup(offer) ? 'None' : undefined;
+  const cost = rupees(setupPaise);
+  if (setupPaidPaise >= setupPaise) return `${cost}, paid`;
+  if (setupPaidPaise > 0) return `${cost}, of which ${rupees(setupPaidPaise)} is paid`;
+  return newSetup(offer) ? cost : `${cost}, as agreed before`;
+}
+
+/** "₹5,000 once and ₹1,198 a month". */
+export const offerText = (offer: Offer) =>
+  `${newSetup(offer) && offer.setupPaise > 0 ? `${rupees(offer.setupPaise)} once and ` : ''}${rupees(offer.monthPaise)} a month`;
 
 export const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 

@@ -9,6 +9,7 @@ import {
   dayAfter,
   daysAfter,
   monthEnd,
+  paidFor,
   plainRupees,
   readAmount,
   rupees,
@@ -44,11 +45,12 @@ export function Billing({
                       ],
                     ]
                   : []),
+                ...setupFacts(account),
                 ['Paid until', account.paidUntil ? day(account.paidUntil) : 'Nothing paid yet'],
                 [
                   'Due',
                   account.due
-                    ? `${rupees(account.due.paise)}: ${count(account.due.months, 'month')} from ${day(account.due.from)}`
+                    ? `${rupees(account.due.paise)}: ${dueFor(account.due)} from ${day(account.due.from)}`
                     : 'Nothing due',
                 ],
                 ...(account.countdown
@@ -98,7 +100,8 @@ export function Billing({
                     title={`${rupees(p.amountPaise)} · ${p.reference}`}
                     text={[
                       `Paid ${day(p.paidOn)}`,
-                      `for ${day(p.from)} to ${day(p.to)}`,
+                      paidFor(p.setupPaise, p.from, p.to) &&
+                        `for ${paidFor(p.setupPaise, p.from, p.to)}`,
                       p.note,
                       `By ${p.by ?? 'someone'}`,
                     ]
@@ -157,6 +160,26 @@ export function Billing({
     </Ready>
   );
 }
+
+function setupFacts({ setup, payments }: Account): [string, string][] {
+  const { paise, paidPaise, offeredPaise } = setup;
+  const last = payments.find((p) => !p.replaced && p.setupPaise > 0);
+  const state =
+    paidPaise === 0
+      ? 'not paid yet'
+      : paidPaise >= paise
+        ? `paid${last ? ` ${day(last.paidOn)}` : ''}`
+        : `${rupees(paidPaise)} of it paid`;
+  return [
+    ...(paise > 0 ? [['Setup', `${rupees(paise)}, ${state}`] as [string, string]] : []),
+    ...(offeredPaise !== null
+      ? [['Setup, not agreed yet', rupees(offeredPaise)] as [string, string]]
+      : []),
+  ];
+}
+
+const dueFor = ({ setupPaise, months }: NonNullable<Account['due']>) =>
+  [setupPaise > 0 && 'setup', months > 0 && count(months, 'month')].filter(Boolean).join(' and ');
 
 function MoreDays(props: {
   id: string;
@@ -229,13 +252,14 @@ function Entry(props: {
 }) {
   const { id, account, correct, onClose, onSaved } = props;
   const next = account.due?.from ?? (account.paidUntil ? dayAfter(account.paidUntil) : today());
+  const setupDue = account.due?.setupPaise ?? 0;
+  const expected = setupDue + (setupDue > 0 && account.due?.months === 0 ? 0 : account.monthPaise);
   const [amount, setAmount] = useState(
-    correct
-      ? plainRupees(correct.amountPaise)
-      : account.monthPaise > 0
-        ? plainRupees(account.monthPaise)
-        : '',
+    correct ? plainRupees(correct.amountPaise) : expected > 0 ? plainRupees(expected) : '',
   );
+  /** The most that can still be for the setup cost. */
+  const setupMost = setupDue + (correct?.setupPaise ?? 0);
+  const [setup, setSetup] = useState(plainRupees(correct ? correct.setupPaise : setupDue));
   const [paidOn, setPaidOn] = useState(correct?.paidOn ?? today());
   const [reference, setReference] = useState(correct?.reference ?? '');
   const [from, setFrom] = useState(correct?.from ?? next);
@@ -255,6 +279,15 @@ function Entry(props: {
   const tooLong =
     from !== '' && to !== '' && to >= from && Date.parse(to) - Date.parse(from) > 800 * 86_400_000;
   const paise = readAmount(amount);
+  // Cancelling takes the whole entry back.
+  const setupPaise = paise === 0 || setupMost === 0 ? 0 : readAmount(setup);
+  const setupTooMuch =
+    setupPaise !== null && (setupPaise > setupMost || (paise !== null && setupPaise > paise));
+  /** Then it pays for no days. */
+  const onlySetup =
+    paise === 0
+      ? correct?.from === null
+      : setupPaise !== null && setupPaise > 0 && setupPaise === paise;
   const clean = reference.replace(/\s/g, '').toUpperCase();
   const ready =
     paise !== null &&
@@ -262,18 +295,18 @@ function Entry(props: {
     /^[A-Z0-9-]{4,40}$/.test(clean) &&
     inside(paidOn) &&
     paidOn <= today() &&
-    inside(from) &&
-    inside(to) &&
-    to >= from &&
-    !tooLong &&
+    setupPaise !== null &&
+    !setupTooMuch &&
+    (onlySetup || (inside(from) && inside(to) && to >= from && !tooLong)) &&
     (correct === undefined || note.trim().length >= 5);
   const save = () =>
     run(`restaurants/${id}/payments`, {
       amountPaise: paise,
       paidOn,
       reference: clean,
-      from,
-      to,
+      setupPaise,
+      from: onlySetup ? null : from,
+      to: onlySetup ? null : to,
       ...(correct ? { corrects: correct.id, note: note.trim() } : {}),
     }).then(
       () => {
@@ -312,6 +345,17 @@ function Entry(props: {
         value={amount}
         onChange={(e) => setAmount(e.target.value)}
       />
+      {setupMost > 0 && paise !== 0 && (
+        <Field
+          label="Of this, for the setup"
+          prefix="₹"
+          inputMode="decimal"
+          hint={`At most ${rupees(setupMost)}`}
+          error={setupTooMuch ? 'More than is due or paid' : undefined}
+          value={setup}
+          onChange={(e) => setSetup(e.target.value)}
+        />
+      )}
       <Field
         label="Paid on"
         type="date"
@@ -327,27 +371,31 @@ function Entry(props: {
         value={reference}
         onChange={(e) => setReference(e.target.value)}
       />
-      <Field
-        label="Pays for, from"
-        type="date"
-        min={first}
-        max={last}
-        value={from}
-        onChange={(e) => setFrom(e.target.value)}
-      />
-      <Field
-        label="To"
-        type="date"
-        min={from}
-        max={last}
-        hint={
-          tooLong
-            ? 'At most 800 days in one payment'
-            : `Dates from ${first} to ${last}, at most 800 days`
-        }
-        value={to}
-        onChange={(e) => setTo(e.target.value)}
-      />
+      {!onlySetup && (
+        <>
+          <Field
+            label="Pays for, from"
+            type="date"
+            min={first}
+            max={last}
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+          <Field
+            label="To"
+            type="date"
+            min={from}
+            max={last}
+            hint={
+              tooLong
+                ? 'At most 800 days in one payment'
+                : `Dates from ${first} to ${last}, at most 800 days`
+            }
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </>
+      )}
       {correct && (
         <TextArea
           label="Why"
