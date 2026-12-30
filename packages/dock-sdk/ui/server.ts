@@ -74,6 +74,20 @@ export function prepareWhile(check: () => boolean): void {
   isPreparing = check;
 }
 
+let shownRestaurant: string | undefined;
+
+/**
+ * The app says here which restaurant its screens show. Every save then names it, so that it is
+ * refused, and not saved in the wrong place, once another window has opened a different one.
+ */
+export function saveOnlyIn(restaurantId: string | undefined): void {
+  shownRestaurant = restaurantId;
+}
+
+/** For the few saves that do not go through `callServer`. */
+export const restaurantHeader = (): Record<string, string> =>
+  shownRestaurant === undefined ? {} : { 'X-Restaurant': shownRestaurant };
+
 /** The address of a picture or file of the restaurant, for an `<img>` or a link. */
 export const fileAddress = (path: string): string => {
   if (!isPreparing()) return path;
@@ -110,6 +124,7 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
   if (background) headers['X-Background'] = '1';
   if (isPreparing()) headers['X-Preparing'] = '1';
   if (method !== 'GET') {
+    Object.assign(headers, restaurantHeader());
     const inBody = (body as { id?: unknown } | null | undefined)?.id;
     headers['X-Record-Id'] =
       options.recordId ?? (typeof inBody === 'string' ? inBody : crypto.randomUUID());

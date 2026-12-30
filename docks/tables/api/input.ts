@@ -5,6 +5,11 @@ import { distinct, guests, id, MAX_TABLES_OF_A_PARTY, shortName } from '../offli
 /** As many as the list of tables for other docks holds. */
 export const MAX_TABLES = 500;
 export const MAX_SECTIONS = 50;
+/**
+ * With what was archived, which stays for ever because old orders name it. Adding and archiving in
+ * turns must not fill the disk.
+ */
+export const MOST_KEPT = { tables: 5000, sections: 500 } as const;
 
 const seats = z.int().min(1).max(200);
 const shape = z.enum(['square', 'round', 'long']);

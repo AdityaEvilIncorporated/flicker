@@ -11,6 +11,9 @@ function problem(error: unknown): string {
   const status = error instanceof Error ? error.message : '';
   if (status === '503') return 'Another download is being made. Try again in half a minute.';
   if (status === '401' || status === '403') return 'Only the owner may do this. Sign in again.';
+  if (status === '409') {
+    return 'Another window has opened a different restaurant. Open this one again there, then try here.';
+  }
   if (status === '429') return 'Too many tries. Wait a few minutes.';
   return 'The download failed. Check the internet and try again.';
 }
