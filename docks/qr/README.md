@@ -40,12 +40,15 @@ A diner agrees to everything on their order.
 - After an OK, staff still accept the order. The first answer counts: a late one gets
   `already_decided` with what was decided.
 - "I didn't order this" opens a dispute and a call for help with ordering. It never takes a line off.
+- An order that is served, cancelled or paid, here or in Orders, takes no more. A question about it that
+  still waits is closed.
 - With Orders on, dishes that staff add in Orders itself go straight on. The diner sees and may dispute them.
 
 ## Without internet
 
 - The cart changes on the phone alone (`ui/diner/offline-cart.ts`) and is sent when there is internet
   again. It can also be shown as a code, which holds ids and counts, never names or prices.
+- If somebody ordered a dish before such a change arrived, the phone says so. The order stays as it is.
 - A waiter's device reads it at `#/records/scan` with the menu and codes that it kept from `GET /scan`
   (`ui/records.ts`), shows today's prices, and saves `qr.order.scanned` (`offline-bodies.ts`).
 - On the server (`api/offline.ts`) it becomes a waiting order, priced again, that staff still accept. Every
@@ -58,7 +61,8 @@ A diner agrees to everything on their order.
 
 A device without internet may say long after that a table was freed. Phones that scanned it since are the
 next guests (`api/next-guests.ts`): their visit, dishes, call and waiting orders leave the party that had
-already gone, and wait like those of guests nobody has seated.
+already gone, and wait like those of guests nobody has seated. If others were seated there since, all of
+it goes to them, whichever message comes first.
 
 ## Waiter calls
 

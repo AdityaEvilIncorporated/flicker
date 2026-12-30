@@ -1,8 +1,9 @@
 import type { ChosenItem } from '@flicker/schemas';
+import { ServerError } from '@flicker/dock-sdk/ui';
 import { fakeMenu, sample, sampleMenu } from '@flicker/schemas/testing';
 import { describe, expect, test } from 'vitest';
 import type { Cart, CartItem } from './diner/data';
-import { addEdit, chosenItems, withEdits, type Edits } from './diner/offline-cart';
+import { addEdit, chosenItems, lateText, withEdits, type Edits } from './diner/offline-cart';
 import { priceHere } from './price';
 import { kinds, requests } from './records';
 
@@ -172,4 +173,15 @@ describe('a waiter’s device reads a code', () => {
     await expect(make([{ ...pick(sample.dosa), linePaise: 1 } as ChosenItem])).rejects.toThrow();
     await expect(make([{ ...pick(sample.dosa), name: 'Free' } as ChosenItem])).rejects.toThrow();
   });
+});
+
+test('says so when a change made without internet came too late', () => {
+  const dish = pick(sample.dosa);
+  const no = (status: number, body: object) => new ServerError('CONFLICT', status, 'No', body);
+  const name = () => 'Masala dosa';
+  const sent = no(409, { reason: 'already_sent', itemId: sample.dosa });
+  expect(lateText(sent, dish, name)).toContain('Masala dosa was ordered before');
+  expect(lateText(sent, null, name)).toContain('Masala dosa was ordered before');
+  expect(lateText(no(404, {}), dish, name)).toContain('took it out');
+  expect(lateText(no(404, {}), null, name)).toBeUndefined();
 });

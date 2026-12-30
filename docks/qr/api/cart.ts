@@ -595,6 +595,18 @@ async function loadOrderWithLines(tx: Tx, session: TenantSession, orderId: strin
   return showOneForDiner(tx, session, order, lines);
 }
 
+/** Why a dish cannot be changed: it was ordered by now, or it is not there. */
+async function notInCart(tx: Tx, visit: DinerVisit, lineId: string): Promise<Error> {
+  const i = dkQrCartItems;
+  const [sent] = await tx
+    .select({ itemId: i.itemId })
+    .from(i)
+    .where(and(eq(i.tenantId, visit.tenantId), eq(i.id, lineId), eq(i.state, 'sent')));
+  return sent === undefined
+    ? new AppError('NOT_FOUND')
+    : new DockConflictError('already_sent', 'This dish was already sent', sent);
+}
+
 export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteDeps): void {
   app.get('/menu', async (c) => {
     const visit = deps.getVisit(c);
@@ -732,7 +744,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
           const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
           const resolved = await lockAndConfirmDinerPlace(tx, visit, callDock);
           const openCart = await findOpenCart(tx, visit, resolved, 'change');
-          if (openCart === undefined) throw new AppError('NOT_FOUND');
+          if (openCart === undefined) throw await notInCart(tx, visit, lineId.data);
 
           if (input.expectedVersion !== undefined && input.expectedVersion !== openCart.version) {
             throw new DockConflictError('cart_changed', 'The cart changed; refresh and try again', {
@@ -751,7 +763,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
                 eq(dkQrCartItems.state, 'active'),
               ),
             );
-          if (item === undefined) throw new AppError('NOT_FOUND');
+          if (item === undefined) throw await notInCart(tx, visit, lineId.data);
 
           const nextChosen: ChosenItem = {
             lineId: item.id,
@@ -806,7 +818,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
           const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
           const resolved = await lockAndConfirmDinerPlace(tx, visit, callDock);
           const openCart = await findOpenCart(tx, visit, resolved, 'change');
-          if (openCart === undefined) throw new AppError('NOT_FOUND');
+          if (openCart === undefined) throw await notInCart(tx, visit, lineId.data);
 
           const [updated] = await tx
             .update(dkQrCartItems)
@@ -820,7 +832,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
               ),
             )
             .returning({ id: dkQrCartItems.id });
-          if (updated === undefined) throw new AppError('NOT_FOUND');
+          if (updated === undefined) throw await notInCart(tx, visit, lineId.data);
 
           const [bumped] = await tx
             .update(dkQrCarts)

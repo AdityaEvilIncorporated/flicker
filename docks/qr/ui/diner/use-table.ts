@@ -7,6 +7,7 @@ import {
   addEdit,
   isCartItemPath,
   keepEdits,
+  lateText,
   readEdits,
   withEdits,
   type CartMethod,
@@ -175,12 +176,10 @@ export function useTable(visitId: string, onEnded: () => void) {
             failed = true;
             break;
           }
-          // Gone from the cart, or ordered by now: from a waiter's scan, or by someone else here.
-          const settled = error.status === 404 || reasonOf(error) === 'already_sent';
-          if (!settled) {
-            setNotice(`${item ? nameOf.current(item.itemId) : 'A dish'}: ${problemText(error)}`);
-            if (error.code === 'ITEMS_REFUSED') reloadMenu({ background: true });
-          }
+          const told = lateText(error, item, nameOf.current);
+          // Several may come too late at once, and each has to be seen.
+          if (told) setNotice((before) => (before ? `${before} ${told}` : told));
+          if (error.code === 'ITEMS_REFUSED') reloadMenu({ background: true });
         }
         // Changed again in the meantime: then the newer one still has to go.
         const sent = next;

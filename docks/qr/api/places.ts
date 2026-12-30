@@ -857,7 +857,12 @@ export async function closeTableSittingRecords(
             AND NOT EXISTS (SELECT 1 FROM ${dkQrVisitLinks}
               WHERE ${dkQrVisitLinks.tenantId} = ${session.tenantId}
                 AND ${dkQrVisitLinks.cartId} = ${dkQrCarts.id}
-                AND ${dkQrVisitLinks.visitId} = ANY (${uuids(stillHere)}))))`,
+                AND ${dkQrVisitLinks.visitId} = ANY (${uuids(stillHere)}))
+            AND NOT EXISTS (SELECT 1 FROM ${dkQrCartItems}
+              WHERE ${dkQrCartItems.tenantId} = ${session.tenantId}
+                AND ${dkQrCartItems.cartId} = ${dkQrCarts.id}
+                AND ${dkQrCartItems.state} = 'active'
+                AND ${dkQrCartItems.addedByVisitId} = ANY (${uuids(stillHere)}))))`,
       ),
     );
 

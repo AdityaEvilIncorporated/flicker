@@ -109,6 +109,28 @@ test('what the table took out of its cart meanwhile is not ordered, and staff ar
   expect(order.lines.map((l: { lineId: string }) => l.lineId)).toEqual([kept.item.lineId]);
 });
 
+test('a phone whose change comes after the dish was ordered is told so', async () => {
+  const { phone, waiter, body, cart, scan } = await table();
+  const inCart = dosa(1);
+  const { lineId } = inCart.item;
+  const path = `/cart/items/${lineId}`;
+  await phone.ok('POST', '/cart/items', { item: inCart.item });
+  expect(await scan(waiter.staffId, body([inCart]))).toBe('saved');
+
+  const amount = { unit: 'piece', count: 2 };
+  for (const answer of [
+    await phone.call('DELETE', path),
+    await phone.call('PATCH', path, { amount }),
+    await phone.call('POST', '/cart/items', { item: { ...inCart.item, amount } }),
+  ]) {
+    expect([answer.status, answer.body.reason]).toEqual([409, 'already_sent']);
+  }
+  // As it was ordered is no news, and what never was there is not found.
+  expect((await phone.call('POST', '/cart/items', { item: inCart.item })).status).toBe(200);
+  expect((await phone.call('DELETE', `/cart/items/${randomUUID()}`)).status).toBe(404);
+  expect(await cart()).toEqual([]);
+});
+
 test('held for a manager: guests gone, another code, sold out, Menu off', async () => {
   const { shop, place, phone, waiter, body, orders, scan } = await table();
   const refusedAs = (reason: string) => expect.objectContaining({ reason });

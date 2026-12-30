@@ -32,7 +32,8 @@ import {
 import { isSittingEnded } from '../places';
 import { findWaitingChange, setDecided, type ChangeRow } from './store';
 
-const FINISHED = new Set(['served', 'collected', 'cancelled']);
+/** The stages in which nothing more can go on an order. */
+export const FINISHED: ReadonlySet<string> = new Set(['served', 'collected', 'cancelled']);
 
 /** A line id belongs to one order for good, and a removed line does not come back under its id. */
 async function assertLineIdsFree(
@@ -103,7 +104,7 @@ async function assertTakesMore(
     throw new DockConflictError('orders_unavailable', 'The Orders dock did not answer');
   }
   const stage = held?.value.stage ?? order.stage;
-  if (FINISHED.has(stage) || order.markedPaid) {
+  if (FINISHED.has(stage) || (held?.value.markedPaid ?? order.markedPaid)) {
     throw new DockConflictError('order_closed', 'This order is finished');
   }
   if (

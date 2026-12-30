@@ -307,3 +307,32 @@ test('"I didn\'t order this" brings staff and never takes the dish off', async (
   const over = await phone.call('POST', path, { id: randomUUID(), lineId: line });
   expect(over.body.reason).toBe('order_closed');
 });
+
+test.each([
+  ['served', 'orders.order.stage_changed'],
+  ['cancelled', 'orders.order.cancelled'],
+  ['paid', 'orders.order.marked_paid'],
+] as const)('a question ends once Orders says the order is %s', async (how, message) => {
+  const shop = await world.restaurant(['menu', 'orders']);
+  const waiter = await shop.till('waiter');
+  const { orderId, phone, seen } = await tableWithOrder(shop);
+  await waiter.ok('POST', `/orders/${orderId}/accept`, {});
+  const add = () => ({ id: randomUUID(), kind: 'add', items: [dosa(1)] });
+  const asked = add();
+  await waiter.ok('POST', `/orders/${orderId}/changes`, asked);
+
+  // Something else moved on: the question stays.
+  await shop.deliver('orders.order.stage_changed', orderId);
+  expect((await seen()).changes[0].status).toBe('waiting');
+
+  if (how === 'paid') world.orders.markPaid(orderId);
+  else world.orders.setStage(orderId, how);
+  // Before the message, a late yes puts nothing on it.
+  const late = await phone.call('POST', `/orders/${orderId}/changes/${asked.id}/agree`);
+  expect([late.status, late.body.reason]).toEqual([409, 'order_closed']);
+  await shop.deliver(message, orderId);
+  expect((await seen()).changes[0].status).toBe('closed');
+  expect(live(await seen())).toHaveLength(2);
+  const again = await waiter.call('POST', `/orders/${orderId}/changes`, add());
+  expect([again.status, again.body.reason]).toEqual([409, 'order_closed']);
+});

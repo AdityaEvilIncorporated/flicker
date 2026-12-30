@@ -1,6 +1,7 @@
 import type { ChosenItem } from '@flicker/schemas';
+import type { ServerError } from '@flicker/dock-sdk/ui';
 import { priceHere } from '../price';
-import type { Cart, CartItem, DinerMenu } from './data';
+import { problemText, reasonOf, type Cart, type CartItem, type DinerMenu } from './data';
 
 /**
  * What a phone did to the cart that the server has not heard of yet, one entry for each dish, in the
@@ -67,6 +68,28 @@ export function withEdits(cart: Cart, edits: Edits, menu: DinerMenu): Cart {
   ];
   const totalPaise = items.reduce((sum, i) => sum + (i.price?.linePaise ?? 0), 0);
   return { ...cart, items, totalPaise };
+}
+
+/**
+ * What to tell the diner when the server refused a change that was made without internet. Nothing if
+ * they have what they wanted: the dish they took out is not there. A dish that was ordered just as
+ * they had it is no refusal, so a normal scan stays quiet.
+ */
+export function lateText(
+  error: ServerError,
+  item: ChosenItem | null,
+  nameOf: (itemId: string) => string,
+): string | undefined {
+  if (reasonOf(error) === 'already_sent') {
+    const itemId = item?.itemId ?? (error.body as { itemId?: string }).itemId;
+    const name = itemId === undefined ? 'A dish' : nameOf(itemId);
+    return `${name} was ordered before your change arrived. Check your orders, and ask your waiter to change it.`;
+  }
+  if (error.status !== 404)
+    return `${item ? nameOf(item.itemId) : 'A dish'}: ${problemText(error)}`;
+  return item === null
+    ? undefined
+    : `${nameOf(item.itemId)}: someone at your table took it out of the cart.`;
 }
 
 const keyOf = (visitId: string) => `flicker.qr.cart.${visitId}`;

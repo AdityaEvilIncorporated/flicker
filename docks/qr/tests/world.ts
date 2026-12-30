@@ -351,7 +351,9 @@ export function qrWorld(
       })('qr', qrCalls);
 
     const deliver = async (
-      type: `tables.sitting.${'started' | 'moved' | 'merged' | 'ended'}`,
+      type:
+        | `tables.sitting.${'started' | 'moved' | 'merged' | 'ended'}`
+        | `orders.order.${'cancelled' | 'stage_changed' | 'marked_paid'}`,
       recordId: string,
       states: Readonly<Record<string, DockState>> = {
         qr: 'on',

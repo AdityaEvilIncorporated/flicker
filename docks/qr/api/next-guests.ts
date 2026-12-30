@@ -129,6 +129,20 @@ async function takeDishes(
         ),
       ),
     );
+  // Also a phone that the next party's sitting is known of already.
+  await tx
+    .update(dkQrVisitLinks)
+    .set({ cartId, updatedAt: new Date() })
+    .where(
+      and(
+        eq(dkQrVisitLinks.tenantId, tenantId),
+        inArray(dkQrVisitLinks.visitId, [...visitIds]),
+        inArray(
+          dkQrVisitLinks.cartId,
+          left.map((cart) => cart.id),
+        ),
+      ),
+    );
   if (own !== undefined) {
     await tx
       .update(c)

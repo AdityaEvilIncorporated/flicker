@@ -199,3 +199,48 @@ test('an order goes from a phone without internet to a waiter without internet, 
   await expect(waiter.getByText('Already here')).toBeVisible();
   expect(await waiting(page)).toEqual([]);
 });
+
+for (const how of ['changed', 'taken out'] as const) {
+  test(`a dish ${how} without internet, but ordered meanwhile by someone else`, async ({
+    page,
+    browser,
+  }) => {
+    await setUp(page, 'qr');
+    await addMenu(page);
+    const place = { id: randomUUID(), kind: 'table', name: 'T4', section: null };
+    const { code } = (await call(page, '/api/docks/qr/places', place)) as {
+      code: { code: string };
+    };
+    const scan = async () => {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      open.push(context);
+      const phone = await context.newPage();
+      await phone.goto(`${DINER}/#/d/qr/view/${code.code}`);
+      return phone;
+    };
+    const guest = await scan();
+    const friend = await scan();
+    await guest.getByRole('button', { name: /Masala dosa/ }).click();
+    await button(guest, /Add to the cart/).click();
+    await button(guest, /1 dish in the cart/).click();
+    await expect(button(friend, /1 dish in the cart/)).toBeVisible();
+
+    await guest.context().setOffline(true);
+    await expect(guest.getByText(/Weak internet/)).toBeVisible();
+    await guest
+      .getByRole('button', { name: how === 'changed' ? /more/i : /remove/i })
+      .first()
+      .click();
+    await button(friend, /1 dish in the cart/).click();
+    await button(friend, 'Send to your waiter').click();
+    await expect(friend.getByText('Waiting for your waiter', { exact: true })).toBeVisible();
+
+    await guest.context().setOffline(false);
+    await expect(guest.getByRole('alert')).toContainText(
+      'Masala dosa was ordered before your change arrived',
+      { timeout: 30_000 },
+    );
+    await button(guest, 'OK').click();
+    await expect(guest.getByRole('alert')).toBeHidden();
+  });
+}
