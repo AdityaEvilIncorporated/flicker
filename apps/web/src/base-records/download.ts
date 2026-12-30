@@ -1,4 +1,4 @@
-import { callsAreHeld } from '@flicker/dock-sdk/ui';
+import { callsAreHeld, restaurantHeader } from '@flicker/dock-sdk/ui';
 
 /** Saves what the server sends as a file. A refusal is an error with the status as its message. */
 export async function downloadFile(
@@ -11,7 +11,7 @@ export async function downloadFile(
     method,
     credentials: 'same-origin',
     cache: 'no-store',
-    ...(method === 'POST' ? { headers: { 'X-Record-Id': crypto.randomUUID() } } : {}),
+    ...(method === 'POST' ? { headers: { 'X-Record-Id': crypto.randomUUID(), ...restaurantHeader() } } : {}),
   });
   if (!res.ok) throw new Error(String(res.status));
   const given = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1];

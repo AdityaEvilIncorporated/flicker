@@ -555,6 +555,7 @@ export function createMenuDock(options: { readonly now?: () => Date } = {}) {
     },
     registerPublicRoutes: (app, deps) => registerMenuPublicRoutes(app, deps, now),
     setup: {
+      changeLog: 'dk_menu_changes',
       routes: SETUP_ROUTES,
       async steps({ tx, session }) {
         const inUse = and(eq(t.items.tenantId, session.tenantId), isNull(t.items.archivedAt));

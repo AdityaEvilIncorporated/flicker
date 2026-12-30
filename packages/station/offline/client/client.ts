@@ -852,6 +852,10 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
   /** Someone is signed in here, and these kinds of records may be saved now. */
   async function readyFor(kinds: readonly string[], staffId?: string) {
     const row = await device();
+    // Another window has made this browser a device of a different restaurant since the PIN.
+    if (person !== undefined && person.tenantId !== row.tenantId) {
+      throw new OfflineError('NOT_THIS_RESTAURANT');
+    }
     const who = current(row);
     if (who === undefined || (staffId !== undefined && who.staffId !== staffId)) {
       throw new OfflineError('PIN_REQUIRED');

@@ -28,6 +28,7 @@ import {
   id,
   MAX_EXTRA_MINUTES,
   MAX_STATIONS,
+  MOST_STATIONS_KEPT,
   moreTimeInput,
   moveInput,
   newStationInput,
@@ -220,6 +221,9 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         .onConflictDoNothing({ target: [t.stations.tenantId, t.stations.id] })
         .returning({ id: t.stations.id });
       if (added.length === 0) refuse('id_used');
+      if ((await tx.$count(t.stations, eq(t.stations.tenantId, tenantId))) > MOST_STATIONS_KEPT) {
+        refuse('archive_full', { most: MOST_STATIONS_KEPT });
+      }
       await recordActivity(tx, principal, { action: 'kitchen.station_added', recordId: input.id });
       return stationsNow(work, input.id);
     });
@@ -557,6 +561,7 @@ export function createKitchenDock({ now = () => new Date() }: { now?: () => Date
       ],
     },
     setup: {
+      changeLog: 'dk_kitchen_changes',
       routes: [
         'GET /stations',
         'GET /routing',

@@ -178,6 +178,7 @@ const REFUSALS: Record<string, string> = {
   id_used: 'This was already saved. Check the floor.',
   name_taken: 'That name is already used.',
   floor_full: 'The floor has no room for more of these.',
+  archive_full: 'Too much was archived to add more. Rename something you no longer use instead.',
   section_not_empty: 'Move or archive its tables first.',
   table_in_use: 'A diner has something open at this table.',
   unpaid: 'Something is not paid.',

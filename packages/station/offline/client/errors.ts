@@ -16,7 +16,10 @@ export type OfflineErrorCode =
   | 'DOCK_OFF'
   | 'TOO_LARGE'
   | 'ID_IN_USE'
-  /** A code sealed by another restaurant, or by this one with a newer key than this device has. */
+  /**
+   * Another window has set this browser up for a different restaurant. Nothing was saved. Or a code
+   * sealed by another restaurant, or by this one with a newer key than this device has.
+   */
   | 'NOT_THIS_RESTAURANT'
   /** A code from too long ago, or one of the two clocks is wrong. */
   | 'CODE_TOO_OLD'
