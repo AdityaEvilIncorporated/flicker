@@ -77,7 +77,11 @@ export async function publicMenu(
     });
     return items.length === 0 ? [] : [{ id, name, items }];
   });
-  const orders = { takeaway: settings.whatsappTakeaway, table: settings.whatsappTables };
+  const orders = {
+    takeaway: settings.whatsappTakeaway,
+    takeawayInApp: settings.takeawayInApp,
+    table: settings.whatsappTables,
+  };
   return { restaurant, whatsapp: whatsappDigits(settings.whatsappNumber), orders, categories };
 }
 

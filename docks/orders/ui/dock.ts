@@ -1,5 +1,5 @@
 import { defineDockUi } from '@flicker/dock-sdk/ui';
-import { ClipboardList, Plus, SlidersHorizontal, Ticket } from 'lucide-react';
+import { CalendarClock, ClipboardList, Plus, SlidersHorizontal, Ticket } from 'lucide-react';
 
 /** Kept small: the app reads this at start. Screens are fetched when first opened. */
 export default defineDockUi({
@@ -25,6 +25,14 @@ export default defineDockUi({
       load: () => import('./staff/OrdersScreen'),
     },
     {
+      path: 'preorders',
+      title: 'Pre-orders',
+      hint: 'For later, and from phones',
+      icon: CalendarClock,
+      roles: ['owner', 'manager', 'cashier', 'waiter'],
+      load: () => import('./preorders/PreordersScreen'),
+    },
+    {
       path: 'tokens',
       title: 'Tokens',
       hint: 'Ready and being made',
@@ -42,6 +50,11 @@ export default defineDockUi({
     },
   ],
   parts: [
+    {
+      slot: 'home.needs',
+      roles: ['owner', 'manager', 'cashier', 'waiter'],
+      load: () => import('./preorders/ready'),
+    },
     {
       slot: 'table.card',
       roles: ['owner', 'manager', 'cashier', 'waiter'],

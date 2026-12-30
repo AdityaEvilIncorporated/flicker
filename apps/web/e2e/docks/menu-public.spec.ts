@@ -375,8 +375,9 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   await second.context.close();
 
   // Takeaway is switched by itself.
-  await page.getByRole('switch', { name: 'Takeaway orders on WhatsApp' }).click();
-  await expect(page.getByRole('switch', { name: 'Takeaway orders on WhatsApp' })).not.toBeChecked();
+  const takeaway = page.getByLabel('Takeaway orders go to');
+  await takeaway.selectOption('off');
+  await expect(takeaway).toHaveValue('off');
   const third = await look(menuPage);
   await button(third.diner, /^Veg Masala dosa/).click();
   await expect(third.diner.getByRole('dialog')).toBeVisible();
