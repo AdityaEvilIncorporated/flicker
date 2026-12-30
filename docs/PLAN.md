@@ -386,7 +386,7 @@ This part is newer than the rest and wins over it. Details are in `.collab/DECIS
 2. **After version one:** guests agree to dishes that staff add (T-086), the release check for QR ordering (T-047), the restaurant's own menu look (T-078), practice in Tables and QR ordering (T-087), all first features together (T-059).
 3. **Billing and printing:** billing screens (T-093), numbered credit notes and the guest's GSTIN on a bill (T-096), slips and bills to the printer (T-092), printing screens (T-095). A split is one bill with one number.
 4. **The new look:** public site (T-101); loading, empty, error, not found, no internet and server down pages (T-102); calmer screens inside the apps (T-103).
-5. **Restaurants pay us through Razorpay:** card autopay first, UPI autopay behind a switch, single payments, a setup cost, a price of its own for each feature and restaurant (T-098 to T-100). Drawn, not agreed yet.
+5. **Restaurants pay us through Razorpay:** card autopay first, UPI autopay behind a switch, single payments, a setup cost, a price of its own for each feature and restaurant (T-098 to T-100). Agreed as drawn.
 6. **Closing an account:** the restaurant gets a copy of its bills; after 90 days everything is deleted, bills too (T-076).
 7. **Safety and size:** limits on stored data and mix-ups between windows (T-104), answering "busy" properly (T-105). No smaller server without a new load test: on the smallest size 8 to 9% of requests failed.
 8. **Never tried yet:** real phones, Safari, a printed table code, a real kitchen tablet, a real printer, and a full real sign-up from the first email to the first order.

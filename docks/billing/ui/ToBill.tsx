@@ -2,14 +2,23 @@ import { useDevice, useSignedIn, type PartProps } from '@flicker/dock-sdk/ui';
 import type { PartyToBill } from '@flicker/schemas';
 import { Button } from '@flicker/ui';
 import { useMemo } from 'react';
+import { MAX_BILL_LINES, MAX_ORDERS } from '../calc';
 import { CARD, Hint, ROW } from './common';
 import { useBilled, useMine } from './data';
-import { putParty } from './handover';
-import { billHref, itemsText, makeHref, pieces, shortNumber } from './model';
+import { putParty, type Tapped } from './handover';
+import { billHref, itemsText, leftText, makeHref, pieces, shortNumber } from './model';
 
 const MAX_ORDERS_ASKED = 100;
-/** The most orders one bill is made for, as on the server. */
-const MAX_ORDERS = 5;
+
+/** The first orders of a party that fit on one bill, and how many are left for another. */
+function forOneBill(party: PartyToBill, more: number): Tapped {
+  let lines = 0;
+  const end = party.orders.findIndex(
+    (o, i) => i >= MAX_ORDERS || (lines += o.lines.length) > MAX_BILL_LINES,
+  );
+  const orders = end < 0 ? party.orders : party.orders.slice(0, Math.max(end, 1));
+  return { ...party, orders, left: party.orders.length - orders.length + more };
+}
 
 function readParties(text: string | undefined): PartyToBill[] {
   try {
@@ -44,11 +53,11 @@ function Parties({ parties, look }: { parties: readonly PartyToBill[]; look: str
     const orders = party.orders
       .filter((o) => ids.includes(o.orderId))
       .map((o) => ({ ...o, lines: o.lines.filter((l) => !billed.has(l.lineId)) }))
-      .filter((o) => o.lines.length > 0)
-      .slice(0, MAX_ORDERS);
-    return orders.length > 0 ? [{ ...party, orders }] : [];
+      .filter((o) => o.lines.length > 0);
+    const unasked = party.orders.filter((o) => !ids.includes(o.orderId)).length;
+    return orders.length > 0 ? [forOneBill({ ...party, orders }, unasked)] : [];
   });
-  const make = (party: PartyToBill) => {
+  const make = (party: Tapped) => {
     putParty(party);
     window.location.hash = makeHref(
       party.orders.map((o) => o.orderId),
@@ -68,6 +77,11 @@ function Parties({ parties, look }: { parties: readonly PartyToBill[]; look: str
                 <span className="block text-caption text-on-surface-variant">
                   {itemsText(pieces(party.orders.flatMap((o) => o.lines)))}
                 </span>
+                {party.left > 0 && (
+                  <span className="block text-caption">
+                    {leftText(party.orders.length, party.left)}
+                  </span>
+                )}
               </span>
               {mayMake && (
                 <Button onClick={() => make(party)} aria-label={`Make bill for ${party.label}`}>
@@ -104,6 +118,9 @@ function Parties({ parties, look }: { parties: readonly PartyToBill[]; look: str
           Bill {shortNumber(number)}
         </a>
       ))}
+      {party && mayMake && party.left > 0 && (
+        <Hint>{leftText(party.orders.length, party.left)}</Hint>
+      )}
       {party && mayMake && (
         <Button look="secondary" onClick={() => make(party)}>
           {bills.size > 0 ? 'Make bill for the rest' : 'Make bill'}

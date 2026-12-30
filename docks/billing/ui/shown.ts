@@ -5,6 +5,12 @@ import type { OfflineBill, Split } from '../offline-bodies';
 import type { Bill } from './model';
 import { REASONS } from './reasons';
 
+/** A bill as the server gave it in the answer to a change, and when. */
+export interface News {
+  readonly at: number;
+  readonly bill: Bill;
+}
+
 /** Bills as the server gave them, with what this device saved since. Pure, so it is tested alone. */
 
 export interface ShownBill extends Bill {
@@ -143,10 +149,12 @@ export function withDevice(
   bills: readonly Bill[],
   {
     loadedAt,
+    news,
     records,
     open,
   }: {
     loadedAt: number | undefined;
+    news: readonly News[];
     records: readonly DeviceRecord[];
     open: readonly OpenRecord[];
   },
@@ -154,6 +162,9 @@ export function withDevice(
   const shown = new Map<string, ShownBill>(
     bills.map((b) => [b.billId, { ...b, unsent: false, notes: [] }]),
   );
+  for (const { at, bill } of news) {
+    if (at >= (loadedAt ?? 0)) shown.set(bill.billId, { ...bill, unsent: false, notes: [] });
+  }
   for (const record of open) {
     if (record.kind !== KIND.issue || record.status !== 'held' || shown.has(record.id)) continue;
     const own = records.find((r) => r.id === record.id);
@@ -202,17 +213,61 @@ export interface Billed {
   readonly number: string;
 }
 
-/** The lines that this device billed and the server's answer does not have. */
-export const billedHere = (
-  records: readonly DeviceRecord[],
-  loadedAt: number | undefined,
-): Billed[] =>
-  records.flatMap((record) => {
-    const { id, kind, state, body, outcome } = record;
-    if (kind !== KIND.issue || !isBill(body) || state === 'stuck' || state === 'seen') return [];
-    // Held: a manager decides, and until then nobody should bill it again.
-    if (state === 'sent' && outcome?.status !== 'held' && !isNews(record, loadedAt)) return [];
+/** What the server said about the lines of one order, and when it was asked. */
+export interface KnownLines {
+  readonly at: number;
+  readonly lines: readonly Billed[];
+}
+
+/**
+ * The billed lines of these orders: what the server said last, with what this device did since. An
+ * order that the server was never asked about has only what is on this device.
+ */
+export function billedLines(
+  orderIds: readonly string[],
+  {
+    known,
+    news,
+    records,
+  }: {
+    known: ReadonlyMap<string, KnownLines>;
+    news: readonly News[];
+    records: readonly DeviceRecord[];
+  },
+): Map<string, Billed> {
+  const wanted = new Set(orderIds);
+  const askedAt = (orderId: string) => known.get(orderId)?.at ?? 0;
+  const billed = new Map<string, Billed>();
+  const add = (
+    bill: Pick<Billed, 'billId' | 'number'>,
+    lines: OfflineBill['lines'],
+    at?: number,
+  ) => {
+    for (const { orderId, lineId } of lines) {
+      if (orderId === null || lineId === null || !wanted.has(orderId)) continue;
+      if (at !== undefined && at < askedAt(orderId)) continue;
+      billed.set(lineId, { orderId, lineId, billId: bill.billId, number: bill.number });
+    }
+  };
+
+  // A bill that is void stays void, whoever said so.
+  const gone = new Set(news.flatMap(({ bill }) => (bill.void === null ? [] : [bill.billId])));
+  for (const orderId of wanted) {
+    for (const line of known.get(orderId)?.lines ?? []) {
+      if (line.lineId !== null && !gone.has(line.billId)) billed.set(line.lineId, line);
+    }
+  }
+  for (const { at, bill } of news) if (!gone.has(bill.billId)) add(bill, bill.lines, at);
+  for (const { id, kind, state, body, outcome, sentAt } of records) {
+    if (kind !== KIND.issue || !isBill(body) || gone.has(id)) continue;
+    if (state === 'stuck' || state === 'seen') continue;
     const { series, financialYear, sequence } = body.number;
-    const number = formatNumber(series, financialYear, sequence);
-    return body.lines.map(({ orderId, lineId }) => ({ orderId, lineId, billId: id, number }));
-  });
+    const bill = { billId: id, number: formatNumber(series, financialYear, sequence) };
+    // Held: a manager decides, and until then nobody should bill it again.
+    if (state === 'waiting' || outcome?.status === 'held') add(bill, body.lines);
+    else if (outcome?.status === 'saved' || outcome?.status === 'review') {
+      add(bill, body.lines, sentAt ?? 0);
+    }
+  }
+  return billed;
+}

@@ -10,9 +10,10 @@ import {
   type DeviceRecord,
 } from '@flicker/dock-sdk/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { byOrder, keepLines, readLines, useNews } from './kept';
 import { BILLING_PATH, NEWEST_PATH, today, type Bill } from './model';
 import { askMine, readMine, type Mine } from './numbers';
-import { billedHere, withDevice, type Billed } from './shown';
+import { billedLines, withDevice, type Billed, type KnownLines } from './shown';
 
 interface Listed {
   bills: Bill[];
@@ -43,14 +44,15 @@ export function useBills(day: string) {
   });
   const records = useDeviceRecords();
   const open = useOpenRecords();
+  const news = useNews();
   useCatchUp(records, loadedAt, reload);
   const bills = useMemo(() => {
-    if (!records) return undefined;
+    if (!records || !news) return undefined;
     const from = data ? loadedAt : 0;
-    const all = withDevice(data?.bills ?? [], { loadedAt: from, records, open });
+    const all = withDevice(data?.bills ?? [], { loadedAt: from, news, records, open });
     const shown = all.filter((b) => b.day === day);
     return !data && (shown.length === 0 || !error) ? undefined : shown;
-  }, [data, error, loadedAt, records, open, day]);
+  }, [data, error, loadedAt, news, records, open, day]);
   // The newest fifty may not be all of today.
   const oldest = data?.bills.at(-1);
   const next = oldest?.day === day ? (data?.next ?? null) : null;
@@ -66,57 +68,54 @@ export function useBill(billId: string) {
   const kept = useKept<Listed>(NEWEST_PATH);
   const records = useDeviceRecords();
   const open = useOpenRecords();
+  const news = useNews();
   const { data, error, loadedAt, reload } = own;
   useCatchUp(records, loadedAt, reload);
   const useOld = !online || isNoAnswer(error);
   const bill = useMemo(() => {
-    if (!records) return undefined;
+    if (!records || !news) return undefined;
     const old = useOld ? kept?.data.bills.find((b) => b.billId === billId) : undefined;
     const base = data?.bill ?? old;
     const from = data ? loadedAt : old ? kept?.loadedAt : 0;
-    return withDevice(base ? [base] : [], { loadedAt: from, records, open }).find(
+    return withDevice(base ? [base] : [], { loadedAt: from, news, records, open }).find(
       (b) => b.billId === billId,
     );
-  }, [data, loadedAt, kept, useOld, records, open, billId]);
+  }, [data, loadedAt, kept, useOld, news, records, open, billId]);
   return { bill, error, reload };
 }
 
 /** Which lines of these orders are billed. `known` is false while nobody could say. */
 export function useBilled(orderIds: readonly string[]) {
-  const path = `${BILLING_PATH}/billed?orders=${orderIds.join(',')}`;
+  const ids = orderIds.join(',');
+  const path = `${BILLING_PATH}/billed?orders=${ids}`;
   const { data, loadedAt, error, reload } = useServer<{ lines: Billed[] }>(path, { live: true });
   const records = useDeviceRecords();
+  const news = useNews();
   const online = useOnline();
   const device = useDevice();
-  const [kept, setKept] = useState<readonly Billed[]>();
+  const [kept, setKept] = useState<ReadonlyMap<string, KnownLines>>();
   useCatchUp(records, loadedAt, reload);
 
+  const answer = useMemo(
+    () => (data ? byOrder(ids.split(','), loadedAt ?? 0, data.lines) : undefined),
+    [data, loadedAt, ids],
+  );
   // The address changes with the orders, so what was billed is kept as one value of the device.
   useEffect(() => {
     if (!device) return;
-    if (data) {
-      const asked = new Set(orderIds);
-      void device
-        .change<readonly Billed[]>('billed', (now = []) =>
-          [...now.filter((b) => b.orderId === null || !asked.has(b.orderId)), ...data.lines].slice(
-            -5_000,
-          ),
-        )
-        .catch(() => undefined);
-    } else if (!online || error) {
-      device
-        .change<readonly Billed[]>('billed', (now = []) => now)
-        .then(setKept, () => setKept([]));
-    }
-    // `path` stands for the orders.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [device, data, online, error, path]);
+    if (answer) void keepLines(device, answer).catch(() => undefined);
+    else if (!online || error) readLines(device).then(setKept, () => setKept(new Map()));
+  }, [device, answer, online, error, path]);
 
-  const billed = useMemo(() => {
-    const here = billedHere(records ?? [], data ? loadedAt : 0);
-    return new Map([...(data?.lines ?? kept ?? []), ...here].map((b) => [b.lineId, b]));
-  }, [data, kept, records, loadedAt]);
-  return { billed, known: records !== undefined && (data !== undefined || kept !== undefined) };
+  const known = answer ?? kept;
+  const billed = useMemo(
+    () =>
+      known && news && records
+        ? billedLines(ids.split(','), { known, news, records })
+        : new Map<string, Billed>(),
+    [ids, known, news, records],
+  );
+  return { billed, known: known !== undefined && news !== undefined && records !== undefined };
 }
 
 const FRESH_MS = 60_000;

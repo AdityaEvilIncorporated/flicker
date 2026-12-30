@@ -18,6 +18,7 @@ import {
   Header,
   Hint,
   OfflineNote,
+  openInstead,
   Pair,
   Problem,
   problemText,
@@ -27,21 +28,25 @@ import {
 import { useBill, useMine } from './data';
 import { DiscountPage, useNeedsManager, type Allowed } from './Discount';
 import { takeParty } from './handover';
+import { byOrder, keepBills, readBilled } from './kept';
 import { approve, ManagerPin, PinRefused, type Manager } from './ManagerPin';
 import {
   billHref,
   BILLING_PATH,
   BILLS_HREF,
   exact,
+  leftText,
   lineText,
   readRupees,
   rupees,
   shortNumber,
   TAX_HREF,
+  type Bill,
 } from './model';
 import { nextNumber, type Mine } from './numbers';
 import { Items, Sums } from './Paper';
-import { fromRecord, KIND, type ShownBill } from './shown';
+import { fromRecord, KIND, type Billed, type ShownBill } from './shown';
+import { REFUSALS } from './reasons';
 import { useWhy } from './WhyField';
 
 type Ready = Mine & {
@@ -93,6 +98,8 @@ export function WhenReady({
 interface Start {
   lines: readonly BillLine[];
   unsent: boolean;
+  /** Orders of the same party that are not on it. */
+  left: number;
 }
 interface Corrected {
   bill: ShownBill;
@@ -121,7 +128,7 @@ async function askLines(
       },
     },
   );
-  return { lines: answer.lines.map(withoutPosition), unsent: false };
+  return { lines: answer.lines.map(withoutPosition), unsent: false, left: 0 };
 }
 
 const withoutPosition = (line: BillLine & { position: number }): BillLine => {
@@ -135,6 +142,7 @@ const fromParty = (orderIds: readonly string[], rules: TaxRules): Start | undefi
   return (
     party && {
       unsent: party.orders.some((o) => o.unsent),
+      left: party.left,
       lines: party.orders.flatMap(({ orderId, lines }) =>
         lines.map((l) => ({
           orderId,
@@ -161,34 +169,81 @@ interface MakingProps {
   refresh: () => Promise<unknown>;
 }
 
+/** The bills that have all of these lines, or undefined when something is still to be billed. */
+function billsOf(lines: readonly BillLine[], billed: ReadonlyMap<string, Billed>) {
+  const on = lines.map((l) => (l.lineId === null ? undefined : billed.get(l.lineId)));
+  return lines.length > 0 && on.every((b) => b !== undefined) ? uniqueBills(on) : undefined;
+}
+const uniqueBills = (billed: Iterable<Billed>) => [
+  ...new Map([...billed].map((b) => [b.billId, b])).values(),
+];
+
 function FromOrders(props: MakingProps) {
-  const { orderIds, corrects, ready, refresh } = props;
-  const [start, setStart] = useState<Start | undefined>(() =>
-    corrects ? undefined : fromParty(orderIds, ready.rules),
-  );
+  const { orderIds, corrects, ready, refresh, device } = props;
+  const [start, setStart] = useState<Start>();
+  const [done, setDone] = useState<readonly Pick<Billed, 'billId' | 'number'>[]>();
   const [problem, setProblem] = useState<string>();
-  const [turn, setTurn] = useState(0);
+
+  /** What is still to be billed. Undefined: nothing, and the page says so. */
+  const find = useCallback(
+    async (party: Start | undefined): Promise<Start | undefined> => {
+      if (corrects) return askLines(orderIds, corrects.bill);
+      const askedAt = Date.now();
+      const found = party ?? (await askLines(orderIds, undefined));
+      // The server cannot know what waits on this device.
+      const known = party ? undefined : byOrder(orderIds, askedAt, []);
+      const billed = await readBilled(device, orderIds, known);
+      const all = billsOf(found.lines, billed);
+      if (all) {
+        setDone(all);
+        return undefined;
+      }
+      return {
+        ...found,
+        lines: found.lines.filter((l) => l.lineId === null || !billed.has(l.lineId)),
+      };
+    },
+    [orderIds, corrects, device],
+  );
   const load = useCallback(async () => {
     setProblem(undefined);
     try {
-      setStart(await askLines(orderIds, corrects?.bill));
-      setTurn((n) => n + 1);
+      setStart(await find(corrects ? undefined : fromParty(orderIds, ready.rules)));
     } catch (error) {
-      setProblem(
-        isNoAnswer(error)
-          ? 'No connection. Go back and open it from the order again.'
-          : problemText(error),
-      );
+      const refusal = refusalOf(error);
+      if (refusal?.reason === 'already_billed' && refusal.billId && refusal.number) {
+        return setDone([{ billId: refusal.billId, number: refusal.number }]);
+      }
+      if (!isNoAnswer(error)) return setProblem(problemText(error));
+      const here = uniqueBills((await readBilled(device, orderIds)).values());
+      if (here.length > 0 && !corrects) setDone(here);
+      else setProblem('No connection. Go back and open it from the order again.');
     }
-  }, [orderIds, corrects]);
-  const isMissing = start === undefined;
+  }, [find, orderIds, corrects, ready.rules, device]);
   const asked = useRef(false);
   useEffect(() => {
-    if (!isMissing || asked.current) return;
+    if (asked.current) return;
     asked.current = true;
     void load();
-  }, [isMissing, load]);
+  }, [load]);
 
+  if (done) {
+    return (
+      <>
+        <Header back={BILLS_HREF} title={props.label ?? 'Bill'} />
+        <Empty
+          title="Already billed"
+          action={done.map(({ billId, number }) => (
+            <Button key={billId} onClick={() => openInstead(billHref(billId))}>
+              Open bill {shortNumber(number)}
+            </Button>
+          ))}
+        >
+          Nothing here is left to bill.
+        </Empty>
+      </>
+    );
+  }
   if (!start) {
     return (
       <>
@@ -208,12 +263,12 @@ function FromOrders(props: MakingProps) {
   }
   return (
     <Draft
-      key={turn}
       {...props}
       start={start}
       onChanged={async () => {
         await refresh();
-        await load();
+        const next = await find(undefined);
+        if (next) setStart({ ...next, left: start.left });
       }}
     />
   );
@@ -236,7 +291,7 @@ export function MakeBill({ orderIds, label }: { orderIds: string; label: string 
   );
 }
 
-const NO_LINES: Start = { lines: [], unsent: false };
+const NO_LINES: Start = { lines: [], unsent: false, left: 0 };
 
 export function TypedBill() {
   return (
@@ -249,7 +304,7 @@ export function TypedBill() {
           device={device}
           refresh={refresh}
           start={NO_LINES}
-          onChanged={refresh}
+          onChanged={async () => void (await refresh())}
         />
       )}
     </WhenReady>
@@ -314,13 +369,14 @@ function Draft({
   onChanged,
 }: MakingProps & { start: Start; onChanged: () => Promise<unknown> }) {
   const { rules, business } = ready;
-  const { can } = useSignedIn();
+  const { can, person } = useSignedIn();
   const toast = useToast();
   const { run, busy } = useWork();
   const [billId] = useState(() => crypto.randomUUID());
-  const [lines, setLines] = useState(start.lines);
+  const [typedHere, setTyped] = useState<readonly BillLine[]>([]);
   const [allowed, setAllowed] = useState<Allowed>();
-  const [agreedAt, setAgreedAt] = useState<string>();
+  /** The guest agreed to this percentage and to no other. */
+  const [agreed, setAgreed] = useState<{ at: string; percent: number }>();
   const [page, setPage] = useState<'bill' | 'discount' | 'pin'>('bill');
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -335,6 +391,9 @@ function Draft({
   const old = corrects?.bill;
   const back = old ? billHref(old.billId) : BILLS_HREF;
   const isTyped = orderIds.length === 0;
+  const lines = isTyped ? typedHere : start.lines;
+  const percent = rules.serviceCharge?.percent;
+  const agreedAt = agreed !== undefined && agreed.percent === percent ? agreed.at : undefined;
 
   const bodyWith = (discount: Discount | null, charge: string | undefined): OfflineBill => ({
     number: number.current ?? NO_NUMBER,
@@ -363,11 +422,11 @@ function Draft({
   const missesPin = needsPin && !hasPin;
   const pinForVoid = old !== undefined && !can('bills.void');
 
-  async function send(total: number): Promise<void> {
+  async function send(total: number): Promise<Bill> {
     for (let attempt = 0; ; attempt++) {
       number.current ??= await nextNumber(device);
       try {
-        await callServer(`${BILLING_PATH}/bills`, {
+        const { bill } = await callServer<{ bill: Bill }>(`${BILLING_PATH}/bills`, {
           method: 'POST',
           recordId: billId,
           timeoutMs: ANSWER_MS,
@@ -395,7 +454,7 @@ function Draft({
             },
           },
         });
-        return;
+        return bill;
       } catch (error) {
         const refusal = refusalOf(error);
         // Another tab, or a bill that the server has and this device forgot.
@@ -404,6 +463,22 @@ function Draft({
       }
     }
   }
+
+  const isOther = (billed: Billed | undefined) => billed !== undefined && billed.billId !== billId;
+  /** The old bill as the server has it now. The answer has only the new one. */
+  const replaced = ({ numbers, ...rest }: ShownBill, made: Bill): Bill => ({
+    ...rest,
+    numbers: { ...numbers, [made.billId]: made.number },
+    void: {
+      kind: 'correction',
+      reason: why,
+      at: made.issuedAt,
+      // Without a name on this device, the page leaves out who it was.
+      staffId: person.staffId ?? '',
+      approvedBy: null,
+      otherBillId: made.billId,
+    },
+  });
 
   const make = (manager?: Manager) =>
     run(
@@ -418,11 +493,19 @@ function Draft({
             amountPaise: old.totalPaise,
           });
         }
+        // Another tab may have billed it, or this device while the server did not hear of it.
+        if (!old && !isTyped) {
+          const billed = await readBilled(device, orderIds);
+          if (lines.some((l) => l.lineId !== null && isOther(billed.get(l.lineId)))) {
+            return setProblem(REFUSALS.already_billed);
+          }
+        }
         const onlyHere = needsPin && allowed?.approvalId === undefined;
         let here = !old && (!device.online() || start.unsent || onlyHere);
         if (!here) {
           try {
-            await send(bill.totalPaise);
+            const made = await send(bill.totalPaise);
+            await keepBills(device, old ? [replaced(old, made), made] : [made]);
           } catch (error) {
             if (!isNoAnswer(error)) throw error;
             setTried(true);
@@ -436,7 +519,7 @@ function Draft({
           await device.save(KIND.issue, body, billId, needsPin ? allowed?.here : undefined);
         }
         toast(old ? 'Bill corrected' : 'Bill made');
-        window.location.hash = billHref(billId);
+        openInstead(billHref(billId));
       },
       (error) => {
         if (error instanceof PinRefused) return setPinError(error.message);
@@ -445,14 +528,18 @@ function Draft({
         const reason = refusalOf(error)?.reason;
         // A clear "no": nothing was saved, so it may be changed again.
         if (reason !== undefined) setTried(false);
-        if (reason === 'needs_approval') {
+        // The yes counts for five minutes on a device without internet.
+        const isLate = (error as { code?: string }).code === 'APPROVAL_EXPIRED';
+        if (reason === 'needs_approval' || isLate) {
           setAllowed((now) => now && { discount: now.discount, paise: now.paise });
         }
         if (reason === 'wrong_series' || reason === 'wrong_year' || reason === 'no_numbers_left') {
           number.current = undefined;
           void refresh().catch(() => undefined);
         }
-        if (reason === 'total_changed') void onChanged().catch(() => undefined);
+        if (reason === 'total_changed') {
+          void onChanged().catch((problem: unknown) => setProblem(problemText(problem)));
+        }
       },
     );
 
@@ -511,10 +598,11 @@ function Draft({
         <TypedLines
           lines={lines}
           disabled={tried || busy}
-          onChange={setLines}
+          onChange={setTyped}
           taxClass={rules.typedTaxClass}
         />
       )}
+      {start.left > 0 && <Hint>{leftText(new Set(orderIds).size, start.left)}</Hint>}
       {bill && (
         <div className={CARD}>
           {!isTyped && <Items bill={bill} />}
@@ -538,7 +626,7 @@ function Draft({
                 Service charge
               </Button>
             ) : (
-              <Button look="secondary" disabled={tried} onClick={() => setAgreedAt(undefined)}>
+              <Button look="secondary" disabled={tried} onClick={() => setAgreed(undefined)}>
                 Remove charge
               </Button>
             ))}
@@ -546,6 +634,15 @@ function Draft({
       )}
       <div className={`${FOOT} mt-auto`}>
         <Problem text={problem} />
+        {agreed !== undefined && agreedAt === undefined && (
+          <Problem
+            text={
+              percent === undefined
+                ? 'The service charge was switched off, so it is not on this bill.'
+                : `The service charge is now ${percent}%, so it was taken off. Ask the guest again.`
+            }
+          />
+        )}
         {missesPin ? (
           <Button onClick={() => setPage('discount')}>Enter the PIN for the discount</Button>
         ) : (
@@ -585,13 +682,21 @@ function Draft({
             setAsking(false);
             void device
               .time()
-              .then((now) => setAgreedAt(new Date(now).toISOString()))
+              .then((now) => {
+                if (percent !== undefined) setAgreed({ at: new Date(now).toISOString(), percent });
+              })
               .catch(() => setProblem('This device could not tell the time. Try again.'));
           }}
         >
           Guest agreed, add it
         </Button>
-        <Button look="secondary" onClick={() => setAsking(false)}>
+        <Button
+          look="secondary"
+          onClick={() => {
+            setAsking(false);
+            setAgreed(undefined);
+          }}
+        >
           Leave it off
         </Button>
       </Sheet>

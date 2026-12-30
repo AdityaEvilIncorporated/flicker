@@ -28,7 +28,7 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-023 | 2026-12-30 | When a restaurant closes its account, it gets a copy of all its bills, and after 90 days everything is deleted, bills too, except our own invoices to it. This is the one exception to "never delete bills", and only for a closed restaurant (T-076). | Owner |
 | D-024 | 2026-12-30 | Version one goes to `main` with a tag and then live: everything merged and reviewed by then. Ordering in the app stays switched off in it (T-083) until T-086 is live. The owner's own cafe is the first pilot and settles O-7. | Owner |
 | D-025 | 2026-12-30 | The new look is agreed: public site, loading, missing and down pages, and calmer screens inside the apps (T-101 to T-103). It must not look machine-made. The menu look (T-078), the billing screens (T-093) and the screens of T-077, T-081 and T-083 are agreed as drawn. In words: `design/AGREED-SCREENS.md`. | Owner |
-| D-026 | 2026-12-30 | Restaurants will pay us through Razorpay: card autopay first, UPI autopay behind a switch, single payments, a setup cost, and a price of its own for each feature and restaurant. The owner asked for it; the drawings are not agreed yet, so nothing is built (T-098 to T-100). | Owner |
+| D-026 | 2026-12-30 | Restaurants will pay us through Razorpay: card autopay first, UPI autopay behind a switch, single payments, a setup cost, and a price of its own for each feature and restaurant. Agreed as drawn, with one setup cost for each restaurant and a "Start setup" step (T-098 to T-100). | Owner |
 | D-027 | 2026-12-30 | A split is one bill with one number and a share for each person. Bill numbers may have gaps, with a list that explains them. A refund by a GST-registered restaurant needs a numbered credit note (T-096). From research, not yet confirmed by a CA. | Agent, can be changed |
 | D-028 | 2026-12-30 | A restaurant accepts the terms, and the prices the admin sets, before it can use anything, and again when they change (T-082). | Owner |
 | D-029 | 2026-12-30 | A waiter has only what they need; the table is in T-109. Usage is easy and simple. | Owner |
@@ -37,6 +37,8 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-032 | 2026-12-30 | Ordering in the app stays off for everyone until a backup has been restored as a test and real phones have been tried. | Lead, can be changed by the owner |
 | D-033 | 2026-12-30 | The payment account is shared with another product. Only test keys for now, our orders carry a mark, and no key is ever made anew. | Owner, as the coordinator passed it on |
 | D-034 | 2026-12-30 | Keep usage low, ask few questions, and decide yourself what can be undone. Paying, terms with outside companies and production stay with the owner. | Owner |
+| D-035 | 2026-12-30 | While the owner is away, the recommended option is taken without asking, also for new screens; it is written down here and shown afterwards. Screens stay simple. Production, paying and terms stay with the owner. | Owner, as the lead reads it |
+| D-036 | 2026-12-31 | No `v1.0.1`: the faults of the first real meal go into `v1.1.0`, which waits for T-106, T-110 and T-113. | Lead, can be changed by the owner |
 
 ## Waiting for the owner
 
