@@ -236,7 +236,7 @@ test('a new owner types a menu in, and each role gets what it may do', async ({ 
   await expect(
     page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Menu', exact: true }),
   ).toBeHidden();
-  await nav(page, 'Sold out');
+  await page.goto('/#/d/menu/sold-out');
   await button(page, 'Mark out: Filter coffee').click();
   await expect(page.getByRole('list', { name: 'Sold out now' })).toContainText('Filter coffee');
   await page.getByLabel('Find an item').fill('paper');
