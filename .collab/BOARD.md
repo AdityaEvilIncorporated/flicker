@@ -39,6 +39,7 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | T-024 | 0085 |
 | T-098 | 0090 |
 | T-099 | 0092, 0093 (control) |
+| T-100 | 0094 (control) |
 | T-077 | 0083, 0084 and 0099 (control) |
 | T-080 to T-083 | 0086 to 0089, one each |
 | T-035, T-062 | 0090 to 0094 |
@@ -134,11 +135,11 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-075](tasks/T-075.md) | Keep logs 180 days, and link the privacy page for diners | T-068 | Strongest | Done (PR 79) |
 | [T-076](tasks/T-076.md) | Close an account and delete its data | T-023, T-061, T-063 | Strongest | Open |
 | [T-077](tasks/T-077.md) | Unpaid restaurants become read-only by themselves | T-063 | Strongest | Done (PR 101) |
-| [T-078](tasks/T-078.md) | The restaurant's own look on its public menu | T-040, T-044, T-045 | Mid | In review (PR 115) |
+| [T-078](tasks/T-078.md) | The restaurant's own look on its public menu | T-040, T-044, T-045 | Mid | Done (PR 115) |
 | [T-079](tasks/T-079.md) | No table codes in the server's logs | T-075 | Strongest | Done (PR 85) |
 | [T-080](tasks/T-080.md) | The restaurant's own legal details | T-016, T-063 | Strongest | Done (PR 89) |
 | [T-081](tasks/T-081.md) | The owner's agreement page | T-024, T-063, T-080 | Strongest | Done (PR 99) |
-| [T-082](tasks/T-082.md) | Asking again when the terms change | T-081 | Strongest | In review (PR 117) |
+| [T-082](tasks/T-082.md) | Asking again when the terms change | T-081 | Strongest | Done (PR 117) |
 | [T-083](tasks/T-083.md) | Turning off ordering in the app | T-045, T-050, T-073 | Strongest | Done (PR 98) |
 | [T-084](tasks/T-084.md) | Saving the logs after a security incident | T-075, T-079 | Strongest | Done (PR 90) |
 | [T-085](tasks/T-085.md) | Words that say the restaurant takes the order | T-044, T-045, T-050 | Mid, with strongest review | Done (PR 94) |
@@ -149,21 +150,21 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-090](tasks/T-090.md) | Bill records and rules | T-031, T-048, T-051 | Strongest | Done (PR 100) |
 | [T-091](tasks/T-091.md) | Print jobs and rules | T-031, T-048 | Strongest | Done (PR 103) |
 | [T-092](tasks/T-092.md) | Slips from Kitchen and bills from Billing go to the printer | T-090, T-091 | Strongest | Done (PR 113) |
-| [T-093](tasks/T-093.md) | Billing screens | T-090 | Mid, with strongest review | In review (PR 108) |
+| [T-093](tasks/T-093.md) | Billing screens | T-090 | Mid, with strongest review | Done (PR 108) |
 | [T-094](tasks/T-094.md) | Punch card screens | T-089 | Mid, with strongest review | Open, drawings to the owner first |
 | [T-095](tasks/T-095.md) | Printing screens | T-091 | Mid, with strongest review | Open, drawings to the owner first |
 | [T-096](tasks/T-096.md) | Credit notes, and bills for business guests | T-077, T-090 | Strongest | Open |
 | [T-097](tasks/T-097.md) | The site says what is really open | T-021 | Mid, with strongest review | Done (PR 107) |
 | [T-098](tasks/T-098.md) | A setup cost in the price | T-077, T-081 | Strongest | Done (PR 112) |
-| [T-099](tasks/T-099.md) | Restaurants pay us through Razorpay: the server | T-098 | Strongest | In review (PR 116) |
-| [T-100](tasks/T-100.md) | Restaurants pay us through Razorpay: the screens | T-099 | Mid, with strongest review | Claimed |
+| [T-099](tasks/T-099.md) | Restaurants pay us through Razorpay: the server | T-098 | Strongest | Done (PR 116) |
+| [T-100](tasks/T-100.md) | Restaurants pay us through Razorpay: the screens | T-099 | Mid, with strongest review | Done (PR 118) |
 | [T-101](tasks/T-101.md) | A look of its own for the site | T-097 | Mid | Done (PR 111) |
 | [T-102](tasks/T-102.md) | Loading, missing and down pages | T-078 | Mid, with strongest review | Open |
 | [T-103](tasks/T-103.md) | Calmer screens inside the apps | T-077, T-078, T-086 | Mid | Open |
-| [T-104](tasks/T-104.md) | Limits and mix-ups with several windows | T-077, T-088 | Strongest | In review (PR 114) |
+| [T-104](tasks/T-104.md) | Limits and mix-ups with several windows | T-077, T-088 | Strongest | Done (PR 114) |
 | [T-105](tasks/T-105.md) | Busy, not broken | T-047 | Mid, with strongest review | Open |
-| T-106 | A way back on every screen, and a calmer sign-up | T-016, T-065 | Strong | Open, its file is on `task/T-106` |
-| T-109 | Each role sees and may do only what it needs | T-093 for the bar | Strongest | Claimed |
-| [T-110](tasks/T-110.md) | The table page, without its traps | T-109, T-093 | Strongest | Next for the T-109 thread |
+| T-106 | A way back on every screen, and a calmer sign-up | T-016, T-065 | Strong | Built on `task/T-106`, to be checked and reviewed |
+| T-109 | Each role sees and may do only what it needs | T-093 for the bar | Strongest | Approved, not merged (PR 119) |
+| [T-110](tasks/T-110.md) | The table page, without its traps | T-109, T-093 | Strongest | Open, after PR 119 |
 | [T-111](tasks/T-111.md) | Calling a waiter when tables order by WhatsApp | T-073 | Mid, with strongest review | Open |
 | [T-112](tasks/T-112.md) | Setting up several phones in a row | T-019 | Strongest | Open |
