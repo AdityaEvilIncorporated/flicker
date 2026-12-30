@@ -17,7 +17,7 @@ import { dumpFile, folderTime, outdated, prune, runBackup, type BackupOptions } 
 import { saveDeleted } from './deleted';
 import { differences, readFingerprint } from './fingerprint';
 import { onlyHarmless, withClient } from './postgres';
-import { restoreBackup } from './restore';
+import { restoreBackup, tryUpdates } from './restore';
 import { createBackupRole } from './role';
 
 const DAY = 24 * 60 * 60_000;
@@ -91,6 +91,9 @@ describe.skipIf(!hasTools && !needed)('backup and restore', () => {
          VALUES (gen_random_uuid(), '${owner}', 'made-up', now() + interval '1 day');
        INSERT INTO tenants (id, name) VALUES ('${tenants[0]}', 'One'), ('${tenants[1]}', 'Two');
        INSERT INTO tenant_docks (tenant_id, dock_id) VALUES ('${tenants[0]}', 'hello');
+       INSERT INTO tenant_members (tenant_id, user_id) VALUES ('${tenants[0]}', '${owner}');
+       INSERT INTO signup_requests (tenant_id, state, contact_name, contact_email)
+         VALUES ('${tenants[0]}', 'approved', 'Owner', 'owner@example.com');
        INSERT INTO auth_users (id, email, name, account_kind)
          VALUES ('${superadmin}', 'admin@example.com', 'Admin', 'admin');
        INSERT INTO admin_members (user_id, level) VALUES ('${superadmin}', 'superadmin');
@@ -201,6 +204,68 @@ describe.skipIf(!hasTools && !needed)('backup and restore', () => {
 
     await expect(restore(saved)).rejects.toThrow('is not empty');
   }, 60_000);
+
+  describe('the answer to a question about a sign-up', () => {
+    const missing = 'signup_requests: flicker_auth could not change a row';
+    const tryAfter = async (change: string) =>
+      withClient(source.url('postgres', 'control'), async (c) => {
+        await c.query(change);
+        return (await tryUpdates(c)).problems;
+      });
+
+    test.each(['new', 'question', 'approved', 'declined'])(
+      'a restaurant that is "%s" does not stop a restore, and stays so',
+      async (state) => {
+        expect(await tryAfter(`UPDATE signup_requests SET state = '${state}'`)).toEqual([]);
+        expect(await admin(source, 'control', 'SELECT state FROM signup_requests')).toEqual([
+          { state },
+        ]);
+      },
+    );
+
+    test('a rule that is gone or lets a stranger in is found', async () => {
+      const { rows } = await withClient(source.url('postgres', 'control'), (c) =>
+        c.query<{ using: string; check: string }>(
+          `SELECT qual AS using, with_check AS check FROM pg_policies
+            WHERE tablename = 'signup_requests' AND policyname = 'auth_answers'`,
+        ),
+      );
+      const rule = rows[0];
+      if (rule === undefined) throw new Error('auth_answers is gone');
+      const make = (name: string, using: string) =>
+        `CREATE POLICY ${name} ON signup_requests FOR UPDATE TO flicker_auth
+           USING (${using}) WITH CHECK (${rule.check})`;
+      try {
+        expect(await tryAfter('DROP POLICY auth_answers ON signup_requests')).toEqual([missing]);
+        expect(
+          await tryAfter(
+            `${make('auth_answers', 'true')};
+             CREATE POLICY reads_all ON signup_requests FOR SELECT TO flicker_auth USING (true)`,
+          ),
+        ).toContain(`signup_requests: flicker_auth changed another restaurant's row`);
+      } finally {
+        await admin(
+          source,
+          'control',
+          `DROP POLICY IF EXISTS reads_all ON signup_requests;
+           DROP POLICY IF EXISTS auth_answers ON signup_requests;
+           ${make('auth_answers', rule.using)}`,
+        );
+      }
+      expect(await tryAfter('SELECT 1')).toEqual([]);
+    });
+
+    test('a right that is gone is found', async () => {
+      await withClient(source.url('postgres', 'control'), async (c) => {
+        await c.query('BEGIN');
+        const before = await readFingerprint(c);
+        await c.query('REVOKE UPDATE (answer) ON public.signup_requests FROM flicker_auth');
+        const problems = differences(before, await readFingerprint(c));
+        await c.query('ROLLBACK');
+        expect(problems.join('\n')).toContain('missing: table public.signup_requests.answer');
+      });
+    });
+  });
 
   test.each([
     ['a right', 'GRANT DELETE ON staff TO flicker_app', 'added: table public.staff: DELETE'],
