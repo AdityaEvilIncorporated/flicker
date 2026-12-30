@@ -28,12 +28,22 @@ const gstinProblem = (d: LegalDraft) => {
 const fssaiProblem = (d: LegalDraft) =>
   isFssai(cleanNumber(d.fssai)) ? undefined : 'An FSSAI number has 14 digits.';
 
+/** As the server reads it: on one line, with at least one letter or number. */
+const addressProblem = (d: LegalDraft) => {
+  const address = d.address.trim();
+  if (!address) return undefined;
+  if (!/[\p{L}\p{N}]/u.test(address)) return 'Write the address in words and numbers.';
+  return address.replace(/[\s,]*[\r\n]+[\s,]*/g, ', ').length > 400
+    ? 'This address is too long. Shorten it a little.'
+    : undefined;
+};
+
 /** What to send, or undefined while something is missing or not right. */
 export function detailsOf(d: LegalDraft): LegalDetails | undefined {
   const legalName = d.legalName.trim();
   const address = d.address.trim();
   if (!legalName || !address || d.registered === undefined) return undefined;
-  if (gstinProblem(d) || fssaiProblem(d)) return undefined;
+  if (addressProblem(d) || gstinProblem(d) || fssaiProblem(d)) return undefined;
   return {
     legalName,
     address,
@@ -71,6 +81,11 @@ export function LegalFields({
         value={value.address}
         onChange={(e) => set({ address: e.target.value })}
       />
+      {tried && addressProblem(value) && (
+        <p role="alert" className="text-label">
+          {addressProblem(value)}
+        </p>
+      )}
       <fieldset className="flex flex-col gap-1">
         <legend className="mb-1 text-label">GST</legend>
         <div className="grid grid-cols-2 gap-2">

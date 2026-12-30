@@ -1,30 +1,11 @@
-import { callsAreHeld } from '@flicker/dock-sdk/ui';
 import { Button } from '@flicker/ui';
 import { Download } from 'lucide-react';
 import { useState } from 'react';
 import { Failure } from '../base/parts';
 import { useOfflineStatus } from '../offline/SyncBadge';
 import Backups from './Backups';
+import { downloadFile } from './download';
 import { CARD } from './parts';
-
-async function download(): Promise<void> {
-  if (callsAreHeld()) throw new Error('No connection');
-  const res = await fetch('/api/export', {
-    method: 'POST',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: { 'X-Record-Id': crypto.randomUUID() },
-  });
-  if (!res.ok) throw new Error(String(res.status));
-  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1];
-  const url = URL.createObjectURL(await res.blob());
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name ?? 'data.zip';
-  link.click();
-  // The browser may still be reading it.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
 
 function problem(error: unknown): string {
   const status = error instanceof Error ? error.message : '';
@@ -46,7 +27,7 @@ export default function Data() {
     setError(undefined);
     setDone(false);
     try {
-      await download();
+      await downloadFile('/api/export', 'POST', 'data.zip');
       setDone(true);
     } catch (caught) {
       setError(problem(caught));
