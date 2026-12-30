@@ -1,0 +1,85 @@
+# Printing (`printing`)
+
+Dock number 7. Table prefix `dk_printing_`. Printers, print jobs and how slips look. The server only: the
+screens and the Print Helper come later, and the dock joins the running API with its screens.
+
+It asks no other dock. Bills and kitchen slips are given to it with the call `print`
+(`packages/schemas/src/docks/printing.ts`). Alone it can set up printers and print a test. When it is
+off nothing prints, and old jobs stay readable.
+
+## For the dock that has something to print
+
+Name `printing` in `usesDocks`, and ask in the transaction that saves the bill or the ticket:
+
+```ts
+await deps.callDock(c, 'printing', printingCalls, tx).print({ changeId, thingId: billId, content, ... });
+```
+
+- Go on whatever it answers. It never waits for a printer. `not_available` means that there is no Printing
+- `thingId` (and `partId`, such as the station) names the slip. There is one job for it, whoever asks and
+  however often. A device without internet names the same slip, so use an id that the device knows
+- Paper once more, or a bill that was voided since: `copy: true`. Only for staff
+- `asked: true` when a person pressed Print. The restaurant's `ask` and `never` then do not count
+- `madeOffline: true` when the order came from a device without internet. The job then waits 30 seconds
+  for that device to say that it printed already
+- With `customerId`, deleting the customer empties the slip. `customer_gone`: ask again without them
+- Tests: `fakePrinting` from `@flicker/schemas/testing`
+
+## Rules
+
+- **Choices**: `always`, `ask` or `never`, for bills (`ask` at first) and kitchen slips (`always` at first)
+- **A job** is `asking`, `waiting`, `taken`, `printed`, `failed` or `skipped`
+- **One device takes it**, for a printer of the job's outlet that is for this kind. After 2 minutes without
+  a word it is given back, and after 5 lost devices it is `failed`. `renew` asks for more time
+- **What printed never prints again** except as a copy. A late "printed" counts, also after the job was
+  given back. `mayHavePrinted`: a device disappeared or its printer never answered, so look at the printer
+  first. It stays until the slip is printed, whatever goes wrong later. If a device disappears between
+  the paper and its report, the job is given back and a second slip can come out: a printer cannot be asked
+- A slip that waited 12 hours is `failed` (`too_old`), so that a new printer does not print last week
+- **A copy** is a new job that says "Copy". Who asked is on the job and, for longer, in the activity log
+- What is on a slip never changes. The database refuses it
+- The kitchen role sees kitchen slips only. A bill needs `payments.collect`
+- Jobs go 15 days after they were made, printed or not. That is longer than a device may be offline
+
+## Slips
+
+`slips.ts` runs on the server and on devices. `slipLines` gives the lines, `slipBytes` what a thermal
+printer is sent. 80 mm slips are those of `@flicker/money/receipt`, unchanged, with lines added for a
+service charge, a tax inside the price, a note, "Copy", "Practice" and "ADDED". That code cuts what does
+not fit in its 48 letters. So 58 mm slips, and those that would lose something, have a layout here.
+
+These printers know plain English letters only. `losesText` is true when a slip has others, such as Hindi:
+the screens must then print a picture or say so, because **a dish could come out without its name**.
+
+The logo is a black and white PBM picture (P4), at most 384 by 240 dots, its width a multiple of 8. The
+device makes it from the owner's picture.
+
+## Routes, under `/api/docks/printing`
+
+The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`.
+
+| Route | Who | |
+| --- | --- | --- |
+| `GET /printers`, `/settings`, `/logo` | everyone | |
+| `POST /printers`, `PATCH /printers/:id`, `POST /printers/:id/archive`, `PUT /settings`, `PUT /logo` | `docks.manage` | |
+| `POST /printers/:id/test` | whoever takes orders or cooks | prints on that printer only |
+| `GET /jobs?show=open`, `/jobs/:id` | by kind | on a device, of its own outlet |
+| `POST /jobs/:id/print`, `/skip`, `/retry`, `/copy` | by kind | the same. `print` is yes to being asked |
+| `POST /jobs/take`, `/jobs/:id/renew`, `/jobs/:id/result` | by kind, on a device | `takeId` is made by the device |
+
+## Without internet
+
+The device prints by itself with `slips.ts` and saves `printing.bill.printed` or
+`printing.kitchen.printed` (`offline-bodies.ts`). It holds ids and nothing of what was on the slip. Save it
+before the order is sent if you can. The same record tells of a job taken before the internet went, with
+its `takeId`. `printed_twice`: saved, and staff should look, because the kitchen may cook it twice.
+
+## Not here yet
+
+- **Nobody asks yet.** Kitchen keeps its own waiting slips (`dk_kitchen_slips`), and Billing makes no slips.
+  Each needs a small task to call `print`
+- **A device takes jobs only while somebody is signed in on it.** After the idle lock, slips wait
+- A printer for one kitchen station. Every kitchen printer of an outlet gets every kitchen slip
+- Slips in Hindi and other scripts, the Print Helper, and trying any of this on a real printer
+
+Run the tests with `node tools/dock-matrix-test/run.mjs printing`.
