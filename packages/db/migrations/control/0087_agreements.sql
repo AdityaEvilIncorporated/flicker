@@ -53,14 +53,21 @@ CREATE TRIGGER no_change BEFORE UPDATE OR DELETE OR TRUNCATE ON tenant_agreement
 -- inserts, who sees this restaurant's rows. 40001: something changed at this moment, try again.
 CREATE FUNCTION app.check_agreement() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
 DECLARE
-  docks text[];
+  -- Each feature and how it is given, as in 'menu paid'.
+  given text[];
   month bigint;
   after_trials bigint;
 BEGIN
-  SELECT coalesce(array_agg(p.dock_id ORDER BY p.dock_id), '{}'),
+  -- The names of the features are in the code only, so here they just have to be there.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(NEW.features) f
+              WHERE jsonb_typeof(f -> 'name') IS DISTINCT FROM 'string'
+                 OR length(btrim(f ->> 'name')) NOT BETWEEN 1 AND 80) THEN
+    RAISE EXCEPTION 'A feature has no name' USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT coalesce(array_agg(p.dock_id || ' ' || p.kind ORDER BY p.dock_id), '{}'),
          coalesce(sum(p.price_paise) FILTER (WHERE p.kind = 'paid'), 0),
          coalesce(sum(p.price_paise), 0)
-    INTO docks, month, after_trials
+    INTO given, month, after_trials
     FROM (SELECT DISTINCT ON (a.dock_id) a.dock_id, a.kind, a.price_paise
             FROM public.tenant_prices a WHERE a.tenant_id = NEW.tenant_id
            ORDER BY a.dock_id, a.created_at DESC, a.id DESC) p
@@ -73,7 +80,8 @@ BEGIN
                                         ORDER BY l.created_at DESC, l.id DESC LIMIT 1)
      OR NEW.month_paise IS DISTINCT FROM month
      OR NEW.after_trials_paise IS DISTINCT FROM after_trials
-     OR docks IS DISTINCT FROM (SELECT coalesce(array_agg(f ->> 'dock' ORDER BY f ->> 'dock'), '{}')
+     OR given IS DISTINCT FROM (SELECT coalesce(array_agg((f ->> 'dock') || ' ' || (f ->> 'kind')
+                                                          ORDER BY f ->> 'dock'), '{}')
                                   FROM jsonb_array_elements(NEW.features) f)
      OR EXISTS (SELECT 1 FROM (VALUES ('terms', NEW.terms_version), ('privacy', NEW.privacy_version),
                                       ('refunds', NEW.refunds_version),
@@ -91,7 +99,9 @@ CREATE TRIGGER check_agreement BEFORE INSERT ON tenant_agreements
 ALTER TABLE tenant_agreements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tenant_agreements FORCE ROW LEVEL SECURITY;
 -- For the owner's download of all their data.
-CREATE POLICY tenant_rows ON tenant_agreements
+-- Only for that role: together with the owner's rule below it would let a yes be given in
+-- someone else's name.
+CREATE POLICY tenant_rows ON tenant_agreements TO flicker_app
   USING (tenant_id = (SELECT app.tenant_id()))
   WITH CHECK (tenant_id = (SELECT app.tenant_id()));
 GRANT SELECT ON tenant_agreements TO flicker_app;

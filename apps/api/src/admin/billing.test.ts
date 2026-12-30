@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { account, addMonths, agreedPrices, dayInIndia, type PriceRow } from './billing';
+import { account, addMonths, agreedPrices, dayInIndia, monthlyOn, type PriceRow } from './billing';
 
 const price = (at: string, paise: number, kind = 'paid', dockId = 'menu'): PriceRow => ({
   dockId,
@@ -119,6 +119,51 @@ describe('what the owner agreed to', () => {
   test('a price added after what the owner saw is not covered', () => {
     const rows = [first, row('b', '2027-01-03', 900)];
     expect(counted(rows, [yes('2027-01-04', 'a')])).toEqual([['2027-01-04', 'menu', 500]]);
+  });
+  describe('a price saved after what the owner saw and just before the yes', () => {
+    const at = (time: string) => new Date(`2027-01-04T06:00:00.${time}Z`);
+    const seen = { ...first, createdAt: at('000') };
+    const accept = { at: at('020'), priceId: 'a' };
+    const due = (rows: ReturnType<typeof row>[], yeses: { at: Date; priceId: string }[]) =>
+      account(agreedPrices(rows, yeses), [], '2027-01-04').due?.paise;
+
+    test('a lower one counts from the yes', () => {
+      const rows = [seen, { ...row('b', '2027-01-04', 300), createdAt: at('010') }];
+      expect(agreedPrices(rows, [accept]).map((r) => [r.createdAt, r.pricePaise])).toEqual([
+        [at('020'), 500],
+        [at('020'), 300],
+      ]);
+      expect(due(rows, [accept])).toBe(300);
+      expect(monthlyOn(agreedPrices(rows, [accept]), '2027-01-04')).toBe(300);
+    });
+    test('a second yes to the lower price keeps it', () => {
+      const rows = [
+        { ...row('a', '2027-01-04', 600), createdAt: at('000') },
+        { ...row('b', '2027-01-04', 400), createdAt: at('010') },
+      ];
+      expect(due(rows, [accept, { at: at('900'), priceId: 'b' }])).toBe(400);
+    });
+    test('also when an earlier price was agreed to', () => {
+      const rows = [
+        first,
+        { ...row('b', '2027-01-04', 700), createdAt: at('000') },
+        { ...row('c', '2027-01-04', 400), createdAt: at('010') },
+      ];
+      const yeses = [yes('2027-01-01', 'a'), { at: at('020'), priceId: 'b' }];
+      expect(monthlyOn(agreedPrices(rows, yeses), '2027-01-03')).toBe(500);
+      expect(monthlyOn(agreedPrices(rows, yeses), '2027-01-04')).toBe(400);
+    });
+    test('a feature taken away is not due', () => {
+      const rows = [seen, { ...row('b', '2027-01-04', 0, 'removed'), createdAt: at('010') }];
+      expect(due(rows, [accept])).toBeUndefined();
+    });
+    test('a higher one still waits', () => {
+      const rows = [seen, { ...row('b', '2027-01-04', 900), createdAt: at('010') }];
+      expect(due(rows, [accept])).toBe(500);
+    });
+  });
+  test('of two rows with the same time the later in the list counts', () => {
+    expect(monthlyOn([price('2027-01-01', 500), price('2027-01-01', 300)], '2027-01-01')).toBe(300);
   });
   test('a new feature waits, one taken away stops at once, and back again it waits', () => {
     const rows = [

@@ -19,7 +19,7 @@ import { z } from 'zod';
 import { readBackups } from '../backup-report';
 import type { FaultWatch } from '../health';
 import { createAdminAccess, type Member } from './access';
-import { account, addMonths, agreedPrices, dayInIndia } from './billing';
+import { account, addMonths, agreedPrices, dayInIndia, monthlyOn } from './billing';
 import { mountSiteEditor } from './site';
 import {
   dockId,
@@ -819,14 +819,24 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           .orderBy(desc(tenantPayments.paidOn), desc(tenantPayments.createdAt));
         const replaced = new Set(entries.map((e) => e.corrects));
         const counts = (e: (typeof entries)[number]) => e.amountPaise > 0 && !replaced.has(e.id);
-        const prices = await tx.select().from(tenantPrices).where(eq(tenantPrices.tenantId, id));
+        // The yeses first, so that each finds the price it names.
         const yeses = await tx
           .select({ at: tenantAgreements.createdAt, priceId: tenantAgreements.priceId })
           .from(tenantAgreements)
           .where(eq(tenantAgreements.tenantId, id));
+        const agreed = agreedPrices(
+          await tx.select().from(tenantPrices).where(eq(tenantPrices.tenantId, id)),
+          yeses,
+        );
+        const today = dayInIndia(now());
+        const monthPaise = monthlyOn(agreed, today);
+        const { nowPaise } = totals(await newestPrices(tx, id));
         return {
-          ...account(agreedPrices(prices, yeses), entries.filter(counts), dayInIndia(now())),
-          monthPaise: totals(await newestPrices(tx, id)).nowPaise,
+          ...account(agreed, entries.filter(counts), today),
+          /** What the owner agreed to pay. */
+          monthPaise,
+          /** The newest price, while it waits for the owner's yes. */
+          offeredPaise: nowPaise === monthPaise ? null : nowPaise,
           payments: entries.map((e) => ({ ...e, replaced: replaced.has(e.id) })),
         };
       }),

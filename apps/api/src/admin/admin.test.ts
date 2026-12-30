@@ -828,7 +828,7 @@ describe('payments recorded by hand', () => {
       `INSERT INTO tenant_agreements (tenant_id, id, accepted_by, accepted_email, price_id, features,
          month_paise, after_trials_paise, terms_version, privacy_version, legal_id)
        SELECT p.tenant_id, gen_random_uuid(), m.user_id, 'owner@example.com', p.id,
-              jsonb_build_array(jsonb_build_object('dock', p.dock_id)), p.price_paise, p.price_paise,
+              jsonb_build_array(jsonb_build_object('dock', p.dock_id, 'name', p.dock_id, 'kind', p.kind)), p.price_paise, p.price_paise,
               1, 1, p.tenant_id
          FROM tenant_prices p JOIN tenant_members m USING (tenant_id) WHERE p.tenant_id = $1`,
       [id],
@@ -902,10 +902,19 @@ describe('payments recorded by hand', () => {
 
   test('what is due shows, and nothing is switched off', async () => {
     const { id, path } = await open('Due Cafe');
-    expect(await billing(boss, id)).toMatchObject({ monthPaise: 50_000, due: null });
+    expect(await billing(boss, id)).toMatchObject({
+      monthPaise: 0,
+      offeredPaise: 50_000,
+      due: null,
+    });
     await agree(id);
     const before = await billing(boss, id);
-    expect(before).toMatchObject({ paidUntil: null, monthPaise: 50_000, due: { months: 1 } });
+    expect(before).toMatchObject({
+      paidUntil: null,
+      monthPaise: 50_000,
+      offeredPaise: null,
+      due: { months: 1 },
+    });
     const today = dayInIndia(Date.now());
     await boss.browser.ok('POST', path, entry('UTR4444', { from: today, to: today }));
     expect(await billing(boss, id)).toMatchObject({ paidUntil: today, due: null });

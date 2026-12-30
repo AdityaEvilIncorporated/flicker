@@ -153,7 +153,10 @@ export type Payment = {
 export type Account = {
   paidUntil: string | null;
   due: { from: string; months: number; paise: number } | null;
+  /** What the owner agreed to pay. */
   monthPaise: number;
+  /** The newest price, while it waits for the owner's yes. */
+  offeredPaise: number | null;
   payments: Payment[];
 };
 

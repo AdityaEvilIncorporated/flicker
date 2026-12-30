@@ -597,7 +597,8 @@ describe('the agreement', () => {
     const { seen } = await boss.ok('GET', `admin/restaurants/${id}`);
     await boss.ok('POST', `admin/restaurants/${id}/plan`, { lines, seen });
   };
-  const due = async (id: string) => (await boss.ok('GET', `admin/restaurants/${id}/billing`)).due;
+  const billing = (id: string) => boss.ok('GET', `admin/restaurants/${id}/billing`);
+  const due = async (id: string) => (await billing(id)).due;
   const file = async (browser: Browser, id: string) => {
     const res = await fetch(`http://127.0.0.1:${api.port}/api/agreement/${id}/file`, {
       headers: {
@@ -668,6 +669,10 @@ describe('the agreement', () => {
     const { offer } = await agreement(browser);
     expect(offer).toMatchObject({ monthPaise: 400_00, was: { monthPaise: 300_00 } });
     expect(await due(id)).toMatchObject({ paise: 300_00 });
+    // Both the team and the owner see what counts now, and what waits.
+    const waits = { monthPaise: 300_00, offeredPaise: 400_00 };
+    expect(await billing(id)).toMatchObject(waits);
+    expect(await browser.ok('GET', 'plan')).toMatchObject(waits);
 
     // Changed again while the owner was reading.
     await reprice(id, [{ dockId: 'menu', kind: 'paid', pricePaise: 450_00 }]);
@@ -675,9 +680,38 @@ describe('the agreement', () => {
     await browser.ok('POST', 'agreement', yesTo((await agreement(browser)).offer));
     const { entries } = await agreement(browser);
     expect(entries.map((e: { monthPaise: number }) => e.monthPaise)).toEqual([450_00, 300_00]);
+    const agreed = { monthPaise: 450_00, offeredPaise: null };
+    expect(await billing(id)).toMatchObject(agreed);
+    expect(await browser.ok('GET', 'plan')).toMatchObject(agreed);
+    // A lower price needs no yes to count.
+    await reprice(id, [{ dockId: 'menu', kind: 'paid', pricePaise: 200_00 }]);
+    const lower = { monthPaise: 200_00, offeredPaise: null };
+    expect(await billing(id)).toMatchObject({ ...lower, due: { paise: 200_00 } });
+    expect(await browser.ok('GET', 'plan')).toMatchObject(lower);
     // A late repeat of the first yes, under another id, is refused and adds nothing.
     await browser.refused('POST', 'agreement', yesTo(first), 'CHANGED_MEANWHILE');
     expect((await agreement(browser)).entries).toHaveLength(2);
+  });
+
+  test('a lower price saved at the moment of the yes is the one that counts', async () => {
+    const { browser, id } = await opened([PLAN[0] as object]);
+    const { offer } = await agreement(browser);
+    await withClient(cluster.url('postgres', 'control'), async (c) => {
+      // Saved before the yes and not yet to be seen by it.
+      await c.query('BEGIN');
+      await c.query(
+        `INSERT INTO tenant_prices (tenant_id, id, dock_id, kind, price_paise, set_by)
+         SELECT tenant_id, $2, dock_id, kind, 20000, set_by FROM tenant_prices WHERE tenant_id = $1`,
+        [id, randomUUID()],
+      );
+      await browser.ok('POST', 'agreement', yesTo(offer));
+      await c.query('COMMIT');
+    });
+    const counts = { monthPaise: 200_00, offeredPaise: null, due: { paise: 200_00 } };
+    expect(await billing(id)).toMatchObject(counts);
+    // The owner is still asked, and a yes to it changes nothing.
+    await browser.ok('POST', 'agreement', yesTo((await agreement(browser)).offer));
+    expect(await billing(id)).toMatchObject(counts);
   });
 
   test('keeps the words as they were, in the page, the file and the email', async () => {
@@ -805,9 +839,11 @@ describe('the agreement', () => {
     const add = (
       over: Record<string, unknown> = {},
       role: 'flicker_auth' | 'flicker_app' | 'flicker_admin' = 'flicker_auth',
+      tenantId = '',
     ) =>
       withClient(cluster.url(role, 'control'), async (c) => {
         await c.query(`SELECT set_config('app.user_id', $1, false)`, [user.id]);
+        await c.query(`SELECT set_config('app.tenant_id', $1, false)`, [tenantId]);
         const [l] = await sql(`SELECT id FROM tenant_legal WHERE tenant_id = $1`, [a.id]);
         const row = {
           tenant_id: a.id,
@@ -832,10 +868,16 @@ describe('the agreement', () => {
         );
         return (await c.query(`SELECT DISTINCT tenant_id FROM tenant_agreements`)).rows;
       });
+    const featuresWith = (over: object) =>
+      JSON.stringify(
+        offer.features.map((f: object, i: number) => (i === 0 ? { ...f, ...over } : f)),
+      );
     for (const wrong of [
       { month_paise: 1 },
       { after_trials_paise: 600_00 },
       { features: '[]' },
+      { features: featuresWith({ kind: 'free' }) },
+      { features: featuresWith({ kind: undefined }) },
       { terms_version: 1 },
       { privacy_version: 99 },
       { price_id: randomUUID() },
@@ -844,7 +886,14 @@ describe('the agreement', () => {
       await expect(add(wrong), JSON.stringify(wrong)).rejects.toMatchObject({ code: '40001' });
     }
     const [other] = await sql(`SELECT id FROM auth_users WHERE email = $1`, [b.email]);
+    for (const name of [undefined, null, 7, ' ', 'x'.repeat(81)]) {
+      const nameless = add({ features: featuresWith({ name }) });
+      await expect(nameless, String(name)).rejects.toMatchObject({ code: '23514' });
+    }
     await expect(add({ accepted_by: other.id })).rejects.toMatchObject({ code: '42501' });
+    // Nor with the restaurant set as well, as the features do.
+    const both = add({ accepted_by: other.id }, 'flicker_auth', a.id);
+    await expect(both).rejects.toMatchObject({ code: '42501' });
     await expect(add({ tenant_id: b.id })).rejects.toThrow();
     await expect(add({}, 'flicker_app')).rejects.toMatchObject({ code: '42501' });
     await expect(add({}, 'flicker_admin')).rejects.toMatchObject({ code: '42501' });

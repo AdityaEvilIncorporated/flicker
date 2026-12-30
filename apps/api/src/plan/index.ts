@@ -4,9 +4,9 @@ import { AppError, type StationEnv } from '@flicker/station';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
-import { account, dayInIndia } from '../admin/billing';
+import { account, agreedPrices, dayInIndia, monthlyOn } from '../admin/billing';
 
-const { tenants, tenantDocks, tenantPrices, tenantPayments } = control;
+const { tenants, tenantDocks, tenantPrices, tenantPayments, tenantAgreements } = control;
 
 export interface PlanOptions {
   /** `signup` asks as the person who signed in: the role of the features sees no prices. */
@@ -39,8 +39,14 @@ export function mountPlan(app: Hono<StationEnv>, options: PlanOptions): void {
       };
     });
     const found = await databases.signup.withUser({ userId }, async (tx) => ({
+      // Before the prices, so that each finds the price it names.
+      yeses: await tx
+        .select({ at: tenantAgreements.createdAt, priceId: tenantAgreements.priceId })
+        .from(tenantAgreements)
+        .where(eq(tenantAgreements.tenantId, tenantId)),
       prices: await tx
         .select({
+          id: tenantPrices.id,
           dockId: tenantPrices.dockId,
           kind: tenantPrices.kind,
           pricePaise: tenantPrices.pricePaise,
@@ -78,13 +84,21 @@ export function mountPlan(app: Hono<StationEnv>, options: PlanOptions): void {
     const sum = (some: typeof features) => some.reduce((total, f) => total + f.pricePaise, 0);
     const replaced = new Set(found.payments.map((p) => p.corrects));
     const counts = found.payments.filter((p) => p.amountPaise > 0 && !replaced.has(p.id));
+    const today = dayInIndia(at);
+    const agreed = agreedPrices(found.prices, found.yeses);
+    const agreedPaise = monthlyOn(agreed, today);
+    const newestPaise = sum(features.filter((f) => f.trial === null));
+    const waits = newestPaise !== agreedPaise;
     return c.json({
       restaurant: name,
       // Only the totals: the price of a single feature is not shown to a restaurant.
       features: features.map(({ dockId, name, trial }) => ({ dockId, name, trial })),
-      monthPaise: sum(features.filter((f) => f.trial === null)),
+      /** What counts now. Null: a price waits and the owner never agreed to any. */
+      monthPaise: waits && found.yeses.length === 0 ? null : agreedPaise,
+      /** The newest price, while it waits for the owner's yes. */
+      offeredPaise: waits ? newestPaise : null,
       afterTrialPaise: sum(features),
-      paidUntil: account(found.prices, counts, dayInIndia(at)).paidUntil,
+      paidUntil: account(agreed, counts, today).paidUntil,
     });
   });
 }

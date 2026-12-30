@@ -295,7 +295,22 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await setMenu('699');
   await owner.goto('/#/');
   await owner.reload();
+  await expect(owner.getByText('Everything goes on working until you answer.')).toBeVisible();
   await check(owner, '14-home-new-price');
+  // Until the yes, the plan and the team's page show the old price as the one that counts.
+  await owner.goto('/#/settings/plan');
+  const line = (name: string) =>
+    owner.locator('dl > div').filter({ has: owner.getByText(name, { exact: true }) });
+  await expect(line('Now')).toContainText('₹1,098 a month');
+  await expect(line('Once you agree')).toContainText('₹1,198 a month');
+  await check(owner, '14b-plan-new-price');
+  await admin.getByRole('tab', { name: 'Billing' }).click();
+  await expect(admin.getByText('₹1,198 a month')).toBeVisible();
+  await admin.getByRole('button', { name: 'Record payment' }).click();
+  await expect(admin.getByLabel('Amount')).toHaveValue('1098');
+  if (SHOTS) await admin.screenshot({ path: `${SHOTS}/14c-admin-billing.png` });
+  await admin.getByRole('button', { name: 'Cancel' }).click();
+  await owner.goto('/#/');
   await owner.getByRole('link', { name: /Agree to your features and price/ }).click();
   await expect(owner.getByText('₹1,098 a month')).toBeVisible();
   await expect(owner.getByText('₹1,198 a month')).toBeVisible();

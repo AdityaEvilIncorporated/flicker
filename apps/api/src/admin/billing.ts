@@ -45,13 +45,16 @@ export function addMonths(day: Day, months: number): Day {
   return iso(Date.UTC(y, m - 1 + months, Math.min(d, last)));
 }
 
-/** What the restaurant paid each month on that day, by its own dated price sheet. */
-function monthlyOn(rows: readonly PriceRow[], day: Day): number {
+/**
+ * What the restaurant pays a month on that day, by its own dated price sheet. Of two rows of one
+ * feature with the same time, the later in the list counts.
+ */
+export function monthlyOn(rows: readonly PriceRow[], day: Day): number {
   const newest = new Map<string, PriceRow>();
   for (const row of rows) {
     if (dayInIndia(row.createdAt) > day) continue;
     const seen = newest.get(row.dockId);
-    if (seen === undefined || row.createdAt > seen.createdAt) newest.set(row.dockId, row);
+    if (seen === undefined || row.createdAt >= seen.createdAt) newest.set(row.dockId, row);
   }
   return [...newest.values()].reduce((sum, r) => sum + (r.kind === 'paid' ? r.pricePaise : 0), 0);
 }
@@ -127,7 +130,8 @@ export interface Yes {
 /**
  * The price rows that count, each from the day it counts. A higher price counts from the owner's
  * yes; what costs no more than what they already agreed to, such as a lower price or a feature taken
- * away, counts at once. Without a yes nothing is due.
+ * away, counts at once. One saved after what the owner saw but before their yes counts from the yes,
+ * after the price they said yes to. Without a yes nothing is due.
  */
 export function agreedPrices(
   rows: readonly (PriceRow & { readonly id: string })[],
@@ -149,8 +153,8 @@ export function agreedPrices(
       createdAt: from,
     });
   };
-  const add = (row: PriceRow) => {
-    if (paise(row) <= paise(counts.get(row.dockId))) count(row, row.createdAt);
+  const add = (row: PriceRow, from = row.createdAt) => {
+    if (paise(row) <= paise(counts.get(row.dockId))) count(row, from);
     else waiting.set(row.dockId, row);
   };
   let next = 0;
@@ -163,7 +167,9 @@ export function agreedPrices(
     for (const row of [...waiting.values()]) {
       if (row.createdAt.getTime() <= upTo) count(row, yes.at);
     }
-    for (let row = byTime[next]; row && row.createdAt <= yes.at; row = byTime[++next]) add(row);
+    for (let row = byTime[next]; row && row.createdAt <= yes.at; row = byTime[++next]) {
+      add(row, yes.at);
+    }
   }
   for (const row of byTime.slice(next)) add(row);
   return counted;
