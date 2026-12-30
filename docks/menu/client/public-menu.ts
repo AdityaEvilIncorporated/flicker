@@ -52,7 +52,12 @@ export interface PublicMenu {
   /** Digits with the country code, or null while WhatsApp ordering is off. */
   readonly whatsapp: string | null;
   /** Which orders the restaurant takes on that number. */
-  readonly orders: { readonly takeaway: boolean; readonly table: boolean };
+  readonly orders: {
+    readonly takeaway: boolean;
+    /** The restaurant chose to take takeaway orders on its own screens. */
+    readonly takeawayInApp: boolean;
+    readonly table: boolean;
+  };
   readonly categories: readonly {
     readonly id: string;
     readonly name: string;

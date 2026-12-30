@@ -16,17 +16,8 @@ interface Found {
   name: string | null;
 }
 
-/**
- * The caller goes on the customer list, and the order keeps only their id. People who may not use
- * the list take the order without a name.
- */
-export function PhoneOrder(props: PageProps) {
-  const { base, cart, lines, can } = props;
-  const [phone, setPhone] = useState('');
-  const [name, setName] = useState('');
-  const [pickup, setPickup] = useState('20');
-  const [looking, setLooking] = useState(false);
-  const { busy, sendOrder, problem } = useSend(props);
+/** Finds or saves who is calling, and answers their id. Nobody, if neither name nor number. */
+export function useCaller(usesList: boolean, phone: string, name: string) {
   const toast = useToast();
   const newId = useRef<{ for: string; id: string }>(undefined);
   const online = useOnline();
@@ -34,9 +25,7 @@ export function PhoneOrder(props: PageProps) {
   // The customer list is only on the server. The order itself can wait on this device.
   const listOff = device !== undefined && !online;
   const limit = device ? { timeoutMs: ANSWER_MS } : {};
-  const usesList = can('customers.use');
   const digits = phone.replace(/\D/g, '');
-  const blocked = lines.length === 0 || lines.some((l) => l.paise === undefined);
 
   async function caller(): Promise<string | null> {
     if (!usesList || listOff || (digits === '' && name.trim() === '')) return null;
@@ -65,23 +54,50 @@ export function PhoneOrder(props: PageProps) {
     return added.id;
   }
 
+  /**
+   * Says why the caller was not saved. True when what follows may go on without them: only for what
+   * can wait on this device, when there was no answer.
+   */
+  const failed = (error: unknown, what: string, canWait = false): boolean => {
+    const lost = isNoAnswer(error);
+    const waits = canWait && device !== undefined;
+    toast(
+      !lost
+        ? 'Could not save the caller. Check the number.'
+        : waits
+          ? 'The caller could not be saved without internet. Write their number down.'
+          : `No connection, so the ${what} was not sent.`,
+      { failed: true },
+    );
+    return lost && waits;
+  };
+
+  return { caller, failed, listOff };
+}
+
+/**
+ * The caller goes on the customer list, and the order keeps only their id. People who may not use
+ * the list take the order without a name.
+ */
+export function PhoneOrder(props: PageProps) {
+  const { base, cart, lines, can } = props;
+  const [phone, setPhone] = useState('');
+  const [name, setName] = useState('');
+  const [pickup, setPickup] = useState('20');
+  const [looking, setLooking] = useState(false);
+  const { busy, sendOrder, problem } = useSend(props);
+  const usesList = can('customers.use');
+  const { caller, failed, listOff } = useCaller(usesList, phone, name);
+  const blocked = lines.length === 0 || lines.some((l) => l.paise === undefined);
+
   async function confirm() {
     setLooking(true);
     let customerId: string | null = null;
     try {
       customerId = await caller();
     } catch (error) {
-      const lost = isNoAnswer(error);
-      toast(
-        !lost
-          ? 'Could not save the caller. Check the number.'
-          : device
-            ? 'The caller could not be saved without internet. Write their number down.'
-            : 'No connection, so the order was not sent.',
-        { failed: true },
-      );
       // The order is worth more than the name on it.
-      if (!lost || !device) return;
+      if (!failed(error, 'order', true)) return;
     } finally {
       setLooking(false);
     }

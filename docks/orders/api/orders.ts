@@ -28,6 +28,7 @@ import {
   type SentLine,
   type TokenNumber,
 } from './rules';
+import { tellDiners } from './watch';
 import { findOrder, hasEnded, isOpen, lockOrder, refuse, type Order } from './store';
 
 type EventType = (typeof ordersManifest)['events']['sends'][number];
@@ -203,6 +204,7 @@ async function finish(
     .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, id)))
     .returning();
   tellScreens(session, ordersManifest, id);
+  await tellDiners(tx, session, id);
   return { ...order, row };
 }
 
