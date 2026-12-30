@@ -175,7 +175,7 @@ const addressOn = async (page: Page) => {
 };
 
 test('places, orders, calls and settings, without Tables', async ({ page, browser }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(360_000);
   await setUp(page, 'qr');
   await addMenu(page);
 
@@ -386,6 +386,8 @@ test('places, orders, calls and settings, without Tables', async ({ page, browse
   await expect(link(page, 'New orders are paused')).toBeVisible();
 
   // Freeing a place with unpaid food takes a manager's PIN. Anyone accepts again from here.
+  // One device may ask only so often a minute, and this test has asked a minute's worth by now.
+  await page.waitForTimeout(61_000);
   await signIn(page, MANAGER);
   expect(
     (await send(page, 'PATCH', '/api/settings/qr', { approverMode: 'any_waiter' })).status,
@@ -506,7 +508,6 @@ test('with Tables: its tables get the codes, and the table card shows the order'
   await expect(page.getByText(/This order has changed/)).toBeVisible({ timeout: 8000 });
   await expect(page.getByRole('list').getByText('9', { exact: true })).toBeVisible();
   await accessible(page, '08b-changed');
-  await button(page, 'Keep as it was').click();
   await go(page, '#/d/qr/orders');
   await button(page, 'Accept the order of T1').click();
   await expect(diner.getByText('Accepted', { exact: true })).toBeVisible({ timeout: 6000 });

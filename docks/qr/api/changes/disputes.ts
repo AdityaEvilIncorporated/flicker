@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { DinerRouteDeps, DockRouteDeps } from '@flicker/dock-sdk';
 import { ordersCalls, recordId } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
@@ -7,8 +8,9 @@ import { requirePermission } from '@flicker/station/staff';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { dkQrDisputes } from '../../db/schema';
+import { dkQrCalls, dkQrDisputes } from '../../db/schema';
 import { openCall } from '../calls/routes';
+import { closeCalls } from '../calls/store';
 import {
   actorKindOf,
   actorStaffIdOf,
@@ -146,6 +148,10 @@ export function registerDisputeStaffRoutes(app: Hono<StationEnv>, deps: DockRout
               if (known === undefined) throw new AppError('NOT_FOUND');
               return;
             }
+            // The call it made is answered with it. One they made themselves stays.
+            await closeCalls(tx, session, eq(dkQrCalls.id, closed.id), 'done', randomUUID(), {
+              staffId: actorStaffIdOf(actor),
+            });
             await appendHistory(tx, session, {
               orderId: order.id,
               action: 'dispute_closed',

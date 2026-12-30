@@ -295,7 +295,7 @@ test('"I didn\'t order this" brings staff and never takes the dish off', async (
 
   await waiter.ok('POST', `${path}/${dispute.id}/close`);
   await waiter.ok('POST', `${path}/${dispute.id}/close`);
-  expect((await waiter.ok('GET', '/calls')).disputes).toEqual([]);
+  expect(await waiter.ok('GET', '/calls')).toMatchObject({ disputes: [], calls: [] });
   const after = await seen();
   expect(live(after)).toHaveLength(2);
   expect(after.disputes).toEqual([]);

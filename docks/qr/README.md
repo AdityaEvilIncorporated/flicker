@@ -54,6 +54,12 @@ A diner agrees to everything on their order.
 - A waiter needs the internet once in a while: the kept menu is asked for again after 2 hours. A page that
   was never loaded cannot open.
 
+## A table freed late
+
+A device without internet may say long after that a table was freed. Phones that scanned it since are the
+next guests (`api/next-guests.ts`): their visit, dishes, call and waiting orders leave the party that had
+already gone, and wait like those of guests nobody has seated.
+
 ## Waiter calls
 
 - Reasons: water, order help, bill, clean, other. One open call per reason for a party, or for a table
