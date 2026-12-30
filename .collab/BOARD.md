@@ -156,7 +156,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-098](tasks/T-098.md) | A setup cost in the price | T-077, T-081 | Strongest | Waits for the owner's yes |
 | [T-099](tasks/T-099.md) | Restaurants pay us through Razorpay: the server | T-098 | Strongest | Waits for the owner's yes |
 | [T-100](tasks/T-100.md) | Restaurants pay us through Razorpay: the screens | T-099 | Mid, with strongest review | Waits for the owner's yes |
-| [T-101](tasks/T-101.md) | A look of its own for the site | T-097 | Mid | Waits for the owner's yes |
-| [T-102](tasks/T-102.md) | Loading, missing and down pages | T-078 | Mid, with strongest review | Waits for the owner's yes |
-| [T-103](tasks/T-103.md) | Calmer screens inside the apps | T-077, T-078, T-086 | Mid | Waits for the owner's yes |
+| [T-101](tasks/T-101.md) | A look of its own for the site | T-097 | Mid | Open |
+| [T-102](tasks/T-102.md) | Loading, missing and down pages | T-078 | Mid, with strongest review | Open |
+| [T-103](tasks/T-103.md) | Calmer screens inside the apps | T-077, T-078, T-086 | Mid | Open |
 | [T-104](tasks/T-104.md) | Limits and mix-ups with several windows | T-077, T-088 | Strongest | Open |
