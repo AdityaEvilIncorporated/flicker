@@ -27,7 +27,7 @@ import { Home } from './Home';
 import { deviceFor } from './offline/dock-device';
 import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
 import type { Person } from './session';
-import { follow, savedTrail, saveTrail, wayBack } from './way-back';
+import { barPlace, follow, savedTrail, saveTrail, wayBack } from './way-back';
 
 const CustomersPage = lazy(() => import('./customers/CustomersPage'));
 const Settings = lazy(() => import('./base/Settings'));
@@ -130,7 +130,7 @@ export function Staff({
       href,
       wideOnly,
       icon: <screen.icon aria-hidden className="size-5" />,
-      current: found.kind === 'screen' && found.entry.href === href,
+      current: found.kind === 'screen' && barPlace(trail) === href,
     })),
     ...(preparing
       ? []

@@ -1,4 +1,4 @@
-import { Button, useWayBack } from '@flicker/ui';
+import { Button, usePageHead, useWayBack } from '@flicker/ui';
 import { CircleCheckBig } from 'lucide-react';
 import { useState } from 'react';
 import { CARD, Notes, StageChip, useSteps, Waiting } from './common';
@@ -10,6 +10,7 @@ import { useOrder } from './orders';
 export function Sent({ orderId, can }: { orderId: string; can: (p: string) => boolean }) {
   const { order, error, reload } = useOrder(orderId);
   const { pay, busy } = useSteps(reload);
+  usePageHead({ title: order?.place?.name });
   // Of an order taken at a table: the page of that table.
   const back = useWayBack();
   const table = order?.place && typeof back === 'string' && back.startsWith('#/d/') && back;

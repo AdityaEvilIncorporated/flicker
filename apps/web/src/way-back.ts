@@ -67,6 +67,10 @@ export function wayBack({ hash, place, up, entry, caller }: Trail, head: PageHea
   return back ?? (hash === place ? up : place);
 }
 
+/** The screen the bar marks: an order taken at a table is still work on the floor. */
+export const barPlace = (trail: Trail): string =>
+  trail.caller ? barPlace(trail.caller) : trail.place;
+
 const KEY = 'flicker.trail';
 
 /** After a reload the arrow still leads to the same place. */
