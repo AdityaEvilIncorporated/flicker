@@ -88,6 +88,8 @@ internet.
 
 - A cancellation by QR that the cook has seen comes once more when the server has it, if the kitchen's
   server knew the item
+- If an order and its cancellation arrive together, the server never makes a ticket for the item. A board
+  that had both by QR stops showing "Stop making these" about 20 seconds after they arrive, seen or not
 - Food put back before Orders' first "served" event arrives is still cleared by that event
 - **Nothing prints yet** (D07). Slips wait in `/slips`. A station with only slips hears nothing until then,
   so its screen has to warn about that

@@ -1,5 +1,6 @@
 /** What `GET /api/docks/menu` answers, and small sums on it. Nothing here runs on the server. */
 import { formatPaise, parseRupees } from '@flicker/money';
+import type { ItemInput } from '../../api/input';
 
 export const MENU_PATH = '/api/docks/menu';
 export const ITEMS_HREF = '#/d/menu/items';
@@ -17,7 +18,16 @@ interface Marked {
   soldOut: boolean;
   soldOutAt: string | null;
 }
-export interface Category {
+/** What this device knows and the server's answer does not. */
+export interface OnThisDevice {
+  /** A change to it is only on this device. */
+  unsent?: boolean;
+  /** Its version is what the device expects, so a change must go by what it said before. */
+  guessed?: boolean;
+  /** The server does not have it at all. */
+  onlyHere?: boolean;
+}
+export interface Category extends OnThisDevice {
   id: string;
   name: string;
   version: number;
@@ -28,7 +38,7 @@ export interface Tax {
   version: number;
   taxClass: string;
 }
-export interface TimedMenu {
+export interface TimedMenu extends OnThisDevice {
   id: string;
   name: string;
   version: number;
@@ -57,7 +67,15 @@ export interface Part {
   itemId: string;
   count: number;
 }
-export interface Item extends Marked {
+/** A change to an item that the server holds, because somebody else changed it too. */
+export interface HeldChange {
+  id: string;
+  was: ItemInput;
+  /** Undefined: the change was to archive it. */
+  record: ItemInput | undefined;
+}
+export interface Item extends Marked, OnThisDevice {
+  held?: HeldChange[];
   id: string;
   name: string;
   version: number;
@@ -79,6 +97,8 @@ export interface Menu {
   taxes: Tax[];
   timedMenus: TimedMenu[];
   items: Item[];
+  /** Changes that the server holds or refused. A manager has to look at them. */
+  toCheck?: number;
 }
 
 export const rupees = (paise: number) => formatPaise(paise).replace(/\.00$/, '');
@@ -148,6 +168,14 @@ export function isOnAt({ fromMinute, toMinute, days }: TimedMenu, now: Date): bo
     (days.includes(yesterday) && minute < toMinute)
   );
 }
+
+/** "14:05" in India. */
+export const atText = (ms: number) =>
+  new Date(ms).toLocaleTimeString('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 
 export const todayInIndia = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 

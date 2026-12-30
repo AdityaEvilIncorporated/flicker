@@ -1,7 +1,7 @@
 import { Button, Chip, Empty, Field } from '@flicker/ui';
-import { Plus, Search } from 'lucide-react';
+import { ChevronRight, Plus, Search } from 'lucide-react';
 import { useState } from 'react';
-import { CARD, Header, ROW } from './common';
+import { CARD, Header, NotSent, ROW } from './common';
 import { basePaise, hrefTo, isCombo, nameKey, outNow, rupees, taxLabel, type Item } from './model';
 import type { PageProps } from './page';
 
@@ -48,6 +48,19 @@ export function ItemList({ menu, canChange }: PageProps) {
           )
         }
       />
+      {menu.toCheck !== undefined && (
+        <a
+          href="#/records/review"
+          className="flex min-h-touch items-center gap-3 rounded-md border border-secondary bg-secondary-container px-3 py-2 text-on-secondary-container"
+        >
+          <span className="grow">
+            {menu.toCheck === 1
+              ? '1 change made without internet needs a look'
+              : `${menu.toCheck} changes made without internet need a look`}
+          </span>
+          <ChevronRight aria-hidden className="size-5 shrink-0" />
+        </a>
+      )}
       {menu.items.length === 0 ? (
         <Empty
           title="No items yet"
@@ -102,6 +115,8 @@ export function ItemList({ menu, canChange }: PageProps) {
                         ].join(' · ')}
                       </span>
                     </span>
+                    {item.held && <Chip status="overdue" label="Check" />}
+                    {item.unsent && <NotSent />}
                     {outNow(item, menu.items) ? (
                       <Chip status="overdue" label="Sold out" />
                     ) : (

@@ -136,6 +136,10 @@ export type ReasonButtonProps = {
   /** On the button and as the title of the dialog. */
   label: string;
   look?: ButtonProps['look'];
+  /** On the dialog's own button, when shorter. */
+  action?: string;
+  /** After "At least 5 letters". */
+  hint?: string;
   field?: string;
   /** What happens, before anything is typed. */
   children: ReactNode;
@@ -148,6 +152,7 @@ export type ReasonButtonProps = {
 /** A button that asks why, and sends it. */
 export function ReasonButton(props: ReasonButtonProps) {
   const { label, look = 'secondary', field = 'Reason', children, path, body, done, onDone } = props;
+  const { action = label, hint } = props;
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const { busy, run } = useChange();
@@ -183,7 +188,7 @@ export function ReasonButton(props: ReasonButtonProps) {
                 )
               }
             >
-              {label}
+              {action}
             </Button>
           </>
         }
@@ -191,7 +196,7 @@ export function ReasonButton(props: ReasonButtonProps) {
         <p>{children}</p>
         <TextArea
           label={field}
-          hint="At least 5 letters"
+          hint={hint ? `At least 5 letters. ${hint}` : 'At least 5 letters'}
           maxLength={500}
           value={typed}
           onChange={(e) => setTyped(e.target.value)}

@@ -4,6 +4,7 @@ Dock number 8. Table prefix: `dk_qr_`. Requires `menu` (D-013); optionally uses 
 
 ## Behaviour
 
+- **When the menu changes:** Menu's events tell every open phone of the restaurant to load the menu again (`menu-notice.ts`), at most once in 10 seconds: an upload changes hundreds of items one after another, and a phone may ask 120 times a minute. With something in the cart it then asks what that costs now.
 - **With Menu:** reads the dine-in menu and computes all prices on the server when an order is sent and again when staff accept. Diners never send prices (`chosenItem` strict schema).
 - **With Tables on:** tables come from Tables. Rooms and outdoor spots are kept in `dk_qr_places`, and so
   is an own table whose party is still there. Tables says which party a phone belongs to, also after it
@@ -56,6 +57,21 @@ A diner agrees to everything on their order.
 - Held for a manager: the table was freed, the code replaced, a dish sold out or gone, Menu off.
 - A waiter needs the internet once in a while: the kept menu is asked for again after 2 hours. A page that
   was never loaded cannot open.
+
+## When our team turns off ordering in the app
+
+Not the restaurant's own pause: a superadmin does it, for one restaurant or all (T-083).
+
+- `POST /cart/send` refuses with `ordering_off`. The same send again still answers with the order it made.
+  The cart can be changed and shown to a waiter, calls work, and orders already sent go on
+- The phone says so (`ui/diner/OffNote.tsx`) and offers WhatsApp if Menu has a number and takes table
+  orders there, also where the app was chosen. Never while an order of that table is under way. Pressing it
+  asks the server again and empties the cart first, so the same dishes cannot be sent here later
+- Whatever is on an order already is never held or refused: a code scanned twice, or a cart sent from two phones, ends in the order that exists
+- A scanned order made after that moment is held for a manager as `qr_ordering_off`, and can be accepted once
+  ordering is on again. One made before goes on
+- Known gap: someone who opens the WhatsApp page by another way, such as the menu's own table code, can still
+  order there while an order from the app is under way
 
 ## A table freed late
 

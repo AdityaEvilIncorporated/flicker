@@ -22,6 +22,7 @@ const CONTROL_EXCEPTIONS = {
     'app.schema_migrations',
     'public.tenants',
     'public.dock_controls',
+    'public.ordering_control',
     'public.admin_members',
     'public.admin_log',
     'public.price_list',

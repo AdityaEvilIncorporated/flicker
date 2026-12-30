@@ -4,9 +4,11 @@ import { offline } from './client';
 
 /** The device as docks see it, for one signed-in person. */
 export const deviceFor = (staffId: string): Device => ({
-  async save(kind, body, id) {
-    await offline.save(kind, body, { id, as: staffId });
+  async save(kind, body, id, approval) {
+    await offline.save(kind, body, { id, as: staffId, ...(approval ? { approval } : {}) });
   },
+  people: () => offline.people(),
+  approve: (input) => offline.approve(input),
   records: () => offline.records(),
   keep: (name, value, askedAt) => offline.saveView(staffId, name, value, askedAt),
   kept: (name) => offline.readView(staffId, name),

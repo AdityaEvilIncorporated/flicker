@@ -20,9 +20,15 @@ export interface EndedVisits {
   readonly visitIds: readonly string[];
 }
 
+export interface PublicNotice {
+  readonly tenantId: string;
+  readonly notice: RecordLiveNotice;
+}
+
 interface NoticeStore {
   readonly notices: TenantNotice[];
   readonly visitNotices: VisitNotice[];
+  readonly publicNotices: PublicNotice[];
   readonly endedVisits: EndedVisits[];
 }
 
@@ -83,6 +89,23 @@ export function tellVisits(
 }
 
 /**
+ * For a dock with a page that anyone with a printed code may read: this record on it changed. Every
+ * open public page of the restaurant hears it, so tell only of what such a page shows.
+ */
+export function tellPublic(
+  session: TenantSession,
+  manifest: { readonly id: string },
+  changedRecordId: string,
+): void {
+  const notice = assertLiveNotice({
+    kind: 'record',
+    dockId: manifest.id,
+    recordId: changedRecordId,
+  }) as RecordLiveNotice;
+  collecting.getStore()?.publicNotices.push({ tenantId: session.tenantId, notice });
+}
+
+/**
  * Marks visits ended during this request or delivery so their live connections are rechecked and
  * closed as soon as the work finishes.
  */
@@ -94,6 +117,7 @@ export function tellVisitsEnded(session: TenantSession, visitIds: readonly strin
 
 export interface WithNoticesExtras {
   readonly publishVisit?: (notices: readonly VisitNotice[]) => void;
+  readonly publishPublic?: (notices: readonly PublicNotice[]) => void;
   readonly visitsEnded?: (ended: readonly EndedVisits[]) => void;
 }
 
@@ -106,10 +130,16 @@ export async function withNotices<T>(
   publish: (notices: readonly TenantNotice[]) => void,
   extras?: WithNoticesExtras,
 ): Promise<T> {
-  const store: NoticeStore = { notices: [], visitNotices: [], endedVisits: [] };
+  const store: NoticeStore = {
+    notices: [],
+    visitNotices: [],
+    publicNotices: [],
+    endedVisits: [],
+  };
   const result = await collecting.run(store, work);
   if (store.endedVisits.length > 0) extras?.visitsEnded?.(store.endedVisits);
   if (store.notices.length > 0) publish(store.notices);
   if (store.visitNotices.length > 0) extras?.publishVisit?.(store.visitNotices);
+  if (store.publicNotices.length > 0) extras?.publishPublic?.(store.publicNotices);
   return result;
 }

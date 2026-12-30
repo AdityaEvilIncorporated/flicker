@@ -165,6 +165,22 @@ test('held for a manager: guests gone, another code, sold out, Menu off', async 
   expect((await phone.checkVisit()).status).toBe(401);
 });
 
+test('ordering in the app turned off: scanned before it goes on, scanned after it is held', async () => {
+  const { waiter, body, orders, scan } = await table();
+  const ago = (ms: number) => new Date(Date.now() - ms);
+  const stopped = { orderingStoppedAt: ago(60_000) };
+  for (const accepted of [false, true]) {
+    await expect(
+      scan(waiter.staffId, body([dosa(1)]), { ...stopped, accepted }),
+    ).rejects.toMatchObject({ reason: 'qr_ordering_off' });
+  }
+  expect(await orders()).toEqual([]);
+  expect(await scan(waiter.staffId, body([dosa(1)]), { orderingStoppedAt: ago(-60_000) })).toBe(
+    'saved',
+  );
+  expect(await orders()).toHaveLength(1);
+});
+
 test('a code cannot reach another restaurant or take another table’s dishes', async () => {
   const a = await table();
   const b = await table();

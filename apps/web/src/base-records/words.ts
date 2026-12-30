@@ -7,6 +7,7 @@ export { reasonText };
 const KINDS: Record<string, string> = {
   'orders.order.add': 'New order',
   'orders.order.add_lines': 'Items added to an order',
+  'orders.order.cancel': 'Order cancelled',
   'orders.order.mark_paid': 'Order marked paid',
   'orders.order.set_stage': 'Order status',
   'kitchen.ticket.add': 'Kitchen ticket',
@@ -48,6 +49,8 @@ const ACTIONS: Record<string, string> = {
   'orders.practice_marked_paid': 'Practice order marked paid',
   'orders.take': 'Order taken',
   'payments.reverse': 'Payment reversed',
+  'platform.ordering_started': 'Ordering in the app turned on again by our team',
+  'platform.ordering_stopped': 'Ordering in the app turned off by our team',
   'prices.override': 'Price changed',
   'settings.changed': 'Settings changed',
   'sign_in.ended_everywhere': 'Signed out everywhere',

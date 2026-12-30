@@ -1,5 +1,5 @@
-import { callServer, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
-import { Button, Checkbox, Field, Sheet, Toggle, useToast } from '@flicker/ui';
+import { callServer, useServer, useSignedIn, type ScreenProps } from '@flicker/dock-sdk/ui';
+import { Button, Checkbox, Field, OrderingOff, Sheet, Toggle, useToast } from '@flicker/ui';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { Header, Rows, Stale, useAction, useMe, useOnline, Waiting } from './common';
@@ -73,6 +73,7 @@ function ServiceRows({
   children?: React.ReactNode;
 }) {
   const { run, busy } = useAction(reload);
+  const { orderingOff } = useSignedIn();
   const [timing, setTiming] = useState(false);
   const [minutes, setMinutes] = useState('');
   const toast = useToast();
@@ -82,6 +83,7 @@ function ServiceRows({
   const valid = minutes === '' || (Number.isInteger(typed) && typed >= 1 && typed <= 240);
   return (
     <>
+      {orderingOff && <OrderingOff />}
       <div className="rounded-md border border-outline-variant bg-surface-bright px-3 py-1">
         <Toggle
           label="Take QR orders"

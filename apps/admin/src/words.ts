@@ -66,6 +66,8 @@ const ACTIONS: Record<string, string> = {
   'restaurant.viewed': 'Viewed private data',
   'payment.recorded': 'Recorded a payment',
   'payment.corrected': 'Corrected a payment',
+  'ordering.stopped': 'Turned off ordering in the app',
+  'ordering.started': 'Turned on ordering in the app again',
   'site.published': 'Published a site page',
   // As the restaurant's own activity log names them.
   'agreement.accepted': 'Agreed to the features and price',
@@ -73,6 +75,8 @@ const ACTIONS: Record<string, string> = {
   'legal.changed': 'Changed the legal details',
   'platform.approved': 'Approved the restaurant',
   'platform.plan_changed': 'Changed features or prices',
+  'platform.ordering_stopped': 'Turned off ordering in the app',
+  'platform.ordering_started': 'Turned on ordering in the app again',
   'platform.data_viewed': 'Viewed private data',
 };
 /** A code such as `staff.changed` in words, also for the ones docks add later. */
@@ -82,3 +86,7 @@ export function actionWords(action: string): string {
   const words = action.replace(/[._]/g, ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+/** Why ordering in the app is off, and who turned it off, for those who may know. */
+export const stopWords = (stop: { by: string | null; reason: string | null }): string =>
+  [stop.reason, stop.by && `By ${stop.by}`].filter(Boolean).join(' · ');

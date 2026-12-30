@@ -23,6 +23,7 @@ type Change = (
 export function CartView({
   cart,
   paused,
+  off,
   waiting,
   onOrders,
   change,
@@ -35,6 +36,8 @@ export function CartView({
 }: {
   cart: Cart;
   paused: boolean;
+  /** Ordering in the app is off: the cart can be shown to a waiter, not sent. */
+  off: boolean;
   /** An order of this table waits for staff. */
   waiting: boolean;
   onOrders: () => void;
@@ -127,12 +130,14 @@ export function CartView({
         </span>
         <span>{money(cart.totalPaise)}</span>
       </p>
-      <Field
-        label="Note for your waiter"
-        value={note}
-        maxLength={300}
-        onChange={(e) => setNote(e.target.value)}
-      />
+      {!off && (
+        <Field
+          label="Note for your waiter"
+          value={note}
+          maxLength={300}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      )}
       {problem && (
         <p role="alert" className="text-error">
           {problem}
@@ -146,18 +151,22 @@ export function CartView({
           {gone && <p>Remove what is no longer available first.</p>}
         </>
       )}
-      <Button
-        block
-        look={weak && onCode ? 'secondary' : 'primary'}
-        busy={busy}
-        disabled={paused}
-        onClick={() => void send()}
-      >
-        {weak ? 'Try to send it' : 'Send to your waiter'}
-      </Button>
-      <Button block look="secondary" onClick={onMenu}>
-        Add more
-      </Button>
+      {!off && (
+        <>
+          <Button
+            block
+            look={weak && onCode ? 'secondary' : 'primary'}
+            busy={busy}
+            disabled={paused}
+            onClick={() => void send()}
+          >
+            {weak ? 'Try to send it' : 'Send to your waiter'}
+          </Button>
+          <Button block look="secondary" onClick={onMenu}>
+            Add more
+          </Button>
+        </>
+      )}
     </div>
   );
 }

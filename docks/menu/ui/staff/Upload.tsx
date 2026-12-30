@@ -15,7 +15,7 @@ import {
 import { Button, Checkbox, Field, Select, Sheet, Table, Tabs, useToast } from '@flicker/ui';
 import { CircleAlert } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { CARD, Header, problemText, useSave } from './common';
+import { CARD, Header, NeedsInternet, problemText, useOnline, useSave } from './common';
 import {
   hrefTo,
   MENU_PATH,
@@ -238,13 +238,15 @@ export function Upload({ menu, reload, canChange }: PageProps) {
 
 function Pick({ busy, onFile }: { busy: boolean; onFile: (file: File) => void }) {
   const input = useRef<HTMLInputElement>(null);
+  const online = useOnline();
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
       <Header back={hrefTo('')} title="Upload a file" />
       <p>An Excel (.xlsx) or CSV file with one item on each row, and headings on the first row.</p>
-      <Button block busy={busy} onClick={() => input.current?.click()}>
+      <Button block busy={busy} disabled={!online} onClick={() => input.current?.click()}>
         Choose file
       </Button>
+      <NeedsInternet>Uploading needs the internet.</NeedsInternet>
       <input
         ref={input}
         type="file"
@@ -610,7 +612,7 @@ function Changes({
       // request sent again is saved once.
       { onRefused: onStale },
     );
-    if (done) onDone(done);
+    if (done?.answer) onDone(done.answer);
   }
 
   const nothing =

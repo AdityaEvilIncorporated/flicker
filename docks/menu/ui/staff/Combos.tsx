@@ -1,7 +1,20 @@
 import { Button, Chip, Empty, ErrorState, Field, Sheet, useToast } from '@flicker/ui';
 import { Minus, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { CARD, Confirm, Header, ROW, Stale, useSave } from './common';
+import {
+  CARD,
+  Confirm,
+  Header,
+  NotSent,
+  ROW,
+  savedText,
+  Stale,
+  useCanSave,
+  useSave,
+} from './common';
+import { itemRecord, same } from '../../records';
+import { archiveItem, HeldChanges, nameTaken, saveItem } from './item-changes';
+import type { ItemInput } from '../../api/input';
 import {
   basePaise,
   hrefTo,
@@ -64,7 +77,8 @@ export function Combos({ menu, canChange }: PageProps) {
                       <span className="text-label">Saves {rupees(saving)}</span>
                     </>
                   )}
-                  <span className="ml-auto">
+                  <span className="ml-auto flex gap-2">
+                    {combo.unsent && <NotSent />}
                     {outNow(combo, menu.items) ? (
                       <Chip status="overdue" label="Sold out" />
                     ) : (
@@ -109,7 +123,8 @@ function Editor({
   onFresh,
 }: PageProps & { latest: Item | undefined; onFresh: () => void }) {
   const [combo] = useState(latest);
-  const stale = combo !== undefined && latest !== undefined && latest.version !== combo.version;
+  const stale =
+    combo !== undefined && latest !== undefined && !same(itemRecord(latest), itemRecord(combo));
   const [name, setName] = useState(combo?.name ?? '');
   const [parts, setParts] = useState<Part[]>(combo?.parts ?? []);
   const [price, setPrice] = useState(priceText(combo?.prices?.pricePaise ?? null));
@@ -125,6 +140,7 @@ function Editor({
   const [newId] = useState(() => crypto.randomUUID());
   const { save, busy } = useSave();
   const toast = useToast();
+  const canSave = useCanSave();
   const locked = !canChange;
   const item = (id: string) => menu.items.find((i) => i.id === id);
   const choices = menu.items.filter(
@@ -156,9 +172,9 @@ function Editor({
               ? 'Choose a category.'
               : taxId === ''
                 ? 'Choose a tax.'
-                : undefined;
+                : nameTaken(menu, combo?.id ?? newId, { categoryId, name });
     if (problem || typeof paise !== 'number') return toast(problem ?? '', { failed: true });
-    const record = {
+    const record: ItemInput = {
       categoryId,
       taxId,
       photoId: combo?.photoId ?? null,
@@ -183,25 +199,20 @@ function Editor({
         })) ?? [],
       parts,
     };
-    const done = await save(combo ? `/items/${combo.id}` : '/items', {
-      method: combo ? 'PUT' : 'POST',
-      body: combo ? { version: combo.version, record } : { id: newId, record },
-    });
+    const done = await saveItem(save, latest, newId, record);
     reload();
     if (!done) return;
-    toast('Combo saved');
+    toast(savedText('Combo saved', done));
     window.location.hash = hrefTo('combos');
   }
 
   async function archive() {
-    if (!combo) return;
-    const done = await save(`/items/${combo.id}/archive`, {
-      method: 'POST',
-      body: { version: combo.version },
-    });
+    if (!latest) return;
+    const done = await archiveItem(save, latest);
     setAsking(false);
     if (!done) return;
     reload();
+    toast(savedText('Combo archived', done));
     window.location.hash = hrefTo('combos');
   }
 
@@ -210,6 +221,7 @@ function Editor({
     <>
       <Header back={hrefTo('combos')} title={combo ? 'Edit combo' : 'New combo'} />
       {stale && <Stale onShow={onFresh} />}
+      {latest?.held && <HeldChanges item={latest} menu={menu} />}
       <Field
         label="Name"
         value={name}
@@ -289,11 +301,11 @@ function Editor({
       />
       {!locked && (
         <>
-          <Button block busy={busy} disabled={stale} onClick={() => void submit()}>
+          <Button block busy={busy} disabled={stale || !canSave} onClick={() => void submit()}>
             Save combo
           </Button>
           {combo && (
-            <Button block look="quiet" onClick={() => setAsking(true)}>
+            <Button block look="quiet" disabled={stale || !canSave} onClick={() => setAsking(true)}>
               Archive combo
             </Button>
           )}

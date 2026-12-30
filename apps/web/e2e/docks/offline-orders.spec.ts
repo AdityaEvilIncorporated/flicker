@@ -162,8 +162,7 @@ test('orders taken offline survive a closed browser and arrive once, with their 
   await expect(page.getByText(/Last updated at \d\d:\d\d/)).toBeVisible();
   await accessible(page, '44-offline-orders');
   await list.getByRole('link', { name: new RegExp(second) }).click();
-  await expect(button(page, 'Cancel order')).toBeDisabled();
-  await expect(page.getByText('Cancelling needs the internet')).toBeVisible();
+  await expect(button(page, 'Cancel order')).toBeEnabled();
   await accessible(page, '45-offline-detail');
   await button(page, 'Add items').click();
   await add(page, 'Medu vada');

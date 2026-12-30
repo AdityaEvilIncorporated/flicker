@@ -22,9 +22,13 @@ export interface QrKind<T = unknown> {
   readonly view: (body: T) => QrView;
   /**
    * Changes of a price, cancelling and cash. The same rule as `approval` in `defineSyncKind`: the
-   * server asks again. `text` says what is approved, such as "Filter coffee ₹45 to ₹40".
+   * server asks again. `text` says what is approved, such as "Filter coffee ₹45 to ₹40". `docks` are
+   * those that are on, as far as this device knows.
    */
-  readonly approval?: (body: T) => { readonly action: string; readonly text: string } | undefined;
+  readonly approval?: (
+    body: T,
+    docks: Readonly<Record<string, boolean>>,
+  ) => { readonly action: string; readonly text: string } | undefined;
 }
 export const defineQrKind = <T>(kind: QrKind<T>) => kind as QrKind;
 
@@ -131,7 +135,10 @@ export function createQr({
     const kind = kinds.find((k) => k.kind === kindName);
     if (kind === undefined) throw new QrError('UNKNOWN_KIND');
     const parsed = parse(kind.body, body);
-    return { view: kind.view(parsed), needs: kind.approval?.(parsed) };
+    return {
+      view: kind.view(parsed),
+      needs: kind.approval?.(parsed, offline.status().features.docks),
+    };
   }
   function parse<T>(parser: Parser<T>, body: unknown): T {
     try {
