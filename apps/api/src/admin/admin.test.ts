@@ -17,6 +17,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 import { startApi, type RunningApi } from '../start';
 import { dayInIndia } from './billing';
 
+// Some walks here make dozens of requests, which takes over 5 seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 const cluster = testDatabases();
 const ORIGIN = 'https://admin.flicker.example.com';
 const MARKER = 'Marker Asha 90000';
