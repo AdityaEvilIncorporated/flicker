@@ -16,6 +16,7 @@ import type { SentLine } from '../plan';
 import { goTo } from '../route';
 import type { Entry, Me, PrivateData, RestaurantPage } from '../types';
 import { actionWords, clock, day, dayAndTime, featureName, rupees } from '../words';
+import { Agreements } from './Agreements';
 import { Billing } from './Billing';
 import { PlanEditor } from './PlanEditor';
 
@@ -102,6 +103,7 @@ export function Restaurant({ id, tab, me }: { id: string; tab: string | undefine
                       />
                     ),
                   },
+                  { id: 'agreement', label: 'Agreement', content: <Agreements id={id} /> },
                   {
                     id: 'private',
                     label: 'Private data',

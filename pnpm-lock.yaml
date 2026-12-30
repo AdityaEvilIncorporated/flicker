@@ -198,6 +198,9 @@ importers:
       '@flicker/dock-sdk':
         specifier: workspace:*
         version: link:../../packages/dock-sdk
+      '@flicker/schemas':
+        specifier: workspace:*
+        version: link:../../packages/schemas
       '@flicker/station':
         specifier: workspace:*
         version: link:../../packages/station

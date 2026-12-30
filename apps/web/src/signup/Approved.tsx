@@ -1,8 +1,10 @@
 import { Button, Chip, Loading } from '@flicker/ui';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Questions } from '../setup/Questions';
+import { notReady, type Agreement } from '../agreement/data';
+import { OfferForm } from '../agreement/OfferForm';
 import { call, wordsFor, type Restaurant, type SetupStep } from './api';
-import { Page, Problem, useAction } from './parts';
+import { Page, Problem } from './parts';
 
 /** The restaurant is open: the features' own questions, then into the app. */
 function Setup({ restaurant, onDone }: { restaurant: Restaurant; onDone: () => void }) {
@@ -35,37 +37,69 @@ function Setup({ restaurant, onDone }: { restaurant: Restaurant; onDone: () => v
 
 export function Approved({ restaurant, onDone }: { restaurant: Restaurant; onDone: () => void }) {
   const [open, setOpen] = useState(false);
-  const { busy, error, run } = useAction();
+  const [agreement, setAgreement] = useState<Agreement>();
+  const [error, setError] = useState<string>();
+  const { id, status } = restaurant;
+  const load = useCallback(() => {
+    setError(undefined);
+    // The agreement belongs to the restaurant that is open.
+    call('auth/select-tenant', { method: 'POST', body: { tenantId: id } })
+      .then(() => call<Agreement>('agreement'))
+      .then(setAgreement, (e: unknown) => setError(wordsFor(e)));
+  }, [id]);
+  useEffect(() => {
+    if (status === 'active') load();
+  }, [load, status]);
+
   if (open) return <Setup restaurant={restaurant} onDone={onDone} />;
-  if (restaurant.status !== 'active') {
+  if (status !== 'active') {
     return (
       <Page title="This restaurant is paused" lead={restaurant.name}>
         <p>Write to us to find out why and what to do.</p>
       </Page>
     );
   }
+  const lead = [restaurant.name, restaurant.city].filter(Boolean).join(', ');
+  if (!agreement) {
+    return (
+      <Page title="Approved" lead={lead}>
+        {error ? (
+          <>
+            <Problem>{error}</Problem>
+            <Button onClick={load} block>
+              Try again
+            </Button>
+          </>
+        ) : (
+          <Loading />
+        )}
+      </Page>
+    );
+  }
+  const { offer } = agreement;
+  // Agreed already, or not possible yet: then Home asks, and setting up need not wait.
+  if (!offer || notReady(offer) !== undefined) {
+    return (
+      <Page title="Approved" lead={lead}>
+        <div>
+          <Chip status="ready" />
+        </div>
+        <p>Your features are switched on. Set up your restaurant next.</p>
+        <Button onClick={() => setOpen(true)} block>
+          Set up the restaurant
+        </Button>
+      </Page>
+    );
+  }
   return (
-    <Page title="Approved" lead={[restaurant.name, restaurant.city].filter(Boolean).join(', ')}>
-      <div>
-        <Chip status="ready" />
-      </div>
-      <p>Your features are switched on. Set up your restaurant next.</p>
-      <Problem>{error}</Problem>
-      <Button
-        busy={busy}
-        onClick={() =>
-          run(async () => {
-            await call('auth/select-tenant', {
-              method: 'POST',
-              body: { tenantId: restaurant.id },
-            });
-            setOpen(true);
-          })
-        }
-        block
-      >
-        Set up the restaurant
-      </Button>
+    <Page title="Approved" lead={lead}>
+      <h2 className="text-title">{restaurant.name} Bundle</h2>
+      <OfferForm
+        offer={offer}
+        submit="Agree and set up"
+        onChanged={load}
+        onAgreed={() => setOpen(true)}
+      />
     </Page>
   );
 }
