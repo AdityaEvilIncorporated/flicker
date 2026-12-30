@@ -9,6 +9,7 @@ import {
 import { businessDate } from '@flicker/money';
 import {
   menuCalls,
+  qrCalls,
   recordId,
   tablesCalls,
   type Channel,
@@ -58,7 +59,7 @@ import {
   Refused,
   refuse,
   tokenOf,
-  toStaffView,
+  toStaffViews,
   withContents,
   type Order,
 } from './store';
@@ -91,6 +92,15 @@ function asSent(line: MenuLine | TypedLine): SentLine {
 function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {
   const mayTake = requirePermission('orders.take');
 
+  /** As this dock's screens show them, with what waits for the guests of an order that came by QR. */
+  const shown = (c: Ctx, tx: Tx, orders: readonly Order[]) =>
+    toStaffViews(orders, deps.callDock(c, 'qr', qrCalls, tx), getAllDockStates(c)['qr'] === 'on');
+  async function shownOne(c: Ctx, tx: Tx, order: Order) {
+    const [view] = await shown(c, tx, [order]);
+    if (view === undefined) throw new AppError('INTERNAL_ERROR');
+    return view;
+  }
+
   /** One change to one order: saved whole or not at all, and once however often it is sent. */
   async function save(
     c: Ctx,
@@ -101,8 +111,8 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const changeId = c.get('recordId');
     if (changeId === undefined) throw new AppError('RECORD_ID_REQUIRED');
     return answer(c, async () => {
-      const { order, repeat } = await deps.dataDb.withTenant(session, (tx) =>
-        work(
+      const { order, repeat } = await deps.dataDb.withTenant(session, async (tx) => {
+        const done = await work(
           {
             tx,
             session,
@@ -110,13 +120,16 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
             at: now(),
             offline: false,
             tables: deps.callDock(c, 'tables', tablesCalls, tx),
+            guests: deps.callDock(c, 'qr', qrCalls, tx),
+            qrIsOn: getAllDockStates(c)['qr'] === 'on',
             ...whoIs(principal, tx),
           },
           principal,
-        ),
-      );
+        );
+        return { order: await shownOne(c, tx, done.order), repeat: done.repeat };
+      });
       if (repeat) c.header('X-Idempotent-Replay', 'true');
-      return { order: toStaffView(order) };
+      return { order };
     });
   }
 
@@ -236,7 +249,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         .limit(limit + 1);
       const [counted] = await tx.select({ total: count() }).from(t.orders).where(which);
       const { rows, next } = toPage(found, limit);
-      const orders = (await withContents(tx, session, rows)).map(toStaffView);
+      const orders = await shown(c, tx, await withContents(tx, session, rows));
       // Only the two that say how money is taken: the device keeps these to work offline.
       const { counterPayFirst, kitchenAfterPayment } = await readSettings(
         tx,
@@ -271,7 +284,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       const reached = stages.filter((s, i) => s.stage !== stages[i - 1]?.stage);
       // What a diner typed as their name, for who may see names.
       const guestName = can(principalOf(c).role, 'customers.use') ? order.row.guestName : null;
-      return { order: toStaffView(order), stages: reached, guestName };
+      return { order: await shownOne(c, tx, order), stages: reached, guestName };
     });
     return c.json(found);
   });
@@ -344,8 +357,16 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const id = param(c, 'id');
     const input = await readJson(c, addLinesInput);
     return save(c, (act) =>
-      addLines(act, id, input.lines.map(asSent), (order) =>
-        priced(c, act.tx, { ...input, channel: order.row.channel }),
+      addLines(
+        act,
+        id,
+        input.lines.map(asSent),
+        (order) => priced(c, act.tx, { ...input, channel: order.row.channel }),
+        {
+          picked: input.lines.flatMap((l) =>
+            'typed' in l ? [] : [{ lineId: l.lineId, variantId: l.variantId, choices: l.choices }],
+          ),
+        },
       ),
     );
   });

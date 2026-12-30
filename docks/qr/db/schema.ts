@@ -9,7 +9,14 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { Amount, CallReason, Channel, OrderStage, PricedLine } from '@flicker/schemas';
+import type {
+  Amount,
+  CallReason,
+  Channel,
+  OrderLine,
+  OrderStage,
+  PricedLine,
+} from '@flicker/schemas';
 
 export type QrPlaceKind = 'table' | 'room' | 'outdoor';
 export type QrPlaceOwner = 'spot' | 'table';
@@ -60,11 +67,18 @@ export interface QrComboPart {
 
 /** An `edit` holds the whole new list of a waiting order, an `add` only what is added to an accepted one. */
 export type QrChangeKind = 'edit' | 'add';
+/** `queued`: from Orders, and asked once the guests have answered what waits before it. */
 export type QrChangeStatus =
-  'waiting' | 'agreed' | 'confirmed_at_table' | 'declined' | 'withdrawn' | 'closed';
+  'queued' | 'waiting' | 'agreed' | 'confirmed_at_table' | 'declined' | 'withdrawn' | 'closed';
 
 /** A line as Menu priced it when staff proposed it, and what was chosen to get there. */
 export interface QrChangeLine extends PricedLine {
+  readonly variantId: string | null;
+  readonly chosenChoices: readonly QrChosenChoice[];
+}
+
+/** A line as the Orders dock gave it: with its course, and without an item if it was typed. */
+export interface QrAskedLine extends OrderLine {
   readonly variantId: string | null;
   readonly chosenChoices: readonly QrChosenChoice[];
 }
@@ -264,7 +278,9 @@ export const dkQrOrderChanges = pgTable('dk_qr_order_changes', {
   orderId: uuid('order_id').notNull(),
   kind: text('kind').$type<QrChangeKind>().notNull(),
   status: text('status').$type<QrChangeStatus>().notNull().default('waiting'),
-  lines: jsonb('lines').$type<QrChangeLine[]>().notNull(),
+  /** `QrAskedLine` only when `askedIn` is `orders`. */
+  lines: jsonb('lines').$type<(QrChangeLine | QrAskedLine)[]>().notNull(),
+  askedIn: text('asked_in').$type<'qr' | 'orders'>().notNull().default('qr'),
   note: text('note'),
   reason: text('reason'),
   totalPaise: bigint('total_paise', { mode: 'number' }).notNull(),

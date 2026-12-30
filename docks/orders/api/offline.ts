@@ -1,6 +1,7 @@
 import { lockSittings } from '@flicker/dock-sdk';
 import {
   menuCalls,
+  qrCalls,
   tablesCalls,
   type Channel,
   type OrderLine,
@@ -31,7 +32,15 @@ import { Refused, refuse, type Order } from './store';
  * worked out, because that is what the guest was told. Menu says whether it was the right one.
  */
 type OfflineAct = Act & { readonly tables: NonNullable<Act['tables']> };
-const actFor = ({ tx, session, record, staffId, log, callDock }: SyncContext): OfflineAct => ({
+const actFor = ({
+  tx,
+  session,
+  record,
+  staffId,
+  docks,
+  log,
+  callDock,
+}: SyncContext): OfflineAct => ({
   tx,
   session,
   changeId: record.id,
@@ -41,6 +50,8 @@ const actFor = ({ tx, session, record, staffId, log, callDock }: SyncContext): O
   deviceId: record.deviceId,
   offline: true,
   tables: callDock('tables', tablesCalls),
+  guests: callDock('qr', qrCalls),
+  qrIsOn: docks['qr'] === true,
   log,
 });
 
@@ -206,7 +217,8 @@ export const ordersSyncKinds = [
           return lines;
         };
         await addLines(actFor(context), orderId, lines, makeLines, {
-          allowClosedTable: context.accepted,
+          accepted: context.accepted,
+          picked,
         });
         return firstOf([price]);
       }),

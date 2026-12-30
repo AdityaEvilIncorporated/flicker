@@ -12,7 +12,17 @@ import {
 import { Button, Chip, ErrorState, Loading, useToast, type Status } from '@flicker/ui';
 import { ArrowLeft, CloudOff, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { clockText, OPEN_PATH, ORDERS_PATH, STAGE_WORDS, type Order, type Stage } from './model';
+import {
+  clockText,
+  dishesText,
+  OPEN_PATH,
+  ORDERS_PATH,
+  rupees,
+  SETTLED,
+  STAGE_WORDS,
+  type Order,
+  type Stage,
+} from './model';
 import type { ShownOrder } from './unsent';
 
 /**
@@ -131,6 +141,7 @@ const REFUSALS: Record<string, string> = {
   table_not_found: 'That table is no longer there.',
   tables_is_off: 'Tables is switched off.',
   order_closed: 'This order is already finished.',
+  order_paid: SETTLED,
   order_full: 'This order is full. Start another one.',
   not_paid: 'It has to be marked as paid first.',
   not_placed: 'Send the order first.',
@@ -359,6 +370,44 @@ export function Notes({ order }: { order: ShownOrder }) {
         {order.where === 'refused' ? 'See what is on this device' : 'See what to check'}
       </a>
     </div>
+  );
+}
+
+/** Dishes that are not on the order, because its guests have not said yes. */
+export function ForGuests({ order }: { order: ShownOrder }) {
+  const { asks = false, waiting = [], declined = null } = order.guests ?? {};
+  const online = useOnline();
+  if (waiting.length === 0 && declined === null) return null;
+  return (
+    <section
+      aria-label="Waiting for the guests"
+      className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+    >
+      {waiting.length > 0 ? (
+        <>
+          <p className="text-label-lg">Waiting for the guests to say OK</p>
+          {waiting.map((q) => (
+            <p key={q.changeId} className="flex justify-between gap-3">
+              <span className="min-w-0 break-words">{dishesText(q.lines)}</span>
+              <span className="shrink-0">{rupees(q.totalPaise)}</span>
+            </p>
+          ))}
+          <p>Not on the order and not in the kitchen yet.</p>
+          {!asks && <p>QR ordering is off, so they cannot answer now.</p>}
+        </>
+      ) : (
+        declined && <p>The guests said no to {dishesText(declined.lines)}.</p>
+      )}
+      {waiting.length > 0 && asks && online && (
+        // An address, as from any other page: this dock knows nothing of that one's screens.
+        <a
+          href={`#/d/qr/orders/${order.orderId}`}
+          className="flex min-h-touch items-center underline"
+        >
+          Confirm at table or take back
+        </a>
+      )}
+    </section>
   );
 }
 

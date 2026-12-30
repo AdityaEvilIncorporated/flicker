@@ -11,7 +11,16 @@ import { handOver } from './cart';
 import { OfflineNote, useFresh, Waiting } from './common';
 import { Pad } from './Pad';
 import { Sent } from './Sent';
-import { FLOOR_PATH, menuPath, OPEN_HREF, OPEN_PATH, PAD_HREF } from './model';
+import {
+  FLOOR_PATH,
+  isSettled,
+  menuPath,
+  OPEN_HREF,
+  OPEN_PATH,
+  orderHref,
+  PAD_HREF,
+  SETTLED,
+} from './model';
 import { useOrder } from './orders';
 import { readyLetter } from './token';
 import { partyOnDevice, withDevice, type ShownOrder } from './unsent';
@@ -68,7 +77,7 @@ export default function PadScreen({ canChange, rest }: ScreenProps) {
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
-      {page !== 'sent' && (
+      {page !== 'sent' && first !== 'add' && (
         <OfflineNote>
           {practice
             ? 'No internet. A practice order needs it.'
@@ -151,6 +160,36 @@ function Party({
 
 function Adding({ orderId, ...shared }: Shared & { orderId: string }) {
   const { order, error, reload } = useOrder(orderId);
+  const device = useDevice();
   if (!order) return <Waiting error={error} reload={reload} what="the order" />;
-  return <Pad {...shared} base={`${PAD_HREF}/add/${orderId}`} target={{ kind: 'add', order }} />;
+  // Said before anything is picked, also to who had this page open.
+  if (isSettled(order)) {
+    return (
+      <Empty
+        title="This order is paid"
+        action={
+          <Button onClick={() => (window.location.hash = orderHref(orderId))}>
+            Back to the order
+          </Button>
+        }
+      >
+        {SETTLED}
+      </Empty>
+    );
+  }
+  return (
+    <>
+      <OfflineNote>
+        {device
+          ? `No internet. Items are saved on this device and sent when it is back. ${
+              order.guests?.asks
+                ? 'The guests are asked then, and nothing is made before they say OK.'
+                : 'Tell the kitchen yourself.'
+            }`
+          : 'No internet, so orders cannot be saved. What you pick is kept only while the app stays open.'}
+      </OfflineNote>
+      {order.guests?.asks && <p>The guests have to say OK to what you add.</p>}
+      <Pad {...shared} base={`${PAD_HREF}/add/${orderId}`} target={{ kind: 'add', order }} />
+    </>
+  );
 }
