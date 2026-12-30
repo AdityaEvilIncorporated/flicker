@@ -104,7 +104,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-044](tasks/T-044.md) | QR ordering screens for diners | T-032, T-042, T-060 | Mid | Done (PR 71, PR 80) |
 | [T-045](tasks/T-045.md) | QR ordering screens for staff | T-032, T-042, T-043 | Mid | Done (PR 77) |
 | [T-046](tasks/T-046.md) | Staff edits, disputes and offline orders | T-012, T-044, T-066 | Strongest | Done (PR 92) |
-| [T-047](tasks/T-047.md) | QR ordering release check | T-041, T-045, T-046 | Strongest | In review (PR 106) |
+| [T-047](tasks/T-047.md) | QR ordering release check | T-041, T-045, T-046 | Strongest | Done (PR 106) |
 | [T-048](tasks/T-048.md) | Order records and rules | T-031, T-064 | Strongest | Done |
 | [T-049](tasks/T-049.md) | Order pad and counter screens | T-032, T-048 | Mid | Done (PR 61) |
 | [T-050](tasks/T-050.md) | Token status, pickup screen and pre-orders | T-013, T-032, T-035, T-036, T-048 | Mid, with strongest review | Done (PR 83) |
@@ -132,7 +132,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-074](tasks/T-074.md) | Two-step sign-in must not lose the recovery codes (urgent) | T-006, T-033 | Strongest | Done (PR 75) |
 | [T-075](tasks/T-075.md) | Keep logs 180 days, and link the privacy page for diners | T-068 | Strongest | Done (PR 79) |
 | [T-076](tasks/T-076.md) | Close an account and delete its data | T-023, T-061, T-063 | Strongest | Open |
-| [T-077](tasks/T-077.md) | Unpaid restaurants become read-only by themselves | T-063 | Strongest | In review (PR 101) |
+| [T-077](tasks/T-077.md) | Unpaid restaurants become read-only by themselves | T-063 | Strongest | Done (PR 101) |
 | [T-078](tasks/T-078.md) | The restaurant's own look on its public menu | T-040, T-044, T-045 | Mid | Claimed |
 | [T-079](tasks/T-079.md) | No table codes in the server's logs | T-075 | Strongest | Done (PR 85) |
 | [T-080](tasks/T-080.md) | The restaurant's own legal details | T-016, T-063 | Strongest | Done (PR 89) |
