@@ -60,6 +60,35 @@ export async function changeOnce<T extends object>(
   return { answer, repeat: false };
 }
 
+/**
+ * The same for a change that a device saved without internet. It may have reached the route under this
+ * id already, and only the answer was lost: then it is done. The route names things its own way, so
+ * only the action is compared.
+ */
+export async function changeFromDevice<T>(
+  { tx, session, changeId }: Work,
+  action: string,
+  body: object,
+  change: () => Promise<T>,
+): Promise<T | undefined> {
+  const { tenantId } = session;
+  await lockKitchen(tx, session);
+  const [earlier] = await tx
+    .select({ action: t.changes.action })
+    .from(t.changes)
+    .where(and(eq(t.changes.tenantId, tenantId), eq(t.changes.id, changeId)));
+  if (earlier !== undefined) {
+    if (earlier.action !== action) refuse('id_used');
+    return undefined;
+  }
+  const result = await change();
+  const requestHash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
+  await tx
+    .insert(t.changes)
+    .values({ tenantId, id: changeId, action, requestHash, answer: { offline: true } });
+  return result;
+}
+
 export interface Station {
   readonly id: string;
   readonly name: string;

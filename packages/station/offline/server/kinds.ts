@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { Activity } from '../../activity/record';
 import type { CallDock } from '../../events/consumer';
 import type { StaffPrincipal } from '../../staff/access';
-import type { ApprovalAction, Permission } from '../../staff/roles';
+import { can, type ApprovalAction, type Permission, type StaffRole } from '../../staff/roles';
 
 export const KIND_RE = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9_-]*){1,3}$/;
 /** The activity log takes codes of this length at most. */
@@ -54,8 +54,13 @@ export interface SyncKind<T = unknown> {
   readonly kind: string;
   /** Left out for the base's own records. Otherwise `kind` starts with it, and it must be on. */
   readonly dockId?: string;
-  /** What the person who made the record must be allowed to do, checked again on arrival. */
-  readonly permission: Permission;
+  /**
+   * What the person who made the record must be allowed to do, checked again on arrival. Of a list,
+   * any one is enough.
+   */
+  readonly permission: Permission | readonly Permission[];
+  /** Who else sees it while it is held or to be checked, because it is about their work too. */
+  readonly seenBy?: Permission | readonly Permission[];
   /** A strict object without a restaurant field. */
   readonly body: z.ZodType<T>;
   /** What a manager must approve in this record, if anything. */
@@ -70,6 +75,11 @@ export interface SyncKind<T = unknown> {
     body: T,
   ) => Promise<{ readonly review: string } | undefined>;
 }
+
+export const mayAny = (
+  role: StaffRole,
+  permission: Permission | readonly Permission[] = [],
+): boolean => [permission].flat().some((p) => can(role, p));
 
 /** Keeps the record on the server, unapplied, and shows it to staff with this reason. */
 export class SyncHold extends Error {

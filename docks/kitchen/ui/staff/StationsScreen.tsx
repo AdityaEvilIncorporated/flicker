@@ -1,9 +1,9 @@
-import { useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
+import { useOnline, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, Dialog, Field, Select, Sheet, Toggle } from '@flicker/ui';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { BOARD, ConnectionNote, Header, SlipWarning, Waiting } from './common';
-import { useOnline, useSave } from './data';
+import { useSave } from './data';
 import { KITCHEN_PATH, outputs, type Station } from './model';
 
 interface Entry {
@@ -51,7 +51,7 @@ export default function StationsScreen({ canChange }: ScreenProps) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3 wrap-anywhere">
       <Header back={BOARD} title="Kitchen stations" />
-      <ConnectionNote error={stations.error} />
+      <ConnectionNote looking error={stations.error} />
       <SlipWarning stations={found} />
       <ul aria-label="Stations" className={CARD}>
         {found.map((s) => (
@@ -169,7 +169,7 @@ function Editor({
       slip: draft.slip,
       spoken: draft.spoken,
     };
-    let ok = true;
+    let ok: unknown = true;
     if (!station) ok = await save('/stations', { id, ...record });
     else {
       const changed = Object.fromEntries(

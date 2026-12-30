@@ -1,5 +1,19 @@
-export * from './device';
+export {
+  deviceProblem,
+  DeviceProvider,
+  reasonText,
+  useDevice,
+  useDeviceRecords,
+  useOnline,
+  useOpenRecords,
+  useWholeDevice,
+  type Device,
+  type DeviceRecord,
+  type DockDevice,
+  type OpenRecord,
+} from './device';
 export * from './feed';
+export * from './kitchen-news';
 export * from './live';
 export * from './locked';
 export {

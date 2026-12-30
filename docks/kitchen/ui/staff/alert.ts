@@ -39,12 +39,15 @@ function play(): void {
 /** Which station this device shows. A tablet at one station stays on it. */
 export const STATION = 'kitchen.station';
 
-/** What should make a sound the first time it is seen. */
+/**
+ * What should make a sound the first time it is seen. By its line, which is the same before and after
+ * the server has an order that came by QR.
+ */
 const callsFor = (tickets: readonly Ticket[]) =>
   tickets.flatMap((t) =>
     t.mark === 'cancelled'
-      ? [t.ticketId]
-      : t.items.filter((i) => i.state === 'new' && !i.held).map((i) => i.itemId),
+      ? t.items.map((i) => `cancelled ${i.lineId}/${i.part}`)
+      : t.items.filter((i) => i.state === 'new' && !i.held).map((i) => `${i.lineId}/${i.part}`),
   );
 
 /** Kept from page to page and through a lock, so nothing sounds twice or is missed in between. */

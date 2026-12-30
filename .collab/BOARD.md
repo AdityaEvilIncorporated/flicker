@@ -114,7 +114,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-055](tasks/T-055.md) | Tables offline and release check | T-011, T-012, T-053, T-054, T-066, T-069 | Strongest | Done (PR 87) |
 | [T-056](tasks/T-056.md) | Kitchen records and rules | T-031, T-064 | Strongest | Done |
 | [T-057](tasks/T-057.md) | Kitchen screens | T-013, T-032, T-056 | Mid | Done (PR 63) |
-| [T-058](tasks/T-058.md) | Kitchen offline and release check | T-011, T-012, T-057, T-066, T-069 | Strongest | In review (PR 97) |
+| [T-058](tasks/T-058.md) | Kitchen offline and release check | T-011, T-012, T-057, T-066, T-069 | Strongest | Done (PR 97) |
 | [T-059](tasks/T-059.md) | First docks together | T-041, T-047, T-051, T-055, T-058 | Strongest | Open |
 | [T-060](tasks/T-060.md) | Live updates on feature screens and diners' phones | T-013, T-031, T-032, T-035 | Strongest | Done (PR 56) |
 | [T-061](tasks/T-061.md) | Deleted customers stay deleted after a restore | T-023, T-036 | Strongest | Done (PR 64) |
@@ -135,7 +135,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-078](tasks/T-078.md) | The restaurant's own look on its public menu | T-040, T-044, T-045 | Mid | Open |
 | [T-079](tasks/T-079.md) | No table codes in the server's logs | T-075 | Strongest | Done (PR 85) |
 | [T-080](tasks/T-080.md) | The restaurant's own legal details | T-016, T-063 | Strongest | Done (PR 89) |
-| [T-081](tasks/T-081.md) | The owner's agreement page | T-024, T-063, T-080 | Strongest | Claimed |
+| [T-081](tasks/T-081.md) | The owner's agreement page | T-024, T-063, T-080 | Strongest | In review (PR 99) |
 | [T-082](tasks/T-082.md) | Asking again when the terms change | T-081 | Strongest | Open |
 | [T-083](tasks/T-083.md) | Turning off ordering in the app | T-045, T-050, T-073 | Strongest | In review (PR 98) |
 | [T-084](tasks/T-084.md) | Saving the logs after a security incident | T-075, T-079 | Strongest | Done (PR 90) |
@@ -143,6 +143,6 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-086](tasks/T-086.md) | Dishes staff add in Orders wait for the guests' yes | T-046, T-051 | Strongest | Open |
 | [T-087](tasks/T-087.md) | Practice in Tables and QR ordering | T-046, T-051, T-065 | Strongest | Open |
 | [T-088](tasks/T-088.md) | Small faults in the setup while waiting | T-041, T-065 | Mid, with strongest review | Open |
-| [T-089](tasks/T-089.md) | Punch card records and rules | T-031, T-036, T-061 | Strongest | Set aside for the second Claude |
-| [T-090](tasks/T-090.md) | Bill records and rules | T-031, T-048, T-051 | Strongest | Claimed |
-| [T-091](tasks/T-091.md) | Print jobs and rules | T-031, T-048 | Strongest | Set aside for the second Claude |
+| [T-089](tasks/T-089.md) | Punch card records and rules | T-031, T-036, T-061 | Strongest | Open |
+| [T-090](tasks/T-090.md) | Bill records and rules | T-031, T-048, T-051 | Strongest | In review (PR 100) |
+| [T-091](tasks/T-091.md) | Print jobs and rules | T-031, T-048 | Strongest | Open |
