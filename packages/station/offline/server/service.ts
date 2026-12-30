@@ -25,7 +25,7 @@ import {
   type SyncRecord,
   type SyncResult,
 } from '../wire';
-import { KIND_RE, MAX_KIND_LENGTH, type CallsFor, type SyncKind } from './kinds';
+import { KIND_RE, MAX_KIND_LENGTH, mayAny, type CallsFor, type SyncKind } from './kinds';
 import { createPasses, storeKey } from './pass';
 import { createReceiver, DECIDE_PERMISSION, DECISIONS, isPassing } from './receive';
 
@@ -228,7 +228,7 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
           const { tenantId, role } = principal;
           const mayDecide = can(role, DECIDE_PERMISSION);
           const mine = [...kinds.values()]
-            .filter((k) => can(role, k.permission))
+            .filter((k) => mayAny(role, k.permission) || mayAny(role, k.seenBy))
             .map((k) => k.kind);
           const visible = mayDecide
             ? undefined

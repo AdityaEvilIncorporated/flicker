@@ -1,3 +1,4 @@
+import { kitchenLabel, toTicketLine, type ForKitchen } from '@flicker/schemas';
 import type { QrKind, QrView } from '@flicker/station/qr';
 import {
   offlineCancel,
@@ -49,7 +50,10 @@ export const kinds: readonly QrKind[] = [
   define({
     kind: 'orders.order.add_lines',
     body: offlineLines,
-    view: ({ lines }) => ({ title: 'Added to an order', ...linesView(lines) }),
+    view: ({ lines, label }) => ({
+      title: label ? `Added to ${label}` : 'Added to an order',
+      ...linesView(lines),
+    }),
     approval: ({ lines }, docks) => typedPrice(lines, docks),
   }),
   define({
@@ -85,3 +89,35 @@ export const kinds: readonly QrKind[] = [
 ];
 
 export const reasons = REASONS;
+
+/** What these records mean for the cook, who may get them by QR before the server has them. */
+export const forKitchen: ForKitchen = {
+  'orders.order.add': ({ id, body }) => {
+    const order = offlineOrder.parse(body);
+    const token = order.token && `${order.token.letter}-${order.token.number}`;
+    return {
+      orderId: id,
+      label: kitchenLabel({ ...order, token }),
+      note: order.note,
+      lines: order.lines.map(toTicketLine),
+      // Whether the counter is paid first is a setting that the kitchen does not have.
+      paid: order.place !== null || order.phone !== null,
+    };
+  },
+  'orders.order.add_lines': ({ body }) => {
+    const { orderId, label, lines } = offlineLines.parse(body);
+    return { orderId, label: label ?? undefined, lines: lines.map(toTicketLine) };
+  },
+  'orders.order.cancel': ({ body }) => {
+    const { orderId, lineIds, reason } = offlineCancel.parse(body);
+    return { orderId, cancelled: { lineIds, reason } };
+  },
+  'orders.order.mark_paid': ({ body }) => ({
+    orderId: offlinePaid.parse(body).orderId,
+    paid: true,
+  }),
+  'orders.order.set_stage': ({ body }) => {
+    const { orderId, stage } = offlineStage.parse(body);
+    return stage === 'served' || stage === 'collected' ? { orderId, over: true } : { orderId };
+  },
+};

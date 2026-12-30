@@ -153,6 +153,4 @@ All fourteen tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id
 
 - Answers `qrCalls.listOpen` (open calls, all waiting orders and open kept orders).
 - `qrEventConsumer` goes to the server beside the dock.
-- A kitchen ticket of an order kept here keeps the old table's name after the party moves: Kitchen has no
-  call to rename it.
 - Not here yet: following the kitchen's progress for kept orders. Staff move their stage by hand.

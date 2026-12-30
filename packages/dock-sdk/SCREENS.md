@@ -55,5 +55,10 @@ example (`docks/orders/ui/staff`).
   server holds or wants looked at. Lay them over the server's answer, and mark what is not sent yet.
   `reasonText(reason, own)` gives plain words. Put your dock's words in `ui/records.ts` as `reasons`,
   with `kinds` for the list of saved records and for passing them on by QR.
+- **For the cook:** a dock whose records mean work for the kitchen says so in `forKitchen` of
+  `ui/records.ts`: by kind, a function from the record to `KitchenNews` (in the schemas). Kitchen reads them
+  with `useKitchenNews()`, so that an order by QR is on its board before the server has it, and neither
+  imports the other. Set `seenBy: 'kitchen.tickets'` on those kinds, or the cook is not told when one held
+  by the server was decided.
 - **What needs the internet** is switched off with `useOnline()` and a line that says why. It is not
   hidden.

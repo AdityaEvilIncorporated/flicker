@@ -1,3 +1,4 @@
+import type { ForKitchen } from '@flicker/schemas';
 import type { Approval, LocalRecord, SignedInPerson } from '@flicker/station/offline';
 import {
   createContext,
@@ -42,6 +43,8 @@ export interface Device {
   kept<T>(name: string): Promise<{ readonly value?: T; readonly savedAt: number } | undefined>;
   /** A value of the device, whoever uses it. Two tabs that change it take turns. */
   change<T>(name: string, change: (now: T | undefined) => T): Promise<T>;
+  /** What the docks say their records mean for the cook. */
+  forKitchen(): Promise<ForKitchen>;
   /** The server's time, as this device knows it. */
   time(): Promise<number>;
   /** Whether the server answered last time. */
@@ -126,24 +129,22 @@ export function useDevice(): DockDevice | undefined {
 
 const NONE: readonly DeviceRecord[] = [];
 
-/**
- * This dock's records on this device, kept up to date. `undefined` while reading. They are all here:
- * those not sent yet (`waiting`), those the server refused (`stuck`, and `seen` once someone has
- * looked), and for a few days those it took (`sent`).
- */
-export function useDeviceRecords(): readonly DeviceRecord[] | undefined {
+type IsWanted = (kind: string) => boolean;
+
+/** The records of these kinds on this device, kept up to date. `isWanted` stays the same function. */
+export function useRecordsOf(isWanted: IsWanted | undefined): readonly DeviceRecord[] | undefined {
   const device = useWholeDevice();
-  const mine = useDevice();
   const [records, setRecords] = useState<readonly DeviceRecord[]>();
   useEffect(() => {
-    if (!device || !mine) return undefined;
+    if (!device || !isWanted) return undefined;
     let last = 0;
     let gone = false;
     const read = () => {
       const turn = ++last;
-      mine.records().then(
-        (all) => {
+      device.records().then(
+        (every) => {
           if (gone || turn !== last) return;
+          const all = every.filter((r) => isWanted(r.kind));
           // The same as before, as after a look each minute: nothing to draw again.
           setRecords((was) => (JSON.stringify(was) === JSON.stringify(all) ? was : all));
         },
@@ -156,9 +157,24 @@ export function useDeviceRecords(): readonly DeviceRecord[] | undefined {
       gone = true;
       stop();
     };
-  }, [device, mine]);
-  return device && mine ? records : NONE;
+  }, [device, isWanted]);
+  return device && isWanted ? records : NONE;
 }
+
+function useMine(): IsWanted | undefined {
+  const dockId = useDockId();
+  return useMemo(
+    () => (dockId === undefined ? undefined : (kind: string) => kind.startsWith(`${dockId}.`)),
+    [dockId],
+  );
+}
+
+/**
+ * This dock's records on this device, kept up to date. `undefined` while reading. They are all here:
+ * those not sent yet (`waiting`), those the server refused (`stuck`, and `seen` once someone has
+ * looked), and for a few days those it took (`sent`).
+ */
+export const useDeviceRecords = (): readonly DeviceRecord[] | undefined => useRecordsOf(useMine());
 
 /** A record on the server that staff should look at. */
 export interface OpenRecord {
@@ -189,10 +205,18 @@ function parsed(body: string | null): unknown {
  * open the last time, together with what this device was told when it sent its own.
  */
 export function useOpenRecords(): readonly OpenRecord[] {
-  const device = useWholeDevice();
   const dockId = useDockId();
+  return useOpenOf(dockId, useMine(), useDeviceRecords());
+}
+
+/** The same for other kinds, of which `records` are on this device. `name` is for what is kept. */
+export function useOpenOf(
+  name: string | undefined,
+  isWanted: IsWanted | undefined,
+  records: readonly DeviceRecord[] | undefined,
+): readonly OpenRecord[] {
+  const device = useWholeDevice();
   const online = useOnline();
-  const records = useDeviceRecords();
   const attention = useSyncExternalStore(
     device?.subscribe ?? nothing,
     () => device?.attention() ?? 1,
@@ -211,7 +235,7 @@ export function useOpenRecords(): readonly OpenRecord[] {
   const ask = online && (attention > 0 || toldKey !== '');
 
   useEffect(() => {
-    if (!ask || dockId === undefined) return undefined;
+    if (!ask || name === undefined || !isWanted) return undefined;
     let gone = false;
     const load = () => {
       if (document.visibilityState !== 'visible') return;
@@ -222,10 +246,10 @@ export function useOpenRecords(): readonly OpenRecord[] {
         (all) => {
           if (gone) return;
           const open = all.records
-            .filter((r) => r.kind.startsWith(`${dockId}.`))
+            .filter((r) => isWanted(r.kind))
             .map((r) => ({ ...r, body: parsed(r.body) }));
           setAnswer({ at, open });
-          void device?.keep(`${OPEN_PATH}#${dockId}`, open, at).catch(() => undefined);
+          void device?.keep(`${OPEN_PATH}#${name}`, open, at).catch(() => undefined);
         },
         () => undefined,
       );
@@ -236,13 +260,13 @@ export function useOpenRecords(): readonly OpenRecord[] {
       gone = true;
       document.removeEventListener('visibilitychange', load);
     };
-  }, [ask, attention, toldKey, dockId, device]);
+  }, [ask, attention, toldKey, name, isWanted, device]);
 
   // Without internet, what was open the last time.
   useEffect(() => {
-    if (online || !device || dockId === undefined) return undefined;
+    if (online || !device || name === undefined) return undefined;
     let gone = false;
-    device.kept<readonly OpenRecord[]>(`${OPEN_PATH}#${dockId}`).then(
+    device.kept<readonly OpenRecord[]>(`${OPEN_PATH}#${name}`).then(
       (kept) => {
         if (gone || kept?.value === undefined) return;
         const { savedAt: at, value: open } = kept;
@@ -251,7 +275,7 @@ export function useOpenRecords(): readonly OpenRecord[] {
       () => undefined,
     );
     return () => void (gone = true);
-  }, [online, device, dockId]);
+  }, [online, device, name]);
 
   return useMemo(() => {
     const { at = 0, open = NO_OPEN } =

@@ -61,6 +61,23 @@ export interface Order {
   totalPaise: number;
 }
 
+/**
+ * What the cook calls out for it, the same as `kitchenLabel` in the schemas, which a test compares.
+ * Taken from there, this screen would load all of Zod.
+ */
+export function cookLabel({
+  place,
+  token,
+  channel,
+  practice,
+}: Pick<Order, 'place' | 'token' | 'channel' | 'practice'>) {
+  if (practice) return 'Practice';
+  if (place !== null) return place.name;
+  const kind = { dine_in: 'Counter', parcel: 'Parcel', delivery: 'Delivery' }[channel];
+  if (token === null) return kind;
+  return channel === 'dine_in' ? token : `${kind} ${token}`;
+}
+
 export interface MenuItem {
   itemId: string;
   name: string;

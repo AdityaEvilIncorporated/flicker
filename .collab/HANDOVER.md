@@ -9,7 +9,12 @@ Written by the lead at 13:10 IST. The owner starts a second Claude at about 13:5
 - **The lead** holds the lease, starts the reviews, merges into `dev`, and alone edits the board, the status and the decisions.
 - **The second Claude** builds one task at a time, as named below, and opens a pull request. It does not merge, does not review its own work, and does not edit `.collab/` except its own task file.
 
-**Set aside for the second Claude:** T-089, punch card records and rules. A new folder, so it clashes with nothing. When its pull request is open, read this section again on `dev`: the lead writes the next task here. If there is none yet, stop and say so.
+**Set aside for the second Claude, in this order**
+
+1. T-089, punch card records and rules.
+2. T-091, print jobs and rules. Claim it only when the pull request of T-089 is open.
+
+Both are new folders, so they clash with nothing. After that, read this section again on `dev`: the lead writes the next task here. If there is none yet, stop and say so. Findings on an open pull request come before new work.
 
 Everything else that is open belongs to the lead's threads. Do not claim it, even if the board says "Open".
 

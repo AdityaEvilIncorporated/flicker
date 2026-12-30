@@ -108,6 +108,7 @@ the prices.
 - `ui/staff/unsent.ts` lays what the device saved over the server's list. `ui/records.ts` shows the
   records in the list of saved ones and passes them on by QR. Whoever takes them in enters a manager's
   PIN for a typed price, a cancel or money
+- `forKitchen` in `ui/records.ts` says what the records mean for the cook, whose board shows them
 - Holding, sending a held order and the customer list need the internet
 
 Run the tests with `node tools/dock-matrix-test/run.mjs orders`.

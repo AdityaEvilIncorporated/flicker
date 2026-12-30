@@ -77,7 +77,13 @@ export const offlineOrder = z
   .refine((o) => o.place === null || o.channel === 'dine_in', 'An order at a table is eaten there')
   .refine((o) => o.place === null || (o.token === null && o.phone === null))
   .refine((o) => o.place !== null || o.token !== null, 'An order without a table has a token');
-export const offlineLines = z.strictObject({ orderId: id, lines: linesOf(orderLine), picked });
+export const offlineLines = z.strictObject({
+  orderId: id,
+  lines: linesOf(orderLine),
+  picked,
+  /** What the order is called, for whoever reads this without having the order, such as the cook. */
+  label: displayName.nullable().default(null),
+});
 export const offlinePaid = z.strictObject({ orderId: id, amountPaise });
 export const offlineStage = z.strictObject({ orderId: id, stage: orderStage });
 /**

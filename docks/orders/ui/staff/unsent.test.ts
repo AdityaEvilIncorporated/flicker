@@ -1,10 +1,11 @@
+import { kitchenLabel } from '@flicker/schemas';
 import type { DeviceRecord, OpenRecord } from '@flicker/dock-sdk/ui';
 import { expect, test, vi } from 'vitest';
 import { offlineCancel, offlineLines, offlineOrder } from '../../offline-bodies';
-import { priceLine, toSavedLine, type CartLine, type Item, type Order } from './model';
+import { cookLabel, priceLine, toSavedLine, type CartLine, type Item, type Order } from './model';
 import { nextToken } from './token';
 import { partyOnDevice, staysOpen, withDevice, type OnDevice } from './unsent';
-import { kinds } from '../records';
+import { forKitchen, kinds } from '../records';
 
 function must<T>(value: T | undefined): T {
   if (value === undefined) throw new Error('missing');
@@ -382,4 +383,35 @@ test('every kind that a device saves can be read and passed on', () => {
     needs: 'cash.adjust',
   });
   expect(view('set_stage', { orderId: id(1), stage: 'ready' }).title).toBe('Order: Ready');
+});
+
+test('the cook gets what a record means, and calls the order what the server calls it', () => {
+  const place = { kind: 'table' as const, placeId: id(50), name: 'T4', sittingId: id(51) };
+  for (const at of [null, place]) {
+    for (const token of [null, 'A-7']) {
+      for (const channel of ['dine_in', 'parcel', 'delivery'] as const) {
+        for (const practice of [false, true]) {
+          const order = { place: at, token, channel, practice };
+          expect(cookLabel(order)).toBe(kitchenLabel(order));
+        }
+      }
+    }
+  }
+  const news = (kind: string, content: unknown) =>
+    forKitchen[`orders.order.${kind}`]?.({ id: id(1), body: content });
+  const [line] = body().lines;
+  expect(news('add', body())).toMatchObject({ orderId: id(1), label: 'A-7', paid: false });
+  expect(news('add', body({ token: null, place }))).toMatchObject({ label: 'T4', paid: true });
+  const added = offlineLines.parse({ orderId: id(1), lines: [line], label: 'T4' });
+  const cooked = news('add_lines', added);
+  expect(cooked).toMatchObject({ orderId: id(1), label: 'T4', lines: [{ name: 'Tea' }] });
+  expect(JSON.stringify(cooked)).not.toContain('Paise');
+  // Saved by an app from before the label.
+  expect(news('add_lines', { orderId: id(1), lines: [line] })).toMatchObject({ label: undefined });
+  expect(news('cancel', cancelled({ reason: 'Too slow' }))).toEqual({
+    orderId: id(1),
+    cancelled: { lineIds: [id(100)], reason: 'Too slow' },
+  });
+  expect(news('mark_paid', { orderId: id(1), amountPaise: 5_000 })).toMatchObject({ paid: true });
+  expect(news('set_stage', { orderId: id(1), stage: 'served' })).toMatchObject({ over: true });
 });
