@@ -1,6 +1,7 @@
 import { Button, Chip, TextArea } from '@flicker/ui';
 import { RefreshCw } from 'lucide-react';
 import { useState } from 'react';
+import { beginSetup } from '../setup/preparing';
 import { detailsOf, draftOf, LegalFields } from '../legal/LegalFields';
 import { call, type Restaurant } from './api';
 import { Form, Page, Problem, useAction } from './parts';
@@ -121,9 +122,11 @@ export function Waiting({
         </p>
       )}
       <Legal restaurant={restaurant} onChange={onChange} />
-      <p className="text-on-surface-variant">
-        While you wait, have your menu, your table numbers and your staff list ready.
-      </p>
+      <section className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-bright p-3">
+        <h2 className="text-title">Set up while you wait</h2>
+        <p>Add your menu, tables and staff now. Guests see nothing until you are approved.</p>
+        <Button onClick={beginSetup}>Start setting up</Button>
+      </section>
       <Button
         look="secondary"
         icon={<RefreshCw aria-hidden className="size-5" />}

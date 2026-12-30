@@ -208,13 +208,13 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
   const channelFor = (how: SendHow) =>
     target.kind === 'table' ? 'dine_in' : how.phone ? 'parcel' : cart.now().channel;
 
-  /** What the cart is as a record of this device. A held order cannot be one. */
+  /** What the cart is as a record of this device. A held or practice order cannot be one. */
   function toSave(
     how: SendHow,
     table: Table | null,
     token: TokenNumber | null,
   ): ToSave | undefined {
-    if (how.draft) return undefined;
+    if (how.draft || target.kind === 'practice') return undefined;
     const { orderId: id, lines: picked } = cart.now();
     const lines = picked.map((l) => toSavedLine(l, items));
     if (target.kind === 'add') {
@@ -297,6 +297,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
             ...body,
             token,
             draft: how.draft ?? false,
+            practice: target.kind === 'practice',
             remindAt: how.remindAt ?? null,
           },
         });

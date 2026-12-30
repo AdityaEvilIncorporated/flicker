@@ -2,6 +2,7 @@ import { DockSlot, type Entry } from '@flicker/dock-sdk/ui';
 import { Chip, Empty } from '@flicker/ui';
 import { ChevronRight } from 'lucide-react';
 import { LegalAsk } from './legal/LegalAsk';
+import { OwnerRows } from './setup/OwnerRows';
 
 const ROW =
   'flex min-h-16 items-center gap-3 px-4 py-3 -outline-offset-2 hover:bg-surface-container';
@@ -59,6 +60,7 @@ export function Home({
         </ul>
       </section>
 
+      {owner && <OwnerRows />}
       {owner && <LegalAsk />}
       {entries.length > 0 ? (
         <Entries entries={entries} />

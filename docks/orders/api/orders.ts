@@ -56,6 +56,10 @@ export type Approve = (about: {
   readonly amountPaise: number;
 }) => Promise<string | undefined>;
 
+/** Nobody may take a practice order in the activity log for real money. */
+const logged = ({ row }: Order, what: 'line_cancelled' | 'cancelled' | 'marked_paid') =>
+  row.practice ? (`orders.practice_${what}` as const) : (`orders.${what}` as const);
+
 const by = ({ staffId, deviceId }: Act) => ({ staffId, deviceId });
 
 const tell = (act: Act, order: Order, type: EventType) =>
@@ -530,7 +534,7 @@ export async function cancelLine(
   if (stage !== 'draft') {
     await act.log(
       {
-        action: 'orders.line_cancelled',
+        action: logged(order, 'line_cancelled'),
         recordId: orderId,
         amountPaise: linePaise,
         details: { line: lineId, stage },
@@ -560,7 +564,7 @@ export async function cancelOrder(
   if (stage !== 'draft') {
     await act.log(
       {
-        action: 'orders.cancelled',
+        action: logged(order, 'cancelled'),
         recordId: orderId,
         amountPaise: totalPaise,
         details: { lines: left.length, stage },
@@ -623,7 +627,7 @@ export async function markPaid(
     .onConflictDoNothing()
     .returning({ id: t.paidMarks.id });
   if (saved.length === 0) refuse('id_used');
-  await act.log({ action: 'orders.marked_paid', recordId: orderId, amountPaise: amount });
+  await act.log({ action: logged(order, 'marked_paid'), recordId: orderId, amountPaise: amount });
   const settled = isPaid({
     totalPaise: order.totalPaise,
     marks: [...order.marks, { amountPaise: amount }],

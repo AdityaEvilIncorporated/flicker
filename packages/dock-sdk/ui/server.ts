@@ -61,6 +61,22 @@ export function holdCallsWhile(check: () => boolean): void {
   isSomeoneElse = check;
 }
 
+let isPreparing = () => false;
+
+/**
+ * The app says here while an owner sets up a restaurant whose request still waits. Every call then
+ * says so, and the server opens the setup routes, and nothing else, for that restaurant.
+ */
+export function prepareWhile(check: () => boolean): void {
+  isPreparing = check;
+}
+
+/** The address of a picture or file of the restaurant, for an `<img>` or a link. */
+export const fileAddress = (path: string): string => {
+  if (!isPreparing()) return path;
+  return `${path}${path.includes('?') ? '&' : '?'}preparing=1`;
+};
+
 export const callsAreHeld = () => isSomeoneElse();
 
 /** Nobody is signed in any more, or a dock turned out to be off. */
@@ -87,6 +103,7 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
   const stops = limits.filter((s) => s !== undefined);
   const headers: Record<string, string> = {};
   if (background) headers['X-Background'] = '1';
+  if (isPreparing()) headers['X-Preparing'] = '1';
   if (method !== 'GET') {
     const inBody = (body as { id?: unknown } | null | undefined)?.id;
     headers['X-Record-Id'] =

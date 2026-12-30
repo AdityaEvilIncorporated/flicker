@@ -55,6 +55,8 @@ export interface Order {
   pickupAt: string | null;
   remindAt: string | null;
   customerId: string | null;
+  /** To try things out: never a real order. */
+  practice: boolean;
   lines: OrderLine[];
   totalPaise: number;
 }
@@ -230,6 +232,7 @@ export const FINISHED: ReadonlySet<Stage> = new Set(['served', 'collected', 'can
 export const IN_KITCHEN: ReadonlySet<Stage> = new Set(['accepted', 'preparing', 'ready']);
 
 export function orderTitle(o: Order): string {
+  if (o.practice) return 'Practice order';
   if (o.place) return o.place.name;
   const kind = o.kind === 'phone' ? 'Phone' : o.kind === 'counter' ? 'Counter' : 'Parcel';
   return o.token ? `${kind} · ${o.token}` : `${kind} · held`;

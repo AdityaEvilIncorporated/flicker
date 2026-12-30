@@ -18,6 +18,8 @@ import { Button, Empty } from '@flicker/ui';
 
 export type Target =
   | { kind: 'counter' }
+  /** To try everything out. It needs the internet, and is never kept on the device. */
+  | { kind: 'practice' }
   /** `party` is who it is picked for, or null while nobody sits there. */
   | { kind: 'table'; tableId: string; name: string; party: string | null }
   | { kind: 'add'; order: ShownOrder };
@@ -27,13 +29,14 @@ const READY_MS = 30 * 60_000;
 
 /**
  * Every page of taking an order. What follows `pad/` says where the food goes, then the page:
- * `table/<id>/cart` or `add/<order>/`, or only the page for the counter.
+ * `table/<id>/cart`, `add/<order>/` or `practice/cart`, or only the page for the counter.
  */
 export default function PadScreen({ canChange, rest }: ScreenProps) {
   const parts = rest.split('/');
   const [first = '', id = ''] = parts;
+  const practice = first === 'practice';
   const aimed = first === 'table' || first === 'add';
-  const [page = '', pageId = ''] = aimed ? parts.slice(2) : parts;
+  const [page = '', pageId = ''] = parts.slice(aimed ? 2 : practice ? 1 : 0);
   const { person, can, isOn } = useSignedIn();
   const device = useDevice();
   const [menuOn, tablesOn] = [isOn('menu'), isOn('tables')];
@@ -66,9 +69,11 @@ export default function PadScreen({ canChange, rest }: ScreenProps) {
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
       {page !== 'sent' && (
         <OfflineNote>
-          {device
-            ? 'No internet. Orders are saved on this device and sent when it is back. Tell the kitchen yourself.'
-            : 'No internet, so orders cannot be saved. What you pick is kept only while the app stays open.'}
+          {practice
+            ? 'No internet. A practice order needs it.'
+            : device
+              ? 'No internet. Orders are saved on this device and sent when it is back. Tell the kitchen yourself.'
+              : 'No internet, so orders cannot be saved. What you pick is kept only while the app stays open.'}
         </OfflineNote>
       )}
       {page === 'sent' ? (
@@ -77,6 +82,8 @@ export default function PadScreen({ canChange, rest }: ScreenProps) {
         <AtTable key={id} at={id} tablesOn={tablesOn} {...shared} />
       ) : first === 'add' ? (
         <Adding key={id} orderId={id} {...shared} />
+      ) : practice ? (
+        <Pad {...shared} base={`${PAD_HREF}/practice`} target={{ kind: 'practice' }} />
       ) : (
         <Pad {...shared} base={PAD_HREF} target={{ kind: 'counter' }} />
       )}

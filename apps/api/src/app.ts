@@ -298,11 +298,13 @@ export function createApp(options: AppOptions) {
     mountCustomers(app, { dataDb: databases.data, staff });
     mountExport(app, { databases, staff });
     mountLegal(app, { databases, staff });
-    mountPlan(app, {
-      controlDb: databases.control,
-      staff,
-      ...(options.now !== undefined ? { now: options.now } : {}),
-    });
+    if (databases.signup !== undefined) {
+      mountPlan(app, {
+        databases: { control: databases.control, signup: databases.signup },
+        staff,
+        ...(options.now !== undefined ? { now: options.now } : {}),
+      });
+    }
   }
   options.offline?.mount(app);
 

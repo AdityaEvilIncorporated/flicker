@@ -50,6 +50,16 @@ const cancelLine = (orderId: string, lineId: string, reason = 'Too slow') =>
   });
 
 describe('an order from Orders', () => {
+  test('is marked as practice when it is', async () => {
+    const place = await world.restaurant();
+    const orderId = await takeOrder([priced({ name: 'Idli' })], { place: null });
+    world.orders.markPractice(orderId);
+    await place.hear('orders.order.accepted', orderId);
+    expect(await place.kitchen.board()).toMatchObject([
+      { label: 'Practice', number: 0, practice: true },
+    ]);
+  });
+
   test('gives one ticket, however often and in whatever way it is told', async () => {
     const place = await world.restaurant();
     const lines = [priced({ name: 'Idli' }), priced({ name: 'Vada' })];
