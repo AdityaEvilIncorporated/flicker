@@ -110,7 +110,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-052](tasks/T-052.md) | Table records and rules | T-031, T-064 | Strongest | Done |
 | [T-053](tasks/T-053.md) | Floor screens | T-013, T-032, T-052 | Mid | Done (PR 60) |
 | [T-054](tasks/T-054.md) | Waitlist, reservations and table issues | T-032, T-036, T-052 | Mid, with strongest review | Done (PR 76) |
-| [T-055](tasks/T-055.md) | Tables offline and release check | T-011, T-012, T-053, T-054, T-066, T-069 | Strongest | In review (PR 87) |
+| [T-055](tasks/T-055.md) | Tables offline and release check | T-011, T-012, T-053, T-054, T-066, T-069 | Strongest | Done (PR 87) |
 | [T-056](tasks/T-056.md) | Kitchen records and rules | T-031, T-064 | Strongest | Done |
 | [T-057](tasks/T-057.md) | Kitchen screens | T-013, T-032, T-056 | Mid | Done (PR 63) |
 | [T-058](tasks/T-058.md) | Kitchen offline and release check | T-011, T-012, T-057, T-066, T-069 | Strongest | Open |
