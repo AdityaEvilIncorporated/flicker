@@ -2,6 +2,7 @@ import { DockSlot, type Entry } from '@flicker/dock-sdk/ui';
 import { Chip, Empty } from '@flicker/ui';
 import { ChevronRight } from 'lucide-react';
 import { LegalAsk } from './legal/LegalAsk';
+import { OwnerRows } from './setup/OwnerRows';
 
 const ROW =
   'flex min-h-16 items-center gap-3 px-4 py-3 -outline-offset-2 hover:bg-surface-container';
@@ -36,10 +37,13 @@ export function Home({
   entries,
   past,
   owner,
+  ownDevice,
 }: {
   entries: readonly Entry[];
   past: readonly Entry[];
   owner: boolean;
+  /** The owner, signed in by email on their own browser. */
+  ownDevice: boolean;
 }) {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-5">
@@ -59,6 +63,7 @@ export function Home({
         </ul>
       </section>
 
+      {ownDevice && <OwnerRows />}
       {owner && <LegalAsk />}
       {entries.length > 0 ? (
         <Entries entries={entries} />

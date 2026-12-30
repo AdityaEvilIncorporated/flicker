@@ -33,6 +33,7 @@ import { getPrincipal, type StaffService } from '@flicker/station/staff';
 import type { MiddlewareHandler } from 'hono';
 import { mountAdmin } from './admin';
 import { mountAgreement } from './agreement';
+import { mountPlan } from './plan';
 import { mountSignup } from './signup';
 import { createCallerKey, isDinerAddress, isSignedInCaller } from './caller';
 import { mountBackupReport } from './backup-report';
@@ -158,7 +159,10 @@ export function createApp(options: AppOptions) {
     const { staff } = options;
     if (staff === undefined) throw new Error('staff is required when docks are mounted');
     // Screens ask for the switches by themselves, so that does not keep a device unlocked.
-    app.get('/api/docks/switches', staff.requireStaff(undefined, { activity: false }));
+    app.get(
+      '/api/docks/switches',
+      staff.requireStaff(undefined, { activity: false, preparing: true }),
+    );
     const dockIds = options.docks.map((d) => d.manifest.id);
     for (const change of ['enable', 'disable']) {
       app.post(
@@ -244,13 +248,11 @@ export function createApp(options: AppOptions) {
         auth,
         staff,
         docks,
-        async dockStates(tenantId) {
-          const found = await loadTenantDockStates(
-            databases.control,
-            { tenantId },
-            docks,
-            baseCapabilities !== undefined ? { baseCapabilities } : {},
-          );
+        async dockStates({ tenantId, preparing }) {
+          const found = await loadTenantDockStates(databases.control, { tenantId }, docks, {
+            ...(baseCapabilities !== undefined ? { baseCapabilities } : {}),
+            ...(preparing !== undefined ? { preparing } : {}),
+          });
           return found.states;
         },
         ...(options.now !== undefined ? { now: options.now } : {}),
@@ -299,13 +301,13 @@ export function createApp(options: AppOptions) {
       dataDb: databases.data,
       staff,
       manifests: docks.map((d) => d.manifest),
-      async approvedDocks(session) {
-        const found = await loadTenantDockStates(
-          databases.control,
-          session,
-          docks,
-          baseCapabilities !== undefined ? { baseCapabilities } : {},
-        );
+      async approvedDocks(principal) {
+        const preparing = principal.kind === 'owner' ? principal.preparing : undefined;
+        const session = { tenantId: principal.tenantId };
+        const found = await loadTenantDockStates(databases.control, session, docks, {
+          ...(baseCapabilities !== undefined ? { baseCapabilities } : {}),
+          ...(preparing !== undefined ? { preparing } : {}),
+        });
         return new Set(found.docks.filter((d) => d.approved).map((d) => d.dockId));
       },
       onChange: (tenantId, dockId) => live.publish(tenantId, { kind: 'settings', dockId }),
@@ -314,6 +316,13 @@ export function createApp(options: AppOptions) {
     mountCustomers(app, { dataDb: databases.data, staff });
     mountExport(app, { databases, staff });
     mountLegal(app, { databases, staff });
+    if (databases.signup !== undefined) {
+      mountPlan(app, {
+        databases: { control: databases.control, signup: databases.signup },
+        staff,
+        ...(options.now !== undefined ? { now: options.now } : {}),
+      });
+    }
   }
   options.offline?.mount(app);
 

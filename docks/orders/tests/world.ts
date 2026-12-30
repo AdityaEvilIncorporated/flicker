@@ -24,8 +24,10 @@ import {
 import { fakeKitchen, fakeMenu, fakeTables } from '@flicker/schemas/testing';
 import { mountCustomers } from '@flicker/station/customers';
 import { mountExport } from '@flicker/station/export';
+import { createDinerService } from '@flicker/station/public';
 import type { StaffPrincipal } from '@flicker/station/staff';
 import { createTestRestaurants } from '@flicker/station/testing';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect } from 'vitest';
 import { createOrdersDock, ordersEventConsumer, ordersSyncKinds } from '../api/index';
 import type { StaffView } from '../api/store';
@@ -99,7 +101,22 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
   beforeAll(() => {
     world = createTestRestaurants(cluster);
     db = oneTransactionAtATime(world.dataDb);
+    const diners = createDinerService({
+      databases: world.databases,
+      secret: 'a-made-up-secret-for-tests-of-diner-visits',
+    });
+    diners.mount(world.app, {
+      async openDocks(session) {
+        const res = await world.databases.control.withTenant(session, (tx) =>
+          tx.execute<{ dock_id: string }>(
+            sql`SELECT dock_id FROM tenant_docks WHERE tenant_id = ${session.tenantId}::uuid AND approved AND enabled`,
+          ),
+        );
+        return res.rows.map((r) => r.dock_id);
+      },
+    });
     mountDocks(world.app, docks, {
+      diners,
       controlDb: world.databases.control,
       dataDb: world.dataDb,
       resolveSession: world.staff.resolveTenantSession,

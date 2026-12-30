@@ -49,7 +49,7 @@ export default function Review() {
       reload();
       void offline.refresh().catch(() => undefined);
       if (decision === 'accept' && result.status === 'held') {
-        setError(`It is still held. ${reasonText(result.reason, kinds.reasons)}`);
+        setError(`It is still held. ${reasonText(result.reason, kinds.reasonsOf(record.kind))}`);
       }
     });
 
@@ -75,7 +75,7 @@ export default function Review() {
               </div>
               <Chip status="overdue" label="Not sent" />
             </div>
-            <p>{stuckText(record.outcome?.reason, kinds.reasons)}</p>
+            <p>{stuckText(record.outcome?.reason, kinds.reasonsOf(record.kind))}</p>
             <ViewLines view={view} />
             <Button
               look="secondary"
@@ -118,7 +118,7 @@ export default function Review() {
                 </div>
                 <p>
                   {record.status === 'held' ? 'Not applied. ' : 'Saved. '}
-                  {reasonText(record.reason, kinds.reasons)}
+                  {reasonText(record.reason, kinds.reasonsOf(record.kind))}
                 </p>
                 <ViewLines view={view} />
                 {data.mayDecide && record.status === 'held' && (

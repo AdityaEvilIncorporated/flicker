@@ -9,6 +9,10 @@ const KINDS: Record<string, string> = {
   'orders.order.add_lines': 'Items added to an order',
   'orders.order.mark_paid': 'Order marked paid',
   'orders.order.set_stage': 'Order status',
+  'tables.sitting.seat': 'Party seated',
+  'tables.sitting.move': 'Party moved',
+  'tables.sitting.merge': 'Tables joined',
+  'tables.sitting.free': 'Table freed',
 };
 
 export const kindLabel = (kind: string): string => KINDS[kind] ?? 'Saved record';
@@ -34,6 +38,9 @@ const ACTIONS: Record<string, string> = {
   'legal.change_asked': 'Legal details change asked',
   'legal.changed': 'Legal details changed',
   'orders.cancel_accepted': 'Accepted order cancelled',
+  'orders.practice_cancelled': 'Practice order cancelled',
+  'orders.practice_line_cancelled': 'Practice order line cancelled',
+  'orders.practice_marked_paid': 'Practice order marked paid',
   'orders.take': 'Order taken',
   'payments.reverse': 'Payment reversed',
   'prices.override': 'Price changed',

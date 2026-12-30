@@ -29,6 +29,7 @@ import {
   type Order,
 } from './model';
 import type { PageProps } from './Pad';
+import { PREORDERS_HREF } from '../preorders/model';
 import { askToken, dayOn, nextToken, type TokenNumber } from './token';
 
 export interface SendHow {
@@ -36,6 +37,9 @@ export interface SendHow {
   remindAt?: string | null;
   /** `pickup` is what was chosen: the time itself moves on between two tries. */
   phone?: { customerId: string | null; pickupAt: string | null; pickup: string };
+  channel?: 'dine_in' | 'parcel';
+  /** A pre-order: back to their list, not to the order. */
+  preorder?: boolean;
   /** The money was taken with the order, as in quick sell. */
   paid?: boolean;
 }
@@ -206,15 +210,17 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
   }
 
   const channelFor = (how: SendHow) =>
-    target.kind === 'table' ? 'dine_in' : how.phone ? 'parcel' : cart.now().channel;
+    target.kind === 'table'
+      ? 'dine_in'
+      : (how.channel ?? (how.phone ? 'parcel' : cart.now().channel));
 
-  /** What the cart is as a record of this device. A held order cannot be one. */
+  /** What the cart is as a record of this device. A held or practice order cannot be one. */
   function toSave(
     how: SendHow,
     table: Table | null,
     token: TokenNumber | null,
   ): ToSave | undefined {
-    if (how.draft) return undefined;
+    if (how.draft || target.kind === 'practice') return undefined;
     const { orderId: id, lines: picked } = cart.now();
     const lines = picked.map((l) => toSavedLine(l, items));
     if (target.kind === 'add') {
@@ -297,6 +303,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
             ...body,
             token,
             draft: how.draft ?? false,
+            practice: target.kind === 'practice',
             remindAt: how.remindAt ?? null,
           },
         });
@@ -398,7 +405,10 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
       }
       await remember(order);
       if (how.paid && !order.markedPaid) await markPaid(order.orderId, order.totalPaise, true);
-      if (target.kind === 'add' || how.draft) {
+      if (how.preorder) {
+        toast('Pre-order saved');
+        window.location.hash = PREORDERS_HREF;
+      } else if (target.kind === 'add' || how.draft) {
         toast(how.draft ? 'Order held' : 'Added to the order');
         window.location.hash = orderHref(order.orderId);
       } else {

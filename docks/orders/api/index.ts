@@ -50,6 +50,8 @@ import {
   setStage,
   type Act,
 } from './orders';
+import { registerPreorderRoutes } from './preorders';
+import { registerOrdersDinerRoutes, registerOrdersPublicRoutes } from './public';
 import type { SentLine } from './rules';
 import {
   findOrder,
@@ -60,6 +62,7 @@ import {
   withContents,
   type Order,
 } from './store';
+import { forgetOldWatchers } from './watch';
 
 /** Turning the dock off lists this many open orders and counts the rest. */
 const OPEN_ORDERS_LISTED = 50;
@@ -234,7 +237,13 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       const [counted] = await tx.select({ total: count() }).from(t.orders).where(which);
       const { rows, next } = toPage(found, limit);
       const orders = (await withContents(tx, session, rows)).map(toStaffView);
-      const rules = await readSettings(tx, session, ordersManifest);
+      // Only the two that say how money is taken: the device keeps these to work offline.
+      const { counterPayFirst, kitchenAfterPayment } = await readSettings(
+        tx,
+        session,
+        ordersManifest,
+      );
+      const rules = { counterPayFirst, kitchenAfterPayment };
       // A device without internet has to know whether an order waits for its payment.
       return { orders, total: counted?.total ?? 0, next, rules };
     });
@@ -260,7 +269,9 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         .orderBy(asc(t.stages.createdAt), asc(t.stages.id));
       // Two people may have tapped the same step.
       const reached = stages.filter((s, i) => s.stage !== stages[i - 1]?.stage);
-      return { order: toStaffView(order), stages: reached };
+      // What a diner typed as their name, for who may see names.
+      const guestName = can(principalOf(c).role, 'customers.use') ? order.row.guestName : null;
+      return { order: toStaffView(order), stages: reached, guestName };
     });
     return c.json(found);
   });
@@ -309,6 +320,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         phone: input.phone,
         note: input.note,
         draft: input.draft,
+        practice: input.practice,
         lines: input.lines.map(asSent),
       });
       if (earlier !== undefined) return { order: earlier, repeat: true };
@@ -404,8 +416,35 @@ export function createOrdersDock({
 }: { readonly now?: () => Date } = {}): DockDefinition {
   return defineDock({
     manifest: ordersManifest,
-    registerRoutes: (app, deps) => registerRoutes(app, deps, now),
+    registerRoutes(app, deps) {
+      registerRoutes(app, deps, now);
+      registerPreorderRoutes(app, deps);
+    },
+    registerPublicRoutes: (app, deps) => registerOrdersPublicRoutes(app, deps),
+    registerDinerRoutes: (app, deps) => registerOrdersDinerRoutes(app, deps, now),
+    // Old marks of who is looking. Cheap: one indexed delete.
+    onTick: ({ tx, session, now: at }) => forgetOldWatchers(tx, session, at),
     offers: ordersOffer(now),
+    setup: {
+      routes: [],
+      async steps({ tx, session }) {
+        const practised = and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.practice, true));
+        const [made] = await tx
+          .select({ id: t.orders.id })
+          .from(t.orders)
+          .where(practised)
+          .limit(1);
+        return [
+          {
+            screen: 'pad/practice',
+            title: 'Send a practice order',
+            detail: made === undefined ? 'It is never counted' : 'Sent',
+            done: made !== undefined,
+            afterApproval: true,
+          },
+        ];
+      },
+    },
     async openItems({ session, dataDb }) {
       const open = and(eq(t.orders.tenantId, session.tenantId), isNull(t.orders.closedAt));
       return dataDb.withTenant(session, async (tx) => {
@@ -420,7 +459,9 @@ export function createOrdersDock({
           items: rows.map((row) => ({
             kind: 'order',
             id: row.id,
-            label: row.placeName ?? tokenOf(row) ?? 'Held order',
+            label: row.practice
+              ? 'Practice order'
+              : (row.placeName ?? tokenOf(row) ?? 'Held order'),
           })),
           total: counted?.total ?? 0,
         };

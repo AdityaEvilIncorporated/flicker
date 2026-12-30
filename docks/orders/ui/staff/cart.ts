@@ -24,10 +24,11 @@ export interface Tried {
   save?: ToSave;
 }
 
-const newCart = (): Cart => ({
+/** A pre-order is collected unless someone says otherwise. */
+const newCart = (key: string): Cart => ({
   orderId: crypto.randomUUID(),
   sittingId: crypto.randomUUID(),
-  channel: 'dine_in',
+  channel: key.endsWith('/preorder') ? 'parcel' : 'dine_in',
   lines: [],
 });
 
@@ -45,7 +46,7 @@ function subscribe(listener: () => void) {
 
 function read(key: string): Cart {
   let cart = carts.get(key);
-  if (!cart) carts.set(key, (cart = newCart()));
+  if (!cart) carts.set(key, (cart = newCart(key)));
   return cart;
 }
 
@@ -102,7 +103,7 @@ export function useCart(key: string) {
     },
     /** A fresh cart with these lines left to send. Only they keep "parcel": the next order does not. */
     reset(lines: CartLine[] = []) {
-      const fresh = newCart();
+      const fresh = newCart(key);
       write(key, { ...fresh, channel: lines.length ? read(key).channel : fresh.channel, lines });
     },
     /** The same plain item again is one more of it, not a second line. */

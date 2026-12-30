@@ -28,6 +28,7 @@ import {
   type SentLine,
   type TokenNumber,
 } from './rules';
+import { tellDiners } from './watch';
 import { findOrder, hasEnded, isOpen, lockOrder, refuse, type Order } from './store';
 
 type EventType = (typeof ordersManifest)['events']['sends'][number];
@@ -55,6 +56,10 @@ export type Approve = (about: {
   readonly recordId: string;
   readonly amountPaise: number;
 }) => Promise<string | undefined>;
+
+/** Nobody may take a practice order in the activity log for real money. */
+const logged = ({ row }: Order, what: 'line_cancelled' | 'cancelled' | 'marked_paid') =>
+  row.practice ? (`orders.practice_${what}` as const) : (`orders.${what}` as const);
 
 const by = ({ staffId, deviceId }: Act) => ({ staffId, deviceId });
 
@@ -203,6 +208,7 @@ async function finish(
     .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, id)))
     .returning();
   tellScreens(session, ordersManifest, id);
+  await tellDiners(tx, session, id);
   return { ...order, row };
 }
 
@@ -213,6 +219,8 @@ export interface SentOrder {
   readonly phone: { readonly customerId: string | null; readonly pickupAt: string | null } | null;
   readonly note: string | null;
   readonly draft: boolean;
+  /** Only from this dock's own screens. */
+  readonly practice?: boolean;
   readonly lines: readonly SentLine[];
 }
 
@@ -271,6 +279,7 @@ export async function findSent(
   if (
     wasDraft !== sent.draft ||
     row.channel !== sent.channel ||
+    row.practice !== (sent.practice ?? false) ||
     row.note !== sent.note ||
     // Not which table: the party may have moved since, or sat there under another sitting.
     sent.place?.kind !== order.place?.kind ||
@@ -310,7 +319,7 @@ export async function beginOrder(
 
   let number: TokenNumber | null = null;
   let doubtful = false;
-  if (!draft && place === null) {
+  if (!draft && place === null && start.practice !== true) {
     if (act.offline) {
       number = start.token;
       if (number !== null) ({ doubtful } = await keepNumber(tx, session, number));
@@ -339,6 +348,7 @@ export async function beginOrder(
     numberDoubtful: doubtful,
     source: act.source,
     madeOffline: act.offline,
+    practice: start.practice ?? false,
     ...by(act),
     placedAt: at,
   });
@@ -526,7 +536,7 @@ export async function cancelLine(
   if (stage !== 'draft') {
     await act.log(
       {
-        action: 'orders.line_cancelled',
+        action: logged(order, 'line_cancelled'),
         recordId: orderId,
         amountPaise: linePaise,
         details: { line: lineId, stage },
@@ -556,7 +566,7 @@ export async function cancelOrder(
   if (stage !== 'draft') {
     await act.log(
       {
-        action: 'orders.cancelled',
+        action: logged(order, 'cancelled'),
         recordId: orderId,
         amountPaise: totalPaise,
         details: { lines: left.length, stage },
@@ -619,7 +629,7 @@ export async function markPaid(
     .onConflictDoNothing()
     .returning({ id: t.paidMarks.id });
   if (saved.length === 0) refuse('id_used');
-  await act.log({ action: 'orders.marked_paid', recordId: orderId, amountPaise: amount });
+  await act.log({ action: logged(order, 'marked_paid'), recordId: orderId, amountPaise: amount });
   const settled = isPaid({
     totalPaise: order.totalPaise,
     marks: [...order.marks, { amountPaise: amount }],

@@ -111,6 +111,56 @@ describe('alone, at the counter', () => {
     expect((await next.refused('/orders', theirs)).reason).toBe('customer_not_found');
   });
 
+  test('a practice order goes the whole way, is marked, and uses up no token', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    const body = orderInput({ practice: true });
+    const practice = await till.ok('/orders', body);
+    expect(practice).toMatchObject({
+      practice: true,
+      token: null,
+      tokenDay: null,
+      kind: 'counter',
+      stage: 'waiting',
+    });
+    // Sent again it is the same one, and a real order cannot take its id.
+    expect((await till.ok('/orders', body)).orderId).toBe(practice.orderId);
+    expect(await till.refused('/orders', { ...body, practice: false })).toEqual({
+      reason: 'id_used',
+    });
+
+    await till.pay(practice);
+    for (const stage of ['preparing', 'ready', 'collected']) await till.step(practice, stage);
+    // Other docks see the mark too.
+    const seen = await shop.ask().readOrder({ orderId: practice.orderId });
+    expect(seen).toMatchObject({ ok: true, value: { practice: true, stage: 'collected' } });
+    // The next real order, also one that the server numbers, starts at 1.
+    expect(await till.take()).toMatchObject({ token: 'A-1', practice: false });
+  });
+
+  test('a practice order is never at a table, on the phone, held, numbered or turned real', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    for (const more of [
+      { table: { tableId: randomUUID(), sittingId: randomUUID() } },
+      { phone: { customerId: null, pickupAt: null } },
+      { draft: true },
+      { token: await till.token() },
+    ]) {
+      const res = await till.call('POST', '/orders', orderInput({ practice: true, ...more }));
+      expect(res.status, JSON.stringify(more)).toBe(400);
+    }
+    const { orderId } = await till.ok('/orders', orderInput({ practice: true }));
+    // Nor has it a page that a customer could open.
+    expect((await till.call('POST', '/links', { orderId })).status).toBe(404);
+    await expect(
+      withClient(world.cluster.url('flicker_app', 'data'), async (c) => {
+        await c.query(`SELECT set_config('app.tenant_id', $1, false)`, [shop.tenantId]);
+        await c.query(`UPDATE dk_orders_orders SET practice = false WHERE id = $1`, [orderId]);
+      }),
+    ).rejects.toMatchObject({ code: '42501' });
+  });
+
   test('something by weight costs its weight, and a wrong total saves nothing', async () => {
     const till = await (await world.restaurant()).till();
     const sweets = typed('Sweets', 33_350, { amount: { unit: 'gram', grams: 10 } });
@@ -231,6 +281,8 @@ describe('lines are added and never changed', () => {
         `SELECT relname AS table FROM pg_class WHERE relname LIKE 'dk\\_orders\\_%' AND relkind = 'r'`,
       )) {
         expect(await attempt(`SELECT count(*) FROM ${table}`), table).toBe(1);
+        // Marks of which phone is looking are no record, and are removed after a day.
+        if (table === 'dk_orders_watchers') continue;
         expect(await attempt(`DELETE FROM ${table}`), table).toBe('42501');
       }
     });

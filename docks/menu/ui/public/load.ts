@@ -22,6 +22,8 @@ export interface MenuState {
   readonly fresh: boolean;
   /** QR ordering takes table orders here. Unknown until it answers, and never from a copy. */
   readonly inApp: boolean | undefined;
+  /** Takeaway orders are sent in the app. Unknown until it answers, and never from a copy. */
+  readonly takeawayInApp: boolean | undefined;
   /** 'gone': the code opens nothing. 'failed': no answer, so what is shown is the saved copy. */
   readonly problem: 'gone' | 'failed' | undefined;
 }
@@ -63,6 +65,17 @@ async function askInApp(code: string, signal: AbortSignal): Promise<boolean> {
   return place.whatsapp !== true;
 }
 
+/**
+ * Whether takeaway orders are sent to the restaurant's own screens. A server without that feature,
+ * or with it off, says 404 or 403.
+ */
+async function askTakeaway(code: string, signal: AbortSignal): Promise<boolean> {
+  const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/orders/place`, { signal });
+  if (res.status === 404 || res.status === 403) return false;
+  if (!res.ok) throw new Error(String(res.status));
+  return ((await res.json()) as { app?: boolean }).app === true;
+}
+
 /** Shows the saved copy at once, then what the server says now. */
 export function usePublicMenu(code: string, atTable: boolean) {
   const [state, setState] = useState<MenuState>(() => {
@@ -72,6 +85,7 @@ export function usePublicMenu(code: string, atTable: boolean) {
       at: copy?.at ?? 0,
       fresh: false,
       inApp: undefined,
+      takeawayInApp: undefined,
       problem: undefined,
     };
   });
@@ -89,18 +103,34 @@ export function usePublicMenu(code: string, atTable: boolean) {
       // Unknown or replaced code, or the menu is switched off: the copy must go too.
       if (res.status === 404 || res.status === 403) {
         writeCopy(code, undefined);
-        setState({ menu: undefined, at: 0, fresh: false, inApp: undefined, problem: 'gone' });
+        setState({
+          menu: undefined,
+          at: 0,
+          fresh: false,
+          inApp: undefined,
+          takeawayInApp: undefined,
+          problem: 'gone',
+        });
         return;
       }
       if (!res.ok) throw new Error(String(res.status));
       const menu = (await res.json()) as PublicMenu;
       if (!Array.isArray(menu.categories)) throw new Error('Not a menu');
       const inApp = atTable ? await askInApp(code, stop.signal) : undefined;
+      const takeawayInApp = atTable
+        ? undefined
+        : menu.orders.takeawayInApp && (await askTakeaway(code, stop.signal));
       const at = Date.now();
       writeCopy(code, { at, menu });
-      setState({ menu, at, fresh: true, inApp, problem: undefined });
+      setState({ menu, at, fresh: true, inApp, takeawayInApp, problem: undefined });
     } catch {
-      setState((was) => ({ ...was, fresh: false, inApp: undefined, problem: 'failed' }));
+      setState((was) => ({
+        ...was,
+        fresh: false,
+        inApp: undefined,
+        takeawayInApp: undefined,
+        problem: 'failed',
+      }));
     } finally {
       clearTimeout(timer);
       asking.current = false;

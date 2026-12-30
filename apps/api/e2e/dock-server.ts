@@ -8,7 +8,7 @@ import { kitchenConsumer, kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
 import { qrDock, qrEventConsumer } from '@flicker/dock-qr';
-import { tablesConsumer, tablesDock } from '@flicker/dock-tables';
+import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
 import { startApi } from '../src/start';
@@ -110,7 +110,7 @@ const api = await startApi({
   port: PORT,
   docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
   eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
-  syncKinds: ordersSyncKinds,
+  syncKinds: [...ordersSyncKinds, ...tablesSyncKinds],
 });
 
 const answers: Record<string, (url: URL) => Promise<unknown>> = {
@@ -119,6 +119,15 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
   '/otp': async (url) => {
     const text = emailAdapter.lastFor(url.searchParams.get('email') ?? '')?.text ?? '';
     return /\b(\d{6})\b/.exec(text)?.[1] ?? null;
+  },
+  '/suspend': async (url) => {
+    await withClient(cluster.url('postgres', 'control'), (c) =>
+      c.query(`UPDATE tenants SET status = $2 WHERE id = $1`, [
+        url.searchParams.get('id'),
+        url.searchParams.get('on') === 'true' ? 'suspended' : 'active',
+      ]),
+    );
+    return true;
   },
   '/stop': async (url) => {
     await withClient(cluster.url('postgres', 'control'), (c) =>

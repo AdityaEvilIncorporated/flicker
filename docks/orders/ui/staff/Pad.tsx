@@ -35,6 +35,7 @@ import {
 } from './model';
 import type { Target } from './PadScreen';
 import { PhoneOrder } from './PhoneOrder';
+import { NewPreorder } from '../preorders/NewPreorder';
 import { ChooseSheet, NoteSheet, Stepper, TypedForm } from './sheets';
 import { useSend } from './send';
 
@@ -50,17 +51,18 @@ export interface PadProps {
 }
 
 /** One cart for each place the food can go, and another for quick sell. */
-function cartKey(who: string, target: Target, quick: boolean): string {
+function cartKey(who: string, target: Target, page: string): string {
   if (target.kind === 'add') return `${who}/add/${target.order.orderId}`;
   if (target.kind === 'table') {
     return target.party ? `${who}/party/${target.party}` : `${who}/free/${target.tableId}`;
   }
-  return `${who}/${quick ? 'quick' : 'counter'}`;
+  if (target.kind === 'practice') return `${who}/practice`;
+  return `${who}/${page === 'quick' || page === 'preorder' ? page : 'counter'}`;
 }
 
 export function Pad(props: PadProps) {
   const { page, who, base, target, menuOn } = props;
-  const cart = useCart(cartKey(who, target, page === 'quick'));
+  const cart = useCart(cartKey(who, target, page));
   // A phone order is a parcel, at parcel prices. A look at it changes nothing at the counter.
   const channel =
     target.kind === 'add' ? target.order.channel : page === 'phone' ? 'parcel' : cart.cart.channel;
@@ -145,6 +147,8 @@ function Pages(props: PagesProps) {
         <Quick key="quick" {...shared} />
       ) : page === 'phone' ? (
         <PhoneOrder {...shared} />
+      ) : page === 'preorder' ? (
+        <NewPreorder {...shared} />
       ) : (
         <Items {...shared} />
       )}
@@ -157,7 +161,7 @@ export type PageProps = PagesProps & { items: ReadonlyMap<string, Item>; lines: 
 function titleOf(target: Target): string {
   if (target.kind === 'table') return target.name;
   if (target.kind === 'add') return `Add to ${orderTitle(target.order)}`;
-  return 'Counter';
+  return target.kind === 'practice' ? 'Practice order' : 'Counter';
 }
 
 const backOf = (target: Target) =>
@@ -165,12 +169,14 @@ const backOf = (target: Target) =>
     ? orderHref(target.order.orderId)
     : target.kind === 'table'
       ? '#/'
-      : undefined;
+      : target.kind === 'practice'
+        ? '#/setup'
+        : undefined;
 
 const needsChoice = (item: MenuItem) => item.variants.length > 0 || item.groups.length > 0;
 
 /** Which sheet an item needs before it can go in the cart. */
-function usePick(cart: CartControl) {
+export function usePick(cart: CartControl) {
   const [open, setOpen] = useState<MenuItem>();
   const pick = (item: MenuItem) => {
     if (item.soldBy === 'weight' || needsChoice(item)) return setOpen(item);
@@ -189,7 +195,7 @@ function usePick(cart: CartControl) {
   return { pick, sheet };
 }
 
-function priceTag(item: MenuItem): string {
+export function priceTag(item: MenuItem): string {
   if (item.soldBy === 'weight') {
     return `${rupees(item.unitPaise ?? item.variants[0]?.unitPaise ?? 0)} per kg`;
   }
@@ -220,7 +226,7 @@ function Categories({
 }
 
 /** Items matching the category and the search. */
-function useFind(categories: MenuCategory[]) {
+export function useFind(categories: MenuCategory[]) {
   const [category, setCategory] = useState('');
   const [text, setText] = useState('');
   const wanted = text.trim().toLowerCase();
@@ -262,6 +268,12 @@ function Items(props: PageProps) {
           )
         }
       />
+      {target.kind === 'practice' && (
+        <Reason>
+          It goes the whole way, like a real one, and is marked as practice. It has no token and is
+          never counted.
+        </Reason>
+      )}
       {!menuOn ? (
         <>
           <TypedForm onAdd={cart.add} />
@@ -470,7 +482,8 @@ function CartPage(props: PageProps) {
         back={base}
         title={titleOf(target)}
         action={
-          target.kind !== 'add' && (
+          target.kind !== 'add' &&
+          target.kind !== 'practice' && (
             <Button
               look="secondary"
               icon={<PauseCircle aria-hidden className="size-5" />}
@@ -482,8 +495,10 @@ function CartPage(props: PageProps) {
           )
         }
       />
-      {!online && target.kind !== 'add' && <Reason>Holding an order needs the internet.</Reason>}
-      {target.kind === 'counter' && (
+      {!online && target.kind !== 'add' && target.kind !== 'practice' && (
+        <Reason>Holding an order needs the internet.</Reason>
+      )}
+      {(target.kind === 'counter' || target.kind === 'practice') && (
         <Pills
           label="Where it is eaten"
           value={cart.cart.channel === 'parcel' ? 'parcel' : 'dine_in'}
@@ -499,7 +514,11 @@ function CartPage(props: PageProps) {
           Add more
         </Button>
         <Button block busy={busy} disabled={blocked} onClick={() => void sendOrder()}>
-          {target.kind === 'add' ? 'Add to order' : 'Send order'}
+          {target.kind === 'add'
+            ? 'Add to order'
+            : target.kind === 'practice'
+              ? 'Send practice order'
+              : 'Send order'}
         </Button>
       </div>
       <HoldSheet

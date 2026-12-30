@@ -1,17 +1,10 @@
-import { recordId, NOT_STORABLE, storable } from '@flicker/schemas';
+import { NOT_STORABLE, storable } from '@flicker/schemas';
 import { z } from 'zod';
+import { distinct, guests, id, MAX_TABLES_OF_A_PARTY, shortName } from '../offline-bodies';
 
 /** As many as the list of tables for other docks holds. */
 export const MAX_TABLES = 500;
 export const MAX_SECTIONS = 50;
-/** As many as one sitting's record can name. */
-export const MAX_TABLES_OF_A_PARTY = 50;
-
-const id = recordId.toLowerCase();
-/** Short enough for a tile. */
-const shortName = z.string().trim().min(1).max(40).refine(storable, NOT_STORABLE);
-const distinct = <T>(key: (entry: T) => string) =>
-  [(list: readonly T[]) => new Set(list.map(key)).size === list.length, 'The same twice'] as const;
 
 const seats = z.int().min(1).max(200);
 const shape = z.enum(['square', 'round', 'long']);
@@ -82,7 +75,6 @@ const partyTables = z
   .min(1)
   .max(MAX_TABLES_OF_A_PARTY)
   .refine(...distinct((t: string) => t));
-const guests = z.int().min(1).max(999).nullable();
 
 /** `id` is the new sitting's. */
 export const seatInput = z.strictObject({ id, tableIds: partyTables, guests });

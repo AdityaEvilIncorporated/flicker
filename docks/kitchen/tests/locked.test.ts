@@ -34,6 +34,11 @@ test('it reads the same tickets as the board, and only what a cook needs of them
   const place = await world.restaurant();
   const tablet = await lockedTablet(place);
   await place.kitchen.type('T4', [{ name: 'Masala Dosa', note: 'Less oil' }, 'Kesari Bath']);
+  const { itemId } = await place.kitchen.item('Masala Dosa');
+  await place.kitchen.call('POST', '/items/problem', {
+    itemIds: [itemId],
+    problem: { note: 'No butter left' },
+  });
   const bar = await place.kitchen.station('Bar');
   await place.kitchen.type('T5', [{ name: 'Lime Soda', stationId: bar }]);
   const order = { orderId: crypto.randomUUID(), ticketId: crypto.randomUUID() };
@@ -59,9 +64,9 @@ test('it reads the same tickets as the board, and only what a cook needs of them
     [
       ...['now', 'total', 'next', 'stations', 'tickets', 'items'],
       ...['id', 'name', 'screen', 'main', 'openTickets'],
-      ...['ticketId', 'number', 'mark', 'orderId', 'label', 'stationId', 'stationName'],
+      ...['ticketId', 'number', 'practice', 'mark', 'orderId', 'label', 'stationId', 'stationName'],
       ...['note', 'reason', 'sentAt', 'itemId', 'variantName', 'comboName', 'choices'],
-      ...['unit', 'quantity', 'course', 'held', 'state', 'dueAt', 'problem'],
+      ...['unit', 'quantity', 'course', 'held', 'state', 'dueAt', 'problem', 'at'],
     ].sort(),
   );
   const atBar = await tablet.read(`${LOCKED}/board?station=${bar}`);

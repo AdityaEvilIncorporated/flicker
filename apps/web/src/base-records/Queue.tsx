@@ -136,7 +136,7 @@ export default function Queue() {
                   {(record.state === 'stuck' || record.state === 'seen') && (
                     <>
                       <span className="block">
-                        {stuckText(record.outcome?.reason, kinds.reasons)}
+                        {stuckText(record.outcome?.reason, kinds.reasonsOf(record.kind))}
                       </span>
                       <ViewLines view={view} />
                     </>

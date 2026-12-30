@@ -1,7 +1,8 @@
 import { defineDock, type DockDefinition } from '@flicker/dock-sdk';
 import { isOpenOrder } from '@flicker/schemas';
+import { countCodes } from '@flicker/station/public';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
-import { dkQrCalls, dkQrOrders, dkQrSittings } from '../db/schema';
+import { dkQrCalls, dkQrOrders, dkQrPlaces, dkQrSittings } from '../db/schema';
 import { qrManifest } from '../manifest';
 import { onTick, qrOffers, registerCallDinerRoutes, registerCallStaffRoutes } from './calls';
 import { registerCartDinerRoutes } from './cart';
@@ -33,6 +34,36 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
       registerStateDinerRoute(app, deps, now);
     },
     offers: qrOffers,
+    setup: {
+      routes: [
+        'GET /places',
+        'POST /places',
+        'PATCH /places/:placeId',
+        'POST /places/:placeId/archive',
+        'POST /places/codes',
+        'POST /places/:placeId/code/replace',
+      ],
+      async steps({ tx, session, states }) {
+        const places = await tx.$count(
+          dkQrPlaces,
+          and(eq(dkQrPlaces.tenantId, session.tenantId), eq(dkQrPlaces.active, true)),
+        );
+        const codes = await countCodes(tx, session);
+        return [
+          {
+            screen: 'places',
+            title: 'Print your QR codes',
+            detail:
+              codes > 0
+                ? `${codes} ${codes === 1 ? 'code' : 'codes'} made`
+                : places === 0 && states['tables'] !== 'on'
+                  ? 'Add your tables, then print a code for each'
+                  : 'One for each table',
+            done: codes > 0,
+          },
+        ];
+      },
+    },
     onTick,
     async openItems({ dataDb, session }) {
       const candidates = await dataDb.withTenant(session, (tx) =>

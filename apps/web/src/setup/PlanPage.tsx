@@ -1,0 +1,60 @@
+import { useServer } from '@flicker/dock-sdk/ui';
+import { LIST, Page, Waiting } from '../base/parts';
+import { rupees } from '../base-records/words';
+import { dayText, PLAN_PATH, type Plan } from './data';
+
+/** What the restaurant has, whether that is a trial, until when, and what comes next. */
+export function PlanPage() {
+  const { data, error, reload } = useServer<Plan>(PLAN_PATH);
+  if (!data) {
+    return (
+      <Page>
+        <Waiting error={error} retry={reload} />
+      </Page>
+    );
+  }
+  const { features, monthPaise, afterTrialPaise, paidUntil } = data;
+  const trial = features.some((f) => f.trial?.over === false);
+  const over = features.some((f) => f.trial?.over === true);
+  const lines: [string, string][] = [
+    [trial || over ? 'Now' : 'Your price', perMonth(monthPaise)],
+    ...(trial || over
+      ? [['If you keep everything after the trial', perMonth(afterTrialPaise)] as [string, string]]
+      : []),
+    ...(paidUntil !== null ? [['Paid until', dayText(paidUntil)] as [string, string]] : []),
+  ];
+  return (
+    <Page>
+      <h2 className="text-title">Your plan</h2>
+      <ul aria-label="Features" className={LIST}>
+        {features.map(({ dockId, name, trial: t }) => (
+          <li key={dockId} className="flex min-h-14 items-center justify-between gap-3 px-4 py-2">
+            <span className="text-title">{name}</span>
+            <span className="text-right text-on-surface-variant">
+              {t === null
+                ? 'In your plan'
+                : `${t.over ? 'Trial ended' : 'Trial until'} ${dayText(t.endsAt)}`}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <dl className={LIST}>
+        {lines.map(([name, value]) => (
+          <div key={name} className="flex min-h-14 items-center justify-between gap-3 px-4 py-2">
+            <dt>{name}</dt>
+            <dd className="shrink-0 text-right text-title">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {(trial || over) && (
+        <p>
+          When a trial ends, that feature takes no new work. What you saved stays and can be read.
+          Tell us if you want to keep it.
+        </p>
+      )}
+      <p className="text-on-surface-variant">Nothing is charged before you agree to it.</p>
+    </Page>
+  );
+}
+
+const perMonth = (paise: number) => (paise === 0 ? 'Free' : `${rupees(paise)} a month`);

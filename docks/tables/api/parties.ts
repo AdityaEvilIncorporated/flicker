@@ -1,7 +1,7 @@
 import type { TenantSession, Tx } from '@flicker/db';
 import { lockSittings } from '@flicker/dock-sdk';
 import { AppError } from '@flicker/station';
-import { recordActivity } from '@flicker/station/activity';
+import { recordActivity, type Activity } from '@flicker/station/activity';
 import { sendEvent } from '@flicker/station/events';
 import { tellScreens } from '@flicker/station/live';
 import { endVisits, openVisitsAt } from '@flicker/station/public';
@@ -9,10 +9,11 @@ import { can, useApproval as spendApproval, type Principal } from '@flicker/stat
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { tablesManifest } from '../manifest';
-import { MAX_TABLES_OF_A_PARTY, type FreeInput } from './input';
+import { MAX_TABLES_OF_A_PARTY } from '../offline-bodies';
+import type { FreeInput } from './input';
 import { askAbout, factsOfParty, sittingsOf, tablesOf, type Others } from './live';
 import { notServed, owes } from './rules';
-import { loadParties, partyHere, refuse, uuids, type Party } from './store';
+import { goesOnAs, loadParties, partyHere, refuse, uuids, type Party } from './store';
 
 // Every change to a party starts under the lock on its sitting (`lockSittings`), which the base also
 // makes orders take. Tables are locked after it, always in the order of their ids.
@@ -22,10 +23,19 @@ export interface Doing {
   readonly session: TenantSession;
   /** The request's own id. */
   readonly changeId: string;
+  /** When it was done, if that was before now: on a device without internet. */
+  readonly at?: Date;
 }
 export interface StaffDoing extends Doing {
   readonly principal: Principal;
 }
+/** What a device saved without internet. The base checked who made it, and that they may. */
+export interface DeviceDoing extends Doing {
+  readonly at: Date;
+  readonly staffId: string;
+  readonly log: (activity: Activity) => Promise<void>;
+}
+type PartyDoing = StaffDoing | DeviceDoing;
 
 const s = t.sittings;
 const p = t.places;
@@ -47,7 +57,18 @@ export function waiterOf(principal: Principal): string | null {
     ? principal.staffId
     : null;
 }
-const staffIdOf = (principal: Principal) => (principal.kind === 'staff' ? principal.staffId : null);
+const handlerOf = (doing: PartyDoing) =>
+  'principal' in doing ? waiterOf(doing.principal) : doing.staffId;
+function staffIdOf(doing: PartyDoing): string | null {
+  if (!('principal' in doing)) return doing.staffId;
+  return doing.principal.kind === 'staff' ? doing.principal.staffId : null;
+}
+const log = (doing: PartyDoing, activity: Activity) =>
+  'principal' in doing ? recordActivity(doing.tx, doing.principal, activity) : doing.log(activity);
+
+/** Never later than now, whatever the clock of the device said. */
+const when = ({ at }: Doing) =>
+  at === undefined ? sql`now()` : sql`least(now(), ${at.toISOString()}::timestamptz)`;
 
 /** Keeps these tables from being archived until this is saved. False if one is not in use. */
 async function holdTables({ tx, session }: Doing, tableIds: readonly string[]): Promise<boolean> {
@@ -121,6 +142,7 @@ async function start(
       id: sitting.sittingId,
       guests: sitting.guests,
       handlerStaffId: sitting.handler,
+      startedAt: when(doing),
     })
     .onConflictDoNothing()
     .returning({ id: s.id });
@@ -145,7 +167,7 @@ export async function seat(
     tableIds.map((tableId, position) => ({ tableId, position })),
   );
   if (taken.length > 0) refuse('table_occupied', { tableIds: taken });
-  await start(doing, { sittingId, guests, handler: waiterOf(doing.principal) });
+  await start(doing, { sittingId, guests, handler: handlerOf(doing) });
 }
 
 /** The party at a table now. */
@@ -173,10 +195,11 @@ export async function open(
     readonly sittingId: string;
     readonly tableId: string;
     readonly handler: string | null;
+    readonly guests?: number | null;
   },
 ): Promise<Party | undefined> {
   const { tx, session } = doing;
-  const { sittingId, tableId, handler } = input;
+  const { sittingId, tableId, handler, guests = null } = input;
   await lockSittings(tx, session, [sittingId]);
   if (!(await holdTables(doing, [tableId]))) return undefined;
   for (let i = 0; i < TRIES; i++) {
@@ -185,7 +208,7 @@ export async function open(
       const taken = await takeTables(doing, sittingId, [{ tableId, position: 0 }]);
       // Someone else was a moment earlier. Look again.
       if (taken.length > 0) continue;
-      await start(doing, { sittingId, guests: null, handler });
+      await start(doing, { sittingId, guests, handler });
       there = sittingId;
     } else {
       await lockSittings(tx, session, [there]);
@@ -197,7 +220,51 @@ export async function open(
   throw new AppError('SERVICE_UNAVAILABLE');
 }
 
-const sameTables = (a: readonly string[], b: readonly string[]) =>
+/**
+ * A party that a device seated without internet. If others were seated there meanwhile, it joins them,
+ * as an order made offline does, and staff are told to look: `taken`. Its id then stands for theirs,
+ * so whatever the device sends after this still finds them.
+ */
+export async function seatFromDevice(
+  doing: DeviceDoing,
+  input: {
+    readonly sittingId: string;
+    readonly tableId: string;
+    readonly guests: number | null;
+  },
+): Promise<{ readonly taken: boolean }> {
+  const { tx, session } = doing;
+  const { sittingId, tableId, guests } = input;
+  // Their first order may have come by another way and seated them already.
+  if ((await goesOnAs(tx, session, sittingId)) !== undefined) {
+    if (guests !== null) {
+      await tx
+        .update(s)
+        .set({ guests: sql`coalesce(${s.guests}, ${guests})` })
+        .where(and(eq(s.tenantId, session.tenantId), eq(s.id, sittingId), isNull(s.endedAt)));
+      tellScreens(session, tablesManifest, sittingId);
+    }
+    return { taken: false };
+  }
+  const party = await open(doing, { sittingId, tableId, guests, handler: doing.staffId });
+  if (party === undefined) refuse('table_not_found');
+  if (party.sittingId === sittingId) return { taken: false };
+  await tx.insert(s).values({
+    tenantId: session.tenantId,
+    id: sittingId,
+    guests,
+    handlerStaffId: doing.staffId,
+    startedAt: when(doing),
+    endedAt: sql`now()`,
+    endedBy: doing.staffId,
+    mergedInto: party.sittingId,
+  });
+  await tell(doing, 'merged', sittingId);
+  tellScreens(session, tablesManifest, party.sittingId);
+  return { taken: true };
+}
+
+export const sameTables = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((id) => b.includes(id));
 
 /**
@@ -205,7 +272,7 @@ const sameTables = (a: readonly string[], b: readonly string[]) =>
  * follow the sitting. Phones that scanned a table they leave are remembered as theirs.
  */
 export async function move(
-  doing: StaffDoing,
+  doing: PartyDoing,
   sittingId: string,
   { from, to }: { readonly from: readonly string[]; readonly to: readonly string[] },
 ): Promise<void> {
@@ -252,13 +319,13 @@ export async function move(
 
 /** The first party joins the second, which goes on with the tables of both. */
 export async function merge(
-  doing: StaffDoing,
+  doing: PartyDoing,
   others: Others,
   fromId: string,
   intoId: string,
 ): Promise<void> {
   if (fromId === intoId) refuse('same_table');
-  const { tx, session, principal } = doing;
+  const { tx, session } = doing;
   const { tenantId } = session;
   const from = await partyHere(tx, session, fromId);
   const into = await partyHere(tx, session, intoId);
@@ -286,7 +353,7 @@ export async function merge(
     .set({
       mergedInto: intoId,
       endedAt: sql`coalesce(${s.endedAt}, now())`,
-      endedBy: sql`CASE WHEN ${s.id} = ${fromId} THEN ${staffIdOf(principal)}::uuid ELSE ${s.endedBy} END`,
+      endedBy: sql`CASE WHEN ${s.id} = ${fromId} THEN ${staffIdOf(doing)}::uuid ELSE ${s.endedBy} END`,
     })
     .where(and(eq(s.tenantId, tenantId), inArray(s.id, sittingsOf(from))));
   // A bill one of them has still to pay stays due. "Paid" stays only if it is true of both.
@@ -301,7 +368,7 @@ export async function merge(
       handlerStaffId: into.handlerStaffId ?? from.handlerStaffId,
     })
     .where(and(eq(s.tenantId, tenantId), eq(s.id, intoId)));
-  await recordActivity(tx, principal, {
+  await log(doing, {
     action: 'tables.merged',
     recordId: intoId,
     details: { joined: fromId },
@@ -340,11 +407,12 @@ export async function setGuests(
  * paid is marked as paid where the order is, so this refuses to say otherwise.
  */
 export async function markBill(
-  { tx, session, principal }: StaffDoing,
+  doing: PartyDoing,
   others: Others,
   sittingId: string,
   bill: t.Bill,
 ): Promise<void> {
+  const { tx, session } = doing;
   const party = await partyHere(tx, session, sittingId);
   if (bill === 'paid') {
     const owed = owes({ ...factsOfParty(party, await askAbout(others, party)), bill: 'none' });
@@ -355,7 +423,7 @@ export async function markBill(
       .update(s)
       .set({ bill, billKept: false })
       .where(and(eq(s.tenantId, session.tenantId), eq(s.id, sittingId)));
-    await recordActivity(tx, principal, {
+    await log(doing, {
       action: 'tables.bill_marked',
       recordId: sittingId,
       details: { was: party.bill, now: bill },
@@ -369,12 +437,12 @@ export async function markBill(
  * seen here, or comes after this and is refused as `table_closed`.
  */
 export async function free(
-  doing: StaffDoing,
+  doing: PartyDoing,
   others: Others,
   sittingId: string,
   { unservedOk, unpaid }: FreeInput,
 ): Promise<void> {
-  const { tx, session, principal } = doing;
+  const { tx, session } = doing;
   const { tenantId } = session;
   const party = await partyHere(tx, session, sittingId);
   const facts = factsOfParty(party, await askAbout(others, party));
@@ -382,7 +450,10 @@ export async function free(
 
   let closed = {};
   if (owed !== null) {
-    if (unpaid === undefined) refuse('unpaid', { owedPaise: owed.paise });
+    // Closing it unpaid takes a manager's PIN and a reason, so it is never done from a device's record.
+    if (unpaid === undefined || !('principal' in doing)) {
+      refuse('unpaid', { owedPaise: owed.paise });
+    }
     // The manager agreed to another amount than there is now.
     if (unpaid.owedPaise !== owed.paise) refuse('owed_changed', { owedPaise: owed.paise });
     const approvedBy = await approve(doing, sittingId, unpaid.approvalId, owed.paise);
@@ -392,7 +463,7 @@ export async function free(
       unpaidPaise: owed.paise,
       approvedBy,
     };
-    await recordActivity(tx, principal, {
+    await log(doing, {
       action: 'tables.closed_unpaid',
       recordId: sittingId,
       ...(approvedBy !== null ? { approvedBy } : {}),
@@ -406,7 +477,11 @@ export async function free(
 
   await tx
     .update(s)
-    .set({ endedAt: sql`now()`, endedBy: staffIdOf(principal), ...closed })
+    .set({
+      endedAt: sql`greatest(${s.startedAt}, ${when(doing)})`,
+      endedBy: staffIdOf(doing),
+      ...closed,
+    })
     .where(and(eq(s.tenantId, tenantId), eq(s.id, sittingId)));
   await tx
     .update(p)

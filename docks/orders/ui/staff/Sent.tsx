@@ -2,6 +2,7 @@ import { Button } from '@flicker/ui';
 import { CircleCheckBig } from 'lucide-react';
 import { useState } from 'react';
 import { CARD, Notes, StageChip, useSteps, Waiting } from './common';
+import { StatusLink } from '../preorders/links';
 import { orderHref, PAD_HREF, rupees } from './model';
 import { useOrder } from './orders';
 
@@ -19,7 +20,12 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
     <div className="flex flex-col gap-3">
       <div className={`${CARD} divide-y-0 p-6 text-center`}>
         <CircleCheckBig aria-hidden className="mx-auto size-10 text-primary" />
-        <h2 className="mt-2 text-heading">Order taken</h2>
+        <h2 className="mt-2 text-heading">
+          {order.practice ? 'Practice order sent' : 'Order taken'}
+        </h2>
+        {order.practice && (
+          <p className="mt-2 text-on-surface-variant">Not a real order. It is never counted.</p>
+        )}
         {order.token ? (
           <p className="mt-2 text-on-surface-variant">
             Token <span className="block text-display text-on-surface">{order.token}</span>
@@ -65,10 +71,13 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
         )}
       <Button
         look={order.markedPaid || order.place ? 'primary' : 'secondary'}
-        onClick={() => (window.location.hash = PAD_HREF)}
+        onClick={() => (window.location.hash = order.practice ? '#/setup' : PAD_HREF)}
       >
-        New order
+        {order.practice ? 'Done' : 'New order'}
       </Button>
+      {!order.place && !order.practice && order.where === undefined && (
+        <StatusLink orderId={orderId} />
+      )}
       <a href={orderHref(orderId)} className="min-h-touch py-3 text-center text-primary">
         See the order
       </a>

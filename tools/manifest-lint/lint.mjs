@@ -38,9 +38,17 @@ const MANIFEST_KEYS = new Set([
 const CAPABILITY_KEYS = new Set(['provides', 'requires']);
 const EVENT_KEYS = new Set(['sends', 'consumes']);
 const SETTING_KEYS = new Set(['label', 'type', 'default']);
-const QUESTION_KEYS = new Set(['key', 'prompt', 'required']);
+const QUESTION_KEYS = new Set(['key', 'prompt', 'required', 'choices']);
 const OFFLINE_KEYS = new Set(['mode', 'qrSupported']);
 const BEHAVIOUR_KEYS = new Set(['alone', 'whenOff']);
+
+const isText = (value) => typeof value === 'string' && value.trim().length > 0;
+const validChoices = (choices) =>
+  Array.isArray(choices) &&
+  choices.length >= 2 &&
+  choices.every(
+    (c) => isPlainObject(c) && Object.keys(c).length === 2 && isText(c.value) && isText(c.label),
+  );
 
 function byCodeUnit(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -411,6 +419,8 @@ function validateManifest(folderName, manifest) {
         problems.push(`${label}: each setup question needs a valid key and prompt`);
       } else if (seenKeys.has(q.key)) {
         problems.push(`${label}: duplicate setup question key "${q.key}"`);
+      } else if (q.choices !== undefined && !validChoices(q.choices)) {
+        problems.push(`${label}: setup question "${q.key}" needs two or more choices, in words`);
       } else {
         seenKeys.add(q.key);
       }

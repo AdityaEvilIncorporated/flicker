@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { data, type TenantSession, type Tx } from '@flicker/db';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { recordActivity } from '../activity/record';
 import { AppError } from '../src/errors';
 import type { Principal } from '../staff/access';
@@ -62,6 +62,11 @@ export async function codesForPlaces(
     if (row === undefined) throw new AppError('CONFLICT');
     return row;
   });
+}
+
+/** How many places have a code in use. The code of the public menu, on the restaurant, is no place. */
+export async function countCodes(tx: Tx, { tenantId }: TenantSession): Promise<number> {
+  return tx.$count(c, and(eq(c.tenantId, tenantId), ne(c.placeId, tenantId), isNull(c.retiredAt)));
 }
 
 /** Stops this code and ends the visits at its place. False if it was not in use any more. */

@@ -108,12 +108,9 @@ CREATE POLICY auth_agrees ON tenant_agreements FOR INSERT TO flicker_auth
                                  WHERE m.user_id = (SELECT app.user_id()))
               AND EXISTS (SELECT 1 FROM tenants t
                            WHERE t.id = tenant_agreements.tenant_id AND t.status = 'active'));
--- To add up the total. The API never sends the price of one feature.
-GRANT SELECT (tenant_id, id, dock_id, kind, price_paise, trial_ends_at, created_at)
-  ON tenant_prices TO flicker_auth;
-CREATE POLICY auth_agreement_reads ON tenant_prices FOR SELECT TO flicker_auth
-  USING (tenant_id IN (SELECT m.tenant_id FROM tenant_members m
-                        WHERE m.user_id = (SELECT app.user_id())));
+-- The rest of what adding up the total needs came with 0082. The API never sends the price of one
+-- feature.
+GRANT SELECT (trial_ends_at) ON tenant_prices TO flicker_auth;
 
 -- The team reads those of the restaurants it sees, and can add none.
 GRANT SELECT ON tenant_agreements TO flicker_admin;

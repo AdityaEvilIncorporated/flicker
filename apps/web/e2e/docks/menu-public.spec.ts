@@ -217,6 +217,8 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
   await diner.getByLabel('Your name (optional)').fill('Anu');
   await diner.getByLabel('Pickup time (optional)').fill('21:15');
   await accessible(diner, '04-order');
+  await expect(diner.getByRole('dialog', { name: 'Takeaway order from Cafe' })).toBeVisible();
+  await expect(diner.getByRole('dialog')).toContainText('Cafe replies there.');
   const href = await diner.getByRole('link', { name: 'Open WhatsApp' }).getAttribute('href');
   const sent = new URL(href ?? '');
   expect(sent.origin + sent.pathname).toBe('https://wa.me/919000000001');
@@ -375,8 +377,9 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   await second.context.close();
 
   // Takeaway is switched by itself.
-  await page.getByRole('switch', { name: 'Takeaway orders on WhatsApp' }).click();
-  await expect(page.getByRole('switch', { name: 'Takeaway orders on WhatsApp' })).not.toBeChecked();
+  const takeaway = page.getByLabel('Takeaway orders go to');
+  await takeaway.selectOption('off');
+  await expect(takeaway).toHaveValue('off');
   const third = await look(menuPage);
   await button(third.diner, /^Veg Masala dosa/).click();
   await expect(third.diner.getByRole('dialog')).toBeVisible();

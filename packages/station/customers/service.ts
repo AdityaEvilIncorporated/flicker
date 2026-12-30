@@ -228,6 +228,30 @@ export async function addCustomer(
 }
 
 /**
+ * For an order from a diner's phone, where nobody is signed in. Finds who has this number, or saves
+ * them. Answers only the id, so that a stranger learns nothing about who is on the list.
+ */
+export async function addCustomerFromDiner(
+  tx: Tx,
+  tenantId: string,
+  input: CustomerInput & { readonly phone: string },
+): Promise<{ customerId: string }> {
+  const { id, name = null, phone = null } = customerInput.parse(input);
+  if (phone === null) throw new AppError('VALIDATION_FAILED');
+  await lockPhone(tx, tenantId, phone);
+  // Held, so that a name a dock writes about them now is there to be emptied if they are deleted.
+  const [known] = await tx
+    .select({ id: t.id })
+    .from(t)
+    .where(and(eq(t.tenantId, tenantId), eq(t.phone, phone)))
+    .for('share');
+  if (known !== undefined) return { customerId: known.id };
+  const [added] = await tx.insert(t).values({ tenantId, id, name, phone }).returning({ id: t.id });
+  if (added === undefined) throw new AppError('CONFLICT');
+  return { customerId: added.id };
+}
+
+/**
  * Keeps them from being deleted until this transaction ends, so that what a dock writes about them
  * now is there to be emptied. Deleted ones are not found.
  */

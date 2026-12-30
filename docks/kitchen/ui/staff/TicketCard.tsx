@@ -8,6 +8,7 @@ import {
   itemName,
   minutes,
   open,
+  ticketName,
   type Item,
   type ItemState,
   type Ticket,
@@ -90,7 +91,7 @@ export default function TicketCard(props: CardProps) {
   const held = [...new Set(ticket.items.filter((i) => i.held).map((i) => i.course as number))];
   const courses = ticket.items.some((i) => i.course !== null);
   const step = cancelled ? undefined : next(ticket.items, rights, props.hasScreen);
-  const name = `${ticket.label}, ticket ${ticket.number}`;
+  const name = ticketName(ticket);
   const settling = useSettling(
     [props.place, step?.to, ...(step?.items.map((i) => i.itemId) ?? []), ...held].join(),
   );
@@ -111,7 +112,8 @@ export default function TicketCard(props: CardProps) {
         <div className="min-w-0">
           <h3 className="text-headline">{ticket.label}</h3>
           <p className="text-body-lg text-on-surface-variant">
-            #{ticket.number} · {minutes(ticket.sentAt, now)} min
+            {ticket.practice ? 'Not a real order' : `#${ticket.number}`} ·{' '}
+            {minutes(ticket.sentAt, now)} min
             {props.showStation && ` · ${ticket.stationName}`}
           </p>
         </div>

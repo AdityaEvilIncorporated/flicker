@@ -2,6 +2,7 @@ import { Button, Dialog, useToast } from '@flicker/ui';
 import { X } from 'lucide-react';
 import { deviceProblem, ServerError, useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
 import { useState } from 'react';
+import { StatusLink } from '../preorders/links';
 import {
   CARD,
   FOOT,
@@ -36,7 +37,7 @@ import { useToken } from './token';
 import { isStopped } from './unsent';
 
 export function Detail({ orderId, canChange }: { orderId: string; canChange: boolean }) {
-  const { order, since, error, reload } = useOrder(orderId);
+  const { order, guestName, since, error, reload } = useOrder(orderId);
   const { can } = useSignedIn();
   const { run, busy: sending } = useSave();
   const { pay, toStage: step, busy: stepping } = useSteps(reload);
@@ -103,6 +104,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
         <span>{order.markedPaid ? 'Marked as paid' : 'Not paid'}</span>
       </div>
       {customer && can('customers.use') && <Caller id={customer} />}
+      {guestName && <p>Name given with the order: {guestName}</p>}
       <ul aria-label="Lines" className={CARD}>
         {order.lines.map((l) => (
           <li key={l.lineId} className="flex min-h-14 items-center gap-3 px-3 py-2">
@@ -145,6 +147,9 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
             ? `${rupees(order.markedPaidPaise)} paid, ${rupees(due)} still due.`
             : `${rupees(-due)} more was paid than is now on the order.`}
         </p>
+      )}
+      {takes && connected && !place && !order.practice && stage !== 'cancelled' && (
+        <StatusLink orderId={orderId} />
       )}
       {changes && (
         <div className="flex flex-col gap-2">
