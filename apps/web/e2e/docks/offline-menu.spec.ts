@@ -47,8 +47,7 @@ const sync = (page: Page) => page.getByRole('status', { name: 'Sync' });
 const row = (page: Page, name: string) =>
   page.getByRole('list', { name: 'Items' }).getByRole('link', { name: new RegExp(name) });
 const outNow = (page: Page) => page.getByRole('list', { name: 'Sold out now' });
-const sent = (page: Page) =>
-  expect(sync(page)).not.toContainText('waiting', { timeout: 30_000 });
+const sent = (page: Page) => expect(sync(page)).not.toContainText('waiting', { timeout: 30_000 });
 
 async function toItems(page: Page) {
   await page.goto('/#/d/menu/items');
@@ -82,8 +81,10 @@ const itemOf = async (page: Page, name: string) =>
     ),
   );
 const openReasons = async (page: Page) =>
-  ((await call(page, '/api/sync/records')) as { records: { kind: string; reason: string }[] })
-    .records.map(({ kind, reason }) => `${kind} ${reason}`)
+  (
+    (await call(page, '/api/sync/records')) as { records: { kind: string; reason: string }[] }
+  ).records
+    .map(({ kind, reason }) => `${kind} ${reason}`)
     .sort();
 
 /** The owner on one device and a manager on another. Both have seen the menu. */
@@ -130,7 +131,9 @@ test('two managers change a price without internet, and one of them decides', as
 
   await first.context().setOffline(false);
   await sent(first);
-  await expect.poll(async () => (await itemOf(first, 'Masala dosa')).prices?.pricePaise).toBe(15000);
+  await expect
+    .poll(async () => (await itemOf(first, 'Masala dosa')).prices?.pricePaise)
+    .toBe(15000);
   await second.context().setOffline(false);
   await sent(second);
 
@@ -157,7 +160,9 @@ test('two managers change a price without internet, and one of them decides', as
   await expect(article).toContainText('Someone else changed this too');
   await accessible(second, '73-decide');
   await article.getByRole('button', { name: 'Accept' }).click();
-  await expect.poll(async () => (await itemOf(first, 'Masala dosa')).prices?.pricePaise).toBe(16000);
+  await expect
+    .poll(async () => (await itemOf(first, 'Masala dosa')).prices?.pricePaise)
+    .toBe(16000);
   const left = second.getByRole('article', { name: 'Changed: Masala dosa' });
   if (await left.isVisible()) await left.getByRole('button', { name: 'Accept' }).click();
   await expect(heading(second, 'Nothing to check')).toBeVisible();

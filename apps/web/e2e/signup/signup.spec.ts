@@ -168,9 +168,20 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await check(owner, '8-approved');
   await owner.getByRole('button', { name: 'Set up the restaurant' }).click();
   await expect(owner.getByRole('heading', { name: 'Set up' })).toBeVisible();
+  // Menu's own question. The answer is saved when the owner leaves the field.
+  const number = owner.getByLabel(/^Which WhatsApp number should orders go to/);
+  await number.fill('98765 43210');
+  const saved = owner.waitForResponse((r) => r.url().endsWith('/api/settings/menu'));
+  await number.blur();
+  expect((await saved).status()).toBe(200);
   await check(owner, '9-setup');
+  await owner.reload();
+  await owner.getByRole('button', { name: 'Set up the restaurant' }).click();
+  await expect(number).toHaveValue('98765 43210');
   await owner.getByRole('button', { name: 'Go to your restaurant' }).click();
-  await expect(owner.getByText('Nothing here yet')).toBeVisible();
+  await expect(
+    owner.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Menu' }),
+  ).toBeVisible();
   await check(owner, '10-home');
   expect(crashes).toEqual([]);
 });
