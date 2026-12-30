@@ -1,7 +1,9 @@
+import { callServer } from '@flicker/dock-sdk/ui';
 import { Field, Select, Toggle } from '@flicker/ui';
 import { useState } from 'react';
-import { call, type SetupStep } from '../signup/api';
+import type { SetupStep } from '../signup/api';
 import { Problem, useAction } from '../signup/parts';
+import { isPreparing } from './preparing';
 
 type Value = boolean | string | number;
 
@@ -17,7 +19,13 @@ function Question({
   const { error, run } = useAction();
   const save = (next: Value) =>
     run(async () => {
-      await call(`settings/${dockId}`, { method: 'PATCH', body: { [question.key]: next } });
+      await callServer(`/api/settings/${dockId}`, {
+        method: 'PATCH',
+        body: { [question.key]: next },
+        signInStep: true,
+        // The sign-up page shows its own sign-in. While preparing, the app must hear of an answer.
+        quiet: !isPreparing(),
+      });
       setLastSaved(next);
     });
   return (

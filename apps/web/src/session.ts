@@ -22,7 +22,8 @@ import {
   type PinChoices,
 } from './base/sign-in';
 import { offline } from './offline/client';
-import { isPreparing, toRequest } from './setup/preparing';
+import { approvedMeanwhile, isPreparing, toRequest } from './setup/preparing';
+import type { Signup } from './signup/api';
 
 export interface Person {
   /** Restaurant and person. When it changes, the app starts again with nothing loaded. */
@@ -32,7 +33,7 @@ export interface Person {
   /** Missing for an owner signed in by email on their own browser, which never locks. */
   readonly staffId?: string;
   readonly permissions: readonly string[];
-  /** An owner who sets up a restaurant whose request still waits. */
+  /** An owner who sets up a restaurant whose request still waits. They stay the same person after. */
   readonly preparing?: true;
 }
 
@@ -153,14 +154,30 @@ async function atThePin(): Promise<Session> {
   }
 }
 
-/** An owner whose request still waits. Once it was answered, they go back to it. */
-async function whilePreparing(background: boolean): Promise<Session> {
+/** Opens the restaurant if the request was approved. */
+async function openApproved(background: boolean): Promise<boolean> {
+  const { restaurant } = await timed<Signup>('/api/signup', { background, quiet: true });
+  if (restaurant?.state !== 'approved' || restaurant.status !== 'active') return false;
+  await timed('/api/auth/select-tenant', {
+    method: 'POST',
+    background,
+    quiet: true,
+    body: { tenantId: restaurant.id },
+  });
+  return true;
+}
+
+/**
+ * An owner whose request still waits. Once it was answered, they go back to it. But with a screen
+ * open they may be typing, so an approval lets them go on right there.
+ */
+async function whilePreparing(background: boolean, open: boolean): Promise<Session> {
   try {
     const who = await timed<Who>('/api/staff-session', { background, quiet: true });
     const person: Person = {
       name: 'Set up',
       role: 'owner',
-      id: `${who.restaurantId}/preparing`,
+      id: `${who.restaurantId}/owner`,
       permissions: who.permissions ?? [],
       preparing: true,
     };
@@ -174,14 +191,30 @@ async function whilePreparing(background: boolean): Promise<Session> {
       kitchenScreen: false,
     };
   } catch (error) {
-    if (isNoAnswer(error)) return { kind: 'failed', offline: true };
+    const answered = isCode(error, 'ANSWERED');
+    const refused = error instanceof ServerError && [401, 403].includes(error.status);
+    // Such as too many requests: that says nothing about the request.
+    if (!answered && !refused) return { kind: 'failed', offline: isNoAnswer(error) };
+    if (answered && open) {
+      try {
+        if (await openApproved(background)) {
+          approvedMeanwhile();
+          return await load(background, open);
+        }
+      } catch (e) {
+        if (!(e instanceof ServerError && [401, 403].includes(e.status))) {
+          return { kind: 'failed', offline: isNoAnswer(e) };
+        }
+      }
+    }
     toRequest();
     return { kind: 'loading' };
   }
 }
 
-async function load(background: boolean): Promise<Session> {
-  if (isPreparing()) return whilePreparing(background);
+/** `open`: someone's screen is showing. */
+async function load(background: boolean, open: boolean): Promise<Session> {
+  if (isPreparing()) return whilePreparing(background, open);
   if (flags.unheard()) {
     try {
       await timed('/api/staff-session/lock', { method: 'POST', quiet: true, body: {} });
@@ -281,11 +314,14 @@ export function useSession() {
       if (isEntering() || isHeld()) return;
       const mine = ++asked.current;
       asking.current += 1;
-      const next = await load(background).finally(() => (asking.current -= 1));
+      const preparing = isPreparing();
+      const next = await load(background, ready.current).finally(() => (asking.current -= 1));
       if (mine !== asked.current || isHeld()) return;
       // A check nobody asked for must not replace a working screen because the network dropped.
       const dropped = next.kind === 'failed' || (next.kind === 'pin' && next.offline);
-      if (dropped && ((keepOnFailure && ready.current) || boardShown.current)) return;
+      // Nor may any check take a half-filled form from an owner who sets up.
+      const keep = keepOnFailure || preparing;
+      if (dropped && ((keep && ready.current) || boardShown.current)) return;
       const person = next.kind === 'ready' ? next.person.id : undefined;
       const someoneElse =
         person !== undefined && lastPerson.current !== undefined && person !== lastPerson.current;
