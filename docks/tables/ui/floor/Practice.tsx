@@ -1,6 +1,6 @@
 import { useSignedIn } from '@flicker/dock-sdk/ui';
-import { Button, Empty, Loading } from '@flicker/ui';
-import { useEffect, useRef } from 'react';
+import { Button, Empty, Loading, useToast } from '@flicker/ui';
+import { useEffect, useRef, useState } from 'react';
 import { Header, useSave } from './common';
 import { TableGrid } from './Grid';
 import { FLOOR_HREF, type Floor } from './model';
@@ -26,17 +26,22 @@ export function PracticeTables({
   reload: () => void;
 }) {
   const { can, isOn, orderingOff } = useSignedIn();
+  const toast = useToast();
   const { save, busy } = useSave(reload);
   const tables = floor.tables.filter((t) => t.practice);
   const back = owner ? '#/setup' : FLOOR_HREF;
+  /** Asked for once. After they are put away, this page must not bring them back. */
   const asked = useRef(false);
-  const missing = mayManage && tables.length === 0;
-  const open = () => void save({ path: '/practice' });
-  useEffect(() => {
-    // Once: after they are put away, this page must not bring them back.
-    if (!missing || asked.current) return;
+  const [waiting, setWaiting] = useState(mayManage && tables.length === 0);
+  const open = async () => {
     asked.current = true;
-    open();
+    setWaiting(true);
+    // Saved, the page waits on for the floor that has them.
+    if (!(await save({ path: '/practice' }))) setWaiting(false);
+  };
+  const missing = mayManage && tables.length === 0;
+  useEffect(() => {
+    if (missing && !asked.current) void open();
   });
 
   return (
@@ -56,12 +61,12 @@ export function PracticeTables({
           hrefOf={hrefOf}
           onFree={onFree}
         />
-      ) : busy ? (
+      ) : waiting ? (
         <Loading rows={2} />
       ) : (
         <Empty
           title="No practice tables are out"
-          action={mayManage ? <Button onClick={open}>Put them out</Button> : undefined}
+          action={mayManage ? <Button onClick={() => void open()}>Put them out</Button> : undefined}
         >
           {mayManage ? undefined : 'The owner or a manager can put them out.'}
         </Empty>
@@ -80,7 +85,11 @@ export function PracticeTables({
           busy={busy}
           onClick={async () => {
             asked.current = true;
-            if (await save({ path: '/practice/end' })) window.location.hash = back;
+            const ended = await save({ path: '/practice/end' }, () => {
+              toast('Free both practice tables first.', { failed: true });
+              return true;
+            });
+            if (ended) window.location.hash = back;
           }}
         >
           Put these tables away
