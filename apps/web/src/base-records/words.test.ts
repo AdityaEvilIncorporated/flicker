@@ -10,6 +10,7 @@ describe('words for records', () => {
 
   it('never shows a bare code as a reason', () => {
     expect(reasonText('dock_off')).toBe('That feature is switched off.');
+    expect(reasonText('read_only')).toContain('once the feature works again');
     expect(reasonText('something_new')).toBe('Look at it before going on.');
     expect(reasonText(undefined)).toBe('Look at it before going on.');
   });

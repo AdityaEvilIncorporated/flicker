@@ -170,7 +170,7 @@ export function kitchenWorld() {
     const hear = (
       type: Parameters<(typeof consumer)['handlers']['get']>[0],
       orderId: string,
-      eventId: string = randomUUID(),
+      { eventId = randomUUID(), mayBegin = true }: { eventId?: string; mayBegin?: boolean } = {},
     ) =>
       dataDb.withTenant(session, async (tx) => {
         const handler = consumer.handlers.get(type);
@@ -179,6 +179,7 @@ export function kitchenWorld() {
           tx,
           session,
           event: { id: eventId, type, recordId: orderId, sentAt: clock.now },
+          mayBegin,
           callDock: calls.from('kitchen', {
             session,
             states: { kitchen: 'on', orders: 'on', menu: 'on' },
@@ -205,8 +206,9 @@ export function kitchenWorld() {
       {
         id = randomUUID(),
         accepted = false,
+        mayBegin = true,
         madeAt = clock.now,
-      }: { id?: string; accepted?: boolean; madeAt?: Date } = {},
+      }: { id?: string; accepted?: boolean; mayBegin?: boolean; madeAt?: Date } = {},
     ) => {
       const kind = syncKinds.find((k) => k.kind === `kitchen.${what}`);
       if (kind === undefined) throw new Error(`No such kind: ${what}`);
@@ -236,6 +238,7 @@ export function kitchenWorld() {
             record: { id, madeAt, deviceId },
             staffId: place.people.waiter,
             accepted,
+            mayBegin,
             docks: { kitchen: true, orders: true, menu: true },
             allowedBy: async () => undefined,
             log: (activity) => recordActivity(tx, maker, activity),

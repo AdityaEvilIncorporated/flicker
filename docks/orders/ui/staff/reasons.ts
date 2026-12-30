@@ -8,6 +8,7 @@ export const REASONS: Readonly<Record<string, string>> = {
   not_paid: 'It has to be marked as paid first.',
   order_closed: 'The order was already finished.',
   order_full: 'The order is full.',
+  order_paid: 'The guests had already paid this order.',
   other_amount: 'The amount paid is not what the order costs.',
   paid_cancelled: 'It was paid, but the order was cancelled.',
   paid_twice: 'It was marked as paid twice.',

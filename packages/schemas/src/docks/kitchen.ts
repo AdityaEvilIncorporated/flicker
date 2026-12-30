@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { change, read, refusal, type Callable } from './call';
+import { change, finishing, read, refusal, type Callable } from './call';
 import { id, ids, linesOf, name, note, ticketLine, type Channel, type TicketLine } from './common';
 
 export const itemState = z.enum(['new', 'preparing', 'ready', 'served', 'cancelled']);
@@ -42,11 +42,13 @@ export const kitchenCalls = {
    * kitchen hears of it by event. A cancelled line stays cancelled: if its ticket arrives only
    * afterwards, it is not made. So a line the kitchen does not know yet is a yes too.
    */
-  cancelLines: change(
-    ['staff', 'event'],
-    { orderId: id, lineIds: ids.min(1), reason: name },
-    z.strictObject({ lineIds: ids }),
-    [],
+  cancelLines: finishing(
+    change(
+      ['staff', 'event'],
+      { orderId: id, lineIds: ids.min(1), reason: name },
+      z.strictObject({ lineIds: ids }),
+      [],
+    ),
   ),
 
   /**
@@ -54,23 +56,27 @@ export const kitchenCalls = {
    * own orders: those of Orders are followed by event. One the kitchen does not have
    * changes nothing.
    */
-  renameOrders: change(
-    ['staff', 'event'],
-    { orderIds: ids.min(1), label: name },
-    z.strictObject({ orderIds: ids }),
-    [],
+  renameOrders: finishing(
+    change(
+      ['staff', 'event'],
+      { orderIds: ids.min(1), label: name },
+      z.strictObject({ orderIds: ids }),
+      [],
+    ),
   ),
 
   /** Keeps a course back. Refused once any of it is being made. */
-  holdCourse: change(['staff'], { orderId: id, course }, z.strictObject({ lineIds: ids }), [
-    notFound,
-    refusal('already_started', { lineIds: ids }),
-  ]),
+  holdCourse: finishing(
+    change(['staff'], { orderId: id, course }, z.strictObject({ lineIds: ids }), [
+      notFound,
+      refusal('already_started', { lineIds: ids }),
+    ]),
+  ),
 
   /** Lets the kitchen start a course. */
-  releaseCourse: change(['staff'], { orderId: id, course }, z.strictObject({ lineIds: ids }), [
-    notFound,
-  ]),
+  releaseCourse: finishing(
+    change(['staff'], { orderId: id, course }, z.strictObject({ lineIds: ids }), [notFound]),
+  ),
 
   /** Every item of these orders. An order the kitchen has not received has none. */
   readItemStates: read(

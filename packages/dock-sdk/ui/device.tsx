@@ -330,6 +330,8 @@ const REASONS: Record<string, string> = {
   person_left: 'The person who made it no longer works here.',
   person_unknown: 'It cannot be told who made it.',
   pin_changed: 'The person who made it has a new PIN.',
+  read_only:
+    'It was made while this feature was read-only. It is kept here, and a manager can save it once the feature works again.',
   unreadable: 'It could not be read. It is sent again later.',
   wrong_time: 'The device’s clock was wrong.',
   a_code: 'It was taken in from a code.',

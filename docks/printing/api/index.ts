@@ -477,6 +477,17 @@ export function createPrintingDock({ now = () => new Date() }: { now?: () => Dat
   return defineDock({
     manifest: printingManifest,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
+    whenReadOnly: {
+      // Slips that were asked for before still come out.
+      finishes: [
+        'POST /jobs/:id/print',
+        'POST /jobs/:id/skip',
+        'POST /jobs/:id/retry',
+        'POST /jobs/take',
+        'POST /jobs/:id/renew',
+        'POST /jobs/:id/result',
+      ],
+    },
     offers: answerCalls(printingCalls)({
       print: {
         // Each kind has its own right, checked below.

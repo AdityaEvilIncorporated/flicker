@@ -26,7 +26,7 @@ const START = Date.parse('2026-12-28T10:00:00Z');
 let controlDb: Database;
 let dataDb: Database;
 let clock = START;
-let docks: Record<string, boolean>;
+let docks: Record<string, boolean | { readOnlySince: Date }>;
 let devicesMade: number;
 /** What the shop's own work runs into on the server. */
 let trouble: 'cut' | 'slow' | undefined;
@@ -92,6 +92,20 @@ const sale = defineSyncKind({
     return body.item === 'paid twice' ? { review: 'paid_twice' } : undefined;
   },
 });
+const mayBegins: boolean[] = [];
+const shopWasOn: unknown[] = [];
+const settle = defineSyncKind({
+  kind: 'shop.sale.settle',
+  dockId: 'shop',
+  permission: 'orders.take',
+  finishes: true,
+  body: z.strictObject({}),
+  save: async ({ mayBegin, docks: on }) => {
+    mayBegins.push(mayBegin);
+    shopWasOn.push(on['shop']);
+    return undefined;
+  },
+});
 /** Whether it needs a manager is only known once the record is looked at on the server. */
 const cancelling = defineSyncKind({
   kind: 'shop.sale.cancel',
@@ -137,7 +151,7 @@ function makeServer() {
   createStaffService(options).mount(app);
   createOfflineService({
     ...options,
-    kinds: [sale, cancelling, reversal],
+    kinds: [sale, settle, cancelling, reversal],
     dockStates: async () => docks,
     onSaved: (tenantId) => saved.push(tenantId),
   }).mount(app);
@@ -714,6 +728,44 @@ describe('rights are checked again on arrival', () => {
     expect((await heldAs()).map((h) => h[1]).sort()).toEqual(['dock_off', 'not_allowed']);
     await till.client.refresh();
     expect(await code(till.client.save('shop.sale.add', tea()))).toBe('DOCK_OFF');
+  });
+
+  test('a dock that became read-only takes what was made before, and what finishes something', async () => {
+    mayBegins.length = 0;
+    shopWasOn.length = 0;
+    await saveOffline();
+    clock += 60_000;
+    await till.client.save('shop.sale.add', { ...tea(), item: 'late' });
+    await till.client.save('shop.sale.settle', {});
+    clock += 1;
+    docks = { shop: { readOnlySince: new Date(clock) } };
+    clock += 60_000;
+    // Still without the internet, so it does not know yet.
+    await till.client.save('shop.sale.add', { ...tea(), item: 'after' });
+    await till.client.save('shop.sale.settle', {});
+    await till.client.sync();
+    expect((await heldAs()).map((h) => h[1] ?? h[0]).sort()).toEqual([
+      'read_only',
+      'saved',
+      'saved',
+      'saved',
+      'saved',
+    ]);
+    expect((await sales(shop)).map((s) => s['item'])).not.toContain('after');
+    expect(mayBegins).toEqual([true, false]);
+    // A record is told of the docks as they were when it was made.
+    expect(shopWasOn).toEqual([true, false]);
+    // Now it knows: nothing new, but what is open can be finished without the internet too.
+    await till.client.refresh();
+    till.net.up = false;
+    expect(await code(till.client.save('shop.sale.add', tea()))).toBe('DOCK_OFF');
+    await till.client.save('shop.sale.settle', {});
+    till.net.up = true;
+    await till.client.sync();
+    expect((await heldAs()).filter((h) => h[0] === 'saved')).toHaveLength(5);
+    // Paid: what was held is still there, and can be taken after all.
+    docks = { shop: true };
+    expect((await heldAs()).filter((h) => h[0] === 'held')).toEqual([['held', 'read_only', true]]);
   });
 
   test('a made-up or borrowed pass is not believed', async () => {

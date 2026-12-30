@@ -24,13 +24,14 @@ export function endedLines(order: OrderView | undefined): readonly OrderView['li
 
 /**
  * Brings the kitchen up to date with one order. It reads the order as it is now and never trusts
- * what the event was about, so events may come late, twice or in any order.
+ * what the event was about, so events may come late, twice or in any order. With `mayBegin` false the
+ * kitchen is read-only and gets no new ticket, but still hears what is cancelled or served.
  */
 export async function followOrder(
   work: Work,
   order: OrderView,
   /** A cook already works on it: it was handed to them by QR, also if it still waits for payment. */
-  { cooking = false }: { cooking?: boolean } = {},
+  { cooking = false, mayBegin = true }: { cooking?: boolean; mayBegin?: boolean } = {},
 ): Promise<void> {
   const { orderId, stage } = order;
   // Nobody has said yes to it yet.
@@ -40,7 +41,7 @@ export async function followOrder(
   const over = OVER.includes(stage);
   // Before cancelling, so that an order with something new in it is not called ready in between.
   // Once it was handed over, what the kitchen never got was made without it.
-  if (!over && lines.length > 0) {
+  if (!over && mayBegin && lines.length > 0) {
     const taken = await takeTicket(work, {
       ticketId: work.changeId,
       orderId,
@@ -68,7 +69,13 @@ export async function followOrder(
 }
 
 export function createKitchenConsumer(now: () => Date = () => new Date()) {
-  const follow = async ({ tx, session, event, callDock }: EventHandlerContext): Promise<void> => {
+  const follow = async ({
+    tx,
+    session,
+    event,
+    callDock,
+    mayBegin,
+  }: EventHandlerContext): Promise<void> => {
     const answer: CallAnswer<typeof ordersCalls.readOrder> = await callDock(
       'orders',
       ordersCalls,
@@ -76,7 +83,7 @@ export function createKitchenConsumer(now: () => Date = () => new Date()) {
     // Thrown, so that it is tried again. An order must not go missing without a trace.
     if (!answer.ok) throw new Error(`Orders did not show the order: ${answer.refusal.reason}`);
     const work = { tx, session, now: now(), changeId: event.id, staffId: null };
-    await followOrder(work, answer.value);
+    await followOrder(work, answer.value, { mayBegin });
   };
   return defineEventConsumer(kitchenManifest, {
     'orders.order.accepted': follow,

@@ -47,6 +47,18 @@ export function Restaurant({ id, tab, me }: { id: string; tab: string | undefine
                 return false;
               },
             );
+          const remove = (dockIds: string[], lastDay: string | null) =>
+            run(`restaurants/${id}/removals`, { dockIds, lastDay }).then(
+              () => {
+                toast('Saved');
+                page.reload();
+                return true;
+              },
+              (error: unknown) => {
+                toast(wordsFor(error), { failed: true });
+                return false;
+              },
+            );
           return (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -76,7 +88,7 @@ export function Restaurant({ id, tab, me }: { id: string; tab: string | undefine
                           content: (
                             <PlanEditor
                               // A saved change starts the form again from what is there now.
-                              key={r.seen}
+                              key={[r.seen, ...r.lines.map((l) => l.lastDay)].join()}
                               me={me}
                               restaurant={r.name}
                               lines={r.lines}
@@ -86,6 +98,7 @@ export function Restaurant({ id, tab, me }: { id: string; tab: string | undefine
                               busy={busy}
                               restaurantId={id}
                               onSave={save}
+                              onRemove={remove}
                             />
                           ),
                         },
@@ -101,6 +114,7 @@ export function Restaurant({ id, tab, me }: { id: string; tab: string | undefine
                           (boss || me.mayRecordPayments) &&
                           (r.status === 'active' || r.status === 'suspended')
                         }
+                        mayExtend={boss}
                       />
                     ),
                   },
@@ -336,6 +350,16 @@ function priceWords({ details }: Entry): string {
   const paid = details as { paise?: number; from?: string; to?: string };
   if (paid.paise !== undefined && paid.from && paid.to) {
     return `${rupees(paid.paise)} for ${day(paid.from)} to ${day(paid.to)}`;
+  }
+  const { until, lastDay, docks } = details as {
+    until?: string;
+    lastDay?: string;
+    docks?: string[];
+  };
+  if (until) return `Until ${day(until)}`;
+  if (docks) {
+    const names = docks.map(featureName).join(', ');
+    return lastDay ? `${names}, last day ${day(lastDay)}` : names;
   }
   const { lines, totalPaise } = details as PlanDetails;
   if (!lines || !totalPaise) return '';

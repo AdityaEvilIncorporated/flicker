@@ -25,6 +25,7 @@
   },
   "devDependencies": {
     "@flicker/config": "workspace:*",
+    "@flicker/dock-billing": "workspace:*",
     "@flicker/dock-hello": "workspace:*"
   }
 }

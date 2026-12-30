@@ -106,7 +106,21 @@ function begin(
 }
 
 /** The order with one change that the server's answer did not have yet. */
-function apply(order: ShownOrder, kind: string, body: unknown, at: string): ShownOrder {
+function apply(
+  order: ShownOrder,
+  { id, kind, body, madeAt: at }: Pick<DeviceRecord, 'id' | 'kind' | 'body' | 'madeAt'>,
+): ShownOrder {
+  if (kind === KIND.lines && hasLines(body) && (body as OfflineLines).guestsDecide === true) {
+    const { lines } = body as OfflineLines;
+    const { asks = true, waiting = [], declined = null } = order.guests ?? {};
+    const there = new Set(
+      [...order.lines, ...waiting.flatMap((q) => q.lines)].map((l) => l.lineId),
+    );
+    if (lines.some((l) => there.has(l.lineId))) return order;
+    const totalPaise = lines.reduce((total, l) => total + l.linePaise, 0);
+    const asked = { changeId: id, lines, totalPaise };
+    return { ...order, guests: { asks, waiting: [...waiting, asked], declined } };
+  }
   if (kind === KIND.lines && hasLines(body)) {
     const there = new Set(order.lines.map((l) => l.lineId));
     const added = (body as OfflineLines).lines.filter((l) => !there.has(l.lineId)).map(toLine);
@@ -214,7 +228,7 @@ export function withDevice(
       if (state === 'stuck') {
         write({ ...order, notes: [...order.notes, `${WHAT[kind] ?? ''}: the server refused it.`] });
       } else {
-        const next = apply(order, kind, body, madeAt);
+        const next = apply(order, { id, kind, body, madeAt });
         write(waiting ? { ...next, unsent: true } : next);
       }
     }

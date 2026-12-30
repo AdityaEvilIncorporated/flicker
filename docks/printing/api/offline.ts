@@ -65,6 +65,7 @@ export function createPrintingSyncKinds({
     defineSyncKind({
       kind: 'printing.bill.printed',
       dockId: 'printing',
+      finishes: true,
       permission: BILL_RIGHT,
       body: offlinePrinted,
       save: (context, body) => save('bill', context, body),
@@ -72,6 +73,7 @@ export function createPrintingSyncKinds({
     defineSyncKind({
       kind: 'printing.kitchen.printed',
       dockId: 'printing',
+      finishes: true,
       permission: KITCHEN_RIGHT,
       body: offlinePrinted,
       save: (context, body) => save('kitchen', context, body),

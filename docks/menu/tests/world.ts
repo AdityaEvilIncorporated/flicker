@@ -169,6 +169,7 @@ export function menuWorld() {
                 record: { id, madeAt, deviceId },
                 staffId: by,
                 accepted,
+                mayBegin: true,
                 docks: { menu: true },
                 allowedBy: async () => undefined,
                 log: (activity) => recordActivity(inner, maker, activity),

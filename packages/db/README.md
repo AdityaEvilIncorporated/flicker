@@ -8,7 +8,7 @@ Two Postgres 16 databases. `flicker_control` holds restaurants and who may enter
 | `flicker_app` | The API | Reads its own restaurant | Own restaurant's rows |
 | `flicker_auth` | Sign-in | Reads the signed-in person's restaurants | No access |
 | `flicker_admin` | The admin panel | The restaurants this team member may see | No access |
-| `flicker_jobs` | Background jobs | Lists restaurant ids | One restaurant at a time |
+| `flicker_jobs` | Background jobs | Lists restaurant ids, reads what is due and keeps `tenant_dues` | One restaurant at a time |
 
 None is a superuser and none can skip row rules, the owner included.
 

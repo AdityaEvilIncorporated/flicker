@@ -15,7 +15,7 @@ const GROUPS = [
 ] as const;
 
 /** `places` is the list, `places/print` the sheet of codes. */
-export default function PlacesScreen({ canChange, rest }: ScreenProps) {
+export default function PlacesScreen({ canChange, canFinish, rest }: ScreenProps) {
   const { data, error, reload } = useServer<Places>(`${QR_PATH}/places`, { live: true });
   const me = useMe();
   const online = useOnline();
@@ -92,6 +92,7 @@ export default function PlacesScreen({ canChange, rest }: ScreenProps) {
           place={chosen}
           me={me}
           mayChange={mayChange}
+          mayFree={canFinish && online}
           onClose={() => setOpen(undefined)}
           reload={() => reload()}
         />

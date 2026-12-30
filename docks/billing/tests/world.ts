@@ -65,7 +65,7 @@ export function billingWorld() {
   ) as unknown as ReturnType<typeof fakeOrders>['calls'];
   const docks = [dock, standInDock({ id: 'orders', number: 2, contract: ordersCalls, calls })];
   const linked = createDockCalls(docks);
-  const switches = new Map<string, Record<string, boolean>>();
+  const switches = new Map<string, Record<string, boolean | { readOnlySince: Date }>>();
 
   let world: ReturnType<typeof createTestRestaurants>;
   let db: ReturnType<typeof oneTransactionAtATime>;
@@ -90,7 +90,7 @@ export function billingWorld() {
           states: Object.fromEntries(
             Object.entries(switches.get(session.tenantId) ?? {}).map(([id, on]) => [
               id,
-              (on ? 'on' : 'off') as DockState,
+              (typeof on === 'object' ? 'read_only' : on ? 'on' : 'off') as DockState,
             ]),
           ),
           caller: {
@@ -374,6 +374,19 @@ export function billingWorld() {
       log,
       turn: (dockId: string, enabled: boolean) =>
         setSwitch(tenantId, dockId, { approved: true, enabled }),
+      /** Null: it is paid again. */
+      readOnly: async (since: Date | null) => {
+        switches.set(tenantId, {
+          ...switches.get(tenantId),
+          billing: since === null ? true : { readOnlySince: since },
+        });
+        await withClient(cluster.url('postgres', 'control'), (c) =>
+          c.query(
+            `UPDATE tenant_docks SET trial_ends_at = $2 WHERE tenant_id = $1 AND dock_id = 'billing'`,
+            [tenantId, since],
+          ),
+        );
+      },
     };
   }
 

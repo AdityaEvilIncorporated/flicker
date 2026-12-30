@@ -127,6 +127,9 @@ importers:
       '@flicker/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@flicker/dock-billing':
+        specifier: workspace:*
+        version: link:../../docks/billing
       '@flicker/dock-hello':
         specifier: workspace:*
         version: link:../../docks/hello

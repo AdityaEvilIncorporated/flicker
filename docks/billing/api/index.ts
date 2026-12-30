@@ -202,7 +202,9 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   app.post('/preview', mayIssue, async (c) => {
     const input = await readJson(c, previewInput);
     return answer(c, () =>
-      run(c, (act) => preview(act, deps.callDock(c, 'orders', ordersCalls, act.tx), input)),
+      run(c, (act) =>
+        preview(act, deps.callDock(c, 'orders', ordersCalls, act.tx), input, deps.readOnlySince(c)),
+      ),
     );
   });
 
@@ -217,6 +219,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         input,
         details,
         approveBy(principal, act),
+        deps.readOnlySince(c),
       ),
     );
   });
@@ -324,6 +327,18 @@ export function createBillingDock({
   return defineDock({
     manifest: billingManifest,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
+    whenReadOnly: {
+      finishes: [
+        'POST /numbers/mine',
+        // Only for orders from before. The two ask `readOnlySince`.
+        'POST /preview',
+        'POST /bills',
+        'POST /bills/:id/void',
+        'POST /bills/:id/refunds',
+        'POST /bills/:id/service-charge/off',
+        'POST /bills/:id/split',
+      ],
+    },
     // Nothing stays open here: a bill is finished when it is made. Payments knows what is unpaid.
     async openItems() {
       return [];

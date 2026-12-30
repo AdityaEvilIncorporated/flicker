@@ -12,6 +12,7 @@ import { StatusLink } from '../preorders/links';
 import {
   CARD,
   FOOT,
+  ForGuests,
   Header,
   Notes,
   OfflineNote,
@@ -30,19 +31,29 @@ import {
   amountText,
   clockText,
   FINISHED,
+  isSettled,
   lineName,
   OPEN_HREF,
   orderHref,
   orderTitle,
   PAD_HREF,
   rupees,
+  SETTLED,
   type Stage,
 } from './model';
 import { useOrder } from './orders';
 import { useToken } from './token';
 import { isStopped } from './unsent';
 
-export function Detail({ orderId, canChange }: { orderId: string; canChange: boolean }) {
+export function Detail({
+  orderId,
+  canChange,
+  canFinish,
+}: {
+  orderId: string;
+  canChange: boolean;
+  canFinish: boolean;
+}) {
   const { order, guestName, since, error, reload } = useOrder(orderId);
   const { can } = useSignedIn();
   const { run, busy: sending } = useSave();
@@ -58,7 +69,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
   if (!order) return <Waiting error={error} reload={reload} what="the order" />;
   const { stage, place } = order;
   // The server holds or refused it, so nothing can be done to it here.
-  const changes = canChange && !isStopped(order);
+  const changes = canFinish && !isStopped(order);
   // Sending a held order happens only on the server.
   const connected = online && !order.unsent;
   const cancels = connected || device !== undefined;
@@ -100,6 +111,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
       />
       <OfflineNote since={since}>No internet. Changes are saved on this device.</OfflineNote>
       <Notes order={order} />
+      <ForGuests order={order} canAnswer={changes} onDone={reload} />
       <div className="flex flex-wrap justify-between gap-2 text-on-surface-variant">
         <span>
           {clockText(order.placedAt)}
@@ -199,8 +211,9 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
             <p className="text-on-surface-variant">Pay first: hand over after it is paid.</p>
           )}
           {takes && open && !cancels && <Reason>Cancelling needs the internet.</Reason>}
+          {takes && open && isSettled(order) && <Reason>{SETTLED}</Reason>}
           <div className={FOOT}>
-            {takes && open && (
+            {takes && open && canChange && !isSettled(order) && (
               <Button
                 block
                 look="secondary"
@@ -222,7 +235,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
           </div>
         </div>
       )}
-      {!canChange && <p>Orders is off. This order can only be read.</p>}
+      {!canFinish && <p>Orders is off. This order can only be read.</p>}
       <Dialog
         open={asking !== undefined}
         onClose={() => setAsking(undefined)}

@@ -18,6 +18,8 @@ interface Place {
   readonly restaurantName: string;
   /** The restaurant takes orders from its tables on WhatsApp instead of here. */
   readonly whatsapp?: boolean;
+  /** Nothing new can be ordered here. What this phone's table ordered before goes on. */
+  readonly readOnly?: boolean;
 }
 
 type Opened =
@@ -64,6 +66,16 @@ function Visit({ code }: { code: string }) {
           signal,
           quiet: true,
         });
+        if (place.readOnly === true) {
+          const { orders } = await callServer<{ orders: readonly Order[] }>(
+            `/api/visits/${encodeURIComponent(visitId)}/docks/qr/orders`,
+            { signal, quiet: true },
+          );
+          if (orders.length === 0) {
+            setOpened({ state: 'off' });
+            return;
+          }
+        }
         if (onWhatsapp) {
           const base = `/api/visits/${encodeURIComponent(visitId)}/docks/qr`;
           const [{ cart }, { orders }] = await Promise.all([

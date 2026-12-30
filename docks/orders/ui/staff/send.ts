@@ -137,7 +137,13 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
     const { orderId, lines } = cart.now();
     const tried = cart.now().tried?.lineIds;
     if (!tried) return false;
-    const order = await readOrder(target.kind === 'add' ? target.order.orderId : orderId);
+    const read = await readOrder(target.kind === 'add' ? target.order.orderId : orderId);
+    // What waits for the guests arrived too, though it is not on the order.
+    const asked = (read?.guests?.waiting ?? []).flatMap((q) => q.lines);
+    const order = read && {
+      ...read,
+      lines: [...read.lines, ...asked.map((l) => ({ ...l, cancelled: null }))],
+    };
     if (!order || !order.lines.some((l) => tried.includes(l.lineId))) {
       cart.mark(undefined);
       return false;
@@ -235,7 +241,13 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
       return {
         kind: 'orders.order.add_lines',
         id,
-        body: { orderId, label: cookLabel(target.order), lines, picked: sizes },
+        body: {
+          orderId,
+          label: cookLabel(target.order),
+          lines,
+          picked: sizes,
+          guestsDecide: target.order.guests?.asks === true,
+        },
       };
     }
     const { customerId, pickupAt } = how.phone ?? {};
@@ -411,7 +423,11 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
       if (order === HERE) {
         if (how.paid) await markPaid(orderId, totalPaise, false);
         if (target.kind === 'add') {
-          toast('Saved on this device. It is sent when the internet is back.');
+          toast(
+            target.order.guests?.asks
+              ? 'Saved on this device. The guests are asked when the internet is back.'
+              : 'Saved on this device. It is sent when the internet is back.',
+          );
           window.location.hash = orderHref(target.order.orderId);
         } else window.location.hash = `${PAD_HREF}/sent/${orderId}`;
         return;
@@ -422,7 +438,8 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
         toast('Pre-order saved');
         window.location.hash = PREORDERS_HREF;
       } else if (target.kind === 'add' || how.draft) {
-        toast(how.draft ? 'Order held' : 'Added to the order');
+        const asked = order.guests?.waiting.some((q) => q.changeId === orderId);
+        toast(how.draft ? 'Order held' : asked ? 'Asked the guests' : 'Added to the order');
         window.location.hash = orderHref(order.orderId);
       } else {
         if (target.kind === 'table' && order.place && order.place.placeId !== target.tableId) {

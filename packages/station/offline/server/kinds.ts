@@ -21,7 +21,7 @@ export interface SyncContext {
   readonly approvedBy?: string;
   /** A manager saw the conflict and accepted the record: do not hold it for that again. */
   readonly accepted: boolean;
-  /** The docks this restaurant can use now. */
+  /** The docks this restaurant can use. One that became read-only later counts as on. */
   readonly docks: Readonly<Record<string, boolean>>;
   /**
    * Who allows this in the record: the person who made it if they may alone, else the manager whose
@@ -30,6 +30,13 @@ export interface SyncContext {
    * Otherwise use `approval` of the kind.
    */
   readonly allowedBy: (action: ApprovalAction) => Promise<string | undefined>;
+  /**
+   * False when the record was made while this dock was read-only. A kind that `finishes` then
+   * changes only what is here already and begins nothing, such as a ticket.
+   */
+  readonly mayBegin: boolean;
+  /** Since when, if `mayBegin` is false: to finish what is older. Null otherwise. */
+  readonly readOnlySince?: Date | null;
   /**
    * Since when our team has turned off ordering in the app (T-083), or null. Hold what a diner
    * ordered after it, also when a manager accepts it. What staff order themselves is not stopped.
@@ -54,6 +61,8 @@ export interface SyncCaller {
   readonly maker: StaffPrincipal;
   /** The manager who accepted it after it was held. Their rights count too. */
   readonly acceptedBy?: StaffPrincipal;
+  /** When the record was made. A dock that became read-only later still counts as on for it. */
+  readonly madeAt: Date;
 }
 
 /** Connects a dock's record to the other docks, in the transaction that saves it. */
@@ -64,6 +73,10 @@ export type CallsFor = (
   caller: SyncCaller,
 ) => CallDock;
 
+/** Whether a dock takes records now. Read-only, it takes those made until `readOnlySince`. */
+export type DockUse = boolean | { readonly readOnlySince: Date };
+export type DockUses = Readonly<Record<string, DockUse>>;
+
 export interface SyncKind<T = unknown> {
   readonly kind: string;
   /** Left out for the base's own records. Otherwise `kind` starts with it, and it must be on. */
@@ -73,6 +86,11 @@ export interface SyncKind<T = unknown> {
    * any one is enough. `any_role` is for what everyone on the staff may do.
    */
   readonly permission: Permission | readonly Permission[] | 'any_role';
+  /**
+   * It only brings something open to its end, such as a payment. Then it is also taken when it was
+   * made after the dock became read-only.
+   */
+  readonly finishes?: boolean;
   /** Who else sees it while it is held or to be checked, because it is about their work too. */
   readonly seenBy?: Permission | readonly Permission[];
   /** A strict object without a restaurant field. */
