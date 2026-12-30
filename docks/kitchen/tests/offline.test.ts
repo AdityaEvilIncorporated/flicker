@@ -183,6 +183,55 @@ describe('an order that came by QR', () => {
     expect(await place.states(orderId)).toEqual({ [lineId]: 'preparing' });
   });
 
+  test.each(['served', 'collected'] as const)(
+    '%s before the kitchen heard of it: each tap is saved, and nothing comes back',
+    async (stage) => {
+      for (const heard of [false, true]) {
+        const place = await world.restaurant();
+        const lines = [dish({ name: 'Idli', course: 1 }), dish({ name: 'Vada', course: 2 })];
+        const orderId = await takeOrder(lines);
+        const [idli, vada] = [lines[0]?.lineId ?? '', lines[1]?.lineId ?? ''];
+        world.orders.setStage(orderId, stage);
+        if (heard) await place.hear('orders.order.stage_changed', orderId);
+        const label = 'T4';
+        const told = { orderId, label, ticketIds: [], lineIds: [idli, vada] };
+        for (const accepted of [false, true]) {
+          const sync = (kind: Parameters<typeof place.sync>[0], body: object) =>
+            place.sync(kind, body, { id: randomUUID(), accepted });
+          expect(await sync('items.cook', cook(orderId, [idli], 'new', 'preparing'))).toBe('saved');
+          expect(await sync('items.cook', cook(orderId, [idli], 'preparing', 'ready'))).toBe(
+            'saved',
+          );
+          expect(await sync('items.serve', cook(orderId, [idli, vada], 'ready', 'served'))).toBe(
+            'saved',
+          );
+          expect(await sync('course.start', { orderId, label, course: 2 })).toBe('saved');
+          expect(await sync('order.told', told)).toBe('saved');
+          // What Orders does not know of may still be on its way.
+          for (const [kind, body] of [
+            ['items.cook', cook(orderId, [idli, randomUUID()], 'new', 'ready')],
+            ['course.start', { orderId, label, course: 3 }],
+            ['order.told', { ...told, lineIds: [idli, randomUUID()] }],
+          ] as const) {
+            await expect(sync(kind, body)).rejects.toMatchObject(held('missing_record'));
+          }
+        }
+        await place.hear('orders.order.accepted', orderId);
+        expect(await place.kitchen.board()).toEqual([]);
+        expect((await place.kitchen.ok('GET', '/to-tell')).tickets).toEqual([]);
+      }
+    },
+  );
+
+  test('a course that was cancelled before the kitchen heard of it needs no start', async () => {
+    const place = await world.restaurant();
+    const lines = [dish({ name: 'Idli' }), dish({ name: 'Kheer', course: 2, hold: true })];
+    const orderId = await takeOrder(lines);
+    await cancel(orderId, lines[1]?.lineId ?? '');
+    const body = { orderId, label: 'T4', course: 2 };
+    expect(await place.sync('course.start', body)).toBe('saved');
+  });
+
   test('a combo is ready part by part', async () => {
     const place = await world.restaurant();
     const part = (name: string) => ({

@@ -51,7 +51,8 @@ export const kitchenCalls = {
 
   /**
    * What the cook calls these orders from now on, after their party moved. For a dock that keeps its
-   * own orders: those of Orders are followed by event. One the kitchen does not have is left out.
+   * own orders: those of Orders are followed by event. One the kitchen does not have
+   * changes nothing.
    */
   renameOrders: change(
     ['staff', 'event'],

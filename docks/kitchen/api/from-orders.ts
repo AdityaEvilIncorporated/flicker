@@ -10,6 +10,18 @@ import { kitchenManifest } from '../manifest';
 import type { Work } from './store';
 import { cancelLines, renameOrder, serveOrder, takeTicket } from './tickets';
 
+const OVER: readonly OrderView['stage'][] = ['served', 'collected', 'cancelled'];
+
+/**
+ * Lines that Orders is done with. The kitchen may never have got them, when all of it happened
+ * without internet, and then there is nothing left to do for a tap about them.
+ */
+export function endedLines(order: OrderView | undefined): readonly OrderView['lines'][number][] {
+  if (order === undefined) return [];
+  const over = OVER.includes(order.stage);
+  return order.lines.filter((l) => over || l.cancelled !== null);
+}
+
 /**
  * Brings the kitchen up to date with one order. It reads the order as it is now and never trusts
  * what the event was about, so events may come late, twice or in any order.
@@ -25,7 +37,7 @@ export async function followOrder(
   if (stage === 'draft' || (stage === 'waiting' && !cooking)) return;
 
   const lines = order.lines.filter((l) => l.cancelled === null).map(toTicketLine);
-  const over = stage === 'served' || stage === 'collected' || stage === 'cancelled';
+  const over = OVER.includes(stage);
   // Before cancelling, so that an order with something new in it is not called ready in between.
   // Once it was handed over, what the kitchen never got was made without it.
   if (!over && lines.length > 0) {

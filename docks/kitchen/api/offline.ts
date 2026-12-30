@@ -10,7 +10,7 @@ import {
   type CookState,
   type OfflineServe,
 } from '../offline-bodies';
-import { followOrder } from './from-orders';
+import { endedLines, followOrder } from './from-orders';
 import { changeFromDevice, Refused, type Work } from './store';
 import { hasLines, moveFromDevice, setCourse, toldFromDevice, typeTicket } from './tickets';
 
@@ -71,8 +71,9 @@ export function createKitchenSyncKinds(now: () => Date = () => new Date()) {
     const known = await hasLines(workOf(context), lineIds);
     const order = known ? undefined : await readOrder(context, orderId);
     const body = { orderId, to, items };
+    const ended = new Set(endedLines(order).map((l) => l.lineId));
     const answer = await saveOnce(context, 'move_items', body, order, async (work) => {
-      const done = await moveFromDevice(work, body, context.accepted);
+      const done = await moveFromDevice(work, { ...body, ended }, context.accepted);
       if ('refused' in done) throw new SyncHold(done.refused);
       return done;
     });
@@ -123,7 +124,10 @@ export function createKitchenSyncKinds(now: () => Date = () => new Date()) {
         const order = await readOrder(context, orderId);
         await saveOnce(context, 'release_course', body, order, async (work) => {
           const done = await setCourse(work, { orderId, course, held: false });
-          if ('refused' in done) throw new SyncHold('missing_record');
+          // Nothing to start when it was handed over or cancelled before the kitchen got it.
+          if ('refused' in done && !endedLines(order).some((l) => l.course === course)) {
+            throw new SyncHold('missing_record');
+          }
         });
         return undefined;
       },
@@ -139,7 +143,9 @@ export function createKitchenSyncKinds(now: () => Date = () => new Date()) {
         const known = lineIds.length === 0 || (await hasLines(workOf(context), lineIds));
         const order = known ? undefined : await readOrder(context, orderId);
         await saveOnce(context, 'tell_kitchen', body, order, async (work) => {
-          if (lineIds.length > 0 && !(await hasLines(work, lineIds))) {
+          const ended = new Set(endedLines(order).map((l) => l.lineId));
+          const left = lineIds.filter((l) => !ended.has(l));
+          if (left.length > 0 && !(await hasLines(work, left))) {
             throw new SyncHold('missing_record');
           }
           await toldFromDevice(work, orderId, { ticketIds, lineIds });

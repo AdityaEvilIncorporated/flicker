@@ -549,7 +549,18 @@ export async function hasLines(work: Work, lineIds: readonly string[]): Promise<
  */
 export async function moveFromDevice(
   work: Work,
-  { orderId, to, items }: { orderId: string; to: OpenState; items: readonly NamedItem[] },
+  {
+    orderId,
+    to,
+    items,
+    ended,
+  }: {
+    orderId: string;
+    to: OpenState;
+    items: readonly NamedItem[];
+    /** Lines that were handed over or cancelled, maybe before the kitchen ever got them. */
+    ended: ReadonlySet<string>;
+  },
   accepted: boolean,
 ): Promise<{ readonly refused: string } | { readonly cancelled: boolean }> {
   const { tx, session } = work;
@@ -567,10 +578,9 @@ export async function moveFromDevice(
   for (const { lineId, part, from } of items) {
     const item = found.find((i) => i.lineId === lineId && i.part === part);
     if (item === undefined) {
-      if (made.has(lineId) || !all.some((l) => l.lineId === lineId)) {
-        return { refused: 'missing_record' };
-      }
-      cancelled = true;
+      if (made.has(lineId)) return { refused: 'missing_record' };
+      if (all.some((l) => l.lineId === lineId)) cancelled = true;
+      else if (!ended.has(lineId)) return { refused: 'missing_record' };
       continue;
     }
     const { state } = item;

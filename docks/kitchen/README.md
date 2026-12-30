@@ -69,6 +69,7 @@ beside the dock. They name items by line and part, because an order by QR has no
 | It arrives and | Then |
 |---|---|
 | The kitchen has not heard of the order yet, but Orders has it | It is taken from Orders first, also if it waits for payment |
+| The order was served, collected or cancelled before the kitchen ever got it | Saved, nothing changes, and it does not come back on the board |
 | Nobody has the order | Held, `missing_record`. Accept it once the order is there |
 | The item is further by now | Saved, nothing changes: cooking never goes back by a late tap |
 | It is a step back, and the item is not where the cook saw it | Held. A manager can accept |
