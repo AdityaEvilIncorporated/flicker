@@ -210,7 +210,11 @@ test('a party with more than fits on one bill is told how much is left', () => {
     orders: Array.from({ length: orders }, (_, i) => ({
       orderId: id(i),
       unsent: false,
-      lines: Array.from({ length: lines }, () => ({ ...line('Dosa', 1, 100), lineId: id(1) })),
+      lines: Array.from({ length: lines }, () => ({
+        ...line('Dosa', 1, 100),
+        choices: [],
+        lineId: id(1),
+      })),
     })),
   });
   const fits = (orders: number, lines: number, more = 0) => {

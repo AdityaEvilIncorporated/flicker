@@ -383,6 +383,7 @@ function Draft({
   const [pinError, setPinError] = useState<string>();
   /** Sent without a clear answer: it may be saved, so only the same bill may be sent again. */
   const [tried, setTried] = useState(false);
+  const maybeSaved = useRef(false);
   const number = useRef<BillNumber>(undefined);
   const voidApproval = useRef<string>(undefined);
   const { why, field } = useWhy('What was wrong', WRONG);
@@ -509,6 +510,7 @@ function Draft({
           } catch (error) {
             if (!isNoAnswer(error)) throw error;
             setTried(true);
+            maybeSaved.current = true;
             if (old || (needsPin && allowed?.here === undefined)) throw error;
             here = true;
           }
@@ -527,9 +529,13 @@ function Draft({
         setProblem(problemText(error));
         const reason = refusalOf(error)?.reason;
         // A clear "no": nothing was saved, so it may be changed again.
-        if (reason !== undefined) setTried(false);
+        if (reason !== undefined) {
+          setTried(false);
+          maybeSaved.current = false;
+        }
         // The yes counts for five minutes on a device without internet.
-        const isLate = (error as { code?: string }).code === 'APPROVAL_EXPIRED';
+        const isLate =
+          !maybeSaved.current && (error as { code?: string }).code === 'APPROVAL_EXPIRED';
         if (reason === 'needs_approval' || isLate) {
           setAllowed((now) => now && { discount: now.discount, paise: now.paise });
         }
