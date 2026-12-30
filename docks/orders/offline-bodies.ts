@@ -92,6 +92,8 @@ export const offlineCancel = z.strictObject({
     .max(MAX_LINES)
     .refine((ids) => new Set(ids).size === ids.length, 'The same line is there twice'),
   all: z.boolean(),
+  /** Which order and items, as on the screen: for the manager who decides. Nothing is worked out from it. */
+  what: z.string().trim().min(1).max(200),
   reason: displayName,
   /** What these lines cost: the sum that a manager was shown. */
   amountPaise,

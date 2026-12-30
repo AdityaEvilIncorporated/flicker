@@ -1,11 +1,15 @@
 import type { DeviceRecord, OpenRecord } from '@flicker/dock-sdk/ui';
 import { expect, test, vi } from 'vitest';
-import { offlineLines, offlineOrder } from '../../offline-bodies';
+import { offlineCancel, offlineLines, offlineOrder } from '../../offline-bodies';
 import { priceLine, toSavedLine, type CartLine, type Item, type Order } from './model';
 import { nextToken } from './token';
 import { partyOnDevice, staysOpen, withDevice, type OnDevice } from './unsent';
 import { kinds } from '../records';
 
+function must<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('missing');
+  return value;
+}
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const orderLine = (changes: object = {}) => ({
   lineId: id(100),
@@ -24,6 +28,21 @@ const orderLine = (changes: object = {}) => ({
   hold: false,
   ...changes,
 });
+/** Nobody approves anything on this device. */
+const nobody = {
+  approvers: () => Promise.resolve([]),
+  approve: () => Promise.reject(new Error('Nobody approves')),
+};
+const cancelled = (changes: object = {}) =>
+  offlineCancel.parse({
+    orderId: id(1),
+    lineIds: [id(100)],
+    all: true,
+    what: 'Counter A-7: 1× Tea',
+    reason: 'Entered by mistake',
+    amountPaise: 5_000,
+    ...changes,
+  });
 const RULES = { counterPayFirst: true, kitchenAfterPayment: true };
 const body = (changes: object = {}) =>
   offlineOrder.parse({
@@ -113,6 +132,41 @@ test('items, a payment and a status saved here show on the order', () => {
   expect(handed).toMatchObject({ stage: 'collected', markedPaid: true });
   expect(handed && staysOpen(handed)).toBe(true);
   expect(handed && staysOpen({ ...handed, unsent: false })).toBe(false);
+});
+
+test('what was cancelled here is struck out, and the order stays until the server has heard', () => {
+  const cancel = record(2, 'cancel', cancelled());
+  const [gone] = withDevice([listed()], here([cancel]));
+  expect(gone).toMatchObject({ stage: 'cancelled', totalPaise: 0, unsent: true });
+  expect(gone?.lines[0]?.cancelled).toEqual({ at: cancel.madeAt, reason: 'Entered by mistake' });
+  expect(gone && staysOpen(gone)).toBe(true);
+  // The order is on this device only, too.
+  const both = withDevice([], here([record(1, 'add', body()), cancel]));
+  expect(both).toMatchObject([{ where: 'device', stage: 'cancelled' }]);
+
+  // Items that others added meanwhile are not cancelled with it, and what is left may be paid.
+  const second = { ...must(listed().lines[0]), lineId: id(101), linePaise: 2_000 };
+  const more = listed({ lines: [...listed().lines, second], totalPaise: 7_000 });
+  const [left] = withDevice([{ ...more, markedPaidPaise: 2_000 }], here([cancel]));
+  expect(left).toMatchObject({ stage: 'accepted', totalPaise: 2_000, markedPaid: true });
+  // The server has it already, or the order went out meanwhile: nothing happens twice.
+  const [served] = withDevice([listed({ stage: 'served' })], here([cancel]));
+  expect(served).toMatchObject({ stage: 'served', totalPaise: 5_000 });
+
+  const open: OpenRecord = {
+    id: id(2),
+    kind: 'orders.order.cancel',
+    status: 'held',
+    reason: 'approval_missing',
+    staffId: null,
+    madeAt: cancel.madeAt,
+    body: cancelled(),
+  };
+  const [held] = withDevice([listed()], here([], { open: [open] }));
+  expect(held?.stage).not.toBe('cancelled');
+  expect(held?.notes).toEqual([
+    expect.stringMatching(/^What was cancelled is still on it: It needs/),
+  ]);
 });
 
 test('what the server holds or refused is shown with its reason, and not as an order', () => {
@@ -231,6 +285,7 @@ test('this device never gives out a token twice', async () => {
   let records: DeviceRecord[] = [];
   let now = Date.parse('2026-12-28T06:30:00Z');
   const device = {
+    ...nobody,
     save: () => Promise.resolve(),
     records: () => Promise.resolve(records),
     change: <T>(name: string, change: (v: T | undefined) => T) => {
@@ -267,6 +322,7 @@ test('a full device with internet still gets a number that nobody has', async ()
   let records: DeviceRecord[] = [];
   const full = Object.assign(new Error('full'), { code: 'STORAGE_FULL' });
   const device = {
+    ...nobody,
     save: () => Promise.reject(full),
     records: () => Promise.resolve(records),
     change: <T>(_: string, change: (v: T | undefined) => T) => {
@@ -294,11 +350,11 @@ test('a full device with internet still gets a number that nobody has', async ()
 });
 
 test('every kind that a device saves can be read and passed on', () => {
-  const view = (kind: string, content: unknown) => {
+  const view = (kind: string, content: unknown, docks: Record<string, boolean> = {}) => {
     const found = kinds.find((k) => k.kind === `orders.order.${kind}`);
     if (!found) throw new Error(`No such kind: ${kind}`);
     const parsed = found.body.parse(content);
-    return { ...found.view(parsed), needs: found.approval?.(parsed)?.action };
+    return { ...found.view(parsed), needs: found.approval?.(parsed, docks)?.action };
   };
   expect(view('add', body())).toMatchObject({
     title: 'Counter order A-7',
@@ -307,7 +363,18 @@ test('every kind that a device saves can be read and passed on', () => {
     needs: undefined,
   });
   const menu = orderLine({ lineId: id(7), itemId: id(8), categoryId: id(9) });
-  expect(view('add', body({ lines: [orderLine(), menu] })).needs).toBe('prices.override');
+  // A typed price is a manager's to give, but only where there is a menu.
+  expect(view('add', body(), { menu: true }).needs).toBe('prices.override');
+  expect(view('add', body({ lines: [orderLine(), menu] }), { menu: true }).needs).toBe(
+    'prices.override',
+  );
+  expect(view('add', body({ lines: [menu] }), { menu: true }).needs).toBeUndefined();
+  expect(view('cancel', cancelled())).toMatchObject({
+    title: 'Order cancelled',
+    lines: [{ text: 'Counter A-7: 1× Tea' }, { text: 'Reason: Entered by mistake' }],
+    totalPaise: 5_000,
+    needs: 'orders.cancel_accepted',
+  });
   expect(view('mark_paid', { orderId: id(1), amountPaise: 5_000 })).toMatchObject({
     totalPaise: 5_000,
     needs: 'cash.adjust',

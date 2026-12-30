@@ -1,5 +1,6 @@
 import type { QrKind, QrView } from '@flicker/station/qr';
 import {
+  offlineCancel,
   offlineLines,
   offlineOrder,
   offlinePaid,
@@ -25,9 +26,9 @@ const linesView = (lines: readonly Line[]): Pick<QrView, 'lines' | 'totalPaise'>
 });
 
 /** With a menu, a typed price is a manager's to give: the same rule as with internet. */
-function typedPrice(lines: readonly Line[]) {
+function typedPrice(lines: readonly Line[], docks: Readonly<Record<string, boolean>>) {
   const typed = lines.filter((l) => l.itemId === null);
-  if (typed.length === 0 || typed.length === lines.length) return undefined;
+  if (typed.length === 0 || docks['menu'] !== true) return undefined;
   const text = typed.map((l) => `${l.name} ${rupees(l.linePaise)}`).join(', ');
   return { action: 'prices.override', text: `Typed price: ${text}` };
 }
@@ -43,13 +44,13 @@ export const kinds: readonly QrKind[] = [
     kind: 'orders.order.add',
     body: offlineOrder,
     view: (order) => ({ title: orderTitle(order), ...linesView(order.lines) }),
-    approval: (order) => typedPrice(order.lines),
+    approval: (order, docks) => typedPrice(order.lines, docks),
   }),
   define({
     kind: 'orders.order.add_lines',
     body: offlineLines,
     view: ({ lines }) => ({ title: 'Added to an order', ...linesView(lines) }),
-    approval: ({ lines }) => typedPrice(lines),
+    approval: ({ lines }, docks) => typedPrice(lines, docks),
   }),
   define({
     kind: 'orders.order.mark_paid',
@@ -68,6 +69,19 @@ export const kinds: readonly QrKind[] = [
     kind: 'orders.order.set_stage',
     body: offlineStage,
     view: ({ stage }) => ({ title: `Order: ${STAGE_WORDS[stage]}`, lines: [] }),
+  }),
+  define({
+    kind: 'orders.order.cancel',
+    body: offlineCancel,
+    view: ({ all, what, reason, amountPaise }) => ({
+      title: all ? 'Order cancelled' : 'Item cancelled',
+      lines: [{ text: what }, { text: `Reason: ${reason}` }],
+      totalPaise: amountPaise,
+    }),
+    approval: ({ what, amountPaise }) => ({
+      action: 'orders.cancel_accepted',
+      text: `Cancel ${rupees(amountPaise)}: ${what}`,
+    }),
   }),
 ];
 

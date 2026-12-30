@@ -396,6 +396,7 @@ describe('cancelled without internet', () => {
     orderId: order.orderId,
     lineIds: order.lines.map((l) => l.lineId),
     all: true,
+    what: 'Counter: 1× Tea',
     reason: 'Entered by mistake',
     amountPaise: order.lines.reduce((sum, l) => sum + l.linePaise, 0),
     ...changes,

@@ -223,8 +223,18 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
     if (how.draft) return undefined;
     const { orderId: id, lines: picked } = cart.now();
     const lines = picked.map((l) => toSavedLine(l, items));
+    // The server checks the price with these. A line has only the names.
+    const sizes = picked.flatMap(({ lineId, menu }) =>
+      menu && (menu.variantId !== null || menu.choices.length > 0)
+        ? [{ lineId, variantId: menu.variantId, choices: menu.choices }]
+        : [],
+    );
     if (target.kind === 'add') {
-      return { kind: 'orders.order.add_lines', id, body: { orderId: target.order.orderId, lines } };
+      return {
+        kind: 'orders.order.add_lines',
+        id,
+        body: { orderId: target.order.orderId, lines, picked: sizes },
+      };
     }
     const { customerId, pickupAt } = how.phone ?? {};
     return {
@@ -242,6 +252,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
           sittingId: table.sittingId,
         },
         lines,
+        picked: sizes,
       },
     };
   }

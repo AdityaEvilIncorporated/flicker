@@ -1,5 +1,11 @@
 import { reasonText, type DeviceRecord, type OpenRecord } from '@flicker/dock-sdk/ui';
-import type { OfflineLines, OfflineOrder, OfflinePaid, OfflineStage } from '../../offline-bodies';
+import type {
+  OfflineCancel,
+  OfflineLines,
+  OfflineOrder,
+  OfflinePaid,
+  OfflineStage,
+} from '../../offline-bodies';
 import { FINISHED, type Order, type OrderLine, type Stage } from './model';
 import { REASONS } from './reasons';
 
@@ -27,12 +33,14 @@ const KIND = {
   lines: 'orders.order.add_lines',
   paid: 'orders.order.mark_paid',
   stage: 'orders.order.set_stage',
+  cancel: 'orders.order.cancel',
 } as const;
 
 const WHAT: Record<string, string> = {
   [KIND.lines]: 'Added items are not on it yet',
   [KIND.paid]: 'A payment is not on it yet',
   [KIND.stage]: 'Its last status was not saved',
+  [KIND.cancel]: 'What was cancelled is still on it',
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
@@ -97,7 +105,7 @@ function begin(
 }
 
 /** The order with one change that the server's answer did not have yet. */
-function apply(order: ShownOrder, kind: string, body: unknown): ShownOrder {
+function apply(order: ShownOrder, kind: string, body: unknown, at: string): ShownOrder {
   if (kind === KIND.lines && hasLines(body)) {
     const there = new Set(order.lines.map((l) => l.lineId));
     const added = (body as OfflineLines).lines.filter((l) => !there.has(l.lineId)).map(toLine);
@@ -127,6 +135,25 @@ function apply(order: ShownOrder, kind: string, body: unknown): ShownOrder {
   if (kind === KIND.stage) {
     const stage = (body as OfflineStage).stage as Stage;
     return FINISHED.has(order.stage) ? order : { ...order, stage };
+  }
+  if (kind === KIND.cancel) {
+    const { lineIds, reason } = body as OfflineCancel;
+    if (!Array.isArray(lineIds) || FINISHED.has(order.stage)) return order;
+    const lines = order.lines.map((l) =>
+      l.cancelled === null && lineIds.includes(l.lineId) ? { ...l, cancelled: { at, reason } } : l,
+    );
+    const totalPaise = sum(lines);
+    if (lines.every((l) => l.cancelled !== null)) {
+      return { ...order, lines, totalPaise, stage: 'cancelled' };
+    }
+    const markedPaid = order.markedPaidPaise > 0 && order.markedPaidPaise >= totalPaise;
+    return {
+      ...order,
+      lines,
+      totalPaise,
+      markedPaid,
+      stage: markedPaid && order.stage === 'waiting' ? 'accepted' : order.stage,
+    };
   }
   return order;
 }
@@ -186,7 +213,7 @@ export function withDevice(
       if (state === 'stuck') {
         write({ ...order, notes: [...order.notes, `${WHAT[kind] ?? ''}: the server refused it.`] });
       } else {
-        const next = apply(order, kind, body);
+        const next = apply(order, kind, body, madeAt);
         write(waiting ? { ...next, unsent: true } : next);
       }
     }

@@ -72,11 +72,25 @@ export async function namesFromServer(): Promise<PinChoices> {
   };
 }
 
-let entering = false;
+let entering: Promise<void> | undefined;
+let entries = 0;
 let unready: string | undefined;
 
 /** A PIN is being checked: asking who is here now could undo the answer. */
-export const isEntering = () => entering;
+export const isEntering = () => entering !== undefined;
+
+/**
+ * Call it before asking the server who is here. When the answer comes, `overtaken()` says whether
+ * someone began to enter a PIN after that: then the answer is about whoever was here before, and
+ * must not lock out the new person. Wait for `settled()` and ask again.
+ */
+export function beforeAsking() {
+  const at = entries;
+  return {
+    overtaken: () => entries !== at || isEntering(),
+    settled: async () => entering,
+  };
+}
 
 /**
  * The server accepted this person in this tab, but the device could not be made ready for working
@@ -94,7 +108,9 @@ export interface PinResult {
 export async function enterPin(staffId: string, pin: string): Promise<PinResult> {
   let accepted = false;
   let failure: unknown;
-  entering = true;
+  entries += 1;
+  let done: () => void = () => undefined;
+  entering = new Promise((resolve) => (done = resolve));
   unready = undefined;
   flags.setActive(Date.now());
   try {
@@ -102,7 +118,8 @@ export async function enterPin(staffId: string, pin: string): Promise<PinResult>
   } catch (error) {
     failure = error;
   } finally {
-    entering = false;
+    entering = undefined;
+    done();
   }
   if (accepted) {
     flags.setUnheard(false);

@@ -178,6 +178,39 @@ test('a switch in another tab never files records under the wrong person', async
   await expect.poll(() => soldBy(r, 'second tab')).toBe(CASHIER.id);
 });
 
+test('a late answer from before a sign-in does not lock out the person who came since', async ({
+  page,
+  context,
+}) => {
+  const r = await till(page);
+  await lock(page);
+  await expect(names(page)).toBeVisible();
+  let answer: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => (answer = resolve));
+  let asked = 0;
+  await context.route('**/api/staff-session', async (route) => {
+    if (route.request().method() !== 'GET' || asked++ > 0) return route.continue();
+    // On a slow line: the server said "nobody" before the PIN, and it arrives after it.
+    const response = await route.fetch();
+    expect(response.status()).toBe(401);
+    await released;
+    return route.fulfill({ response });
+  });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => asked).toBe(1);
+  await pin(page, CASHIER.name, CASHIER.pin);
+  await signedInAs(page, CASHIER.name);
+  const late = page.waitForResponse(
+    (res) => res.url().endsWith('/api/staff-session') && res.status() === 401,
+  );
+  answer();
+  await late;
+  // It asks again, and now the server says who is here.
+  await expect.poll(() => asked).toBeGreaterThan(2);
+  expect(await save(page, 'after the late answer')).toBe('saved');
+  await expect.poll(() => soldBy(r, 'after the late answer')).toBe(CASHIER.id);
+});
+
 test('if the device cannot be made ready, nothing is saved as the person before', async ({
   page,
   context,

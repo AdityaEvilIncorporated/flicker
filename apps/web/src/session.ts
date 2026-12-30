@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flags } from './base/flags';
 import { isHeld, onHoldChange } from './base/hold';
 import {
+  beforeAsking,
   isCode,
   isEntering,
   isNoAnswer,
@@ -139,9 +140,15 @@ async function atThePin(): Promise<Session> {
 }
 
 async function load(background: boolean): Promise<Session> {
+  const { overtaken, settled } = beforeAsking();
+  const again = async () => {
+    await settled();
+    return load(background);
+  };
   if (flags.unheard()) {
     try {
       await timed('/api/staff-session/lock', { method: 'POST', quiet: true, body: {} });
+      if (overtaken()) return await again();
       flags.setUnheard(false);
       offline.lock();
       return await atThePin();
@@ -158,6 +165,7 @@ async function load(background: boolean): Promise<Session> {
       // reload, or a switch in another tab, the PIN is asked for.
       const here = await offline.person().catch(() => undefined);
       if (here?.staffId !== who.staff.id) {
+        if (overtaken()) return await again();
         offline.lock();
         return await atThePin();
       }
@@ -183,6 +191,7 @@ async function load(background: boolean): Promise<Session> {
     return { kind: 'ready', person, switches, idleMinutes, kitchenScreen };
   } catch (error) {
     if (isCode(error, 'PIN_REQUIRED')) {
+      if (overtaken()) return again();
       // Or the person the server just turned away would be let back in once the internet drops.
       offline.lock();
       return atThePin();
