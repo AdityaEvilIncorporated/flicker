@@ -812,6 +812,29 @@ describe('payments recorded by hand', () => {
     return { id, path: `admin/restaurants/${id}/payments` };
   };
 
+  /** The owner's yes to the price as it stands. How it is given is tested in signup.test.ts. */
+  const agree = async (id: string) => {
+    await sql(
+      `INSERT INTO tenant_legal (tenant_id, id, legal_name, address, fssai)
+       VALUES ($1, $1, 'X', 'Y', '10000000000001')`,
+      [id],
+    );
+    await sql(
+      `INSERT INTO site_versions (page, number, body, published_by)
+       SELECT p, 1, 'Words', $1 FROM unnest(ARRAY['terms', 'privacy']) p ON CONFLICT DO NOTHING`,
+      [boss.id],
+    );
+    await sql(
+      `INSERT INTO tenant_agreements (tenant_id, id, accepted_by, accepted_email, price_id, features,
+         month_paise, after_trials_paise, terms_version, privacy_version, legal_id)
+       SELECT p.tenant_id, gen_random_uuid(), m.user_id, 'owner@example.com', p.id,
+              jsonb_build_array(jsonb_build_object('dock', p.dock_id)), p.price_paise, p.price_paise,
+              1, 1, p.tenant_id
+         FROM tenant_prices p JOIN tenant_members m USING (tenant_id) WHERE p.tenant_id = $1`,
+      [id],
+    );
+  };
+
   test('the same payment, twice or from two screens at once, is one entry', async () => {
     const { id, path } = await open('Paying Cafe');
     const changeId = randomUUID();
@@ -879,6 +902,8 @@ describe('payments recorded by hand', () => {
 
   test('what is due shows, and nothing is switched off', async () => {
     const { id, path } = await open('Due Cafe');
+    expect(await billing(boss, id)).toMatchObject({ monthPaise: 50_000, due: null });
+    await agree(id);
     const before = await billing(boss, id);
     expect(before).toMatchObject({ paidUntil: null, monthPaise: 50_000, due: { months: 1 } });
     const today = dayInIndia(Date.now());

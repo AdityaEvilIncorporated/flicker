@@ -60,6 +60,11 @@ const CONTROL_EXCEPTIONS = {
     'public.tenant_legal.auth_reads_own',
     'public.tenant_legal.auth_adds_own',
     'public.tenant_legal.admin_reads',
+    // Agreements: the owner's own restaurants, and the team's. Tested in agreement.test.ts.
+    'public.tenant_agreements.auth_reads_own',
+    'public.tenant_agreements.auth_agrees',
+    'public.tenant_agreements.admin_reads',
+    'public.tenant_prices.auth_agreement_reads',
   ],
 };
 

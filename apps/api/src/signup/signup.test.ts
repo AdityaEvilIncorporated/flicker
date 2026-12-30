@@ -376,11 +376,24 @@ describe('signing up', () => {
   });
 
   test('a request without legal details is refused, and an older one without them is asked', async () => {
-    const browser = await enter(address());
+    const email = address();
+    const browser = await enter(email);
     await browser.refused('POST', 'signup/request', ask({ legal: undefined }), 'VALIDATION_FAILED');
-    const body = ask();
-    await browser.ok('POST', 'signup/request', body);
-    await sql(`DELETE FROM tenant_legal WHERE tenant_id = $1`, [body.id]);
+    const body = { id: randomUUID() };
+    // From before the details were asked for.
+    const [user] = await sql(`SELECT id FROM auth_users WHERE email = $1`, [email]);
+    await sql(
+      `INSERT INTO tenants (id, name, city, created_by) VALUES ($1, 'Old Cafe', 'Pune', $2)`,
+      [body.id, user.id],
+    );
+    await sql(`INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`, [
+      body.id,
+      user.id,
+    ]);
+    await sql(
+      `INSERT INTO signup_requests (tenant_id, contact_name, contact_email) VALUES ($1, 'Asha', $2)`,
+      [body.id, email],
+    );
     expect((await browser.ok('GET', 'signup')).restaurant.legal).toBeNull();
     expect((await boss.ok('GET', `admin/requests/${body.id}`)).legal).toBeNull();
     await browser.ok('POST', 'signup/legal', legal);
@@ -556,6 +569,294 @@ describe('signing up', () => {
 
   test('the logs name nobody', () => {
     expect(logs.join('\n')).not.toMatch(/@example\.com|Marker|Asha/);
+  });
+});
+
+describe('the agreement', () => {
+  const AGREED = { agreed: true, refunds: null as number | null };
+  const PLAN = [
+    { dockId: 'menu', kind: 'paid', pricePaise: 300_00 },
+    { dockId: 'qr', kind: 'trial', pricePaise: 200_00, days: 30 },
+  ];
+  const agreement = (browser: Browser) => browser.ok('GET', 'agreement');
+  const yesTo = (offer: { seen: string; versions: Record<string, number | null> }, over = {}) => ({
+    ...AGREED,
+    seen: offer.seen,
+    terms: offer.versions.terms,
+    privacy: offer.versions.privacy,
+    refunds: offer.versions.refunds,
+    ...over,
+  });
+  async function opened(lines: object[] = PLAN) {
+    const made = await owner({ dockIds: ['menu', 'qr'] });
+    await boss.ok('POST', `admin/requests/${made.id}/approve`, { lines, seen: null });
+    await made.browser.ok('POST', 'auth/select-tenant', { tenantId: made.id });
+    return made;
+  }
+  const reprice = async (id: string, lines: object[]) => {
+    const { seen } = await boss.ok('GET', `admin/restaurants/${id}`);
+    await boss.ok('POST', `admin/restaurants/${id}/plan`, { lines, seen });
+  };
+  const due = async (id: string) => (await boss.ok('GET', `admin/restaurants/${id}/billing`)).due;
+  const file = async (browser: Browser, id: string) => {
+    const res = await fetch(`http://127.0.0.1:${api.port}/api/agreement/${id}/file`, {
+      headers: {
+        cookie: [...browser.jar].map(([k, v]) => `${k}=${v}`).join('; '),
+        'cf-connecting-ip': browser.ip,
+      },
+    });
+    return {
+      status: res.status,
+      type: res.headers.get('content-disposition'),
+      text: await res.text(),
+    };
+  };
+
+  test('is offered after approval, and nothing is due before the yes', async () => {
+    const { browser, email, id } = await opened();
+    const { offer, entries, signup } = await agreement(browser);
+    expect(entries).toEqual([]);
+    expect(signup).toMatchObject({ terms: Number(termsVersion), privacy: Number(privacyVersion) });
+    expect(offer).toMatchObject({
+      monthPaise: 300_00,
+      afterTrialsPaise: 500_00,
+      hasLegal: true,
+      was: null,
+      features: [
+        { dock: 'menu', name: 'Menu', kind: 'paid', trialEndsAt: null },
+        { dock: 'qr', name: 'QR ordering', kind: 'trial' },
+      ],
+    });
+    // Owners are told the total, never the price of one feature.
+    expect(JSON.stringify(offer.features)).not.toMatch(/paise|20000/i);
+    expect(await due(id)).toBeNull();
+    const agreements = () => boss.ok('GET', `admin/restaurants/${id}/agreements`);
+    expect(await agreements()).toMatchObject({ waiting: { monthPaise: 300_00 }, entries: [] });
+
+    const key = randomUUID();
+    await browser.ok('POST', 'agreement', yesTo(offer), key);
+    await browser.ok('POST', 'agreement', yesTo(offer), key);
+    // Also from another screen at the same moment.
+    await Promise.all([1, 2, 3].map(() => browser.ok('POST', 'agreement', yesTo(offer))));
+    const after = await agreement(browser);
+    expect(after.offer).toBeNull();
+    expect(after.entries).toHaveLength(1);
+    expect(after.entries[0]).toMatchObject({
+      id: key,
+      acceptedEmail: email,
+      monthPaise: 300_00,
+      afterTrialsPaise: 500_00,
+      legal,
+    });
+    expect(await due(id)).toMatchObject({ months: 1, paise: 300_00 });
+    const seen = await agreements();
+    expect(seen).toMatchObject({ waiting: null, entries: [{ id: key, acceptedEmail: email }] });
+    const logged = await withClient(cluster.url('postgres', 'data'), (c) =>
+      c.query(
+        `SELECT record_id FROM activity_log WHERE tenant_id = $1 AND action = 'agreement.accepted'`,
+        [id],
+      ),
+    );
+    expect(logged.rows).toEqual([{ record_id: key }]);
+  });
+
+  test('a new price is a new entry, and the old one counts until the yes', async () => {
+    const { browser, id } = await opened([PLAN[0] as object]);
+    const first = (await agreement(browser)).offer;
+    await browser.ok('POST', 'agreement', yesTo(first));
+    await reprice(id, [{ dockId: 'menu', kind: 'paid', pricePaise: 400_00 }]);
+    const { offer } = await agreement(browser);
+    expect(offer).toMatchObject({ monthPaise: 400_00, was: { monthPaise: 300_00 } });
+    expect(await due(id)).toMatchObject({ paise: 300_00 });
+
+    // Changed again while the owner was reading.
+    await reprice(id, [{ dockId: 'menu', kind: 'paid', pricePaise: 450_00 }]);
+    await browser.refused('POST', 'agreement', yesTo(offer), 'CHANGED_MEANWHILE');
+    await browser.ok('POST', 'agreement', yesTo((await agreement(browser)).offer));
+    const { entries } = await agreement(browser);
+    expect(entries.map((e: { monthPaise: number }) => e.monthPaise)).toEqual([450_00, 300_00]);
+    // A late repeat of the first yes, under another id, is refused and adds nothing.
+    await browser.refused('POST', 'agreement', yesTo(first), 'CHANGED_MEANWHILE');
+    expect((await agreement(browser)).entries).toHaveLength(2);
+  });
+
+  test('keeps the words as they were, in the page, the file and the email', async () => {
+    const page = await boss.ok('GET', 'admin/site/terms');
+    const seen = page.versions[0].number;
+    await boss.ok('POST', 'admin/site/terms', { body: '## One\n\nOld words.', seen });
+    await boss.ok('POST', 'admin/site/refunds', { body: 'Refund words.', seen: 0 });
+    await boss.ok('POST', 'admin/site/business', { body: 'Sample Seller, Pune', seen: 0 });
+    termsVersion = String(seen + 1);
+    const { browser, email } = await opened();
+    const { offer } = await agreement(browser);
+    expect(offer.versions).toMatchObject({ terms: seen + 1, refunds: 1, business: 1 });
+    await boss.ok('POST', 'admin/site/terms', { body: 'New words.', seen: seen + 1 });
+    termsVersion = String(seen + 2);
+    await browser.refused('POST', 'agreement', yesTo(offer), 'CHANGED_MEANWHILE');
+    await browser.ok('POST', 'agreement', yesTo((await agreement(browser)).offer));
+    await boss.ok('POST', 'admin/site/terms', { body: 'Newest words.', seen: seen + 2 });
+    termsVersion = String(seen + 3);
+
+    const [entry] = (await agreement(browser)).entries;
+    expect(entry.versions).toEqual({
+      terms: seen + 2,
+      privacy: expect.any(Number),
+      refunds: 1,
+      business: 1,
+    });
+    const text = await browser.ok('GET', `agreement/texts/terms/${entry.versions.terms}`);
+    expect(text.blocks).toEqual([{ type: 'text', parts: ['New words.'] }]);
+    await browser.refused('GET', 'agreement/texts/business/1', undefined, 'NOT_FOUND');
+    await browser.refused('GET', 'agreement/texts/terms/999', undefined, 'NOT_FOUND');
+
+    // Later legal details do not change it either.
+    await browser.ok('PUT', 'legal', { ...legal, legalName: 'Later Name' });
+    const saved = await file(browser, entry.id);
+    expect(saved.type).toMatch(/^attachment; filename="agreement-\d{4}-\d\d-\d\d\.txt"$/);
+    for (const words of [
+      'New words.',
+      'Refund words.',
+      'Sample Seller, Pune',
+      'Sample Foods',
+      email,
+      '₹300 a month',
+      '₹500 a month',
+      'QR ordering, free trial until',
+    ]) {
+      expect(saved.text).toContain(words);
+    }
+    expect(saved.text).not.toMatch(/Old words|Newest words|Later Name/);
+
+    const before = mailTo(email).length;
+    await browser.ok('POST', `agreement/${entry.id}/email`);
+    const mail = mailTo(email).slice(before);
+    expect(mail).toHaveLength(1);
+    expect(mail[0]?.subject).toBe('Sample Name: your agreement');
+    expect(mail[0]?.text).toContain('New words.');
+    for (let i = 0; i < 4; i++) await browser.ok('POST', `agreement/${entry.id}/email`);
+    await browser.refused('POST', `agreement/${entry.id}/email`, undefined, 'RATE_LIMITED');
+  });
+
+  test('is one owner’s own, and never another’s or a team member’s to give', async () => {
+    const a = await opened();
+    const b = await opened();
+    await a.browser.ok('POST', 'agreement', yesTo((await agreement(a.browser)).offer));
+    const [entry] = (await agreement(a.browser)).entries;
+    expect((await agreement(b.browser)).entries).toEqual([]);
+    expect((await file(b.browser, entry.id)).status).toBe(404);
+    await b.browser.refused('POST', `agreement/${entry.id}/email`, undefined, 'NOT_FOUND');
+    // What is on another's sheet cannot be agreed to.
+    const theirs = (await agreement(b.browser)).offer;
+    await a.browser.refused('POST', 'agreement', yesTo(theirs), 'CHANGED_MEANWHILE');
+    await boss.refused('GET', 'agreement', undefined, 'UNAUTHORIZED');
+    await boss.refused('POST', 'agreement', yesTo(theirs), 'UNAUTHORIZED');
+    await new Browser().refused('GET', 'agreement', undefined, 'UNAUTHORIZED');
+    await b.browser.refused(
+      'POST',
+      'agreement',
+      yesTo(theirs, { agreed: false }),
+      'VALIDATION_FAILED',
+    );
+  });
+
+  test('needs the legal details first, for a restaurant from before them', async () => {
+    const { browser, id } = await opened();
+    // As it was before: the rule that keeps the rows is lifted by hand for this one.
+    await sql(`ALTER TABLE tenant_legal DISABLE TRIGGER no_change`);
+    await sql(`DELETE FROM tenant_legal WHERE tenant_id = $1`, [id]);
+    await sql(`ALTER TABLE tenant_legal ENABLE TRIGGER no_change`);
+    const { offer } = await agreement(browser);
+    expect(offer.hasLegal).toBe(false);
+    await browser.refused('POST', 'agreement', yesTo(offer), 'VALIDATION_FAILED');
+    await browser.ok('PUT', 'legal', legal);
+    await browser.ok('POST', 'agreement', yesTo((await agreement(browser)).offer));
+  });
+
+  test('the database keeps every entry and takes only a true one', async () => {
+    const a = await opened();
+    const b = await opened();
+    const { offer } = await agreement(a.browser);
+    const [user] = await sql(`SELECT id FROM auth_users WHERE email = $1`, [a.email]);
+    const add = (
+      over: Record<string, unknown> = {},
+      role: 'flicker_auth' | 'flicker_app' | 'flicker_admin' = 'flicker_auth',
+    ) =>
+      withClient(cluster.url(role, 'control'), async (c) => {
+        await c.query(`SELECT set_config('app.user_id', $1, false)`, [user.id]);
+        const [l] = await sql(`SELECT id FROM tenant_legal WHERE tenant_id = $1`, [a.id]);
+        const row = {
+          tenant_id: a.id,
+          id: randomUUID(),
+          accepted_by: user.id,
+          accepted_email: a.email,
+          price_id: offer.seen,
+          features: JSON.stringify(offer.features),
+          month_paise: 300_00,
+          after_trials_paise: 500_00,
+          terms_version: offer.versions.terms,
+          privacy_version: offer.versions.privacy,
+          refunds_version: offer.versions.refunds,
+          business_version: offer.versions.business,
+          legal_id: l.id,
+          ...over,
+        };
+        const keys = Object.keys(row);
+        await c.query(
+          `INSERT INTO tenant_agreements (${keys.join(', ')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')})`,
+          Object.values(row),
+        );
+        return (await c.query(`SELECT DISTINCT tenant_id FROM tenant_agreements`)).rows;
+      });
+    for (const wrong of [
+      { month_paise: 1 },
+      { after_trials_paise: 600_00 },
+      { features: '[]' },
+      { terms_version: 1 },
+      { privacy_version: 99 },
+      { price_id: randomUUID() },
+      { legal_id: randomUUID() },
+    ]) {
+      await expect(add(wrong), JSON.stringify(wrong)).rejects.toMatchObject({ code: '40001' });
+    }
+    const [other] = await sql(`SELECT id FROM auth_users WHERE email = $1`, [b.email]);
+    await expect(add({ accepted_by: other.id })).rejects.toMatchObject({ code: '42501' });
+    await expect(add({ tenant_id: b.id })).rejects.toThrow();
+    await expect(add({}, 'flicker_app')).rejects.toMatchObject({ code: '42501' });
+    await expect(add({}, 'flicker_admin')).rejects.toMatchObject({ code: '42501' });
+    expect(await add()).toEqual([{ tenant_id: a.id }]);
+
+    // Not even the owner of the tables can rewrite what was agreed, or with whom.
+    for (const change of [
+      `UPDATE tenant_agreements SET month_paise = 0`,
+      `DELETE FROM tenant_agreements`,
+      `TRUNCATE tenant_agreements`,
+      `UPDATE tenant_legal SET legal_name = 'X'`,
+      `DELETE FROM tenant_legal WHERE tenant_id = '${a.id}'`,
+      `TRUNCATE tenant_legal CASCADE`,
+    ]) {
+      await expect(sql(change), change).rejects.toMatchObject({ code: '42501' });
+    }
+    await sql(`UPDATE tenants SET status = 'suspended' WHERE id = $1`, [a.id]);
+    await expect(add()).rejects.toMatchObject({ code: '42501' });
+    // Closed: an agreement keeps the details it names; those nobody agreed under may be erased.
+    await sql(`UPDATE tenants SET status = 'closed' WHERE id = ANY($1)`, [[a.id, b.id]]);
+    await expect(
+      sql(`DELETE FROM tenant_legal WHERE tenant_id = $1`, [a.id]),
+    ).rejects.toMatchObject({ code: '23503' });
+    await sql(`DELETE FROM tenant_legal WHERE tenant_id = $1`, [b.id]);
+  });
+
+  test('holds no price of one feature, because the owner’s download has every column', async () => {
+    const { browser } = await opened();
+    await browser.ok('POST', 'agreement', yesTo((await agreement(browser)).offer));
+    const columns = await sql(
+      `SELECT column_name FROM information_schema.columns WHERE table_name = 'tenant_agreements'`,
+    );
+    // The download holds every column, so none may be the price of one feature.
+    expect(columns.map((c) => c.column_name).filter((n: string) => n.includes('paise'))).toEqual([
+      'month_paise',
+      'after_trials_paise',
+    ]);
   });
 });
 

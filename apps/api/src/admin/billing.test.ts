@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { account, addMonths, dayInIndia, type PriceRow } from './billing';
+import { account, addMonths, agreedPrices, dayInIndia, type PriceRow } from './billing';
 
 const price = (at: string, paise: number, kind = 'paid', dockId = 'menu'): PriceRow => ({
   dockId,
@@ -81,5 +81,63 @@ describe('what is paid and due', () => {
   test('the months in which nothing was to be paid are not counted', () => {
     const removed = [...rows, price('2027-02-01', 0, 'removed')];
     expect(account(removed, [jan], '2027-06-01')).toEqual({ paidUntil: '2027-01-31', due: null });
+  });
+});
+
+describe('what the owner agreed to', () => {
+  const row = (id: string, ...rest: Parameters<typeof price>) => ({ ...price(...rest), id });
+  const yes = (at: string, priceId: string) => ({ at: new Date(`${at}T06:00:00Z`), priceId });
+  const counted = (rows: ReturnType<typeof row>[], yeses: ReturnType<typeof yes>[]) =>
+    agreedPrices(rows, yeses).map((r) => [
+      dayInIndia(r.createdAt),
+      r.dockId,
+      r.kind === 'paid' ? r.pricePaise : 0,
+    ]);
+  const first = row('a', '2027-01-01', 500);
+
+  test('nothing counts before a yes, and then from its day', () => {
+    expect(counted([first], [])).toEqual([]);
+    expect(counted([first], [yes('2027-01-04', 'a')])).toEqual([['2027-01-04', 'menu', 500]]);
+  });
+  test('a higher price waits for a yes, a lower one does not', () => {
+    const rows = [
+      first,
+      row('b', '2027-02-01', 600),
+      row('c', '2027-03-01', 700),
+      row('d', '2027-04-01', 400),
+    ];
+    expect(counted(rows, [yes('2027-01-01', 'a')])).toEqual([
+      ['2027-01-01', 'menu', 500],
+      ['2027-04-01', 'menu', 400],
+    ]);
+    // 600 was replaced before anyone agreed to it.
+    expect(counted(rows.slice(0, 3), [yes('2027-01-01', 'a'), yes('2027-03-05', 'c')])).toEqual([
+      ['2027-01-01', 'menu', 500],
+      ['2027-03-05', 'menu', 700],
+    ]);
+  });
+  test('a price added after what the owner saw is not covered', () => {
+    const rows = [first, row('b', '2027-01-03', 900)];
+    expect(counted(rows, [yes('2027-01-04', 'a')])).toEqual([['2027-01-04', 'menu', 500]]);
+  });
+  test('a new feature waits, one taken away stops at once, and back again it waits', () => {
+    const rows = [
+      first,
+      row('b', '2027-02-01', 300, 'paid', 'qr'),
+      row('c', '2027-02-10', 0, 'removed'),
+      row('d', '2027-02-20', 500),
+    ];
+    expect(counted(rows, [yes('2027-01-01', 'a')])).toEqual([
+      ['2027-01-01', 'menu', 500],
+      ['2027-02-10', 'menu', 0],
+    ]);
+  });
+  test('a trial that turns into a paid price waits', () => {
+    const rows = [row('a', '2027-01-01', 500, 'trial'), row('b', '2027-02-01', 500)];
+    expect(counted(rows, [yes('2027-01-01', 'a')])).toEqual([['2027-01-01', 'menu', 0]]);
+    expect(counted(rows, [yes('2027-01-01', 'a'), yes('2027-02-03', 'b')])).toEqual([
+      ['2027-01-01', 'menu', 0],
+      ['2027-02-03', 'menu', 500],
+    ]);
   });
 });
