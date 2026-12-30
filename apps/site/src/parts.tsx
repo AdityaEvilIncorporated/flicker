@@ -1,6 +1,6 @@
-import { Button, cx, Field } from '@flicker/ui';
-import { ChevronRight, Clock, Info } from 'lucide-react';
-import type { ComponentPropsWithoutRef, ReactNode } from 'react';
+import { cx } from '@flicker/ui';
+import { ChevronRight, CircleCheck, Clock, Info } from 'lucide-react';
+import type { ReactNode } from 'react';
 
 const LINK_LOOKS = {
   primary: 'bg-primary text-on-primary border-primary',
@@ -63,6 +63,15 @@ export function ComingSoon() {
   );
 }
 
+export function Ready() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-ready px-2.5 py-1 text-label whitespace-nowrap text-on-ready">
+      <CircleCheck aria-hidden className="size-4" />
+      Ready
+    </span>
+  );
+}
+
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
   return (
     <div
@@ -91,43 +100,5 @@ export function Notice({ title, children }: { title: string; children: ReactNode
         <p>{children}</p>
       </div>
     </div>
-  );
-}
-
-type FieldSpec = ComponentPropsWithoutRef<typeof Field>;
-
-/**
- * A form that is shown but switched off. It has no address to send to, so nothing typed here can
- * leave the page. T-016 connects these.
- */
-export function ClosedForm({
-  title,
-  fields,
-  action,
-  children,
-}: {
-  title: string;
-  fields: FieldSpec[];
-  action: string;
-  children?: ReactNode;
-}) {
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-title">{title}</h2>
-      <Notice title="This form is not connected yet">
-        Nothing can be sent from here for now. {children}
-      </Notice>
-      <form>
-        <fieldset disabled className="flex flex-col gap-3 opacity-60">
-          <legend className="sr-only">{title}</legend>
-          {fields.map((field) => (
-            <Field key={field.label} id={`f-${field.label.replace(/\W+/g, '-')}`} {...field} />
-          ))}
-          <Button type="submit" block disabled>
-            {action}
-          </Button>
-        </fieldset>
-      </form>
-    </section>
   );
 }

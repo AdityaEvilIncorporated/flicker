@@ -1,7 +1,7 @@
 import { cx } from '@flicker/ui';
 import { Menu, UtensilsCrossed } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { Settings } from './settings';
+import { signupUrl, type Settings } from './settings';
 
 const NAV = [
   { label: 'Features', href: '/features' },
@@ -31,7 +31,7 @@ export function Layout({
   children: ReactNode;
 }) {
   const current = (href: string) => (href === path ? ('page' as const) : undefined);
-  const signup = settings.appUrl && `${settings.appUrl.replace(/\/+$/, '')}/#signup`;
+  const signup = signupUrl(settings);
   const links = settings.appUrl
     ? [...NAV, { label: 'Sign up', href: signup ?? '' }, { label: 'Log in', href: settings.appUrl }]
     : NAV;
