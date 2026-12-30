@@ -1,4 +1,4 @@
-import { Field, Toggle } from '@flicker/ui';
+import { Field, Select, Toggle } from '@flicker/ui';
 import { useState } from 'react';
 import { call, type SetupStep } from '../signup/api';
 import { Problem, useAction } from '../signup/parts';
@@ -26,6 +26,16 @@ function Question({
         <Toggle
           label={question.prompt}
           checked={value === true}
+          onChange={(next) => {
+            setValue(next);
+            save(next);
+          }}
+        />
+      ) : question.choices ? (
+        <Select
+          label={question.prompt}
+          value={String(value)}
+          options={question.choices}
           onChange={(next) => {
             setValue(next);
             save(next);

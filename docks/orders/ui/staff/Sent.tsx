@@ -72,7 +72,7 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
         look={order.markedPaid || order.place ? 'primary' : 'secondary'}
         onClick={() => (window.location.hash = order.practice ? '#/setup' : PAD_HREF)}
       >
-        {order.practice ? 'Back to setup' : 'New order'}
+        {order.practice ? 'Done' : 'New order'}
       </Button>
       <a href={orderHref(orderId)} className="min-h-touch py-3 text-center text-primary">
         See the order

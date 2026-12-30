@@ -468,7 +468,15 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
               const setting = manifest.settings[q.key];
               return setting === undefined
                 ? []
-                : [{ key: q.key, prompt: q.prompt, type: setting.type, value: values[q.key] }];
+                : [
+                    {
+                      key: q.key,
+                      prompt: q.prompt,
+                      choices: q.choices,
+                      type: setting.type,
+                      value: values[q.key],
+                    },
+                  ];
             }),
           };
         })

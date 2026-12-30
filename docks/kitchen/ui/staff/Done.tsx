@@ -2,7 +2,7 @@ import { Button, Empty } from '@flicker/ui';
 import { useState } from 'react';
 import { BOARD, CARDS, ConnectionNote, Header, Waiting } from './common';
 import { useOnline, useRights, useSave, useTickets } from './data';
-import { amount, itemName, KITCHEN_PATH, minutes } from './model';
+import { amount, itemName, KITCHEN_PATH, minutes, ticketName } from './model';
 
 const time = (seconds: number) => `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 

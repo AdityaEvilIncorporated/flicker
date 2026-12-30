@@ -40,6 +40,11 @@ export const setupQuestionSchema = z.strictObject({
   key: z.string().regex(SETTING_KEY_RE),
   prompt: z.string().trim().min(1).max(200),
   required: z.boolean().optional(),
+  /** For a text setting that knows only these answers, in the words the owner reads. */
+  choices: z
+    .array(z.strictObject({ value: z.string().min(1), label: z.string().min(1).max(60) }))
+    .min(2)
+    .optional(),
 });
 
 export type SetupQuestion = z.infer<typeof setupQuestionSchema>;

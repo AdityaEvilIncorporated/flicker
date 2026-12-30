@@ -60,7 +60,8 @@ export function Staff({
   const atSettings = customerRoute === null ? /^#\/settings(?:\/([a-z-]*))?$/.exec(hash) : null;
   // Until the restaurant is open there is only what can be prepared: "Back" leads to the list too.
   const settings = preparing && atSettings?.[1] !== 'staff' ? null : atSettings;
-  const setup = role === 'owner' && !settings && (preparing || hash === '#/setup');
+  const ownDevice = role === 'owner' && person.staffId === undefined;
+  const setup = ownDevice && !settings && (preparing || hash === '#/setup');
   // The names to choose from while someone else takes over the device.
   const [switching, setSwitching] = useState<PinChoices>();
   const startSwitching = () =>
@@ -201,7 +202,7 @@ export function Staff({
               <SetupPage preparing={preparing} />
             </Suspense>
           ) : (
-            <Home entries={entries} past={past} owner={role === 'owner'} />
+            <Home entries={entries} past={past} owner={role === 'owner'} ownDevice={ownDevice} />
           )}
         </AppShell>
       </DeviceProvider>

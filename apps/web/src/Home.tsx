@@ -37,10 +37,13 @@ export function Home({
   entries,
   past,
   owner,
+  ownDevice,
 }: {
   entries: readonly Entry[];
   past: readonly Entry[];
   owner: boolean;
+  /** The owner, signed in by email on their own browser. */
+  ownDevice: boolean;
 }) {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-5">
@@ -60,7 +63,7 @@ export function Home({
         </ul>
       </section>
 
-      {owner && <OwnerRows />}
+      {ownDevice && <OwnerRows />}
       {owner && <LegalAsk />}
       {entries.length > 0 ? (
         <Entries entries={entries} />

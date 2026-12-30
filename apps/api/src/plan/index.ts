@@ -21,7 +21,7 @@ export function mountPlan(app: Hono<StationEnv>, options: PlanOptions): void {
 
   app.get('/api/plan', staff.requireStaff('subscription.manage'), async (c) => {
     const principal = getPrincipal(c);
-    if (principal?.kind !== 'owner') throw new AppError('UNAUTHORIZED');
+    if (principal?.kind !== 'owner') throw new AppError('FORBIDDEN');
     const { tenantId, userId } = principal;
     const at = new Date(now());
     // The switches are what stops a feature, so the day shown is theirs.

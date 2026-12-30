@@ -35,7 +35,7 @@ export default function Settings(props: SettingsProps) {
   if (page === 'features' && manages(role)) {
     return <Features switches={switches} onChanged={onChanged} />;
   }
-  if (page === 'plan' && owner) return <PlanPage />;
+  if (page === 'plan' && owner && away) return <PlanPage />;
   if (page === 'legal' && owner) return <LegalPage />;
   if (page === 'security' && owner) return <Security away={away} onSignedOut={onChanged} />;
   if (page === 'pin' && staffId !== undefined) return <MyPin staffId={staffId} />;
@@ -64,10 +64,10 @@ export default function Settings(props: SettingsProps) {
             note="Staff sign in here with their PIN"
           />
         )}
-        {owner && (
+        {owner && away && (
           <LinkRow href="#/setup" title="Set up" note="What to do before the first guest" />
         )}
-        {owner && (
+        {owner && away && (
           <LinkRow href="#/settings/plan" title="Your plan" note="Features, trial and price" />
         )}
         {owner && (
