@@ -180,13 +180,18 @@ function Managed({
   if (!settings.data) {
     return <Waiting what="the settings" error={settings.error} reload={() => settings.reload()} />;
   }
-  const own = settings.data.docks.find((d) => d.dockId === 'qr')?.settings ?? [];
-  const value = (key: string) => own.find((s) => s.key === key)?.value;
+  const { docks } = settings.data;
+  const valueOf = (dockId: string, key: string) =>
+    docks.find((d) => d.dockId === dockId)?.settings.find((s) => s.key === key)?.value;
+  const value = (key: string) => valueOf('qr', key);
   const who = WHO.find((w) => w.value === value('approverMode'))?.value ?? 'any_waiter';
   const check = CHECK.find((c) => c.value === value('acceptMode'))?.value ?? 'every_order';
   const limit = Number(value('maxWaitingPerPlace') ?? 5);
-  // The setting comes with WhatsApp orders from a table. Until it is there, they go to the app.
-  const onWhatsapp = value('tableOrdersOnWhatsapp') === true;
+  // Chosen on the public menu page, for both docks. Without a number there is nowhere to send, so
+  // a table's phone then orders in the app.
+  const wantsWhatsapp =
+    value('tableOrdersOnWhatsapp') === true && valueOf('menu', 'whatsappTables') !== false;
+  const hasNumber = String(valueOf('menu', 'whatsappNumber') ?? '').trim() !== '';
   const saved = () => settings.reload();
 
   if (rest === 'who') {
@@ -205,7 +210,12 @@ function Managed({
       >
         <span className="min-w-0 grow">
           <span className="block text-label-lg">Table orders go to</span>
-          <span className="block">{onWhatsapp ? 'WhatsApp' : 'The app'}</span>
+          <span className="block">{wantsWhatsapp && hasNumber ? 'WhatsApp' : 'The app'}</span>
+          {wantsWhatsapp && !hasNumber && (
+            <span className="block text-error">
+              You chose WhatsApp, but no number is saved. Add the number.
+            </span>
+          )}
         </span>
         <ChevronRight aria-hidden className="size-5 shrink-0" />
       </a>
@@ -235,8 +245,41 @@ function Managed({
           />
         </li>
       </ServiceRows>
+      <ChangeCount />
       {limiting && <Limit current={limit} onClose={() => setLimiting(false)} onSaved={saved} />}
     </div>
+  );
+}
+
+/** How changes to guests' orders were agreed, so that "at the table" does not become a habit. */
+function ChangeCount() {
+  const { data } = useServer<{
+    agreedOnPhone: number;
+    confirmedAtTable: number;
+    declined: number;
+  }>(`${QR_PATH}/changes/summary?days=30`);
+  if (!data) return null;
+  return (
+    <section
+      aria-label="Changes to orders"
+      className="rounded-md border border-outline-variant bg-surface-bright px-3 py-2"
+    >
+      <h3 className="text-label-lg">Changes to orders, last 30 days</h3>
+      <dl className="flex flex-col gap-1 pt-1">
+        {(
+          [
+            ['Guests said OK on their phone', data.agreedOnPhone],
+            ['Confirmed at table by staff', data.confirmedAtTable],
+            ['Guests said no', data.declined],
+          ] as const
+        ).map(([label, count]) => (
+          <div key={label} className="flex justify-between gap-3">
+            <dt>{label}</dt>
+            <dd className="font-semibold">{count}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
