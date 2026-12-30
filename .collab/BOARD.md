@@ -96,7 +96,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-038](tasks/T-038.md) | Menu records and rules | T-031 | Strongest | Done |
 | [T-039](tasks/T-039.md) | Menu screens for staff | T-032, T-037, T-038 | Mid | Done (PR 54) |
 | [T-040](tasks/T-040.md) | Public menu and WhatsApp order | T-032, T-035, T-038, T-062 | Mid, with strongest review | Done (PR 67) |
-| [T-041](tasks/T-041.md) | Menu offline and release check | T-011, T-013, T-039, T-040 | Strongest | Open |
+| [T-041](tasks/T-041.md) | Menu offline and release check | T-011, T-013, T-039, T-040 | Strongest | Claimed |
 | [T-042](tasks/T-042.md) | QR ordering records and rules | T-031, T-035, T-064 | Strongest | Done (PR 55) |
 | [T-043](tasks/T-043.md) | Waiter calls and reminders | T-013, T-042 | Mid, with strongest review | Done (PR 68) |
 | [T-044](tasks/T-044.md) | QR ordering screens for diners | T-032, T-042, T-060 | Mid | Done (PR 71, PR 80) |
@@ -120,12 +120,12 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-062](tasks/T-062.md) | Limits and clean-up for diners' visits | T-022, T-035 | Strongest | Done (PR 59), but see O-8 |
 | [T-063](tasks/T-063.md) | Admin follow-ups before the first paying restaurant | T-015, T-031 | Mid, with strongest review | Done (PR 73) |
 | [T-064](tasks/T-064.md) | Follow-ups for calls between docks | T-031 | Strongest | Done |
-| [T-065](tasks/T-065.md) | Setup while waiting and a practice order | T-016, T-049 | Mid, with strongest review | Open |
+| [T-065](tasks/T-065.md) | Setup while waiting and a practice order | T-016, T-049 | Mid, with strongest review | Claimed |
 | [T-066](tasks/T-066.md) | Calls to other docks from offline records | T-011, T-012, T-064 | Strongest | Done (PR 57) |
 | [T-069](tasks/T-069.md) | Screens save and show work while offline | T-011, T-049, T-066 | Strongest | Done (PR 78) |
 | [T-070](tasks/T-070.md) | Show when the last backup ran | T-014, T-034 | Mid, with strongest review | Done (PR 82) |
 | [T-071](tasks/T-071.md) | Restoring onto the real server, and alarms for backups | T-061, T-068 | Strongest | Done (PR 70) |
-| [T-072](tasks/T-072.md) | A kitchen screen that stays readable | T-033, T-057 | Strongest | Claimed |
+| [T-072](tasks/T-072.md) | A kitchen screen that stays readable | T-033, T-057 | Strongest | Done (PR 88) |
 | [T-073](tasks/T-073.md) | WhatsApp orders from a table | T-040 | Mid, with strongest review | Done (PR 69, PR 81) |
 | [T-074](tasks/T-074.md) | Two-step sign-in must not lose the recovery codes (urgent) | T-006, T-033 | Strongest | Done (PR 75) |
 | [T-075](tasks/T-075.md) | Keep logs 180 days, and link the privacy page for diners | T-068 | Strongest | Done (PR 79) |
@@ -133,9 +133,9 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-077](tasks/T-077.md) | Unpaid restaurants become read-only by themselves | T-063 | Strongest | Open |
 | [T-078](tasks/T-078.md) | The restaurant's own look on its public menu | T-040, T-044, T-045 | Mid | Open |
 | [T-079](tasks/T-079.md) | No table codes in the server's logs | T-075 | Strongest | Done (PR 85) |
-| [T-080](tasks/T-080.md) | The restaurant's own legal details | T-016, T-063 | Strongest | Claimed |
-| [T-081](tasks/T-081.md) | The owner's agreement page | T-024, T-063, T-080 | Strongest | Open |
+| [T-080](tasks/T-080.md) | The restaurant's own legal details | T-016, T-063 | Strongest | Done (PR 89) |
+| [T-081](tasks/T-081.md) | The owner's agreement page | T-024, T-063, T-080 | Strongest | Claimed |
 | [T-082](tasks/T-082.md) | Asking again when the terms change | T-081 | Strongest | Open |
 | [T-083](tasks/T-083.md) | Turning off ordering in the app | T-045, T-050, T-073 | Strongest | Open |
-| [T-084](tasks/T-084.md) | Saving the logs after a security incident | T-075, T-079 | Strongest | Claimed |
+| [T-084](tasks/T-084.md) | Saving the logs after a security incident | T-075, T-079 | Strongest | In review (PR 90) |
 | [T-085](tasks/T-085.md) | Words that say the restaurant takes the order | T-044, T-045, T-050 | Mid, with strongest review | Open |

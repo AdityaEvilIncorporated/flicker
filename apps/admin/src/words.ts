@@ -68,6 +68,8 @@ const ACTIONS: Record<string, string> = {
   'payment.corrected': 'Corrected a payment',
   'site.published': 'Published a site page',
   // As the restaurant's own activity log names them.
+  'legal.change_asked': 'Asked to change the legal details',
+  'legal.changed': 'Changed the legal details',
   'platform.approved': 'Approved the restaurant',
   'platform.plan_changed': 'Changed features or prices',
   'platform.data_viewed': 'Viewed private data',

@@ -174,7 +174,7 @@ export interface DockRouteDeps {
   ) => Callable<S>;
 }
 
-/** Pages anyone holding a printed code may open. They can only read. */
+/** Pages anyone holding a printed code may open, or a locked kitchen screen. They can only read. */
 export interface PublicRoutes {
   get(path: string, handler: Handler<StationEnv>): void;
 }
@@ -184,6 +184,11 @@ export interface PublicRouteDeps {
   readonly getSession: (c: Context<StationEnv>) => TenantSession;
   /** The scanned place. Its id is the dock's own: check that the dock knows it. */
   readonly getPlace: (c: Context<StationEnv>) => OpenPlace;
+}
+
+export interface LockedRouteDeps {
+  readonly dataDb: Database;
+  readonly getSession: (c: Context<StationEnv>) => TenantSession;
 }
 
 export interface DinerRouteDeps extends DockRouteDeps {
@@ -204,6 +209,11 @@ export interface DockDefinition {
   readonly registerRoutes: (app: Hono<StationEnv>, deps: DockRouteDeps) => void;
   /** At `/api/public/:code/docks/<id>`, kept by phones for a minute. */
   readonly registerPublicRoutes?: (app: PublicRoutes, deps: PublicRouteDeps) => void;
+  /**
+   * At `/api/locked/docks/<id>`, for a device marked as a kitchen screen while nobody is signed in.
+   * Anyone who walks past can read it: no customer, no price, and nothing of another dock.
+   */
+  readonly registerLockedRoutes?: (app: PublicRoutes, deps: LockedRouteDeps) => void;
   /** At `/api/visits/:visitId/docks/<id>`, for a phone with an open visit. */
   readonly registerDinerRoutes?: (app: Hono<StationEnv>, deps: DinerRouteDeps) => void;
   readonly openItems: (ctx: DockContext) => Promise<DockOpenItems>;
@@ -232,6 +242,9 @@ export function defineDock(definition: DockDefinition): DockDefinition {
       : {}),
     ...(definition.registerDinerRoutes !== undefined
       ? { registerDinerRoutes: definition.registerDinerRoutes }
+      : {}),
+    ...(definition.registerLockedRoutes !== undefined
+      ? { registerLockedRoutes: definition.registerLockedRoutes }
       : {}),
     openItems: definition.openItems,
     ...(definition.largerBodies !== undefined ? { largerBodies: definition.largerBodies } : {}),

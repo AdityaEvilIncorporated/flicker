@@ -10,6 +10,8 @@
     "./events": "./events/index.ts",
     "./devices": "./devices/index.ts",
     "./export": "./export/index.ts",
+    "./legal": "./legal/index.ts",
+    "./legal/check": "./legal/check.ts",
     "./live": "./live/index.ts",
     "./live/client": "./live/client.ts",
     "./public": "./public/index.ts",

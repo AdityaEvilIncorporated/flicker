@@ -1,6 +1,16 @@
 import { Chip, Empty, useToast } from '@flicker/ui';
 import { useChange, useLoad, wordsFor } from '../api';
-import { BackLink, Facts, LINK_BUTTON, Panel, Ready, ReasonButton, Row, Rows } from '../parts';
+import {
+  BackLink,
+  Facts,
+  LegalFacts,
+  LINK_BUTTON,
+  Panel,
+  Ready,
+  ReasonButton,
+  Row,
+  Rows,
+} from '../parts';
 import type { SentLine } from '../plan';
 import { goTo } from '../route';
 import type { Me, RequestPage, RequestRow } from '../types';
@@ -95,6 +105,10 @@ export function Request({ id, me }: { id: string; me: Me }) {
                     ['Asked on', dayAndTime(request.createdAt)],
                   ]}
                 />
+                <div className="mt-4 flex flex-col gap-3 border-t border-outline-variant pt-3">
+                  <h3 className="text-title">Legal details</h3>
+                  <LegalFacts legal={request.legal} />
+                </div>
                 {request.question && (
                   <div className="mt-4 border-t border-outline-variant pt-3">
                     <p className="text-label-lg wrap-anywhere">You asked: {request.question}</p>

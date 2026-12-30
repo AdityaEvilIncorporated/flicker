@@ -30,6 +30,8 @@ const ACTIONS: Record<string, string> = {
   'dock.switch_asked': 'Feature switch asked',
   'dock.switched': 'Feature switched',
   'export.started': 'Data downloaded',
+  'legal.change_asked': 'Legal details change asked',
+  'legal.changed': 'Legal details changed',
   'orders.cancel_accepted': 'Accepted order cancelled',
   'orders.take': 'Order taken',
   'payments.reverse': 'Payment reversed',

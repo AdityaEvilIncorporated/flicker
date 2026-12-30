@@ -79,7 +79,9 @@ const tell = (news: ServerNews) => listeners.forEach((listener) => listener(news
 const SIGNED_OUT = new Set(['UNAUTHORIZED', 'PIN_REQUIRED', 'DEVICE_REQUIRED', 'DEVICE_REMOVED']);
 
 export async function callServer<T>(path: string, options: CallOptions = {}): Promise<T> {
-  if (options.signInStep !== true && callsAreHeld()) {
+  // What a locked screen reads is read in nobody's name.
+  const forLocked = path.startsWith('/api/locked/');
+  if (options.signInStep !== true && !forLocked && callsAreHeld()) {
     throw new ServerError('OFFLINE', 0, 'No connection');
   }
   const { method = 'GET', body, background, quiet, signal, timeoutMs } = options;

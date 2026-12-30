@@ -198,7 +198,15 @@ describe('messages', () => {
       staffId: people.waiter,
       name: 'x',
       sessionId: randomUUID(),
-      device: { tenantId, id: device.id, outletId, name: 'x', billSeries: 'A', idleLockMinutes: 5 },
+      device: {
+        tenantId,
+        id: device.id,
+        outletId,
+        name: 'x',
+        billSeries: 'A',
+        idleLockMinutes: 5,
+        kitchenScreen: false,
+      },
     };
     const customerId = (await add(device, { phone: newPhone() })).body.id;
     const say = (id: string, agreed: boolean) =>

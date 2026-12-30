@@ -121,6 +121,13 @@ registerDinerRoutes(app, deps) {}, // a phone with an open visit: deps.getVisit(
 - A transaction that saves something for a diner starts with `confirmVisit(tx, visit)`, or with
   `lockSittings` and then `confirmVisit`. Show a diner only what belongs to their visit or place
 
+## A locked kitchen screen
+
+`registerLockedRoutes(app, deps)` has only `get`, at `/api/locked/docks/<id>`. A device marked as a kitchen
+screen reads it while nobody is signed in, so there is no principal and no `callDock`. Anyone who walks
+past can read the answer: name each field, and leave out customers and prices. When the dock is off it
+is 403. See `docks/kitchen`.
+
 ## Work by the clock
 
 For what falls due (a call nobody answered), give `defineDock` an `onTick({ tx, session, now })`. The

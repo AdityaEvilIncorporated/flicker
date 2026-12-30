@@ -191,6 +191,7 @@ export function tablesWorld(more: { readonly ordersDock?: DockDefinition } = {})
           name: 'Till',
           billSeries: 'A',
           idleLockMinutes: 15,
+          kitchenScreen: false,
         },
       },
     };

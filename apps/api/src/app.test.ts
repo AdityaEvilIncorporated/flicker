@@ -556,6 +556,7 @@ describe('api base integration', () => {
         'POST /api/staff-session/pin',
         'POST /api/staff-session/touch',
         'POST /api/staff/owner-pin',
+        'PUT /api/legal',
       ]);
 
       // An owner who forgot their PIN signs in by email on the till and sets a new one.

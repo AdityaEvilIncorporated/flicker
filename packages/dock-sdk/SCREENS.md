@@ -13,6 +13,11 @@ The apps find a dock's screens by path, so nothing in `apps/` changes. See `dock
   person asked for, or the device never locks.
 - `<DockSlot name="table.card" context={{ tableId }} />` shows what other docks registered in `parts`
   for that name, without an import either way. A part for `home.figures` or `home.needs` is an `<li>`.
+- `parts` for `app.always` are on every page, and those for `app.kitchen-screen` on every page of a
+  device marked as a kitchen screen. For what must not wait for its own screen, such as a sound.
+- `locked: { path, load }` is what such a device shows while it is locked. Only one dock can have it. The
+  component gets `LockedProps`: `ask(wish)` asks for a PIN, then `path` opens and reads the wish with
+  `takeWish(dockId)`. It can read only the dock's `registerLockedRoutes`, at `/api/locked/docks/<id>`.
 - Live updates are scoped to the enclosing dock automatically. Pass `{ live: true }` (or
   `{ live: { recordIds, settings } }`) to `useServer`, or call `useDockLive(onUpdate, options)` for
   custom loading. Both also hear `reload` after a connection gap. `useServer` loads in the background,

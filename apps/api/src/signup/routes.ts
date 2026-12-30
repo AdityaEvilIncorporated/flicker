@@ -1,16 +1,18 @@
 import { control, data, type Database, type Tx } from '@flicker/db';
 import type { DockDefinition, DockState } from '@flicker/dock-sdk';
-import { FEATURES, featuresNeededBy, recordId } from '@flicker/schemas';
+import { FEATURES, featuresNeededBy, NAMED, recordId, SAID, typed } from '@flicker/schemas';
 import {
   AppError,
+  classifyError,
   createRateLimiter,
   readJson,
   type RateLimitOptions,
   type StationEnv,
 } from '@flicker/station';
 import type { AuthService } from '@flicker/station/auth';
+import { changedFields, legalBody, logLegal, newestLegal, saveLegal } from '@flicker/station/legal';
 import { readAllChosen, withDefaults } from '@flicker/station/settings';
-import { getPrincipal, type StaffService } from '@flicker/station/staff';
+import { getPrincipal, type OwnerPrincipal, type StaffService } from '@flicker/station/staff';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { z } from 'zod';
@@ -21,20 +23,6 @@ const { tenants, tenantMembers, signupRequests, priceList, authUsers, siteVersio
 /** A person who was declined may ask again, but not for ever. */
 const MAX_PER_PERSON = 5;
 
-/**
- * Words a person typed, as others will read them: no control characters (Postgres refuses a zero
- * byte), nothing that turns the direction of the text round, and something that can be seen.
- */
-const typed = (max: number, visible: RegExp, lines = false) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .refine((text) => !(lines ? /[^\P{Cc}\n\r\t]/u : /\p{Cc}/u).test(text))
-    .refine((text) => !/\p{Bidi_Control}/u.test(text))
-    .refine((text) => visible.test(text));
-const NAMED = /(?!\p{Default_Ignorable_Code_Point})[\p{L}\p{N}]/u;
-const SAID = /(?!\p{Default_Ignorable_Code_Point})[\p{L}\p{N}\p{P}\p{S}]/u;
 const name = typed(120, NAMED);
 const requestBody = z.strictObject({
   /** Becomes the restaurant's id, so a request sent twice makes one restaurant. */
@@ -47,6 +35,7 @@ const requestBody = z.strictObject({
     .trim()
     .regex(/^\+?[0-9][0-9 -]{3,18}$/)
     .optional(),
+  legal: legalBody,
   businessType: z.enum(KIND_IDS),
   dockIds: z.array(z.string().max(63)).max(FEATURES.length),
   /** The terms of service and the privacy policy. */
@@ -164,9 +153,11 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
         .select({ count: sql<number>`count(*)::int` })
         .from(tenants)
         .where(eq(tenants.createdBy, userId));
+      const row = await newest(tx, userId);
       return {
         email: user?.email ?? '',
-        row: await newest(tx, userId),
+        row,
+        details: row === undefined ? null : await newestLegal(tx, row.id),
         sale: await onSale(tx),
         count: counted?.count ?? 0,
         legal: await latestLegalVersions(tx),
@@ -188,6 +179,7 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
             question: row.question,
             answer: row.answer,
             declineReason: row.declineReason,
+            legal: found.details,
           };
     return c.json({
       email: found.email,
@@ -207,7 +199,7 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
   });
 
   const requestUsers = new WeakMap<Request, string>();
-  const userLimiter = (action: 'request' | 'answer') =>
+  const userLimiter = (action: 'request' | 'answer' | 'legal') =>
     createRateLimiter({
       limit: 10,
       windowMs: 60 * 60_000,
@@ -218,6 +210,7 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
     });
   const requestLimit = userLimiter('request');
   const answerLimit = userLimiter('answer');
+  const legalLimit = userLimiter('legal');
   const unauthIpLimit = createRateLimiter({
     keyPrefix: 'signup:unauth',
     limit: 60,
@@ -247,6 +240,18 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
     }
     return who;
   }
+
+  /** In the restaurant's own activity log. Call it only for a restaurant this person asked for. */
+  const logFor = (
+    userId: string,
+    tenantId: string,
+    what: 'change_asked' | 'changed',
+    id: string,
+    fields: string[],
+  ) => {
+    const actor: OwnerPrincipal = { kind: 'owner', role: 'owner', tenantId, userId };
+    return databases.data.withTenant({ tenantId }, (tx) => logLegal(tx, actor, what, id, fields));
+  };
 
   app.post('/api/signup/request', async (c) => {
     const { userId } = await limitOwner(c, requestLimit);
@@ -307,8 +312,18 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
                     ${body.businessType}, ${sql.param(docksAsked)}::text[],
                     ${new Date(now()).toISOString()}, ${legal.termsVersion}, ${legal.privacyVersion})`,
       );
+      await saveLegal(tx, id, id, body.legal);
       return false;
     });
+    if (!replay) {
+      try {
+        // Only now is it certain that the restaurant is this person's.
+        await logFor(userId, id, 'changed', id, changedFields(null, body.legal));
+      } catch (err) {
+        // The request is saved, with its details and their time. Sending it again would not help.
+        c.get('logger').error('http.error', { errorCode: classifyError(err).code });
+      }
+    }
     if (replay) c.header('X-Idempotent-Replay', 'true');
     return c.json({ id }, replay ? 200 : 201);
   });
@@ -335,6 +350,32 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
         .returning({ tenantId: signupRequests.tenantId });
       if (saved.length === 0) throw new AppError('CHANGED_MEANWHILE');
     });
+    return c.json({ ok: true });
+  });
+
+  /** While the request waits. Once it is approved, the owner uses `/api/legal`. */
+  app.post('/api/signup/legal', async (c) => {
+    const { userId } = await limitOwner(c, legalLimit);
+    const details = await readJson(c, legalBody);
+    const id = c.get('recordId');
+    if (id === undefined) throw new AppError('RECORD_ID_REQUIRED');
+    const waiting = async (tx: Tx) => {
+      const row = await newest(tx, userId);
+      if (row?.status !== 'pending') throw new AppError('CHANGED_MEANWHILE');
+      return row.id;
+    };
+    const { tenantId, fields } = await databases.signup.withUser({ userId }, async (tx) => {
+      const found = await waiting(tx);
+      return { tenantId: found, fields: changedFields(await newestLegal(tx, found), details) };
+    });
+    if (fields.length > 0) {
+      await logFor(userId, tenantId, 'change_asked', id, fields);
+      const changed = await databases.signup.withUser({ userId }, async (tx) => {
+        if ((await waiting(tx)) !== tenantId) throw new AppError('CHANGED_MEANWHILE');
+        return saveLegal(tx, tenantId, id, details);
+      });
+      if (changed.length > 0) await logFor(userId, tenantId, 'changed', id, changed);
+    }
     return c.json({ ok: true });
   });
 

@@ -1,7 +1,17 @@
 import { Button, Chip, Empty, Tabs, useToast } from '@flicker/ui';
 import { useEffect, useState } from 'react';
 import { useChange, useLoad, wordsFor } from '../api';
-import { BackLink, Facts, Panel, Ready, ReasonButton, Row, Rows, StatusChip } from '../parts';
+import {
+  BackLink,
+  Facts,
+  LegalFacts,
+  Panel,
+  Ready,
+  ReasonButton,
+  Row,
+  Rows,
+  StatusChip,
+} from '../parts';
 import type { SentLine } from '../plan';
 import { goTo } from '../route';
 import type { Entry, Me, PrivateData, RestaurantPage } from '../types';
@@ -148,6 +158,9 @@ function Overview({ r, me, onChange }: { r: RestaurantPage; me: Me; onChange: ()
             ['Signed up', day(r.createdAt)],
           ]}
         />
+      </Panel>
+      <Panel title="Legal details">
+        <LegalFacts legal={r.legal} />
       </Panel>
       {r.suspendAdvice && (
         <Panel title="Recommended to suspend">

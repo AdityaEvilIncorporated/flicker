@@ -56,6 +56,10 @@ const CONTROL_EXCEPTIONS = {
     'public.signup_requests.auth_reads_own',
     'public.signup_requests.auth_asks',
     'public.signup_requests.auth_answers',
+    // Legal details: signup's own request, and what a team member sees. Tested in signup.test.ts.
+    'public.tenant_legal.auth_reads_own',
+    'public.tenant_legal.auth_adds_own',
+    'public.tenant_legal.admin_reads',
   ],
 };
 
@@ -236,6 +240,39 @@ describe('the real databases', () => {
         await c.query('ROLLBACK');
       }
     });
+  });
+
+  test('legal details of two restaurants stay apart, and none can be changed', async () => {
+    const [a, b]: [string, string] = [randomUUID(), randomUUID()];
+    await withClient(db.url('postgres', 'control'), (c) =>
+      c.query(
+        `INSERT INTO tenants (id, name, status) VALUES ($1, 'A', 'active'), ($2, 'B', 'active')`,
+        [a, b],
+      ),
+    );
+    const row = (tenantId: string) => ({
+      tenant_id: tenantId,
+      id: randomUUID(),
+      legal_name: 'Sample Foods',
+      address: '1 Sample Road',
+      gstin: null,
+      fssai: '10000000000001',
+    });
+    const url = db.url('flicker_app', 'control');
+    const change = { legal_name: 'New' };
+    expect(
+      await isolationProblems({ url, table: 'tenant_legal', tenants: [a, b], row, change }),
+    ).toEqual([]);
+    for (const role of ['flicker_app', 'flicker_auth', 'flicker_admin'] as const) {
+      await withClient(db.url(role, 'control'), async (c) => {
+        for (const sql of [
+          `UPDATE tenant_legal SET legal_name = 'New'`,
+          'DELETE FROM tenant_legal',
+        ]) {
+          await expect(c.query(sql)).rejects.toMatchObject({ code: '42501' });
+        }
+      });
+    }
   });
 
   /** One entry per table with restaurant data. A new table without one fails below. */
