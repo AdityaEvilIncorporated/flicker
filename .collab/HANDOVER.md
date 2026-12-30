@@ -27,8 +27,7 @@ For each pull request:
 | Pull request | State | Left to do |
 |---|---|---|
 | 101, T-077 unpaid restaurants | Approved at `7e6d00a`, before T-081 and Billing were joined | A look at the newest commit |
-| 104, T-086 guests' yes | Three fixes asked, being made | A second review |
-| 105, T-088 small faults | First review running | Fixes, if any |
+| 104, T-086 guests' yes | Three fixes pushed | A second review |
 
 ### 3. Then build, at most 4 at once, everyone together
 
