@@ -105,8 +105,8 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-047](tasks/T-047.md) | QR ordering release check | T-041, T-045, T-046 | Strongest | Open |
 | [T-048](tasks/T-048.md) | Order records and rules | T-031, T-064 | Strongest | Done |
 | [T-049](tasks/T-049.md) | Order pad and counter screens | T-032, T-048 | Mid | Done (PR 61) |
-| [T-050](tasks/T-050.md) | Token status, pickup screen and pre-orders | T-013, T-032, T-035, T-036, T-048 | Mid, with strongest review | In review (PR 83) |
-| [T-051](tasks/T-051.md) | Orders offline and release check | T-011, T-012, T-049, T-050, T-066, T-069 | Strongest | Open |
+| [T-050](tasks/T-050.md) | Token status, pickup screen and pre-orders | T-013, T-032, T-035, T-036, T-048 | Mid, with strongest review | Done (PR 83) |
+| [T-051](tasks/T-051.md) | Orders offline and release check | T-011, T-012, T-049, T-050, T-066, T-069 | Strongest | Claimed |
 | [T-052](tasks/T-052.md) | Table records and rules | T-031, T-064 | Strongest | Done |
 | [T-053](tasks/T-053.md) | Floor screens | T-013, T-032, T-052 | Mid | Done (PR 60) |
 | [T-054](tasks/T-054.md) | Waitlist, reservations and table issues | T-032, T-036, T-052 | Mid, with strongest review | Done (PR 76) |
@@ -134,8 +134,8 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-078](tasks/T-078.md) | The restaurant's own look on its public menu | T-040, T-044, T-045 | Mid | Open |
 | [T-079](tasks/T-079.md) | No table codes in the server's logs | T-075 | Strongest | Done (PR 85) |
 | [T-080](tasks/T-080.md) | The restaurant's own legal details | T-016, T-063 | Strongest | Done (PR 89) |
-| [T-081](tasks/T-081.md) | The owner's agreement page | T-024, T-063, T-080 | Strongest | Claimed |
+| [T-081](tasks/T-081.md) | The owner's agreement page | T-024, T-063, T-080 | Strongest | Waiting for the owner (screens) |
 | [T-082](tasks/T-082.md) | Asking again when the terms change | T-081 | Strongest | Open |
 | [T-083](tasks/T-083.md) | Turning off ordering in the app | T-045, T-050, T-073 | Strongest | Open |
-| [T-084](tasks/T-084.md) | Saving the logs after a security incident | T-075, T-079 | Strongest | In review (PR 90) |
+| [T-084](tasks/T-084.md) | Saving the logs after a security incident | T-075, T-079 | Strongest | Done (PR 90) |
 | [T-085](tasks/T-085.md) | Words that say the restaurant takes the order | T-044, T-045, T-050 | Mid, with strongest review | Open |

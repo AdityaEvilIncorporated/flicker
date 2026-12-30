@@ -77,4 +77,8 @@ export const isolationCases: IsolationCases = {
     row: (tenantId) => ids(tenantId),
     change: {},
   },
+  dk_orders_watchers: {
+    row: (tenantId) => ({ ...ids(tenantId), visit_id: randomUUID() }),
+    change: { created_at: NOON },
+  },
 };

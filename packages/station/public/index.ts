@@ -10,6 +10,7 @@ export {
   codesForPlaces,
   codesInUse,
   findCode,
+  newPublicCode,
   replaceCode,
   retireCode,
   type PlaceCode,

@@ -8,7 +8,6 @@ import {
   Loading,
   QrDisplay,
   Select,
-  Toggle,
   useToast,
 } from '@flicker/ui';
 import { useCallback, useEffect, useState } from 'react';
@@ -211,26 +210,30 @@ function WhatsappNumber() {
   return (
     <>
       <NumberForm saved={number} onSaved={() => reload()} />
-      {number !== '' && (
-        <Where
-          takeaway={value('menu', 'whatsappTakeaway') !== false}
-          tables={value('menu', 'whatsappTables') !== false}
-          qrOnWhatsapp={value('qr', 'tableOrdersOnWhatsapp') === true}
-          onSaved={() => reload()}
-        />
-      )}
+      <Where
+        hasNumber={number !== ''}
+        takeaway={value('menu', 'whatsappTakeaway') !== false}
+        takeawayInApp={value('menu', 'takeawayInApp') === true}
+        tables={value('menu', 'whatsappTables') !== false}
+        qrOnWhatsapp={value('qr', 'tableOrdersOnWhatsapp') === true}
+        onSaved={() => reload()}
+      />
     </>
   );
 }
 
-/** Which orders come on WhatsApp. With QR ordering on, a table has that or the app, never both. */
+/** Where orders go. A table or a takeaway has WhatsApp or the app, never both. */
 function Where({
+  hasNumber,
   takeaway,
+  takeawayInApp,
   tables,
   qrOnWhatsapp,
   onSaved,
 }: {
+  hasNumber: boolean;
   takeaway: boolean;
+  takeawayInApp: boolean;
   tables: boolean;
   qrOnWhatsapp: boolean;
   onSaved: () => void;
@@ -253,7 +256,11 @@ function Where({
     );
   }
   const qrOn = data.docks.some((d) => d.dockId === 'qr' && d.state === 'on');
+  const ordersOn = data.docks.some((d) => d.dockId === 'orders' && d.state === 'on');
   const onWhatsapp = tables && (!qrOn || qrOnWhatsapp);
+  if (!hasNumber && !ordersOn) return null;
+  // With Orders off, only WhatsApp is offered, whatever was chosen before.
+  const takeawayTo = ordersOn && takeawayInApp ? 'app' : takeaway && hasNumber ? 'whatsapp' : 'off';
 
   const save = async (changes: readonly (readonly [string, Record<string, boolean>])[]) => {
     setBusy(true);
@@ -271,6 +278,15 @@ function Where({
     }
   };
 
+  const chooseTakeaway = (to: 'whatsapp' | 'app' | 'off') => {
+    // WhatsApp stays switched on under the app, for when Orders is off.
+    const changes: [string, Record<string, boolean>][] = [
+      ['menu', { whatsappTakeaway: to !== 'off', takeawayInApp: to === 'app' }],
+    ];
+    if (ordersOn) changes.push(['orders', { takeawayOrdersOnWhatsapp: to !== 'app' }]);
+    return save(changes);
+  };
+
   const chooseTables = (to: 'whatsapp' | 'other') => {
     const whatsapp = to === 'whatsapp';
     if (!qrOn) return save([['menu', { whatsappTables: whatsapp }]]);
@@ -283,26 +299,33 @@ function Where({
 
   return (
     <section aria-label="Where orders go" className="flex flex-col gap-3 print:hidden">
-      <Toggle
-        label="Takeaway orders on WhatsApp"
-        checked={takeaway}
-        disabled={busy}
-        onChange={(on) => void save([['menu', { whatsappTakeaway: on }]])}
-      />
       <Select
-        label="Table orders go to"
-        value={onWhatsapp ? 'whatsapp' : 'other'}
+        label="Takeaway orders go to"
+        value={takeawayTo}
         options={[
-          { value: 'whatsapp', label: 'WhatsApp' },
-          {
-            value: 'other',
-            label: qrOn ? 'The app (QR ordering)' : 'Nowhere, diners ask a waiter',
-          },
+          ...(hasNumber ? [{ value: 'whatsapp' as const, label: 'WhatsApp' }] : []),
+          ...(ordersOn ? [{ value: 'app' as const, label: 'The app (Orders)' }] : []),
+          { value: 'off' as const, label: 'Nowhere, diners ask at the counter' },
         ]}
         disabled={busy}
-        onChange={(to) => void chooseTables(to)}
+        onChange={(to) => void chooseTakeaway(to)}
       />
-      {qrOn && (
+      {hasNumber && (
+        <Select
+          label="Table orders go to"
+          value={onWhatsapp ? 'whatsapp' : 'other'}
+          options={[
+            { value: 'whatsapp', label: 'WhatsApp' },
+            {
+              value: 'other',
+              label: qrOn ? 'The app (QR ordering)' : 'Nowhere, diners ask a waiter',
+            },
+          ]}
+          disabled={busy}
+          onChange={(to) => void chooseTables(to)}
+        />
+      )}
+      {hasNumber && qrOn && (
         <p className="text-caption text-on-surface-variant">
           Print the table codes from QR ordering. They follow this choice.
         </p>

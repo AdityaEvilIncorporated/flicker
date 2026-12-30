@@ -13,6 +13,7 @@ export const ordersManifest = {
     'dk_orders_stages',
     'dk_orders_paid_marks',
     'dk_orders_ended_sittings',
+    'dk_orders_watchers',
   ],
   capabilities: {
     provides: ['orders.records'],
@@ -40,6 +41,11 @@ export const ordersManifest = {
     ],
   },
   settings: {
+    takeawayOrdersOnWhatsapp: {
+      label: 'Takeaway orders from phones go to WhatsApp',
+      type: 'boolean',
+      default: true,
+    },
     counterPayFirst: {
       label: 'Counter customers pay first',
       type: 'boolean',
