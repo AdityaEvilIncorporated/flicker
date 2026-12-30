@@ -196,6 +196,24 @@ describe('two devices', () => {
     await expect(third).rejects.toMatchObject(held('joined_another'));
   });
 
+  test('freed late: phones that scanned the table since are the next guests, and stay', async () => {
+    const f = await floor('T1');
+    const { id } = await f.seat('T1');
+    const { tableId } = f.at('T1');
+    const before = await f.place.scan(tableId);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const madeAt = new Date();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const since = await f.place.scan(tableId);
+    expect((await f.place.visitsOpen()).sort()).toEqual([before, since].sort());
+    expect(await f.place.sync('free', f.free(id, ['T1']), { madeAt })).toBe('saved');
+    expect(await f.place.visitsOpen()).toEqual([since]);
+    // With internet there is no "since": everybody there has left.
+    const next = await f.waiter.seat([tableId]);
+    expect((await f.waiter.free(next)).status).toBe(200);
+    expect(await f.place.visitsOpen()).toEqual([]);
+  });
+
   test('freed after others moved them: the empty table may not mean that they left', async () => {
     const f = await floor('T1', 'T2');
     const { id } = await f.seat('T1');

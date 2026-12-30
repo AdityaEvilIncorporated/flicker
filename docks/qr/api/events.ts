@@ -1,10 +1,14 @@
 import { lockSittings } from '@flicker/dock-sdk';
-import { tablesCalls, type Sitting } from '@flicker/schemas';
+import { ordersCalls, tablesCalls, type Sitting } from '@flicker/schemas';
 import { defineEventConsumer, type EventHandlerContext } from '@flicker/station/events';
-import { tellVisits } from '@flicker/station/live';
+import { tellScreens, tellVisits } from '@flicker/station/live';
 import { openVisits } from '@flicker/station/public';
+import { and, eq } from 'drizzle-orm';
+import { dkQrOrders } from '../db/schema';
 import { qrManifest } from '../manifest';
 import { MENU_NOTICE } from '../menu-notice';
+import { FINISHED } from './changes/changes';
+import { closeWaitingChanges, findWaitingChange } from './changes/store';
 import {
   attachUnseated,
   closeTableSittingRecords,
@@ -19,7 +23,10 @@ const TRIES = 5;
  * The party an event is about, locked and as it is now, which may be later than the event. After a
  * merge that is the party it became part of. Undefined if Tables does not know it.
  */
-async function lockParty(context: EventHandlerContext): Promise<Sitting | undefined> {
+async function lockParty(
+  context: EventHandlerContext,
+  { andNext = false } = {},
+): Promise<{ readonly party: Sitting; readonly next: Sitting[] } | undefined> {
   const { tx, session, event } = context;
   const tables = context.callDock('tables', tablesCalls);
   // Read first, so that every sitting is locked in one call: in the same order as everyone else.
@@ -31,22 +38,38 @@ async function lockParty(context: EventHandlerContext): Promise<Sitting | undefi
       throw new Error(`Tables did not say where a party is: ${answer.refusal.reason}`);
     }
     const { sitting } = answer.value;
-    if (
-      sitting === null ||
-      (locked.has(sitting.sittingId) && sitting.mergedSittingIds.every((id) => locked.has(id)))
-    ) {
-      return sitting ?? undefined;
-    }
-    locked = new Set([event.recordId, sitting.sittingId, ...sitting.mergedSittingIds]);
+    if (sitting === null) return undefined;
+    const next = andNext ? await nextAt(context, sitting) : [];
+    const all = [sitting, ...next].flatMap((s) => [s.sittingId, ...s.mergedSittingIds]);
+    if (all.every((id) => locked.has(id))) return { party: sitting, next };
+    locked = new Set([...locked, event.recordId, ...all]);
     await lockSittings(tx, session, [...locked]);
   }
   throw new Error('This party keeps joining others');
 }
 
+/**
+ * The parties at the tables that this one has left. Theirs may be known before we hear of the end:
+ * messages about two parties come in any order.
+ */
+async function nextAt(context: EventHandlerContext, left: Sitting): Promise<Sitting[]> {
+  const tables = context.callDock('tables', tablesCalls);
+  const next = new Map<string, Sitting>();
+  for (const { tableId } of left.tables) {
+    const answer = await tables.readSitting({ by: { kind: 'table', tableId } });
+    if (!answer.ok && answer.refusal.reason !== 'not_found') {
+      throw new Error(`Tables did not say who sits there: ${answer.refusal.reason}`);
+    }
+    const sitting = answer.ok ? answer.value.sitting : null;
+    if (sitting !== null && sitting.endedAt === null) next.set(sitting.sittingId, sitting);
+  }
+  return [...next.values()];
+}
+
 /** Seated, moved or joined another party. Events about two parties can come in any order. */
 async function partyChanged(context: EventHandlerContext, now: Date): Promise<void> {
   const { tx, session, event, callDock } = context;
-  const party = await lockParty(context);
+  const party = (await lockParty(context))?.party;
   if (party === undefined) return;
   if (party.sittingId !== event.recordId) {
     await mergeTableSittingRecords(tx, session, event.recordId, party, now);
@@ -71,6 +94,27 @@ async function menuChanged({ tx, session }: EventHandlerContext): Promise<void> 
   tellVisits(session, qrManifest, MENU_NOTICE, await openVisits(tx, session));
 }
 
+/** The same, and once nothing more can go on the order, what staff asked about it needs no answer. */
+async function maybeFinished(context: EventHandlerContext): Promise<void> {
+  const { tx, session, event, callDock } = context;
+  const orderId = event.recordId;
+  // Locked first: whoever asks or answers right now is done before we look.
+  const [order] = await tx
+    .select({ storage: dkQrOrders.storage })
+    .from(dkQrOrders)
+    .where(and(eq(dkQrOrders.tenantId, session.tenantId), eq(dkQrOrders.id, orderId)))
+    .for('update');
+  if (order?.storage === 'orders_dock' && (await findWaitingChange(tx, session, orderId))) {
+    const held = await callDock('orders', ordersCalls).readOrder({ orderId });
+    if (!held.ok) throw new Error(`Orders did not say how it is: ${held.refusal.reason}`);
+    if (FINISHED.has(held.value.stage) || held.value.markedPaid) {
+      await closeWaitingChanges(tx, session, [orderId]);
+      tellScreens(session, qrManifest, orderId);
+    }
+  }
+  await progressed(context);
+}
+
 /** The clock says whether a taken call is still being seen to. Tests pass a pretend one. */
 export function createQrEventConsumer({ now = () => new Date() }: { now?: () => Date } = {}) {
   const changed = (context: EventHandlerContext) => partyChanged(context, now());
@@ -79,15 +123,20 @@ export function createQrEventConsumer({ now = () => new Date() }: { now?: () => 
     'tables.sitting.moved': changed,
     'tables.sitting.merged': changed,
     'tables.sitting.ended': async (context) => {
-      const party = await lockParty(context);
-      if (party === undefined || party.endedAt === null) return;
-      await closeTableSittingRecords(context.tx, context.session, party, context.event.id);
+      const found = await lockParty(context, { andNext: true });
+      if (found === undefined || found.party.endedAt === null) return;
+      const { tx, session, callDock, event } = context;
+      await closeTableSittingRecords(tx, session, found.party, event.id);
+      // What was put with the party that had left goes to the one that sits there now.
+      for (const next of found.next) {
+        await attachUnseated(tx, session, callDock, next, event.id, now());
+      }
     },
     'orders.order.lines_added': progressed,
     'orders.order.line_cancelled': progressed,
-    'orders.order.cancelled': progressed,
-    'orders.order.stage_changed': progressed,
-    'orders.order.marked_paid': progressed,
+    'orders.order.cancelled': maybeFinished,
+    'orders.order.stage_changed': maybeFinished,
+    'orders.order.marked_paid': maybeFinished,
     'kitchen.order.items_changed': progressed,
     'kitchen.order.ready': progressed,
     'menu.item.changed': menuChanged,

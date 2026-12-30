@@ -18,5 +18,6 @@ export {
   type QrKind,
   type QrRequest,
   type QrView,
+  type RequestTools,
 } from './desk';
 export { readRequest, requestCodes, type DinerRequest } from './request';

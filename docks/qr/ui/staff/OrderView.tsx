@@ -1,7 +1,8 @@
 import { callServer, useServer } from '@flicker/dock-sdk/ui';
 import { Button, Dialog, Field, Select, useToast } from '@flicker/ui';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { useState } from 'react';
+import { ChangeLines, totalAfter, waitingChange, wasConfirmedAtTable } from '../changes';
 import { Header, Stale, useAction, useMe, useNow, useOnline, Waiting, Warning } from './common';
 import { EditOrder } from './EditOrder';
 import { ManagerPin } from './ManagerPin';
@@ -71,9 +72,16 @@ export function OrderView({
   const waiting = order.status === 'waiting';
 
   // A gap in the internet keeps the form and what was typed in it. Only saving waits.
-  if (editing && waiting && mayDecide && canChange) {
+  const asked = waitingChange(order);
+  const takesMore =
+    order.status === 'accepted' &&
+    !order.markedPaid &&
+    !['served', 'collected', 'cancelled'].includes(order.stage);
+  if (editing && !asked && (waiting || takesMore) && mayDecide && canChange) {
     return (
       <EditOrder
+        key={order.status}
+        kind={waiting ? 'edit' : 'add'}
         order={order}
         online={online}
         reload={() => reload()}
@@ -92,6 +100,31 @@ export function OrderView({
   /** Only new prices: staff can say yes to them. Anything else needs an edit. */
   const onlyPrices = problems.length > 0 && problems.every((p) => p.problem === 'price_changed');
 
+  const last = order.changes.at(-1);
+  const post = (to: string, body?: unknown) =>
+    callServer(`${path}${to}`, { method: 'POST', ...(body === undefined ? {} : { body }) });
+  /** The same dishes at the price of today, for the guests to say yes to. */
+  const askPrices = () =>
+    run(async () => {
+      await post('/changes', {
+        id: crypto.randomUUID(),
+        kind: 'edit',
+        expectedRevision: order.revision,
+        reason: 'The price has changed',
+        items: liveLines(order).map((l) => ({
+          lineId: l.lineId,
+          itemId: l.itemId,
+          variantId: l.variantId,
+          choices: l.chosenChoices.map(({ choiceId, count }) => ({ choiceId, count })),
+          amount: l.amount,
+          note: l.note,
+        })),
+      });
+      setProblems([]);
+      setPrices(new Map());
+      toast('Asked the guests');
+    });
+
   const accept = (withPrices: boolean) => {
     const agreed = new Map(prices);
     if (withPrices) for (const p of problems) agreed.set(p.lineId, p);
@@ -104,6 +137,7 @@ export function OrderView({
             expectedRevision: order.revision,
             ...(agreed.size > 0
               ? {
+                  confirmedAtTable: true,
                   agreed: [...agreed.values()].map((p) => ({
                     lineId: p.lineId,
                     linePaise: p.nowPaise,
@@ -128,8 +162,8 @@ export function OrderView({
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
       <Header back={ORDERS_HREF} title={waiting ? 'New QR order' : 'QR order'} />
       <Stale error={error} />
-      {editing && !waiting && (
-        <Warning>This order is no longer waiting. Your changes were not saved.</Warning>
+      {editing && !waiting && !takesMore && (
+        <Warning>This order is no longer open. Your changes were not saved.</Warning>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-outline-variant bg-surface-bright p-3">
         <span className="text-title">{order.placeName}</span>
@@ -147,6 +181,88 @@ export function OrderView({
           </span>
         )}
       </div>
+      {order.disputes.map((d) => (
+        <div
+          key={d.disputeId}
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-error bg-surface-bright p-3"
+        >
+          <span className="min-w-0 break-words">
+            The guests say they did not order <strong>{d.lineName}</strong>
+          </span>
+          {canChange && (
+            <Button
+              look="secondary"
+              aria-label={`Sorted: ${d.lineName}`}
+              disabled={busy || !online}
+              onClick={() => void run(() => post(`/disputes/${d.disputeId}/close`))}
+            >
+              Sorted
+            </Button>
+          )}
+        </div>
+      ))}
+      {asked && (
+        <section
+          aria-label="Waiting for the guests"
+          className="flex flex-col gap-3 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+        >
+          <p className="text-title">Waiting for the guests to say OK</p>
+          {asked.reason !== null && <p className="break-words">“{asked.reason}”</p>}
+          <div className="text-on-surface">
+            <ChangeLines order={order} change={asked} />
+          </div>
+          <p className="flex justify-between gap-3 text-label-lg">
+            <span>Total then</span>
+            <span>{rupees(totalAfter(order, asked))}</span>
+          </p>
+          {mayDecide && canChange && (
+            <div className="grid grid-cols-2 gap-3">
+              <Button
+                disabled={busy || !online}
+                onClick={() =>
+                  void run(async () => {
+                    await post(`/changes/${asked.changeId}/confirm`);
+                    toast('Saved as confirmed at the table');
+                  })
+                }
+              >
+                Confirmed at table
+              </Button>
+              <Button
+                look="secondary"
+                disabled={busy || !online}
+                onClick={() => void run(() => post(`/changes/${asked.changeId}/withdraw`))}
+              >
+                Take back
+              </Button>
+            </div>
+          )}
+        </section>
+      )}
+      {!asked && last?.status === 'declined' && (waiting || takesMore) && (
+        <p
+          role="status"
+          className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+        >
+          The guests said no to your change. The order is as they sent it.
+        </p>
+      )}
+      {!asked && last?.status === 'agreed' && waiting && (
+        <p
+          role="status"
+          className="rounded-md border border-primary bg-primary-container p-3 text-on-primary-container"
+        >
+          The guests said OK to your change.
+        </p>
+      )}
+      {wasConfirmedAtTable(order) && (
+        <p className="flex items-center gap-2 text-label-lg">
+          <Check aria-hidden className="size-5 shrink-0" />
+          Confirmed at table
+        </p>
+      )}
+      {asked && <h3 className="text-label-lg">The order as it is now</h3>}
       <Lines order={order} />
       {order.status === 'rejected' && order.rejectReason !== null && (
         <p>Reason: {order.rejectReason}</p>
@@ -160,7 +276,7 @@ export function OrderView({
           {problems.map((p) => (
             <p key={`${p.lineId} ${p.problem}`}>{problemLine(p, nameOf(p.lineId))}</p>
           ))}
-          <p>{onlyPrices ? 'Tell the guests, then accept.' : 'Edit the order or reject it.'}</p>
+          <p>{onlyPrices ? 'The guests have to agree first.' : 'Change the order or reject it.'}</p>
         </Warning>
       )}
 
@@ -171,18 +287,23 @@ export function OrderView({
       )}
       {waiting && mayDecide && canChange && (
         <div className="flex flex-col gap-3 pt-2">
-          {(problems.length === 0 || onlyPrices) && (
+          {!asked && (problems.length === 0 || onlyPrices) && (
             <Button busy={busy} disabled={!online} onClick={() => void accept(onlyPrices)}>
-              {onlyPrices ? 'Accept at the new price' : 'Accept'}
+              {onlyPrices ? 'Confirmed at table, accept' : 'Accept'}
+            </Button>
+          )}
+          {onlyPrices && (
+            <Button look="secondary" disabled={busy || !online} onClick={() => void askPrices()}>
+              Ask on their phone
             </Button>
           )}
           <div className="grid grid-cols-2 gap-3">
             <Button
               look="secondary"
-              disabled={!online}
+              disabled={!online || asked !== undefined}
               onClick={() => (window.location.hash = `${ORDERS_HREF}/${order.orderId}/edit`)}
             >
-              Edit
+              Change
             </Button>
             <Button
               look="danger"
@@ -197,6 +318,16 @@ export function OrderView({
             The manager is told after 2 minutes.
           </p>
         </div>
+      )}
+
+      {takesMore && !asked && mayDecide && canChange && (
+        <Button
+          look="secondary"
+          disabled={!online}
+          onClick={() => (window.location.hash = `${ORDERS_HREF}/${order.orderId}/edit`)}
+        >
+          Add dishes
+        </Button>
       )}
 
       {order.status === 'accepted' && order.storage === 'kept' && canChange && (

@@ -1,24 +1,48 @@
 import { useServer, type PartProps } from '@flicker/dock-sdk/ui';
-import { ORDERS_HREF, QR_PATH, rupees, type OrderPage } from './model';
+import { cx } from '@flicker/ui';
+import { waitingChange } from '../changes';
+import { ORDERS_HREF, QR_PATH, rupees, type Order, type OrderPage } from './model';
 
-/** On a table's card: its orders that wait for a yes. */
+function wordsFor(order: Order): string {
+  if (waitingChange(order)) return 'Change waits for their OK';
+  if (order.disputes.length > 0) return 'They did not order something';
+  return order.status === 'waiting' ? 'QR order waiting' : 'QR order: add dishes';
+}
+
+const over = (order: Order) =>
+  order.markedPaid || ['served', 'collected', 'cancelled'].includes(order.stage);
+
+/** On a table's card: its orders that wait for a yes, and the way to add to one that was accepted. */
 export default function TablePart({ context }: PartProps) {
   const sittingId = context['sittingId'];
-  const { data } = useServer<OrderPage>(
-    `${QR_PATH}/orders?status=waiting&sittingId=${sittingId ?? ''}&limit=10`,
-    { live: true },
+  const { data } = useServer<OrderPage>(`${QR_PATH}/orders?sittingId=${sittingId ?? ''}&limit=20`, {
+    live: true,
+  });
+  if (sittingId === undefined || !data) return null;
+  const urgent = data.orders.filter(
+    (o) =>
+      o.status === 'waiting' ||
+      (o.status === 'accepted' && (o.disputes.length > 0 || waitingChange(o) !== undefined)),
   );
-  if (sittingId === undefined || !data || data.orders.length === 0) return null;
+  // One way in is enough, and the newest order is the one still open.
+  const open = data.orders.find((o) => o.status === 'accepted' && !over(o));
+  const shown = open && !urgent.includes(open) ? [...urgent, open] : urgent;
+  if (shown.length === 0) return null;
   return (
     <ul aria-label="QR orders waiting" className="flex flex-col gap-2">
-      {data.orders.map((order) => (
+      {shown.map((order) => (
         <li key={order.orderId}>
           <a
             href={`${ORDERS_HREF}/${order.orderId}`}
-            className="flex min-h-touch items-center justify-between gap-3 rounded-md border border-secondary bg-secondary-container px-3 text-on-secondary-container"
+            className={cx(
+              'flex min-h-touch items-center justify-between gap-3 rounded-md border px-3',
+              urgent.includes(order)
+                ? 'border-secondary bg-secondary-container text-on-secondary-container'
+                : 'border-outline-variant bg-surface-bright',
+            )}
           >
-            <span className="text-label-lg">QR order waiting</span>
-            <span>{rupees(order.totalPaise)}</span>
+            <span className="text-label-lg">{wordsFor(order)}</span>
+            {order.status === 'waiting' && <span>{rupees(order.totalPaise)}</span>}
           </a>
         </li>
       ))}

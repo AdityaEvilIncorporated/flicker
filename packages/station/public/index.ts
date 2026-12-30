@@ -6,7 +6,15 @@ export {
   type VisitCleanup,
   type VisitCleanupOptions,
 } from './cleanup';
-export { codesForPlaces, newPublicCode, replaceCode, retireCode, type PlaceCode } from './codes';
+export {
+  codesForPlaces,
+  codesInUse,
+  findCode,
+  newPublicCode,
+  replaceCode,
+  retireCode,
+  type PlaceCode,
+} from './codes';
 export {
   createDinerService,
   DINER_ADDRESS_LIMIT,
