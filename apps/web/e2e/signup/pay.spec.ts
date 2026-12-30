@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { ownAddress } from '../address';
 
 /** An owner pays online, and the team sees it. A stand-in for the payment service: no real money. */
 
@@ -60,6 +61,7 @@ async function open(browser: Browser, base: string, width: number, height: numbe
   const context = await browser.newContext({
     baseURL: base,
     viewport: { width, height },
+    extraHTTPHeaders: ownAddress(),
     ...(SHOTS ? { deviceScaleFactor: 2 } : {}),
   });
   const page = await context.newPage();
