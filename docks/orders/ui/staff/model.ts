@@ -4,6 +4,8 @@ import type { OrderLine as SavedLine } from '@flicker/schemas';
 
 export const ORDERS_PATH = '/api/docks/orders';
 export const OPEN_PATH = `${ORDERS_PATH}/orders?open=true&limit=200`;
+/** QR ordering's own address: it decides what the guests are asked, and who may answer for them. */
+export const qrOrderPath = (orderId: string) => `/api/docks/qr/orders/${orderId}`;
 export const FLOOR_PATH = '/api/docks/tables';
 export const menuPath = (channel: string) => `/api/docks/menu/now?channel=${channel}`;
 export const PAD_HREF = '#/d/orders/pad';

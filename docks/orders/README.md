@@ -35,12 +35,13 @@ no order can be taken or changed, and orders already taken stay readable.
 
 ## Orders that came by QR (T-086)
 
-- Dishes that staff add to one wait for the guests' yes, or for "Confirmed at table" on the page of QR
-  ordering. Until then they are not on the order, its total or in the kitchen. The answer to the request
+- Dishes that staff add to one wait for the guests' yes, or for "Confirmed at table". Until then they are not on the order, its total or in the kitchen. The answer to the request
   is the order as it is, and `guests.waiting` has the dishes
 - This dock asks QR ordering whose order it is (`readQuestions`) and stores nothing about it. With QR
   ordering off, or for any other order, a dish goes on at once
 - Known by its line ids: a copy that comes later, from any device, asks nothing again, also after a no
+- The buttons on the order's page answer at the address of QR ordering, which decides who may, as its own
+  page does. They need internet, and are not there for what is still only on the device
 - A paid order takes no more (`order_paid`): take a new order for the table. Its page says so in place of
   "Add items". What was added without internet is held, and if a manager accepts it, it goes on without
   asking and the rest is due

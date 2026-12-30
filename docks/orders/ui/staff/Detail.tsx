@@ -103,7 +103,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
       />
       <OfflineNote since={since}>No internet. Changes are saved on this device.</OfflineNote>
       <Notes order={order} />
-      <ForGuests order={order} />
+      <ForGuests order={order} canAnswer={changes} onDone={reload} />
       <div className="flex flex-wrap justify-between gap-2 text-on-surface-variant">
         <span>
           {clockText(order.placedAt)}

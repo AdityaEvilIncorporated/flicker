@@ -506,13 +506,14 @@ async function askGuests(
   const ids = new Set(sent.map((l) => l.lineId));
   const earlier = questions.find((q) => q.lines.some((l) => ids.has(l.lineId)));
   if (earlier !== undefined) {
-    const same = [...ids].every((id) => earlier.lines.some((l) => l.lineId === id));
+    const same = sent.every((s) => earlier.lines.some((l) => isSameLine(s, l)));
     if (!same) refuse('id_used');
     return { repeat: true };
   }
   if (questions.some((q) => q.changeId === changeId) || changeId === orderId) refuse('id_used');
   if (FINISHED.has(order.row.stage)) refuse('order_closed');
-  if (order.lines.length + sent.length > MAX_LINES) refuse('order_full');
+  const waiting = questions.flatMap((q) => (q.status === 'waiting' ? q.lines : []));
+  if (order.lines.length + waiting.length + sent.length > MAX_LINES) refuse('order_full');
   if (isPaid(order)) {
     // Made without internet, and a manager let it through: the food may be eaten by now.
     if (accepted || act.qrIsOn !== true) return undefined;
