@@ -58,6 +58,20 @@ A diner agrees to everything on their order.
 - A waiter needs the internet once in a while: the kept menu is asked for again after 2 hours. A page that
   was never loaded cannot open.
 
+## When our team turns off ordering in the app
+
+Not the restaurant's own pause: a superadmin does it, for one restaurant or all (T-083).
+
+- `POST /cart/send` refuses with `ordering_off`. The same send again still answers with the order it made.
+  The cart can be changed and shown to a waiter, calls work, and orders already sent go on
+- The phone says so (`ui/diner/OffNote.tsx`) and offers WhatsApp if Menu has a number and takes table
+  orders there, also where the app was chosen. Never while an order of that table is under way. Pressing it
+  asks the server again and empties the cart first, so the same dishes cannot be sent here later
+- A scanned order made after that moment is held for a manager as `qr_ordering_off`, and can be accepted once
+  ordering is on again. One made before goes on
+- Known gap: someone who opens the WhatsApp page by another way, such as the menu's own table code, can still
+  order there while an order from the app is under way
+
 ## A table freed late
 
 A device without internet may say long after that a table was freed. Phones that scanned it since are the

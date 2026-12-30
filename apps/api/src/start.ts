@@ -3,7 +3,7 @@ import type { DockDefinition } from '@flicker/dock-sdk';
 import type { SafeLogger } from '@flicker/station';
 import { createAuthService, type EmailAdapter } from '@flicker/station/auth';
 import type { EventConsumer } from '@flicker/station/events';
-import { createLiveHub, type LiveHubOptions } from '@flicker/station/live';
+import { createLiveHub, type LiveHub, type LiveHubOptions } from '@flicker/station/live';
 import {
   createDinerService,
   createVisitCleanup,
@@ -65,6 +65,8 @@ export interface StartOptions extends Pick<
 
 export interface RunningApi {
   readonly port: number;
+  /** Tells open devices and phones what changed. */
+  readonly live: LiveHub;
   /** Finishes requests and the delivery in hand. False if something had to be cut off. */
   stop(): Promise<boolean>;
 }
@@ -236,7 +238,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       return (await closeDatabases()) && inTime;
     };
     let stopped: Promise<boolean> | undefined;
-    return { port, stop: () => (stopped ??= finish()) };
+    return { port, live, stop: () => (stopped ??= finish()) };
   } catch (err) {
     await closeDatabases();
     throw err;

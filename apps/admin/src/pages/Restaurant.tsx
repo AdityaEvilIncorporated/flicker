@@ -160,6 +160,43 @@ function Overview({ r, me, onChange }: { r: RestaurantPage; me: Me; onChange: ()
           ]}
         />
       </Panel>
+      {(r.status === 'active' || r.status === 'suspended') && (
+        <Panel title="Ordering in the app">
+          <Rows>
+            {r.ordering.everywhere && (
+              <Row
+                title={`Off for every restaurant since ${dayAndTime(r.ordering.everywhere.since)}`}
+                text={stopWords(r.ordering.everywhere)}
+                end={<Chip status="overdue" label="Off" />}
+              />
+            )}
+            {r.ordering.here && (
+              <Row
+                title={`Off here since ${dayAndTime(r.ordering.here.since)}`}
+                text={stopWords(r.ordering.here)}
+                end={<Chip status="overdue" label="Off" />}
+              />
+            )}
+            {!r.ordering.here && !r.ordering.everywhere && (
+              <Row
+                title="On"
+                text="Table and takeaway orders from diners’ phones"
+                end={<Chip status="ready" label="On" />}
+              />
+            )}
+          </Rows>
+          {(r.ordering.here ?? r.ordering.everywhere) && (
+            <p className="mb-2">The menu, WhatsApp orders and waiter calls go on.</p>
+          )}
+          {boss && (
+            <OrderingSwitch
+              path={`${path}/ordering`}
+              off={r.ordering.here !== null}
+              onDone={onChange}
+            />
+          )}
+        </Panel>
+      )}
       <Panel title="Legal details">
         <LegalFacts legal={r.legal} />
       </Panel>
@@ -204,43 +241,6 @@ function Overview({ r, me, onChange }: { r: RestaurantPage; me: Me; onChange: ()
           </Rows>
         )}
       </Panel>
-      {(r.status === 'active' || r.status === 'suspended') && (
-        <Panel title="Ordering in the app">
-          <Rows>
-            {r.ordering.everywhere && (
-              <Row
-                title={`Off for every restaurant since ${dayAndTime(r.ordering.everywhere.since)}`}
-                text={stopWords(r.ordering.everywhere)}
-                end={<Chip status="overdue" label="Off" />}
-              />
-            )}
-            {r.ordering.here && (
-              <Row
-                title={`Off here since ${dayAndTime(r.ordering.here.since)}`}
-                text={stopWords(r.ordering.here)}
-                end={<Chip status="overdue" label="Off" />}
-              />
-            )}
-            {!r.ordering.here && !r.ordering.everywhere && (
-              <Row
-                title="On"
-                text="Table and takeaway orders from diners’ phones"
-                end={<Chip status="ready" label="On" />}
-              />
-            )}
-          </Rows>
-          {(r.ordering.here ?? r.ordering.everywhere) && (
-            <p className="mb-2">The menu, WhatsApp orders and waiter calls go on.</p>
-          )}
-          {boss && (
-            <OrderingSwitch
-              path={`${path}/ordering`}
-              off={r.ordering.here !== null}
-              onDone={onChange}
-            />
-          )}
-        </Panel>
-      )}
       <div className="flex flex-wrap gap-2">
         {boss && r.status === 'active' && (
           <ReasonButton
