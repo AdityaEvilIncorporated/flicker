@@ -167,7 +167,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const input = await readJson(c, rulesInput);
     return change(
       c,
-      (act) => setRules(act, input),
+      (act: Act) => setRules(act, input),
       () => input.id,
       async ({ tx, session }) => {
         const rules = await newestRules(tx, session);
@@ -209,7 +209,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const input = await readJson(c, cardInput);
     return change(
       c,
-      async (act, principal) => {
+      async (act: Act, principal: Principal) => {
         const { card, ...rest } = await addCard(act, principal, input);
         return { cardId: card.id, ...rest };
       },
@@ -221,8 +221,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   /** By the code that staff scanned, or by a customer they searched for. */
   app.post(
     '/cards/find',
-    mayStamp,
-    asRead(async (c) => {
+    asRead(mayStamp, async (c) => {
       const wanted = await readJson(c, findInput);
       const session = deps.getSession(c);
       const card = await deps.dataDb.withTenant(session, async (tx) => {
@@ -249,7 +248,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const { birthday } = await readJson(c, birthdayInput);
     return change(
       c,
-      async (act) => {
+      async (act: Act) => {
         await setBirthday(act, cardId, birthday);
         return { cardId, repeat: false };
       },
@@ -343,7 +342,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const { id, ...input } = await readJson(c, stampInput);
     return change(
       c,
-      (act) => {
+      (act: Act) => {
         const orders = deps.callDock(c, 'orders', ordersCalls, act.tx);
         return giveStamp(act, id, input, { orders, accepted: false });
       },
@@ -357,7 +356,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const { id } = await readJson(c, treatInput);
     return change(
       c,
-      async (act) => ({ cardId, ...(await giveBirthdayTreat(act, cardId, id)) }),
+      async (act: Act) => ({ cardId, ...(await giveBirthdayTreat(act, cardId, id)) }),
       cardOf,
       withCard,
     );
@@ -366,7 +365,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   app.post('/rewards/:id/use', mayStamp, async (c) => {
     const rewardId = idParam(c);
     const { id } = await readJson(c, useInput);
-    return change(c, (act) => useReward(act, rewardId, id), cardOf, withCard);
+    return change(c, (act: Act) => useReward(act, rewardId, id), cardOf, withCard);
   });
 
   for (const what of ['stamp', 'reward'] as const) {
@@ -375,7 +374,8 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       const input = await readJson(c, takeBackInput);
       return change(
         c,
-        (act, principal) => takeBack(act, what, about, input, approveBy(principal, act)),
+        (act: Act, principal: Principal) =>
+          takeBack(act, what, about, input, approveBy(principal, act)),
         cardOf,
         withCard,
       );
