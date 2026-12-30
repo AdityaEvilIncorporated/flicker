@@ -96,6 +96,8 @@ test('who may call what', () => {
     'kitchen.renameOrders',
     'kitchen.holdCourse',
     'kitchen.releaseCourse',
+    'qr.readQuestions',
+    'qr.askGuests',
     'qr.listOpen',
   ]);
   expect(mayNotCall('event')).toEqual([
@@ -103,6 +105,8 @@ test('who may call what', () => {
     'orders.cancelLine',
     'kitchen.holdCourse',
     'kitchen.releaseCourse',
+    'qr.readQuestions',
+    'qr.askGuests',
   ]);
 });
 
@@ -113,6 +117,7 @@ test('when a dock is off, only lookups of existing records answer', () => {
     'orders.readOrder',
     'tables.readSitting',
     'kitchen.readItemStates',
+    'qr.readQuestions',
     'qr.listOpen',
   ]);
 });

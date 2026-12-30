@@ -1,6 +1,17 @@
 import { z } from 'zod';
-import { read, type Callable } from './call';
-import { amountPaise, id, ids, moment, note, orderStage } from './common';
+import { chosenItem } from './menu';
+import { change, read, refusal, type Callable } from './call';
+import {
+  amountPaise,
+  id,
+  ids,
+  linesOf,
+  MAX_LINES,
+  moment,
+  note,
+  orderLine,
+  orderStage,
+} from './common';
 
 export const callReason = z.enum(['water', 'order_help', 'bill', 'clean', 'other']);
 export type CallReason = z.infer<typeof callReason>;
@@ -47,7 +58,57 @@ export const keptOrder = z.strictObject({
 });
 export type KeptOrder = z.infer<typeof keptOrder>;
 
+/** Dishes that staff want on an accepted order, and what became of it. */
+export const guestQuestion = z.strictObject({
+  changeId: id,
+  /** `agreed` and `confirmed_at_table`: they are on the order. `closed`: the order was over first. */
+  status: z.enum(['waiting', 'agreed', 'confirmed_at_table', 'declined', 'withdrawn', 'closed']),
+  lines: linesOf(orderLine),
+  totalPaise: amountPaise,
+  askedAt: moment,
+});
+export type GuestQuestion = z.infer<typeof guestQuestion>;
+
 export const qrCalls = {
+  /**
+   * What the guests were asked to add to these orders, oldest first. An order that did not come by QR,
+   * or that QR ordering keeps itself, is left out: nobody has to be asked about it.
+   */
+  readQuestions: read(
+    ['staff'],
+    z.strictObject({ orderIds: ids }),
+    z.strictObject({
+      orders: z.array(z.strictObject({ orderId: id, questions: z.array(guestQuestion) })),
+    }),
+    [],
+  ),
+
+  /**
+   * For Orders: asks the guests of an accepted QR order whether these dishes may go on it. Nothing is
+   * on the order until they say yes or staff record "Confirmed at table". QR ordering then gives the
+   * lines to `ordersCalls.addLines`, unchanged and with the same `changeId`. Orders first makes sure
+   * that the order still takes more, because it cannot be asked back. Several questions may wait.
+   */
+  askGuests: change(
+    ['staff'],
+    {
+      orderId: id,
+      lines: linesOf(orderLine),
+      /** What was chosen of dishes with sizes or extras, by id. A line has only their names. */
+      picked: z
+        .array(
+          z.strictObject({
+            lineId: id,
+            variantId: id.nullable(),
+            choices: chosenItem.shape.choices,
+          }),
+        )
+        .max(MAX_LINES),
+    },
+    z.strictObject({ orderId: id }),
+    [refusal('not_found'), refusal('order_closed'), refusal('table_closed')],
+  ),
+
   /**
    * Every open call, waiting order and kept order that `isOpenOrder` calls open, of these sittings and
    * of diners at these places who have no sitting yet. None is left out. Diners who moved are found by their sitting, never at their old table.
@@ -66,7 +127,9 @@ export const qrCalls = {
 export type QrCalls = Callable<typeof qrCalls>;
 
 /**
- * The record is what the name's second word says. The last two order events are only for kept orders.
+ * The record is what the name's second word says. `stage_changed` and `marked_paid`
+ * are only for kept orders. `question_changed`: staff asked the guests of an order that Orders has
+ * something, or it was answered: see `readQuestions`.
  * `qr.sitting.ended` is for spots; Tables ends the sittings of its own tables.
  */
 export const qrEvents = [
@@ -76,6 +139,7 @@ export const qrEvents = [
   'qr.order.withdrawn',
   'qr.order.stage_changed',
   'qr.order.marked_paid',
+  'qr.order.question_changed',
   'qr.call.opened',
   'qr.call.taken',
   'qr.call.closed',

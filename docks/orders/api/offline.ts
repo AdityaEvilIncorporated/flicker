@@ -1,6 +1,7 @@
 import { lockSittings } from '@flicker/dock-sdk';
 import {
   menuCalls,
+  qrCalls,
   tablesCalls,
   type Channel,
   type OrderLine,
@@ -41,6 +42,7 @@ const actFor = ({ tx, session, record, staffId, log, callDock }: SyncContext): O
   deviceId: record.deviceId,
   offline: true,
   tables: callDock('tables', tablesCalls),
+  guests: callDock('qr', qrCalls),
   log,
 });
 
@@ -207,6 +209,7 @@ export const ordersSyncKinds = [
         };
         await addLines(actFor(context), orderId, lines, makeLines, {
           allowClosedTable: context.accepted,
+          picked,
         });
         return firstOf([price]);
       }),

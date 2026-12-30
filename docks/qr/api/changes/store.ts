@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import type { TenantSession, Tx } from '@flicker/db';
 import { AppError } from '@flicker/station';
+import { sendEvent } from '@flicker/station/events';
 import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import {
   dkQrDisputes,
@@ -9,6 +11,7 @@ import {
   type QrChangeStatus,
   type QrHistoryActorKind,
 } from '../../db/schema';
+import { qrManifest } from '../../manifest';
 import { serializeForDiner, serializeOrder, type OrderLineRow, type OrderRow } from '../common';
 
 // Kept apart from the routes, so that orders and places can use it without going round in a circle.
@@ -122,7 +125,24 @@ export async function showOneForStaff(
   return shown;
 }
 
-/** The one question the diner has not answered. Lock the order first: then nobody else answers it. */
+/** Lets Orders show again what waits for the guests of one of its orders. */
+export async function tellQuestion(
+  tx: Tx,
+  session: TenantSession,
+  order: Pick<OrderRow, 'id' | 'storage'>,
+  changeId: string,
+  what: 'asked' | 'answered',
+): Promise<void> {
+  if (order.storage !== 'orders_dock') return;
+  await sendEvent(tx, session, qrManifest, {
+    type: 'qr.order.question_changed',
+    recordId: order.id,
+    // Asking and answering are two events about one change.
+    changeId: what === 'asked' ? changeId : randomUUID(),
+  });
+}
+
+/** The oldest question the diner has not answered. Lock the order first: then nobody else answers it. */
 export async function findWaitingChange(
   tx: Tx,
   session: TenantSession,
@@ -133,7 +153,9 @@ export async function findWaitingChange(
     .from(ch)
     .where(
       and(eq(ch.tenantId, session.tenantId), eq(ch.orderId, orderId), eq(ch.status, 'waiting')),
-    );
+    )
+    .orderBy(asc(ch.proposedAt), asc(ch.id))
+    .limit(1);
   return row;
 }
 
