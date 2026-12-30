@@ -109,7 +109,9 @@ cancelled, held and released. The order goes on whatever it answers.
   that had both by QR stops showing "Stop making these" about 20 seconds after they arrive, seen or not
 - Food put back before Orders' first "served" event arrives is still cleared by that event
 - An owner's or manager's change to a course from a computer without an outlet, in a restaurant with
-  several outlets, has no printer to go to: it goes on the "Tell the kitchen" list
+  several outlets, has no printer to go to: it goes on the "Tell the kitchen" list. So does each order that
+  a guest sent by QR, because it has no device and so no outlet. Whoever builds several outlets (D14) has
+  to give it one
 - A station without a screen has nobody to tap "Ready". Its items stay open until somebody taps
   "Served" or Orders says so. `/board` counts them in `stations[].openTickets`
 - Switched on in the middle of service, it gets an earlier order when that order next changes, with all

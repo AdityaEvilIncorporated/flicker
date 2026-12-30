@@ -179,7 +179,8 @@ export async function printAgain(printing: Printing, bill: Bill, now: Date): Pro
   const isOld = now.getTime() - bill.row.createdAt.getTime() > REMEMBERED_MS;
   if (!old.printed && !isOld) {
     const first = await ask(printing, bill, { asked: true, copy: false });
-    if (first?.state !== 'printed') return first;
+    // `failed` although somebody pressed Print: it may have come out, so Printing left it.
+    if (first?.state !== 'printed' && first?.state !== 'failed') return first;
   }
   return ask(printing, bill, { asked: true, copy: true });
 }

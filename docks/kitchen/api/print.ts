@@ -111,9 +111,21 @@ async function ask(work: Work, input: Omit<Parameters<PrintingCalls['print']>[0]
   }
 }
 
+/** Undefined when nobody prints here, and also when Printing breaks: the kitchen shows its tickets. */
+async function readPrints(
+  printing: Pick<PrintingCalls, 'readKitchenPrinting'>,
+): Promise<boolean | undefined> {
+  try {
+    const answer = await printing.readKitchenPrinting({});
+    return answer.ok ? answer.value.prints : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Whether anything prints the slips of a station that has nothing else on. `off`: there is no Printing
- * here, or it is switched off.
+ * here, or it is switched off or broken.
  */
 export async function slipsReach(
   printing: Pick<PrintingCalls, 'readKitchenPrinting'>,
@@ -121,9 +133,9 @@ export async function slipsReach(
 ): Promise<'printed' | 'no_printer' | 'off'> {
   // Asked only when somebody could be left without word.
   if (!stations.some((s) => s.slip && !s.screen && !s.spoken)) return 'printed';
-  const answer = await printing.readKitchenPrinting({});
-  if (!answer.ok) return 'off';
-  return answer.value.prints ? 'printed' : 'no_printer';
+  const prints = await readPrints(printing);
+  if (prints === undefined) return 'off';
+  return prints ? 'printed' : 'no_printer';
 }
 
 /** The one thing to tell staff about several slips. */
@@ -223,8 +235,8 @@ export async function printCopy(
       ? read.items
       : read.items.filter((i) => i.state !== 'cancelled');
   if (wanted.length === 0) {
-    const { ok } = await work.printing.readKitchenPrinting({});
-    return ok ? { refused: 'all_cancelled' } : 'nobody_prints';
+    const prints = await readPrints(work.printing);
+    return prints === undefined ? 'nobody_prints' : { refused: 'all_cancelled' };
   }
   const answer = await ask(work, {
     thingId: ticketId,

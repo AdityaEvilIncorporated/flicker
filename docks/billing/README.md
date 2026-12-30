@@ -84,7 +84,8 @@ printer cannot write all of it, such as a dish in Hindi: the paper says so, and 
   voided it is another slip, `partId` the id of that change. A device without internet uses the same names
 - A slip with the old words that has not come out is withdrawn. After a service charge came off, the new
   one takes its place. A void prints only when somebody asks
-- `POST /bills/:id/print`: the bill if it never came out, otherwise a copy that says so. A bill older than
+- `POST /bills/:id/print`: the bill if it never came out. If it did, or may have because the printer
+  did not answer, a copy that says so. A bill older than
   14 days is always a copy, because Printing forgets after 15
 - A bill that is void from the start does not print by itself
 

@@ -883,6 +883,27 @@ describe('a slip that is no longer right', () => {
   });
 });
 
+test('Print on what may have come out leaves it, and a clear failure prints', async () => {
+  const shop = await world.restaurant();
+  const [till, printerId] = [await shop.till(), await shop.owner.printer()];
+  for (const [error, state] of [
+    ['no_paper', 'waiting'],
+    ['no_answer', 'failed'],
+  ] as const) {
+    const slip = ask();
+    const jobId = jobOf(await till.sell(slip));
+    const takeId = id();
+    await till.take(printerId, takeId);
+    await till.report(jobId, takeId, error);
+    const pressed = await till.sell({ ...slip, changeId: id(), asked: true });
+    expect(pressed.value).toMatchObject({ jobId, state });
+    if (state === 'waiting') await till.take(printerId);
+  }
+  // Somebody who looked at the printer can still say so.
+  const [open] = (await till.jobs('open')).filter((j) => j.state === 'failed');
+  expect((await till.ok('POST', `/jobs/${open?.id}/retry`)).job.state).toBe('waiting');
+});
+
 describe('what a diner sends', () => {
   test('gives a kitchen slip by itself, and never a bill, a copy or what the restaurant refused', async () => {
     const shop = await world.restaurant();

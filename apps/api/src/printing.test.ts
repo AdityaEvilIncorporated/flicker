@@ -176,6 +176,29 @@ describe('with a printer', () => {
     expect(await print()).toBeNull();
   });
 
+  test('Print after the printer did not answer gives a copy, never a second bill', async () => {
+    const shop = await restaurant();
+    const { ok, till, owner } = shop;
+    const printerId = randomUUID();
+    const printer = { name: 'Counter', paperMm: 80, reach: 'usb', purpose: 'bills' };
+    await ok(owner, 'POST', '/api/docks/printing/printers', printer, printerId);
+    const settings = { bills: 'always', kitchen: 'always', footer: null };
+    await ok(owner, 'PUT', '/api/docks/printing/settings', settings);
+    const { id } = await shop.order(['Idli']);
+    const { bill } = await shop.bill([id]);
+    const path = '/api/docks/printing/jobs';
+    const take = async (takeId: string = randomUUID()) =>
+      (await ok(till, 'POST', `${path}/take`, { takeId, printerId })).taken;
+    const takeId = randomUUID();
+    const { job } = await take(takeId);
+    const silent = { takeId, result: 'failed', error: 'no_answer' };
+    await ok(till, 'POST', `${path}/${job.id}/result`, silent);
+    const again = await ok(till, 'POST', `/api/docks/billing/bills/${bill.billId}/print`, {});
+    expect(again.slip).toMatchObject({ state: 'waiting', copy: true });
+    expect((await take()).slip.copy).toBe(true);
+    expect(await take()).toBeNull();
+  });
+
   test('an order that a device made and printed without internet does not print again', async () => {
     const shop = await restaurant();
     const { ok, till } = shop;

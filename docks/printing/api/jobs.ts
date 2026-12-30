@@ -97,6 +97,8 @@ export async function askFor(work: Work, asker: Asker, ask: Ask): Promise<Job | 
     // Pressed here, so it does not wait for a device that was offline.
     const held = job.state === 'waiting' && job.notBefore !== null && !ask.madeOffline;
     if (!held && !['asking', 'failed', 'skipped'].includes(job.state)) return job;
+    // It may be on paper already, and then this would be a second one that does not say so.
+    if (!held && job.mayHavePrinted) return job;
     const [woken] = await tx
       .update(t.jobs)
       .set(held ? { notBefore: null } : again(now))
@@ -106,6 +108,7 @@ export async function askFor(work: Work, asker: Asker, ask: Ask): Promise<Job | 
           held
             ? eq(t.jobs.state, 'waiting')
             : inArray(t.jobs.state, ['asking', 'failed', 'skipped']),
+          held ? undefined : eq(t.jobs.mayHavePrinted, false),
           // Emptied at this very moment: then it is over, and the sale goes on.
           isNotNull(t.jobs.content),
         ),

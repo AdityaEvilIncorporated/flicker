@@ -321,3 +321,26 @@ test('says whether anything prints, for a station that has only slips on', async
   await kitchen.ok('PATCH', `/stations/${tenantId}`, { spoken: true });
   expect(await reach()).toBe('printed');
 });
+
+test('a broken Printing leaves the board, the stations and a copy as they are without it', async () => {
+  const place = await world.restaurant();
+  const { kitchen } = place;
+  await place.print({ screen: false, slip: true });
+  const { orderId, lineIds } = await kitchen.type('T4', ['Idli']);
+  const [slip] = await world.superuser<{ ticket_id: string }>(
+    'SELECT ticket_id FROM dk_kitchen_slips WHERE tenant_id = $1',
+    [place.tenantId],
+  );
+  const spoil = () =>
+    world.printing.answerNext('readKitchenPrinting', { ok: true, value: 'nonsense' } as never);
+  spoil();
+  expect(await kitchen.ok('GET', '/board')).toMatchObject({
+    slips: 'off',
+    stations: [{ openTickets: 1 }],
+  });
+  spoil();
+  expect(await kitchen.ok('GET', '/stations')).toMatchObject({ slips: 'off', stations: [{}] });
+  await kitchen.ok('POST', `/orders/${orderId}/cancel`, { lineIds, reason: 'No' });
+  spoil();
+  await kitchen.ok('POST', `/tickets/${slip?.ticket_id}/copy`);
+});
