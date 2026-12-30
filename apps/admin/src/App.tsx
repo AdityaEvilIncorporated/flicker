@@ -11,6 +11,7 @@ import { Restaurant } from './pages/Restaurant';
 import { Restaurants } from './pages/Restaurants';
 import { Site, type Draft } from './pages/Site';
 import { Member, Team } from './pages/Team';
+import { Ways } from './pages/Ways';
 import { useRoute } from './route';
 import { SignIn, useSignIn, Waiting } from './SignIn';
 import type { Me } from './types';
@@ -76,6 +77,7 @@ function pageFor(
   }
   if (first === 'prices') return { title: 'Price list', under: first, body: <Prices me={me} /> };
   if (first === 'health') return { title: 'Health', under: '', body: <Health /> };
+  if (first === 'ways' && boss) return { title: 'Ways to pay', under: '', body: <Ways /> };
   if (first === 'site' && boss) {
     return { title: 'Site pages', under: '', body: <Site page={second} drafts={drafts} /> };
   }

@@ -3,7 +3,7 @@ import { classifyError, type SafeLogger } from '@flicker/station';
 import type { EmailAdapter } from '@flicker/station/auth';
 import { recordActivity, type Activity } from '@flicker/station/activity';
 import type { LiveHub } from '@flicker/station/live';
-import { and, asc, desc, eq, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { addDays, dayInIndia } from '../admin/billing';
 import { GRACE_DAYS, lastDayBefore, lockDues, readAccount } from './account';
 import { newTexts, type NewText } from '../agreement/texts';
@@ -17,6 +17,7 @@ const {
   signupRequests,
   tenantAgreements,
   tenantTextNotices,
+  payOrders,
 } = control;
 
 const EVERY_MS = 5 * 60_000;
@@ -163,7 +164,18 @@ export function createDuesJob(options: DuesJobOptions): DuesJob {
         .select({ email: signupRequests.contactEmail })
         .from(signupRequests)
         .where(eq(signupRequests.tenantId, tenantId));
-      return { removed, row, email: asked?.email };
+      const o = payOrders;
+      const [charge] = await tx
+        .select({ id: o.id })
+        .from(o)
+        .where(
+          and(
+            eq(o.tenantId, tenantId),
+            eq(o.attempt, 1),
+            inArray(o.status, ['waiting', 'charging']),
+          ),
+        );
+      return { removed, row, email: asked?.email, charging: charge !== undefined };
     });
     if (found.removed.length > 0) {
       live.publish(tenantId, { kind: 'switches' });
@@ -195,6 +207,9 @@ export function createDuesJob(options: DuesJobOptions): DuesJob {
 
     const notice = noticeFor(row);
     if (notice === undefined || email === undefined || !isDaytime()) return;
+    // The first automatic charge for it is announced or running. Only if it fails is there
+    // something to pay.
+    if (notice.kind === 'due' && found.charging) return;
     try {
       await mail.send({ to: email, ...noticeText(notice, options.name) });
     } catch {

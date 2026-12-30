@@ -41,7 +41,12 @@ export type SafeLogEvent =
   | 'visits.cleanup_done'
   | 'visits.cleanup_failed'
   | 'dues.look_failed'
-  | 'dues.notice_failed';
+  | 'dues.notice_failed'
+  | 'pay.look_failed'
+  | 'pay.step_failed'
+  | 'pay.mail_failed'
+  | 'pay.not_counted'
+  | 'pay.refund_failed';
 
 export type SafeHttpMethod =
   'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' | 'OTHER';

@@ -17,7 +17,8 @@ function serviceWorker() {
         const file = bundle[name];
         hash.update(name).update(file.type === 'chunk' ? file.code : file.source);
       }
-      const files = Object.keys(bundle).map((name) => (name === 'index.html' ? '/' : `/${name}`));
+      const saved = Object.keys(bundle).filter((name) => name !== 'pay.html');
+      const files = saved.map((name) => (name === 'index.html' ? '/' : `/${name}`));
       const worker = await build({
         configFile: false,
         logLevel: 'warn',
@@ -38,6 +39,11 @@ function serviceWorker() {
 
 export default mergeConfig(appConfig({ url: import.meta.url, port: 5173, firstLoadKb: 130 }), {
   plugins: [serviceWorker()],
+  build: {
+    rollupOptions: {
+      input: ['index.html', 'pay.html'].map((f) => fileURLToPath(new URL(f, import.meta.url))),
+    },
+  },
   define: {
     BROWSER_TEST: JSON.stringify(process.env.FLICKER_BROWSER_TEST === '1'),
     SITE_NAME: JSON.stringify(siteName()),

@@ -59,6 +59,10 @@ beforeAll(() =>
          VALUES ($1, gen_random_uuid(), 100, $2)`,
         [id, boss],
       );
+      await c.query(`INSERT INTO tenant_setup_starts (tenant_id, started_by) VALUES ($1, $2)`, [
+        id,
+        boss,
+      ]);
       await c.query(
         `INSERT INTO admin_log (id, user_id, restaurant_id, action)
          VALUES (gen_random_uuid(), $1, $2, 'request.approved')`,
@@ -105,6 +109,7 @@ describe('what each team member sees', () => {
       ['tenant_docks', 'tenant_id'],
       ['tenant_prices', 'tenant_id'],
       ['tenant_setup_prices', 'tenant_id'],
+      ['tenant_setup_starts', 'tenant_id'],
       ['signup_requests', 'tenant_id'],
       ['admin_log', 'restaurant_id'],
     ] as const) {
@@ -140,6 +145,7 @@ describe('what each team member sees', () => {
     }
     for (const table of [
       'tenant_setup_prices',
+      'tenant_setup_starts',
       'setup_list',
       'signup_requests',
       'admin_members',
@@ -254,6 +260,8 @@ describe('what each team member may change', () => {
       'UPDATE tenant_prices SET price_paise = 1',
       'DELETE FROM tenant_setup_prices',
       'UPDATE tenant_setup_prices SET price_paise = 1',
+      'DELETE FROM tenant_setup_starts',
+      'UPDATE tenant_setup_starts SET started_at = now()',
       'DELETE FROM admin_members',
     ]) {
       for (const role of ['flicker_admin', 'flicker_owner'] as const) {

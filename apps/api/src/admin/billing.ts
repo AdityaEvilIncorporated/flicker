@@ -119,6 +119,50 @@ export function account(
   return { paidUntil, due };
 }
 
+export interface Bill {
+  readonly from: Day;
+  readonly to: Day;
+  readonly months: number;
+  readonly paise: number;
+}
+
+/**
+ * The next days to pay for, in one piece: everything that is due up to a period that is already
+ * paid, or the coming month when nothing is due. Counted as `account` counts. Null: nothing will
+ * have to be paid.
+ */
+export function nextBill(
+  rows: readonly PriceRow[],
+  periods: readonly Period[],
+  today: Day,
+): Bill | null {
+  const known = account(rows, periods, today);
+  const priced = (day: Day) => monthlyOn(rows, day) > 0;
+  let from = known.due?.from ?? null;
+  if (from === null) {
+    if (known.paidUntil === null) return null;
+    // The first day after today that nothing covers and that has a price.
+    let day = nextDay(known.paidUntil > today ? known.paidUntil : today);
+    for (let p = covering(periods, day); p; p = covering(periods, day)) day = nextDay(p.to);
+    if (!priced(day)) return null;
+    from = day;
+  }
+  const paidFrom = periods
+    .map((p) => p.from)
+    .filter((f) => f > from)
+    .sort()[0];
+  let months = 0;
+  let paise = 0;
+  let next = from;
+  do {
+    paise += monthlyOn(rows, next);
+    months += 1;
+    next = addMonths(from, months);
+  } while (next <= today && (paidFrom === undefined || next < paidFrom) && priced(next));
+  const end = paidFrom !== undefined && paidFrom < next ? paidFrom : next;
+  return { from, to: dayBefore(end), months, paise };
+}
+
 /** The part of `agreedPrices` that a setup cost needs: the same rule for a single price. */
 export function agreedSetup(
   rows: readonly { readonly id: string; readonly pricePaise: number; readonly createdAt: Date }[],

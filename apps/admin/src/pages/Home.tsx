@@ -4,6 +4,7 @@ import { useLoad } from '../api';
 import { OrderingSwitch } from '../OrderingSwitch';
 import { LINK_BUTTON, Panel, Ready, Row, Rows } from '../parts';
 import type { HomePage, Me } from '../types';
+import { PaymentsThatNeedYou } from './Online';
 import { count, day, dayAndTime, featureName, rupees, stopWords } from '../words';
 
 const link = (to: string, about: string, words: string) => (
@@ -123,6 +124,7 @@ export function Home({ me }: { me: Me }) {
                 <Rows>{todo}</Rows>
               )}
             </Panel>
+            <PaymentsThatNeedYou />
             {home.unpaid.length > 0 && (
               <Panel title="Payments due">
                 <Rows>
@@ -178,6 +180,17 @@ export function Home({ me }: { me: Me }) {
                   off={home.ordering.everywhere !== null}
                   onDone={page.reload}
                 />
+              </Panel>
+            )}
+            {boss && (
+              <Panel title="Payments">
+                <Rows>
+                  <Row
+                    title="Ways to pay"
+                    text="Autopay and single payments of restaurants to us"
+                    end={link('ways', 'ways to pay', 'Open')}
+                  />
+                </Rows>
               </Panel>
             )}
             {boss && (

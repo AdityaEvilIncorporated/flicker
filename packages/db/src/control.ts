@@ -202,6 +202,13 @@ export const tenantSetupPrices = pgTable('tenant_setup_prices', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** When our team began the setup that a restaurant paid for. */
+export const tenantSetupStarts = pgTable('tenant_setup_starts', {
+  tenantId: uuid('tenant_id').primaryKey(),
+  startedBy: uuid('started_by').notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const tenantPayments = pgTable('tenant_payments', {
   tenantId: uuid('tenant_id').notNull(),
   id: uuid('id').notNull(),
@@ -215,7 +222,8 @@ export const tenantPayments = pgTable('tenant_payments', {
   periodTo: date('period_to'),
   corrects: uuid('corrects'),
   note: text('note'),
-  recordedBy: uuid('recorded_by').notNull(),
+  /** Empty: it arrived through the payment service, and `id` is that of its order. */
+  recordedBy: uuid('recorded_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -283,6 +291,97 @@ export const tenantAgreements = pgTable('tenant_agreements', {
   businessVersion: integer('business_version'),
   legalId: uuid('legal_id').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** What the team switches on or off. One row. */
+export const paySettings = pgTable('pay_settings', {
+  one: boolean('one').notNull().default(true),
+  cardAutopay: boolean('card_autopay').notNull().default(true),
+  upiAutopay: boolean('upi_autopay').notNull().default(false),
+  oneTime: boolean('one_time').notNull().default(true),
+  /** Off: the server refuses to work with live keys. */
+  realCharges: boolean('real_charges').notNull().default(false),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const payHeard = pgTable('pay_heard', {
+  live: boolean('live').notNull(),
+  lastAt: timestamp('last_at', { withTimezone: true }).notNull(),
+});
+
+export const payCustomers = pgTable('pay_customers', {
+  tenantId: uuid('tenant_id').notNull(),
+  live: boolean('live').notNull(),
+  customerId: text('customer_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type PayMethod = 'card' | 'upi';
+
+export const payApprovals = pgTable('pay_approvals', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  live: boolean('live').notNull(),
+  method: text('method').$type<PayMethod>().notNull(),
+  status: text('status')
+    .$type<'asked' | 'active' | 'paused' | 'ending' | 'ended' | 'failed'>()
+    .notNull()
+    .default('asked'),
+  maxPaise: bigint('max_paise', { mode: 'number' }).notNull(),
+  tokenId: text('token_id'),
+  /** For the charge. The service refuses one without it. */
+  phone: text('phone').notNull(),
+  last4: text('last4'),
+  network: text('network'),
+  endedBy: text('ended_by').$type<'owner' | 'bank' | 'replaced'>(),
+  checkAt: timestamp('check_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** One request for money. What it is for never changes, and one that was paid stays paid. */
+export const payOrders = pgTable('pay_orders', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  live: boolean('live').notNull(),
+  kind: text('kind').$type<'once' | 'approval' | 'monthly'>().notNull(),
+  approvalId: uuid('approval_id'),
+  amountPaise: bigint('amount_paise', { mode: 'number' }).notNull(),
+  setupPaise: bigint('setup_paise', { mode: 'number' }).notNull().default(0),
+  periodFrom: date('period_from'),
+  periodTo: date('period_to'),
+  status: text('status')
+    .$type<'open' | 'waiting' | 'charging' | 'paid' | 'failed' | 'cancelled'>()
+    .notNull(),
+  chargeAt: timestamp('charge_at', { withTimezone: true }),
+  attempt: integer('attempt').notNull().default(1),
+  providerId: text('provider_id'),
+  paymentId: text('payment_id'),
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+  /** False: it was paid already, or it only confirmed the card. The money goes back. */
+  counted: boolean('counted'),
+  failure: text('failure'),
+  told: text('told'),
+  checkAt: timestamp('check_at', { withTimezone: true }),
+  checks: integer('checks').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const payRefunds = pgTable('pay_refunds', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  orderId: uuid('order_id').notNull(),
+  amountPaise: bigint('amount_paise', { mode: 'number' }).notNull(),
+  part: text('part').$type<'all' | 'setup'>().notNull(),
+  askedBy: uuid('asked_by'),
+  note: text('note'),
+  status: text('status').$type<'asked' | 'sent' | 'done' | 'failed'>().notNull().default('asked'),
+  providerId: text('provider_id'),
+  checkAt: timestamp('check_at', { withTimezone: true }).defaultNow(),
+  checks: integer('checks').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const adminLog = pgTable('admin_log', {

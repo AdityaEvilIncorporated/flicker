@@ -13,6 +13,7 @@ import { qrDock, qrEventConsumer } from '@flicker/dock-qr';
 import { tablesConsumer, tablesDock } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
+import { Bank } from '../src/pay/stand-in';
 import { startApi } from '../src/start';
 
 /**
@@ -149,6 +150,11 @@ function noteBackups(hours: number): void {
 }
 noteBackups(30);
 
+/** Payments have a clock of their own, which a test can move on. Noon, because it charges by day. */
+let later = 0;
+const payNow = () => new Date(`${indiaToday()}T12:00:00+05:30`).getTime() + later;
+const bank = new Bank(payNow);
+
 const api = await startApi({
   urls: {
     control: cluster.url('flicker_app', 'control'),
@@ -167,6 +173,7 @@ const api = await startApi({
   backupStatus,
   // Looks often, and by a clock at noon, because owners are told in the daytime only.
   dues: { everyMs: 500, now: () => new Date(`${indiaToday()}T12:00:00+05:30`).getTime() },
+  pay: { service: bank, allowTestKeys: true, everyMs: 500, now: payNow },
   ...(withDocks
     ? {
         docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock, billingDock],
@@ -247,6 +254,24 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
     }
     return true;
   },
+  // Somebody pays an order on the payment service's form.
+  '/pay': async (url) => {
+    const order = url.searchParams.get('order') ?? '';
+    const approved = bank.order(order).approval !== undefined;
+    bank.pay(order, { tokenId: approved ? bank.token_() : null });
+    return true;
+  },
+  // Days go by for payments, and the bank answers the next charge so.
+  '/later': async (url) => {
+    bank.onCharge = url.searchParams.get('charge') === 'failed' ? 'failed' : 'captured';
+    later += Number(url.searchParams.get('days')) * 24 * 3600 * 1000;
+    return true;
+  },
+  // Every approval is turned off at the bank.
+  '/bank-ends': async () => {
+    for (const [id, token] of bank.tokens) bank.tokens.set(id, { ...token, status: 'cancelled' });
+    return true;
+  },
   // Published terms and privacy pages, with made-up placeholder wording (D-017).
   '/legal': async () => {
     const found = await control(
@@ -266,8 +291,12 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
     return true;
   },
   '/otp': async (url) => {
-    const text = emailAdapter.lastFor(url.searchParams.get('email') ?? '')?.text ?? '';
-    return /\b(\d{6})\b/.exec(text)?.[1] ?? null;
+    // Another email, such as that a payment is due, may have come after the one with the code.
+    const to = url.searchParams.get('email');
+    const codes = emailAdapter.outbox.flatMap((m) =>
+      m.to === to ? (/\b(\d{6})\b/.exec(m.text)?.[1] ?? []) : [],
+    );
+    return codes.at(-1) ?? null;
   },
 };
 const helper = createServer((req, res) => {
