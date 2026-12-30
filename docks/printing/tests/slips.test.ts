@@ -270,3 +270,73 @@ describe('the logo', () => {
     expect(decodeEscpos(plain).length).toBeGreaterThan(5);
   });
 });
+
+describe('a kitchen slip as Kitchen sends it', () => {
+  const [line] = kitchen().lines as [KitchenSlip['lines'][number]];
+  const parcel = { place: { kind: 'label' as const, name: 'Parcel A-12' } };
+  const said = (content: AnySlip, paper: 58 | 80 = 80) => squeezed(texts(content, { paper }));
+
+  test.each([58, 80] as const)('on %d mm: the label is as people say it', (paper) => {
+    const lines = said(kitchen(parcel), paper);
+    expect(lines).toContain('Parcel A-12');
+    expect(lines.join('\n')).not.toMatch(/table|#Parcel/i);
+    expect(lines).toContain('KOT #17');
+    // Without a name nobody is made up.
+    expect(said(kitchen({ ...parcel, staffName: null }), paper).join()).not.toContain('Staff');
+  });
+
+  test.each([58, 80] as const)('on %d mm: what waits is listed apart, by course', (paper) => {
+    const lines = said(
+      kitchen({
+        ...parcel,
+        lines: [
+          { ...line, name: 'Kulfi', heldCourse: 3 },
+          { ...line, name: 'Soup' },
+          { ...line, name: 'Meals', heldCourse: 2 },
+        ],
+      }),
+      paper,
+    );
+    const at = (text: string) => lines.findIndex((l) => l.includes(text));
+    const order = ['Soup', 'HOLD COURSE 2', 'Meals', 'HOLD COURSE 3', 'Kulfi'].map(at);
+    expect(order).not.toContain(-1);
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    expect(lines.filter((l) => l === 'Do not start yet')).toHaveLength(2);
+  });
+
+  test('says hold, start and cancelled in large letters', () => {
+    const held = [{ ...line, heldCourse: 2 }];
+    expect(said(kitchen({ ...parcel, mark: 'held', lines: held }))).toEqual(
+      expect.arrayContaining(['HOLD', 'DO NOT START THESE YET']),
+    );
+    expect(said(kitchen({ ...parcel, mark: 'released' }))).toContain('START NOW');
+    expect(said(kitchen({ ...parcel, mark: 'cancelled', reason: 'Guest left' }))).toEqual(
+      expect.arrayContaining(['CANCELLED', 'Reason: Guest left']),
+    );
+  });
+
+  test.each([58, 80] as const)('on %d mm: a dish it cannot write is never missing', (paper) => {
+    const lines = said(
+      kitchen({
+        lines: [
+          { ...line, name: 'मसाला डोसा', variantName: null, choices: [], note: 'मिर्च नहीं' },
+          { ...line, name: 'Dosa मसाला', variantName: null, choices: [], note: null },
+        ],
+      }),
+      paper,
+    );
+    const all = lines.join(' ');
+    expect(all).toContain('2 x [NAME NOT PRINTED]');
+    expect(all).toContain('2 x Dosa [NAME NOT COMPLETE]');
+    expect(all).toContain('Note: [NOT PRINTED]');
+    expect(all).toContain('This printer cannot write some of the names above.');
+    expect(said(kitchen(), paper).join(' ')).not.toContain('cannot write');
+  });
+});
+
+test.each([58, 80] as const)('on %d mm: a bill without a table names none', (paper) => {
+  const at = (place: BillSlip['place']) => squeezed(texts(bill({ place }), { paper }));
+  expect(at(null).join('\n')).not.toMatch(/table|order/i);
+  expect(at(null).some((l) => l.startsWith('Invoice: '))).toBe(true);
+  expect(at({ kind: 'label', name: 'Parcel 4' }).join('\n')).toContain('Parcel 4');
+});

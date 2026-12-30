@@ -222,7 +222,10 @@ export async function printCopy(
     read.ticket.mark === 'cancelled'
       ? read.items
       : read.items.filter((i) => i.state !== 'cancelled');
-  if (wanted.length === 0) return { refused: 'all_cancelled' };
+  if (wanted.length === 0) {
+    const { ok } = await work.printing.readKitchenPrinting({});
+    return ok ? { refused: 'all_cancelled' } : 'nobody_prints';
+  }
   const answer = await ask(work, {
     thingId: ticketId,
     partId: null,

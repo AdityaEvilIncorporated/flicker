@@ -13,10 +13,13 @@ import {
   kitchenCalls,
   menuCalls,
   ordersCalls,
+  printingCalls,
+  type CallInput,
+  type KitchenSlip,
   type OrderLine,
   type TicketLine,
 } from '@flicker/schemas';
-import { fakeMenu, fakeOrders } from '@flicker/schemas/testing';
+import { fakeMenu, fakeOrders, fakePrinting } from '@flicker/schemas/testing';
 import { recordActivity } from '@flicker/station/activity';
 import { mountExport } from '@flicker/station/export';
 import { createTestRestaurants } from '@flicker/station/testing';
@@ -26,6 +29,7 @@ import type { TicketView } from '../api/views';
 
 /** Noon in India. */
 export const NOON = new Date('2026-12-28T06:30:00Z');
+type PrintInput = CallInput<(typeof printingCalls)['print']>;
 const DOCKS = ['kitchen', 'menu', 'orders'] as const;
 
 /** Restaurants with the kitchen switched on, the real routes and database, and pretend other docks. */
@@ -36,10 +40,13 @@ export function kitchenWorld() {
   const dock = createKitchenDock({ now });
   const consumer = createKitchenConsumer(now);
   const syncKinds = createKitchenSyncKinds(now);
-  const [menu, orders] = [fakeMenu(), fakeOrders()];
+  const [menu, orders, printing] = [fakeMenu(), fakeOrders(), fakePrinting()];
+  /** Restaurants with Printing on. Every other one works without it. */
+  const printers = new Set<string>();
   const others = [
     standInDock({ id: 'menu', number: 1, contract: menuCalls, calls: menu.calls }),
     standInDock({ id: 'orders', number: 2, contract: ordersCalls, calls: orders.calls }),
+    standInDock({ id: 'printing', number: 7, contract: printingCalls, calls: printing.calls }),
   ];
   // Stands for whichever dock asks the kitchen.
   const caller = standInDock({ id: 'qr', number: 8, contract: {}, calls: {} });
@@ -80,6 +87,16 @@ export function kitchenWorld() {
         [tenantId, dockId, approved, enabled],
       ),
     );
+  let seen = 0;
+  const paper = () => {
+    const asked = printing.asked.slice(seen).filter((a) => a.call === 'print');
+    seen = printing.asked.length;
+    return asked.map(({ input }) => {
+      const slip = input as PrintInput & { content: KitchenSlip };
+      const { mark, place, lines } = slip.content;
+      return { ...slip, says: `${mark} ${place.name}: ${lines.map((l) => l.name).join(', ')}` };
+    });
+  };
   /** Moves the clock on. Every test begins at noon. */
   const wait = (minutes: number) => {
     clock.now = new Date(clock.now.getTime() + minutes * 60_000);
@@ -160,12 +177,21 @@ export function kitchenWorld() {
       return as(device);
     };
     const session = { tenantId: place.tenantId };
+    const printingState = (): DockState => (printers.has(place.tenantId) ? 'on' : 'unapproved');
+    /** Switches Printing on, and the main station to slips. */
+    const print = async (outputs: object = { screen: true, slip: true }) => {
+      printers.add(place.tenantId);
+      await setSwitch(place.tenantId, 'printing', true);
+      await as(place.owner).ok('PATCH', `/stations/${place.tenantId}`, outputs);
+    };
     /** Another dock asks the kitchen, for the restaurant itself unless a caller is given. */
     const ask = (who: CallerIdentity = { kind: 'event' }, state: DockState = 'on') =>
-      calls.from('qr', { session, states: { qr: 'on', kitchen: state }, caller: who, db: dataDb })(
-        'kitchen',
-        kitchenCalls,
-      );
+      calls.from('qr', {
+        session,
+        states: { qr: 'on', kitchen: state, printing: printingState() },
+        caller: who,
+        db: dataDb,
+      })('kitchen', kitchenCalls);
     /** Orders says that something happened to an order. */
     const hear = (
       type: Parameters<(typeof consumer)['handlers']['get']>[0],
@@ -182,7 +208,12 @@ export function kitchenWorld() {
           mayBegin,
           callDock: calls.from('kitchen', {
             session,
-            states: { kitchen: 'on', orders: 'on', menu: 'on' },
+            states: {
+              kitchen: mayBegin ? 'on' : 'read_only',
+              orders: 'on',
+              menu: 'on',
+              printing: printingState(),
+            },
             caller: { kind: 'event' },
             tx,
           }),
@@ -244,7 +275,12 @@ export function kitchenWorld() {
             log: (activity) => recordActivity(tx, maker, activity),
             callDock: calls.from('kitchen', {
               session,
-              states: { kitchen: 'on', orders: 'on', menu: 'on' },
+              states: {
+                kitchen: mayBegin ? 'on' : 'read_only',
+                orders: 'on',
+                menu: 'on',
+                printing: printingState(),
+              },
               caller: { kind: 'staff', principal: maker },
               tx,
             }),
@@ -263,7 +299,7 @@ export function kitchenWorld() {
           [place.tenantId, orderId],
         )
       ).map((e) => e.type.replace('kitchen.order.', ''));
-    return { ...place, kitchen: as(place.owner), as, cook, ask, hear, states, sent, sync };
+    return { ...place, kitchen: as(place.owner), as, cook, ask, hear, states, sent, sync, print };
   }
 
   return {
@@ -274,6 +310,9 @@ export function kitchenWorld() {
     consumer,
     menu,
     orders,
+    printing,
+    /** The slips that Printing was asked for since the last time, as `mark label: dishes`. */
+    paper,
     restaurant,
     superuser,
     setSwitch,

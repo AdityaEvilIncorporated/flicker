@@ -14,7 +14,7 @@ export interface Work {
   readonly changeId: string;
   readonly staffId: string | null;
   /** The Printing dock, asked for whoever makes this change. It may be off or not there. */
-  readonly printing: Pick<PrintingCalls, 'print'>;
+  readonly printing: Pick<PrintingCalls, 'print' | 'readKitchenPrinting'>;
 }
 
 export type Refusal = { readonly reason: string } & Readonly<Record<string, unknown>>;
