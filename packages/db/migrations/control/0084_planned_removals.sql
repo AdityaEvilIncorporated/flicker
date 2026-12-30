@@ -50,5 +50,6 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+-- A change to the same value is none. The check after a restore does that to every table.
 CREATE TRIGGER check_removal BEFORE UPDATE ON tenant_docks
-  FOR EACH ROW EXECUTE FUNCTION app.check_removal();
+  FOR EACH ROW WHEN (OLD.trial_ends_at IS DISTINCT FROM NEW.trial_ends_at) EXECUTE FUNCTION app.check_removal();
