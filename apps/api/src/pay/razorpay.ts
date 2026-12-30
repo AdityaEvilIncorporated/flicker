@@ -211,7 +211,9 @@ export function createRazorpay(options: RazorpayOptions): PayService {
         await call('POST', '/orders', withId, {
           amount: amountPaise,
           currency: 'INR',
-          receipt: id,
+          receipt: `f-${id}`,
+          // The account may serve other products too. This tells our orders from theirs.
+          notes: { app: 'flicker' },
           payment_capture: true,
           ...(customerId !== undefined ? { customer_id: customerId } : {}),
           ...(approval !== undefined

@@ -83,7 +83,8 @@ test('an order for an approval, and one with an announcement', async () => {
     body: {
       amount: 499_00,
       currency: 'INR',
-      receipt: 'a',
+      receipt: 'f-a',
+      notes: { app: 'flicker' },
       customer_id: 'cust_example01',
       method: 'card',
       token: { max_amount: 700_00, frequency: 'as_presented' },
