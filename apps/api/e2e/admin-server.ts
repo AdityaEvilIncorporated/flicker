@@ -63,10 +63,11 @@ async function addRequest(url: URL) {
     `INSERT INTO auth_users (id, email, email_verified, name) VALUES ($1, $2, true, 'Owner')`,
     [userId, email],
   );
-  await control(
-    `INSERT INTO tenants (id, name, city, created_by) VALUES ($1, $2, 'Pune', $3)`,
-    [id, name, userId],
-  );
+  await control(`INSERT INTO tenants (id, name, city, created_by) VALUES ($1, $2, 'Pune', $3)`, [
+    id,
+    name,
+    userId,
+  ]);
   await control(`INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`, [id, userId]);
   await control(
     `INSERT INTO signup_requests (tenant_id, contact_name, contact_email, dock_ids)
@@ -140,10 +141,10 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
         WHERE tenant_id = $1 AND $2`,
       [id, yes],
     );
-    await control(`UPDATE signup_requests SET state = $2, decided_at = now() WHERE tenant_id = $1`, [
-      id,
-      yes ? 'approved' : 'declined',
-    ]);
+    await control(
+      `UPDATE signup_requests SET state = $2, decided_at = now() WHERE tenant_id = $1`,
+      [id, yes ? 'approved' : 'declined'],
+    );
     await control(`UPDATE tenants SET status = $2 WHERE id = $1`, [id, yes ? 'active' : 'closed']);
     return true;
   },
