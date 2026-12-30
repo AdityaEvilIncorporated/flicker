@@ -18,6 +18,7 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { readBackups } from '../backup-report';
 import type { FaultWatch } from '../health';
+import { mountPayAdmin, type PayDesk } from '../pay';
 import { createAdminAccess, type Member } from './access';
 import { lockDues, readAccount, setPaidDocks, startAgain } from '../dues';
 import { addDays, addMonths, dayInIndia } from './billing';
@@ -134,6 +135,8 @@ export interface AdminOptions {
   /** The features the server runs, asked for their unfinished work before one is removed. */
   readonly docks: readonly DockDefinition[];
   readonly logger: SafeLogger;
+  /** Payments through the payment service. Left out, the server has no keys for it. */
+  readonly pay?: PayDesk | undefined;
   /** Sends the answer to a signup request. */
   readonly mail?: EmailAdapter;
   readonly name?: string;
@@ -443,6 +446,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
 
   app.use('/api/admin/*', signedIn);
   mountSiteEditor(app, { read, change });
+  mountPayAdmin(app, { access: { read, change }, desk: options.pay });
   mountOrderingSwitch(app, { change, live, tell: tellAfterwards, reasonBody, now });
 
   app.get('/api/admin/me', async (c) => c.json(await read(c, 'any', async (_, member) => member)));
@@ -1094,7 +1098,10 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
             throw new AppError('REFERENCE_USED');
           }
         } else {
-          if (!entries.some((e) => e.id === wanted.corrects)) throw new AppError('NOT_FOUND');
+          const wrong = entries.find((e) => e.id === wanted.corrects);
+          if (wrong === undefined) throw new AppError('NOT_FOUND');
+          // The money came through the payment service. Only a refund takes it back.
+          if (wrong.recordedBy === null) throw new AppError('VALIDATION_FAILED');
           const newer = entries.find((e) => e.corrects === wanted.corrects);
           if (newer !== undefined) {
             if (same(newer)) return undefined;

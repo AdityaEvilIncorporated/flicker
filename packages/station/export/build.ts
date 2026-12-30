@@ -55,7 +55,8 @@ export const CONTROL_LEFT_OUT: Readonly<Record<string, string>> = {
   tenant_members: 'Which people may sign in by email. The app has no right to read it.',
   tenant_payments: 'Our own record of the payments we received.',
   tenant_setup_prices: 'Who set it. The setup cost itself is in the agreement.',
-  pay_approvals: 'Which card may be charged. The plan page shows it, and your bank has the approval.',
+  pay_approvals:
+    'Which card may be charged. The plan page shows it, and your bank has the approval.',
   pay_customers: 'Your number at the payment service.',
   pay_heard: 'When the payment service last wrote to us.',
   pay_orders: 'Requests for payment. Each one that was paid had a receipt by email.',

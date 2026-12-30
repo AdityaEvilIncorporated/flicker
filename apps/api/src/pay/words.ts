@@ -1,6 +1,6 @@
-import type { payOrders } from './service';
+import type { control } from '@flicker/db';
 
-type Order = typeof payOrders.$inferSelect;
+type Order = typeof control.payOrders.$inferSelect;
 
 const day = (at: Date | string) =>
   new Date(typeof at === 'string' ? `${at}T00:00:00+05:30` : at).toLocaleDateString('en-GB', {
@@ -60,7 +60,8 @@ export function orderMail(
       text: `Thank you. We received ${amount} on ${day(order.paidAt ?? new Date())}. ${lines(order)} Payment number: ${order.paymentId ?? ''}. ${open}`,
     };
   }
-  if (order.status === 'paid' && order.periodFrom === null && order.setupPaise === 0) return undefined;
+  if (order.status === 'paid' && order.periodFrom === null && order.setupPaise === 0)
+    return undefined;
   if (order.status === 'paid') {
     return {
       subject: `${name}: You paid twice`,

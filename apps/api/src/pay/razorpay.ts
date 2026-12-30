@@ -177,7 +177,11 @@ export function createRazorpay(options: RazorpayOptions): PayService {
     createCustomer: async ({ name, email, phone }) =>
       (
         await call('POST', '/customers', withId, {
-          name: name.replace(/[^\p{L}\p{N} .'-]/gu, ' ').trim().slice(0, 50) || 'Restaurant',
+          name:
+            name
+              .replace(/[^\p{L}\p{N} .'-]/gu, ' ')
+              .trim()
+              .slice(0, 50) || 'Restaurant',
           email,
           ...(phone !== null ? { contact: phone } : {}),
           // One who is there already is given back.

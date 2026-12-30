@@ -32,6 +32,8 @@ export const ERROR_CATALOG = {
     status: 503,
     message: 'Unfinished work could not be read, so nothing was removed',
   },
+  PAYMENT_PENDING: { status: 409, message: 'A payment is being checked' },
+  PAYMENTS_UNAVAILABLE: { status: 503, message: 'Online payment is not available' },
   SETUP_PAID: { status: 409, message: 'This setup cost is already paid' },
   PRICE_NOT_ALLOWED: { status: 403, message: 'This price is outside your limit' },
   TRIAL_NOT_ALLOWED: { status: 403, message: 'This trial is outside your limit' },

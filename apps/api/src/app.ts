@@ -33,6 +33,7 @@ import { getPrincipal, type StaffService } from '@flicker/station/staff';
 import type { MiddlewareHandler } from 'hono';
 import { mountAdmin } from './admin';
 import { mountAgreement } from './agreement';
+import { mountPay, PAY_MESSAGES, type PayDesk } from './pay';
 import { mountPlan } from './plan';
 import { mountSignup } from './signup';
 import { createCallerKey, isDinerAddress, isSignedInCaller } from './caller';
@@ -56,6 +57,8 @@ export interface AppOptions extends StationOptions {
   readonly name?: string;
   readonly auth?: AuthService;
   readonly staff?: StaffService;
+  /** Payments through the payment service. Left out, restaurants pay as before. */
+  readonly pay?: PayDesk;
   /** Printed codes and diner visits. */
   readonly diners?: DinerService;
   readonly offline?: OfflineService;
@@ -113,6 +116,7 @@ export function createApp(options: AppOptions) {
   const app = createStationApp({
     ...options,
     skipRecordIdRoutes,
+    ...(options.pay !== undefined ? { signedRoutes: [PAY_MESSAGES] } : {}),
     rateLimit: globalRateLimit,
     largerBodies: [...(options.largerBodies ?? []), ...largerBodies],
   });
@@ -234,6 +238,7 @@ export function createApp(options: AppOptions) {
         faults: options.faults,
         ...(options.backupStatus !== undefined ? { backupStatus: options.backupStatus } : {}),
         docks: options.docks ?? [],
+        pay: options.pay,
         logger: options.logger ?? createLogger(),
         ...(options.mail !== undefined ? { mail: options.mail } : {}),
         ...(options.name !== undefined ? { name: options.name } : {}),
@@ -316,6 +321,7 @@ export function createApp(options: AppOptions) {
     mountCustomers(app, { dataDb: databases.data, staff });
     mountExport(app, { databases, staff });
     mountLegal(app, { databases, staff });
+    if (options.pay !== undefined) mountPay(app, { desk: options.pay, staff });
     if (databases.signup !== undefined) {
       mountPlan(app, {
         databases: { control: databases.control, signup: databases.signup },

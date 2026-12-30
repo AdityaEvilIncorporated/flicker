@@ -20,7 +20,11 @@ export interface RecordIdOptions {
   readonly skipRoutes?: readonly RecordIdSkipRoute[];
 }
 
-function isSkipped(routes: readonly RecordIdSkipRoute[], method: string, path: string): boolean {
+export function isListed(
+  routes: readonly RecordIdSkipRoute[],
+  method: string,
+  path: string,
+): boolean {
   return routes.some((route) => route.method.toUpperCase() === method && route.path === path);
 }
 
@@ -32,7 +36,7 @@ export function recordIdMiddleware(options: RecordIdOptions = {}): MiddlewareHan
   const skipRoutes = options.skipRoutes ?? [];
   return async (c, next) => {
     const method = c.req.method.toUpperCase();
-    if (SAFE_METHODS.has(method) || isSkipped(skipRoutes, method, c.req.path)) {
+    if (SAFE_METHODS.has(method) || isListed(skipRoutes, method, c.req.path)) {
       await next();
       return;
     }
