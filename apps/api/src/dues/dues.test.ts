@@ -572,6 +572,78 @@ describe('a payment', () => {
   });
 });
 
+describe('a setup cost', () => {
+  /** Agreed to with everything else, on a day of our choice. */
+  const setupOf = (id: string, day: string, pricePaise = 500_000) =>
+    withClient(cluster.url('postgres', 'control'), async (c) => {
+      await c.query(`SET session_replication_role = replica`);
+      const setupId = randomUUID();
+      const at = `${day}T10:00:00+05:30`;
+      await c.query(
+        `INSERT INTO tenant_setup_prices (tenant_id, id, price_paise, set_by, created_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [id, setupId, pricePaise, boss.id, at],
+      );
+      await sayYes(id, new Date(at));
+      await c.query(
+        `UPDATE tenant_agreements SET setup_id = $2, setup_paise = $3
+          WHERE tenant_id = $1 AND created_at = $4`,
+        [id, setupId, pricePaise, at],
+      );
+    });
+
+  test('that is not paid stops the paid features like a month does, and its payment opens them', async () => {
+    const from = addDays(today, -20);
+    const r = await restaurant(from);
+    const other = await restaurant(from);
+    for (const { id } of [r, other]) await pay(id, from, addDays(today, 30));
+    await setupOf(r.id, from);
+    await look();
+    expect(r.told()).toEqual(['Flicker: Payment due']);
+    expect(emailAdapter.lastFor(r.email)?.text).not.toMatch(/5,?000/);
+    await r.toldDaysAgo(8);
+    expect(await r.states()).toMatchObject({ menu: 'read_only' });
+    expect((await (await r.owner()).ok('GET', 'plan')).due).toMatchObject({
+      from,
+      paise: 500_000,
+      setupPaise: 500_000,
+      readOnly: true,
+    });
+    // Another restaurant is not touched by it.
+    expect(other.told()).toEqual([]);
+    expect(await other.states()).toMatchObject({ menu: 'on' });
+
+    await boss.browser.ok('POST', `admin/restaurants/${r.id}/payments`, {
+      amountPaise: 500_000,
+      setupPaise: 500_000,
+      paidOn: today,
+      reference: randomUUID(),
+      from: null,
+      to: null,
+    });
+    expect(await r.states()).toMatchObject({ menu: 'on' });
+    await look();
+    expect(await r.row()).toBeUndefined();
+  });
+
+  test('that is no longer asked for opens them too', async () => {
+    const from = addDays(today, -20);
+    const r = await restaurant(from);
+    await pay(r.id, from, addDays(today, 30));
+    await setupOf(r.id, from);
+    await look();
+    await r.toldDaysAgo(8);
+    expect(await r.states()).toMatchObject({ menu: 'read_only' });
+    const { seen, setup } = await boss.browser.ok('GET', `admin/restaurants/${r.id}`);
+    await boss.browser.ok('POST', `admin/restaurants/${r.id}/plan`, {
+      lines: [{ dockId: 'menu', kind: 'paid', pricePaise: 49_900 }],
+      seen,
+      setup: { pricePaise: 0, seen: setup.seen },
+    });
+    expect(await r.states()).toMatchObject({ menu: 'on' });
+  });
+});
+
 describe('more days', () => {
   const path = (r: Restaurant) => `admin/restaurants/${r.id}/more-days`;
   const body = (days: number) => ({ until: addDays(today, days), reason: 'Bank holiday' });

@@ -16,6 +16,7 @@ export type ListPrice = {
   floorPaise: number;
   release: Release;
 };
+export type SetupListPrice = { pricePaise: number; floorPaise: number } | null;
 export type Kind = 'paid' | 'trial' | 'free';
 export type Line = {
   dockId: string;
@@ -56,6 +57,7 @@ export type RequestPage = Omit<RequestRow, 'state' | 'answered'> & {
   declineReason: string | null;
   legal: Legal;
   list: ListPrice[];
+  setupList: SetupListPrice;
   seen: string | null;
 };
 
@@ -75,6 +77,9 @@ export type RestaurantPage = Omit<RestaurantRow, 'onTrial'> & {
   legal: Legal;
   lines: Line[];
   list: ListPrice[];
+  /** Paid once. `seen` is null when none was ever set. */
+  setup: { seen: string | null; pricePaise: number; paidPaise: number };
+  setupList: SetupListPrice;
   stopped: string[];
   ordering: { here: OrderingStop; everywhere: OrderingStop };
   seen: string | null;
@@ -156,15 +161,18 @@ export type Payment = {
   amountPaise: number;
   paidOn: string;
   reference: string;
-  from: string;
-  to: string;
+  /** The part of it for the setup cost. */
+  setupPaise: number;
+  /** Null: for the setup cost alone. */
+  from: string | null;
+  to: string | null;
   note: string | null;
   by: string | null;
   replaced: boolean;
 };
 export type Account = {
   paidUntil: string | null;
-  due: { from: string; months: number; paise: number } | null;
+  due: { from: string; months: number; paise: number; setupPaise: number } | null;
   countdown: {
     toldOn: string | null;
     readOnlyFrom: string | null;
@@ -174,13 +182,14 @@ export type Account = {
   monthPaise: number;
   /** The newest price, while it waits for the owner's yes. */
   offeredPaise: number | null;
+  setup: { paise: number; paidPaise: number; offeredPaise: number | null };
   payments: Payment[];
 };
 
 export type AgreedFeature = { dock: string; name: string; kind: Kind; trialEndsAt: string | null };
 export type AgreementsPage = {
   /** A price the owner has not said yes to. */
-  waiting: { since: string; monthPaise: number } | null;
+  waiting: { since: string; monthPaise: number; setupPaise: number | null } | null;
   entries: {
     id: string;
     acceptedAt: string;
@@ -188,6 +197,7 @@ export type AgreementsPage = {
     features: AgreedFeature[];
     monthPaise: number;
     afterTrialsPaise: number;
+    setupPaise: number;
     versions: { terms: number; privacy: number; refunds: number | null };
   }[];
   signup: { at: string; email: string; terms: string | null; privacy: string | null } | null;

@@ -1,7 +1,6 @@
 import { useServer } from '@flicker/dock-sdk/ui';
-import { rupees } from '../base-records/words';
 import { LinkRow, LIST } from '../base/parts';
-import { AGREEMENT_HASH, AGREEMENT_PATH, type Agreement } from './data';
+import { AGREEMENT_HASH, AGREEMENT_PATH, offerText, type Agreement } from './data';
 
 /** On the owner's Home while something waits for their yes. Everything goes on working meanwhile. */
 export function AgreementAsk() {
@@ -13,7 +12,7 @@ export function AgreementAsk() {
         <LinkRow
           href={`${AGREEMENT_HASH}/new`}
           title="Agree to your features and price"
-          note={`${rupees(data.offer.monthPaise)} a month`}
+          note={offerText(data.offer)}
         />
       </ul>
       <p className="mt-2 text-caption text-on-surface-variant">

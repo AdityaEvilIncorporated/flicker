@@ -34,6 +34,12 @@ export interface Plan {
   readonly monthPaise: number | null;
   /** The newest price, while it waits for the owner's yes. */
   readonly offeredPaise: number | null;
+  /** Paid once. `offeredPaise` is a new one that waits for the owner's yes. */
+  readonly setup: {
+    readonly paise: number;
+    readonly paidPaise: number;
+    readonly offeredPaise: number | null;
+  };
   readonly afterTrialPaise: number;
   readonly paidUntil: string | null;
   /** `payBy` is null until the owner was told by email: nothing counts down before that. */

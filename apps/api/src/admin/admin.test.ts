@@ -900,6 +900,84 @@ test('health shows the fault list, without what anybody typed', async () => {
   expect(health.backups).toBeNull();
 });
 
+describe('the setup cost', () => {
+  const LINES = [paid('menu', 50_000)];
+  const listed = (pricePaise: number, floorPaise: number) =>
+    boss.browser.ok('POST', 'admin/prices/setup', { pricePaise, floorPaise });
+  const at = (pricePaise: number, seen: string | null = null) => ({
+    lines: LINES,
+    seen: null as string | null,
+    setup: { pricePaise, seen },
+  });
+
+  test('has a list price of its own, for new restaurants only', async () => {
+    const prices = await boss.browser.ok('GET', 'admin/prices');
+    expect(prices.setup).toBeNull();
+    for (const who of [clerk, seller, helper]) {
+      const body = { pricePaise: 5, floorPaise: 5 };
+      await who.browser.refused('POST', 'admin/prices/setup', body, 'FORBIDDEN');
+    }
+    const upsideDown = { pricePaise: 5, floorPaise: 6 };
+    await boss.browser.refused('POST', 'admin/prices/setup', upsideDown, 'VALIDATION_FAILED');
+    await listed(500_000, 200_000);
+    const { id } = await request();
+    await clerk.browser.ok('POST', `admin/requests/${id}/approve`, at(500_000));
+    await listed(900_000, 300_000);
+    const now = await boss.browser.ok('GET', `admin/restaurants/${id}`);
+    expect(now).toMatchObject({
+      setup: { pricePaise: 500_000, paidPaise: 0 },
+      setupList: { pricePaise: 900_000, floorPaise: 300_000 },
+    });
+    // The list price is no feature.
+    const { list } = await boss.browser.ok('GET', 'admin/prices');
+    expect(list.map((l: { dockId: string }) => l.dockId)).not.toContain('setup');
+  });
+
+  test('keeps the limits of an admin', async () => {
+    await listed(500_000, 200_000);
+    const { id } = await request();
+    const path = `admin/requests/${id}/approve`;
+    for (const price of [0, 499_900]) {
+      await clerk.browser.refused('POST', path, at(price), 'PRICE_NOT_ALLOWED');
+    }
+    // Not to be left out by an old page either.
+    const without = { lines: LINES, seen: null };
+    await clerk.browser.refused('POST', path, without, 'PRICE_NOT_ALLOWED');
+    await seller.browser.refused('POST', path, at(199_999), 'PRICE_NOT_ALLOWED');
+    await seller.browser.ok('POST', path, at(200_000));
+
+    await assign(clerk.id, id);
+    const plan = `admin/restaurants/${id}/plan`;
+    const { seen, setup } = await clerk.browser.ok('GET', `admin/restaurants/${id}`);
+    const change = (pricePaise: number, seenSetup: string | null = setup.seen) => ({
+      ...at(pricePaise, seenSetup),
+      seen,
+    });
+    await clerk.browser.refused('POST', plan, change(500_000), 'PRICE_NOT_ALLOWED');
+    // Nothing changed, and an old page.
+    await boss.browser.refused('POST', plan, change(200_000), 'VALIDATION_FAILED');
+    await boss.browser.refused('POST', plan, change(0, null), 'CHANGED_MEANWHILE');
+    await boss.browser.ok('POST', plan, change(0));
+    await boss.browser.refused('POST', plan, change(100), 'CHANGED_MEANWHILE');
+    const { entries } = await boss.browser.ok('GET', `admin/restaurants/${id}/history`);
+    expect(entries[0]).toMatchObject({
+      action: 'plan.changed',
+      details: { setupPaise: { from: 200_000, to: 0 } },
+    });
+  });
+
+  test('of others does not exist for them', async () => {
+    const { id } = await request();
+    await boss.browser.ok('POST', `admin/requests/${id}/approve`, at(500_000));
+    await helper.browser.refused('POST', `admin/restaurants/${id}/plan`, at(0), 'NOT_FOUND');
+    const seen = await withClient(cluster.url('flicker_admin', 'control'), async (c) => {
+      await c.query(`SELECT set_config('app.user_id', $1, false)`, [helper.id]);
+      return (await c.query(`SELECT 1 FROM tenant_setup_prices WHERE tenant_id = $1`, [id])).rows;
+    });
+    expect(seen).toEqual([]);
+  });
+});
+
 describe('payments recorded by hand', () => {
   const entry = (reference: string, over: object = {}) => ({
     amountPaise: 50_000,
@@ -931,11 +1009,12 @@ describe('payments recorded by hand', () => {
     );
     await sql(
       `INSERT INTO tenant_agreements (tenant_id, id, accepted_by, accepted_email, price_id, features,
-         month_paise, after_trials_paise, terms_version, privacy_version, legal_id)
+         month_paise, after_trials_paise, terms_version, privacy_version, legal_id, setup_id, setup_paise)
        SELECT p.tenant_id, gen_random_uuid(), m.user_id, 'owner@example.com', p.id,
               jsonb_build_array(jsonb_build_object('dock', p.dock_id, 'name', p.dock_id, 'kind', p.kind)), p.price_paise, p.price_paise,
-              1, 1, p.tenant_id
-         FROM tenant_prices p JOIN tenant_members m USING (tenant_id) WHERE p.tenant_id = $1`,
+              1, 1, p.tenant_id, s.id, coalesce(s.price_paise, 0)
+         FROM tenant_prices p JOIN tenant_members m USING (tenant_id)
+         LEFT JOIN tenant_setup_prices s USING (tenant_id) WHERE p.tenant_id = $1`,
       [id],
     );
   };
@@ -1003,6 +1082,66 @@ describe('payments recorded by hand', () => {
         [id, randomUUID(), boss.id],
       ),
     ).rejects.toThrow('already recorded');
+  });
+
+  test('the setup cost is taken once, and never more than was agreed to', async () => {
+    const { id } = await request('Setup Cafe');
+    const path = `admin/restaurants/${id}/payments`;
+    await boss.browser.ok('POST', `admin/requests/${id}/approve`, {
+      lines: [paid('menu', 50_000)],
+      seen: null,
+      setup: { pricePaise: 500_000, seen: null },
+    });
+    const only = (reference: string, paise: number, over: object = {}) =>
+      entry(reference, { amountPaise: paise, setupPaise: paise, from: null, to: null, ...over });
+    // Not before the yes.
+    await boss.browser.refused('POST', path, only('SET0', 500_000), 'VALIDATION_FAILED');
+    await agree(id);
+    for (const wrong of [
+      only('SET1', 500_001),
+      only('SET1', 500_000, { setupPaise: 0 }),
+      only('SET1', 500_000, { from: '2026-01-01' }),
+      // All of it for the setup, and days on top.
+      only('SET1', 500_000, { from: '2026-01-01', to: '2026-01-31' }),
+      only('SET1', 500_000, { amountPaise: 400_000 }),
+    ]) {
+      await boss.browser.refused('POST', path, wrong, 'VALIDATION_FAILED');
+    }
+    const part = randomUUID();
+    await boss.browser.ok('POST', path, only('SET1', 300_000), part);
+    await boss.browser.ok('POST', path, only('SET1', 300_000));
+    await boss.browser.refused('POST', path, only('SET2', 200_001), 'VALIDATION_FAILED');
+    let found = await billing(boss, id);
+    expect(found).toMatchObject({
+      paidUntil: null,
+      due: { months: 1, paise: 250_000, setupPaise: 200_000 },
+      setup: { paise: 500_000, paidPaise: 300_000 },
+    });
+
+    // What was paid stays asked for, and nothing is added to it.
+    const { seen, setup } = await boss.browser.ok('GET', `admin/restaurants/${id}`);
+    const set = (pricePaise: number) => ({
+      lines: [paid('menu', 50_000)],
+      seen,
+      setup: { pricePaise, seen: setup.seen },
+    });
+    const plan = `admin/restaurants/${id}/plan`;
+    await boss.browser.refused('POST', plan, set(299_999), 'SETUP_PAID');
+    await boss.browser.refused('POST', plan, set(500_001), 'SETUP_PAID');
+
+    // A correction frees its own part, and a cancelled one is due again.
+    const note = 'Typed the wrong amount';
+    const second = randomUUID();
+    const all = only('SET1', 500_000, { corrects: part, note });
+    await boss.browser.ok('POST', path, all, second);
+    found = await billing(boss, id);
+    expect(found).toMatchObject({ due: { months: 1, paise: 50_000, setupPaise: 0 } });
+    await boss.browser.ok('POST', path, only('SET1', 0, { corrects: second, note }));
+    found = await billing(boss, id);
+    expect(found).toMatchObject({
+      due: { paise: 550_000, setupPaise: 500_000 },
+      setup: { paidPaise: 0 },
+    });
   });
 
   test('what is due shows, and nothing is switched off', async () => {

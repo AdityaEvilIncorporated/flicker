@@ -58,6 +58,11 @@ const timeFormat = new Intl.DateTimeFormat('en-IN', {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
+/** What a payment was for: "setup and 5 Jan 2027 to 4 Feb 2027". */
+export const paidFor = (setupPaise: number, from?: string | null, to?: string | null): string =>
+  [setupPaise > 0 && 'setup', from && to && `${day(from)} to ${day(to)}`]
+    .filter(Boolean)
+    .join(' and ');
 const clockFormat = new Intl.DateTimeFormat('en-IN', { ...zone, timeStyle: 'short' });
 export const day = (at: string) => dayFormat.format(new Date(at));
 export const dayAndTime = (at: string) => timeFormat.format(new Date(at));

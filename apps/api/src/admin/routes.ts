@@ -24,7 +24,9 @@ import { addDays, addMonths, dayInIndia } from './billing';
 import { mountOrderingSwitch, readOrderingStop, stoppedRestaurants } from './ordering';
 import { mountSiteEditor } from './site';
 import {
+  checkSetup,
   dockId,
+  MAX_PRICE_PAISE,
   paise,
   plan,
   planChanges,
@@ -35,6 +37,7 @@ import {
 } from './plan';
 
 const { tenants, tenantDocks, dockControls, signupRequests, tenantPrices, priceList } = control;
+const { setupList, tenantSetupPrices } = control;
 const { tenantPayments, tenantDues, tenantPlannedRemovals, tenantAgreements } = control;
 const { adminLog, adminMembers, adminAssignments, authUsers } = control;
 
@@ -97,13 +100,22 @@ const payment = z
       .max(60)
       .transform((r) => r.replace(/\s/g, '').toUpperCase())
       .pipe(z.string().regex(/^[A-Z0-9-]{4,40}$/)),
-    from: z.iso.date(),
-    to: z.iso.date(),
+    /** The part of it that is for the setup cost. */
+    setupPaise: z.int().min(0).max(MAX_PRICE_PAISE).default(0),
+    /** Both null: it is for the setup cost alone. */
+    from: z.iso.date().nullable(),
+    to: z.iso.date().nullable(),
     /** The entry this one replaces. An amount of 0 then cancels it. */
     corrects: recordId.optional(),
     note: reason.optional(),
   })
-  .refine((p) => p.from <= p.to && Date.parse(p.to) - Date.parse(p.from) <= 800 * DAY_MS)
+  .refine((p) =>
+    p.from === null || p.to === null
+      ? p.from === p.to && p.setupPaise === p.amountPaise
+      : (p.setupPaise < p.amountPaise || p.setupPaise === 0) &&
+        p.from <= p.to &&
+        Date.parse(p.to) - Date.parse(p.from) <= 800 * DAY_MS,
+  )
   .refine((p) => p.corrects !== undefined || p.amountPaise > 0)
   .refine((p) => p.corrects === undefined || p.note !== undefined);
 
@@ -158,6 +170,25 @@ async function lastPriceChange(tx: Tx, tenantId: string): Promise<string | null>
     .orderBy(desc(tenantPrices.createdAt), desc(tenantPrices.id))
     .limit(1);
   return last?.id ?? null;
+}
+
+/** The newest setup cost of one restaurant, or null if none was ever set. */
+async function newestSetup(tx: Tx, tenantId: string) {
+  const s = tenantSetupPrices;
+  const [last] = await tx
+    .select({ id: s.id, pricePaise: s.pricePaise, since: s.createdAt })
+    .from(s)
+    .where(eq(s.tenantId, tenantId))
+    .orderBy(desc(s.createdAt), desc(s.id))
+    .limit(1);
+  return last ?? null;
+}
+
+async function readSetupList(tx: Tx) {
+  const [listed] = await tx
+    .select({ pricePaise: setupList.pricePaise, floorPaise: setupList.floorPaise })
+    .from(setupList);
+  return listed;
 }
 
 async function readList(tx: Tx): Promise<Map<string, ListPrice>> {
@@ -229,7 +260,14 @@ function assertRemovals(dockIds: readonly string[], ends: ReadonlyMap<string, st
  * Writes a restaurant's new prices and opens or closes its features. The caller has locked the
  * restaurant. Default prices are only read, so changing one later changes nothing here.
  */
-async function savePlan(tx: Tx, member: Member, tenantId: string, wanted: Plan, nowMs: number) {
+async function savePlan(
+  tx: Tx,
+  member: Member,
+  tenantId: string,
+  wanted: Plan,
+  nowMs: number,
+  isNew = false,
+) {
   await lockDues(tx, tenantId);
   if ((await lastPriceChange(tx, tenantId)) !== wanted.seen) {
     throw new AppError('CHANGED_MEANWHILE');
@@ -247,16 +285,40 @@ async function savePlan(tx: Tx, member: Member, tenantId: string, wanted: Plan, 
     lines: wanted.lines,
     nowMs,
   });
-  if (changes.length === 0) throw new AppError('VALIDATION_FAILED');
+  const setupWas = await newestSetup(tx, tenantId);
+  const setupPaise = wanted.setup?.pricePaise ?? setupWas?.pricePaise ?? 0;
+  if (wanted.setup !== undefined && wanted.setup.seen !== (setupWas?.id ?? null)) {
+    throw new AppError('CHANGED_MEANWHILE');
+  }
+  checkSetup({
+    member,
+    isNew,
+    nowPaise: setupWas?.pricePaise ?? 0,
+    paidPaise: (await readAccount(tx, tenantId, nowMs)).setup.paidPaise,
+    wantedPaise: setupPaise,
+    list: await readSetupList(tx),
+  });
+  const setupChanged = setupPaise !== (setupWas?.pricePaise ?? 0);
+  if (changes.length === 0 && !setupChanged) throw new AppError('VALIDATION_FAILED');
 
-  await tx.insert(tenantPrices).values(
-    changes.map((line) => ({
-      ...line,
+  if (setupChanged) {
+    await tx.insert(tenantSetupPrices).values({
       tenantId,
       id: crypto.randomUUID(),
+      pricePaise: setupPaise,
       setBy: member.userId,
-    })),
-  );
+    });
+  }
+  if (changes.length > 0) {
+    await tx.insert(tenantPrices).values(
+      changes.map((line) => ({
+        ...line,
+        tenantId,
+        id: crypto.randomUUID(),
+        setBy: member.userId,
+      })),
+    );
+  }
   const removed = changes.filter((l) => l.kind === 'removed').map((l) => l.dockId);
   if (removed.length > 0) {
     await tx
@@ -273,7 +335,10 @@ async function savePlan(tx: Tx, member: Member, tenantId: string, wanted: Plan, 
     wanted.lines.map((l) => l.dockId),
     await plannedRemovals(tx, tenantId),
   );
-  await setPaidDocks(tx, tenantId, (await readAccount(tx, tenantId, nowMs)).paidDocks);
+  const { paidDocks, due } = await readAccount(tx, tenantId, nowMs);
+  await setPaidDocks(tx, tenantId, paidDocks);
+  // The setup cost was all that was due, and is no longer asked for.
+  if (setupChanged && due === null) await startAgain(tx, tenantId);
   const before = new Map(current.map((l) => [l.dockId, l]));
   for (const line of changes) {
     const given = line.kind !== 'removed';
@@ -325,6 +390,7 @@ async function savePlan(tx: Tx, member: Member, tenantId: string, wanted: Plan, 
         from: totals([...before.values()]).nowPaise,
         to: totals([...after.values()]).nowPaise,
       },
+      ...(setupChanged ? { setupPaise: { from: setupWas?.pricePaise ?? 0, to: setupPaise } } : {}),
     },
   };
 }
@@ -501,6 +567,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           city: restaurant.city,
           legal: await newestLegal(tx, id),
           list: [...(await readList(tx)).values()],
+          setupList: (await readSetupList(tx)) ?? null,
           seen: await lastPriceChange(tx, id),
         };
       }),
@@ -526,7 +593,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
       if (wanted.lines.length === 0) throw new AppError('VALIDATION_FAILED');
       await takeOn(tx, member, id);
       const at = new Date(now());
-      const { details, docks } = await savePlan(tx, member, id, wanted, at.getTime());
+      const { details, docks } = await savePlan(tx, member, id, wanted, at.getTime(), true);
       await tx.update(tenants).set({ status: 'active', updatedAt: at }).where(eq(tenants.id, id));
       await tx
         .update(signupRequests)
@@ -629,6 +696,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
         const stopped = await stoppedDocks(tx);
         const [advice] = await openAdvice(tx, id);
         const ends = await plannedRemovals(tx, id);
+        const setup = await newestSetup(tx, id);
         return {
           id,
           name: restaurant.name,
@@ -648,6 +716,12 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
               lastDay: ends.get(l.dockId) ?? null,
             })),
           ...totals(lines),
+          setup: {
+            seen: setup?.id ?? null,
+            pricePaise: setup?.pricePaise ?? 0,
+            paidPaise: (await readAccount(tx, id, now())).setup.paidPaise,
+          },
+          setupList: (await readSetupList(tx)) ?? null,
           list: [...(await readList(tx)).values()],
           stopped,
           ordering: {
@@ -872,11 +946,13 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           .select({
             id: a.id,
             priceId: a.priceId,
+            setupId: a.setupId,
             acceptedAt: a.createdAt,
             acceptedEmail: a.acceptedEmail,
             features: a.features,
             monthPaise: a.monthPaise,
             afterTrialsPaise: a.afterTrialsPaise,
+            setupPaise: a.setupPaise,
             versions: {
               terms: a.termsVersion,
               privacy: a.privacyVersion,
@@ -898,10 +974,21 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
         const newest = await newestPrices(tx, id);
         const [last] = [...newest].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime());
         const offered = newest.some((l) => l.kind !== 'removed');
+        const setup = await newestSetup(tx, id);
+        const newPrice = (await lastPriceChange(tx, id)) !== rows[0]?.priceId;
+        const newSetup = (setup?.id ?? null) !== (rows[0]?.setupId ?? null);
+        const since = [
+          ...(newPrice && last !== undefined ? [last.createdAt] : []),
+          ...(newSetup && setup !== null ? [setup.since] : []),
+        ].sort((x, y) => y.getTime() - x.getTime())[0];
         return {
           waiting:
-            offered && last !== undefined && (await lastPriceChange(tx, id)) !== rows[0]?.priceId
-              ? { since: last.createdAt, monthPaise: totals(newest).nowPaise }
+            offered && since !== undefined
+              ? {
+                  since,
+                  monthPaise: totals(newest).nowPaise,
+                  setupPaise: newSetup ? (setup?.pricePaise ?? 0) : null,
+                }
               : null,
           entries: rows,
           signup: asked?.at ? asked : null,
@@ -923,6 +1010,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
             amountPaise: tenantPayments.amountPaise,
             paidOn: tenantPayments.paidOn,
             reference: tenantPayments.reference,
+            setupPaise: tenantPayments.setupPaise,
             from: tenantPayments.periodFrom,
             to: tenantPayments.periodTo,
             corrects: tenantPayments.corrects,
@@ -935,7 +1023,11 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           .where(eq(tenantPayments.tenantId, id))
           .orderBy(desc(tenantPayments.paidOn), desc(tenantPayments.createdAt));
         const replaced = new Set(entries.map((e) => e.corrects));
-        const { paidUntil, due, monthPaise, offeredPaise } = await readAccount(tx, id, now());
+        const { paidUntil, due, monthPaise, offeredPaise, setup } = await readAccount(
+          tx,
+          id,
+          now(),
+        );
         const [count] = await tx.select().from(tenantDues).where(eq(tenantDues.tenantId, id));
         return {
           paidUntil,
@@ -953,6 +1045,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           monthPaise,
           /** The newest price, while it waits for the owner's yes. */
           offeredPaise,
+          setup,
           payments: entries.map((e) => ({ ...e, replaced: replaced.has(e.id) })),
         };
       }),
@@ -966,11 +1059,12 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
     const last = addMonths(today, PAID_AHEAD_MONTHS);
     // A slip in the year would make "paid until" wrong for good, or no date at all.
     const outside = [wanted.paidOn, wanted.from, wanted.to].some(
-      (d) => d < FIRST_PAYMENT_DAY || d > last,
+      (d) => d !== null && (d < FIRST_PAYMENT_DAY || d > last),
     );
     if (outside || wanted.paidOn > today) throw new AppError('VALIDATION_FAILED');
     const same = (e: typeof tenantPayments.$inferSelect) =>
       e.amountPaise === wanted.amountPaise &&
+      e.setupPaise === wanted.setupPaise &&
       e.paidOn === wanted.paidOn &&
       e.reference === wanted.reference &&
       e.periodFrom === wanted.from &&
@@ -1011,6 +1105,12 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           );
           if (taken && wanted.amountPaise > 0) throw new AppError('REFERENCE_USED');
         }
+        const { setup } = await readAccount(tx, id, now());
+        const freed = entries.find((e) => e.id === wanted.corrects);
+        const open =
+          setup.paise - setup.paidPaise + (freed && counting(freed) ? freed.setupPaise : 0);
+        // Only what the owner agreed to, and once.
+        if (wanted.setupPaise > open) throw new AppError('VALIDATION_FAILED');
         const { from, to, note, corrects, ...rest } = wanted;
         await tx.insert(tenantPayments).values({
           ...rest,
@@ -1026,7 +1126,12 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
         return {
           action: corrects === undefined ? 'payment.recorded' : 'payment.corrected',
           restaurantId: id,
-          details: { paise: wanted.amountPaise, paidOn: wanted.paidOn, from, to },
+          details: {
+            paise: wanted.amountPaise,
+            paidOn: wanted.paidOn,
+            ...(from !== null ? { from, to } : {}),
+            ...(wanted.setupPaise > 0 ? { setupPaise: wanted.setupPaise } : {}),
+          },
           ...(note !== undefined ? { note } : {}),
           after: () => live.publish(id, { kind: 'switches' }),
         };
@@ -1175,10 +1280,33 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
     c.json(
       await read(c, 'any', async (tx) => ({
         list: [...(await readList(tx)).values()],
+        setup: (await readSetupList(tx)) ?? null,
         stopped: await stoppedDocks(tx),
       })),
     ),
   );
+
+  // Before the route below, which would take the word for a feature.
+  app.post('/api/admin/prices/setup', async (c) => {
+    const body = await readJson(
+      c,
+      z
+        .strictObject({ pricePaise: paise, floorPaise: paise })
+        .refine((p) => p.floorPaise <= p.pricePaise),
+    );
+    return change(c, 'superadmin', async (tx) => {
+      const was = await readSetupList(tx);
+      const updatedAt = new Date(now());
+      await tx
+        .insert(setupList)
+        .values({ ...body, updatedAt })
+        .onConflictDoUpdate({ target: setupList.one, set: { ...body, updatedAt } });
+      return {
+        action: 'price.setup_changed',
+        details: { ...body, ...(was !== undefined ? { was } : {}) },
+      };
+    });
+  });
 
   app.post('/api/admin/prices/:dockId', async (c) => {
     const dock = dockId.parse(c.req.param('dockId'));

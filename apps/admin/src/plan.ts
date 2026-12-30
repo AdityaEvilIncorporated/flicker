@@ -1,5 +1,5 @@
 import { FEATURES, featuresNeededBy } from '@flicker/schemas';
-import type { Kind, Line, ListPrice, Me } from './types';
+import type { Kind, Line, ListPrice, Me, SetupListPrice } from './types';
 import { plainRupees, readPrice } from './words';
 
 /** One feature in the form. Text stays as typed until it is sent. */
@@ -113,6 +113,31 @@ export function checkChoices(me: Me, choices: Choices, { lines, list }: Known): 
     else checked.lines.push({ dockId, kind: 'trial', pricePaise, days });
   }
   return checked;
+}
+
+/** Reads the setup cost. The server checks the same limits again. */
+export function checkSetup(
+  me: Me,
+  typed: string,
+  now: { pricePaise: number; paidPaise: number },
+  list: SetupListPrice,
+): { pricePaise: number | null; error?: string } {
+  const pricePaise = readPrice(typed);
+  if (pricePaise === null) return { pricePaise, error: 'Enter a price in rupees' };
+  if (pricePaise === now.pricePaise) return { pricePaise };
+  if (now.paidPaise > 0) {
+    if (pricePaise > now.pricePaise) return { pricePaise, error: 'Paid already, so not higher' };
+    if (pricePaise < now.paidPaise) {
+      return { pricePaise, error: `₹${plainRupees(now.paidPaise)} is paid already` };
+    }
+  }
+  if (me.level !== 'superadmin' && pricePaise !== (list?.pricePaise ?? 0)) {
+    if (list === null) return { pricePaise, error: 'No list price yet' };
+    if (pricePaise < list.floorPaise) {
+      return { pricePaise, error: `Not below ₹${plainRupees(list.floorPaise)}` };
+    }
+  }
+  return { pricePaise };
 }
 
 /** Whether saving would change anything. */

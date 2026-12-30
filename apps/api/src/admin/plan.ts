@@ -33,8 +33,34 @@ export const plan = z.strictObject({
     .refine((lines) => new Set(lines.map((l) => l.dockId)).size === lines.length),
   /** The newest price row on the admin's screen, so nobody overwrites what they have not seen. */
   seen: z.uuid().nullable(),
+  /** The setup cost, with the newest row of it on the screen. Left out, it stays as it is. */
+  setup: z.strictObject({ pricePaise: paise, seen: z.uuid().nullable() }).optional(),
 });
 export type Plan = z.infer<typeof plan>;
+
+/** Whether this person may set this setup cost. The same limits as for the price of a feature. */
+export function checkSetup(options: {
+  readonly member: Member;
+  /** An open request is being approved. */
+  readonly isNew: boolean;
+  readonly nowPaise: number;
+  readonly paidPaise: number;
+  readonly wantedPaise: number;
+  readonly list: { readonly pricePaise: number; readonly floorPaise: number } | undefined;
+}): void {
+  const { member, isNew, nowPaise, paidPaise, wantedPaise, list } = options;
+  if (!isNew && wantedPaise === nowPaise) return;
+  // Charged once: what was paid stays, and nothing is added to it afterwards.
+  if (paidPaise > 0 && (wantedPaise < paidPaise || wantedPaise > nowPaise)) {
+    throw new AppError('SETUP_PAID');
+  }
+  if (member.level === 'superadmin') return;
+  const listed = list?.pricePaise ?? 0;
+  const allowed = member.mayChangePrices
+    ? wantedPaise === listed || wantedPaise >= (list?.floorPaise ?? Infinity)
+    : isNew && wantedPaise === listed;
+  if (!allowed) throw new AppError('PRICE_NOT_ALLOWED');
+}
 
 export interface CurrentLine {
   readonly id: string;
