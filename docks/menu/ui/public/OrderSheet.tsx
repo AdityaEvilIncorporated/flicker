@@ -51,7 +51,11 @@ export function OrderSheet({
     <Sheet
       open
       onClose={onClose}
-      title={table ? `Order for ${tableLabel(table)}` : 'Takeaway order'}
+      title={
+        table
+          ? `Order for ${tableLabel(table)} at ${menu.restaurant}`
+          : `Takeaway order from ${menu.restaurant}`
+      }
     >
       {order.gone.length > 0 && (
         <p
@@ -129,8 +133,8 @@ export function OrderSheet({
                 {message}
               </p>
               <p className="text-caption text-on-surface-variant">
-                {!table && 'These are takeaway prices. '}You press Send in WhatsApp, and the
-                restaurant replies there.
+                {!table && 'These are takeaway prices. '}You press Send in WhatsApp, and{' '}
+                {menu.restaurant} replies there.
               </p>
               <a
                 href={whatsappAddress(digits, message)}

@@ -84,6 +84,12 @@ describe('public site pages', () => {
     expect(siteFiles(bare)).toEqual({});
   });
 
+  it('says that diners order from the restaurant', () => {
+    expect(render('/features')).toContain(
+      'Your diners order from you on their own phone and call your waiter.',
+    );
+  });
+
   it('lists only public pages in the sitemap', () => {
     const map = siteFiles(set)['sitemap.xml'];
     expect(map).toContain('<loc>https://site.example.test/features</loc>');
