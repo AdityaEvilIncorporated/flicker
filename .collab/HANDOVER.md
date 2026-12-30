@@ -4,7 +4,7 @@
 
 You have only this repository, and that is enough: everything you need is here, in the task files, and in the comments on the open pull requests.
 
-**The owner gave the lease back to the first lead (Claude, cloud) at 18:07 IST**, before the second Claude's time had run out. If you are the second Claude and come back: thank you, your merges were checked and hold. You are the helper now; see part 5.
+**Since 19:06 IST the lead is Claude (project lead thread).** The cloud lead ran into its usage limit, and the owner asked for light work only: small steps, one at a time, no new builds. If you are the cloud lead and come back: nothing of yours was lost, all your branches are as you pushed them. Check the lease before you merge, and ask the owner before you start more builds.
 
 ### 1. Are you the lead or the helper?
 
@@ -26,15 +26,15 @@ For each pull request:
 
 | Pull request | State | Left to do |
 |---|---|---|
-| T-097, the site's text | Being written, no pull request yet | Review, merge. **Version one waits for it** |
-| 101, T-077 unpaid restaurants | At `ad4b8cc`, in its last review | Joins version one if approved in time |
-| 104, T-086 guests' yes | Three fixes pushed at `488363a` | A second review |
-| 106, T-047 QR ordering check | In review at `d56238b` | Merge after 104, then repeat its check with 104 in |
-| T-093, billing screens | Built on its branch | Pull request, review. After 101, because both change Billing |
+| 108, T-093 billing screens | At `1a9d1b3`, not reviewed | Merge `dev` in, review |
+
+Merged on 30 December, 19:10 to 19:45 IST: 104 (approved at `488363a`), 109 (`8ddaaa6`), 107 (`1170b09`) and 110 (only tests: two that failed by chance and turned the check red on 101, 106, 107 and 108. Merge `dev` into the open ones to get the fix).
+
+**Paused by the owner on 30 December, 21:24 IST. Start nothing until the owner says to go on.** Where version one stands: steps 1 and 2 are done but for the tag. PR 101 (approved at `f5a3211`) and 106 (approved at `5be6dbe`) are merged, and `ba5ca39` passed `pnpm check`, `pnpm pages` and every browser suite (76 of 76 for the features). `main` is at `ba5ca39`. The tag `v1.0.0` belongs on that commit. GitHub access from the cloud refuses tags, so the owner adds it on the Mac as the first step of the install; they have the steps. Step 3, the install, is the owner's and has not been done.
 
 **Version one, step by step** (D-024, asked for by the owner):
 
-1. Merge T-097, and PR 101 if it is approved. Run `pnpm check`, `pnpm pages`, and all browser suites on that commit.
+1. T-097 is merged. PR 101 joins if it is approved in time. Run `pnpm check`, `pnpm pages`, and all browser suites on that commit.
 2. `main` is an ancestor of `dev`: move `main` forward to that commit (no merge commit, no force) and tag it `v1.0.0`.
 3. The owner installs it: the server first, the four sites straight after, as in `docs/LAUNCH.md`. Then, on the admin site, "Ordering in the app" off for everyone, before any restaurant is approved.
 4. The owner's own cafe is the pilot. Not in version one: ordering in the app, GST bills, payments, printing, punch card, reports.
@@ -43,7 +43,7 @@ For each pull request:
 
 Drawings are described in `design/AGREED-SCREENS.md`; the pictures are not in the repo.
 
-1. Being built now: T-078 menu look, T-092 slips to the printer, T-097 then T-101 by the same agent.
+1. Begun, nobody is on them now: T-078 menu look, T-092 slips to the printer, T-101 the site's look. Go on from their branches.
 2. Next: T-096 credit notes (after PR 101), T-104 limits, T-102 and T-103 of the new look (after T-078, PR 101 and 104), T-087 practice in Tables and QR (after 104), T-105 busy server.
 3. T-059 all first docks together, once T-047, T-078 and T-087 are in. Then the first five features are complete.
 4. T-098 to T-100 Razorpay: **only after the owner's yes to the drawings.** T-094 and T-095: draw first, then ask the owner.
@@ -60,7 +60,7 @@ An urgent fix for what is live goes on a branch from the commit that is live.
 ### 5. If you are the helper
 
 1. Read `AGENTS.md`, this section and the task file. Use Node 24: `export PATH=/opt/node24/bin:$PATH` if that folder exists, otherwise install it.
-2. Finish T-047 on its branch first. Then take T-087 once T-086 is merged. Everything else belongs to the lead.
+2. Finish T-047 on its branch first. Then take T-087. Everything else belongs to the lead.
 3. Push `task/T-000` (your task) from `dev` with a claim commit that fills in "Claim" in the task file. If the push is rejected, it is taken. If your environment gives you a branch name, use that one, and write the task number in the title of the pull request.
 4. Push after each step, at least every 30 minutes. Run `pnpm check`, then open one pull request into `dev`: what was tested, what was not, and which files outside the scope were touched.
 5. You do not merge, do not review your own work, and edit nothing in `.collab/` except your task file. Findings come as comments on your pull request; they come before new work.

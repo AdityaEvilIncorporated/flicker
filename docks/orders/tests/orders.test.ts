@@ -219,7 +219,15 @@ describe('stages', () => {
     expect(await shop.events(held.orderId)).toEqual([]);
 
     const token = await till.token();
+    const asBegun = async () => {
+      const seen = await shop.ask().readOrder({ orderId: held.orderId });
+      return seen.ok ? seen.value.begunAt : undefined;
+    };
+    const begunAt = await asBegun();
+    expect(begunAt).toBeDefined();
     const placed = await till.ok(`/orders/${held.orderId}/place`, { token });
+    // Billing asks this while it is read-only: placed late, but begun before.
+    expect(await asBegun()).toBe(begunAt);
     expect(placed).toMatchObject({ stage: 'waiting', token: 'A-1', totalPaise: 7_500 });
     // Tapped twice.
     const again = await till.call('POST', `/orders/${held.orderId}/place`, { token });

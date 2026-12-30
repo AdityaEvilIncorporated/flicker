@@ -29,6 +29,17 @@ export function dayAfter(date: string): string {
   return isoDay(Date.UTC(y, m - 1, d + 1));
 }
 
+export function daysAfter(date: string, days: number): string {
+  const [y, m, d] = partsOf(date);
+  return isoDay(Date.UTC(y, m - 1, d + days));
+}
+
+/** The last day of the month that a date is in. */
+export function endOfMonth(date: string): string {
+  const [y, m] = partsOf(date);
+  return isoDay(Date.UTC(y, m, 0));
+}
+
 /** The last day of the month of service that starts on `date`: from 1 May, 31 May. */
 export function monthEnd(date: string): string {
   const [y, m, d] = partsOf(date);
@@ -73,6 +84,13 @@ const ACTIONS: Record<string, string> = {
   'agreement.accepted': 'Agreed to the features and price',
   'legal.change_asked': 'Asked to change the legal details',
   'legal.changed': 'Changed the legal details',
+  'restaurant.more_days': 'Gave more days to pay',
+  'plan.removal_planned': 'Set the last day of a feature',
+  'plan.removal_cancelled': 'Kept a feature after all',
+  'platform.read_only': 'Paid features read-only until paid',
+  'platform.more_days': 'Gave more days to pay',
+  'platform.removal_planned': 'Set the last day of a feature',
+  'platform.removal_cancelled': 'Kept a feature after all',
   'platform.approved': 'Approved the restaurant',
   'platform.plan_changed': 'Changed features or prices',
   'platform.ordering_stopped': 'Turned off ordering in the app',

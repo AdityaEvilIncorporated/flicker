@@ -219,6 +219,7 @@ export function tablesWorld(more: { readonly ordersDock?: DockDefinition } = {})
           tx,
           session,
           event: { id: randomUUID(), type, recordId, sentAt: new Date() },
+          mayBegin: true,
           callDock: createDockCalls(docks).from('tables', {
             session,
             states: { tables: 'on', orders: 'on', qr: 'on' },
@@ -255,6 +256,7 @@ export function tablesWorld(more: { readonly ordersDock?: DockDefinition } = {})
               record: { id, madeAt, deviceId },
               staffId: place.people.waiter,
               accepted,
+              mayBegin: true,
               docks: { tables: true, orders: true, qr: true },
               allowedBy: async () => undefined,
               log: (activity) => recordActivity(tx, maker, activity),

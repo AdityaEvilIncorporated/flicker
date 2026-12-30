@@ -155,6 +155,29 @@ export async function askFor(work: Work, asker: Asker, ask: Ask): Promise<Job | 
   return wake(first);
 }
 
+/**
+ * What the slip says is no longer right, so it is emptied and never prints. Paper that is out, or may be,
+ * stays as it is.
+ */
+export async function withdraw(
+  work: Work,
+  thing: { readonly kind: t.JobKind; readonly thingId: string; readonly partId: string | null },
+): Promise<{ state: Job['state'] | null; printed: boolean }> {
+  const [job] = await work.tx
+    .select()
+    .from(t.jobs)
+    .where(sameThing(work.session.tenantId, thing.kind, thing.thingId, thing.partId))
+    .for('update');
+  if (job === undefined) return { state: null, printed: false };
+  const { state } = job;
+  // A device that has it may be printing at this moment.
+  if (state === 'printed' || state === 'taken') return { state, printed: true };
+  if (job.content !== null) {
+    await changeJob(work, job.id, { state: 'skipped', content: null, finishedAt: work.now });
+  }
+  return { state, printed: job.mayHavePrinted };
+}
+
 /** A job that comes from a person here: one more of a slip that is kept, or a test. */
 export async function addJob(
   { tx, session, now }: Work,

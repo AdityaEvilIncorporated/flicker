@@ -86,16 +86,18 @@ export function DockSlot({
 }) {
   const docks = useContext(DocksContext);
   if (!docks) return null;
-  return slotParts(docks.uis, docks.switches, docks.role, name).map(({ dockId, part }, i) => {
-    const Part = lazyOnce<PartProps>(part.load);
-    return (
-      <Contain key={`${dockId}-${i}`} fallback={null}>
-        <Suspense fallback={null}>
-          <DockLiveScope dockId={dockId}>
-            <Part context={context} />
-          </DockLiveScope>
-        </Suspense>
-      </Contain>
-    );
-  });
+  return slotParts(docks.uis, docks.switches, docks.role, name).map(
+    ({ dockId, part, canChange }, i) => {
+      const Part = lazyOnce<PartProps>(part.load);
+      return (
+        <Contain key={`${dockId}-${i}`} fallback={null}>
+          <Suspense fallback={null}>
+            <DockLiveScope dockId={dockId}>
+              <Part context={context} canChange={canChange} />
+            </DockLiveScope>
+          </Suspense>
+        </Contain>
+      );
+    },
+  );
 }

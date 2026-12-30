@@ -22,10 +22,24 @@ export function fakePrinting() {
       jobs.set(key, job);
       return yes({ ...job, losesText });
     },
+    withdraw: ({ kind, thingId, partId }) => {
+      const key = `${kind} ${thingId} ${partId ?? ''}`;
+      const there = jobs.get(key);
+      const printed = there?.state === 'printed' || there?.state === 'taken';
+      if (there && !printed) jobs.set(key, { ...there, state: 'skipped' });
+      return yes({ state: there?.state ?? null, printed });
+    },
     readKitchenPrinting: () => yes({ prints: prints && wish !== 'never' }),
   });
   return {
     ...fake,
+    /** As when a device printed it. */
+    setPrinted(thingId: string, partId: string | null = null) {
+      for (const kind of ['bill', 'kitchen']) {
+        const job = jobs.get(`${kind} ${thingId} ${partId ?? ''}`);
+        if (job) job.state = 'printed';
+      }
+    },
     /** What the restaurant chose for its slips. */
     setWish(value: typeof wish) {
       wish = value;

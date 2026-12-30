@@ -13,7 +13,7 @@ const ORDER_OF: Partial<Record<Order['stage'], number>> = {
 };
 
 /** Counter tokens: what to hand over now, and what is still being made. */
-export default function TokensScreen({ canChange }: ScreenProps) {
+export default function TokensScreen({ canFinish }: ScreenProps) {
   const { orders, error, loadedAt, reload } = useOpenOrders();
   const { can } = useSignedIn();
   const { toStage, busy } = useSteps(reload);
@@ -66,7 +66,7 @@ export default function TokensScreen({ canChange }: ScreenProps) {
                     · {rupees(o.totalPaise)}
                   </span>
                 </a>
-                {canChange && o.stage === 'ready' && !(o.payFirst && !o.markedPaid) ? (
+                {canFinish && o.stage === 'ready' && !(o.payFirst && !o.markedPaid) ? (
                   <Button
                     busy={busy}
                     disabled={!can('orders.take')}

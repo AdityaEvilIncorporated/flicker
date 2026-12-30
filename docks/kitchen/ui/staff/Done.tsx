@@ -8,14 +8,14 @@ import { amount, itemName, KITCHEN_PATH, minutes, ticketName } from './model';
 const time = (seconds: number) => `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 
 /** Finished tickets, the latest first. A wrong tap is undone here. */
-export default function Done({ canChange }: { canChange: boolean }) {
+export default function Done({ canFinish }: { canFinish: boolean }) {
   const [pages, setPages] = useState(1);
   const { data, error, reload } = useTickets(`${KITCHEN_PATH}/done`, { pages, limit: 30 });
   const rights = useRights();
   const online = useOnline();
   const { save, busy } = useSave(reload);
   if (!data) return <Waiting error={error} reload={() => reload(false)} />;
-  const locked = !canChange || !online || error !== undefined || !rights.cook;
+  const locked = !canFinish || !online || error !== undefined || !rights.cook;
 
   return (
     <div className="flex flex-col gap-3 wrap-anywhere">

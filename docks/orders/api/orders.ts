@@ -2,10 +2,13 @@ import type { TenantSession, Tx } from '@flicker/db';
 import { lockSittings } from '@flicker/dock-sdk';
 import {
   MAX_LINES,
+  type CallInput,
   type Channel,
   type OrderLine,
   type OrderPlace,
   type OrderStage,
+  type qrCalls,
+  type QrCalls,
   type TablesCalls,
 } from '@flicker/schemas';
 import type { Activity } from '@flicker/station/activity';
@@ -49,6 +52,13 @@ export interface Act {
   readonly offline: boolean;
   /** Left out when Tables cannot be asked. */
   readonly tables?: Pick<TablesCalls, 'readSitting' | 'openSitting'>;
+  /**
+   * Set when staff do it here. An order that came by QR takes no dish before its guests say yes. Left
+   * out when QR ordering itself brings what they said yes to.
+   */
+  readonly guests?: Pick<QrCalls, 'readQuestions' | 'askGuests'>;
+  /** Off, no phone can answer, so nobody is asked. */
+  readonly qrIsOn?: boolean;
   /** Adds to the activity log for the person. There is none for diners and events. */
   readonly log: (activity: Omit<Activity, 'approvedBy'>, approvedBy?: string) => Promise<void>;
 }
@@ -241,6 +251,8 @@ export interface Beginning extends SentOrder {
   readonly token: TokenNumber | null;
   /** Someone has already accepted it, or it was already made, so it does not wait for payment. */
   readonly accepted: boolean;
+  /** When the guest sent it, if that was earlier. A later time than now is not used. */
+  readonly begunAt?: Date | null;
 }
 export interface PayRules {
   readonly counterPayFirst: boolean;
@@ -376,6 +388,7 @@ export async function beginOrder(
     practice: start.practice ?? false,
     ...by(act),
     placedAt: at,
+    begunAt: start.begunAt ?? null,
   });
   await saveLines(act, start.orderId, start.orderId, 0, start.lines);
   await addStage(act, start.orderId, stage);
@@ -458,6 +471,80 @@ async function savePlace(act: Act, order: Order, place: OrderPlace | null): Prom
 }
 
 /**
+ * Locks every sitting of a party that was joined, in one call. QR ordering and the guests' phones lock
+ * the same ones in the same order, so nobody waits in a ring (D-019).
+ */
+async function lockParty({ tx, session, tables }: Act, place: OrderPlace | null): Promise<void> {
+  if (place?.kind !== 'table' || tables === undefined) return;
+  const { sittingId } = place;
+  const answer = await tables.readSitting({ by: { kind: 'sitting', sittingId } });
+  // What a refusal means is up to `confirmPlace`, which asks again under the lock.
+  const sitting = answer.ok ? answer.value.sitting : null;
+  if (sitting === null) return;
+  await lockSittings(tx, session, [sittingId, sitting.sittingId, ...sitting.mergedSittingIds]);
+}
+
+/** What was chosen of an item with sizes or extras, by id. */
+export type Picked = CallInput<typeof qrCalls.askGuests>['picked'];
+
+/**
+ * An order that came by QR: its guests are asked, and nothing goes on it now. Answers undefined when
+ * nobody has to be asked. The sitting is locked, so two copies of one change take turns here.
+ */
+async function askGuests(
+  act: Act,
+  order: Order,
+  sent: readonly SentLine[],
+  makeLines: () => Promise<readonly OrderLine[]>,
+  { picked, accepted }: { readonly picked: Picked; readonly accepted: boolean },
+): Promise<{ repeat: boolean } | undefined> {
+  const { guests, changeId } = act;
+  const orderId = order.row.id;
+  // Whoever ordered by QR sits somewhere.
+  if (guests === undefined || order.place === null) return undefined;
+  const read = await guests.readQuestions({ orderIds: [orderId] });
+  const questions = read.ok ? read.value.orders[0]?.questions : undefined;
+  if (questions === undefined) return undefined;
+
+  // Sent before, by this device or another, whatever they said to it since.
+  const ids = new Set(sent.map((l) => l.lineId));
+  const earlier = questions.find((q) => q.lines.some((l) => ids.has(l.lineId)));
+  if (earlier !== undefined) {
+    const same = sent.every((s) => earlier.lines.some((l) => isSameLine(s, l)));
+    if (!same) refuse('id_used');
+    return { repeat: true };
+  }
+  if (questions.some((q) => q.changeId === changeId) || changeId === orderId) refuse('id_used');
+  if (FINISHED.has(order.row.stage)) refuse('order_closed');
+  const waiting = questions.flatMap((q) => (q.status === 'waiting' ? q.lines : []));
+  if (order.lines.length + waiting.length + sent.length > MAX_LINES) refuse('order_full');
+  if (isPaid(order)) {
+    // Made without internet, and a manager let it through: the food may be eaten by now.
+    if (accepted || act.qrIsOn !== true) return undefined;
+    // Theirs is settled. What they want now is another order.
+    refuse('order_paid');
+  }
+
+  const lines = await makeLines();
+  const asked = await guests.askGuests({ changeId, orderId, lines: [...lines], picked });
+  if (asked.ok) {
+    // QR ordering has its record locked now. If the order was paid or finished until here, it may have
+    // heard so before there was a question to close. From here on it hears so after this is saved.
+    const now = await findOrder(act.tx, act.session, orderId);
+    if (now === undefined) refuse('not_found');
+    if (FINISHED.has(now.row.stage)) refuse('order_closed');
+    if (isPaid(now)) refuse('order_paid');
+    tellScreens(act.session, ordersManifest, orderId);
+    return { repeat: false };
+  }
+  const { reason } = asked.refusal;
+  if (reason === 'not_allowed') throw new AppError('FORBIDDEN');
+  // Switched off: no phone can answer, so staff add it as they do everywhere else.
+  if (reason === 'not_available' || reason === 'not_found') return undefined;
+  refuse(reason);
+}
+
+/**
  * Adds lines and changes none. `makeLines` works out the prices, and is not asked when the same
  * lines are already there.
  */
@@ -466,7 +553,14 @@ export async function addLines(
   orderId: string,
   sent: readonly SentLine[],
   makeLines: (order: Order) => Promise<readonly OrderLine[]>,
-  { allowClosedTable = false }: { readonly allowClosedTable?: boolean } = {},
+  {
+    accepted = false,
+    picked = [],
+  }: {
+    /** Made without internet, and a manager let it through. */
+    readonly accepted?: boolean;
+    readonly picked?: Picked;
+  } = {},
 ): Promise<{ order: Order; repeat: boolean }> {
   const { tx, session } = act;
   const asked = asSaved(act, sent);
@@ -482,7 +576,21 @@ export async function addLines(
   if (seen === undefined) refuse('not_found');
   if (await already(seen)) return { order: seen, repeat: true };
 
-  const place = await placeNow(act, orderId, { allowClosedTable });
+  if (act.guests !== undefined) await lockParty(act, seen.place);
+  const place = await placeNow(act, orderId, { allowClosedTable: accepted });
+  // Guests who left cannot answer: a manager did, by accepting it.
+  if (place?.left !== true) {
+    // Read again now that the sitting is locked. The order itself is not locked yet, because QR
+    // ordering locks its own record of it first, and then this one.
+    const current = await findOrder(tx, session, orderId);
+    if (current === undefined) refuse('not_found');
+    if (await already(current)) return { order: current, repeat: true };
+    const waits = await askGuests(act, current, asked, () => makeLines(current), {
+      picked,
+      accepted,
+    });
+    if (waits !== undefined) return { order: current, ...waits };
+  }
   const order = await lockOrder(tx, session, orderId);
   if (await already(order)) return { order, repeat: true };
   const { stage } = order.row;

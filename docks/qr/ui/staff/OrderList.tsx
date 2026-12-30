@@ -98,7 +98,7 @@ export function Disputes({ disputes }: { disputes: readonly OpenDispute[] }) {
 }
 
 /** What waits for a yes, oldest first. One tap accepts. */
-export function OrderList({ canChange }: { canChange: boolean }) {
+export function OrderList({ canChange, canFinish }: { canChange: boolean; canFinish: boolean }) {
   const waiting = useServer<OrderPage>(`${QR_PATH}/orders?status=waiting&sort=oldest&limit=50`, {
     live: true,
   });
@@ -148,7 +148,7 @@ export function OrderList({ canChange }: { canChange: boolean }) {
   }
   const { orders } = waiting.data;
   const accepted = kept.data.orders;
-  const mayAccept = canChange && online && waiting.data.mayDecide;
+  const mayAccept = canFinish && online && waiting.data.mayDecide;
 
   const accept = (order: Order) =>
     run(

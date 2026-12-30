@@ -152,6 +152,28 @@ describe('one device', () => {
 });
 
 describe('an order that came by QR', () => {
+  test('while the kitchen is read-only: what it has is finished, and nothing new comes in', async () => {
+    const place = await world.restaurant();
+    const [known, unknown] = [dish({ name: 'Idli' }), dish({ name: 'Vada' })];
+    const open = await takeOrder([known]);
+    await place.hear('orders.order.accepted', open);
+    const late = { mayBegin: false };
+    expect(await place.sync('items.cook', cook(open, [known.lineId], 'new', 'ready'), late)).toBe(
+      'saved',
+    );
+    expect(await place.states(open)).toEqual({ [known.lineId]: 'ready' });
+
+    const fresh = await takeOrder([unknown]);
+    const body = cook(fresh, [unknown.lineId], 'new', 'ready');
+    const change = { id: randomUUID() };
+    await expect(place.sync('items.cook', body, { ...change, ...late })).rejects.toMatchObject(
+      held('missing_record'),
+    );
+    expect(await place.states(fresh)).toEqual({});
+    // Paid: the held one can still be taken.
+    expect(await place.sync('items.cook', body, { ...change, accepted: true })).toBe('saved');
+  });
+
   test('is ready before Orders’ message arrives: one ticket, ready once', async () => {
     const place = await world.restaurant();
     const lines = [dish({ name: 'Idli' }), dish({ name: 'Vada' })];

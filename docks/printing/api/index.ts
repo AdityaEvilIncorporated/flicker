@@ -42,6 +42,7 @@ import {
   keepCustomer,
   renew,
   takeJob,
+  withdraw,
   type Asker,
   type Taken,
 } from './jobs';
@@ -477,6 +478,17 @@ export function createPrintingDock({ now = () => new Date() }: { now?: () => Dat
   return defineDock({
     manifest: printingManifest,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
+    whenReadOnly: {
+      // Slips that were asked for before still come out.
+      finishes: [
+        'POST /jobs/:id/print',
+        'POST /jobs/:id/skip',
+        'POST /jobs/:id/retry',
+        'POST /jobs/take',
+        'POST /jobs/:id/renew',
+        'POST /jobs/:id/result',
+      ],
+    },
     offers: answerCalls(printingCalls)({
       print: {
         // Each kind has its own right, checked below.
@@ -517,6 +529,14 @@ export function createPrintingDock({ now = () => new Date() }: { now?: () => Dat
             }
             throw err;
           }
+        },
+      },
+      withdraw: {
+        // Whoever may change the bill or the ticket, which the asking dock has checked.
+        staff: 'any_role',
+        async answer({ tx, session }, { kind, thingId, partId }) {
+          const work = { tx, session, now: now() };
+          return { ok: true, value: await withdraw(work, { kind, thingId, partId }) };
         },
       },
       readKitchenPrinting: {

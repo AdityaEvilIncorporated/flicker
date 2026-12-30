@@ -54,6 +54,7 @@ export const orders = pgTable('dk_orders_orders', {
   staffId: uuid('staff_id'),
   deviceId: uuid('device_id'),
   placedAt: time('placed_at').notNull(),
+  begunAt: time('begun_at'),
   closedAt: time('closed_at'),
   statusCode: text('status_code'),
   guestName: text('guest_name'),

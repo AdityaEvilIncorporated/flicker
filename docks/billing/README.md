@@ -31,6 +31,16 @@ is off, no bill can be made or changed, and old bills stay readable.
 - A split says who pays how much of one bill. It stays one bill with one number. The parts are exactly
   what is to be paid; the service charge and the rounding are shared out like the food
 
+## Read-only (not paid for)
+
+- Still possible: a bill for an order that was begun before that moment, a split, taking the service
+  charge off, and a void or refund with the same approval as always. `begunAt` of the order
+  decides: for a guest's order that is when the guest sent it, not when staff accepted it
+- Refused (`read_only`): typed items, newer orders, and a service charge or discount that the
+  newest bill for the same food did not have, also after a void
+- A bill made without internet before the moment is always saved. A later one follows the same rules,
+  and what they refuse is held (`read_only`) until the feature is paid for again
+
 ## Numbers
 
 `A/2627/000001`: the series, the financial year in India, and a count. Never more than 16 characters.

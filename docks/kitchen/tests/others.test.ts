@@ -74,6 +74,25 @@ describe('an order from Orders', () => {
     expect(await place.sent(orderId)).toEqual(['items_changed']);
   });
 
+  test('while the kitchen is read-only, gives no ticket but still ends one that is open', async () => {
+    const place = await world.restaurant();
+    const [idli, vada] = [priced({ name: 'Idli' }), priced({ name: 'Vada' })];
+    const open = await takeOrder([idli, vada]);
+    await place.hear('orders.order.accepted', open);
+    const fresh = await takeOrder([priced({ name: 'Dosa' })]);
+    await place.hear('orders.order.accepted', fresh, { mayBegin: false });
+    await world.orders.calls.addLines({
+      ...change(),
+      orderId: open,
+      lines: [priced({ name: 'Chai' })],
+    });
+    await place.hear('orders.order.lines_added', open, { mayBegin: false });
+    await cancelLine(open, idli.lineId);
+    await place.hear('orders.order.line_cancelled', open, { mayBegin: false });
+    expect(await place.states(open)).toEqual({ [idli.lineId]: 'cancelled', [vada.lineId]: 'new' });
+    expect(await place.states(fresh)).toEqual({});
+  });
+
   test('by event and by call at the same moment is made once', async () => {
     const place = await world.restaurant();
     const lines = [priced({ name: 'Idli' })];

@@ -22,11 +22,12 @@ export interface Activity {
 }
 
 const KEY_RE = /^[a-z][A-Za-z]{0,39}$/;
-/** A code such as `bills.void`, a record's id, or a bill series. Names and phone numbers are none. */
+/** A code such as `bills.void`, a record's id, a bill series, or a day. Names and phone numbers are none. */
 const VALUE_RES = [
   /^[a-z][a-z0-9_.:-]{0,59}$/,
   /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i,
   /^[A-Z]{1,3}$/,
+  /^\d{4}-\d{2}-\d{2}$/,
 ];
 
 function assertCodesOnly(details: data.ActivityDetails): void {

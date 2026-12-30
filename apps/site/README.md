@@ -12,14 +12,14 @@ Set in the build environment or in `apps/site/.env.local` (not committed).
 |---|---|---|
 | `SITE_NAME` | Product name on every page | `Flicker` |
 | `SITE_URL` | Canonical links and `sitemap.xml` | Left out |
-| `SITE_APP_URL` | "Log in" link | No link |
-| `SITE_EMAIL` | Contact address | "Not published yet" |
-| `SITE_PHONE` | Support number | "Not published yet" |
+| `SITE_APP_URL` | "Log in" and "Sign up" links | No links, and nothing about sign-up |
+| `SITE_EMAIL` | Contact address | Left out |
+| `SITE_PHONE` | Support number | Left out |
 
 ## Rules
 
 - Call something ready only when it exists. Until then it says "Coming soon".
 - No prices, customer counts or dates that the owner has not set.
-- Forms stay switched off until T-016 connects them.
+- No forms: nothing receives them. Pages show the email and phone from the settings.
 - Design screens are layout examples. Never take wording, legal or otherwise, from them.
 - Privacy, terms and refund stay unwritten and marked draft until the owner gives the words.

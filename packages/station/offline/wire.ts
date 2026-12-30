@@ -70,7 +70,10 @@ export interface OfflineState {
   readonly idleLockMinutes: number;
   /** Server time, so that a device with a wrong clock still writes the right one. */
   readonly now: string;
+  /** Whether each dock takes new work now. */
   readonly docks: Readonly<Record<string, boolean>>;
+  /** Kinds of a read-only dock that it still takes, because they only finish something open. */
+  readonly finishes?: readonly string[];
   readonly people: readonly OfflinePerson[];
   /** Records of this restaurant that wait for a decision by staff. */
   readonly attention: number;

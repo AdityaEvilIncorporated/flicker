@@ -20,6 +20,8 @@ export const addOrder = defineSyncKind({
 
 Pass it to the server beside the dock: `syncKinds: [addOrder]`.
 
+A record made before its dock became read-only is saved as always, however late it arrives. One made after it is held for a manager, unless the kind has `finishes: true`: for kinds that only end or move on open work, never one that can begin something. If it could do so on the side, look at `mayBegin` in the context: false for such a late record. Devices are told which kinds those are.
+
 - Work only through `tx`, and only add rows. The work and the mark "arrived" are saved together, so a record has one effect however often it is sent.
 - Money that was really taken is saved, with `review`. Never refuse it.
 - `seenBy` names who else sees the record while it is held, such as the kitchen for an order.

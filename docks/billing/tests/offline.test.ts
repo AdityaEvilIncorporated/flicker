@@ -172,6 +172,8 @@ describe('bills made without internet', () => {
   test('tax rules that changed meanwhile: the bill keeps what is printed, and staff look', async () => {
     const { shop, till, numbers, send } = await setUp();
     await shop.setRules({ typedTaxClass: 'gst_18' });
+    // A device counts in whole milliseconds: in the same one, the bill would seem older than the rules.
+    await new Promise((done) => setTimeout(done, 5));
     const id = randomUUID();
     const body = offlineBill(numbers);
     expect(await send('bill.issue', body, { id })).toBe('review: old_tax_rules');

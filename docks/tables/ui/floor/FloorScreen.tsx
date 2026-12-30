@@ -23,7 +23,7 @@ import { TableCard } from './TableCard';
 const tableHref = (sittingId: string) => `${FLOOR_HREF}/table/${sittingId}`;
 
 /** The floor, and one party's table: beside it on a wide screen, in its place on a phone. */
-export default function FloorScreen({ canChange, rest }: ScreenProps) {
+export default function FloorScreen({ canChange, canFinish, rest }: ScreenProps) {
   const { floor, error, loadedAt, reload } = useFloor();
   const me = useMe();
   const online = useOnline();
@@ -113,6 +113,7 @@ export default function FloorScreen({ canChange, rest }: ScreenProps) {
               step={step}
               now={now}
               canChange={canChange}
+              canFinish={canFinish}
               online={online}
               canSave={canSave}
               me={me}

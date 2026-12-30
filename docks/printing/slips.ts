@@ -101,6 +101,8 @@ const placeText = ({ kind, name }: Place) =>
 const placeLabel = ({ kind, name }: Place) =>
   kind === 'table' ? name : `#${name.replace(/^#+/, '')}`;
 
+const whereText = ({ place }: BillSlip) => (place === null ? '' : placeText(place));
+
 /** Pieces, or kilograms, without rounding: 1250 g is 1.25. */
 const quantity = (amount: BillSlip['lines'][number]['amount']) =>
   amount.unit === 'piece' ? amount.count : amount.grams / 1000;
@@ -126,9 +128,9 @@ function toPayLines({ serviceCharge, totalPaise }: BillSlip, width: number): Pri
 
 /** What the receipt code would cut off, and with it part of a number or an amount. */
 const fitsColumns = (bill: BillSlip) =>
-  !(bill.place.kind === 'table' && bill.place.name.startsWith('#')) &&
+  !(bill.place?.kind === 'table' && bill.place.name.startsWith('#')) &&
   toPrintable(bill.business.name).length <= COLS &&
-  `Invoice: ${bill.number} ${placeText(bill.place)}`.length <= COLS &&
+  `Invoice: ${bill.number} ${whereText(bill)}`.length <= COLS &&
   bill.lines.every(
     (l) =>
       String(quantity(l.amount)).length <= 4 &&
@@ -149,7 +151,7 @@ function wideBill(bill: BillSlip): PrintLine[] {
     regime: bill.regime,
     invoiceNumber: bill.number,
     ...indiaTime(bill.issuedAt),
-    table: placeLabel(bill.place),
+    table: bill.place === null ? '' : placeLabel(bill.place),
     lines: bill.lines.map((l) => ({
       name: l.name,
       variant: l.variantName,
@@ -169,6 +171,11 @@ function wideBill(bill: BillSlip): PrintLine[] {
     void: bill.void,
   };
   const lines = documentLines(doc);
+  if (bill.place === null || bill.place.kind === 'label') {
+    // The receipt code would call it a table.
+    const at = lines.findIndex((l) => l.text.startsWith(`Invoice: ${toPrintable(bill.number)}`));
+    lines.splice(at, 1, ...edges(`Invoice: ${bill.number}`, whereText(bill), COLS));
+  }
   // Counted from the end, where every line is known. A dish may be called anything.
   const thanks = 2;
   const paid = payments.length + (bill.changePaise === 0 ? 0 : 1);
@@ -204,7 +211,7 @@ function narrowBill(bill: BillSlip, width: number): PrintLine[] {
     ...(bill.void ? centred('*** VOID ***', width, { bold: true }) : []),
     rule,
     ...wrap(`Invoice: ${bill.number}`, width).map((l) => T(l)),
-    ...wrap(placeText(bill.place), width).map((l) => T(l)),
+    ...wrap(whereText(bill), width).map((l) => T(l)),
     ...edges(date, time, width),
     double,
     ...bill.lines.flatMap((l) => [
@@ -378,7 +385,7 @@ const saidWords = (text: string | null) => (text !== null && isLost(text) ? '[NO
 /** The slip with a mark at each name and note that these printers cannot write. */
 const markedBill = (bill: BillSlip): BillSlip => ({
   ...bill,
-  place: { ...bill.place, name: said(bill.place.name) },
+  place: bill.place && { ...bill.place, name: said(bill.place.name) },
   lines: bill.lines.map((l) => ({
     ...l,
     name: said(l.name),

@@ -12,7 +12,7 @@ import {
   slotParts,
 } from './registry';
 import { callServer, mayPass, onServerNews, prepareWhile, ServerError } from './server';
-import { ROLES, type DockState, type DockSwitch, type DockUi } from './types';
+import { ROLES, type DockState, type DockSwitch, type DockUi, type Role } from './types';
 
 const Nothing = () => null;
 const load = async () => ({ default: Nothing });
@@ -47,6 +47,7 @@ const switches = [
   dock('d', 'off'),
   dock('e', 'unapproved'),
 ];
+const readOnly = [dock('a', 'read_only'), dock('b', 'on')];
 
 describe('what each role sees', () => {
   test('the roles are the roles of the server', () => {
@@ -90,10 +91,12 @@ describe('what each role sees', () => {
   });
 
   test('a dock that takes no new work says why', () => {
-    expect(dockNotice(dock('a', 'on'), switches)).toBeUndefined();
-    expect(dockNotice(dock('c', 'stopped'), switches)).toContain('stopped');
-    expect(dockNotice(dock('d', 'off'), switches)).toContain('switched off');
-    expect(dockNotice(dock('x', 'missing_dependency', ['a']), switches)).toContain('needs A');
+    expect(dockNotice(dock('a', 'on'), switches, 'waiter')).toBeUndefined();
+    expect(dockNotice(dock('c', 'stopped'), switches, 'waiter')).toContain('stopped');
+    expect(dockNotice(dock('d', 'off'), switches, 'waiter')).toContain('switched off');
+    expect(dockNotice(dock('x', 'missing_dependency', ['a']), switches, 'waiter')).toContain(
+      'needs A',
+    );
   });
 
   test('only working docks put parts in another screen', () => {
@@ -102,6 +105,30 @@ describe('what each role sees', () => {
       'b',
     ]);
     expect(slotParts(uis, switches, 'kitchen', 'table.card')).toEqual([]);
+  });
+
+  test('a read-only dock stays where it was, and begins nothing', () => {
+    expect(menuEntries(uis, readOnly, 'owner').map((e) => e.dock.dockId)).toContain('a');
+    expect(pastEntries(uis, readOnly, 'owner')).toEqual([]);
+    expect(findScreen(uis, readOnly, 'kitchen', '#/d/a/board').kind).toBe('screen');
+    expect(landing(menuEntries(uis, [dock('b', 'read_only')], 'kitchen'), 'kitchen')?.href).toBe(
+      '#/d/b/board',
+    );
+    expect(slotParts(uis, readOnly, 'waiter', 'table.card')).toMatchObject([
+      { dockId: 'a', canChange: false },
+      { dockId: 'b', canChange: true },
+    ]);
+    // A screen that only begins something is not offered, and says so to whoever is on it.
+    const starts = ui('s');
+    const pad = { ...starts, screens: starts.screens.map((s) => ({ ...s, onlyNew: true })) };
+    expect(menuEntries([pad], [dock('s', 'read_only')], 'owner')).toEqual([]);
+    expect(menuEntries([pad], [dock('s', 'on')], 'owner')).not.toEqual([]);
+    expect(findScreen([pad], [dock('s', 'read_only')], 'owner', '#/d/s/board').kind).toBe('screen');
+    const says = (role: Role) => dockNotice(dock('a', 'read_only'), readOnly, role);
+    expect(says('waiter')).toBe(
+      'A is read-only for now. You can finish what is open. Ask the owner about the rest.',
+    );
+    expect(says('owner')).toBe('A is read-only for now. You can finish what is open.');
   });
 
   test('a diner opens only the docks named as open', () => {

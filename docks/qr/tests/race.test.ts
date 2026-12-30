@@ -11,6 +11,7 @@ import { qrCalls, tablesCalls, tablesEvents } from '@flicker/schemas';
 import { sample } from '@flicker/schemas/testing';
 import { sql } from 'drizzle-orm';
 import { beforeAll, expect, test, vi } from 'vitest';
+import { recordVisitLink } from '../api/cart';
 import { qrWorld } from './world';
 
 /**
@@ -286,4 +287,23 @@ test('a diner who says no while staff confirm: one clear answer, and both see th
     seen.add(confirmed ? 'confirmed' : 'declined');
   }
   expect(seen.size).toBe(2);
+});
+
+test('a phone that loads the menu and its table at once is noted once, and never refused', async () => {
+  const shop = await world.restaurant(['menu']);
+  const { tenantId } = shop;
+  // Many tries, because the two have to meet within a fraction of a millisecond.
+  for (let round = 0; round < 400; round++) {
+    const visit = { tenantId, visitId: randomUUID(), placeId: randomUUID() };
+    await Promise.all(
+      Array.from({ length: 5 }, () =>
+        world.db().withTenant({ tenantId }, (tx) => recordVisitLink(tx, visit, null, null)),
+      ),
+    );
+  }
+  const [{ n } = { n: 0 }] = await world.superuser<{ n: number }>(
+    'SELECT count(*)::int AS n FROM dk_qr_visit_links WHERE tenant_id = $1',
+    [tenantId],
+  );
+  expect(n).toBe(400);
 });

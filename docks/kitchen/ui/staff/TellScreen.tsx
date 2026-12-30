@@ -31,12 +31,12 @@ function messages(tickets: readonly Ticket[]) {
 }
 
 /** What a waiter still has to say aloud in the kitchen. */
-export default function TellScreen({ canChange }: ScreenProps) {
+export default function TellScreen({ canFinish }: ScreenProps) {
   const { data, error, reload, now, waiting } = useUntold();
   const can = useCanSave(error);
   const { save, busy } = useSave(reload);
   if (!data) return <Waiting error={error} reload={() => reload(false)} />;
-  const locked = !canChange || !can.taps;
+  const locked = !canFinish || !can.taps;
 
   const tell = (tickets: readonly Ticket[]) => {
     const [first] = tickets as [Ticket];
