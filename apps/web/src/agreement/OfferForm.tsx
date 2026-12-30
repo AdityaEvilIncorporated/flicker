@@ -4,7 +4,7 @@ import { Fragment, useState } from 'react';
 import { rupees } from '../base-records/words';
 import { errorText } from '../base/errors';
 import { Failure, LIST } from '../base/parts';
-import { AGREEMENT_HASH, AGREEMENT_PATH, notReady, TEXTS, type Offer } from './data';
+import { AGREEMENT_HASH, AGREEMENT_PATH, newSetup, notReady, TEXTS, type Offer } from './data';
 import { FeatureList } from './FeatureList';
 
 /** The features, the total and the texts, and the one tick that says yes to all of it. */
@@ -20,7 +20,7 @@ export function OfferForm({
   /** What is offered changed while it was on the screen. */
   onChanged: () => void;
 }) {
-  const { features, monthPaise, afterTrialsPaise, was, versions } = offer;
+  const { features, monthPaise, afterTrialsPaise, setupPaise, was, versions } = offer;
   const [agreedTo, setAgreedTo] = useState<Offer>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -31,6 +31,30 @@ export function OfferForm({
   const texts = TEXTS.filter((t) => versions[t.page] !== null);
   const trials = features.filter((f) => f.kind === 'trial').map((f) => f.name);
 
+  const setupIsNew = newSetup(offer);
+  const month = (paise: number) => `${rupees(paise)} a month`;
+  const rows: [name: string, value: string, look: string][] = [
+    ...(setupPaise > 0 || setupIsNew
+      ? ([
+          [
+            'Setup, once',
+            setupIsNew
+              ? setupPaise > 0
+                ? rupees(setupPaise)
+                : 'None'
+              : `${rupees(setupPaise)}, as agreed before`,
+            setupIsNew ? 'text-label-lg' : 'text-on-surface-variant',
+          ],
+        ] as [string, string, string][])
+      : []),
+    ...(was
+      ? ([
+          ['Now', month(was.monthPaise), 'text-on-surface-variant'],
+          ['New', month(monthPaise), 'text-label-lg'],
+        ] as [string, string, string][])
+      : ([['Each month', rupees(monthPaise), 'text-label-lg']] as [string, string, string][])),
+  ];
+
   const send = async () => {
     setBusy(true);
     setError(undefined);
@@ -40,6 +64,7 @@ export function OfferForm({
         body: {
           agreed: true,
           seen: offer.seen,
+          seenSetup: offer.seenSetup,
           terms: versions.terms,
           privacy: versions.privacy,
           refunds: versions.refunds,
@@ -67,15 +92,12 @@ export function OfferForm({
     >
       <FeatureList features={features} before={was?.features} at={openedAt} />
       <div>
-        {was ? (
+        {rows.length > 1 ? (
           <dl className={LIST}>
-            {[
-              { name: 'Now', paise: was.monthPaise, look: 'text-on-surface-variant' },
-              { name: 'New', paise: monthPaise, look: 'text-label-lg' },
-            ].map(({ name, paise, look }) => (
+            {rows.map(([name, value, look]) => (
               <div key={name} className={`flex justify-between gap-3 px-4 py-3 ${look}`}>
                 <dt>{name}</dt>
-                <dd>{rupees(paise)} a month</dd>
+                <dd className="text-right">{value}</dd>
               </div>
             ))}
           </dl>
@@ -105,7 +127,8 @@ export function OfferForm({
         <Checkbox
           label={
             <>
-              I agree to these features and this price, and to the{' '}
+              I agree to these features and {setupPaise > 0 ? 'these prices' : 'this price'}, and to
+              the{' '}
               {texts.map(({ page, name }, i) => (
                 <Fragment key={page}>
                   {i > 0 && (i === texts.length - 1 ? ' and ' : ', ')}

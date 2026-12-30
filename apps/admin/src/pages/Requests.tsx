@@ -80,8 +80,12 @@ export function Request({ id, me }: { id: string; me: Me }) {
       <Ready from={page}>
         {(request) => {
           const open = request.state === 'new' || request.state === 'question';
-          const approve = (lines: SentLine[]) =>
-            run(`requests/${id}/approve`, { lines, seen: request.seen }).then(
+          const approve = (lines: SentLine[], _: unknown, pricePaise: number) =>
+            run(`requests/${id}/approve`, {
+              lines,
+              seen: request.seen,
+              setup: { pricePaise, seen: null },
+            }).then(
               () => {
                 toast(`${request.name} is approved`);
                 goTo(`restaurants/${id}`);
@@ -147,6 +151,7 @@ export function Request({ id, me }: { id: string; me: Me }) {
                   restaurant={request.name}
                   lines={[]}
                   list={request.list}
+                  setupList={request.setupList}
                   asked={request.dockIds}
                   action="Approve"
                   busy={busy}

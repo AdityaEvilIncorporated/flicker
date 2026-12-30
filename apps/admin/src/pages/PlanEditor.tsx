@@ -5,6 +5,7 @@ import { useLoad, wordsFor } from '../api';
 import { Panel } from '../parts';
 import {
   checkChoices,
+  checkSetup,
   choose,
   isChanged,
   mayAdd,
@@ -12,8 +13,17 @@ import {
   type Choice,
   type SentLine,
 } from '../plan';
-import type { Kind, Line, ListPrice, Me } from '../types';
-import { count, day, daysAfter, endOfMonth, featureName, rupees, today } from '../words';
+import type { Kind, Line, ListPrice, Me, SetupListPrice } from '../types';
+import {
+  count,
+  day,
+  daysAfter,
+  endOfMonth,
+  featureName,
+  plainRupees,
+  rupees,
+  today,
+} from '../words';
 
 const KINDS: { value: Kind; label: string }[] = [
   { value: 'paid', label: 'Paid' },
@@ -29,6 +39,9 @@ export type PlanEditorProps = {
   restaurant: string;
   lines: Line[];
   list: ListPrice[];
+  /** What the restaurant has. Left out for a new one, which starts at the list price. */
+  setup?: { pricePaise: number; paidPaise: number };
+  setupList: SetupListPrice;
   stopped?: string[];
   /** What the owner asked for at signup. */
   asked?: string[];
@@ -38,7 +51,11 @@ export type PlanEditorProps = {
   /** Of a restaurant that is open already, so its unfinished work can be shown. */
   restaurantId?: string;
   /** Resolves to true once it is saved. `openSeen` is the unfinished work that was on screen. */
-  onSave: (lines: SentLine[], openSeen: Record<string, number>) => Promise<boolean>;
+  onSave: (
+    lines: SentLine[],
+    openSeen: Record<string, number>,
+    setupPaise: number,
+  ) => Promise<boolean>;
   /** Takes features away after a day, or with null keeps them after all. */
   onRemove?: (dockIds: string[], lastDay: string | null) => Promise<boolean>;
 };
@@ -50,6 +67,8 @@ export function PlanEditor(props: PlanEditorProps) {
     restaurant,
     lines,
     list,
+    setup,
+    setupList,
     stopped = [],
     asked = [],
     action,
@@ -59,11 +78,17 @@ export function PlanEditor(props: PlanEditorProps) {
   } = props;
   const known = { lines, list, asked };
   const [choices, setChoices] = useState(() => startChoices(me, known));
+  const setupNow = setup ?? { pricePaise: 0, paidPaise: 0 };
+  const [setupPrice, setSetupPrice] = useState(() =>
+    plainRupees(setup?.pricePaise ?? setupList?.pricePaise ?? 0),
+  );
   const [asking, setAsking] = useState(false);
   const [openSeen, setOpenSeen] = useState<Record<string, number>>();
   const [looks, setLooks] = useState(0);
 
   const checked = checkChoices(me, choices, known);
+  const wantedSetup = checkSetup(me, setupPrice, setupNow, setupList);
+  const setupChanged = wantedSetup.pricePaise !== setupNow.pricePaise;
   const boss = me.level === 'superadmin';
   const mayPrice = boss || me.mayChangePrices;
   const mayRemove = mayPrice;
@@ -74,6 +99,7 @@ export function PlanEditor(props: PlanEditorProps) {
   const onlyRemoval =
     onRemove !== undefined &&
     removed.length > 0 &&
+    !setupChanged &&
     !isChanged(
       lines.filter((l) => !removed.includes(l.dockId)),
       checked.lines,
@@ -89,7 +115,9 @@ export function PlanEditor(props: PlanEditorProps) {
   const before = lines.filter((l) => l.kind === 'paid').reduce((sum, l) => sum + l.pricePaise, 0);
   const canSave =
     checked.lines.length > 0 || lines.length > 0
-      ? Object.keys(checked.errors).length === 0 && isChanged(lines, checked.lines)
+      ? Object.keys(checked.errors).length === 0 &&
+        wantedSetup.error === undefined &&
+        (setupChanged || isChanged(lines, checked.lines))
       : false;
   const shown = FEATURES.filter(
     ({ dockId }) =>
@@ -206,6 +234,12 @@ export function PlanEditor(props: PlanEditorProps) {
 
   const total = (
     <dl className="flex flex-col gap-1">
+      {wantedSetup.pricePaise !== null && (setupChanged || wantedSetup.pricePaise > 0) && (
+        <div className="flex justify-between gap-4">
+          <dt>Setup, once</dt>
+          <dd>{wantedSetup.pricePaise > 0 ? rupees(wantedSetup.pricePaise) : 'None'}</dd>
+        </div>
+      )}
       {lines.length > 0 && (
         <div className="flex justify-between gap-4 text-on-surface-variant">
           <dt>Now</dt>
@@ -213,8 +247,11 @@ export function PlanEditor(props: PlanEditorProps) {
         </div>
       )}
       <div className="flex justify-between gap-4 text-title">
-        <dt>{lines.length > 0 ? 'New total' : 'Total'}</dt>
-        <dd>{rupees(checked.nowPaise)} a month</dd>
+        <dt>{lines.length > 0 ? 'New total' : 'Each month'}</dt>
+        <dd>
+          {rupees(checked.nowPaise)}
+          {lines.length > 0 && ' a month'}
+        </dd>
       </div>
       {checked.afterTrialsPaise !== checked.nowPaise && (
         <div className="flex justify-between gap-4 text-on-surface-variant">
@@ -227,15 +264,43 @@ export function PlanEditor(props: PlanEditorProps) {
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[1fr_18rem]">
-      <Panel title="Features and prices">
-        {shown.length === 0 ? (
-          <p>No feature is released yet. Set prices and releases in the price list first.</p>
-        ) : (
-          <ul className="divide-y divide-outline-variant">
-            {shown.map((f) => row(f.dockId, f.name, f.needs))}
-          </ul>
-        )}
-      </Panel>
+      <div className="flex flex-col gap-4">
+        <Panel title="Features and prices">
+          {shown.length === 0 ? (
+            <p>No feature is released yet. Set prices and releases in the price list first.</p>
+          ) : (
+            <ul className="divide-y divide-outline-variant">
+              {shown.map((f) => row(f.dockId, f.name, f.needs))}
+            </ul>
+          )}
+        </Panel>
+        <Panel>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+            <div className="grow">
+              <p className="text-label-lg">Setup</p>
+              <p className="text-on-surface-variant">
+                {setupNow.paidPaise > 0
+                  ? `${rupees(setupNow.paidPaise)} is paid. It is never charged again.`
+                  : `Once, with the first payment. ${setupList ? `List price ${rupees(setupList.pricePaise)}` : 'No list price'}. 0 for none.`}
+              </p>
+            </div>
+            <Field
+              label="Setup, once"
+              className="w-32"
+              prefix="₹"
+              inputMode="decimal"
+              readOnly={!mayPrice}
+              value={setupPrice}
+              onChange={(e) => setSetupPrice(e.target.value)}
+            />
+            {wantedSetup.error !== undefined && (
+              <p role="alert" className="text-label sm:w-32 sm:shrink-0">
+                {wantedSetup.error}
+              </p>
+            )}
+          </div>
+        </Panel>
+      </div>
       <Panel title="What the owner sees">
         <p className="wrap-anywhere">{restaurant} Bundle</p>
         <p className="mb-3 text-caption text-on-surface-variant">
@@ -260,7 +325,9 @@ export function PlanEditor(props: PlanEditorProps) {
               disabled={later ? !dayFits : mustLook && openSeen === undefined}
               onClick={() =>
                 void (
-                  later ? onRemove(removed, lastDay) : onSave(checked.lines, openSeen ?? {})
+                  later
+                    ? onRemove(removed, lastDay)
+                    : onSave(checked.lines, openSeen ?? {}, wantedSetup.pricePaise ?? 0)
                 ).then((ok) => {
                   if (ok) return setAsking(false);
                   // Something may have opened since: look again before the next try.

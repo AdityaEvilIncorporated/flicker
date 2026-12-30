@@ -77,7 +77,7 @@ export function agreementText(a: AgreementDocument): string {
         : []),
       ...(a.setupPaise > 0
         ? [
-            `${rupees(a.setupPaise)} for the setup. This is charged once, not again with a later yes.`,
+            `${rupees(a.setupPaise)} once, for the setup. It is charged only once, also if you agree to a new price later.`,
           ]
         : []),
     ].join('\n'),

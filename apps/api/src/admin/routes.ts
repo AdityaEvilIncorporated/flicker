@@ -112,7 +112,7 @@ const payment = z
   .refine((p) =>
     p.from === null || p.to === null
       ? p.from === p.to && p.setupPaise === p.amountPaise
-      : p.setupPaise <= p.amountPaise &&
+      : (p.setupPaise < p.amountPaise || p.setupPaise === 0) &&
         p.from <= p.to &&
         Date.parse(p.to) - Date.parse(p.from) <= 800 * DAY_MS,
   )
