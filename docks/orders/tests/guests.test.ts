@@ -79,6 +79,11 @@ test('a no is shown, a late copy does not ask again, and an id is for one change
   const path = `/orders/${order.orderId}/lines`;
   const other = { lines: [typed('Tea')], totalPaise: 5_000 };
   expect(await till.refused(path, other, id)).toMatchObject({ reason: 'id_used' });
+  const changed = {
+    lines: [{ ...line, typed: { ...line.typed, name: 'Bun' } }],
+    totalPaise: 5_000,
+  };
+  expect(await till.refused(path, changed)).toMatchObject({ reason: 'id_used' });
   const partly = { lines: [line, typed('Tea')], totalPaise: 10_000 };
   expect(await till.refused(path, partly)).toMatchObject({ reason: 'id_used' });
 });
@@ -136,6 +141,16 @@ test('a paid or finished order asks nobody', async () => {
   await till.step(order, 'served');
   expect(await till.refused(path, more)).toMatchObject({ reason: 'order_closed' });
   expect(asked()).toEqual([]);
+});
+
+test('what already waits counts towards a full order', async () => {
+  const { till, order } = await atTable();
+  const many = (n: number) => Array.from({ length: n }, () => typed('Vada'));
+  for (let i = 0; i < 3; i++) await till.add(order, many(60), 300_000);
+  const more = { lines: many(60), totalPaise: 300_000 };
+  expect(await till.refused(`/orders/${order.orderId}/lines`, more)).toMatchObject({
+    reason: 'order_full',
+  });
 });
 
 /** A waiter may not take money, so the mark is made without internet by a manager's record. */

@@ -17,6 +17,7 @@ import {
   dishesText,
   OPEN_PATH,
   ORDERS_PATH,
+  qrOrderPath,
   rupees,
   SETTLED,
   STAGE_WORDS,
@@ -373,39 +374,105 @@ export function Notes({ order }: { order: ShownOrder }) {
   );
 }
 
+type Asked = NonNullable<ShownOrder['guests']>['waiting'][number];
+
+function AskedDishes({ asked }: { asked: Asked }) {
+  return (
+    <p className="flex justify-between gap-3">
+      <span className="min-w-0 break-words">{dishesText(asked.lines)}</span>
+      <span className="shrink-0">{rupees(asked.totalPaise)}</span>
+    </p>
+  );
+}
+
+/** What waits, with the buttons to answer for the guests at the table, if QR ordering lets this person. */
+function GuestAnswers({
+  orderId,
+  waiting,
+  onDone,
+}: {
+  orderId: string;
+  waiting: readonly Asked[];
+  onDone: () => void;
+}) {
+  const toast = useToast();
+  const { run, busy } = useSave();
+  const path = qrOrderPath(orderId);
+  const mayDecide = useFresh<{ mayDecide: boolean }>(path).data?.mayDecide === true;
+
+  const answer = (changeId: string, how: 'confirm' | 'withdraw') =>
+    void run(async () => {
+      try {
+        await callServer(`${path}/changes/${changeId}/${how}`, { method: 'POST' });
+        toast(how === 'confirm' ? 'Saved as confirmed at the table' : 'Taken back');
+      } catch (error) {
+        const soldOut = error instanceof ServerError && error.code === 'ITEMS_REFUSED';
+        toast(soldOut ? 'That is sold out now. Take it back.' : problemText(error), {
+          failed: true,
+        });
+      }
+      onDone();
+    });
+
+  return waiting.map((q) => (
+    <div key={q.changeId} className="flex flex-col gap-2">
+      <AskedDishes asked={q} />
+      {mayDecide && (
+        <div className="grid grid-cols-2 gap-3">
+          <Button
+            aria-label={`Confirmed at table: ${dishesText(q.lines)}`}
+            disabled={busy}
+            onClick={() => answer(q.changeId, 'confirm')}
+          >
+            Confirmed at table
+          </Button>
+          <Button
+            look="secondary"
+            aria-label={`Take back: ${dishesText(q.lines)}`}
+            disabled={busy}
+            onClick={() => answer(q.changeId, 'withdraw')}
+          >
+            Take back
+          </Button>
+        </div>
+      )}
+    </div>
+  ));
+}
+
 /** Dishes that are not on the order, because its guests have not said yes. */
-export function ForGuests({ order }: { order: ShownOrder }) {
+export function ForGuests({
+  order,
+  canAnswer,
+  onDone,
+}: {
+  order: ShownOrder;
+  canAnswer: boolean;
+  onDone: () => void;
+}) {
   const { asks = false, waiting = [], declined = null } = order.guests ?? {};
   const online = useOnline();
   if (waiting.length === 0 && declined === null) return null;
+  // What is still on this device has not been asked yet.
+  const answers = canAnswer && asks && online && !order.unsent;
   return (
     <section
       aria-label="Waiting for the guests"
-      className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
     >
       {waiting.length > 0 ? (
         <>
           <p className="text-label-lg">Waiting for the guests to say OK</p>
-          {waiting.map((q) => (
-            <p key={q.changeId} className="flex justify-between gap-3">
-              <span className="min-w-0 break-words">{dishesText(q.lines)}</span>
-              <span className="shrink-0">{rupees(q.totalPaise)}</span>
-            </p>
-          ))}
+          {answers ? (
+            <GuestAnswers orderId={order.orderId} waiting={waiting} onDone={onDone} />
+          ) : (
+            waiting.map((q) => <AskedDishes key={q.changeId} asked={q} />)
+          )}
           <p>Not on the order and not in the kitchen yet.</p>
           {!asks && <p>QR ordering is off, so they cannot answer now.</p>}
         </>
       ) : (
         declined && <p>The guests said no to {dishesText(declined.lines)}.</p>
-      )}
-      {waiting.length > 0 && asks && online && (
-        // An address, as from any other page: this dock knows nothing of that one's screens.
-        <a
-          href={`#/d/qr/orders/${order.orderId}`}
-          className="flex min-h-touch items-center underline"
-        >
-          Confirm at table or take back
-        </a>
       )}
     </section>
   );

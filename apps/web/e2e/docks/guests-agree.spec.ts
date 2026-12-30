@@ -1,6 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { accessible, addMenu, button, call, CASHIER, post, setUp, signIn, WAITER } from './till';
+import {
+  accessible,
+  addMenu,
+  button,
+  call,
+  CASHIER,
+  MANAGER,
+  post,
+  setUp,
+  signIn,
+  WAITER,
+} from './till';
 
 /**
  * A waiter adds dishes in Orders to an order that came by QR (T-086), with the guests' phone at the
@@ -107,16 +118,46 @@ test('dishes added in Orders wait for the guests, with and without internet', as
   await button(diner, /OK, looks good/).click({ timeout: 30_000 });
   await expect(waits.getByText('1× Medu vada')).toHaveCount(1, SOON);
 
-  // The second one is confirmed at the table, on the page of QR ordering.
-  await page.getByRole('link', { name: 'Confirm at table or take back' }).click();
-  await button(page, 'Confirmed at table').click();
-  await expect(page.getByText('Waiting for the guests to say OK')).toBeHidden(SOON);
+  // The second one is confirmed at the table, and a third is taken back.
+  await addOne('Medu vada');
+  const confirm = waits.getByRole('button', { name: /^Confirmed at table/ });
+  const takeBack = waits.getByRole('button', { name: /^Take back/ });
+  await expect(confirm).toHaveCount(2, SOON);
+  await accessible(page, '96-answer-here');
+  await confirm.first().click();
+  await expect(confirm).toHaveCount(1, SOON);
+  await takeBack.click();
+  await expect(waits).toBeHidden(SOON);
+  await expect(button(diner, /OK, looks good/)).toBeHidden(SOON);
   const { order } = await read<{ order: { totalPaise: number; lines: unknown[] } }>(
     page,
     `/api/docks/orders/orders/${orderId}`,
   );
   expect(order).toMatchObject({ totalPaise: 36_500 });
   expect(order.lines).toHaveLength(4);
+
+  // Where only a manager may answer for guests, the waiter gets no buttons, and the manager does.
+  await signIn(page, MANAGER);
+  const saved = await page.evaluate(async (id) => {
+    const res = await fetch('/api/settings/qr', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', 'x-record-id': id },
+      body: JSON.stringify({ approverMode: 'manager_only' }),
+    });
+    return res.status;
+  }, randomUUID());
+  expect(saved).toBe(200);
+  await signIn(page, WAITER);
+  await page.goto(`/#/d/orders/open/${orderId}`);
+  const answered = page.waitForResponse((r) => r.url().endsWith(`/api/docks/qr/orders/${orderId}`));
+  await addOne('Medu vada');
+  await answered;
+  await expect(waits).toContainText('1× Medu vada');
+  await expect(waits.getByRole('button')).toHaveCount(0);
+  await signIn(page, MANAGER);
+  await page.goto(`/#/d/orders/open/${orderId}`);
+  await takeBack.click(SOON);
+  await expect(waits).toBeHidden(SOON);
 
   // Once they have paid, nobody can begin to add to it, with or without internet.
   const paid = page.getByText('The guests have paid this order. Take a new order for the table.');
