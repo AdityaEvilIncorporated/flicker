@@ -106,7 +106,10 @@ function Order({
   const reached = REACHED[order.stage];
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="break-words text-title">{restaurant}</h1>
+      {/* Stays on screen, so the diner sees whose order this is. */}
+      <h1 className="sticky top-0 z-10 -mx-4 break-words bg-surface px-4 py-2 text-title">
+        {restaurant}
+      </h1>
       <div className={cx(card, 'flex flex-col items-center gap-3 p-6 text-center')}>
         {order.token && <p className="text-display">{order.token}</p>}
         <p

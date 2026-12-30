@@ -61,7 +61,7 @@ function Modal(props: ModalProps & { kind: string; backdropCloses?: boolean }) {
       {open && (
         <div className="flex min-h-full flex-col gap-4 p-4">
           <div className="flex items-start justify-between gap-3">
-            <h2 id={titleId} className="pt-3 text-heading">
+            <h2 id={titleId} className="min-w-0 break-words pt-3 text-heading">
               {title}
             </h2>
             <button

@@ -77,6 +77,17 @@ export function Ordering({
   // Nothing to show as a code: the dishes were sent, or the page was loaded again without it.
   const page = wanted === 'code' && (!Code || !theCart?.items.length) ? 'cart' : wanted;
 
+  // Keeps what has the keyboard's focus from going behind the header that stays on screen. The menu
+  // has no such header, and leaves room for its own bar.
+  useEffect(() => {
+    if (page === 'menu') return;
+    const root = document.documentElement;
+    root.style.scrollPaddingTop = '7rem';
+    return () => {
+      root.style.scrollPaddingTop = '';
+    };
+  }, [page]);
+
   // Moves a screen reader and the keyboard to the new page.
   const heading = useRef<HTMLHeadingElement>(null);
   const shown = useRef(page);
@@ -154,7 +165,13 @@ export function Ordering({
 
   return (
     <div className="flex flex-col gap-4 pb-24">
-      <header className="flex items-center gap-2">
+      {/* On the cart and the orders it stays on screen, so the diner sees whom they order from. */}
+      <header
+        className={cx(
+          'flex items-center gap-2',
+          page !== 'menu' && 'sticky top-0 z-10 -mx-4 bg-surface px-4 py-2',
+        )}
+      >
         {page !== 'menu' && (
           <button
             type="button"
@@ -169,11 +186,16 @@ export function Ordering({
           <h1 ref={heading} tabIndex={-1} className="break-words text-title">
             {title}
           </h1>
-          {name && <p className="break-words text-caption text-on-surface-variant">{name}</p>}
+          {(name || page !== 'menu') && (
+            <p className="break-words text-caption text-on-surface-variant">
+              {[page !== 'menu' && restaurant, name].filter(Boolean).join(' · ')}
+            </p>
+          )}
         </div>
         <Button
           look="secondary"
-          icon={<ConciergeBell aria-hidden className="size-5" />}
+          className="shrink-0"
+          icon={<ConciergeBell aria-hidden className="size-5 shrink-0" />}
           onClick={() => setCalling(true)}
         >
           {open.some((c) => c.taken)
