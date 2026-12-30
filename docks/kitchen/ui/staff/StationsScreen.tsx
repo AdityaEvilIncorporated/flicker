@@ -4,7 +4,7 @@ import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { BOARD, ConnectionNote, Header, SlipWarning, Waiting } from './common';
 import { useSave } from './data';
-import { KITCHEN_PATH, outputs, type Station } from './model';
+import { KITCHEN_PATH, outputs, type SlipsReach, type Station } from './model';
 
 interface Entry {
   id: string;
@@ -21,7 +21,10 @@ const CARD =
 
 /** How each station hears of its orders, and what it makes. */
 export default function StationsScreen({ canChange }: ScreenProps) {
-  const stations = useServer<{ stations: Station[] }>(`${KITCHEN_PATH}/stations`, { live: true });
+  const stations = useServer<{ stations: Station[]; slips?: SlipsReach }>(
+    `${KITCHEN_PATH}/stations`,
+    { live: true },
+  );
   const routing = useServer<Routing>(`${KITCHEN_PATH}/routing`, { live: true });
   const [editing, setEditing] = useState<Station | 'new'>();
   const online = useOnline();
@@ -52,7 +55,7 @@ export default function StationsScreen({ canChange }: ScreenProps) {
     <div className="mx-auto flex w-full max-w-md flex-col gap-3 wrap-anywhere">
       <Header back={BOARD} title="Kitchen stations" />
       <ConnectionNote looking error={stations.error} />
-      <SlipWarning stations={found} />
+      <SlipWarning stations={found} slips={stations.data?.slips} />
       <ul aria-label="Stations" className={CARD}>
         {found.map((s) => (
           <li key={s.id}>
@@ -219,7 +222,7 @@ function Editor({
           />
           <Toggle
             label="Printed slip"
-            hint="Printing is not built yet"
+            hint="Needs a printer for the kitchen"
             checked={draft.slip}
             onChange={(slip) => set({ slip })}
           />

@@ -3,7 +3,7 @@ import { Button, ErrorState, Loading } from '@flicker/ui';
 import { ArrowLeft, CloudOff, QrCode, ScanLine } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useCanSave } from './data';
-import { hearsNothing, type Station } from './model';
+import { onlySlips, type SlipsReach, type Station } from './model';
 
 export function Waiting({ error, reload }: { error: ServerError | undefined; reload: () => void }) {
   if (!error) return <Loading />;
@@ -78,11 +78,19 @@ export function ConnectionNote({
   );
 }
 
-export function SlipWarning({ stations }: { stations: readonly Station[] }) {
-  return stations.filter(hearsNothing).map((s) => (
+export function SlipWarning({
+  stations,
+  slips,
+}: {
+  stations: readonly Station[];
+  slips: SlipsReach | undefined;
+}) {
+  if (slips === undefined || slips === 'printed') return null;
+  return stations.filter(onlySlips).map((s) => (
     <p key={s.id} role="status" className={WARNING}>
-      {s.name} only has printed slips on, and printing is not built yet. Nothing reaches it: turn on
-      its screen or voice.
+      {slips === 'off'
+        ? `${s.name} only has printed slips on, and nothing prints them. Nothing reaches it: turn on its screen or voice.`
+        : `${s.name} only has printed slips on, and no printer is set up for the kitchen. Nothing reaches it: add a printer, or turn on its screen or voice.`}
     </p>
   ));
 }

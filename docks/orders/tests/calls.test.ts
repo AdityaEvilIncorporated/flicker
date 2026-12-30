@@ -471,3 +471,36 @@ describe('at a table', () => {
     expect(asked()).toEqual(before);
   });
 });
+
+test('says which lines came together, without internet or not, and from which outlet', async () => {
+  const shop = await world.restaurant();
+  const till = await shop.till('waiter', 'One');
+  const order = await till.take();
+  const change = randomUUID();
+  await till.add(order, [typed('Tea')], 5_000, change);
+  const read = async (orderId: string) => {
+    const answer = await shop.ask().readOrder({ orderId });
+    if (!answer.ok) throw new Error('Not found');
+    return answer.value;
+  };
+  const both = await read(order.orderId);
+  expect(both.outletId).toBe(shop.outletId);
+  expect(both.lines.map((l) => l.added)).toEqual([
+    { with: order.orderId, offline: false },
+    { with: change, offline: false },
+  ]);
+
+  // As the device names them, so that both ask for the same slip.
+  const [id, more] = [randomUUID(), randomUUID()];
+  const token = await till.token();
+  const body = { channel: 'parcel', note: null, place: null, token, lines: [orderLine()] };
+  expect(await shop.sync('add', till.deviceId, body, { id })).toBe('saved');
+  const extra = { orderId: id, lines: [orderLine({ name: 'Bun' })] };
+  expect(await shop.sync('add_lines', till.deviceId, extra, { id: more })).toBe('saved');
+  const late = await read(id);
+  expect(late.outletId).toBe(shop.outletId);
+  expect(late.lines.map((l) => l.added)).toEqual([
+    { with: id, offline: true },
+    { with: more, offline: true },
+  ]);
+});

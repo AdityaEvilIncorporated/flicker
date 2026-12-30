@@ -133,6 +133,9 @@ importers:
       '@flicker/dock-hello':
         specifier: workspace:*
         version: link:../../docks/hello
+      '@flicker/dock-printing':
+        specifier: workspace:*
+        version: link:../../docks/printing
 
   apps/order:
     dependencies:

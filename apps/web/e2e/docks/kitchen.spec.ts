@@ -395,3 +395,53 @@ test('what a review found: held items, no screen, a wrong Served, double taps', 
   );
   await accessible(page, '30-tell-held');
 });
+
+test('says when paper cannot tell the kitchen', async ({ page }) => {
+  test.setTimeout(120_000);
+  const r = await lookUp<Restaurant>('/restaurant?dock=kitchen');
+  await device(page, r, 'Till', [OWNER, WAITER]);
+  await signIn(page, OWNER);
+  // Printing is not part of this server yet, so its word is put into the answers.
+  await page.route(/api\/docks\/kitchen\/(stations|board|to-tell)/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const answer = await route.fetch();
+    const body = (await answer.json()) as {
+      slips?: string;
+      tickets?: { label: string; slipProblem?: string | null; toTell: boolean }[];
+    };
+    if (body.slips !== undefined) body.slips = 'no_printer';
+    for (const ticket of body.tickets ?? []) {
+      ticket.slipProblem = ticket.label === 'T1' ? 'names' : 'no_slip';
+    }
+    await route.fulfill({ response: answer, json: body });
+  });
+  await page.goto('/#/d/kitchen/stations');
+  await button(page, 'Add station').click();
+  await page.getByLabel('Name', { exact: true }).fill('Drinks');
+  await page.getByRole('switch', { name: 'Screen' }).uncheck();
+  await page.getByRole('switch', { name: 'Printed slip' }).check();
+  await expect(page.getByText('Needs a printer for the kitchen')).toBeVisible();
+  await accessible(page, '30-slip-needs-printer');
+  await button(page, 'Save station').click();
+  await expect(page.getByText('no printer is set up for the kitchen')).toBeVisible();
+  await accessible(page, '31-no-printer');
+  await page.getByRole('button', { name: /^Drinks/ }).click();
+  await page.getByRole('switch', { name: 'Told by waiter' }).check();
+  await button(page, 'Save station').click();
+
+  for (const [table, dish] of [
+    ['T1', 'मसाला डोसा'],
+    ['T2', 'Filter coffee'],
+  ] as const) {
+    await page.goto('/#/d/kitchen/board');
+    await typeTicket(page, table, dish, '1');
+    await page.getByLabel('Station').selectOption({ label: 'Drinks' });
+    await button(page, 'Send to kitchen').click();
+    await expect(heading(page, /^Kitchen \(/)).toBeVisible();
+  }
+  await page.goto('/#/d/kitchen/tell');
+  const list = page.getByRole('list', { name: 'Not told yet' });
+  await expect(list).toContainText('The printer cannot write this name. Tell the kitchen.');
+  await expect(list).toContainText('No slip could be made. Tell the kitchen.');
+  await accessible(page, '32-tell-why');
+});

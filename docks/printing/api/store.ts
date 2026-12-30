@@ -130,6 +130,7 @@ export async function changeJob(
       | 'waitingSince'
       | 'notBefore'
       | 'finishedAt'
+      | 'content'
     >
   >,
 ): Promise<Job> {
