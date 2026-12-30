@@ -56,7 +56,7 @@ export function OffNote({
       <p>
         {inCart
           ? page
-            ? 'Show it to your waiter, or order on WhatsApp. That empties this cart, so nothing is ordered twice.'
+            ? 'Show it to your waiter, or order on WhatsApp. That empties the table’s cart, so nothing is ordered twice.'
             : 'Show it to your waiter, who can order it for you.'
           : page
             ? 'Order on WhatsApp, or call your waiter.'

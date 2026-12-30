@@ -67,6 +67,7 @@ Not the restaurant's own pause: a superadmin does it, for one restaurant or all 
 - The phone says so (`ui/diner/OffNote.tsx`) and offers WhatsApp if Menu has a number and takes table
   orders there, also where the app was chosen. Never while an order of that table is under way. Pressing it
   asks the server again and empties the cart first, so the same dishes cannot be sent here later
+- Whatever is on an order already is never held or refused: a code scanned twice, or a cart sent from two phones, ends in the order that exists
 - A scanned order made after that moment is held for a manager as `qr_ordering_off`, and can be accepted once
   ordering is on again. One made before goes on
 - Known gap: someone who opens the WhatsApp page by another way, such as the menu's own table code, can still

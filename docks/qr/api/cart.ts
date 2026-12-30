@@ -887,20 +887,10 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
             return { order: existingOrder, replay: true, alreadySent: true };
           }
 
-          if (deps.isOrderingStopped(c)) {
-            throw new DockConflictError('ordering_off', 'Ordering in the app is off just now');
-          }
-          if ((await readService(tx, visit)).paused) {
-            throw new DockConflictError('orders_paused', 'QR orders are paused. Please tell staff');
-          }
-
           const cart = await findOpenCart(tx, visit, resolved, 'change');
-          if (cart === undefined) {
-            throw new DockConflictError('cart_empty', 'The cart is empty');
-          }
-
+          const theirs = input.cartVersion ?? cart?.version;
           // Two phones pressing Send on the same cart version produce exactly one order.
-          if (input.cartVersion !== undefined && input.cartVersion !== cart.version) {
+          if (cart !== undefined && theirs !== undefined && theirs !== cart.version) {
             const [sentAtVersion] = await tx
               .select({ orderId: dkQrSendRequests.orderId })
               .from(dkQrSendRequests)
@@ -908,7 +898,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
                 and(
                   eq(dkQrSendRequests.tenantId, visit.tenantId),
                   eq(dkQrSendRequests.cartId, cart.id),
-                  eq(dkQrSendRequests.cartVersion, input.cartVersion),
+                  eq(dkQrSendRequests.cartVersion, theirs),
                 ),
               );
             if (sentAtVersion !== undefined) {
@@ -917,6 +907,19 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
                 return { order: existingOrder, replay: false, alreadySent: true };
               }
             }
+          }
+
+          // From here on it is a new order.
+          if (deps.isOrderingStopped(c)) {
+            throw new DockConflictError('ordering_off', 'Ordering in the app is off just now');
+          }
+          if ((await readService(tx, visit)).paused) {
+            throw new DockConflictError('orders_paused', 'QR orders are paused. Please tell staff');
+          }
+          if (cart === undefined) {
+            throw new DockConflictError('cart_empty', 'The cart is empty');
+          }
+          if (theirs !== cart.version) {
             throw new DockConflictError('cart_changed', 'The cart changed; refresh and try again', {
               currentVersion: cart.version,
             });

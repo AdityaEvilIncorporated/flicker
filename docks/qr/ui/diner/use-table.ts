@@ -198,6 +198,14 @@ export function useTable(visitId: string, onEnded: () => void) {
    */
   const emptyCart = useCallback(async (): Promise<{ empty: boolean; problem?: string }> => {
     try {
+      // The server must know every dish to leave it out, if a waiter scanned it from this phone.
+      await flush();
+      if (waiting.current.length > 0) {
+        return {
+          empty: false,
+          problem: 'Your last changes are still being sent. Try again in a moment.',
+        };
+      }
       // A dish that an answer still under way adds in between goes too.
       for (let look = 0; look < 3; look++) {
         const {
@@ -212,7 +220,6 @@ export function useTable(visitId: string, onEnded: () => void) {
           reloadState({ background: true });
           return { empty: false };
         }
-        setEdits([]);
         if (now.items.length === 0) return { empty: true };
         for (const { lineId } of now.items) {
           try {
@@ -229,7 +236,7 @@ export function useTable(visitId: string, onEnded: () => void) {
       reloadState({ background: true });
       return { empty: false, problem: problemText(error) };
     }
-  }, [base, send, setEdits, onEnded, reloadState]);
+  }, [base, send, flush, onEnded, reloadState]);
 
   const pending = edits.length > 0;
   const lastHeard = state.loadedAt;

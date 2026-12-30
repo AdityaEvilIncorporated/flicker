@@ -25,10 +25,6 @@ export const qrSyncKinds = [
     body: scannedOrder,
     async save(context, { code, visitId, note, items }) {
       const { tx, session, record, callDock, orderingStoppedAt } = context;
-      // One shown and scanned before that moment was sent, only not heard of yet.
-      if (orderingStoppedAt && record.madeAt >= orderingStoppedAt) {
-        throw new SyncHold('qr_ordering_off');
-      }
       const place = await findCode(tx, session, code);
       if (place === undefined) throw new SyncHold('qr_code_unknown');
       const visit: DinerVisit = { tenantId: session.tenantId, visitId, placeId: place.placeId };
@@ -47,6 +43,11 @@ export const qrSyncKinds = [
       const sorted = await notOrderedYet(tx, visit, resolved, asked);
       const review = sorted.differs ? { review: 'qr_dishes_differ' } : undefined;
       if (sorted.fresh.length === 0) return review;
+      // Only for dishes that no order has yet, or staff would be told to order them a second time.
+      // One scanned before that moment was sent, only not heard of yet.
+      if (orderingStoppedAt && record.madeAt >= orderingStoppedAt) {
+        throw new SyncHold('qr_ordering_off');
+      }
 
       const menu = callDock('menu', menuCalls);
       const price = (list: ChosenItem[]) =>
