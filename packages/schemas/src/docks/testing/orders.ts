@@ -77,10 +77,19 @@ export function fakeOrders() {
         ),
       }),
 
+    listSittingOrders: ({ sittingId }) =>
+      yes({
+        orders: structuredClone(
+          [...orders.values()].filter((o) => o.place?.sittingId === sittingId),
+        ),
+      }),
+
     readOrder: ({ orderId }) => {
       const order = orders.get(orderId);
       return order ? yes(structuredClone(order)) : no('not_found');
     },
+
+    isTakingOrders: () => yes({ taking: true }),
   });
 
   return {
@@ -100,6 +109,12 @@ export function fakeOrders() {
       const order = orders.get(orderId);
       if (!order) throw new Error('No such order');
       order.markedPaid = true;
+    },
+    /** As when one party joins another: its open orders go with it. */
+    mergeSittings(from: string, into: string) {
+      for (const order of orders.values()) {
+        if (order.place?.sittingId === from && isOpenOrder(order)) order.place.sittingId = into;
+      }
     },
     /** As when a waiter frees the table: nothing can be added for that party. */
     closeSitting(sittingId: string) {

@@ -5,8 +5,8 @@ no order can be taken or changed, and orders already taken stay readable.
 
 ## Asking it from another dock
 
-`ordersCalls` in `packages/schemas/src/docks`: `takeOrder`, `addLines`, `cancelLine`, `listOpenOrders`
-and `readOrder`. It sends the seven `orders.order.*` events.
+`ordersCalls` in `packages/schemas/src/docks`: `takeOrder`, `addLines`, `cancelLine`, `listOpenOrders`,
+`listSittingOrders`, `readOrder` and `isTakingOrders`. It sends the seven `orders.order.*` events.
 
 - `takeOrder` takes an order that somebody already accepted, so it never waits for payment
 - A draft, or an order that waits for payment, sends no event. When it is accepted, the other docks get
