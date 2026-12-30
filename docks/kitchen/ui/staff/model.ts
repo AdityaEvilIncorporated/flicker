@@ -35,6 +35,8 @@ export interface Ticket {
   orderId: string;
   label: string;
   typedHere: boolean;
+  /** To try things out: it has no number. */
+  practice: boolean;
   stationId: string;
   stationName: string;
   note: string | null;
@@ -87,3 +89,6 @@ export const outputs = (s: Station) =>
 
 /** Only slips on: nothing prints yet, so such a station hears nothing. */
 export const hearsNothing = (s: Station) => s.slip && !s.screen && !s.spoken;
+
+export const ticketName = (t: Ticket) =>
+  t.practice ? 'Practice ticket' : `${t.label}, ticket ${t.number}`;

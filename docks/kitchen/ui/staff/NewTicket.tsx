@@ -34,9 +34,12 @@ const COURSES = [
 export default function NewTicket({
   canChange,
   orderId,
+  practice = false,
 }: {
   canChange: boolean;
   orderId: string | undefined;
+  /** To try everything out: marked as such, and never counted. */
+  practice?: boolean;
 }) {
   const stations = useServer<{ stations: Station[] }>(`${KITCHEN_PATH}/stations`, { live: true });
   const order = useServer<{ tickets: Ticket[] }>(
@@ -68,7 +71,7 @@ export default function NewTicket({
   async function send() {
     const sent = await save('/tickets', {
       id: ticketId,
-      to: orderId ? { orderId } : { label: to },
+      to: orderId ? { orderId } : practice ? { practice: true } : { label: to },
       note: note.trim() || null,
       lines: lines.map((l) => ({
         lineId: l.lineId,
@@ -94,9 +97,17 @@ export default function NewTicket({
         void send();
       }}
     >
-      <Header back={BOARD} title={orderId ? `Add to ${to}` : 'New ticket'} />
+      <Header
+        back={practice ? '#/setup' : BOARD}
+        title={orderId ? `Add to ${to}` : practice ? 'Practice ticket' : 'New ticket'}
+      />
+      {practice && (
+        <p className="text-on-surface-variant">
+          The kitchen sees it like a real one, marked as practice. It is never counted.
+        </p>
+      )}
       <ConnectionNote error={undefined} />
-      {!orderId && (
+      {!orderId && !practice && (
         <Field
           label="Table or name"
           value={label}

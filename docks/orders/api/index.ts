@@ -320,6 +320,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         phone: input.phone,
         note: input.note,
         draft: input.draft,
+        practice: input.practice,
         lines: input.lines.map(asSent),
       });
       if (earlier !== undefined) return { order: earlier, repeat: true };
@@ -424,6 +425,26 @@ export function createOrdersDock({
     // Old marks of who is looking. Cheap: one indexed delete.
     onTick: ({ tx, session, now: at }) => forgetOldWatchers(tx, session, at),
     offers: ordersOffer(now),
+    setup: {
+      routes: [],
+      async steps({ tx, session }) {
+        const practised = and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.practice, true));
+        const [made] = await tx
+          .select({ id: t.orders.id })
+          .from(t.orders)
+          .where(practised)
+          .limit(1);
+        return [
+          {
+            screen: 'pad/practice',
+            title: 'Send a practice order',
+            detail: made === undefined ? 'It is never counted' : 'Sent',
+            done: made !== undefined,
+            afterApproval: true,
+          },
+        ];
+      },
+    },
     async openItems({ session, dataDb }) {
       const open = and(eq(t.orders.tenantId, session.tenantId), isNull(t.orders.closedAt));
       return dataDb.withTenant(session, async (tx) => {
@@ -438,7 +459,9 @@ export function createOrdersDock({
           items: rows.map((row) => ({
             kind: 'order',
             id: row.id,
-            label: row.placeName ?? tokenOf(row) ?? 'Held order',
+            label: row.practice
+              ? 'Practice order'
+              : (row.placeName ?? tokenOf(row) ?? 'Held order'),
           })),
           total: counted?.total ?? 0,
         };

@@ -40,6 +40,11 @@ export const setupQuestionSchema = z.strictObject({
   key: z.string().regex(SETTING_KEY_RE),
   prompt: z.string().trim().min(1).max(200),
   required: z.boolean().optional(),
+  /** For a text setting that knows only these answers, in the words the owner reads. */
+  choices: z
+    .array(z.strictObject({ value: z.string().min(1), label: z.string().min(1).max(60) }))
+    .min(2)
+    .optional(),
 });
 
 export type SetupQuestion = z.infer<typeof setupQuestionSchema>;
@@ -203,6 +208,47 @@ export interface DockTickContext {
   readonly now: Date;
 }
 
+/** One thing to do before the first guest, as the owner's setup list shows it. */
+export interface DockSetupStep {
+  readonly title: string;
+  /** What is there now, such as `64 items`, or what to do. */
+  readonly detail: string;
+  readonly done: boolean;
+  /** The dock's own screen, with whatever follows it: `items` or `pad/practice`. */
+  readonly screen: string;
+  /** Left out of the list until the restaurant is approved. */
+  readonly afterApproval?: boolean;
+}
+
+export interface DockSetup {
+  /**
+   * The routes an owner may also use while their request waits, such as `POST /items` or
+   * `PUT /items/:id`. Nothing here may sell, or show a guest anything. Every other route refuses them.
+   */
+  readonly routes: readonly string[];
+  readonly steps: (context: {
+    readonly tx: Tx;
+    readonly session: TenantSession;
+    readonly states: Readonly<Record<string, DockState>>;
+  }) => Promise<readonly DockSetupStep[]>;
+}
+
+const SETUP_ROUTE_RE = /^(GET|POST|PUT|PATCH) \/([a-z-]+|:[a-zA-Z]+)?(\/([a-z-]+|:[a-zA-Z]+))*$/;
+
+/** True when the dock lists this address, without its `/api/docks/<id>`, in `setup.routes`. */
+export function isSetupRoute(dock: DockDefinition, method: string, path: string): boolean {
+  const asked = path.split('/');
+  return (dock.setup?.routes ?? []).some((route) => {
+    const [verb, pattern = ''] = route.split(' ');
+    const parts = pattern.split('/');
+    return (
+      verb === method &&
+      parts.length === asked.length &&
+      parts.every((part, i) => (part.startsWith(':') ? asked[i] !== '' : part === asked[i]))
+    );
+  });
+}
+
 export interface DockDefinition {
   readonly manifest: DockManifest;
   /** For signed-in staff. Nobody else reaches these. */
@@ -229,11 +275,16 @@ export interface DockDefinition {
    * also after a restart, so what is due must be told from the database and not from memory.
    */
   readonly onTick?: (context: DockTickContext) => Promise<void>;
+  /** What an owner prepares before opening. */
+  readonly setup?: DockSetup;
 }
 
 /** Validates a dock manifest and returns a frozen dock definition. */
 export function defineDock(definition: DockDefinition): DockDefinition {
   const manifest = dockManifestSchema.parse(definition.manifest);
+  for (const route of definition.setup?.routes ?? []) {
+    if (!SETUP_ROUTE_RE.test(route)) throw new Error(`Not a setup route: ${route}`);
+  }
   return Object.freeze({
     manifest: Object.freeze(manifest),
     registerRoutes: definition.registerRoutes,
@@ -250,5 +301,6 @@ export function defineDock(definition: DockDefinition): DockDefinition {
     ...(definition.largerBodies !== undefined ? { largerBodies: definition.largerBodies } : {}),
     ...(definition.offers !== undefined ? { offers: definition.offers } : {}),
     ...(definition.onTick !== undefined ? { onTick: definition.onTick } : {}),
+    ...(definition.setup !== undefined ? { setup: definition.setup } : {}),
   });
 }
