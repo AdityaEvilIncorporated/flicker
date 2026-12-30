@@ -25,6 +25,8 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-020 | 2026-12-28 | At most 4 tasks are being built at once, counted across all agents together, Antigravity included. Finish and merge before claiming more, and never claim tasks in bulk. Only the owner can raise it. | Owner |
 | D-021 | 2026-12-29 | Each restaurant chooses where diners' orders go, apart for table and takeaway: WhatsApp (the basic setup), or straight to the app. The app needs QR ordering for tables, and Orders for takeaway (T-050). A diner is never offered both for one meal, so nothing arrives twice. | Owner |
 | D-022 | 2026-12-30 | From about 13:50 IST on 30 December a second Claude works beside the lead. How they share the work is in `.collab/HANDOVER.md`. The limit of 4 (D-020) counts both together. | Owner |
+| D-023 | 2026-12-30 | When a restaurant closes its account, it gets a copy of all its bills, and after 90 days everything is deleted, bills too, except our own invoices to it. This is the one exception to "never delete bills", and only for a closed restaurant (T-076). | Owner |
+| D-024 | 2026-12-30 | Version one goes to `main` with a tag and then live: everything merged and reviewed by then. Ordering in the app stays switched off in it (T-083) until T-086 is live. The owner's own cafe is the first pilot and settles O-7. | Owner |
 
 ## Waiting for the owner
 

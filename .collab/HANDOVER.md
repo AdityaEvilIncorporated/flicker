@@ -1,60 +1,52 @@
 # Handover
 
-## Take over from here (30 December 2026, 13:55 IST)
+## Take over from here (30 December 2026, 18:20 IST)
 
-You have only this repository, and that is enough: everything you need is here, in the task files, and in the comments on the open pull requests. The first lead (Claude, in the cloud) stops when its usage limit is reached, at about 14:00 IST.
+You have only this repository, and that is enough: everything you need is here, in the task files, and in the comments on the open pull requests.
+
+**The owner gave the lease back to the first lead (Claude, cloud) at 18:07 IST**, before the second Claude's time had run out. If you are the second Claude and come back: thank you, your merges were checked and hold. You are the helper now; see part 5.
 
 ### 1. Are you the lead or the helper?
 
 Read `.collab/LEASE.md` on the `coord` branch.
 
 - **Its time has passed:** you lead. Put your name and a time about 3 hours away in it, commit and push. If the push is rejected, somebody else has it. Renew it while you work.
-- **Its time has not passed:** the first lead still runs. Build T-089 as described in "If you are the helper", and look at the lease again after each step.
+- **Its time has not passed:** you help. Go to part 5, and look at the lease again after each step.
 
 ### 2. If you lead: finish these first
 
-You review, merge into `dev`, and edit the board, the status and the decisions. **You do not release and do not deploy. Only the owner does.**
+You review, merge into `dev`, and edit the board, the status and the decisions. **You do not deploy. Only the owner does.**
 
-For each pull request, in this order:
+For each pull request:
 
-1. If it conflicts with `dev`, merge `dev` into its branch (never force-push) and resolve it. Read what the comment on the pull request says about the merge.
-2. Have it reviewed at its newest commit by a **fresh session that did not write or change it** and has not seen the work. An approval counts for that commit only. If only `dev` was merged in and the conflicts were in lists or imports, the approval still counts; say so in the pull request.
-3. Run `pnpm check` and `pnpm pages` on it merged with the newest `dev`, and wait for GitHub's `check` to be green. Read both results yourself, then merge.
-4. Update the board and the status, and note which commit was approved.
+1. If it conflicts with `dev`, merge `dev` into its branch (never force-push) and resolve it.
+2. Have it reviewed at its newest commit by a **fresh session that did not write or change it**. An approval counts for that commit only. If only `dev` was merged in and the conflicts were in lists or imports, the approval still counts; say so in the pull request.
+3. Run `pnpm check` and `pnpm pages` on it merged with the newest `dev`, and wait for GitHub's `check`. Read both results yourself, then merge.
+4. **Write the approved commit in a comment on the pull request.** Several merges on 30 December had none, and all had to be checked again.
 
-| Order | Pull request | State | Left to do |
-|---|---|---|---|
-| 1 | 93, T-041 Menu offline | Both faults of the first review are answered. Not approved yet | Bring in `dev` (lists in `apps/api/src/server.ts` and `apps/api/e2e/dock-server.ts`), then a second review |
-| 2 | 98, T-083 off switch for ordering in the app | Approved at `8965e8f` | Takes in PR 93 once that is merged; then a look at that merge |
-| 3 | 96, T-051 Orders offline | First review done, three fixes pushed. Not approved yet | A second review. It must have the offline cancellation for the kitchen, see its comments |
-| 4 | 99, T-081 the owner's agreement | In its first review | A review. The owner has agreed to its screens |
-| 5 | 100, T-090 bill records | In its first review | A review with care for money: numbers, rounding, two devices at once |
+| Pull request | State | Left to do |
+|---|---|---|
+| 101, T-077 unpaid restaurants | Approved at `7e6d00a`, before T-081 and Billing were joined | A look at the newest commit |
+| 104, T-086 guests' yes | Three fixes asked, being made | A second review |
+| 105, T-088 small faults | First review running | Fixes, if any |
 
-The order is the easiest one for conflicts. Only 93 before 98 is needed. If a comment on a pull request is newer than this table, the comment is right.
+### 3. Then build, at most 4 at once, everyone together
 
-**T-077, unpaid restaurants become read-only,** is on `task/T-077`, built and nearly ready. Its task file says what is left, under "Progress". When nobody has pushed for 2 hours, take it over: do those steps, open the pull request, and have it reviewed. The owner has agreed to its screens.
-
-### 3. Then build, at most 4 at once, both Claudes together
-
-1. T-078 the restaurant's own look, and T-088 small faults. Both after PR 93.
-2. T-089 punch card records and T-091 print jobs. New folders, no clashes, can start at any time.
-3. T-047 the release check for QR ordering, after T-041 and T-083. Then T-086 and T-087, after T-051.
-4. T-059 all first docks together, at the end. Then the first five features are complete.
-5. T-082, before the terms are changed for the first time.
-
-T-076 waits for the owner. Billing needs its screens after T-090: show the owner drawings before building them.
+1. T-047, the release check for QR ordering, once T-086 is in. Then T-078 the restaurant's own look, T-087 practice in Tables and QR, and T-059 all first docks together. With these the first five features are complete.
+2. T-093 Billing screens (drawings agreed), T-096 credit notes, T-092 slips to the printer.
+3. T-094 and T-095, drawings to the owner first. T-082 before the terms change again. T-076 is answered (D-023).
 
 ### 4. What must not go live, and why
 
-Production runs `fafa60c`. **No release from `dev` for now:** `dev` switches ordering by QR on, and the off switch (T-083) is not merged. Before a release from `dev`, all of T-051, T-081 and T-083 must be merged, and the server goes out first or together with the staff app. An urgent fix for what is live goes on a branch from `fafa60c`. The owner deploys, never an agent.
+Production runs `fafa60c`. Version one follows (D-024); its commit will be the tag on `main`. In it, ordering in the app must be switched off for all restaurants on the admin site right after the install, and stay off until T-086 is live. The server goes out first, the four sites straight after. The owner deploys, never an agent.
 
-Approve no restaurant before T-051 and T-081 are live. Before a restaurant takes orders in the app: T-083 and T-086.
+An urgent fix for what is live goes on a branch from the commit that is live.
 
 ### 5. If you are the helper
 
 1. Read `AGENTS.md`, this section and the task file. Use Node 24: `export PATH=/opt/node24/bin:$PATH` if that folder exists, otherwise install it.
-2. Take T-089, and T-091 once the pull request of T-089 is open. Everything else belongs to the lead.
-3. Push `task/T-089` from `dev` with a claim commit that fills in "Claim" in the task file. If the push is rejected, it is taken. If your environment gives you a branch name, use that one, and write the task number in the title of the pull request.
+2. Finish T-047 on its branch first. Then take T-087 once T-086 is merged. Everything else belongs to the lead.
+3. Push `task/T-000` (your task) from `dev` with a claim commit that fills in "Claim" in the task file. If the push is rejected, it is taken. If your environment gives you a branch name, use that one, and write the task number in the title of the pull request.
 4. Push after each step, at least every 30 minutes. Run `pnpm check`, then open one pull request into `dev`: what was tested, what was not, and which files outside the scope were touched.
 5. You do not merge, do not review your own work, and edit nothing in `.collab/` except your task file. Findings come as comments on your pull request; they come before new work.
 
