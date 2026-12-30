@@ -50,10 +50,10 @@ export const kinds: readonly QrKind[] = [
   define({
     kind: 'orders.order.add_lines',
     body: offlineLines,
-    view: ({ lines, label }) => ({
-      title: label ? `Added to ${label}` : 'Added to an order',
-      ...linesView(lines),
-    }),
+    view: ({ lines, label, guestsDecide }) => {
+      const title = label ? `Added to ${label}` : 'Added to an order';
+      return { title: guestsDecide ? `${title}, if the guests agree` : title, ...linesView(lines) };
+    },
     approval: ({ lines }, docks) => typedPrice(lines, docks),
   }),
   define({
@@ -105,7 +105,9 @@ export const forKitchen: ForKitchen = {
     };
   },
   'orders.order.add_lines': ({ body }) => {
-    const { orderId, label, lines } = offlineLines.parse(body);
+    const { orderId, label, lines, guestsDecide } = offlineLines.parse(body);
+    // Not to be made: their guests have not been asked yet.
+    if (guestsDecide) return { orderId };
     return { orderId, label: label ?? undefined, lines: lines.map(toTicketLine) };
   },
   'orders.order.cancel': ({ body }) => {

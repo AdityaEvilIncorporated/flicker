@@ -48,18 +48,40 @@ describe('public site pages', () => {
     expect(links.filter((href) => !known.has(href ?? ''))).toEqual([]);
   });
 
-  it.each(['/demo', '/contact', '/pricing'])('%s form is switched off', (path) => {
-    const html = render(path);
-    expect(html).toContain('This form is not connected yet');
-    expect(html).toMatch(/<fieldset disabled/);
-    expect(html).not.toMatch(/<form[^>]*(action|method)=/);
+  it.each(PAGES.map((p) => p.path))('%s has no form, because nothing would receive it', (path) => {
+    expect(render(path, set)).not.toMatch(/<(form|input|textarea|fieldset)/);
   });
 
-  it('offers a phone number, or says it is closed, when there is no email', () => {
-    expect(render('/demo')).toContain('Demo bookings are not open yet');
+  it.each(['/demo', '/contact', '/pricing'])(
+    '%s shows the phone and email it was given',
+    (path) => {
+      const html = render(path, set);
+      expect(html).toContain('href="tel:+910000000000"');
+      expect(html).toContain('href="mailto:hello@example.test"');
+      expect(html).not.toContain('not published yet');
+    },
+  );
+
+  it('shows the one way it was given, or says bookings are closed', () => {
     const html = render('/demo', readSettings({ SITE_PHONE: '+91 00000 00000' }));
     expect(html).toContain('href="tel:+910000000000"');
-    expect(html).not.toContain('not open yet');
+    expect(html).not.toMatch(/mailto:|not open yet/);
+    expect(render('/demo')).toContain('Demo bookings are not open yet');
+  });
+
+  it('says sign-up is open only when it can link to it', () => {
+    const html = render('/', set);
+    expect(html).toContain('Sign-up is open, and we approve each restaurant by hand.');
+    expect(html).toContain('href="https://app.example.test/#signup"');
+    expect(render('/')).not.toMatch(/sign.?up/i);
+  });
+
+  it('marks as ready only what version one has', () => {
+    const cards = render('/features').split('<li>').slice(1);
+    const ready = cards
+      .filter((card) => !card.includes('Coming soon'))
+      .map((card) => /<h2[^>]*>([^<]+)/.exec(card)?.[1]);
+    expect(ready).toEqual(['Menu', 'QR ordering', 'Orders', 'Tables', 'Kitchen screen']);
   });
 
   it.each(['/privacy', '/terms', '/refunds'])('%s says plainly it is not written', (path) => {
@@ -79,15 +101,15 @@ describe('public site pages', () => {
 
   it('shows no contact details or address it was not given', () => {
     const html = render('/contact');
-    expect(html).toContain('Not published yet');
+    expect(html).toContain('not published yet');
     expect(html).not.toMatch(/mailto:|tel:|rel="canonical"|Log in/);
     expect(siteFiles(bare)).toEqual({});
   });
 
-  it('says that diners order from the restaurant', () => {
-    expect(render('/features')).toContain(
-      'Your diners order from you on their own phone and call your waiter.',
-    );
+  it('says that diners order from the restaurant, by WhatsApp for now', () => {
+    const html = render('/features');
+    expect(html).toContain('send you the order on WhatsApp');
+    expect(html).toContain('Ordering in the app itself comes later.');
   });
 
   it('lists only public pages in the sitemap', () => {

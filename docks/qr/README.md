@@ -43,7 +43,11 @@ A diner agrees to everything on their order.
 - "I didn't order this" opens a dispute and a call for help with ordering. It never takes a line off.
 - An order that is served, cancelled or paid, here or in Orders, takes no more. A question about it that
   still waits is closed.
-- With Orders on, dishes that staff add in Orders itself go straight on. The diner sees and may dispute them.
+- Dishes that staff add in Orders to one of these orders wait in the same way (`api/changes/asked.ts`).
+  Orders asks with `qrCalls.askGuests`, and shows what waits from `readQuestions`. A yes gives the lines
+  back to Orders as they were: with their course, a typed price, and the price that the guests saw. Only
+  a dish that is sold out by then is refused. Several may wait, because a device can bring several that
+  were added without internet: they are queued, and the phone is asked one after another.
 
 ## Without internet
 
@@ -107,7 +111,7 @@ it goes to them, whichever message comes first.
 - `tableOrdersOnWhatsapp`: tables order on WhatsApp (default `false`). Chosen on the public menu page,
   together with Menu's own settings. Without a number in Menu, tables order in the app.
 
-## Tables (migrations `0800`, `0820`, `0830`)
+## Tables (migrations `0800`, `0820`, `0830`, `0850`)
 
 All fourteen tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`, `tenant_id` in every unique key and foreign key, forced RLS via `app.protect`, and no `DELETE` grant for `flicker_app`. `dk_qr_send_requests` and `dk_qr_order_history` are append-only (`SELECT`, `INSERT` only). All tables include `id` and `tenant_id` for automatic inclusion in the owner's CSV export.
 

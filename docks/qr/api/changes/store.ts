@@ -1,14 +1,20 @@
+import { randomUUID } from 'node:crypto';
 import type { TenantSession, Tx } from '@flicker/db';
 import { AppError } from '@flicker/station';
+import { sendEvent } from '@flicker/station/events';
+import type { OrderLine } from '@flicker/schemas';
 import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import {
   dkQrDisputes,
   dkQrOrderChanges,
   dkQrOrders,
   dkQrSittings,
+  type QrAskedLine,
+  type QrChangeLine,
   type QrChangeStatus,
   type QrHistoryActorKind,
 } from '../../db/schema';
+import { qrManifest } from '../../manifest';
 import { serializeForDiner, serializeOrder, type OrderLineRow, type OrderRow } from '../common';
 
 // Kept apart from the routes, so that orders and places can use it without going round in a circle.
@@ -48,7 +54,14 @@ async function loadExtras(tx: Tx, session: TenantSession, orderIds: readonly str
       : await tx
           .select()
           .from(ch)
-          .where(and(eq(ch.tenantId, session.tenantId), inArray(ch.orderId, ids)))
+          // What is queued shows once it is asked.
+          .where(
+            and(
+              eq(ch.tenantId, session.tenantId),
+              inArray(ch.orderId, ids),
+              ne(ch.status, 'queued'),
+            ),
+          )
           .orderBy(asc(ch.proposedAt), asc(ch.id));
   const disputes =
     ids.length === 0
@@ -122,6 +135,23 @@ export async function showOneForStaff(
   return shown;
 }
 
+/** Lets Orders show again what waits for the guests of one of its orders. */
+export async function tellQuestion(
+  tx: Tx,
+  session: TenantSession,
+  order: Pick<OrderRow, 'id' | 'storage'>,
+  changeId: string,
+  what: 'asked' | 'answered',
+): Promise<void> {
+  if (order.storage !== 'orders_dock') return;
+  await sendEvent(tx, session, qrManifest, {
+    type: 'qr.order.question_changed',
+    recordId: order.id,
+    // Asking and answering are two events about one change.
+    changeId: what === 'asked' ? changeId : randomUUID(),
+  });
+}
+
 /** The one question the diner has not answered. Lock the order first: then nobody else answers it. */
 export async function findWaitingChange(
   tx: Tx,
@@ -137,17 +167,46 @@ export async function findWaitingChange(
   return row;
 }
 
+const PENDING = ['queued', 'waiting'] as const;
+export const isPending = ({ status }: ChangeRow) => status === 'queued' || status === 'waiting';
+
+/** A line as Orders takes it. One from this dock's own screens has no course. */
+export function toOrderLine(line: QrChangeLine | QrAskedLine): OrderLine {
+  const copy = { course: null, hold: false, ...line };
+  Reflect.deleteProperty(copy, 'variantId');
+  Reflect.deleteProperty(copy, 'chosenChoices');
+  return copy;
+}
+
+/** Asks the guests the next thing, if nothing waits for them now. Lock the order first. */
+export async function askNext(tx: Tx, session: TenantSession, orderId: string): Promise<void> {
+  if ((await findWaitingChange(tx, session, orderId)) !== undefined) return;
+  const [next] = await tx
+    .select({ id: ch.id })
+    .from(ch)
+    .where(and(eq(ch.tenantId, session.tenantId), eq(ch.orderId, orderId), eq(ch.status, 'queued')))
+    .orderBy(asc(ch.proposedAt), asc(ch.id))
+    .limit(1);
+  if (next === undefined) return;
+  await tx
+    .update(ch)
+    .set({ status: 'waiting' })
+    .where(and(eq(ch.tenantId, session.tenantId), eq(ch.id, next.id)));
+}
+
 export async function setDecided(
   tx: Tx,
   session: TenantSession,
   changeId: string,
-  status: Exclude<QrChangeStatus, 'waiting'>,
+  status: Exclude<QrChangeStatus, 'queued' | 'waiting'>,
   by: { readonly kind: QrHistoryActorKind; readonly id: string | null },
 ): Promise<void> {
   await tx
     .update(ch)
     .set({ status, decidedByKind: by.kind, decidedById: by.id, decidedAt: new Date() })
-    .where(and(eq(ch.tenantId, session.tenantId), eq(ch.id, changeId), eq(ch.status, 'waiting')));
+    .where(
+      and(eq(ch.tenantId, session.tenantId), eq(ch.id, changeId), inArray(ch.status, PENDING)),
+    );
 }
 
 /** The orders are over, so what staff asked about them needs no answer any more. */
@@ -164,7 +223,7 @@ export async function closeWaitingChanges(
       and(
         eq(ch.tenantId, session.tenantId),
         inArray(ch.orderId, [...orderIds]),
-        eq(ch.status, 'waiting'),
+        inArray(ch.status, PENDING),
       ),
     );
 }

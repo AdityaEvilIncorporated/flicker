@@ -28,15 +28,14 @@ export const PAGES: Page[] = [
   page({
     path: '/',
     title: 'software for Indian restaurants',
-    description:
-      'Restaurant software for India, made of features you can switch on and off. Coming soon.',
+    description: 'Restaurant software for India, made of features you can switch on and off.',
     body: Home,
     wide: true,
   }),
   page({
     path: '/features',
     title: 'Features',
-    description: 'What is being built: menu, QR ordering, tables, kitchen screen and GST billing.',
+    description: 'Menu, orders, tables and kitchen are ready. What comes later is marked.',
     body: Features,
     wide: true,
   }),

@@ -1,128 +1,102 @@
 import { Mail, Phone } from 'lucide-react';
-import { Card, ClosedForm, PageTitle } from '../parts';
-import type { Settings } from '../settings';
+import { Card, LinkButton, PageTitle } from '../parts';
+import { signupUrl, type Settings } from '../settings';
 
-/** How to reach us while the forms are switched off. */
-function Instead({ email, phone, closed }: Settings & { closed: string }) {
-  if (email) {
+/** The phone number and email in the build settings. A build may have one, both or neither. */
+function Ways({ email, phone }: Settings) {
+  const ways = [
+    phone && {
+      label: 'Phone',
+      Icon: Phone,
+      value: phone,
+      href: `tel:${phone.replace(/[^+\d]/g, '')}`,
+    },
+    email && { label: 'Email', Icon: Mail, value: email, href: `mailto:${email}` },
+  ].filter((way) => !!way);
+  if (ways.length === 0) {
     return (
-      <>
-        Email{' '}
-        <a className="font-semibold underline" href={`mailto:${email}`}>
-          {email}
-        </a>{' '}
-        instead.
-      </>
+      <Card>
+        <p>Our phone number and email are not published yet.</p>
+      </Card>
     );
   }
-  if (phone) {
-    return (
-      <>
-        Call{' '}
-        <a className="font-semibold underline" href={telHref(phone)}>
-          {phone}
-        </a>{' '}
-        instead.
-      </>
-    );
-  }
-  return closed;
+  return (
+    <ul className="flex flex-col gap-2">
+      {ways.map(({ label, Icon, value, href }) => (
+        <li key={label}>
+          <Card className="flex items-center gap-3">
+            <Icon aria-hidden className="size-5 shrink-0 text-primary" />
+            <span className="flex min-w-0 flex-col">
+              <span className="text-label">{label}</span>
+              <a
+                href={href}
+                className="flex min-h-touch items-center text-body-lg break-all underline"
+              >
+                {value}
+              </a>
+            </span>
+          </Card>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
-const telHref = (phone: string) => `tel:${phone.replace(/[^+\d]/g, '')}`;
+const reachable = ({ email, phone }: Settings) => Boolean(email ?? phone);
 
 export function Demo(settings: Settings) {
   return (
     <>
-      <PageTitle title="Book a demo">Tell us about your restaurant to arrange a time.</PageTitle>
-      <ClosedForm
-        title="Your details"
-        action="Request a callback"
-        fields={[
-          { label: 'Your name', autoComplete: 'name' },
-          { label: 'Restaurant or cafe name', autoComplete: 'organization' },
-          { label: 'WhatsApp or mobile number', type: 'tel', prefix: '+91' },
-          { label: 'City', autoComplete: 'address-level2' },
-        ]}
-      >
-        <Instead {...settings} closed="Demo bookings are not open yet." />
-      </ClosedForm>
+      <PageTitle title="Book a demo">
+        {reachable(settings)
+          ? 'Call or write to us with the name of your restaurant and your city, and we will arrange a time.'
+          : 'Demo bookings are not open yet.'}
+      </PageTitle>
+      <Ways {...settings} />
     </>
   );
 }
 
 export function Pricing(settings: Settings) {
+  const signup = signupUrl(settings);
   return (
     <>
       <PageTitle title="Pricing">
-        Each restaurant sees one total for the features it picks, in rupees. Prices are not set yet.
+        Each restaurant gets its own price for the features it picks, in rupees.
       </PageTitle>
       <Card className="flex flex-col gap-2">
-        <h2 className="text-title">How billing will work</h2>
+        <h2 className="text-title">How billing works</h2>
         <ul className="list-disc pl-5 text-on-surface-variant">
+          <li>You see the price before you agree to it.</li>
           <li>You see the old and new total before any change.</li>
           <li>Nothing is charged without your approval.</li>
           <li>A feature you remove stops at the next billing date.</li>
         </ul>
       </Card>
-      <ClosedForm
-        title="Ask for a quote"
-        action="Send pricing enquiry"
-        fields={[{ label: 'Number of outlets', inputMode: 'numeric' }, { label: 'Email or phone' }]}
-      >
-        <Instead {...settings} closed="We are not taking enquiries yet." />
-      </ClosedForm>
+      {signup && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-title">Get your price</h2>
+          <p className="text-body-lg text-on-surface-variant">
+            Sign up and pick your features. We check each request by hand, then send you the price.
+          </p>
+          <LinkButton href={signup}>Sign up</LinkButton>
+        </section>
+      )}
+      <section className="flex flex-col gap-3">
+        <h2 className="text-title">Ask about pricing</h2>
+        <Ways {...settings} />
+      </section>
     </>
   );
 }
 
 export function Contact(settings: Settings) {
-  const ways = [
-    {
-      label: 'Phone',
-      Icon: Phone,
-      value: settings.phone,
-      href: telHref(settings.phone ?? ''),
-    },
-    { label: 'Email', Icon: Mail, value: settings.email, href: `mailto:${settings.email}` },
-  ];
   return (
     <>
-      <PageTitle title="Contact AnatomLabs">Ways to reach us.</PageTitle>
-      <ul className="flex flex-col gap-2">
-        {ways.map(({ label, Icon, value, href }) => (
-          <li key={label}>
-            <Card className="flex items-center gap-3">
-              <Icon aria-hidden className="size-5 shrink-0 text-primary" />
-              <span className="flex min-w-0 flex-col">
-                <span className="text-label">{label}</span>
-                {value ? (
-                  <a
-                    href={href}
-                    className="flex min-h-touch items-center text-body-lg break-all underline"
-                  >
-                    {value}
-                  </a>
-                ) : (
-                  <span className="text-on-surface-variant">Not published yet</span>
-                )}
-              </span>
-            </Card>
-          </li>
-        ))}
-      </ul>
-      <ClosedForm
-        title="Send a message"
-        action="Send message"
-        fields={[
-          { label: 'Your name', autoComplete: 'name' },
-          { label: 'Phone number', type: 'tel', prefix: '+91' },
-          { label: 'Topic' },
-          { label: 'Message' },
-        ]}
-      >
-        <Instead {...settings} closed="We are not taking messages yet." />
-      </ClosedForm>
+      <PageTitle title="Contact AnatomLabs">
+        {reachable(settings) && 'Call or write to us.'}
+      </PageTitle>
+      <Ways {...settings} />
     </>
   );
 }
