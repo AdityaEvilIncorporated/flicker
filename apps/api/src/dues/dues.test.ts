@@ -517,6 +517,12 @@ describe('more days', () => {
     await expect(
       as(boss.id, `UPDATE tenant_dues SET notice_on = '2026-01-01'`),
     ).rejects.toMatchObject(refused);
+    for (const fewer of [`'${today}'`, 'NULL']) {
+      await expect(
+        as(boss.id, `UPDATE tenant_dues SET extra_until = ${fewer} WHERE tenant_id = '${r.id}'`),
+        fewer,
+      ).rejects.toMatchObject(refused);
+    }
     await expect(as(boss.id, `DELETE FROM tenant_dues`)).rejects.toMatchObject(refused);
   });
 
@@ -571,6 +577,47 @@ describe('a removal on a chosen day', () => {
       seen: page.seen,
     });
     expect(await r.states()).toMatchObject({ orders: 'on' });
+  });
+
+  test('charges nothing after that day, however late the job comes', async () => {
+    const from = addDays(today, -20);
+    const last = addDays(today, -3);
+    const [r, still] = [await restaurant(from), await restaurant(from)];
+    for (const one of [r, still]) await pay(one.id, from, last);
+    await sql(
+      `INSERT INTO tenant_planned_removals (tenant_id, dock_id, last_day, set_by)
+       VALUES ($1, 'menu', $2, $3)`,
+      [r.id, last, boss.id],
+    );
+    const due = async (one: Restaurant) => (await (await one.owner()).ok('GET', 'plan')).due;
+    // Before the job, in the owner's plan and for our team.
+    expect(await due(r)).toBeNull();
+    expect((await boss.browser.ok('GET', `admin/restaurants/${r.id}/payments`)).due).toBeNull();
+    expect(await due(still)).toMatchObject({ from: addDays(last, 1) });
+
+    await look();
+    const [removed] = await sql(
+      `SELECT created_at FROM tenant_prices WHERE tenant_id = $1 AND kind = 'removed'`,
+      [r.id],
+    );
+    expect(removed?.created_at).toEqual(new Date(`${addDays(last, 1)}T00:00:00+05:30`));
+    expect(await due(r)).toBeNull();
+    expect(await r.row()).toBeUndefined();
+    expect(r.told()).toEqual([]);
+    expect(still.told()).toHaveLength(1);
+  });
+
+  test('says nothing of read-only to one that owes money and has no paid feature left', async () => {
+    const r = await restaurant(addDays(today, -20));
+    await sql(
+      `INSERT INTO tenant_planned_removals (tenant_id, dock_id, last_day, set_by)
+       VALUES ($1, 'menu', $2, $3)`,
+      [r.id, addDays(today, -1), boss.id],
+    );
+    await look();
+    expect(await r.row()).toMatchObject({ dock_ids: [], notice_on: null });
+    expect(r.told()).toEqual([]);
+    expect((await (await r.owner()).ok('GET', 'plan')).due).toMatchObject({ payBy: null });
   });
 
   test('can be called off, and never leaves a feature without what it needs', async () => {

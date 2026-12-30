@@ -15,6 +15,10 @@ test('every address that a read-only dock still answers is a real one', () => {
     const app = new Hono<StationEnv>();
     dock.registerRoutes(app, later);
     dock.registerDinerRoutes?.(app, later);
+    const pages: string[] = [];
+    dock.registerPublicRoutes?.({ get: (path) => void pages.push(`GET ${path}`) }, later);
+    const open = dock.whenReadOnly?.publicPages ?? [];
+    expect(open.filter((page) => !pages.includes(page))).toEqual([]);
     const real = new Set(app.routes.map((r) => `${r.method} ${r.path}`));
     const finishes = dock.whenReadOnly?.finishes ?? [];
     // A slip here would leave an open order that nobody can finish.

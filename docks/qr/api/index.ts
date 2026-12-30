@@ -51,6 +51,8 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
         'POST /calls/:callId/done',
         'POST /places/:placeId/free',
       ],
+      // A guest who loads the page again must find the order that is still open.
+      publicPages: ['GET /place'],
     },
     registerPublicRoutes(app, deps) {
       registerPlacePublicRoutes(app, deps);

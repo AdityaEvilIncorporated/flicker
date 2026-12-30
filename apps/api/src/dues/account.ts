@@ -1,8 +1,8 @@
 import { control, type Tx } from '@flicker/db';
-import { eq, sql } from 'drizzle-orm';
-import { account, dayInIndia, type Account } from '../admin/billing';
+import { and, eq, lt, sql } from 'drizzle-orm';
+import { account, dayInIndia, nextDay, type Account, type PriceRow } from '../admin/billing';
 
-const { tenantPrices, tenantPayments, tenantDues } = control;
+const { tenantPrices, tenantPayments, tenantDues, tenantPlannedRemovals } = control;
 
 /** After the day a payment is due. The published terms name this number, and so does the database. */
 export const GRACE_DAYS = 7;
@@ -17,7 +17,8 @@ export async function readAccount(
   tenantId: string,
   nowMs: number,
 ): Promise<Account & { readonly paidDocks: readonly string[] }> {
-  const prices = await tx
+  const today = dayInIndia(nowMs);
+  const prices: PriceRow[] = await tx
     .select({
       id: tenantPrices.id,
       dockId: tenantPrices.dockId,
@@ -28,6 +29,20 @@ export async function readAccount(
     .from(tenantPrices)
     .where(eq(tenantPrices.tenantId, tenantId))
     .orderBy(tenantPrices.createdAt, tenantPrices.id);
+  // Its last day is over, and the job has not come by yet: nothing after that day is charged. The job
+  // dates the removal as here.
+  const over = await tx
+    .select({ dockId: tenantPlannedRemovals.dockId, lastDay: tenantPlannedRemovals.lastDay })
+    .from(tenantPlannedRemovals)
+    .where(
+      and(eq(tenantPlannedRemovals.tenantId, tenantId), lt(tenantPlannedRemovals.lastDay, today)),
+    );
+  for (const { dockId, lastDay } of over) {
+    const agreed = prices.filter((p) => p.dockId === dockId).map((p) => p.createdAt.getTime() + 1);
+    const ended = Date.parse(`${nextDay(lastDay)}T00:00:00+05:30`);
+    const createdAt = new Date(Math.max(ended, ...agreed));
+    prices.push({ dockId, kind: 'removed', pricePaise: 0, createdAt });
+  }
   const payments = await tx
     .select({
       id: tenantPayments.id,
@@ -43,7 +58,7 @@ export async function readAccount(
   // Oldest first, so the last one of each feature stays.
   const newest = new Map(prices.map((p) => [p.dockId, p]));
   return {
-    ...account(prices, counts, dayInIndia(nowMs)),
+    ...account(prices, counts, today),
     paidDocks: [...newest.values()]
       .filter((p) => p.kind === 'paid' && p.pricePaise > 0)
       .map((p) => p.dockId)

@@ -16,6 +16,8 @@ export interface DockEvent {
   readonly type: string;
   readonly recordId: string;
   readonly sentAt: Date;
+  /** Set when it came of a record saved without internet: when that was made, before it arrived. */
+  readonly madeAt?: Date | null;
 }
 
 /** Gives the calls of another dock, which the asking dock's manifest must name. */

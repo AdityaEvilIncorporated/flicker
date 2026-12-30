@@ -132,7 +132,8 @@ export function createApiEvents(options: ApiEventsOptions): EventDispatcher {
     mayBegin(dockId, session, event) {
       const found = statesOf.get(session);
       const since = found?.readOnlySince[dockId];
-      if (since === undefined || event.sentAt < since) return true;
+      // An order made without internet counts from when it was made, not from when it arrived.
+      if (since === undefined || (event.madeAt ?? event.sentAt) < since) return true;
       // A sender that is read-only itself was only let in to finish something.
       const sender = docks.find((d) => d.manifest.events.sends.includes(event.type));
       return found?.states[sender?.manifest.id ?? ''] === 'read_only';

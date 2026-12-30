@@ -50,6 +50,10 @@ BEGIN
     IF NEW.extra_until IS DISTINCT FROM OLD.extra_until AND NOT app.is_superadmin() THEN
       RAISE EXCEPTION 'Only a superadmin may change this' USING ERRCODE = 'insufficient_privilege';
     END IF;
+    IF OLD.extra_until IS NOT NULL
+       AND (NEW.extra_until IS NULL OR NEW.extra_until < OLD.extra_until) THEN
+      RAISE EXCEPTION 'Days that were given stay' USING ERRCODE = 'insufficient_privilege';
+    END IF;
   END IF;
   RETURN NEW;
 END $$;

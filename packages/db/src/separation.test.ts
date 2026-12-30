@@ -67,6 +67,7 @@ const CONTROL_EXCEPTIONS = {
     // What is due and what is taken away on a day (T-077). Tested in apps/api/src/dues.
     'public.tenant_dues.admin_dues',
     'public.tenant_planned_removals.admin_removals',
+    'public.tenant_planned_removals.auth_plan_reads',
     'public.tenant_prices.jobs_reads',
     'public.tenant_prices.jobs_removes',
     'public.tenant_payments.jobs_reads',

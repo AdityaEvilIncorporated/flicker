@@ -209,12 +209,21 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
           type: events.type,
           recordId: events.recordId,
           sentAt: events.sentAt,
+          madeAt: data.syncRecords.madeAt,
         },
       })
       .from(deliveries)
       .innerJoin(
         events,
         and(eq(events.tenantId, deliveries.tenantId), eq(events.id, deliveries.eventId)),
+      )
+      // What a record from offline changes has the record's own id as its `changeId`.
+      .leftJoin(
+        data.syncRecords,
+        and(
+          eq(data.syncRecords.tenantId, events.tenantId),
+          eq(data.syncRecords.id, events.changeId),
+        ),
       )
       .where(
         and(

@@ -20,6 +20,11 @@ CREATE POLICY admin_removals ON tenant_planned_removals TO flicker_admin
 
 GRANT SELECT (tenant_id, dock_id, last_day) ON tenant_planned_removals TO flicker_app;
 GRANT SELECT, DELETE ON tenant_planned_removals TO flicker_jobs;
+-- The owner's plan works out what is due, as with the prices (0082).
+GRANT SELECT (tenant_id, dock_id, last_day) ON tenant_planned_removals TO flicker_auth;
+CREATE POLICY auth_plan_reads ON tenant_planned_removals FOR SELECT TO flicker_auth
+  USING (tenant_id IN (SELECT m.tenant_id FROM tenant_members m
+                        WHERE m.user_id = (SELECT app.user_id())));
 GRANT SELECT, INSERT, DELETE ON tenant_planned_removals TO flicker_admin;
 
 -- The job may take a feature away only where that was planned, and give nothing.
@@ -38,6 +43,23 @@ CREATE POLICY jobs_removes ON tenant_prices FOR INSERT TO flicker_jobs
                              AND r.dock_id = tenant_prices.dock_id
                              AND r.set_by = tenant_prices.set_by)
               AND app.removal_due(tenant_id, dock_id));
+
+-- The price ends with the last day, also when the job comes later: no day after it is charged. Never
+-- before a price that was agreed after that. Its name puts it behind the trigger `stamp`.
+CREATE FUNCTION app.stamp_removal() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  IF current_user = 'flicker_jobs' THEN
+    NEW.created_at := GREATEST(
+      (SELECT (r.last_day + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'
+         FROM public.tenant_planned_removals r
+        WHERE r.tenant_id = NEW.tenant_id AND r.dock_id = NEW.dock_id),
+      (SELECT max(p.created_at) + interval '1 millisecond' FROM public.tenant_prices p
+        WHERE p.tenant_id = NEW.tenant_id AND p.dock_id = NEW.dock_id));
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER stamp_removal BEFORE INSERT ON tenant_prices
+  FOR EACH ROW EXECUTE FUNCTION app.stamp_removal();
 
 GRANT UPDATE (trial_ends_at, updated_at) ON tenant_docks TO flicker_jobs;
 CREATE FUNCTION app.check_removal() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$

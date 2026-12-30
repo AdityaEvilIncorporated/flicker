@@ -51,6 +51,8 @@ whenReadOnly: { finishes: ['POST /orders/:orderId/cancel', 'PATCH /orders/:order
   not belong in the list
 - A read-only dock answers other docks' lookups, and changes whose contract is marked `finishing(...)`.
   One that is read-only itself may ask it for anything, so that open work ends in both
+- `publicPages` names the public pages that stay open, for a guest who comes back to an open order. Such
+  a page asks `deps.isReadOnly(c)` and lets nobody begin something new
 - In an event handler, `mayBegin` is false when the dock must begin nothing new
 - Records from offline devices: `finishes` in `packages/station/offline/README.md`
 

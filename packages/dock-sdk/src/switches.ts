@@ -5,6 +5,7 @@ import type { Context, Handler, Hono, MiddlewareHandler } from 'hono';
 import { matchedRoutes } from 'hono/route';
 import {
   isFinishingRoute,
+  isOpenPublicPage,
   type DockContext,
   type DockDefinition,
   type DockOpenItem,
@@ -445,10 +446,10 @@ export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandle
     options.baseCapabilities !== undefined ? { baseCapabilities: options.baseCapabilities } : {};
 
   const dock = options.docks.find((d) => d.manifest.id === options.dockId);
-  const finishes = (c: Context<StationEnv>): boolean =>
+  const isOneOf = (lists: typeof isFinishingRoute, c: Context<StationEnv>): boolean =>
     dock !== undefined &&
     options.root !== undefined &&
-    isFinishingRoute(dock, c.req.method, c.req.path.slice(options.root(c).length) || '/');
+    lists(dock, c.req.method, c.req.path.slice(options.root(c).length) || '/');
 
   return async (c, next) => {
     const session = await options.resolveSession(c);
@@ -467,11 +468,13 @@ export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandle
     orderingByContext.set(c, snapshot.orderingStoppedAt !== null);
     c.header(DOCK_STATE_HEADER, state);
 
-    const works = state === 'on' || (options.orReadOnly === true && state === 'read_only');
+    const works =
+      state === 'on' ||
+      (state === 'read_only' && (options.orReadOnly === true || isOneOf(isOpenPublicPage, c)));
     if (state === 'unapproved' || (options.onlyWhenOn === true && !works)) {
       return forbiddenDockResponse(c, state);
     }
-    if (state === 'read_only' && finishes(c)) {
+    if (state === 'read_only' && isOneOf(isFinishingRoute, c)) {
       // Something that was open before.
     } else if (
       state !== 'on' &&

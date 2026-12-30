@@ -64,7 +64,8 @@ export function createDuesJob(options: DuesJobOptions): DuesJob {
       .where(and(eq(r.tenantId, tenantId), lt(r.lastDay, dayInIndia(now()))))
       .orderBy(asc(r.dockId));
     for (const { dockId, setBy } of over) {
-      // By hand, because this role may not fill the other columns (F-004).
+      // By hand, because this role may not fill the other columns (F-004). The database dates it to
+      // the end of the last day.
       await tx.execute(sql`
         INSERT INTO tenant_prices (tenant_id, id, dock_id, kind, price_paise, set_by)
         VALUES (${tenantId}, ${crypto.randomUUID()}, ${dockId}, 'removed', 0, ${setBy})`);
@@ -164,7 +165,8 @@ export function createDuesJob(options: DuesJobOptions): DuesJob {
     }
 
     const { row, email } = found;
-    if (row === undefined) return;
+    // Without a paid feature nothing can become read-only, so there is nothing to warn of.
+    if (row === undefined || row.dockIds.length === 0) return;
     const began = row.readOnlyFrom;
     if (
       began !== null &&

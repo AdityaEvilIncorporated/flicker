@@ -145,6 +145,18 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
     );
     return true;
   },
+  /** The trial of one feature is over: it is read-only from now on. */
+  '/read-only': async (url) => {
+    const id = url.searchParams.get('id') ?? '';
+    await withClient(cluster.url('postgres', 'control'), (c) =>
+      c.query(
+        `UPDATE tenant_docks SET trial_ends_at = now() WHERE tenant_id = $1 AND dock_id = $2`,
+        [id, url.searchParams.get('dock')],
+      ),
+    );
+    api.live.publish(id, { kind: 'switches' });
+    return true;
+  },
   // As the admin panel's switch does it, for one restaurant or, without an id, for all.
   '/ordering': async (url) => {
     const id = url.searchParams.get('id') ?? undefined;

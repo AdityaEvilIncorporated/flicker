@@ -71,8 +71,12 @@ async function askInApp(code: string, signal: AbortSignal): Promise<boolean> {
   });
   if (res.status === 404 || res.status === 403) return false;
   if (!res.ok) throw new Error(String(res.status));
-  const place = (await res.json()) as { whatsapp?: boolean; off?: boolean };
-  return place.whatsapp !== true && place.off !== true;
+  const place = (await res.json()) as {
+    whatsapp?: boolean;
+    off?: boolean;
+    readOnly?: boolean;
+  };
+  return place.whatsapp !== true && place.off !== true && place.readOnly !== true;
 }
 
 /**

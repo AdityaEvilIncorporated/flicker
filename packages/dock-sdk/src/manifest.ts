@@ -195,6 +195,8 @@ export interface PublicRouteDeps {
    * order. Everything else goes on: the menu, calls, and orders already sent.
    */
   readonly isOrderingStopped: (c: Context<StationEnv>) => boolean;
+  /** Only for `whenReadOnly.publicPages`: begin nothing new from this page. */
+  readonly isReadOnly: (c: Context<StationEnv>) => boolean;
 }
 
 export interface LockedRouteDeps {
@@ -254,6 +256,11 @@ export interface DockWhenReadOnly {
    * and for diners. Every other change is refused.
    */
   readonly finishes: readonly string[];
+  /**
+   * The public pages that someone with something open needs to get back to it, such as `GET /place`.
+   * The others are closed, as when the dock is off. They ask `isReadOnly` and say so.
+   */
+  readonly publicPages?: readonly string[];
 }
 
 const ROUTE_RE = /^(GET|POST|PUT|PATCH|DELETE) \/([a-z-]+|:[a-zA-Z]+)?(\/([a-z-]+|:[a-zA-Z]+))*$/;
@@ -279,6 +286,10 @@ export const isSetupRoute = (dock: DockDefinition, method: string, path: string)
 /** True when the dock lists this address in `whenReadOnly.finishes`. */
 export const isFinishingRoute = (dock: DockDefinition, method: string, path: string): boolean =>
   isListed(dock.whenReadOnly?.finishes ?? [], method, path);
+
+/** True when the dock lists this address in `whenReadOnly.publicPages`. */
+export const isOpenPublicPage = (dock: DockDefinition, method: string, path: string): boolean =>
+  isListed(dock.whenReadOnly?.publicPages ?? [], method, path);
 
 export interface DockDefinition {
   readonly manifest: DockManifest;
@@ -318,7 +329,8 @@ export function defineDock(definition: DockDefinition): DockDefinition {
   for (const route of definition.setup?.routes ?? []) {
     if (!ROUTE_RE.test(route)) throw new Error(`Not a setup route: ${route}`);
   }
-  for (const route of definition.whenReadOnly?.finishes ?? []) {
+  const { finishes = [], publicPages = [] } = definition.whenReadOnly ?? {};
+  for (const route of [...finishes, ...publicPages]) {
     if (!ROUTE_RE.test(route)) throw new Error(`Not a route: ${route}`);
   }
   return Object.freeze({

@@ -302,14 +302,27 @@ describe('messages between docks on the running server', () => {
     await switchTickets(true, true);
     const early = await order(TENANT_A);
     await settle();
-    await readOnly(new Date().toISOString());
+    const since = new Date();
+    await readOnly(since.toISOString());
+    // Made without internet before that moment, and arrived after it.
+    const offline = await order(TENANT_A);
+    await withClient(cluster.url('postgres', 'data'), async (c) => {
+      await c.query(`SET session_replication_role = replica`);
+      await c.query(
+        `INSERT INTO sync_records (tenant_id, id, kind, device_id, made_at, received_at, status, fingerprint)
+         VALUES ($1, $2, 'test-orders.order.add', gen_random_uuid(), $3, now(), 'saved', 'test')`,
+        [TENANT_A, offline, new Date(since.getTime() - 60_000)],
+      );
+    });
     const [late, elsewhere] = [await order(TENANT_A), await order(TENANT_B)];
     await switchTickets(true);
     await eventually(async () => expect(await ticketsOf(TENANT_B)).toContain(elsewhere));
-    await eventually(async () => expect(await ticketsOf(TENANT_A)).toContain(early));
+    await eventually(async () =>
+      expect(await ticketsOf(TENANT_A)).toEqual(expect.arrayContaining([early, offline])),
+    );
     await settle();
     expect(await ticketsOf(TENANT_A)).not.toContain(late);
-    expect(await ticketsOf(TENANT_A)).toHaveLength(before.length + 1);
+    expect(await ticketsOf(TENANT_A)).toHaveLength(before.length + 2);
     await readOnly(null);
   });
 

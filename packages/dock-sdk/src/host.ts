@@ -117,12 +117,19 @@ function mountDinerRoutes(
       dockGuardMiddleware({
         ...guardOpts,
         onlyWhenOn: true,
+        root: (c) => `/api/public/${c.req.param('code') ?? ''}/docks/${id}`,
         resolveSession: async (c) => ({ tenantId: getPublicPlace(c).tenantId }),
       }),
     );
     dock.registerPublicRoutes(
       { get: (path, handler) => void publicApp.get(path, handler) },
-      { dataDb, getSession: getDockSession, getPlace: getPublicPlace, isOrderingStopped },
+      {
+        dataDb,
+        getSession: getDockSession,
+        getPlace: getPublicPlace,
+        isOrderingStopped,
+        isReadOnly: (c) => getDockState(c) === 'read_only',
+      },
     );
     app.route(`/api/public/:code/docks/${id}`, publicApp);
   }
