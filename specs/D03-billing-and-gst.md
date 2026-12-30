@@ -8,6 +8,7 @@
 
 .01 bills · .02 tax types and rates · .03 discounts (reason, PIN) · .04 split · .05 voids, refunds · .06 tax-inclusive prices · .07 voluntary service charge (section 3) · .08 business GSTIN · .09 per-person · .10 online bill page and PDF · .11 send by QR, WhatsApp, email · .12 history.
 Bill links are hard to guess. Alone: typed items and amounts. Done: golden bill tests pass, splits add up exactly, numbers never repeat.
+- Orders marked `practice` (T-065) are left out: they never count in totals, tax, numbers or stock
 
 ## Reuse from `tableos-fresh`
 
