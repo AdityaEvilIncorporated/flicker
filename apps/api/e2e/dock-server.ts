@@ -120,6 +120,15 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
     const text = emailAdapter.lastFor(url.searchParams.get('email') ?? '')?.text ?? '';
     return /\b(\d{6})\b/.exec(text)?.[1] ?? null;
   },
+  '/suspend': async (url) => {
+    await withClient(cluster.url('postgres', 'control'), (c) =>
+      c.query(`UPDATE tenants SET status = $2 WHERE id = $1`, [
+        url.searchParams.get('id'),
+        url.searchParams.get('on') === 'true' ? 'suspended' : 'active',
+      ]),
+    );
+    return true;
+  },
   '/stop': async (url) => {
     await withClient(cluster.url('postgres', 'control'), (c) =>
       c.query(

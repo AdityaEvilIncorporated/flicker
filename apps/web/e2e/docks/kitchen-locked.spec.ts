@@ -295,6 +295,31 @@ test('stopping whoever signed in last ends the board, and so does removing the d
   expect(await status(page, '/api/locked/docks/kitchen/board')).toBe(401);
 });
 
+test('a suspended restaurant loses its board, and has it again once it is allowed', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const { deviceId, r } = await kitchen(page, browser);
+  await patch(page, `/api/devices/${deviceId}`, { kitchenScreen: true });
+  await ticket(page, 'T4', 'Masala dosa');
+  await signIn(page, KITCHEN);
+  const lock = async () => {
+    await nav(page, 'Settings');
+    await button(page, 'Lock screen').click();
+    await expect(card(page, /^T4/)).toBeVisible();
+  };
+  await lock();
+  await lookUp(`/suspend?id=${r.tenantId}&on=true`);
+  // The server looks at an open connection again within half a minute.
+  await expect(card(page, /^T4/)).toHaveCount(0, { timeout: 60_000 });
+  expect(await status(page, '/api/locked/docks/kitchen/board')).toBe(403);
+
+  await lookUp(`/suspend?id=${r.tenantId}&on=false`);
+  await page.reload();
+  await expect(card(page, /^T4/)).toBeVisible();
+});
+
 test('new tickets sound on every page, and the board stays when it locks offline', async ({
   page,
   browser,
