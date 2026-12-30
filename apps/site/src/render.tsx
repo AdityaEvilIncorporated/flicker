@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MARK_ICON } from './drawing';
 import { Layout } from './Layout';
 import { PAGES, type Page } from './pages';
 import { readSettings, type Settings } from './settings';
@@ -17,7 +18,7 @@ export function renderPage(page: Page, settings: Settings, stylesheet: string): 
         <meta name="description" content={page.description} />
         {page.hidden && <meta name="robots" content="noindex" />}
         {!page.hidden && settings.url && <link rel="canonical" href={settings.url + page.path} />}
-        <link rel="icon" href="data:," />
+        <link rel="icon" href={MARK_ICON} />
         <link rel="stylesheet" href={stylesheet} />
       </head>
       <body>

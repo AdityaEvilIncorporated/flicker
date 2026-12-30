@@ -6,6 +6,7 @@ import {
   defineDock,
   mountDocks,
   oneTransactionAtATime,
+  type CallerIdentity,
   type DockState,
 } from '@flicker/dock-sdk';
 import { printingCalls, type CallInput } from '@flicker/schemas';
@@ -21,7 +22,12 @@ import { ask } from './samples';
 
 const SECRET = 'unit-test-placeholder-only-value-not-real';
 type Ask = CallInput<(typeof printingCalls)['print']>;
-type Answer = { ok: boolean; value?: { state: string; jobId: string | null }; refusal?: object };
+type Withdraw = CallInput<(typeof printingCalls)['withdraw']>;
+type Answer = {
+  ok: boolean;
+  value?: { state: string; jobId: string | null; losesText?: boolean };
+  refusal?: object;
+};
 
 /**
  * A pretend dock that sells: it saves its sale and asks for a slip in one transaction, and goes on
@@ -54,6 +60,13 @@ const sellingDock = defineDock({
       });
       return c.json(answer);
     });
+    app.post('/withdrawals', async (c) => {
+      const input = (await c.req.json()) as Withdraw;
+      return c.json(await deps.callDock(c, 'printing', printingCalls).withdraw(input));
+    });
+    app.get('/reach', async (c) =>
+      c.json(await deps.callDock(c, 'printing', printingCalls).readKitchenPrinting({})),
+    );
   },
   openItems: async () => [],
 });
@@ -185,6 +198,10 @@ export function printingWorld() {
         expect(res.status, JSON.stringify(body)).toBe(200);
         return body;
       },
+      withdraw: async (input: Withdraw): Promise<unknown> =>
+        (await person.send('POST', '/api/docks/selling/withdrawals', input)).json(),
+      reach: async (): Promise<unknown> =>
+        (await person.send('GET', '/api/docks/selling/reach')).json(),
       printer: async (more: object = {}): Promise<string> => {
         const id = randomUUID();
         const body = { name: `P ${id}`, paperMm: 80, reach: 'usb', purpose: 'both', ...more };
@@ -243,18 +260,23 @@ export function printingWorld() {
       await must(device.send('POST', '/api/staff-session', { staffId, pin }));
       return as(device);
     };
-    /** What an event handler of the pretend dock asks. */
-    const byEvent = (input: Ask) => {
+    const askAs = (caller: CallerIdentity) => (input: Ask) => {
       const session = { tenantId };
       return linked
         .from('selling', {
           session,
           states: switches.get(tenantId) ?? {},
-          caller: { kind: 'event' },
+          caller,
           db,
         })('printing', printingCalls)
         .print(input);
     };
+    /** What an event handler of the pretend dock asks. */
+    const byEvent = askAs({ kind: 'event' });
+    const byDiner = askAs({
+      kind: 'diner',
+      visit: { tenantId } as Extract<CallerIdentity, { kind: 'diner' }>['visit'],
+    });
     /** The server's own clockwork. */
     const tick = () =>
       db.withTenant({ tenantId }, async (tx) => {
@@ -303,6 +325,7 @@ export function printingWorld() {
       till,
       cook,
       byEvent,
+      byDiner,
       tick,
       offline,
       customer,

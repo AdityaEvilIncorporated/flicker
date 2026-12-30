@@ -425,7 +425,7 @@ describe('the count', () => {
 describe('without the owner’s yes', () => {
   const prices = (id: string) => boss.browser.ok('GET', `admin/restaurants/${id}/billing`);
 
-  test('nothing is due, nobody is told and nothing becomes read-only', async () => {
+  test('nothing is due, nobody is told, and nothing is used', async () => {
     const r = await restaurant(addDays(today, -60), { menu: 'paid' }, { agreed: false });
     // As one from before the agreement page: it has paid once, and never answered.
     const paidBefore = await restaurant(addDays(today, -60), { menu: 'paid' }, { agreed: false });
@@ -437,7 +437,7 @@ describe('without the owner’s yes', () => {
     for (const one of [r, paidBefore]) {
       expect(await one.row()).toBeUndefined();
       expect(one.told()).toEqual([]);
-      expect(await one.states()).toMatchObject({ menu: 'on' });
+      expect(await one.states()).toMatchObject({ menu: 'unapproved' });
       expect(await prices(one.id)).toMatchObject({
         due: null,
         monthPaise: 0,
@@ -453,9 +453,9 @@ describe('without the owner’s yes', () => {
       `INSERT INTO tenant_dues (tenant_id, due_from, notice_on, dock_ids) VALUES ($1, $2, $2, '{menu}')`,
       [r.id, addDays(today, -20)],
     );
-    expect(await r.states()).toMatchObject({ menu: 'read_only' });
     await look();
-    expect(await r.states()).toMatchObject({ menu: 'on' });
+    expect((await r.row())?.dock_ids ?? []).toEqual([]);
+    expect(await r.states()).toMatchObject({ menu: 'unapproved' });
     expect(r.told()).toEqual([]);
   });
 
@@ -568,6 +568,78 @@ describe('a payment', () => {
     });
     await job.runOnce();
     expect(await r.row()).toBeUndefined();
+    expect(await r.states()).toMatchObject({ menu: 'on' });
+  });
+});
+
+describe('a setup cost', () => {
+  /** Agreed to with everything else, on a day of our choice. */
+  const setupOf = (id: string, day: string, pricePaise = 500_000) =>
+    withClient(cluster.url('postgres', 'control'), async (c) => {
+      await c.query(`SET session_replication_role = replica`);
+      const setupId = randomUUID();
+      const at = `${day}T10:00:00+05:30`;
+      await c.query(
+        `INSERT INTO tenant_setup_prices (tenant_id, id, price_paise, set_by, created_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [id, setupId, pricePaise, boss.id, at],
+      );
+      await sayYes(id, new Date(at));
+      await c.query(
+        `UPDATE tenant_agreements SET setup_id = $2, setup_paise = $3
+          WHERE tenant_id = $1 AND created_at = $4`,
+        [id, setupId, pricePaise, at],
+      );
+    });
+
+  test('that is not paid stops the paid features like a month does, and its payment opens them', async () => {
+    const from = addDays(today, -20);
+    const r = await restaurant(from);
+    const other = await restaurant(from);
+    for (const { id } of [r, other]) await pay(id, from, addDays(today, 30));
+    await setupOf(r.id, from);
+    await look();
+    expect(r.told()).toEqual(['Flicker: Payment due']);
+    expect(emailAdapter.lastFor(r.email)?.text).not.toMatch(/5,?000/);
+    await r.toldDaysAgo(8);
+    expect(await r.states()).toMatchObject({ menu: 'read_only' });
+    expect((await (await r.owner()).ok('GET', 'plan')).due).toMatchObject({
+      from,
+      paise: 500_000,
+      setupPaise: 500_000,
+      readOnly: true,
+    });
+    // Another restaurant is not touched by it.
+    expect(other.told()).toEqual([]);
+    expect(await other.states()).toMatchObject({ menu: 'on' });
+
+    await boss.browser.ok('POST', `admin/restaurants/${r.id}/payments`, {
+      amountPaise: 500_000,
+      setupPaise: 500_000,
+      paidOn: today,
+      reference: randomUUID(),
+      from: null,
+      to: null,
+    });
+    expect(await r.states()).toMatchObject({ menu: 'on' });
+    await look();
+    expect(await r.row()).toBeUndefined();
+  });
+
+  test('that is no longer asked for opens them too', async () => {
+    const from = addDays(today, -20);
+    const r = await restaurant(from);
+    await pay(r.id, from, addDays(today, 30));
+    await setupOf(r.id, from);
+    await look();
+    await r.toldDaysAgo(8);
+    expect(await r.states()).toMatchObject({ menu: 'read_only' });
+    const { seen, setup } = await boss.browser.ok('GET', `admin/restaurants/${r.id}`);
+    await boss.browser.ok('POST', `admin/restaurants/${r.id}/plan`, {
+      lines: [{ dockId: 'menu', kind: 'paid', pricePaise: 49_900 }],
+      seen,
+      setup: { pricePaise: 0, seen: setup.seen },
+    });
     expect(await r.states()).toMatchObject({ menu: 'on' });
   });
 });
@@ -846,13 +918,41 @@ describe('the roles in the database', () => {
     for (const change of [
       `UPDATE tenant_docks SET enabled = false`,
       `UPDATE tenant_dues SET extra_until = NULL`,
-      `SELECT reference FROM tenant_payments`,
+      `SELECT note FROM tenant_payments`,
       `SELECT set_by FROM tenant_prices`,
-      `SELECT contact_name FROM signup_requests`,
+      `SELECT business_type FROM signup_requests`,
     ]) {
       await expect(as('flicker_jobs', r.id, change), change).rejects.toMatchObject(refused);
     }
     await as('flicker_jobs', r.id, price('removed'));
     await as('flicker_jobs', r.id, end);
+  });
+});
+
+// Last, because from here on every owner has new terms to read.
+describe('new terms', () => {
+  test('new terms are told once, by day, to owners who agreed to the ones before', async () => {
+    const [r, never] = [
+      await restaurant(today),
+      await restaurant(today, { menu: 'paid' }, { agreed: false }),
+    ];
+    const starts = addDays(today, 40);
+    await sql(
+      `INSERT INTO site_versions (page, number, body, published_by, asks_from, what_changed)
+       VALUES ('terms', 1, 'x', $1, NULL, NULL), ('terms', 2, 'x', $1, $2, 'Prices may change once a year.')`,
+      [boss.id, starts],
+    );
+    const told = () => r.told().filter((subject) => /terms/.test(subject));
+    clock = midnight(today) + 2 * HOUR;
+    await look();
+    expect(told()).toEqual([]);
+    clock = noon;
+    await look();
+    await look();
+    expect(told()).toEqual([expect.stringMatching(/^Flicker: New terms of service from /)]);
+    expect(
+      emailAdapter.outbox.find((m) => m.to === r.email && /terms/.test(m.subject))?.text,
+    ).toContain('Prices may change once a year.');
+    expect(never.told()).toEqual([]);
   });
 });

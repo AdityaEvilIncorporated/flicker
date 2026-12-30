@@ -1,5 +1,5 @@
 import { Empty } from '@flicker/ui';
-import { LinkButton, Notice, PageTitle } from '../parts';
+import { LinkButton, PageTitle } from '../parts';
 
 export function NotFound() {
   return (
@@ -18,7 +18,7 @@ export function Maintenance({ phone }: { phone?: string | undefined }) {
     <>
       <h1 className="sr-only">Scheduled maintenance</h1>
       <Empty title="Down for maintenance">Please try again in a while.</Empty>
-      {phone && <Notice title="Need help now?">Call {phone}.</Notice>}
+      {phone && <p className="text-center">Need help now? Call {phone}.</p>}
       {/* An empty address loads this page again. */}
       <LinkButton href="">Check again</LinkButton>
     </>

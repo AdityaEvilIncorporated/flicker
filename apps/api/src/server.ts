@@ -1,3 +1,4 @@
+import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
 import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
 import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
@@ -5,6 +6,7 @@ import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 import { createLogger, parseAllowedOriginsEnv } from '@flicker/station';
 import { createBrevoEmailAdapter } from '@flicker/station/auth';
+import { createRazorpay } from './pay';
 import { startApi } from './start';
 
 const logger = createLogger();
@@ -52,6 +54,19 @@ async function main() {
   // Only the real server has backups. Elsewhere there is nothing to watch.
   const backupStatus = process.env['FLICKER_BACKUP_STATUS_DIR'];
 
+  // All three or none: without them restaurants pay as before.
+  const payNames = ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'] as const;
+  const pay = payNames.some((n) => process.env[n]?.trim())
+    ? createRazorpay({
+        keyId: requiredEnv(payNames[0]),
+        keySecret: requiredEnv(payNames[1]),
+        webhookSecret: requiredEnv(payNames[2]),
+      })
+    : undefined;
+
+  // The real server never has this. Without it, it does not start with test keys.
+  const allowTestKeys = process.env['FLICKER_PAY_TEST_KEYS']?.trim() === 'allowed';
+
   let closing = false;
   const api = await startApi({
     urls: {
@@ -75,8 +90,9 @@ async function main() {
     logger,
     port,
     ...(backupStatus ? { backupStatus } : {}),
+    ...(pay !== undefined ? { pay: { service: pay, allowTestKeys } } : {}),
     // Each feature joins here when its screens are built.
-    docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
+    docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock, billingDock],
     eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
     syncKinds: [
       ...menuSyncKinds,
@@ -84,6 +100,7 @@ async function main() {
       ...tablesSyncKinds,
       ...kitchenSyncKinds,
       ...qrSyncKinds,
+      ...billingSyncKinds,
     ],
     onError: () => {
       logger.error('server.error');

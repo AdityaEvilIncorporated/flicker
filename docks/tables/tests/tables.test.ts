@@ -3,6 +3,7 @@ import { schemaDrift, withClient } from '@flicker/db/testing';
 import { runDockMatrix } from '@flicker/dock-sdk/testing';
 import { unzipSync, strFromU8 } from 'fflate';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { MOST_KEPT } from '../api/input';
 import * as t from '../db/schema';
 import { tablesWorld } from './world';
 
@@ -331,6 +332,52 @@ describe('the floor plan', () => {
     const kitchen = await as('kitchen', '9513');
     expect((await kitchen.call('GET', '')).status).toBe(403);
     expect((await kitchen.call('POST', '/sittings', seat())).status).toBe(403);
+  });
+});
+
+describe('how much is kept', () => {
+  test('archived tables and sections count, and what is there still works', async () => {
+    const place = await world.restaurant();
+    const { owner, tenantId } = place;
+    const [first = ''] = await place.add('T1');
+    const fill = (kind: keyof typeof MOST_KEPT, columns = '', values = '') =>
+      world.superuser(
+        `INSERT INTO dk_tables_${kind} (tenant_id, id, name, archived_at${columns})
+         SELECT $1, gen_random_uuid(), 'Old ' || n, now()${values}
+           FROM generate_series(1, $2::int - 1
+                  - (SELECT count(*)::int FROM dk_tables_${kind} WHERE tenant_id = $1)) n`,
+        [tenantId, MOST_KEPT[kind]],
+      );
+    const add = (what: object) =>
+      owner.call('POST', '/tables', { id: randomUUID(), sections: [], tables: [], ...what });
+    const table = (name: string) => ({ id: randomUUID(), name, sectionId: null, seats: 4 });
+    const full = (most: number) => ({
+      status: 409,
+      body: { refusal: { reason: 'archive_full', most } },
+    });
+
+    await fill('tables', ', seats', ', 4');
+    const last = table('T2');
+    expect((await add({ tables: [last] })).status).toBe(200);
+    await owner.ok('POST', `/tables/${last.id}/archive`, { version: 1 });
+    expect(await add({ tables: [table('T3')] })).toMatchObject(full(MOST_KEPT.tables));
+    const change = { version: 1, name: 'T3', sectionId: null, seats: 2, shape: 'round' };
+    await owner.ok('PUT', `/tables/${first}`, change);
+
+    await fill('sections');
+    const roof = { id: randomUUID(), name: 'Roof' };
+    expect((await add({ sections: [roof] })).status).toBe(200);
+    await owner.ok('POST', `/sections/${roof.id}/archive`, { version: 1 });
+    expect(await add({ sections: [{ id: randomUUID(), name: 'Garden' }] })).toMatchObject(
+      full(MOST_KEPT.sections),
+    );
+    // Nothing was removed to make room.
+    for (const [kind, most] of Object.entries(MOST_KEPT)) {
+      const kept = await world.superuser(`SELECT 1 FROM dk_tables_${kind} WHERE tenant_id = $1`, [
+        tenantId,
+      ]);
+      expect(kept).toHaveLength(most);
+    }
   });
 });
 

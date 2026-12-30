@@ -1,115 +1,67 @@
-import { Chip, type Status } from '@flicker/ui';
-import {
-  ArrowRight,
-  Banknote,
-  LayoutGrid,
-  Smartphone,
-  ToggleRight,
-  Wrench,
-  Zap,
-} from 'lucide-react';
-import { Card, LinkButton, RowLink } from '../parts';
+import { TableOfScreens } from '../drawing';
+import { LinkButton, PlainLink } from '../parts';
 import { signupUrl, type Settings } from '../settings';
+import { FeatureList } from './features';
 
-/** Made-up tables, only to show the six states. */
-const TABLES: { table: string; status: Status; note: string }[] = [
-  { table: 'Table 1', status: 'free', note: 'Nobody seated' },
-  { table: 'Table 2', status: 'newOrder', note: 'Order just sent' },
-  { table: 'Table 3', status: 'ready', note: 'Food to collect' },
-  { table: 'Table 4', status: 'billDue', note: 'Waiting to pay' },
-  { table: 'Table 5', status: 'seated', note: 'Not ordered yet' },
-  { table: 'Table 6', status: 'overdue', note: 'Needs a visit' },
-];
-
-const PLANS = [
-  {
-    Icon: Smartphone,
-    title: 'Nothing to install',
-    text: 'It runs in the browser of the phones and computers you have.',
-  },
-  {
-    Icon: ToggleRight,
-    title: 'Switch features on and off',
-    text: 'Take only the features you need, and change them later.',
-  },
-  {
-    Icon: Wrench,
-    title: 'Set up without code',
-    text: 'Add your menu, tables and staff yourself, from a phone or a computer.',
-  },
-];
+const HEADING = 'text-[1.75rem] leading-8 font-semibold tracking-tight lg:text-4xl lg:leading-10';
 
 export function Home(settings: Settings) {
-  const { name } = settings;
   const signup = signupUrl(settings);
   return (
-    <>
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-center">
-        <div className="flex flex-col items-start gap-4">
-          <p className="inline-flex items-center gap-1 rounded-full bg-secondary-container px-3 py-1 text-label text-on-secondary-container">
-            <Zap aria-hidden className="size-4" />
-            Restaurant software for India
-          </p>
-          <h1 className="text-headline lg:text-[2.25rem] lg:leading-11">
+    <div className="flex flex-col gap-14 lg:gap-16 lg:pt-6">
+      <div className="flex flex-col gap-9 lg:gap-13">
+        <div className="grid gap-4 lg:grid-cols-[1.75fr_1fr] lg:items-end lg:gap-12">
+          <h1 className="text-[2.375rem] leading-[1.08] font-semibold tracking-tight text-balance lg:text-6xl lg:leading-[1.04] ">
             Take only the features your restaurant needs.
           </h1>
-          <p className="text-body-lg text-on-surface-variant">
-            {name} is for cafes and restaurants in India. Menu, orders, tables and kitchen are
-            ready.
-            {signup && ' Sign-up is open, and we approve each restaurant by hand.'}
-          </p>
-          <div className="flex w-full flex-col gap-2 sm:flex-row">
-            {signup && <LinkButton href={signup}>Sign up</LinkButton>}
-            <LinkButton href="/features" look={signup ? 'secondary' : 'primary'}>
-              See the features
-              <ArrowRight aria-hidden className="size-5" />
-            </LinkButton>
+          <div className="flex flex-col gap-5">
+            <p className="text-[1.0625rem] leading-6.5 lg:text-lg lg:leading-7">
+              Menu, QR ordering, tables and kitchen for cafes and restaurants in India. It runs in
+              the browser on the phones you already have.
+            </p>
+            <div className="flex flex-col gap-x-6 gap-y-2 sm:flex-row sm:items-center">
+              {signup && <LinkButton href={signup}>Sign up</LinkButton>}
+              <PlainLink href="/features">See the features</PlainLink>
+            </div>
           </div>
         </div>
-
-        <Card className="hidden flex-col gap-3 rounded-lg p-6 lg:flex">
-          <div>
-            <p className="text-title">The table view</p>
-            <p className="text-body text-on-surface-variant">An example, with made-up tables.</p>
-          </div>
-          <ul className="grid grid-cols-3 gap-3">
-            {TABLES.map((t) => (
-              <li
-                key={t.table}
-                className="flex flex-col gap-2 rounded-md border border-outline-variant p-3"
-              >
-                <span className="flex flex-wrap items-center justify-between gap-1">
-                  <span className="text-title">{t.table}</span>
-                  <Chip status={t.status} />
-                </span>
-                <span className="text-body text-on-surface-variant">{t.note}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <TableOfScreens />
       </div>
 
-      <ul className="hidden gap-6 lg:grid lg:grid-cols-3">
-        {PLANS.map(({ Icon, title, text }) => (
-          <li key={title}>
-            <Card className="flex h-full flex-col gap-2 p-6">
-              <Icon aria-hidden className="size-7 text-primary" />
-              <h2 className="text-title">{title}</h2>
-              <p className="text-on-surface-variant">{text}</p>
-            </Card>
-          </li>
-        ))}
-      </ul>
-
-      <section className="flex flex-col gap-2 lg:hidden">
-        <h2 className="text-title">Explore {name}</h2>
-        <RowLink href="/features" icon={<LayoutGrid aria-hidden className="size-5" />}>
-          Features
-        </RowLink>
-        <RowLink href="/pricing" icon={<Banknote aria-hidden className="size-5" />}>
-          Pricing
-        </RowLink>
+      <section className="grid gap-6 lg:grid-cols-[18rem_1fr] lg:gap-18">
+        <div className="flex flex-col gap-3">
+          <h2 className={HEADING}>What you can take</h2>
+          <p className="text-body-lg text-on-surface-variant">
+            Start with one. Add or drop the others later. QR ordering needs Menu, the rest work
+            alone.
+          </p>
+        </div>
+        <FeatureList under="h3" />
       </section>
-    </>
+
+      <section className="grid gap-4 pb-8 lg:grid-cols-[18rem_1fr] lg:gap-18">
+        <h2 className={HEADING}>How it starts</h2>
+        <div className="flex max-w-2xl flex-col items-start gap-3 text-[1.0625rem] leading-6.5 lg:text-lg lg:leading-7">
+          {signup ? (
+            <>
+              <p>
+                Sign-up is open. Give your email and pick your features. We check each restaurant by
+                hand, then send you a price for what you picked. Nothing is charged before you agree
+                to it.
+              </p>
+              <PlainLink href={signup}>Sign up</PlainLink>
+            </>
+          ) : (
+            <>
+              <p>
+                Tell us which features you want. We send you a price for what you picked. Nothing is
+                charged before you agree to it.
+              </p>
+              <PlainLink href="/contact">Contact us</PlainLink>
+            </>
+          )}
+        </div>
+      </section>
+    </div>
   );
 }

@@ -107,4 +107,15 @@ describe('site settings', () => {
     expect(csp).toContain("default-src 'self'");
     expect(csp).not.toMatch(/unsafe|https?:|\*/);
   });
+
+  it('lets the payment page alone load the payment form, and no script in the page', () => {
+    const rule = file('_headers_pay').trim();
+    expect(rule.split('\n')[0]).toBe('/pay');
+    // Cloudflare joins two policies, and a browser then follows the stricter one.
+    expect(rule).toContain('! Content-Security-Policy');
+    const csp = /Content-Security-Policy: (.*)/.exec(rule)[1];
+    const scripts = csp.split('; ').find((part) => part.startsWith('script-src'));
+    expect(scripts).toBe("script-src 'self' https://checkout.razorpay.com");
+    expect(csp).toContain("frame-ancestors 'none'");
+  });
 });

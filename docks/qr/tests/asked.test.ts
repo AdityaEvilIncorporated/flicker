@@ -103,7 +103,9 @@ test('the phone is asked, and only a yes gives the dishes to Orders, exactly as 
 
   for (let i = 0; i < 2; i++) await phone.ok('POST', path(id, 'agree'));
   // The price, the course and the missing item are as Orders said.
-  expect((await inOrders()).lines.slice(1)).toEqual([{ ...line, cancelled: null }]);
+  expect((await inOrders()).lines.slice(1)).toEqual([
+    { ...line, cancelled: null, added: { with: expect.any(String), offline: false } },
+  ]);
   expect(await questions()).toMatchObject([{ changeId: id, status: 'agreed', lines: [line] }]);
   expect(await shop.events('qr.order.question_changed')).toEqual([orderId, orderId]);
 });

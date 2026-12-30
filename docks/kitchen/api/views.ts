@@ -83,6 +83,8 @@ async function describe(tx: Tx, session: TenantSession, rows: readonly TicketRow
       reason: row.reason,
       sentAt: row.createdAt.toISOString(),
       toTell: row.toTell && row.toldAt === null,
+      /** Why it is said aloud although the station has slips. */
+      slipProblem: row.slipProblem,
       toldAt: iso(row.toldAt),
       doneAt: iso(row.doneAt),
       items: row.itemIds.map((itemId) => {
@@ -335,7 +337,7 @@ export async function readOrder(tx: Tx, session: TenantSession, orderId: string,
   return { orderId, tickets: await describe(tx, session, rows, now) };
 }
 
-/** Slips waiting to be printed, the oldest first. */
+/** Slips that nobody prints: those that Printing did not take. The oldest first. */
 export async function readSlips(
   tx: Tx,
   session: TenantSession,
@@ -343,7 +345,7 @@ export async function readSlips(
   now: Date,
 ) {
   const mine = eq(t.slips.tenantId, session.tenantId);
-  const waiting = and(mine, isNull(t.slips.printedAt));
+  const waiting = and(mine, isNull(t.slips.printedAt), isNull(t.slips.handedAt));
   let later: SQL | undefined;
   if (after !== undefined) {
     const [last] = await tx

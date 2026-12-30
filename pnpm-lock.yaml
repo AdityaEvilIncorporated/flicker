@@ -84,6 +84,9 @@ importers:
       '@flicker/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@flicker/dock-billing':
+        specifier: workspace:*
+        version: link:../../docks/billing
       '@flicker/dock-kitchen':
         specifier: workspace:*
         version: link:../../docks/kitchen
@@ -127,12 +130,12 @@ importers:
       '@flicker/config':
         specifier: workspace:*
         version: link:../../packages/config
-      '@flicker/dock-billing':
-        specifier: workspace:*
-        version: link:../../docks/billing
       '@flicker/dock-hello':
         specifier: workspace:*
         version: link:../../docks/hello
+      '@flicker/dock-printing':
+        specifier: workspace:*
+        version: link:../../docks/printing
 
   apps/order:
     dependencies:
@@ -262,12 +265,18 @@ importers:
       '@flicker/station':
         specifier: workspace:*
         version: link:../../packages/station
+      '@flicker/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
       hono:
         specifier: 5.0.6
         version: 5.0.6
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -275,9 +284,15 @@ importers:
       '@flicker/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
       fflate:
         specifier: 0.8.4
         version: 0.8.4
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))

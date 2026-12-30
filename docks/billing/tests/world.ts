@@ -8,8 +8,15 @@ import {
   type DockState,
 } from '@flicker/dock-sdk';
 import { standInDock } from '@flicker/dock-sdk/testing';
-import { ordersCalls, type OrderLine } from '@flicker/schemas';
-import { fakeOrders } from '@flicker/schemas/testing';
+import {
+  ordersCalls,
+  printingCalls,
+  type BillSlip,
+  type CallInput,
+  type DockCallSet,
+  type OrderLine,
+} from '@flicker/schemas';
+import { fakeOrders, fakePrinting } from '@flicker/schemas/testing';
 import { mountExport } from '@flicker/station/export';
 import { gstinCheckDigit } from '@flicker/station/legal/check';
 import { createOfflineService } from '@flicker/station/offline/server';
@@ -55,15 +62,26 @@ export function billingWorld() {
   const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
   const clock = { now: NOON };
   const dock = createBillingDock({ now: () => clock.now });
-  let orders = fakeOrders();
+  let [orders, printing] = [fakeOrders(), fakePrinting()];
   /** Always the pretend dock of the test that runs now. */
-  const calls = Object.fromEntries(
-    Object.keys(ordersCalls).map((name) => [
-      name,
-      (input: never) => (orders.calls as Record<string, (i: never) => unknown>)[name]?.(input),
-    ]),
-  ) as unknown as ReturnType<typeof fakeOrders>['calls'];
-  const docks = [dock, standInDock({ id: 'orders', number: 2, contract: ordersCalls, calls })];
+  const ofNow = <C extends object>(contract: DockCallSet, calls: () => C) =>
+    Object.fromEntries(
+      Object.keys(contract).map((name) => [
+        name,
+        (input: never) => (calls() as Record<string, (i: never) => unknown>)[name]?.(input),
+      ]),
+    ) as unknown as C;
+  const docks = [
+    dock,
+    standInDock({
+      ...{ id: 'orders', number: 2, contract: ordersCalls },
+      calls: ofNow(ordersCalls, () => orders.calls),
+    }),
+    standInDock({
+      ...{ id: 'printing', number: 7, contract: printingCalls },
+      calls: ofNow(printingCalls, () => printing.calls),
+    }),
+  ];
   const linked = createDockCalls(docks);
   const switches = new Map<string, Record<string, boolean | { readOnlySince: Date }>>();
 
@@ -104,7 +122,7 @@ export function billingWorld() {
     }).mount(world.app);
   });
   beforeEach(() => {
-    orders = fakeOrders();
+    [orders, printing] = [fakeOrders(), fakePrinting()];
     clock.now = NOON;
   });
   afterAll(async () => {
@@ -399,6 +417,12 @@ export function billingWorld() {
     setSwitch,
     get: () => world,
     orders: () => orders,
+    printing: () => printing,
+    /** What Printing was asked to print, in order. Copies too. */
+    paper: () =>
+      printing.asked
+        .filter((a) => a.call === 'print')
+        .map((a) => a.input as CallInput<(typeof printingCalls)['print']> & { content: BillSlip }),
   };
 }
 

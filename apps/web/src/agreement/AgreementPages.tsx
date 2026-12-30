@@ -8,6 +8,8 @@ import { Failure, LinkRow, LIST, Page, Waiting } from '../base/parts';
 import {
   AGREEMENT_HASH,
   AGREEMENT_PATH,
+  askNote,
+  askTitle,
   capital,
   day,
   dayAndTime,
@@ -16,6 +18,7 @@ import {
   type Entry,
   type Versions,
 } from './data';
+import { useAfterYes } from '../pay/data';
 import { FeatureList } from './FeatureList';
 import { OfferForm } from './OfferForm';
 import { PublishedTextPage } from './TextPage';
@@ -23,6 +26,7 @@ import { PublishedTextPage } from './TextPage';
 /** Settings, Your agreement. `rest` is `new`, `signup` or an entry's id, and then maybe a text. */
 export default function AgreementPages({ rest }: { rest: string }) {
   const { data, error, reload } = useServer<Agreement>(AGREEMENT_PATH);
+  const next = useAfterYes(data?.offer);
   const [which = '', text] = rest.split('/');
   if (!data) {
     return (
@@ -51,16 +55,14 @@ export default function AgreementPages({ rest }: { rest: string }) {
   if (which === 'new' && offer) {
     return (
       <Page back={AGREEMENT_HASH}>
-        <h2 className="text-headline">
-          {offer.was ? 'Your new price' : 'Your features and price'}
-        </h2>
+        <h2 className="text-headline">{askTitle(offer)}</h2>
         <OfferForm
           offer={offer}
-          submit="Agree"
+          submit={next.submit}
           onChanged={reload}
           onAgreed={() => {
             reload();
-            window.location.hash = AGREEMENT_HASH;
+            window.location.hash = next.hash ?? AGREEMENT_HASH;
           }}
         />
       </Page>
@@ -84,11 +86,7 @@ export default function AgreementPages({ rest }: { rest: string }) {
       <h2 className="text-headline">Your agreement</h2>
       {offer && (
         <ul aria-label="To agree to" className={LIST}>
-          <LinkRow
-            href={`${AGREEMENT_HASH}/new`}
-            title="Agree to your features and price"
-            note={`${rupees(offer.monthPaise)} a month`}
-          />
+          <LinkRow href={`${AGREEMENT_HASH}/new`} title={askTitle(offer)} note={askNote(offer)} />
         </ul>
       )}
       {entries.length > 0 || signup ? (
@@ -132,7 +130,7 @@ function Texts({ versions, at }: { versions: Versions; at: string }) {
 }
 
 function EntryPage({ entry }: { entry: Entry }) {
-  const { id, legal, features, monthPaise, afterTrialsPaise } = entry;
+  const { id, legal, features, monthPaise, afterTrialsPaise, setupPaise } = entry;
   const [busy, setBusy] = useState<'file' | 'email'>();
   const [error, setError] = useState<string>();
   const toast = useToast();
@@ -169,6 +167,9 @@ function EntryPage({ entry }: { entry: Entry }) {
         <p className="text-on-surface-variant">
           {rupees(afterTrialsPaise)} a month if every feature on trial is kept.
         </p>
+      )}
+      {setupPaise > 0 && (
+        <p className="text-on-surface-variant">{rupees(setupPaise)} once, for the setup.</p>
       )}
       <dl className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-bright p-4 wrap-anywhere">
         {[

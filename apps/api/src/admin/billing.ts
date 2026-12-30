@@ -119,6 +119,67 @@ export function account(
   return { paidUntil, due };
 }
 
+export interface Bill {
+  readonly from: Day;
+  readonly to: Day;
+  readonly months: number;
+  readonly paise: number;
+}
+
+/**
+ * The next days to pay for, in one piece: everything that is due up to a period that is already
+ * paid, or the coming month when nothing is due. Counted as `account` counts. Null: nothing will
+ * have to be paid.
+ */
+export function nextBill(
+  rows: readonly PriceRow[],
+  periods: readonly Period[],
+  today: Day,
+): Bill | null {
+  const known = account(rows, periods, today);
+  const priced = (day: Day) => monthlyOn(rows, day) > 0;
+  let from = known.due?.from ?? null;
+  if (from === null) {
+    if (known.paidUntil === null) return null;
+    // The first day after today that nothing covers and that has a price.
+    let day = nextDay(known.paidUntil > today ? known.paidUntil : today);
+    for (let p = covering(periods, day); p; p = covering(periods, day)) day = nextDay(p.to);
+    if (!priced(day)) return null;
+    from = day;
+  }
+  const paidFrom = periods
+    .map((p) => p.from)
+    .filter((f) => f > from)
+    .sort()[0];
+  let months = 0;
+  let paise = 0;
+  let next = from;
+  do {
+    paise += monthlyOn(rows, next);
+    months += 1;
+    next = addMonths(from, months);
+  } while (next <= today && (paidFrom === undefined || next < paidFrom) && priced(next));
+  const end = paidFrom !== undefined && paidFrom < next ? paidFrom : next;
+  return { from, to: dayBefore(end), months, paise };
+}
+
+/** The part of `agreedPrices` that a setup cost needs: the same rule for a single price. */
+export function agreedSetup(
+  rows: readonly { readonly id: string; readonly pricePaise: number; readonly createdAt: Date }[],
+  yeses: readonly { readonly at: Date; readonly setupId: string | null }[],
+): { readonly paise: number; readonly since: Day | null } {
+  const counted = agreedPrices(
+    rows.map((r) => ({ ...r, dockId: 'setup', kind: 'paid' })),
+    yeses.map(({ at, setupId }) => ({ at, priceId: setupId ?? '' })),
+  );
+  // Since it was last more than nothing. A lower amount later does not start the time to pay again.
+  let since: Day | null = null;
+  for (const { pricePaise, createdAt } of counted) {
+    since = pricePaise === 0 ? null : (since ?? dayInIndia(createdAt));
+  }
+  return { paise: counted.at(-1)?.pricePaise ?? 0, since };
+}
+
 /** An owner's yes to everything on the price sheet up to and including one of its rows. */
 export interface Yes {
   readonly at: Date;

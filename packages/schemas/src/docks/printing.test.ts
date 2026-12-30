@@ -28,6 +28,7 @@ const print = (more: object = {}) => ({
         choices: [],
         amount: { unit: 'piece' as const, count: 1 },
         note: null,
+        heldCourse: null,
       },
     ],
     note: null,
@@ -36,15 +37,16 @@ const print = (more: object = {}) => ({
   ...more,
 });
 
-test('a diner cannot ask for paper, and no caller names a restaurant', () => {
-  expect(printingCalls.print.callers).toEqual(['staff', 'event']);
+test('no caller names a restaurant', () => {
+  expect(printingCalls.print.callers).toEqual(['staff', 'diner', 'event']);
   expect(printingCalls.print.input.safeParse(print()).success).toBe(true);
   expect(printingCalls.print.input.safeParse(print({ tenantId: uuid() })).success).toBe(false);
 });
 
 test('only what is not wanted has no job', () => {
   const answers = (value: object) =>
-    printingCalls.print.answer.safeParse({ ok: true, value }).success;
+    printingCalls.print.answer.safeParse({ ok: true, value: { losesText: false, ...value } })
+      .success;
   expect(answers({ state: 'not_wanted', jobId: null })).toBe(true);
   expect(answers({ state: 'waiting', jobId: uuid() })).toBe(true);
   expect(answers({ state: 'waiting', jobId: null })).toBe(false);
@@ -58,6 +60,19 @@ test('the pretend one keeps one job for each thing', async () => {
   expect(await printing.calls.print({ ...slip, changeId: uuid() })).toEqual(first);
   const copy = await printing.calls.print({ ...slip, changeId: uuid(), copy: true });
   expect(copy).not.toEqual(first);
+  // Withdrawn, it never prints. What has printed stays.
+  const thing = { kind: 'kitchen' as const, partId: null };
+  const withdraw = (thingId: string) =>
+    printing.calls.withdraw({ changeId: uuid(), ...thing, thingId });
+  expect(await withdraw(slip.thingId)).toEqual({
+    ok: true,
+    value: { state: 'waiting', printed: false },
+  });
+  const done = print();
+  await printing.calls.print(done);
+  printing.setPrinted(done.thingId);
+  expect(await withdraw(done.thingId)).toMatchObject({ value: { printed: true } });
+  expect(await withdraw(uuid())).toMatchObject({ value: { state: null, printed: false } });
   printing.setWish('never');
   expect(await printing.calls.print(print())).toMatchObject({ value: { state: 'not_wanted' } });
   printing.refuseNext('not_available');

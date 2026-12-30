@@ -11,7 +11,7 @@ import {
   pastEntries,
   slotParts,
 } from './registry';
-import { callServer, mayPass, onServerNews, prepareWhile, ServerError } from './server';
+import { callServer, mayPass, onServerNews, prepareWhile, saveOnlyIn, ServerError } from './server';
 import { ROLES, type DockState, type DockSwitch, type DockUi, type Role } from './types';
 
 const Nothing = () => null;
@@ -74,6 +74,15 @@ describe('what each role sees', () => {
       '#/d/b/board',
       '#/d/c/board',
     ]);
+    // One that comes last takes a place only if there is one left, and is always in the wide menu.
+    const [first, ...others] = all.filter((e) => e.screen.nav === true);
+    if (!first) throw new Error('missing');
+    const last = { ...first, screen: { ...first.screen, nav: 'last' as const } };
+    expect(navEntries([last, ...others]).map((e) => e.wideOnly)).toEqual([
+      ...others.slice(0, 3).map(() => false),
+      others.length >= 3,
+    ]);
+    expect(navEntries([last, first, ...others]).at(-1)).toMatchObject({ wideOnly: true });
     expect(landing(menuEntries(uis, switches, 'kitchen'), 'kitchen')?.href).toBe('#/d/b/board');
     expect(landing(all, 'owner')).toBeUndefined();
   });
@@ -158,6 +167,17 @@ describe('calling the server', () => {
     const read = answer(200, {});
     await callServer('/api/x', { background: true });
     expect(sent(read)).toEqual({ 'X-Background': '1' });
+  });
+
+  test('a write names the restaurant on the screen, while there is one', async () => {
+    saveOnlyIn('restaurant-1');
+    const write = answer(200, {});
+    await callServer('/api/x', { method: 'PUT', body: {} });
+    expect(sent(write)['X-Restaurant']).toBe('restaurant-1');
+    saveOnlyIn(undefined);
+    const signIn = answer(200, {});
+    await callServer('/api/x', { method: 'POST', body: {} });
+    expect(sent(signIn)).not.toHaveProperty('X-Restaurant');
   });
 
   test('tells the app when the sign-in ended or a dock is off', async () => {

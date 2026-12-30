@@ -1,5 +1,4 @@
 import { pageInput } from '@flicker/dock-sdk';
-import { priceForWeight } from '@flicker/money';
 import { chosenItem, displayName } from '@flicker/schemas';
 import { z } from 'zod';
 import {
@@ -17,7 +16,6 @@ import {
   seriesText,
   serviceCharge,
   split,
-  type BillLine,
 } from '../offline-bodies';
 
 /** Rs 1,00,000 for one piece or one kilogram, as in Menu and Orders. */
@@ -75,22 +73,6 @@ export const newBill = z
   .refine(somethingToBill, 'Nothing to bill');
 export type NewBill = z.output<typeof newBill>;
 
-export function toBillLine(typed: z.output<typeof typedLine>, typedTaxClass: string): BillLine {
-  const { name, amount, unitPaise, taxClass } = typed;
-  return {
-    orderId: null,
-    lineId: null,
-    name,
-    variantName: null,
-    choices: [],
-    amount,
-    unitPaise,
-    linePaise:
-      amount.unit === 'piece' ? unitPaise * amount.count : priceForWeight(unitPaise, amount.grams),
-    taxClass: taxClass ?? typedTaxClass,
-  };
-}
-
 export const voidInput = z.strictObject({ reason, approvalId });
 export const refundInput = z.strictObject({
   amountPaise: amountPaise.min(1),
@@ -111,6 +93,15 @@ export const numbersInput = z.strictObject({
       last: z.int().min(0).max(9_999_999),
     })
     .nullable(),
+});
+
+/** The orders that a screen shows, up to a hundred, with commas between. */
+export const billedInput = z.object({
+  orders: z
+    .string()
+    .max(4_000)
+    .transform((all) => all.split(','))
+    .pipe(z.array(id).min(1).max(100)),
 });
 
 export const listInput = pageInput.extend({

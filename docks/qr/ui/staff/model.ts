@@ -215,6 +215,8 @@ const REFUSALS: Record<string, string> = {
   call_closed: 'This call is over.',
   pin_needed: 'Sign in with your PIN to take a call.',
   free_first: 'Free this place first.',
+  places_full: 'There is no room for more places. Remove one you no longer use.',
+  archive_full: 'Too many places were removed to add another. Rename one instead.',
   tables_dock_active: 'Tables is on. Add and free tables there.',
 };
 

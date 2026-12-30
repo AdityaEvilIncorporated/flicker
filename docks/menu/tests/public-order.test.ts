@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { PLAIN_LOOK } from '../client/look';
 import { whatsappDigits, type PublicItem, type PublicMenu } from '../client/public-menu';
 import { menuLink } from '../ui/public/address';
 import { orderMessage, priceOrder, whatsappAddress, type Line } from '../ui/public/order';
@@ -22,6 +23,7 @@ const item = (id: string, changes: Partial<PublicItem> = {}): PublicItem => ({
 });
 const menu = (...items: PublicItem[]): PublicMenu => ({
   restaurant: 'Test Cafe',
+  look: PLAIN_LOOK,
   whatsapp: '919000000001',
   orders: { takeaway: true, takeawayInApp: false, table: true },
   categories: [{ id: 'c', name: 'Mains', items }],

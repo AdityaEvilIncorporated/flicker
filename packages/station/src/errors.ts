@@ -26,12 +26,25 @@ export const ERROR_CATALOG = {
   LAST_OWNER: { status: 409, message: 'The last owner cannot be removed' },
   LAST_SUPERADMIN: { status: 409, message: 'The last superadmin cannot be removed' },
   CHANGED_MEANWHILE: { status: 409, message: 'Someone else changed this in the meantime' },
+  OTHER_RESTAURANT: {
+    status: 409,
+    message:
+      'Nothing was saved: another window has opened a different restaurant. Open this one again there, then save here',
+  },
+  STAFF_FULL: { status: 409, message: 'There is no room for more people. Ask us for help' },
+  SETUP_FULL: {
+    status: 409,
+    message: 'Too many changes for now. You can go on once your restaurant is approved',
+  },
   REFERENCE_USED: { status: 409, message: 'This UPI reference is already recorded' },
   OPEN_WORK: { status: 409, message: 'This feature has unfinished work' },
   OPEN_WORK_UNREADABLE: {
     status: 503,
     message: 'Unfinished work could not be read, so nothing was removed',
   },
+  PAYMENT_PENDING: { status: 409, message: 'A payment is being checked' },
+  PAYMENTS_UNAVAILABLE: { status: 503, message: 'Online payment is not available' },
+  SETUP_PAID: { status: 409, message: 'This setup cost is already paid' },
   PRICE_NOT_ALLOWED: { status: 403, message: 'This price is outside your limit' },
   TRIAL_NOT_ALLOWED: { status: 403, message: 'This trial is outside your limit' },
   APPROVAL_REQUIRED: { status: 403, message: 'A manager must approve this' },

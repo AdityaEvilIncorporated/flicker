@@ -1,10 +1,10 @@
-import { SITE_PAGES, SITE_TEXT_MAX, type SitePage } from '@flicker/schemas';
-import { Button, cx, Dialog, Sheet, Tabs, TextArea, useToast } from '@flicker/ui';
+import { LEGAL_PAGES, SITE_PAGES, SITE_TEXT_MAX, type SitePage } from '@flicker/schemas';
+import { Button, cx, Dialog, Field, Select, Sheet, Tabs, TextArea, useToast } from '@flicker/ui';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { send, useChange, useLoad, wordsFor, type Loaded } from '../api';
 import { BackLink, Panel, Ready, Row, Rows } from '../parts';
 import { SiteText } from '../SiteText';
-import { day, dayAndTime } from '../words';
+import { day, dayAndTime, daysAfter, today } from '../words';
 
 const NAMES: Record<SitePage, string> = {
   privacy: 'Privacy policy',
@@ -14,8 +14,17 @@ const NAMES: Record<SitePage, string> = {
 };
 
 type Listed = { pages: { page: SitePage; publishedAt: string | null }[] };
-type Version = { number: number; publishedAt: string; by: string | null };
-type Detail = { page: SitePage; body: string; versions: Version[] };
+type Version = { number: number; publishedAt: string; by: string | null; startsOn: string | null };
+type Detail = {
+  page: SitePage;
+  body: string;
+  versions: Version[];
+  /** Whose last yes was to an older version than the newest that asks for one. */
+  notAgreed: { id: string; name: string }[];
+};
+
+/** Owners hear of new terms at least this long before they start. The server checks it too. */
+const NOTICE_DAYS = 30;
 
 const WIDE = '(min-width: 64rem)';
 const useWide = () =>
@@ -121,6 +130,9 @@ function PageEditor({
   const [draft, setDraft] = useState(() => drafts.get(page));
   const [pending, setPending] = useState<Pending>();
   const [viewing, setViewing] = useState<Pending>();
+  const [asks, setAsks] = useState<'' | 'yes' | 'no'>('');
+  const [startsOn, setStartsOn] = useState('');
+  const [what, setWhat] = useState('');
   const { busy, run } = useChange();
   const toast = useToast();
   const name = NAMES[page];
@@ -143,12 +155,31 @@ function PageEditor({
       (error: unknown) => toast(wordsFor(error), { failed: true }),
     );
 
-  const ask = (what: Pending) => setPending({ ...what, seen: number });
+  // The first version is agreed to with the sign-up and the price.
+  const isNewLegalText = number > 0 && LEGAL_PAGES.some((p) => p === page);
+  const firstDay = daysAfter(today(), NOTICE_DAYS);
+  const ready =
+    !isNewLegalText ||
+    asks === 'no' ||
+    (asks === 'yes' && startsOn >= firstDay && what.trim() !== '');
+
+  const ask = (next: Pending) => {
+    setAsks('');
+    setStartsOn(firstDay);
+    setPending({ ...next, seen: number });
+  };
 
   const publish = ({ body, seen }: Pending) =>
-    run(`site/${page}`, { body, seen }).then(
+    run(`site/${page}`, {
+      body,
+      seen,
+      ...(isNewLegalText
+        ? { change: asks === 'yes' ? { startsOn, what: what.trim() } : null }
+        : {}),
+    }).then(
       () => {
         setPending(undefined);
+        setWhat('');
         toast(`${name} published`);
         detail.reload();
         onPublished();
@@ -201,7 +232,7 @@ function PageEditor({
             <Row
               key={version.number}
               title={dayAndTime(version.publishedAt)}
-              text={`by ${version.by ?? 'someone who has left'}${at === 0 ? ' · live now' : ''}`}
+              text={`by ${version.by ?? 'someone who has left'}${at === 0 ? ' · live now' : ''}${version.startsOn ? ` · to agree to by ${day(version.startsOn)}` : ''}`}
               end={
                 <span className="flex gap-2">
                   <Button
@@ -226,6 +257,23 @@ function PageEditor({
           ))}
         </Rows>
       )}
+    </Panel>
+  );
+
+  const waiting = data.notAgreed.length > 0 && (
+    <Panel title="Not agreed yet">
+      <Rows>
+        {data.notAgreed.map((r) => (
+          <Row
+            key={r.id}
+            title={
+              <a className="underline" href={`#/restaurants/${r.id}`}>
+                {r.name}
+              </a>
+            }
+          />
+        ))}
+      </Rows>
     </Panel>
   );
 
@@ -265,6 +313,7 @@ function PageEditor({
             {edit}
             {preview}
           </div>
+          {waiting}
           {history}
         </>
       ) : (
@@ -273,7 +322,16 @@ function PageEditor({
           tabs={[
             { id: 'edit', label: 'Edit', content: edit },
             { id: 'preview', label: 'Preview', content: preview },
-            { id: 'history', label: 'History', content: history },
+            {
+              id: 'history',
+              label: 'History',
+              content: (
+                <>
+                  {waiting}
+                  {history}
+                </>
+              ),
+            },
           ]}
         />
       )}
@@ -286,7 +344,7 @@ function PageEditor({
             <Button look="secondary" onClick={() => setPending(undefined)}>
               Keep editing
             </Button>
-            <Button busy={busy} onClick={() => pending && void publish(pending)}>
+            <Button busy={busy} disabled={!ready} onClick={() => pending && void publish(pending)}>
               Publish now
             </Button>
           </>
@@ -301,6 +359,39 @@ function PageEditor({
           <p className="text-label-lg">
             {newer(newest)} after you started writing. Yours replaces it.
           </p>
+        )}
+        {isNewLegalText && (
+          <>
+            <Select
+              label="What kind of change is it?"
+              value={asks}
+              onChange={setAsks}
+              options={[
+                { value: '', label: 'Choose' },
+                { value: 'yes', label: 'Something changes for restaurants' },
+                { value: 'no', label: 'Only a spelling correction' },
+              ]}
+            />
+            {asks === 'yes' && (
+              <>
+                <Field
+                  label="Starts on"
+                  type="date"
+                  min={firstDay}
+                  hint="At least 30 days from today. From then on, owners must agree before they go on."
+                  value={startsOn}
+                  onChange={(e) => setStartsOn(e.target.value)}
+                />
+                <TextArea
+                  label="What changes, in plain words"
+                  hint="Every owner reads this in the app and by email."
+                  maxLength={1000}
+                  value={what}
+                  onChange={(e) => setWhat(e.target.value)}
+                />
+              </>
+            )}
+          </>
         )}
       </Confirm>
       <Sheet

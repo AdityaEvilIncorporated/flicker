@@ -3,12 +3,22 @@ import { classifyError, type SafeLogger } from '@flicker/station';
 import type { EmailAdapter } from '@flicker/station/auth';
 import { recordActivity, type Activity } from '@flicker/station/activity';
 import type { LiveHub } from '@flicker/station/live';
-import { and, asc, eq, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { addDays, dayInIndia } from '../admin/billing';
 import { GRACE_DAYS, lastDayBefore, lockDues, readAccount } from './account';
-import { noticeText, type Notice } from './notices';
+import { newTexts, type NewText } from '../agreement/texts';
+import { noticeText, textsNotice, type Notice } from './notices';
 
-const { tenants, tenantDues, tenantDocks, tenantPlannedRemovals, signupRequests } = control;
+const {
+  tenants,
+  tenantDues,
+  tenantDocks,
+  tenantPlannedRemovals,
+  signupRequests,
+  tenantAgreements,
+  tenantTextNotices,
+  payOrders,
+} = control;
 
 const EVERY_MS = 5 * 60_000;
 /** Emails leave in the daytime only, India time. The first one starts the count, so none is lost. */
@@ -154,7 +164,18 @@ export function createDuesJob(options: DuesJobOptions): DuesJob {
         .select({ email: signupRequests.contactEmail })
         .from(signupRequests)
         .where(eq(signupRequests.tenantId, tenantId));
-      return { removed, row, email: asked?.email };
+      const o = payOrders;
+      const [charge] = await tx
+        .select({ id: o.id })
+        .from(o)
+        .where(
+          and(
+            eq(o.tenantId, tenantId),
+            eq(o.attempt, 1),
+            inArray(o.status, ['waiting', 'charging']),
+          ),
+        );
+      return { removed, row, email: asked?.email, charging: charge !== undefined };
     });
     if (found.removed.length > 0) {
       live.publish(tenantId, { kind: 'switches' });
@@ -186,6 +207,9 @@ export function createDuesJob(options: DuesJobOptions): DuesJob {
 
     const notice = noticeFor(row);
     if (notice === undefined || email === undefined || !isDaytime()) return;
+    // The first automatic charge for it is announced or running. Only if it fails is there
+    // something to pay.
+    if (notice.kind === 'due' && found.charging) return;
     try {
       await mail.send({ to: email, ...noticeText(notice, options.name) });
     } catch {
@@ -217,6 +241,54 @@ export function createDuesJob(options: DuesJobOptions): DuesJob {
     });
   }
 
+  /** An email about new texts, once for each version, to owners who agreed to the ones before. */
+  async function tellOfTexts(tenantId: string): Promise<void> {
+    if (!isDaytime()) return;
+    const session = { tenantId };
+    const found = await jobs.withTenant(session, async (tx) => {
+      const a = tenantAgreements;
+      const [last] = await tx
+        .select({ terms: a.termsVersion, privacy: a.privacyVersion, refunds: a.refundsVersion })
+        .from(a)
+        .where(eq(a.tenantId, tenantId))
+        .orderBy(desc(a.createdAt), desc(a.id))
+        .limit(1);
+      // Whoever never agreed is shown the newest texts with the price.
+      if (last === undefined) return undefined;
+      const texts = await newTexts(tx, last);
+      if (texts.length === 0) return undefined;
+      const n = tenantTextNotices;
+      const told = await tx
+        .select({ page: n.page, number: n.number })
+        .from(n)
+        .where(eq(n.tenantId, tenantId));
+      const untold = texts.filter(
+        (t) => !told.some((s) => s.page === t.page && s.number === t.number),
+      );
+      const [asked] = await tx
+        .select({ email: signupRequests.contactEmail })
+        .from(signupRequests)
+        .where(eq(signupRequests.tenantId, tenantId));
+      return { untold, email: asked?.email };
+    });
+    if (found?.email === undefined || found.untold.length === 0) return;
+    const { untold, email } = found;
+    try {
+      await mail.send({ to: email, ...textsNotice(untold, options.name) });
+    } catch {
+      logger.error('dues.notice_failed', {});
+      return;
+    }
+    await jobs.withTenant(session, async (tx) => {
+      for (const { page, number } of untold satisfies NewText[]) {
+        // By hand, because this role may not fill the other column (F-004).
+        await tx.execute(sql`
+          INSERT INTO tenant_text_notices (tenant_id, page, number)
+          VALUES (${tenantId}, ${page}, ${number}) ON CONFLICT DO NOTHING`);
+      }
+    });
+  }
+
   async function look(): Promise<void> {
     let ids: readonly string[];
     try {
@@ -232,6 +304,7 @@ export function createDuesJob(options: DuesJobOptions): DuesJob {
       if (stopping) return;
       try {
         await lookAt(id);
+        await tellOfTexts(id);
       } catch (err) {
         // One restaurant's trouble must not keep the others from being told.
         logger.error('dues.look_failed', { errorCode: classifyError(err).code });

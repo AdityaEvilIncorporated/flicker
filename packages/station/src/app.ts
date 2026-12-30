@@ -6,7 +6,7 @@ import { bodyLimitMiddleware, type LargerBody } from './limits';
 import { createLogger, safeMethod, type SafeLogger } from './logger';
 import { originCheckMiddleware, parseAllowedOrigins } from './origin';
 import { createRateLimiter, type RateLimitOptions } from './rate-limit';
-import { recordIdMiddleware, type RecordIdSkipRoute } from './record-id';
+import { isListed, recordIdMiddleware, type RecordIdSkipRoute } from './record-id';
 
 export interface StationVariables {
   requestId: string;
@@ -25,6 +25,11 @@ export interface StationOptions {
   readonly largerBodies?: readonly LargerBody[];
   readonly rateLimit?: RateLimitOptions;
   readonly skipRecordIdRoutes?: readonly RecordIdSkipRoute[];
+  /**
+   * Called by another server, which signs what it sends, and not by a browser. They need no Origin
+   * and no record id, so each must check the signature itself and never read a cookie.
+   */
+  readonly signedRoutes?: readonly RecordIdSkipRoute[];
   readonly now?: () => number;
 }
 
@@ -149,9 +154,16 @@ export function createStationApp(options: StationOptions): Hono<StationEnv> {
   });
 
   app.use('*', createRateLimiter(options.rateLimit));
-  app.use('*', originCheckMiddleware(allowedOriginSet));
+  const signed = options.signedRoutes ?? [];
+  const checkOrigin = originCheckMiddleware(allowedOriginSet);
+  app.use('*', (c, next) =>
+    isListed(signed, c.req.method.toUpperCase(), c.req.path) ? next() : checkOrigin(c, next),
+  );
   // Validate X-Record-Id before buffering up to maxBodyBytes.
-  app.use('*', recordIdMiddleware({ skipRoutes: options.skipRecordIdRoutes ?? [] }));
+  app.use(
+    '*',
+    recordIdMiddleware({ skipRoutes: [...(options.skipRecordIdRoutes ?? []), ...signed] }),
+  );
   app.use('*', bodyLimitMiddleware(options.maxBodyBytes, options.largerBodies));
 
   return app;

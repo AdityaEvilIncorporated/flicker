@@ -1,5 +1,4 @@
 import { cx } from '@flicker/ui';
-import { ChevronRight, CircleCheck, Clock, Info } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 const LINK_LOOKS = {
@@ -33,72 +32,34 @@ export function LinkButton({
   );
 }
 
-export function RowLink({
-  href,
-  icon,
-  children,
-}: {
-  href: string;
-  icon: ReactNode;
-  children: ReactNode;
-}) {
+/** The second thing to do on a page. */
+export function PlainLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a
       href={href}
-      className="flex min-h-touch items-center gap-3 rounded-md border border-outline-variant bg-surface-bright px-4 py-3 text-body-lg font-semibold"
-    >
-      <span className="text-primary">{icon}</span>
-      <span className="grow">{children}</span>
-      <ChevronRight aria-hidden className="size-5 shrink-0 text-on-surface-variant" />
-    </a>
-  );
-}
-
-export function ComingSoon() {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-secondary-container px-2.5 py-1 text-label whitespace-nowrap text-on-secondary-container">
-      <Clock aria-hidden className="size-4" />
-      Coming soon
-    </span>
-  );
-}
-
-export function Ready() {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-ready px-2.5 py-1 text-label whitespace-nowrap text-on-ready">
-      <CircleCheck aria-hidden className="size-4" />
-      Ready
-    </span>
-  );
-}
-
-export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return (
-    <div
-      className={cx('rounded-md border border-outline-variant bg-surface-bright p-4', className)}
+      className="inline-flex min-h-touch items-center justify-center text-label-lg underline decoration-1 underline-offset-4"
     >
       {children}
-    </div>
+    </a>
   );
 }
 
 export function PageTitle({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <h1 className="text-headline">{title}</h1>
-      {children && <p className="text-body-lg text-on-surface-variant">{children}</p>}
+    <div className="flex flex-col gap-3">
+      <h1 className="text-[2rem] leading-9 font-semibold tracking-tight lg:text-4xl lg:leading-10">
+        {title}
+      </h1>
+      {children && (
+        <p className="text-[1.0625rem] leading-6.5 text-on-surface-variant">{children}</p>
+      )}
     </div>
   );
 }
 
-export function Notice({ title, children }: { title: string; children: ReactNode }) {
+/** Things to read one after the other, with a line between them and no boxes. */
+export function Rows({ children }: { children: ReactNode }) {
   return (
-    <div className="flex gap-3 rounded-md border border-secondary bg-secondary-container p-4 text-on-secondary-container">
-      <Info aria-hidden className="size-5 shrink-0" />
-      <div>
-        <p className="text-title">{title}</p>
-        <p>{children}</p>
-      </div>
-    </div>
+    <ul className="divide-y divide-outline-variant border-y border-outline-variant">{children}</ul>
   );
 }

@@ -257,6 +257,8 @@ export interface DockSetup {
    * `PUT /items/:id`. Nothing here may sell, or show a guest anything. Every other route refuses them.
    */
   readonly routes: readonly string[];
+  /** The dock's table that gets a row with each of these changes. It is limited until approval. */
+  readonly changeLog?: string;
   readonly steps: (context: {
     readonly tx: Tx;
     readonly session: TenantSession;

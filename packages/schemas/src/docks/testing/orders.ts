@@ -9,7 +9,8 @@ export function fakeOrders() {
   const orders = new Map<string, OrderView>();
   const closedSittings = new Set<string>();
 
-  const viewed = (lines: OrderLine[]) => lines.map((line) => ({ ...line, cancelled: null }));
+  const viewed = (lines: OrderLine[], addedWith: string) =>
+    lines.map((line) => ({ ...line, cancelled: null, added: { with: addedWith, offline: false } }));
   const knownLine = (lines: OrderLine[]) =>
     lines.some((l) => [...orders.values()].some((o) => o.lines.some((x) => x.lineId === l.lineId)));
   const addUp = (order: OrderView) => {
@@ -37,7 +38,7 @@ export function fakeOrders() {
         placedAt: now,
         begunAt: begunAt !== undefined && Date.parse(begunAt) < Date.parse(now) ? begunAt : now,
         ...(practice ? { practice } : {}),
-        lines: viewed(lines),
+        lines: viewed(lines, orderId),
         totalPaise: 0,
       };
       addUp(order);
@@ -45,14 +46,14 @@ export function fakeOrders() {
       return yes({ orderId, stage: order.stage, token: order.token });
     },
 
-    addLines: ({ orderId, lines }) => {
+    addLines: ({ changeId, orderId, lines }) => {
       const order = orders.get(orderId);
       if (!order) return no('not_found');
       if (CLOSED.includes(order.stage)) return no('order_closed');
       if (tableClosed(order.place)) return no('table_closed');
       if (knownLine(lines)) return no('id_used');
       if (order.lines.length + lines.length > MAX_LINES) return no('order_full');
-      order.lines.push(...viewed(lines));
+      order.lines.push(...viewed(lines, changeId));
       addUp(order);
       return yes({ orderId, lineIds: lines.map((l) => l.lineId) });
     },
@@ -101,6 +102,17 @@ export function fakeOrders() {
       const order = orders.get(orderId);
       if (!order) throw new Error('No such order');
       order.practice = true;
+    },
+    /** As when a device that had no internet took it, and at which outlet. */
+    madeOffline(orderId: string) {
+      const order = orders.get(orderId);
+      if (!order) throw new Error('No such order');
+      for (const line of order.lines) if (line.added) line.added.offline = true;
+    },
+    setOutlet(orderId: string, outletId: string) {
+      const order = orders.get(orderId);
+      if (!order) throw new Error('No such order');
+      order.outletId = outletId;
     },
     setStage(orderId: string, stage: OrderStage) {
       const order = orders.get(orderId);

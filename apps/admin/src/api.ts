@@ -16,12 +16,14 @@ const WORDS: Record<string, string> = {
   NOT_FOUND: 'This is not there, or not yours to see.',
   CONFLICT: 'This is already in use.',
   CHANGED_MEANWHILE: 'Someone else changed this in the meantime. Load the page again.',
+  SETUP_PAID: 'The setup cost is already paid, so it cannot be raised or go below what was paid.',
   PRICE_NOT_ALLOWED: 'This price is outside your limit.',
   TRIAL_NOT_ALLOWED: 'This trial is outside your limit.',
   LAST_SUPERADMIN: 'At least one superadmin with two-step sign-in must stay.',
   REFERENCE_USED: 'This UPI reference is already recorded for this restaurant.',
   OPEN_WORK: 'There is unfinished work you have not seen yet. Look again.',
   OPEN_WORK_UNREADABLE: 'The unfinished work could not be read, so nothing was removed.',
+  PAYMENTS_UNAVAILABLE: 'The server has no keys for the payment service.',
   VALIDATION_FAILED: 'Something is missing or not right. Check what you entered.',
 };
 export const wordsFor = (error: unknown) =>

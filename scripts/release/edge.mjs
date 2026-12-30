@@ -144,7 +144,10 @@ export function assembleEdge(target, linkId, stores) {
     const pages = globSync('**/*.html', { cwd: dist }).map((f) =>
       readFileSync(join(dist, f), 'utf8'),
     );
-    const headers = headersFor(readFileSync(from('_headers'), 'utf8'), pages);
+    const headers =
+      headersFor(readFileSync(from('_headers'), 'utf8'), pages) +
+      // Only the staff app has a payment page, the one page that may load a script from outside.
+      (app === 'web' ? readFileSync(from('_headers_pay'), 'utf8') : '');
     writeFileSync(join(dir, 'public/_headers'), headers);
     mkdirSync(join(dir, 'functions/api'), { recursive: true });
     cpSync(from('function.mjs'), join(dir, 'functions/api/[[path]].js'));

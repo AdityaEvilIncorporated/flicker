@@ -74,6 +74,14 @@ WhatsApp if there is a number, or else the waiter or the counter.
 `/public-code/replace`), sets the number (the `whatsappNumber` setting, empty means off) and
 chooses where orders go.
 
+## The look (T-078)
+
+`PUT /look` (`menu.manage`) saves a theme (`plain`, `warm`, `dark`), whether dish photos are shown,
+a logo and a cover photo, both uploaded with `POST /photos`. It needs the internet. The public menu's
+answer carries it, and `GET /api/public/<code>/docks/menu/look` gives it alone, which QR ordering's
+pages ask by address. The colours are `data-look` blocks in `packages/ui/src/theme.css`. The screen
+is under Public menu (`public/look`).
+
 ## Without internet
 
 A device of the restaurant saves adding, changing and archiving items, combos, categories and timed

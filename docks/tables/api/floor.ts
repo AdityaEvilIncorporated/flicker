@@ -9,7 +9,7 @@ import { retireCode } from '@flicker/station/public';
 import { and, asc, count, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { tablesManifest } from '../manifest';
-import { MAX_SECTIONS, MAX_TABLES, type AddInput, type LayoutInput } from './input';
+import { MAX_SECTIONS, MAX_TABLES, MOST_KEPT, type AddInput, type LayoutInput } from './input';
 import { askOthers, type Others } from './live';
 import { partyAt, type Doing, type StaffDoing } from './parties';
 import { refuse } from './store';
@@ -147,6 +147,14 @@ const sectionIdsOf = (tables: readonly { readonly sectionId: string | null }[]) 
   ...new Set(tables.flatMap((x) => (x.sectionId === null ? [] : [x.sectionId]))),
 ];
 
+/** Call it after adding: refusing undoes that. Counts what is archived too. */
+async function requireRoom({ tx, session }: Doing, kind: keyof typeof MOST_KEPT): Promise<void> {
+  const [table, most] = [t[kind], MOST_KEPT[kind]];
+  if ((await tx.$count(table, eq(table.tenantId, session.tenantId))) > most) {
+    refuse('archive_full', { most });
+  }
+}
+
 export async function add(doing: StaffDoing, input: AddInput): Promise<void> {
   const { tx, session } = doing;
   const { tenantId } = session;
@@ -178,6 +186,7 @@ export async function add(doing: StaffDoing, input: AddInput): Promise<void> {
       .onConflictDoNothing()
       .returning({ id: t.sections.id });
     if (added.length < input.sections.length) refuse('id_used');
+    await requireRoom(doing, 'sections');
   }
   if (input.tables.length > 0) {
     const first = await after(t.tables);
@@ -195,6 +204,7 @@ export async function add(doing: StaffDoing, input: AddInput): Promise<void> {
       .onConflictDoNothing()
       .returning({ id: t.tables.id });
     if (added.length < input.tables.length) refuse('id_used');
+    await requireRoom(doing, 'tables');
   }
   await tellChanged(
     doing,

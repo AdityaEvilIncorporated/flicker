@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { discoverDockMigrationDirs, MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
+import { billingDock } from '@flicker/dock-billing';
 import { kitchenConsumer, kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
@@ -12,6 +13,7 @@ import { qrDock, qrEventConsumer } from '@flicker/dock-qr';
 import { tablesConsumer, tablesDock } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
+import { Bank } from '../src/pay/stand-in';
 import { startApi } from '../src/start';
 
 /**
@@ -74,6 +76,11 @@ async function addRequest(url: URL) {
      VALUES ($1, 'Test Owner', $2, $3)`,
     [id, email, (url.searchParams.get('docks') ?? 'menu').split(',')],
   );
+  await control(
+    `INSERT INTO tenant_legal (tenant_id, id, legal_name, address, fssai)
+     VALUES ($1, gen_random_uuid(), 'Sample Foods', '1 Sample Road, Pune 411001', '10000000000001')`,
+    [id],
+  );
   await data(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Main outlet')`, [
     id,
     outletId,
@@ -118,8 +125,9 @@ async function addUnpaid(url: URL) {
     await c.query(
       `INSERT INTO tenant_agreements (tenant_id, id, accepted_by, accepted_email, price_id, features,
          month_paise, after_trials_paise, terms_version, privacy_version, legal_id, created_at)
-       SELECT p.tenant_id, gen_random_uuid(), m.user_id, $2, p.id, '[]', 0, 0, 1, 1,
-              gen_random_uuid(), p.created_at
+       SELECT p.tenant_id, gen_random_uuid(), m.user_id, $2, p.id, '[]', 0, 0,
+              coalesce((SELECT max(number) FROM site_versions WHERE page = 'terms'), 1), 1,
+              (SELECT id FROM tenant_legal WHERE tenant_id = p.tenant_id), p.created_at
          FROM tenant_prices p JOIN tenant_members m ON m.tenant_id = p.tenant_id
         WHERE p.tenant_id = $1 ORDER BY p.created_at DESC, p.id DESC LIMIT 1`,
       [id, email],
@@ -142,6 +150,11 @@ function noteBackups(hours: number): void {
 }
 noteBackups(30);
 
+/** Payments have a clock of their own, which a test can move on. Noon, because it charges by day. */
+let later = 0;
+const payNow = () => new Date(`${indiaToday()}T12:00:00+05:30`).getTime() + later;
+const bank = new Bank(payNow);
+
 const api = await startApi({
   urls: {
     control: cluster.url('flicker_app', 'control'),
@@ -160,9 +173,10 @@ const api = await startApi({
   backupStatus,
   // Looks often, and by a clock at noon, because owners are told in the daytime only.
   dues: { everyMs: 500, now: () => new Date(`${indiaToday()}T12:00:00+05:30`).getTime() },
+  pay: { service: bank, allowTestKeys: true, everyMs: 500, now: payNow },
   ...(withDocks
     ? {
-        docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
+        docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock, billingDock],
         eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
         syncKinds: ordersSyncKinds,
       }
@@ -192,12 +206,42 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
         WHERE tenant_id = $1 AND $2`,
       [id, yes],
     );
+    if (yes) {
+      const { id: boss } = await addSuperadmin(new URL('http://localhost/?name=Price%20Helper'));
+      await control(
+        `INSERT INTO tenant_prices (tenant_id, id, dock_id, kind, price_paise, set_by)
+         SELECT tenant_id, gen_random_uuid(), unnest(dock_ids), 'paid', 49900, $2
+           FROM signup_requests WHERE tenant_id = $1`,
+        [id, boss],
+      );
+    }
     await control(
       `UPDATE signup_requests SET state = $2, decided_at = now() WHERE tenant_id = $1`,
       [id, yes ? 'approved' : 'declined'],
     );
     await control(`UPDATE tenants SET status = $2 WHERE id = $1`, [id, yes ? 'active' : 'closed']);
     return true;
+  },
+  // Another open restaurant of the same owner.
+  '/another': async (url) => {
+    const id = randomUUID();
+    const first = url.searchParams.get('id');
+    await control(
+      `INSERT INTO tenants (id, name, city, status, created_by)
+       SELECT $1, 'Second cafe', 'Pune', 'active', created_by FROM tenants WHERE id = $2`,
+      [id, first],
+    );
+    await control(
+      `INSERT INTO tenant_members (tenant_id, user_id)
+       SELECT $1, user_id FROM tenant_members WHERE tenant_id = $2`,
+      [id, first],
+    );
+    await control(
+      `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
+       SELECT $1, dock_id, approved, enabled FROM tenant_docks WHERE tenant_id = $2`,
+      [id, first],
+    );
+    return { id };
   },
   // Features on sale, as a superadmin sets them.
   '/sale': async (url) => {
@@ -208,6 +252,24 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
         [id],
       );
     }
+    return true;
+  },
+  // Somebody pays an order on the payment service's form.
+  '/pay': async (url) => {
+    const order = url.searchParams.get('order') ?? '';
+    const approved = bank.order(order).approval !== undefined;
+    bank.pay(order, { tokenId: approved ? bank.token_() : null });
+    return true;
+  },
+  // Days go by for payments, and the bank answers the next charge so.
+  '/later': async (url) => {
+    bank.onCharge = url.searchParams.get('charge') === 'failed' ? 'failed' : 'captured';
+    later += Number(url.searchParams.get('days')) * 24 * 3600 * 1000;
+    return true;
+  },
+  // Every approval is turned off at the bank.
+  '/bank-ends': async () => {
+    for (const [id, token] of bank.tokens) bank.tokens.set(id, { ...token, status: 'cancelled' });
     return true;
   },
   // Published terms and privacy pages, with made-up placeholder wording (D-017).
@@ -229,8 +291,12 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
     return true;
   },
   '/otp': async (url) => {
-    const text = emailAdapter.lastFor(url.searchParams.get('email') ?? '')?.text ?? '';
-    return /\b(\d{6})\b/.exec(text)?.[1] ?? null;
+    // Another email, such as that a payment is due, may have come after the one with the code.
+    const to = url.searchParams.get('email');
+    const codes = emailAdapter.outbox.flatMap((m) =>
+      m.to === to ? (/\b(\d{6})\b/.exec(m.text)?.[1] ?? []) : [],
+    );
+    return codes.at(-1) ?? null;
   },
 };
 const helper = createServer((req, res) => {

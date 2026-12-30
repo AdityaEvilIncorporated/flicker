@@ -58,6 +58,11 @@ const timeFormat = new Intl.DateTimeFormat('en-IN', {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
+/** What a payment was for: "setup and 5 Jan 2027 to 4 Feb 2027". */
+export const paidFor = (setupPaise: number, from?: string | null, to?: string | null): string =>
+  [setupPaise > 0 && 'setup', from && to && `${day(from)} to ${day(to)}`]
+    .filter(Boolean)
+    .join(' and ');
 const clockFormat = new Intl.DateTimeFormat('en-IN', { ...zone, timeStyle: 'short' });
 export const day = (at: string) => dayFormat.format(new Date(at));
 export const dayAndTime = (at: string) => timeFormat.format(new Date(at));
@@ -75,8 +80,11 @@ const ACTIONS: Record<string, string> = {
   'restaurant.suspend_advised': 'Recommended to suspend it',
   'restaurant.advice_closed': 'Decided not to suspend it',
   'restaurant.viewed': 'Viewed private data',
+  'restaurant.setup_started': 'Started the setup',
   'payment.recorded': 'Recorded a payment',
   'payment.corrected': 'Corrected a payment',
+  'payment.refund_asked': 'Sent money back',
+  'pay.settings_changed': 'Changed the ways to pay',
   'ordering.stopped': 'Turned off ordering in the app',
   'ordering.started': 'Turned on ordering in the app again',
   'site.published': 'Published a site page',

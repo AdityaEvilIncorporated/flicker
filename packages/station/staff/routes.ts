@@ -16,6 +16,12 @@ import { clearTries, withPin } from './attempts';
 import { assertPinNotEasy, hashPin, pinSchema } from './pin';
 import { canManageRole, ROLE_PERMISSIONS, STAFF_ROLES } from './roles';
 
+/**
+ * With those who left, who stay for ever because old records name them. Far more than a restaurant
+ * gets to in years.
+ */
+export const MOST_STAFF = 2000;
+
 type StaffRow = typeof data.staff.$inferSelect;
 
 const staffName = z.string().trim().min(1).max(60).refine(storable, NOT_STORABLE);
@@ -100,6 +106,10 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
         },
       });
       if (!added.replay) {
+        // After adding, so that sending it again still gets the first answer. Refusing undoes it.
+        if ((await tx.$count(data.staff, eq(data.staff.tenantId, tenantId))) > MOST_STAFF) {
+          throw new AppError('STAFF_FULL');
+        }
         await recordActivity(tx, actor, {
           action: 'staff.added',
           recordId: body.id,

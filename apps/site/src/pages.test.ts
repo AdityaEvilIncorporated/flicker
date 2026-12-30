@@ -71,17 +71,20 @@ describe('public site pages', () => {
 
   it('says sign-up is open only when it can link to it', () => {
     const html = render('/', set);
-    expect(html).toContain('Sign-up is open, and we approve each restaurant by hand.');
+    expect(html).toContain('Sign-up is open.');
     expect(html).toContain('href="https://app.example.test/#signup"');
     expect(render('/')).not.toMatch(/sign.?up/i);
   });
 
   it('marks as ready only what version one has', () => {
-    const cards = render('/features').split('<li>').slice(1);
-    const ready = cards
-      .filter((card) => !card.includes('Coming soon'))
-      .map((card) => /<h2[^>]*>([^<]+)/.exec(card)?.[1]);
-    expect(ready).toEqual(['Menu', 'QR ordering', 'Orders', 'Tables', 'Kitchen screen']);
+    for (const path of ['/', '/features']) {
+      const rows = render(path).split('<li class="py-3">').slice(1);
+      const ready = rows
+        .filter((row) => !row.includes('Being built'))
+        .map((row) => /font-semibold[^>]*>([^<]+)/.exec(row)?.[1]);
+      expect(ready, path).toEqual(['Menu', 'QR ordering', 'Tables', 'Kitchen screen', 'Orders']);
+      expect(rows).toHaveLength(11);
+    }
   });
 
   it.each(['/privacy', '/terms', '/refunds'])('%s says plainly it is not written', (path) => {

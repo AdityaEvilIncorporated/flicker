@@ -17,10 +17,12 @@ import {
   Select,
   useToast,
 } from '@flicker/ui';
+import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { whatsappDigits } from '../../client/public-menu';
 import { MENU_PATH } from '../staff/model';
 import { menuLink } from './address';
+import LookScreen from './LookScreen';
 import { tableLabel, tableNames } from './table';
 
 interface Code {
@@ -36,13 +38,26 @@ interface DockSettings {
 }
 
 /** What the restaurant hands to diners: the code to print, and the number orders go to. */
-export default function PublicMenuScreen({ canChange }: ScreenProps) {
+export default function PublicMenuScreen({ canChange, rest }: ScreenProps) {
   if (!canChange) {
     return <p>Menu is switched off, so diners cannot open it.</p>;
   }
+  if (rest === 'look') return <LookScreen />;
   return (
     // Paper is white, in dark mode too.
     <div className="mx-auto flex w-full max-w-md flex-col gap-6 print:text-black">
+      <a
+        href="#/d/menu/public/look"
+        className="flex min-h-touch items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright px-3 py-2 print:hidden"
+      >
+        <span>
+          <span className="block text-label-lg">Menu look</span>
+          <span className="block text-caption text-on-surface-variant">
+            Logo, cover photo and colours
+          </span>
+        </span>
+        <ChevronRight aria-hidden className="size-5 shrink-0" />
+      </a>
       <PrintedCodes />
       <WhatsappNumber />
     </div>

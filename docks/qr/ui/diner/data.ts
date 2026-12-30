@@ -230,3 +230,27 @@ export function problemText(error: unknown): string {
   if (error.status === 403) return 'Ordering from the table is not available. Ask your waiter.';
   return 'That did not work. Try again.';
 }
+
+/** The restaurant's look, which belongs to Menu. It is asked by address: no dock imports another. */
+export interface Look {
+  readonly theme: 'plain' | 'warm' | 'dark';
+  readonly logoId: string | null;
+  readonly coverId: string | null;
+}
+
+const PLAIN: Look = { theme: 'plain', logoId: null, coverId: null };
+
+export const menuPhoto = (code: string, id: string) =>
+  `/api/public/${encodeURIComponent(code)}/docks/menu/photos/${id}`;
+
+/** The page works without it, so any trouble gives the plain look. */
+export async function askLook(code: string, signal: AbortSignal): Promise<Look> {
+  try {
+    const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/menu/look`, { signal });
+    if (!res.ok) return PLAIN;
+    const look = (await res.json()) as Look;
+    return look.theme ? look : PLAIN;
+  } catch {
+    return PLAIN;
+  }
+}

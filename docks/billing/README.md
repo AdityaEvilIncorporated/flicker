@@ -1,8 +1,7 @@
 # Billing and GST (`billing`)
 
 Dock number 3. Table prefix `dk_billing_`. Bills, their numbers, tax rules, voids, refunds, splits and
-the service charge. The server only: screens, taking payments (D04) and printing (D07) are built later,
-and the dock is not in the running app before its screens are.
+the service charge. Taking payments (D04) is built later.
 
 Works alone: staff type the items. With Orders, the lines, prices and taxes come from the order. When it
 is off, no bill can be made or changed, and old bills stay readable.
@@ -68,9 +67,43 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`.
 | `POST /preview` | `bills.issue` | what the bill would be |
 | `POST /bills` | `bills.issue`, on a device | makes a bill, or corrects one |
 | `GET /bills`, `GET /bills/:id` | `payments.collect` | `day`, `orderId`, `after`, `limit` |
+| `GET /billed?orders=a,b` | `payments.collect` | which lines of these orders are on a bill that counts |
 | `POST /bills/:id/void`, `/refunds` | `bills.issue` | with a manager's approval |
 | `POST /bills/:id/service-charge/off` | everyone | one tap |
+| `POST /bills/:id/print` | `payments.collect` | also while read-only |
 | `POST /bills/:id/split` | `payments.collect` | by person or by item |
+
+## Screens
+
+`ui/BillsScreen.tsx` is the list, one bill, and each step on it, by address. `ui/TaxScreen.tsx` is for the
+owner and managers. Bills are made on a device of the restaurant; the owner's own browser can read, void
+and refund.
+
+- **Open orders come through slots.** The bills screen has the slot `billing.to-bill`. Orders fills it, and
+  has the slot `orders.to-bill` around its orders there, on an order and on a table. Billing fills that one
+  with the buttons and links. The context is `look` and `parties`, a list of `PartyToBill` as JSON
+- **The device works out what is shown** with `calc.ts`, the same way with and without internet, and the
+  server checks the total. The number is taken on the device before the bill is sent, and a bill without an
+  answer is saved on the device under the same id and number
+- A manager's yes for a discount is for that bill and that amount. If the bill changes, it is asked again
+- `ui/shown.ts` puts what this device saved on top of what the server gave. `ui/data.ts` keeps today's
+  bills, the billed lines, the numbers and the tax settings for when the internet goes
+
+## On paper
+
+`api/print.ts` gives each bill to Printing (D07), if it is on, in the transaction that saves the bill. The
+bill is saved whatever it answers. `slip` in the answer of `POST /bills` and `POST /bills/:id/print` is
+null without Printing, or `{ state, copy, losesText }`. `not_asked`: it did not work. With `losesText` the
+printer cannot write all of it, such as a dish in Hindi: the paper says so, and the screen must too.
+
+- The slip is named `thingId` the bill, `partId` null. After the service charge came off or the bill was
+  voided it is another slip, `partId` the id of that change. A device without internet uses the same names
+- A slip with the old words that has not come out is withdrawn. After a service charge came off, the new
+  one takes its place. A void prints only when somebody asks
+- `POST /bills/:id/print`: the bill if it never came out. If it did, or may have because the printer
+  did not answer, a copy that says so. A bill older than
+  14 days is always a copy, because Printing forgets after 15
+- A bill that is void from the start does not print by itself
 
 ## Without internet
 
@@ -91,7 +124,9 @@ can be billed again.
 
 ## Not here yet
 
-- The buyer's GSTIN on a bill, and numbered credit notes for refunds
+- The buyer's GSTIN on a bill, and numbered credit notes for refunds. Both are needed before a restaurant
+  with a GSTIN refunds, or bills a guest who has one
+- A list per month of the first and last number, what was voided, and which numbers were never used
 - How a refund was paid back, and calls or events for other docks: they come with Payments
 - Legal details that changed while a device had no internet: its bills are saved as printed, with
   nothing to look at

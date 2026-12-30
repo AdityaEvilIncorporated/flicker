@@ -1,8 +1,17 @@
-import { Button, cx, Empty, ErrorState, Loading, PracticeNote } from '@flicker/ui';
+import {
+  Button,
+  cx,
+  Empty,
+  ErrorState,
+  Loading,
+  LookCover,
+  LookLogo,
+  PracticeNote,
+} from '@flicker/ui';
 import { ArrowLeft, CloudOff, ConciergeBell } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { waitingChange } from '../changes';
-import { money, problemText, underway } from './data';
+import { menuPhoto, money, problemText, underway, type Look } from './data';
 import { CallSheet } from './CallSheet';
 import { CartView } from './CartView';
 import { MenuView } from './MenuView';
@@ -58,6 +67,7 @@ export function Ordering({
   code,
   visitId,
   restaurant,
+  look,
   placeName,
   onEnded,
 }: {
@@ -65,6 +75,7 @@ export function Ordering({
   code: string;
   visitId: string;
   restaurant: string;
+  look: Look;
   /** Null for a table until the server has said which party this phone belongs to. */
   placeName: string | null;
   onEnded: () => void;
@@ -168,6 +179,7 @@ export function Ordering({
 
   return (
     <div className="flex flex-col gap-4 pb-24">
+      {page === 'menu' && look.coverId && <LookCover src={menuPhoto(code, look.coverId)} />}
       {/* On the cart and the orders it stays on screen, so the diner sees whom they order from. */}
       <header
         className={cx(
@@ -185,6 +197,7 @@ export function Ordering({
             <ArrowLeft aria-hidden className="size-5" />
           </button>
         )}
+        {page === 'menu' && look.logoId && <LookLogo src={menuPhoto(code, look.logoId)} />}
         <div className="min-w-0 grow">
           <h1 ref={heading} tabIndex={-1} className="break-words text-title">
             {title}

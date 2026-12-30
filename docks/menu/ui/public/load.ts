@@ -12,7 +12,7 @@ const LIVE_FIRST_MS = 1500;
 /** Phones do not all ask in the same moment when something changes. */
 const SPREAD_MS = 800;
 /** Change the number whenever `PublicMenu` changes shape: an old copy would break the page. */
-const PREFIX = 'menu:v2:';
+const PREFIX = 'menu:v3:';
 
 interface Copy {
   readonly at: number;

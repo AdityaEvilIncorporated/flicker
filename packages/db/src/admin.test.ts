@@ -55,6 +55,15 @@ beforeAll(() =>
         [id, boss],
       );
       await c.query(
+        `INSERT INTO tenant_setup_prices (tenant_id, id, price_paise, set_by)
+         VALUES ($1, gen_random_uuid(), 100, $2)`,
+        [id, boss],
+      );
+      await c.query(`INSERT INTO tenant_setup_starts (tenant_id, started_by) VALUES ($1, $2)`, [
+        id,
+        boss,
+      ]);
+      await c.query(
         `INSERT INTO admin_log (id, user_id, restaurant_id, action)
          VALUES (gen_random_uuid(), $1, $2, 'request.approved')`,
         [boss, id],
@@ -68,6 +77,7 @@ beforeAll(() =>
     await c.query(
       `INSERT INTO price_list (dock_id, price_paise, floor_paise) VALUES ('menu', 200, 100)`,
     );
+    await c.query(`INSERT INTO setup_list (price_paise, floor_paise) VALUES (200, 100)`);
   }),
 );
 
@@ -98,6 +108,8 @@ describe('what each team member sees', () => {
       ['tenants', 'id'],
       ['tenant_docks', 'tenant_id'],
       ['tenant_prices', 'tenant_id'],
+      ['tenant_setup_prices', 'tenant_id'],
+      ['tenant_setup_starts', 'tenant_id'],
       ['signup_requests', 'tenant_id'],
       ['admin_log', 'restaurant_id'],
     ] as const) {
@@ -122,7 +134,23 @@ describe('what each team member sees', () => {
   });
 
   test('the app sees no prices, requests, team or history', async () => {
-    for (const table of ['tenant_prices', 'signup_requests', 'admin_members', 'admin_log']) {
+    // Only that there is a price for this restaurant, so that nothing is used before the yes.
+    const asApp = (text: string) =>
+      withClient(db.url('flicker_app', 'control'), (c) => c.query(text));
+    expect((await asApp('SELECT tenant_id FROM tenant_prices')).rows).toEqual([]);
+    for (const column of ['price_paise', 'kind', 'set_by']) {
+      await expect(asApp(`SELECT ${column} FROM tenant_prices`)).rejects.toMatchObject({
+        code: '42501',
+      });
+    }
+    for (const table of [
+      'tenant_setup_prices',
+      'tenant_setup_starts',
+      'setup_list',
+      'signup_requests',
+      'admin_members',
+      'admin_log',
+    ]) {
       await expect(
         withClient(db.url('flicker_app', 'control'), (c) => c.query(`SELECT 1 FROM ${table}`)),
       ).rejects.toMatchObject({ code: '42501' });
@@ -133,6 +161,7 @@ describe('what each team member sees', () => {
 describe('what each team member may change', () => {
   const statements: [string, string][] = [
     ['a default price', `UPDATE price_list SET price_paise = 300`],
+    ['the default setup cost', `UPDATE setup_list SET price_paise = 300`],
     ['the team', `UPDATE admin_members SET may_change_prices = true WHERE user_id = '${helper}'`],
     [
       'an emergency stop',
@@ -229,6 +258,10 @@ describe('what each team member may change', () => {
       `UPDATE admin_log SET note = 'x'`,
       'DELETE FROM tenant_prices',
       'UPDATE tenant_prices SET price_paise = 1',
+      'DELETE FROM tenant_setup_prices',
+      'UPDATE tenant_setup_prices SET price_paise = 1',
+      'DELETE FROM tenant_setup_starts',
+      'UPDATE tenant_setup_starts SET started_at = now()',
       'DELETE FROM admin_members',
     ]) {
       for (const role of ['flicker_admin', 'flicker_owner'] as const) {

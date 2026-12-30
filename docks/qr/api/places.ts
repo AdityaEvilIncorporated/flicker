@@ -85,6 +85,10 @@ export interface ResolvedPlace {
   readonly practice: boolean;
 }
 
+export const MAX_PLACES = 500;
+/** With removed ones, which stay for ever because old orders name them. */
+export const MOST_PLACES_KEPT = 5000;
+
 const createPlaceBody = z.strictObject({
   id: recordId,
   kind: z.enum(['table', 'room', 'outdoor']),
@@ -1246,7 +1250,11 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
       }
     }
 
-    const result = await deps.dataDb.withTenant(session, async (tx) => {
+    const saving = deps.dataDb.withTenant(session, async (tx) => {
+      // New places take turns, or many sent together would each find room.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`qr-places:${session.tenantId}`}, 0))`,
+      );
       const { record, replay } = await insertIdempotent({
         insert: () =>
           tx
@@ -1268,6 +1276,20 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
           return rows[0];
         },
       });
+      if (!replay) {
+        // After adding, so that sending it again still gets the first answer. Refusing undoes it.
+        const ours = eq(dkQrPlaces.tenantId, session.tenantId);
+        if ((await tx.$count(dkQrPlaces, and(ours, eq(dkQrPlaces.active, true)))) > MAX_PLACES) {
+          throw new DockConflictError('places_full', 'There is no room for more places', {
+            most: MAX_PLACES,
+          });
+        }
+        if ((await tx.$count(dkQrPlaces, ours)) > MOST_PLACES_KEPT) {
+          throw new DockConflictError('archive_full', 'Too many places were removed to add more', {
+            most: MOST_PLACES_KEPT,
+          });
+        }
+      }
       const [code] = await codesForPlaces(tx, session, [record.id]);
       if (!replay) {
         await recordActivity(tx, actor, {
@@ -1278,6 +1300,11 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
       }
       return { record, replay, code };
     });
+    const result = await saving.catch((err: unknown) => {
+      if (!(err instanceof DockConflictError)) throw err;
+      return conflictWithReason(c, err.reason, err.publicMessage, err.extra);
+    });
+    if (result instanceof Response) return result;
 
     if (result.replay) c.header('X-Idempotent-Replay', 'true');
     return c.json(
