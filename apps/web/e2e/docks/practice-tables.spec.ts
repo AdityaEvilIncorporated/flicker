@@ -67,6 +67,7 @@ test('a practice party and its QR order, from the setup list to the free table',
   await page.getByRole('radio', { name: /Practice 2/ }).check();
   await button(page, 'Move to Practice 2').click();
   await expect(heading(page, 'Table Practice 2')).toBeVisible();
+  await page.getByText('More for this table').click();
   await link(page, 'Join tables').click();
   await expect(page.getByRole('radio')).toHaveCount(1);
   await page.goBack();
