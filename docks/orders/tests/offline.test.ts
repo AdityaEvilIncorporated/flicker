@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { sampleTables } from '@flicker/schemas/testing';
+import { sample, sampleTables } from '@flicker/schemas/testing';
 import { describe, expect, test, vi } from 'vitest';
-import { orderInput, orderLine, ordersWorld, TODAY } from './world';
+import { chosen, orderInput, orderLine, ordersWorld, TODAY, typed } from './world';
 
 vi.setConfig({ testTimeout: 30_000 });
 const world = ordersWorld();
@@ -25,10 +25,10 @@ async function shopWithTill(others: readonly string[] = []) {
 
 describe('an order taken without internet', () => {
   test('keeps its time, token and prices, and waits for its payment', async () => {
-    const { shop, till, token } = await shopWithTill(['menu']);
+    const { shop, till, token } = await shopWithTill();
     const id = randomUUID();
     const madeAt = new Date('2026-12-28T05:00:00Z');
-    const line = orderLine({ itemId: randomUUID(), categoryId: randomUUID(), name: 'Gone' });
+    const line = orderLine({ itemId: randomUUID(), categoryId: randomUUID(), name: 'Vada' });
     const body = offline({ token: { ...token, number: 7 }, lines: [line] });
     expect(await shop.sync('add', till.deviceId, body, { id, madeAt })).toBe('saved');
     expect(await till.read(id)).toMatchObject({
@@ -219,6 +219,264 @@ describe('an order for a table, taken without internet', () => {
       expect(await send(true)).toBe('saved');
       expect((await till.read(id)).place?.name).toBe('T1');
     }
+  });
+});
+
+describe('a price that a device worked out, while Menu is on', () => {
+  /** A line as the device saves it, priced by its copy of the menu. */
+  async function fromMenu(itemId: string, changes: object = {}) {
+    const items = [chosen(itemId, changes)];
+    const priced = await world
+      .fakes()
+      .menu.calls.priceItems({ channel: 'parcel', items, agreed: [] });
+    const [line] = priced.ok ? priced.value.lines : [];
+    const [item] = items;
+    if (line === undefined || item === undefined) throw new Error('Not on the pretend menu');
+    const { lineId, variantId, choices } = item;
+    return { line: { ...line, course: null, hold: false }, picked: { lineId, variantId, choices } };
+  }
+
+  test('typed by someone who may not: a manager decides, and nothing is saved before', async () => {
+    const { shop, till, token } = await shopWithTill(['menu']);
+    const id = randomUUID();
+    const body = offline({ token });
+    const send = (how: object = {}) => shop.sync('add', till.deviceId, body, { id, ...how });
+    await expect(send()).rejects.toMatchObject(held('approval_missing'));
+    expect((await till.call('GET', `/orders/${id}`)).status).toBe(404);
+    // One typed line among others is enough.
+    const { line } = await fromMenu(sample.dosa);
+    const mixed = offline({ token, lines: [line, orderLine()] });
+    await expect(shop.sync('add', till.deviceId, mixed)).rejects.toMatchObject(
+      held('approval_missing'),
+    );
+    // The same record, once a manager accepts it.
+    expect(await send({ accepted: true })).toBe('saved');
+    expect(await till.read(id)).toMatchObject({ totalPaise: 5_000, token: 'A-1' });
+    // It is there now, so a copy of it has nothing to ask.
+    expect(await send()).toBe('saved');
+
+    const more = { orderId: id, lines: [orderLine({ name: 'Bun' })] };
+    const add = (how: object = {}) => shop.sync('add_lines', till.deviceId, more, how);
+    await expect(add()).rejects.toMatchObject(held('approval_missing'));
+    expect((await till.read(id)).lines).toHaveLength(1);
+    expect(await add({ pin: true })).toBe('saved');
+    expect(await add()).toBe('saved');
+    expect((await till.read(id)).totalPaise).toBe(10_000);
+  });
+
+  test('typed by a manager, or while Menu is off: saved', async () => {
+    const { shop, till, token } = await shopWithTill(['menu']);
+    const next = (number: number) => offline({ token: { ...token, number } });
+    expect(await shop.sync('add', till.deviceId, next(1), { by: 'manager' })).toBe('saved');
+    expect(await shop.sync('add', till.deviceId, next(2), { pin: true })).toBe('saved');
+    expect(await shop.sync('add', till.deviceId, next(3), { off: ['menu'] })).toBe('saved');
+  });
+
+  test('from the menu: the same is saved, another is saved and shown', async () => {
+    const { shop, till, token } = await shopWithTill(['menu']);
+    let number = 0;
+    const send = (line: object, picked: object[] = [], how: object = {}) => {
+      number += 1;
+      const body = offline({ token: { ...token, number }, lines: [line], picked });
+      return shop.sync('add', till.deviceId, body, how);
+    };
+    const { menu } = world.fakes();
+    const dosa = (await fromMenu(sample.dosa)).line;
+    expect(await send(dosa)).toBe('saved');
+    const large = await fromMenu(sample.coffee, { variantId: sample.coffeeLarge });
+    expect(await send(large.line, [large.picked])).toBe('saved');
+    // An older app does not say which size it was.
+    expect(await send({ ...large.line, lineId: randomUUID() })).toBe('price_unchecked');
+
+    const cheap = { ...(await fromMenu(sample.dosa)).line, unitPaise: 100, linePaise: 100 };
+    expect(await send(cheap)).toBe('price_changed');
+    // Also when a manager let it in for something else.
+    const other = { ...cheap, lineId: randomUUID() };
+    expect(await send(other, [], { accepted: true })).toBe('price_changed');
+    expect(await send({ ...dosa, lineId: randomUUID(), itemId: randomUUID() })).toBe(
+      'price_unchecked',
+    );
+    menu.edit(sample.dosa, { soldOut: true });
+    const late = { ...dosa, lineId: randomUUID() };
+    const id = randomUUID();
+    expect(await send(late, [], { id })).toBe('sold_out');
+    // The guest keeps the price that they were told.
+    expect((await till.read(id)).totalPaise).toBe(dosa.linePaise);
+  });
+
+  test('added to an order: checked with the prices of that order', async () => {
+    const { shop, till, token } = await shopWithTill(['menu']);
+    const id = randomUUID();
+    const { line } = await fromMenu(sample.dosa);
+    await shop.sync('add', till.deviceId, offline({ token, lines: [line] }), { id });
+    const again = { ...line, lineId: randomUUID() };
+    const add = (l: object) => shop.sync('add_lines', till.deviceId, { orderId: id, lines: [l] });
+    expect(await add(again)).toBe('saved');
+    const cheap = { ...line, lineId: randomUUID(), unitPaise: 1, linePaise: 1 };
+    expect(await add(cheap)).toBe('price_changed');
+    expect(await add(cheap)).toBe('saved');
+    expect((await till.read(id)).lines).toHaveLength(3);
+  });
+
+  test('renamed on the menu just before the answer was lost: still the same order', async () => {
+    const { shop, till, token } = await shopWithTill(['menu']);
+    const id = randomUUID();
+    const { line } = await fromMenu(sample.dosa);
+    const { lineId } = line;
+    world.fakes().menu.edit(sample.dosa, { name: 'Paper Dosa' });
+    const { linePaise: totalPaise } = line;
+    const sent = { ...chosen(sample.dosa), lineId };
+    await till.ok(
+      '/orders',
+      orderInput({ id, channel: 'parcel', lines: [sent], totalPaise, token }),
+    );
+    const body = offline({ token, lines: [line] });
+    expect(await shop.sync('add', till.deviceId, body, { id })).toBe('saved');
+    expect((await till.read(id)).lines).toMatchObject([{ name: 'Paper Dosa' }]);
+    // Another price or amount is something else.
+    const two = { ...line, amount: { unit: 'piece', count: 2 }, linePaise: 2 * totalPaise };
+    await expect(
+      shop.sync('add', till.deviceId, offline({ token, lines: [two] }), { id }),
+    ).rejects.toMatchObject(held('id_used'));
+
+    const extra = { ...chosen(sample.dosa) };
+    const order = await till.read(id);
+    const changeId = randomUUID();
+    await till.add(order, [extra], totalPaise, changeId);
+    const old = { orderId: id, lines: [{ ...line, lineId: extra.lineId }] };
+    expect(await shop.sync('add_lines', till.deviceId, old, { id: changeId })).toBe('saved');
+    expect((await till.read(id)).lines).toHaveLength(2);
+  });
+});
+
+describe('what arrives after the party has left', () => {
+  test('stays on the open list until it is paid, whenever the message about them comes', async () => {
+    const { shop, till } = await shopWithTill(['tables']);
+    const table = { tableId: sampleTables.t1, sittingId: randomUUID() };
+    const first = await till.ok('/orders', orderInput({ table }));
+    const second = await till.ok('/orders', orderInput({ table }));
+    const { place } = first;
+    world.fakes().tables.free(table.sittingId);
+    // Orders has not heard of it yet.
+    const id = randomUUID();
+    const late = offline({ channel: 'dine_in', token: null, place });
+    await expect(shop.sync('add', till.deviceId, late, { id })).rejects.toMatchObject(
+      held('table_closed'),
+    );
+    expect(await shop.sync('add', till.deviceId, late, { id, accepted: true })).toBe('saved');
+    const more = { orderId: second.orderId, lines: [orderLine()] };
+    expect(await shop.sync('add_lines', till.deviceId, more, { accepted: true })).toBe('saved');
+    await shop.hear('tables.sitting.ended', table.sittingId);
+
+    const open = async () =>
+      ((await till.call('GET', '/orders')).body.orders as { orderId: string }[])
+        .map((o) => o.orderId)
+        .sort();
+    // The first one was there when the table was closed, so whoever did that dealt with it.
+    expect(await open()).toEqual([id, second.orderId].sort());
+    await till.step(await till.read(id), 'served');
+    expect(await open()).toContain(id);
+    await till.pay(await till.read(id));
+    expect(await open()).toEqual([second.orderId]);
+    const { lines } = await till.read(second.orderId);
+    for (const { lineId, linePaise } of lines) {
+      const approvalId = await shop.approve(till, lineId, linePaise);
+      const reason = 'Left';
+      await till.ok(`/orders/${second.orderId}/lines/${lineId}/cancel`, { reason, approvalId });
+    }
+    expect(await open()).toEqual([]);
+  });
+});
+
+describe('cancelled without internet', () => {
+  const cancelOf = (
+    order: { orderId: string; lines: readonly { lineId: string; linePaise: number }[] },
+    changes: object = {},
+  ) => ({
+    orderId: order.orderId,
+    lineIds: order.lines.map((l) => l.lineId),
+    all: true,
+    reason: 'Entered by mistake',
+    amountPaise: order.lines.reduce((sum, l) => sum + l.linePaise, 0),
+    ...changes,
+  });
+  const two = () => ({ lines: [typed('Tea'), typed('Bun', 2_500)], totalPaise: 7_500 });
+
+  test('before the kitchen has it nobody is asked; after that a manager is', async () => {
+    const { shop, till } = await shopWithTill();
+    const cancel = (body: object, how: object = {}) =>
+      shop.sync('cancel', till.deviceId, body, how);
+    const waiting = await till.take();
+    expect(await cancel(cancelOf(waiting))).toBe('saved');
+    expect(await till.read(waiting.orderId)).toMatchObject({ stage: 'cancelled', totalPaise: 0 });
+    expect(await shop.events(waiting.orderId)).toEqual([]);
+
+    // The device still showed it as waiting. It was paid meanwhile, so the kitchen has it.
+    const order = await till.take(two());
+    await till.pay(order);
+    const id = randomUUID();
+    await expect(cancel(cancelOf(order), { id })).rejects.toMatchObject(held('approval_missing'));
+    expect((await till.read(order.orderId)).stage).toBe('accepted');
+    // The copy that went by QR has the PIN.
+    expect(await cancel(cancelOf(order), { id, pin: true })).toBe('saved');
+    const done = await till.read(order.orderId);
+    expect(done.stage).toBe('cancelled');
+    expect(done.lines.map((l) => l.cancelled?.reason)).toEqual(Array(2).fill('Entered by mistake'));
+    // Sent again, by either device: once.
+    expect(await cancel(cancelOf(order), { id })).toBe('saved');
+    expect(await cancel(cancelOf(order))).toBe('saved');
+    const told = await shop.events(order.orderId);
+    expect(told.filter((e) => e.includes('cancelled')).sort()).toEqual([
+      'cancelled',
+      'line_cancelled',
+    ]);
+    const approved = await world.superuser<{ approved_by: string }>(
+      `SELECT approved_by FROM dk_orders_cancelled_lines WHERE order_id = $1`,
+      [order.orderId],
+    );
+    expect(approved.map((r) => r.approved_by)).toEqual(Array(2).fill(shop.people.manager));
+  });
+
+  test('one line, and never what others added since', async () => {
+    const { shop, till } = await shopWithTill();
+    const cancel = (body: object, how: object = { pin: true }) =>
+      shop.sync('cancel', till.deviceId, body, how);
+    const order = await till.take(two());
+    const [tea, bun] = order.lines;
+    if (tea === undefined || bun === undefined) throw new Error('Two lines');
+    const one = { lineIds: [tea.lineId], all: false, amountPaise: tea.linePaise };
+    expect(await cancel(cancelOf(order, one))).toBe('saved');
+    expect(await till.read(order.orderId)).toMatchObject({ stage: 'waiting', totalPaise: 2_500 });
+
+    await till.add(order, [typed('Lassi', 6_000)], 6_000);
+    expect(await cancel(cancelOf(order))).toBe('cancelled_partly');
+    expect(await till.read(order.orderId)).toMatchObject({ stage: 'waiting', totalPaise: 6_000 });
+  });
+
+  test('what no longer fits is held, and another restaurant cannot be reached', async () => {
+    const { shop, till } = await shopWithTill();
+    const order = await till.take();
+    const cancel = (body: object, how: object = { pin: true }) =>
+      shop.sync('cancel', till.deviceId, body, how);
+    // The manager was shown another sum.
+    await expect(cancel(cancelOf(order, { amountPaise: 1 }))).rejects.toMatchObject(
+      held('total_changed'),
+    );
+    await expect(cancel(cancelOf(order, { lineIds: [randomUUID()] }))).rejects.toMatchObject(
+      held('missing_record'),
+    );
+    const there = await shopWithTill();
+    await expect(
+      there.shop.sync('cancel', there.till.deviceId, cancelOf(order), { pin: true }),
+    ).rejects.toMatchObject(held('missing_record'));
+    await till.pay(order);
+    await till.step(order, 'collected');
+    for (const accepted of [false, true]) {
+      await expect(cancel(cancelOf(order), { pin: true, accepted })).rejects.toMatchObject(
+        held('order_closed'),
+      );
+    }
+    expect((await till.read(order.orderId)).stage).toBe('collected');
   });
 });
 

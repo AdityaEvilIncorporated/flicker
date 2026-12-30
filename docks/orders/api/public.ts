@@ -11,13 +11,13 @@ import { addCustomerFromDiner } from '@flicker/station/customers';
 import { tellScreens } from '@flicker/station/live';
 import { confirmVisit } from '@flicker/station/public';
 import { readSettings } from '@flicker/station/settings';
-import { and, count, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, arrayContains, count, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import * as t from '../db/schema';
 import { ordersManifest } from '../manifest';
 import { amountPaise } from './input';
-import { beginOrder, findSent, type Act } from './orders';
+import { beginOrder, findSent, lockOrderIds, type Act } from './orders';
 import { isRequest, statusCodeOf } from './preorders';
 import { findOrders, Refused, refuse, tokenOf, type Order } from './store';
 import { watch } from './watch';
@@ -82,7 +82,41 @@ const preorderInput = z.strictObject({
   pickupAt: z.iso.datetime().nullable(),
   lines: z.array(chosenItem).min(1).max(MAX_LINES),
   totalPaise: amountPaise,
+  /** Earlier tries of this order, before something was changed on it, that got no answer. */
+  replaces: z.array(recordId.toLowerCase()).max(20).default([]),
 });
+
+/**
+ * One phone's tries of one order take turns, and only one of them is ever saved. A change after an
+ * answer was lost must not become a second order, whichever of the two the server gets first.
+ */
+async function onlyOneTry(
+  tx: Tx,
+  { tenantId }: TenantSession,
+  { id, replaces }: { readonly id: string; readonly replaces: readonly string[] },
+): Promise<void> {
+  const [later] = await tx
+    .select({ id: t.orders.id })
+    .from(t.orders)
+    .where(and(eq(t.orders.tenantId, tenantId), arrayContains(t.orders.replaces, [id])))
+    .limit(1);
+  if (later !== undefined) refuse('replaced');
+  if (replaces.length === 0) return;
+  const [first] = await tx
+    .select({ status: t.orders.statusCode })
+    .from(t.orders)
+    .where(
+      and(
+        eq(t.orders.tenantId, tenantId),
+        inArray(t.orders.id, [...replaces]),
+        eq(t.orders.source, 'diner'),
+        // One that the restaurant turned down is no longer in the way.
+        ne(t.orders.stage, 'cancelled'),
+      ),
+    )
+    .limit(1);
+  if (first !== undefined) refuse('already_here', { status: first.status });
+}
 
 async function countWaiting(
   tx: Tx,
@@ -204,9 +238,11 @@ export function registerOrdersDinerRoutes(
             hold: false,
           })),
         };
+        await lockOrderIds(tx, session, [input.id, ...input.replaces]);
         // A repeat of an order that arrived is answered with its code, whatever has been chosen
         // since. Refused, the diner would order the same meal again on WhatsApp.
         if ((await findSent(act, sent)) === undefined) {
+          await onlyOneTry(tx, session, input);
           const { takeawayOrdersOnWhatsapp } = await readSettings(tx, session, ordersManifest);
           // Throwing also undoes the customer that was just saved.
           if (takeawayOrdersOnWhatsapp) refuse('app_off');
@@ -247,7 +283,10 @@ export function registerOrdersDinerRoutes(
           );
           await tx
             .update(t.orders)
-            .set({ guestName: input.name })
+            .set({
+              guestName: input.name,
+              ...(input.replaces.length > 0 ? { replaces: [...input.replaces] } : {}),
+            })
             .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, input.id)));
           tellScreens(session, ordersManifest, input.id);
         }

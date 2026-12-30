@@ -110,6 +110,20 @@ export function isSameLine(sent: SentLine, saved: OrderLine): boolean {
   );
 }
 
+/**
+ * A line as a device saved it, to compare with the same one that arrived with internet. That one has
+ * the names of Menu at that moment, and Menu may have renamed an item since the device looked.
+ */
+export function fromDevice(line: SentLine): SentLine {
+  if (line.itemId === null) return line;
+  const { lineId, itemId, amount, note, course, hold, unitPaise, linePaise } = line;
+  return {
+    ...{ lineId, itemId, amount, note, course, hold },
+    ...(unitPaise === undefined ? {} : { unitPaise }),
+    ...(linePaise === undefined ? {} : { linePaise }),
+  };
+}
+
 /** The same lines, no more and no fewer, in any order. */
 export function areSameLines(sent: readonly SentLine[], saved: readonly OrderLine[]): boolean {
   if (sent.length !== saved.length) return false;

@@ -44,6 +44,9 @@ export interface ReceiveOptions {
 type DockStates = Readonly<Record<string, boolean>>;
 type Outcome = { readonly status: StoredStatus; readonly reason: string | null };
 
+/** Who allows an action in one record. Undefined: nobody. */
+type Allows = (tx: Tx, action: ApprovalAction) => Promise<string | undefined>;
+
 const t = data.syncRecords;
 const held = (reason: string): Outcome => ({ status: 'held', reason });
 
@@ -165,9 +168,10 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
   async function apply(
     kind: SyncKind,
     body: unknown,
-    context: Omit<SyncContext, 'log' | 'callDock' | 'staffId'>,
+    context: Omit<SyncContext, 'log' | 'callDock' | 'staffId' | 'docks' | 'allowedBy'>,
     caller: SyncCaller,
     docks: DockStates,
+    allows: Allows,
     approval?: ApprovalAction,
   ): Promise<Outcome> {
     if (kind.dockId !== undefined && docks[kind.dockId] !== true) return held('dock_off');
@@ -176,27 +180,36 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
         await tx.execute(
           sql`SELECT set_config('statement_timeout', ${String(QUERY_TIMEOUT_MS)}, true)`,
         );
-        const { session, record, approvedBy } = context;
+        const { session, record, accepted } = context;
+        let { approvedBy } = context;
         const { maker } = caller;
         const log: SyncContext['log'] = (activity) =>
           recordActivity(tx, maker, {
             ...activity,
             ...(approvedBy !== undefined ? { approvedBy } : {}),
           });
-        if (approval !== undefined) {
-          // Routes that need the internet use POST /api/approvals, which writes this itself.
-          await log({
+        // Routes that need the internet use POST /api/approvals, which writes this itself.
+        const logApproval = (action: ApprovalAction) =>
+          log({
             action: 'staff.approval_given',
             recordId: record.id,
-            details: { for: approval, synced: true },
+            details: { for: action, synced: true },
           });
-        }
+        if (approval !== undefined) await logApproval(approval);
+        const allowedBy: SyncContext['allowedBy'] = async (action) => {
+          const who = await allows(tx, action);
+          if (who !== undefined && who !== maker.staffId && !accepted) {
+            approvedBy = who;
+            await logApproval(action);
+          }
+          return who;
+        };
         const callDock =
           kind.dockId !== undefined && callsFor !== undefined
             ? callsFor(kind.dockId, session, tx, caller)
             : noDocks;
         const answer = await kind.save(
-          { ...context, staffId: maker.staffId, tx, log, callDock },
+          { ...context, staffId: maker.staffId, tx, log, callDock, docks, allowedBy },
           body,
         );
         return answer ? checkReason(answer.review) : undefined;
@@ -283,33 +296,32 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
     const parsed = parseBody(kind, record.body);
     if (parsed === undefined) return held('invalid');
 
-    let approvedBy: string | undefined;
-    const action = kind.approval?.(parsed.body);
-    if (action !== undefined) {
-      if (can(person.role, action)) approvedBy = person.id;
-      else {
-        const approval =
-          record.approvalPass !== undefined ? passes.read(record.approvalPass) : undefined;
-        // Later than the record when the PIN was entered on the device that took it in by QR.
-        const approvedAt = record.approvedAt !== undefined ? Date.parse(record.approvedAt) : madeAt;
-        if (
-          approval?.tenantId !== session.tenantId ||
-          // Given where the record was made, or on the device that sends it now.
-          (approval.deviceId !== claims.deviceId && approval.deviceId !== senderId) ||
-          (approval.approves !== undefined &&
-            (approval.approves.action !== action || approval.approves.recordId !== record.id)) ||
-          approvedAt < madeAt - CLOCK_SLACK_MS ||
-          approvedAt > now() + CLOCK_SLACK_MS ||
-          approvedAt < approval.issuedAt - CLOCK_SLACK_MS ||
-          approvedAt > approval.expiresAt
-        ) {
-          return held('approval_missing');
-        }
-        const approver = (await findPerson(tx, approval)).person;
-        if (approver === undefined || !can(approver.role, action)) return held('approval_missing');
-        approvedBy = approver.id;
+    /** The person themselves, or the manager whose PIN came with the record. */
+    const allows: Allows = async (inner, wanted) => {
+      if (can(person.role, wanted)) return person.id;
+      const approval =
+        record.approvalPass !== undefined ? passes.read(record.approvalPass) : undefined;
+      // Later than the record when the PIN was entered on the device that took it in by QR.
+      const approvedAt = record.approvedAt !== undefined ? Date.parse(record.approvedAt) : madeAt;
+      if (
+        approval?.tenantId !== session.tenantId ||
+        // Given where the record was made, or on the device that sends it now.
+        (approval.deviceId !== claims.deviceId && approval.deviceId !== senderId) ||
+        (approval.approves !== undefined &&
+          (approval.approves.action !== wanted || approval.approves.recordId !== record.id)) ||
+        approvedAt < madeAt - CLOCK_SLACK_MS ||
+        approvedAt > now() + CLOCK_SLACK_MS ||
+        approvedAt < approval.issuedAt - CLOCK_SLACK_MS ||
+        approvedAt > approval.expiresAt
+      ) {
+        return undefined;
       }
-    }
+      const approver = (await findPerson(inner, approval)).person;
+      return approver !== undefined && can(approver.role, wanted) ? approver.id : undefined;
+    };
+    const action = kind.approval?.(parsed.body);
+    const approvedBy = action !== undefined ? await allows(tx, action) : undefined;
+    if (action !== undefined && approvedBy === undefined) return held('approval_missing');
     return apply(
       kind,
       parsed.body,
@@ -322,6 +334,7 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
       },
       { maker: makerOf(person, device) },
       docks,
+      allows,
       approvedBy !== undefined && approvedBy !== person.id ? action : undefined,
     );
   }
@@ -460,7 +473,9 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
               accepted: true,
             };
             const caller = await callerOf(tx, row, { ...actor, role });
-            outcome = await apply(kind, parsed.body, context, caller, docks);
+            const allows: Allows = async (_tx, action) =>
+              can(role, action) ? actor.staffId : undefined;
+            outcome = await apply(kind, parsed.body, context, caller, docks, allows);
           }
         } else {
           outcome = {
