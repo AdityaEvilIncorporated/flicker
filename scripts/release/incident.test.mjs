@@ -1,5 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { incidentsFolder, india, parseFacts, period, report } from './incident.mjs';
+import { incidentsFolder, india, lineCounter, parseFacts, period, report } from './incident.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = Date.parse('2026-12-30T04:00:00Z');
@@ -64,8 +64,9 @@ describe('where it is written', () => {
 
 describe('the draft', () => {
   const at = { from: NOW - 3_600_000, to: NOW, savedAt: NOW };
-  const saved = { problem: '', packed: 10, inside: 'a', outside: 'b' };
-  const facts = { clock: String(NOW / 1000), first_line: '1798600000.1' };
+  const lines = { entries: 2, missing: 0, unnumbered: 0, first: NOW - 9e5, last: NOW };
+  const saved = { problem: '', packed: 10, inside: 'a', outside: 'b', lines };
+  const facts = { clock: String(NOW / 1000), gaps: '0' };
   const draft = (more) =>
     report({ ...at, saved, facts, machine: {}, address: '', contact: '', file: 'x.age', ...more });
 
@@ -89,7 +90,14 @@ describe('the draft', () => {
     expect(draft({ facts: { ...facts, release: 'a', release_started: 'b' } })).toContain(
       'The program runs b, but a is installed',
     );
-    expect(draft({ facts: {} })).toContain('no log lines from this time');
+    const none = { ...saved, lines: { ...lines, entries: 0 } };
+    expect(draft({ saved: none })).toContain('no log lines from this time');
+    // Not known is neither none nor zero.
+    expect(draft({ facts: {} })).not.toContain('no log lines');
+    expect(draft({ facts: {} })).toContain('could not be read');
+    expect(draft({ saved: { ...saved, lines: { ...lines, missing: 7 } } })).toContain(
+      '7 are missing',
+    );
     expect(draft({ facts: {} })).not.toMatch(/undefined|NaN|null/);
   });
 });
@@ -100,6 +108,33 @@ it('reads facts only from the start, and only as printable text', () => {
   expect(parseFacts(`x\n${text}`)).toEqual({});
 });
 
+describe('missing lines', () => {
+  const line = (number, id = 'a', message = 'x') =>
+    `{"MESSAGE":${JSON.stringify(message)},"__SEQNUM":"${number}","__SEQNUM_ID":"${id}","__REALTIME_TIMESTAMP":"${number}000"}\n`;
+  const count = (text, size = 7) => {
+    const counter = lineCounter();
+    for (let i = 0; i < text.length; i += size) counter.add(text.slice(i, i + size));
+    return counter.result();
+  };
+
+  it('show as numbers that are not there, for each run of numbers by itself', () => {
+    expect(count(line(5) + line(7) + line(6) + line(900, 'b'))).toEqual({
+      ...{ entries: 4, missing: 0, unnumbered: 0 },
+      ...{ first: 5, last: 900 },
+    });
+    expect(count(line(5) + line(9) + line(1, 'b') + line(3, 'b')).missing).toBe(4);
+  });
+
+  it('cannot be hidden by what a program writes', () => {
+    const forged = '","__SEQNUM":"6","__SEQNUM_ID":"a"}\n{"__SEQNUM":"6"';
+    expect(count(line(5, 'a', forged) + line(7))).toMatchObject({ entries: 2, missing: 1 });
+  });
+
+  it('are not ruled out when lines have no number', () => {
+    expect(count('{"MESSAGE":"x"}\n')).toMatchObject({ entries: 1, unnumbered: 1 });
+  });
+});
+
 /** The whole command, with stand-ins for Google and the vault. The logs are made up. */
 describe('the command', () => {
   const bin = join(temp, 'bin');
@@ -108,11 +143,14 @@ describe('the command', () => {
   const marker = 'made-up-guest-0001';
   const from = Math.floor(Date.now() / 1000) - 3600;
   const start = india(from * 1000).replace(/(..)\/(..)\/(....)/, '$3-$2-$1');
-  const logs = (end = '##### end, journalctl ended with 0\n') =>
+  const line = (_, i) =>
+    `{"MESSAGE":"${marker} ${randomBytes(20).toString('hex')}","__SEQNUM":"${i + 1}","__SEQNUM_ID":"a","__REALTIME_TIMESTAMP":"${from + i}000000"}\n`;
+  const all = Array.from({ length: 5000 }, line);
+  const logs = (end = '##### end, journalctl ended with 0\n', lines = all) =>
     [
       `##### facts\nclock=${from + 3600}\nhost=practice\nrelease=made-up-1\n`,
-      `first_line=${from}.5\nlast_line=${from + 60}.5\n##### end of facts\n##### logs\n`,
-      `{"MESSAGE":"${marker}"}\n`.repeat(20_000),
+      'gaps=0\n##### end of facts\n##### logs\n',
+      ...lines,
       end,
     ].join('');
   let keys;
@@ -133,7 +171,7 @@ describe('the command', () => {
 echo "$*" >>"${temp}/calls"
 case "$*" in
   *describe*) echo 'RUNNING,e2-medium,192.0.2.7' ;;
-  *) cat >"${temp}/script"; cat "${answer}"; exit "\${SSH_CODE:-0}" ;;
+  *) cat >"${temp}/script"; cat "${answer}"; [ -z "$HANG" ] || sleep 60; exit "\${SSH_CODE:-0}" ;;
 esac
 `,
     );
@@ -149,21 +187,24 @@ esac
   });
   beforeEach(() => {
     rmSync(home, { recursive: true, force: true });
-    rmSync(join(temp, 'calls'), { force: true });
+    for (const name of ['calls', 'script']) rmSync(join(temp, name), { force: true });
     mkdirSync(home);
   });
 
+  const settings = {
+    PATH: `${bin}:${process.env.PATH}`,
+    HOME: home,
+    BW_SESSION: 'made-up',
+    FLICKER_PROJECT: 'made-up',
+    FLICKER_INCIDENTS: '',
+  };
   const incident = (args, env = {}) =>
     spawnSync('bash', ['scripts/release/server.sh', 'incident', ...args], {
       cwd: ROOT,
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${bin}:${process.env.PATH}`,
-        HOME: home,
-        BW_SESSION: 'made-up',
-        FLICKER_PROJECT: 'made-up',
-        FLICKER_INCIDENTS: '',
+        ...settings,
         ...env,
       },
     });
@@ -172,6 +213,8 @@ esac
     const dir = join(home, 'Flicker/incidents', name);
     return { dir, files: readdirSync(dir).sort() };
   };
+
+  const partOf = () => join(made().dir, 'logs.part');
 
   it('saves the logs encrypted, with a checksum and a draft only the owner can read', () => {
     writeFileSync(answer, gzipSync(logs()));
@@ -209,6 +252,8 @@ esac
     const changed = incident(['read', join(dir, 'logs.txt.gz.age')]);
     expect([changed.status, changed.stdout]).toEqual([1, '']);
     expect(changed.stderr).toContain('does not match its checksum');
+    rmSync(join(dir, 'logs.txt.gz.age.sha256'));
+    expect(incident(['read', join(dir, 'logs.txt.gz.age')]).stderr).toContain('is missing');
   });
 
   it.each([
@@ -219,8 +264,14 @@ esac
       () => gzipSync(logs('##### end, journalctl ended with 1\n')),
       '0',
     ],
+    [
+      'lines are missing in the middle',
+      () => gzipSync(logs(undefined, [...all.slice(0, 2000), ...all.slice(3000)])),
+      '0',
+      '1000 lines are missing',
+    ],
     ['ssh reports a failure', () => gzipSync(logs()), '1'],
-  ])('keeps what came, and says so, when %s', (_, bytes, code) => {
+  ])('keeps what came, and says so, when %s', (_, bytes, code, why = '') => {
     writeFileSync(answer, bytes());
     const { status, stderr } = incident([start], { SSH_CODE: code });
     expect(status).toBe(1);
@@ -228,9 +279,45 @@ esac
     const { dir, files } = made();
     const file = 'logs-not-complete.txt.gz.age';
     expect(files).toEqual([file, `${file}.sha256`, 'report.txt']);
-    expect(readFileSync(join(dir, 'report.txt'), 'utf8')).toContain('The logs are NOT complete');
+    expect(readFileSync(join(dir, 'report.txt'), 'utf8')).toMatch(
+      new RegExp(`The logs are NOT complete: .*${why}`),
+    );
     expect(incident(['read', join(dir, file)]).stdout).toContain(marker);
   });
+
+  it.each([
+    ['the server goes quiet', { FLICKER_QUIET_SECONDS: '1' }, 'the server sent nothing'],
+    ['the owner presses Ctrl-C', {}, 'it was stopped by hand'],
+  ])(
+    'keeps what came, with a draft, when %s',
+    async (_, more, why) => {
+      writeFileSync(answer, gzipSync(logs()).subarray(0, -200));
+      const child = spawn('bash', ['scripts/release/server.sh', 'incident', start], {
+        cwd: ROOT,
+        env: { ...process.env, ...settings, HANG: '1', ...more },
+      });
+      let errors = '';
+      child.stderr.on('data', (chunk) => (errors += chunk));
+      const ended = new Promise((done) => child.once('close', done));
+      if (Object.keys(more).length === 0) {
+        // `server.sh` becomes the program itself, so the signal reaches it.
+        await expect
+          .poll(() => existsSync(join(temp, 'script')) && statSync(partOf()).size, {
+            timeout: 9000,
+          })
+          .toBeGreaterThan(1000);
+        child.kill('SIGINT');
+      }
+      expect(await ended).toBe(1);
+      expect(errors).toContain(`The logs are NOT complete: ${why}`);
+      const { dir, files } = made();
+      const file = 'logs-not-complete.txt.gz.age';
+      expect(files).toEqual([file, `${file}.sha256`, 'report.txt']);
+      expect(readFileSync(join(dir, 'report.txt'), 'utf8')).toContain(why);
+      expect(incident(['read', join(dir, file)]).stdout).toContain(marker);
+    },
+    20_000,
+  );
 
   it('still drafts the report when the server does not answer', () => {
     writeFileSync(answer, '');
@@ -245,10 +332,17 @@ esac
     expect(text).not.toMatch(/undefined|NaN|null/);
   });
 
-  it('asks the server nothing without a key from the vault', () => {
-    writeFileSync(join(temp, 'empty.json'), '[]');
-    const { status, stderr } = incident([start], { VAULT: join(temp, 'empty.json') });
-    expect([status, stderr]).toEqual([1, expect.stringContaining('not in the vault')]);
+  it.each([
+    ['no', [], 'not in the vault'],
+    [
+      'a wrong',
+      [{ name: 'flicker/backup-public-key', login: { password: 'age1wrong' } }],
+      'is not a public key',
+    ],
+  ])('asks the server nothing with %s key in the vault', (_, items, why) => {
+    writeFileSync(join(temp, 'other.json'), JSON.stringify(items));
+    const { status, stderr } = incident([start], { VAULT: join(temp, 'other.json') });
+    expect([status, stderr]).toEqual([1, expect.stringContaining(why)]);
     expect(existsSync(join(temp, 'calls'))).toBe(false);
   });
 });

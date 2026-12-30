@@ -9,14 +9,14 @@ For the day somebody broke in, data got out, or it looks like it. The owner runs
 ## The first hour
 
 1. **Write down the time you noticed it**, and how. The 6 hours run from there.
-2. **Save the logs.** Open the vault with `flicker-unlock`, go to `~/Flicker/repo` and set the lines at the start of part A and under "Settings the scripts need" in `docs/LAUNCH.md`. Then give a time well before the trouble began, in India time. Without a second time it goes until now.
+2. **Save the logs.** Open the vault with `flicker-unlock` and go to `~/Flicker/repo`. If there is time, `git pull` on `dev` and `pnpm install --frozen-lockfile`: it needs both once. Set the lines at the start of part A and under "Settings the scripts need" in `docs/LAUNCH.md`. Then give a time well before the trouble began, in India time. Without a second time it goes until now.
 
    ```bash
    bash scripts/release/server.sh incident 2026-12-30 01:00
    ```
 
-   It changes nothing on the server, which only notes this sign-in like any other. It ends with "Nothing was sent" and shows where the draft and the logs are: a new folder in `~/Flicker/incidents`, which only you can open. If it says the logs are not complete, run it again. Both folders stay.
-3. **Stop the harm.** If somebody is still inside or data still leaves, take the sites off the server. Tills go on offline, and nothing is deleted:
+   It changes nothing on the server, which only notes this sign-in like any other. It ends with "Nothing was sent" and shows where the draft and the logs are: a new folder in `~/Flicker/incidents`, which only you can open. If it says the logs are not complete, run it again: both folders stay. If lines are still missing between the first and the last one, that is a finding, because someone may have deleted them. After 5 minutes without an answer it ends by itself, and Ctrl-C ends it earlier; either way there is a draft. If your home folder is itself in git, first set another place: `export FLICKER_INCIDENTS=<folder>`.
+3. **Stop the harm.** This need not wait for step 2: use a second window. If somebody is still inside or data still leaves, take the sites off the server. Tills go on offline, and nothing is deleted:
 
    ```bash
    gcloud compute ssh flicker --project "$FLICKER_PROJECT" --zone asia-south1-a --tunnel-through-iap --command 'sudo systemctl stop flicker-tunnel'
@@ -38,7 +38,7 @@ For the day somebody broke in, data got out, or it looks like it. The owner runs
 
 ## The saved logs
 
-One file, encrypted with the backup key, and its checksum beside it. Inside, in this order: the versions and state of the server, who signed in to it, and every log line of that time, as JSON, times in UTC. Not inside: the databases, and what people did in the staff and admin apps, which is in the activity log there.
+One file, encrypted with the backup key, and its checksum beside it. Inside, in this order: the versions and state of the server, who signed in to it, and every log line of that time, as JSON, times in UTC. Lines missing in the middle are noticed, by their numbers; lines missing at either end are not. Not inside: lines of the tunnel program with the address of a failed request, which are never kept, the databases, and what people did in the staff and admin apps, which is in the activity log there.
 
 To read it, with the vault open:
 

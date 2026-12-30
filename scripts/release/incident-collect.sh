@@ -40,8 +40,6 @@ facts() {
     fact "service $unit" systemctl is-active "$unit"
   done
   fact logs_since log_time -n +1
-  fact first_line log_time --since "@$from" --until "@$to" -n +1
-  fact last_line log_time --since "@$from" --until "@$to" -n 1
   fact gaps lost
   echo '##### end of facts'
 }
@@ -67,9 +65,18 @@ sign_ins() {
 # A line of JSON for each entry, with what only journald itself can write (_UID, _EXE, _PID): a
 # program can claim any name, but not those.
 logs() {
+  local said code
   echo '##### logs'
-  journalctl -q --no-pager -o json --all --since "@$from" --until "@$to"
-  echo "##### end, journalctl ended with $?"
+  # It skips a damaged file with a word about it, and still ends with 0.
+  {
+    said=$(journalctl -q --no-pager -o json --all --since "@$from" --until "@$to" 2>&1 >&3)
+    code=$?
+  } 3>&1
+  if [ -n "$said" ]; then
+    printf '%s\n' "$said" | head -n 20 | sed 's/^/##### journalctl said: /'
+    [ "$code" != 0 ] || code=1
+  fi
+  echo "##### end, journalctl ended with $code"
 }
 
 # The restaurants may still be at work, so everything else goes first.
