@@ -261,13 +261,16 @@ test('a new owner types a menu in, and each role gets what it may do', async ({ 
   await expect(page.getByRole('list', { name: 'Sold out now' })).toBeHidden();
   await accessible(page, '13-kitchen-sold-out');
 
-  // Without the internet the last list stays, and nothing can be marked.
+  // Without the internet the last list stays, and a mark is saved on the till and sent later.
   await page.context().setOffline(true);
-  await expect(page.getByText('No internet. You can look')).toBeVisible();
-  await expect(button(page, 'Mark out: Filter coffee')).toBeDisabled();
+  await expect(page.getByText('No internet. Changes are saved on this device')).toBeVisible();
+  await button(page, 'Mark out: Filter coffee').click();
+  await expect(page.getByRole('list', { name: 'Sold out now' })).toContainText('Filter coffee');
   await accessible(page, '14-offline');
   await page.context().setOffline(false);
-  await expect(button(page, 'Mark out: Filter coffee')).toBeEnabled();
+  await expect(page.getByRole('status', { name: 'Sync' })).toHaveText('Synced');
+  await button(page, 'Back in stock: Filter coffee').click();
+  await expect(page.getByRole('list', { name: 'Sold out now' })).toBeHidden();
 
   await signIn(page, CASHIER);
   await expect(

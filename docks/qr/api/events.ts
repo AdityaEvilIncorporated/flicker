@@ -1,10 +1,12 @@
 import { lockSittings } from '@flicker/dock-sdk';
 import { kitchenCalls, ordersCalls, tablesCalls, type Sitting } from '@flicker/schemas';
 import { defineEventConsumer, type EventHandlerContext } from '@flicker/station/events';
-import { tellScreens } from '@flicker/station/live';
+import { tellScreens, tellVisits } from '@flicker/station/live';
+import { openVisits } from '@flicker/station/public';
 import { and, eq } from 'drizzle-orm';
 import { dkQrOrders } from '../db/schema';
 import { qrManifest } from '../manifest';
+import { MENU_NOTICE } from '../menu-notice';
 import { FINISHED } from './changes/changes';
 import { closeWaitingChanges, findWaitingChange } from './changes/store';
 import {
@@ -99,6 +101,11 @@ async function progressed({ tx, session, event }: EventHandlerContext): Promise<
   await tellPhonesOfOrder(tx, session, event.recordId);
 }
 
+/** Sold out, back, or another price: every open phone here loads the menu again. */
+async function menuChanged({ tx, session }: EventHandlerContext): Promise<void> {
+  tellVisits(session, qrManifest, MENU_NOTICE, await openVisits(tx, session));
+}
+
 /** The same, and once nothing more can go on the order, what staff asked about it needs no answer. */
 async function maybeFinished(context: EventHandlerContext): Promise<void> {
   const { tx, session, event, callDock } = context;
@@ -144,6 +151,10 @@ export function createQrEventConsumer({ now = () => new Date() }: { now?: () => 
     'orders.order.marked_paid': maybeFinished,
     'kitchen.order.items_changed': progressed,
     'kitchen.order.ready': progressed,
+    'menu.item.changed': menuChanged,
+    'menu.item.sold_out': menuChanged,
+    'menu.item.back': menuChanged,
+    'menu.category.changed': menuChanged,
   });
 }
 

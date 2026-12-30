@@ -31,7 +31,7 @@ export interface ApiEventsOptions extends Pick<
   readonly docks: readonly DockDefinition[];
   readonly consumers: readonly EventConsumer[];
   readonly baseCapabilities?: readonly string[];
-  readonly live: Pick<LiveHub, 'publish' | 'publishVisit' | 'recheckVisits'>;
+  readonly live: Pick<LiveHub, 'publish' | 'publishVisit' | 'publishPublic' | 'recheckVisits'>;
   readonly logger: SafeLogger;
 }
 
@@ -91,6 +91,9 @@ export function createApiEvents(options: ApiEventsOptions): EventDispatcher {
               for (const { tenantId, visitId, notice } of notices) {
                 live.publishVisit(tenantId, visitId, notice);
               }
+            },
+            publishPublic: (notices) => {
+              for (const { tenantId, notice } of notices) live.publishPublic(tenantId, notice);
             },
             visitsEnded: (ended) => {
               for (const { tenantId, visitIds } of ended) live.recheckVisits(tenantId, visitIds);

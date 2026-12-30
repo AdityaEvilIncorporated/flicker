@@ -25,6 +25,8 @@ The apps find a dock's screens by path, so nothing in `apps/` changes. See `dock
   `{ live: { recordIds, settings } }`) to `useServer`, or call `useDockLive(onUpdate, options)` for
   custom loading. Both also hear `reload` after a connection gap. `useServer` loads in the background,
   asks once for changes that come close together, and tries again by itself when a load fails.
+  For records that change in bulk pass `liveEveryMs` too: the first change loads at once, later ones
+  at most once in that time, with one load after the last. `exceptIds` leaves notices out.
 - Who is signed in and which docks are on: `useSignedIn()`. It asks nothing, so it works offline.
 - The server side must say what changed: `tellScreens` for staff, `tellVisits` for diners' phones. See
   `packages/station/live/README.md`.

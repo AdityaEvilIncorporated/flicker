@@ -1,6 +1,7 @@
 import { callServer, isNoAnswer, mayPass, ServerError, useServer } from '@flicker/dock-sdk/ui';
 import type { ChosenItem } from '@flicker/schemas';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { MENU_NOTICE } from '../../menu-notice';
 import type { Cart, DinerMenu, DinerState } from './data';
 import { problemText, reasonOf } from './data';
 import {
@@ -17,6 +18,8 @@ import {
 /** After this long without an answer, the phone goes on by itself. */
 const PATIENCE_MS = 10_000;
 const TRY_AGAIN_MS = 15_000;
+/** An upload changes hundreds of dishes one after another, and a visit has 120 requests a minute. */
+const MENU_EVERY_MS = 10_000;
 
 /** Answers can arrive out of order. The one held is kept only while it is the newer of one cart. */
 function newerCart(answer: Cart, held: Cart): Cart {
@@ -45,8 +48,11 @@ const unheard = (error: unknown) =>
 /** The menu, the shared cart and the orders of a table, and how to change them. */
 export function useTable(visitId: string, onEnded: () => void) {
   const base = `/api/visits/${encodeURIComponent(visitId)}/docks/qr`;
-  const menu = useServer<DinerMenu>(`${base}/menu`);
-  const state = useServer<DinerState>(`${base}/state`, { live: true });
+  const menu = useServer<DinerMenu>(`${base}/menu`, {
+    live: { recordIds: [MENU_NOTICE] },
+    liveEveryMs: MENU_EVERY_MS,
+  });
+  const state = useServer<DinerState>(`${base}/state`, { live: { exceptIds: [MENU_NOTICE] } });
   const online = useOnline();
   const [noAnswer, setNoAnswer] = useState(false);
   /** What went wrong with a change made without internet, once it was sent. */
@@ -74,6 +80,19 @@ export function useTable(visitId: string, onEnded: () => void) {
 
   const { reload: reloadMenu } = menu;
   const { reload: reloadState } = state;
+
+  // The cart has the menu's prices in it. Without a cart nothing on the menu changes `state`.
+  const hasCart = useRef(false);
+  useEffect(() => {
+    hasCart.current = (state.data?.cart.items.length ?? 0) > 0;
+  }, [state.data]);
+  const menuShown = useRef<number>(undefined);
+  useEffect(() => {
+    if (menu.loadedAt === undefined) return;
+    const isAgain = menuShown.current !== undefined;
+    menuShown.current = menu.loadedAt;
+    if (isAgain && hasCart.current) reloadState({ background: true });
+  }, [menu.loadedAt, reloadState]);
 
   /** One call that changes something. Fails with a `ServerError`. */
   const send = useCallback(

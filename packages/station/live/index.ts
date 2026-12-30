@@ -3,9 +3,11 @@ export {
   type LiveHub,
   type LiveHubOptions,
   type LiveScreen,
+  type PublicScreen,
   type VisitScreen,
 } from './hub';
 export {
+  tellPublic,
   tellScreens,
   tellVisit,
   tellVisits,
@@ -13,6 +15,7 @@ export {
   withNotices,
   type EndedVisits,
   type LiveNotice,
+  type PublicNotice,
   type RecordLiveNotice,
   type TenantNotice,
   type VisitNotice,
