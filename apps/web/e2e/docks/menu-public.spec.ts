@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { ownAddress } from '../address';
 import { MANAGER, signIn } from './till';
 
 /**
@@ -30,15 +31,13 @@ async function post(page: Page, path: string, body: Record<string, unknown>) {
   expect([200, 201], path).toContain(status);
 }
 
-let network = 0;
-
 async function setUp(page: Page, docks = 'menu') {
   const r = await lookUp<{ tenantId: string; outletId: string; email: string }>(
     `/restaurant?dock=${docks}`,
   );
   // Sign-in codes are counted by network address. These tests take one of their own, so that they
   // do not use up what the other dock tests need in the same minute.
-  await page.setExtraHTTPHeaders({ 'cf-connecting-ip': `198.51.100.${++network}` });
+  await page.setExtraHTTPHeaders(ownAddress());
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await post(page, '/api/auth/email-otp/send', { email: r.email });

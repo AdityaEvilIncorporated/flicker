@@ -1,5 +1,5 @@
-import { randomInt } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { ownAddress } from '../address';
 
 /** What an owner types while their request waits stays, whatever the server says meanwhile. */
 
@@ -16,10 +16,7 @@ async function helper<T>(path: string): Promise<T> {
 /** An owner with a request, signed in and on the setup list. */
 async function preparing(page: Page): Promise<string> {
   const { id, email } = await helper<{ id: string; email: string }>('request?docks=menu,tables');
-  // Sign-in codes are counted by network address.
-  await page.setExtraHTTPHeaders({
-    'cf-connecting-ip': `198.18.${randomInt(256)}.${randomInt(1, 255)}`,
-  });
+  await page.setExtraHTTPHeaders(ownAddress());
   await page.goto(`${WEB}/#signup`);
   await page.getByLabel('Email address').fill(email);
   await page.getByRole('button', { name: 'Send code' }).click();
@@ -43,7 +40,10 @@ async function startCategory(page: Page, name: string) {
   await field(page).fill(name);
 }
 const save = (page: Page) =>
-  page.getByRole('dialog').getByRole('button', { name: /^(Save|Add)/ }).click();
+  page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^(Save|Add)/ })
+    .click();
 
 test('too many requests leave the form and the setup as they are', async ({ page }) => {
   await preparing(page);
