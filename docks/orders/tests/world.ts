@@ -294,6 +294,7 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
             record: { id, madeAt, deviceId },
             staffId: place.people.waiter,
             accepted,
+            mayBegin: true,
             log: () => Promise.resolve(),
             callDock: linked.from('orders', {
               session,

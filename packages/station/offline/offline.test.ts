@@ -92,13 +92,17 @@ const sale = defineSyncKind({
     return body.item === 'paid twice' ? { review: 'paid_twice' } : undefined;
   },
 });
+const mayBegins: boolean[] = [];
 const settle = defineSyncKind({
   kind: 'shop.sale.settle',
   dockId: 'shop',
   permission: 'orders.take',
   finishes: true,
   body: z.strictObject({}),
-  save: async () => undefined,
+  save: async ({ mayBegin }) => {
+    mayBegins.push(mayBegin);
+    return undefined;
+  },
 });
 const reversal = defineSyncKind({
   kind: 'shop.money.reverse',
@@ -707,6 +711,7 @@ describe('rights are checked again on arrival', () => {
   });
 
   test('a dock that became read-only takes what was made before, and what finishes something', async () => {
+    mayBegins.length = 0;
     await saveOffline();
     clock += 60_000;
     await till.client.save('shop.sale.add', { ...tea(), item: 'late' });
@@ -726,6 +731,7 @@ describe('rights are checked again on arrival', () => {
       'saved',
     ]);
     expect((await sales(shop)).map((s) => s['item'])).not.toContain('after');
+    expect(mayBegins).toEqual([true, false]);
     // Now it knows: nothing new, but what is open can be finished without the internet too.
     await till.client.refresh();
     till.net.up = false;

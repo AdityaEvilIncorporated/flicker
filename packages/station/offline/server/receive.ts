@@ -9,6 +9,7 @@ import { can, type ApprovalAction, type Permission } from '../../staff/roles';
 import type { StoredStatus, SyncRecord, SyncResult } from '../wire';
 import {
   checkReason,
+  mayAny,
   SyncHold,
   type CallsFor,
   type DockUse,
@@ -53,10 +54,10 @@ const noDocks: CallDock = () => {
 };
 
 /** Records made while the dock still worked are never refused for arriving late. */
+const madeInTime = (use: DockUse | undefined, madeAt: Date): boolean =>
+  typeof use === 'object' ? madeAt.getTime() < use.readOnlySince.getTime() : use === true;
 const takes = (use: DockUse | undefined, kind: SyncKind, madeAt: Date): boolean =>
-  typeof use === 'object'
-    ? kind.finishes === true || madeAt.getTime() < use.readOnlySince.getTime()
-    : use === true;
+  madeInTime(use, madeAt) || (typeof use === 'object' && kind.finishes === true);
 
 /** Belongs to no sign-in, so whatever needs one that is open refuses. It may be long over. */
 const NO_SIGN_IN = '00000000-0000-0000-0000-000000000000';
@@ -172,7 +173,7 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
   async function apply(
     kind: SyncKind,
     body: unknown,
-    context: Omit<SyncContext, 'log' | 'callDock' | 'staffId'>,
+    context: Omit<SyncContext, 'log' | 'callDock' | 'staffId' | 'mayBegin'>,
     caller: SyncCaller,
     docks: DockUses,
     approval?: ApprovalAction,
@@ -204,8 +205,9 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
           kind.dockId !== undefined && callsFor !== undefined
             ? callsFor(kind.dockId, session, tx, caller)
             : noDocks;
+        const mayBegin = kind.dockId === undefined || madeInTime(docks[kind.dockId], record.madeAt);
         const answer = await kind.save(
-          { ...context, staffId: maker.staffId, tx, log, callDock },
+          { ...context, mayBegin, staffId: maker.staffId, tx, log, callDock },
           body,
         );
         return answer ? checkReason(answer.review) : undefined;
@@ -289,7 +291,7 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
 
     const kind = kinds.get(record.kind);
     if (kind === undefined) return held('kind_unknown');
-    if (!can(person.role, kind.permission)) return held('not_allowed');
+    if (!mayAny(person.role, kind.permission)) return held('not_allowed');
     const parsed = parseBody(kind, record.body);
     if (parsed === undefined) return held('invalid');
 

@@ -1,7 +1,8 @@
 import { Button, Empty } from '@flicker/ui';
 import { useState } from 'react';
 import { BOARD, CARDS, ConnectionNote, Header, Waiting } from './common';
-import { useOnline, useRights, useSave, useTickets } from './data';
+import { useOnline } from '@flicker/dock-sdk/ui';
+import { useRights, useSave, useTickets } from './data';
 import { amount, itemName, KITCHEN_PATH, minutes, ticketName } from './model';
 
 const time = (seconds: number) => `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
@@ -9,7 +10,7 @@ const time = (seconds: number) => `${Math.floor(seconds / 60)} min ${seconds % 6
 /** Finished tickets, the latest first. A wrong tap is undone here. */
 export default function Done({ canFinish }: { canFinish: boolean }) {
   const [pages, setPages] = useState(1);
-  const { data, error, reload } = useTickets(`${KITCHEN_PATH}/done`, pages, 30);
+  const { data, error, reload } = useTickets(`${KITCHEN_PATH}/done`, { pages, limit: 30 });
   const rights = useRights();
   const online = useOnline();
   const { save, busy } = useSave(reload);
@@ -25,7 +26,7 @@ export default function Done({ canFinish }: { canFinish: boolean }) {
           </p>
         )}
       </Header>
-      <ConnectionNote error={error} loadedAt={data.loadedAt} />
+      <ConnectionNote error={error} looking loadedAt={data.loadedAt} />
       {data.tickets.length === 0 ? (
         <Empty title="Nothing finished yet">Served tickets come here.</Empty>
       ) : (

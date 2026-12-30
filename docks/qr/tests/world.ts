@@ -403,6 +403,7 @@ export function qrWorld(
             record: { id, madeAt: new Date(), deviceId: randomUUID() },
             staffId,
             accepted,
+            mayBegin: true,
             log: () => Promise.resolve(),
             callDock: createDockCalls(docks).from('qr', {
               session,

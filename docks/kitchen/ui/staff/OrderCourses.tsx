@@ -1,7 +1,7 @@
-import { ServerError, useServer } from '@flicker/dock-sdk/ui';
+import { ServerError, useOnline, useServer } from '@flicker/dock-sdk/ui';
 import { Button, Chip, cx } from '@flicker/ui';
 import { BIG, BOARD, CARDS, ConnectionNote, Header, LINK, Waiting } from './common';
-import { useOnline, useRights, useSave } from './data';
+import { useSave } from './data';
 import { amount, itemName, KITCHEN_PATH, type Item, type Ticket } from './model';
 
 const WORD: Record<Item['state'], string> = {
@@ -26,11 +26,10 @@ export default function OrderCourses({
     `${KITCHEN_PATH}/orders/${orderId}`,
     { live: true },
   );
-  const rights = useRights();
   const online = useOnline();
   const { save, busy } = useSave(() => reload({ background: true }));
   if (!data) return <Waiting error={error as ServerError | undefined} reload={() => reload()} />;
-  const locked = !canFinish || !online || error !== undefined || !rights.known;
+  const locked = !canFinish || !online || error !== undefined;
 
   // A change is its own ticket, so an item is on several of them.
   const items = [
@@ -42,13 +41,13 @@ export default function OrderCourses({
   return (
     <div className="flex flex-col gap-3 wrap-anywhere">
       <Header back={BOARD} title={first.label}>
-        {first.typedHere && rights.known && canChange && (
+        {first.typedHere && canChange && (
           <a href={`${BOARD}/new/${orderId}`} className={LINK}>
             Add items
           </a>
         )}
       </Header>
-      <ConnectionNote error={error} />
+      <ConnectionNote error={error} looking />
       <ul className={CARDS}>
         {courses.map((course) => {
           const here = items.filter((i) => i.course === course);

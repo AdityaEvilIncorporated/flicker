@@ -8,7 +8,7 @@ A record is saved on the device first, always, and then sent. It leaves the wait
 export const addOrder = defineSyncKind({
   kind: 'orders.order.add', // starts with the dock's id
   dockId: 'orders',
-  permission: 'orders.take', // checked again on arrival
+  permission: 'orders.take', // checked again on arrival; of a list, any one is enough
   body: orderInput, // z.strictObject, no restaurant field
   approval: (body) => (body.discountPaise ? 'discounts.give' : undefined),
   async save({ tx, session, record, staffId, approvedBy, accepted, log }, body) {
@@ -20,10 +20,11 @@ export const addOrder = defineSyncKind({
 
 Pass it to the server beside the dock: `syncKinds: [addOrder]`.
 
-A record made before its dock became read-only is saved as always, however late it arrives. One made after it is held for a manager, unless the kind has `finishes: true`: for kinds that only end or move on open work, never one that can begin something. Devices are told which kinds those are.
+A record made before its dock became read-only is saved as always, however late it arrives. One made after it is held for a manager, unless the kind has `finishes: true`: for kinds that only end or move on open work, never one that can begin something. If it could do so on the side, look at `mayBegin` in the context: false for such a late record. Devices are told which kinds those are.
 
 - Work only through `tx`, and only add rows. The work and the mark "arrived" are saved together, so a record has one effect however often it is sent.
 - Money that was really taken is saved, with `review`. Never refuse it.
+- `seenBy` names who else sees the record while it is held, such as the kitchen for an order.
 - `throw new SyncHold('sold_out')` when a manager must decide first. With `accepted: true` a manager already has, so let it through.
 - To do in another dock what the route does with internet, use `callDock` from the context, with `record.id` as the `changeId`. See "Asking another dock" below.
 - `await log({ action: 'orders.discount', recordId: record.id })` adds to the activity log for the person who made the record. The approval itself, and what a manager decides about a held record, are logged already.
