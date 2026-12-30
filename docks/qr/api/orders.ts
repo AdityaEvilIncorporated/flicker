@@ -1,14 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { TenantSession, Tx } from '@flicker/db';
+import type { Tx } from '@flicker/db';
+import { pageInput, toPage, type DinerRouteDeps, type DockRouteDeps } from '@flicker/dock-sdk';
 import {
-  lockSittings,
-  pageInput,
-  toPage,
-  type DinerRouteDeps,
-  type DockRouteDeps,
-} from '@flicker/dock-sdk';
-import {
-  chosenItem,
   kitchenCalls,
   MAX_LINES,
   menuCalls,
@@ -16,8 +9,8 @@ import {
   orderStage,
   recordId,
   tablesCalls,
-  type ChosenItem,
   type ItemState,
+  type OrdersCalls,
   type OrderStage,
   type OrderView,
   type PricedLine,
@@ -38,13 +31,7 @@ import {
   dkQrOrders,
   dkQrSuperWaiters,
 } from '../db/schema';
-import {
-  assertVisitSittingOpen,
-  findOpenCart,
-  keepRoom,
-  lockAndConfirmDinerPlace,
-  recordVisitLink,
-} from './cart';
+import { assertVisitSittingOpen, findOpenCart, keepRoom, recordVisitLink } from './cart';
 import {
   actorKindOf,
   actorStaffIdOf,
@@ -60,29 +47,32 @@ import {
   loadOrderHistory,
   loadOrderLines,
   MenuUnavailableError,
-  noRepeats,
   pricedToOrderLine,
   qrId as idSchema,
   qrName as nameSchema,
-  qrNote as noteSchema,
   readQrSettings,
   requireActor,
   RetryLockError,
   runWithLockRetry,
   sendToKitchen,
-  serializeForDiner,
-  serializeOrder,
   tellOrder,
-  uniqueIds,
   type OrderLineRow,
   type OrderRow,
 } from './common';
-import { orderChanged } from './phones';
+import { recordConfirmedPrices } from './changes/changes';
+import {
+  closeWaitingChanges,
+  findWaitingChange,
+  showForDiner,
+  showForStaff,
+  showOneForDiner,
+  showOneForStaff,
+} from './changes/store';
+import { lockOrderForDiner, lockOrderForStaff } from './locks';
 import {
   attachOpenCalls,
   attachOpenCart,
   ensureSpotSitting,
-  findLocalPlace,
   isSittingEnded,
   resolvePlaceForDiner,
   type ResolvedPlace,
@@ -96,27 +86,14 @@ const withdrawBody = z.strictObject({
   restoreToCart: z.boolean().optional(),
 });
 
-const editOrderBody = z.strictObject({
-  items: z
-    .array(chosenItem)
-    .min(1)
-    .max(200)
-    .refine(
-      noRepeats((item: ChosenItem) => item.lineId),
-      'The same line is there twice',
-    ),
-  note: noteSchema.optional(),
-  reason: nameSchema.optional(),
-  /** The revision the change was made from, so that it cannot undo someone else's. */
-  expectedRevision: z.int().min(1).optional(),
-});
-
 const acceptOrderBody = z.strictObject({
   /** New prices that staff have seen, from `check-prices` or a refusal. Without it: as it was sent. */
   agreed: z
     .array(z.strictObject({ lineId: idSchema, linePaise: z.int().min(0), taxClass: nameSchema }))
     .max(MAX_LINES)
     .optional(),
+  /** The guests agreed to those new prices at the table. Nobody is charged what they did not agree to. */
+  confirmedAtTable: z.boolean().optional(),
   expectedRevision: z.int().min(1).optional(),
 });
 
@@ -147,90 +124,6 @@ const listOrdersQuery = pageInput.extend({
   placeId: idSchema.optional(),
   sittingId: idSchema.optional(),
 });
-
-async function lockOrderForStaff(
-  tx: Tx,
-  session: TenantSession,
-  callDock: CallDock,
-  orderId: string,
-): Promise<{
-  readonly order: OrderRow;
-  readonly localPlace: Awaited<ReturnType<typeof findLocalPlace>>;
-  readonly lockedSittingIds: ReadonlySet<string>;
-}> {
-  const [unlocked] = await tx
-    .select({
-      id: dkQrOrders.id,
-      placeId: dkQrOrders.placeId,
-      placeOwner: dkQrOrders.placeOwner,
-      sittingId: dkQrOrders.sittingId,
-      sentByVisitId: dkQrOrders.sentByVisitId,
-    })
-    .from(dkQrOrders)
-    .where(and(eq(dkQrOrders.tenantId, session.tenantId), eq(dkQrOrders.id, orderId)));
-  if (unlocked === undefined) throw new AppError('NOT_FOUND');
-
-  const localUnlocked =
-    unlocked.placeOwner === 'spot'
-      ? await findLocalPlace(tx, session, unlocked.placeId, { includeArchived: true })
-      : undefined;
-
-  const discovered: (string | null | undefined)[] = [unlocked.sittingId, localUnlocked?.sittingId];
-  if (unlocked.placeOwner === 'table') {
-    const tables = callDock('tables', tablesCalls);
-    if (unlocked.sittingId !== null) {
-      const bySitting = await tables.readSitting({
-        by: { kind: 'sitting', sittingId: unlocked.sittingId },
-      });
-      if (bySitting.ok && bySitting.value.sitting !== null) {
-        discovered.push(
-          bySitting.value.sitting.sittingId,
-          ...bySitting.value.sitting.mergedSittingIds,
-        );
-      }
-    } else {
-      const byTable = await tables.readSitting({
-        by: { kind: 'table', tableId: unlocked.placeId, visitId: unlocked.sentByVisitId },
-      });
-      if (byTable.ok && byTable.value.sitting !== null) {
-        discovered.push(byTable.value.sitting.sittingId, ...byTable.value.sitting.mergedSittingIds);
-      }
-    }
-  }
-
-  const lockedIds = uniqueIds(discovered);
-  const lockedSet = new Set(lockedIds);
-  if (lockedIds.length > 0) {
-    await lockSittings(tx, session, lockedIds);
-  }
-
-  const [lockedOrder] = await tx
-    .select()
-    .from(dkQrOrders)
-    .where(and(eq(dkQrOrders.tenantId, session.tenantId), eq(dkQrOrders.id, orderId)))
-    .for('update');
-  if (lockedOrder === undefined) throw new AppError('NOT_FOUND');
-  if (lockedOrder.sittingId !== null && !lockedSet.has(lockedOrder.sittingId)) {
-    throw new RetryLockError();
-  }
-
-  const localPlace =
-    lockedOrder.placeOwner === 'spot'
-      ? await findLocalPlace(tx, session, lockedOrder.placeId, {
-          lock: true,
-          includeArchived: true,
-        })
-      : undefined;
-  if (
-    lockedOrder.placeOwner === 'spot' &&
-    localPlace?.sittingId != null &&
-    !lockedSet.has(localPlace.sittingId)
-  ) {
-    throw new RetryLockError();
-  }
-
-  return { order: lockedOrder, localPlace, lockedSittingIds: lockedSet };
-}
 
 /** A diner may not ask for the name of a table where nobody is seated yet, so staff's request does. */
 async function nameUnseated(tables: TablesCalls, orders: readonly OrderRow[]): Promise<void> {
@@ -279,10 +172,7 @@ function serializeLinesByOrder(lines: readonly OrderLineRow[]): Map<string, Orde
  * How far the food is: the order's stage from Orders where it holds the order, and each dish's state
  * from the kitchen. Without either, what this dock saved stands.
  */
-async function withProgress(
-  callDock: CallDock,
-  orders: readonly ReturnType<typeof serializeForDiner>[],
-) {
+async function withProgress(callDock: CallDock, orders: Awaited<ReturnType<typeof showForDiner>>) {
   const accepted = orders.filter((o) => o.status === 'accepted');
   const held = new Map<string, OrderView>();
   for (const order of accepted) {
@@ -324,6 +214,28 @@ async function withProgress(
       lines: lines.map((line) => ({ ...line, state: states.get(line.lineId) ?? null })),
     };
   });
+}
+
+/** An order that went to Orders is shown as it is there: staff may have added or cancelled dishes. */
+async function asOrdersHasIt(
+  orders: OrdersCalls,
+  order: Awaited<ReturnType<typeof showOneForStaff>>,
+) {
+  if (order.storage !== 'orders_dock') return order;
+  const held = await orders.readOrder({ orderId: order.orderId });
+  if (!held.ok) return order;
+  const own = new Map(order.lines.map((l) => [l.lineId, l]));
+  return {
+    ...order,
+    stage: held.value.stage,
+    markedPaid: held.value.markedPaid,
+    totalPaise: held.value.totalPaise,
+    lines: held.value.lines.map((line) => ({
+      ...line,
+      variantId: own.get(line.lineId)?.variantId ?? null,
+      chosenChoices: own.get(line.lineId)?.chosenChoices ?? [],
+    })),
+  };
 }
 
 /** The orders that this phone may see. */
@@ -371,7 +283,11 @@ export async function readOrders(
   const byOrder = serializeLinesByOrder(lineRows);
   return withProgress(
     callDock,
-    orderRows.map((o) => serializeForDiner(o, byOrder.get(o.id) ?? [])),
+    await showForDiner(
+      tx,
+      visit,
+      orderRows.map((o) => [o, byOrder.get(o.id) ?? []]),
+    ),
   );
 }
 
@@ -399,40 +315,14 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
     try {
       const outcome = await runWithLockRetry(() =>
         deps.dataDb.withTenant(visit, async (tx) => {
-          const [unlockedOrder] = await tx
-            .select({ sittingId: dkQrOrders.sittingId })
-            .from(dkQrOrders)
-            .where(and(eq(dkQrOrders.tenantId, visit.tenantId), eq(dkQrOrders.id, orderId.data)));
-
           const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
-          const resolved = await lockAndConfirmDinerPlace(tx, visit, callDock, {
-            extraSittingIds: [unlockedOrder?.sittingId],
-          });
-
-          const [order] = await tx
-            .select()
-            .from(dkQrOrders)
-            .where(and(eq(dkQrOrders.tenantId, visit.tenantId), eq(dkQrOrders.id, orderId.data)))
-            .for('update');
-          if (order === undefined) throw new AppError('NOT_FOUND');
-
-          // Ensure this order belongs to the diner's current place or sitting.
-          const sittingScope =
-            resolved.sittingId !== null ? [resolved.sittingId, ...resolved.mergedSittingIds] : [];
-          const belongsHere =
-            order.sittingId !== null
-              ? sittingScope.includes(order.sittingId)
-              : order.sentByVisitId === visit.visitId ||
-                (!resolved.moved &&
-                  order.placeId === visit.placeId &&
-                  !(await senderHasLeft(tx, visit, order)));
-          if (!belongsHere) throw new AppError('NOT_FOUND');
+          const { order, resolved } = await lockOrderForDiner(tx, visit, callDock, orderId.data);
 
           if (order.status === 'withdrawn') {
             const lines = await loadOrderLines(tx, visit, order.id);
             return {
               replay: true,
-              order: serializeForDiner(order, lines),
+              order: await showOneForDiner(tx, visit, order, lines),
               restoredItems: 0,
             };
           }
@@ -461,6 +351,7 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
             .where(and(eq(dkQrOrders.tenantId, visit.tenantId), eq(dkQrOrders.id, order.id)))
             .returning();
           if (updated === undefined) throw new AppError('DATABASE_ERROR');
+          await closeWaitingChanges(tx, visit, [order.id]);
 
           const lines = await loadOrderLines(tx, visit, order.id);
           let restoredItems = 0;
@@ -506,7 +397,7 @@ export function registerOrderDinerRoutes(app: Hono<StationEnv>, deps: DinerRoute
 
           return {
             replay: false,
-            order: serializeForDiner(updated, lines),
+            order: await showOneForDiner(tx, visit, updated, lines),
             restoredItems,
           };
         }),
@@ -600,7 +491,11 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
       return {
         /** So that a screen offers Accept only to those the server will let through. */
         mayDecide: await mayApproveOrder(tx, requireActor(c), approverMode),
-        orders: rows.map((o) => serializeOrder(o, byOrder.get(o.id) ?? [])),
+        orders: await showForStaff(
+          tx,
+          session,
+          rows.map((o) => [o, byOrder.get(o.id) ?? []]),
+        ),
         total: counted?.total ?? 0,
         next,
       };
@@ -625,7 +520,10 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
       const { approverMode } = await readQrSettings(tx, session);
       return {
         mayDecide: await mayApproveOrder(tx, requireActor(c), approverMode),
-        order: serializeOrder(order, lines),
+        order: await asOrdersHasIt(
+          deps.callDock(c, 'orders', ordersCalls, tx),
+          await showOneForStaff(tx, session, order, lines),
+        ),
         history: history.map(serializeHistory),
       };
     });
@@ -692,192 +590,6 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
     }
   });
 
-  app.patch('/orders/:orderId', mayRead, async (c) => {
-    const actor = requireActor(c);
-    const session = deps.getSession(c);
-    const orderId = recordId.safeParse(c.req.param('orderId'));
-    if (!orderId.success) throw new AppError('INVALID_RECORD_ID');
-    const input = await readJson(c, editOrderBody);
-
-    try {
-      const result = await runWithLockRetry(() =>
-        deps.dataDb.withTenant(session, async (tx) => {
-          const settings = await readQrSettings(tx, session);
-          await assertMayApprove(tx, actor, settings.approverMode);
-          const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
-          const { order } = await lockOrderForStaff(tx, session, callDock, orderId.data);
-
-          if (order.status === 'accepted') {
-            throw new DockConflictError(
-              'already_accepted',
-              'Accepted orders cannot be edited here',
-            );
-          }
-          if (order.status === 'rejected') {
-            throw new DockConflictError('already_rejected', 'Rejected orders cannot be edited');
-          }
-          if (order.status === 'withdrawn') {
-            throw new DockConflictError('already_withdrawn', 'Withdrawn orders cannot be edited');
-          }
-          if (input.expectedRevision !== undefined && input.expectedRevision !== order.revision) {
-            throw new DockConflictError(
-              'order_changed',
-              'This order changed; refresh and try again',
-              { currentRevision: order.revision },
-            );
-          }
-
-          const existingLines = await loadOrderLines(tx, session, order.id);
-          const existingById = new Map(existingLines.map((l) => [l.id, l]));
-          const requestedIds = input.items.map((item) => item.lineId);
-
-          // Refuse reusing a line id from another order or an already-cancelled line.
-          const otherRows = await tx
-            .select({ id: dkQrOrderLines.id, orderId: dkQrOrderLines.orderId })
-            .from(dkQrOrderLines)
-            .where(
-              and(
-                eq(dkQrOrderLines.tenantId, session.tenantId),
-                inArray(dkQrOrderLines.id, requestedIds),
-              ),
-            );
-          for (const row of otherRows) {
-            if (row.orderId !== order.id) {
-              throw new DockConflictError('id_used', 'This line id is already used');
-            }
-            const existing = existingById.get(row.id);
-            if (existing?.cancelledAt != null) {
-              throw new DockConflictError('id_used', 'A cancelled line id cannot be reused');
-            }
-          }
-
-          const menuAnswer = await callDock('menu', menuCalls).priceItems({
-            channel: order.channel,
-            items: input.items,
-            agreed: [],
-          });
-          if (!menuAnswer.ok) {
-            if (menuAnswer.refusal.reason === 'items_refused') {
-              throw new ItemsRefusedError(menuAnswer.refusal.problems);
-            }
-            throw new MenuUnavailableError();
-          }
-
-          const now = new Date();
-          const chosenById = new Map(input.items.map((item) => [item.lineId, item]));
-          const requestedSet = new Set(requestedIds);
-
-          // Soft-cancel removed lines instead of deleting them so history is preserved.
-          for (const existing of existingLines) {
-            if (existing.cancelledAt === null && !requestedSet.has(existing.id)) {
-              await tx
-                .update(dkQrOrderLines)
-                .set({
-                  cancelledAt: now,
-                  cancelledReason: input.reason ?? 'edited_by_staff',
-                  updatedAt: now,
-                })
-                .where(
-                  and(
-                    eq(dkQrOrderLines.tenantId, session.tenantId),
-                    eq(dkQrOrderLines.id, existing.id),
-                  ),
-                );
-            }
-          }
-
-          for (const priced of menuAnswer.value.lines) {
-            const source = chosenById.get(priced.lineId);
-            if (existingById.has(priced.lineId)) {
-              await tx
-                .update(dkQrOrderLines)
-                .set({
-                  itemId: priced.itemId,
-                  categoryId: priced.categoryId,
-                  variantId: source?.variantId ?? null,
-                  name: priced.name,
-                  variantName: priced.variantName,
-                  chosenChoices: source?.choices ?? [],
-                  pricedChoices: priced.choices,
-                  parts: priced.parts,
-                  amount: priced.amount,
-                  unitPaise: priced.unitPaise,
-                  linePaise: priced.linePaise,
-                  taxClass: priced.taxClass,
-                  note: priced.note,
-                  updatedAt: now,
-                })
-                .where(
-                  and(
-                    eq(dkQrOrderLines.tenantId, session.tenantId),
-                    eq(dkQrOrderLines.id, priced.lineId),
-                  ),
-                );
-            } else {
-              await tx.insert(dkQrOrderLines).values({
-                tenantId: session.tenantId,
-                id: priced.lineId,
-                orderId: order.id,
-                itemId: priced.itemId,
-                categoryId: priced.categoryId,
-                variantId: source?.variantId ?? null,
-                name: priced.name,
-                variantName: priced.variantName,
-                chosenChoices: source?.choices ?? [],
-                pricedChoices: priced.choices,
-                parts: priced.parts,
-                amount: priced.amount,
-                unitPaise: priced.unitPaise,
-                linePaise: priced.linePaise,
-                taxClass: priced.taxClass,
-                note: priced.note,
-              });
-            }
-          }
-
-          const [updated] = await tx
-            .update(dkQrOrders)
-            .set({
-              totalPaise: menuAnswer.value.totalPaise,
-              note: input.note !== undefined ? input.note : order.note,
-              editedAt: now,
-              revision: order.revision + 1,
-              updatedAt: now,
-            })
-            .where(and(eq(dkQrOrders.tenantId, session.tenantId), eq(dkQrOrders.id, order.id)))
-            .returning();
-          if (updated === undefined) throw new AppError('DATABASE_ERROR');
-
-          const updatedLines = await loadOrderLines(tx, session, updated.id);
-          await appendHistory(tx, session, {
-            orderId: updated.id,
-            action: 'edited',
-            actorKind: actorKindOf(actor),
-            actorId: actorStaffIdOf(actor),
-            reason: input.reason ?? null,
-            order: updated,
-            lines: updatedLines,
-          });
-          await recordActivity(tx, actor, {
-            action: 'qr.order_edited',
-            recordId: updated.id,
-            amountPaise: updated.totalPaise,
-          });
-          await orderChanged(tx, session, updated.id);
-          return serializeOrder(updated, updatedLines);
-        }),
-      );
-      return c.json({ order: result });
-    } catch (err) {
-      if (err instanceof ItemsRefusedError) return conflictWithProblems(c, err.problems);
-      if (err instanceof MenuUnavailableError) throw new AppError('SERVICE_UNAVAILABLE');
-      if (err instanceof DockConflictError) {
-        return conflictWithReason(c, err.reason, err.publicMessage, err.extra);
-      }
-      throw err;
-    }
-  });
-
   app.post('/orders/:orderId/accept', mayRead, async (c) => {
     const actor = requireActor(c);
     const session = deps.getSession(c);
@@ -901,7 +613,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
 
           if (order.status === 'accepted') {
             const lines = await loadOrderLines(tx, session, order.id);
-            return { replay: true, order: serializeOrder(order, lines) };
+            return { replay: true, order: await showOneForStaff(tx, session, order, lines) };
           }
           if (order.status === 'withdrawn') {
             throw new DockConflictError(
@@ -918,6 +630,10 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
               'This order changed; refresh and try again',
               { currentRevision: order.revision },
             );
+          }
+
+          if ((await findWaitingChange(tx, session, order.id)) !== undefined) {
+            throw new DockConflictError('change_waiting', 'The guests have not answered yet');
           }
 
           // Refuse accepting onto an ended sitting or archived place (D-019).
@@ -974,6 +690,34 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           const pricedByLine = new Map<string, PricedLine>(
             menuAnswer.value.lines.map((l) => [l.lineId, l]),
           );
+          const isDearerOrCheaper = activeLines.some((line) => {
+            const fresh = pricedByLine.get(line.id);
+            return fresh?.linePaise !== line.linePaise || fresh.taxClass !== line.taxClass;
+          });
+          if (isDearerOrCheaper) {
+            if (input.confirmedAtTable !== true) {
+              throw new DockConflictError(
+                'guests_must_agree',
+                'Ask the guests about the new price',
+              );
+            }
+            const chosen = new Map(activeLines.map((l) => [l.id, l]));
+            await recordConfirmedPrices(
+              tx,
+              session,
+              order,
+              {
+                id: randomUUID(),
+                lines: menuAnswer.value.lines.map((l) => ({
+                  ...l,
+                  variantId: chosen.get(l.lineId)?.variantId ?? null,
+                  chosenChoices: chosen.get(l.lineId)?.chosenChoices ?? [],
+                })),
+                totalPaise: menuAnswer.value.totalPaise,
+              },
+              { kind: actorKindOf(actor), staffId: actorStaffIdOf(actor) },
+            );
+          }
           for (const line of activeLines) {
             const fresh = pricedByLine.get(line.id);
             if (fresh === undefined) continue;
@@ -1149,10 +893,14 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             action: 'qr.order_accepted',
             recordId: updated.id,
             amountPaise: updated.totalPaise,
-            details: { storage, sittingId },
+            details: {
+              storage,
+              sittingId,
+              ...(isDearerOrCheaper ? { pricesConfirmedAtTable: true } : {}),
+            },
           });
 
-          return { replay: false, order: serializeOrder(updated, finalLines) };
+          return { replay: false, order: await showOneForStaff(tx, session, updated, finalLines) };
         }),
       );
 
@@ -1187,7 +935,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           if (order.status === 'rejected') {
             if (order.rejectReason === input.reason) {
               const lines = await loadOrderLines(tx, session, order.id);
-              return { replay: true, order: serializeOrder(order, lines) };
+              return { replay: true, order: await showOneForStaff(tx, session, order, lines) };
             }
             throw new DockConflictError('already_rejected', 'This order has already been rejected');
           }
@@ -1219,6 +967,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             .returning();
           if (updated === undefined) throw new AppError('DATABASE_ERROR');
 
+          await closeWaitingChanges(tx, session, [updated.id]);
           const lines = await loadOrderLines(tx, session, updated.id);
           await appendHistory(tx, session, {
             orderId: updated.id,
@@ -1234,7 +983,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             action: 'qr.order_rejected',
             recordId: updated.id,
           });
-          return { replay: false, order: serializeOrder(updated, lines) };
+          return { replay: false, order: await showOneForStaff(tx, session, updated, lines) };
         }),
       );
 
@@ -1273,7 +1022,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           }
           if (order.stage === input.stage) {
             const lines = await loadOrderLines(tx, session, order.id);
-            return { replay: true, order: serializeOrder(order, lines) };
+            return { replay: true, order: await showOneForStaff(tx, session, order, lines) };
           }
           if (!KEPT_STAGE_ORDER[order.stage].includes(input.stage)) {
             throw new DockConflictError(
@@ -1325,6 +1074,10 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             .returning();
           if (updated === undefined) throw new AppError('DATABASE_ERROR');
 
+          // Nothing goes on a finished order any more.
+          if (['served', 'collected', 'cancelled'].includes(updated.stage)) {
+            await closeWaitingChanges(tx, session, [updated.id]);
+          }
           const lines = await loadOrderLines(tx, session, updated.id);
           await appendHistory(tx, session, {
             orderId: updated.id,
@@ -1336,7 +1089,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             lines,
           });
           await tellOrder(tx, session, 'qr.order.stage_changed', updated.id, changeId);
-          return { replay: false, order: serializeOrder(updated, lines) };
+          return { replay: false, order: await showOneForStaff(tx, session, updated, lines) };
         }),
       );
       if (outcome.replay) c.header('X-Idempotent-Replay', 'true');
@@ -1372,7 +1125,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           }
           if (order.markedPaid) {
             const lines = await loadOrderLines(tx, session, order.id);
-            return { replay: true, order: serializeOrder(order, lines) };
+            return { replay: true, order: await showOneForStaff(tx, session, order, lines) };
           }
 
           const now = new Date();
@@ -1383,6 +1136,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             .returning();
           if (updated === undefined) throw new AppError('DATABASE_ERROR');
 
+          await closeWaitingChanges(tx, session, [updated.id]);
           const lines = await loadOrderLines(tx, session, updated.id);
           await appendHistory(tx, session, {
             orderId: updated.id,
@@ -1398,7 +1152,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             recordId: updated.id,
             amountPaise: updated.totalPaise,
           });
-          return { replay: false, order: serializeOrder(updated, lines) };
+          return { replay: false, order: await showOneForStaff(tx, session, updated, lines) };
         }),
       );
       if (outcome.replay) c.header('X-Idempotent-Replay', 'true');

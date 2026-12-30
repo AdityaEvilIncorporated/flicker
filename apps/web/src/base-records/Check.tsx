@@ -10,6 +10,7 @@ import { CARD, ViewLines, WARNING } from './parts';
 /** Words for what can go wrong while reading or accepting a code. */
 export function codeError(error: unknown): string {
   if (error instanceof QrError) {
+    if (error.text !== undefined) return error.text;
     return error.code === 'UNKNOWN_KIND'
       ? 'This app does not know what is in that code. Update it when the internet is back.'
       : 'That code could not be read.';

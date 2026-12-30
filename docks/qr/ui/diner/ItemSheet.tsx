@@ -18,12 +18,14 @@ export function ItemSheet({
   item,
   canAdd,
   add,
+  addWord = 'Add to the cart',
   onClose,
 }: {
   item: MenuItem;
   canAdd: boolean;
   /** Returns what went wrong, or nothing. */
   add: (item: ChosenItem) => Promise<string | undefined>;
+  addWord?: string;
   onClose: () => void;
 }) {
   // One id for as long as the sheet is open, so a second tap after a lost answer adds nothing twice.
@@ -210,7 +212,7 @@ export function ItemSheet({
               disabled={missing !== undefined || unit === null}
               onClick={() => void send()}
             >
-              {missing ? `Choose ${missing.name}` : `Add to the cart · ${money(total)}`}
+              {missing ? `Choose ${missing.name}` : `${addWord} · ${money(total)}`}
             </Button>
           </div>
         </>

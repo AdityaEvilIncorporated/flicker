@@ -26,12 +26,12 @@ export const dinerOrderQr = defineQrRequest({
 });
 ```
 
-`toRecord` works out names, prices and what is sold out from this device's own menu, and checks that the code is for this restaurant. It fails if the result would need a manager. The diner's page makes its codes with `requestCodes({ id, kind, body })`, where `id` is made once for each order and kept. A changed order needs a new `id`. Anyone can read these codes, so put no names or phone numbers in them.
+`toRecord` works out names, prices and what is sold out from this device's own menu, and checks that the code is for this restaurant. It fails if the result would need a manager. Its second argument has `read(path)`: what the server answers there, or what the device kept from it with `useKeepReady`. It may also return a `view` for the person who looks now, such as today's prices, which the record itself does not hold. If the order cannot be taken, throw `new QrError('NOT_POSSIBLE', 'Tea is sold out. …')`: staff read that text. The diner's page makes its codes with `requestCodes({ id, kind, body })`, where `id` is made once for each order and kept. A changed order needs a new `id`. Anyone can read these codes, so put no names or phone numbers in them.
 
 ## In a screen
 
 ```ts
-const qr = createQr({ offline, kinds, requests });
+const qr = createQr({ offline, kinds, requests, read });
 ```
 
 | Need | Use |

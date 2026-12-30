@@ -26,6 +26,10 @@ export function CartView({
   waiting,
   onOrders,
   change,
+  note,
+  setNote,
+  weak,
+  onCode,
   onSent,
   onMenu,
 }: {
@@ -35,10 +39,15 @@ export function CartView({
   waiting: boolean;
   onOrders: () => void;
   change: Change;
+  note: string;
+  setNote: (note: string) => void;
+  /** Nothing gets through from this phone now. */
+  weak: boolean;
+  /** Shows the cart as a code. Missing while this phone cannot. */
+  onCode?: () => void;
   onSent: () => void;
   onMenu: () => void;
 }) {
-  const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   // The same ids when the same cart is sent again, so a lost answer makes no second order.
@@ -92,6 +101,7 @@ export function CartView({
     );
   }
 
+  const gone = cart.items.some((item) => item.price === null);
   return (
     <div className="flex flex-col gap-4">
       <p className="flex gap-2 rounded-md border border-primary-container bg-primary-container p-3 text-on-primary-container">
@@ -128,8 +138,22 @@ export function CartView({
           {problem}
         </p>
       )}
-      <Button block busy={busy} disabled={paused} onClick={() => void send()}>
-        Send to your waiter
+      {weak && onCode && (
+        <>
+          <Button block disabled={gone} onClick={onCode}>
+            Show a QR to your waiter
+          </Button>
+          {gone && <p>Remove what is no longer available first.</p>}
+        </>
+      )}
+      <Button
+        block
+        look={weak && onCode ? 'secondary' : 'primary'}
+        busy={busy}
+        disabled={paused}
+        onClick={() => void send()}
+      >
+        {weak ? 'Try to send it' : 'Send to your waiter'}
       </Button>
       <Button block look="secondary" onClick={onMenu}>
         Add more

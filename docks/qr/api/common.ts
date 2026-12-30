@@ -335,6 +335,8 @@ export async function appendHistory(
     actorKind: entry.actorKind,
     actorId: entry.actorId,
     reason: entry.reason ?? null,
+    // Not the start of the transaction, which two steps in one would share.
+    at: sql`clock_timestamp()`,
     snapshot: {
       status: entry.order.status,
       storage: entry.order.storage,

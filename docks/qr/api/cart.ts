@@ -43,15 +43,15 @@ import {
   RetryLockError,
   runWithLockRetry,
   sendToKitchen,
-  serializeForDiner,
   tellOrder,
   uniqueIds,
 } from './common';
 import { readService } from './calls/store';
+import { showOneForDiner } from './changes/store';
 import { tellPhones } from './phones';
 import {
   findLocalPlace,
-  isSittingEnded,
+  sittingEndedAt,
   moveDishes,
   resolvePlaceForDiner,
   unseatedAt,
@@ -161,7 +161,14 @@ export async function assertVisitSittingOpen(
       and(eq(dkQrVisitLinks.tenantId, visit.tenantId), eq(dkQrVisitLinks.visitId, visit.visitId)),
     );
   if (link?.sittingId != null) {
-    if (await isSittingEnded(tx, visit, callDock, link.sittingId, resolved.owner)) {
+    const endedAt = await sittingEndedAt(tx, visit, callDock, link.sittingId, resolved.owner);
+    // Whoever scanned after the table was really freed is the next guest, not one of that party.
+    if (
+      endedAt !== null &&
+      !(await openVisitsAt(tx, visit, [visit.placeId], { startedAfter: endedAt })).includes(
+        visit.visitId,
+      )
+    ) {
       throw closedError();
     }
   }
@@ -258,6 +265,32 @@ async function wasLeftBehind(tx: Tx, session: TenantSession, cart: CartRow): Pro
     .limit(1);
   return user === undefined;
 }
+
+/** Priced dishes as the lines of an order, with what was chosen to get them. */
+export const orderLineRows = (
+  { tenantId }: TenantSession,
+  orderId: string,
+  lines: readonly PricedLine[],
+  chosen: ReadonlyMap<string, Pick<ChosenItem, 'variantId' | 'choices'>>,
+) =>
+  lines.map((line) => ({
+    tenantId,
+    id: line.lineId,
+    orderId,
+    itemId: line.itemId,
+    categoryId: line.categoryId,
+    variantId: chosen.get(line.lineId)?.variantId ?? null,
+    name: line.name,
+    variantName: line.variantName,
+    chosenChoices: chosen.get(line.lineId)?.choices ?? [],
+    pricedChoices: line.choices,
+    parts: line.parts,
+    amount: line.amount,
+    unitPaise: line.unitPaise,
+    linePaise: line.linePaise,
+    taxClass: line.taxClass,
+    note: line.note,
+  }));
 
 type CartUse =
   /** Only looks, and changes nothing. */
@@ -559,7 +592,19 @@ async function loadOrderWithLines(tx: Tx, session: TenantSession, orderId: strin
     .from(dkQrOrderLines)
     .where(and(eq(dkQrOrderLines.tenantId, session.tenantId), eq(dkQrOrderLines.orderId, orderId)))
     .orderBy(asc(dkQrOrderLines.createdAt), asc(dkQrOrderLines.id));
-  return serializeForDiner(order, lines);
+  return showOneForDiner(tx, session, order, lines);
+}
+
+/** Why a dish cannot be changed: it was ordered by now, or it is not there. */
+async function notInCart(tx: Tx, visit: DinerVisit, lineId: string): Promise<Error> {
+  const i = dkQrCartItems;
+  const [sent] = await tx
+    .select({ itemId: i.itemId })
+    .from(i)
+    .where(and(eq(i.tenantId, visit.tenantId), eq(i.id, lineId), eq(i.state, 'sent')));
+  return sent === undefined
+    ? new AppError('NOT_FOUND')
+    : new DockConflictError('already_sent', 'This dish was already sent', sent);
 }
 
 export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteDeps): void {
@@ -699,7 +744,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
           const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
           const resolved = await lockAndConfirmDinerPlace(tx, visit, callDock);
           const openCart = await findOpenCart(tx, visit, resolved, 'change');
-          if (openCart === undefined) throw new AppError('NOT_FOUND');
+          if (openCart === undefined) throw await notInCart(tx, visit, lineId.data);
 
           if (input.expectedVersion !== undefined && input.expectedVersion !== openCart.version) {
             throw new DockConflictError('cart_changed', 'The cart changed; refresh and try again', {
@@ -718,7 +763,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
                 eq(dkQrCartItems.state, 'active'),
               ),
             );
-          if (item === undefined) throw new AppError('NOT_FOUND');
+          if (item === undefined) throw await notInCart(tx, visit, lineId.data);
 
           const nextChosen: ChosenItem = {
             lineId: item.id,
@@ -773,7 +818,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
           const callDock: CallDock = (dockId, contract) => deps.callDock(c, dockId, contract, tx);
           const resolved = await lockAndConfirmDinerPlace(tx, visit, callDock);
           const openCart = await findOpenCart(tx, visit, resolved, 'change');
-          if (openCart === undefined) throw new AppError('NOT_FOUND');
+          if (openCart === undefined) throw await notInCart(tx, visit, lineId.data);
 
           const [updated] = await tx
             .update(dkQrCartItems)
@@ -787,7 +832,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
               ),
             )
             .returning({ id: dkQrCartItems.id });
-          if (updated === undefined) throw new AppError('NOT_FOUND');
+          if (updated === undefined) throw await notInCart(tx, visit, lineId.data);
 
           const [bumped] = await tx
             .update(dkQrCarts)
@@ -1006,31 +1051,15 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
             .returning();
           if (order === undefined) throw new AppError('DATABASE_ERROR');
 
-          const activeByLineId = new Map(activeItems.map((item) => [item.id, item]));
           const insertedLines = await tx
             .insert(dkQrOrderLines)
             .values(
-              priced.lines.map((line) => {
-                const source = activeByLineId.get(line.lineId);
-                return {
-                  tenantId: visit.tenantId,
-                  id: line.lineId,
-                  orderId: order.id,
-                  itemId: line.itemId,
-                  categoryId: line.categoryId,
-                  variantId: source?.variantId ?? null,
-                  name: line.name,
-                  variantName: line.variantName,
-                  chosenChoices: source?.choices ?? [],
-                  pricedChoices: line.choices,
-                  parts: line.parts,
-                  amount: line.amount,
-                  unitPaise: line.unitPaise,
-                  linePaise: line.linePaise,
-                  taxClass: line.taxClass,
-                  note: line.note,
-                };
-              }),
+              orderLineRows(
+                visit,
+                order.id,
+                priced.lines,
+                new Map(activeItems.map((item) => [item.id, item])),
+              ),
             )
             .returning();
 
@@ -1083,7 +1112,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
           }
 
           return {
-            order: serializeForDiner(order, insertedLines),
+            order: await showOneForDiner(tx, visit, order, insertedLines),
             replay: false,
             alreadySent: false,
           };

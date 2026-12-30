@@ -1,6 +1,15 @@
-import { Button, cx, Empty } from '@flicker/ui';
-import { Check, CircleX, CookingPot, Hourglass, Utensils, type LucideIcon } from 'lucide-react';
+import { Button, cx, Dialog, Empty } from '@flicker/ui';
+import {
+  Check,
+  CircleX,
+  CookingPot,
+  Hourglass,
+  PencilLine,
+  Utensils,
+  type LucideIcon,
+} from 'lucide-react';
 import { useState } from 'react';
+import { ChangeLines, totalAfter, waitingChange, wasConfirmedAtTable } from '../changes';
 import { amountText, clock, money, taxWord, type Order, type OrderLine } from './data';
 
 interface Look {
@@ -14,6 +23,9 @@ const WAIT = 'border-secondary bg-secondary-container text-on-secondary-containe
 const BAD = 'border-error bg-error-container text-on-error-container';
 
 function lookOf(order: Order): Look {
+  if (waitingChange(order)) {
+    return { word: 'Your waiter changed this order', icon: PencilLine, tone: WAIT };
+  }
   if (order.status === 'waiting') {
     return { word: 'Waiting for your waiter', icon: Hourglass, tone: WAIT };
   }
@@ -52,15 +64,34 @@ export function OrdersView({
   change,
   onMenu,
   onCart,
+  onCall,
 }: {
   orders: readonly Order[];
   waitMinutes: number | null;
-  change: (path: string, method: 'POST', body: unknown) => Promise<string | undefined>;
+  change: (
+    path: string,
+    method: 'POST',
+    body?: unknown,
+    recordId?: string,
+  ) => Promise<string | undefined>;
   onMenu: () => void;
   onCart: () => void;
+  onCall: () => void;
 }) {
   const [busy, setBusy] = useState<string>();
   const [problem, setProblem] = useState<{ orderId: string; text: string }>();
+
+  /** The dish that someone is about to say they did not order. */
+  const [doubted, setDoubted] = useState<{ id: string; order: Order; line: OrderLine }>();
+
+  const act = async (orderId: string, key: string, path: string, body?: unknown, id?: string) => {
+    setBusy(key);
+    setProblem(undefined);
+    const failed = await change(path, 'POST', body, id);
+    setBusy(undefined);
+    if (failed !== undefined) setProblem({ orderId, text: failed });
+    return failed === undefined;
+  };
 
   const withdraw = async (orderId: string) => {
     setBusy(orderId);
@@ -93,6 +124,9 @@ export function OrdersView({
         )}
       {orders.map((order) => {
         const { word, icon: Icon, tone } = lookOf(order);
+        const asked = waitingChange(order);
+        const total = asked ? totalAfter(order, asked) : order.totalPaise;
+        const live = order.status === 'waiting' || order.status === 'accepted';
         return (
           <section
             key={order.orderId}
@@ -109,26 +143,96 @@ export function OrdersView({
             <p className="text-caption text-on-surface-variant">
               Sent at {clock.format(new Date(order.sentAt))}
             </p>
-            <ul className="divide-y divide-outline-variant">
-              {order.lines.map((line) => (
-                <li key={line.lineId} className="flex justify-between gap-3 py-2">
-                  <span className="min-w-0 break-words">
-                    {amountText(line.amount)} {line.name}
-                    {line.variantName && ` (${line.variantName})`}
-                    {lineState(line) && (
-                      <span className="block text-caption">{lineState(line)}</span>
-                    )}
-                  </span>
-                  <span className={cx('shrink-0', line.cancelled !== null && 'line-through')}>
-                    {money(line.linePaise)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <p className="flex justify-between gap-3 text-label-lg">
-              <span>Total, {taxWord(order.lines.map((l) => l.taxClass))}</span>
-              <span>{money(order.totalPaise)}</span>
-            </p>
+            {!asked && wasConfirmedAtTable(order) && (
+              <p className="flex items-center gap-2 text-caption">
+                <Check aria-hidden className="size-4 shrink-0" />
+                Changed by your waiter, confirmed at the table
+              </p>
+            )}
+            {asked && (
+              <div className="flex flex-col gap-3 py-1">
+                {asked.reason !== null && <p className="break-words">“{asked.reason}”</p>}
+                <ChangeLines order={order} change={asked} />
+                <p>
+                  {asked.kind === 'add'
+                    ? 'These are added only if you say OK.'
+                    : 'Your order goes on only after you answer.'}
+                </p>
+                <Button
+                  block
+                  busy={busy === `${asked.changeId} agree`}
+                  onClick={() =>
+                    void act(
+                      order.orderId,
+                      `${asked.changeId} agree`,
+                      `/orders/${order.orderId}/changes/${asked.changeId}/agree`,
+                    )
+                  }
+                >
+                  OK, looks good ({money(total)})
+                </Button>
+                <div className="grid grid-cols-2 gap-3">
+                  <Button
+                    look="secondary"
+                    busy={busy === `${asked.changeId} decline`}
+                    onClick={() =>
+                      void act(
+                        order.orderId,
+                        `${asked.changeId} decline`,
+                        `/orders/${order.orderId}/changes/${asked.changeId}/decline`,
+                      )
+                    }
+                  >
+                    {asked.kind === 'add' ? 'No, thanks' : 'No, keep mine'}
+                  </Button>
+                  <Button look="secondary" onClick={onCall}>
+                    Ask waiter
+                  </Button>
+                </div>
+                {asked.kind === 'add' && <h3 className="pt-2 text-label-lg">On your order now</h3>}
+              </div>
+            )}
+            {asked?.kind !== 'edit' && (
+              <>
+                <ul className="divide-y divide-outline-variant">
+                  {order.lines.map((line) => (
+                    <li key={line.lineId} className="flex justify-between gap-3 py-2">
+                      <span className="min-w-0 break-words">
+                        {amountText(line.amount)} {line.name}
+                        {line.variantName && ` (${line.variantName})`}
+                        {lineState(line) && (
+                          <span className="block text-caption">{lineState(line)}</span>
+                        )}
+                        {live &&
+                          line.cancelled === null &&
+                          order.stage !== 'cancelled' &&
+                          (order.disputes.some((d) => d.lineId === line.lineId) ? (
+                            <span role="status" className="block text-label text-error">
+                              Your waiter knows you did not order this
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`I didn’t order this: ${line.name}`}
+                              onClick={() => setDoubted({ id: crypto.randomUUID(), order, line })}
+                              className="-my-1 flex min-h-touch items-center text-label underline"
+                            >
+                              I didn’t order this
+                            </button>
+                          ))}
+                      </span>
+                      <span className={cx('shrink-0', line.cancelled !== null && 'line-through')}>
+                        {money(line.linePaise)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="flex justify-between gap-3 text-label-lg">
+                  <span>Total, {taxWord(order.lines.map((l) => l.taxClass))}</span>
+                  <span>{money(order.totalPaise)}</span>
+                </p>
+              </>
+            )}
             {order.status === 'waiting' && (
               <Button
                 block
@@ -150,6 +254,36 @@ export function OrdersView({
       <Button block onClick={onMenu}>
         Add more
       </Button>
+      <Dialog
+        open={doubted !== undefined}
+        onClose={() => setDoubted(undefined)}
+        title={`You did not order ${doubted?.line.name ?? 'this'}?`}
+        actions={
+          <>
+            <Button look="secondary" onClick={() => setDoubted(undefined)}>
+              Go back
+            </Button>
+            <Button
+              busy={busy === doubted?.id}
+              onClick={() => {
+                if (!doubted) return;
+                const { id, order, line } = doubted;
+                void act(
+                  order.orderId,
+                  id,
+                  `/orders/${order.orderId}/disputes`,
+                  { id, lineId: line.lineId },
+                  id,
+                ).then(() => setDoubted(undefined));
+              }}
+            >
+              Tell the waiter
+            </Button>
+          </>
+        }
+      >
+        <p>Your waiter comes to sort it out. It stays on the order until then.</p>
+      </Dialog>
     </div>
   );
 }

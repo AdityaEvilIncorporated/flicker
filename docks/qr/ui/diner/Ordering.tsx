@@ -1,26 +1,16 @@
-import { callServer, ServerError, useServer } from '@flicker/dock-sdk/ui';
-import type { ChosenItem } from '@flicker/schemas';
 import { Button, cx, Empty, ErrorState, Loading } from '@flicker/ui';
-import { ArrowLeft, ConciergeBell, CloudOff } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { MENU_NOTICE } from '../../menu-notice';
-import type { Cart, DinerMenu, DinerState } from './data';
-import { money, problemText, reasonOf } from './data';
+import { ArrowLeft, CloudOff, ConciergeBell } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { waitingChange } from '../changes';
+import { money, problemText } from './data';
 import { CallSheet } from './CallSheet';
 import { CartView } from './CartView';
 import { MenuView } from './MenuView';
+import type { OfflineCode } from './OfflineCode';
 import { OrdersView } from './OrdersView';
+import { useTable } from './use-table';
 
-/** An upload changes hundreds of dishes one after another, and a visit has 120 requests a minute. */
-const MENU_EVERY_MS = 10_000;
-
-type Page = 'menu' | 'cart' | 'orders';
-
-/** Answers can arrive out of order. The one held is kept only while it is the newer of one cart. */
-function newerCart(answer: Cart, held: Cart): Cart {
-  const same = answer.cartId === held.cartId || answer.cartId === null;
-  return same && held.version > answer.version ? held : answer;
-}
+type Page = 'menu' | 'cart' | 'orders' | 'code';
 
 /** The page is kept in the browser's history, not in the address, so the phone's back button works. */
 function usePage() {
@@ -46,49 +36,46 @@ function usePage() {
   return { page, go, home };
 }
 
-function useOnline() {
-  return useSyncExternalStore(
-    (changed) => {
-      window.addEventListener('online', changed);
-      window.addEventListener('offline', changed);
-      return () => {
-        window.removeEventListener('online', changed);
-        window.removeEventListener('offline', changed);
-      };
-    },
-    () => navigator.onLine,
-  );
+/**
+ * The page that makes a code, fetched while there is internet: once it is gone, it cannot be.
+ * Undefined until it is here.
+ */
+function useOfflineCode(weak: boolean) {
+  const [view, setView] = useState<{ readonly Page: typeof OfflineCode }>();
+  const missing = view === undefined;
+  useEffect(() => {
+    if (!missing || weak) return;
+    import('./OfflineCode').then(
+      (m) => setView({ Page: m.OfflineCode }),
+      () => undefined,
+    );
+  }, [missing, weak]);
+  return view?.Page;
 }
 
 export function Ordering({
+  code,
   visitId,
   restaurant,
   placeName,
   onEnded,
 }: {
+  /** What is printed on the table. */
+  code: string;
   visitId: string;
   restaurant: string;
   /** Null for a table until the server has said which party this phone belongs to. */
   placeName: string | null;
   onEnded: () => void;
 }) {
-  const base = `/api/visits/${encodeURIComponent(visitId)}/docks/qr`;
-  const menu = useServer<DinerMenu>(`${base}/menu`, {
-    live: { recordIds: [MENU_NOTICE] },
-    liveEveryMs: MENU_EVERY_MS,
-  });
-  const state = useServer<DinerState>(`${base}/state`, { live: { exceptIds: [MENU_NOTICE] } });
+  const table = useTable(visitId, onEnded);
+  const { menu, state, cart: theCart, change, weak, notice, clearNotice } = table;
+  const Code = useOfflineCode(weak);
+  const [note, setNote] = useState('');
   const [calling, setCalling] = useState(false);
-  // A change to the cart answers with the cart. It is shown until the server shows one as new, so
-  // that "Send" never goes out with the cart as it was before the last change.
-  const [changed, setChanged] = useState<Cart>();
-  const lateLook = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => {
-    clearTimeout(lateLook.current);
-  }, [state.data]);
-  useEffect(() => () => clearTimeout(lateLook.current), []);
-  const { page, go, home } = usePage();
-  const online = useOnline();
+  const { page: wanted, go, home } = usePage();
+  // Nothing to show as a code: the dishes were sent, or the page was loaded again without it.
+  const page = wanted === 'code' && (!Code || !theCart?.items.length) ? 'cart' : wanted;
 
   // Keeps what has the keyboard's focus from going behind the header that stays on screen. The menu
   // has no such header, and leaves room for its own bar.
@@ -126,82 +113,18 @@ export function Ordering({
     return () => timers.forEach(clearTimeout);
   }, [state.data]);
 
-  const { reload: reloadMenu } = menu;
-  const { reload: reloadState } = state;
-  // The cart has the menu's prices in it. Without a cart nothing on the menu changes `state`.
-  const hasCart = useRef(false);
-  useEffect(() => {
-    hasCart.current = (state.data?.cart.items.length ?? 0) > 0;
-  }, [state.data]);
-  const menuShown = useRef<number>(undefined);
-  useEffect(() => {
-    if (menu.loadedAt === undefined) return;
-    const isAgain = menuShown.current !== undefined;
-    menuShown.current = menu.loadedAt;
-    if (isAgain && hasCart.current) reloadState({ background: true });
-  }, [menu.loadedAt, reloadState]);
   const errors = [menu.error, state.error];
   const gone = errors.some((e) => e?.code === 'VISIT_ENDED');
   useEffect(() => {
     if (gone) onEnded();
   }, [gone, onEnded]);
 
-  /** A change to the cart or an order. Says what went wrong. */
-  const change = useCallback(
-    async (
-      path: string,
-      method: 'POST' | 'PATCH' | 'DELETE',
-      body?: unknown,
-      recordId?: string,
-    ): Promise<string | undefined> => {
-      const send = (to: string, how: 'POST' | 'PATCH' | 'DELETE', what: unknown) =>
-        callServer<{ cart?: Cart }>(`${base}${to}`, {
-          method: how,
-          quiet: true,
-          ...(what === undefined ? {} : { body: what }),
-          ...(recordId === undefined ? {} : { recordId }),
-        });
-      try {
-        let answer;
-        try {
-          answer = await send(path, method, body);
-        } catch (error) {
-          if (reasonOf(error) !== 'line_differs') throw error;
-          // The first try did arrive. The dish is changed to what the diner now wants.
-          const { item } = body as { item: ChosenItem };
-          const { lineId, variantId, choices, amount, note } = item;
-          answer = await send(`/cart/items/${lineId}`, 'PATCH', {
-            variantId,
-            choices,
-            amount,
-            note,
-          });
-        }
-        const next = answer.cart;
-        if (next) setChanged((last) => (last ? newerCart(next, last) : next));
-        // The notice of this change brings the new state. Look only if none comes.
-        clearTimeout(lateLook.current);
-        if (path === '/cart/send' || path.endsWith('/withdraw')) reloadState({ background: true });
-        else lateLook.current = setTimeout(() => reloadState({ background: true }), 4000);
-        return undefined;
-      } catch (error) {
-        if (error instanceof ServerError && error.code === 'VISIT_ENDED') onEnded();
-        if (error instanceof ServerError && error.code === 'ITEMS_REFUSED') {
-          reloadMenu({ background: true });
-        }
-        reloadState({ background: true });
-        return problemText(error);
-      }
-    },
-    [base, onEnded, reloadMenu, reloadState],
-  );
-
   if (errors.some((e) => e?.status === 403)) {
     return (
       <Empty title="Ordering from here is not available">Please order with your waiter.</Empty>
     );
   }
-  if (!menu.data || !state.data) {
+  if (!menu.data || !state.data || !theCart) {
     const failed = menu.error ?? state.error;
     return failed ? (
       <ErrorState
@@ -224,7 +147,6 @@ export function Ordering({
     );
   }
 
-  const theCart = changed ? newerCart(state.data.cart, changed) : state.data.cart;
   const list = state.data.orders;
   const name = theCart.placeName ?? placeName;
   const paused = state.data.service.paused;
@@ -233,7 +155,13 @@ export function Ordering({
     mayCallAgain: call.againInSeconds === 0 || askAgain.includes(call.callId),
   }));
   const waiting = list.filter((o) => o.status === 'waiting').length;
-  const title = page === 'cart' ? 'Table cart' : page === 'orders' ? 'Your orders' : restaurant;
+  const asked = list.some((o) => waitingChange(o) !== undefined);
+  const title = {
+    menu: restaurant,
+    cart: 'Table cart',
+    orders: 'Your orders',
+    code: 'Offline order QR',
+  }[page];
 
   return (
     <div className="flex flex-col gap-4 pb-24">
@@ -247,8 +175,8 @@ export function Ordering({
         {page !== 'menu' && (
           <button
             type="button"
-            onClick={home}
-            aria-label="Back to the menu"
+            onClick={page === 'code' ? () => go('cart') : home}
+            aria-label={page === 'code' ? 'Back to the cart' : 'Back to the menu'}
             className="grid size-touch shrink-0 place-items-center rounded"
           >
             <ArrowLeft aria-hidden className="size-5" />
@@ -278,14 +206,25 @@ export function Ordering({
         </Button>
       </header>
 
-      {!online && (
+      {weak && page !== 'code' && (
         <p
           role="alert"
           className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
         >
           <CloudOff aria-hidden className="size-5 shrink-0" />
-          No internet. Nothing can be sent from this phone now. Tell your waiter.
+          {Code
+            ? 'Weak internet. You can go on choosing, then show your waiter a code from the cart.'
+            : 'No internet. Nothing can be sent from this phone now. Tell your waiter.'}
         </p>
+      )}
+
+      {notice && (
+        <div role="alert" className="flex items-center gap-2 rounded-md border border-error p-3">
+          <span className="min-w-0 grow break-words">{notice}</span>
+          <Button look="quiet" onClick={clearNotice}>
+            OK
+          </Button>
+        </div>
       )}
 
       {paused && (
@@ -298,14 +237,23 @@ export function Ordering({
         </div>
       )}
 
-      {page !== 'orders' && list.length > 0 && (
+      {page !== 'orders' && page !== 'code' && list.length > 0 && (
         <button
           type="button"
           onClick={() => go('orders')}
-          className="flex min-h-touch items-center justify-between gap-3 rounded-md border border-primary bg-primary-container px-3 py-2 text-left text-on-primary-container"
+          className={cx(
+            'flex min-h-touch items-center justify-between gap-3 rounded-md border px-3 py-2 text-left',
+            asked
+              ? 'border-secondary bg-secondary-container text-on-secondary-container'
+              : 'border-primary bg-primary-container text-on-primary-container',
+          )}
         >
           <span aria-live="polite">
-            {waiting > 0 ? 'Sent. Waiting for your waiter' : 'Your orders'}
+            {asked
+              ? 'Your waiter changed your order. Please check'
+              : waiting > 0
+                ? 'Sent. Waiting for your waiter'
+                : 'Your orders'}
           </span>
           <span className="text-label-lg">See</span>
         </button>
@@ -326,8 +274,26 @@ export function Ordering({
           cart={theCart}
           paused={paused}
           change={change}
-          onSent={() => go('orders')}
+          note={note}
+          setNote={setNote}
+          weak={weak}
+          {...(Code ? { onCode: () => go('code') } : {})}
+          onSent={() => {
+            setNote('');
+            go('orders');
+          }}
           onMenu={home}
+        />
+      )}
+      {page === 'code' && Code && (
+        <Code
+          code={code}
+          visitId={visitId}
+          placeName={name}
+          cart={theCart}
+          note={note}
+          weak={weak}
+          onCart={() => go('cart')}
         />
       )}
       {page === 'orders' && (
@@ -337,6 +303,7 @@ export function Ordering({
           change={change}
           onMenu={home}
           onCart={() => go('cart')}
+          onCall={() => setCalling(true)}
         />
       )}
       {calling && <CallSheet calls={open} change={change} onClose={() => setCalling(false)} />}
