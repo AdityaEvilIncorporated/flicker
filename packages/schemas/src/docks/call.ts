@@ -92,9 +92,18 @@ export function change<
   } as const;
 }
 
+/**
+ * A change that only brings something open to its end, such as cancelling a line. A dock that is
+ * read-only, because it is not paid for, still does it.
+ */
+export const finishing = <const C extends DockCall>(call: C) =>
+  ({ ...call, finishes: true }) as const;
+
 export interface DockCall {
   readonly changes: boolean;
   readonly whenOff: 'answers' | 'refuses';
+  /** See `finishing`. */
+  readonly finishes?: boolean;
   readonly callers: readonly Caller[];
   readonly input: z.ZodType;
   readonly answer: z.ZodType;

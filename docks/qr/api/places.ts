@@ -1079,6 +1079,8 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
     const openPlace = deps.getPlace(c);
     // Our team has turned off ordering in the app. Calls and the menu go on here.
     const off = deps.isOrderingStopped(c);
+    // Not paid for: only a guest with an order here may go on.
+    const readOnly = deps.isReadOnly(c);
     const { local, whatsapp } = await deps.dataDb.withTenant(session, async (tx) => ({
       local: await findLocalPlace(tx, session, openPlace.placeId),
       whatsapp: (await readSettings(tx, session, qrManifest)).tableOrdersOnWhatsapp,
@@ -1092,6 +1094,7 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
         restaurantName: openPlace.restaurantName,
         whatsapp,
         off,
+        readOnly,
       });
     }
     return c.json({
@@ -1102,6 +1105,7 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
       restaurantName: openPlace.restaurantName,
       whatsapp,
       off,
+      readOnly,
     });
   });
 }

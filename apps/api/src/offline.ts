@@ -3,7 +3,7 @@ import {
   createDockCalls,
   loadTenantDockStates,
   oneTransactionAtATime,
-  type DockState,
+  type TenantSwitches,
 } from '@flicker/dock-sdk';
 import { createOfflineService, type SyncKind } from '@flicker/station/offline/server';
 import type { StaffServiceOptions } from '@flicker/station/staff';
@@ -30,10 +30,7 @@ export function createApiOffline({
   }
   const calls = createDockCalls(docks);
   /** The switches as read before the records are saved. Their transactions cannot ask for them. */
-  const switchesOf = new WeakMap<
-    TenantSession,
-    { states: Readonly<Record<string, DockState>>; orderingStoppedAt: Date | null }
-  >();
+  const switchesOf = new WeakMap<TenantSession, TenantSwitches>();
   const switchesFor = (session: TenantSession) => {
     const found = switchesOf.get(session);
     if (found === undefined) throw new Error('The switches of this restaurant were not read');
@@ -52,12 +49,22 @@ export function createApiOffline({
       );
       switchesOf.set(session, switches);
       return Object.fromEntries(
-        Object.entries(switches.states).map(([id, state]) => [id, state === 'on']),
+        Object.entries(switches.states).map(([id, state]) => {
+          const readOnlySince = switches.readOnlySince[id];
+          return [id, readOnlySince !== undefined ? { readOnlySince } : state === 'on'];
+        }),
       );
     },
     orderingStoppedAt: (session) => switchesFor(session).orderingStoppedAt,
-    callsFor(dockId, session, tx, { maker, acceptedBy }) {
-      const { states } = switchesFor(session);
+    callsFor(dockId, session, tx, { maker, acceptedBy, madeAt }) {
+      const found = switchesFor(session);
+      // As they were when the record was made, so far as a dock has become read-only since.
+      const states = Object.fromEntries(
+        Object.entries(found.states).map(([id, state]) => {
+          const since = found.readOnlySince[id];
+          return [id, since !== undefined && madeAt < since ? ('on' as const) : state];
+        }),
+      );
       return calls.from(dockId, {
         session,
         states,

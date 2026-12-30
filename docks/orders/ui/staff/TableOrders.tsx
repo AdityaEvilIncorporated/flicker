@@ -6,7 +6,7 @@ import { useOpenOrders } from './orders';
 import type { ShownOrder } from './unsent';
 
 /** On the table card of whoever shows one: this table's open orders, and a new one. */
-export default function TableOrders({ context }: PartProps) {
+export default function TableOrders({ context, canChange }: PartProps) {
   const tableId = context['tableId'] ?? '';
   const sittingId = context['sittingId'];
   const all = useOpenOrders();
@@ -34,13 +34,15 @@ export default function TableOrders({ context }: PartProps) {
           ))}
         </ul>
       )}
-      <Button
-        onClick={() =>
-          (window.location.hash = `${PAD_HREF}/table/${tableId}${sittingId ? `~${sittingId}` : ''}`)
-        }
-      >
-        Take order
-      </Button>
+      {canChange && (
+        <Button
+          onClick={() =>
+            (window.location.hash = `${PAD_HREF}/table/${tableId}${sittingId ? `~${sittingId}` : ''}`)
+          }
+        >
+          Take order
+        </Button>
+      )}
     </section>
   );
 }

@@ -39,7 +39,9 @@ export type SafeLogEvent =
   | 'staff.pin_locked'
   | 'staff.approval_given'
   | 'visits.cleanup_done'
-  | 'visits.cleanup_failed';
+  | 'visits.cleanup_failed'
+  | 'dues.look_failed'
+  | 'dues.notice_failed';
 
 export type SafeHttpMethod =
   'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' | 'OTHER';

@@ -6,7 +6,7 @@ import { OldNote, Waiting } from './common';
 import type { Problem } from './model';
 import { ProblemList } from './ProblemList';
 
-export default function IssuesScreen({ canChange }: ScreenProps) {
+export default function IssuesScreen({ canFinish }: ScreenProps) {
   const { data, error, reload } = useServer<{ issues: Problem[] }>(`${FLOOR_PATH}/issues`, {
     live: true,
   });
@@ -21,7 +21,7 @@ export default function IssuesScreen({ canChange }: ScreenProps) {
       ) : (
         <ProblemList
           problems={data.issues}
-          mayClose={canChange && online}
+          mayClose={canFinish && online}
           reload={() => reload({ background: true })}
         />
       )}

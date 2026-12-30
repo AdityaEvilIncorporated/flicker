@@ -837,6 +837,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             },
             note: order.note,
             lines: menuAnswer.value.lines.map(pricedToOrderLine),
+            begunAt: (order.scannedAt ?? order.sentAt).toISOString(),
           });
           if (ordersAnswer.ok) {
             storage = 'orders_dock';

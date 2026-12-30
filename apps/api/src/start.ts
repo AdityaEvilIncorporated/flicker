@@ -15,6 +15,7 @@ import { serve } from '@hono/node-server';
 import { ne } from 'drizzle-orm';
 import { createFindWaiting } from './signup/waiting';
 import { createApp, type AppOptions } from './app';
+import { createDuesJob, type DuesJobOptions } from './dues';
 import { createApiEvents, type ApiEventsOptions } from './events';
 import { createFaultWatch } from './health';
 import { createApiOffline } from './offline';
@@ -60,6 +61,8 @@ export interface StartOptions extends Pick<
   readonly live?: LiveHubOptions;
   /** How often docks look for what fell due, and the clock they go by. */
   readonly tick?: Pick<DockTickerOptions, 'everyMs' | 'now'>;
+  /** How often it is looked at what restaurants owe, and the clock that goes by. */
+  readonly dues?: Pick<DuesJobOptions, 'everyMs' | 'now'>;
   /** The server cannot listen any more. */
   readonly onError?: () => void;
 }
@@ -166,6 +169,18 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
             ...options.tick,
           })
         : undefined;
+    const dues =
+      jobsControl !== undefined
+        ? createDuesJob({
+            jobs: jobsControl,
+            dataDb: databases.data,
+            mail: options.emailAdapter,
+            name: options.name ?? 'Flicker',
+            live,
+            logger,
+            ...options.dues,
+          })
+        : undefined;
     const offline = createApiOffline({
       databases,
       auth,
@@ -216,6 +231,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
     events?.start();
     visitCleanup?.start();
     ticker?.start();
+    dues?.start();
 
     const finish = async (): Promise<boolean> => {
       // Their answers never end by themselves, so the server would wait for them.
@@ -237,6 +253,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
         events?.stop(),
         visitCleanup?.stop(),
         ticker?.stop(),
+        dues?.stop(),
       ]).then(() => true);
       const inTime = await Promise.race([finished, tooLate]);
       clearTimeout(timer);

@@ -40,10 +40,12 @@ export function OrderView({
   orderId,
   editing,
   canChange,
+  canFinish,
 }: {
   orderId: string;
   editing: boolean;
   canChange: boolean;
+  canFinish: boolean;
 }) {
   const { data, error, reload } = useServer<{ order: Order; mayDecide: boolean }>(
     `${QR_PATH}/orders/${orderId}`,
@@ -190,7 +192,7 @@ export function OrderView({
           <span className="min-w-0 break-words">
             The guests say they did not order <strong>{d.lineName}</strong>
           </span>
-          {canChange && (
+          {canFinish && (
             <Button
               look="secondary"
               aria-label={`Sorted: ${d.lineName}`}
@@ -216,7 +218,7 @@ export function OrderView({
             <span>Total then</span>
             <span>{rupees(totalAfter(order, asked))}</span>
           </p>
-          {mayDecide && canChange && (
+          {mayDecide && canFinish && (
             <div className="grid grid-cols-2 gap-3">
               <Button
                 disabled={busy || !online}
@@ -276,7 +278,13 @@ export function OrderView({
           {problems.map((p) => (
             <p key={`${p.lineId} ${p.problem}`}>{problemLine(p, nameOf(p.lineId))}</p>
           ))}
-          <p>{onlyPrices ? 'The guests have to agree first.' : 'Change the order or reject it.'}</p>
+          <p>
+            {onlyPrices
+              ? 'The guests have to agree first.'
+              : canChange
+                ? 'Change the order or reject it.'
+                : 'You can reject it.'}
+          </p>
         </Warning>
       )}
 
@@ -285,26 +293,28 @@ export function OrderView({
           You are not one of those who accept orders here.
         </p>
       )}
-      {waiting && mayDecide && canChange && (
+      {waiting && mayDecide && canFinish && (
         <div className="flex flex-col gap-3 pt-2">
           {!asked && (problems.length === 0 || onlyPrices) && (
             <Button busy={busy} disabled={!online} onClick={() => void accept(onlyPrices)}>
               {onlyPrices ? 'Confirmed at table, accept' : 'Accept'}
             </Button>
           )}
-          {onlyPrices && (
+          {onlyPrices && canChange && (
             <Button look="secondary" disabled={busy || !online} onClick={() => void askPrices()}>
               Ask on their phone
             </Button>
           )}
           <div className="grid grid-cols-2 gap-3">
-            <Button
-              look="secondary"
-              disabled={!online || asked !== undefined}
-              onClick={() => (window.location.hash = `${ORDERS_HREF}/${order.orderId}/edit`)}
-            >
-              Change
-            </Button>
+            {canChange && (
+              <Button
+                look="secondary"
+                disabled={!online || asked !== undefined}
+                onClick={() => (window.location.hash = `${ORDERS_HREF}/${order.orderId}/edit`)}
+              >
+                Change
+              </Button>
+            )}
             <Button
               look="danger"
               disabled={!online}
@@ -330,7 +340,7 @@ export function OrderView({
         </Button>
       )}
 
-      {order.status === 'accepted' && order.storage === 'kept' && canChange && (
+      {order.status === 'accepted' && order.storage === 'kept' && canFinish && (
         <Kept order={order} online={online} busy={busy} run={run} me={me} reload={() => reload()} />
       )}
 

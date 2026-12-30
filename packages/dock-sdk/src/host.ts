@@ -21,6 +21,7 @@ import {
   getAllDockStates,
   getDockSession,
   getDockState,
+  getReadOnlySince,
   isOrderingStopped,
   loadTenantDockStates,
   readSwitchRows,
@@ -135,12 +136,19 @@ function mountDinerRoutes(
       dockGuardMiddleware({
         ...guardOpts,
         onlyWhenOn: true,
+        root: (c) => `/api/public/${c.req.param('code') ?? ''}/docks/${id}`,
         resolveSession: async (c) => ({ tenantId: getPublicPlace(c).tenantId }),
       }),
     );
     dock.registerPublicRoutes(
       { get: (path, handler) => void publicApp.get(path, handler) },
-      { dataDb, getSession: getDockSession, getPlace: getPublicPlace, isOrderingStopped },
+      {
+        dataDb,
+        getSession: getDockSession,
+        getPlace: getPublicPlace,
+        isOrderingStopped,
+        isReadOnly: (c) => getDockState(c) === 'read_only',
+      },
     );
     app.route(`/api/public/:code/docks/${id}`, publicApp);
   }
@@ -152,6 +160,7 @@ function mountDinerRoutes(
       dockGuardMiddleware({
         ...guardOpts,
         resolveSession: async (c) => ({ tenantId: getVisit(c).tenantId }),
+        root: (c) => `/api/visits/${c.req.param('visitId') ?? ''}/docks/${id}`,
       }),
     );
     trackMiddleware(dinerApp);
@@ -369,6 +378,7 @@ export function mountDocks(
             preparing: isSetupRoute(dock, c.req.method, c.req.path.slice(root.length) || '/'),
           }),
         preparing: docksAskedFor,
+        root: () => root,
       }),
     );
     trackMiddleware(dockApp);
@@ -382,6 +392,7 @@ export function mountDocks(
         return { kind: 'staff', principal };
       }),
       readBusiness: (c) => readBusiness(deps.controlDb, getDockSession(c)),
+      readOnlySince: getReadOnlySince,
     });
     app.route(root, dockApp);
     if (deps.resolveLockedScreen !== undefined && dock.registerLockedRoutes !== undefined) {
@@ -392,6 +403,7 @@ export function mountDocks(
         dockGuardMiddleware({
           ...guardOpts,
           onlyWhenOn: true,
+          orReadOnly: true,
           resolveSession: deps.resolveLockedScreen,
         }),
       );

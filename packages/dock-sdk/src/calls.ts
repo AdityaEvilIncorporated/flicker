@@ -118,10 +118,16 @@ export function createDockCalls(docks: readonly DockDefinition[]): DockCalls {
         if (!call.callers.includes(source.caller.kind)) return refused('not_allowed');
         const state = source.states[dockId] ?? 'unapproved';
         const answerer = offer?.answers[name];
+        // A read-only dock begins nothing. One that asks and is read-only itself was only let in to
+        // finish something, so what it asks for belongs to that.
+        const works =
+          state === 'on' ||
+          (state === 'read_only' &&
+            (call.finishes === true || source.states[askingId] === 'read_only'));
 
         const run = async (tx: Tx): Promise<unknown> => {
           if (answerer === undefined || state === 'unapproved') return refused('not_available');
-          if (state !== 'on' && call.whenOff === 'refuses') return refused('not_available');
+          if (!works && call.whenOff === 'refuses') return refused('not_available');
           if (!hasRight(source.caller, answerer)) return refused('not_allowed');
           const answer = await finishing((mine) =>
             answerer.answer(

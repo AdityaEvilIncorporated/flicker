@@ -177,7 +177,8 @@ export const nav = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true }).click();
 export const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' });
-export const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true });
+export const link = (page: Page, name: string | RegExp) =>
+  page.getByRole('link', { name, exact: typeof name === 'string' });
 export const heading = (page: Page, name: string | RegExp) => page.getByRole('heading', { name });
 export const add = (page: Page, name: string) => button(page, `Add ${name}`).click();
 

@@ -250,6 +250,8 @@ export interface Beginning extends SentOrder {
   readonly token: TokenNumber | null;
   /** Someone has already accepted it, or it was already made, so it does not wait for payment. */
   readonly accepted: boolean;
+  /** When the guest sent it, if that was earlier. A later time than now is not used. */
+  readonly begunAt?: Date | null;
 }
 export interface PayRules {
   readonly counterPayFirst: boolean;
@@ -385,6 +387,7 @@ export async function beginOrder(
     practice: start.practice ?? false,
     ...by(act),
     placedAt: at,
+    begunAt: start.begunAt ?? null,
   });
   await saveLines(act, start.orderId, start.orderId, 0, start.lines);
   await addStage(act, start.orderId, stage);

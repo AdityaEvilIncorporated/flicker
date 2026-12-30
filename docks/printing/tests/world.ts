@@ -70,6 +70,7 @@ export function printingWorld() {
   const docks = [dock, sellingDock];
   const linked = createDockCalls(docks);
   const switches = new Map<string, Record<string, DockState>>();
+  const readOnlySince = new Map<string, Date>();
 
   let world: ReturnType<typeof createTestRestaurants>;
   let db: ReturnType<typeof oneTransactionAtATime>;
@@ -90,7 +91,11 @@ export function printingWorld() {
       kinds: createPrintingSyncKinds({ now }),
       dockStates: async ({ tenantId }) =>
         Object.fromEntries(
-          Object.entries(switches.get(tenantId) ?? {}).map(([id, state]) => [id, state === 'on']),
+          Object.entries(switches.get(tenantId) ?? {}).map(([id, state]) => {
+            const since = readOnlySince.get(tenantId);
+            const isStopped = id === 'printing' && since !== undefined;
+            return [id, isStopped ? { readOnlySince: since } : state === 'on'];
+          }),
         ),
     }).mount(world.app);
   });
@@ -194,6 +199,18 @@ export function printingWorld() {
     const { tenantId } = place;
     const turn = (dockId: string, enabled: boolean) =>
       setSwitch(tenantId, dockId, { approved: true, enabled });
+    /** Printing was not paid for, from now on. */
+    const readOnly = async () => {
+      const since = new Date();
+      readOnlySince.set(tenantId, since);
+      switches.set(tenantId, { ...switches.get(tenantId), printing: 'read_only' });
+      await withClient(cluster.url('postgres', 'control'), (c) =>
+        c.query(
+          `UPDATE tenant_docks SET trial_ends_at = $2 WHERE tenant_id = $1 AND dock_id = 'printing'`,
+          [tenantId, since],
+        ),
+      );
+    };
     await turn('printing', true);
     await turn('selling', true);
     const owner = as(place.owner);
@@ -282,6 +299,7 @@ export function printingWorld() {
       owner,
       choose,
       turn,
+      readOnly,
       till,
       cook,
       byEvent,

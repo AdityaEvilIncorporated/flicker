@@ -446,6 +446,17 @@ export function createOrdersDock({
     // Old marks of who is looking. Cheap: one indexed delete.
     onTick: ({ tx, session, now: at }) => forgetOldWatchers(tx, session, at),
     offers: ordersOffer(now),
+    whenReadOnly: {
+      finishes: [
+        'POST /tokens/mine',
+        'POST /orders/:id/place',
+        'POST /orders/:id/lines/:lineId/cancel',
+        'POST /orders/:id/cancel',
+        'POST /orders/:id/paid',
+        'POST /orders/:id/stage',
+        'POST /preorders/:id/accept',
+      ],
+    },
     setup: {
       routes: [],
       async steps({ tx, session }) {

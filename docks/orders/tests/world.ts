@@ -277,6 +277,7 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
           tx,
           session,
           event: { id: eventId, type, recordId, sentAt: clock.now },
+          mayBegin: true,
           callDock: linked.from('orders', {
             session,
             states: allOn,
@@ -328,6 +329,7 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
             record: { id, madeAt, deviceId },
             staffId: place.people[by],
             accepted,
+            mayBegin: true,
             docks: Object.fromEntries(
               docks.map((d) => d.manifest.id).map((d) => [d, on.has(d) && !off.includes(d)]),
             ),

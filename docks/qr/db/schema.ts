@@ -179,6 +179,7 @@ export const dkQrOrders = pgTable('dk_qr_orders', {
   withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
   withdrawnByVisitId: uuid('withdrawn_by_visit_id'),
   sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+  scannedAt: timestamp('scanned_at', { withTimezone: true }),
   editedAt: timestamp('edited_at', { withTimezone: true }),
   revision: integer('revision').notNull().default(1),
   reminders: integer('reminders').notNull().default(0),
