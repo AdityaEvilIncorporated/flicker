@@ -4,11 +4,11 @@
 # The keys come from the vault, go to the test server alone and are never shown.
 set -eu
 cd "$(dirname "$0")/.."
-id=$(sh scripts/secret.sh get flicker/razorpay-test-key-id)
-key=$(sh scripts/secret.sh get flicker/razorpay-test-key-secret)
+id=$(sh scripts/secret.sh get flicker/razorpay-test-id)
+key=$(sh scripts/secret.sh get flicker/razorpay-test-secret)
 case $id in
   rzp_test_*) ;;
-  *) echo "flicker/razorpay-test-key-id is not a test key, so nothing was started" >&2; exit 1 ;;
+  *) echo "flicker/razorpay-test-id is not a test key, so nothing was started" >&2; exit 1 ;;
 esac
 echo "Building the two sites, about a minute"
 pnpm --filter @flicker/web build >/dev/null

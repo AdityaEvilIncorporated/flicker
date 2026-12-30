@@ -126,6 +126,37 @@ esac
     expect(lines.filter((line) => bash(check, [line]).status !== 0)).toEqual([]);
   });
 
+  const PAY = {
+    'flicker/razorpay-live-id': 'rzp_live_madeup123',
+    'flicker/razorpay-live-secret': 'made-up',
+    'flicker/razorpay-live-webhook': 'made-up',
+  };
+  const base = { 'flicker/web-address': 'example.com' };
+
+  it('sends the three payment values when they are there, and never the test ones', () => {
+    fill({ ...ALL, ...base, 'flicker/razorpay-test-id': 'rzp_test_madeup123' });
+    const without = send();
+    expect(without.status).toBe(0);
+    expect(without.stdout).not.toContain('RAZORPAY');
+    expect(without.stderr).toContain('nobody can pay online');
+    fill({ ...ALL, ...base, ...PAY });
+    const { status, stdout } = send();
+    expect(status).toBe(0);
+    const lines = stdout.trim().split('\n');
+    expect(lines).toContain('RAZORPAY_KEY_ID=rzp_live_madeup123');
+    expect(lines.filter((line) => line.startsWith('RAZORPAY_'))).toHaveLength(3);
+    const check = `${take('infra/server/flicker.sh', 'allowed')}\nallowed "\${1%%=*}" "\${1#*=}"`;
+    expect(lines.filter((line) => bash(check, [line]).status !== 0)).toEqual([]);
+  });
+
+  it.each(Object.keys(PAY))('sends nothing when only %s is missing', (name) => {
+    const all = { ...ALL, ...base, ...PAY };
+    fill(Object.fromEntries(Object.entries(all).filter(([key]) => key !== name)));
+    const { status, stdout } = send();
+    expect(status).not.toBe(0);
+    expect(stdout).toBe('');
+  });
+
   it.each([
     'https://example.com',
     'example.com/',

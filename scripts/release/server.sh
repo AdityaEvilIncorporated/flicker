@@ -66,6 +66,16 @@ settings() {
   sender=$(sh scripts/secret.sh get flicker/brevo-sender) || return 1
   tunnel=$(sh scripts/secret.sh get flicker/tunnel) || return 1
   backup=$(sh scripts/secret.sh get flicker/backup-public-key) || return 1
+  # Real keys only: the server does not start with test keys. All three or none.
+  pay_id=$(sh scripts/secret.sh get flicker/razorpay-live-id 2>/dev/null) || pay_id=
+  pay_key=$(sh scripts/secret.sh get flicker/razorpay-live-secret 2>/dev/null) || pay_key=
+  pay_hook=$(sh scripts/secret.sh get flicker/razorpay-live-webhook 2>/dev/null) || pay_hook=
+  if [ -z "$pay_id$pay_key$pay_hook" ]; then
+    echo 'No Razorpay keys in the vault, so nobody can pay online.' >&2
+  elif [ -z "$pay_id" ] || [ -z "$pay_key" ] || [ -z "$pay_hook" ]; then
+    echo 'Only some of the three Razorpay values are in the vault, so nothing was sent.' >&2
+    return 1
+  fi
   # The four addresses are made from it, so a wrong one must stop here.
   [[ "$base" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || {
     echo 'flicker/web-address in the vault must be only the name, such as example.com: small letters, no https:// and no slash' >&2
@@ -77,6 +87,11 @@ settings() {
   echo "BREVO_API_KEY=$key"
   echo "BREVO_SENDER_EMAIL=$sender"
   echo "BREVO_SENDER_NAME=$SITE_NAME"
+  if [ -n "$pay_id" ]; then
+    echo "RAZORPAY_KEY_ID=$pay_id"
+    echo "RAZORPAY_KEY_SECRET=$pay_key"
+    echo "RAZORPAY_WEBHOOK_SECRET=$pay_hook"
+  fi
   echo "TUNNEL_TOKEN=$tunnel"
   echo "FLICKER_BACKUP_BUCKET=$FLICKER_PROJECT-backup"
   echo "FLICKER_BACKUP_PUBLIC_KEY=$backup"

@@ -24,6 +24,8 @@ SOCKET=%2Frun%2Fpostgresql
 HEALTH=http://127.0.0.1:3000/api/health
 TUNNEL=http://127.0.0.1:20241/ready
 API_NAMES='FLICKER_AUTH_SECRET FLICKER_AUTH_BASE_URL FLICKER_ALLOWED_ORIGINS BREVO_API_KEY BREVO_SENDER_EMAIL BREVO_SENDER_NAME'
+# All or none: without them restaurants cannot pay online, and everything else works.
+PAY_NAMES='RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET'
 BACKUP_NAMES='FLICKER_BACKUP_BUCKET FLICKER_BACKUP_PUBLIC_KEY'
 
 die() {
@@ -99,13 +101,13 @@ save_settings() {
     [ -n "$line" ] || continue
     # The name is checked first, and an unknown one never shown: it could be part of a secret.
     name=${line%%=*}
-    [[ "$line" == *=* && " $API_NAMES $BACKUP_NAMES TUNNEL_TOKEN " == *" $name "* ]] ||
+    [[ "$line" == *=* && " $API_NAMES $PAY_NAMES $BACKUP_NAMES TUNNEL_TOKEN " == *" $name "* ]] ||
       die 'A line is not NAME=value with a name this server knows'
     value=${line#*=}
     allowed "$name" "$value" || die "The value of $name is empty or has a character that is not allowed"
     [[ "$seen" != *" $name "* ]] || die "$name was given twice"
     seen+="$name "
-    if [[ " $API_NAMES " == *" $name "* ]]; then
+    if [[ " $API_NAMES $PAY_NAMES " == *" $name "* ]]; then
       # In quotes, so that a space belongs to the value.
       api+="$name=\"$value\""$'\n'
     elif [[ " $BACKUP_NAMES " == *" $name "* ]]; then
@@ -120,6 +122,9 @@ save_settings() {
     for name in $API_NAMES; do
       [[ "$seen" == *" $name "* ]] || die "$name is missing"
     done
+    if [[ "$seen" == *' RAZORPAY_'* ]]; then
+      for name in $PAY_NAMES; do [[ "$seen" == *" $name "* ]] || die "$name is missing"; done
+    fi
   fi
   if [ -n "$backup" ]; then
     for name in $BACKUP_NAMES; do [[ "$seen" == *" $name "* ]] || die "$name is missing"; done

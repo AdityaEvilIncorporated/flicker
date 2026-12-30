@@ -2,17 +2,15 @@
 
 On the Mac, user adi. Nothing live is touched and no real money moves. The keys are typed hidden.
 
-## 1. Save the two keys (Ida)
+## 1. Check that both keys are in the vault
 
 ```
 cd ~/Flicker/repo && flicker-unlock
-read -rs "v?Test key ID: "; echo; printf '%s' "$v" | sh scripts/secret.sh put flicker/razorpay-test-key-id; unset v
-read -rs "v?Test key secret: "; echo; printf '%s' "$v" | sh scripts/secret.sh put flicker/razorpay-test-key-secret; unset v
-sh scripts/secret.sh get flicker/razorpay-test-key-id | grep -q '^rzp_test_' && echo "test key" || echo "NOT a test key, stop"
+sh scripts/secret.sh get flicker/razorpay-test-id | grep -q '^rzp_test_' && echo "test key" || echo "NOT a test key, stop"
+sh scripts/secret.sh get flicker/razorpay-test-secret >/dev/null && echo "secret is there"
 ```
 
-Expected: `saved: flicker/razorpay-test-key-id`, `saved: flicker/razorpay-test-key-secret`, `test key`.
-In zsh, the Mac's own Terminal shell. Run one line at a time.
+Expected: `test key`, `secret is there`.
 
 No webhook and no webhook secret are needed: Razorpay cannot reach the Mac, so the test server asks Razorpay instead. Do not add a webhook, and do not rotate any key at Razorpay.
 
