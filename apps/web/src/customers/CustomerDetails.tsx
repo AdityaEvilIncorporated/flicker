@@ -135,11 +135,15 @@ export function CustomerDetails({
       if (answer.phone === null) {
         toast('No phone number saved for this customer.');
       } else {
+        toast.worked('customer phone');
         setRevealedPhone(answer.phone);
       }
     } catch (err) {
       if (abort.signal.aborted || !mountedRef.current || gen !== genRef.current) return;
-      toast(customerErrorMessage(err, 'Could not show phone number.'), { failed: true });
+      toast(customerErrorMessage(err, 'Could not show phone number.'), {
+        failed: true,
+        about: 'customer phone',
+      });
     } finally {
       if (revealAbortRef.current === abort) revealAbortRef.current = undefined;
       if (!abort.signal.aborted && mountedRef.current && gen === genRef.current) {
@@ -167,10 +171,13 @@ export function CustomerDetails({
       if (!mountedRef.current || gen !== genRef.current) return;
       setCustomer(updated);
       consentRecordIdRef.current = undefined;
-      toast(nextAgreed ? 'Messages turned on' : 'Message consent withdrawn');
+      toast(nextAgreed ? 'Messages turned on' : 'Message consent withdrawn', { about: 'consent' });
     } catch (err) {
       if (!mountedRef.current || gen !== genRef.current) return;
-      toast(customerErrorMessage(err, 'Could not update message consent.'), { failed: true });
+      toast(customerErrorMessage(err, 'Could not update message consent.'), {
+        failed: true,
+        about: 'consent',
+      });
     } finally {
       if (mountedRef.current && gen === genRef.current) setSavingConsent(false);
     }
@@ -205,7 +212,10 @@ export function CustomerDetails({
       window.location.hash = CUSTOMERS_HASH;
     } catch (err) {
       if (!mountedRef.current || gen !== genRef.current) return;
-      toast(customerErrorMessage(err, 'Could not delete customer.'), { failed: true });
+      toast(customerErrorMessage(err, 'Could not delete customer.'), {
+        failed: true,
+        about: 'customer delete',
+      });
     } finally {
       if (mountedRef.current && gen === genRef.current) setDeleting(false);
     }

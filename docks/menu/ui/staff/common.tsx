@@ -186,7 +186,8 @@ export function useSave() {
     if (sending.current) return undefined;
     sending.current = true;
     setBusy(true);
-    const body = options.body as { id?: string } | undefined;
+    const body = options.body as { id?: string; targetId?: string } | undefined;
+    const about = `menu ${options.method} ${path} ${body?.targetId ?? body?.id ?? ''}`;
     const key = `${path} ${content} ${JSON.stringify(options.body)}`;
     const recordId = options.recordId ?? body?.id ?? ids.current.get(key) ?? crypto.randomUUID();
     ids.current.set(key, recordId);
@@ -204,7 +205,7 @@ export function useSave() {
           });
         } catch (error) {
           if (!keep || !isNoAnswer(error)) {
-            toast(problemText(error), { failed: true });
+            toast(problemText(error), { failed: true, about });
             const refusal = refusalOf(error);
             if (refusal) onRefused?.(refusal);
             return undefined;
@@ -214,10 +215,11 @@ export function useSave() {
       }
       if (here && keep) await keep.device.save(keep.kind, keep.body, recordId);
       ids.current.delete(key);
+      toast.worked(about);
       return { answer, here };
     } catch (error) {
       // Neither the server nor this device has it for sure. Trying again is the same change.
-      toast(deviceProblem(error), { failed: true });
+      toast(deviceProblem(error), { failed: true, about });
       return undefined;
     } finally {
       sending.current = false;

@@ -24,6 +24,7 @@ export interface Line {
   readonly choices: readonly { readonly name: string; readonly count: number }[];
   readonly amount: Amount;
   readonly linePaise: number;
+  readonly taxClass: string;
   readonly note: string | null;
   readonly cancelled: { readonly reason: string } | null;
 }

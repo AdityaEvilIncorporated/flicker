@@ -24,7 +24,12 @@ export default function TableOrders({ context, canChange }: PartProps) {
         <ul className={CARD}>
           {orders.map((o) => (
             <li key={o.orderId}>
-              <a href={orderHref(o.orderId)} className={ROW}>
+              <a
+                href={orderHref(o.orderId)}
+                className={ROW}
+                // The table's "Mark paid" opens it.
+                data-unpaid={o.markedPaid || o.totalPaise === 0 ? undefined : ''}
+              >
                 <span className="grow">
                   {itemsText(pieces(o.lines.filter((l) => !l.cancelled)))} · {rupees(o.totalPaise)}
                 </span>

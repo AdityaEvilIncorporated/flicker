@@ -197,9 +197,10 @@ export function useSave() {
       try {
         const { order } = await send(path, { body, recordId });
         ids.current.delete(key);
+        toast.worked(`orders ${path}`);
         return order;
       } catch (error) {
-        toast(problemText(error), { failed: true });
+        toast(problemText(error), { failed: true, about: `orders ${path}` });
         const refusal = refusalOf(error);
         if (refusal) onRefused?.(refusal);
         return undefined;
@@ -237,6 +238,7 @@ export function useSteps(reload: () => void) {
       const key = `${kind} ${JSON.stringify(body)}`;
       const recordId = ids.current.get(key) ?? crypto.randomUUID();
       ids.current.set(key, recordId);
+      const about = `orders /orders/${order.orderId}/${path}`;
       let here = false;
       try {
         // What is on the device already goes first, or the server would not know the order yet.
@@ -255,8 +257,9 @@ export function useSteps(reload: () => void) {
         } else here = true;
         if (here) await device?.save(`orders.order.${kind}`, body, recordId);
         ids.current.delete(key);
+        toast.worked(about);
       } catch (error) {
-        toast(here ? deviceProblem(error) : problemText(error), { failed: true });
+        toast(here ? deviceProblem(error) : problemText(error), { failed: true, about });
         if (refusalOf(error)) onRefused?.();
         return false;
       }
@@ -402,13 +405,15 @@ function GuestAnswers({
 
   const answer = (changeId: string, how: 'confirm' | 'withdraw') =>
     void run(async () => {
+      const about = `change ${changeId}`;
       try {
         await callServer(`${path}/changes/${changeId}/${how}`, { method: 'POST' });
-        toast(how === 'confirm' ? 'Saved as confirmed at the table' : 'Taken back');
+        toast(how === 'confirm' ? 'Saved as confirmed at the table' : 'Taken back', { about });
       } catch (error) {
         const soldOut = error instanceof ServerError && error.code === 'ITEMS_REFUSED';
         toast(soldOut ? 'That is sold out now. Take it back.' : problemText(error), {
           failed: true,
+          about,
         });
       }
       onDone();

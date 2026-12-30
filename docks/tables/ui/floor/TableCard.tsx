@@ -1,7 +1,7 @@
 import { DockSlot } from '@flicker/dock-sdk/ui';
 import { Button, Empty, Field, Sheet } from '@flicker/ui';
 import { ArrowLeftRight, BrushCleaning, Merge, TriangleAlert, Users } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { kindText } from '../guests/model';
 import { ReportProblem } from '../guests/ReportProblem';
 import { Header, StateChip, useSave } from './common';
@@ -85,6 +85,24 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
   const tableId = party.tables[0]?.tableId ?? '';
   const mark = (bill: Sitting['bill']) =>
     void save({ path: `${path}/bill`, method: 'PUT', body: { bill } });
+  const parts = useRef<HTMLDivElement>(null);
+  const [choosing, setChoosing] = useState(false);
+  /** Money is marked on the order itself, by the dock that has it. False when none is shown. */
+  function openUnpaid(): boolean {
+    const unpaid = parts.current?.querySelectorAll<HTMLAnchorElement>('a[data-unpaid]') ?? [];
+    setChoosing(unpaid.length > 1);
+    if (unpaid.length === 1) unpaid[0]?.click();
+    else unpaid[0]?.focus();
+    return unpaid.length > 0;
+  }
+  function markPaid() {
+    if (party.owedPaise !== null && openUnpaid()) return;
+    // An order may have come since this was loaded.
+    void save(
+      { path: `${path}/bill`, method: 'PUT', body: { bill: 'paid' } },
+      (refusal) => refusal.reason === 'orders_unpaid' && openUnpaid(),
+    );
+  }
   const extra = party.tables.slice(1);
 
   return (
@@ -95,7 +113,7 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
 
       <div className="flex justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright p-3">
         <div>
-          <p className="text-caption text-on-surface-variant">To pay, before tax</p>
+          <p className="text-caption text-on-surface-variant">To pay, before any added tax</p>
           <p className="text-heading">
             {party.owedPaise !== null
               ? rupees(party.owedPaise)
@@ -158,14 +176,19 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
       )}
 
       {/* What Orders and QR ordering show for this table. Nothing when they are off. */}
-      <DockSlot
-        name="table.card"
-        context={{
-          tableId,
-          sittingId: party.sittingId,
-          sittingIds: sittingsOf(party).join(' '),
-        }}
-      />
+      <div ref={parts} className="flex flex-col gap-3">
+        {choosing && party.owedPaise !== null && (
+          <p role="status">More than one order is not paid. Open each one to mark it paid.</p>
+        )}
+        <DockSlot
+          name="table.card"
+          context={{
+            tableId,
+            sittingId: party.sittingId,
+            sittingIds: sittingsOf(party).join(' '),
+          }}
+        />
+      </div>
 
       {canChange && connected && (
         <Action href={`${href}/problem`} icon={<TriangleAlert aria-hidden className="size-5" />}>
@@ -210,12 +233,7 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
               </Button>
             )}
             {party.bill !== 'paid' && (
-              <Button
-                look="secondary"
-                busy={busy}
-                disabled={!connected}
-                onClick={() => mark('paid')}
-              >
+              <Button look="secondary" busy={busy} disabled={!connected} onClick={markPaid}>
                 Mark paid
               </Button>
             )}

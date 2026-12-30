@@ -19,8 +19,9 @@ export default function SettingsScreen({ canChange }: ScreenProps) {
     run(async () => {
       try {
         await callServer('/api/settings/orders', { method: 'PATCH', body: { [key]: on } });
+        toast.worked(`setting ${key}`);
       } catch (failure) {
-        toast(problemText(failure), { failed: true });
+        toast(problemText(failure), { failed: true, about: `setting ${key}` });
       }
       reload();
     });
@@ -117,9 +118,9 @@ function Letter() {
             if (device) await keepLetter(device, { ...r, number: r.next });
             setCurrent(r.letter);
             setText('');
-            toast('Token letter saved');
+            toast('Token letter saved', { about: 'token letter' });
           } catch (failure) {
-            toast(problemText(failure), { failed: true });
+            toast(problemText(failure), { failed: true, about: 'token letter' });
           }
         });
       }}

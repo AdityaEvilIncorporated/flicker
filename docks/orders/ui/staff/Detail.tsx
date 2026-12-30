@@ -88,10 +88,11 @@ export function Detail({
         const token = place ? null : await takeToken();
         const placed = await send(`/orders/${orderId}/place`, { body: { token } });
         await remember(placed.order);
-        toast('Order sent');
+        toast('Order sent', { about: 'send held' });
       } catch (failure) {
         toast(failure instanceof ServerError ? problemText(failure) : deviceProblem(failure), {
           failed: true,
+          about: 'send held',
         });
       }
       reload();

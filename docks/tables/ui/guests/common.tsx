@@ -46,6 +46,7 @@ export function CallButton({ customerId }: { customerId: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [phone, setPhone] = useState<string>();
+  const about = `phone ${customerId}`;
 
   if (phone !== undefined) {
     return (
@@ -70,11 +71,12 @@ export function CallButton({ customerId }: { customerId: string }) {
             `/api/customers/${customerId}/phone`,
             { method: 'POST', body: {}, recordId: crypto.randomUUID() },
           );
-          if (found.phone === null) return toast('No number is saved', { failed: true });
+          if (found.phone === null) return toast('No number is saved', { failed: true, about });
+          toast.worked(about);
           setPhone(found.phone);
           window.location.href = `tel:${found.phone}`;
         } catch (error) {
-          toast(problemText(error), { failed: true });
+          toast(problemText(error), { failed: true, about });
         } finally {
           setBusy(false);
         }

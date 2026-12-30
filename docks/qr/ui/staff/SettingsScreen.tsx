@@ -78,7 +78,11 @@ function ServiceRows({
   const [minutes, setMinutes] = useState('');
   const toast = useToast();
   const put = (body: object) =>
-    run(() => callServer(`${QR_PATH}/service`, { method: 'PUT', body }));
+    run(
+      () => callServer(`${QR_PATH}/service`, { method: 'PUT', body }),
+      undefined,
+      Object.keys(body).join(),
+    );
   const typed = Number(minutes);
   const valid = minutes === '' || (Number.isInteger(typed) && typed >= 1 && typed <= 240);
   return (

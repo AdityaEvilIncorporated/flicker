@@ -74,6 +74,7 @@ export function CustomerList({ canSeePhone, online }: CustomerListProps) {
         const result = await searchCustomers({ text, ...(after ? { after } : {}) }, abort.signal);
         if (abort.signal.aborted || !mountedRef.current || gen !== searchGenRef.current) return;
         setActiveQuery(text.trim());
+        toast.worked('more customers');
         setTotal(result.total);
         setNextCursor(result.next);
         setCustomers((prev) => (isNextPage ? [...prev, ...result.customers] : result.customers));
@@ -82,7 +83,10 @@ export function CustomerList({ canSeePhone, online }: CustomerListProps) {
       } catch (err) {
         if (abort.signal.aborted || !mountedRef.current || gen !== searchGenRef.current) return;
         if (isNextPage) {
-          toast(customerErrorMessage(err, 'Could not load more customers.'), { failed: true });
+          toast(customerErrorMessage(err, 'Could not load more customers.'), {
+            failed: true,
+            about: 'more customers',
+          });
         } else {
           setError(err);
         }
@@ -149,6 +153,7 @@ export function CustomerList({ canSeePhone, online }: CustomerListProps) {
       if (phone === null) {
         toast('No phone number saved for this customer.');
       } else {
+        toast.worked(`phone ${customer.id}`);
         setRevealedPhones((prev) => {
           const next = new Map(prev);
           next.set(customer.id, phone);
@@ -157,7 +162,10 @@ export function CustomerList({ canSeePhone, online }: CustomerListProps) {
       }
     } catch (err) {
       if (abort.signal.aborted || !mountedRef.current || gen !== searchGenRef.current) return;
-      toast(customerErrorMessage(err, 'Could not show phone number.'), { failed: true });
+      toast(customerErrorMessage(err, 'Could not show phone number.'), {
+        failed: true,
+        about: `phone ${customer.id}`,
+      });
     } finally {
       if (revealAbortsRef.current.get(customer.id) === abort) {
         revealAbortsRef.current.delete(customer.id);

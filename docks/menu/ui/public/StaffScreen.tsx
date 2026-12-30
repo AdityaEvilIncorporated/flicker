@@ -95,9 +95,9 @@ function PrintedCodes() {
         }),
       );
       setAsking(false);
-      toast('New code made. Print it again.');
+      toast('New code made. Print it again.', { about: 'menu code' });
     } catch {
-      toast('The code was not changed. Try again.', { failed: true });
+      toast('The code was not changed. Try again.', { failed: true, about: 'menu code' });
     } finally {
       setBusy(false);
     }
@@ -125,8 +125,12 @@ function PrintedCodes() {
             look="secondary"
             onClick={() =>
               void navigator.clipboard.writeText(link).then(
-                () => toast('Link copied'),
-                () => toast('Could not copy. Select the link instead.', { failed: true }),
+                () => toast('Link copied', { about: 'menu link' }),
+                () =>
+                  toast('Could not copy. Select the link instead.', {
+                    failed: true,
+                    about: 'menu link',
+                  }),
               )
             }
           >
@@ -276,9 +280,9 @@ function Where({
       for (const [dock, body] of changes) {
         await callServer(`/api/settings/${dock}`, { method: 'PATCH', body });
       }
-      toast('Saved');
+      toast('Saved', { about: 'where orders go' });
     } catch {
-      toast('Not saved. Try again.', { failed: true });
+      toast('Not saved. Try again.', { failed: true, about: 'where orders go' });
     } finally {
       // The first of two changes may have been saved.
       onSaved();
@@ -368,10 +372,13 @@ function NumberForm({ saved, onSaved }: { saved: string; onSaved: () => void }) 
         method: 'PATCH',
         body: { whatsappNumber: number },
       });
-      toast(number === '' ? 'WhatsApp ordering is off' : 'Number saved');
+      toast(number === '' ? 'WhatsApp ordering is off' : 'Number saved', { about: 'number' });
       onSaved();
     } catch {
-      toast('The number may not have saved. Check it and try again.', { failed: true });
+      toast('The number may not have saved. Check it and try again.', {
+        failed: true,
+        about: 'number',
+      });
     } finally {
       setBusy(false);
     }
