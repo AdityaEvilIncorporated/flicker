@@ -22,7 +22,7 @@ const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDir
 const DOCKS = ['menu', 'orders', 'qr'];
 let world: ReturnType<typeof createTestRestaurants>;
 /** Holds Menu's next price: `asked` is called when it is wanted, and it is given after `go`. */
-let holdPrice: { readonly asked: () => void; readonly go: Promise<void> } | undefined;
+let holdPrice: { readonly asked: () => void; readonly go: Promise<undefined> } | undefined;
 
 beforeAll(() => {
   world = createTestRestaurants(cluster);
@@ -199,16 +199,16 @@ test.each(['paid', 'cancelled'])(
   async (how) => {
     const table = await openTable();
     const { orderId, read } = await orderByQr(table);
-    const asked = Promise.withResolvers<void>();
-    const go = Promise.withResolvers<void>();
-    holdPrice = { asked: asked.resolve, go: go.promise };
+    const asked = Promise.withResolvers<undefined>();
+    const go = Promise.withResolvers<undefined>();
+    holdPrice = { asked: () => asked.resolve(undefined), go: go.promise };
     const body = { lines: [dosa(2)], totalPaise: 24_000 };
     const adding = table.staff('POST', `/orders/orders/${orderId}/lines`, body);
     await asked.promise;
     const path = `/orders/orders/${orderId}`;
     if (how === 'paid') await table.owner(`${path}/paid`, { totalPaise: 12_000 });
     else await table.owner(`${path}/cancel`, { reason: 'They left' });
-    go.resolve();
+    go.resolve(undefined);
     const res = await adding;
     expect(res.status, JSON.stringify(res.body)).toBe(409);
     expect(res.body.refusal.reason).toBe(how === 'paid' ? 'order_paid' : 'order_closed');
