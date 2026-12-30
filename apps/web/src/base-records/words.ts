@@ -5,6 +5,9 @@ import { reasonText } from '@flicker/dock-sdk/ui';
 export { reasonText };
 
 const KINDS: Record<string, string> = {
+  'billing.bill.issue': 'New bill',
+  'billing.bill.split': 'Bill split',
+  'billing.charge.off': 'Service charge taken off',
   'punch-card.stamp.give': 'Punch card stamp',
   'orders.order.add': 'New order',
   'orders.order.add_lines': 'Items added to an order',
@@ -25,6 +28,10 @@ const KINDS: Record<string, string> = {
 export const kindLabel = (kind: string): string => KINDS[kind] ?? 'Saved record';
 
 const ACTIONS: Record<string, string> = {
+  'bills.issue': 'Bill made',
+  'bills.service_charge_added': 'Service charge added',
+  'bills.service_charge_removed': 'Service charge taken off',
+  'bills.tax_changed': 'Tax settings changed',
   'agreement.accepted': 'Agreement accepted',
   'bills.void': 'Bill voided',
   'codes.replaced': 'Printed codes replaced',

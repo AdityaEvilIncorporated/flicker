@@ -4,3 +4,5 @@ dist/
 *.md
 # Proven code, kept as it was written
 packages/money/src/carried/
+# Recorded once and never changed
+docks/billing/tests/__golden__/

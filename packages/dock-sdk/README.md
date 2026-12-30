@@ -81,6 +81,9 @@ offers: answerCalls(ordersCalls)({
   takeOrder: { staff: 'orders.take', answer: async ({ tx, session, caller }, input) => { ... } },
 ```
 
+`await deps.readBusiness(c)` gives the restaurant's name and legal details for a bill, or null until it is
+approved and has given them. Ask before you open a transaction. Never show them to diners.
+
 Ask another dock, which `requiresDocks` or `usesDocks` must name:
 
 ```ts
