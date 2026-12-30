@@ -20,6 +20,7 @@ import { readBackups } from '../backup-report';
 import type { FaultWatch } from '../health';
 import { createAdminAccess, type Member } from './access';
 import { account, addMonths, dayInIndia } from './billing';
+import { mountOrderingSwitch, readOrderingStop, stoppedRestaurants } from './ordering';
 import { mountSiteEditor } from './site';
 import {
   dockId,
@@ -319,6 +320,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
 
   app.use('/api/admin/*', signedIn);
   mountSiteEditor(app, { read, change });
+  mountOrderingSwitch(app, { change, live, tell: tellAfterwards, reasonBody, now });
 
   app.get('/api/admin/me', async (c) => c.json(await read(c, 'any', async (_, member) => member)));
 
@@ -364,6 +366,10 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
             }))
             .slice(0, 50),
           stopped,
+          ordering: {
+            everywhere: await readOrderingStop(tx, null),
+            restaurants: await stoppedRestaurants(tx),
+          },
           faultsOk: faults?.report().ok ?? true,
         };
       }),
@@ -573,6 +579,10 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           ...totals(lines),
           list: [...(await readList(tx)).values()],
           stopped,
+          ordering: {
+            here: await readOrderingStop(tx, id),
+            everywhere: await readOrderingStop(tx, null),
+          },
           seen: await lastPriceChange(tx, id),
           suspendAdvice: advice ?? null,
         };

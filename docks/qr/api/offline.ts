@@ -24,7 +24,11 @@ export const qrSyncKinds = [
     permission: 'orders.take',
     body: scannedOrder,
     async save(context, { code, visitId, note, items }) {
-      const { tx, session, record, callDock } = context;
+      const { tx, session, record, callDock, orderingStoppedAt } = context;
+      // One shown and scanned before that moment was sent, only not heard of yet.
+      if (orderingStoppedAt && record.madeAt >= orderingStoppedAt) {
+        throw new SyncHold('qr_ordering_off');
+      }
       const place = await findCode(tx, session, code);
       if (place === undefined) throw new SyncHold('qr_code_unknown');
       const visit: DinerVisit = { tenantId: session.tenantId, visitId, placeId: place.placeId };

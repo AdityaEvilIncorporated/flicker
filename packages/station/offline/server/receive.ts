@@ -39,6 +39,7 @@ export interface ReceiveOptions {
   readonly passes: Passes;
   readonly kinds: ReadonlyMap<string, SyncKind>;
   readonly callsFor?: CallsFor;
+  readonly orderingStoppedAt?: (session: TenantSession) => Date | null;
   readonly now: () => number;
 }
 type DockStates = Readonly<Record<string, boolean>>;
@@ -128,7 +129,14 @@ const fingerprint = (r: SyncRecord) =>
     .update(JSON.stringify([r.kind, r.fromRequest === true ? 'request' : r.madeAt, r.body]))
     .digest('hex');
 
-export function createReceiver({ dataDb, passes, kinds, callsFor, now }: ReceiveOptions) {
+export function createReceiver({
+  dataDb,
+  passes,
+  kinds,
+  callsFor,
+  orderingStoppedAt = () => null,
+  now,
+}: ReceiveOptions) {
   /** Tries of records that were too slow. In memory: after a restart they get their tries again. */
   const slowTries = new Map<string, number>();
 
@@ -165,7 +173,7 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
   async function apply(
     kind: SyncKind,
     body: unknown,
-    context: Omit<SyncContext, 'log' | 'callDock' | 'staffId'>,
+    context: Omit<SyncContext, 'log' | 'callDock' | 'staffId' | 'orderingStoppedAt'>,
     caller: SyncCaller,
     docks: DockStates,
     approval?: ApprovalAction,
@@ -196,7 +204,14 @@ export function createReceiver({ dataDb, passes, kinds, callsFor, now }: Receive
             ? callsFor(kind.dockId, session, tx, caller)
             : noDocks;
         const answer = await kind.save(
-          { ...context, staffId: maker.staffId, tx, log, callDock },
+          {
+            ...context,
+            staffId: maker.staffId,
+            orderingStoppedAt: orderingStoppedAt(session),
+            tx,
+            log,
+            callDock,
+          },
           body,
         );
         return answer ? checkReason(answer.review) : undefined;

@@ -30,24 +30,34 @@ export function createApiOffline({
   }
   const calls = createDockCalls(docks);
   /** The switches as read before the records are saved. Their transactions cannot ask for them. */
-  const statesOf = new WeakMap<TenantSession, Readonly<Record<string, DockState>>>();
+  const switchesOf = new WeakMap<
+    TenantSession,
+    { states: Readonly<Record<string, DockState>>; orderingStoppedAt: Date | null }
+  >();
+  const switchesFor = (session: TenantSession) => {
+    const found = switchesOf.get(session);
+    if (found === undefined) throw new Error('The switches of this restaurant were not read');
+    return found;
+  };
   return createOfflineService({
     ...options,
     databases: { ...options.databases, data: oneTransactionAtATime(options.databases.data) },
     kinds,
     async dockStates(session: TenantSession) {
-      const { states } = await loadTenantDockStates(
+      const switches = await loadTenantDockStates(
         options.databases.control,
         session,
         docks,
         baseCapabilities !== undefined ? { baseCapabilities } : {},
       );
-      statesOf.set(session, states);
-      return Object.fromEntries(Object.entries(states).map(([id, state]) => [id, state === 'on']));
+      switchesOf.set(session, switches);
+      return Object.fromEntries(
+        Object.entries(switches.states).map(([id, state]) => [id, state === 'on']),
+      );
     },
+    orderingStoppedAt: (session) => switchesFor(session).orderingStoppedAt,
     callsFor(dockId, session, tx, { maker, acceptedBy }) {
-      const states = statesOf.get(session);
-      if (states === undefined) throw new Error('The switches of this restaurant were not read');
+      const { states } = switchesFor(session);
       return calls.from(dockId, {
         session,
         states,

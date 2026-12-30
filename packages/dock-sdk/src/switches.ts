@@ -57,8 +57,8 @@ export interface DockSwitchSnapshot {
 }
 
 export interface TenantSwitches extends DockSwitchSnapshot {
-  /** Our team has turned off what diners send from their phones, here or everywhere (T-083). */
-  readonly orderingStopped: boolean;
+  /** Since when our team has turned off ordering in the app, here or everywhere (T-083). */
+  readonly orderingStoppedAt: Date | null;
 }
 
 export interface ResolveStatesOptions {
@@ -191,8 +191,8 @@ export async function readSwitchRows(
   return { controlRows, tenantRows };
 }
 
-/** Whether diners may not order in the app here, by the one switch or by the other. */
-async function readOrderingStopped(tx: Tx, session: TenantSession): Promise<boolean> {
+/** Since when diners may not order in the app here, by whichever of the two switches came first. */
+async function readOrderingStop(tx: Tx, session: TenantSession): Promise<Date | null> {
   const { tenants, orderingControl } = control;
   const [row] = await tx
     .select({ here: tenants.orderingStoppedAt, everywhere: orderingControl.stoppedAt })
@@ -200,7 +200,10 @@ async function readOrderingStopped(tx: Tx, session: TenantSession): Promise<bool
     .innerJoin(orderingControl, eq(orderingControl.onlyRow, true))
     .where(eq(tenants.id, session.tenantId));
   // Not found: nothing says that they may.
-  return row === undefined || row.here !== null || row.everywhere !== null;
+  if (row === undefined) return new Date(0);
+  const { here, everywhere } = row;
+  if (here === null || everywhere === null) return here ?? everywhere;
+  return here < everywhere ? here : everywhere;
 }
 
 /** The same rows, as if this restaurant had just turned one dock on or off. */
@@ -218,16 +221,16 @@ export async function loadTenantDockStates(
   docks: readonly DockDefinition[],
   options: ResolveStatesOptions = {},
 ): Promise<TenantSwitches> {
-  if (docks.length === 0) return { docks: [], states: {}, orderingStopped: false };
+  if (docks.length === 0) return { docks: [], states: {}, orderingStoppedAt: null };
   const ids = docks.map((d) => d.manifest.id);
-  const { controlRows, tenantRows, orderingStopped } = await controlDb.withTenant(
+  const { controlRows, tenantRows, orderingStoppedAt } = await controlDb.withTenant(
     session,
     async (tx) => ({
       ...(await readSwitchRows(tx, session, ids)),
-      orderingStopped: await readOrderingStopped(tx, session),
+      orderingStoppedAt: await readOrderingStop(tx, session),
     }),
   );
-  return { ...resolveAllDockStates(docks, controlRows, tenantRows, options), orderingStopped };
+  return { ...resolveAllDockStates(docks, controlRows, tenantRows, options), orderingStoppedAt };
 }
 
 const sessionByContext = new WeakMap<Context<StationEnv>, TenantSession>();
@@ -372,7 +375,7 @@ export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandle
     sessionByContext.set(c, session);
     stateByContext.set(c, state);
     statesByContext.set(c, snapshot.states);
-    orderingByContext.set(c, snapshot.orderingStopped);
+    orderingByContext.set(c, snapshot.orderingStoppedAt !== null);
     c.header(DOCK_STATE_HEADER, state);
 
     if (state === 'unapproved' || (options.onlyWhenOn === true && state !== 'on')) {

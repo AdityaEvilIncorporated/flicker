@@ -887,6 +887,9 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
             return { order: existingOrder, replay: true, alreadySent: true };
           }
 
+          if (deps.isOrderingStopped(c)) {
+            throw new DockConflictError('ordering_off', 'Ordering in the app is off just now');
+          }
           if ((await readService(tx, visit)).paused) {
             throw new DockConflictError('orders_paused', 'QR orders are paused. Please tell staff');
           }

@@ -21,6 +21,11 @@ export interface SyncContext {
   readonly approvedBy?: string;
   /** A manager saw the conflict and accepted the record: do not hold it for that again. */
   readonly accepted: boolean;
+  /**
+   * Since when our team has turned off ordering in the app (T-083), or null. Hold what a diner
+   * ordered after it, also when a manager accepts it. What staff order themselves is not stopped.
+   */
+  readonly orderingStoppedAt?: Date | null;
   /** Adds to the activity log, in the name of the person and device that made the record. */
   readonly log: (activity: Omit<Activity, 'approvedBy'>) => Promise<void>;
   /**

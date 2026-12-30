@@ -138,10 +138,6 @@ describe('what each team member may change', () => {
       'an emergency stop',
       `INSERT INTO dock_controls (dock_id, emergency_stopped) VALUES ('menu', true)`,
     ],
-    [
-      'ordering in the app at one restaurant',
-      `UPDATE tenants SET ordering_stopped_at = now() WHERE id = '${assigned}'`,
-    ],
     ['ordering in the app everywhere', `UPDATE ordering_control SET stopped_at = now()`],
     ['someone’s restaurants', `INSERT INTO admin_assignments VALUES ('${other}', app.user_id())`],
     [
@@ -180,6 +176,23 @@ describe('what each team member may change', () => {
     await expect(set(approver, waiting, 'suspended')).rejects.toThrow('Only a superadmin');
     expect(await set(approver, waiting, 'active')).toBe(1);
     expect(await set(boss, assigned, 'suspended')).toBe(1);
+  });
+
+  test('only a superadmin turns ordering in the app off at a restaurant, or on again', async () => {
+    const set = (userId: string, value: string) =>
+      as(userId, async (c) => {
+        const sql = `UPDATE tenants SET ordering_stopped_at = ${value} WHERE id = $1`;
+        return (await c.query(sql, [assigned])).rowCount;
+      });
+    expect(await set(boss, 'now()')).toBe(1);
+    // Its own admin sees the restaurant, and is refused. The others do not even find it.
+    await expect(set(helper, 'now()')).rejects.toThrow('Only a superadmin');
+    for (const userId of [approver, gone, '']) expect(await set(userId, 'now()')).toBe(0);
+    await expect(
+      withClient(db.url('flicker_app', 'control'), (c) =>
+        c.query('UPDATE ordering_control SET stopped_at = NULL'),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
   });
 
   test('restaurants of others stay as they are', async () => {
