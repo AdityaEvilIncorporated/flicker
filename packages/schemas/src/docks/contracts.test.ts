@@ -90,6 +90,7 @@ test('who may call what', () => {
   expect(mayNotCall('diner')).toEqual([
     'menu.markSoldOut',
     'orders.cancelLine',
+    'orders.isTakingOrders',
     'tables.listTables',
     'tables.openSitting',
     'kitchen.cancelLines',
@@ -101,6 +102,7 @@ test('who may call what', () => {
   expect(mayNotCall('event')).toEqual([
     'menu.markSoldOut',
     'orders.cancelLine',
+    'orders.isTakingOrders',
     'kitchen.holdCourse',
     'kitchen.releaseCourse',
   ]);

@@ -274,6 +274,13 @@ describe('a call that is cut off or comes again', () => {
     // What it has not saved yet is refused, and reading goes on.
     expect(await off.takeOrder(parcel())).toEqual(no('not_available'));
     expect(await off.takeOrder({ ...input, changeId: randomUUID() })).toEqual(no('not_available'));
+    // Old orders can still be read, so a dock that needs a new one has to ask.
+    const staffOff = shop.ask(staff(shop, 'waiter'), { states: { orders: 'off' } });
+    expect(await staffOff.isTakingOrders({})).toEqual(no('not_available'));
+    expect(await shop.ask(staff(shop, 'waiter')).isTakingOrders({})).toEqual({
+      ok: true,
+      value: { taking: true },
+    });
     expect(await off.readOrder({ orderId: input.orderId })).toMatchObject({ ok: true });
     // The same change cannot be used by someone of another kind.
     expect(await shop.ask().takeOrder(input)).toEqual(no('id_used'));
