@@ -375,6 +375,33 @@ export function createTablesDock({ now = () => new Date() }: TablesOptions = {})
     manifest: tablesManifest,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
     offers,
+    setup: {
+      routes: [
+        'GET /',
+        'POST /tables',
+        'PUT /tables/:id',
+        'POST /tables/:id/archive',
+        'POST /tables/:id/code',
+        'PUT /sections/:id',
+        'POST /sections/:id/archive',
+        'PUT /layout',
+        'POST /codes',
+      ],
+      async steps({ tx, session }) {
+        const tables = (await loadTables(tx, session)).length;
+        return [
+          {
+            screen: 'plan',
+            title: 'Set up your tables',
+            detail:
+              tables === 0
+                ? 'Add them as they stand on your floor'
+                : `${tables} ${tables === 1 ? 'table' : 'tables'}`,
+            done: tables > 0,
+          },
+        ];
+      },
+    },
     /** Parties still at a table, the newest first. */
     async openItems({ dataDb, session }) {
       const parties = await dataDb.withTenant(session, (tx) =>

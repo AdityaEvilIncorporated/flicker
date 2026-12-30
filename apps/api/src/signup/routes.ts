@@ -65,11 +65,20 @@ export interface SignupOptions {
   readonly staff: Pick<StaffService, 'requireStaff'>;
   readonly docks: readonly DockDefinition[];
   /** How each dock stands for one restaurant. */
-  readonly dockStates: (tenantId: string) => Promise<Readonly<Record<string, DockState>>>;
+  readonly dockStates: (owner: OwnerPrincipal) => Promise<Readonly<Record<string, DockState>>>;
   readonly requestRateLimit?: RateLimitOptions;
   readonly unauthRateLimit?: RateLimitOptions;
   readonly now?: () => number;
 }
+
+/** One line of the setup list. */
+interface SetupTask {
+  readonly href: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly done: boolean;
+}
+const counted = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 
 /** Features that are on sale, with what each costs a month. */
 async function onSale(tx: Tx): Promise<Map<string, number>> {
@@ -380,55 +389,91 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
   });
 
   /**
-   * What is left to do once approved: each feature that is on asks its questions, at most three.
+   * What to do before the first guest, for a request that waits too. Each feature that is on, or was
+   * asked for, lists its own things to do, and asks its questions, at most three.
    * A question's answer is saved in the setting of the same name, with `PATCH /api/settings/:dockId`.
    */
-  app.get('/api/signup/setup', staff.requireStaff('docks.manage'), async (c) => {
-    const principal = getPrincipal(c);
-    if (principal?.kind !== 'owner') throw new AppError('FORBIDDEN');
-    const { tenantId } = principal;
-    const states = await options.dockStates(tenantId);
-    const restaurant = await databases.signup.withUser({ userId: principal.userId }, async (tx) => {
-      const [found] = await tx
-        .select({ name: tenants.name })
-        .from(tenants)
-        .where(eq(tenants.id, tenantId));
-      return found;
-    });
-    const chosen = await databases.data.withTenant({ tenantId }, async (tx) => {
-      // A device belongs to an outlet, so a new restaurant gets its first one here.
-      const [outlet] = await tx
-        .select({ id: data.outlets.id })
-        .from(data.outlets)
-        .where(eq(data.outlets.tenantId, tenantId))
-        .limit(1);
-      if (outlet === undefined) {
-        await tx
-          .insert(data.outlets)
-          .values({ tenantId, id: tenantId, name: restaurant?.name ?? 'Main outlet' })
-          .onConflictDoNothing();
-      }
-      return readAllChosen(tx, { tenantId });
-    });
-    const steps = docks
-      .filter((d) => states[d.manifest.id] === 'on')
-      .map(({ manifest }) => {
-        const values: Readonly<Record<string, unknown>> = withDefaults(
-          manifest,
-          chosen.get(manifest.id) ?? {},
+  app.get(
+    '/api/signup/setup',
+    staff.requireStaff('docks.manage', { preparing: true }),
+    async (c) => {
+      const principal = getPrincipal(c);
+      if (principal?.kind !== 'owner') throw new AppError('FORBIDDEN');
+      const { tenantId } = principal;
+      const waiting = principal.preparing !== undefined;
+      const states = await options.dockStates(principal);
+      const on = docks.filter((d) => states[d.manifest.id] === 'on');
+      const restaurant = await databases.signup.withUser(
+        { userId: principal.userId },
+        async (tx) => {
+          const [found] = await tx
+            .select({ name: tenants.name })
+            .from(tenants)
+            .where(eq(tenants.id, tenantId));
+          return found;
+        },
+      );
+      const { chosen, tasks } = await databases.data.withTenant({ tenantId }, async (tx) => {
+        // A device belongs to an outlet, so a new restaurant gets its first one here.
+        const [outlet] = await tx
+          .select({ id: data.outlets.id })
+          .from(data.outlets)
+          .where(eq(data.outlets.tenantId, tenantId))
+          .limit(1);
+        if (outlet === undefined) {
+          await tx
+            .insert(data.outlets)
+            .values({ tenantId, id: tenantId, name: restaurant?.name ?? 'Main outlet' })
+            .onConflictDoNothing();
+        }
+        const listed: SetupTask[] = [];
+        for (const { manifest, setup } of on) {
+          const found = (await setup?.steps({ tx, session: { tenantId }, states })) ?? [];
+          listed.push(
+            ...found
+              .filter((s) => !waiting || s.afterApproval !== true)
+              .map(({ screen, title, detail, done }) => {
+                return { href: `#/d/${manifest.id}/${screen}`, title, detail, done };
+              }),
+          );
+        }
+        const people = await tx.$count(
+          data.staff,
+          and(eq(data.staff.tenantId, tenantId), eq(data.staff.active, true)),
         );
-        return {
-          dockId: manifest.id,
-          name: manifest.name,
-          questions: manifest.setupQuestions.flatMap((q) => {
-            const setting = manifest.settings[q.key];
-            return setting === undefined
-              ? []
-              : [{ key: q.key, prompt: q.prompt, type: setting.type, value: values[q.key] }];
-          }),
+        const staffTask: SetupTask = {
+          href: '#/settings/staff',
+          title: 'Add your staff',
+          detail:
+            people === 0 ? 'Each person gets their own PIN' : counted(people, 'person', 'people'),
+          done: people > 0,
         };
-      })
-      .filter((s) => s.questions.length > 0);
-    return c.json({ steps });
-  });
+        // Trying it all out comes last.
+        const last = listed.filter((task) => task.href.endsWith('/practice'));
+        return {
+          chosen: await readAllChosen(tx, { tenantId }),
+          tasks: [...listed.filter((task) => !last.includes(task)), staffTask, ...last],
+        };
+      });
+      const steps = on
+        .map(({ manifest }) => {
+          const values: Readonly<Record<string, unknown>> = withDefaults(
+            manifest,
+            chosen.get(manifest.id) ?? {},
+          );
+          return {
+            dockId: manifest.id,
+            name: manifest.name,
+            questions: manifest.setupQuestions.flatMap((q) => {
+              const setting = manifest.settings[q.key];
+              return setting === undefined
+                ? []
+                : [{ key: q.key, prompt: q.prompt, type: setting.type, value: values[q.key] }];
+            }),
+          };
+        })
+        .filter((s) => s.questions.length > 0);
+      return c.json({ restaurant: restaurant?.name ?? '', waiting, tasks, steps });
+    },
+  );
 }

@@ -68,7 +68,12 @@ export type TypedLine = z.infer<typeof typedLine>;
 export const typedTicketInput = z.strictObject({
   id,
   /** A new order, or more for one that was typed here before. */
-  to: z.union([z.strictObject({ label: name }), z.strictObject({ orderId: id })]),
+  to: z.union([
+    z.strictObject({ label: name }),
+    /** To try things out. Marked as practice everywhere, and never counted. */
+    z.strictObject({ practice: z.literal(true) }),
+    z.strictObject({ orderId: id }),
+  ]),
   note,
   lines: listOf(typedLine, (l) => l.lineId, MAX_LINES),
 });

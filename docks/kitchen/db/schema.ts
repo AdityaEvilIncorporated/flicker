@@ -35,6 +35,7 @@ export const orders = pgTable('dk_kitchen_orders', {
   ...ids,
   label: text('label').notNull(),
   typed: boolean('typed').notNull(),
+  practice: boolean('practice').notNull().default(false),
   endedAt: moment('ended_at'),
   createdAt,
   updatedAt,

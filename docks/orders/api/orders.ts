@@ -213,6 +213,8 @@ export interface SentOrder {
   readonly phone: { readonly customerId: string | null; readonly pickupAt: string | null } | null;
   readonly note: string | null;
   readonly draft: boolean;
+  /** Only from this dock's own screens. */
+  readonly practice?: boolean;
   readonly lines: readonly SentLine[];
 }
 
@@ -271,6 +273,7 @@ export async function findSent(
   if (
     wasDraft !== sent.draft ||
     row.channel !== sent.channel ||
+    row.practice !== (sent.practice ?? false) ||
     row.note !== sent.note ||
     // Not which table: the party may have moved since, or sat there under another sitting.
     sent.place?.kind !== order.place?.kind ||
@@ -310,7 +313,7 @@ export async function beginOrder(
 
   let number: TokenNumber | null = null;
   let doubtful = false;
-  if (!draft && place === null) {
+  if (!draft && place === null && start.practice !== true) {
     if (act.offline) {
       number = start.token;
       if (number !== null) ({ doubtful } = await keepNumber(tx, session, number));
@@ -339,6 +342,7 @@ export async function beginOrder(
     numberDoubtful: doubtful,
     source: act.source,
     madeOffline: act.offline,
+    practice: start.practice ?? false,
     ...by(act),
     placedAt: at,
   });

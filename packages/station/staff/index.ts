@@ -1,5 +1,6 @@
 export {
   getPrincipal,
+  PREPARING_HEADER,
   requirePermission,
   type AccessOptions,
   type ActiveDevice,
@@ -7,6 +8,7 @@ export {
   type Principal,
   type StaffPrincipal,
   type StaffServiceOptions,
+  type WaitingRestaurant,
 } from './access';
 export { APPROVAL_MINUTES, useApproval } from './approvals';
 export { MAX_PIN_TRIES, PIN_LOCK_MINUTES } from './attempts';

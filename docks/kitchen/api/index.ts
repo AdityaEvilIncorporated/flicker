@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { answerCalls, defineDock, pageInput, type DockRouteDeps } from '@flicker/dock-sdk';
-import type { AnswerContext } from '@flicker/dock-sdk';
+import type { AnswerContext, DockSetupStep } from '@flicker/dock-sdk';
 import { kitchenCalls, menuCalls } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
@@ -318,7 +318,8 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         if (order === undefined) throw new AppError('NOT_FOUND');
         if (!order.typed) refuse('not_typed_here');
       } else if (order !== undefined) refuse('id_used');
-      const label = 'label' in to ? to.label : order?.label;
+      const practice = 'practice' in to || order?.practice === true;
+      const label = 'label' in to ? to.label : practice ? 'Practice' : order?.label;
       if (label === undefined) throw new AppError('NOT_FOUND');
 
       const inUse = new Set((await loadStations(tx, session)).map((s) => s.id));
@@ -330,6 +331,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         orderId,
         label,
         typed: true,
+        practice,
         note: input.note,
         lines: input.lines.map((l) => ({
           ...l,
@@ -532,6 +534,45 @@ export function createKitchenDock({ now = () => new Date() }: { now?: () => Date
   return defineDock({
     manifest: kitchenManifest,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
+    setup: {
+      routes: [
+        'GET /stations',
+        'GET /routing',
+        'POST /stations',
+        'PATCH /stations/:id',
+        'POST /stations/:id/archive',
+        'PUT /routing',
+      ],
+      async steps({ tx, session, states }) {
+        const stations = (await loadStations(tx, session)).length;
+        const list: DockSetupStep[] = [
+          {
+            screen: 'stations',
+            title: 'Kitchen stations',
+            detail:
+              stations === 1 ? 'One main kitchen. Add more if you need' : `${stations} stations`,
+            // The main one is there from the start.
+            done: true,
+          },
+        ];
+        // With Orders on, the practice order comes through there.
+        if (states['orders'] === 'on') return list;
+        const practised = and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.practice, true));
+        const [made] = await tx
+          .select({ id: t.orders.id })
+          .from(t.orders)
+          .where(practised)
+          .limit(1);
+        list.push({
+          screen: 'board/practice',
+          title: 'Send a practice ticket',
+          detail: made === undefined ? 'It is never counted' : 'Sent',
+          done: made !== undefined,
+          afterApproval: true,
+        });
+        return list;
+      },
+    },
     offers: answerCalls(kitchenCalls)({
       takeTicket: {
         staff: 'orders.take',
