@@ -28,6 +28,7 @@ export default defineDockUi({
       hint: 'Rooms, outdoor spots and printed codes',
       icon: MapPin,
       roles: ['owner', 'manager', 'waiter'],
+      more: ['owner', 'manager', 'waiter'],
       load: () => import('./staff/PlacesScreen'),
     },
     {
@@ -36,6 +37,7 @@ export default defineDockUi({
       hint: 'Pause orders, who accepts, waiting time',
       icon: Settings2,
       roles: ['owner', 'manager', 'cashier'],
+      more: ['owner', 'manager', 'cashier'],
       load: () => import('./staff/SettingsScreen'),
     },
   ],

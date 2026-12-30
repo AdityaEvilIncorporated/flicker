@@ -9,7 +9,7 @@ export default defineDockUi({
       path: 'pad',
       title: 'New order',
       onlyNew: true,
-      hint: 'Counter, parcel and phone',
+      hint: 'For the counter or a parcel',
       icon: Plus,
       roles: ['owner', 'manager', 'cashier', 'waiter'],
       nav: true,
@@ -19,7 +19,7 @@ export default defineDockUi({
     {
       path: 'open',
       title: 'Orders',
-      hint: 'Open and finished orders',
+      hint: 'What was ordered, and how far it is',
       icon: ClipboardList,
       roles: ['owner', 'manager', 'cashier', 'waiter'],
       nav: true,
@@ -30,7 +30,7 @@ export default defineDockUi({
       title: 'Pre-orders',
       hint: 'For later, and from phones',
       icon: CalendarClock,
-      roles: ['owner', 'manager', 'cashier', 'waiter'],
+      roles: ['owner', 'manager', 'cashier'],
       load: () => import('./preorders/PreordersScreen'),
     },
     {
@@ -39,6 +39,7 @@ export default defineDockUi({
       hint: 'Ready and being made',
       icon: Ticket,
       roles: ['owner', 'manager', 'cashier', 'waiter'],
+      more: ['owner', 'manager', 'cashier', 'waiter'],
       load: () => import('./staff/TokensScreen'),
     },
     {
@@ -47,6 +48,7 @@ export default defineDockUi({
       hint: 'Payment and token letter',
       icon: SlidersHorizontal,
       roles: ['owner', 'manager'],
+      more: ['owner', 'manager'],
       load: () => import('./staff/SettingsScreen'),
     },
   ],

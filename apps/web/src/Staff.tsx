@@ -12,7 +12,7 @@ import {
   type DockUi,
 } from '@flicker/dock-sdk/ui';
 import { AppShell, Button, Loading, type NavItem } from '@flicker/ui';
-import { ContactRound, House, Settings as Gear, Users } from 'lucide-react';
+import { House, Settings as Gear, Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useHeld } from './base/hold';
 import { peekResume, setResume } from './base/resume';
@@ -20,7 +20,7 @@ import { PinScreen } from './base/PinScreen';
 import { ROLE_NAMES } from './base/roles';
 import { recordsRoute } from './base-records/route';
 import { namesFromServer, namesOffline, type PinChoices } from './base/sign-in';
-import { CUSTOMERS_HASH, parseCustomerRoute } from './customers/format';
+import { parseCustomerRoute } from './customers/format';
 import { DockPage } from './DockPage';
 import { Home } from './Home';
 import { deviceFor } from './offline/dock-device';
@@ -56,13 +56,13 @@ export function Staff({
   const held = useHeld();
   const entries = menuEntries(uis, switches, role);
   const past = pastEntries(uis, switches, role);
-  const customerRoute = parseCustomerRoute(hash);
+  const canUseCustomers = permissions.includes('customers.use');
+  const customerRoute = canUseCustomers ? parseCustomerRoute(hash) : null;
   const records = recordsRoute(hash);
   const found =
     customerRoute !== null || records
       ? ({ kind: 'none' } as const)
       : findScreen(uis, switches, role, hash);
-  const canUseCustomers = permissions.includes('customers.use');
   const preparing = person.preparing === true;
   const atSettings =
     customerRoute === null ? /^#\/settings(?:\/([a-z-]*)(?:\/([a-z0-9/-]*))?)?$/.exec(hash) : null;
@@ -83,7 +83,11 @@ export function Staff({
     const resume = peekResume();
     const wanted = resume && findScreen(uis, switches, role, resume.href);
     if (wanted?.kind === 'screen') return wanted.entry;
-    return window.location.hash ? undefined : landing(entries, role);
+    // Whoever takes over the device does not stay on a page that only the one before may open.
+    const notMine =
+      (hash.startsWith('#/d/') && found.kind === 'none') ||
+      (!canUseCustomers && parseCustomerRoute(hash) !== null);
+    return window.location.hash && !notMine ? undefined : landing(entries, role);
   });
   useEffect(() => {
     const resume = peekResume();
@@ -105,18 +109,8 @@ export function Staff({
       label: preparing ? 'Set up' : 'Home',
       href: '#/',
       icon: <House aria-hidden className="size-5" />,
-      current: customerRoute === null && !records && found.kind === 'none' && !settings,
+      current: !records && found.kind === 'none' && !settings,
     },
-    ...(canUseCustomers && !preparing
-      ? [
-          {
-            label: 'Customers',
-            href: CUSTOMERS_HASH,
-            icon: <ContactRound aria-hidden className="size-5" />,
-            current: customerRoute !== null,
-          },
-        ]
-      : []),
     ...navEntries(preparing ? [] : entries).map(({ screen, href, wideOnly }) => ({
       label: screen.title,
       href,
@@ -227,7 +221,13 @@ export function Staff({
               <SetupPage preparing={preparing} />
             </Suspense>
           ) : (
-            <Home entries={entries} past={past} owner={role === 'owner'} ownDevice={ownDevice} />
+            <Home
+              entries={entries}
+              past={past}
+              role={role}
+              customers={canUseCustomers}
+              ownDevice={ownDevice}
+            />
           )}
         </AppShell>
       </DeviceProvider>

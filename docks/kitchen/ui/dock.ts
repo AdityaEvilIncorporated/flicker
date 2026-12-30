@@ -13,6 +13,7 @@ export default defineDockUi({
       roles: ['owner', 'manager', 'kitchen', 'waiter', 'cashier'],
       nav: true,
       landsFor: ['kitchen'],
+      more: ['cashier', 'waiter'],
       load: () => import('./staff/BoardScreen'),
     },
     {
@@ -21,6 +22,7 @@ export default defineDockUi({
       hint: 'Orders to say aloud',
       icon: Megaphone,
       roles: ['owner', 'manager', 'waiter', 'cashier'],
+      more: ['owner', 'manager', 'cashier', 'waiter'],
       load: () => import('./staff/TellScreen'),
     },
     {
@@ -29,6 +31,7 @@ export default defineDockUi({
       hint: 'Screen, slip or voice, and what each makes',
       icon: Settings2,
       roles: ['owner', 'manager'],
+      more: ['owner', 'manager'],
       load: () => import('./staff/StationsScreen'),
     },
   ],

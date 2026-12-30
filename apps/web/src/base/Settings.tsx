@@ -99,7 +99,7 @@ export default function Settings(props: SettingsProps) {
         )}
         {owner && <LinkRow href="#/data" title="Download my data" />}
         <LinkRow href="#/install" title="Add to home screen" />
-        <LinkRow href="#/update" title="App update" />
+        {manages(role) && <LinkRow href="#/update" title="App update" />}
       </ul>
       {away ? (
         <Button look="secondary" block onClick={() => void signOut()}>
