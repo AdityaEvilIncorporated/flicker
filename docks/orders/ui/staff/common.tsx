@@ -9,8 +9,8 @@ import {
   useServer,
   type CallOptions,
 } from '@flicker/dock-sdk/ui';
-import { Button, Chip, ErrorState, Loading, useToast, type Status } from '@flicker/ui';
-import { ArrowLeft, CloudOff, RefreshCw } from 'lucide-react';
+import { Button, Chip, ErrorState, Loading, PageHeader, useToast, type Status } from '@flicker/ui';
+import { CloudOff, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   clockText,
@@ -289,19 +289,9 @@ export function Header({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-touch items-center gap-2">
-      {back !== undefined && (
-        <a
-          href={back}
-          aria-label="Back"
-          className="-ml-3 grid size-touch shrink-0 place-items-center"
-        >
-          <ArrowLeft aria-hidden className="size-5" />
-        </a>
-      )}
-      <h2 className="min-w-0 grow truncate text-title">{title}</h2>
+    <PageHeader back={back} title={title}>
       {action}
-    </div>
+    </PageHeader>
   );
 }
 

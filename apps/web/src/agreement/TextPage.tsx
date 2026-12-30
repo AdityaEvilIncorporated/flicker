@@ -30,17 +30,12 @@ export function PublishedTextPage({
     `${AGREEMENT_PATH}/texts/${page}/${number}`,
   );
   return (
-    <Page back={back}>
-      <div>
-        <h2 className="text-headline">
-          {capital(TEXTS.find((t) => t.page === page)?.name ?? 'Text')}
-        </h2>
-        {data && (
-          <p className="text-on-surface-variant">
-            Version {data.number}, published on {day(data.publishedAt)}
-          </p>
-        )}
-      </div>
+    <Page back={back} title={capital(TEXTS.find((t) => t.page === page)?.name ?? 'Text')}>
+      {data && (
+        <p className="text-on-surface-variant">
+          Version {data.number}, published on {day(data.publishedAt)}
+        </p>
+      )}
       {data ? (
         <div className="flex flex-col gap-3 wrap-anywhere">
           {data.blocks.map((block, i) =>

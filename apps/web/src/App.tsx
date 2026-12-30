@@ -19,6 +19,9 @@ const EmailSignIn = lazy(() => import('./base/EmailSignIn'));
 const Signup = lazy(() => import('./signup/Signup'));
 const QrTrial = lazy(() => import('./QrTrial'));
 
+/** The product's name, set when the app is built. */
+declare const SITE_NAME: string;
+
 const lockedUi = dockUis.find((ui): ui is LockedUi => ui.locked !== undefined);
 
 let shownHash = window.location.hash;
@@ -44,7 +47,7 @@ export function App() {
       {hash.startsWith('#gallery') || hash.startsWith('#signup') ? (
         <Suspense fallback={<Loading />}>
           {hash.startsWith('#signup') ? (
-            <Signup />
+            <Signup hash={hash} />
           ) : hash === '#gallery/qr' ? (
             <QrTrial />
           ) : (
@@ -112,7 +115,11 @@ function SignedIn({ hash }: { hash: string }) {
   const again = <Button onClick={() => void reload()}>Try again</Button>;
   return (
     <AppShell
-      title={session.kind === 'pin' ? (session.device ?? 'Staff') : 'Staff'}
+      title={
+        session.kind === 'signed_out'
+          ? SITE_NAME
+          : ((session.kind === 'pin' ? session.device : undefined) ?? 'Staff')
+      }
       status={session.kind === 'removed' ? undefined : <SyncBadge />}
     >
       <OfflineWarnings />

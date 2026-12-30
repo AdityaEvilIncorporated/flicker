@@ -26,6 +26,7 @@ import { Home } from './Home';
 import { deviceFor } from './offline/dock-device';
 import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
 import type { Person } from './session';
+import { follow, savedTrail, saveTrail, wayBack } from './way-back';
 
 const CustomersPage = lazy(() => import('./customers/CustomersPage'));
 const Settings = lazy(() => import('./base/Settings'));
@@ -54,6 +55,9 @@ export function Staff({
 }) {
   const { role, permissions } = person;
   const held = useHeld();
+  const [trail, setTrail] = useState(() => savedTrail(hash));
+  if (trail.hash !== hash) setTrail(follow(trail, hash));
+  useEffect(() => saveTrail(trail), [trail]);
   const entries = menuEntries(uis, switches, role);
   const past = pastEntries(uis, switches, role);
   const customerRoute = parseCustomerRoute(hash);
@@ -69,7 +73,8 @@ export function Staff({
   // Until the restaurant is open there is only what can be prepared: "Back" leads to the list too.
   const settings = preparing && atSettings?.[1] !== 'staff' ? null : atSettings;
   const ownDevice = role === 'owner' && person.staffId === undefined;
-  const setup = ownDevice && !settings && (preparing || hash === '#/setup');
+  const setup = ownDevice && !settings && (preparing || /^#\/setup(\/|$)/.test(hash));
+  const atList = setup && found.kind === 'none' && !hash.startsWith('#/setup/');
   // The names to choose from while someone else takes over the device.
   const [switching, setSwitching] = useState<PinChoices>();
   const startSwitching = () =>
@@ -178,6 +183,10 @@ export function Staff({
           title={title}
           {...(title === ROLE_NAMES[role] ? {} : { subtitle: ROLE_NAMES[role] })}
           nav={held ? [] : nav}
+          // While preparing, the list is all there is above a page.
+          wayBack={(head) =>
+            held || (preparing && atList) ? undefined : wayBack(trail, head)
+          }
           status={
             <div className="flex shrink-0 items-center gap-2">
               <SyncBadge link={!held} />
@@ -223,7 +232,7 @@ export function Staff({
             <DockPage entry={found.entry} rest={found.rest} switches={switches} role={role} />
           ) : setup ? (
             <Suspense fallback={<Loading />}>
-              <SetupPage preparing={preparing} />
+              <SetupPage preparing={preparing} page={hash.slice('#/setup/'.length)} />
             </Suspense>
           ) : (
             <Home entries={entries} past={past} owner={role === 'owner'} ownDevice={ownDevice} />

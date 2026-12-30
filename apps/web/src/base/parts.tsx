@@ -1,9 +1,8 @@
 import { ServerError } from '@flicker/dock-sdk/ui';
-import { Button, ErrorState, Loading } from '@flicker/ui';
-import { ArrowLeft, ChevronRight } from 'lucide-react';
+import { Button, ErrorState, Loading, usePageHead } from '@flicker/ui';
+import { ChevronRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { errorText } from './errors';
-import { useHeld } from './hold';
 import { isNoAnswer } from './sign-in';
 
 export const LIST =
@@ -11,27 +10,19 @@ export const LIST =
 export const ROW =
   'flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left -outline-offset-2 hover:bg-surface-container';
 
-/** A settings page: the way back, then the content. The app's header carries the title. */
+/** A page of its own. The app's header carries its name and the way back. */
 export function Page({
+  title,
   back = '#/settings',
   children,
 }: {
-  /** Null: there is nowhere to go back to. */
-  back?: string | null | undefined;
+  /** Left out: the name that the address has. */
+  title?: string;
+  back?: string | undefined;
   children: ReactNode;
 }) {
-  const held = useHeld();
-  return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-4">
-      {!held && back !== null && (
-        <a href={back} className="flex min-h-touch items-center gap-2 self-start text-primary">
-          <ArrowLeft aria-hidden className="size-5" />
-          Back
-        </a>
-      )}
-      {children}
-    </div>
-  );
+  usePageHead({ title, back });
+  return <div className="mx-auto flex max-w-2xl flex-col gap-4">{children}</div>;
 }
 
 export function RowText({ title, note }: { title: ReactNode; note?: ReactNode }) {

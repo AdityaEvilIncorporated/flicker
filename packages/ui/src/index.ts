@@ -1,4 +1,11 @@
-export { AppShell, type AppShellProps, type NavItem } from './AppShell';
+export {
+  AppShell,
+  PageHeader,
+  usePageHead,
+  type AppShellProps,
+  type NavItem,
+  type PageHead,
+} from './AppShell';
 export { Button, type ButtonProps } from './Button';
 export { Chip, STATUSES, type Status } from './Chip';
 export { Checkbox, Select, TextArea, Toggle, type SelectProps, type TextAreaProps } from './Choice';

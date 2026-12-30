@@ -25,7 +25,7 @@ export function StaffRoles({ person }: { person: Person }) {
   const empty = staff !== undefined && staff.length === 0;
 
   return (
-    <Page>
+    <Page title="Staff and roles">
       <Button
         icon={<UserPlus aria-hidden className="size-5" />}
         onClick={() => setOpen({ id: crypto.randomUUID(), new: true })}

@@ -104,7 +104,7 @@ export function Features({
 
   const open = asking?.open;
   return (
-    <Page>
+    <Page title="Features">
       {!online && <p role="status">No connection. Features can be switched when it is back.</p>}
       {switches.length === 0 && <p>No features yet.</p>}
       {!asking && <Failure>{error}</Failure>}

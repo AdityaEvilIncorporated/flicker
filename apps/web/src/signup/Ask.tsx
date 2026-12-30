@@ -1,25 +1,26 @@
 import { ServerError } from '@flicker/dock-sdk/ui';
 import { Button, Checkbox, cx, Field } from '@flicker/ui';
-import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { detailsOf, draftOf, LegalFields } from '../legal/LegalFields';
 import { call, rupees, wordsFor, type Feature, type Kind, type Signup } from './api';
 import { Form, Page, Problem, useAction } from './parts';
+import { go, goBack, keep, kept, type AskStep } from './steps';
 
 /** The public site, for the pages the owner agrees to. Set when the app is built. */
 declare const SITE_URL: string;
 
-function Back({ onClick }: { onClick: () => void }) {
-  return (
-    <Button
-      look="quiet"
-      className="self-start"
-      icon={<ArrowLeft aria-hidden className="size-5" />}
-      onClick={onClick}
-    >
-      Back
-    </Button>
-  );
+interface Typed {
+  /** Whose request this is. */
+  readonly email: string;
+  /** Kept, so that sending again after a lost answer asks for the same restaurant. */
+  readonly id: string;
+  readonly kind: string | undefined;
+  readonly picked: readonly string[];
+  readonly form: { restaurantName: string; city: string; contactName: string; phone: string };
+  readonly legal: ReturnType<typeof draftOf>;
+  readonly agreed: boolean;
+  /** The versions the owner had in front of them, so that a refresh cannot swap them silently. */
+  readonly seenLegal: { readonly terms: string | null; readonly privacy: string | null };
 }
 
 /** What is picked, with everything those features need. */
@@ -30,29 +31,41 @@ function withNeeded(picked: ReadonlySet<string>, features: readonly Feature[]): 
 }
 
 export function Ask({
+  step: at,
   signup,
   onSent,
   onReload,
 }: {
+  step: AskStep;
   signup: Signup;
   onSent: () => void;
   onReload: () => void;
 }) {
   const { features, kinds } = signup;
-  const [step, setStep] = useState<'kind' | 'features' | 'details' | 'legal'>('kind');
-  const [kind, setKind] = useState<Kind>();
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const [form, setForm] = useState({ restaurantName: '', city: '', contactName: '', phone: '' });
-  const [legal, setLegal] = useState(() => draftOf(null));
-  const [tried, setTried] = useState(false);
-  const [agreed, setAgreed] = useState(false);
-  // Keep the versions the owner actually viewed so background refreshes cannot swap them silently.
-  const [seenLegal, setSeenLegal] = useState({
-    terms: signup.termsVersion,
-    privacy: signup.privacyVersion,
+  const [typed, setTyped] = useState<Typed>(() => {
+    const before = kept<Typed>('request');
+    return {
+      email: signup.email,
+      id: crypto.randomUUID(),
+      kind: undefined,
+      picked: [],
+      form: { restaurantName: '', city: '', contactName: '', phone: '' },
+      legal: draftOf(null),
+      agreed: false,
+      seenLegal: { terms: signup.termsVersion, privacy: signup.privacyVersion },
+      ...(before.email === signup.email ? before : {}),
+    };
   });
-  // Kept, so that sending again after a lost answer asks for the same restaurant.
-  const [id] = useState(() => crypto.randomUUID());
+  const { id, form, legal, agreed, seenLegal } = typed;
+  const change = (next: Partial<Typed>) =>
+    setTyped((now) => {
+      const all = { ...now, ...next };
+      keep('request', all);
+      return all;
+    });
+  const kind = kinds.find((k) => k.id === typed.kind);
+  const picked = new Set(typed.picked);
+  const [tried, setTried] = useState(false);
   const { busy, error, run } = useAction();
 
   const saleIds = new Set(features.filter((f) => f.pricePaise !== null).map((f) => f.dockId));
@@ -66,8 +79,10 @@ export function Ask({
   const nameOf = (dockId: string) => features.find((f) => f.dockId === dockId)?.name ?? dockId;
 
   const choose = (next: Kind) => {
-    setKind(next);
-    setPicked(new Set(sale.filter((f) => next.docks.includes(f.dockId)).map((f) => f.dockId)));
+    change({
+      kind: next.id,
+      picked: sale.filter((f) => next.docks.includes(f.dockId)).map((f) => f.dockId),
+    });
   };
   const toggle = (feature: Feature, on: boolean) => {
     const next = new Set(wanted);
@@ -77,13 +92,23 @@ export function Ask({
       next.delete(feature.dockId);
       for (const f of features) if (f.needs.includes(feature.dockId)) next.delete(f.dockId);
     }
-    setPicked(next);
+    change({ picked: [...next] });
   };
+
+  // An address opened too early shows the first step that still needs something.
+  const filled = [form.restaurantName, form.city, form.contactName].every((text) => text.trim());
+  const step = !kind
+    ? 'kind'
+    : at !== 'kind' && sale.length > 0 && chosen.length === 0
+      ? 'features'
+      : at === 'legal' && !filled
+        ? 'details'
+        : at;
 
   if (step === 'kind') {
     return (
-      <Page step="Step 2 of 5" title="What kind of place do you run?">
-        <Form submit="Continue" busy={false} disabled={!kind} onSubmit={() => setStep('features')}>
+      <Page step="Step 2 of 5" title="What kind of place do you run?" onBack={() => goBack('')}>
+        <Form submit="Continue" busy={false} disabled={!kind} onSubmit={() => go('features')}>
           <fieldset className="flex flex-col gap-2">
             <legend className="sr-only">Kind of place</legend>
             {kinds.map((k) => (
@@ -116,13 +141,12 @@ export function Ask({
   if (step === 'features') {
     const soon = features.filter((f) => !availableIds.has(f.dockId));
     return (
-      <Page step="Step 3 of 5" title="Pick your features">
-        <Back onClick={() => setStep('kind')} />
+      <Page step="Step 3 of 5" title="Pick your features" onBack={() => goBack('kind')}>
         <Form
           submit="Continue"
           busy={false}
           disabled={sale.length > 0 && chosen.length === 0}
-          onSubmit={() => setStep('details')}
+          onSubmit={() => go('details')}
         >
           {sale.length === 0 ? (
             <p>
@@ -171,7 +195,7 @@ export function Ask({
   const field = (key: keyof typeof form) => ({
     value: form[key],
     onChange: (e: { target: { value: string } }) =>
-      setForm((now) => ({ ...now, [key]: e.target.value })),
+      change({ form: { ...form, [key]: e.target.value } }),
   });
   const legalWords = (e: unknown) =>
     e instanceof ServerError && e.code === 'CHANGED_MEANWHILE'
@@ -199,13 +223,14 @@ export function Ask({
             privacyVersion: seenLegal.privacy,
           },
         });
+        keep('request', undefined);
         onSent();
       } catch (e) {
         if (e instanceof ServerError && e.code === 'CHANGED_MEANWHILE') {
-          setAgreed(false);
+          change({ agreed: false });
           try {
             const fresh = await call<Signup>('signup');
-            setSeenLegal({ terms: fresh.termsVersion, privacy: fresh.privacyVersion });
+            change({ seenLegal: { terms: fresh.termsVersion, privacy: fresh.privacyVersion } });
           } catch {
             // Keep showing the change error; parent reload refreshes when back online.
           }
@@ -226,9 +251,8 @@ export function Ask({
 
   if (step === 'details') {
     return (
-      <Page step="Step 4 of 5" title="Your restaurant">
-        <Back onClick={() => setStep('features')} />
-        <Form submit="Continue" busy={false} onSubmit={() => setStep('legal')}>
+      <Page step="Step 4 of 5" title="Your restaurant" onBack={() => goBack('features')}>
+        <Form submit="Continue" busy={false} onSubmit={() => go('legal')}>
           <Field
             label="Restaurant name"
             required
@@ -263,10 +287,9 @@ export function Ask({
   }
 
   return (
-    <Page step="Step 5 of 5" title="Legal details" lead="For your bills and your agreement.">
-      <Back onClick={() => setStep('details')} />
+    <Page step="Step 5 of 5" title="Legal details" lead="For your bills and your agreement." onBack={() => goBack('details')}>
       <Form submit="Send request" busy={busy} disabled={!agreed || !legalReady} onSubmit={send}>
-        <LegalFields value={legal} onChange={setLegal} tried={tried} />
+        <LegalFields value={legal} onChange={(next) => change({ legal: next })} tried={tried} />
         {!legalReady && (
           <p className="text-caption text-on-surface-variant">
             The terms of service and privacy policy are not published yet. Please check back later.
@@ -282,7 +305,7 @@ export function Ask({
             </>
           }
           checked={agreed}
-          onChange={setAgreed}
+          onChange={(next) => change({ agreed: next })}
         />
         <Problem>{error}</Problem>
       </Form>

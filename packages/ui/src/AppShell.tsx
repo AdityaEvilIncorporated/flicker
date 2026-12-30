@@ -1,7 +1,63 @@
-import type { ReactNode } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { Children, createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { cx } from './cx';
 
 export type NavItem = { label: string; href: string; icon: ReactNode; current?: boolean };
+
+/** What the page that is open says about itself. */
+export type PageHead = { title?: string | undefined; back?: string | undefined };
+
+const HeadContext = createContext<((head: PageHead | undefined) => void) | null>(null);
+
+/** Puts the page's own name and way back in the app's header. False: there is none to put it in. */
+export function usePageHead({ title, back }: PageHead): boolean {
+  const put = useContext(HeadContext);
+  useLayoutEffect(() => {
+    put?.({ title, back });
+    return () => put?.(undefined);
+  }, [put, title, back]);
+  return put !== null;
+}
+
+/** A page's name, its way back and its actions. The name is shown once, in the app's header. */
+export function PageHeader({
+  title,
+  back,
+  children,
+}: {
+  title: string;
+  back?: string | undefined;
+  children?: ReactNode;
+}) {
+  const inShell = usePageHead({ title, back });
+  if (inShell) {
+    if (Children.toArray(children).length === 0) return null;
+    return (
+      <div className="flex min-h-touch flex-wrap items-center justify-end gap-2 print:hidden">
+        {children}
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-h-touch flex-wrap items-center gap-2 print:hidden">
+      {back !== undefined && <BackArrow href={back} />}
+      <h2 className="min-w-0 grow truncate text-title">{title}</h2>
+      {children}
+    </div>
+  );
+}
+
+function BackArrow({ href }: { href: string }) {
+  return (
+    <a
+      href={href}
+      aria-label="Back"
+      className="-ml-3 grid size-touch shrink-0 place-items-center rounded"
+    >
+      <ArrowLeft aria-hidden className="size-5" />
+    </a>
+  );
+}
 
 export type AppShellProps = {
   title: string;
@@ -10,16 +66,25 @@ export type AppShellProps = {
   status?: ReactNode;
   /** Bottom bar on a phone, left sidebar on a wide screen. Five at most on a phone. */
   nav?: NavItem[];
+  /** Where the arrow leads, from what the page says. With it, pages put their names up here. */
+  wayBack?: (head: PageHead | undefined) => string | undefined;
   children: ReactNode;
 };
 
-export function AppShell({ title, subtitle, status, nav = [], children }: AppShellProps) {
+export function AppShell({ title, subtitle, status, nav = [], wayBack, children }: AppShellProps) {
+  const [head, setHead] = useState<PageHead>();
+  const back = wayBack?.(head);
   return (
     <div className={cx('flex min-h-dvh flex-col', nav.length > 0 && 'lg:pl-60 print:pl-0')}>
       <header className="sticky top-0 z-10 flex print:hidden min-h-14 items-center justify-between gap-3 border-b border-outline-variant bg-surface px-4 py-2">
-        <div className="min-w-0">
-          <h1 className="truncate text-title">{title}</h1>
-          {subtitle && <p className="truncate text-caption text-on-surface-variant">{subtitle}</p>}
+        <div className="flex min-w-0 items-center">
+          {back !== undefined && <BackArrow href={back} />}
+          <div className="min-w-0">
+            <h1 className="line-clamp-2 text-title wrap-anywhere">{head?.title ?? title}</h1>
+            {subtitle && (
+              <p className="truncate text-caption text-on-surface-variant">{subtitle}</p>
+            )}
+          </div>
         </div>
         {status}
       </header>
@@ -29,7 +94,7 @@ export function AppShell({ title, subtitle, status, nav = [], children }: AppShe
           nav.length > 0 && 'pb-24 lg:pb-6',
         )}
       >
-        {children}
+        <HeadContext.Provider value={wayBack ? setHead : null}>{children}</HeadContext.Provider>
       </main>
       {nav.length > 0 && (
         <nav

@@ -1,42 +1,11 @@
 import { Button, Chip, Loading } from '@flicker/ui';
 import { useCallback, useEffect, useState } from 'react';
-import { Questions } from '../setup/Questions';
 import { notReady, type Agreement } from '../agreement/data';
 import { OfferForm } from '../agreement/OfferForm';
-import { call, wordsFor, type Restaurant, type SetupStep } from './api';
+import { call, wordsFor, type Restaurant } from './api';
 import { Page, Problem } from './parts';
 
-/** The restaurant is open: the features' own questions, then into the app. */
-function Setup({ restaurant, onDone }: { restaurant: Restaurant; onDone: () => void }) {
-  const [steps, setSteps] = useState<readonly SetupStep[]>();
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    call<{ steps: SetupStep[] }>('signup/setup').then(
-      (answer) => setSteps(answer.steps),
-      (e: unknown) => setError(wordsFor(e)),
-    );
-  }, []);
-  if (error) return <Page title="Set up">{<Problem>{error}</Problem>}</Page>;
-  if (!steps) return <Loading />;
-  return (
-    <Page
-      title="Set up"
-      lead={
-        steps.length > 0
-          ? `A few questions for ${restaurant.name}. You can change them later.`
-          : `${restaurant.name} is ready. There is nothing to answer.`
-      }
-    >
-      <Questions steps={steps} />
-      <Button onClick={onDone} block>
-        Go to your restaurant
-      </Button>
-    </Page>
-  );
-}
-
 export function Approved({ restaurant, onDone }: { restaurant: Restaurant; onDone: () => void }) {
-  const [open, setOpen] = useState(false);
   const [agreement, setAgreement] = useState<Agreement>();
   const [error, setError] = useState<string>();
   const { id, status } = restaurant;
@@ -51,7 +20,6 @@ export function Approved({ restaurant, onDone }: { restaurant: Restaurant; onDon
     if (status === 'active') load();
   }, [load, status]);
 
-  if (open) return <Setup restaurant={restaurant} onDone={onDone} />;
   if (status !== 'active') {
     return (
       <Page title="This restaurant is paused" lead={restaurant.name}>
@@ -85,7 +53,7 @@ export function Approved({ restaurant, onDone }: { restaurant: Restaurant; onDon
           <Chip status="ready" />
         </div>
         <p>Your features are switched on. Set up your restaurant next.</p>
-        <Button onClick={() => setOpen(true)} block>
+        <Button onClick={onDone} block>
           Set up the restaurant
         </Button>
       </Page>
@@ -98,7 +66,7 @@ export function Approved({ restaurant, onDone }: { restaurant: Restaurant; onDon
         offer={offer}
         submit="Agree and set up"
         onChanged={load}
-        onAgreed={() => setOpen(true)}
+        onAgreed={onDone}
       />
     </Page>
   );

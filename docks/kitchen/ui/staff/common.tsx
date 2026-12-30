@@ -1,6 +1,7 @@
 import { useOnline, type ServerError } from '@flicker/dock-sdk/ui';
 import { Button, ErrorState, Loading } from '@flicker/ui';
-import { ArrowLeft, CloudOff, QrCode, ScanLine } from 'lucide-react';
+export { PageHeader as Header } from '@flicker/ui';
+import { CloudOff, QrCode, ScanLine } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useCanSave } from './data';
 import { onlySlips, type SlipsReach, type Station } from './model';
@@ -93,32 +94,6 @@ export function SlipWarning({
         : `${s.name} only has printed slips on, and no printer is set up for the kitchen. Nothing reaches it: add a printer, or turn on its screen or voice.`}
     </p>
   ));
-}
-
-export function Header({
-  back,
-  title,
-  children,
-}: {
-  back?: string;
-  title: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-touch flex-wrap items-center gap-2">
-      {back !== undefined && (
-        <a
-          href={back}
-          aria-label="Back"
-          className="-ml-3 grid size-touch shrink-0 place-items-center"
-        >
-          <ArrowLeft aria-hidden className="size-6" />
-        </a>
-      )}
-      <h2 className="min-w-0 grow text-heading">{title}</h2>
-      {children}
-    </div>
-  );
 }
 
 export const LINK =

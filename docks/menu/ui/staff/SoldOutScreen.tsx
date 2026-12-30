@@ -88,10 +88,9 @@ export default function SoldOutScreen({ canChange }: ScreenProps) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
       <OfflineNote loadedAt={loadedAt} />
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-title">Sold out</h2>
+      <PageHeader title="Sold out">
         {count > 0 && <Chip status="overdue" label={`${count} sold out`} />}
-      </div>
+      </PageHeader>
       {menu.items.length === 0 ? (
         <Empty title="The menu is empty">Items appear here once they are added.</Empty>
       ) : (

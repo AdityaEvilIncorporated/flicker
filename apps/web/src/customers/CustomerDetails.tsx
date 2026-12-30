@@ -6,9 +6,10 @@ import {
   Loading,
   OfflineBanner,
   Toggle,
+  usePageHead,
   useToast,
 } from '@flicker/ui';
-import { ArrowLeft, Eye, EyeOff, Lock, Pencil, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Lock, Pencil, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   customerErrorMessage,
@@ -211,20 +212,11 @@ export function CustomerDetails({
     }
   }
 
-  const backLink = (
-    <a
-      href={CUSTOMERS_HASH}
-      className="inline-flex min-h-touch w-fit items-center gap-2 rounded px-2 text-label-lg text-primary hover:bg-surface-mid"
-    >
-      <ArrowLeft aria-hidden className="size-5 shrink-0" />
-      Back to customers
-    </a>
-  );
+  usePageHead({ back: CUSTOMERS_HASH });
 
   if (!validId) {
     return (
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-        {backLink}
         <Empty title="Customer not found">This customer address is not valid.</Empty>
       </div>
     );
@@ -235,7 +227,6 @@ export function CustomerDetails({
   if (loading) {
     return (
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-        {backLink}
         <Loading rows={3} label="Loading customer details" />
       </div>
     );
@@ -244,7 +235,6 @@ export function CustomerDetails({
   if (error || !customer) {
     return (
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-        {backLink}
         {offline && <OfflineBanner onRetry={() => void load()} />}
         {isNotFoundError(error) ? (
           <Empty title="Customer not found">
@@ -282,7 +272,6 @@ export function CustomerDetails({
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      {backLink}
       {offline && <OfflineBanner onRetry={() => void load()} />}
 
       <section

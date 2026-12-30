@@ -27,7 +27,7 @@ export default function AgreementPages({ rest }: { rest: string }) {
   const [which = '', text] = rest.split('/');
   if (!data) {
     return (
-      <Page back={which ? AGREEMENT_HASH : undefined}>
+      <Page title="Your agreement" back={which ? AGREEMENT_HASH : undefined}>
         <Waiting error={error} retry={reload} />
       </Page>
     );
@@ -51,10 +51,10 @@ export default function AgreementPages({ rest }: { rest: string }) {
 
   if (which === 'new' && offer) {
     return (
-      <Page back={AGREEMENT_HASH}>
-        <h2 className="text-headline">
-          {offer.was ? 'Your new price' : 'Your features and price'}
-        </h2>
+      <Page
+        back={AGREEMENT_HASH}
+        title={offer.was ? 'Your new price' : 'Your features and price'}
+      >
         <OfferForm
           offer={offer}
           submit="Agree"
@@ -70,19 +70,15 @@ export default function AgreementPages({ rest }: { rest: string }) {
   if (entry) return <EntryPage entry={entry} />;
   if (which === 'signup' && signup && versions) {
     return (
-      <Page back={AGREEMENT_HASH}>
-        <div>
-          <h2 className="text-headline">Sign-up</h2>
-          <p className="text-on-surface-variant">Agreed on {dayAndTime(signup.at)}</p>
-        </div>
+      <Page back={AGREEMENT_HASH} title="Sign-up">
+        <p className="text-on-surface-variant">Agreed on {dayAndTime(signup.at)}</p>
         <Texts versions={versions} at={which} />
       </Page>
     );
   }
 
   return (
-    <Page>
-      <h2 className="text-headline">Your agreement</h2>
+    <Page title="Your agreement">
       {offer && (
         <ul aria-label="To agree to" className={LIST}>
           <LinkRow
@@ -158,13 +154,10 @@ function EntryPage({ entry }: { entry: Entry }) {
     setBusy(undefined);
   };
   return (
-    <Page back={AGREEMENT_HASH}>
-      <div className="wrap-anywhere">
-        <h2 className="text-headline">{rupees(monthPaise)} a month</h2>
-        <p className="text-on-surface-variant">
-          Agreed on {dayAndTime(entry.acceptedAt)}, by {entry.acceptedEmail}
-        </p>
-      </div>
+    <Page back={AGREEMENT_HASH} title={`${rupees(monthPaise)} a month`}>
+      <p className="wrap-anywhere text-on-surface-variant">
+        Agreed on {dayAndTime(entry.acceptedAt)}, by {entry.acceptedEmail}
+      </p>
       <FeatureList features={features} at={new Date(entry.acceptedAt).getTime()} />
       {afterTrialsPaise !== monthPaise && (
         <p className="text-on-surface-variant">

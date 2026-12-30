@@ -167,9 +167,25 @@ export default function EmailSignIn({
         </Button>
       )}
       {offerSignup && step === 'email' && (
-        <a href="#signup" className="flex min-h-touch items-center justify-center underline">
-          New here, or waiting for approval?
-        </a>
+        <section
+          aria-labelledby="new-here"
+          className="mt-4 flex flex-col gap-3 border-t border-outline-variant pt-6"
+        >
+          <div>
+            <h3 id="new-here" className="text-title">
+              New here?
+            </h3>
+            <p className="text-on-surface-variant">
+              Tell us about your restaurant. If you already did, see the answer here.
+            </p>
+          </div>
+          <a
+            href="#signup"
+            className="flex min-h-touch items-center justify-center rounded border border-outline bg-surface-bright px-4 text-label-lg"
+          >
+            Create an account
+          </a>
+        </section>
       )}
       {step !== 'email' && (
         <Button look="quiet" onClick={() => go('email')}>
