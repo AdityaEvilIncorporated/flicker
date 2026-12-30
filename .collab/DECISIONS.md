@@ -33,6 +33,10 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-028 | 2026-12-30 | A restaurant accepts the terms, and the prices the admin sets, before it can use anything, and again when they change (T-082). | Owner |
 | D-029 | 2026-12-30 | A waiter has only what they need; the table is in T-109. Usage is easy and simple. | Owner |
 | D-030 | 2026-12-30 | Razorpay is built now, with test keys only (T-099, T-100). Opening the account, its terms and switching on real charges stay with the owner. | Owner |
+| D-031 | 2026-12-30 | The roles as built in PR 119 (T-109) are approved. | Owner |
+| D-032 | 2026-12-30 | Ordering in the app stays off for everyone until a backup has been restored as a test and real phones have been tried. | Lead, can be changed by the owner |
+| D-033 | 2026-12-30 | The payment account is shared with another product. Only test keys for now, our orders carry a mark, and no key is ever made anew. | Owner, as the coordinator passed it on |
+| D-034 | 2026-12-30 | Keep usage low, ask few questions, and decide yourself what can be undone. Paying, terms with outside companies and production stay with the owner. | Owner |
 
 ## Waiting for the owner
 
