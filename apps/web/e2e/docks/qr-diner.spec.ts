@@ -220,6 +220,8 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await third.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect(third.locator('header').getByText('Cafe · Table 4')).toBeInViewport();
   await accessible(third, '03b-cart-scrolled');
+  // The keyboard's focus does not go behind the header.
+  expect(await third.evaluate(() => document.documentElement.style.scrollPaddingTop)).toBe('7rem');
   await third.setViewportSize({ width: 390, height: 740 });
 
   // One sends; all three are told.
