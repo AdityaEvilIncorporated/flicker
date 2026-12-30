@@ -214,7 +214,7 @@ export function TableOfScreens() {
         </svg>
         <ul className="flex justify-center gap-3 pt-3 lg:absolute lg:inset-x-0 lg:top-5">
           <Said title="A guest orders" className="w-41 lg:absolute lg:left-24 lg:w-52 xl:left-28">
-            They scan the code at table 4.
+            They scan the code and order on WhatsApp.
           </Said>
           <Said
             title="The kitchen cooks"
