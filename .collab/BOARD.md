@@ -152,7 +152,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-094](tasks/T-094.md) | Punch card screens | T-089 | Mid, with strongest review | Open, drawings to the owner first |
 | [T-095](tasks/T-095.md) | Printing screens | T-091 | Mid, with strongest review | Open, drawings to the owner first |
 | [T-096](tasks/T-096.md) | Credit notes, and bills for business guests | T-077, T-090 | Strongest | Open |
-| [T-097](tasks/T-097.md) | The site says what is really open | T-021 | Mid, with strongest review | In review (PR 107) |
+| [T-097](tasks/T-097.md) | The site says what is really open | T-021 | Mid, with strongest review | Done (PR 107) |
 | [T-098](tasks/T-098.md) | A setup cost in the price | T-077, T-081 | Strongest | Waits for the owner's yes |
 | [T-099](tasks/T-099.md) | Restaurants pay us through Razorpay: the server | T-098 | Strongest | Waits for the owner's yes |
 | [T-100](tasks/T-100.md) | Restaurants pay us through Razorpay: the screens | T-099 | Mid, with strongest review | Waits for the owner's yes |

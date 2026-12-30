@@ -26,17 +26,15 @@ For each pull request:
 
 | Pull request | State | Left to do |
 |---|---|---|
-| 110, two tests that failed by chance | Only tests. They turned the check red on 101, 106, 107 and 108 | Merge once green, then merge `dev` into those four |
-| 107, T-097 the site's text | At `1170b09`, not reviewed | Review, merge. **Version one waits for it** |
 | 101, T-077 unpaid restaurants | Third review at `ad4b8cc`: one fix needed, written in the pull request | The fix, `dev` merged in (two conflicts in test files), a look at that change |
 | 106, T-047 QR ordering check | At `d56238b`, not approved. 104 and 109 are in `dev` now | Merge `dev` in, repeat its check, review |
 | 108, T-093 billing screens | At `1a9d1b3`, not reviewed | After 101, because both change Billing |
 
-Merged on 30 December at 19:10 IST: 104 (approved at `488363a`) and 109 (approved at `8ddaaa6`).
+Merged on 30 December, 19:10 to 19:45 IST: 104 (approved at `488363a`), 109 (`8ddaaa6`), 107 (`1170b09`) and 110 (only tests: two that failed by chance and turned the check red on 101, 106, 107 and 108. Merge `dev` into the open ones to get the fix).
 
 **Version one, step by step** (D-024, asked for by the owner):
 
-1. Merge T-097, and PR 101 if it is approved. Run `pnpm check`, `pnpm pages`, and all browser suites on that commit.
+1. T-097 is merged. PR 101 joins if it is approved in time. Run `pnpm check`, `pnpm pages`, and all browser suites on that commit.
 2. `main` is an ancestor of `dev`: move `main` forward to that commit (no merge commit, no force) and tag it `v1.0.0`.
 3. The owner installs it: the server first, the four sites straight after, as in `docs/LAUNCH.md`. Then, on the admin site, "Ordering in the app" off for everyone, before any restaurant is approved.
 4. The owner's own cafe is the pilot. Not in version one: ordering in the app, GST bills, payments, printing, punch card, reports.
