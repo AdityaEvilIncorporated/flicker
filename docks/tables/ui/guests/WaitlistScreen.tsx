@@ -85,13 +85,15 @@ function List({
   return (
     <div className="flex flex-col gap-3">
       <Header back={FLOOR_HREF} title={`Waitlist (${data.waiting.length})`}>
-        <a
-          href={BOOKINGS_HREF}
-          className="flex min-h-touch items-center gap-2 rounded border border-outline bg-surface-bright px-3 text-label-lg"
-        >
-          <CalendarDays aria-hidden className="size-5" />
-          Bookings
-        </a>
+        {me.book && (
+          <a
+            href={BOOKINGS_HREF}
+            className="flex min-h-touch items-center gap-2 rounded border border-outline bg-surface-bright px-3 text-label-lg"
+          >
+            <CalendarDays aria-hidden className="size-5" />
+            Bookings
+          </a>
+        )}
       </Header>
       {note}
       {mayChange && (

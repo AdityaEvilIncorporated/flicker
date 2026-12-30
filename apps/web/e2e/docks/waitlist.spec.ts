@@ -137,7 +137,10 @@ test('each role keeps the waitlist, the reservations and the problems', async ({
   await button(page, 'Seat at T2').click();
   await expect(heading(page, 'Waitlist (2)')).toBeVisible();
 
-  // Reservations: today's is checked in, tomorrow's is only listed.
+  // Reservations are not for waiters. Today's is checked in, tomorrow's is only listed.
+  await expect(link(page, 'Bookings')).toHaveCount(0);
+  await signIn(page, MANAGER);
+  await page.goto('/#/d/tables/waitlist');
   await link(page, 'Bookings').click();
   await expect(heading(page, 'No reservations')).toBeVisible();
   await link(page, 'New').click();
@@ -162,8 +165,10 @@ test('each role keeps the waitlist, the reservations and the problems', async ({
   await page.getByLabel('Day').fill(today());
 
   // A problem at the table the walk-in sits at.
+  await signIn(page, WAITER);
   await page.goto('/#/d/tables/floor');
   await tile(page, 'T2').click();
+  await page.getByText('More for this table').click();
   await link(page, 'Report a problem').click();
   await page.getByLabel('Wrong or missing dish').check();
   await page.getByLabel('Note (optional)').fill('No chutney came');

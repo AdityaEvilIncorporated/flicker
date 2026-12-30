@@ -223,10 +223,12 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   // Reading
 
   /** Newest first. `open=false` gives the finished ones. */
-  app.get('/orders', async (c) => {
+  app.get('/orders', mayTake, async (c) => {
     const session = deps.getSession(c);
-    principalOf(c);
     const { after, limit, open } = listInput.parse(c.req.query());
+    if (open !== 'true' && !can(principalOf(c).role, 'orders.past')) {
+      throw new AppError('FORBIDDEN');
+    }
     const page = await deps.dataDb.withTenant(session, async (tx) => {
       const which = and(
         eq(t.orders.tenantId, session.tenantId),
@@ -264,9 +266,8 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   });
 
   /** One order, with every stage it has been in. */
-  app.get('/orders/:id', async (c) => {
+  app.get('/orders/:id', mayTake, async (c) => {
     const session = deps.getSession(c);
-    principalOf(c);
     const id = param(c, 'id');
     const found = await deps.dataDb.withTenant(session, async (tx) => {
       const order = await findOrder(tx, session, id);

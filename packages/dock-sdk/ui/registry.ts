@@ -43,15 +43,18 @@ const IN_MENU: readonly DockState[] = ['on', 'read_only', 'stopped'];
 const allEntries = (uis: readonly DockUi[], switches: readonly DockSwitch[], role: Role): Entry[] =>
   entries(uis, switches, role, (d) => IN_MENU.includes(d.state));
 
+const startsHere = ({ screen }: Entry, role: Role) => screen.landsFor?.includes(role) === true;
+
 /** A stopped or read-only dock stays in the menu, so that it can say why it takes nothing new. */
 export const menuEntries = (
   uis: readonly DockUi[],
   switches: readonly DockSwitch[],
   role: Role,
 ): Entry[] =>
-  allEntries(uis, switches, role).filter(
-    ({ dock, screen }) => !(screen.onlyNew && dock.state === 'read_only'),
-  );
+  allEntries(uis, switches, role)
+    .filter(({ dock, screen }) => !(screen.onlyNew && dock.state === 'read_only'))
+    // What this role starts on comes first, on the home screen and in the bar.
+    .sort((a, b) => Number(startsHere(b, role)) - Number(startsHere(a, role)));
 
 /**
  * Only these are shown the past records of a dock that is switched off. This hides screens and

@@ -21,6 +21,7 @@ export default defineDockUi({
       hint: 'Who is waiting for a table',
       icon: Hourglass,
       roles: ['owner', 'manager', 'waiter', 'cashier'],
+      more: ['owner', 'manager', 'cashier', 'waiter'],
       load: () => import('./guests/WaitlistScreen'),
     },
     {
@@ -28,7 +29,8 @@ export default defineDockUi({
       title: 'Reservations',
       hint: 'Who is coming, by day',
       icon: CalendarDays,
-      roles: ['owner', 'manager', 'waiter', 'cashier'],
+      roles: ['owner', 'manager', 'cashier'],
+      more: ['owner', 'manager', 'cashier'],
       load: () => import('./guests/BookingsScreen'),
     },
     {
@@ -37,6 +39,7 @@ export default defineDockUi({
       hint: 'Complaints still open',
       icon: TriangleAlert,
       roles: ['owner', 'manager'],
+      more: ['owner', 'manager'],
       load: () => import('./guests/IssuesScreen'),
     },
     {
@@ -45,6 +48,7 @@ export default defineDockUi({
       hint: 'Tables and sections',
       icon: Grid2x2,
       roles: ['owner', 'manager'],
+      more: ['owner', 'manager'],
       load: () => import('./floor/PlanScreen'),
     },
   ],

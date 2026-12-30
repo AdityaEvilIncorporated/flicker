@@ -8,6 +8,7 @@ import {
   call,
   CASHIER,
   comeBack,
+  go,
   heading,
   KITCHEN,
   link,
@@ -108,7 +109,9 @@ test('a cashier and a waiter take, change and hand over orders', async ({ page }
   expect(await call(page, '/api/sync/records')).toMatchObject({ records: [] });
 
   // Without internet: quick sell with its money, and a phone order without the customer list.
-  await button(page, 'New order').click();
+  // Phone orders are for who has the customer list.
+  await signIn(page, CASHIER);
+  await nav(page, 'New order');
   await page.context().setOffline(true);
   await link(page, 'Quick').click();
   await button(page, /^Medu vada/).click();
@@ -175,14 +178,20 @@ test('a cashier and a waiter take, change and hand over orders', async ({ page }
   await button(page, 'Mark ready').click();
   await expect(page.getByText('Ready', { exact: true })).toBeVisible();
 
+  await signIn(page, WAITER);
   await nav(page, 'Orders');
   await expect(page.getByRole('list', { name: 'Orders' })).toBeVisible();
   await accessible(page, '12-open-orders');
-  await link(page, 'Token board').click();
+  // Finished orders together are the day's sales.
+  await expect(button(page, 'Finished')).toHaveCount(0);
+  await go(page, '#/d/orders/tokens');
   await expect(page.getByRole('list', { name: 'Tokens' })).toBeVisible();
   await accessible(page, '13-tokens');
 
-  // Phone order, with the caller put on the customer list.
+  // Phone order, with the caller put on the customer list: not for a waiter.
+  await nav(page, 'New order');
+  await expect(link(page, 'Phone')).toHaveCount(0);
+  await signIn(page, CASHIER);
   await nav(page, 'New order');
   await add(page, 'Masala dosa');
   await link(page, 'Phone').click();
@@ -194,8 +203,7 @@ test('a cashier and a waiter take, change and hand over orders', async ({ page }
   await link(page, 'See the order').click();
   await expect(page.getByText('Test Caller')).toBeVisible();
 
-  // The cashier hands over what is ready and paid.
-  await signIn(page, CASHIER);
+  // The cashier sees what is finished.
   await nav(page, 'Orders');
   await button(page, 'Finished').click();
   await expect(page.getByRole('heading', { name: /Finished orders/ })).toBeVisible();
