@@ -48,7 +48,6 @@ async function setUp(page: Page, docks = 'menu') {
     .click();
   for (const digit of OWNER.pin)
     await page.getByRole('button', { name: digit, exact: true }).click();
-  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 }
 

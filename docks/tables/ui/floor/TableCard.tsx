@@ -90,8 +90,12 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
   const path = `/sittings/${party.sittingId}`;
   const href = `${FLOOR_HREF}/table/${party.sittingId}`;
   const tableId = party.tables[0]?.tableId ?? '';
-  const mark = (bill: Sitting['bill']) =>
-    void save({ path: `${path}/bill`, method: 'PUT', body: { bill } });
+  /** Said here, not over a button. */
+  const [refused, setRefused] = useState<string>();
+  const mark = (bill: Sitting['bill']) => {
+    setRefused(undefined);
+    void save({ path: `${path}/bill`, method: 'PUT', body: { bill }, failed: setRefused });
+  };
   const extra = party.tables.slice(1);
 
   return (
@@ -102,7 +106,7 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
 
       <div className="flex justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright p-3">
         <div>
-          <p className="text-caption text-on-surface-variant">To pay, before tax</p>
+          <p className="text-caption text-on-surface-variant">To pay, before any added tax</p>
           <p className="text-heading">
             {party.owedPaise !== null
               ? rupees(party.owedPaise)
@@ -176,6 +180,12 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
 
       {mayServe && (
         <>
+          {/* Once the sum to pay is on the page, that says it. */}
+          {refused !== undefined && party.owedPaise === null && (
+            <p role="alert" className="text-error">
+              {refused}
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-2">
             {party.bill === 'none' ? (
               <Button
@@ -196,7 +206,8 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
                 Clear bill mark
               </Button>
             )}
-            {party.bill !== 'paid' && (
+            {/* With unpaid orders, they are what is marked, above. */}
+            {party.bill !== 'paid' && party.owedPaise === null && (
               <Button
                 look="secondary"
                 busy={busy}

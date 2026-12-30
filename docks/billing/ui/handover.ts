@@ -11,3 +11,8 @@ export const takeParty = (orderIds: readonly string[]): PartyToBill | undefined 
   const same = tapped?.orders.map((o) => o.orderId).join() === orderIds.join();
   return same ? tapped : undefined;
 };
+
+/** Where a bill was opened from, for who has no list of bills to go back to. */
+let from = '#/';
+export const putFrom = () => void (from = window.location.hash);
+export const cameFrom = () => from;

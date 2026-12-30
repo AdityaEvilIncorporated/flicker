@@ -165,7 +165,6 @@ test('a cashier and a waiter take, change and hand over orders', async ({ page }
   await page.getByLabel('Manager', { exact: true }).selectOption({ label: 'Farah' });
   const pin = async (digits: string) => {
     for (const d of digits) await button(page, d).click();
-    await button(page, 'Unlock').click();
   };
   await pin('0000');
   await expect(page.getByRole('alert')).toBeVisible();

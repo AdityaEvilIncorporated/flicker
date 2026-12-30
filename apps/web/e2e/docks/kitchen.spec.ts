@@ -58,7 +58,6 @@ async function signIn(page: Page, who: typeof OWNER) {
   if (await change.isVisible()) await change.click();
   await names.getByRole('button', { name: new RegExp(`^${who.name}`) }).click();
   for (const digit of who.pin) await page.getByRole('button', { name: digit, exact: true }).click();
-  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 }
 

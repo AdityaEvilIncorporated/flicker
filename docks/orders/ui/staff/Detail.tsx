@@ -37,6 +37,7 @@ import {
   orderHref,
   orderTitle,
   PAD_HREF,
+  paidText,
   rupees,
   SETTLED,
   type Stage,
@@ -89,10 +90,11 @@ export function Detail({
         const token = place ? null : await takeToken();
         const placed = await send(`/orders/${orderId}/place`, { body: { token } });
         await remember(placed.order);
-        toast('Order sent');
+        toast('Order sent', { about: 'send held' });
       } catch (failure) {
         toast(failure instanceof ServerError ? problemText(failure) : deviceProblem(failure), {
           failed: true,
+          about: 'send held',
         });
       }
       reload();
@@ -120,7 +122,7 @@ export function Detail({
           {order.pickupAt ? ` · pickup ${clockText(order.pickupAt)}` : ''}
           {order.remindAt && stage === 'draft' ? ` · remind ${clockText(order.remindAt)}` : ''}
         </span>
-        <span>{order.markedPaid ? 'Marked as paid' : 'Not paid'}</span>
+        <span>{order.markedPaid ? paidText(order.paidMethods) : 'Not paid'}</span>
       </div>
       {customer && can('customers.use') && <Caller id={customer} />}
       {guestName && <p>Name given with the order: {guestName}</p>}

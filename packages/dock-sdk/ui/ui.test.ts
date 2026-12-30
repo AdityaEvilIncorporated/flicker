@@ -54,6 +54,15 @@ describe('what each role sees', () => {
     expect([...ROLES]).toEqual([...STAFF_ROLES]);
   });
 
+  test('what a role reaches only by a link is in no menu, and still opens', () => {
+    const linked = [
+      { ...ui('a'), screens: ui('a').screens.map((s) => ({ ...s, byLink: ['kitchen'] as const })) },
+    ];
+    expect(menuEntries(linked, switches, 'kitchen')).toEqual([]);
+    expect(menuEntries(linked, switches, 'owner')).toHaveLength(2);
+    expect(findScreen(linked, switches, 'kitchen', '#/d/a/board/1').kind).toBe('screen');
+  });
+
   test('switched-off and unapproved docks leave the menu, stopped ones stay', () => {
     expect(menuEntries(uis, switches, 'kitchen').map((e) => e.dock.dockId)).toEqual([
       // What the role starts on is first.

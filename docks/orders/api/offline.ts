@@ -234,6 +234,7 @@ export const ordersSyncKinds = [
         const { review } = await markPaid(actFor(context), {
           orderId: body.orderId,
           seenPaise: body.amountPaise,
+          ...(body.method === undefined ? {} : { method: body.method }),
         });
         return review !== undefined ? { review } : undefined;
       }),

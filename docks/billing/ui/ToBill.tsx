@@ -4,7 +4,7 @@ import { Button } from '@flicker/ui';
 import { useMemo } from 'react';
 import { CARD, Hint, ROW } from './common';
 import { useBilled, useMine } from './data';
-import { putParty } from './handover';
+import { putFrom, putParty } from './handover';
 import { billHref, itemsText, makeHref, pieces, shortNumber } from './model';
 
 const MAX_ORDERS_ASKED = 100;
@@ -99,6 +99,7 @@ function Parties({ parties, look }: { parties: readonly PartyToBill[]; look: str
         <a
           key={billId}
           href={billHref(billId)}
+          onClick={putFrom}
           className={`${ROW} rounded-md border border-outline-variant bg-surface-bright text-primary`}
         >
           Bill {shortNumber(number)}

@@ -53,7 +53,6 @@ async function accessible(page: Page, name: string) {
 
 async function pin(page: Page, value: string) {
   for (const digit of value) await page.getByRole('button', { name: digit, exact: true }).click();
-  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
 }
 
 async function signIn(page: Page, who: typeof OWNER) {
@@ -262,7 +261,7 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
   await page.getByText('More for this table').click();
   await link(page, 'Join tables').click();
   await page.getByRole('radio', { name: /^T1/ }).check();
-  await expect(page.getByText('Together, before tax')).toBeVisible();
+  await expect(page.getByText('Together, before any added tax')).toBeVisible();
   await accessible(page, '15-join');
   await button(page, 'Join T1').click();
   await expect(heading(page, 'Table T5 + T1')).toBeVisible();
@@ -490,7 +489,9 @@ test('the same mark again after a lost answer is saved again', async ({ page }) 
   await button(page, 'Mark bill due').click();
   await expect(button(page, 'Clear bill mark')).toBeVisible();
   await page.unroute('**/bill');
-  await button(page, 'Dismiss').click();
+  // Said on the page, over no button.
+  await expect(page.getByRole('alert')).toContainText('No answer from the server');
+  await expect(button(page, 'Dismiss')).toBeHidden();
 
   // Someone else clears it, and it is marked once more.
   const sittingId = (await floorOf(page)).tables.find((t) => t.name === 'T1')?.sittingId;
@@ -499,6 +500,83 @@ test('the same mark again after a lost answer is saved again', async ({ page }) 
   ).toBe(200);
   await button(page, 'Mark bill due').click();
   await expect(button(page, 'Clear bill mark')).toBeVisible();
+  // It has worked now, so nothing says that it failed.
+  await expect(page.getByRole('alert')).toBeHidden();
   await link(page, 'Back').click();
   await expect(tile(page, 'T1')).toContainText('Bill due');
+});
+
+test('a table with two orders is settled in one step, and a lost answer counts once', async ({
+  page,
+}) => {
+  await fourTables(page);
+  await seat(page, 'T1', '2');
+  await link(page, 'Back').click();
+  const first = await order(page, 'T1', 'Ghee roast', 180);
+  const second = await order(page, 'T1', 'Filter coffee', 90);
+  await tile(page, 'T1').click();
+  const card = page.getByRole('region', { name: 'Table T1' });
+  await expect(card).toContainText('₹270');
+  await expect(card.getByText('To pay, before any added tax')).toBeVisible();
+  // The orders are what is paid, so nothing is offered that would be refused.
+  await expect(button(page, 'Mark paid')).toBeHidden();
+  await accessible(page, '20-owed');
+  await button(page, 'Mark ₹270 as paid').click();
+  const sheet = page.getByRole('dialog', { name: 'Take ₹270?' });
+  await expect(sheet.getByRole('list', { name: 'Not paid' }).getByRole('listitem')).toHaveCount(2);
+  await expect(sheet.getByRole('button', { name: 'Choose how it was paid' })).toBeDisabled();
+  await sheet.getByRole('button', { name: 'UPI' }).click();
+  await accessible(page, '21-settle');
+
+  // The server marks them, and the answer is lost on the way.
+  await page.route('**/orders/paid', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await sheet.getByRole('button', { name: 'Mark as paid' }).click();
+  await expect(sheet).toBeHidden();
+  await page.unroute('**/orders/paid');
+  await expect(button(page, /^Mark ₹/)).toBeHidden();
+  await expect(card).toContainText('Nothing', { timeout: 15_000 });
+
+  const read = (id: string) =>
+    page.evaluate(
+      async (path) =>
+        ((await (await fetch(path)).json()) as { order: { markedPaidPaise: number } }).order,
+      `/api/docks/orders/orders/${id}`,
+    );
+  await expect.poll(async () => (await read(first)).markedPaidPaise).toBe(18_000);
+  expect((await read(second)).markedPaidPaise).toBe(9_000);
+  await page.goto(`/#/d/orders/open/${first}`);
+  await expect(page.getByText('Marked as paid, UPI')).toBeVisible();
+});
+
+test('a price that changed meanwhile is not taken, and the page says so', async ({ page }) => {
+  await fourTables(page);
+  await seat(page, 'T1', '2');
+  await link(page, 'Back').click();
+  const only = await order(page, 'T1', 'Ghee roast', 180);
+  await tile(page, 'T1').click();
+  await button(page, 'Mark ₹180 as paid').click();
+  const sheet = page.getByRole('dialog', { name: 'Take ₹180?' });
+  await sheet.getByRole('button', { name: 'Cash' }).click();
+  await post(page, `/api/docks/orders/orders/${only}/lines`, {
+    lines: [
+      {
+        lineId: randomUUID(),
+        typed: { name: 'Vada', unitPaise: 4_000, taxClass: null },
+        amount: { unit: 'piece', count: 1 },
+        note: null,
+      },
+    ],
+    totalPaise: 4_000,
+  });
+  await sheet.getByRole('button', { name: 'Mark as paid' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole('alert')).toContainText('The price changed');
+  await button(page, 'Mark ₹220 as paid').click();
+  await expect(page.getByRole('alert')).toBeHidden();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cash' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Mark as paid' }).click();
+  await expect(page.getByRole('region', { name: 'Table T1' })).toContainText('Nothing');
 });

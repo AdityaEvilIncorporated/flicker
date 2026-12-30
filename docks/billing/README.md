@@ -66,7 +66,8 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`.
 | `POST /numbers/mine` | `bills.issue`, on a device | its series, last number, and the rules and details to work without internet |
 | `POST /preview` | `bills.issue` | what the bill would be |
 | `POST /bills` | `bills.issue`, on a device | makes a bill, or corrects one |
-| `GET /bills`, `GET /bills/:id` | `payments.collect` | `day`, `orderId`, `after`, `limit` |
+| `GET /bills` | `bills.issue`, or `payments.collect` with `orderId` | `day`, `orderId`, `after`, `limit` |
+| `GET /bills/:id` | `payments.collect` | |
 | `GET /billed?orders=a,b` | `payments.collect` | which lines of these orders are on a bill that counts |
 | `POST /bills/:id/void`, `/refunds` | `bills.issue` | with a manager's approval |
 | `POST /bills/:id/service-charge/off` | everyone | one tap |

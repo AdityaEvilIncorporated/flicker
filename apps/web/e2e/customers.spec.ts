@@ -142,7 +142,6 @@ async function unlockWithPin(page: Page, member: StaffMember) {
   for (const digit of member.pin) {
     await page.getByRole('button', { name: digit, exact: true }).click();
   }
-  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
 }
 
 async function checkA11yAndOverflow(page: Page) {

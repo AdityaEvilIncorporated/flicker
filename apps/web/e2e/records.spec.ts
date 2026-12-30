@@ -77,7 +77,6 @@ async function unlock(page: Page, who: typeof OWNER) {
   const names = page.getByRole('list', { name: 'Staff' });
   await names.getByRole('button', { name: new RegExp(`^${who.name}`) }).click();
   for (const digit of who.pin) await button(page, digit).click();
-  await button(page, 'Unlock').click();
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 }
 /** Another person takes over. */
@@ -286,10 +285,8 @@ test('scan a code, check it, give a manager’s PIN and take it in', async () =>
   await till.getByRole('list', { name: 'Managers' }).getByRole('button', { name: 'Devi' }).click();
   await shot(till, '18-manager-pin');
   for (const digit of '1111') await button(till, digit).click();
-  await button(till, 'Unlock').click();
   await expect(till.getByRole('alert')).toContainText('Wrong PIN');
   for (const digit of MANAGER.pin) await button(till, digit).click();
-  await button(till, 'Unlock').click();
   await expect(till.getByRole('heading', { name: 'Added 2 records' })).toBeVisible();
   await shot(till, '19-added');
 

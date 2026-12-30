@@ -105,7 +105,6 @@ test('bills made without internet keep their numbers and arrive once', async () 
   await page.getByLabel('Percent', { exact: true }).fill('50');
   await page.getByLabel('Manager', { exact: true }).selectOption({ label: MANAGER.name });
   for (const digit of MANAGER.pin) await button(page, digit).click();
-  await button(page, 'Unlock').click();
   await button(page, 'Service charge').click();
   await button(page, 'Guest agreed, add it').click();
   // 140 less half, 3.50 charge, tax 3.68: 77.18.

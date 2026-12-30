@@ -52,7 +52,10 @@ export const menuEntries = (
   role: Role,
 ): Entry[] =>
   allEntries(uis, switches, role)
-    .filter(({ dock, screen }) => !(screen.onlyNew && dock.state === 'read_only'))
+    .filter(
+      ({ dock, screen }) =>
+        !(screen.onlyNew && dock.state === 'read_only') && !screen.byLink?.includes(role),
+    )
     // What this role starts on comes first, on the home screen and in the bar.
     .sort((a, b) => Number(startsHere(b, role)) - Number(startsHere(a, role)));
 

@@ -2,6 +2,7 @@ import { pageInput } from '@flicker/dock-sdk';
 import { priceForWeight, readTaxClass } from '@flicker/money';
 import { chosenItem, displayName, orderStage, taxClass, type OrderLine } from '@flicker/schemas';
 import { z } from 'zod';
+import { paidMethod } from '../offline-bodies';
 import { amountPaise, beginning, id, letter, linesOf, moment, token } from '../offline-bodies';
 
 export {
@@ -102,6 +103,16 @@ export const cancelInput = z.strictObject({
   approvalId: id.nullable().default(null),
 });
 export const paidInput = z.strictObject({ totalPaise: amountPaise });
+/** Several orders settled at once. Each gets a mark of its own, which its id makes happen once. */
+export const paidTogetherInput = z.strictObject({
+  method: paidMethod,
+  orders: z
+    .array(z.strictObject({ orderId: id, markId: id, totalPaise: amountPaise }))
+    .min(1)
+    .max(100)
+    .refine((all) => new Set(all.map((o) => o.orderId)).size === all.length)
+    .refine((all) => new Set(all.map((o) => o.markId)).size === all.length),
+});
 export const stageInput = z.strictObject({ stage: orderStage });
 export const letterInput = z.strictObject({ letter });
 

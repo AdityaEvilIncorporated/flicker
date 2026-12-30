@@ -117,7 +117,6 @@ async function signInWaiterDevice(
   for (const digit of waiter.pin) {
     await page.getByRole('button', { name: digit, exact: true }).click();
   }
-  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(page.getByRole('navigation')).toBeVisible();
 }
 
