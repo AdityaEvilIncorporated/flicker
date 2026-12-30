@@ -21,6 +21,8 @@ export interface NewTicket {
   readonly orderId: string;
   readonly label: string;
   readonly typed: boolean;
+  /** Made to try things out: no number, and left out of the day's figures. */
+  readonly practice?: boolean;
   readonly note: string | null;
   readonly lines: readonly NewLine[];
 }
@@ -113,11 +115,15 @@ async function sendTickets(
   const { tenantId } = session;
   const { mark } = message;
   const day = indiaDay(now);
+  const [order] = await tx
+    .select({ practice: t.orders.practice })
+    .from(t.orders)
+    .where(and(eq(t.orders.tenantId, tenantId), eq(t.orders.id, message.orderId)));
   const [last] = await tx
     .select({ number: max(t.tickets.number) })
     .from(t.tickets)
     .where(and(eq(t.tickets.tenantId, tenantId), eq(t.tickets.day, day)));
-  const number = (last?.number ?? 0) + 1;
+  const number = order?.practice === true ? 0 : (last?.number ?? 0) + 1;
 
   const made = [...new Set(parts.map((p) => p.stationId))].map((stationId) => {
     const station = stations.find((s) => s.id === stationId);
@@ -238,7 +244,7 @@ export async function takeTicket(work: Work, ticket: NewTicket): Promise<'taken'
 
   await tx
     .insert(t.orders)
-    .values({ tenantId, id: orderId, label, typed })
+    .values({ tenantId, id: orderId, label, typed, practice: ticket.practice ?? false })
     .onConflictDoNothing({ target: [t.orders.tenantId, t.orders.id] });
   await renameOrder(work, orderId, label);
 
@@ -635,7 +641,8 @@ export async function toldFromDevice(
 
 export interface TypedTicket {
   readonly id: string;
-  readonly to: { readonly label: string } | { readonly orderId: string };
+  readonly to:
+    { readonly label: string } | { readonly practice: true } | { readonly orderId: string };
   readonly note: string | null;
   readonly lines: readonly Pick<
     NewLine,
@@ -660,13 +667,15 @@ export async function typeTicket(
     if (order === undefined) return { refused: 'not_found' };
     if (!order.typed) return { refused: 'not_typed_here' };
   } else if (order !== undefined) return { refused: 'id_used' };
-  const label = 'orderId' in to ? order?.label : to.label;
+  const practice = 'practice' in to || order?.practice === true;
+  const label = 'label' in to ? to.label : practice ? 'Practice' : order?.label;
   if (label === undefined) return { refused: 'not_found' };
   const taken = await takeTicket(work, {
     ticketId: id,
     orderId,
     label,
     typed: true,
+    practice,
     note,
     lines: lines.map((l) => ({ ...l, itemId: null, categoryId: null, variantName: null })),
   });

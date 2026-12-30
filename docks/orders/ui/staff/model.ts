@@ -55,6 +55,8 @@ export interface Order {
   pickupAt: string | null;
   remindAt: string | null;
   customerId: string | null;
+  /** To try things out: never a real order. */
+  practice: boolean;
   lines: OrderLine[];
   totalPaise: number;
 }
@@ -63,7 +65,13 @@ export interface Order {
  * What the cook calls out for it, the same as `kitchenLabel` in the schemas, which a test compares.
  * Taken from there, this screen would load all of Zod.
  */
-export function cookLabel({ place, token, channel }: Pick<Order, 'place' | 'token' | 'channel'>) {
+export function cookLabel({
+  place,
+  token,
+  channel,
+  practice,
+}: Pick<Order, 'place' | 'token' | 'channel' | 'practice'>) {
+  if (practice) return 'Practice';
   if (place !== null) return place.name;
   const kind = { dine_in: 'Counter', parcel: 'Parcel', delivery: 'Delivery' }[channel];
   if (token === null) return kind;
@@ -241,6 +249,7 @@ export const FINISHED: ReadonlySet<Stage> = new Set(['served', 'collected', 'can
 export const IN_KITCHEN: ReadonlySet<Stage> = new Set(['accepted', 'preparing', 'ready']);
 
 export function orderTitle(o: Order): string {
+  if (o.practice) return 'Practice order';
   if (o.place) return o.place.name;
   const kind = o.kind === 'phone' ? 'Phone' : o.kind === 'counter' ? 'Counter' : 'Parcel';
   return o.token ? `${kind} · ${o.token}` : `${kind} · held`;

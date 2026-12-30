@@ -89,11 +89,14 @@ export function kitchenLabel({
   place,
   token,
   channel,
+  practice,
 }: {
   readonly place: { readonly name: string } | null;
   readonly token: string | null;
   readonly channel: Channel;
+  readonly practice?: boolean | undefined;
 }): string {
+  if (practice === true) return 'Practice';
   if (place !== null) return place.name;
   const kind = { dine_in: 'Counter', parcel: 'Parcel', delivery: 'Delivery' }[channel];
   if (token === null) return kind;

@@ -22,6 +22,7 @@ import {
   type PinChoices,
 } from './base/sign-in';
 import { offline } from './offline/client';
+import { isPreparing, toRequest } from './setup/preparing';
 
 export interface Person {
   /** Restaurant and person. When it changes, the app starts again with nothing loaded. */
@@ -31,6 +32,8 @@ export interface Person {
   /** Missing for an owner signed in by email on their own browser, which never locks. */
   readonly staffId?: string;
   readonly permissions: readonly string[];
+  /** An owner who sets up a restaurant whose request still waits. */
+  readonly preparing?: true;
 }
 
 export type Session =
@@ -138,7 +141,34 @@ async function atThePin(): Promise<Session> {
   }
 }
 
+/** An owner whose request still waits. Once it was answered, they go back to it. */
+async function whilePreparing(background: boolean): Promise<Session> {
+  try {
+    const who = await timed<Who>('/api/staff-session', { background, quiet: true });
+    const person: Person = {
+      name: 'Set up',
+      role: 'owner',
+      id: `${who.restaurantId}/preparing`,
+      permissions: who.permissions ?? [],
+      preparing: true,
+    };
+    const switches = await loadSwitches(background);
+    return {
+      kind: 'ready',
+      person,
+      switches,
+      idleMinutes: DEFAULT_IDLE_MINUTES,
+      kitchenScreen: false,
+    };
+  } catch (error) {
+    if (isNoAnswer(error)) return { kind: 'failed', offline: true };
+    toRequest();
+    return { kind: 'loading' };
+  }
+}
+
 async function load(background: boolean): Promise<Session> {
+  if (isPreparing()) return whilePreparing(background);
   if (flags.unheard()) {
     try {
       await timed('/api/staff-session/lock', { method: 'POST', quiet: true, body: {} });
@@ -319,7 +349,9 @@ export function useSession() {
   );
 
   // One connection per sign-in, shared by the shell and every open dock screen.
-  const person = session.kind === 'ready' ? session.person.id : undefined;
+  // There are no messages for a restaurant that is not open yet.
+  const person =
+    session.kind === 'ready' && !session.person.preparing ? session.person.id : undefined;
   useEffect(() => {
     if (person === undefined) return;
     const live = connectLive({

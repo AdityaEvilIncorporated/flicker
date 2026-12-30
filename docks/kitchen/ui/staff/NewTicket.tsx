@@ -34,9 +34,12 @@ const COURSES = [
 export default function NewTicket({
   canChange,
   orderId,
+  practice = false,
 }: {
   canChange: boolean;
   orderId: string | undefined;
+  /** To try everything out: marked as such, and never counted. */
+  practice?: boolean;
 }) {
   const stations = useSettings<{ stations: Station[] }>(STATIONS_PATH);
   const order = useServer<{ tickets: Ticket[] }>(
@@ -83,8 +86,17 @@ export default function NewTicket({
     const about = orderId ? { orderId } : {};
     const sent = await save(
       '/tickets',
-      { id: ticketId, to: orderId ? { orderId } : { label: to }, ...content },
-      { here: { kind: 'kitchen.ticket.add', body: { to: { ...about, label: to }, ...content } } },
+      {
+        id: ticketId,
+        to: orderId ? { orderId } : practice ? { practice: true } : { label: to },
+        ...content,
+      },
+      // Practising needs the server.
+      practice
+        ? {}
+        : {
+            here: { kind: 'kitchen.ticket.add', body: { to: { ...about, label: to }, ...content } },
+          },
     );
     if (!sent) return;
     toast(sent === 'here' ? 'Saved on this device, to be sent later' : 'Sent to the kitchen');
@@ -100,9 +112,17 @@ export default function NewTicket({
         void send();
       }}
     >
-      <Header back={BOARD} title={orderId ? `Add to ${to}` : 'New ticket'} />
-      <ConnectionNote error={undefined} />
-      {!orderId && (
+      <Header
+        back={practice ? '#/setup' : BOARD}
+        title={orderId ? `Add to ${to}` : practice ? 'Practice ticket' : 'New ticket'}
+      />
+      {practice && (
+        <p className="text-on-surface-variant">
+          The kitchen sees it like a real one, marked as practice. It is never counted.
+        </p>
+      )}
+      <ConnectionNote error={undefined} looking={practice} />
+      {!orderId && !practice && (
         <Field
           label="Table or name"
           value={label}
@@ -191,7 +211,11 @@ export default function NewTicket({
         maxLength={300}
         onChange={(e) => setNote(e.target.value)}
       />
-      <Button type="submit" busy={busy} disabled={!canChange || !can.taps}>
+      <Button
+        type="submit"
+        busy={busy}
+        disabled={!canChange || !(practice ? can.reaches : can.taps)}
+      >
         Send to kitchen
       </Button>
     </form>

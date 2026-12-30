@@ -177,6 +177,23 @@ describe('manifest-lint', () => {
     ]);
   });
 
+  test('a setup question may list its answers, in words', () => {
+    const root = mkdtempSync(join(tmpdir(), 'lint-choices-'));
+    tempDirs.push(root);
+    const ask = (choices) => [{ key: 'mode', prompt: 'Which one?', choices }];
+    const [a, b] = [
+      { value: 'a', label: 'First' },
+      { value: 'b', label: 'Second' },
+    ];
+    makeValidDock(root, 'one', 1, { setupQuestions: ask([a, b]) });
+    makeValidDock(root, 'two', 2, { setupQuestions: ask([a]) });
+    makeValidDock(root, 'three', 3, { setupQuestions: ask([a, { value: 'b', label: ' ' }]) });
+    expect(lintDocks(root).problems.sort()).toEqual([
+      'docks/three/manifest.ts: setup question "mode" needs two or more choices, in words',
+      'docks/two/manifest.ts: setup question "mode" needs two or more choices, in words',
+    ]);
+  });
+
   test('rejects id/folder mismatch and duplicate dock numbers', () => {
     const { problems } = lintDocks(fixture('duplicates'));
     expect(problems.some((p) => p.includes('must match folder name "alpha"'))).toBe(true);

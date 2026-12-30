@@ -263,6 +263,18 @@ describe('others were quicker', () => {
     expect((await place.kitchen.board())[0]).toMatchObject({ stationId: place.tenantId });
   });
 
+  test('more for a practice ticket stays practice, without a number', async () => {
+    const place = await world.restaurant();
+    const { orderId } = await place.kitchen.type('', ['Tea'], { to: { practice: true } });
+    const more = { to: { orderId, label: 'Practice' }, note: null, lines: [typed()] };
+    expect(await place.sync('ticket.add', more)).toBe('saved');
+    const board = await place.kitchen.board();
+    expect(board.map((k) => [k.label, k.number, k.practice])).toEqual([
+      ['Practice', 0, true],
+      ['Practice', 0, true],
+    ]);
+  });
+
   test('more for an order that is not typed here, or not there', async () => {
     const place = await world.restaurant();
     const orderId = await takeOrder([dish()]);

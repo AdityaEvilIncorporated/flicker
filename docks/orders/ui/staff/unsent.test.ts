@@ -321,8 +321,10 @@ test('the cook gets what a record means, and calls the order what the server cal
   for (const at of [null, place]) {
     for (const token of [null, 'A-7']) {
       for (const channel of ['dine_in', 'parcel', 'delivery'] as const) {
-        const order = { place: at, token, channel };
-        expect(cookLabel(order)).toBe(kitchenLabel(order));
+        for (const practice of [false, true]) {
+          const order = { place: at, token, channel, practice };
+          expect(cookLabel(order)).toBe(kitchenLabel(order));
+        }
       }
     }
   }

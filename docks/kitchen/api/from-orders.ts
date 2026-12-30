@@ -34,6 +34,7 @@ export async function followOrder(
       orderId,
       label: kitchenLabel(order),
       typed: false,
+      practice: order.practice === true,
       note: order.note,
       lines,
     });

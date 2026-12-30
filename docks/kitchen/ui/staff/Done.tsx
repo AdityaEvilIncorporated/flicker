@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { BOARD, CARDS, ConnectionNote, Header, Waiting } from './common';
 import { useOnline } from '@flicker/dock-sdk/ui';
 import { useRights, useSave, useTickets } from './data';
-import { amount, itemName, KITCHEN_PATH, minutes } from './model';
+import { amount, itemName, KITCHEN_PATH, minutes, ticketName } from './model';
 
 const time = (seconds: number) => `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 
@@ -33,7 +33,7 @@ export default function Done({ canChange }: { canChange: boolean }) {
         <ul aria-label="Finished tickets" className={CARDS}>
           {data.tickets.map((ticket) => {
             const served = ticket.items.filter((i) => i.state === 'served');
-            const name = `${ticket.label}, ticket ${ticket.number}`;
+            const name = ticketName(ticket);
             return (
               <li
                 key={ticket.ticketId}
@@ -42,7 +42,8 @@ export default function Done({ canChange }: { canChange: boolean }) {
               >
                 <div className="flex items-baseline justify-between gap-2">
                   <h3 className="text-heading">
-                    {ticket.label} <span className="text-body-lg">#{ticket.number}</span>
+                    {ticket.label}{' '}
+                    {!ticket.practice && <span className="text-body-lg">#{ticket.number}</span>}
                   </h3>
                   <p className="text-body-lg text-on-surface-variant">
                     {minutes(ticket.sentAt, Date.parse(ticket.doneAt ?? ticket.sentAt))} min

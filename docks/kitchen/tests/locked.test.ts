@@ -64,7 +64,7 @@ test('it reads the same tickets as the board, and only what a cook needs of them
     [
       ...['now', 'total', 'next', 'stations', 'tickets', 'items'],
       ...['id', 'name', 'screen', 'main', 'openTickets'],
-      ...['ticketId', 'number', 'mark', 'orderId', 'label', 'stationId', 'stationName'],
+      ...['ticketId', 'number', 'practice', 'mark', 'orderId', 'label', 'stationId', 'stationName'],
       ...[
         'note',
         'reason',

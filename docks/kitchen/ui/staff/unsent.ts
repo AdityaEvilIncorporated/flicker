@@ -180,6 +180,7 @@ class Changing {
         orderId,
         label: added.label ?? before?.label ?? 'Added to an order',
         typedHere: added.typed,
+        practice: before?.practice ?? false,
         stationId: station.id,
         stationName: station.name,
         note,
