@@ -71,7 +71,7 @@ export interface Restaurant {
 }
 
 /** The owner signs in by email on this browser. */
-async function ownerSignsIn(page: Page, r: Restaurant) {
+export async function ownerSignsIn(page: Page, r: Restaurant) {
   // Its own address, so that the sign-in limit counts each test alone.
   await page.setExtraHTTPHeaders({
     'cf-connecting-ip': `198.51.100.${Math.ceil(Math.random() * 250)}`,
