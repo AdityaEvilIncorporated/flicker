@@ -116,7 +116,7 @@ export function SendHere({
             phone: phone.trim(),
             pickupAt,
             totalPaise: order.totalPaise,
-            replaces,
+            ...(replaces.length > 0 ? { replaces } : {}),
             lines: order.lines.map(({ line }, i) => ({
               lineId: lineIds[i],
               itemId: line.itemId,
