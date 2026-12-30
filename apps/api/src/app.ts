@@ -32,6 +32,7 @@ import { mountSettings } from '@flicker/station/settings';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
 import type { MiddlewareHandler } from 'hono';
 import { mountAdmin } from './admin';
+import { mountAgreement } from './agreement';
 import { mountPlan } from './plan';
 import { mountSignup } from './signup';
 import { createCallerKey, isDinerAddress, isSignedInCaller } from './caller';
@@ -254,6 +255,13 @@ export function createApp(options: AppOptions) {
           });
           return found.states;
         },
+        ...(options.now !== undefined ? { now: options.now } : {}),
+      });
+      mountAgreement(app, {
+        databases: { signup, control: databases.control, data: databases.data },
+        staff,
+        ...(options.mail !== undefined ? { mail: options.mail } : {}),
+        ...(options.name !== undefined ? { name: options.name } : {}),
         ...(options.now !== undefined ? { now: options.now } : {}),
       });
     }

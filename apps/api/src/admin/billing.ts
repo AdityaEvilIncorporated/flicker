@@ -45,13 +45,16 @@ export function addMonths(day: Day, months: number): Day {
   return iso(Date.UTC(y, m - 1 + months, Math.min(d, last)));
 }
 
-/** What the restaurant paid each month on that day, by its own dated price sheet. */
-function monthlyOn(rows: readonly PriceRow[], day: Day): number {
+/**
+ * What the restaurant pays a month on that day, by its own dated price sheet. Of two rows of one
+ * feature with the same time, the later in the list counts.
+ */
+export function monthlyOn(rows: readonly PriceRow[], day: Day): number {
   const newest = new Map<string, PriceRow>();
   for (const row of rows) {
     if (dayInIndia(row.createdAt) > day) continue;
     const seen = newest.get(row.dockId);
-    if (seen === undefined || row.createdAt > seen.createdAt) newest.set(row.dockId, row);
+    if (seen === undefined || row.createdAt >= seen.createdAt) newest.set(row.dockId, row);
   }
   return [...newest.values()].reduce((sum, r) => sum + (r.kind === 'paid' ? r.pricePaise : 0), 0);
 }
@@ -116,4 +119,58 @@ export function account(
     cursor = paidFrom.sort()[0] ?? next;
   }
   return { paidUntil, due };
+}
+
+/** An owner's yes to everything on the price sheet up to and including one of its rows. */
+export interface Yes {
+  readonly at: Date;
+  readonly priceId: string;
+}
+
+/**
+ * The price rows that count, each from the day it counts. A higher price counts from the owner's
+ * yes; what costs no more than what they already agreed to, such as a lower price or a feature taken
+ * away, counts at once. One saved after what the owner saw but before their yes counts from the yes,
+ * after the price they said yes to. Without a yes nothing is due.
+ */
+export function agreedPrices(
+  rows: readonly (PriceRow & { readonly id: string })[],
+  yeses: readonly Yes[],
+): PriceRow[] {
+  const paise = (row: PriceRow | undefined) => (row?.kind === 'paid' ? row.pricePaise : 0);
+  const byTime = [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const createdAt = new Map(rows.map((r) => [r.id, r.createdAt.getTime()]));
+  const counted: PriceRow[] = [];
+  const counts = new Map<string, PriceRow>();
+  const waiting = new Map<string, PriceRow>();
+  const count = (row: PriceRow, from: Date) => {
+    waiting.delete(row.dockId);
+    counts.set(row.dockId, row);
+    counted.push({
+      dockId: row.dockId,
+      kind: row.kind,
+      pricePaise: row.pricePaise,
+      createdAt: from,
+    });
+  };
+  const add = (row: PriceRow, from = row.createdAt) => {
+    if (paise(row) <= paise(counts.get(row.dockId))) count(row, from);
+    else waiting.set(row.dockId, row);
+  };
+  let next = 0;
+  for (const yes of [...yeses].sort((a, b) => a.at.getTime() - b.at.getTime())) {
+    const upTo = createdAt.get(yes.priceId) ?? -Infinity;
+    // Rows the yes covers, then the yes, then whatever was added after what the owner saw.
+    for (let row = byTime[next]; row && row.createdAt.getTime() <= upTo; row = byTime[++next]) {
+      add(row);
+    }
+    for (const row of [...waiting.values()]) {
+      if (row.createdAt.getTime() <= upTo) count(row, yes.at);
+    }
+    for (let row = byTime[next]; row && row.createdAt <= yes.at; row = byTime[++next]) {
+      add(row, yes.at);
+    }
+  }
+  for (const row of byTime.slice(next)) add(row);
+  return counted;
 }
