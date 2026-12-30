@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { withClient } from '@flicker/db/testing';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { startDockWorld, type DockWorld } from '../e2e/dock-world';
@@ -171,6 +172,15 @@ describe('every mix of docks', () => {
     expect(there.storage).toBe('orders_dock');
     expect((await phone.get('/state')).orders).toHaveLength(4);
   });
+});
+
+// From the old app's acceptance tests (D-018).
+test('a menu of 200 items stays under 60 KB on the way to a phone', async () => {
+  const shop = await openRestaurant(world, base, [], { dishes: 200 });
+  const phone = await phoneAt(first(shop.tables).code);
+  const menu = await phone.get('/menu');
+  expect(menu.categories.flatMap((c: { items: unknown[] }) => c.items)).toHaveLength(200);
+  expect(gzipSync(JSON.stringify(menu)).length).toBeLessThan(60 * 1024);
 });
 
 describe('somebody who means harm', () => {

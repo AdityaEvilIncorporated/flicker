@@ -87,11 +87,16 @@ export const dish = (itemId: string, count = 1) => ({
   note: null,
 });
 
+/** A `DockWorld`, or one in another program. */
+export interface TestServer extends Pick<DockWorld, 'addRestaurant'> {
+  otp(email: string): string | undefined | Promise<string | undefined>;
+}
+
 let networks = 0;
 
 /** A restaurant with a menu, its tables and their codes, set up by its owner over the network. */
 export async function openRestaurant(
-  world: Pick<DockWorld, 'addRestaurant' | 'otp'>,
+  world: TestServer,
   base: string,
   docks: readonly string[],
   { tables = 1, dishes = 2 } = {},
@@ -104,7 +109,7 @@ export async function openRestaurant(
     await owner.ok('POST', '/api/auth/email-otp/send', { email: made.email });
     let otp: string | undefined;
     for (let i = 0; i < 100 && otp === undefined; i++) {
-      otp = world.otp(made.email);
+      otp = await world.otp(made.email);
       if (otp === undefined) await new Promise((resolve) => setTimeout(resolve, 20));
     }
     await owner.ok('POST', '/api/auth/email-otp/verify', { email: made.email, otp });
@@ -193,7 +198,7 @@ export async function openRestaurant(
       if (code === undefined) throw new Error('No code');
       return { ...place, code };
     }),
-    /** Another till, with the waiter signed in by PIN. */
+    /** Another till, with the waiter signed in by PIN. Two at most: emails with a code are limited. */
     async waiter() {
       const till = await signInOwner();
       await till.ok('POST', '/api/devices', {
