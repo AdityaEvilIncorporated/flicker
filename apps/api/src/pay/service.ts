@@ -7,7 +7,7 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } 
 import { addDays, dayInIndia } from '../admin/billing';
 import { lockDues, readAccount, startAgain } from '../dues';
 import { highestAmount } from './amounts';
-import { PayError, type PayService } from './razorpay';
+import { PayError, type Payment, type PayService } from './razorpay';
 import { autopayEndedMail, orderMail, refundMail, type Mail } from './words';
 
 const { tenants, tenantPayments, signupRequests } = control;
@@ -50,6 +50,11 @@ export interface PayDeskOptions {
   /** The control database as `flicker_jobs`. */
   readonly jobs: Database;
   readonly service: PayService;
+  /**
+   * Only for a server that is not the real one: made-up money counts there. Without it, test keys are
+   * refused, or anyone could pay for their plan with a test card.
+   */
+  readonly allowTestKeys?: boolean;
   readonly mail: EmailAdapter;
   readonly name: string;
   readonly live: Pick<LiveHub, 'publish'>;
@@ -78,6 +83,9 @@ export function createPayDesk(options: PayDeskOptions) {
   const { jobs, service, mail, name, logger } = options;
   const now = options.now ?? Date.now;
   const { live } = service;
+  if (!live && options.allowTestKeys !== true) {
+    throw new Error('Test keys for payments on a server that is not for tests');
+  }
   const today = () => dayInIndia(now());
   const at = (ms: number) => new Date(ms);
   const as = <T>(tenantId: string, work: (tx: Tx) => Promise<T>) =>
@@ -421,7 +429,7 @@ export function createPayDesk(options: PayDeskOptions) {
     if (order.providerId === null) return later(order);
     const tries = await service.payments(order.providerId);
     const right = tries.filter((p) => p.inRupees && p.amountPaise === order.amountPaise);
-    let paid = right.find((p) => p.status === 'captured' || p.status === 'refunded');
+    let paid = right.find((p) => p.status === 'captured');
     if (paid === undefined) {
       const held = right.find((p) => p.status === 'authorized');
       if (held !== undefined) {
@@ -434,7 +442,9 @@ export function createPayDesk(options: PayDeskOptions) {
         }
       }
     }
-    if (paid !== undefined) return recordPaid(order, paid.id, paid.tokenId);
+    if (paid !== undefined) return recordPaid(order, paid);
+    const sentBack = right.find((p) => p.status === 'refunded');
+    if (sentBack !== undefined) return recordPaid(order, sentBack);
     if (order.status === 'charging') {
       const running = tries.some((p) => p.status === 'created');
       const failed = tries.find((p) => p.status === 'failed');
@@ -466,8 +476,11 @@ export function createPayDesk(options: PayDeskOptions) {
     );
   }
 
-  async function recordPaid(order: Order, paymentId: string, tokenId: string | null) {
+  async function recordPaid(order: Order, { id: paymentId, tokenId, status }: Payment) {
     const { tenantId } = order;
+    // We send money back only after it is recorded here. So this was done at the service itself,
+    // before we looked: it pays for nothing, and nothing is left to send back.
+    const sentBack = status === 'refunded';
     const counted = await as(tenantId, async (tx) => {
       await lockDues(tx, tenantId);
       const [fresh] = await tx.select().from(payOrders).where(thisOrder(order)).for('update');
@@ -501,7 +514,10 @@ export function createPayDesk(options: PayDeskOptions) {
       const openSetup = Math.max(0, setup.paise - setup.paidPaise);
       // What was recorded by hand in the meantime stands, and this money goes back.
       const counts =
-        !overlaps && order.setupPaise <= openSetup && (from !== null || order.setupPaise > 0);
+        !sentBack &&
+        !overlaps &&
+        order.setupPaise <= openSetup &&
+        (from !== null || order.setupPaise > 0);
       const paidAt = at(now());
       await tx
         .update(payOrders)
@@ -512,10 +528,22 @@ export function createPayDesk(options: PayDeskOptions) {
           counted: counts,
           failure: null,
           checkAt: null,
+          // Not "You paid twice".
+          ...(sentBack ? { told: 'paid' as const } : {}),
           updatedAt: sql`now()`,
         })
         .where(thisOrder(order));
-      if (counts) {
+      if (sentBack) {
+        await tx.insert(payRefunds).values({
+          tenantId,
+          id: crypto.randomUUID(),
+          orderId: order.id,
+          amountPaise: order.amountPaise,
+          part: 'all',
+          status: 'done',
+          checkAt: null,
+        });
+      } else if (counts) {
         // By hand, because this role may not fill the other columns (F-004).
         await tx.execute(sql`
           INSERT INTO tenant_payments
@@ -778,6 +806,20 @@ export function createPayDesk(options: PayDeskOptions) {
       if (dropped !== undefined) return undefined;
       const what = charge(await readAccount(tx, tenantId, now()), approval);
       if (what?.period == null) return undefined;
+      // These days were paid and the money went back. Taking it again by itself would be wrong.
+      const [returned] = await tx
+        .select({ id: payOrders.id })
+        .from(payOrders)
+        .where(
+          and(
+            eq(payOrders.tenantId, tenantId),
+            eq(payOrders.live, live),
+            eq(payOrders.kind, 'monthly'),
+            eq(payOrders.periodFrom, what.period.from),
+            eq(payOrders.status, 'paid'),
+          ),
+        );
+      if (returned !== undefined) return undefined;
       const tries = await triesFor(tx, tenantId, what.period.from);
       const next = tryOn(what.period.from, tries);
       if (next === null || addDays(next.day, -NOTICE_DAYS) > today()) return undefined;
