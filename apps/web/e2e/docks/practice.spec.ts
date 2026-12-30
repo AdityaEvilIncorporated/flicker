@@ -84,8 +84,13 @@ test('a practice order goes through Orders and Kitchen, marked, and uses up no t
   await expect(page.getByText(/^Token/)).toContainText(/[A-Z]-1$/);
   await nav(page, 'Orders');
   await accessible(page, 'practice-6-orders');
-  await page.getByRole('link', { name: /Practice order/ }).click();
+  await expect(page.getByRole('link', { name: 'Ready: Practice order' })).toBeVisible();
+  await page
+    .getByRole('list', { name: 'Orders' })
+    .getByRole('link', { name: /Practice order/ })
+    .click();
   await expect(heading(page, 'Practice order')).toBeVisible();
+  await expect(button(page, 'Show status code to customer')).toHaveCount(0);
   await button(page, /Hand over|Handed over/).click();
   await expect(page.getByText('Handed over')).toBeVisible();
 

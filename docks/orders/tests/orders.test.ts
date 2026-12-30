@@ -151,6 +151,8 @@ describe('alone, at the counter', () => {
       expect(res.status, JSON.stringify(more)).toBe(400);
     }
     const { orderId } = await till.ok('/orders', orderInput({ practice: true }));
+    // Nor has it a page that a customer could open.
+    expect((await till.call('POST', '/links', { orderId })).status).toBe(404);
     await expect(
       withClient(world.cluster.url('flicker_app', 'data'), async (c) => {
         await c.query(`SELECT set_config('app.tenant_id', $1, false)`, [shop.tenantId]);
