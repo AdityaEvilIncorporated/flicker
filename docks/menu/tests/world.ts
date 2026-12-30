@@ -169,6 +169,7 @@ export function menuWorld() {
                 record: { id, madeAt, deviceId },
                 staffId: by,
                 accepted,
+                mayBegin: true,
                 log: (activity) => recordActivity(inner, maker, activity),
                 callDock: () => {
                   throw new Error('Menu asks nobody');
