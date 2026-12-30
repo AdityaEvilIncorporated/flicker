@@ -163,7 +163,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-103](tasks/T-103.md) | Calmer screens inside the apps | T-077, T-078, T-086 | Mid | Open |
 | [T-104](tasks/T-104.md) | Limits and mix-ups with several windows | T-077, T-088 | Strongest | Done (PR 114) |
 | [T-105](tasks/T-105.md) | Busy, not broken | T-047 | Mid, with strongest review | Open |
-| T-106 | A way back on every screen, and a calmer sign-up | T-016, T-065 | Strong | Half done on `task/T-106`, nobody is on it |
+| T-106 | A way back on every screen, and a calmer sign-up | T-016, T-065 | Strong | Built on `task/T-106`, to be checked and reviewed |
 | T-109 | Each role sees and may do only what it needs | T-093 for the bar | Strongest | Approved, not merged (PR 119) |
 | [T-110](tasks/T-110.md) | The table page, without its traps | T-109, T-093 | Strongest | Open, after PR 119 |
 | [T-111](tasks/T-111.md) | Calling a waiter when tables order by WhatsApp | T-073 | Mid, with strongest review | Open |

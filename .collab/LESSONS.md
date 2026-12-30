@@ -119,3 +119,7 @@ L numbers come from an earlier AnatomLabs project; only entries that apply here 
 - **F-012** (2026-12-30) One index file that also exports a big library puts it in every first load → `sideEffects` in the package's `package.json`, and lazy parts that only the owner needs.
 - **F-013** (2026-12-30) `apps/api/src/roles.test.ts` fails for every new address until it is listed → decide who needs it, do not just add it.
 - **F-014** (2026-12-30) When a role loses a right, browser tests of other features fail, because they used that role → search the tests for the role first. `FIRST_LOAD=1` with the web build prints the first load's size.
+- **F-015** (2026-12-30) One payment account can serve several products, and its messages may reach all of them. After 24 hours of failed answers they are switched off → act only on ids we made, answer 200 to the rest, mark our orders, and never make a secret anew at once.
+- **F-016** (2026-12-30) A server without payments answers 404 on `/api/pay`, which the browser logs as an error → expect it in browser tests.
+- **F-017** (2026-12-30) A browser run cut off by a timeout leaves its servers on ports 4173, 4174 and 3000 → stop them before the next run.
+- **F-018** (2026-12-30) After T-106 a page's name and arrow belong in the app header (`PageHeader`, `usePageHead`) → a heading with the same name shows it twice.

@@ -11,8 +11,8 @@ You have only this repository, and that is enough. **The owner paused this proje
 | Live | Version one, `ba5ca39`, tag `v1.0.0`, `main`. Healthy. Ordering in the app is off for everyone |
 | `dev` | PRs 108, 112 to 118 are merged, each reviewed by an agent that did not write it, each with a green check |
 | PR 119, T-109 simpler roles, `19ec8c75` | Approved by reading. Its GitHub check was still running. Not merged |
-| T-106, a way back on every screen, `5cc9aab` | On `task/T-106`, half done, no pull request. Read its task file there |
-| `task/T-100-try-keys`, `641c984` | Small, no pull request: tries with test keys, and a mark on our orders, because the payment account is shared with another product. Still to add: `scripts/release/server.sh` and `infra/server/flicker.sh` pass the three `RAZORPAY_` values from the vault when they are there |
+| T-106, a way back on every screen, `88186f23` | Built on `task/T-106` with `dev` merged in, no pull request yet. Left: a full `pnpm check`, the sign-up browser suite again, then the pull request and a review. It also loads the owner's rows later, as PR 119 does, so expect a conflict in `Home.tsx` |
+| `task/T-100-try-keys`, `c66b75e7` | Small, no pull request: `scripts/try-pay.sh` and `docs/TRY-PAYMENTS.md` for a try with test keys, which waits for the owner to save the two test keys, and a mark on our orders, because the payment account is shared with another product. Still to add: `scripts/release/server.sh` and `infra/server/flicker.sh` pass the three `RAZORPAY_` values from the vault when they are there |
 | T-110, the table page | Not begun |
 | `task/T-087`, `aaffc05` | Work in progress, nobody is on it. `task/T-108` is only a claim |
 
@@ -51,7 +51,7 @@ For each pull request:
 
 Drawings are described in `design/AGREED-SCREENS.md`; the pictures are not in the repo.
 
-1. T-106 from its branch, T-110 (it also gives a cashier Bills in the phone's bar in place of Floor), T-111, T-112 (strongest review), T-087 from its branch.
+1. T-106 (finish and review), T-110 (it also gives a cashier Bills in the phone's bar in place of Floor), T-111, T-112 (strongest review), T-087 from its branch.
 2. T-059, all first docks together. Then the first five features are complete.
 3. T-102 and T-103 of the new look, T-105 busy server, T-096 credit notes. Billing is not sold to GST-registered restaurants before T-096.
 4. T-094 and T-095: draw first, then ask the owner. T-076 closing an account (D-023).
