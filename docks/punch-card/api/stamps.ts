@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { businessDate } from '@flicker/money';
 import type { OrdersCalls } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
-import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
 import type { StampInput } from '../offline-bodies';
 import { addDays } from './days';
@@ -24,21 +24,42 @@ import {
 
 const NOT_ACCEPTED = ['draft', 'waiting'];
 
-/** What was spent on this order, if it may give a stamp. Practice orders never do. */
-async function readOrder(orders: OrdersCalls, orderId: string): Promise<number> {
+/** What a stamp is for: one order, or everything that a party at a table orders in one visit. */
+interface Meal {
+  readonly sittingId: string | null;
+  readonly orderIds: readonly string[];
+  readonly spentPaise: number;
+}
+
+/**
+ * The meal of this order, if the order may give a stamp. Practice orders never do. Until the billing
+ * dock is there, a party's visit stands for its bill.
+ */
+async function readMeal(orders: OrdersCalls, orderId: string): Promise<Meal> {
   const answer = await orders.readOrder({ orderId });
   if (!answer.ok) {
     refuse(answer.refusal.reason === 'not_found' ? 'order_missing' : 'orders_unavailable');
   }
-  const { practice, stage, totalPaise } = answer.value;
+  const { practice, stage, totalPaise, place } = answer.value;
   if (practice === true) refuse('practice_order');
   if (stage === 'cancelled') refuse('order_cancelled');
   if (NOT_ACCEPTED.includes(stage)) refuse('order_not_accepted');
-  return totalPaise;
+  if (place === null) return { sittingId: null, orderIds: [orderId], spentPaise: totalPaise };
+  const { sittingId } = place;
+  const all = await orders.listSittingOrders({ sittingId });
+  if (!all.ok) refuse('orders_unavailable');
+  const counts = all.value.orders.filter(
+    (o) => o.practice !== true && o.stage !== 'cancelled' && !NOT_ACCEPTED.includes(o.stage),
+  );
+  return {
+    sittingId,
+    orderIds: all.value.orders.map((o) => o.orderId),
+    spentPaise: counts.reduce((sum, o) => sum + o.totalPaise, 0),
+  };
 }
 
 /**
- * One stamp, for one order or one bill. `accepted` is a manager who has seen what does not fit in a
+ * One stamp, for one meal at a table, one other order, or one bill number. `accepted` is a manager who has seen what does not fit in a
  * record made without internet. Nobody can accept a second stamp for the same thing, or one for a
  * practice order.
  */
@@ -71,10 +92,9 @@ export async function giveStamp(
   const rules = await newestRules(tx, session);
   if (rules === undefined) refuse('card_not_set');
   if (!rules.active && !accepted) refuse('card_off');
-  let spentPaise = input.spentPaise;
-  if (orderId !== null) {
-    spentPaise = await readOrder(orders, orderId);
-  } else if (!accepted) {
+  const meal = orderId === null ? undefined : await readMeal(orders, orderId);
+  const spentPaise = meal?.spentPaise ?? input.spentPaise;
+  if (meal === undefined && !accepted) {
     // With Orders on, a typed number could bring a second stamp for an order that gave one.
     const taking = await orders.isTakingOrders({});
     if (taking.ok) refuse('order_needed');
@@ -87,24 +107,36 @@ export async function giveStamp(
   }
 
   const day = businessDate(at);
-  const sameThing = and(
-    eq(s.tenantId, tenantId),
-    orderId !== null
-      ? eq(s.orderId, orderId)
-      : and(eq(s.day, day), eq(s.reference, reference ?? '')),
-  );
+  // At a table also by the orders, because a party that joined another has a new sitting.
+  const sameThing =
+    meal === undefined
+      ? and(eq(s.day, day), eq(s.reference, reference ?? ''))
+      : or(
+          inArray(s.orderId, [...meal.orderIds]),
+          meal.sittingId === null ? undefined : eq(s.sittingId, meal.sittingId),
+        );
+  const readBefore = async () => {
+    const rows = await tx
+      .select({ orderId: s.orderId, turn: s.turn, takenBack: t.takenBack.id })
+      .from(s)
+      .leftJoin(
+        t.takenBack,
+        and(eq(t.takenBack.tenantId, s.tenantId), eq(t.takenBack.stampId, s.id)),
+      )
+      .where(and(eq(s.tenantId, tenantId), sameThing));
+    return { rows, counting: rows.find((r) => r.takenBack === null) };
+  };
+  const refuseSecond = (counting: { readonly orderId: string | null } | undefined): never =>
+    refuse(
+      counting === undefined || counting.orderId === orderId
+        ? 'already_stamped'
+        : 'meal_already_stamped',
+    );
   // One that was taken back leaves room for the next. The turns before may have gaps, because deleting
   // a customer empties the bill numbers of theirs. Of two at the same moment, both get the same turn
   // here, and the database lets one of them in.
-  const [before] = await tx
-    .select({
-      lastTurn: sql<number>`coalesce(max(${s.turn}), 0)::int`,
-      counting: sql<number>`(count(*) - count(${t.takenBack.id}))::int`,
-    })
-    .from(s)
-    .leftJoin(t.takenBack, and(eq(t.takenBack.tenantId, s.tenantId), eq(t.takenBack.stampId, s.id)))
-    .where(sameThing);
-  if ((before?.counting ?? 0) > 0) refuse('already_stamped');
+  const { rows: before, counting } = await readBefore();
+  if (counting !== undefined) refuseSecond(counting);
   const added = await tx
     .insert(s)
     .values({
@@ -116,7 +148,8 @@ export async function giveStamp(
       reference,
       spentPaise,
       day,
-      turn: (before?.lastTurn ?? 0) + 1,
+      sittingId: meal?.sittingId ?? null,
+      turn: Math.max(0, ...before.map((r) => r.turn)) + 1,
       madeOffline: act.offline,
       staffId,
       deviceId,
@@ -129,7 +162,8 @@ export async function giveStamp(
       .select({ id: s.id })
       .from(s)
       .where(and(eq(s.tenantId, tenantId), eq(s.id, stampId)));
-    refuse(sameId === undefined ? 'already_stamped' : 'id_used');
+    if (sameId !== undefined) refuse('id_used');
+    refuseSecond((await readBefore()).counting);
   }
   await act.log({
     action: 'stamps.given',

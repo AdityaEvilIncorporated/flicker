@@ -90,6 +90,7 @@ test('who may call what', () => {
   expect(mayNotCall('diner')).toEqual([
     'menu.markSoldOut',
     'orders.cancelLine',
+    'orders.listSittingOrders',
     'orders.isTakingOrders',
     'tables.listTables',
     'tables.openSitting',
@@ -102,6 +103,7 @@ test('who may call what', () => {
   expect(mayNotCall('event')).toEqual([
     'menu.markSoldOut',
     'orders.cancelLine',
+    'orders.listSittingOrders',
     'orders.isTakingOrders',
     'kitchen.holdCourse',
     'kitchen.releaseCourse',
@@ -112,6 +114,7 @@ test('when a dock is off, only lookups of existing records answer', () => {
   const answers = everyCall.filter(({ call }) => call.whenOff === 'answers');
   expect(answers.map(({ name }) => name)).toEqual([
     'orders.listOpenOrders',
+    'orders.listSittingOrders',
     'orders.readOrder',
     'tables.readSitting',
     'kitchen.readItemStates',

@@ -73,6 +73,40 @@ describe('a stamp made without internet', () => {
     expect((await till.card(cardId)).stamps).toBe(1);
   });
 
+  test('for another order of a meal that has its stamp is held, whichever came first', async () => {
+    const shop = await world.restaurant({ orders: true });
+    const [away, till] = [await shop.till(), await shop.till()];
+    const manager = await shop.till('manager');
+    const cardId = await shop.newCard();
+    const send = await shop.offline(away);
+    for (const offlineFirst of [false, true]) {
+      const sitting = randomUUID();
+      const orders = [await shop.order(100, sitting), await shop.order(100, sitting)];
+      const online = till.stampBody(cardId, { orderId: orders[0] });
+      const offline = { card: { cardId }, orderId: orders[1] };
+      const id = randomUUID();
+      if (offlineFirst) {
+        expect(await send(offline, id)).toBe('saved');
+        expect(await till.refused('/stamps', online)).toBe('meal_already_stamped');
+      } else {
+        await till.ok('POST', '/stamps', online);
+        expect(await send(offline, id)).toBe('held: meal_already_stamped');
+        expect(await shop.accept(manager, id)).toBe('held: meal_already_stamped');
+      }
+    }
+    // Both at the same moment.
+    const sitting = randomUUID();
+    const orders = [await shop.order(100, sitting), await shop.order(100, sitting)];
+    const [sent, online] = await Promise.all([
+      send({ card: { cardId }, orderId: orders[0] }),
+      till.call('POST', '/stamps', till.stampBody(cardId, { orderId: orders[1] })),
+    ]);
+    expect([sent, online.status]).toEqual(
+      online.status === 200 ? ['held: meal_already_stamped', 200] : ['saved', 409],
+    );
+    expect(await shop.rows('stamps')).toHaveLength(3);
+  });
+
   test("a manager can accept what only the restaurant's own rules refuse", async () => {
     const shop = await world.restaurant({ orders: true, rules: { minSpendPaise: 20_000 } });
     const [till, manager] = [await shop.till(), await shop.till('manager')];

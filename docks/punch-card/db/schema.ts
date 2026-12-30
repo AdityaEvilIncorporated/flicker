@@ -54,6 +54,7 @@ export const stamps = pgTable('dk_punch_card_stamps', {
   cardId: uuid('card_id').notNull(),
   customerId: uuid('customer_id').notNull(),
   orderId: uuid('order_id'),
+  sittingId: uuid('sitting_id'),
   reference: text('reference'),
   spentPaise: paise('spent_paise'),
   day: date('day').notNull(),

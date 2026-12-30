@@ -240,14 +240,17 @@ export function punchCardWorld() {
       const { status, reason } = (await res.json()) as { status: string; reason?: string };
       return reason === undefined ? status : `${status}: ${reason}`;
     };
-    /** An accepted order in the pretend Orders. */
-    const order = async (paise = 10_000): Promise<string> => {
+    /** An accepted order in the pretend Orders, for a party at a table when it names their sitting. */
+    const order = async (paise = 10_000, sittingId?: string): Promise<string> => {
       const orderId = randomUUID();
       const answer = await orders.calls.takeOrder({
         changeId: randomUUID(),
         orderId,
-        channel: 'parcel',
-        place: null,
+        channel: sittingId === undefined ? 'parcel' : 'dine_in',
+        place:
+          sittingId === undefined
+            ? null
+            : { kind: 'table', placeId: randomUUID(), name: 'T1', sittingId },
         note: null,
         lines: [
           {

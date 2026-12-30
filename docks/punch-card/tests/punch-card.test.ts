@@ -254,6 +254,85 @@ describe('one stamp for one thing', () => {
     expect((await till.card(mine)).stamps).toBe(2);
   });
 
+  test('at a table: one for the whole meal, on any card, also when an order was paid', async () => {
+    const shop = await world.restaurant({ orders: true });
+    const manager = await shop.till('manager');
+    const [mine, theirs] = [await shop.newCard(), await shop.newCard({ name: 'Ravi' })];
+    const sitting = id();
+    const [first, second] = [await shop.order(100, sitting), await shop.order(100, sitting)];
+    const stamp = await manager.stamp(mine, { orderId: first });
+    const refused = (cardId: string, orderId: string) =>
+      manager.refused('/stamps', manager.stampBody(cardId, { orderId }));
+    expect(await refused(mine, first)).toBe('already_stamped');
+    for (const cardId of [mine, theirs]) {
+      expect(await refused(cardId, second)).toBe('meal_already_stamped');
+    }
+    world.orders().setStage(first, 'served');
+    world.orders().markPaid(first);
+    expect(await refused(mine, await shop.order(100, sitting))).toBe('meal_already_stamped');
+    // The next party at that table, and a parcel, have their own.
+    await manager.stamp(mine, { orderId: await shop.order(100, id()) });
+    await manager.stamp(theirs, { orderId: await shop.order() });
+
+    // Taken back, the meal can give its stamp to the right card, for any of its orders.
+    const back = { id: id(), reason: 'wrong_card' };
+    await manager.ok('POST', `/stamps/${stamp.id}/take-back`, back);
+    await manager.stamp(theirs, { orderId: second });
+    expect(await refused(mine, first)).toBe('meal_already_stamped');
+    expect((await manager.card(theirs)).stamps).toBe(2);
+  });
+
+  test('a party that joins another after its stamp gets no second one', async () => {
+    const shop = await world.restaurant({ orders: true });
+    const till = await shop.till();
+    const cardId = await shop.newCard();
+    const [from, into] = [id(), id()];
+    await till.stamp(cardId, { orderId: await shop.order(100, from) });
+    world.orders().mergeSittings(from, into);
+    const body = till.stampBody(cardId, { orderId: await shop.order(100, into) });
+    expect(await till.refused('/stamps', body)).toBe('meal_already_stamped');
+  });
+
+  test('the smallest spend is for the whole meal, without practice and cancelled orders', async () => {
+    const shop = await world.restaurant({ rules: { minSpendPaise: 20_000 }, orders: true });
+    const till = await shop.till();
+    const cardId = await shop.newCard();
+    const sitting = id();
+    const orderId = await shop.order(8_000, sitting);
+    const [practice, cancelled] = [
+      await shop.order(50_000, sitting),
+      await shop.order(50_000, sitting),
+    ];
+    world.orders().markPractice(practice);
+    world.orders().setStage(cancelled, 'cancelled');
+    const refused = () => till.refused('/stamps', till.stampBody(cardId, { orderId }));
+    expect(await refused()).toBe('spend_too_low');
+    await shop.order(12_000, sitting);
+    await till.stamp(cardId, { orderId });
+    expect(await shop.rows('stamps')).toMatchObject([
+      { order_id: orderId, sitting_id: sitting, spent_paise: '20000' },
+    ]);
+  });
+
+  test('two devices at the same moment, for two orders of one meal: one stamp', async () => {
+    const shop = await world.restaurant({ orders: true, rules: { stampsNeeded: 50 } });
+    const [one, two] = [await shop.till(), await shop.till()];
+    const [mine, theirs] = [await shop.newCard(), await shop.newCard({ name: 'Ravi' })];
+    for (const second of [mine, theirs, theirs, theirs]) {
+      const sitting = id();
+      const orders = [await shop.order(100, sitting), await shop.order(100, sitting)];
+      const answers = await Promise.all([
+        one.call('POST', '/stamps', one.stampBody(mine, { orderId: orders[0] })),
+        two.call('POST', '/stamps', two.stampBody(second, { orderId: orders[1] })),
+      ]);
+      expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
+      expect(answers.find((a) => a.status === 409)?.body.refusal.reason).toBe(
+        'meal_already_stamped',
+      );
+    }
+    expect(await shop.rows('stamps')).toHaveLength(4);
+  });
+
   test('not for a practice, cancelled or unanswered order', async () => {
     const shop = await world.restaurant({ orders: true });
     const till = await shop.till();

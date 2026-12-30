@@ -3,7 +3,7 @@ import { isOpenOrder, ordersCalls, tablesCalls } from '@flicker/schemas';
 import { recordActivity } from '@flicker/station/activity';
 import { can, useApproval, type Principal } from '@flicker/station/staff';
 import { AppError } from '@flicker/station';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import * as t from '../db/schema';
 import {
   addLines,
@@ -160,6 +160,14 @@ export const ordersOffer = (now: () => Date) =>
       async answer({ tx, session }, { sittingIds }) {
         const found = await findOrders(tx, session, inArray(t.orders.sittingId, sittingIds));
         return { ok: true, value: { orders: found.map(toView).filter(isOpenOrder) } };
+      },
+    },
+
+    listSittingOrders: {
+      staff: 'any_role',
+      async answer({ tx, session }, { sittingId }) {
+        const found = await findOrders(tx, session, eq(t.orders.sittingId, sittingId));
+        return { ok: true, value: { orders: found.map(toView) } };
       },
     },
 

@@ -111,6 +111,18 @@ export const ordersCalls = {
     [],
   ),
 
+  /**
+   * Every order of one sitting in any stage, also paid, cancelled and practice ones. For a dock that
+   * looks at a whole meal. An order that was closed before its party joined another stays with the
+   * sitting it had.
+   */
+  listSittingOrders: read(
+    ['staff'],
+    z.strictObject({ sittingId: id }),
+    z.strictObject({ orders: z.array(orderView) }),
+    [],
+  ),
+
   /** One order in any stage. For a dock that received an event, which holds only the order's id. */
   readOrder: read(['staff', 'diner', 'event'], z.strictObject({ orderId: id }), orderView, [
     notFound,

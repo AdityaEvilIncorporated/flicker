@@ -75,12 +75,14 @@ CREATE TABLE dk_punch_card_stamps (
   customer_id uuid NOT NULL,
   -- What it was given for: an order, or the bill number that staff typed.
   order_id uuid,
+  -- The visit of the party at the table that order was for. It gives one stamp, however many orders.
+  sitting_id uuid,
   reference text CHECK (reference ~ '^[A-Z0-9][A-Z0-9 ./-]{0,29}$'),
-  -- As typed by staff. With an order, its total then.
+  -- As typed by staff. With an order, its total then, or the whole meal's at a table.
   spent_paise bigint CHECK (spent_paise >= 0),
   -- The day in India.
   day date NOT NULL,
-  -- An order gives one stamp. Once that was taken back it can give another, as turn 2, and so on.
+  -- An order, a meal at a table or a bill number gives one stamp. Once that was taken back it can give another, as turn 2, and so on.
   turn integer NOT NULL CHECK (turn >= 1),
   made_offline boolean NOT NULL,
   staff_id uuid,
@@ -90,12 +92,15 @@ CREATE TABLE dk_punch_card_stamps (
   PRIMARY KEY (tenant_id, id),
   UNIQUE (tenant_id, card_id, id),
   CHECK (order_id IS NULL OR reference IS NULL),
+  CHECK (sitting_id IS NULL OR order_id IS NOT NULL),
   FOREIGN KEY (tenant_id, card_id, customer_id)
     REFERENCES dk_punch_card_cards (tenant_id, id, customer_id) DEFERRABLE INITIALLY DEFERRED
 );
--- Of two devices stamping for one order or one bill, the database lets one through.
+-- Of two devices stamping for one order, one meal or one bill, the database lets one through.
 CREATE UNIQUE INDEX dk_punch_card_stamps_order ON dk_punch_card_stamps (tenant_id, order_id, turn)
   WHERE order_id IS NOT NULL;
+CREATE UNIQUE INDEX dk_punch_card_stamps_sitting ON dk_punch_card_stamps (tenant_id, sitting_id, turn)
+  WHERE sitting_id IS NOT NULL;
 CREATE UNIQUE INDEX dk_punch_card_stamps_reference
   ON dk_punch_card_stamps (tenant_id, day, reference, turn) WHERE reference IS NOT NULL;
 CREATE INDEX dk_punch_card_stamps_card

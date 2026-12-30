@@ -316,6 +316,22 @@ describe('at a table', () => {
     expect(await shop.ask().listOpenOrders({ sittingIds: [sittingId] })).toMatchObject({
       value: { orders: [{ orderId: second.orderId }] },
     });
+    // The whole meal has the paid one too, also after Orders was switched off.
+    for (const orders of ['on', 'off'] as const) {
+      const waiter = shop.ask(staff(shop, 'waiter'), { states: { orders } });
+      const meal = await waiter.listSittingOrders({ sittingId });
+      expect(meal.ok && new Set(meal.value.orders.map((o) => o.orderId))).toEqual(
+        new Set([first.orderId, second.orderId]),
+      );
+      expect(await waiter.listSittingOrders({ sittingId: randomUUID() })).toEqual({
+        ok: true,
+        value: { orders: [] },
+      });
+    }
+    const elsewhere = await world.restaurant(['tables']);
+    expect(
+      await elsewhere.ask(staff(elsewhere, 'waiter')).listSittingOrders({ sittingId }),
+    ).toEqual({ ok: true, value: { orders: [] } });
     expect(await shop.ask().listOpenOrders({ sittingIds: [randomUUID()] })).toEqual({
       ok: true,
       value: { orders: [] },
