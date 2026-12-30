@@ -206,4 +206,91 @@ describe('takeaway from a phone', () => {
     expect(gone.status).toBe(200);
     expect(await list()).toMatchObject([{ guestName: null }, { guestName: null }]);
   });
+
+  describe('changed on the phone after an answer was lost', () => {
+    const waiting = async (place: Awaited<ReturnType<typeof setup>>['place']) =>
+      (await place.orders.call('GET', '/preorders')).body.preorders as { orderId: string }[];
+    const isRefused = (res: { status: number; body: unknown }, refusal: object) =>
+      expect(res, JSON.stringify(res.body)).toMatchObject({ status: 409, body: { refusal } });
+
+    it('is no second order: the phone is shown the first', async () => {
+      const { place, code } = await setup();
+      await appOn(place);
+      const phone = await phoneAt(code);
+      const first = await order();
+      const answer = await phone('POST', '/preorders', first);
+      const changed = await order({ name: 'Asha K', replaces: [randomUUID(), first.id] });
+      isRefused(await phone('POST', '/preorders', changed), {
+        reason: 'already_here',
+        status: answer.body.status,
+      });
+      expect(await waiting(place)).toMatchObject([{ orderId: first.id }]);
+    });
+
+    it('is the only one when the first try arrives late', async () => {
+      const { place, code } = await setup();
+      await appOn(place);
+      const phone = await phoneAt(code);
+      const first = await order();
+      const changed = await order({ replaces: [first.id] });
+      const answer = await phone('POST', '/preorders', changed);
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      isRefused(await phone('POST', '/preorders', first), { reason: 'replaced' });
+      expect((await phone('POST', '/preorders', changed)).body).toEqual(answer.body);
+      expect(await waiting(place)).toMatchObject([{ orderId: changed.id }]);
+    });
+
+    it('is one order when both tries arrive at the same moment', async () => {
+      const { place, code } = await setup();
+      await appOn(place);
+      const phone = await phoneAt(code);
+      for (let i = 0; i < 3; i++) {
+        const first = await order({ phone: `900001234${i}` });
+        const changed = await order({ phone: `900001234${i}`, replaces: [first.id] });
+        const both = await Promise.all([
+          phone('POST', '/preorders', first),
+          phone('POST', '/preorders', changed),
+        ]);
+        expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+        expect(await waiting(place)).toHaveLength(i + 1);
+      }
+    });
+
+    it('may be ordered once the restaurant turned the first one down', async () => {
+      const { place, code } = await setup();
+      await appOn(place);
+      const phone = await phoneAt(code);
+      const first = await order();
+      await phone('POST', '/preorders', first);
+      const gone = await place.orders.call('POST', `/orders/${first.id}/cancel`, {
+        reason: 'Closed',
+        approvalId: null,
+      });
+      expect(gone.status, JSON.stringify(gone.body)).toBe(200);
+      const changed = await order({ replaces: [first.id] });
+      expect((await phone('POST', '/preorders', changed)).status).toBe(200);
+    });
+
+    it('says nothing of an order of another restaurant, or one that staff took', async () => {
+      const { place, code } = await setup();
+      await appOn(place);
+      const other = await setup();
+      await appOn(other.place);
+      const theirs = await order();
+      await (
+        await phoneAt(other.code)
+      )('POST', '/preorders', theirs);
+      const till = await place.till('waiter');
+      const line = chosen(ITEM);
+      const priced = await w.fakes().menu.calls.priceItems({
+        channel: 'dine_in',
+        items: [line],
+        agreed: [],
+      });
+      const totalPaise = priced.ok ? priced.value.lines[0]?.linePaise : 0;
+      const staffs = await till.take({ lines: [line], totalPaise });
+      const mine = await order({ replaces: [theirs.id, staffs.orderId] });
+      expect((await (await phoneAt(code))('POST', '/preorders', mine)).status).toBe(200);
+    });
+  });
 });

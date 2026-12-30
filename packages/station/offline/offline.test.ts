@@ -92,6 +92,24 @@ const sale = defineSyncKind({
     return body.item === 'paid twice' ? { review: 'paid_twice' } : undefined;
   },
 });
+/** Whether it needs a manager is only known once the record is looked at on the server. */
+const cancelling = defineSyncKind({
+  kind: 'shop.sale.cancel',
+  dockId: 'shop',
+  permission: 'orders.take',
+  body: z.strictObject({ item: z.string(), free: z.boolean() }),
+  async save({ tx, session, record, staffId, docks: on, allowedBy, log }, { item, free }) {
+    if (on['shop'] !== true) throw new Error('The docks are not told');
+    const approvedBy = free ? undefined : await allowedBy('orders.cancel_accepted');
+    if (!free && approvedBy === undefined) throw new SyncHold('approval_missing');
+    await tx.execute(sql`
+      INSERT INTO dk_shop_sales (tenant_id, id, item, amount, staff_id, approved_by, made_at)
+      VALUES (${session.tenantId}, ${record.id}, ${item}, 0, ${staffId}, ${approvedBy ?? null},
+              ${record.madeAt.toISOString()})`);
+    await log({ action: 'shop.cancelled', recordId: record.id });
+    return undefined;
+  },
+});
 const reversal = defineSyncKind({
   kind: 'shop.money.reverse',
   dockId: 'shop',
@@ -119,7 +137,7 @@ function makeServer() {
   createStaffService(options).mount(app);
   createOfflineService({
     ...options,
-    kinds: [sale, reversal],
+    kinds: [sale, cancelling, reversal],
     dockStates: async () => docks,
     onSaved: (tenantId) => saved.push(tenantId),
   }).mount(app);
@@ -807,6 +825,58 @@ describe('approvals', () => {
     await till.client.save('shop.sale.add', discount, { approval: forged });
     await till.client.sync();
     expect((await arrivals(shop))[0]).toMatchObject({ reason: 'approval_missing' });
+  });
+});
+
+describe('an approval that the dock asks for itself', () => {
+  const body = { item: 'gone', free: false };
+  const cashier = () => shop.people.cashier.id;
+
+  test('comes from the PIN in the record, or the maker who may alone, and is logged', async () => {
+    const { id: managerId, pin } = shop.people.manager;
+    await till.signIn(shop.people.manager);
+    await till.signIn(shop.people.cashier);
+    till.net.up = false;
+    const action = 'orders.cancel_accepted';
+    const approval = await till.client.approve({ staffId: managerId, pin, action });
+    await till.client.save('shop.sale.cancel', body, { approval });
+    // It needed nobody after all: then nothing is said of the PIN.
+    const unused = await till.client.approve({ staffId: managerId, pin, action });
+    await till.client.save('shop.sale.cancel', { ...body, free: true }, { approval: unused });
+    till.net.up = true;
+    await till.client.sync();
+    expect((await sales(shop)).map((r) => r['approved_by'])).toEqual([managerId, null]);
+    const who = [cashier(), tillId];
+    expect(await activity(shop)).toEqual([
+      ['staff.approval_given', ...who, managerId, { for: action, synced: true }],
+      ['shop.cancelled', ...who, managerId, {}],
+      ['shop.cancelled', ...who, null, {}],
+    ]);
+
+    await till.signIn(shop.people.manager);
+    await till.client.save('shop.sale.cancel', body);
+    await till.client.sync();
+    expect((await sales(shop))[2]).toMatchObject({ staff_id: managerId, approved_by: managerId });
+    expect((await activity(shop)).slice(3)).toEqual([
+      ['shop.cancelled', managerId, tillId, null, {}],
+    ]);
+  });
+
+  test('without one it is held with nothing done, and a manager may accept it', async () => {
+    await till.signIn(shop.people.cashier);
+    await till.client.save('shop.sale.cancel', body);
+    await till.client.sync();
+    const [row] = await arrivals(shop);
+    expect(row).toMatchObject({ status: 'held', reason: 'approval_missing' });
+    expect(await sales(shop)).toEqual([]);
+    await till.signIn(shop.people.manager);
+    const res = await till.post(`/api/sync/records/${String(row?.['id'])}/decide`, {
+      decision: 'accept',
+    });
+    expect(await res.json()).toMatchObject({ status: 'saved' });
+    expect(await sales(shop)).toMatchObject([
+      { staff_id: cashier(), approved_by: shop.people.manager.id },
+    ]);
   });
 });
 
