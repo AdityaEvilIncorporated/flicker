@@ -5,7 +5,7 @@ import type { OrderLineView, OrdersCalls, OrderView } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
 import { and, desc, eq, inArray, isNotNull, isNull, max } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { formatNumber, isAboveLimit, workOut } from '../calc';
+import { formatNumber, isAboveLimit, toBillLine, workOut } from '../calc';
 import * as t from '../db/schema';
 import {
   MAX_BILL_LINES,
@@ -15,7 +15,7 @@ import {
   type Discount,
   type TaxRules,
 } from '../offline-bodies';
-import { toBillLine, type NewBill, type PreviewInput } from './input';
+import type { NewBill, PreviewInput } from './input';
 import { claimNumber, copyBusiness, newestRules, taxTypeFits } from './setup';
 import { findBill, lock, lockBill, refuse, type Act, type Bill } from './store';
 
@@ -78,6 +78,31 @@ const fromOrder = (orderId: string, line: OrderLineView, typedTaxClass: string):
   linePaise: line.linePaise,
   taxClass: line.taxClass ?? typedTaxClass,
 });
+
+/** Every line of these orders that is on a bill which counts, with that bill. */
+export async function billedOf(
+  { tx, session }: Pick<Act, 'tx' | 'session'>,
+  orderIds: readonly string[],
+) {
+  const rows = await tx
+    .select({
+      orderId: t.lines.orderId,
+      lineId: t.lines.orderLineId,
+      billId: t.bills.id,
+      number: t.bills.number,
+    })
+    .from(t.lines)
+    .innerJoin(t.bills, and(eq(t.bills.tenantId, t.lines.tenantId), eq(t.bills.id, t.lines.billId)))
+    .leftJoin(t.voids, and(eq(t.voids.tenantId, t.lines.tenantId), eq(t.voids.billId, t.bills.id)))
+    .where(
+      and(
+        eq(t.lines.tenantId, session.tenantId),
+        inArray(t.lines.orderId, [...orderIds]),
+        isNull(t.voids.id),
+      ),
+    );
+  return rows;
+}
 
 /** Lines of orders that are on a bill which counts, and that bill. */
 export async function findBilled(

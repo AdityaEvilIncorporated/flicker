@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { discoverDockMigrationDirs, MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
+import { billingDock } from '@flicker/dock-billing';
 import { kitchenConsumer, kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
@@ -168,7 +169,7 @@ const api = await startApi({
   dues: { everyMs: 500, now: () => new Date(`${indiaToday()}T12:00:00+05:30`).getTime() },
   ...(withDocks
     ? {
-        docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
+        docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock, billingDock],
         eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
         syncKinds: ordersSyncKinds,
       }
