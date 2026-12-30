@@ -223,6 +223,9 @@ test('no way back, reload or second window makes a second bill', async () => {
   // A second window has the same order open before the bill is made.
   const other = await context.newPage();
   await other.goto('/');
+  await signIn(other, CASHIER);
+  // Where a cashier starts. Leaving before it opens would be undone.
+  await expect(heading(other, 'Counter')).toBeVisible();
   await openBills(other);
   await context.setOffline(true);
   await toBill(other).getByRole('button').click();
@@ -314,7 +317,6 @@ test('an order is free again without internet once its bill is void', async () =
   await page.goto(bills);
   await made(page).getByRole('link').click();
   await button(page, 'Void').click();
-  await button(page, 'Billed by mistake').click();
   await button(page, 'Void bill').click();
   await expect(paper(page)).toBeVisible();
   await context.setOffline(true);
@@ -375,10 +377,13 @@ test('a manager’s yes that is too old without internet can be given again', as
   await giveHalf();
   await expect(button(page, 'Make bill for ₹39')).toBeVisible();
   // Six minutes later by this device's clock, with somebody at the screen meanwhile.
-  await page.evaluate(() => {
-    const now = Date.now;
-    Date.now = () => now() + 6 * 60_000;
-  });
+  for (let i = 0; i < 6; i++) {
+    await page.evaluate(() => {
+      const now = Date.now;
+      Date.now = () => now() + 60_000;
+    });
+    await page.keyboard.press('Shift');
+  }
   await button(page, 'Make bill for ₹39').click();
   await expect(page.getByRole('alert')).toContainText('Enter the PIN again');
   await button(page, 'Enter the PIN for the discount').click();

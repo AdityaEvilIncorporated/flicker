@@ -2,23 +2,12 @@ import { useDevice, useSignedIn, type PartProps } from '@flicker/dock-sdk/ui';
 import type { PartyToBill } from '@flicker/schemas';
 import { Button } from '@flicker/ui';
 import { useMemo } from 'react';
-import { MAX_BILL_LINES, MAX_ORDERS } from '../calc';
 import { CARD, Hint, ROW } from './common';
 import { useBilled, useMine } from './data';
-import { putParty, type Tapped } from './handover';
+import { forOneBill, putParty, type Tapped } from './handover';
 import { billHref, itemsText, leftText, makeHref, pieces, shortNumber } from './model';
 
 const MAX_ORDERS_ASKED = 100;
-
-/** The first orders of a party that fit on one bill, and how many are left for another. */
-function forOneBill(party: PartyToBill, more: number): Tapped {
-  let lines = 0;
-  const end = party.orders.findIndex(
-    (o, i) => i >= MAX_ORDERS || (lines += o.lines.length) > MAX_BILL_LINES,
-  );
-  const orders = end < 0 ? party.orders : party.orders.slice(0, Math.max(end, 1));
-  return { ...party, orders, left: party.orders.length - orders.length + more };
-}
 
 function readParties(text: string | undefined): PartyToBill[] {
   try {

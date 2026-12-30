@@ -1,6 +1,8 @@
 import type { DeviceRecord, DockDevice, OpenRecord } from '@flicker/dock-sdk/ui';
 import { expect, test } from 'vitest';
 import type { BillLine, OfflineBill } from '../offline-bodies';
+import { MAX_BILL_LINES, MAX_ORDERS } from '../calc';
+import { forOneBill } from './handover';
 import { rupees } from './model';
 import { nextNumber, type Mine } from './numbers';
 import { kinds } from './records';
@@ -200,6 +202,26 @@ test('a bill the server just made or voided counts until it is asked again', () 
   // Voided on another device, and the server was asked after that.
   expect(billed(records, [], asked([], LOADED + 2))).toEqual([]);
   expect(billed(records, [], new Map())).toHaveLength(3);
+});
+
+test('a party with more than fits on one bill is told how much is left', () => {
+  const party = (orders: number, lines: number) => ({
+    label: 'Table 4',
+    orders: Array.from({ length: orders }, (_, i) => ({
+      orderId: id(i),
+      unsent: false,
+      lines: Array.from({ length: lines }, () => ({ ...line('Dosa', 1, 100), lineId: id(1) })),
+    })),
+  });
+  const fits = (orders: number, lines: number, more = 0) => {
+    const one = forOneBill(party(orders, lines), more);
+    return [one.orders.length, one.left];
+  };
+  expect(fits(6, 1)).toEqual([6, 0]);
+  expect(fits(MAX_ORDERS, 1)).toEqual([MAX_ORDERS, 0]);
+  expect(fits(MAX_ORDERS + 3, 1)).toEqual([MAX_ORDERS, 3]);
+  expect(fits(7, MAX_BILL_LINES / 5)).toEqual([5, 2]);
+  expect(fits(2, 1, 4)).toEqual([2, 4]);
 });
 
 test('something from an app of another version breaks nothing', () => {
