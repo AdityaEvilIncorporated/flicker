@@ -11,7 +11,6 @@ import {
 import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import { recordActivity } from '../activity/record';
 import { AppError } from '../src/errors';
-import { insertIdempotent } from '../src/idempotency';
 import { confirmActor, type Principal } from '../staff/access';
 import { can, type Permission } from '../staff/roles';
 
@@ -211,14 +210,19 @@ export async function addCustomer(
     const customer = await getCustomer(tx, tenantId, repeat.customerId);
     return { customer, added: false, existing: true };
   }
-  const { record, replay } = await insertIdempotent({
-    insert: () =>
-      tx.insert(t).values({ tenantId, id, name, phone }).onConflictDoNothing().returning(),
-    find: async () => {
-      const [sameId] = await tx.select().from(t).where(isCustomer(tenantId, id));
-      return sameId ?? (phone !== null ? findByPhone(tx, tenantId, phone) : undefined);
-    },
-  });
+  const insert = () =>
+    tx.insert(t).values({ tenantId, id, name, phone }).onConflictDoNothing().returning();
+  let [added] = await insert();
+  let found: CustomerRow | undefined;
+  if (added === undefined) {
+    [found] = await tx.select().from(t).where(isCustomer(tenantId, id));
+    if (found === undefined && phone !== null) found = await findByPhone(tx, tenantId, phone);
+    // Whoever had the number was deleted just now, so it is free. Nobody else can take it meanwhile.
+    if (found === undefined) [added] = await insert();
+  }
+  const record = added ?? found;
+  if (record === undefined) throw new AppError('CONFLICT');
+  const replay = added === undefined;
   // A repeat that arrives after they were deleted must not bring them back.
   if (record.deletedAt !== null) throw new AppError('NOT_FOUND');
   if (!replay) await recordActivity(tx, actor, { action: 'customer.added', recordId: id });

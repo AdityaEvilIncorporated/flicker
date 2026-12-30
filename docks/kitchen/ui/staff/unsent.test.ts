@@ -274,7 +274,12 @@ test('cancelled by QR: the cook is told to stop, until they have seen it', () =>
   const one = boardWith(page([ticket]), '', here({ news: [cancel([id(11)])] }));
   expect(names(one)).toEqual(['T4 new: Idli cancelled,Vada new', 'T4 cancelled: Idli cancelled']);
   const stop = one.tickets[1];
-  expect(stop).toMatchObject({ reason: 'Too slow', local: true });
+  expect(stop).toMatchObject({ reason: 'Too slow', local: true, unsent: true });
+  // Arrived, and the server's own ticket is not here yet.
+  const sent = { ...cancel([id(11)]), state: 'sent' as const, sentAt: NOW };
+  const arrived = boardWith(page([ticket]), '', here({ news: [sent] }));
+  expect(names(arrived)).toEqual(names(one));
+  expect(arrived.tickets.filter((t) => t.unsent)).toEqual([]);
   const all = [cancel([id(11), id(12)])];
   expect(names(boardWith(page([ticket]), '', here({ news: all })))).toEqual([
     'T4 cancelled: Idli cancelled,Vada cancelled',
