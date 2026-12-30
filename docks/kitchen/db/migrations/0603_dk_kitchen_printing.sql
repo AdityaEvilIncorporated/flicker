@@ -3,8 +3,8 @@
 -- Since when Printing has the slip. It prints it, asks first, or says that it failed. Null: nobody
 -- prints it, as before.
 ALTER TABLE dk_kitchen_slips ADD COLUMN handed_at timestamptz;
-DROP INDEX dk_kitchen_slips_waiting;
-CREATE INDEX dk_kitchen_slips_waiting ON dk_kitchen_slips (tenant_id, created_at, id)
+-- The older index stays: a dock's migration never takes anything away.
+CREATE INDEX dk_kitchen_slips_unhanded ON dk_kitchen_slips (tenant_id, created_at, id)
   WHERE printed_at IS NULL AND handed_at IS NULL;
 
 -- Why a ticket is to be said aloud although it has a slip: the printer cannot write a name on it, or

@@ -272,10 +272,11 @@ describe('made without internet', () => {
     const line = orderLine();
     const orderId = await shop.order([line]);
     await till.issue({ orderIds: [orderId] });
-    const { note: _n, course: _c, hold: _h, parts: _p, itemId: _i, categoryId: _g, ...rest } = line;
+    const { lineId, name, variantName, amount, unitPaise, linePaise } = line;
+    const billed = { orderId, lineId, name, variantName, amount, unitPaise, linePaise };
     const body = offlineBill(numbers, {
       sequence: 8,
-      lines: [{ ...rest, orderId, taxClass: 'gst_5', choices: [] }],
+      lines: [{ ...billed, taxClass: 'gst_5', choices: [] }],
     });
     const id = randomUUID();
     expect(await send('bill.issue', body, { id })).toBe('held: already_billed');
