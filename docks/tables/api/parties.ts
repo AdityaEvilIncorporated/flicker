@@ -475,19 +475,21 @@ export async function free(
     if (waiting > 0 && !unservedOk) refuse('not_served', { orders: waiting });
   }
 
-  await tx
+  const [ended] = await tx
     .update(s)
     .set({
       endedAt: sql`greatest(${s.startedAt}, ${when(doing)})`,
       endedBy: staffIdOf(doing),
       ...closed,
     })
-    .where(and(eq(s.tenantId, tenantId), eq(s.id, sittingId)));
+    .where(and(eq(s.tenantId, tenantId), eq(s.id, sittingId)))
+    .returning({ endedAt: s.endedAt });
   await tx
     .update(p)
     .set({ freedAt: sql`now()` })
     .where(and(eq(p.tenantId, tenantId), eq(p.sittingId, sittingId), isOpen));
-  await endTheirVisits(doing, party);
+  // From a device, the table may have been freed a while ago, and the next guests have scanned it.
+  await endTheirVisits(doing, party, doing.at === undefined ? undefined : ended?.endedAt);
   await tell(doing, 'ended', sittingId);
 }
 
@@ -513,11 +515,20 @@ async function approve(
 }
 
 /** The phones at their tables and those that scanned a table they left, but no other party's. */
-async function endTheirVisits({ tx, session }: Doing, party: Party): Promise<void> {
+async function endTheirVisits(
+  { tx, session }: Doing,
+  party: Party,
+  freedAt?: Date | null,
+): Promise<void> {
   const m = t.movedVisits;
   const { tenantId } = session;
   const mine = sittingsOf(party);
-  const here = await openVisitsAt(tx, session, tablesOf(party));
+  const here = await openVisitsAt(
+    tx,
+    session,
+    tablesOf(party),
+    freedAt ? { startedBefore: freedAt } : {},
+  );
   const moved = await tx
     .select({ id: m.id, sittingId: m.sittingId })
     .from(m)

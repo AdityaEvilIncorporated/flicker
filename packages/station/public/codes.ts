@@ -64,6 +64,30 @@ export async function codesForPlaces(
   });
 }
 
+/** Every code of this restaurant that works now, for a device that has to know a table by its code. */
+export async function codesInUse(
+  tx: Tx,
+  session: TenantSession,
+): Promise<readonly { readonly placeId: string; readonly code: string }[]> {
+  return tx
+    .select({ placeId: c.placeId, code: c.code })
+    .from(c)
+    .where(and(eq(c.tenantId, session.tenantId), isNull(c.retiredAt)));
+}
+
+/** The place a printed code stands for. Undefined for one that was replaced or is of another restaurant. */
+export async function findCode(
+  tx: Tx,
+  session: TenantSession,
+  code: string,
+): Promise<{ readonly placeId: string } | undefined> {
+  const [row] = await tx
+    .select({ placeId: c.placeId })
+    .from(c)
+    .where(and(eq(c.tenantId, session.tenantId), eq(c.code, code), isNull(c.retiredAt)));
+  return row;
+}
+
 /** How many places have a code in use. The code of the public menu, on the restaurant, is no place. */
 export async function countCodes(tx: Tx, { tenantId }: TenantSession): Promise<number> {
   return tx.$count(c, and(eq(c.tenantId, tenantId), ne(c.placeId, tenantId), isNull(c.retiredAt)));
