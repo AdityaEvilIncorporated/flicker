@@ -33,7 +33,7 @@ export function About({ name }: Settings) {
   return (
     <>
       <PageTitle title="About AnatomLabs">
-        AnatomLabs is building {name}, a restaurant platform for India made of separate features.
+        AnatomLabs makes {name}, a restaurant platform for India made of separate features.
       </PageTitle>
       <section className="flex flex-col gap-2">
         <h2 className="text-title">How it is designed</h2>
@@ -62,7 +62,9 @@ const GUIDES = [
 export function Help() {
   return (
     <>
-      <PageTitle title="Help">Each guide is written when its feature is released.</PageTitle>
+      <PageTitle title="Help">
+        The guides are being written. Until then, contact us and we will help.
+      </PageTitle>
       <ul className="flex flex-col gap-2">
         {GUIDES.map(({ Icon, title, text }) => (
           <li key={title}>
