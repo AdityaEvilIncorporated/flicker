@@ -1,10 +1,12 @@
 import {
+  canFinish,
   Contain,
   DockLiveScope,
   dockNotice,
   lazyOnce,
   type DockSwitch,
   type Entry,
+  type Role,
   type ScreenProps,
 } from '@flicker/dock-sdk/ui';
 import { Button, ErrorState, Loading } from '@flicker/ui';
@@ -16,13 +18,15 @@ export function DockPage({
   entry,
   rest,
   switches,
+  role,
 }: {
   entry: Entry;
   rest: string;
   switches: readonly DockSwitch[];
+  role: Role;
 }) {
   const Screen = lazyOnce<ScreenProps>(entry.screen.load);
-  const notice = dockNotice(entry.dock, switches);
+  const notice = dockNotice(entry.dock, switches, role);
   const failed = (
     <ErrorState
       title="Could not open this screen"
@@ -46,7 +50,11 @@ export function DockPage({
       <Contain key={entry.href} fallback={failed}>
         <Suspense fallback={<Loading />}>
           <DockLiveScope dockId={entry.dock.dockId}>
-            <Screen canChange={entry.dock.state === 'on'} rest={rest} />
+            <Screen
+              canChange={entry.dock.state === 'on'}
+              canFinish={canFinish(entry.dock)}
+              rest={rest}
+            />
           </DockLiveScope>
         </Suspense>
       </Contain>

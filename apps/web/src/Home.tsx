@@ -23,6 +23,7 @@ function Entries({ entries }: { entries: readonly Entry[] }) {
                 )}
               </span>
               {dock.state === 'stopped' && <Chip status="overdue" label="Stopped" />}
+              {dock.state === 'read_only' && <Chip status="overdue" label="Read-only" />}
               <ChevronRight aria-hidden className="size-5 shrink-0 text-on-surface-variant" />
             </a>
           </li>

@@ -27,10 +27,19 @@ export interface Plan {
     readonly dockId: string;
     readonly name: string;
     readonly trial: { readonly endsAt: string; readonly over: boolean } | null;
+    /** Taken away after this day. */
+    readonly lastDay: string | null;
   }[];
   readonly monthPaise: number;
   readonly afterTrialPaise: number;
   readonly paidUntil: string | null;
+  /** `payBy` is null until the owner was told by email: nothing counts down before that. */
+  readonly due: {
+    readonly from: string;
+    readonly paise: number;
+    readonly payBy: string | null;
+    readonly readOnly: boolean;
+  } | null;
 }
 
 /** "12 January 2027", in India. */

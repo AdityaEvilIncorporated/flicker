@@ -215,7 +215,7 @@ export function Staff({
               />
             </Suspense>
           ) : found.kind === 'screen' ? (
-            <DockPage entry={found.entry} rest={found.rest} switches={switches} />
+            <DockPage entry={found.entry} rest={found.rest} switches={switches} role={role} />
           ) : setup ? (
             <Suspense fallback={<Loading />}>
               <SetupPage preparing={preparing} />

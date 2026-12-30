@@ -7,7 +7,8 @@ import type { LockedProps } from './locked';
 export const ROLES = ['owner', 'manager', 'cashier', 'waiter', 'kitchen'] as const;
 export type Role = (typeof ROLES)[number];
 
-export type DockState = 'on' | 'off' | 'stopped' | 'unapproved' | 'missing_dependency';
+export type DockState =
+  'on' | 'read_only' | 'off' | 'stopped' | 'unapproved' | 'missing_dependency';
 
 /** One dock, as `GET /api/docks/switches` answers it. */
 export interface DockSwitch {
@@ -22,8 +23,13 @@ export interface DockSwitch {
 export type Icon = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
 
 export interface ScreenProps {
-  /** False while the dock is off or stopped: show the records, offer no changes. */
+  /** False while the dock is off, stopped or read-only: show the records, begin nothing new. */
   readonly canChange: boolean;
+  /**
+   * Also true while the dock is read-only: offer what brings something open to its end, which are
+   * the dock's `whenReadOnly.finishes`.
+   */
+  readonly canFinish: boolean;
   /** What follows the screen's path in the address, such as a record id. Often empty. */
   readonly rest: string;
 }
@@ -31,6 +37,8 @@ export interface ScreenProps {
 export interface PartProps {
   /** Given by the screen that holds the part, such as `{ tableId }`. */
   readonly context: Readonly<Record<string, string>>;
+  /** False while its dock is read-only: a part still shows what is open, and begins nothing. */
+  readonly canChange: boolean;
 }
 
 type Lazy<Props> = () => Promise<{ default: ComponentType<Props> }>;

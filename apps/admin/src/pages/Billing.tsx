@@ -3,12 +3,31 @@ import { useState } from 'react';
 import { useChange, useLoad, wordsFor } from '../api';
 import { Facts, Panel, Ready, Row, Rows } from '../parts';
 import type { Account, Payment } from '../types';
-import { count, day, dayAfter, monthEnd, plainRupees, readAmount, rupees, today } from '../words';
+import {
+  count,
+  day,
+  dayAfter,
+  daysAfter,
+  monthEnd,
+  plainRupees,
+  readAmount,
+  rupees,
+  today,
+} from '../words';
 
-/** Payments are recorded by hand. Nothing here switches anything off. */
-export function Billing({ id, mayRecord }: { id: string; mayRecord: boolean }) {
+/** Payments are recorded by hand. One that is missing makes paid features read-only by itself. */
+export function Billing({
+  id,
+  mayRecord,
+  mayExtend,
+}: {
+  id: string;
+  mayRecord: boolean;
+  mayExtend: boolean;
+}) {
   const page = useLoad<Account>(`restaurants/${id}/billing`);
   const [open, setOpen] = useState<{ correct?: Payment }>();
+  const [extending, setExtending] = useState(false);
   return (
     <Ready from={page}>
       {(account) => (
@@ -24,13 +43,41 @@ export function Billing({ id, mayRecord }: { id: string; mayRecord: boolean }) {
                     ? `${rupees(account.due.paise)}: ${count(account.due.months, 'month')} from ${day(account.due.from)}`
                     : 'Nothing due',
                 ],
+                ...(account.countdown
+                  ? ([
+                      [
+                        'Read-only from',
+                        account.countdown.readOnlyFrom
+                          ? day(account.countdown.readOnlyFrom)
+                          : 'Not before the owner was told',
+                      ],
+                      [
+                        'Owner told',
+                        account.countdown.toldOn
+                          ? `${day(account.countdown.toldOn)}, by email`
+                          : 'Not yet',
+                      ],
+                    ] as [string, string][])
+                  : []),
               ]}
             />
           </Panel>
-          {mayRecord && (
-            <Button className="self-start" onClick={() => setOpen({})}>
-              Record payment
-            </Button>
+          {(mayRecord || (mayExtend && account.countdown)) && (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap gap-3">
+                {mayRecord && <Button onClick={() => setOpen({})}>Record payment</Button>}
+                {mayExtend && account.countdown && (
+                  <Button look="secondary" onClick={() => setExtending(true)}>
+                    Give more days
+                  </Button>
+                )}
+              </div>
+              {account.countdown && (
+                <p className="text-caption text-on-surface-variant">
+                  A saved payment ends read-only at once.
+                </p>
+              )}
+            </div>
           )}
           <Panel title="Payments">
             {account.payments.length === 0 ? (
@@ -74,6 +121,17 @@ export function Billing({ id, mayRecord }: { id: string; mayRecord: boolean }) {
               </Rows>
             )}
           </Panel>
+          {extending && account.countdown && (
+            <MoreDays
+              id={id}
+              given={account.countdown.extraUntil}
+              onClose={() => setExtending(false)}
+              onSaved={() => {
+                setExtending(false);
+                page.reload();
+              }}
+            />
+          )}
           {open && (
             <Entry
               id={id}
@@ -89,6 +147,68 @@ export function Billing({ id, mayRecord }: { id: string; mayRecord: boolean }) {
         </div>
       )}
     </Ready>
+  );
+}
+
+function MoreDays(props: {
+  id: string;
+  /** Days given before. They are never taken back. */
+  given: string | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { id, given, onClose, onSaved } = props;
+  const first = given !== null && given > today() ? given : today();
+  const last = daysAfter(today(), 90);
+  const [until, setUntil] = useState(daysAfter(today(), 7) > first ? daysAfter(today(), 7) : first);
+  const [why, setWhy] = useState('');
+  const { busy, run } = useChange();
+  const toast = useToast();
+  const ready = until >= first && until <= last && why.trim().length >= 5;
+  const save = () =>
+    run(`restaurants/${id}/more-days`, { until, reason: why.trim() }).then(
+      () => {
+        toast('Saved');
+        onSaved();
+      },
+      (error: unknown) => toast(wordsFor(error), { failed: true }),
+    );
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Give more days"
+      actions={
+        <>
+          <Button look="secondary" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button busy={busy} disabled={!ready} onClick={() => void save()}>
+            Give more days
+          </Button>
+        </>
+      }
+    >
+      <p>
+        Nothing becomes read-only before this day ends. The restaurant sees it in its activity log.
+      </p>
+      <Field
+        label="Until"
+        type="date"
+        min={first}
+        max={last}
+        hint="At most 90 days from today"
+        value={until}
+        onChange={(e) => setUntil(e.target.value)}
+      />
+      <TextArea
+        label="Why"
+        hint="At least 5 letters"
+        maxLength={500}
+        value={why}
+        onChange={(e) => setWhy(e.target.value)}
+      />
+    </Dialog>
   );
 }
 

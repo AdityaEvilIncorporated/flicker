@@ -39,10 +39,12 @@ export function OrderView({
   orderId,
   editing,
   canChange,
+  canFinish,
 }: {
   orderId: string;
   editing: boolean;
   canChange: boolean;
+  canFinish: boolean;
 }) {
   const { data, error, reload } = useServer<{ order: Order; mayDecide: boolean }>(
     `${QR_PATH}/orders/${orderId}`,
@@ -169,7 +171,7 @@ export function OrderView({
           You are not one of those who accept orders here.
         </p>
       )}
-      {waiting && mayDecide && canChange && (
+      {waiting && mayDecide && canFinish && (
         <div className="flex flex-col gap-3 pt-2">
           {(problems.length === 0 || onlyPrices) && (
             <Button busy={busy} disabled={!online} onClick={() => void accept(onlyPrices)}>
@@ -177,13 +179,15 @@ export function OrderView({
             </Button>
           )}
           <div className="grid grid-cols-2 gap-3">
-            <Button
-              look="secondary"
-              disabled={!online}
-              onClick={() => (window.location.hash = `${ORDERS_HREF}/${order.orderId}/edit`)}
-            >
-              Edit
-            </Button>
+            {canChange && (
+              <Button
+                look="secondary"
+                disabled={!online}
+                onClick={() => (window.location.hash = `${ORDERS_HREF}/${order.orderId}/edit`)}
+              >
+                Edit
+              </Button>
+            )}
             <Button
               look="danger"
               disabled={!online}
@@ -199,7 +203,7 @@ export function OrderView({
         </div>
       )}
 
-      {order.status === 'accepted' && order.storage === 'kept' && canChange && (
+      {order.status === 'accepted' && order.storage === 'kept' && canFinish && (
         <Kept order={order} online={online} busy={busy} run={run} me={me} reload={() => reload()} />
       )}
 

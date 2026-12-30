@@ -18,7 +18,7 @@ import {
 import { TablePicker } from './TablePicker';
 
 /** Who is waiting for a table, in the order they came. */
-export default function WaitlistScreen({ canChange, rest }: ScreenProps) {
+export default function WaitlistScreen({ canChange, canFinish, rest }: ScreenProps) {
   const { data, error, reload } = useServer<Guests>(`${FLOOR_PATH}/guests`, { live: true });
   const { floor, error: floorError, reload: reloadFloor } = useFloor();
   const online = useOnline();
@@ -42,6 +42,7 @@ export default function WaitlistScreen({ canChange, rest }: ScreenProps) {
       data={data}
       floor={floor}
       mayChange={mayChange}
+      mayClose={canFinish && online}
       note={<OldNote error={error ?? floorError} />}
       reload={() => {
         reload({ background: true });
@@ -55,12 +56,14 @@ function List({
   data,
   floor,
   mayChange,
+  mayClose,
   note,
   reload,
 }: {
   data: Guests;
   floor: Floor;
   mayChange: boolean;
+  mayClose: boolean;
   note: React.ReactNode;
   reload: () => void;
 }) {
@@ -157,7 +160,7 @@ function List({
                       {table ? 'Other table' : 'Seat'}
                     </Button>
                   )}
-                  {mayChange && (
+                  {mayClose && (
                     <Button
                       look="quiet"
                       busy={busy}

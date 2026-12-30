@@ -1,4 +1,4 @@
-import type { DinerUi, DockPart, DockScreen, DockSwitch, DockUi, Role } from './types';
+import type { DinerUi, DockPart, DockScreen, DockState, DockSwitch, DockUi, Role } from './types';
 
 /** How many dock screens fit in the bottom bar next to the app's own entries. */
 export const NAV_DOCK_SCREENS = 3;
@@ -37,12 +37,15 @@ function entries(
     );
 }
 
-/** A stopped dock stays in the menu, so that it can say why it takes nothing new. */
+/** These work, or say why they take nothing new. */
+const IN_MENU: readonly DockState[] = ['on', 'read_only', 'stopped'];
+
+/** A stopped or read-only dock stays in the menu, so that it can say why it takes nothing new. */
 export const menuEntries = (
   uis: readonly DockUi[],
   switches: readonly DockSwitch[],
   role: Role,
-): Entry[] => entries(uis, switches, role, (d) => d.state === 'on' || d.state === 'stopped');
+): Entry[] => entries(uis, switches, role, (d) => IN_MENU.includes(d.state));
 
 /**
  * Only these are shown the past records of a dock that is switched off. This hides screens and
@@ -63,9 +66,13 @@ export const pastEntries = (
 export const navEntries = (all: readonly Entry[]): Entry[] =>
   all.filter((e) => e.screen.nav).slice(0, NAV_DOCK_SCREENS);
 
+/** In these a dock can bring what is open to its end. */
+const FINISHES: readonly DockState[] = ['on', 'read_only'];
+export const canFinish = (dock: DockSwitch): boolean => FINISHES.includes(dock.state);
+
 /** Where this role starts, or undefined for the home screen. */
 export const landing = (all: readonly Entry[], role: Role): Entry | undefined =>
-  all.find((e) => e.dock.state === 'on' && e.screen.landsFor?.includes(role));
+  all.find((e) => canFinish(e.dock) && e.screen.landsFor?.includes(role));
 
 export type Found =
   | { readonly kind: 'screen'; readonly entry: Entry; readonly rest: string }
@@ -88,11 +95,17 @@ export function findScreen(
 }
 
 /** What to say above a dock that cannot take new work, or undefined when it can. */
-export function dockNotice(dock: DockSwitch, all: readonly DockSwitch[]): string | undefined {
+export function dockNotice(
+  dock: DockSwitch,
+  all: readonly DockSwitch[],
+  role: Role,
+): string | undefined {
   const readOnly = 'You can still look at past records.';
   switch (dock.state) {
     case 'on':
       return undefined;
+    case 'read_only':
+      return `${dock.name} is read-only for now. You can finish what is open.${role === 'owner' ? '' : ' Ask the owner about the rest.'}`;
     case 'stopped':
       return `${dock.name} is stopped for now. Nothing new can be saved. ${readOnly}`;
     case 'missing_dependency': {
@@ -106,19 +119,19 @@ export function dockNotice(dock: DockSwitch, all: readonly DockSwitch[]): string
   }
 }
 
-/** The parts for one place, from the docks that work now. */
+/** The parts for one place, from the docks that work or can finish what is open. */
 export function slotParts(
   uis: readonly DockUi[],
   switches: readonly DockSwitch[],
   role: Role,
   slot: string,
-): { dockId: string; part: DockPart }[] {
+): { dockId: string; part: DockPart; canChange: boolean }[] {
   return switches
-    .filter((d) => d.state === 'on')
+    .filter(canFinish)
     .flatMap((d) =>
       (uis.find((ui) => ui.id === d.dockId)?.parts ?? [])
         .filter((part) => part.slot === slot && part.roles.includes(role))
-        .map((part) => ({ dockId: d.dockId, part })),
+        .map((part) => ({ dockId: d.dockId, part, canChange: d.state === 'on' })),
     );
 }
 

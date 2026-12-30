@@ -24,6 +24,8 @@ export type Line = {
   trialEndsAt: string | null;
   since: string;
   on: boolean;
+  /** Taken away after this day. */
+  lastDay: string | null;
 };
 
 /** As the owner gave them. Null: not given yet. A GSTIN of null: not registered, as they say. */
@@ -107,6 +109,8 @@ export type HomePage = {
   suspendAdvice: Advice[];
   trialsEnding: { restaurantId: string; name: string; dockId: string; trialEndsAt: string }[];
   stopped: string[];
+  /** Not paid. `readOnlyFrom` is null until the owner was told. */
+  unpaid: { restaurantId: string; name: string; dueFrom: string; readOnlyFrom: string | null }[];
   faultsOk: boolean;
 };
 
@@ -153,6 +157,11 @@ export type Payment = {
 export type Account = {
   paidUntil: string | null;
   due: { from: string; months: number; paise: number } | null;
+  countdown: {
+    toldOn: string | null;
+    readOnlyFrom: string | null;
+    extraUntil: string | null;
+  } | null;
   monthPaise: number;
   payments: Payment[];
 };

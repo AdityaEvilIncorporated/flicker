@@ -15,9 +15,11 @@ const WORD: Record<Item['state'], string> = {
 /** One order by course, to keep a course back or let the kitchen start it. */
 export default function OrderCourses({
   canChange,
+  canFinish,
   orderId,
 }: {
   canChange: boolean;
+  canFinish: boolean;
   orderId: string;
 }) {
   const { data, error, reload } = useServer<{ tickets: Ticket[] }>(
@@ -28,7 +30,7 @@ export default function OrderCourses({
   const online = useOnline();
   const { save, busy } = useSave(() => reload({ background: true }));
   if (!data) return <Waiting error={error as ServerError | undefined} reload={() => reload()} />;
-  const locked = !canChange || !online || error !== undefined || !rights.known;
+  const locked = !canFinish || !online || error !== undefined || !rights.known;
 
   // A change is its own ticket, so an item is on several of them.
   const items = [

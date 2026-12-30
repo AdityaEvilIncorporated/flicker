@@ -31,7 +31,7 @@ import { useOpenOrders } from './orders';
 import type { ShownOrder } from './unsent';
 
 /** The list, one order, or cancelling on it: what follows `open/` says which. */
-export default function OrdersScreen({ canChange, rest }: ScreenProps) {
+export default function OrdersScreen({ canChange, canFinish, rest }: ScreenProps) {
   const [orderId = '', page = '', lineId = ''] = rest.split('/');
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
@@ -40,10 +40,10 @@ export default function OrdersScreen({ canChange, rest }: ScreenProps) {
           <Alerts />
           <List canChange={canChange} />
         </>
-      ) : page === 'cancel' && canChange ? (
+      ) : page === 'cancel' && canFinish ? (
         <Cancel key={rest} orderId={orderId} lineId={lineId} />
       ) : (
-        <Detail key={orderId} orderId={orderId} canChange={canChange} />
+        <Detail key={orderId} orderId={orderId} canChange={canChange} canFinish={canFinish} />
       )}
     </div>
   );

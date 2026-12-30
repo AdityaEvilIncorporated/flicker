@@ -18,12 +18,12 @@ import { PickupLink } from './links';
 import { isForToday, NEW_PREORDER_HREF, whenText, type Preorder } from './model';
 
 /** Held for later or sent by a diner. Once sent to the kitchen they are ordinary orders. */
-export default function PreordersScreen({ canChange }: ScreenProps) {
+export default function PreordersScreen({ canChange, canFinish }: ScreenProps) {
   const { data, error, reload } = useFresh<{ preorders: Preorder[]; total: number }>(
     `${ORDERS_PATH}/preorders`,
   );
   const { can } = useSignedIn();
-  const takes = canChange && can('orders.take');
+  const takes = canFinish && can('orders.take');
   const all = data?.preorders;
   const groups: [string, Preorder[]][] = [
     ['To accept', all?.filter((p) => p.waiting) ?? []],
@@ -39,7 +39,7 @@ export default function PreordersScreen({ canChange }: ScreenProps) {
         action={
           <span className="flex items-center gap-1">
             <Refresh onClick={() => reload()} />
-            {takes && (
+            {takes && canChange && (
               <a
                 href={NEW_PREORDER_HREF}
                 className="flex min-h-touch items-center gap-2 rounded bg-primary px-4 text-label-lg text-on-primary"
@@ -73,7 +73,7 @@ export default function PreordersScreen({ canChange }: ScreenProps) {
       {all && data.total > all.length && (
         <p>Only the first {all.length} are shown. The rest follow as these are dealt with.</p>
       )}
-      {takes && <PickupLink />}
+      {takes && canChange && <PickupLink />}
     </div>
   );
 }

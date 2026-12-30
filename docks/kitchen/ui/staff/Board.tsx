@@ -1,4 +1,4 @@
-import { takeWish, useSignedIn, type LockedProps } from '@flicker/dock-sdk/ui';
+import { takeWish, useSignedIn, type LockedProps, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, cx, Empty } from '@flicker/ui';
 import { Bell, BellOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -18,10 +18,12 @@ type Wish =
 /** The last board seen, so that it stays readable when the device locks without a connection. */
 let last: { place: string; station: string; data: NonNullable<Tickets['data']> } | undefined;
 
-export default function Board({ canChange }: { canChange: boolean }) {
+type Can = Pick<ScreenProps, 'canChange' | 'canFinish'>;
+
+export default function Board({ canChange, canFinish }: Can) {
   const rights = useRights();
   const place = useSignedIn().person.key.split('/')[0];
-  return <BoardView canChange={canChange} rights={rights} place={place} />;
+  return <BoardView canChange={canChange} canFinish={canFinish} rights={rights} place={place} />;
 }
 
 /**
@@ -30,11 +32,11 @@ export default function Board({ canChange }: { canChange: boolean }) {
  */
 export function BoardView({
   canChange,
+  canFinish,
   rights,
   place,
   lockedScreen,
-}: {
-  canChange: boolean;
+}: Can & {
   rights: ReturnType<typeof useRights>;
   place: string | undefined;
   lockedScreen?: LockedProps;
@@ -111,7 +113,7 @@ export function BoardView({
   const stations = data.stations ?? [];
   const late = data.tickets.filter((t) => t.items.some((i) => isLate(i, now)));
   const shown = lateOnly ? late : data.tickets;
-  const locked = !canChange || !online || error !== undefined || !rights.known;
+  const locked = !canFinish || !online || error !== undefined || !rights.known;
   const sheetTicket = data.tickets.find((t) => t.ticketId === picked?.ticketId);
   const sheetItem = sheetTicket?.items.find((i) => i.itemId === picked?.itemId);
   const toTell = stations.some((s) => s.spoken);

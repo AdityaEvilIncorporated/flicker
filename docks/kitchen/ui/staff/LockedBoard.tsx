@@ -13,5 +13,5 @@ const RIGHTS = {
 };
 
 export default function LockedBoard(props: LockedProps) {
-  return <BoardView canChange rights={RIGHTS} place={props.place} lockedScreen={props} />;
+  return <BoardView canChange canFinish rights={RIGHTS} place={props.place} lockedScreen={props} />;
 }

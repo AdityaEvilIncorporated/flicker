@@ -26,13 +26,13 @@ function messages(tickets: readonly Ticket[]) {
 }
 
 /** What a waiter still has to say aloud in the kitchen. */
-export default function TellScreen({ canChange }: ScreenProps) {
+export default function TellScreen({ canFinish }: ScreenProps) {
   const { data, error, reload } = useTickets(`${KITCHEN_PATH}/to-tell`);
   const now = useNow(data?.skew);
   const online = useOnline();
   const { save, busy } = useSave(reload);
   if (!data) return <Waiting error={error} reload={() => reload(false)} />;
-  const locked = !canChange || !online || error !== undefined;
+  const locked = !canFinish || !online || error !== undefined;
 
   return (
     <div className="flex flex-col gap-3 wrap-anywhere">
