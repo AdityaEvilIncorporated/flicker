@@ -575,6 +575,92 @@ describe('taking back', () => {
   });
 });
 
+describe('taking back a reward and its stamps', () => {
+  /** A card with this many stamps, three to a reward, and a manager who can take things back. */
+  async function filled(count: number) {
+    const shop = await world.restaurant({ rules: { stampsNeeded: 3 } });
+    const manager = await shop.till('manager');
+    const cardId = await shop.newCard();
+    const stamps: string[] = [];
+    const rewards: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const { id: stampId, earned } = await manager.stamp(cardId);
+      stamps.push(stampId);
+      rewards.push(...earned);
+    }
+    const back = (what: 'stamps' | 'rewards', recordId = '') =>
+      manager.ok('POST', `/${what}/${recordId}/take-back`, { id: id(), reason: 'mistake' });
+    /** How many honest stamps it takes until the next reward. */
+    const untilNext = async () => {
+      for (let given = 1; given <= 10; given++) {
+        if ((await manager.stamp(cardId)).earned.length > 0) return given;
+      }
+      return Infinity;
+    };
+    const openIds = async () => (await manager.card(cardId)).rewards.map((r) => r.id);
+    return { manager, cardId, stamps, rewards, back, untilNext, openIds };
+  }
+
+  test('ends the same in both orders: the next reward takes three stamps', async () => {
+    const stampsFirst = await filled(3);
+    for (const stamp of stampsFirst.stamps) await stampsFirst.back('stamps', stamp);
+    expect(await stampsFirst.openIds()).toEqual([]);
+    expect(await stampsFirst.untilNext()).toBe(3);
+
+    const rewardFirst = await filled(3);
+    await rewardFirst.back('rewards', rewardFirst.rewards[0]);
+    for (const stamp of rewardFirst.stamps) await rewardFirst.back('stamps', stamp);
+    expect(await rewardFirst.untilNext()).toBe(3);
+  });
+
+  test('leaves an honest reward alone, whichever of the two was taken back', async () => {
+    for (const [wrong, honest] of [
+      [0, 1],
+      [1, 0],
+    ] as const) {
+      const card = await filled(6);
+      await card.back('rewards', card.rewards[wrong]);
+      for (const stamp of card.stamps.slice(wrong * 3, wrong * 3 + 3)) {
+        await card.back('stamps', stamp);
+        expect(await card.openIds()).toEqual([card.rewards[honest]]);
+      }
+      expect(await card.untilNext()).toBe(3);
+    }
+  });
+
+  test('a stamp takes the reward along that it had filled, not another one', async () => {
+    const card = await filled(6);
+    await card.back('stamps', card.stamps[0]);
+    expect(await card.openIds()).toEqual([card.rewards[1]]);
+    expect((await card.manager.card(card.cardId)).stamps).toBe(2);
+  });
+
+  test('a stamp given after the reward was taken back still counts, and stops when taken back', async () => {
+    const card = await filled(3);
+    await card.back('rewards', card.rewards[0]);
+    const later = await card.manager.stamp(card.cardId);
+    expect(later.card.stamps).toBe(1);
+    await card.back('stamps', card.stamps[0]);
+    expect((await card.manager.card(card.cardId)).stamps).toBe(1);
+    await card.back('stamps', later.id);
+    expect((await card.manager.card(card.cardId)).stamps).toBe(0);
+    expect(await card.untilNext()).toBe(3);
+  });
+
+  test('a stamp that made up for one taken back fills no reward', async () => {
+    const card = await filled(3);
+    await card.manager.use(card.rewards[0] ?? '');
+    await card.back('stamps', card.stamps[0]);
+    const makesUp = await card.manager.stamp(card.cardId);
+    expect(await card.untilNext()).toBe(3);
+    const [second] = await card.openIds();
+    await card.back('rewards', second);
+    // It is not one of the three that went with the second reward, so without it one is owed again.
+    await card.back('stamps', makesUp.id);
+    expect(await card.untilNext()).toBe(4);
+  });
+});
+
 describe('the birthday treat', () => {
   const at = (time: string) => (world.clock.now = new Date(`${time}+05:30`));
 
@@ -681,6 +767,29 @@ describe('deleting a customer', () => {
     ] as const) {
       expect((await till.call(method, path, body)).status, path).toBe(404);
     }
+  });
+
+  test('does not free the bill number for a second stamp on the same day', async () => {
+    const shop = await world.restaurant();
+    const manager = await shop.till('manager');
+    const [x, y, z] = [
+      await shop.newCard(),
+      await shop.newCard({ name: 'Ravi' }),
+      await shop.newCard({ name: 'Gita' }),
+    ];
+    const reference = 'B-1';
+    const takeBack = (stampId: string) =>
+      manager.ok('POST', `/stamps/${stampId}/take-back`, { id: id(), reason: 'wrong_card' });
+    await takeBack((await manager.stamp(x, { reference })).id);
+    const second = await manager.stamp(y, { reference });
+    const third = () => manager.refused('/stamps', manager.stampBody(z, { reference }));
+    expect(await third()).toBe('already_stamped');
+    await shop.deleteCustomer(x);
+    expect(await third()).toBe('already_stamped');
+    // Once the one that counts is taken back, there is room for one again.
+    await takeBack(second.id);
+    await manager.stamp(z, { reference });
+    expect(await third()).toBe('already_stamped');
   });
 
   test('at the same moment as a stamp or a birthday leaves nothing behind', async () => {

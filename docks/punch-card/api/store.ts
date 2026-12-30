@@ -86,9 +86,22 @@ export async function lockCard({ tx, session }: Act, ref: CardRef): Promise<Card
 }
 
 /**
- * How many stamps count on each card now: given, less those taken back, less those that a reward has
- * used up. Below zero when a stamp was taken back after its reward was used: the next ones make up
- * for it.
+ * A stamp `s` that was not taken back, nor lost with a reward that was taken back by hand. Such a
+ * reward gives no stamps back (`stamps_back` 0), so its stamps count for nothing from then on, and
+ * taking one of them back as well changes nothing.
+ */
+const STILL_COUNTS = sql`(
+  NOT EXISTS (SELECT 1 FROM dk_punch_card_taken_back b
+    WHERE b.tenant_id = s.tenant_id AND b.stamp_id = s.id)
+  AND NOT EXISTS (SELECT 1 FROM dk_punch_card_taken_back b
+    JOIN dk_punch_card_rewards r ON r.tenant_id = b.tenant_id AND r.id = b.reward_id
+    WHERE b.tenant_id = s.tenant_id AND b.card_id = s.card_id AND b.stamps_back = 0
+      AND s.id = ANY(r.stamp_ids)))`;
+
+/**
+ * How many stamps count on each card now: those that still count, less what the rewards cost that were
+ * not taken back. Below zero when a stamp was taken back after its reward was used: the next ones make
+ * up for it.
  */
 export async function countStamps(
   tx: Tx,
@@ -100,14 +113,31 @@ export async function countStamps(
   const { rows } = await tx.execute<{ id: string; count: number }>(sql`
     SELECT c.id, (
         (SELECT count(*) FROM dk_punch_card_stamps s
-          WHERE s.tenant_id = c.tenant_id AND s.card_id = c.id)
-      - (SELECT count(b.stamp_id) - coalesce(sum(b.stamps_back), 0) FROM dk_punch_card_taken_back b
-          WHERE b.tenant_id = c.tenant_id AND b.card_id = c.id)
+          WHERE s.tenant_id = c.tenant_id AND s.card_id = c.id AND ${STILL_COUNTS})
       - (SELECT coalesce(sum(r.stamps_used), 0) FROM dk_punch_card_rewards r
-          WHERE r.tenant_id = c.tenant_id AND r.card_id = c.id))::int AS count
+          WHERE r.tenant_id = c.tenant_id AND r.card_id = c.id
+            AND NOT EXISTS (SELECT 1 FROM dk_punch_card_taken_back b
+              WHERE b.tenant_id = r.tenant_id AND b.reward_id = r.id)))::int AS count
       FROM dk_punch_card_cards c
      WHERE c.tenant_id = ${tenantId} AND c.id = ANY(${ids})`);
   return new Map(rows.map((r) => [r.id, r.count]));
+}
+
+/** The stamps that count and are in no reward, the oldest first. */
+export async function looseStamps(
+  tx: Tx,
+  { tenantId }: TenantSession,
+  cardId: string,
+): Promise<string[]> {
+  const { rows } = await tx.execute<{ id: string }>(sql`
+    SELECT s.id FROM dk_punch_card_stamps s
+     WHERE s.tenant_id = ${tenantId} AND s.card_id = ${cardId} AND ${STILL_COUNTS}
+       AND NOT EXISTS (SELECT 1 FROM dk_punch_card_rewards r
+         WHERE r.tenant_id = s.tenant_id AND r.card_id = s.card_id AND s.id = ANY(r.stamp_ids)
+           AND NOT EXISTS (SELECT 1 FROM dk_punch_card_taken_back b
+             WHERE b.tenant_id = r.tenant_id AND b.reward_id = r.id))
+     ORDER BY s.created_at, s.id`);
+  return rows.map((r) => r.id);
 }
 
 export type RewardState = 'open' | 'used' | 'expired' | 'taken_back';

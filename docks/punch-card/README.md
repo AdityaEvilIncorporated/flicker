@@ -16,14 +16,17 @@ the dock is off, nothing can be given or used, staff can still read cards, and t
 - Practice, cancelled and unanswered orders give none. Whether an order is paid is up to staff to see
 - **How full a card is, is counted and never stored**: stamps, less those taken back, less those a reward
   used up. A full card becomes a reward at once and starts again
-- A reward keeps the words and the last day it was earned with. It is used once
+- A reward keeps the words and the last day it was earned with, and which stamps filled it. It is used
+  once
 - **Taking back is a new record** with one of five reasons, and needs `stamps.take_back`: a manager, or
   their PIN for that one stamp or reward. The order can then give its stamp to the right card
   - If the stamp had filled a card, the unused reward goes too and the other stamps are back
-  - If that reward was used already, the next stamp makes up for it
+  - If that reward was used already, another open reward goes, or else the next stamp makes up for it
+  - A reward taken back by hand takes its stamps with it. Taking those back as well changes nothing more
   - A used reward cannot be taken back
 - **The birthday** is a day and a month. The treat can be given on the day and in the days after it, once
   a year, also when somebody changes the birthday. 29 February counts as the 28th in other years
+  - A treat that was taken back still counts as that year's, so it cannot be given twice by taking it back
 
 ## Who it belongs to
 

@@ -13,6 +13,7 @@ import {
   isOpen,
   lastTreats,
   lockCard,
+  looseStamps,
   newestRules,
   refuse,
   treatDue,
@@ -73,9 +74,11 @@ export async function giveStamp(
   let spentPaise = input.spentPaise;
   if (orderId !== null) {
     spentPaise = await readOrder(orders, orderId);
-  } else if (!accepted && (await orders.isTakingOrders({})).ok) {
+  } else if (!accepted) {
     // With Orders on, a typed number could bring a second stamp for an order that gave one.
-    refuse('order_needed');
+    const taking = await orders.isTakingOrders({});
+    if (taking.ok) refuse('order_needed');
+    if (taking.refusal.reason !== 'not_available') refuse('orders_unavailable');
   }
   if (rules.minSpendPaise !== null && !accepted) {
     const { minSpendPaise } = rules;
@@ -90,16 +93,18 @@ export async function giveStamp(
       ? eq(s.orderId, orderId)
       : and(eq(s.day, day), eq(s.reference, reference ?? '')),
   );
-  // One that was taken back leaves room for the next. Of two at the same moment, both count the same
+  // One that was taken back leaves room for the next. The turns before may have gaps, because deleting
+  // a customer empties the bill numbers of theirs. Of two at the same moment, both get the same turn
   // here, and the database lets one of them in.
   const [before] = await tx
-    .select({ takenBack: sql<number>`count(*)::int` })
+    .select({
+      lastTurn: sql<number>`coalesce(max(${s.turn}), 0)::int`,
+      counting: sql<number>`(count(*) - count(${t.takenBack.id}))::int`,
+    })
     .from(s)
-    .innerJoin(
-      t.takenBack,
-      and(eq(t.takenBack.tenantId, s.tenantId), eq(t.takenBack.stampId, s.id)),
-    )
+    .leftJoin(t.takenBack, and(eq(t.takenBack.tenantId, s.tenantId), eq(t.takenBack.stampId, s.id)))
     .where(sameThing);
+  if ((before?.counting ?? 0) > 0) refuse('already_stamped');
   const added = await tx
     .insert(s)
     .values({
@@ -111,7 +116,7 @@ export async function giveStamp(
       reference,
       spentPaise,
       day,
-      turn: (before?.takenBack ?? 0) + 1,
+      turn: (before?.lastTurn ?? 0) + 1,
       madeOffline: act.offline,
       staffId,
       deviceId,
@@ -139,6 +144,10 @@ async function fillCard(act: Act, card: Card, rules: Rules): Promise<string[]> {
   const { tx, session, now, staffId, deviceId } = act;
   const { stampsNeeded, rewardDays } = rules;
   let onCard = (await countStamps(tx, session, [card.id])).get(card.id) ?? 0;
+  if (onCard < stampsNeeded) return [];
+  const loose = await looseStamps(tx, session, card.id);
+  // More than count: the oldest of them made up for stamps that were taken back from a used reward.
+  loose.splice(0, loose.length - onCard);
   const earned: string[] = [];
   while (onCard >= stampsNeeded) {
     const id = randomUUID();
@@ -149,6 +158,7 @@ async function fillCard(act: Act, card: Card, rules: Rules): Promise<string[]> {
       kind: 'full_card',
       words: rules.reward,
       stampsUsed: stampsNeeded,
+      stampIds: loose.splice(0, stampsNeeded),
       lastDay: rewardDays === null ? null : addDays(businessDate(now), rewardDays),
       staffId,
       deviceId,
@@ -273,8 +283,8 @@ export type Approve = (approvalId: string | null, recordId: string) => Promise<s
 
 /**
  * A stamp or an unused reward no longer counts. If a stamp had filled a card whose reward is still
- * open, the reward goes too and the other stamps are back on the card. If that reward was used, the
- * card owes a stamp.
+ * open, the reward goes too and the other stamps are back on the card. If that reward was used, another
+ * open one goes, or else the card owes a stamp. If that reward was taken back, its stamps went with it.
  */
 export async function takeBack(
   act: Act,
@@ -346,9 +356,11 @@ export async function takeBack(
   const onCard = (await countStamps(tx, session, [card.id])).get(card.id) ?? 0;
   if (onCard < 0) {
     const mine = and(eq(t.rewards.cardId, card.id), eq(t.rewards.kind, 'full_card'), isOpen(at));
-    const [newest] = await findRewards(tx, session, at, mine, 1);
-    if (newest !== undefined) {
-      await add({ id: randomUUID(), rewardId: newest.id, stampsBack: newest.stampsUsed });
+    const filled = and(mine, sql`${recordId}::uuid = ANY(${t.rewards.stampIds})`);
+    const [own] = await findRewards(tx, session, at, filled, 1);
+    const [goes] = own !== undefined ? [own] : await findRewards(tx, session, at, mine, 1);
+    if (goes !== undefined) {
+      await add({ id: randomUUID(), rewardId: goes.id, stampsBack: goes.stampsUsed });
     }
   }
   return { cardId: card.id, repeat: false };

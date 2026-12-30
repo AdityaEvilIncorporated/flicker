@@ -135,6 +135,8 @@ CREATE TABLE dk_punch_card_rewards (
   words text NOT NULL CHECK (length(btrim(words)) BETWEEN 1 AND 120),
   -- How many stamps it cost. They no longer count on the card.
   stamps_used integer NOT NULL CHECK (stamps_used >= 0),
+  -- Which stamps those were. If the reward is taken back by hand, they are gone with it.
+  stamp_ids uuid[] NOT NULL DEFAULT '{}',
   -- The year of the birthday it is for.
   birthday_year integer CHECK (birthday_year BETWEEN 2000 AND 2999),
   -- The last day in India it can be used. Empty: for ever.
@@ -149,6 +151,7 @@ CREATE TABLE dk_punch_card_rewards (
   -- Once a year.
   UNIQUE (tenant_id, card_id, birthday_year),
   CHECK ((kind = 'full_card') = (stamps_used > 0)),
+  CHECK (cardinality(stamp_ids) = stamps_used),
   CHECK ((kind = 'birthday') = (birthday_year IS NOT NULL)),
   FOREIGN KEY (tenant_id, card_id) REFERENCES dk_punch_card_cards (tenant_id, id)
     DEFERRABLE INITIALLY DEFERRED

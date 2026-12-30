@@ -70,6 +70,7 @@ export const rewards = pgTable('dk_punch_card_rewards', {
   kind: text('kind').$type<RewardKind>().notNull(),
   words: text('words').notNull(),
   stampsUsed: integer('stamps_used').notNull(),
+  stampIds: uuid('stamp_ids').array().notNull().default([]),
   birthdayYear: integer('birthday_year'),
   lastDay: date('last_day'),
   ...by,
