@@ -395,7 +395,6 @@ test('a manager’s yes that is too old without internet can be given again', as
     await page.getByLabel('Percent', { exact: true }).fill('50');
     await page.getByLabel('Manager', { exact: true }).selectOption({ label: MANAGER.name });
     for (const digit of MANAGER.pin) await button(page, digit).click();
-    await button(page, 'Unlock').click();
   };
   await button(page, 'Discount').click();
   await giveHalf();
