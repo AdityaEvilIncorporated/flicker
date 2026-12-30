@@ -61,6 +61,10 @@ const CONTROL_EXCEPTIONS = {
     'public.tenant_legal.auth_reads_own',
     'public.tenant_legal.auth_adds_own',
     'public.tenant_legal.admin_reads',
+    // Agreements: the owner's own restaurants, and the team's. Tested in signup.test.ts.
+    'public.tenant_agreements.auth_reads_own',
+    'public.tenant_agreements.auth_agrees',
+    'public.tenant_agreements.admin_reads',
     // The owner's own plan, as flicker_auth, without names and notes. Tested in preparing.test.ts.
     'public.tenant_prices.auth_plan_reads',
     'public.tenant_payments.auth_plan_reads',
@@ -72,6 +76,7 @@ const CONTROL_EXCEPTIONS = {
     'public.tenant_prices.jobs_removes',
     'public.tenant_payments.jobs_reads',
     'public.signup_requests.jobs_reads',
+    'public.tenant_agreements.jobs_reads',
   ],
 };
 

@@ -329,11 +329,12 @@ describe('the plan', () => {
         },
         { dockId: 'kitchen', name: 'Kitchen', trial: null, lastDay: null },
       ],
-      monthPaise: 100_00,
+      // Nobody has agreed to it yet.
+      monthPaise: null,
+      offeredPaise: 100_00,
       afterTrialPaise: 200_00,
       paidUntil: null,
-      // From today, and nothing counts down before the owner was told.
-      due: { from: indiaToday(), paise: 100_00, payBy: null, readOnly: false },
+      due: null,
     });
     const days = (new Date(plan.features[1].trial.endsAt).getTime() - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(12.9);
@@ -356,6 +357,7 @@ describe('the plan', () => {
     expect(await other.browser.ok('GET', 'plan')).toMatchObject({
       features: [{ dockId: 'menu' }],
       monthPaise: 0,
+      offeredPaise: null,
       paidUntil: null,
     });
   });

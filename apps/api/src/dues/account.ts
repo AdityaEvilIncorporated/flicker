@@ -1,14 +1,35 @@
 import { control, type Tx } from '@flicker/db';
 import { and, eq, lt, sql } from 'drizzle-orm';
-import { account, dayInIndia, nextDay, type Account, type PriceRow } from '../admin/billing';
+import {
+  account,
+  agreedPrices,
+  dayInIndia,
+  monthlyOn,
+  nextDay,
+  type Account,
+  type PriceRow,
+} from '../admin/billing';
 
-const { tenantPrices, tenantPayments, tenantDues, tenantPlannedRemovals } = control;
+const { tenantPrices, tenantPayments, tenantDues, tenantPlannedRemovals, tenantAgreements } =
+  control;
 
 /** After the day a payment is due. The published terms name this number, and so does the database. */
 export const GRACE_DAYS = 7;
 
+export interface RestaurantAccount extends Account {
+  /** The features that are paid for, at prices the owner agreed to. */
+  readonly paidDocks: readonly string[];
+  /** What the owner agreed to pay each month. */
+  readonly monthPaise: number;
+  /** The newest price, while it waits for the owner's yes. */
+  readonly offeredPaise: number | null;
+  /** The owner said yes at least once. */
+  readonly agreedOnce: boolean;
+}
+
 /**
- * What one restaurant has paid and owes, and which features that is for. It is asked by the admin
+ * What one restaurant has paid and owes, and which features that is for. Only prices that the owner
+ * said yes to count (T-081), so nothing is due, and nothing becomes read-only, without a yes. It is asked by the admin
  * panel, the owner's plan and the job that makes features read-only, so that all three agree. Each
  * asks with its own role, so only columns that all may read are named.
  */
@@ -16,9 +37,14 @@ export async function readAccount(
   tx: Tx,
   tenantId: string,
   nowMs: number,
-): Promise<Account & { readonly paidDocks: readonly string[] }> {
+): Promise<RestaurantAccount> {
   const today = dayInIndia(nowMs);
-  const prices: PriceRow[] = await tx
+  // The yeses before the prices, so that each finds the price it names.
+  const yeses = await tx
+    .select({ at: tenantAgreements.createdAt, priceId: tenantAgreements.priceId })
+    .from(tenantAgreements)
+    .where(eq(tenantAgreements.tenantId, tenantId));
+  const prices: (PriceRow & { readonly id: string })[] = await tx
     .select({
       id: tenantPrices.id,
       dockId: tenantPrices.dockId,
@@ -41,7 +67,7 @@ export async function readAccount(
     const agreed = prices.filter((p) => p.dockId === dockId).map((p) => p.createdAt.getTime() + 1);
     const ended = Date.parse(`${nextDay(lastDay)}T00:00:00+05:30`);
     const createdAt = new Date(Math.max(ended, ...agreed));
-    prices.push({ dockId, kind: 'removed', pricePaise: 0, createdAt });
+    prices.push({ id: `end of ${dockId}`, dockId, kind: 'removed', pricePaise: 0, createdAt });
   }
   const payments = await tx
     .select({
@@ -55,14 +81,24 @@ export async function readAccount(
     .where(eq(tenantPayments.tenantId, tenantId));
   const replaced = new Set(payments.map((p) => p.corrects));
   const counts = payments.filter((p) => p.amountPaise > 0 && !replaced.has(p.id));
-  // Oldest first, so the last one of each feature stays.
-  const newest = new Map(prices.map((p) => [p.dockId, p]));
+  const agreed = agreedPrices(prices, yeses);
+  const monthPaise = monthlyOn(agreed, today);
+  const newestPaise = monthlyOn(prices, today);
+  /** Oldest first, so the last one of each feature stays. */
+  const newest = new Map(
+    [...agreed]
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .map((p) => [p.dockId, p]),
+  );
   return {
-    ...account(prices, counts, today),
+    ...account(agreed, counts, today),
     paidDocks: [...newest.values()]
       .filter((p) => p.kind === 'paid' && p.pricePaise > 0)
       .map((p) => p.dockId)
       .sort(),
+    monthPaise,
+    offeredPaise: newestPaise === monthPaise ? null : newestPaise,
+    agreedOnce: yeses.length > 0,
   };
 }
 

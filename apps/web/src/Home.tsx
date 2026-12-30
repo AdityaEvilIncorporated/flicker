@@ -1,6 +1,7 @@
 import { DockSlot, type Entry } from '@flicker/dock-sdk/ui';
 import { Chip, Empty } from '@flicker/ui';
 import { ChevronRight } from 'lucide-react';
+import { AgreementAsk } from './agreement/AgreementAsk';
 import { LegalAsk } from './legal/LegalAsk';
 import { OwnerRows } from './setup/OwnerRows';
 
@@ -64,6 +65,7 @@ export function Home({
         </ul>
       </section>
 
+      {ownDevice && <AgreementAsk />}
       {ownDevice && <OwnerRows />}
       {owner && <LegalAsk />}
       {entries.length > 0 ? (

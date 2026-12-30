@@ -101,6 +101,19 @@ const oldPrice = (values: unknown[]) =>
       values,
     );
   });
+/** The owner's yes to everything on the price sheet so far, on a day of our choice. */
+const sayYes = (tenantId: string, at: Date) =>
+  withClient(cluster.url('postgres', 'control'), async (c) => {
+    await c.query(`SET session_replication_role = replica`);
+    await c.query(
+      `INSERT INTO tenant_agreements (tenant_id, id, accepted_by, accepted_email, price_id, features,
+         month_paise, after_trials_paise, terms_version, privacy_version, legal_id, created_at)
+       SELECT $1, gen_random_uuid(), gen_random_uuid(), 'owner@example.com', p.id, '[]', 0, 0, 1, 1,
+              gen_random_uuid(), $2
+         FROM tenant_prices p WHERE p.tenant_id = $1 ORDER BY p.created_at DESC, p.id DESC LIMIT 1`,
+      [tenantId, at],
+    );
+  });
 const activity = (id: string) =>
   withClient(cluster.url('postgres', 'data'), async (c) =>
     (
@@ -148,7 +161,11 @@ type Kind = 'paid' | 'free' | 'trial';
 let boss: Awaited<ReturnType<typeof member>>;
 
 /** An active restaurant whose prices began on a day. */
-async function restaurant(since: string, docks: Record<string, Kind> = { menu: 'paid' }) {
+async function restaurant(
+  since: string,
+  docks: Record<string, Kind> = { menu: 'paid' },
+  { agreed = true } = {},
+) {
   const [id, userId] = [randomUUID(), randomUUID()];
   const email = `owner-${userId}@example.com`;
   await sql(`INSERT INTO tenants (id, name, city, status) VALUES ($1, 'Cafe', 'Pune', 'active')`, [
@@ -182,6 +199,7 @@ async function restaurant(since: string, docks: Record<string, Kind> = { menu: '
       [id, dockId, ends],
     );
   }
+  if (agreed) await sayYes(id, new Date(`${since}T10:00:00+05:30`));
   let owner: Browser | undefined;
   return {
     id,
@@ -401,6 +419,102 @@ describe('the count', () => {
     expect([...a.told(), ...b.told()]).toHaveLength(1);
     await job.runOnce();
     expect([...a.told(), ...b.told()]).toHaveLength(2);
+  });
+});
+
+describe('without the owner’s yes', () => {
+  const prices = (id: string) => boss.browser.ok('GET', `admin/restaurants/${id}/billing`);
+
+  test('nothing is due, nobody is told and nothing becomes read-only', async () => {
+    const r = await restaurant(addDays(today, -60), { menu: 'paid' }, { agreed: false });
+    // As one from before the agreement page: it has paid once, and never answered.
+    const paidBefore = await restaurant(addDays(today, -60), { menu: 'paid' }, { agreed: false });
+    await pay(paidBefore.id, addDays(today, -60), addDays(today, -31));
+    for (const day of [0, 8, 30]) {
+      clock = noon + day * 24 * HOUR;
+      await look();
+    }
+    for (const one of [r, paidBefore]) {
+      expect(await one.row()).toBeUndefined();
+      expect(one.told()).toEqual([]);
+      expect(await one.states()).toMatchObject({ menu: 'on' });
+      expect(await prices(one.id)).toMatchObject({
+        due: null,
+        monthPaise: 0,
+        offeredPaise: 49_900,
+      });
+      expect((await (await one.owner()).ok('GET', 'plan')).due).toBeNull();
+    }
+  });
+
+  test('one that was counting down before is let go', async () => {
+    const r = await restaurant(addDays(today, -20), { menu: 'paid' }, { agreed: false });
+    await sql(
+      `INSERT INTO tenant_dues (tenant_id, due_from, notice_on, dock_ids) VALUES ($1, $2, $2, '{menu}')`,
+      [r.id, addDays(today, -20)],
+    );
+    expect(await r.states()).toMatchObject({ menu: 'read_only' });
+    await look();
+    expect(await r.states()).toMatchObject({ menu: 'on' });
+    expect(r.told()).toEqual([]);
+  });
+
+  test('a higher price does not count, and the old one goes on', async () => {
+    const from = addDays(today, -40);
+    const r = await restaurant(from);
+    await pay(r.id, from, addDays(today, -6));
+    await oldPrice([
+      r.id,
+      randomUUID(),
+      'menu',
+      'paid',
+      99_900,
+      null,
+      boss.id,
+      `${addDays(today, -20)}T10:00:00+05:30`,
+    ]);
+    await look();
+    expect(await r.row()).toMatchObject({ dock_ids: ['menu'] });
+    expect(await prices(r.id)).toMatchObject({
+      due: { from: addDays(today, -5), months: 1, paise: 49_900 },
+      monthPaise: 49_900,
+      offeredPaise: 99_900,
+    });
+  });
+
+  test('a yes starts the count from its own day, with the whole time to pay', async () => {
+    const r = await restaurant(addDays(today, -60), { menu: 'paid' }, { agreed: false });
+    await look();
+    expect(r.told()).toEqual([]);
+    await sayYes(r.id, new Date(noon));
+    await look();
+    expect(await prices(r.id)).toMatchObject({
+      due: { from: today, months: 1, paise: 49_900 },
+      offeredPaise: null,
+    });
+    expect(r.told()).toHaveLength(1);
+    expect((await r.row())?.read_only_from).toEqual(new Date(midnight(addDays(today, 8))));
+    expect(await r.states()).toMatchObject({ menu: 'on' });
+  });
+
+  test('a new paid feature that waits for a yes does not become read-only with the others', async () => {
+    const r = await unpaid();
+    await sql(
+      `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled) VALUES ($1, 'orders', true, true)`,
+      [r.id],
+    );
+    await oldPrice([
+      r.id,
+      randomUUID(),
+      'orders',
+      'paid',
+      49_900,
+      null,
+      boss.id,
+      `${addDays(today, -1)}T10:00:00+05:30`,
+    ]);
+    await look();
+    expect(await r.states()).toMatchObject({ menu: 'read_only', orders: 'on' });
   });
 });
 

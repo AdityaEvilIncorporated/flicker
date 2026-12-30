@@ -110,6 +110,16 @@ async function addUnpaid(url: URL) {
         [id, dock],
       );
     }
+    // The owner said yes to that price on the same day.
+    await c.query(
+      `INSERT INTO tenant_agreements (tenant_id, id, accepted_by, accepted_email, price_id, features,
+         month_paise, after_trials_paise, terms_version, privacy_version, legal_id, created_at)
+       SELECT p.tenant_id, gen_random_uuid(), m.user_id, $2, p.id, '[]', 0, 0, 1, 1,
+              gen_random_uuid(), p.created_at
+         FROM tenant_prices p JOIN tenant_members m ON m.tenant_id = p.tenant_id
+        WHERE p.tenant_id = $1 ORDER BY p.created_at DESC, p.id DESC LIMIT 1`,
+      [id, email],
+    );
   });
   const { rows } = await withClient(cluster.url('postgres', 'data'), (c) =>
     c.query<{ id: string }>(`SELECT id FROM outlets WHERE tenant_id = $1`, [id]),

@@ -1,0 +1,80 @@
+import { Chip, Empty } from '@flicker/ui';
+import { useLoad } from '../api';
+import { Panel, Ready, Row, Rows } from '../parts';
+import type { AgreementsPage, AgreedFeature } from '../types';
+import { day, dayAndTime, rupees } from '../words';
+
+const featureText = ({ name, kind, trialEndsAt }: AgreedFeature) =>
+  trialEndsAt
+    ? `${name} on trial until ${day(trialEndsAt)}`
+    : kind === 'free'
+      ? `${name} free`
+      : name;
+
+/** What the owner said yes to. It can be read here and never changed. */
+export function Agreements({ id }: { id: string }) {
+  const page = useLoad<AgreementsPage>(`restaurants/${id}/agreements`);
+  return (
+    <Ready from={page}>
+      {({ waiting, entries, signup }) => (
+        <div className="flex flex-col gap-4">
+          {waiting && (
+            <div className="flex flex-col items-start gap-2">
+              <Chip
+                status="newOrder"
+                label={entries.length > 0 ? 'New price not agreed yet' : 'Not agreed yet'}
+              />
+              <p className="text-on-surface-variant">
+                {rupees(waiting.monthPaise)} a month was offered on {day(waiting.since)}. A higher
+                price or a new feature counts as due only after the owner’s yes.
+              </p>
+            </div>
+          )}
+          {entries.length === 0 && !signup ? (
+            <Empty title="Nothing agreed yet">The owner is asked when they open the app.</Empty>
+          ) : (
+            <Panel>
+              <Rows>
+                {entries.map((e) => (
+                  <Row
+                    key={e.id}
+                    title={`${rupees(e.monthPaise)} a month`}
+                    text={
+                      <>
+                        <span className="block">{e.features.map(featureText).join(', ')}</span>
+                        <span className="block">
+                          {dayAndTime(e.acceptedAt)}, {e.acceptedEmail}
+                        </span>
+                        <span className="block">
+                          Terms v{e.versions.terms}, privacy v{e.versions.privacy}
+                          {e.versions.refunds !== null && `, refunds v${e.versions.refunds}`}
+                        </span>
+                      </>
+                    }
+                  />
+                ))}
+                {signup && (
+                  <Row
+                    title="Sign-up"
+                    text={
+                      <>
+                        <span className="block">
+                          {dayAndTime(signup.at)}, {signup.email}
+                        </span>
+                        {signup.terms !== null && signup.privacy !== null && (
+                          <span className="block">
+                            Terms v{signup.terms}, privacy v{signup.privacy}
+                          </span>
+                        )}
+                      </>
+                    }
+                  />
+                )}
+              </Rows>
+            </Panel>
+          )}
+        </div>
+      )}
+    </Ready>
+  );
+}

@@ -30,7 +30,10 @@ export interface Plan {
     /** Taken away after this day. */
     readonly lastDay: string | null;
   }[];
-  readonly monthPaise: number;
+  /** What counts now. Null: a price waits and the owner never agreed to any. */
+  readonly monthPaise: number | null;
+  /** The newest price, while it waits for the owner's yes. */
+  readonly offeredPaise: number | null;
   readonly afterTrialPaise: number;
   readonly paidUntil: string | null;
   /** `payBy` is null until the owner was told by email: nothing counts down before that. */

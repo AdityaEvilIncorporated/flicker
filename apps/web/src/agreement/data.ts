@@ -1,0 +1,71 @@
+import type { Block } from '@flicker/schemas';
+import type { LegalDetails } from '@flicker/station/legal/check';
+
+export const AGREEMENT_PATH = '/api/agreement';
+export const AGREEMENT_HASH = '#/settings/agreement';
+
+export const TEXTS = [
+  { page: 'terms', name: 'terms of service' },
+  { page: 'privacy', name: 'privacy policy' },
+  { page: 'refunds', name: 'refund policy' },
+] as const;
+export type TextPage = (typeof TEXTS)[number]['page'];
+/** Which version of each text. Null: none was published. */
+export type Versions = Readonly<Record<TextPage, number | null>>;
+
+export interface AgreedFeature {
+  readonly dock: string;
+  readonly name: string;
+  readonly kind: 'paid' | 'trial' | 'free';
+  readonly trialEndsAt: string | null;
+}
+interface Terms {
+  readonly features: readonly AgreedFeature[];
+  readonly monthPaise: number;
+  readonly afterTrialsPaise: number;
+  readonly versions: Versions;
+}
+export interface Offer extends Terms {
+  /** Sent back with the yes, so that it is to what was on the screen. */
+  readonly seen: string;
+  readonly hasLegal: boolean;
+  readonly was: Pick<Terms, 'features' | 'monthPaise'> | null;
+}
+export interface Entry extends Terms {
+  readonly id: string;
+  readonly acceptedAt: string;
+  readonly acceptedEmail: string;
+  readonly legal: LegalDetails;
+}
+export interface Agreement {
+  /** Null: nothing waits for a yes. */
+  readonly offer: Offer | null;
+  readonly entries: readonly Entry[];
+  readonly signup: { readonly at: string; readonly terms: number; readonly privacy: number } | null;
+}
+export interface PublishedText {
+  readonly number: number;
+  readonly publishedAt: string;
+  readonly blocks: readonly Block[];
+}
+
+export const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
+/** "30 Dec 2026", in India. */
+export const day = (at: string) =>
+  new Date(at).toLocaleDateString('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+export const dayAndTime = (at: string) =>
+  `${day(at)}, ${new Date(at).toLocaleTimeString('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+  })}`;
+
+/** Why the owner cannot agree yet, in words, or undefined when they can. */
+export const notReady = ({ hasLegal, versions }: Offer): 'legal' | 'texts' | undefined =>
+  !hasLegal ? 'legal' : versions.terms === null || versions.privacy === null ? 'texts' : undefined;

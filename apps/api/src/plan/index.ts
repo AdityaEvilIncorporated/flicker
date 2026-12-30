@@ -83,7 +83,7 @@ export function mountPlan(app: Hono<StationEnv>, options: PlanOptions): void {
       return [{ dockId, name, trial, lastDay, pricePaise: price.pricePaise }];
     });
     const sum = (some: typeof features) => some.reduce((total, f) => total + f.pricePaise, 0);
-    const { paidUntil, due } = found.account;
+    const { paidUntil, due, monthPaise, offeredPaise, agreedOnce } = found.account;
     const readOnlyFrom = count?.readOnlyFrom ?? null;
     return c.json({
       restaurant: name,
@@ -94,7 +94,10 @@ export function mountPlan(app: Hono<StationEnv>, options: PlanOptions): void {
         trial,
         lastDay,
       })),
-      monthPaise: sum(features.filter((f) => f.trial === null)),
+      /** What counts now. Null: a price waits and the owner never agreed to any. */
+      monthPaise: offeredPaise !== null && !agreedOnce ? null : monthPaise,
+      /** The newest price, while it waits for the owner's yes. */
+      offeredPaise,
       afterTrialPaise: sum(features),
       paidUntil,
       /** `payBy` is null until the owner was told by email: nothing counts down before that. */

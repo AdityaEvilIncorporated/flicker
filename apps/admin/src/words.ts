@@ -81,6 +81,7 @@ const ACTIONS: Record<string, string> = {
   'ordering.started': 'Turned on ordering in the app again',
   'site.published': 'Published a site page',
   // As the restaurant's own activity log names them.
+  'agreement.accepted': 'Agreed to the features and price',
   'legal.change_asked': 'Asked to change the legal details',
   'legal.changed': 'Changed the legal details',
   'restaurant.more_days': 'Gave more days to pay',
