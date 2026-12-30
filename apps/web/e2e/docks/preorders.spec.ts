@@ -326,11 +326,93 @@ test('a takeaway order sent in the app waits for the restaurant', async ({ page,
   await page.getByRole('link', { name: '1 order from a phone to accept' }).click();
   const card = page.getByRole('article', { name: 'Asha' });
   await expect(card).toBeVisible();
+  await expect(page.getByRole('article')).toHaveCount(1);
   await accessible(page, 'preorder-to-accept');
   await card.getByRole('button', { name: 'Accept' }).click();
   await expect(phone.getByRole('status')).toHaveText('Accepted');
   await card.getByRole('button', { name: 'Send to kitchen' }).click();
   await expect(phone.getByRole('list', { name: 'Progress' })).toBeVisible();
   await expect(phone.getByText(/^[A-Z]-\d+$/)).toBeVisible();
+  await context.close();
+});
+
+test('an order changed after its answer was lost, also after a reload, is not taken twice', async ({
+  page,
+  browser,
+}) => {
+  await setUp(page, 'orders,menu');
+  await addMenu(page);
+  await open(page, '#/d/menu/public');
+  const choice = page.getByLabel('Takeaway orders go to');
+  await choice.selectOption('app');
+  await expect(choice).toHaveValue('app');
+  const address = await page.getByText(/#\/d\/menu\/view\//).textContent();
+  const printed = `http://127.0.0.1:4174/${address?.slice(address.indexOf('#')) ?? ''}`;
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const phone = await context.newPage();
+  const pick = async () => {
+    await phone.goto(printed);
+    await phone.getByRole('button', { name: /^Veg Masala dosa/ }).click();
+    await phone.getByRole('button', { name: /^Add to order/ }).click();
+    await phone.getByRole('button', { name: /^View order/ }).click();
+  };
+  const fill = async (name: string, number: string) => {
+    await phone.getByLabel('Your name').fill(name);
+    await phone.getByLabel('Mobile number').fill(number);
+  };
+  /** `arrives`: the server has it, and only its answer is lost. */
+  const lose = (arrives: boolean) =>
+    phone.route(
+      '**/docks/orders/preorders',
+      async (route) => {
+        if (arrives) await route.fetch();
+        await route.abort();
+      },
+      { times: 1 },
+    );
+  const send = phone.getByRole('button', { name: 'Send order' });
+  const noAnswer = async () => {
+    await send.click();
+    await expect(phone.getByRole('alert')).toContainText('it will not be taken twice');
+  };
+  const cards = async (count: number) => {
+    await open(page, '#/');
+    await open(page, '#/d/orders/preorders');
+    await expect(page.getByRole('heading', { name: `Pre-orders (${count})` })).toBeVisible();
+  };
+
+  // It never reached the restaurant. Changed and sent again, it is one order with the new number.
+  await pick();
+  await fill('Asha', '9000012345');
+  await lose(false);
+  await noAnswer();
+  await phone.getByLabel('Mobile number').fill('9000012346');
+  await send.click();
+  await expect(phone.getByRole('status')).toHaveText('Waiting for the restaurant to accept');
+  await signIn(page, WAITER);
+  await cards(1);
+
+  // This one did. The page is loaded again and everything typed anew.
+  await pick();
+  await fill('Ravi', '9000054321');
+  await lose(true);
+  await noAnswer();
+  const kept = await phone.evaluate(() => JSON.stringify({ ...localStorage }));
+  expect(kept).toContain('menu:tries:');
+  expect(kept).not.toMatch(/Ravi|9000054321/);
+  await phone.reload();
+  await pick();
+  await fill('Ravi K', '9000054322');
+  await send.click();
+  await expect(phone.getByRole('alert')).toContainText('already has the order you sent before');
+  await accessible(phone, 'takeaway-already-here');
+  await cards(2);
+
+  // Only when they say so is it a second order.
+  await phone.getByRole('button', { name: 'Send this as a second order' }).click();
+  await expect(phone.getByRole('status')).toHaveText('Waiting for the restaurant to accept');
+  await cards(3);
+  expect(await phone.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('tries');
   await context.close();
 });
