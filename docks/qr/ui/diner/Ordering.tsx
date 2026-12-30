@@ -11,6 +11,9 @@ import { CartView } from './CartView';
 import { MenuView } from './MenuView';
 import { OrdersView } from './OrdersView';
 
+/** An upload changes hundreds of dishes one after another, and a visit has 120 requests a minute. */
+const MENU_EVERY_MS = 10_000;
+
 type Page = 'menu' | 'cart' | 'orders';
 
 /** Answers can arrive out of order. The one held is kept only while it is the newer of one cart. */
@@ -70,8 +73,11 @@ export function Ordering({
   onEnded: () => void;
 }) {
   const base = `/api/visits/${encodeURIComponent(visitId)}/docks/qr`;
-  const menu = useServer<DinerMenu>(`${base}/menu`, { live: { recordIds: [MENU_NOTICE] } });
-  const state = useServer<DinerState>(`${base}/state`, { live: true });
+  const menu = useServer<DinerMenu>(`${base}/menu`, {
+    live: { recordIds: [MENU_NOTICE] },
+    liveEveryMs: MENU_EVERY_MS,
+  });
+  const state = useServer<DinerState>(`${base}/state`, { live: { exceptIds: [MENU_NOTICE] } });
   const [calling, setCalling] = useState(false);
   // A change to the cart answers with the cart. It is shown until the server shows one as new, so
   // that "Send" never goes out with the cart as it was before the last change.
@@ -111,6 +117,18 @@ export function Ordering({
 
   const { reload: reloadMenu } = menu;
   const { reload: reloadState } = state;
+  // The cart has the menu's prices in it. Without a cart nothing on the menu changes `state`.
+  const hasCart = useRef(false);
+  useEffect(() => {
+    hasCart.current = (state.data?.cart.items.length ?? 0) > 0;
+  }, [state.data]);
+  const menuShown = useRef<number>(undefined);
+  useEffect(() => {
+    if (menu.loadedAt === undefined) return;
+    const isAgain = menuShown.current !== undefined;
+    menuShown.current = menu.loadedAt;
+    if (isAgain && hasCart.current) reloadState({ background: true });
+  }, [menu.loadedAt, reloadState]);
   const errors = [menu.error, state.error];
   const gone = errors.some((e) => e?.code === 'VISIT_ENDED');
   useEffect(() => {

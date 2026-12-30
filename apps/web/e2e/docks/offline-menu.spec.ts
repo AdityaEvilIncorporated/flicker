@@ -178,6 +178,35 @@ test('two managers change a price without internet, and one of them decides', as
   await expect(row(first, 'Masala dosa')).not.toContainText('Check', { timeout: 60_000 });
 });
 
+test('a price corrected without internet stays corrected when accepted from the top', async () => {
+  test.setTimeout(240_000);
+  const { first, other } = await twoDevices();
+  await toItems(other);
+  await expect(row(other, 'Masala dosa')).toContainText('₹140');
+  await other.context().setOffline(true);
+  await expect(other.getByText('Changes are saved on this device')).toBeVisible();
+  await setPrice(other, 'Masala dosa', '510');
+  await setPrice(other, 'Masala dosa', '150');
+  await setPrice(first, 'Masala dosa', '160');
+  await other.context().setOffline(false);
+  await sent(other);
+
+  await first.goto('/#/records/review');
+  const cards = first.getByRole('article', { name: 'Changed: Masala dosa' });
+  await expect(cards).toHaveCount(2, { timeout: 60_000 });
+  const correction = cards.filter({ hasText: '₹510 to ₹150' });
+  const mistake = cards.filter({ hasText: '₹140 to ₹510' });
+  await correction.getByRole('button', { name: 'Accept' }).click();
+  await expect(correction).toContainText('Decide that one first');
+  expect((await itemOf(first, 'Masala dosa')).prices?.pricePaise).toBe(16000);
+  await accessible(first, '76-earlier-first');
+  await mistake.getByRole('button', { name: 'Accept' }).click();
+  await expect(cards).toHaveCount(1);
+  await correction.getByRole('button', { name: 'Accept' }).click();
+  await expect(heading(first, 'Nothing to check')).toBeVisible();
+  expect((await itemOf(first, 'Masala dosa')).prices?.pricePaise).toBe(15000);
+});
+
 test('the later sold-out mark counts, in whatever order the devices send them', async () => {
   test.setTimeout(240_000);
   const { first, other } = await twoDevices(WAITER);

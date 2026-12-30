@@ -15,6 +15,7 @@ export default defineConfig({
   webServer: [
     {
       command: 'pnpm --filter @flicker/api exec tsx e2e/admin-server.ts',
+      env: { FLICKER_E2E_DOCKS: '1' },
       url: 'http://127.0.0.1:3002/ready',
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },

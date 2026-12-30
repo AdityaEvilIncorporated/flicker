@@ -7,6 +7,7 @@
 ## Rules
 
 .01 purchases · .02 counts · .03 low-stock alerts · .04 recipes (optional) · .05 wastage · .06 upload. Low stock never blocks a sale or auto-marks sold out.
+- Orders marked `practice` (T-065) are left out: they never count in totals, tax, numbers or stock
 
 ## Reuse from `tableos-fresh`
 

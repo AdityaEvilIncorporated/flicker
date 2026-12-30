@@ -161,6 +161,7 @@ export function toView(order: Order): OrderView {
     markedPaid: isPaid(order),
     note: row.note,
     placedAt: row.placedAt.toISOString(),
+    practice: row.practice,
     lines: [...order.lines],
     totalPaise: order.totalPaise,
   };
@@ -185,6 +186,7 @@ export function toStaffView(order: Order) {
   const { row } = order;
   return {
     ...toView(order),
+    practice: row.practice,
     kind: kindOf(row),
     tokenDay: row.numberDay,
     /** Made without internet, and the same token was already in use. */

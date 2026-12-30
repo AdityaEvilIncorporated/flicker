@@ -362,6 +362,68 @@ test('three phones at one table order together', async ({ page, browser }) => {
   for (const each of [first, second, third]) await each.context().close();
 });
 
+test('a menu upload does not use up what a phone may ask', async ({ page, browser }) => {
+  test.setTimeout(150_000);
+  await setUp(page);
+  await addMenu(page, ['Dosa'], [{ section: 0, name: 'Masala dosa', diet: 'veg', paise: 14_000 }]);
+  const made = (await staff(page, 'POST', '/api/docks/qr/places', {
+    id: randomUUID(),
+    kind: 'table',
+    name: 'Table 5',
+    section: null,
+  })) as { code: { code: string } };
+  const diner = await phone(browser, `${DINER}/#/d/qr/view/${made.code.code}`);
+  await diner.getByRole('button', { name: /Masala dosa/ }).click();
+  await button(diner, /Add to the cart/).click();
+  await expect(button(diner, /1 dish in the cart/)).toBeVisible();
+
+  const asked: string[] = [];
+  const refused: number[] = [];
+  diner.on('response', (r) => {
+    if (r.url().includes('/api/visits/')) asked.push(new URL(r.url()).pathname);
+    if (r.status() === 429) refused.push(r.status());
+  });
+  // More dishes than the requests a phone has in a minute.
+  const { menu } = (await staff(page, 'GET', '/api/docks/menu')) as {
+    menu: { taxes: { id: string }[] };
+  };
+  const upload = {
+    rows: Array.from({ length: 200 }, (_, i) => ({
+      ...{ line: i + 2, category: 'Dosa', item: `Dish ${i}`, variant: '', soldBy: 'piece' },
+      ...{ pricePaise: 1000 + i, parcelPaise: null, deliveryPaise: null },
+      ...{ diet: 'veg', gstPercent: 5, addons: [] },
+    })),
+    defaults: { taxId: menu.taxes[0]?.id, diet: null },
+  };
+  const plan = (await staff(page, 'POST', '/api/docks/menu/import/preview', {
+    ...upload,
+    leftOut: [],
+  })) as { revision: string };
+  await staff(page, 'POST', '/api/docks/menu/import', {
+    ...{ id: randomUUID(), revision: plan.revision, archive: [] },
+    ...upload,
+  });
+  await expect(diner.getByRole('button', { name: /Dish 199/ })).toBeVisible({ timeout: 20_000 });
+  // Until the last event is through, and one load after it.
+  await expect
+    .poll(
+      async () => {
+        const before = asked.length;
+        await diner.waitForTimeout(12_000);
+        return asked.length - before;
+      },
+      { timeout: 90_000 },
+    )
+    .toBe(0);
+  expect(refused).toEqual([]);
+  // Each load is the menu and, because there is a cart, what it costs now.
+  expect(asked.length, asked.join(' ')).toBeLessThanOrEqual(20);
+
+  await button(diner, /1 dish in the cart/).click();
+  await button(diner, /^Send/).click();
+  await expect.poll(async () => (await waiting(page)).length).toBe(1);
+});
+
 test('an older answer that arrives late does not replace a newer cart', async ({
   page,
   browser,

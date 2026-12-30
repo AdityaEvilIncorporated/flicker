@@ -11,7 +11,7 @@ import { channel, menuCalls, recordId } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { getPrincipal, requirePermission } from '@flicker/station/staff';
-import { and, count, desc, eq, isNotNull, lt, notExists, sql } from 'drizzle-orm';
+import { and, count, desc, eq, isNotNull, isNull, lt, notExists, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import * as t from '../db/schema';
 import { menuManifest } from '../manifest';
@@ -55,6 +55,31 @@ import { cleanJpeg, MAX_PHOTO_BYTES, MAX_PHOTOS_BYTES } from './photo';
 import { registerMenuCodeRoutes, registerMenuPublicRoutes } from './public';
 import { markSoldOut } from './sold-out';
 import { changeOnce, current, loadMenu, refuse, Refused, type Item } from './store';
+
+/** Everything about the menu itself. Not prices for an order, sold-out marks or the public code. */
+const SETUP_ROUTES = [
+  'GET /',
+  'GET /archive',
+  'GET /photos/:id',
+  'POST /photos',
+  'POST /categories',
+  'PUT /categories/:id',
+  'POST /categories/:id/archive',
+  'PUT /category-order',
+  'POST /taxes',
+  'PUT /taxes/:id',
+  'POST /taxes/:id/archive',
+  'POST /items',
+  'PUT /items/:id',
+  'POST /items/:id/archive',
+  'POST /items/:id/restore',
+  'POST /timed-menus',
+  'PUT /timed-menus/:id',
+  'POST /timed-menus/:id/archive',
+  'POST /import',
+  'POST /import/preview',
+  'POST /import/read',
+];
 
 /** Enough for 1,000 rows with add-ons. */
 export const MAX_IMPORT_BYTES = 1024 * 1024;
@@ -527,6 +552,24 @@ export function createMenuDock(options: { readonly now?: () => Date } = {}) {
       registerMenuCodeRoutes(app, deps);
     },
     registerPublicRoutes: (app, deps) => registerMenuPublicRoutes(app, deps, now),
+    setup: {
+      routes: SETUP_ROUTES,
+      async steps({ tx, session }) {
+        const inUse = and(eq(t.items.tenantId, session.tenantId), isNull(t.items.archivedAt));
+        const items = await tx.$count(t.items, inUse);
+        return [
+          {
+            screen: 'items',
+            title: 'Add your menu',
+            detail:
+              items === 0
+                ? 'Upload a file, or type it in'
+                : `${items} ${items === 1 ? 'item' : 'items'}`,
+            done: items > 0,
+          },
+        ];
+      },
+    },
     offers: answerCalls(menuCalls)({
       readMenu: {
         staff: 'any_role',

@@ -1,7 +1,7 @@
-import type { TenantSession, Tx } from '@flicker/db';
+import { data, type TenantSession, type Tx } from '@flicker/db';
 import { AppError } from '@flicker/station';
 import { defineSyncKind, SyncHold, type SyncContext } from '@flicker/station/offline/server';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import * as t from '../db/schema';
 import { offlineBodies } from '../offline-bodies';
@@ -108,6 +108,67 @@ async function wasThere(
   return rows.length > 0;
 }
 
+/** What a held record is about. Its content was never applied, so nothing in it is certain. */
+function targetOf(body: string | null): string | undefined {
+  try {
+    const { id } = JSON.parse(body ?? '') as { id?: unknown };
+    return typeof id === 'string' ? id.toLowerCase() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Changes that one device made to one thing build on each other. While an earlier one is held, the
+ * later one waits for it, also when a manager accepts it: else the earlier one, accepted afterwards,
+ * would put back what the person had corrected.
+ */
+async function afterEarlier(
+  { tx, session, record }: SyncContext,
+  name: Sort<object>['name'],
+  id: string,
+): Promise<void> {
+  const r = data.syncRecords;
+  const waiting = await tx
+    .select({ body: r.body })
+    .from(r)
+    .where(
+      and(
+        eq(r.tenantId, session.tenantId),
+        eq(r.status, 'held'),
+        eq(r.deviceId, record.deviceId),
+        inArray(r.kind, [`menu.${name}.edit`, `menu.${name}.archive`]),
+        lt(r.madeAt, record.madeAt),
+        ne(r.id, record.id),
+      ),
+    );
+  if (waiting.some(({ body }) => targetOf(body) === id)) refuse('earlier_waits');
+}
+
+/** The other way round: an earlier change that arrives late never goes over a later one. */
+async function beforeLater(
+  { tx, session, record }: SyncContext,
+  action: string,
+  id: string,
+): Promise<void> {
+  const r = data.syncRecords;
+  const [later] = await tx
+    .select({ id: r.id })
+    .from(r)
+    .innerJoin(t.changes, and(eq(t.changes.tenantId, r.tenantId), eq(t.changes.id, r.id)))
+    .where(
+      and(
+        eq(r.tenantId, session.tenantId),
+        eq(r.deviceId, record.deviceId),
+        gt(r.madeAt, record.madeAt),
+        eq(t.changes.action, `edit_${action}`),
+        eq(sql`${t.changes.answer}->>'id'`, id),
+      ),
+    )
+    .limit(1);
+  if (later !== undefined) refuse('later_saved');
+}
+
 function kindsOf<R extends object>(
   sort: Sort<R>,
   bodies: {
@@ -145,12 +206,13 @@ function kindsOf<R extends object>(
           const there = sort.find(await loadMenu(context.tx, context.session), id);
           if (there === undefined) refuse('not_on_menu');
           const wanted = putOnto(there.now, was, record);
-          // Somebody else made the same change.
-          if (wanted !== undefined && same(there.now, wanted)) {
-            return { id, version: there.version };
-          }
+          const isThere = wanted !== undefined && same(there.now, wanted);
           // A manager who accepts has seen both, and puts these values over the others.
-          if (!same(there.now, was) && !context.accepted) refuse('changed_by_someone');
+          if (!isThere && !same(there.now, was) && !context.accepted) refuse('changed_by_someone');
+          await afterEarlier(context, name, id);
+          // Somebody else made the same change.
+          if (isThere) return { id, version: there.version };
+          await beforeLater(context, action, id);
           const checked = sort.record.safeParse(wanted);
           if (!checked.success) refuse('does_not_fit');
           return sort.edit(changeOf(context), {
@@ -180,6 +242,8 @@ function kindsOf<R extends object>(
             return { id };
           }
           if (!same(there.now, was) && !accepted) refuse('changed_by_someone');
+          await afterEarlier(context, name, id);
+          await beforeLater(context, action, id);
           return sort.archive(changeOf(context), { id, version: there.version });
         });
       },

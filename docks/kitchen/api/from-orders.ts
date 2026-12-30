@@ -5,7 +5,8 @@ import type { Work } from './store';
 import { cancelLines, renameOrder, serveOrder, takeTicket } from './tickets';
 
 /** What the cook calls out for an order from Orders. */
-export function labelOf({ place, token, channel }: OrderView): string {
+export function labelOf({ place, token, channel, practice }: OrderView): string {
+  if (practice === true) return 'Practice';
   if (place !== null) return place.name;
   const kind = { dine_in: 'Counter', parcel: 'Parcel', delivery: 'Delivery' }[channel];
   if (token === null) return kind;
@@ -31,6 +32,7 @@ export async function followOrder(work: Work, order: OrderView): Promise<void> {
       orderId,
       label: labelOf(order),
       typed: false,
+      practice: order.practice === true,
       note: order.note,
       lines,
     });

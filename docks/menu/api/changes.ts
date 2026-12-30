@@ -49,11 +49,10 @@ export const tellAll =
   (tx: Tx, session: TenantSession, changeId: string): Change['tell'] =>
   async (type, ids) => {
     await sendEvents(tx, session, menuManifest, { type, recordIds: ids, changeId });
-    for (const id of ids) {
-      tellScreens(session, menuManifest, id);
-      // Whether it is on the public menu now is for the page to find out.
-      tellPublic(session, menuManifest, id);
-    }
+    for (const id of ids) tellScreens(session, menuManifest, id);
+    // Once, however many items an upload changed: the page loads the whole menu again anyway, and
+    // finds out by itself what is on it. Strangers do not need to know which records those were.
+    if (ids.length > 0) tellPublic(session, menuManifest, changeId);
   };
 
 /** Says in the log which prices changed. An entry has room for the first 12. */
