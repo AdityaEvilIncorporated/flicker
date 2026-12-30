@@ -187,6 +187,7 @@ export const ordersSyncKinds = [
           {
             ...{ channel, phone, note, token, lines },
             place: seated?.place ?? null,
+            practice: body.practice === true,
             orderId,
             draft: false,
             remindAt: null,

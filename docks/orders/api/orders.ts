@@ -83,10 +83,10 @@ const tell = (act: Act, order: Order, type: EventType) =>
   });
 
 /**
- * `left`: they are gone, and a manager lets it be saved all the same. `practice`: Tables says the
- * party is there to try things out.
+ * `left`: they are gone, and a manager lets it be saved all the same. `practice`: whether
+ * Tables says that the party is there to try things out. Missing when Tables could not say.
  */
-export type PlaceNow = OrderPlace & { readonly left?: true; readonly practice?: true };
+export type PlaceNow = OrderPlace & { readonly left?: true; readonly practice?: boolean };
 
 /**
  * Where the party is now, or a refusal if it has left. Call it before locking any order: whoever
@@ -108,7 +108,7 @@ export async function confirmPlace(
       const answer = await tables.readSitting({ by: { kind: 'sitting', sittingId } });
       if (answer.ok) {
         const { sitting } = answer.value;
-        const practice = sitting?.practice === true ? ({ practice: true } as const) : {};
+        const practice = sitting === null ? {} : { practice: sitting.practice === true };
         if (sitting === null || sitting.endedAt !== null) {
           if (!mayHaveLeft) refuse('table_closed');
           return { ...place, sittingId: sitting?.sittingId ?? sittingId, left: true, ...practice };
@@ -243,7 +243,7 @@ export interface SentOrder {
   readonly phone: { readonly customerId: string | null; readonly pickupAt: string | null } | null;
   readonly note: string | null;
   readonly draft: boolean;
-  /** From this dock's own screens, or from a practice code. For a table, Tables decides. */
+  /** From this dock's own screens, or from a practice code. For a table, Tables decides if it can. */
   readonly practice?: boolean;
   readonly lines: readonly SentLine[];
 }
@@ -347,11 +347,8 @@ export async function beginOrder(
   const { tx, session, at } = act;
   const { place, phone, draft } = start;
   // The table decides, whatever the sender says: a practice party's food is never counted, and what a
-  // real party eats always is.
-  const practice =
-    place?.kind === 'table' && act.tables !== undefined
-      ? place.practice === true
-      : start.practice === true;
+  // real party eats always is. The sender is asked only when Tables does not know the party any more.
+  const practice = place?.practice ?? start.practice === true;
   // The same order may come from two sides at once. The second waits here and finds the first.
   await lockOrderIds(tx, session, [start.orderId]);
   const earlier = await findSent(act, start);

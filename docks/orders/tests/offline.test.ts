@@ -190,6 +190,58 @@ describe('an order for a table, taken without internet', () => {
     expect(await till.read(id)).toMatchObject({ practice: true, token: null });
   });
 
+  // The device knew the table. Once Tables does not know the party, only its record can say.
+  const STATES = {
+    'put away': 'on',
+    'switched off': 'off',
+    'not approved': 'unapproved',
+  } as const;
+  test.each(['put away', 'switched off', 'not approved'] as const)(
+    'stays practice when it arrives with the practice tables %s, and a real one stays real',
+    async (now) => {
+      const { shop, till } = await shopWithTill(['tables']);
+      await world.fakes().tables.calls.openPractice({ changeId: randomUUID() });
+      const [practice, real] = [
+        { ...atTable(sampleTables.p1), practice: true },
+        atTable(sampleTables.t1),
+      ];
+      if (now === 'put away') world.fakes().tables.putAwayPractice();
+      const tables = STATES[now];
+      for (const [body, marked] of [
+        [practice, true],
+        [real, false],
+      ] as const) {
+        const id = randomUUID();
+        const send = (accepted: boolean) =>
+          shop.sync('add', till.deviceId, body, { id, accepted, tables });
+        if (now !== 'not approved' && !(now === 'put away' && !marked)) {
+          await expect(send(false)).rejects.toMatchObject(
+            held(now === 'put away' ? 'table_not_found' : 'table_closed'),
+          );
+        }
+        expect(await send(now !== 'not approved')).toBe('saved');
+        // Sent again, it is the same order.
+        expect(await send(false)).toBe('saved');
+        expect((await till.read(id)).practice).toBe(marked);
+      }
+    },
+  );
+
+  test('is what Tables says, whatever the device believed', async () => {
+    const { shop, till } = await shopWithTill(['tables']);
+    const sittingId = randomUUID();
+    const send = async (accepted: boolean) => {
+      const id = randomUUID();
+      const body = { ...atTable(sampleTables.t1, sittingId), practice: true };
+      expect(await shop.sync('add', till.deviceId, body, { id, accepted })).toBe('saved');
+      return (await till.read(id)).practice;
+    };
+    expect(await send(false)).toBe(false);
+    // Also about a party that has left since.
+    world.fakes().tables.free(sittingId);
+    expect(await send(true)).toBe(false);
+  });
+
   test('joins the party that others seated there meanwhile, and says so', async () => {
     const { shop, till } = await shopWithTill(['tables']);
     const table = { tableId: sampleTables.t1, sittingId: randomUUID() };

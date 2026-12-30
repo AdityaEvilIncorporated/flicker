@@ -102,6 +102,11 @@ export function fakeTables() {
 
   return {
     ...fake,
+    /** The practice tables are gone. Nobody sits there. */
+    putAwayPractice() {
+      if (tables.some((t) => t.practice && t.sittingId !== null)) throw new Error('Not free');
+      tables.splice(0, tables.length, ...tables.filter((t) => !t.practice));
+    },
     /** `at`: when it was really freed, for a device that says so late. */
     free(sittingId: string, at = new Date()) {
       const sitting = open(sittingId);

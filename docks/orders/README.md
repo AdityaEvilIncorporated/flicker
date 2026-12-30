@@ -100,7 +100,8 @@ A refusal is `409 { refusal: { reason, ... } }`, and nothing was saved. Those a 
 table, phone, held state or offline record, and no status link. The database never lets the mark change.
 An order at one of Tables' practice tables is always practice too, whatever was asked, also from QR
 ordering and from a device without internet. A QR order at another place says it itself (`takeOrder`).
-Known gap: an order taken offline at a practice table arrives unmarked if Tables was switched off since.
+A record made offline says so too (`practice`), and that counts only when Tables no longer knows the
+party: the practice tables were put away, or Tables was switched off or is not approved.
 `orderView` has `practice`: **every dock that counts orders, money or stock must leave these out.**
 
 ## Without internet

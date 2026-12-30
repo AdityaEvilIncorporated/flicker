@@ -78,6 +78,7 @@ interface Party {
 interface Table {
   tableId: string;
   name: string;
+  practice: boolean;
   sittingId: string;
 }
 
@@ -182,8 +183,8 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
   /** Where the party that this was picked for sits now. */
   async function tableFor(): Promise<Table | null> {
     if (target.kind !== 'table') return null;
-    const { tableId, party, name } = target;
-    const here = { tableId, name, sittingId: party ?? cart.now().sittingId };
+    const { tableId, party, name, practice } = target;
+    const here = { tableId, name, practice, sittingId: party ?? cart.now().sittingId };
     if (!party || (device && !device.online())) return here;
     let sitting: Party['sitting'];
     try {
@@ -202,7 +203,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
       throw new ServerError('FAILED', 409, 'That party has left. Nothing was sent.');
     }
     const at = sitting.tables.find((t) => t.tableId === tableId) ?? main;
-    return { tableId: at.tableId, name: at.name, sittingId: sitting.sittingId };
+    return { tableId: at.tableId, name: at.name, practice, sittingId: sitting.sittingId };
   }
 
   /** The token stays with the cart, so that every try is the same order. */
@@ -265,6 +266,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
           name: table.name,
           sittingId: table.sittingId,
         },
+        ...(table?.practice ? { practice: true } : {}),
         lines,
         picked: sizes,
       },
