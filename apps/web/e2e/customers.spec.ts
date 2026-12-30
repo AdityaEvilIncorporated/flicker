@@ -142,7 +142,6 @@ async function unlockWithPin(page: Page, member: StaffMember) {
   for (const digit of member.pin) {
     await page.getByRole('button', { name: digit, exact: true }).click();
   }
-  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
 }
 
 async function checkA11yAndOverflow(page: Page) {
@@ -422,6 +421,8 @@ test('email owner cannot turn on messages without a device outlet, and offline s
   errors.expectHttpFailure(404, 5);
   const r = await lookUp<Restaurant>('/restaurant');
   await waitForAppReady(page, errors);
+  // The home page asks for the owner's payments, which this test server does not have.
+  errors.expectHttpFailure(404, 1);
   await signInByEmail(page, r);
   const phone = nextPhone();
   await apiCall(page, 'POST', '/api/customers', {

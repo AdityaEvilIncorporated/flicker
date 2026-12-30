@@ -49,7 +49,6 @@ async function signIn(page: Page, who: typeof OWNER) {
   if (await change.isVisible()) await change.click();
   await names.getByRole('button', { name: new RegExp(`^${who.name}`) }).click();
   for (const digit of who.pin) await button(page, digit).click();
-  await button(page, 'Unlock').click();
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 }
 
@@ -167,7 +166,7 @@ for (const mix of mixes) {
     await button(two.page, 'Send to your waiter').click();
     await expect(two.page.getByText('Waiting for your waiter')).toBeVisible();
     await expect(one.page.getByText('Sent. Waiting for your waiter')).toBeVisible(SOON);
-    await expect(waiter.getByText('₹185.00 before tax')).toBeVisible(SOON);
+    await expect(waiter.getByText('₹185.00, before tax')).toBeVisible(SOON);
     await button(waiter, 'Accept the order of T1').click();
     await expect(two.page.getByText('Accepted', { exact: true })).toBeVisible(SOON);
 

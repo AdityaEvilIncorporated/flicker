@@ -105,7 +105,6 @@ test('bills made without internet keep their numbers and arrive once', async () 
   await page.getByLabel('Percent', { exact: true }).fill('50');
   await page.getByLabel('Manager', { exact: true }).selectOption({ label: MANAGER.name });
   for (const digit of MANAGER.pin) await button(page, digit).click();
-  await button(page, 'Unlock').click();
   await button(page, 'Service charge').click();
   await button(page, 'Guest agreed, add it').click();
   // 140 less half, 3.50 charge, tax 3.68: 77.18.
@@ -328,6 +327,31 @@ test('an order is free again without internet once its bill is void', async () =
   expect(await number(page)).toBe(2);
 });
 
+test('an old address makes a new bill once the first is void elsewhere', async () => {
+  test.setTimeout(200_000);
+  const page = await shop();
+  await takeOrder(page, 'Medu vada');
+  await openBills(page);
+  await toBill(page).getByRole('button').click();
+  await expect(button(page, 'Make bill for ₹79')).toBeVisible();
+  const address = page.url();
+  await button(page, 'Make bill for ₹79').click();
+  await expect(paper(page)).toBeVisible();
+  await signIn(page, MANAGER);
+  const { bills: all } = (await call(page, '/api/docks/billing/bills?limit=5')) as {
+    bills: { billId: string }[];
+  };
+  // By a call, so this page does not hear of it as its own work.
+  await post(page, `/api/docks/billing/bills/${all[0]?.billId}/void`, {
+    reason: 'Mistake',
+    approvalId: null,
+  });
+  await page.goto(address);
+  await button(page, 'Make bill for ₹79').click();
+  await expect(paper(page)).toBeVisible();
+  expect(await number(page)).toBe(2);
+});
+
 test('an amount that changed meanwhile is said, and what was agreed stays', async () => {
   test.setTimeout(200_000);
   const page = await shop();
@@ -371,7 +395,6 @@ test('a manager’s yes that is too old without internet can be given again', as
     await page.getByLabel('Percent', { exact: true }).fill('50');
     await page.getByLabel('Manager', { exact: true }).selectOption({ label: MANAGER.name });
     for (const digit of MANAGER.pin) await button(page, digit).click();
-    await button(page, 'Unlock').click();
   };
   await button(page, 'Discount').click();
   await giveHalf();

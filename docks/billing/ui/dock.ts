@@ -12,6 +12,7 @@ export default defineDockUi({
       icon: ReceiptText,
       roles: ['owner', 'manager', 'cashier', 'waiter'],
       nav: 'last',
+      byLink: ['waiter'],
       load: () => import('./BillsScreen'),
     },
     {

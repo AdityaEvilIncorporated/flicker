@@ -2,6 +2,7 @@ import { callServer, useKeepReady, useServer, useSignedIn } from '@flicker/dock-
 import { Button, cx, Empty, OrderingOff, useToast } from '@flicker/ui';
 import { BellRing, ChevronRight, Clock, Pause, ScanLine } from 'lucide-react';
 import { waitingChange } from '../changes';
+import { taxWord } from '../tax';
 import { Header, Rows, Stale, useAction, useMe, useNow, useOnline, Waiting } from './common';
 import {
   amountText,
@@ -168,10 +169,12 @@ export function OrderList({ canChange, canFinish }: { canChange: boolean; canFin
       (error) => {
         // Sold out or a new price: the order's own screen says which, and what can be done.
         if (problemsOf(error).length === 0) return false;
-        toast('Something on this order has changed on the menu.', { failed: true });
+        // After the address has changed, so that the message belongs to the order's screen.
         window.location.hash = `${ORDERS_HREF}/${order.orderId}`;
+        toast('Something on this order has changed on the menu.', { failed: true });
         return true;
       },
+      order.orderId,
     );
 
   return (
@@ -236,7 +239,9 @@ export function OrderList({ canChange, canFinish }: { canChange: boolean; canFin
                 )}
               </a>
               <div className="flex items-center justify-between gap-3">
-                <span className="text-label-lg">{rupees(order.totalPaise)} before tax</span>
+                <span className="text-label-lg">
+                  {rupees(order.totalPaise)}, {taxWord(liveLines(order).map((l) => l.taxClass))}
+                </span>
                 {waitingChange(order) ? (
                   <span className="text-label">Waiting for the guests’ OK</span>
                 ) : mayAccept ? (

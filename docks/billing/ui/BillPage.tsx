@@ -13,15 +13,18 @@ import {
   rupees,
   shortNumber,
 } from './model';
+import { cameFrom } from './handover';
 import { Paper } from './Paper';
 import { KIND, type ShownBill } from './shown';
 
 export function BillPage({ billId, canFinish }: { billId: string; canFinish: boolean }) {
   const { bill, error, reload } = useBill(billId);
+  const { can } = useSignedIn();
+  const back = can('bills.issue') ? BILLS_HREF : cameFrom();
   if (!bill) {
     return (
       <div className="flex flex-col gap-3">
-        <Header back={BILLS_HREF} title="Bill" />
+        <Header back={back} title="Bill" />
         <Waiting error={error} reload={reload} what="the bill" />
       </div>
     );
@@ -29,7 +32,7 @@ export function BillPage({ billId, canFinish }: { billId: string; canFinish: boo
   return (
     <div className="flex flex-col gap-3">
       <Header
-        back={BILLS_HREF}
+        back={back}
         title={bill.label ?? `Bill ${shortNumber(bill.number)}`}
         action={<BillChip bill={bill} />}
       />

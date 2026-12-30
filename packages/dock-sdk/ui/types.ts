@@ -63,6 +63,8 @@ export interface DockScreen {
   readonly landsFor?: readonly Role[];
   /** These roles rarely need it, so the home screen has it under "More". It hides nothing. */
   readonly more?: readonly Role[];
+  /** These roles come to it only by a link, such as one bill from its table: it is in no menu. */
+  readonly byLink?: readonly Role[];
   readonly load: Lazy<ScreenProps>;
 }
 

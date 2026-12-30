@@ -53,7 +53,6 @@ async function accessible(page: Page, name: string) {
 
 async function pin(page: Page, value: string) {
   for (const digit of value) await page.getByRole('button', { name: digit, exact: true }).click();
-  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
 }
 
 async function signIn(page: Page, who: typeof OWNER) {

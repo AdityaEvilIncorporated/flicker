@@ -30,7 +30,6 @@ async function pin(page: Page, who: typeof OWNER) {
   for (const digit of who.pin) {
     await sheet(page).getByRole('button', { name: digit, exact: true }).click();
   }
-  await sheet(page).getByRole('button', { name: 'Unlock', exact: true }).click();
 }
 
 const ticket = (page: Page, table: string, name: string) =>

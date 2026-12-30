@@ -35,10 +35,14 @@ export default function CallsScreen({ canFinish }: ScreenProps) {
     names.data?.staff.find((s) => s.id === staffId)?.name ?? 'someone';
 
   const post = (call: Call, step: 'take' | 'done') =>
-    run(async () => {
-      await callServer(`${QR_PATH}/calls/${call.callId}/${step}`, { method: 'POST' });
-      if (step === 'done') toast(`Done for ${call.placeName}`);
-    });
+    run(
+      async () => {
+        await callServer(`${QR_PATH}/calls/${call.callId}/${step}`, { method: 'POST' });
+        if (step === 'done') toast(`Done for ${call.placeName}`);
+      },
+      undefined,
+      call.callId,
+    );
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3">

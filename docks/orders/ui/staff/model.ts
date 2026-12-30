@@ -1,4 +1,5 @@
 /** What the order screens read from the server, and small sums on it. Nothing here runs there. */
+import type { PaidMethod } from '../../offline-bodies';
 import { formatPaise, priceForWeight } from '@flicker/money';
 import type { OrderLine as SavedLine } from '@flicker/schemas';
 
@@ -63,6 +64,8 @@ export interface Order {
   tokenDoubtful: boolean;
   markedPaid: boolean;
   markedPaidPaise: number;
+  /** Not on an order that this device kept before there was such a thing. */
+  paidMethods?: readonly PaidMethod[];
   payFirst: boolean;
   note: string | null;
   placedAt: string;
@@ -146,6 +149,17 @@ export interface Priced {
   taxIncluded: boolean;
   problem?: string;
 }
+
+export const METHODS = [
+  ['cash', 'Cash'],
+  ['upi', 'UPI'],
+  ['card', 'Card'],
+] as const satisfies readonly (readonly [PaidMethod, string])[];
+/** `Paid, UPI` once staff said how. */
+export const paidText = (methods: readonly PaidMethod[] = []) =>
+  ['Marked as paid', ...METHODS.flatMap(([key, word]) => (methods.includes(key) ? word : []))].join(
+    ', ',
+  );
 
 export const amountText = (amount: Amount) =>
   amount.unit === 'piece' ? `${amount.count}×` : `${weightText(amount.grams)}`;

@@ -17,6 +17,7 @@ import { tellScreens } from '@flicker/station/live';
 import { AppError } from '@flicker/station';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
+import type { PaidMethod } from '../offline-bodies';
 import { ordersManifest } from '../manifest';
 import type { OfflineCancel } from '../offline-bodies';
 import { amountPaise } from './input';
@@ -774,7 +775,7 @@ export async function cancelSeen(
  */
 export async function markPaid(
   act: Act,
-  { orderId, seenPaise }: { orderId: string; seenPaise: number },
+  { orderId, seenPaise, method }: { orderId: string; seenPaise: number; method?: PaidMethod },
 ): Promise<{ order: Order; repeat: boolean; review?: string }> {
   const { tx, session, at } = act;
   const order = await lockOrder(tx, session, orderId);
@@ -812,13 +813,19 @@ export async function markPaid(
       id: act.changeId,
       orderId,
       amountPaise: amount,
+      method: method ?? null,
       ...by(act),
       markedAt: at,
     })
     .onConflictDoNothing()
     .returning({ id: t.paidMarks.id });
   if (saved.length === 0) refuse('id_used');
-  await act.log({ action: logged(order, 'marked_paid'), recordId: orderId, amountPaise: amount });
+  await act.log({
+    action: logged(order, 'marked_paid'),
+    recordId: orderId,
+    amountPaise: amount,
+    ...(method === undefined ? {} : { details: { method } }),
+  });
   const settled = isPaid({
     totalPaise: order.totalPaise,
     marks: [...order.marks, { amountPaise: amount }],
@@ -828,6 +835,37 @@ export async function markPaid(
   const now = await finish(act, order, orderId);
   if (accepts) await tell(act, now, 'orders.order.accepted');
   return { order: now, repeat: false, ...(review !== undefined ? { review } : {}) };
+}
+
+/**
+ * One payment for several orders of a table: all are marked, or none. Each keeps its own mark, entry
+ * and rules, so one that somebody else marked meanwhile is not counted again.
+ */
+export async function markPaidTogether(
+  act: Act,
+  {
+    orders,
+    method,
+  }: {
+    orders: readonly { orderId: string; markId: string; totalPaise: number }[];
+    method: PaidMethod;
+  },
+): Promise<{ orders: Order[]; repeat: boolean }> {
+  // All locks first and always in this order, so that two tills cannot wait for each other.
+  const inTurn = orders
+    .map((o) => ({ ...o, orderId: o.orderId.toLowerCase() }))
+    .sort((a, b) => (a.orderId < b.orderId ? -1 : 1));
+  for (const { orderId } of inTurn) await lockOrder(act.tx, act.session, orderId);
+  const done = [];
+  for (const { orderId, markId, totalPaise } of inTurn) {
+    done.push(
+      await markPaid(
+        { ...act, changeId: markId.toLowerCase() },
+        { orderId, seenPaise: totalPaise, method },
+      ),
+    );
+  }
+  return { orders: done.map((d) => d.order), repeat: done.every((d) => d.repeat) };
 }
 
 /**

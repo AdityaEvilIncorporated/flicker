@@ -122,14 +122,19 @@ export function Upload({ menu, reload, canChange }: PageProps) {
 
   async function read(file: File) {
     if (file.size > MAX_BYTES)
-      return toast('The file is too large. Upload at most 2 MB.', { failed: true });
+      return toast('The file is too large. Upload at most 2 MB.', {
+        failed: true,
+        about: 'menu file',
+      });
     setBusy(true);
     try {
       const { rows } = await callServer<{ rows: TableRow[] }>(`${MENU_PATH}/import/read`, {
         method: 'POST',
         body: new Blob([file], { type: 'application/octet-stream' }),
       });
-      if (rows.length < 2) return toast('The file has headings but no items.', { failed: true });
+      if (rows.length < 2)
+        return toast('The file has headings but no items.', { failed: true, about: 'menu file' });
+      toast.worked('menu file');
       setStep({
         name: 'columns',
         file: file.name,
@@ -137,7 +142,7 @@ export function Upload({ menu, reload, canChange }: PageProps) {
         mapping: guessMapping(rows[0]?.cells ?? []),
       });
     } catch (error) {
-      toast(problemText(error), { failed: true });
+      toast(problemText(error), { failed: true, about: 'menu file' });
     } finally {
       setBusy(false);
     }
@@ -147,7 +152,10 @@ export function Upload({ menu, reload, canChange }: PageProps) {
     const checked = check(rows);
     const kept = checked.filter((r) => !bad(r) && !choices.dropped.has(r.line));
     if (kept.length === 0)
-      return toast('No row can be uploaded yet. Fix one first.', { failed: true });
+      return toast('No row can be uploaded yet. Fix one first.', {
+        failed: true,
+        about: 'menu file',
+      });
     setBusy(true);
     try {
       const preview = await callServer<Preview>(`${MENU_PATH}/import/preview`, {
@@ -158,9 +166,10 @@ export function Upload({ menu, reload, canChange }: PageProps) {
           leftOut: leftOutOf(checked.filter((r) => bad(r) || choices.dropped.has(r.line))),
         },
       });
+      toast.worked('menu file');
       setStep({ name: 'changes', file, rows, preview, choices });
     } catch (error) {
-      toast(problemText(error), { failed: true });
+      toast(problemText(error), { failed: true, about: 'menu file' });
     } finally {
       setBusy(false);
     }

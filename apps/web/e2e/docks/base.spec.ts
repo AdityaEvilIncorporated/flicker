@@ -80,7 +80,6 @@ async function emailCode(page: Page, email: string) {
 
 async function typePin(page: Page, pin: string) {
   for (const digit of pin) await button(page, digit).click();
-  await button(page, 'Unlock').click();
 }
 async function pinSignIn(page: Page, name: Name, pin: string = PINS[name]) {
   await page

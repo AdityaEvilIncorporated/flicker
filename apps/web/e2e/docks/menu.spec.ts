@@ -55,7 +55,6 @@ async function signIn(page: Page, who: typeof OWNER) {
   if (await change.isVisible()) await change.click();
   await names.getByRole('button', { name: new RegExp(`^${who.name}`) }).click();
   for (const digit of who.pin) await page.getByRole('button', { name: digit, exact: true }).click();
-  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 }
 
@@ -483,7 +482,8 @@ test('nothing is undone or left stuck when things change under an open screen', 
   await page.unroute('**/api/docks/menu/photos');
   await pick('second.png', '#00c');
   await expect(button(page, 'Change')).toBeVisible();
-  await button(page, 'Dismiss').click();
+  // A photo is there now, so the message about it is gone.
+  await expect(button(page, 'Dismiss')).toBeHidden();
 
   // Something ticked to archive is archived by someone else: the upload still goes through.
   await link(page, 'Back').click();

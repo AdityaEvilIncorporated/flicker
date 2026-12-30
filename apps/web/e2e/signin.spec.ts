@@ -27,7 +27,6 @@ async function pin(page: Page, name: string, digits: string) {
     .getByRole('button', { name: new RegExp(`^${name}`) })
     .click();
   for (const digit of digits) await button(page, digit).click();
-  await button(page, 'Unlock').click();
 }
 async function switchTo(page: Page, who: typeof CASHIER) {
   await button(page, 'Switch').click();

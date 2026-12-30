@@ -275,6 +275,10 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const session = deps.getSession(c);
     const { tenantId } = session;
     const { after, limit, day, orderId } = listInput.parse(c.req.query());
+    // Who only takes payments sees the bills of an order, not what the restaurant took all day.
+    if (orderId === undefined && !can(principalOf(c).role, 'bills.issue')) {
+      throw new AppError('FORBIDDEN');
+    }
     const page = await deps.dataDb.withTenant(session, async (tx) => {
       let older;
       if (after !== undefined) {

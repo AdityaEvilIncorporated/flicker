@@ -2,6 +2,7 @@ import {
   callServer,
   deviceProblem,
   isNoAnswer,
+  replacePage,
   ServerError,
   useDevice,
   useOnline,
@@ -193,7 +194,7 @@ export function BillChip({ bill }: { bill: ShownBill }) {
 }
 
 /** Opens a page in the place of this one, so that going back does not do the same thing again. */
-export const openInstead = (href: string) => window.location.replace(href);
+export const openInstead = (href: string) => replacePage(href);
 
 /** Sends one change at a time, and says what went wrong. */
 export function useWork() {

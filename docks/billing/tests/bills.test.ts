@@ -262,6 +262,11 @@ describe('making a bill', () => {
     expect((await shop.bills.read(bill.billId)).number).toBe(bill.number);
     expect((await kitchen.call('GET', `/bills/${bill.billId}`)).status).toBe(403);
     expect((await kitchen.call('GET', '/bills')).status).toBe(403);
+    // Not the whole day's takings, only the bills of an order.
+    expect((await waiter.call('GET', '/bills')).status).toBe(403);
+    expect((await waiter.call('GET', '/bills?day=2026-12-28')).status).toBe(403);
+    expect((await waiter.call('GET', `/bills?orderId=${randomUUID()}`)).status).toBe(200);
+    expect((await till.call('GET', '/bills')).status).toBe(200);
   });
 
   test('lists pages, newest first, and one day', async () => {

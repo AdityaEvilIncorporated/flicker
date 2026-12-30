@@ -8,7 +8,7 @@ export interface Trail {
   readonly hash: string;
   /** The screen, without what is open inside it. */
   readonly place: string;
-  /** The list above this screen. Nothing above Home. */
+  /** The list above this screen, or the page that opened it. Nothing above Home. */
   readonly up: string | undefined;
   /** The address the list led to. Undefined when the person came from another screen. */
   readonly entry: string | undefined;
@@ -31,21 +31,28 @@ const featureOf = (place: string) =>
 const DEEPEST = 5;
 const depth = (trail: Trail): number => (trail.caller ? 1 + depth(trail.caller) : 0);
 
+/** The hub that all of it began at. */
+const hubOf = (trail: Trail | undefined): string =>
+  trail?.caller ? hubOf(trail.caller) : (trail?.up ?? HOME);
+
 /** `fresh`: from the bar, or to one of its own screens. That starts anew, whatever was open. */
 export function follow(trail: Trail | undefined, hash: string, fresh = false): Trail {
   const place = placeOf(hash);
   if (place === HOME) return { hash, place, up: undefined, entry: undefined };
   // Back on the page that led here, by whichever way: it stands as it was.
   for (let c = trail?.caller; c; c = c.caller) if (c.hash === hash) return c;
-  // The list itself, such as from the bar, is not part of what the other feature opened.
-  if (trail?.place === place) {
-    return { ...trail, hash, caller: hash === place ? undefined : trail.caller };
+  // The list itself is not part of what another page opened, unless that page opened the list.
+  if (trail?.place === place && !(fresh && hash === place && trail.caller)) {
+    const own = hash === place && trail.entry !== hash;
+    return { ...trail, hash, caller: own ? undefined : trail.caller };
   }
   const [feature, before] = [featureOf(place), trail && featureOf(trail.place)];
   if (trail && feature && before && !fresh) {
     const opened = feature !== before || hash === place;
     if (opened && depth(trail) < DEEPEST) {
-      return { hash, place, up: trail.up ?? HOME, entry: undefined, caller: trail };
+      // Of a whole screen only the screen leads back there. A page inside it leads to the screen.
+      if (hash === place) return { hash, place, up: trail.hash, entry: hash, caller: trail };
+      return { hash, place, up: hubOf(trail), entry: undefined, caller: trail };
     }
     if (!opened && trail.caller) return { ...trail, hash, place };
   }
@@ -55,7 +62,7 @@ export function follow(trail: Trail | undefined, hash: string, fresh = false): T
     return { hash, place, up, entry: hash };
   }
   if (from !== undefined && HUBS.has(from)) return { hash, place, up: from, entry: hash };
-  return { hash, place, up: trail?.up ?? HOME, entry: undefined };
+  return { hash, place, up: hubOf(trail), entry: undefined };
 }
 
 /** Where the arrow leads: the list the person came from, or what the page itself says. */
@@ -64,7 +71,11 @@ export function wayBack({ hash, place, up, entry, caller }: Trail, head: PageHea
   if (typeof back === 'function') return back;
   if (up === undefined || hash === entry) return up;
   // Leaving this feature's page goes to the page that opened it, not to the feature's own list.
-  if (caller && (back === undefined || HUBS.has(back) || placeOf(back) === back)) {
+  if (
+    caller &&
+    entry === undefined &&
+    (back === undefined || HUBS.has(back) || placeOf(back) === back)
+  ) {
     return caller.hash;
   }
   return back ?? (hash === place ? up : place);
@@ -72,7 +83,7 @@ export function wayBack({ hash, place, up, entry, caller }: Trail, head: PageHea
 
 /** The screen the bar marks: an order taken at a table is still work on the floor. */
 export const barPlace = (trail: Trail): string =>
-  trail.caller && trail.hash !== trail.place ? barPlace(trail.caller) : trail.place;
+  trail.caller && trail.entry === undefined ? barPlace(trail.caller) : trail.place;
 
 const KEY = 'flicker.trail';
 

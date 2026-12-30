@@ -3,6 +3,7 @@ import { Button, Dialog, Field, PracticeNote, Select, useToast } from '@flicker/
 import { Check, X } from 'lucide-react';
 import { useState } from 'react';
 import { ChangeLines, totalAfter, waitingChange, wasConfirmedAtTable } from '../changes';
+import { taxWord } from '../tax';
 import { Header, Stale, useAction, useMe, useNow, useOnline, Waiting, Warning } from './common';
 import { EditOrder } from './EditOrder';
 import { ManagerPin } from './ManagerPin';
@@ -198,7 +199,9 @@ export function OrderView({
               look="secondary"
               aria-label={`Sorted: ${d.lineName}`}
               disabled={busy || !online}
-              onClick={() => void run(() => post(`/disputes/${d.disputeId}/close`))}
+              onClick={() =>
+                void run(() => post(`/disputes/${d.disputeId}/close`), undefined, d.disputeId)
+              }
             >
               Sorted
             </Button>
@@ -224,10 +227,14 @@ export function OrderView({
               <Button
                 disabled={busy || !online}
                 onClick={() =>
-                  void run(async () => {
-                    await post(`/changes/${asked.changeId}/confirm`);
-                    toast('Saved as confirmed at the table');
-                  })
+                  void run(
+                    async () => {
+                      await post(`/changes/${asked.changeId}/confirm`);
+                      toast('Saved as confirmed at the table');
+                    },
+                    undefined,
+                    'answer',
+                  )
                 }
               >
                 Confirmed at table
@@ -235,7 +242,9 @@ export function OrderView({
               <Button
                 look="secondary"
                 disabled={busy || !online}
-                onClick={() => void run(() => post(`/changes/${asked.changeId}/withdraw`))}
+                onClick={() =>
+                  void run(() => post(`/changes/${asked.changeId}/withdraw`), undefined, 'answer')
+                }
               >
                 Take back
               </Button>
@@ -388,7 +397,12 @@ function Lines({ order }: { order: Order }) {
         </div>
       )}
       <div className="flex justify-between gap-3 p-3 text-title">
-        <dt>Total before tax</dt>
+        <dt>
+          Total{' '}
+          <span className="text-body text-on-surface-variant">
+            {taxWord(liveLines(order).map((l) => l.taxClass))}
+          </span>
+        </dt>
         <dd>{rupees(order.totalPaise)}</dd>
       </div>
     </dl>
@@ -470,7 +484,8 @@ function Kept({
 
   const move = (to: Stage, more: object = {}) =>
     callServer(`${path}/stage`, { method: 'PATCH', body: { stage: to, ...more } });
-  const stage = (to: Stage, more: object = {}) => run(() => move(to, more));
+  const stage = (to: Stage, more: object = {}) =>
+    run(() => move(to, more), undefined, to === 'cancelled' ? 'cancel' : 'stage');
   // A manager's role may cancel alone. Anyone else needs a manager's PIN.
   const needsPin = !me.manage;
 
@@ -485,7 +500,9 @@ function Kept({
         <Button
           look="secondary"
           disabled={!online || busy}
-          onClick={() => void run(() => callServer(`${path}/mark-paid`, { method: 'POST' }))}
+          onClick={() =>
+            void run(() => callServer(`${path}/mark-paid`, { method: 'POST' }), undefined, 'paid')
+          }
         >
           Mark paid
         </Button>

@@ -108,9 +108,11 @@ async function letIn(c: pg.Client, allowed: boolean): Promise<void> {
 /**
  * Changes one row in every table as the app and sign-in do, then undoes it (L-037, L-111). Where a
  * table belongs to restaurants, the same change made as another restaurant must reach nothing. The
- * admin panel's role works for a person instead: it is tried as a superadmin, and as a stranger.
+ * admin panel's role works for a person instead: it is tried as a superadmin, and as a stranger. So
+ * does the answer to a question about a sign-up: only the restaurant's own people may give it, and
+ * only while the question is open.
  */
-async function tryUpdates(c: pg.Client): Promise<{ tried: number; problems: string[] }> {
+export async function tryUpdates(c: pg.Client): Promise<{ tried: number; problems: string[] }> {
   const { rows: targets } = await c.query<{
     role: string;
     name: string;
@@ -142,18 +144,26 @@ async function tryUpdates(c: pg.Client): Promise<{ tried: number; problems: stri
   let tried = 0;
   for (const { role, name, column, tenant } of targets) {
     const isAdmin = role === 'flicker_admin';
+    const isAnswer = role === 'flicker_auth' && name === 'signup_requests';
     if (isAdmin && superadmin === undefined) continue;
     await c.query('BEGIN');
     try {
-      const { rows } = await c.query<{ ctid: string; tenant: string }>(
-        `SELECT ctid::text, ${tenant ? 'tenant_id::text' : `''`} AS tenant FROM ${name} LIMIT 1`,
+      const { rows } = await c.query<{ ctid: string; owner: string }>(
+        isAnswer
+          ? // Most requests are answered long ago, so one is opened again. Undone with the rest.
+            `UPDATE signup_requests r SET state = 'question'
+               FROM (SELECT tenant_id, user_id FROM tenant_members
+                      WHERE tenant_id IN (SELECT tenant_id FROM signup_requests) LIMIT 1) m
+              WHERE r.tenant_id = m.tenant_id
+             RETURNING r.ctid::text, m.user_id::text AS owner`
+          : `SELECT ctid::text, ${tenant ? 'tenant_id::text' : `''`} AS owner FROM ${name} LIMIT 1`,
       );
       const row = rows[0];
       if (row === undefined) continue;
       await c.query(`SET LOCAL ROLE ${pg.escapeIdentifier(role)}`);
       const change = async (as: string) => {
         await c.query('SELECT set_config($1, $2, true)', [
-          isAdmin ? 'app.user_id' : 'app.tenant_id',
+          isAdmin || isAnswer ? 'app.user_id' : 'app.tenant_id',
           as,
         ]);
         const result = await c.query(
@@ -166,7 +176,7 @@ async function tryUpdates(c: pg.Client): Promise<{ tried: number; problems: stri
       if (tenant && (await change(nobody)) !== 0) {
         problems.push(`${name}: ${role} changed another restaurant's row`);
       }
-      if ((await change(isAdmin ? (superadmin ?? nobody) : row.tenant)) !== 1)
+      if ((await change(isAdmin ? (superadmin ?? nobody) : row.owner)) !== 1)
         problems.push(`${name}: ${role} could not change a row`);
     } catch (err) {
       const code = err instanceof pg.DatabaseError ? err.code : 'unknown';

@@ -159,12 +159,15 @@ export function Cancel({ orderId, lineId }: { orderId: string; lineId: string })
           }
         }
         if (here) await onDevice(manager);
-        toast('Cancelled');
+        toast('Cancelled', { about: 'cancel' });
         window.location.hash = back;
       } catch (failure) {
         if (failure instanceof PinRefused) setPinError(failure.message);
         else {
-          toast(here ? deviceProblem(failure) : problemText(failure), { failed: true });
+          toast(here ? deviceProblem(failure) : problemText(failure), {
+            failed: true,
+            about: 'cancel',
+          });
           reload();
         }
         recordId.current = crypto.randomUUID();

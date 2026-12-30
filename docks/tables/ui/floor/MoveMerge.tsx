@@ -194,7 +194,7 @@ export function JoinTables({ floor: all, party, canSave, reload }: CardProps) {
       )}
       {total !== undefined && (
         <p className="flex justify-between gap-2 rounded-md border border-outline-variant bg-surface-bright p-3">
-          <span>Together, before tax</span>
+          <span>Together, before any added tax</span>
           <span className="text-title">{rupees(total)}</span>
         </p>
       )}

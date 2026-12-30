@@ -46,6 +46,18 @@ test.each([
     '#/d/orders/open',
   ],
   [
+    'a page of a list that an order led to',
+    [...AT_TABLE, ORDER, '#/d/billing/bills', '#/d/billing/bills/4'],
+    '#/d/billing/bills',
+    '#/d/billing/bills',
+  ],
+  [
+    'that list again',
+    [...AT_TABLE, ORDER, '#/d/billing/bills', '#/d/billing/bills/4', '#/d/billing/bills'],
+    undefined,
+    ORDER,
+  ],
+  [
     'one with a list of its own above',
     ['#/', '#/d/tables/waitlist', '#/d/tables/bookings'],
     '#/d/tables/floor',
@@ -86,4 +98,10 @@ test('from the bar a screen starts anew', () => {
   const tokens = follow(open, '#/d/orders/tokens', true);
   expect(wayBack(tokens, undefined)).toBe('#/');
   expect(barPlace(tokens)).toBe('#/d/orders/tokens');
+  // Also when another page had opened the same list before.
+  const again = follow(walk('#/', ORDER, '#/d/billing/bills'), '#/d/billing/bills/4');
+  expect(wayBack(follow(again, '#/d/billing/bills', true), undefined)).toBe('#/');
+  const list = follow(again, '#/d/billing/bills');
+  expect(wayBack(list, undefined)).toBe(ORDER);
+  expect(wayBack(follow(list, '#/d/orders/pad', true), undefined)).toBe('#/');
 });

@@ -92,7 +92,13 @@ export const offlineLines = z.strictObject({
    */
   guestsDecide: z.boolean().default(false),
 });
-export const offlinePaid = z.strictObject({ orderId: id, amountPaise });
+export const paidMethod = z.enum(['cash', 'upi', 'card']);
+export type PaidMethod = z.output<typeof paidMethod>;
+export const offlinePaid = z.strictObject({
+  orderId: id,
+  amountPaise,
+  method: paidMethod.optional(),
+});
 export const offlineStage = z.strictObject({ orderId: id, stage: orderStage });
 /**
  * Names the lines that the person saw and did not want, so that what others added since is never

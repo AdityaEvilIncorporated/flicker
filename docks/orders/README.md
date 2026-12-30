@@ -70,7 +70,11 @@ The bodies are in `api/input.ts`. `orders.take` takes and cancels, `payments.col
 
 - `GET /orders?open=true&after=`, `GET /orders/:id`
 - `POST /orders`, `/orders/:id/lines`, `/place`, `/paid`, `/stage`, `/cancel`, `/lines/:lineId/cancel`
+- `POST /orders/paid`: several orders in one go, for a table that settles. All are marked or none. Each order
+  has a `markId` made by the screen: sent again with the same one, after a lost answer, it counts once
 - `POST /tokens/mine`, `/tokens/letter`
+
+A paid mark may carry a `method`: `cash`, `upi` or `card`. It is what staff say, and nothing is charged.
 
 A refusal is `409 { refusal: { reason, ... } }`, and nothing was saved. Those a screen should expect:
 

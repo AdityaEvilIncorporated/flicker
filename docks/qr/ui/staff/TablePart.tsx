@@ -6,13 +6,25 @@ import { ORDERS_HREF, PLACES_HREF, QR_PATH, rupees, type Order, type OrderPage }
 function wordsFor(order: Order): string {
   if (waitingChange(order)) return 'Change waits for their OK';
   if (order.disputes.length > 0) return 'They did not order something';
-  return order.status === 'waiting' ? 'QR order waiting' : 'QR order: add dishes';
+  if (order.status === 'waiting') return 'QR order waiting';
+  return over(order) ? 'QR order: not paid' : 'QR order: add dishes';
 }
 
 const over = (order: Order) =>
   order.markedPaid || ['served', 'collected', 'cancelled'].includes(order.stage);
 
-/** On a table's card: its orders that wait for a yes, and the way to add to one that was accepted. */
+/** Its payment is marked here, because Orders does not have it. */
+const unpaid = (order: Order) =>
+  order.status === 'accepted' &&
+  order.storage === 'kept' &&
+  order.stage !== 'cancelled' &&
+  !order.markedPaid &&
+  order.totalPaise > 0;
+
+/**
+ * On a table's card: its orders that wait for a yes, the way to add to one that was
+ * accepted, and those still to be paid.
+ */
 export default function TablePart({ context }: PartProps) {
   const { can, orderingOff } = useSignedIn();
   const sittingId = context['sittingId'];
@@ -27,7 +39,7 @@ export default function TablePart({ context }: PartProps) {
   );
   // One way in is enough, and the newest order is the one still open.
   const open = data.orders.find((o) => o.status === 'accepted' && !over(o));
-  const shown = open && !urgent.includes(open) ? [...urgent, open] : urgent;
+  const shown = data.orders.filter((o) => urgent.includes(o) || o === open || unpaid(o));
   const practice = context['practice'] !== undefined && can('docks.manage') && !orderingOff && (
     <a
       href={`${PLACES_HREF}/practice/${context['tableId'] ?? ''}`}
@@ -52,7 +64,9 @@ export default function TablePart({ context }: PartProps) {
               )}
             >
               <span className="text-label-lg">{wordsFor(order)}</span>
-              {order.status === 'waiting' && <span>{rupees(order.totalPaise)}</span>}
+              {(order.status === 'waiting' || unpaid(order)) && (
+                <span>{rupees(order.totalPaise)}</span>
+              )}
             </a>
           </li>
         ))}
