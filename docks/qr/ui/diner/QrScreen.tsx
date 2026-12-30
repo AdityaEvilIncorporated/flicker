@@ -9,7 +9,7 @@ import {
 } from '@flicker/dock-sdk/ui';
 import { Button, Empty, ErrorState, Loading } from '@flicker/ui';
 import { useCallback, useEffect, useState } from 'react';
-import type { Cart, Order } from './data';
+import { tablePage, takesWhatsapp, underway, type Cart, type Order } from './data';
 import { Ordering } from './Ordering';
 
 interface Place {
@@ -24,21 +24,6 @@ type Opened =
   | { readonly state: 'loading' }
   | { readonly state: 'ready'; readonly place: Place; readonly visitId: string }
   | { readonly state: 'gone' | 'off' | 'busy' | 'failed' };
-
-/** What the menu says about ordering on WhatsApp. It is asked by address: no dock imports another. */
-interface WhatsappOrders {
-  readonly whatsapp: string | null;
-  readonly orders?: { readonly table: boolean };
-}
-
-/** Sent and not yet on the table. */
-const underway = ({ status, stage }: Order) =>
-  status === 'waiting' ||
-  (status === 'accepted' && !['served', 'collected', 'cancelled'].includes(stage));
-
-/** The menu page of this table, where an order can be written for WhatsApp. */
-const tablePage = (code: string, table: string) =>
-  `#/d/menu/view/${encodeURIComponent(code)}/t/${encodeURIComponent(table)}`;
 
 const problemOf = (error: unknown): 'gone' | 'off' | 'busy' | 'failed' => {
   if (!(error instanceof ServerError)) return 'failed';
@@ -71,14 +56,7 @@ function Visit({ code }: { code: string }) {
           { signal, quiet: true },
         );
         // Without a number on the menu there is nowhere to send, so the order is taken here.
-        let onWhatsapp = false;
-        if (place.whatsapp) {
-          const menu = await callServer<WhatsappOrders>(
-            `/api/public/${encodeURIComponent(code)}/docks/menu`,
-            { signal, quiet: true },
-          );
-          onWhatsapp = menu.whatsapp !== null && menu.orders?.table === true;
-        }
+        const onWhatsapp = place.whatsapp === true && (await takesWhatsapp(code, signal));
         // Opens a visit, or carries on with the one this phone has here.
         const { visitId } = await callServer<{ visitId: string }>('/api/visits', {
           method: 'POST',

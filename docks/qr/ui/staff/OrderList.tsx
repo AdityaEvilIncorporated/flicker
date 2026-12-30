@@ -1,5 +1,5 @@
-import { callServer, useKeepReady, useServer } from '@flicker/dock-sdk/ui';
-import { Button, Empty, useToast } from '@flicker/ui';
+import { callServer, useKeepReady, useServer, useSignedIn } from '@flicker/dock-sdk/ui';
+import { Button, Empty, OrderingOff, useToast } from '@flicker/ui';
 import { BellRing, ChevronRight, Clock, Pause, ScanLine } from 'lucide-react';
 import { waitingChange } from '../changes';
 import { Header, Rows, Stale, useAction, useMe, useNow, useOnline, Waiting } from './common';
@@ -108,6 +108,7 @@ export function OrderList({ canChange }: { canChange: boolean }) {
   const calls = useServer<Calls>(`${QR_PATH}/calls`, { live: true });
   const service = useServer<Service>(`${QR_PATH}/service`, { live: true });
   const online = useOnline();
+  const { orderingOff } = useSignedIn();
   useKeepReady([SCAN_PATH], SCAN_FRESH_MS);
   const me = useMe();
   const now = useNow();
@@ -139,6 +140,7 @@ export function OrderList({ canChange }: { canChange: boolean }) {
   if (!waiting.data || !kept.data) {
     return (
       <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+        {orderingOff && <OrderingOff />}
         <Waiting what="the orders" error={waiting.error ?? kept.error} reload={() => reload()} />
         {scan}
       </div>
@@ -170,6 +172,7 @@ export function OrderList({ canChange }: { canChange: boolean }) {
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
       <Header title="QR orders" />
       <Stale error={waiting.error ?? kept.error} />
+      {orderingOff && <OrderingOff listed={orders.length + accepted.length > 0} />}
       {service.data?.paused && <Paused link={me.pause} />}
       {scan}
       {openCalls.length > 0 && (

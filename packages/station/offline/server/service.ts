@@ -38,6 +38,8 @@ export interface OfflineServiceOptions extends StaffServiceOptions {
    * so the switches are known without a second connection. Left out, records cannot ask.
    */
   readonly callsFor?: CallsFor;
+  /** Since when ordering in the app is off, for the same `session`. Left out, it is never off. */
+  readonly orderingStoppedAt?: (session: TenantSession) => Date | null;
   /** Told after records are saved, so that messages between docks leave at once. */
   readonly onSaved?: (tenantId: string) => void;
 }
@@ -92,6 +94,9 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
     kinds,
     now,
     ...(options.callsFor !== undefined ? { callsFor: options.callsFor } : {}),
+    ...(options.orderingStoppedAt !== undefined
+      ? { orderingStoppedAt: options.orderingStoppedAt }
+      : {}),
   });
   const t = data.syncRecords;
 

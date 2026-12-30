@@ -15,6 +15,8 @@ export interface LiveHubOptions {
   readonly keep?: number;
   /** How many notices are kept for each diner visit channel. */
   readonly visitKeep?: number;
+  /** Over how long `reloadDiners` is spread. */
+  readonly reloadSpreadMs?: number;
   readonly maxPerSignIn?: number;
   readonly maxPerTenant?: number;
   readonly maxPerVisit?: number;
@@ -80,6 +82,11 @@ export interface LiveHub {
   publishVisit(tenantId: string, visitId: string, notice: RecordLiveNotice): void;
   /** Publishes an ids-only record notice to every open public page of one restaurant. */
   publishPublic(tenantId: string, notice: RecordLiveNotice): void;
+  /**
+   * Has every open phone and public page of one restaurant, or of all, load again what it shows. For
+   * a switch: they do not hear of those. Spread over a few seconds, because each asks the server.
+   */
+  reloadDiners(tenantId?: string): void;
   /** For a change that concerns every staff screen, such as an emergency stop. */
   publishAll(notice: LiveNotice): void;
   /** Checks now whether these staff screens are still signed in, and disconnects those that are not. */
@@ -96,6 +103,7 @@ export interface LiveHub {
 const DEFAULT_BEAT_MS = 30_000;
 const DEFAULT_KEEP = 200;
 const DEFAULT_VISIT_KEEP = 50;
+const DEFAULT_RELOAD_SPREAD_MS = 10_000;
 const DEFAULT_MAX_PER_SIGN_IN = 10;
 const DEFAULT_MAX_PER_TENANT = 200;
 const DEFAULT_MAX_PER_VISIT = 5;
@@ -151,6 +159,7 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
   const beatMs = options.beatMs ?? DEFAULT_BEAT_MS;
   const keep = options.keep ?? DEFAULT_KEEP;
   const visitKeep = options.visitKeep ?? DEFAULT_VISIT_KEEP;
+  const reloadSpreadMs = options.reloadSpreadMs ?? DEFAULT_RELOAD_SPREAD_MS;
   const maxPerSignIn = options.maxPerSignIn ?? DEFAULT_MAX_PER_SIGN_IN;
   const maxPerTenant = options.maxPerTenant ?? DEFAULT_MAX_PER_TENANT;
   const maxPerVisit = options.maxPerVisit ?? DEFAULT_MAX_PER_VISIT;
@@ -435,13 +444,19 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
     });
   }
 
+  /** Numbers it and keeps it for screens that are away for a moment. */
+  function keepIn(channel: Channel, event: 'change' | 'reload', what: object, limit: number) {
+    const n = ++channel.last;
+    const text = `id: ${channel.run}.${n}\nevent: ${event}\ndata: ${JSON.stringify(what)}\n\n`;
+    channel.recent.push({ n, text });
+    if (channel.recent.length > limit) channel.recent.shift();
+    return text;
+  }
+
   function publishTo(channel: Channel, notice: LiveNotice, limit: number): void {
     const { dockId } = channel;
     if (dockId !== undefined && notice.kind !== 'switches' && notice.dockId !== dockId) return;
-    const n = ++channel.last;
-    const text = `id: ${channel.run}.${n}\nevent: change\ndata: ${JSON.stringify(notice)}\n\n`;
-    channel.recent.push({ n, text });
-    if (channel.recent.length > limit) channel.recent.shift();
+    const text = keepIn(channel, 'change', notice, limit);
     for (const connection of [...channel.connections]) connection.send(text);
   }
 
@@ -463,6 +478,17 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
       const checked = assertRecordNotice(notice);
       const channel = visitChannels.get(publicKey(tenantId));
       if (channel !== undefined) publishTo(channel, checked, visitKeep);
+    },
+    reloadDiners(tenantId) {
+      for (const [key, owner] of visitTenants) {
+        if (tenantId !== undefined && owner !== tenantId) continue;
+        const channel = visitChannels.get(key);
+        if (channel === undefined) continue;
+        const text = keepIn(channel, 'reload', {}, visitKeep);
+        for (const connection of channel.connections) {
+          setTimeout(() => connection.send(text), Math.random() * reloadSpreadMs).unref();
+        }
+      }
     },
     publishAll(notice) {
       const checked = assertLiveNotice(notice);

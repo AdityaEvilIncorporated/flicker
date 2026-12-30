@@ -147,6 +147,9 @@ function Menu({
               : 'To order, ask your waiter.'}
           </p>
         )}
+        {menu.orders.takeawayInApp && takeawayInApp === false && fresh && !orders && (
+          <p className="text-on-surface-variant">To order, ask at the counter.</p>
+        )}
       </div>
 
       {savedAt !== undefined && (

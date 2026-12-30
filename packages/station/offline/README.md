@@ -25,6 +25,7 @@ Pass it to the server beside the dock: `syncKinds: [addOrder]`.
 - `seenBy` names who else sees the record while it is held, such as the kitchen for an order.
 - `throw new SyncHold('sold_out')` when a manager must decide first. With `accepted: true` a manager already has, so let it through.
 - To do in another dock what the route does with internet, use `callDock` from the context, with `record.id` as the `changeId`. See "Asking another dock" below.
+- `orderingStoppedAt` in the context: since when our team has turned off ordering in the app. Hold what a diner asked for after that. What staff entered themselves goes on.
 - `await log({ action: 'orders.discount', recordId: record.id })` adds to the activity log for the person who made the record. The approval itself, and what a manager decides about a held record, are logged already.
 - Changing something that exists is a new entry too ("price changed to"), with its own id. Voids and refunds need the internet and use normal routes.
 

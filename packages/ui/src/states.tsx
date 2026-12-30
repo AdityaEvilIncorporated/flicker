@@ -1,4 +1,4 @@
-import { CircleAlert, CloudOff, Inbox, LockKeyhole, RefreshCw } from 'lucide-react';
+import { CircleAlert, CirclePause, CloudOff, Inbox, LockKeyhole, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Button } from './Button';
 import { cx } from './cx';
@@ -109,6 +109,28 @@ export function OfflineBanner({ queued = 0, onRetry }: { queued?: number; onRetr
           Retry sync
         </Button>
       )}
+    </div>
+  );
+}
+
+/** On staff screens, while our team has turned off ordering from diners' phones. */
+export function OrderingOff({ listed = false }: { listed?: boolean }) {
+  return (
+    <div
+      role="status"
+      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+    >
+      <CirclePause aria-hidden className="mt-0.5 size-5 shrink-0" />
+      <div>
+        <p className="text-title">Diners cannot order in the app</p>
+        <p>
+          Our support team has turned it off.{' '}
+          {listed
+            ? 'Accept and finish the orders below as usual.'
+            : 'Accept and finish orders already sent as usual.'}{' '}
+          Waiter calls, the menu and WhatsApp still work.
+        </p>
+      </div>
     </div>
   );
 }
