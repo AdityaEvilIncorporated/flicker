@@ -115,8 +115,8 @@ const payment = z.object({
   amount: z.number().int(),
   currency: z.string(),
   token_id: z.string().nullish(),
-  error_reason: z.unknown(),
-  error_code: z.unknown(),
+  error_reason: z.unknown().optional(),
+  error_code: z.unknown().optional(),
 });
 const refund = z.object({
   id: z.string(),
@@ -126,7 +126,9 @@ const token = z.object({
   recurring_details: z.object({ status: z.string().nullish() }).nullish(),
   card: z.object({ last4: z.string().nullish(), network: z.string().nullish() }).nullish(),
 });
-const failed = z.object({ error: z.object({ code: z.unknown(), reason: z.unknown() }) });
+const failed = z.object({
+  error: z.object({ code: z.unknown().optional(), reason: z.unknown().optional() }),
+});
 
 export function createRazorpay(options: RazorpayOptions): PayService {
   const { keyId, keySecret, webhookSecret } = options;

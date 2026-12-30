@@ -1267,12 +1267,14 @@ export function createPayDesk(options: PayDeskOptions) {
       const announced = orders.find((o) => o.status === 'waiting' || o.status === 'charging');
       let plannedFor: { paise: number; on: string } | null = null;
       let failed: { paise: number; reason: string | null; nextTry: string | null } | null = null;
-      if (next?.period != null) {
-        const tries = await triesFor(tx, tenantId, next.period.from);
-        const then = tryOn(next.period.from, tries);
+      // Also when more is due by now than was approved: the owner still sees why.
+      const from = account.next?.period?.from;
+      if (from !== undefined) {
+        const tries = await triesFor(tx, tenantId, from);
+        const then = next ? tryOn(from, tries) : null;
         const active = approval?.status === 'active';
         const day = then && (then.day > today() ? then.day : today());
-        plannedFor = active && day !== null ? { paise: next.paise, on: day } : null;
+        plannedFor = active && next && day !== null ? { paise: next.paise, on: day } : null;
         const [last] = tries;
         if (last !== undefined) {
           failed = {

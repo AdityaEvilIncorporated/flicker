@@ -27,3 +27,5 @@ CREATE POLICY jobs_adds ON tenant_payments FOR INSERT TO flicker_jobs
          AND o.amount_paise - r.amount_paise = tenant_payments.amount_paise))));
 GRANT INSERT (tenant_id, id, amount_paise, setup_paise, paid_on, reference, period_from, period_to,
               corrects, note, recorded_by) ON tenant_payments TO flicker_jobs;
+-- app.one_reference() looks, as whoever inserts, whether a payment is there already.
+GRANT SELECT (reference) ON tenant_payments TO flicker_jobs;
