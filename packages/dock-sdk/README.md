@@ -26,7 +26,7 @@ Checked by `dockManifestSchema`:
 
 Switches live in `flicker_control`. `flicker_app` can only turn a dock on or off, never approve or stop it.
 The state is worked out fresh on **every request**, in this order: `stopped` (emergency stop),
-`unapproved`, `off`, `missing_dependency` (something it needs is not `on`), `on`.
+`unapproved`, `off`, `missing_dependency` (something it needs is not `on`), `read_only`, `on`.
 
 `dockGuardMiddleware` sets `X-Dock-State` on every response:
 
@@ -34,7 +34,25 @@ The state is worked out fresh on **every request**, in this order: `stopped` (em
 |---|---|---|
 | `on` | Allowed | Allowed |
 | `off`, `stopped`, `missing_dependency` | Allowed (old records stay readable) | `403 FORBIDDEN` |
+| `read_only` | Allowed | `403 FORBIDDEN`, except what finishes open work |
 | `unapproved` | `403 FORBIDDEN` | `403 FORBIDDEN` |
+
+### Read-only
+
+A dock is `read_only` once its payment is a week late, its trial has ended or the day a superadmin chose
+for its removal has passed, and when one it needs is. What was begun before can still be finished. Name
+the routes for that, exactly as they are registered (a test checks that each exists):
+
+```ts
+whenReadOnly: { finishes: ['POST /orders/:orderId/cancel', 'PATCH /orders/:orderId/stage'] },
+```
+
+- List only what ends or moves on something that is there. A route that can also begin something does
+  not belong in the list
+- A read-only dock answers other docks' lookups, and changes whose contract is marked `finishing(...)`.
+  One that is read-only itself may ask it for anything, so that open work ends in both
+- In an event handler, `mayBegin` is false when the dock must begin nothing new
+- Records from offline devices: `finishes` in `packages/station/offline/README.md`
 
 A search by name or phone uses `POST`, so what people type stays out of addresses and logs (L-151).
 Mark that route as a read and it keeps working when the dock is off:
@@ -117,7 +135,7 @@ registerDinerRoutes(app, deps) {}, // a phone with an open visit: deps.getVisit(
 ```
 
 - A public answer is kept by phones for a minute, and its route never sees a cookie. When the dock is
-  off it is 403. Diner routes follow the table above
+  off or read-only it is 403. Diner routes follow the table above
 - A transaction that saves something for a diner starts with `confirmVisit(tx, visit)`, or with
   `lockSittings` and then `confirmVisit`. Show a diner only what belongs to their visit or place
 
