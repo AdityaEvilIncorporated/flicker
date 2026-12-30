@@ -381,6 +381,18 @@ test('nothing picked is lost, sent twice or changed unseen', async ({ page }) =>
   await button(page, 'Send order').click();
   await expect(page.getByText('The order still has Medu vada')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Lines' })).toContainText('Medu vada');
+
+  // Money that could not be marked is told on the page that follows, which offers it again.
+  await nav(page, 'New order');
+  await link(page, 'Quick').click();
+  await button(page, /^Medu vada/).click();
+  await page.route('**/orders/*/paid', (route) =>
+    route.fulfill({ status: 403, json: { error: { code: 'FORBIDDEN', message: 'No' } } }),
+  );
+  await button(page, /^Collect/).click();
+  await expect(heading(page, 'Order taken')).toBeVisible();
+  await expect(button(page, 'Dismiss')).toBeVisible();
+  await expect(button(page, /^Mark .* as paid$/)).toBeVisible();
 });
 
 test('a table order follows its party, and the next party is served', async ({ page }) => {
