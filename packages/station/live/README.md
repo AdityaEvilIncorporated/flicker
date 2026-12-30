@@ -58,6 +58,10 @@ const live = connectLive({
 
 A page behind a printed code, open without a visit, connects to `GET /api/public/:code/live`. `tellPublic(session, manifest, recordId)` reaches every such page of the restaurant, so tell only of what the page shows to anyone. It ends when the code is replaced, within the 30 seconds between two checks. Limits, counted apart from visits: 300 pages per restaurant, 1,000 on the server, and 150 and 300 for one internet address. A page that is refused works on without it.
 
+## Asking all diners' phones to look again
+
+`reloadDiners(tenantId)` sends `reload` to every open visit and public page of a restaurant, or of all restaurants without an id. The phones are told over 10 seconds, not all at once, and a phone that comes back later is told too. It is for something our team changes that is no dock's record, such as turning off ordering in the app.
+
 ## How many phones
 
 Tried on 2026-12-29 on a cloud machine with 4 cores: the real API and Postgres, with the phones in a process of their own.

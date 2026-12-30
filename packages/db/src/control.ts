@@ -22,6 +22,8 @@ export const tenants = pgTable('tenants', {
   city: text('city'),
   /** Who asked for it at signup. Empty for one the team made. */
   createdBy: uuid('created_by'),
+  /** Since when diners cannot order in the app here. */
+  orderingStoppedAt: timestamp('ordering_stopped_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -100,6 +102,12 @@ export const dockControls = pgTable('dock_controls', {
   dockId: text('dock_id').notNull(),
   emergencyStopped: boolean('emergency_stopped').notNull().default(false),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** One row: since when no diner of any restaurant can order in the app. */
+export const orderingControl = pgTable('ordering_control', {
+  onlyRow: boolean('only_row').notNull().default(true),
+  stoppedAt: timestamp('stopped_at', { withTimezone: true }),
 });
 
 export const tenantDocks = pgTable('tenant_docks', {

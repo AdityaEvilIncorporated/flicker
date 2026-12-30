@@ -30,7 +30,7 @@ export function registerStateDinerRoute(
       return {
         cart: await readCart(tx, visit, callDock, resolved),
         orders: await readOrders(tx, visit, callDock, resolved),
-        service: await readService(tx, visit),
+        service: { ...(await readService(tx, visit)), off: deps.isOrderingStopped(c) },
         calls: calls.map((call) => forDiner(call, at)),
       };
     });

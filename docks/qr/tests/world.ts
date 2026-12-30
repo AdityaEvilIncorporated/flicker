@@ -177,6 +177,17 @@ export function qrWorld(
       );
     });
 
+  /** What a superadmin turns off (T-083): here, or for every restaurant when `tenantId` is null. */
+  const setOrdering = (tenantId: string | null, stoppedAt: Date | null) =>
+    withClient(cluster.url('postgres', 'control'), (c) =>
+      tenantId === null
+        ? c.query(`UPDATE ordering_control SET stopped_at = $1`, [stoppedAt])
+        : c.query(`UPDATE tenants SET ordering_stopped_at = $1 WHERE id = $2`, [
+            stoppedAt,
+            tenantId,
+          ]),
+    );
+
   const setSetting = (tenantId: string, key: string, value: unknown) =>
     withClient(cluster.url('postgres', 'data'), (c) =>
       c.query(
@@ -386,7 +397,12 @@ export function qrWorld(
     const scan = (
       staffId: string,
       body: object,
-      { id = randomUUID() as string, accepted = false, off = [] as readonly string[] } = {},
+      {
+        id = randomUUID() as string,
+        accepted = false,
+        off = [] as readonly string[],
+        orderingStoppedAt = null as Date | null,
+      } = {},
     ) =>
       oneTransactionAtATime(world.dataDb).withTenant({ tenantId: place.tenantId }, async (tx) => {
         const [kind] = qrSyncKinds;
@@ -405,6 +421,7 @@ export function qrWorld(
             staffId,
             accepted,
             mayBegin: true,
+            orderingStoppedAt,
             log: () => Promise.resolve(),
             callDock: createDockCalls(docks).from('qr', {
               session,
@@ -455,12 +472,15 @@ export function qrWorld(
       events,
       switchDock,
       setting,
+      /** Ordering in the app, turned off by our team. */
+      ordering: (stoppedAt: Date | null) => setOrdering(place.tenantId, stoppedAt),
       phone: rawPhone,
     };
   }
 
   return {
     cluster,
+    orderingEverywhere: (stoppedAt: Date | null) => setOrdering(null, stoppedAt),
     get menu() {
       return fakes.menu;
     },

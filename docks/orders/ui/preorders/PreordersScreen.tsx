@@ -1,5 +1,5 @@
 import { type ScreenProps, useSignedIn } from '@flicker/dock-sdk/ui';
-import { Button, Empty, useToast } from '@flicker/ui';
+import { Button, Empty, OrderingOff, useToast } from '@flicker/ui';
 import { CalendarPlus } from 'lucide-react';
 import { useToken } from '../staff/token';
 import {
@@ -22,7 +22,7 @@ export default function PreordersScreen({ canChange, canFinish }: ScreenProps) {
   const { data, error, reload } = useFresh<{ preorders: Preorder[]; total: number }>(
     `${ORDERS_PATH}/preorders`,
   );
-  const { can } = useSignedIn();
+  const { can, orderingOff } = useSignedIn();
   const takes = canFinish && can('orders.take');
   const all = data?.preorders;
   const groups: [string, Preorder[]][] = [
@@ -51,6 +51,7 @@ export default function PreordersScreen({ canChange, canFinish }: ScreenProps) {
           </span>
         }
       />
+      {orderingOff && <OrderingOff listed={groups.some(([, list]) => list.length > 0)} />}
       {!all ? (
         <Waiting error={error} reload={reload} what="the pre-orders" />
       ) : all.length === 0 ? (

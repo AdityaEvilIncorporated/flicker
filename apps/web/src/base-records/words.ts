@@ -50,6 +50,8 @@ const ACTIONS: Record<string, string> = {
   'platform.approved': 'Restaurant approved',
   'platform.data_viewed': 'Data viewed by support',
   'platform.more_days': 'More days to pay given',
+  'platform.ordering_started': 'Ordering in the app turned on again by our team',
+  'platform.ordering_stopped': 'Ordering in the app turned off by our team',
   'platform.plan_changed': 'Plan changed',
   'platform.read_only': 'Paid features read-only until paid',
   'platform.removal_cancelled': 'Feature kept after all',

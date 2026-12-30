@@ -66,7 +66,9 @@ Takeaway and table orders are switched apart (`whatsappTakeaway`, `whatsappTable
 ordering on, a table has WhatsApp or the app and never both: QR ordering's
 `tableOrdersOnWhatsapp` chooses, and is off unless set. A table's page then asks
 `GET /api/public/<code>/docks/qr/place` once, and offers WhatsApp only when told to. QR ordering's
-own table codes work either way: with WhatsApp chosen they lead to the page above.
+own table codes work either way: with WhatsApp chosen they lead to the page above. When our team has
+turned off ordering in the app (T-083), both features say so at these addresses, and the page offers
+WhatsApp if there is a number, or else the waiter or the counter.
 
 `ui/public/StaffScreen.tsx` is where the owner or a manager prints the code (`POST /public-code`,
 `/public-code/replace`), sets the number (the `whatsappNumber` setting, empty means off) and

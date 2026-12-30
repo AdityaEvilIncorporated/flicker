@@ -44,6 +44,8 @@ export interface Docks {
   readonly switches: readonly DockSwitch[];
   readonly role: Role;
   readonly person: DockPerson;
+  /** Our team has turned off ordering in the app: diners can send nothing. Staff go on. */
+  readonly orderingOff?: boolean;
 }
 
 /** Who is signed in, also without the internet. */
@@ -62,9 +64,10 @@ export const DocksProvider = DocksContext.Provider;
 export function useSignedIn() {
   const docks = useContext(DocksContext);
   if (!docks) throw new Error('Only inside the staff app');
-  const { person, switches } = docks;
+  const { person, switches, orderingOff = false } = docks;
   return {
     person,
+    orderingOff,
     can: (permission: string) => person.permissions.includes(permission),
     isOn: (dockId: string) => switches.some((d) => d.dockId === dockId && d.state === 'on'),
   };

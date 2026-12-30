@@ -76,6 +76,7 @@ export type RestaurantPage = Omit<RestaurantRow, 'onTrial'> & {
   lines: Line[];
   list: ListPrice[];
   stopped: string[];
+  ordering: { here: OrderingStop; everywhere: OrderingStop };
   seen: string | null;
   suspendAdvice: Advice | null;
 };
@@ -102,7 +103,14 @@ export type PrivateData = {
   }[];
 };
 
+/** Null: ordering in the app is on. Who and why are null for someone who may not read them. */
+export type OrderingStop = { since: string; by: string | null; reason: string | null } | null;
+
 export type HomePage = {
+  ordering: {
+    everywhere: OrderingStop;
+    restaurants: { id: string; name: string; since: string }[];
+  };
   requests: Pick<RequestRow, 'id' | 'name' | 'city' | 'state' | 'createdAt'>[];
   activeRestaurants: number;
   totalPaise: number;

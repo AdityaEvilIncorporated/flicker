@@ -68,7 +68,7 @@ Only a `POST` that changes nothing can be marked. If another route also fits the
 
 `mountDocks(app, docks, { controlDb, dataDb, resolveSession })` mounts:
 
-- `GET /api/docks/switches` — current resolved snapshot for the session's restaurant
+- `GET /api/docks/switches` — current resolved snapshot for the session's restaurant, with `orderingStoppedAt` (null: on)
 - `POST /api/docks/:dockId/disable` — needs approval (`403` otherwise). Answers `409` and changes
   nothing if items are open or other docks need this one, unless `{ confirm: true }` is sent.
   - `affectedDocks`: `{ dockId, name }` of each dock that works now and would stop taking new work
@@ -138,6 +138,18 @@ registerDinerRoutes(app, deps) {}, // a phone with an open visit: deps.getVisit(
   off or read-only it is 403. Diner routes follow the table above
 - A transaction that saves something for a diner starts with `confirmVisit(tx, visit)`, or with
   `lockSittings` and then `confirmVisit`. Show a diner only what belongs to their visit or place
+
+### When ordering in the app is off
+
+A superadmin can turn off ordering in the app, for one restaurant or for all (admin panel; the columns
+`tenants.ordering_stopped_at` and `ordering_control.stopped_at`). No dock is switched off: staff, menus,
+WhatsApp and waiter calls go on, and so do orders already sent. A route by which a diner sends a **new**
+order must ask `deps.isOrderingStopped(c)` and refuse, after it has looked for a repeat of an order it
+already has. It is there for public and diner routes and asks the database nothing extra. Work from a
+device without internet finds `orderingStoppedAt` in the context of `save`.
+
+Staff screens: `useSignedIn().orderingOff`, and `<OrderingOff />` from `@flicker/ui` says it. Open pages
+hear of it at once: staff by the `switches` notice, diners by `reload` (`reloadDiners`).
 
 ## A locked kitchen screen
 
