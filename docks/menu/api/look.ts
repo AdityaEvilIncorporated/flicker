@@ -26,6 +26,12 @@ export async function readLook(
   return { theme, showPhotos, logoId, coverId, version };
 }
 
+/** The look as diners get it, without the version. */
+export async function shownLook(tx: Tx, session: TenantSession): Promise<Look> {
+  const { theme, showPhotos, logoId, coverId } = await readLook(tx, session);
+  return { theme, showPhotos, logoId, coverId };
+}
+
 /** Whether the logo or cover photo is this one, so that it is not tidied away. */
 export async function lookUses(
   tx: Tx,

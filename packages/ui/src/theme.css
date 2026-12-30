@@ -131,7 +131,7 @@
 
 /*
  * The looks a restaurant may give the pages its diners see (T-078). `data-look` on the page, or on
- * a part of it for a preview. Plain is the colours above. Contrast is tested in `look.test.ts`.
+ * a part of it for a preview. Plain is the colours above. Contrast is tested in `tools/check/look-colours.test.mjs`.
  */
 [data-look='warm'] {
   color-scheme: light;

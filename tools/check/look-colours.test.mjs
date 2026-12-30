@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 
-const css = readFileSync(new URL('./theme.css', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../../packages/ui/src/theme.css', import.meta.url), 'utf8');
 
 /** The colours a selector sets, taken from the stylesheet itself. */
-function colours(selector: string): Record<string, string> {
+function colours(selector) {
   const at = css.indexOf(selector);
   const body = css.slice(css.indexOf('{', at) + 1, css.indexOf('}', at));
   return Object.fromEntries(
@@ -12,7 +12,7 @@ function colours(selector: string): Record<string, string> {
   );
 }
 
-function light(hex: string): number {
+function light(hex) {
   const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) => {
     const c = parseInt(hex.slice(i, i + 2), 16) / 255;
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -20,7 +20,7 @@ function light(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function contrast(one: string, two: string): number {
+function contrast(one, two) {
   const [a = 0, b = 0] = [light(one), light(two)].sort((x, y) => y - x);
   return (a + 0.05) / (b + 0.05);
 }
@@ -50,7 +50,7 @@ const PAIRS = [
   ['on-primary-container', 'primary-container'],
   ['on-secondary-container', 'secondary-container'],
   ['inverse-on-surface', 'inverse-surface'],
-] as const;
+];
 
 describe.each(Object.entries(looks))('the %s look', (_name, look) => {
   test.each(PAIRS)('%s can be read on %s', (words, ground) => {

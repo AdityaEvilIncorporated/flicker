@@ -12,7 +12,7 @@ import { whatsappDigits, type PublicItem, type PublicMenu } from '../client/publ
 import * as t from '../db/schema';
 import { menuManifest } from '../manifest';
 import { menuNow } from './rules';
-import { readLook } from './look';
+import { readLook, shownLook } from './look';
 import { loadMenu } from './store';
 
 /** Tax is already in the price, or there is none to add. */
@@ -28,7 +28,7 @@ export async function publicMenu(
 ): Promise<PublicMenu> {
   const menu = await loadMenu(tx, session);
   const settings = await readSettings(tx, session, menuManifest);
-  const { version: _version, ...look } = await readLook(tx, session);
+  const look = await shownLook(tx, session);
   const byItem = (categories: readonly MenuCategory[]) =>
     new Map(categories.flatMap((c) => c.items.map((i) => [i.itemId, i] as const)));
   const photoId = (id: string) => id;
@@ -108,9 +108,7 @@ export function registerMenuPublicRoutes(
   /** The look alone, for the pages of other features that show this restaurant. */
   app.get('/look', async (c) => {
     const session = deps.getSession(c);
-    const { version: _version, ...look } = await deps.dataDb.withTenant(session, (tx) =>
-      readLook(tx, session),
-    );
+    const look = await deps.dataDb.withTenant(session, (tx) => shownLook(tx, session));
     return c.json(look);
   });
 
