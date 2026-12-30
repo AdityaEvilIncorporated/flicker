@@ -11,6 +11,8 @@ no order can be taken or changed, and orders already taken stay readable.
 - `takeOrder` takes an order that somebody already accepted, so it never waits for payment
 - A draft, or an order that waits for payment, sends no event. When it is accepted, the other docks get
   all of it. `readOrder` finds it earlier
+- `readOrder` says which lines came together (`added`: the id of the order or of the change, and whether
+  it was made without internet) and the outlet of the device that took the order. Kitchen names its slips so
 - The order id and the line ids decide what is a repeat. The same id with other lines is `id_used`
 - A repeat at a table is a yes wherever the party sits by now
 - An event says which order, not what changed. Read the order and compare

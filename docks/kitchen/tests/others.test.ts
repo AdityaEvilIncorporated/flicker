@@ -268,8 +268,8 @@ describe('an order from Orders', () => {
       listTenants: async () => [place.tenantId],
       consumerStates: async () => ({ kitchen: 'ready' }),
       callsFor: () => (dockId) => {
-        expect(dockId).toBe('orders');
-        return world.orders.calls as never;
+        const calls = { orders: world.orders.calls, printing: world.printing.calls };
+        return calls[dockId as keyof typeof calls] as never;
       },
       logger: createLogger({ write: () => undefined }),
       sweepMs: 20,

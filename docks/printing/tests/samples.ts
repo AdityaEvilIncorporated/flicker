@@ -59,6 +59,7 @@ export const kitchen = (more: Partial<KitchenSlip> = {}): KitchenSlip => ({
       choices: [{ name: 'Cheese', count: 2 }],
       amount: { unit: 'piece', count: 2 },
       note: 'no onions',
+      heldCourse: null,
     },
   ],
   note: null,

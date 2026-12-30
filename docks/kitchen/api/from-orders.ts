@@ -1,6 +1,7 @@
 import {
   kitchenLabel,
   ordersCalls,
+  printingCalls,
   toTicketLine,
   type CallAnswer,
   type OrderView,
@@ -37,7 +38,10 @@ export async function followOrder(
   // Nobody has said yes to it yet.
   if (stage === 'draft' || (stage === 'waiting' && !cooking)) return;
 
-  const lines = order.lines.filter((l) => l.cancelled === null).map(toTicketLine);
+  const lines = order.lines
+    .filter((l) => l.cancelled === null)
+    .map((l) => ({ ...toTicketLine(l), added: l.added }));
+  const outletId = order.outletId ?? null;
   const over = OVER.includes(stage);
   // Before cancelling, so that an order with something new in it is not called ready in between.
   // Once it was handed over, what the kitchen never got was made without it.
@@ -49,6 +53,7 @@ export async function followOrder(
       typed: false,
       practice: order.practice === true,
       note: order.note,
+      outletId,
       lines,
     });
     if (taken === 'id_used') throw new Error('A line of this order belongs to another order');
@@ -60,7 +65,7 @@ export async function followOrder(
     if (reason !== null) reasons.set(reason, [...(reasons.get(reason) ?? []), line.lineId]);
   }
   for (const [reason, lineIds] of reasons) {
-    const done = await cancelLines(work, { orderId, lineIds, reason });
+    const done = await cancelLines(work, { orderId, lineIds, reason, outletId });
     if (done === 'id_used') throw new Error('A line of this order belongs to another order');
   }
 
@@ -82,7 +87,14 @@ export function createKitchenConsumer(now: () => Date = () => new Date()) {
     ).readOrder({ orderId: event.recordId });
     // Thrown, so that it is tried again. An order must not go missing without a trace.
     if (!answer.ok) throw new Error(`Orders did not show the order: ${answer.refusal.reason}`);
-    const work = { tx, session, now: now(), changeId: event.id, staffId: null };
+    const work = {
+      tx,
+      session,
+      now: now(),
+      changeId: event.id,
+      staffId: null,
+      printing: callDock('printing', printingCalls),
+    };
     await followOrder(work, answer.value, { mayBegin });
   };
   return defineEventConsumer(kitchenManifest, {
