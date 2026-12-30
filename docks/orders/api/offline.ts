@@ -88,6 +88,7 @@ export const ordersSyncKinds = [
     kind: 'orders.order.add',
     dockId: 'orders',
     permission: 'orders.take',
+    seenBy: 'kitchen.tickets',
     body: offlineOrder,
     save: (context, body) =>
       orHold(async () => {
@@ -135,6 +136,7 @@ export const ordersSyncKinds = [
     kind: 'orders.order.add_lines',
     dockId: 'orders',
     permission: 'orders.take',
+    seenBy: 'kitchen.tickets',
     body: offlineLines,
     save: (context, { orderId, lines }) =>
       orHold(async () => {

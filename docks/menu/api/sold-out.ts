@@ -91,7 +91,7 @@ export async function markSoldOut(
       changeId: mark.id,
     });
     tellScreens(session, menuManifest, id);
-    tellPublic(session, menuManifest, id);
   }
+  tellPublic(session, menuManifest, mark.id);
   return { targetId, soldOut };
 }

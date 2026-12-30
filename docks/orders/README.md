@@ -98,6 +98,7 @@ the lines keep the price the device worked out. Tables is.
   was taken is always kept
 - `ui/staff/unsent.ts` lays what the device saved over the server's list. `ui/records.ts` shows the
   records in the list of saved ones and passes them on by QR
+- `forKitchen` in `ui/records.ts` says what the records mean for the cook, whose board shows them
 - Holding, sending a held order, cancelling and the customer list need the internet (T-051)
 
 Run the tests with `node tools/dock-matrix-test/run.mjs orders`.

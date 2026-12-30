@@ -46,6 +46,8 @@ export const useDockId = () => useContext(DockScopeContext);
 export interface DockLiveOptions {
   /** Only reload when one of these record ids changes. Omit to listen to all of this dock's records. */
   readonly recordIds?: readonly string[];
+  /** Never reload for these. For a notice that another part of the screen listens to. */
+  readonly exceptIds?: readonly string[];
   /** Also notify when this dock's settings change. */
   readonly settings?: boolean;
   /** Set to false to pause subscribing. Defaults to true. */
@@ -84,6 +86,12 @@ export function useDockLive(
       idsKey === undefined ? undefined : new Set(idsKey === '' ? [] : idsKey.split(','));
   }, [idsKey]);
 
+  const exceptKey = options?.exceptIds?.map((id) => id.toLowerCase()).join(',') ?? '';
+  const exceptRef = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    exceptRef.current = new Set(exceptKey.split(','));
+  }, [exceptKey]);
+
   useEffect(() => {
     if (!enabled || feed === undefined || dockId === undefined) return;
     return feed.subscribe((signal) => {
@@ -96,7 +104,8 @@ export function useDockLive(
       let settingsChanged = false;
       for (const notice of signal.notices) {
         if (notice.kind === 'record' && notice.dockId === dockId) {
-          if (allowed === undefined || allowed.has(notice.recordId.toLowerCase())) {
+          const id = notice.recordId.toLowerCase();
+          if ((allowed === undefined || allowed.has(id)) && !exceptRef.current.has(id)) {
             recordIds.push(notice.recordId);
           }
         } else if (notice.kind === 'settings' && notice.dockId === dockId && settingsRef.current) {

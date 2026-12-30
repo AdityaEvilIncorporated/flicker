@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { discoverDockMigrationDirs } from '@flicker/db';
+import { data, discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { mountDocks } from '@flicker/dock-sdk';
 import type { ChosenItem } from '@flicker/schemas';
 import { recordActivity } from '@flicker/station/activity';
 import { mountExport } from '@flicker/station/export';
+import { SyncHold } from '@flicker/station/offline/server';
 import { createDinerService } from '@flicker/station/public';
 import { createTestRestaurants } from '@flicker/station/testing';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect } from 'vitest';
 import { createMenuDock, menuSyncKinds } from '../api/index';
 import type { ItemInput } from '../api/input';
@@ -145,23 +147,49 @@ export function menuWorld() {
         ...({ kind: 'staff', role: 'manager', name: 'Somebody', staffId: by, device } as const),
         ...{ tenantId: place.tenantId, sessionId: randomUUID() },
       };
-      return world.dataDb.withTenant(session, async (tx) => {
-        await kind.save(
-          {
-            tx,
-            session,
-            record: { id, madeAt, deviceId },
-            staffId: by,
-            accepted,
-            log: (activity) => recordActivity(tx, maker, activity),
-            callDock: () => {
-              throw new Error('Menu asks nobody');
-            },
-          },
-          kind.body.parse(body),
-        );
-        return 'saved';
+      const parsed = kind.body.parse(body);
+      const row = data.syncRecords;
+      const isRecord = and(eq(row.tenantId, place.tenantId), eq(row.id, id));
+      // As the base does it: the record is kept, and only its work is undone when it is held.
+      const problem = await world.dataDb.withTenant(session, async (tx) => {
+        await tx
+          .insert(row)
+          .values({
+            ...{ tenantId: place.tenantId, id, kind: kind.kind, deviceId, staffId: by, madeAt },
+            ...{ receivedAt: clock.now, status: 'held', reason: 'failed', fingerprint: 'test' },
+            body: JSON.stringify(body),
+          })
+          .onConflictDoNothing();
+        try {
+          await tx.transaction((inner) =>
+            kind.save(
+              {
+                tx: inner,
+                session,
+                record: { id, madeAt, deviceId },
+                staffId: by,
+                accepted,
+                log: (activity) => recordActivity(inner, maker, activity),
+                callDock: () => {
+                  throw new Error('Menu asks nobody');
+                },
+              },
+              parsed,
+            ),
+          );
+        } catch (err) {
+          if (!(err instanceof SyncHold)) throw err;
+          await tx
+            .update(row)
+            .set({ status: 'held', reason: err.reason, body: JSON.stringify(body) })
+            .where(isRecord);
+          return err;
+        }
+        await tx.update(row).set({ status: 'saved', reason: null, body: null }).where(isRecord);
+        return undefined;
       });
+      if (problem !== undefined) throw problem;
+      return 'saved';
     };
     return { ...place, menu: owner, as, categoryId, taxId, input, addItem, sync };
   }

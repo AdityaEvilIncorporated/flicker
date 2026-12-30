@@ -227,11 +227,11 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await number.blur();
   expect((await saved).status()).toBe(200);
   await check(owner, '9-setup');
+  // What was answered while waiting is still there.
+  await expect(owner.getByLabel(/Who should accept/)).toHaveValue('manager_only');
   await owner.reload();
   await owner.getByRole('button', { name: 'Set up the restaurant' }).click();
   await expect(number).toHaveValue('98765 43210');
-  // What was answered while waiting is still there.
-  await expect(owner.getByLabel(/Who should accept/)).toHaveValue('manager_only');
   await owner.getByRole('button', { name: 'Go to your restaurant' }).click();
   await expect(owner.getByRole('link', { name: /Finish setting up/ })).toBeVisible();
   await expect(owner.getByText('Add your legal details')).toBeHidden();

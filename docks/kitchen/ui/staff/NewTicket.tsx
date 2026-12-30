@@ -1,8 +1,8 @@
-import { useServer } from '@flicker/dock-sdk/ui';
+import { isNoAnswer, useServer } from '@flicker/dock-sdk/ui';
 import { Button, Checkbox, Field, Select, useToast } from '@flicker/ui';
 import { useState } from 'react';
 import { BOARD, ConnectionNote, Header, Waiting } from './common';
-import { useOnline, useSave } from './data';
+import { STATIONS_PATH, useCanSave, useSave, useSettings } from './data';
 import { KITCHEN_PATH, type Station, type Ticket } from './model';
 
 interface Line {
@@ -41,20 +41,22 @@ export default function NewTicket({
   /** To try everything out: marked as such, and never counted. */
   practice?: boolean;
 }) {
-  const stations = useServer<{ stations: Station[] }>(`${KITCHEN_PATH}/stations`, { live: true });
+  const stations = useSettings<{ stations: Station[] }>(STATIONS_PATH);
   const order = useServer<{ tickets: Ticket[] }>(
-    orderId ? `${KITCHEN_PATH}/orders/${orderId}` : `${KITCHEN_PATH}/stations`,
+    orderId ? `${KITCHEN_PATH}/orders/${orderId}` : STATIONS_PATH,
   );
   const [ticketId, setTicketId] = useState(() => crypto.randomUUID());
   const [label, setLabel] = useState('');
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
-  const online = useOnline();
   const toast = useToast();
-  const { save, busy } = useSave(() => undefined);
-  const found = stations.data?.stations;
-  const to = orderId ? order.data?.tickets?.[0]?.label : label.trim();
-  if (!found || (orderId && to === undefined))
+  const { save, busy, canKeep } = useSave(() => undefined);
+  const can = useCanSave(undefined);
+  // This device never saw the stations: then everything goes to the main one.
+  const none = canKeep && stations.error && isNoAnswer(stations.error) ? [] : undefined;
+  const found = stations.data?.stations ?? none;
+  const to = (orderId ? order.data?.tickets?.[0]?.label : label.trim()) ?? '';
+  if (!found || (orderId && to === ''))
     return (
       <Waiting
         error={stations.error ?? order.error}
@@ -69,22 +71,35 @@ export default function NewTicket({
     setLines(lines.map((l) => (l.lineId === lineId ? { ...l, ...part } : l)));
 
   async function send() {
-    const sent = await save('/tickets', {
-      id: ticketId,
-      to: orderId ? { orderId } : practice ? { practice: true } : { label: to },
+    const content = {
       note: note.trim() || null,
       lines: lines.map((l) => ({
         lineId: l.lineId,
         name: l.name.trim(),
-        amount: { unit: 'piece', count: Number(l.quantity) },
+        amount: { unit: 'piece' as const, count: Number(l.quantity) },
         note: l.note.trim() || null,
         stationId: l.stationId || null,
         course: l.course ? Number(l.course) : null,
         hold: l.course !== '' && l.hold,
       })),
-    });
+    };
+    const about = orderId ? { orderId } : {};
+    const sent = await save(
+      '/tickets',
+      {
+        id: ticketId,
+        to: orderId ? { orderId } : practice ? { practice: true } : { label: to },
+        ...content,
+      },
+      // Practising needs the server.
+      practice
+        ? {}
+        : {
+            here: { kind: 'kitchen.ticket.add', body: { to: { ...about, label: to }, ...content } },
+          },
+    );
     if (!sent) return;
-    toast('Sent to the kitchen');
+    toast(sent === 'here' ? 'Saved on this device, to be sent later' : 'Sent to the kitchen');
     setTicketId(crypto.randomUUID());
     window.location.hash = BOARD;
   }
@@ -106,7 +121,7 @@ export default function NewTicket({
           The kitchen sees it like a real one, marked as practice. It is never counted.
         </p>
       )}
-      <ConnectionNote error={undefined} />
+      <ConnectionNote error={undefined} looking={practice} />
       {!orderId && !practice && (
         <Field
           label="Table or name"
@@ -196,7 +211,11 @@ export default function NewTicket({
         maxLength={300}
         onChange={(e) => setNote(e.target.value)}
       />
-      <Button type="submit" busy={busy} disabled={!canChange || !online}>
+      <Button
+        type="submit"
+        busy={busy}
+        disabled={!canChange || !(practice ? can.reaches : can.taps)}
+      >
         Send to kitchen
       </Button>
     </form>

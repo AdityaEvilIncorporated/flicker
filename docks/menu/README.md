@@ -53,7 +53,9 @@ with eat-here and takeaway prices, and the WhatsApp number. Phones keep a copy
 for a day, shown when the server does not answer. The page also holds one connection open
 (`GET /api/public/<code>/live`), on which `tellPublic` says that something on the menu changed. It
 then asks again, so a price or a sold-out mark shows within a second or so. That is two requests to
-open the menu and one for each change while it is looked at. Without the connection the page works,
+open the menu and one for each change while it is looked at. Coming back to it costs nothing, or one if something
+changed. When the phone lost its network meanwhile it costs two, so a visit in which the phone is locked
+a few times takes about 5 to 8. An upload is one change to this page, however many items it has. Without the connection the page works,
 and asks again when it is opened or looked at after five minutes. Photos are asked for only when
 an item is opened, to spare the free daily requests. Nothing a diner picks is sent to us: the order
 goes from their phone to the restaurant's WhatsApp.
@@ -86,6 +88,8 @@ last menu with this device's own changes on it.
 | A manager accepts it | Only what that person changed goes on. What others changed besides stays |
 | The menu says the same already | Saved, nothing changes |
 | The size or choice it changes is gone, or the item was archived | It is held, also when a manager accepts, until that is put right |
+| The same device made an earlier change to it, and that one is still held | It is held, also when a manager accepts, until the earlier one is decided |
+| The same device made a later change to it, and that one is saved | The late one is held. It can only be dismissed |
 | Its name is taken, its category or tax is gone, it is part of a combo | It is held |
 | Another device marked it sold out or back | The later tap counts, whichever arrives first. Both are in the history |
 
@@ -94,7 +98,11 @@ not the version number, because a device guesses the versions of what it has not
 
 New taxes, the order of categories, bringing back what was archived, uploads, photos, the printed code
 and the settings need the internet. So does an owner signed in by email on their own browser: it keeps
-no records.
+no records. A saved change holds at most 40,000 bytes and has the record twice, before and after, so hours
+for some 500 items or more need the internet too.
+
+No screen changes the order of sizes, choices or parts. A saved change that did only that, to an item
+somebody else changed meanwhile, would be lost: `putOnto` in `records.ts` keeps the order that is there.
 
 ## Photos
 

@@ -19,6 +19,7 @@ import {
   type Refusal,
 } from './common';
 import {
+  cookLabel,
   ORDERS_PATH,
   orderHref,
   PAD_HREF,
@@ -224,7 +225,12 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
     const { orderId: id, lines: picked } = cart.now();
     const lines = picked.map((l) => toSavedLine(l, items));
     if (target.kind === 'add') {
-      return { kind: 'orders.order.add_lines', id, body: { orderId: target.order.orderId, lines } };
+      const { orderId } = target.order;
+      return {
+        kind: 'orders.order.add_lines',
+        id,
+        body: { orderId, label: cookLabel(target.order), lines },
+      };
     }
     const { customerId, pickupAt } = how.phone ?? {};
     return {

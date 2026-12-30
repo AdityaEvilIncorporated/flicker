@@ -448,14 +448,17 @@ export async function moveDishes(
   return target.id;
 }
 
-/** Shows the orders of a party that moved at the table where they sit now. Lock the sitting first. */
+/**
+ * Shows the orders of a party that moved at the table where they sit now. Lock the sitting first.
+ * Answers with the accepted orders that are kept here, not in Orders, and have another table now.
+ */
 export async function followMovedParty(
   tx: Tx,
   session: TenantSession,
   sitting: Sitting,
-): Promise<void> {
+): Promise<{ readonly label: string; readonly orderIds: readonly string[] } | undefined> {
   const main = sitting.tables[0];
-  if (main === undefined) return;
+  if (main === undefined) return undefined;
   const moved = await tx
     .update(dkQrOrders)
     .set({ placeId: main.tableId, placeName: main.name, updatedAt: new Date() })
@@ -467,7 +470,7 @@ export async function followMovedParty(
         sql`${dkQrOrders.placeId} <> ALL (${uuids(sitting.tables.map((t) => t.tableId))})`,
       ),
     )
-    .returning({ id: dkQrOrders.id });
+    .returning({ id: dkQrOrders.id, status: dkQrOrders.status, storage: dkQrOrders.storage });
   for (const { id } of moved) await orderChanged(tx, session, id);
 
   const movedCalls = await tx
@@ -483,6 +486,8 @@ export async function followMovedParty(
     )
     .returning({ id: dkQrCalls.id });
   for (const { id } of movedCalls) tellScreens(session, qrManifest, id);
+  const kept = moved.filter((o) => o.status === 'accepted' && o.storage !== 'orders_dock');
+  return { label: main.name, orderIds: kept.map((o) => o.id) };
 }
 
 /**

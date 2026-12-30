@@ -2,6 +2,10 @@
 export const REASONS: Readonly<Record<string, string>> = {
   changed_by_someone:
     'Someone else changed this too, and theirs is on the menu. Accepting puts this change over it. What else they changed stays.',
+  earlier_waits:
+    'The same device made an earlier change to this. Decide that one first, then accept this.',
+  later_saved:
+    'The same device made a later change to this, and that one is on the menu. If something is still missing, change it by hand, then dismiss this.',
   does_not_fit:
     'It was changed so much meanwhile that this does not fit any more. Change it by hand, then dismiss this.',
   not_on_menu:

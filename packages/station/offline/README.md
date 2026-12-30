@@ -8,7 +8,7 @@ A record is saved on the device first, always, and then sent. It leaves the wait
 export const addOrder = defineSyncKind({
   kind: 'orders.order.add', // starts with the dock's id
   dockId: 'orders',
-  permission: 'orders.take', // checked again on arrival
+  permission: 'orders.take', // checked again on arrival; of a list, any one is enough
   body: orderInput, // z.strictObject, no restaurant field
   approval: (body) => (body.discountPaise ? 'discounts.give' : undefined),
   async save({ tx, session, record, staffId, approvedBy, accepted, log }, body) {
@@ -22,6 +22,7 @@ Pass it to the server beside the dock: `syncKinds: [addOrder]`.
 
 - Work only through `tx`, and only add rows. The work and the mark "arrived" are saved together, so a record has one effect however often it is sent.
 - Money that was really taken is saved, with `review`. Never refuse it.
+- `seenBy` names who else sees the record while it is held, such as the kitchen for an order.
 - `throw new SyncHold('sold_out')` when a manager must decide first. With `accepted: true` a manager already has, so let it through.
 - To do in another dock what the route does with internet, use `callDock` from the context, with `record.id` as the `changeId`. See "Asking another dock" below.
 - `orderingStoppedAt` in the context: since when our team has turned off ordering in the app. Hold what a diner asked for after that. What staff entered themselves goes on.

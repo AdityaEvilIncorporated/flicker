@@ -22,6 +22,8 @@ The apps find a dock's screens by path, so nothing in `apps/` changes. See `dock
   `{ live: { recordIds, settings } }`) to `useServer`, or call `useDockLive(onUpdate, options)` for
   custom loading. Both also hear `reload` after a connection gap. `useServer` loads in the background,
   asks once for changes that come close together, and tries again by itself when a load fails.
+  For records that change in bulk pass `liveEveryMs` too: the first change loads at once, later ones
+  at most once in that time, with one load after the last. `exceptIds` leaves notices out.
 - Who is signed in and which docks are on: `useSignedIn()`. It asks nothing, so it works offline.
 - The server side must say what changed: `tellScreens` for staff, `tellVisits` for diners' phones. See
   `packages/station/live/README.md`.
@@ -52,5 +54,10 @@ example (`docks/orders/ui/staff`).
   server holds or wants looked at. Lay them over the server's answer, and mark what is not sent yet.
   `reasonText(reason, own)` gives plain words. Put your dock's words in `ui/records.ts` as `reasons`,
   with `kinds` for the list of saved records and for passing them on by QR.
+- **For the cook:** a dock whose records mean work for the kitchen says so in `forKitchen` of
+  `ui/records.ts`: by kind, a function from the record to `KitchenNews` (in the schemas). Kitchen reads them
+  with `useKitchenNews()`, so that an order by QR is on its board before the server has it, and neither
+  imports the other. Set `seenBy: 'kitchen.tickets'` on those kinds, or the cook is not told when one held
+  by the server was decided.
 - **What needs the internet** is switched off with `useOnline()` and a line that says why. It is not
   hidden.

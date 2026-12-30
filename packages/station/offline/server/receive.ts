@@ -9,6 +9,7 @@ import { can, type ApprovalAction, type Permission } from '../../staff/roles';
 import type { StoredStatus, SyncRecord, SyncResult } from '../wire';
 import {
   checkReason,
+  mayAny,
   SyncHold,
   type CallsFor,
   type SyncCaller,
@@ -294,7 +295,7 @@ export function createReceiver({
 
     const kind = kinds.get(record.kind);
     if (kind === undefined) return held('kind_unknown');
-    if (!can(person.role, kind.permission)) return held('not_allowed');
+    if (!mayAny(person.role, kind.permission)) return held('not_allowed');
     const parsed = parseBody(kind, record.body);
     if (parsed === undefined) return held('invalid');
 

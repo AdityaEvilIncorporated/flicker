@@ -138,6 +138,64 @@ describe('two managers changed the same item without internet', () => {
     expect(await priceOf(place, id)).toBe(16_000);
   });
 
+  /** ₹510 by mistake, put right to ₹150, while somebody else set ₹160. */
+  async function corrected(place: Place) {
+    const id = await place.addItem({ prices: rupees(14_000) });
+    const wrong = await priced(place, id, 51_000);
+    const right = {
+      ...{ id, version: 2, was: wrong.record },
+      record: { ...wrong.record, prices: rupees(15_000) },
+    };
+    await place.sync('item.edit', await priced(place, id, 16_000));
+    const first = { id: randomUUID(), madeAt: minutes(1) };
+    const second = { id: randomUUID(), madeAt: minutes(2) };
+    const send = (accepted = false) => ({
+      first: () => place.sync('item.edit', wrong, { ...first, accepted }),
+      second: () => place.sync('item.edit', right, { ...second, accepted }),
+    });
+    return { id, wrong, sent: send(), accept: send(true) };
+  }
+
+  test('a corrected price stays corrected, in whatever order a manager accepts', async () => {
+    const place = await world.restaurant();
+    const { id, sent, accept } = await corrected(place);
+    await expect(sent.first()).rejects.toMatchObject(held('changed_by_someone'));
+    await expect(sent.second()).rejects.toMatchObject(held('changed_by_someone'));
+    // From the top of the list, where the newest is.
+    await expect(accept.second()).rejects.toMatchObject(held('earlier_waits'));
+    expect(await priceOf(place, id)).toBe(16_000);
+    await accept.first();
+    await accept.second();
+    expect(await priceOf(place, id)).toBe(15_000);
+  });
+
+  test('a change does not slip past an earlier one that waits', async () => {
+    const place = await world.restaurant();
+    const { id, wrong, sent } = await corrected(place);
+    await expect(sent.first()).rejects.toMatchObject(held('changed_by_someone'));
+    // By chance somebody else sets just what the second change was made from.
+    await place.menu.ok('PUT', `/items/${id}`, { version: 2, record: wrong.record });
+    await expect(sent.second()).rejects.toMatchObject(held('earlier_waits'));
+    const gone = { id, version: 3, was: wrong.record };
+    const later = { madeAt: minutes(3) };
+    await expect(place.sync('item.archive', gone, later)).rejects.toMatchObject(
+      held('earlier_waits'),
+    );
+    // Another item has nothing to do with it.
+    const other = await place.addItem();
+    expect(await place.sync('item.edit', await priced(place, other, 9_000), later)).toBe('saved');
+  });
+
+  test('an earlier change that arrives after the later one is not put over it', async () => {
+    const place = await world.restaurant();
+    const { id, sent, accept } = await corrected(place);
+    await expect(sent.second()).rejects.toMatchObject(held('changed_by_someone'));
+    await accept.second();
+    await expect(sent.first()).rejects.toMatchObject(held('changed_by_someone'));
+    await expect(accept.first()).rejects.toMatchObject(held('later_saved'));
+    expect(await priceOf(place, id)).toBe(15_000);
+  });
+
   test('the same price twice is no conflict, and different sizes keep their own', async () => {
     const place = await world.restaurant();
     const id = await place.addItem({ prices: rupees(14_000) });

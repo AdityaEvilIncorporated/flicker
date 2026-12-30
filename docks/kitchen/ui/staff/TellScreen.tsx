@@ -1,8 +1,8 @@
 import type { ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, Chip, cx, Empty } from '@flicker/ui';
 import { BIG, BOARD, CARDS, ConnectionNote, Header, Waiting } from './common';
-import { useNow, useOnline, useSave, useTickets } from './data';
-import { amount, itemName, KITCHEN_PATH, minutes, type Ticket } from './model';
+import { useCanSave, useSave, useUntold } from './data';
+import { amount, itemName, minutes, type Ticket } from './model';
 
 /** After this long, an order nobody has said aloud stands out. */
 const SLOW_MINUTES = 3;
@@ -27,12 +27,26 @@ function messages(tickets: readonly Ticket[]) {
 
 /** What a waiter still has to say aloud in the kitchen. */
 export default function TellScreen({ canChange }: ScreenProps) {
-  const { data, error, reload } = useTickets(`${KITCHEN_PATH}/to-tell`);
-  const now = useNow(data?.skew);
-  const online = useOnline();
+  const { data, error, reload, now, waiting } = useUntold();
+  const can = useCanSave(error);
   const { save, busy } = useSave(reload);
   if (!data) return <Waiting error={error} reload={() => reload(false)} />;
-  const locked = !canChange || !online || error !== undefined;
+  const locked = !canChange || !can.taps;
+
+  const tell = (tickets: readonly Ticket[]) => {
+    const [first] = tickets as [Ticket];
+    const local = tickets.some((t) => t.local);
+    const ticketIds = tickets.map((t) => t.ticketId);
+    // What the server does not have yet is named by its lines.
+    const lineIds = local ? [...new Set(tickets.flatMap((t) => t.items.map((i) => i.lineId)))] : [];
+    const { orderId, label } = first;
+    const body = { orderId, label, ticketIds: local ? [] : ticketIds, lineIds };
+    void save(
+      '/tickets/told',
+      { ticketIds },
+      { here: { kind: 'kitchen.order.told', body }, first: local || waiting },
+    );
+  };
 
   return (
     <div className="flex flex-col gap-3 wrap-anywhere">
@@ -104,9 +118,7 @@ export default function TellScreen({ canChange }: ScreenProps) {
                   className={BIG}
                   disabled={locked || busy}
                   aria-label={`Told kitchen: ${first.label}`}
-                  onClick={() =>
-                    void save('/tickets/told', { ticketIds: tickets.map((t) => t.ticketId) })
-                  }
+                  onClick={() => tell(tickets)}
                 >
                   Told kitchen
                 </Button>
