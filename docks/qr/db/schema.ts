@@ -67,8 +67,9 @@ export interface QrComboPart {
 
 /** An `edit` holds the whole new list of a waiting order, an `add` only what is added to an accepted one. */
 export type QrChangeKind = 'edit' | 'add';
+/** `queued`: from Orders, and asked once the guests have answered what waits before it. */
 export type QrChangeStatus =
-  'waiting' | 'agreed' | 'confirmed_at_table' | 'declined' | 'withdrawn' | 'closed';
+  'queued' | 'waiting' | 'agreed' | 'confirmed_at_table' | 'declined' | 'withdrawn' | 'closed';
 
 /** A line as Menu priced it when staff proposed it, and what was chosen to get there. */
 export interface QrChangeLine extends PricedLine {

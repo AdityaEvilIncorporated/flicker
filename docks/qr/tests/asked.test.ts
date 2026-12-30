@@ -108,13 +108,25 @@ test('the phone is asked, and only a yes gives the dishes to Orders, exactly as 
   expect(await shop.events('qr.order.question_changed')).toEqual([orderId, orderId]);
 });
 
-test('several wait side by side and are answered one by one', async () => {
-  const { waiter, phone, ask, questions, inOrders, path } = await accepted();
+test('several wait, and the phone is asked one after another', async () => {
+  const { waiter, phone, orderId, ask, questions, inOrders, path } = await accepted();
   const first = await ask([typedLine('Vada')]);
   const second = await ask([typedLine('Bun')]);
   const third = await ask([typedLine('Tea')]);
-  await phone.ok('POST', path(second, 'decline'));
+  const onPhone = async () =>
+    (await phone.ok('GET', '/orders')).orders[0].changes
+      .filter((c: { status: string }) => c.status === 'waiting')
+      .map((c: { changeId: string }) => c.changeId);
+  expect((await questions())?.map((q) => q.status)).toEqual(['waiting', 'waiting', 'waiting']);
+  expect(await onPhone()).toEqual([first]);
   await waiter.ok('POST', path(first, 'confirm'));
+  expect(await onPhone()).toEqual([second]);
+  await phone.ok('POST', path(second, 'decline'));
+  expect(await onPhone()).toEqual([third]);
+  // Something new on the screen of QR ordering waits its turn.
+  const more = { id: randomUUID(), kind: 'add', items: [chosenDosa()] };
+  const early = await waiter.call('POST', `/orders/${orderId}/changes`, more);
+  expect(early.body.reason).toBe('change_waiting');
   await waiter.ok('POST', path(third, 'withdraw'));
   expect((await questions())?.map((q) => q.status)).toEqual([
     'confirmed_at_table',
@@ -164,6 +176,15 @@ test('the guests keep the price they saw, and a dish that ran out is refused', a
   // Back again.
   await phone.ok('POST', path(id, 'agree'));
   expect((await inOrders()).lines.at(-1)).toMatchObject({ linePaise: 14_000 });
+});
+
+test('an order that is over closes all that waits', async () => {
+  const { shop, orderId, ask, questions } = await accepted();
+  await ask([typedLine('Vada')]);
+  await ask([typedLine('Bun')]);
+  world.orders.markPaid(orderId);
+  await shop.deliver('orders.order.marked_paid', orderId);
+  expect((await questions())?.map((q) => q.status)).toEqual(['closed', 'closed']);
 });
 
 test('orders that Orders does not have are not asked about', async () => {

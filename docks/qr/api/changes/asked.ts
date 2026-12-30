@@ -1,15 +1,15 @@
 import type { AnswerContext } from '@flicker/dock-sdk';
-import type { qrCalls, CallAnswer, CallInput, GuestQuestion } from '@flicker/schemas';
+import type { qrCalls, CallAnswer, CallInput } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import { dkQrOrderChanges, dkQrOrders, type QrAskedLine, type QrChangeLine } from '../../db/schema';
+import { dkQrOrderChanges, dkQrOrders, type QrAskedLine } from '../../db/schema';
 import { actorKindOf, actorStaffIdOf, appendHistory, RetryLockError } from '../common';
 import { lockOrderForStaff } from '../locks';
 import { orderChanged } from '../phones';
 import { isSittingEnded } from '../places';
 import { bumpRevision } from './changes';
-import { tellQuestion } from './store';
+import { askNext, tellQuestion, toOrderLine } from './store';
 
 /**
  * What Orders asks of this dock about orders that came by QR. Orders waits for the answer, so nothing
@@ -18,11 +18,6 @@ import { tellQuestion } from './store';
 
 const ch = dkQrOrderChanges;
 const LOCK_TRIES = 5;
-
-function toOrderLine(line: QrChangeLine | QrAskedLine): GuestQuestion['lines'][number] {
-  const { variantId: _variant, chosenChoices: _choices, ...rest } = line;
-  return { course: null, hold: false, ...rest };
-}
 
 export async function readQuestions(
   { tx, session }: AnswerContext,
@@ -64,7 +59,7 @@ export async function readQuestions(
         orderId,
         questions: (byOrder.get(orderId) ?? []).map((c) => ({
           changeId: c.id,
-          status: c.status,
+          status: c.status === 'queued' ? 'waiting' : c.status,
           lines: c.lines.map(toOrderLine),
           totalPaise: c.totalPaise,
           askedAt: c.proposedAt.toISOString(),
@@ -115,6 +110,7 @@ export async function askGuests(
       orderId,
       kind: 'add',
       askedIn: 'orders',
+      status: 'queued',
       lines: lines.map((line): QrAskedLine => ({
         ...line,
         variantId: chosen.get(line.lineId)?.variantId ?? null,
@@ -129,6 +125,7 @@ export async function askGuests(
     .onConflictDoNothing()
     .returning({ id: ch.id });
   if (saved.length === 0) return { ok: false, refusal: { reason: 'id_used' } };
+  await askNext(tx, session, orderId);
   await appendHistory(tx, session, {
     orderId,
     action: 'change_proposed',

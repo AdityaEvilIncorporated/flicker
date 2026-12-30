@@ -10,11 +10,11 @@ const world = ordersWorld();
 type Id = ReturnType<typeof randomUUID>;
 
 /** An order at a table. By QR, unless it says otherwise: QR ordering then knows it. */
-async function atTable({ byQr = true, others = ['tables', 'qr'] as string[] } = {}) {
+async function atTable({ byQr = true, others = ['tables', 'qr'] as string[], start = {} } = {}) {
   const shop = await world.restaurant(others);
   const till = await shop.till('waiter');
   const table = { tableId: sampleTables.t1, sittingId: randomUUID() };
-  const order = await till.ok('/orders', orderInput({ table }));
+  const order = await till.ok('/orders', orderInput({ table, ...start }));
   const { questions } = world.fakes().qr;
   if (byQr) questions.set(order.orderId, []);
   /** What the guests or staff said to the last question. */
@@ -84,7 +84,10 @@ test('a no is shown, a late copy does not ask again, and an id is for one change
 });
 
 test('sizes and extras go along, so that Menu can be asked again', async () => {
-  const { till, order } = await atTable({ others: ['tables', 'qr', 'menu'] });
+  const { till, order } = await atTable({
+    others: ['tables', 'qr', 'menu'],
+    start: { lines: [chosen(sample.dosa)], totalPaise: 12_000 },
+  });
   const choices = [{ choiceId: sample.cheese, count: 1 }];
   const dosa = chosen(sample.dosa, { choices });
   await till.add(order, [dosa], 15_000);

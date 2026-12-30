@@ -374,7 +374,8 @@ export function Notes({ order }: { order: ShownOrder }) {
 
 /** Dishes that are not on the order, because its guests have not said yes. */
 export function ForGuests({ order }: { order: ShownOrder }) {
-  const { waiting = [], declined = null } = order.guests ?? {};
+  const { asks = false, waiting = [], declined = null } = order.guests ?? {};
+  const online = useOnline();
   if (waiting.length === 0 && declined === null) return null;
   return (
     <section
@@ -391,11 +392,12 @@ export function ForGuests({ order }: { order: ShownOrder }) {
             </p>
           ))}
           <p>Not on the order and not in the kitchen yet.</p>
+          {!asks && <p>QR ordering is off, so they cannot answer now.</p>}
         </>
       ) : (
         declined && <p>The guests said no to {dishesText(declined.lines)}.</p>
       )}
-      {waiting.length > 0 && (
+      {waiting.length > 0 && asks && online && (
         // An address, as from any other page: this dock knows nothing of that one's screens.
         <a
           href={`#/d/qr/orders/${order.orderId}`}

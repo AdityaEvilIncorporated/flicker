@@ -32,7 +32,15 @@ import {
   type OrderRow,
 } from '../common';
 import { isSittingEnded } from '../places';
-import { findWaitingChange, setDecided, tellQuestion, type ChangeRow } from './store';
+import {
+  askNext,
+  findWaitingChange,
+  isPending,
+  setDecided,
+  tellQuestion,
+  toOrderLine,
+  type ChangeRow,
+} from './store';
 
 /** The stages in which nothing more can go on an order. */
 export const FINISHED: ReadonlySet<string> = new Set(['served', 'collected', 'cancelled']);
@@ -318,12 +326,7 @@ async function applyAsked(callDock: CallDock, order: OrderRow, change: ChangeRow
       if (gone.length > 0) throw new ItemsRefusedError(gone);
     }
   }
-  await giveToOrders(
-    callDock,
-    order,
-    change,
-    lines.map(({ variantId: _variant, chosenChoices: _choices, ...line }) => line),
-  );
+  await giveToOrders(callDock, order, change, lines.map(toOrderLine));
 }
 
 async function giveToOrders(
@@ -421,7 +424,7 @@ export async function decideChange(
     throw new DockConflictError('not_found', 'There is no such change on this order');
   }
   if (change.status === decision) return { order, replay: true };
-  if (change.status !== 'waiting') {
+  if (!isPending(change)) {
     throw new DockConflictError('already_decided', 'Someone else answered first', {
       decision: change.status,
     });
@@ -447,6 +450,7 @@ export async function decideChange(
     updated = await bumpRevision(tx, session, order);
   }
   await setDecided(tx, session, change.id, decision, by);
+  await askNext(tx, session, order.id);
   await tellQuestion(tx, session, order, change.id, 'answered');
   await appendHistory(tx, session, {
     orderId: order.id,
