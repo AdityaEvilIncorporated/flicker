@@ -30,10 +30,14 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-025 | 2026-12-30 | The new look is agreed: public site, loading, missing and down pages, and calmer screens inside the apps (T-101 to T-103). It must not look machine-made. The menu look (T-078), the billing screens (T-093) and the screens of T-077, T-081 and T-083 are agreed as drawn. In words: `design/AGREED-SCREENS.md`. | Owner |
 | D-026 | 2026-12-30 | Restaurants will pay us through Razorpay: card autopay first, UPI autopay behind a switch, single payments, a setup cost, and a price of its own for each feature and restaurant. The owner asked for it; the drawings are not agreed yet, so nothing is built (T-098 to T-100). | Owner |
 | D-027 | 2026-12-30 | A split is one bill with one number and a share for each person. Bill numbers may have gaps, with a list that explains them. A refund by a GST-registered restaurant needs a numbered credit note (T-096). From research, not yet confirmed by a CA. | Agent, can be changed |
+| D-028 | 2026-12-30 | A restaurant accepts the terms, and the prices the admin sets, before it can use anything, and again when they change (T-082). | Owner |
+| D-029 | 2026-12-30 | A waiter has only what they need; the table is in T-109. Usage is easy and simple. | Owner |
+| D-030 | 2026-12-30 | Razorpay is built now, with test keys only (T-099, T-100). Opening the account, its terms and switching on real charges stay with the owner. | Owner |
 
 ## Waiting for the owner
 
-- **Razorpay drawings** (D-026): yes or changes. Until then T-098 to T-100 wait.
+- **Razorpay:** the account with its terms, the keys, and later switching real charges on (D-030).
+- **The legal texts:** a lawyer has not checked them.
 - **Ordering in the app after March 2027.** A proposal, not decided: switch it off on 31 March 2027 unless it is clear by then what the new tax law means for it. WhatsApp orders would stay. The switch is there (T-083).
 - **For the CA:** may bill numbers have gaps, do refunds need numbered credit notes, and does the written advice hold after 1 April 2027.
 

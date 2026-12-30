@@ -4,7 +4,7 @@
 
 You have only this repository, and that is enough: everything you need is here, in the task files, and in the comments on the open pull requests.
 
-**Since 19:06 IST the lead is Claude (project lead thread).** The cloud lead ran into its usage limit, and the owner asked for light work only: small steps, one at a time, no new builds. If you are the cloud lead and come back: nothing of yours was lost, all your branches are as you pushed them. Check the lease before you merge, and ask the owner before you start more builds.
+**The lead is Claude (project lead thread).** The other Claude project stays stopped, so that nothing is built twice. Its branches are kept and are being merged.
 
 ### 1. Are you the lead or the helper?
 
@@ -30,7 +30,7 @@ For each pull request:
 
 Merged on 30 December, 19:10 to 19:45 IST: 104 (approved at `488363a`), 109 (`8ddaaa6`), 107 (`1170b09`) and 110 (only tests: two that failed by chance and turned the check red on 101, 106, 107 and 108. Merge `dev` into the open ones to get the fix).
 
-**Paused by the owner on 30 December, 21:24 IST. Start nothing until the owner says to go on.** Where version one stands: steps 1 and 2 are done but for the tag. PR 101 (approved at `f5a3211`) and 106 (approved at `5be6dbe`) are merged, and `ba5ca39` passed `pnpm check`, `pnpm pages` and every browser suite (76 of 76 for the features). `main` is at `ba5ca39`. The tag `v1.0.0` belongs on that commit. GitHub access from the cloud refuses tags, so the owner adds it on the Mac as the first step of the install; they have the steps. Step 3, the install, is the owner's and has not been done.
+**The pause is over** (the owner, 31 December, 00:17 IST). Version one, `ba5ca39`, is on `main`, tagged and live. What goes on now is in `STATUS.md`.
 
 **Version one, step by step** (D-024, asked for by the owner):
 
@@ -46,14 +46,14 @@ Drawings are described in `design/AGREED-SCREENS.md`; the pictures are not in th
 1. Begun, nobody is on them now: T-078 menu look, T-092 slips to the printer, T-101 the site's look. Go on from their branches.
 2. Next: T-096 credit notes (after PR 101), T-104 limits, T-102 and T-103 of the new look (after T-078, PR 101 and 104), T-087 practice in Tables and QR (after 104), T-105 busy server.
 3. T-059 all first docks together, once T-047, T-078 and T-087 are in. Then the first five features are complete.
-4. T-098 to T-100 Razorpay: **only after the owner's yes to the drawings.** T-094 and T-095: draw first, then ask the owner.
+4. Razorpay is being built with test keys (D-030). T-094 and T-095: draw first, then ask the owner.
 5. T-082 before the terms change again. T-076 closing an account (D-023).
 
 Ordering in the app opens for restaurants when T-086 and T-047 are live.
 
 ### 4. What must not go live, and why
 
-Production runs `fafa60c`. Version one follows (D-024); its commit will be the tag on `main`. In it, ordering in the app must be switched off for all restaurants on the admin site right after the install, and stay off until T-086 is live. The server goes out first, the four sites straight after. The owner deploys, never an agent.
+Production runs version one, `ba5ca39`. In it, ordering in the app must be switched off for all restaurants on the admin site right after the install, and stay off until T-086 is live. The server goes out first, the four sites straight after. The owner deploys, never an agent.
 
 An urgent fix for what is live goes on a branch from the commit that is live.
 
