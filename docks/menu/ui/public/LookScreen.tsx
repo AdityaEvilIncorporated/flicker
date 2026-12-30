@@ -6,6 +6,7 @@ import {
   Loading,
   LookCover,
   LookLogo,
+  Toggle,
   useToast,
   type LookTheme,
 } from '@flicker/ui';
@@ -173,16 +174,12 @@ function Editor({ saved, reload }: { saved: Saved; reload: () => void }) {
       <div className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright">
         <Picture label="Cover photo" id={coverId} set={setCover} sending={setSending} />
         <Picture label="Logo" id={logoId} set={setLogo} sending={setSending} longest={LOGO_SIDE} />
-        <label className="flex min-h-touch items-center justify-between gap-3 px-3 py-3">
-          Dish photos
-          <input
-            type="checkbox"
-            role="switch"
-            checked={showPhotos}
-            onChange={(e) => setShowPhotos(e.target.checked)}
-            className="size-5 accent-primary"
-          />
-        </label>
+        <Toggle
+          className="px-3"
+          label="Dish photos"
+          checked={showPhotos}
+          onChange={setShowPhotos}
+        />
       </div>
 
       <Button block busy={busy} disabled={!changed || sending > 0} onClick={() => void save()}>
@@ -231,11 +228,6 @@ function Picture({
   return (
     <div className="flex min-h-touch items-center gap-2 px-3 py-2">
       <span className="grow">{label}</span>
-      {id && (
-        <Button look="quiet" onClick={() => set(null)} aria-label={`Remove ${label}`}>
-          Remove
-        </Button>
-      )}
       <Button
         look="quiet"
         busy={busy}
@@ -244,6 +236,11 @@ function Picture({
       >
         {id ? 'Change' : 'Add'}
       </Button>
+      {id && (
+        <Button look="quiet" onClick={() => set(null)} aria-label={`Remove ${label}`}>
+          Remove
+        </Button>
+      )}
       <input
         ref={file}
         type="file"
