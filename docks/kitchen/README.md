@@ -36,8 +36,20 @@ once is safe: a line is made once. Mount it with `docks: [kitchenDock], eventCon
 ## Screens (`ui/`)
 
 `board` (with `done`, `new` and `order/<id>` under it), `tell` and `stations`, and a `home.needs` part
-for what has not been said aloud. Nothing is saved without internet. The device's idle lock also
-covers a kitchen tablet, so give that device a long lock time.
+for what has not been said aloud. Nothing is saved without internet.
+
+New tickets sound on every page of the app for the kitchen role, and for anyone on a kitchen screen
+(`Ring.tsx`).
+
+## A kitchen screen that locks
+
+An owner or manager marks a device in Settings, Devices. Locked, it goes on showing `BoardView` and
+sounding, through `GET /api/locked/docks/kitchen/board`. That is the only address of this dock it can
+read, and `readLockedBoard` names each field it gets: anyone near it can read them, so add none about a
+customer, a price or another dock. A tap that changes something asks for a PIN, and the board does it
+once that person is signed in, with their own rights.
+
+What staff type as a ticket's title, and notes for the cook, are shown as they are.
 
 ## Known limits
 

@@ -19,15 +19,16 @@ const registerBody = z.strictObject({
   name: deviceName,
   outletId: recordId,
   idleLockMinutes: idleLockMinutes.optional(),
+  kitchenScreen: z.boolean().optional(),
 });
 const changeBody = z
-  .strictObject({ name: deviceName, idleLockMinutes })
+  .strictObject({ name: deviceName, idleLockMinutes, kitchenScreen: z.boolean() })
   .partial()
   .refine((body) => Object.keys(body).length > 0);
 
 type DeviceView = Pick<
   typeof data.devices.$inferSelect,
-  'id' | 'name' | 'outletId' | 'billSeries' | 'idleLockMinutes'
+  'id' | 'name' | 'outletId' | 'billSeries' | 'idleLockMinutes' | 'kitchenScreen'
 >;
 const view = (d: DeviceView) => ({
   id: d.id,
@@ -35,6 +36,7 @@ const view = (d: DeviceView) => ({
   outletId: d.outletId,
   billSeries: d.billSeries,
   idleLockMinutes: d.idleLockMinutes,
+  kitchenScreen: d.kitchenScreen,
 });
 
 export function mountDevices(app: Hono<StationEnv>, access: Access): void {
@@ -53,7 +55,9 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
         .where(and(eq(data.staff.tenantId, tenantId), data.staff.active))
         .orderBy(asc(data.staff.name), asc(data.staff.id)),
     );
-    return c.json({ device: view(device), staff: people });
+    // Whether the board may stay on while the names wait for a PIN.
+    const lockedScreen = (await access.lockedScreenOf(device)) !== undefined;
+    return c.json({ device: view(device), staff: people, lockedScreen });
   });
 
   /** Where a new device can be: asked while naming it, when it is not a device yet. */
@@ -125,13 +129,17 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
           billSeries: billSeries(total?.n ?? 0),
           tokenHash: hashToken(token),
           ...(body.idleLockMinutes !== undefined ? { idleLockMinutes: body.idleLockMinutes } : {}),
+          ...(body.kitchenScreen !== undefined ? { kitchenScreen: body.kitchenScreen } : {}),
         })
         .returning();
       if (created === undefined) throw new AppError('INTERNAL_ERROR');
       await recordActivity(tx, actor, {
         action: 'device.added',
         recordId: created.id,
-        details: { series: created.billSeries },
+        details: {
+          series: created.billSeries,
+          ...(created.kitchenScreen ? { kitchenScreen: true } : {}),
+        },
       });
       return created;
     });
@@ -177,6 +185,7 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
         .set({
           ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.idleLockMinutes !== undefined ? { idleLockMinutes: body.idleLockMinutes } : {}),
+          ...(body.kitchenScreen !== undefined ? { kitchenScreen: body.kitchenScreen } : {}),
           updatedAt: new Date(access.now()),
         })
         .where(isDevice)
@@ -189,6 +198,9 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
           ...(after.name !== before.name ? { nameChanged: true } : {}),
           ...(after.idleLockMinutes !== before.idleLockMinutes
             ? { lockFrom: before.idleLockMinutes, lockTo: after.idleLockMinutes }
+            : {}),
+          ...(after.kitchenScreen !== before.kitchenScreen
+            ? { kitchenScreen: after.kitchenScreen }
             : {}),
         },
       });

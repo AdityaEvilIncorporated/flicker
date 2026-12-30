@@ -183,6 +183,54 @@ export async function readBoard(
   };
 }
 
+/**
+ * The same board for a locked screen, which anyone near it can read. Each field is named here, so that
+ * one added to the board later is not shown there by accident.
+ */
+export async function readLockedBoard(...args: Parameters<typeof readBoard>) {
+  const { now, total, next, tickets, stations } = await readBoard(...args);
+  return {
+    now,
+    total,
+    next,
+    stations: stations.map(({ id, name, screen, main, openTickets }) => ({
+      id,
+      name,
+      screen,
+      main,
+      openTickets,
+    })),
+    tickets: tickets.map((k) => ({
+      ticketId: k.ticketId,
+      number: k.number,
+      mark: k.mark,
+      orderId: k.orderId,
+      label: k.label,
+      stationId: k.stationId,
+      stationName: k.stationName,
+      note: k.note,
+      reason: k.reason,
+      sentAt: k.sentAt,
+      items: k.items.map((i) => ({
+        itemId: i.itemId,
+        number: i.number,
+        name: i.name,
+        variantName: i.variantName,
+        comboName: i.comboName,
+        choices: i.choices.map(({ name }) => ({ name })),
+        note: i.note,
+        unit: i.unit,
+        quantity: i.quantity,
+        course: i.course,
+        held: i.held,
+        state: i.state,
+        dueAt: i.dueAt,
+        problem: i.problem,
+      })),
+    })),
+  };
+}
+
 /** What a waiter still has to say aloud. */
 export const readToTell = (tx: Tx, session: TenantSession, input: PageInput, now: Date) =>
   page(tx, session, untold, input, now);

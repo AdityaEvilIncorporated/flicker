@@ -70,6 +70,7 @@ const hidden = {
 const docks = [
   defineDock({
     manifest: notes,
+    registerLockedRoutes: (app) => app.get('/', (c) => c.json({})),
     registerRoutes(app, deps) {
       app.post('/change', async (c) => {
         const session = deps.getSession(c);
@@ -243,11 +244,11 @@ async function owner(tenantId: string, email: string): Promise<Browser> {
 
 /** An open page of this browser, as the apps will use it. */
 const connections: LiveConnection[] = [];
-function page(browser: Browser) {
+function page(browser: Browser, path = 'live') {
   const seen = { reloads: 0, notices: [] as LiveNotice[], signedOut: false, requests: 0 };
   connections.push(
     connectLive({
-      url: `http://127.0.0.1:${port}/api/live`,
+      url: `http://127.0.0.1:${port}/api/${path}`,
       onReload: () => seen.reloads++,
       onChange: (notices) => seen.notices.push(...notices),
       onSignedOut: () => {
@@ -256,7 +257,7 @@ function page(browser: Browser) {
       firstRetryMs: 50,
       fetch: (_, init) => {
         seen.requests++;
-        return fetch(`http://127.0.0.1:${port}/api/live`, {
+        return fetch(`http://127.0.0.1:${port}/api/${path}`, {
           ...init,
           headers: { ...(init?.headers as Record<string, string>), cookie: browser.cookie() },
         });
@@ -412,6 +413,35 @@ describe('live updates on the running server', () => {
     await second.ok('POST', 'auth/sign-out');
     await soon(() => expect(out.signedOut).toBe(true));
     expect([other.signedOut, other.requests]).toEqual([false, 1]);
+  });
+
+  test('a locked kitchen screen hears of its own dock until its right to look ends', async () => {
+    const locked = `locked/live/${notes.id}`;
+    const signIn = () => till.ok('POST', 'staff-session', { staffId: waiter, pin: PIN });
+    await ownerA.ok('PATCH', `devices/${tillId}`, { kitchenScreen: true });
+    await signIn();
+    const board = page(till, locked);
+    await soon(() => expect(board.reloads).toBe(1));
+    await till.ok('POST', 'staff-session/lock');
+    await settle();
+    expect([board.signedOut, board.requests]).toEqual([false, 1]);
+    const id = randomUUID();
+    await ownerA.ok('POST', 'docks/test-notes/change', undefined, id);
+    await soon(() => expect(board.notices).toHaveLength(1));
+    await settle();
+    // The other dock made something of it too, which is not for this screen.
+    expect(board.notices).toEqual([{ kind: 'record', dockId: notes.id, recordId: id }]);
+    for (const path of [`locked/live/${echo.id}`, 'locked/live/customers']) {
+      expect((await till.send('GET', path)).status).toBe(404);
+    }
+
+    await ownerA.ok('PATCH', `staff/${waiter}`, { active: false });
+    await soon(() => expect(board.signedOut).toBe(true));
+    await ownerA.ok('PATCH', `staff/${waiter}`, { active: true });
+    const again = page(till, locked);
+    await soon(() => expect(again.reloads).toBe(1));
+    await ownerA.ok('PATCH', `devices/${tillId}`, { kitchenScreen: false });
+    await soon(() => expect(again.signedOut).toBe(true));
   });
 
   test('an open screen does not keep a device unlocked', async () => {
