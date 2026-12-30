@@ -64,22 +64,40 @@ export async function signIn(page: Page, who: typeof OWNER) {
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 }
 
-/** `till: false` leaves the browser as the owner's own, which keeps no records. */
-export async function setUp(page: Page, docks: string, { till = true } = {}) {
-  const r = await lookUp<{ tenantId: string; outletId: string; email: string }>(
-    `/restaurant?dock=${docks}`,
-  );
+export interface Restaurant {
+  tenantId: string;
+  outletId: string;
+  email: string;
+}
+
+/** The owner signs in by email on this browser. */
+async function ownerSignsIn(page: Page, r: Restaurant) {
   // Its own address, so that the sign-in limit counts each test alone.
   await page.setExtraHTTPHeaders({
     'cf-connecting-ip': `198.51.100.${Math.ceil(Math.random() * 250)}`,
   });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  const before = await lookUp<string | null>(`/otp?email=${r.email}`);
   await post(page, '/api/auth/email-otp/send', { email: r.email });
   let otp: string | null = null;
-  await expect.poll(async () => (otp = await lookUp(`/otp?email=${r.email}`))).toBeTruthy();
+  await expect
+    .poll(async () => (otp = await lookUp<string | null>(`/otp?email=${r.email}`)) !== before)
+    .toBe(true);
   await post(page, '/api/auth/email-otp/verify', { email: r.email, otp });
   await post(page, '/api/auth/select-tenant', { tenantId: r.tenantId });
+}
+
+/** One more device of a restaurant that `setUp` made. */
+export async function setUpAnother(page: Page, r: Restaurant, name: string) {
+  await ownerSignsIn(page, r);
+  await post(page, '/api/devices', { id: randomUUID(), name, outletId: r.outletId });
+}
+
+/** `till: false` leaves the browser as the owner's own, which keeps no records. */
+export async function setUp(page: Page, docks: string, { till = true } = {}) {
+  const r = await lookUp<Restaurant>(`/restaurant?dock=${docks}`);
+  await ownerSignsIn(page, r);
   for (const who of [OWNER, MANAGER, WAITER, CASHIER, KITCHEN]) {
     await post(page, '/api/staff', who);
   }

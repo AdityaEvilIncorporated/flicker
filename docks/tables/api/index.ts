@@ -48,9 +48,18 @@ import {
 } from './live';
 import { free, handle, markBill, merge, move, seat, setGuests, type StaffDoing } from './parties';
 import { needsWaiter, notServed, owes, tileState, type OverdueAfter } from './rules';
-import { changeOnce, goesOnAs, loadParties, Refused, toSitting, type Party } from './store';
+import {
+  answerWith,
+  changeOnce,
+  goesOnAs,
+  loadParties,
+  partyRecord,
+  Refused,
+  type Party,
+} from './store';
 
 export { tablesConsumer } from './events';
+export { tablesSyncKinds } from './offline';
 export type { Party } from './store';
 export type { TileState } from './rules';
 
@@ -93,14 +102,6 @@ function shown(facts: LiveFacts, now: Date, after: OverdueAfter) {
     })),
   };
 }
-
-/** What the party's own record says, as every change to it answers. */
-const partyRecord = (party: Party) => ({
-  ...toSitting(party),
-  handlerName: party.handlerName,
-  guests: party.guests,
-  bill: party.bill,
-});
 
 const partyShown = (party: Party, live: Live, now: Date, after: OverdueAfter) => ({
   ...partyRecord(party),
@@ -209,12 +210,6 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   });
 
   // Parties
-
-  const answerWith = async ({ tx, session }: StaffDoing, sittingId: string) => {
-    const [party] = await loadParties(tx, session, { sittingId });
-    if (party === undefined) throw new Error('The sitting is missing');
-    return { sitting: partyRecord(party) };
-  };
 
   app.post('/sittings', mayServe, async (c) => {
     const { id: sittingId, tableIds, guests } = await readJson(c, seatInput);

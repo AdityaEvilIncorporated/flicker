@@ -51,7 +51,7 @@ import { showOneForDiner } from './changes/store';
 import { tellPhones } from './phones';
 import {
   findLocalPlace,
-  isSittingEnded,
+  sittingEndedAt,
   moveDishes,
   resolvePlaceForDiner,
   unseatedAt,
@@ -161,7 +161,14 @@ export async function assertVisitSittingOpen(
       and(eq(dkQrVisitLinks.tenantId, visit.tenantId), eq(dkQrVisitLinks.visitId, visit.visitId)),
     );
   if (link?.sittingId != null) {
-    if (await isSittingEnded(tx, visit, callDock, link.sittingId, resolved.owner)) {
+    const endedAt = await sittingEndedAt(tx, visit, callDock, link.sittingId, resolved.owner);
+    // Whoever scanned after the table was really freed is the next guest, not one of that party.
+    if (
+      endedAt !== null &&
+      !(await openVisitsAt(tx, visit, [visit.placeId], { startedAfter: endedAt })).includes(
+        visit.visitId,
+      )
+    ) {
       throw closedError();
     }
   }

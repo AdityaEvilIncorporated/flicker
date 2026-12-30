@@ -337,3 +337,66 @@ test('what an earlier party left unpaid is not asked of the next', async () => {
   const off = await shop.owner.send('POST', '/api/docks/qr/disable', {}, randomUUID());
   expect((await off.json()) as object).toMatchObject({ openItemsTotal: 0 });
 });
+
+describe('a table that was freed without internet, and is reported late', () => {
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  test('the next guests keep their visit, cart, call and waiting order', async () => {
+    const { shop, waiter, scan, seat, order, read } = await floor();
+    const party = await seat(t1);
+    await shop.deliver('tables.sitting.started', party);
+    const left = await scan(t1);
+    const old = await order(left);
+    await left.ok('POST', '/cart/items', { item: dosa() });
+    await left.ok('POST', '/calls', { id: randomUUID(), reason: 'bill', note: null });
+    await pause();
+    const freedAt = new Date();
+    await pause();
+
+    // Tables still says that the first party sits here, so everything is put with them.
+    const next = await scan(t1);
+    const theirs = await order(next);
+    const dish = dosa();
+    await next.ok('POST', '/cart/items', { item: dish });
+    const call = randomUUID();
+    await next.ok('POST', '/calls', { id: call, reason: 'water', note: null });
+    expect(await read(theirs)).toMatchObject({ sittingId: party });
+
+    world.tables.free(party, freedAt);
+    // Before the message arrives, their phone is not told that the visit has ended.
+    expect((await next.call('GET', '/cart')).status).toBe(200);
+    await shop.deliver('tables.sitting.ended', party);
+
+    expect(await read(old)).toMatchObject({ status: 'rejected', rejectReason: 'table_freed' });
+    expect((await left.checkVisit()).status).toBe(401);
+    expect(await read(theirs)).toMatchObject({ status: 'waiting', sittingId: null, placeId: t1 });
+    const { cart } = await next.ok('GET', '/cart');
+    expect(cart.items.map((i: { lineId: string }) => i.lineId)).toEqual([dish.lineId]);
+    const seen = (await next.ok('GET', '/orders')).orders;
+    expect(seen.map((o: { orderId: string }) => o.orderId)).toEqual([theirs]);
+    const { calls } = await waiter.ok('GET', '/calls');
+    expect(calls.map((c: { callId: string }) => c.callId)).toEqual([call]);
+
+    // Accepting seats them as a new party.
+    await waiter.ok('POST', `/orders/${theirs}/accept`, {});
+    const seated = (await read(theirs)).sittingId;
+    expect(seated).not.toBe(party);
+    expect(await at(t1)).toBe(seated);
+    await next.ok('POST', '/cart/send', { orderId: randomUUID() });
+    // The same message again changes nothing.
+    await shop.deliver('tables.sitting.ended', party);
+    expect(await read(theirs)).toMatchObject({ status: 'accepted' });
+  });
+
+  test('freed with internet, everyone there has left', async () => {
+    const { shop, scan, seat, order, read } = await floor();
+    const party = await seat(t1);
+    const phone = await scan(t1);
+    const orderId = await order(phone);
+    await pause();
+    world.tables.free(party);
+    await shop.deliver('tables.sitting.ended', party);
+    expect(await read(orderId)).toMatchObject({ status: 'rejected' });
+    expect((await phone.checkVisit()).status).toBe(401);
+  });
+});

@@ -9,6 +9,10 @@ const KINDS: Record<string, string> = {
   'orders.order.add_lines': 'Items added to an order',
   'orders.order.mark_paid': 'Order marked paid',
   'orders.order.set_stage': 'Order status',
+  'tables.sitting.seat': 'Party seated',
+  'tables.sitting.move': 'Party moved',
+  'tables.sitting.merge': 'Tables joined',
+  'tables.sitting.free': 'Table freed',
 };
 
 export const kindLabel = (kind: string): string => KINDS[kind] ?? 'Saved record';

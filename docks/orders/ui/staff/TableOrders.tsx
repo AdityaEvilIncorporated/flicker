@@ -3,13 +3,20 @@ import { Button } from '@flicker/ui';
 import { CARD, ROW, StageChip } from './common';
 import { itemsText, orderHref, PAD_HREF, pieces, rupees } from './model';
 import { useOpenOrders } from './orders';
+import type { ShownOrder } from './unsent';
 
 /** On the table card of whoever shows one: this table's open orders, and a new one. */
 export default function TableOrders({ context }: PartProps) {
   const tableId = context['tableId'] ?? '';
   const sittingId = context['sittingId'];
   const all = useOpenOrders();
-  const orders = all.orders?.filter((o) => o.place?.placeId === tableId) ?? [];
+  // Moved or joined on this device, their orders still name the table and the party of before. And
+  // the party before them at this table may have orders that are open.
+  const parties = context['sittingIds']?.split(' ') ?? (sittingId ? [sittingId] : []);
+  const isTheirs = ({ place }: ShownOrder) =>
+    place !== null &&
+    (parties.length > 0 ? parties.includes(place.sittingId) : place.placeId === tableId);
+  const orders = all.orders?.filter(isTheirs) ?? [];
   return (
     <section aria-label="Orders" className="flex flex-col gap-2">
       {all.error && all.onlyHere && <p role="alert">Could not load the orders.</p>}

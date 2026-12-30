@@ -64,6 +64,7 @@ import {
 } from './common';
 import { callsOf, closeCalls, closeLeftCalls, loadOpenCalls, moveCalls } from './calls/store';
 import { closeWaitingChanges } from './changes/store';
+import { releaseNextGuests } from './next-guests';
 import { orderChanged } from './phones';
 
 export interface ResolvedPlace {
@@ -530,33 +531,36 @@ export async function resolvePlaceForDiner(
   };
 }
 
-/** Verifies whether a sitting is still open when Tables or QR holds a sitting record. */
-export async function isSittingEnded(
+/** When a sitting ended, as Tables or QR holds it. Null while it is open. */
+export async function sittingEndedAt(
   tx: Tx,
   session: TenantSession,
   callDock: CallDock,
   sittingId: string,
   ownerKind: QrPlaceOwner,
-): Promise<boolean> {
+): Promise<Date | null> {
   const [mirror] = await tx
     .select({ endedAt: dkQrSittings.endedAt, mergedInto: dkQrSittings.mergedIntoSittingId })
     .from(dkQrSittings)
     .where(and(eq(dkQrSittings.tenantId, session.tenantId), eq(dkQrSittings.id, sittingId)));
   if (mirror !== undefined && mirror.endedAt !== null && mirror.mergedInto === null) {
-    return true;
+    return mirror.endedAt;
   }
   if (ownerKind === 'table') {
     const tables = callDock('tables', tablesCalls);
     const answer = await tables.readSitting({ by: { kind: 'sitting', sittingId } });
     if (answer.ok && answer.value.sitting !== null) {
-      return answer.value.sitting.endedAt !== null;
+      const { endedAt } = answer.value.sitting;
+      return endedAt === null ? null : new Date(endedAt);
     }
   }
   if (mirror !== undefined && mirror.mergedInto !== null) {
-    return isSittingEnded(tx, session, callDock, mirror.mergedInto, ownerKind);
+    return sittingEndedAt(tx, session, callDock, mirror.mergedInto, ownerKind);
   }
-  return false;
+  return null;
 }
+export const isSittingEnded = async (...args: Parameters<typeof sittingEndedAt>) =>
+  (await sittingEndedAt(...args)) !== null;
 
 /** Ensures an existing QR-owned place has an open sitting id, creating one on first accept. */
 export async function ensureSpotSitting(
@@ -819,6 +823,7 @@ export async function closeTableSittingRecords(
       );
   }
 
+  await releaseNextGuests(tx, session, sitting, endedAt);
   await closeCalls(tx, session, callsOf(allSittingIds, []), 'left', changeId);
   await closeLeftCalls(tx, session, changeId, new Date());
 
