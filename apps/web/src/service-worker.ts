@@ -43,6 +43,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
+  // The payment page has rules of its own for what it may load, so it always comes from the site.
+  if (url.pathname === '/pay') return;
   const path = request.mode === 'navigate' ? PAGE : url.pathname;
   if (!APP_FILES.includes(path)) return;
   event.respondWith(

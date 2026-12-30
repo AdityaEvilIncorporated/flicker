@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1416" />
+    <title>Flicker</title>
+  </head>
+  <body>
+    <main id="pay" class="mx-auto flex max-w-2xl flex-col gap-4 p-4">
+      <h1 class="text-headline">Payment</h1>
+      <p id="words" role="status">Opening the payment form…</p>
+      <a
+        id="back"
+        href="/#/settings/plan"
+        class="flex min-h-touch items-center text-primary underline"
+      >
+        Back to your plan
+      </a>
+    </main>
+    <script type="module" src="/src/pay/form.ts"></script>
+  </body>
+</html>
