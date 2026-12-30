@@ -155,6 +155,26 @@ describe('asked by another dock', () => {
     expect(await saved(shop)).toEqual({ orders: 2, lines: 2, events: 2 });
   });
 
+  test('a guest order counts from when it was sent, and never from later than now', async () => {
+    const shop = await world.restaurant();
+    const orders = shop.ask();
+    const begun = async (begunAt?: string) => {
+      const input = parcel(begunAt !== undefined ? { begunAt } : {});
+      expect((await orders.takeOrder(input)).ok).toBe(true);
+      const seen = await orders.readOrder({ orderId: input.orderId });
+      if (!seen.ok) throw new Error('Not there');
+      return seen.value;
+    };
+    const sentAt = '2026-12-28T06:00:00.000Z';
+    expect(await begun(sentAt)).toMatchObject({
+      begunAt: sentAt,
+      placedAt: '2026-12-28T06:30:00.000Z',
+    });
+    const usual = (await begun()).begunAt;
+    expect(usual).toBe('2026-12-28T06:30:00.000Z');
+    expect((await begun('2030-01-01T00:00:00.000Z')).begunAt).toBe(usual);
+  });
+
   test('lines are added until the order is finished', async () => {
     const shop = await world.restaurant();
     const orders = shop.ask(DINER);

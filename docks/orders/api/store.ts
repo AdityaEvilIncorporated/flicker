@@ -1,14 +1,16 @@
 import type { TenantSession, Tx } from '@flicker/db';
 import {
   isOpenOrder,
+  type GuestQuestion,
   type OrderLine,
   type OrderLineView,
   type OrderPlace,
   type OrderView,
+  type QrCalls,
 } from '@flicker/schemas';
 import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
 import * as t from '../db/schema';
-import { formatNumber, isPaid, paidPaise } from './rules';
+import { FINISHED, formatNumber, isPaid, paidPaise } from './rules';
 
 /** Why nothing was saved. Throwing undoes the transaction. */
 export type Refusal = { readonly reason: string } & Readonly<Record<string, unknown>>;
@@ -161,6 +163,9 @@ export function toView(order: Order): OrderView {
     markedPaid: isPaid(order),
     note: row.note,
     placedAt: row.placedAt.toISOString(),
+    begunAt: new Date(
+      Math.min(...[row.begunAt ?? row.placedAt, row.createdAt, row.placedAt].map(Number)),
+    ).toISOString(),
     practice: row.practice,
     lines: [...order.lines],
     totalPaise: order.totalPaise,
@@ -204,7 +209,53 @@ export function toStaffView(order: Order) {
     closedAt: row.closedAt?.toISOString() ?? null,
   };
 }
-export type StaffView = ReturnType<typeof toStaffView>;
+
+/** Only for an order that came by QR: what its guests have to say yes to. */
+export interface Guests {
+  /**
+   * Whether a dish that is added now waits for them. Not while QR ordering is off. Once they have paid,
+   * such an order takes no more.
+   */
+  readonly asks: boolean;
+  /** Not on the order, the bill or in the kitchen. */
+  readonly waiting: readonly GuestQuestion[];
+  /** What they said no to last, unless they were asked something since. */
+  readonly declined: GuestQuestion | null;
+}
+
+/** The same, with what waits for the guests of each. One lookup for all of them. */
+export async function toStaffViews(
+  orders: readonly Order[],
+  qr: Pick<QrCalls, 'readQuestions'>,
+  qrIsOn: boolean,
+) {
+  const live = orders.filter(
+    (o) =>
+      o.place !== null &&
+      o.row.closedAt === null &&
+      o.row.stage !== 'draft' &&
+      !FINISHED.has(o.row.stage),
+  );
+  const read =
+    live.length === 0 ? undefined : await qr.readQuestions({ orderIds: live.map((o) => o.row.id) });
+  const found = new Map(
+    read?.ok === true ? read.value.orders.map((o) => [o.orderId, o.questions]) : [],
+  );
+  return orders.map((order) => {
+    const questions = found.get(order.row.id);
+    const last = questions?.at(-1);
+    const guests: Guests | null =
+      questions === undefined
+        ? null
+        : {
+            asks: qrIsOn,
+            waiting: questions.filter((q) => q.status === 'waiting'),
+            declined: last?.status === 'declined' && !isPaid(order) ? last : null,
+          };
+    return { ...toStaffView(order), guests };
+  });
+}
+export type StaffView = Awaited<ReturnType<typeof toStaffViews>>[number];
 
 export async function hasEnded(
   tx: Tx,

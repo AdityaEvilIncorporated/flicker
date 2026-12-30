@@ -2,7 +2,7 @@ import type { TenantSession, Tx } from '@flicker/db';
 import { and, eq, inArray, isNull, sql, type AnyColumn } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { itemRecord } from '../records';
-import { MAX_ITEMS, nameKey, type ItemInput } from './input';
+import { MAX_ITEMS, MOST_KEPT, nameKey, type ItemInput } from './input';
 import { lookUses } from './look';
 import { refuse, type Item, type Menu } from './store';
 
@@ -231,6 +231,22 @@ export async function saveItems(
     .from(t.items)
     .where(and(eq(t.items.tenantId, tenantId), isNull(t.items.archivedAt)));
   if ((live?.count ?? 0) > MAX_ITEMS) refuse('menu_full', { most: MAX_ITEMS });
+  await requireRoom(tx, { tenantId }, ['items', 'variants', 'groups', 'choices']);
+}
+
+/** Call it after adding: refusing undoes that. Counts what is archived too. */
+export async function requireRoom(
+  tx: Tx,
+  { tenantId }: TenantSession,
+  kinds: readonly (keyof typeof MOST_KEPT)[],
+): Promise<void> {
+  for (const kind of kinds) {
+    const table = t[kind];
+    const most = MOST_KEPT[kind];
+    if ((await tx.$count(table, eq(table.tenantId, tenantId))) > most) {
+      refuse('archive_full', { most });
+    }
+  }
 }
 
 /** A photo that no item shows any more is not worth its space on the disk. */

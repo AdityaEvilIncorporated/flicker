@@ -58,6 +58,7 @@ const WORDS: Record<string, string> = {
   VALIDATION_FAILED: 'Something is missing or not right. Check what you entered.',
   CONFLICT: 'You already have a request waiting.',
   CHANGED_MEANWHILE: 'This changed in the meantime. Load the page again.',
+  ANSWERED: 'Your request was answered. Try again.',
   FORBIDDEN: 'This sign-in cannot do that.',
   SERVICE_UNAVAILABLE: 'Temporarily unavailable. Try again later.',
 };

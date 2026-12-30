@@ -16,13 +16,14 @@ import {
   kitchenCalls,
   menuCalls,
   ordersCalls,
+  qrCalls,
   tablesCalls,
   type Callable,
   type ChosenItem,
   type DockCallSet,
   type OrderLine,
 } from '@flicker/schemas';
-import { fakeKitchen, fakeMenu, fakeTables } from '@flicker/schemas/testing';
+import { fakeKitchen, fakeMenu, fakeQr, fakeTables } from '@flicker/schemas/testing';
 import { mountCustomers } from '@flicker/station/customers';
 import { mountExport } from '@flicker/station/export';
 import { createDinerService } from '@flicker/station/public';
@@ -45,7 +46,12 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
   const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
   const clock = { now: NOON };
   const dock = createOrdersDock({ now: () => clock.now });
-  const pretend = () => ({ menu: fakeMenu(), tables: fakeTables(), kitchen: fakeKitchen() });
+  const pretend = () => ({
+    menu: fakeMenu(),
+    tables: fakeTables(),
+    kitchen: fakeKitchen(),
+    qr: fakeQr(),
+  });
   let fakes = pretend();
   /** Always the pretend dock of the test that runs now. */
   const calls = <S extends DockCallSet>(contract: S, id: keyof typeof fakes) =>
@@ -92,6 +98,7 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
       contract: kitchenCalls,
       calls: calls(kitchenCalls, 'kitchen'),
     }),
+    standInDock({ id: 'qr', number: 8, contract: qrCalls, calls: calls(qrCalls, 'qr') }),
   ];
   const linked = createDockCalls(docks);
   const allOn = Object.fromEntries(docks.map((d) => [d.manifest.id, 'on' as DockState]));
@@ -270,6 +277,7 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
           tx,
           session,
           event: { id: eventId, type, recordId, sentAt: clock.now },
+          mayBegin: true,
           callDock: linked.from('orders', {
             session,
             states: allOn,
@@ -321,6 +329,7 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
             record: { id, madeAt, deviceId },
             staffId: place.people[by],
             accepted,
+            mayBegin: true,
             docks: Object.fromEntries(
               docks.map((d) => d.manifest.id).map((d) => [d, on.has(d) && !off.includes(d)]),
             ),

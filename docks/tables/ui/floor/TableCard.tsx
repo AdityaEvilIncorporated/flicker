@@ -29,8 +29,10 @@ export interface CardProps {
   floor: Floor;
   party: Sitting;
   now: number;
-  /** False while the dock is off or stopped. */
+  /** False while the dock is off, stopped or read-only. */
   canChange: boolean;
+  /** Also true while it is read-only: the party can be moved, paid and freed. */
+  canFinish: boolean;
   online: boolean;
   /** Also true without internet on a device that keeps what is done there. */
   canSave: boolean;
@@ -64,7 +66,7 @@ export function TableCard({
   const props = { floor, party, ...rest };
   if (step === 'problem' && rest.canChange) return <ReportProblem {...props} />;
   // Without the internet these stay, with what was typed, and their buttons wait.
-  if (rest.me.serve && rest.canChange) {
+  if (rest.me.serve && rest.canFinish) {
     if (step === 'move') return <MoveTable {...props} />;
     if (step === 'join') return <JoinTables {...props} />;
     if (step === 'free') return <FreeTable {...props} />;
@@ -72,10 +74,10 @@ export function TableCard({
   return <Card {...props} />;
 }
 
-function Card({ floor, party, now, canChange, online, canSave, me, reload }: CardProps) {
+function Card({ floor, party, now, canChange, canFinish, online, canSave, me, reload }: CardProps) {
   const { save, busy } = useSave(reload);
   const [counting, setCounting] = useState(false);
-  const mayServe = canChange && canSave && me.serve;
+  const mayServe = canFinish && canSave && me.serve;
   /** The rest is not kept on a device, and the server must know the party first. */
   const connected = online && party.unsent !== true;
   const path = `/sittings/${party.sittingId}`;

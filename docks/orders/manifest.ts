@@ -20,7 +20,7 @@ export const ordersManifest = {
     requires: [],
   },
   requiresDocks: [],
-  usesDocks: ['menu', 'tables', 'kitchen'],
+  usesDocks: ['menu', 'tables', 'kitchen', 'qr'],
   events: {
     sends: [
       'orders.order.accepted',
@@ -36,6 +36,8 @@ export const ordersManifest = {
       'tables.sitting.merged',
       'tables.sitting.ended',
       'qr.sitting.ended',
+      // Only to show again what waits for the guests.
+      'qr.order.question_changed',
       'kitchen.order.items_changed',
       'kitchen.order.ready',
     ],

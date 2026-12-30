@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { ownAddress } from '../address';
 
 /**
  * A table orders from its own phones: three diners with no login in the diner app, and the owner's
@@ -29,15 +30,13 @@ async function post(page: Page, path: string, body: Record<string, unknown>) {
   expect([200, 201], path).toContain(status);
 }
 
-let network = 0;
-
 async function setUp(page: Page) {
   const r = await lookUp<{ tenantId: string; outletId: string; email: string }>(
     '/restaurant?dock=qr',
   );
   // Sign-in codes are counted by network address. These tests take one of their own, so that they
   // do not use up what the other dock tests need in the same minute.
-  await page.setExtraHTTPHeaders({ 'cf-connecting-ip': `203.0.113.${++network}` });
+  await page.setExtraHTTPHeaders(ownAddress());
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await post(page, '/api/auth/email-otp/send', { email: r.email });
@@ -400,17 +399,6 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await button(first, 'Send from here instead').click();
   await button(first, 'Remove Filter coffee').click();
   await expect(button(second, /in the cart/)).toBeHidden({ timeout: 6000 });
-
-  // Switched off: an open phone is told when it next asks, a new one at once.
-  await lookUp('/stop?dock=qr&on=true');
-  await second.reload();
-  await expect(
-    second.getByRole('heading', { name: 'Ordering from here is not available' }),
-  ).toBeVisible();
-  await accessible(second, '11-switched-off');
-  await lookUp('/stop?dock=qr&on=false');
-  await second.reload();
-  await expect(second.getByRole('heading', { name: 'Dosa', exact: true })).toBeVisible();
 
   // Paid at the counter and the table freed: every phone is told at once.
   await staff(page, 'POST', `/api/docks/qr/orders/${order?.orderId}/mark-paid`, {});

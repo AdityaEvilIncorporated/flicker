@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test, vi } from 'vitest';
 import { planImport } from '../api/import';
-import type { ImportRow } from '../api/input';
+import { MOST_KEPT, type ImportRow } from '../api/input';
 import { line, menuWorld, rupees } from './world';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -294,6 +294,77 @@ describe('a menu from a file', () => {
     expect([first.status, second.status]).toEqual([200, 200]);
     expect(second.body).toEqual(first.body);
     expect((await menu.item(dal)).version).toBe(3);
+  });
+
+  test('archiving and uploading in turns ends, and what is there still works', async () => {
+    const { menu, upload, named, input, addItem, tenantId, categoryId, taxId } = await place();
+    const count = async (table: string) =>
+      (await world.superuser(`SELECT 1 FROM ${table} WHERE tenant_id = $1`, [tenantId])).length;
+    const fill = (table: string, columns: string, values: string, most: number, left: number) =>
+      world.superuser(
+        `INSERT INTO ${table} (tenant_id, id, name, archived_at, ${columns})
+         SELECT $1, gen_random_uuid(), 'Old ' || n, now(), ${values}
+           FROM generate_series(1, $2::int - $3::int
+                  - (SELECT count(*)::int FROM ${table} WHERE tenant_id = $1)) n`,
+        [tenantId, most, left],
+      );
+    const full = (kind: keyof typeof MOST_KEPT) => ({
+      status: 409,
+      body: { refusal: { reason: 'archive_full', most: MOST_KEPT[kind] } },
+    });
+    const old = await addItem({ name: 'Old favourite' });
+    await fill(
+      'dk_menu_items',
+      'category_id, tax_id, diet, sold_by, price_paise',
+      `'${categoryId}', '${taxId}', 'veg', 'piece', 100`,
+      MOST_KEPT.items,
+      1,
+    );
+
+    // The last one goes in. Then archiving it makes no room for another.
+    expect((await upload([row('Mains', 'Idli', 5000)])).status).toBe(200);
+    const idli = await named('Idli');
+    const next = await upload([row('Mains', 'Vada', 5000)], { archive: [idli.id, old] });
+    expect(next).toMatchObject(full('items'));
+    await menu.ok('POST', `/items/${idli.id}/archive`, { version: idli.version });
+    expect(await upload([row('Mains', 'Vada', 5000)])).toMatchObject(full('items'));
+    expect(await menu.call('POST', '/items', { id: randomUUID(), record: input() })).toMatchObject(
+      full('items'),
+    );
+    expect(await count('dk_menu_items')).toBe(MOST_KEPT.items);
+
+    // Nothing was removed, so what is there can still be changed, archived and brought back.
+    await menu.ok('POST', `/items/${idli.id}/restore`, { version: idli.version + 1 });
+    expect((await upload([row('Mains', 'Idli', 6000)])).status).toBe(200);
+
+    // The same for sizes, categories, taxes and timed menus.
+    await fill('dk_menu_variants', 'item_id, price_paise', `'${old}', 1`, MOST_KEPT.variants, 1);
+    const sizes = [1, 2].map((n) => row('Mains', 'Idli', 5000, { variant: `Size ${n}` }));
+    expect(await upload(sizes)).toMatchObject(full('variants'));
+    await fill('dk_menu_categories', 'position', '1', MOST_KEPT.categories, 0);
+    expect(await upload([row('New', 'Idli', 5000)])).toMatchObject(full('categories'));
+    expect(
+      await menu.call('POST', '/categories', { id: randomUUID(), record: { name: 'New' } }),
+    ).toMatchObject(full('categories'));
+    await fill('dk_menu_taxes', 'tax_class', `'gst_5'`, MOST_KEPT.taxes, 0);
+    expect(await upload([row('Mains', 'Idli', 5000, { gstPercent: 18 })])).toMatchObject(
+      full('taxes'),
+    );
+    const tax = { name: 'GST 18%', taxClass: 'gst_18' };
+    expect(await menu.call('POST', '/taxes', { id: randomUUID(), record: tax })).toMatchObject(
+      full('taxes'),
+    );
+    await fill(
+      'dk_menu_timed_menus',
+      'from_minute, to_minute, days',
+      `1, 2, '{1}'`,
+      MOST_KEPT.timedMenus,
+      0,
+    );
+    const breakfast = { name: 'Breakfast', fromMinute: 420, toMinute: 660, days: [1], itemIds: [] };
+    expect(
+      await menu.call('POST', '/timed-menus', { id: randomUUID(), record: breakfast }),
+    ).toMatchObject(full('timedMenus'));
   });
 
   test('what cannot be archived stops the whole upload', async () => {

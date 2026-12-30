@@ -1,5 +1,5 @@
 import { control, data, type Database, type Tx } from '@flicker/db';
-import { recordId, NOT_STORABLE, storable } from '@flicker/schemas';
+import { featuresNeededBy, recordId, NOT_STORABLE, storable } from '@flicker/schemas';
 import {
   AppError,
   checkDatabases,
@@ -19,7 +19,8 @@ import { z } from 'zod';
 import { readBackups } from '../backup-report';
 import type { FaultWatch } from '../health';
 import { createAdminAccess, type Member } from './access';
-import { account, addMonths, agreedPrices, dayInIndia, monthlyOn } from './billing';
+import { lockDues, readAccount, setPaidDocks, startAgain } from '../dues';
+import { addDays, addMonths, dayInIndia } from './billing';
 import { mountOrderingSwitch, readOrderingStop, stoppedRestaurants } from './ordering';
 import { mountSiteEditor } from './site';
 import {
@@ -34,7 +35,7 @@ import {
 } from './plan';
 
 const { tenants, tenantDocks, dockControls, signupRequests, tenantPrices, priceList } = control;
-const { tenantPayments, tenantAgreements } = control;
+const { tenantPayments, tenantDues, tenantPlannedRemovals, tenantAgreements } = control;
 const { adminLog, adminMembers, adminAssignments, authUsers } = control;
 
 /** How long one reason opens a restaurant's private data. */
@@ -43,6 +44,10 @@ const DAY_MS = 24 * 60 * 60_000;
 /** No payment is from before this, and none pays for more than this far ahead. */
 const FIRST_PAYMENT_DAY = '2025-01-01';
 const PAID_AHEAD_MONTHS = 60;
+/** A superadmin gives more days one step at a time. */
+const MORE_DAYS_MAX = 90;
+/** How far ahead a feature's last day may be. */
+const REMOVAL_DAYS_MAX = 400;
 const HISTORY = 100;
 const LIST_MAX = 1000;
 const OPEN = ['new', 'question'] as const;
@@ -74,6 +79,14 @@ const someRestaurants = z.array(recordId).max(LIST_MAX);
 const planChange = plan.extend({
   /** How many unfinished things the admin was shown for each feature being removed. */
   openSeen: z.record(z.string().max(63), z.int().min(0)).optional(),
+});
+const removals = z.strictObject({
+  dockIds: z
+    .array(dockId)
+    .min(1)
+    .refine((ids) => new Set(ids).size === ids.length),
+  /** The last day on which they work, in India. */
+  lastDay: z.iso.date().nullable(),
 });
 const payment = z
   .strictObject({
@@ -191,11 +204,33 @@ async function takeOn(tx: Tx, member: Member, tenantId: string): Promise<void> {
     .onConflictDoNothing();
 }
 
+/** The features that end on a chosen day, with that day. */
+async function plannedRemovals(tx: Tx, tenantId: string): Promise<Map<string, string>> {
+  const rows = await tx
+    .select({ dockId: tenantPlannedRemovals.dockId, lastDay: tenantPlannedRemovals.lastDay })
+    .from(tenantPlannedRemovals)
+    .where(eq(tenantPlannedRemovals.tenantId, tenantId));
+  return new Map(rows.map((r) => [r.dockId, r.lastDay]));
+}
+
+/** Refuses a plan in which a feature would outlive one that it needs. */
+function assertRemovals(dockIds: readonly string[], ends: ReadonlyMap<string, string>): void {
+  const never = '9999-12-31';
+  for (const id of dockIds) {
+    for (const need of featuresNeededBy(id)) {
+      if ((ends.get(need) ?? never) < (ends.get(id) ?? never)) {
+        throw new AppError('VALIDATION_FAILED');
+      }
+    }
+  }
+}
+
 /**
  * Writes a restaurant's new prices and opens or closes its features. The caller has locked the
  * restaurant. Default prices are only read, so changing one later changes nothing here.
  */
 async function savePlan(tx: Tx, member: Member, tenantId: string, wanted: Plan, nowMs: number) {
+  await lockDues(tx, tenantId);
   if ((await lastPriceChange(tx, tenantId)) !== wanted.seen) {
     throw new AppError('CHANGED_MEANWHILE');
   }
@@ -222,6 +257,23 @@ async function savePlan(tx: Tx, member: Member, tenantId: string, wanted: Plan, 
       setBy: member.userId,
     })),
   );
+  const removed = changes.filter((l) => l.kind === 'removed').map((l) => l.dockId);
+  if (removed.length > 0) {
+    await tx
+      .delete(tenantPlannedRemovals)
+      .where(
+        and(
+          eq(tenantPlannedRemovals.tenantId, tenantId),
+          inArray(tenantPlannedRemovals.dockId, removed),
+        ),
+      );
+  }
+  // What stays must not need a feature that ends on a day, unless it ends by then too.
+  assertRemovals(
+    wanted.lines.map((l) => l.dockId),
+    await plannedRemovals(tx, tenantId),
+  );
+  await setPaidDocks(tx, tenantId, (await readAccount(tx, tenantId, nowMs)).paidDocks);
   const before = new Map(current.map((l) => [l.dockId, l]));
   for (const line of changes) {
     const given = line.kind !== 'removed';
@@ -353,8 +405,20 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
         const soon = now() + 7 * DAY_MS;
         const names = new Map(shown.map((t) => [t.id, t.name]));
         const stopped = await stoppedDocks(tx);
+        const dues = await tx
+          .select()
+          .from(tenantDues)
+          .orderBy(asc(tenantDues.dueFrom), asc(tenantDues.tenantId));
         return {
           requests,
+          unpaid: dues
+            .filter((d) => active.has(d.tenantId))
+            .map((d) => ({
+              restaurantId: d.tenantId,
+              name: names.get(d.tenantId) ?? '',
+              dueFrom: d.dueFrom,
+              readOnlyFrom: d.readOnlyFrom,
+            })),
           activeRestaurants: active.size,
           totalPaise: totals(prices).nowPaise,
           suspendAdvice: (await openAdvice(tx)).map((a) => ({
@@ -564,6 +628,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           .where(and(eq(tenantDocks.tenantId, id), eq(tenantDocks.approved, true)));
         const stopped = await stoppedDocks(tx);
         const [advice] = await openAdvice(tx, id);
+        const ends = await plannedRemovals(tx, id);
         return {
           id,
           name: restaurant.name,
@@ -580,6 +645,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
               trialEndsAt: l.trialEndsAt,
               since: l.createdAt,
               on: switches.some((s) => s.dockId === l.dockId && s.enabled),
+              lastDay: ends.get(l.dockId) ?? null,
             })),
           ...totals(lines),
           list: [...(await readList(tx)).values()],
@@ -680,6 +746,47 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           live.publish(id, { kind: 'switches' });
           return tellAfterwards(id, { action: 'platform.plan_changed', details: { docks } });
         },
+      };
+    });
+  });
+
+  /**
+   * Takes features away after a chosen day, or with `lastDay` null keeps them after all. Nothing has
+   * to be finished first: the features work until then, and what is open that night can be finished.
+   */
+  app.post('/api/admin/restaurants/:id/removals', async (c) => {
+    const id = restaurantId(c);
+    const { dockIds, lastDay } = await readJson(c, removals);
+    const today = dayInIndia(now());
+    if (lastDay !== null && (lastDay < today || lastDay > addDays(today, REMOVAL_DAYS_MAX))) {
+      throw new AppError('VALIDATION_FAILED');
+    }
+    return change(c, 'any', async (tx, member) => {
+      if (member.level !== 'superadmin' && !member.mayChangePrices) throw new AppError('FORBIDDEN');
+      const restaurant = await findRestaurant(tx, id, true);
+      if (restaurant.status !== 'active' && restaurant.status !== 'suspended') {
+        throw new AppError('NOT_FOUND');
+      }
+      await lockDues(tx, id);
+      const has = (await newestPrices(tx, id))
+        .filter((l) => l.kind !== 'removed')
+        .map((l) => l.dockId);
+      if (!dockIds.every((d) => has.includes(d))) throw new AppError('CHANGED_MEANWHILE');
+      const r = tenantPlannedRemovals;
+      await tx.delete(r).where(and(eq(r.tenantId, id), inArray(r.dockId, dockIds)));
+      if (lastDay !== null) {
+        await tx
+          .insert(r)
+          .values(dockIds.map((d) => ({ tenantId: id, dockId: d, lastDay, setBy: member.userId })));
+      }
+      assertRemovals(has, await plannedRemovals(tx, id));
+      const details = { docks: dockIds, ...(lastDay !== null ? { lastDay } : {}) };
+      const what = lastDay === null ? 'removal_cancelled' : 'removal_planned';
+      return {
+        action: `plan.${what}`,
+        restaurantId: id,
+        details,
+        after: () => tellAfterwards(id, { action: `platform.${what}`, details }),
       };
     });
   });
@@ -828,25 +935,24 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           .where(eq(tenantPayments.tenantId, id))
           .orderBy(desc(tenantPayments.paidOn), desc(tenantPayments.createdAt));
         const replaced = new Set(entries.map((e) => e.corrects));
-        const counts = (e: (typeof entries)[number]) => e.amountPaise > 0 && !replaced.has(e.id);
-        // The yeses first, so that each finds the price it names.
-        const yeses = await tx
-          .select({ at: tenantAgreements.createdAt, priceId: tenantAgreements.priceId })
-          .from(tenantAgreements)
-          .where(eq(tenantAgreements.tenantId, id));
-        const agreed = agreedPrices(
-          await tx.select().from(tenantPrices).where(eq(tenantPrices.tenantId, id)),
-          yeses,
-        );
-        const today = dayInIndia(now());
-        const monthPaise = monthlyOn(agreed, today);
-        const { nowPaise } = totals(await newestPrices(tx, id));
+        const { paidUntil, due, monthPaise, offeredPaise } = await readAccount(tx, id, now());
+        const [count] = await tx.select().from(tenantDues).where(eq(tenantDues.tenantId, id));
         return {
-          ...account(agreed, entries.filter(counts), today),
+          paidUntil,
+          due,
+          // Told by the job, so a restaurant whose payment fell due a moment ago has none yet.
+          countdown:
+            due === null || count === undefined
+              ? null
+              : {
+                  toldOn: count.noticeOn,
+                  readOnlyFrom: count.readOnlyFrom,
+                  extraUntil: count.extraUntil,
+                },
           /** What the owner agreed to pay. */
           monthPaise,
           /** The newest price, while it waits for the owner's yes. */
-          offeredPaise: nowPaise === monthPaise ? null : nowPaise,
+          offeredPaise,
           payments: entries.map((e) => ({ ...e, replaced: replaced.has(e.id) })),
         };
       }),
@@ -880,6 +986,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
         if (restaurant.status !== 'active' && restaurant.status !== 'suspended') {
           throw new AppError('NOT_FOUND');
         }
+        await lockDues(tx, id);
         const entries = await tx
           .select()
           .from(tenantPayments)
@@ -915,11 +1022,13 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           note: note ?? null,
           recordedBy: member.userId,
         });
+        await startAgain(tx, id);
         return {
           action: corrects === undefined ? 'payment.recorded' : 'payment.corrected',
           restaurantId: id,
           details: { paise: wanted.amountPaise, paidOn: wanted.paidOn, from, to },
           ...(note !== undefined ? { note } : {}),
+          after: () => live.publish(id, { kind: 'switches' }),
         };
       },
       async (tx, changeId) => {
@@ -930,6 +1039,45 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
         if (existing === undefined || !same(existing)) throw new AppError('CONFLICT');
       },
     );
+  });
+
+  /** More time to pay, for the whole restaurant. It ends read-only at once if that had begun. */
+  app.post('/api/admin/restaurants/:id/more-days', async (c) => {
+    const id = restaurantId(c);
+    const body = await readJson(c, z.strictObject({ until: z.iso.date(), reason }));
+    const today = dayInIndia(now());
+    if (body.until < today || body.until > addDays(today, MORE_DAYS_MAX)) {
+      throw new AppError('VALIDATION_FAILED');
+    }
+    return change(c, 'superadmin', async (tx) => {
+      await findRestaurant(tx, id, true);
+      await lockDues(tx, id);
+      const mine = eq(tenantDues.tenantId, id);
+      const [had] = await tx.select().from(tenantDues).where(mine);
+      // Paid meanwhile, or not looked at yet.
+      if (had === undefined) throw new AppError('CHANGED_MEANWHILE');
+      // Never fewer days than the restaurant was promised before.
+      if (had.extraUntil !== null && had.extraUntil > body.until) {
+        throw new AppError('VALIDATION_FAILED');
+      }
+      await tx
+        .update(tenantDues)
+        .set({ extraUntil: body.until, updatedAt: new Date(now()) })
+        .where(mine);
+      return {
+        action: 'restaurant.more_days',
+        restaurantId: id,
+        details: { until: body.until },
+        note: body.reason,
+        after: () => {
+          live.publish(id, { kind: 'switches' });
+          return tellAfterwards(id, {
+            action: 'platform.more_days',
+            details: { until: body.until },
+          });
+        },
+      };
+    });
   });
 
   // Private data: everything a restaurant records itself, which is all of flicker_data.

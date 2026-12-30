@@ -8,6 +8,7 @@ export default defineDockUi({
     {
       path: 'pad',
       title: 'New order',
+      onlyNew: true,
       hint: 'Counter, parcel and phone',
       icon: Plus,
       roles: ['owner', 'manager', 'cashier', 'waiter'],

@@ -1,5 +1,7 @@
 # Screens
 
+Newer drawings, agreed by the owner on 30 December 2026, are described in words in [AGREED-SCREENS.md](AGREED-SCREENS.md). Where they differ from a screen below, the newer one wins.
+
 312 folders were exported from Stitch, one per screen, each with `screen.png` and `code.html`.
 
 **The screens are not in this repo.** They use real restaurant names and phone numbers as sample content, and the repo is public. They are in the Claude project's Library: the first 229 in `flicker-screens-1.zip` and `flicker-screens-2.zip`, 45 more, with names starting `a`, `b00` or `d`, in `screens/flicker-screens-3-new-45.zip`, and the last 38 in `screens/flicker-screens-4-new-38.zip`; other agents ask the owner for a copy. Open only the folders your task names. Replace sample names and numbers with made-up ones in anything you build.

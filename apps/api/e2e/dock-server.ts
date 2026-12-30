@@ -1,17 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { fileURLToPath } from 'node:url';
-import { MIGRATIONS, migrate, setup } from '@flicker/db';
-import { startCluster, withClient } from '@flicker/db/testing';
-import { helloDock } from '@flicker/dock-hello';
-import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
-import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
-import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
-import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
-import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
-import { createLogger } from '@flicker/station';
-import { createTestEmailAdapter } from '@flicker/station/auth';
-import { startApi } from '../src/start';
+import { withClient } from '@flicker/db/testing';
+import { startDockWorld } from './dock-world';
 
 /**
  * The real server for apps/web/e2e/docks, on a throwaway Postgres, with the sample dock and features. The second
@@ -20,63 +9,22 @@ import { startApi } from '../src/start';
 const PORT = 3000;
 const TEST_PORT = 3001;
 
-const cluster = await startCluster();
-await setup(cluster.url('provider', 'postgres'));
-await migrate(cluster.url('flicker_owner', 'control'), MIGRATIONS.control);
-await migrate(cluster.url('flicker_owner', 'data'), [
-  MIGRATIONS.data,
-  fileURLToPath(new URL('../../../docks/hello/db/migrations', import.meta.url)),
-  fileURLToPath(new URL('../../../docks/menu/db/migrations', import.meta.url)),
-  ...['orders', 'tables', 'kitchen', 'qr'].map((dock) =>
-    fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
-  ),
-]);
+const world = await startDockWorld(PORT);
+const { cluster, api } = world;
 
-/** `hello` unless the test asks for others, as in `?dock=menu,orders`. */
+/** `hello` unless the test asks for others, as in `?dock=menu,orders`. With `&only` just those are on. */
 async function addRestaurant(url?: URL) {
   const asked = url?.searchParams.get('dock')?.split(',') ?? [];
-  const docks = asked.filter((d) => ['menu', 'orders', 'tables', 'kitchen', 'qr'].includes(d));
-  // The floor screens show what each table has ordered.
-  if (docks.includes('tables') && !docks.includes('orders')) docks.push('orders');
-  if (docks.length === 0) docks.push('hello');
-  // QR ordering needs Menu, so it brings it along.
-  if (docks.includes('qr') && !docks.includes('menu')) docks.push('menu');
-  const [tenantId, outletId, userId] = [randomUUID(), randomUUID(), randomUUID()];
-  const email = `owner-${userId}@example.com`;
-  await withClient(cluster.url('postgres', 'control'), async (c) => {
-    await c.query(`INSERT INTO tenants (id, name, status) VALUES ($1, 'Cafe', 'active')`, [
-      tenantId,
-    ]);
-    await c.query(
-      `INSERT INTO auth_users (id, email, email_verified, name) VALUES ($1, $2, true, 'Owner')`,
-      [userId, email],
-    );
-    await c.query(`INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`, [
-      tenantId,
-      userId,
-    ]);
-    for (const dock of docks) {
-      await c.query(
-        `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
-         VALUES ($1, $2, true, true)`,
-        [tenantId, dock],
-      );
-    }
-    if (url?.searchParams.has('kitchen')) {
-      await c.query(
-        `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
-         VALUES ($1, 'kitchen', true, true)`,
-        [tenantId],
-      );
-    }
-  });
-  await withClient(cluster.url('postgres', 'data'), (c) =>
-    c.query(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Main')`, [
-      tenantId,
-      outletId,
-    ]),
+  const docks = new Set(
+    asked.filter((d) => ['menu', 'orders', 'tables', 'kitchen', 'qr'].includes(d)),
   );
-  return { tenantId, outletId, email };
+  // The floor screens show what each table has ordered.
+  if (docks.has('tables') && url?.searchParams.has('only') !== true) docks.add('orders');
+  if (docks.size === 0) docks.add('hello');
+  // QR ordering needs Menu, so it brings it along.
+  if (docks.has('qr')) docks.add('menu');
+  if (url?.searchParams.has('kitchen')) docks.add('kitchen');
+  return world.addRestaurant([...docks]);
 }
 
 /** Gives an owner a second restaurant. */
@@ -92,40 +40,10 @@ async function linkRestaurant(url: URL) {
   return { tenantId: added.tenantId };
 }
 
-const emailAdapter = createTestEmailAdapter();
-const api = await startApi({
-  urls: {
-    control: cluster.url('flicker_app', 'control'),
-    data: cluster.url('flicker_app', 'data'),
-    auth: cluster.url('flicker_auth', 'control'),
-    jobs: cluster.url('flicker_jobs', 'control'),
-  },
-  secret: 'unit-test-placeholder-only-value-not-real',
-  baseUrl: 'http://localhost:4173',
-  allowedOrigins: ['http://localhost:4173', 'http://127.0.0.1:4174'],
-  allowLoopbackHttp: true,
-  emailAdapter,
-  name: 'Public Name',
-  logger: createLogger({ write: () => undefined }),
-  port: PORT,
-  docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
-  eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
-  syncKinds: [
-    ...menuSyncKinds,
-    ...ordersSyncKinds,
-    ...tablesSyncKinds,
-    ...kitchenSyncKinds,
-    ...qrSyncKinds,
-  ],
-});
-
 const answers: Record<string, (url: URL) => Promise<unknown>> = {
   '/restaurant': addRestaurant,
   '/link': linkRestaurant,
-  '/otp': async (url) => {
-    const text = emailAdapter.lastFor(url.searchParams.get('email') ?? '')?.text ?? '';
-    return /\b(\d{6})\b/.exec(text)?.[1] ?? null;
-  },
+  '/otp': async (url) => world.otp(url.searchParams.get('email') ?? '') ?? null,
   '/suspend': async (url) => {
     await withClient(cluster.url('postgres', 'control'), (c) =>
       c.query(`UPDATE tenants SET status = $2 WHERE id = $1`, [
@@ -143,6 +61,18 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
         [url.searchParams.get('on') === 'true', url.searchParams.get('dock') ?? 'hello'],
       ),
     );
+    return true;
+  },
+  /** The trial of one feature is over: it is read-only from now on. */
+  '/read-only': async (url) => {
+    const id = url.searchParams.get('id') ?? '';
+    await withClient(cluster.url('postgres', 'control'), (c) =>
+      c.query(
+        `UPDATE tenant_docks SET trial_ends_at = now() WHERE tenant_id = $1 AND dock_id = $2`,
+        [id, url.searchParams.get('dock')],
+      ),
+    );
+    api.live.publish(id, { kind: 'switches' });
     return true;
   },
   // As the admin panel's switch does it, for one restaurant or, without an id, for all.
@@ -176,8 +106,7 @@ async function stop() {
   if (stopping) return;
   stopping = true;
   helper.close();
-  await api.stop();
-  await cluster.stop();
+  await world.stop();
   process.exit(0);
 }
 process.on('SIGTERM', () => void stop());

@@ -119,6 +119,7 @@ export const tablesSyncKinds = [
     kind: 'tables.sitting.move',
     dockId: 'tables',
     permission: 'tables.serve',
+    finishes: true,
     body: offlineMove,
     async save(context, { sittingId, sittings, from: fromTables, to: toTables }) {
       const [from, to] = [idsOf(fromTables), idsOf(toTables)];
@@ -140,6 +141,7 @@ export const tablesSyncKinds = [
     kind: 'tables.sitting.merge',
     dockId: 'tables',
     permission: 'tables.serve',
+    finishes: true,
     body: offlineMerge,
     async save(context, { sittingId, into }) {
       const request = { path: `/${sittingId}/merge`, body: { into } };
@@ -160,6 +162,7 @@ export const tablesSyncKinds = [
     kind: 'tables.sitting.free',
     dockId: 'tables',
     permission: 'tables.serve',
+    finishes: true,
     body: offlineFree,
     async save(context, { sittingId, sittings, tables, unservedOk, paid }) {
       const request = { path: `/${sittingId}/free`, body: { unservedOk } };

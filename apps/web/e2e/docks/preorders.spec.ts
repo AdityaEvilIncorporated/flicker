@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { ownAddress } from '../address';
 
 /** Pre-orders, an order's status page and the pickup screen, against the real server. */
 
@@ -64,9 +65,7 @@ async function setUp(page: Page, docks: string) {
     `/restaurant?dock=${docks}`,
   );
   // Its own address, so that the sign-in limit counts each test alone.
-  await page.setExtraHTTPHeaders({
-    'cf-connecting-ip': `198.51.100.${Math.ceil(Math.random() * 250)}`,
-  });
+  await page.setExtraHTTPHeaders(ownAddress());
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await post(page, '/api/auth/email-otp/send', { email: r.email });

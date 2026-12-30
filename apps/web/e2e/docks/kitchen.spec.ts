@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { ownAddress } from '../address';
 
 /** The Kitchen screens against the real server, as each role uses them. All names are made up. */
 
@@ -67,13 +68,11 @@ interface Restaurant {
   email: string;
 }
 
-let address = 0;
-
 /** Signs the owner in by email and makes this browser one of the restaurant's devices. */
 async function device(page: Page, r: Restaurant, name: string, people: (typeof OWNER)[] = []) {
   // An address of its own (from the range kept for examples), so that signing in here does not use up
   // the other tests' allowance of email codes.
-  await page.context().setExtraHTTPHeaders({ 'cf-connecting-ip': `198.51.100.${(address += 1)}` });
+  await page.context().setExtraHTTPHeaders(ownAddress());
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await post(page, '/api/auth/email-otp/send', { email: r.email });

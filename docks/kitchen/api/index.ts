@@ -542,6 +542,20 @@ export function createKitchenDock({ now = () => new Date() }: { now?: () => Date
     manifest: kitchenManifest,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
     registerLockedRoutes: registerLockedRoutes(now),
+    whenReadOnly: {
+      finishes: [
+        'POST /orders/:id/cancel',
+        'POST /orders/:id/hold',
+        'POST /orders/:id/release',
+        'POST /tickets/told',
+        'POST /tickets/seen',
+        'POST /tickets/:id/copy',
+        'POST /slips/printed',
+        'POST /items/move',
+        'POST /items/more-time',
+        'POST /items/problem',
+      ],
+    },
     setup: {
       routes: [
         'GET /stations',

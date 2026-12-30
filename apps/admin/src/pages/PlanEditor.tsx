@@ -1,4 +1,4 @@
-import { FEATURES } from '@flicker/schemas';
+import { FEATURES, featuresNeededBy } from '@flicker/schemas';
 import { Button, Checkbox, Dialog, Field, Select } from '@flicker/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLoad, wordsFor } from '../api';
@@ -13,13 +13,16 @@ import {
   type SentLine,
 } from '../plan';
 import type { Kind, Line, ListPrice, Me } from '../types';
-import { count, day, featureName, rupees } from '../words';
+import { count, day, daysAfter, endOfMonth, featureName, rupees, today } from '../words';
 
 const KINDS: { value: Kind; label: string }[] = [
   { value: 'paid', label: 'Paid' },
   { value: 'trial', label: 'Trial' },
   { value: 'free', label: 'Free' },
 ];
+
+/** The server's limit. */
+const REMOVAL_DAYS_MAX = 400;
 
 export type PlanEditorProps = {
   me: Me;
@@ -36,11 +39,24 @@ export type PlanEditorProps = {
   restaurantId?: string;
   /** Resolves to true once it is saved. `openSeen` is the unfinished work that was on screen. */
   onSave: (lines: SentLine[], openSeen: Record<string, number>) => Promise<boolean>;
+  /** Takes features away after a day, or with null keeps them after all. */
+  onRemove?: (dockIds: string[], lastDay: string | null) => Promise<boolean>;
 };
 
 /** The restaurant's own price sheet: each feature Paid, Trial or Free, with its price. */
 export function PlanEditor(props: PlanEditorProps) {
-  const { me, restaurant, lines, list, stopped = [], asked = [], action, busy, onSave } = props;
+  const {
+    me,
+    restaurant,
+    lines,
+    list,
+    stopped = [],
+    asked = [],
+    action,
+    busy,
+    onSave,
+    onRemove,
+  } = props;
   const known = { lines, list, asked };
   const [choices, setChoices] = useState(() => startChoices(me, known));
   const [asking, setAsking] = useState(false);
@@ -52,6 +68,19 @@ export function PlanEditor(props: PlanEditorProps) {
   const mayPrice = boss || me.mayChangePrices;
   const mayRemove = mayPrice;
   const removed = lines.filter((l) => !choices[l.dockId]?.chosen).map((l) => l.dockId);
+  const [when, setWhen] = useState<'day' | 'now'>('day');
+  const [lastDay, setLastDay] = useState(() => endOfMonth(today()));
+  /** Only a removal by itself can wait for a day. Anything else applies at once. */
+  const onlyRemoval =
+    onRemove !== undefined &&
+    removed.length > 0 &&
+    !isChanged(
+      lines.filter((l) => !removed.includes(l.dockId)),
+      checked.lines,
+    );
+  const later = onlyRemoval && when === 'day';
+  const dayFits = lastDay >= today() && lastDay <= daysAfter(today(), REMOVAL_DAYS_MAX);
+  const names = removed.map(featureName).join(' and ');
   const mustLook = props.restaurantId !== undefined && removed.length > 0;
   const ask = () => {
     setOpenSeen(undefined);
@@ -101,6 +130,7 @@ export function PlanEditor(props: PlanEditorProps) {
               : `Trial ended ${day(line.trialEndsAt)}, now read-only`,
           ]
         : []),
+      ...(line?.lastDay != null ? [`Ends ${day(line.lastDay)}`] : []),
       ...(line !== undefined && !line.on ? ['Switched off by the restaurant'] : []),
       ...(stopped.includes(dockId) ? ['Stopped for everyone'] : []),
     ];
@@ -148,6 +178,22 @@ export function PlanEditor(props: PlanEditorProps) {
               />
             )}
           </div>
+        )}
+        {line?.lastDay != null && choice.chosen && mayRemove && onRemove && (
+          <Button
+            look="secondary"
+            className="self-start sm:self-end"
+            busy={busy}
+            aria-label={`Keep ${name}`}
+            onClick={() => {
+              // What it needs must stay too.
+              const all = [dockId, ...featuresNeededBy(dockId)];
+              const ending = all.filter((id) => lines.some((l) => l.dockId === id && l.lastDay));
+              void onRemove(ending, null);
+            }}
+          >
+            Keep
+          </Button>
         )}
         {checked.errors[dockId] && (
           <p role="alert" className="pl-9 text-label sm:w-32 sm:shrink-0 sm:self-center sm:pl-0">
@@ -203,7 +249,7 @@ export function PlanEditor(props: PlanEditorProps) {
       <Dialog
         open={asking}
         onClose={() => setAsking(false)}
-        title={action}
+        title={onlyRemoval ? `Remove ${names}` : action}
         actions={
           <>
             <Button look="secondary" onClick={() => setAsking(false)}>
@@ -211,9 +257,11 @@ export function PlanEditor(props: PlanEditorProps) {
             </Button>
             <Button
               busy={busy}
-              disabled={mustLook && openSeen === undefined}
+              disabled={later ? !dayFits : mustLook && openSeen === undefined}
               onClick={() =>
-                void onSave(checked.lines, openSeen ?? {}).then((ok) => {
+                void (
+                  later ? onRemove(removed, lastDay) : onSave(checked.lines, openSeen ?? {})
+                ).then((ok) => {
                   if (ok) return setAsking(false);
                   // Something may have opened since: look again before the next try.
                   setOpenSeen(undefined);
@@ -221,16 +269,18 @@ export function PlanEditor(props: PlanEditorProps) {
                 })
               }
             >
-              {action}
+              {onlyRemoval ? 'Remove' : action}
             </Button>
           </>
         }
       >
-        <p>
-          {removed.length > 0
-            ? 'Removed features become read-only at once. Past records can still be seen.'
-            : 'This applies at once.'}
-        </p>
+        {!onlyRemoval && (
+          <p>
+            {removed.length > 0
+              ? 'Removed features become read-only at once, also what is unfinished. To choose a day for them, save the other changes first.'
+              : 'This applies at once.'}
+          </p>
+        )}
         {asking && mustLook && (
           <OpenWork
             key={looks}
@@ -239,9 +289,55 @@ export function PlanEditor(props: PlanEditorProps) {
             onRead={setOpenSeen}
           />
         )}
+        {onlyRemoval && (
+          <fieldset className="flex flex-col gap-3">
+            <legend className="sr-only">When</legend>
+            <When
+              label="On a day"
+              hint="Works until then. What is open can be finished."
+              checked={when === 'day'}
+              onChoose={() => setWhen('day')}
+            />
+            {when === 'day' && (
+              <Field
+                label="Last day"
+                type="date"
+                className="pl-9"
+                min={today()}
+                max={daysAfter(today(), REMOVAL_DAYS_MAX)}
+                value={lastDay}
+                onChange={(e) => setLastDay(e.target.value)}
+              />
+            )}
+            <When
+              label="Now"
+              hint="Read-only at once, also what is unfinished."
+              checked={when === 'now'}
+              onChoose={() => setWhen('now')}
+            />
+          </fieldset>
+        )}
         {total}
       </Dialog>
     </div>
+  );
+}
+
+function When(props: { label: string; hint: string; checked: boolean; onChoose: () => void }) {
+  return (
+    <label className="flex min-h-touch cursor-pointer items-start gap-4 py-1">
+      <input
+        type="radio"
+        name="when"
+        className="mt-0.5 size-5 shrink-0 accent-primary"
+        checked={props.checked}
+        onChange={props.onChoose}
+      />
+      <span>
+        <span className="block text-label-lg">{props.label}</span>
+        <span className="block text-on-surface-variant">{props.hint}</span>
+      </span>
+    </label>
   );
 }
 

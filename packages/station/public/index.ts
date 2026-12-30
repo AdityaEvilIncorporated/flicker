@@ -29,4 +29,11 @@ export {
   type DinerService,
   type OpenPlace,
 } from './service';
-export { confirmVisit, endVisits, openVisits, openVisitsAt, type DinerVisit } from './visits';
+export {
+  confirmVisit,
+  endVisits,
+  openVisits,
+  openVisitsAt,
+  visitStartedAt,
+  type DinerVisit,
+} from './visits';

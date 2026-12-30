@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { ownAddress } from '../address';
 import {
   accessible,
   button,
@@ -85,9 +86,7 @@ async function kitchen(page: Page, browser: Browser) {
 
 /** Another device of the same restaurant, with this person signed in on it. */
 async function second(page: Page, r: Restaurant, who: typeof OWNER) {
-  await page.setExtraHTTPHeaders({
-    'cf-connecting-ip': `203.0.113.${Math.ceil(Math.random() * 250)}`,
-  });
+  await page.setExtraHTTPHeaders(ownAddress());
   await page.goto('/');
   await expect(heading(page, 'Sign in')).toBeVisible();
   await post(page, '/api/auth/email-otp/send', { email: r.email });

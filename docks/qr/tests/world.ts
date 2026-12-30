@@ -382,6 +382,7 @@ export function qrWorld(
           tx,
           session,
           event: { id: randomUUID(), type, recordId, sentAt: new Date() },
+          mayBegin: true,
           callDock: createDockCalls(docks).from('qr', {
             session,
             states,
@@ -419,6 +420,7 @@ export function qrWorld(
             record: { id, madeAt: new Date(), deviceId: randomUUID() },
             staffId,
             accepted,
+            mayBegin: true,
             docks: Object.fromEntries(
               Object.entries(states).map(([dock, state]) => [dock, state === 'on']),
             ),

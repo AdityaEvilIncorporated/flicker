@@ -120,6 +120,7 @@ export const ordersOffer = (now: () => Date) =>
                     remindAt: null,
                     token: null,
                     accepted: true,
+                    begunAt: input.begunAt !== undefined ? new Date(input.begunAt) : null,
                   },
                   { counterPayFirst: false, kitchenAfterPayment: false },
                 );

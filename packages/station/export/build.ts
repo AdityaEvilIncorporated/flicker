@@ -49,6 +49,8 @@ export const CONTROL_LEFT_OUT: Readonly<Record<string, string>> = {
   site_versions: 'The words of our own public site. They say nothing about a restaurant.',
   signup_requests:
     'Asked and answered before the restaurant opened. The app has no right to read it.',
+  tenant_dues: 'Whether a payment to us is due. The plan page shows it.',
+  tenant_planned_removals: 'Which feature ends on which day. The plan page shows it.',
   tenant_members: 'Which people may sign in by email. The app has no right to read it.',
   tenant_payments: 'Our own record of the payments we received.',
   tenant_prices: 'Owners are told the total and never the price of one feature.',

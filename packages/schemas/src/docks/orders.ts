@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { change, read, readWhenOn, refusal, type Callable } from './call';
+import { change, finishing, read, readWhenOn, refusal, type Callable } from './call';
 import {
   amountPaise,
   channel,
@@ -40,6 +40,11 @@ export const orderView = z
     markedPaid: z.boolean(),
     note,
     placedAt: moment,
+    /**
+     * When it was begun, by the server's clock, or on the device if it was made without internet. A
+     * held order is begun long before it is placed, and a guest's order when the guest sent it.
+     */
+    begunAt: moment.optional(),
     /** Made to try things out. It never counts in a bill, a report, stock or a token number. */
     practice: z.boolean().optional(),
     lines: linesOf(orderLineView),
@@ -67,7 +72,18 @@ export const ordersCalls = {
    */
   takeOrder: change(
     ['staff', 'diner', 'event'],
-    { orderId: id, channel, place: orderPlace.nullable(), note, lines: linesOf(orderLine) },
+    {
+      orderId: id,
+      channel,
+      place: orderPlace.nullable(),
+      note,
+      lines: linesOf(orderLine),
+      /**
+       * When the guest sent it, if staff say yes later. Billing goes by it while it is read-only, so
+       * give only a time that the server knows or has checked. Later than now counts as now.
+       */
+      begunAt: moment.optional(),
+    },
     z.strictObject({
       orderId: id,
       stage: orderStage,
@@ -92,11 +108,13 @@ export const ordersCalls = {
    * manager's approval for that action, this line's id and its `linePaise`. A line that is already
    * cancelled gets a yes, also from a second device. Cancelling the last line cancels the order.
    */
-  cancelLine: change(
-    ['staff'],
-    { orderId: id, lineId: id, reason: name, approvalId: id.nullable() },
-    z.strictObject({ orderId: id, lineId: id }),
-    [notFound, orderClosed, refusal('needs_approval')],
+  cancelLine: finishing(
+    change(
+      ['staff'],
+      { orderId: id, lineId: id, reason: name, approvalId: id.nullable() },
+      z.strictObject({ orderId: id, lineId: id }),
+      [notFound, orderClosed, refusal('needs_approval')],
+    ),
   ),
 
   /**

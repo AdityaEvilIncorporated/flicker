@@ -82,7 +82,8 @@ const ticketDock = defineDock({
 });
 /** Its table has no unique order, so handling an event twice would show as two tickets. */
 const tickets = defineEventConsumer(ticketManifest, {
-  'test-orders.order.created': async ({ tx, session, event }) => {
+  'test-orders.order.created': async ({ tx, session, event, mayBegin }) => {
+    if (!mayBegin) return;
     await tx.execute(
       sql`INSERT INTO dk_test_tickets_tickets (tenant_id, id, order_id)
           VALUES (${session.tenantId}, ${randomUUID()}, ${event.recordId})`,
@@ -285,6 +286,44 @@ describe('messages between docks on the running server', () => {
     );
     await settle();
     expect(await ticketsOf(TENANT_A)).toHaveLength(before.length + 1);
+  });
+
+  test('a read-only dock begins nothing new, but takes what was sent before', async () => {
+    await start();
+    const before = await ticketsOf(TENANT_A);
+    const readOnly = (since: string | null) =>
+      withClient(cluster.url('postgres', 'control'), (c) =>
+        c.query(
+          `UPDATE tenant_docks SET trial_ends_at = $1 WHERE dock_id = 'test-tickets' AND tenant_id = $2`,
+          [since, TENANT_A],
+        ),
+      );
+    // Stopped, so the message waits until after the dock became read-only.
+    await switchTickets(true, true);
+    const early = await order(TENANT_A);
+    await settle();
+    const since = new Date();
+    await readOnly(since.toISOString());
+    // Made without internet before that moment, and arrived after it.
+    const offline = await order(TENANT_A);
+    await withClient(cluster.url('postgres', 'data'), async (c) => {
+      await c.query(`SET session_replication_role = replica`);
+      await c.query(
+        `INSERT INTO sync_records (tenant_id, id, kind, device_id, made_at, received_at, status, fingerprint)
+         VALUES ($1, $2, 'test-orders.order.add', gen_random_uuid(), $3, now(), 'saved', 'test')`,
+        [TENANT_A, offline, new Date(since.getTime() - 60_000)],
+      );
+    });
+    const [late, elsewhere] = [await order(TENANT_A), await order(TENANT_B)];
+    await switchTickets(true);
+    await eventually(async () => expect(await ticketsOf(TENANT_B)).toContain(elsewhere));
+    await eventually(async () =>
+      expect(await ticketsOf(TENANT_A)).toEqual(expect.arrayContaining([early, offline])),
+    );
+    await settle();
+    expect(await ticketsOf(TENANT_A)).not.toContain(late);
+    expect(await ticketsOf(TENANT_A)).toHaveLength(before.length + 2);
+    await readOnly(null);
   });
 
   test('a dock that listens without a handler stops the server from starting', async () => {

@@ -8,7 +8,7 @@ import { useRing } from './ring';
 
 const URGENT = new Set(['waiters', 'manager']);
 
-export default function CallsScreen({ canChange }: ScreenProps) {
+export default function CallsScreen({ canFinish }: ScreenProps) {
   const { data, error, reload } = useServer<Calls>(`${QR_PATH}/calls`, { live: true });
   // Names for "on it". A sign-in by email has no device, and then nobody is named.
   const names = useServer<{ staff: { id: string; name: string }[] }>('/api/device');
@@ -28,7 +28,7 @@ export default function CallsScreen({ canChange }: ScreenProps) {
 
   if (!data) return <Waiting what="the calls" error={error} reload={() => reload()} />;
 
-  const mayAct = canChange && online && me.answerCalls;
+  const mayAct = canFinish && online && me.answerCalls;
   const open = data.calls.filter((c) => c.takenByStaffId === null);
   const taken = data.calls.filter((c) => c.takenByStaffId !== null);
   const nameOf = (staffId: string | null) =>
