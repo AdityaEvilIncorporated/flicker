@@ -30,7 +30,7 @@ For each pull request:
 
 Merged on 30 December, 19:10 to 19:45 IST: 104 (approved at `488363a`), 109 (`8ddaaa6`), 107 (`1170b09`) and 110 (only tests: two that failed by chance and turned the check red on 101, 106, 107 and 108. Merge `dev` into the open ones to get the fix).
 
-**Paused by the owner on 30 December, 21:24 IST. Start nothing until the owner says to go on.** Where version one stands: steps 1 and 2 are done but for the tag. PR 101 (approved at `f5a3211`) and 106 (approved at `5be6dbe`) are merged, and `ba5ca39` passed `pnpm check`, `pnpm pages` and every browser suite (76 of 76 for the features). `main` is at `ba5ca39`. The tag `v1.0.0` belongs on that commit: look with `git ls-remote --tags origin` whether it is there. Step 3, the install, is the owner's and has not been done.
+**Paused by the owner on 30 December, 21:24 IST. Start nothing until the owner says to go on.** Where version one stands: steps 1 and 2 are done but for the tag. PR 101 (approved at `f5a3211`) and 106 (approved at `5be6dbe`) are merged, and `ba5ca39` passed `pnpm check`, `pnpm pages` and every browser suite (76 of 76 for the features). `main` is at `ba5ca39`. The tag `v1.0.0` belongs on that commit. GitHub access from the cloud refuses tags, so the owner adds it on the Mac as the first step of the install; they have the steps. Step 3, the install, is the owner's and has not been done.
 
 **Version one, step by step** (D-024, asked for by the owner):
 
