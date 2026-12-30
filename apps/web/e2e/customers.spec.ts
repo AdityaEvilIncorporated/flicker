@@ -216,7 +216,7 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
 
   // Owner workflow
   await signInStaff(page, owner);
-  await page.getByRole('navigation').getByRole('link', { name: 'Customers' }).click();
+  await page.goto('/#/customers');
   await expect(page.getByRole('heading', { name: 'Customers' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'No customers yet' })).toBeVisible();
 
@@ -332,21 +332,17 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
   expect(activityStr).not.toContain(phone1);
   expect(activityStr).not.toContain(phone2);
 
-  // Waiter role: can view list/details and toggle consent, CANNOT see phone, edit, or delete
+  // A waiter has no customer list, also not by typing its address.
   await signInStaff(page, waiter);
-  await page.getByRole('navigation').getByRole('link', { name: 'Customers' }).click();
-  await expect(page.getByRole('link', { name: /Kiran Test/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Show number/ })).toBeHidden();
-  await expect(page.getByText('Phone saved · restricted')).toBeVisible();
+  await page.goto('/#/');
+  await expect(page.getByRole('navigation')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Customers' })).toHaveCount(0);
+  await page.goto(`/#/customers/${customerId}`);
+  await expect(page.getByRole('heading', { name: 'Kiran Test' })).toHaveCount(0);
 
-  await page.getByRole('link', { name: /Kiran Test/ }).click();
-  await expect(page.getByRole('heading', { name: 'Kiran Test' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Show number' })).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Edit details' })).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Delete customer' })).toBeHidden();
-
-  // Server refuses waiter for phone, edit, and delete
-  errors.expectHttpFailure(403, 3);
+  // The server refuses it on its own as well
+  errors.expectHttpFailure(403, 4);
+  expect((await apiCall(page, 'POST', '/api/customers/search', {}, [403])).status).toBe(403);
   expect(
     (await apiCall(page, 'POST', `/api/customers/${customerId}/phone`, {}, [403])).status,
   ).toBe(403);
@@ -358,16 +354,9 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
     (await apiCall(page, 'POST', `/api/customers/${customerId}/delete`, {}, [403])).status,
   ).toBe(403);
 
-  // Waiter CAN turn consent on and withdraw it
-  const waiterSwitch = page.getByRole('switch', { name: 'Allow messages' });
-  await waiterSwitch.click();
-  await expect(waiterSwitch).toBeChecked();
-  await waiterSwitch.click();
-  await expect(waiterSwitch).not.toBeChecked();
-
   // Cashier role: CAN reveal phone & edit, CANNOT delete
   await signInStaff(page, cashier);
-  await page.getByRole('navigation').getByRole('link', { name: 'Customers' }).click();
+  await page.goto('/#/customers');
   await page.getByRole('link', { name: /Kiran Test/ }).click();
   await page.getByRole('button', { name: 'Show number' }).click();
   await expect(page.getByText(formattedPhone2)).toBeVisible();
@@ -378,19 +367,20 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
     (await apiCall(page, 'POST', `/api/customers/${customerId}/delete`, {}, [403])).status,
   ).toBe(403);
 
-  // Kitchen role: NO nav item, direct hash denied, server refuses search
+  // Kitchen role: no entry, the typed address opens nothing, and the server refuses a search
   await signInStaff(page, kitchen);
-  await expect(page.getByRole('navigation').getByRole('link', { name: 'Customers' })).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Customers' })).toHaveCount(0);
   await page.evaluate(() => {
     window.location.hash = '#/customers';
   });
-  await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Customers' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Kiran Test/ })).toHaveCount(0);
   errors.expectHttpFailure(403, 1);
   expect((await apiCall(page, 'POST', '/api/customers/search', {}, [403])).status).toBe(403);
 
   // Manager deletes customer with confirmation dialog
   await signInStaff(page, manager);
-  await page.getByRole('navigation').getByRole('link', { name: 'Customers' }).click();
+  await page.goto('/#/customers');
   await page.getByRole('link', { name: /Kiran Test/ }).click();
   await page.getByRole('button', { name: 'Delete customer' }).click();
   const deleteDialog = page.getByRole('dialog', { name: 'Delete customer?' });
@@ -439,7 +429,7 @@ test('email owner cannot turn on messages without a device outlet, and offline s
   });
 
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await page.getByRole('navigation').getByRole('link', { name: 'Customers' }).click();
+  await page.goto('/#/customers');
   await page.getByRole('link', { name: /Email Owner Check/ }).click();
   await expect(page.getByText(/sign in on a restaurant device with your PIN/i)).toBeVisible();
   await expect(page.getByRole('switch', { name: 'Allow messages' })).toBeDisabled();
@@ -513,7 +503,7 @@ for (const width of [360, 390, 1366]) {
           phone: nextPhone(),
         });
 
-        await page.getByRole('navigation').getByRole('link', { name: 'Customers' }).click();
+        await page.goto('/#/customers');
         await expect(page.getByRole('link', { name: /Priya Sample/ })).toBeVisible();
         await checkA11yAndOverflow(page);
         await checkTouchTargets(page);

@@ -229,15 +229,17 @@ test('a pre-order, its status page and the pickup screen', async ({ page, browse
   await phone.goto(diner(link ?? '').replace(/\/[0-9a-z]{16}$/, `/${'0'.repeat(16)}`));
   await expect(phone.getByText('This order is not here')).toBeVisible();
 
-  // The other roles see the same list. The kitchen has no way to it.
-  for (const who of [WAITER, MANAGER]) {
+  // The counter sees the same list. Waiters and the kitchen have no way to it.
+  for (const who of [CASHIER, MANAGER]) {
     await signIn(page, who);
     await open(page, '#/d/orders/preorders');
     await expect(page.getByRole('heading', { name: 'Pre-orders (0)' })).toBeVisible();
   }
-  await signIn(page, KITCHEN);
-  await open(page, '#/');
-  await expect(page.getByRole('link', { name: /Pre-orders/ })).toHaveCount(0);
+  for (const who of [WAITER, KITCHEN]) {
+    await signIn(page, who);
+    await open(page, '#/');
+    await expect(page.getByRole('link', { name: /Pre-orders/ })).toHaveCount(0);
+  }
 
   await signIn(page, OWNER);
   await open(page, '#/d/orders/preorders');
@@ -320,7 +322,7 @@ test('a takeaway order sent in the app waits for the restaurant', async ({ page,
   await phone.getByRole('button', { name: 'Send order' }).click();
   await expect(phone.getByRole('status')).toHaveText('Waiting for the restaurant to accept');
 
-  await signIn(page, WAITER);
+  await signIn(page, CASHIER);
   await expect(page.getByRole('link', { name: '1 order from a phone to accept' })).toBeVisible();
   await page.getByRole('link', { name: '1 order from a phone to accept' }).click();
   const card = page.getByRole('article', { name: 'Asha' });
@@ -389,7 +391,7 @@ test('an order changed after its answer was lost, also after a reload, is not ta
   await phone.getByLabel('Mobile number').fill('9000012346');
   await send.click();
   await expect(phone.getByRole('status')).toHaveText('Waiting for the restaurant to accept');
-  await signIn(page, WAITER);
+  await signIn(page, CASHIER);
   await cards(1);
 
   // This one did. The page is loaded again and everything typed anew.

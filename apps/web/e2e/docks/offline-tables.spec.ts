@@ -167,10 +167,12 @@ test('two devices without internet: each shows its own changes, and they arrive 
   await accessible(waiter, '60-offline-table');
   await toFloor(waiter);
   await tile(waiter, 'T2').click();
+  await waiter.getByText('More for this table').click();
   await link(waiter, 'Move').click();
   await waiter.getByRole('radio', { name: /^T5/ }).check();
   await button(waiter, 'Move to T5').click();
   await expect(heading(waiter, 'Table T5')).toBeVisible();
+  await waiter.getByText('More for this table').click();
   await link(waiter, 'Join tables').click();
   await waiter.getByRole('radio', { name: /^T3/ }).check();
   await button(waiter, 'Join T3').click();

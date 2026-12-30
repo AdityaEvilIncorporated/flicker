@@ -195,12 +195,12 @@ test('search finds part of a name, only a whole number, and every page', async (
 describe('messages', () => {
   test('off at first, on with a date and place, and off again', async () => {
     const { owner, outletId, till } = await world.restaurant();
-    const waiter = await till('waiter');
+    const manager = await till('manager');
     const phone = newPhone();
-    const { id } = (await add(waiter, { name: 'Test', phone })).body;
+    const { id } = (await add(manager, { name: 'Test', phone })).body;
     const consent = (who: Sender, body: object) => call(who, 'POST', `/${id}/consent`, body);
 
-    const yes = await consent(waiter, { agreed: true });
+    const yes = await consent(manager, { agreed: true });
     expect(yes.body.messages).toMatchObject({ agreed: true, outletId });
     expect(Date.now() - Date.parse(String(yes.body.messages['since']))).toBeLessThan(60_000);
     // An owner at home can stop messages, but a yes needs a real place.
@@ -227,18 +227,18 @@ describe('messages', () => {
     ]);
     // Nobody to send to.
     const nameOnly = (await add(owner, { name: 'No number' })).body.id;
-    const refused = await call(waiter, 'POST', `/${nameOnly}/consent`, { agreed: true });
+    const refused = await call(manager, 'POST', `/${nameOnly}/consent`, { agreed: true });
     expect(refused.status).toBe(400);
   });
 
   test('an old yes sent again does not undo a newer no', async () => {
     const { tenantId, outletId, till, people } = await world.restaurant();
-    const device = await till('waiter');
+    const device = await till('manager');
     const actor: Principal = {
       kind: 'staff',
       tenantId,
-      role: 'waiter',
-      staffId: people.waiter,
+      role: 'manager',
+      staffId: people.manager,
       name: 'x',
       sessionId: randomUUID(),
       device: {
@@ -313,7 +313,7 @@ test('each role does only what it may', async () => {
     owner: everything,
     manager: everything,
     cashier: everything.filter((a) => a !== 'delete'),
-    waiter: ['search', 'add', 'open', 'consent'],
+    waiter: [],
     kitchen: [],
   };
   for (const [role, who] of Object.entries(people)) {

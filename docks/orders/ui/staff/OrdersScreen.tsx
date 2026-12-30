@@ -1,4 +1,4 @@
-import type { ScreenProps, ServerError } from '@flicker/dock-sdk/ui';
+import { useSignedIn, type ScreenProps, type ServerError } from '@flicker/dock-sdk/ui';
 import { Button, Empty } from '@flicker/ui';
 import { useState, type ReactNode } from 'react';
 import { Alerts } from '../preorders/ready';
@@ -71,8 +71,11 @@ export const isDue = (o: Order) =>
 
 function List({ canChange }: { canChange: boolean }) {
   const [show, setShow] = useState<Show>('all');
+  const { can } = useSignedIn();
+  // All finished orders together are the day's sales.
+  const shows = SHOWS.filter(([key]) => key !== 'finished' || can('orders.past'));
   const open = useOpenOrders();
-  const pick = <Pills label="Show" value={show} options={SHOWS} onChange={setShow} />;
+  const pick = <Pills label="Show" value={show} options={shows} onChange={setShow} />;
   if (show === 'finished') return <Finished canChange={canChange} pick={pick} />;
   return (
     <Orders
@@ -135,6 +138,7 @@ function Orders({
   loadedAt?: number | undefined;
   onlyHere?: boolean;
 }) {
+  const { can } = useSignedIn();
   return (
     <>
       <OfflineNote since={loadedAt}>
@@ -155,9 +159,11 @@ function Orders({
           </span>
         }
       />
-      <a href="#/d/orders/tokens" className="flex min-h-touch items-center text-primary">
-        Token board
-      </a>
+      {can('customers.use') && (
+        <a href="#/d/orders/tokens" className="flex min-h-touch items-center text-primary">
+          Token board
+        </a>
+      )}
       {pick}
       {!orders ? (
         <Waiting error={error} reload={reload} what="the orders" />

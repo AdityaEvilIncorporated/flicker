@@ -260,10 +260,12 @@ function Items(props: PageProps) {
                   Quick
                 </a>
               )}
-              <a href={`${base}/phone`} className={LINK}>
-                <Phone aria-hidden className="size-4" />
-                Phone
-              </a>
+              {can('customers.use') && (
+                <a href={`${base}/phone`} className={LINK}>
+                  <Phone aria-hidden className="size-4" />
+                  Phone
+                </a>
+              )}
             </span>
           )
         }

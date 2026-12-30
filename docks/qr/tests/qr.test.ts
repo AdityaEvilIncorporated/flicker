@@ -513,6 +513,9 @@ describe('accept, edit, reject, settings, and withdraw', () => {
     const manager = await shop.till('manager');
 
     await shop.owner.ok('PUT', `/super-waiters/${waiter2.staffId}`, { active: true });
+    // Who was chosen is for who may choose.
+    expect((await waiter.call('GET', '/super-waiters')).status).toBe(403);
+    expect((await manager.call('GET', '/super-waiters')).status).toBe(200);
     await phone.ok('POST', '/cart/items', { item: dosa(1) });
     const o1 = randomUUID();
     await phone.ok('POST', '/cart/send', { orderId: o1 });
