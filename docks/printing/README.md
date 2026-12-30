@@ -41,6 +41,9 @@ await deps.callDock(c, 'printing', printingCalls, tx).print({ changeId, thingId:
 - The kitchen role sees kitchen slips only. A bill needs `payments.collect`
 - Jobs go 15 days after they were made, printed or not. That is longer than a device may be offline
 
+- **Read-only** (not paid for): slips that were asked for before still print, and paper that came out
+  without internet is still written down. No other slips, copies or changes to printers
+
 ## Slips
 
 `slips.ts` runs on the server and on devices. `slipLines` gives the lines, `slipBytes` what a thermal

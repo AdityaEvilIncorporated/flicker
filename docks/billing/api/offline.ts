@@ -144,7 +144,7 @@ async function saveOfflineBill(
       discount: body.discount,
       serviceCharge: serviceCharge !== null,
     });
-    if (!isOpenWork || added) throw new SyncHold('dock_off');
+    if (!isOpenWork || added) throw new SyncHold('read_only');
   }
   let review = compareOrders(body, found);
 

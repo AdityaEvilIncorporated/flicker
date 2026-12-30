@@ -160,7 +160,7 @@ describe('without internet', () => {
     const split = { billId: billed.id, split: { kind: 'equal', people: 2 }, payablePaise };
     expect(await send('bill.split', split, after())).toBe('saved');
     const chargeOff = await send('charge.off', { billId: billed.id }, after());
-    expect(chargeOff).not.toContain('dock_off');
+    expect(chargeOff).not.toContain('read_only');
 
     const held = [
       { sequence: 3 },
@@ -168,8 +168,8 @@ describe('without internet', () => {
       { sequence: 5, lines: [onBill(randomUUID(), orderLine())] },
     ].map((what) => ({ record: after(), body: offlineBill(numbers, what) }));
     for (const { record, body } of held) {
-      expect(await send('bill.issue', body, record)).toBe('held: dock_off');
-      expect(await shop.decide(manager, record.id)).toBe('held: dock_off');
+      expect(await send('bill.issue', body, record)).toBe('held: read_only');
+      expect(await shop.decide(manager, record.id)).toBe('held: read_only');
     }
     // Paid: the paper that the guests hold can be saved after all, with its number.
     await shop.readOnly(null);

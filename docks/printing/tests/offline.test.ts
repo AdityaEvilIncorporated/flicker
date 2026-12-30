@@ -113,4 +113,21 @@ describe('a slip that was printed without internet', () => {
     await shop.turn('printing', false);
     expect(await send({ thingId: id() })).toBe('held: dock_off');
   });
+
+  test('read-only: what was asked for still prints, and nothing else', async () => {
+    const shop = await world.restaurant();
+    const [till, printerId] = [await shop.till(), await shop.owner.printer()];
+    const send = await shop.offline(till);
+    const slip = ask(kitchen());
+    const jobId = (await till.sell(slip)).value?.jobId ?? '';
+    await shop.readOnly();
+    expect((await till.sell(ask(kitchen()))).ok).toBe(false);
+    const takeId = id();
+    expect((await till.take(printerId, takeId))?.job.id).toBe(jobId);
+    expect((await till.report(jobId, takeId)).job.state).toBe('printed');
+    expect((await till.call('POST', `/jobs/${jobId}/copy`, {})).status).toBe(403);
+    // The paper is out already.
+    expect(await send({ thingId: id(), printerId })).toBe('saved');
+    expect(await shop.rows('jobs')).toHaveLength(2);
+  });
 });

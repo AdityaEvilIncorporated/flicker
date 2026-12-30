@@ -38,7 +38,7 @@ is off, no bill can be made or changed, and old bills stay readable.
 - Refused (`read_only`): typed items, newer orders, and a service charge or discount that an earlier
   bill for the same food did not have, also after a void
 - A bill made without internet before the moment is always saved. A later one follows the same rules,
-  and what they refuse is held (`dock_off`) until the feature is paid for again
+  and what they refuse is held (`read_only`) until the feature is paid for again
 
 ## Numbers
 

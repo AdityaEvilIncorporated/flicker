@@ -745,7 +745,7 @@ describe('rights are checked again on arrival', () => {
     await till.client.save('shop.sale.settle', {});
     await till.client.sync();
     expect((await heldAs()).map((h) => h[1] ?? h[0]).sort()).toEqual([
-      'dock_off',
+      'read_only',
       'saved',
       'saved',
       'saved',
@@ -765,7 +765,7 @@ describe('rights are checked again on arrival', () => {
     expect((await heldAs()).filter((h) => h[0] === 'saved')).toHaveLength(5);
     // Paid: what was held is still there, and can be taken after all.
     docks = { shop: true };
-    expect((await heldAs()).filter((h) => h[0] === 'held')).toEqual([['held', 'dock_off', true]]);
+    expect((await heldAs()).filter((h) => h[0] === 'held')).toEqual([['held', 'read_only', true]]);
   });
 
   test('a made-up or borrowed pass is not believed', async () => {

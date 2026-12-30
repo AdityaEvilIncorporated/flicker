@@ -201,7 +201,7 @@ export function createReceiver({
     approval?: ApprovalAction,
   ): Promise<Outcome> {
     if (kind.dockId !== undefined && !takes(docks[kind.dockId], kind, context.record.madeAt)) {
-      return held('dock_off');
+      return held(typeof docks[kind.dockId] === 'object' ? 'read_only' : 'dock_off');
     }
     try {
       const result = await context.tx.transaction(async (tx) => {
