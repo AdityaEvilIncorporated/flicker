@@ -211,6 +211,7 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await expect(admin.getByText('Eight tables.')).toBeVisible();
   await admin.getByLabel('QR ordering: how it is given').selectOption('trial');
   await admin.getByLabel('QR ordering: days of trial').fill('14');
+  await admin.getByLabel('Setup, once').fill('5000');
   await admin.getByRole('button', { name: /^Approve/ }).click();
   const dialog = admin.getByRole('dialog');
   if (await dialog.isVisible()) await dialog.getByRole('button', { name: /^Approve/ }).click();
@@ -221,6 +222,7 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   // First the features and the total, never the price of one, and a yes to them.
   await expect(owner.getByRole('heading', { name: 'Sample Kitchen Bundle' })).toBeVisible();
   await expect(owner.getByText('₹998', { exact: true })).toBeVisible();
+  await expect(owner.getByText('₹5,000', { exact: true })).toBeVisible();
   await expect(owner.getByText(/₹1,497 a month if you keep QR ordering/)).toBeVisible();
   await expect(owner.getByText('₹499')).toHaveCount(0);
   const agree = owner.getByRole('button', { name: 'Agree and set up' });
@@ -306,12 +308,22 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await owner.reload();
   await expect(owner.getByText('Everything goes on working until you answer.')).toBeVisible();
   await check(owner, '14-home-new-price');
+  // The setup is paid with the first month, and never asked for again.
+  await admin.getByRole('tab', { name: 'Billing' }).click();
+  await admin.getByRole('button', { name: 'Record payment' }).click();
+  await expect(admin.getByLabel('Amount')).toHaveValue('6098');
+  await expect(admin.getByLabel('Of this, for the setup')).toHaveValue('5000');
+  await admin.getByLabel('UPI reference').fill('UTR12345');
+  if (SHOTS) await admin.screenshot({ path: `${SHOTS}/14a-admin-payment.png` });
+  await admin.getByRole('button', { name: 'Save payment' }).click();
+  await expect(admin.getByText(/^₹5,000, paid /)).toBeVisible();
   // Until the yes, the plan and the team's page show the old price as the one that counts.
   await owner.goto('/#/settings/plan');
   const line = (name: string) =>
     owner.locator('dl > div').filter({ has: owner.getByText(name, { exact: true }) });
   await expect(line('Now')).toContainText('₹1,098 a month');
   await expect(line('Once you agree')).toContainText('₹1,198 a month');
+  await expect(line('Setup, once')).toContainText('₹5,000, paid');
   await check(owner, '14b-plan-new-price');
   await admin.getByRole('tab', { name: 'Billing' }).click();
   // By its name: the plan editor beside it shows the same sum until it has closed.
@@ -327,6 +339,7 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await owner.getByRole('link', { name: /Agree to your features and price/ }).click();
   await expect(owner.getByText('₹1,098 a month')).toBeVisible();
   await expect(owner.getByText('₹1,198 a month')).toBeVisible();
+  await expect(owner.getByText('₹5,000, as agreed before')).toBeVisible();
   await owner.getByRole('checkbox', { name: /I agree/ }).check();
   await check(owner, '15-new-price');
   await owner.getByRole('button', { name: 'Agree', exact: true }).click();

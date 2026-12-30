@@ -332,6 +332,7 @@ describe('the plan', () => {
       // Nobody has agreed to it yet.
       monthPaise: null,
       offeredPaise: 100_00,
+      setup: { paise: 0, paidPaise: 0, offeredPaise: null },
       afterTrialPaise: 200_00,
       paidUntil: null,
       due: null,
