@@ -5,11 +5,18 @@
 set -eu
 cd "$(dirname "$0")/.."
 id=$(sh scripts/secret.sh get flicker/razorpay-test-id)
-key=$(sh scripts/secret.sh get flicker/razorpay-test-secret)
+# The item without the 2 holds a wrong text.
+key=$(sh scripts/secret.sh get flicker/razorpay-test-secret-2)
 case $id in
   rzp_test_*) ;;
   *) echo "flicker/razorpay-test-id is not a test key, so nothing was started" >&2; exit 1 ;;
 esac
+status=$(printf 'user = "%s:%s"\n' "$id" "$key" |
+  curl -s -o /dev/null -w '%{http_code}' -m 20 -K - 'https://api.razorpay.com/v1/orders?count=1') || true
+if [ "$status" != 200 ]; then
+  echo "Razorpay does not accept the test keys (answer $status), so nothing was started" >&2
+  exit 1
+fi
 echo "Building the two sites, about a minute"
 pnpm --filter @flicker/web build >/dev/null
 pnpm --filter @flicker/admin build >/dev/null

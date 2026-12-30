@@ -90,6 +90,8 @@ export interface RazorpayOptions {
   readonly fetch?: typeof fetch;
 }
 
+const APPROVAL_SECONDS = 10 * 365 * 24 * 60 * 60;
+
 /** Every state the service names. Any other is an error, so that nothing is charged on a guess. */
 const STATES: Readonly<Record<string, Token['status']>> = {
   '': 'waiting',
@@ -221,6 +223,8 @@ export function createRazorpay(options: RazorpayOptions): PayService {
                 method: approval.method,
                 token: {
                   max_amount: approval.maxPaise,
+                  // Asked for with cards. Ten years is what the service takes when none is given.
+                  expire_at: Math.floor(Date.now() / 1000) + APPROVAL_SECONDS,
                   // Another try after a failed one must be possible in the same month.
                   frequency: 'as_presented',
                 },

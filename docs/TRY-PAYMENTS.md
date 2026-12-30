@@ -1,16 +1,17 @@
 # Try Flicker's payments with Razorpay test keys
 
-On the Mac, user adi. Nothing live is touched and no real money moves. The keys are typed hidden.
+On the Mac, user adi. Nothing live is touched and no real money moves. No key is ever shown.
 
-## 1. Check that both keys are in the vault
+## 1. Save the test secret
+
+The key id is saved already. Razorpay shows a secret once, so make a new one: in **test mode**, under Websites & API keys, press **Generate secret** and give it a name of its own. Never press **Rotate secret**.
 
 ```
 cd ~/Flicker/repo && flicker-unlock
-sh scripts/secret.sh get flicker/razorpay-test-id | grep -q '^rzp_test_' && echo "test key" || echo "NOT a test key, stop"
-sh scripts/secret.sh get flicker/razorpay-test-secret >/dev/null && echo "secret is there"
+sh scripts/save-pay-key.sh
 ```
 
-Expected: `test key`, `secret is there`.
+It waits for you to copy the secret, asks Razorpay whether it is right, and only then saves it. Expected: `saved: flicker/razorpay-test-secret-2`, then `Razorpay accepts it.`
 
 No webhook and no webhook secret are needed: Razorpay cannot reach the Mac, so the test server asks Razorpay instead. Do not add a webhook, and do not rotate any key at Razorpay.
 
@@ -22,7 +23,7 @@ cd ../try-pay && corepack enable && pnpm install --frozen-lockfile
 sh scripts/try-pay.sh
 ```
 
-Expected after about a minute: two addresses, two sign-in addresses, and "Ready". It refuses to start with a key that is not a test key. Ctrl+C stops it and deletes its data.
+Expected after about a minute: two addresses, two sign-in addresses, and "Ready". It refuses to start with a key that is not a test key, or that Razorpay does not accept. Ctrl+C stops it and deletes its data.
 
 ## 3. What to try
 

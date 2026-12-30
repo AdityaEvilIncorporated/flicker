@@ -66,6 +66,7 @@ test('a message is believed only with the right signature over the very same byt
 
 test('an order for an approval, and one with an announcement', async () => {
   const { service, asked } = client(200, { id: 'order_example01' });
+  const inNineYears = Date.now() / 1000 + 9 * 365 * 24 * 60 * 60;
   await service.createOrder({
     id: 'a',
     amountPaise: 499_00,
@@ -90,6 +91,9 @@ test('an order for an approval, and one with an announcement', async () => {
       token: { max_amount: 700_00, frequency: 'as_presented' },
     },
   });
+  const { token } = asked[0]?.body as { token: { expire_at: number } };
+  expect(Number.isInteger(token.expire_at)).toBe(true);
+  expect(token.expire_at).toBeGreaterThan(inNineYears);
   expect(asked[1]?.body).toMatchObject({
     notification: { token_id: 'token_example01', payment_after: 1_800_000_000 },
   });
