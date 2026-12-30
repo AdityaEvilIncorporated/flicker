@@ -14,7 +14,7 @@ You have only this repository, and that is enough. The cloud lead holds the leas
 | T-106, a way back on every screen | Built on `task/T-106`. Left: merge `dev`, full check, sign-up suite, pull request, review |
 | T-110, the table page | Being built. It holds what is left of the faults from the first real meal; `task/T-108` needs no pull request |
 | T-087, practice in Tables and QR | Being built on `task/T-087` |
-| `task/T-100-try-keys`, `c66b75e7` | Small: `scripts/try-pay.sh` and `docs/TRY-PAYMENTS.md` for a try with test keys, which waits for the owner to save the two test keys. Still to add: `scripts/release/server.sh` and `infra/server/flicker.sh` pass the three `RAZORPAY_` values from the vault when they are there |
+| PR 120, a try with test payment keys | Approved at `740c7a1`. **Not in `v1.1.0`:** merge it after that commit is named. With it in, `server.sh setup` must run once before the first payment values. T-114 comes before any live key |
 
 **First:** review and merge T-113, T-106 and T-110, and T-087 if it is ready in time.
 
