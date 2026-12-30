@@ -182,7 +182,13 @@ export type Account = {
   monthPaise: number;
   /** The newest price, while it waits for the owner's yes. */
   offeredPaise: number | null;
-  setup: { paise: number; paidPaise: number; offeredPaise: number | null };
+  setup: {
+    paise: number;
+    paidPaise: number;
+    offeredPaise: number | null;
+    /** When our team began it. */
+    startedAt: string | null;
+  };
   payments: Payment[];
 };
 

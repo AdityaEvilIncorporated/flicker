@@ -158,7 +158,7 @@ function Today({ pay: { now, then } }: { pay: Pay }) {
 function Approve({ pay, way, reload }: { pay: Pay; way: 'card' | 'upi'; reload: () => void }) {
   const { now, then, maxPaise, confirmPaise, askPhone } = pay;
   const [phone, setPhone] = useState('');
-  const { busy, error, begin } = useStart(reload);
+  const { busy, error, begin, clear } = useStart(reload);
   return (
     <form
       className="flex flex-col gap-4"
@@ -193,7 +193,10 @@ function Approve({ pay, way, reload }: { pay: Pay; way: 'card' | 'upi'; reload: 
           autoComplete="tel"
           required
           value={phone}
-          onChange={(e) => setPhone(e.target.value)}
+          onChange={(e) => {
+            setPhone(e.target.value);
+            clear();
+          }}
         />
       )}
       <Failure>{error}</Failure>
@@ -249,7 +252,7 @@ function useStart(reload: () => void) {
     }
     setBusy(false);
   };
-  return { busy, error, begin };
+  return { busy, error, begin, clear: () => setError(undefined) };
 }
 
 interface Outcome {
@@ -393,7 +396,7 @@ function Receipt({ id }: { id: string }) {
             <h2 className="text-headline">{rupees(row.paise)}</h2>
             <Lines
               rows={[
-                ['State', capital(stateText(row))],
+                ['State', stateText(row)],
                 ...(row.status === 'failed' ? [['Why', reasonText(row.reason)] as const] : []),
                 ['Date', dayText(row.at)],
                 ['For', forText(row)],
@@ -410,8 +413,6 @@ function Receipt({ id }: { id: string }) {
     </Loaded>
   );
 }
-
-const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 /** On the plan page: the payments so far. */
 export function PaymentList({ payments }: Pick<Pay, 'payments'>) {

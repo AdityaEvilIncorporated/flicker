@@ -38,7 +38,7 @@ import {
 } from './plan';
 
 const { tenants, tenantDocks, dockControls, signupRequests, tenantPrices, priceList } = control;
-const { setupList, tenantSetupPrices } = control;
+const { setupList, tenantSetupPrices, tenantSetupStarts } = control;
 const { tenantPayments, tenantDues, tenantPlannedRemovals, tenantAgreements } = control;
 const { adminLog, adminMembers, adminAssignments, authUsers } = control;
 
@@ -66,6 +66,7 @@ const OWNER_NEWS = {
   approved: 'Your restaurant request has been approved',
   declined: 'Your restaurant request has an answer',
   question: 'We have a question about your restaurant request',
+  setup: 'We have started your setup',
 } as const;
 
 const reason = z.string().trim().min(5).max(500).refine(storable, NOT_STORABLE);
@@ -436,7 +437,10 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
       await options.mail?.send({
         to,
         subject: `${name}: ${OWNER_NEWS[news]}`,
-        text: `${OWNER_NEWS[news]}. Open ${name} and sign in with this email address to read it.`,
+        text:
+          news === 'setup'
+            ? `${OWNER_NEWS.setup}. From today the setup cost is refunded only if we cannot finish it. Open ${name} and sign in with this email address to see your plan.`
+            : `${OWNER_NEWS[news]}. Open ${name} and sign in with this email address to read it.`,
       });
     } catch {
       // The answer is saved and shows in the app. The mail service's words may name the address.
@@ -1033,6 +1037,10 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           now(),
         );
         const [count] = await tx.select().from(tenantDues).where(eq(tenantDues.tenantId, id));
+        const [start] = await tx
+          .select({ at: tenantSetupStarts.startedAt })
+          .from(tenantSetupStarts)
+          .where(eq(tenantSetupStarts.tenantId, id));
         return {
           paidUntil,
           due,
@@ -1049,7 +1057,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           monthPaise,
           /** The newest price, while it waits for the owner's yes. */
           offeredPaise,
-          setup,
+          setup: { ...setup, startedAt: start?.at ?? null },
           payments: entries.map((e) => ({ ...e, replaced: replaced.has(e.id) })),
         };
       }),
@@ -1151,6 +1159,36 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
         if (existing === undefined || !same(existing)) throw new AppError('CONFLICT');
       },
     );
+  });
+
+  /** Our team begins the setup that was paid for. From then on its cost is not simply given back. */
+  app.post('/api/admin/restaurants/:id/setup-start', async (c) => {
+    const id = restaurantId(c);
+    return change(c, 'payments', async (tx, member) => {
+      const restaurant = await findRestaurant(tx, id, true);
+      if (restaurant.status !== 'active') throw new AppError('NOT_FOUND');
+      await lockDues(tx, id);
+      const { setup } = await readAccount(tx, id, now());
+      if (setup.paise === 0 || setup.paidPaise < setup.paise) {
+        throw new AppError('CHANGED_MEANWHILE');
+      }
+      // By hand, because this role may not fill the other column (F-004).
+      const made = await tx.execute(sql`
+        INSERT INTO tenant_setup_starts (tenant_id, started_by) VALUES (${id}, ${member.userId})
+        ON CONFLICT DO NOTHING RETURNING tenant_id`);
+      if (made.rows.length === 0) throw new AppError('CHANGED_MEANWHILE');
+      const [asked] = await tx
+        .select({ email: signupRequests.contactEmail })
+        .from(signupRequests)
+        .where(eq(signupRequests.tenantId, id));
+      return {
+        action: 'restaurant.setup_started',
+        restaurantId: id,
+        after: async () => {
+          if (asked !== undefined) await writeToOwner(asked.email, 'setup');
+        },
+      };
+    });
   });
 
   /** More time to pay, for the whole restaurant. It ends read-only at once if that had begun. */

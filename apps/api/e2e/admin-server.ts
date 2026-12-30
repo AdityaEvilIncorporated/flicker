@@ -166,7 +166,7 @@ const api = await startApi({
   backupStatus,
   // Looks often, and by a clock at noon, because owners are told in the daytime only.
   dues: { everyMs: 500, now: () => new Date(`${indiaToday()}T12:00:00+05:30`).getTime() },
-  pay: { service: bank, everyMs: 500, now: payNow },
+  pay: { service: bank, allowTestKeys: true, everyMs: 500, now: payNow },
   ...(withDocks
     ? {
         docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock],

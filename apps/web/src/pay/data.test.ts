@@ -27,7 +27,7 @@ test('what became of a payment', () => {
   expect(stateText(row)).toBe('Paid');
   expect(stateText({ ...row, status: 'failed' })).toBe('Failed');
   expect(stateText({ ...row, counted: false })).toBe('Paid twice');
-  expect(stateText({ ...row, refund: { paise: 549900, done: true } })).toBe('sent back');
+  expect(stateText({ ...row, refund: { paise: 549900, done: true } })).toBe('Sent back');
   expect(stateText({ ...row, refund: { paise: 500000, done: false } })).toBe('₹5,000 going back');
 });
 

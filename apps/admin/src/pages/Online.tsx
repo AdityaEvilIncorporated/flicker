@@ -128,10 +128,12 @@ export function OnlineRows({
 export function Refund(props: {
   id: string;
   order: OnlineOrder;
+  /** When our team began the setup, if it did. */
+  setupStarted: string | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { id, order, onClose, onSaved } = props;
+  const { id, order, setupStarted, onClose, onSaved } = props;
   const [part, setPart] = useState<'all' | 'setup'>('all');
   const [why, setWhy] = useState('');
   const { busy, run } = useChange();
@@ -169,6 +171,11 @@ export function Refund(props: {
             ? ' The days stay paid, and the setup cost becomes 0.'
             : order.from !== null && ' The days it paid for are due again.')}
       </p>
+      {setupStarted !== null && order.counted === true && order.setupPaise > 0 && (
+        <p>
+          The setup began on {day(setupStarted)}. Its cost goes back only if we cannot finish it.
+        </p>
+      )}
       {both && (
         <Select
           label="What to send back"

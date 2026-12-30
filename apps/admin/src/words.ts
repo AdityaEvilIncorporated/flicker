@@ -80,6 +80,7 @@ const ACTIONS: Record<string, string> = {
   'restaurant.suspend_advised': 'Recommended to suspend it',
   'restaurant.advice_closed': 'Decided not to suspend it',
   'restaurant.viewed': 'Viewed private data',
+  'restaurant.setup_started': 'Started the setup',
   'payment.recorded': 'Recorded a payment',
   'payment.corrected': 'Corrected a payment',
   'payment.refund_asked': 'Sent money back',

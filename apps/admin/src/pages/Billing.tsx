@@ -34,6 +34,7 @@ export function Billing({
   const refundable = (paymentId: string) => orders.find((o) => o.id === paymentId && mayRefund(o));
   const [open, setOpen] = useState<{ correct?: Payment }>();
   const [extending, setExtending] = useState(false);
+  const [starting, setStarting] = useState(false);
   return (
     <Ready from={page}>
       {(account) => (
@@ -78,6 +79,16 @@ export function Billing({
               ]}
             />
           </Panel>
+          {setupWaits(account) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright p-4">
+              <p>The setup is paid and has not begun.</p>
+              {mayRecord && (
+                <Button look="secondary" onClick={() => setStarting(true)}>
+                  Start setup
+                </Button>
+              )}
+            </div>
+          )}
           {(mayRecord || (mayExtend && account.countdown)) && (
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap gap-3">
@@ -153,11 +164,22 @@ export function Billing({
             <Refund
               id={id}
               order={refund}
+              setupStarted={account.setup.startedAt}
               onClose={() => setRefund(undefined)}
               onSaved={() => {
                 setRefund(undefined);
                 page.reload();
                 online.reload();
+              }}
+            />
+          )}
+          {starting && (
+            <StartSetup
+              id={id}
+              onClose={() => setStarting(false)}
+              onSaved={() => {
+                setStarting(false);
+                page.reload();
               }}
             />
           )}
@@ -194,7 +216,7 @@ export function Billing({
 const isOnline = (p: Payment) => p.reference.startsWith('pay_');
 
 function setupFacts({ setup, payments }: Account): [string, string][] {
-  const { paise, paidPaise, offeredPaise } = setup;
+  const { paise, paidPaise, offeredPaise, startedAt } = setup;
   const last = payments.find((p) => !p.replaced && p.setupPaise > 0);
   const state =
     paidPaise === 0
@@ -204,6 +226,7 @@ function setupFacts({ setup, payments }: Account): [string, string][] {
         : `${rupees(paidPaise)} of it paid`;
   return [
     ...(paise > 0 ? [['Setup', `${rupees(paise)}, ${state}`] as [string, string]] : []),
+    ...(startedAt !== null ? [['Setup started', day(startedAt)] as [string, string]] : []),
     ...(offeredPaise !== null
       ? [['Setup, not agreed yet', rupees(offeredPaise)] as [string, string]]
       : []),
@@ -212,6 +235,45 @@ function setupFacts({ setup, payments }: Account): [string, string][] {
 
 const dueFor = ({ setupPaise, months }: NonNullable<Account['due']>) =>
   [setupPaise > 0 && 'setup', months > 0 && count(months, 'month')].filter(Boolean).join(' and ');
+
+const setupWaits = ({ setup }: Account) =>
+  setup.paise > 0 && setup.paidPaise >= setup.paise && setup.startedAt === null;
+
+function StartSetup(props: { id: string; onClose: () => void; onSaved: () => void }) {
+  const { id, onClose, onSaved } = props;
+  const { busy, run } = useChange();
+  const toast = useToast();
+  const save = () =>
+    run(`restaurants/${id}/setup-start`, {}).then(
+      () => {
+        toast('Setup started');
+        onSaved();
+      },
+      (error: unknown) => toast(wordsFor(error), { failed: true }),
+    );
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Start the setup?"
+      actions={
+        <>
+          <Button look="secondary" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button busy={busy} onClick={() => void save()}>
+            Start setup
+          </Button>
+        </>
+      }
+    >
+      <p>
+        The owner gets an email. From then on the setup cost is refunded only if we cannot finish
+        it.
+      </p>
+    </Dialog>
+  );
+}
 
 function MoreDays(props: {
   id: string;

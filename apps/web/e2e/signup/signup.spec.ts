@@ -317,6 +317,15 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   if (SHOTS) await admin.screenshot({ path: `${SHOTS}/14a-admin-payment.png` });
   await admin.getByRole('button', { name: 'Save payment' }).click();
   await expect(admin.getByText(/^₹5,000, paid /)).toBeVisible();
+  // Paid and not begun: the team starts the setup, and the owner is told.
+  await admin.getByRole('button', { name: 'Start setup' }).click();
+  const starting = admin.getByRole('dialog', { name: 'Start the setup?' });
+  await expect(starting.getByText(/The owner gets an email/)).toBeVisible();
+  if (SHOTS) await admin.screenshot({ path: `${SHOTS}/13b-admin-start-setup.png` });
+  await starting.getByRole('button', { name: 'Start setup' }).click();
+  await expect(starting).toBeHidden();
+  await expect(admin.getByText('Setup started', { exact: true }).first()).toBeVisible();
+  await expect(admin.getByRole('button', { name: 'Start setup' })).toHaveCount(0);
   // Until the yes, the plan and the team's page show the old price as the one that counts.
   await owner.goto('/#/settings/plan');
   const line = (name: string) =>

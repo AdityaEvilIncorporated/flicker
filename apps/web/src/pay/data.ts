@@ -91,7 +91,7 @@ export const stateText = (p: PaidRow) => {
   if (p.status === 'failed') return 'Failed';
   if (p.refund !== null) {
     const what = p.refund.paise === p.paise ? '' : `${rupees(p.refund.paise)} `;
-    return p.refund.done ? `${what}sent back` : `${what}going back`;
+    return `${what}${p.refund.done ? 'sent' : 'going'} back`.replace(/^./, (c) => c.toUpperCase());
   }
   return p.counted === false ? 'Paid twice' : 'Paid';
 };

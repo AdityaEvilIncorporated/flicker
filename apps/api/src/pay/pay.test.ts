@@ -898,7 +898,7 @@ describe('who may do what', () => {
 
   test('test keys are refused, unless the server says that it is for tests', async () => {
     expect(() => newDesk(false)).toThrow('Test keys');
-    bank = new Bank(true);
+    bank = new Bank(() => clock, true);
     expect(() => newDesk(false)).not.toThrow();
     await expect(
       startApi({
@@ -916,7 +916,7 @@ describe('who may do what', () => {
         logger,
         port: 0,
         docks: [],
-        pay: { service: new Bank() },
+        pay: { service: new Bank(() => clock) },
       }),
     ).rejects.toThrow('Test keys');
   });

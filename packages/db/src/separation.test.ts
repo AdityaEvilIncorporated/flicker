@@ -51,6 +51,8 @@ const CONTROL_EXCEPTIONS = {
     'public.tenant_setup_prices.admin_adds',
     'public.tenant_setup_prices.auth_reads_own',
     'public.tenant_setup_prices.jobs_reads',
+    'public.tenant_setup_starts.admin_reads',
+    'public.tenant_setup_starts.admin_adds',
     'public.tenant_payments.admin_adds',
     'public.signup_requests.admin_requests',
     'public.admin_assignments.admin_own',

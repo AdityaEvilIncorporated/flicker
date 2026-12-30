@@ -202,6 +202,13 @@ export const tenantSetupPrices = pgTable('tenant_setup_prices', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** When our team began the setup that a restaurant paid for. */
+export const tenantSetupStarts = pgTable('tenant_setup_starts', {
+  tenantId: uuid('tenant_id').primaryKey(),
+  startedBy: uuid('started_by').notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const tenantPayments = pgTable('tenant_payments', {
   tenantId: uuid('tenant_id').notNull(),
   id: uuid('id').notNull(),
