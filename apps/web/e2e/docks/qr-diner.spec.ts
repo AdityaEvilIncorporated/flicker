@@ -215,6 +215,14 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await expect(third.getByText('Added by someone at your table')).toHaveCount(2);
   await expect(third.getByText('Total, before tax')).toBeVisible();
   await accessible(third, '03-cart');
+  // Whom they order from is named on the cart, and stays there when the page is scrolled.
+  await third.setViewportSize({ width: 360, height: 480 });
+  await third.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(third.locator('header').getByText('Cafe · Table 4')).toBeInViewport();
+  await accessible(third, '03b-cart-scrolled');
+  // The keyboard's focus does not go behind the header.
+  expect(await third.evaluate(() => document.documentElement.style.scrollPaddingTop)).toBe('7rem');
+  await third.setViewportSize({ width: 390, height: 740 });
 
   // One sends; all three are told.
   await button(third, 'Send to your waiter').click();
@@ -294,21 +302,62 @@ test('three phones at one table order together', async ({ page, browser }) => {
   };
   const keepLine = detail.order.lines.find((l) => l.name === 'Masala dosa');
   expect(keepLine).toBeDefined();
-  await staff(page, 'PATCH', `/api/docks/qr/orders/${editedOrder?.orderId}`, {
-    items: [
-      {
-        lineId: keepLine?.lineId,
-        itemId: keepLine?.itemId,
-        variantId: keepLine?.variantId,
-        choices: [],
-        amount: keepLine?.amount,
-        note: keepLine?.note,
-      },
-    ],
+  /** Without the coffee. */
+  const ask = () =>
+    staff(page, 'POST', `/api/docks/qr/orders/${editedOrder?.orderId}/changes`, {
+      id: randomUUID(),
+      kind: 'edit',
+      reason: 'The coffee machine is broken',
+      items: [
+        {
+          lineId: keepLine?.lineId,
+          itemId: keepLine?.itemId,
+          variantId: keepLine?.variantId,
+          choices: [],
+          amount: keepLine?.amount,
+          note: keepLine?.note,
+        },
+      ],
+    });
+  const names = async () => {
+    const { order: now } = (await staff(
+      page,
+      'GET',
+      `/api/docks/qr/orders/${editedOrder?.orderId}`,
+    )) as { order: { lines: { name: string; cancelled: unknown }[] } };
+    return now.lines.filter((l) => l.cancelled === null).map((l) => l.name);
+  };
+  // Asked, and shown on every phone. Not on the order until someone says OK.
+  await ask();
+  await expect(third.getByText('Your waiter changed this order')).toBeVisible({ timeout: 6000 });
+  await expect(second.getByText('Your waiter changed your order. Please check')).toBeVisible({
+    timeout: 6000,
   });
+  await expect(third.getByText('Taken off')).toBeVisible();
+  await accessible(third, '08a-staff-change');
+  expect(await names()).toHaveLength(2);
+  await button(third, 'No, keep mine').click();
+  await expect(third.getByText('Your waiter changed this order')).toBeHidden({ timeout: 6000 });
+  expect(await names()).toHaveLength(2);
+  await ask();
+  await button(third, /OK, looks good \(₹140\)/).click();
   await expect(third.getByText('Cancelled', { exact: true })).toBeVisible({ timeout: 10_000 });
   const coffeeRow = third.locator('li').filter({ hasText: 'Filter coffee' });
   await expect(coffeeRow.locator('.line-through')).toBeVisible();
+  expect(await names()).toEqual(['Masala dosa']);
+
+  // "I didn't order this" tells staff, and the dish stays.
+  const changed = third.getByRole('region', { name: /^Order sent/ }).filter({ has: coffeeRow });
+  await button(third, 'I didn’t order this: Masala dosa').first().click();
+  await accessible(third, '08b-dispute');
+  await button(third, 'Tell the waiter').click();
+  await expect(third.getByText('Your waiter knows you did not order this')).toBeVisible();
+  await accessible(third, '08c-disputed');
+  await expect(changed.first()).toContainText('Masala dosa');
+  const { disputes } = (await staff(page, 'GET', '/api/docks/qr/calls')) as {
+    disputes: { lineName: string }[];
+  };
+  expect(disputes.map((d) => d.lineName)).toEqual(['Masala dosa']);
   await staff(page, 'POST', `/api/docks/qr/orders/${editedOrder?.orderId}/reject`, {
     reason: 'Edited for test',
   });
@@ -332,11 +381,25 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await staff(page, 'PUT', '/api/docks/qr/service', { paused: false });
   await expect(second.getByText('Ordering is paused right now')).toBeHidden({ timeout: 4000 });
 
-  // No internet.
+  // No internet: the cart goes on, and can be shown as a code.
   await first.context().setOffline(true);
-  await expect(first.getByText(/No internet/)).toBeVisible();
-  await accessible(first, '10-offline');
+  await expect(first.getByText(/Weak internet/)).toBeVisible();
+  await first.getByRole('button', { name: /Filter coffee/ }).click();
+  await button(first, 'More quantity').click();
+  await button(first, /Add to the cart/).click();
+  await button(first, /1 dish in the cart/).click();
+  await expect(first.getByText('₹90', { exact: true }).first()).toBeVisible();
+  await accessible(first, '10-offline-cart');
+  await button(first, 'Show a QR to your waiter').click();
+  await expect(first.getByRole('img', { name: 'Your order, for your waiter' })).toBeVisible();
+  await expect(first.getByText('Table 4 · 1 dish · ₹90')).toBeVisible();
+  await accessible(first, '10b-offline-code');
+  // Back online, the others see what was added, and removing it reaches them too.
   await first.context().setOffline(false);
+  await expect(button(second, /1 dish in the cart/)).toBeVisible({ timeout: 20_000 });
+  await button(first, 'Send from here instead').click();
+  await button(first, 'Remove Filter coffee').click();
+  await expect(button(second, /in the cart/)).toBeHidden({ timeout: 6000 });
 
   // Switched off: an open phone is told when it next asks, a new one at once.
   await lookUp('/stop?dock=qr&on=true');

@@ -25,6 +25,8 @@ export const qrManifest = {
     'dk_qr_super_waiters',
     'dk_qr_calls',
     'dk_qr_service',
+    'dk_qr_order_changes',
+    'dk_qr_disputes',
   ],
   capabilities: {
     provides: ['qr.ordering'],
@@ -111,7 +113,7 @@ export const qrManifest = {
     },
   ],
   offline: {
-    mode: 'none',
+    mode: 'queue',
     qrSupported: true,
   },
   behaviour: {

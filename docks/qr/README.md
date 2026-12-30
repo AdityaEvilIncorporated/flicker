@@ -28,6 +28,42 @@ by the phone that sent the order, never by the table alone: other guests may sit
 phone's visit has ended, accepting is refused as `table_closed`, and other phones neither see the order
 nor have it counted against their limit. Dishes in a cart follow the phone that added them.
 
+## Changes after an order is sent (`api/changes`)
+
+A diner agrees to everything on their order.
+
+- Staff ask for a change (`edit` a waiting order, `add` to an accepted one). It waits in
+  `dk_qr_order_changes` and is not on the order, nor in the kitchen, until someone at the table says OK.
+  While it waits, the order cannot be accepted. One waits at a time for each order.
+- "Confirmed at table" says OK for guests who said it aloud. It is labelled on both screens, kept with the
+  name of who tapped, and counted by `GET /changes/summary`. A new price at accepting works the same way.
+- After an OK, staff still accept the order. The first answer counts: a late one gets
+  `already_decided` with what was decided.
+- "I didn't order this" opens a dispute and a call for help with ordering. It never takes a line off.
+- An order that is served, cancelled or paid, here or in Orders, takes no more. A question about it that
+  still waits is closed.
+- With Orders on, dishes that staff add in Orders itself go straight on. The diner sees and may dispute them.
+
+## Without internet
+
+- The cart changes on the phone alone (`ui/diner/offline-cart.ts`) and is sent when there is internet
+  again. It can also be shown as a code, which holds ids and counts, never names or prices.
+- If somebody ordered a dish before such a change arrived, the phone says so. The order stays as it is.
+- A waiter's device reads it at `#/records/scan` with the menu and codes that it kept from `GET /scan`
+  (`ui/records.ts`), shows today's prices, and saves `qr.order.scanned` (`offline-bodies.ts`).
+- On the server (`api/offline.ts`) it becomes a waiting order, priced again, that staff still accept. Every
+  dish keeps its line id, so a dish that was sent before, from the phone or from another scan, is left out.
+- Held for a manager: the table was freed, the code replaced, a dish sold out or gone, Menu off.
+- A waiter needs the internet once in a while: the kept menu is asked for again after 2 hours. A page that
+  was never loaded cannot open.
+
+## A table freed late
+
+A device without internet may say long after that a table was freed. Phones that scanned it since are the
+next guests (`api/next-guests.ts`): their visit, dishes, call and waiting orders leave the party that had
+already gone, and wait like those of guests nobody has seated. If others were seated there since, all of
+it goes to them, whichever message comes first.
+
 ## Waiter calls
 
 - Reasons: water, order help, bill, clean, other. One open call per reason for a party, or for a table
@@ -52,9 +88,12 @@ nor have it counted against their limit. Dishes in a cart follow the phone that 
 - `approverMode`: `'any_waiter'` (default), `'super_waiters'`, `'reception_or_manager'`, or `'manager_only'`.
 - `maxWaitingPerPlace`: integer 1..50 (default `5`).
 
-## Tables (migrations `0800`, `0820`)
+- `tableOrdersOnWhatsapp`: tables order on WhatsApp (default `false`). Chosen on the public menu page,
+  together with Menu's own settings. Without a number in Menu, tables order in the app.
 
-All twelve tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`, `tenant_id` in every unique key and foreign key, forced RLS via `app.protect`, and no `DELETE` grant for `flicker_app`. `dk_qr_send_requests` and `dk_qr_order_history` are append-only (`SELECT`, `INSERT` only). All tables include `id` and `tenant_id` for automatic inclusion in the owner's CSV export.
+## Tables (migrations `0800`, `0820`, `0830`)
+
+All fourteen tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`, `tenant_id` in every unique key and foreign key, forced RLS via `app.protect`, and no `DELETE` grant for `flicker_app`. `dk_qr_send_requests` and `dk_qr_order_history` are append-only (`SELECT`, `INSERT` only). All tables include `id` and `tenant_id` for automatic inclusion in the owner's CSV export.
 
 ## Routes
 
@@ -72,6 +111,8 @@ All twelve tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`
 - `GET /service` — whether orders are paused, and the waiting time in minutes (or null).
 - `GET /calls`, `POST /calls` (`id`, `reason`, `note`; the request's record id is the call's),
   `POST /calls/:callId/cancel` (until someone has taken it).
+- `POST /orders/:orderId/changes/:changeId/agree`, `/decline` — answer what staff asked.
+- `POST /orders/:orderId/disputes` (`id`, `lineId`) — "I didn't order this".
 - `POST /orders/:orderId/withdraw` — withdraw while `waiting` (optionally restoring items to the cart with fresh `lineId`s).
 
 ### Staff (`/api/docks/qr`)
@@ -85,12 +126,15 @@ All twelve tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`
 - `GET /orders` — paged orders list (newest first).
 - `GET /orders/:orderId` — order details, lines (including cancelled edit lines), and immutable history.
 - `GET /orders/:orderId/check-prices` — check a waiting order's prices and availability against Menu.
-- `PATCH /orders/:orderId` — edit a waiting order before accepting (re-priced via Menu).
-- `POST /orders/:orderId/accept` — re-price via Menu (a new price needs `agreed`, the prices staff saw), open sitting if needed, send to Orders or keep locally.
+- `POST /orders/:orderId/changes` (`id`, `kind`, `items`, `note`, `reason`, `confirmedAtTable`) — ask the guests for a change (priced via Menu). `/changes/:changeId/confirm` says they agreed at the table, `/withdraw` takes it back.
+- `GET /changes/summary?days=` — how changes were agreed (`reports.view`).
+- `POST /orders/:orderId/disputes/:disputeId/close` — sorted out with the guests.
+- `GET /scan` — working codes by place name, and the dine-in menu, for a device to keep.
+- `POST /orders/:orderId/accept` — re-price via Menu (a new price needs `agreed`, the prices staff saw, and `confirmedAtTable`), open sitting if needed, send to Orders or keep locally.
 - `POST /orders/:orderId/reject` — reject a waiting order with a reason.
 - `PATCH /orders/:orderId/stage` — move a kept order through `orderStage`. Cancelling needs `reason`, and an approval for `orders.cancel_accepted`.
 - `POST /orders/:orderId/mark-paid` — mark a kept order paid at the counter (label only).
-- `GET /calls` — open calls, and orders waiting 2 minutes or more.
+- `GET /calls` — open calls, open disputes, and orders waiting 2 minutes or more.
 - `POST /calls/:callId/take`, `POST /calls/:callId/done` — `calls.answer` (waiters, manager, owner).
 - `GET /service`, `PUT /service` (`paused`, `waitMinutes`) — cashier, manager or owner to change.
 - `GET /super-waiters` — list super waiters.
@@ -103,8 +147,7 @@ All twelve tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`
 - A screen sounds when something new needs the person, only while it is open.
 - `GET /orders` and `GET /orders/:orderId` answer `mayDecide`, and `open=kept` lists the kept orders
   still open. `sort=oldest` lists the longest waiting first. An edit may say `expectedRevision`.
-- The settings screen reads `tableOrdersOnWhatsapp`, which is not a setting yet (D-021, T-073).
-- Not built: the look of the diners' menu (theme, photos, logo), and saving while offline.
+- Not built: the look of the diners' menu (theme, photos, logo). Accepting and changing orders needs the internet.
 
 ## Contracts and events
 
