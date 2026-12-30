@@ -1,5 +1,5 @@
 import type { ForKitchen } from '@flicker/schemas';
-import type { LocalRecord } from '@flicker/station/offline';
+import type { Approval, LocalRecord, SignedInPerson } from '@flicker/station/offline';
 import {
   createContext,
   useContext,
@@ -15,6 +15,17 @@ import { callServer } from './server';
 
 /** A record that this device saved, and what became of it. */
 export type DeviceRecord = LocalRecord;
+/** A manager's PIN for one record. Give it to `save` with that record within 5 minutes. */
+export type DeviceApproval = Approval;
+/** Someone whose PIN this device can check by itself. */
+export type KnownPerson = SignedInPerson;
+interface AskApproval {
+  readonly staffId: string;
+  readonly pin: string;
+  readonly action: string;
+  /** The id that the record will be saved under. */
+  readonly recordId: string;
+}
 
 /**
  * What the app gives docks of the device it runs on, for the one person who is signed in: every call
@@ -22,7 +33,10 @@ export type DeviceRecord = LocalRecord;
  * such as an owner's own computer, has none.
  */
 export interface Device {
-  save(kind: string, body: unknown, id: string): Promise<void>;
+  save(kind: string, body: unknown, id: string, approval?: DeviceApproval): Promise<void>;
+  /** Everyone who may sign in here without internet. */
+  people(): Promise<readonly KnownPerson[]>;
+  approve(input: AskApproval): Promise<DeviceApproval>;
   records(): Promise<readonly DeviceRecord[]>;
   /** What this person's screens loaded, and when they asked for it. */
   keep(name: string, value: unknown, askedAt: number): Promise<void>;
@@ -76,7 +90,11 @@ export interface DockDevice {
    * record is on the disk. When it fails nothing was saved: show `deviceProblem(error)`. Make the
    * `id` when the form opens, so that a second tap saves nothing more.
    */
-  save(kind: string, body: unknown, id: string): Promise<void>;
+  save(kind: string, body: unknown, id: string, approval?: DeviceApproval): Promise<void>;
+  /** Who can approve this here without internet: they entered their PIN here in the last 14 days. */
+  approvers(action: string): Promise<readonly KnownPerson[]>;
+  /** Checks a manager's PIN, by the server if it answers. When it fails show `deviceProblem(error)`. */
+  approve(input: AskApproval): Promise<DeviceApproval>;
   /** This dock's records on this device, oldest first. */
   records(): Promise<readonly DeviceRecord[]>;
   /** A small value of this dock on this device, such as the last number it gave out. */
@@ -94,10 +112,13 @@ export function useDevice(): DockDevice | undefined {
     if (!device || dockId === undefined) return undefined;
     const isMine = (kind: string) => kind.startsWith(`${dockId}.`);
     return {
-      async save(kind, body, id) {
+      async save(kind, body, id, approval) {
         if (!isMine(kind)) throw new Error(`${dockId} cannot save ${kind}`);
-        await device.save(kind, body, id);
+        await device.save(kind, body, id, approval);
       },
+      approvers: async (action) =>
+        (await device.people()).filter((p) => p.permissions.includes(action)),
+      approve: (input) => device.approve(input),
       records: async () => (await device.records()).filter((r) => isMine(r.kind)),
       change: (name, change) => device.change(`dock/${dockId}/${name}`, change),
       time: () => device.time(),
@@ -279,6 +300,13 @@ const PROBLEMS: Record<string, string> = {
   DOCK_OFF: 'That feature is switched off, so nothing was saved.',
   TOO_LARGE: 'That is too much to save at once without internet. Nothing was saved. Split it.',
   NOT_SET_UP: 'This browser is not set up for staff, so nothing was saved.',
+  PIN_INCORRECT: 'Wrong PIN. Try again.',
+  PIN_LOCKED: 'Too many wrong PINs. Wait 5 minutes, then try again.',
+  PIN_NEEDS_INTERNET: 'Too many wrong PINs. This PIN can be used here again with internet.',
+  NOT_KNOWN_HERE:
+    'Without internet this device knows only people who signed in here in the last 14 days.',
+  NOT_ALLOWED: 'That person cannot approve this.',
+  APPROVAL_EXPIRED: 'That took too long. Enter the PIN again.',
   ID_IN_USE: 'This device already saved this with something else in it. Check it before you go on.',
 };
 

@@ -7,6 +7,7 @@ import { amountPaise, beginning, id, letter, linesOf, moment, token } from '../o
 export {
   amountPaise,
   letter,
+  offlineCancel,
   offlineLines,
   offlineOrder,
   offlinePaid,

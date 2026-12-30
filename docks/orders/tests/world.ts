@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { recordActivity } from '@flicker/station/activity';
 import { discoverDockMigrationDirs, type TenantSession, type Tx } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import {
@@ -200,7 +201,8 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
   async function restaurant(others: readonly string[] = []) {
     const place = await world.restaurant();
     const { tenantId } = place;
-    for (const id of ['orders', 'asker', ...others]) await setSwitch(tenantId, id, ON);
+    const on = new Set(['orders', 'asker', ...others]);
+    for (const id of on) await setSwitch(tenantId, id, ON);
     const session: TenantSession = { tenantId };
     const cashierId = randomUUID();
     const added = await place.owner.send('POST', '/api/staff', {
@@ -281,33 +283,57 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
       kind: string,
       deviceId: string,
       body: object,
-      { id = randomUUID(), accepted = false, madeAt = clock.now } = {},
+      {
+        id = randomUUID(),
+        accepted = false,
+        madeAt = clock.now,
+        by = 'waiter',
+        pin = false,
+        off = [],
+      }: {
+        id?: ReturnType<typeof randomUUID>;
+        accepted?: boolean;
+        madeAt?: Date;
+        /** Who made it. */
+        by?: 'waiter' | 'manager';
+        /** A manager's PIN came with it. */
+        pin?: boolean;
+        /** Docks of this restaurant that are switched off. */
+        off?: readonly string[];
+      } = {},
     ) =>
       db.withTenant(session, async (tx) => {
         const found = ordersSyncKinds.find((k) => k.kind === `orders.order.${kind}`);
         if (found === undefined) throw new Error(`No such kind: ${kind}`);
+        const maker: StaffPrincipal = {
+          kind: 'staff',
+          tenantId,
+          role: by,
+          staffId: place.people[by],
+          name: 'The waiter',
+          sessionId: randomUUID(),
+          device: { id: deviceId } as StaffPrincipal['device'],
+        };
         const result = await found.save(
           {
             tx,
             session,
             record: { id, madeAt, deviceId },
-            staffId: place.people.waiter,
+            staffId: place.people[by],
             accepted,
-            log: () => Promise.resolve(),
+            docks: Object.fromEntries(
+              docks.map((d) => d.manifest.id).map((d) => [d, on.has(d) && !off.includes(d)]),
+            ),
+            // As the base does it: the maker, the PIN that came with it, or who accepted it.
+            allowedBy: async () =>
+              by === 'manager' || pin || accepted ? place.people.manager : undefined,
+            log: (activity) => recordActivity(tx, maker, activity),
             callDock: linked.from('orders', {
               session,
               states: allOn,
               caller: {
                 kind: 'staff',
-                principal: {
-                  kind: 'staff',
-                  tenantId,
-                  role: 'waiter',
-                  staffId: place.people.waiter,
-                  name: 'The waiter',
-                  sessionId: randomUUID(),
-                  device: { id: deviceId } as StaffPrincipal['device'],
-                },
+                principal: maker,
               },
               tx,
             }),
