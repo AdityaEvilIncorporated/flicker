@@ -55,6 +55,9 @@ export const orders = pgTable('dk_orders_orders', {
   deviceId: uuid('device_id'),
   placedAt: time('placed_at').notNull(),
   closedAt: time('closed_at'),
+  statusCode: text('status_code'),
+  guestName: text('guest_name'),
+  confirmedAt: time('confirmed_at'),
   createdAt: time('created_at').notNull().defaultNow(),
   updatedAt: time('updated_at').notNull().defaultNow(),
 });
@@ -126,4 +129,12 @@ export const endedSittings = pgTable('dk_orders_ended_sittings', {
   tenantId: uuid('tenant_id').notNull(),
   id: uuid('id').notNull(),
   endedAt: time('ended_at').notNull().defaultNow(),
+});
+
+export const watchers = pgTable('dk_orders_watchers', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull().defaultRandom(),
+  visitId: uuid('visit_id').notNull(),
+  orderId: uuid('order_id'),
+  createdAt: time('created_at').notNull().defaultNow(),
 });

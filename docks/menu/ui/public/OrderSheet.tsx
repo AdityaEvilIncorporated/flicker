@@ -14,12 +14,17 @@ import {
   type Line,
   type Order,
 } from './order';
+import { SendHere } from './SendHere';
 import { tableLabel } from './table';
 
-/** The message as it will be sent. The person sends it; nothing is saved by us. */
+/**
+ * The order before it goes. On WhatsApp the message is shown as it will be sent, and nothing is
+ * saved by us. Where takeaway orders are taken in the app, it is sent to the restaurant here.
+ */
 export function OrderSheet({
   menu,
   table,
+  code,
   digits,
   order,
   onQuantity,
@@ -29,7 +34,9 @@ export function OrderSheet({
   menu: PublicMenu;
   /** Empty when the order is to take away. */
   table: string;
-  digits: string;
+  code: string;
+  /** Null when the order is sent here and not on WhatsApp. */
+  digits: string | null;
   order: Order;
   /** Zero takes the line out. */
   onQuantity: (line: Line, quantity: number) => void;
@@ -96,40 +103,46 @@ export function OrderSheet({
               );
             })}
           </ul>
-          <Field
-            label="Your name (optional)"
-            value={name}
-            maxLength={40}
-            autoComplete="name"
-            onChange={(e) => setName(e.target.value)}
-          />
-          {!table && (
-            <Field
-              label="Pickup time (optional)"
-              type="time"
-              value={time}
-              onChange={(e) => setTime(e.target.value)}
-            />
+          {digits === null ? (
+            <SendHere menu={menu} code={code} order={order} onSent={onClear} />
+          ) : (
+            <>
+              <Field
+                label="Your name (optional)"
+                value={name}
+                maxLength={40}
+                autoComplete="name"
+                onChange={(e) => setName(e.target.value)}
+              />
+              {!table && (
+                <Field
+                  label="Pickup time (optional)"
+                  type="time"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                />
+              )}
+              <p
+                data-testid="message"
+                className="whitespace-pre-wrap break-words rounded-md border border-outline-variant bg-surface-low p-3"
+              >
+                {message}
+              </p>
+              <p className="text-caption text-on-surface-variant">
+                {!table && 'These are takeaway prices. '}You press Send in WhatsApp, and the
+                restaurant replies there.
+              </p>
+              <a
+                href={whatsappAddress(digits, message)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-touch items-center justify-center gap-2 rounded bg-primary px-4 py-2 text-label-lg text-on-primary"
+              >
+                <MessageCircle aria-hidden className="size-5" />
+                Open WhatsApp
+              </a>
+            </>
           )}
-          <p
-            data-testid="message"
-            className="whitespace-pre-wrap break-words rounded-md border border-outline-variant bg-surface-low p-3"
-          >
-            {message}
-          </p>
-          <p className="text-caption text-on-surface-variant">
-            {!table && 'These are takeaway prices. '}You press Send in WhatsApp, and the restaurant
-            replies there.
-          </p>
-          <a
-            href={whatsappAddress(digits, message)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-touch items-center justify-center gap-2 rounded bg-primary px-4 py-2 text-label-lg text-on-primary"
-          >
-            <MessageCircle aria-hidden className="size-5" />
-            Open WhatsApp
-          </a>
           <Button look="quiet" onClick={onClear}>
             Clear the order
           </Button>

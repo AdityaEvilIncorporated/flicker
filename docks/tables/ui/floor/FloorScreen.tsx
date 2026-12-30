@@ -11,11 +11,12 @@ import {
   useFloor,
   useMe,
   useNow,
+  useCanSave,
   useOnline,
   useSave,
 } from './common';
 import { TableGrid } from './Grid';
-import { bySection, FLOOR_HREF, PLAN_HREF, type Floor } from './model';
+import { bySection, FLOOR_HREF, PLAN_HREF, type Floor, type Table } from './model';
 import { SeatSheet } from './SeatSheet';
 import { TableCard } from './TableCard';
 
@@ -23,16 +24,17 @@ const tableHref = (sittingId: string) => `${FLOOR_HREF}/table/${sittingId}`;
 
 /** The floor, and one party's table: beside it on a wide screen, in its place on a phone. */
 export default function FloorScreen({ canChange, rest }: ScreenProps) {
-  const { floor, error, reload } = useFloor();
+  const { floor, error, loadedAt, reload } = useFloor();
   const me = useMe();
   const online = useOnline();
+  const canSave = useCanSave();
   const [filter, setFilter] = useState('all');
   const [seatAt, setSeatAt] = useState<string>();
   const { save, busy } = useSave(() => reload());
   const now = useNow();
   const toast = useToast();
   /** A party just seated, and the floor from before it was. */
-  const [seated, setSeated] = useState<{ id: string; before: Floor }>();
+  const [seated, setSeated] = useState<{ id: string; here: boolean; before: Floor }>();
 
   // Somebody else seats the table while the sheet is open: say why it closes.
   const taken = floor?.tables.find((t) => t.id === seatAt && t.sittingId !== null)?.name;
@@ -46,20 +48,21 @@ export default function FloorScreen({ canChange, rest }: ScreenProps) {
 
   const [page = '', sittingId = '', step = ''] = rest.split('/');
   const open = page === 'table' ? sittingId : undefined;
-  const mayServe = canChange && online && me.serve;
+  const mayServe = canChange && canSave && me.serve;
   const free = floor.tables.find((t) => t.id === seatAt && t.sittingId === null);
 
-  async function seat(tableId: string, guests: number | null) {
+  async function seat({ id: tableId, name }: Table, guests: number | null) {
     const before = floor as Floor;
-    const id = await save({
+    const saved = await save({
       path: '/sittings',
       body: { tableIds: [tableId], guests },
       withId: true,
+      offline: { kind: 'tables.sitting.seat', body: { table: { tableId, name }, guests } },
     });
     setSeatAt(undefined);
-    if (!id) return;
-    setSeated({ id, before });
-    window.location.hash = tableHref(id);
+    if (!saved) return;
+    setSeated({ ...saved, before });
+    window.location.hash = tableHref(saved.id);
   }
 
   return (
@@ -69,7 +72,7 @@ export default function FloorScreen({ canChange, rest }: ScreenProps) {
       )}
     >
       <div className={cx('flex flex-col gap-3', open !== undefined && 'hidden lg:flex')}>
-        <Notes floor={floor} error={error} />
+        <Notes saves floor={floor} error={error} loadedAt={loadedAt} />
         <div className="grid grid-cols-2 gap-2">
           {[
             { href: WAITLIST_HREF, text: 'Waitlist', Icon: Hourglass },
@@ -98,9 +101,9 @@ export default function FloorScreen({ canChange, rest }: ScreenProps) {
       {open !== undefined && (
         <div className="flex flex-col gap-3">
           <div className="lg:hidden">
-            <Notes floor={floor} error={error} />
+            <Notes saves floor={floor} error={error} loadedAt={loadedAt} />
           </div>
-          {seated?.id === open && seated.before === floor && !error ? (
+          {seated?.id === open && seated.before === floor && (seated.here || !error) ? (
             <Loading />
           ) : (
             <TableCard
@@ -111,6 +114,7 @@ export default function FloorScreen({ canChange, rest }: ScreenProps) {
               now={now}
               canChange={canChange}
               online={online}
+              canSave={canSave}
               me={me}
               reload={() => reload()}
             />
@@ -122,7 +126,7 @@ export default function FloorScreen({ canChange, rest }: ScreenProps) {
           key={free.id}
           table={free}
           busy={busy}
-          onSeat={(guests) => void seat(free.id, guests)}
+          onSeat={(guests) => void seat(free, guests)}
           onClose={() => setSeatAt(undefined)}
         />
       )}

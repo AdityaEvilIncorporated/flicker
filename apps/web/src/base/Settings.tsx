@@ -30,7 +30,7 @@ export default function Settings(props: SettingsProps) {
   const away = staffId === undefined;
 
   if (page === 'staff' && manages(role)) return <StaffRoles person={person} />;
-  if (page === 'devices' && manages(role)) return <Devices away={away} />;
+  if (page === 'devices' && manages(role)) return <Devices away={away} onChanged={onChanged} />;
   if (page === 'device-setup' && away) return <DeviceSetup onDone={onChanged} />;
   if (page === 'features' && manages(role)) {
     return <Features switches={switches} onChanged={onChanged} />;

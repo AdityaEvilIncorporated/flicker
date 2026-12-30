@@ -37,6 +37,8 @@ export interface MountDocksDeps {
     c: Context<StationEnv>,
     access?: { readonly preparing: boolean },
   ) => Promise<TenantSession | undefined>;
+  /** The restaurant of a locked kitchen screen. Without it, such screens can read nothing. */
+  readonly resolveLockedScreen?: (c: Context<StationEnv>) => Promise<TenantSession>;
   readonly baseCapabilities?: readonly string[];
   /** Without it, the public and diner routes of docks are not there at all. */
   readonly diners?: Pick<DinerService, 'openPlace' | 'openVisit'>;
@@ -361,6 +363,23 @@ export function mountDocks(
       }),
     });
     app.route(root, dockApp);
+    if (deps.resolveLockedScreen !== undefined && dock.registerLockedRoutes !== undefined) {
+      // Addresses of their own, so that no staff route can be reached from a locked screen by mistake.
+      const lockedApp = new Hono<StationEnv>();
+      lockedApp.use(
+        '*',
+        dockGuardMiddleware({
+          ...guardOpts,
+          onlyWhenOn: true,
+          resolveSession: deps.resolveLockedScreen,
+        }),
+      );
+      dock.registerLockedRoutes(
+        { get: (path, handler) => void lockedApp.get(path, handler) },
+        { dataDb, getSession: getDockSession },
+      );
+      app.route(`/api/locked/docks/${dock.manifest.id}`, lockedApp);
+    }
     if (deps.diners !== undefined) {
       mountDinerRoutes(app, dock, dataDb, callDockFor, deps.diners, guardOpts);
     }

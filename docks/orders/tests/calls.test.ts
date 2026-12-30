@@ -31,6 +31,7 @@ const staff = (
       name: 'Till',
       billSeries: 'A',
       idleLockMinutes: 15,
+      kitchenScreen: false,
     },
   },
 });

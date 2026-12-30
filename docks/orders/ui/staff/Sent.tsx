@@ -2,6 +2,7 @@ import { Button } from '@flicker/ui';
 import { CircleCheckBig } from 'lucide-react';
 import { useState } from 'react';
 import { CARD, Notes, StageChip, useSteps, Waiting } from './common';
+import { StatusLink } from '../preorders/links';
 import { orderHref, PAD_HREF, rupees } from './model';
 import { useOrder } from './orders';
 
@@ -74,6 +75,9 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
       >
         {order.practice ? 'Done' : 'New order'}
       </Button>
+      {!order.place && !order.practice && order.where === undefined && (
+        <StatusLink orderId={orderId} />
+      )}
       <a href={orderHref(orderId)} className="min-h-touch py-3 text-center text-primary">
         See the order
       </a>

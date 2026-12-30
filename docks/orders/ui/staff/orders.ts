@@ -61,7 +61,9 @@ export function useOpenOrders() {
 
 /** One order: from the server, or as this device last saw or saved it. */
 export function useOrder(orderId: string) {
-  const own = useFresh<{ order: Order }>(`${ORDERS_PATH}/orders/${orderId}`);
+  const own = useFresh<{ order: Order; guestName?: string | null }>(
+    `${ORDERS_PATH}/orders/${orderId}`,
+  );
   const online = useOnline();
   const kept = useKept<Listed>(OPEN_PATH);
   const records = useDeviceRecords();
@@ -89,5 +91,7 @@ export function useOrder(orderId: string) {
     return order && { order, since: base ? loadedAt : undefined };
   }, [mine, own.data, own.loadedAt, kept, useKeptOne, open, orderId]);
 
-  return { order: found?.order, since: found?.since, error, reload };
+  // Only the server knows what a diner typed: it is not kept on the device.
+  const guestName = own.data?.guestName;
+  return { order: found?.order, guestName, since: found?.since, error, reload };
 }

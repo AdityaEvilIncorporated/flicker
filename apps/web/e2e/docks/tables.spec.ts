@@ -277,7 +277,8 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
   await accessible(page, '17-manager-close');
   await pin(page, '0000');
   await expect(page.getByRole('alert').filter({ hasText: /PIN/ })).toBeVisible();
-  await button(page, 'Dismiss').click();
+  // The message is on the pad. Nothing lies over the key that sends the next try.
+  await expect(button(page, 'Dismiss')).toBeHidden();
   await pin(page, MANAGER.pin);
   await expect(button(page, /^All/)).toBeVisible();
   await expect(tile(page, 'T5')).toContainText('Free');
@@ -317,15 +318,17 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
   await page.setViewportSize({ width: 390, height: 844 });
   await link(page, 'Back').click();
 
-  // Offline: the last floor stays, and nothing can be changed.
+  // Offline: the last floor stays, and this device keeps what is done. offline-tables.spec.ts
+  // goes on from here.
   await page.context().setOffline(true);
-  await expect(page.getByText('No internet. This may be out of date')).toBeVisible();
-  await expect(tile(page, 'T3')).toBeDisabled();
+  await expect(page.getByText('others may have changed tables too')).toBeVisible();
+  await expect(tile(page, 'T3')).toBeEnabled();
   await accessible(page, '20-offline');
   await tile(page, 'T7').click();
-  await expect(link(page, 'Free table')).toBeHidden();
-  await page.context().setOffline(false);
   await expect(link(page, 'Free table')).toBeVisible();
+  await expect(button(page, 'Mark bill due')).toBeDisabled();
+  await page.context().setOffline(false);
+  await expect(button(page, 'Mark bill due')).toBeEnabled();
 
   await signIn(page, CASHIER);
   await nav(page, 'Floor');

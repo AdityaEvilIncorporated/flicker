@@ -35,6 +35,7 @@ import {
 } from './model';
 import type { Target } from './PadScreen';
 import { PhoneOrder } from './PhoneOrder';
+import { NewPreorder } from '../preorders/NewPreorder';
 import { ChooseSheet, NoteSheet, Stepper, TypedForm } from './sheets';
 import { useSend } from './send';
 
@@ -50,18 +51,18 @@ export interface PadProps {
 }
 
 /** One cart for each place the food can go, and another for quick sell. */
-function cartKey(who: string, target: Target, quick: boolean): string {
+function cartKey(who: string, target: Target, page: string): string {
   if (target.kind === 'add') return `${who}/add/${target.order.orderId}`;
   if (target.kind === 'table') {
     return target.party ? `${who}/party/${target.party}` : `${who}/free/${target.tableId}`;
   }
   if (target.kind === 'practice') return `${who}/practice`;
-  return `${who}/${quick ? 'quick' : 'counter'}`;
+  return `${who}/${page === 'quick' || page === 'preorder' ? page : 'counter'}`;
 }
 
 export function Pad(props: PadProps) {
   const { page, who, base, target, menuOn } = props;
-  const cart = useCart(cartKey(who, target, page === 'quick'));
+  const cart = useCart(cartKey(who, target, page));
   // A phone order is a parcel, at parcel prices. A look at it changes nothing at the counter.
   const channel =
     target.kind === 'add' ? target.order.channel : page === 'phone' ? 'parcel' : cart.cart.channel;
@@ -146,6 +147,8 @@ function Pages(props: PagesProps) {
         <Quick key="quick" {...shared} />
       ) : page === 'phone' ? (
         <PhoneOrder {...shared} />
+      ) : page === 'preorder' ? (
+        <NewPreorder {...shared} />
       ) : (
         <Items {...shared} />
       )}
@@ -173,7 +176,7 @@ const backOf = (target: Target) =>
 const needsChoice = (item: MenuItem) => item.variants.length > 0 || item.groups.length > 0;
 
 /** Which sheet an item needs before it can go in the cart. */
-function usePick(cart: CartControl) {
+export function usePick(cart: CartControl) {
   const [open, setOpen] = useState<MenuItem>();
   const pick = (item: MenuItem) => {
     if (item.soldBy === 'weight' || needsChoice(item)) return setOpen(item);
@@ -192,7 +195,7 @@ function usePick(cart: CartControl) {
   return { pick, sheet };
 }
 
-function priceTag(item: MenuItem): string {
+export function priceTag(item: MenuItem): string {
   if (item.soldBy === 'weight') {
     return `${rupees(item.unitPaise ?? item.variants[0]?.unitPaise ?? 0)} per kg`;
   }
@@ -223,7 +226,7 @@ function Categories({
 }
 
 /** Items matching the category and the search. */
-function useFind(categories: MenuCategory[]) {
+export function useFind(categories: MenuCategory[]) {
   const [category, setCategory] = useState('');
   const [text, setText] = useState('');
   const wanted = text.trim().toLowerCase();

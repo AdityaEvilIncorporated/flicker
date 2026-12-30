@@ -1,5 +1,5 @@
 import { control, data, type Database, type TenantSession, type Tx } from '@flicker/db';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Context, MiddlewareHandler } from 'hono';
 import type { AuthService, AuthSessionInfo } from '../auth/service';
 import {
@@ -43,6 +43,16 @@ export interface ActiveDevice {
   readonly name: string;
   readonly billSeries: string;
   readonly idleLockMinutes: number;
+  /** Shows open tickets while it is locked. */
+  readonly kitchenScreen: boolean;
+}
+
+/** A kitchen screen that may show its board although nobody is signed in on it. */
+export interface LockedScreen {
+  readonly tenantId: string;
+  readonly deviceId: string;
+  /** The last sign-in on it. A new one makes this a different screen. */
+  readonly sessionId: string;
 }
 
 /** Someone who entered their PIN on a shared device. */
@@ -206,6 +216,7 @@ export function createAccess(options: StaffServiceOptions) {
       name: device.name,
       billSeries: device.billSeries,
       idleLockMinutes: device.idleLockMinutes,
+      kitchenScreen: device.kitchenScreen,
     };
   }
 
@@ -242,6 +253,40 @@ export function createAccess(options: StaffServiceOptions) {
     const device = await findDevice(c);
     if (device === undefined) throw new AppError('DEVICE_REQUIRED');
     return device;
+  }
+
+  /**
+   * Whether this device may show its board while locked: it is marked as a kitchen screen, it was not
+   * removed, and whoever signed in on it last still works here. That sign-in itself has ended and
+   * gives no rights. The device's own cookie is what counts.
+   */
+  async function lockedScreenOf(device: ActiveDevice): Promise<LockedScreen | undefined> {
+    if (!device.kitchenScreen) return undefined;
+    const { tenantId, id: deviceId } = device;
+    const s = data.staffSessions;
+    const [last] = await dataDb.withTenant({ tenantId }, (tx) =>
+      tx
+        .select({ sessionId: s.id, active: data.staff.active })
+        .from(s)
+        .innerJoin(
+          data.staff,
+          and(eq(data.staff.tenantId, s.tenantId), eq(data.staff.id, s.staffId)),
+        )
+        .where(and(eq(s.tenantId, tenantId), eq(s.deviceId, deviceId)))
+        .orderBy(desc(s.lastSeenAt), desc(s.createdAt))
+        .limit(1),
+    );
+    return last?.active ? { tenantId, deviceId, sessionId: last.sessionId } : undefined;
+  }
+
+  /**
+   * For what a locked kitchen screen may read, and nothing else. It is never a principal, so every
+   * route that asks who is signed in still refuses.
+   */
+  async function requireLockedScreen(c: Context<StationEnv>): Promise<LockedScreen> {
+    const screen = await lockedScreenOf(await requireDevice(c));
+    if (screen === undefined) throw new AppError('PIN_REQUIRED');
+    return screen;
   }
 
   /** Checks everything again in one statement, so a lock or removal a moment ago still counts. */
@@ -399,6 +444,8 @@ export function createAccess(options: StaffServiceOptions) {
     findDevice,
     identifyDevice,
     requireDevice,
+    lockedScreenOf,
+    requireLockedScreen,
     findEmailOwner,
     findOwnerAway,
     resolvePrincipal,

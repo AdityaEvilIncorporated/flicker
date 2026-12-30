@@ -18,18 +18,21 @@ export function PinScreen({
   onSignedIn,
   onCancel,
   onBusy,
+  direct = false,
 }: {
   choices: PinChoices;
   onSignedIn: () => Promise<void>;
   onCancel?: () => void;
   /** Told while something is being typed that a reload would lose. */
   onBusy?: (busy: boolean) => void;
+  /** Start at the PIN of whoever was here last. */
+  direct?: boolean;
 }) {
-  const [chosen, setChosen] = useState<Someone>();
+  const last = choices.people.find((p) => p.id === choices.lastId);
+  const [chosen, setChosen] = useState(direct ? last : undefined);
   const [forgot, setForgot] = useState(false);
   const [error, setError] = useState<string>();
   const [checking, setChecking] = useState(false);
-  const last = choices.people.find((p) => p.id === choices.lastId);
 
   const choose = (person: Someone | undefined) => {
     setError(undefined);

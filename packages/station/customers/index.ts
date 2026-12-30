@@ -1,6 +1,7 @@
 export { mountCustomers, type CustomersOptions } from './routes';
 export {
   addCustomer,
+  addCustomerFromDiner,
   getCustomers,
   holdCustomer,
   nameCustomer,

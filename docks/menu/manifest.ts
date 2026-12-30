@@ -35,6 +35,8 @@ export const menuManifest = {
       default: '',
     },
     whatsappTakeaway: { label: 'Takeaway orders on WhatsApp', type: 'boolean', default: true },
+    // Kept here too, so that a diner's page asks Orders only where this is on.
+    takeawayInApp: { label: 'Takeaway orders in the app', type: 'boolean', default: false },
     whatsappTables: { label: 'Table orders on WhatsApp', type: 'boolean', default: true },
   },
   setupQuestions: [],

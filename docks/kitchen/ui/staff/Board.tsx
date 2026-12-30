@@ -1,33 +1,60 @@
+import { takeWish, useSignedIn, type LockedProps } from '@flicker/dock-sdk/ui';
 import { Button, cx, Empty } from '@flicker/ui';
 import { Bell, BellOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useAwake, useSound } from './alert';
+import { STATION, useAwake, useRing, useSound } from './alert';
 import { BIG, BOARD, CARDS, ConnectionNote, Header, LINK, SlipWarning, Waiting } from './common';
-import { useNow, useOnline, useRights, useSave, useTickets } from './data';
+import { useNow, useOnline, useRights, useSave, useTickets, type Tickets } from './data';
 import ItemSheet from './ItemSheet';
 import TicketCard from './TicketCard';
-import { isLate, KITCHEN_PATH, type Ticket } from './model';
+import { isLate, KITCHEN_PATH, LOCKED_PATH } from './model';
+import { useBoardShown } from './shown';
 
-/** Which station this device shows. A tablet at one station stays on it. */
-const STATION = 'kitchen.station';
+/** What was tapped on the locked board, to be done once a PIN was entered. */
+type Wish =
+  | { readonly path: string; readonly body: unknown }
+  | { readonly picked: { ticketId: string; itemId: string } };
 
-/** What should make a sound the first time it is seen. */
-const callsFor = (tickets: readonly Ticket[]) =>
-  tickets.flatMap((t) =>
-    t.mark === 'cancelled'
-      ? [t.ticketId]
-      : t.items.filter((i) => i.state === 'new' && !i.held).map((i) => i.itemId),
-  );
+/** The last board seen, so that it stays readable when the device locks without a connection. */
+let last: { place: string; station: string; data: NonNullable<Tickets['data']> } | undefined;
 
 export default function Board({ canChange }: { canChange: boolean }) {
+  const rights = useRights();
+  const place = useSignedIn().person.key.split('/')[0];
+  return <BoardView canChange={canChange} rights={rights} place={place} />;
+}
+
+/**
+ * The board, for whoever is signed in or for a kitchen screen that is locked. Locked, it reads from
+ * an address that knows only tickets, and each change asks for a PIN first.
+ */
+export function BoardView({
+  canChange,
+  rights,
+  place,
+  lockedScreen,
+}: {
+  canChange: boolean;
+  rights: ReturnType<typeof useRights>;
+  place: string | undefined;
+  lockedScreen?: LockedProps;
+}) {
   const [station, setStation] = useState(() => localStorage.getItem(STATION) ?? '');
   const [lateOnly, setLateOnly] = useState(false);
   const [picked, setPicked] = useState<{ ticketId: string; itemId: string }>();
-  const { data, error, reload } = useTickets(
-    `${KITCHEN_PATH}/board${station ? `?station=${station}` : ''}`,
+  const {
+    data: loaded,
+    error,
+    reload,
+  } = useTickets(
+    `${lockedScreen ? LOCKED_PATH : KITCHEN_PATH}/board${station ? `?station=${station}` : ''}`,
   );
+  const before =
+    lockedScreen && last && last.place === place && last.station === station
+      ? last.data
+      : undefined;
+  const data = loaded ?? before;
   const now = useNow(data?.skew);
-  const rights = useRights();
   const online = useOnline();
   const { save, busy, forget } = useSave(reload);
   const sound = useSound();
@@ -48,18 +75,36 @@ export default function Board({ canChange }: { canChange: boolean }) {
     }
   }, [gone]);
 
-  const heard = useRef<{ station: string; ids: Set<string> }>(undefined);
-  const { play } = sound;
+  useRing(data?.tickets, station);
+  useBoardShown();
   useEffect(() => {
-    if (!data) return;
-    const ids = callsFor(data.tickets);
-    const last = heard.current;
-    if (last?.station === station && ids.some((id) => !last.ids.has(id))) play();
-    heard.current = {
-      station,
-      ids: new Set([...(last?.station === station ? last.ids : []), ...ids]),
-    };
-  }, [data, station, play]);
+    if (loaded && place !== undefined) last = { place, station, data: loaded };
+  }, [loaded, place, station]);
+
+  // Kitchen was switched off.
+  const off = lockedScreen !== undefined && error?.status === 403;
+  const goneFrom = lockedScreen?.gone;
+  useEffect(() => {
+    if (off) goneFrom?.();
+  }, [off, goneFrom]);
+
+  const change = (path: string, body: unknown) => {
+    if (lockedScreen) lockedScreen.ask({ path, body } satisfies Wish);
+    else void save(path, body);
+  };
+  const pick = (item: { ticketId: string; itemId: string }) => {
+    if (lockedScreen) lockedScreen.ask({ picked: item } satisfies Wish);
+    else setPicked(item);
+  };
+  // The first thing after the PIN is what was tapped before it. If someone else was quicker, the
+  // server says so, as with any other tap.
+  const begin = useRef(() => {
+    const wish = lockedScreen ? undefined : (takeWish('kitchen') as Wish | undefined);
+    if (wish === undefined) return;
+    if ('picked' in wish) setPicked(wish.picked);
+    else void save(wish.path, wish.body);
+  });
+  useEffect(() => begin.current(), []);
 
   if (!data) return <Waiting error={error} reload={() => reload(false)} />;
 
@@ -108,10 +153,12 @@ export default function Board({ canChange }: { canChange: boolean }) {
           )}
           {!sound.on ? 'Sound off' : sound.ready ? 'Sound on' : 'Tap for sound'}
         </button>
-        <a href={`${BOARD}/done`} className={LINK}>
-          Done
-        </a>
-        {canChange && rights.known && (
+        {!lockedScreen && (
+          <a href={`${BOARD}/done`} className={LINK}>
+            Done
+          </a>
+        )}
+        {!lockedScreen && canChange && rights.known && (
           <a href={`${BOARD}/new`} className={LINK}>
             New ticket
           </a>
@@ -167,15 +214,16 @@ export default function Board({ canChange }: { canChange: boolean }) {
               busy={busy}
               showStation={station === '' && stations.length > 1}
               hasScreen={stations.find((s) => s.id === ticket.stationId)?.screen ?? false}
-              onItem={(itemId) => setPicked({ ticketId: ticket.ticketId, itemId })}
+              links={!lockedScreen}
+              onItem={(itemId) => pick({ ticketId: ticket.ticketId, itemId })}
               onMove={(to, items) =>
-                void save('/items/move', {
+                change('/items/move', {
                   to,
                   items: items.map((i) => ({ itemId: i.itemId, from: i.state })),
                 })
               }
-              onSeen={() => void save('/tickets/seen', { ticketIds: [ticket.ticketId] })}
-              onStart={(course) => void save(`/orders/${ticket.orderId}/release`, { course })}
+              onSeen={() => change('/tickets/seen', { ticketIds: [ticket.ticketId] })}
+              onStart={(course) => change(`/orders/${ticket.orderId}/release`, { course })}
             />
           ))}
         </ul>

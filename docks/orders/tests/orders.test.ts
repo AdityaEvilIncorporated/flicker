@@ -279,6 +279,8 @@ describe('lines are added and never changed', () => {
         `SELECT relname AS table FROM pg_class WHERE relname LIKE 'dk\\_orders\\_%' AND relkind = 'r'`,
       )) {
         expect(await attempt(`SELECT count(*) FROM ${table}`), table).toBe(1);
+        // Marks of which phone is looking are no record, and are removed after a day.
+        if (table === 'dk_orders_watchers') continue;
         expect(await attempt(`DELETE FROM ${table}`), table).toBe('42501');
       }
     });

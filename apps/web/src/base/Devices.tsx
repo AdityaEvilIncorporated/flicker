@@ -1,5 +1,5 @@
-import { callServer, useServer } from '@flicker/dock-sdk/ui';
-import { Button, Chip, Dialog, Field, Select, Sheet, useToast } from '@flicker/ui';
+import { callServer, useServer, useSignedIn } from '@flicker/dock-sdk/ui';
+import { Button, Checkbox, Chip, Dialog, Field, Select, Sheet, useToast } from '@flicker/ui';
 import { useState, type FormEvent } from 'react';
 import { useOfflineStatus } from '../offline/SyncBadge';
 import { flags } from './flags';
@@ -9,6 +9,7 @@ interface Device {
   id: string;
   name: string;
   idleLockMinutes: number;
+  kitchenScreen: boolean;
   lastUsedAt: string | null;
   removedAt: string | null;
 }
@@ -17,16 +18,26 @@ const when = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 
 const used = (d: Device) =>
   d.lastUsedAt ? `Last used ${when.format(new Date(d.lastUsedAt))}` : 'Not used yet';
 
-export function Devices({ away }: { away: boolean }) {
-  return away ? <DevicesList away={true} /> : <DevicesWithCurrent />;
+interface DevicesProps {
+  away: boolean;
+  /** The app itself has to know when this device changed. */
+  onChanged: () => Promise<unknown>;
 }
 
-function DevicesWithCurrent() {
+export function Devices(props: DevicesProps) {
+  return props.away ? <DevicesList {...props} /> : <DevicesWithCurrent {...props} />;
+}
+
+function DevicesWithCurrent(props: DevicesProps) {
   const { data } = useServer<{ device: { id: string } }>('/api/device');
-  return <DevicesList away={false} thisDeviceId={data?.device.id} />;
+  return <DevicesList {...props} thisDeviceId={data?.device.id} />;
 }
 
-function DevicesList({ away, thisDeviceId }: { away: boolean; thisDeviceId?: string | undefined }) {
+function DevicesList({
+  away,
+  onChanged,
+  thisDeviceId,
+}: DevicesProps & { thisDeviceId?: string | undefined }) {
   const { data, error, reload } = useServer<{ devices: Device[] }>('/api/devices');
   const [open, setOpen] = useState<Device>();
   const live = data?.devices.filter((d) => !d.removedAt);
@@ -77,6 +88,7 @@ function DevicesList({ away, thisDeviceId }: { away: boolean; thisDeviceId?: str
             onSaved={() => {
               setOpen(undefined);
               reload();
+              if (open.id === thisDeviceId) void onChanged();
             }}
           />
         )}
@@ -85,9 +97,30 @@ function DevicesList({ away, thisDeviceId }: { away: boolean; thisDeviceId?: str
   );
 }
 
+/** Offered where there is a kitchen board to show. */
+function KitchenScreenMark({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const { isOn } = useSignedIn();
+  if (!isOn('kitchen') && !checked) return null;
+  return (
+    <Checkbox
+      label="Kitchen screen"
+      hint="Anyone near it can read the open tickets while it is locked. Changes ask for a PIN."
+      checked={checked}
+      onChange={onChange}
+    />
+  );
+}
+
 function DeviceForm({ device, onSaved }: { device: Device; onSaved: () => void }) {
   const [name, setName] = useState(device.name);
   const [minutes, setMinutes] = useState(String(device.idleLockMinutes));
+  const [kitchenScreen, setKitchenScreen] = useState(device.kitchenScreen);
   const [confirming, setConfirming] = useState(false);
   const { busy, error, send } = useSend();
   const toast = useToast();
@@ -97,7 +130,7 @@ function DeviceForm({ device, onSaved }: { device: Device; onSaved: () => void }
     void send(async () => {
       await callServer(`/api/devices/${device.id}`, {
         method: 'PATCH',
-        body: { name, idleLockMinutes: Number(minutes) },
+        body: { name, idleLockMinutes: Number(minutes), kitchenScreen },
       });
       toast('Saved');
       onSaved();
@@ -130,6 +163,7 @@ function DeviceForm({ device, onSaved }: { device: Device; onSaved: () => void }
         value={minutes}
         onChange={(e) => setMinutes(e.target.value)}
       />
+      <KitchenScreenMark checked={kitchenScreen} onChange={setKitchenScreen} />
       <Failure>{error}</Failure>
       <Button type="submit" block busy={busy}>
         Save
@@ -170,6 +204,7 @@ export function DeviceSetup({ onDone }: { onDone: () => Promise<unknown> }) {
   );
   const [id] = useState(() => crypto.randomUUID());
   const [name, setName] = useState('');
+  const [kitchenScreen, setKitchenScreen] = useState(false);
   const [chosen, setOutlet] = useState<string>();
   const sending = useSend();
   const { waiting, stuck } = useOfflineStatus();
@@ -179,7 +214,10 @@ export function DeviceSetup({ onDone }: { onDone: () => Promise<unknown> }) {
   const save = (event: FormEvent) => {
     event.preventDefault();
     void sending.send(async () => {
-      await callServer('/api/devices', { method: 'POST', body: { id, name, outletId } });
+      await callServer('/api/devices', {
+        method: 'POST',
+        body: { id, name, outletId, kitchenScreen },
+      });
       flags.setDevice(true);
       flags.setUnheard(false);
       window.location.hash = '';
@@ -218,6 +256,7 @@ export function DeviceSetup({ onDone }: { onDone: () => Promise<unknown> }) {
             </Button>
           ))}
         </div>
+        <KitchenScreenMark checked={kitchenScreen} onChange={setKitchenScreen} />
         {outlets.length > 1 && (
           <Select
             label="Outlet"

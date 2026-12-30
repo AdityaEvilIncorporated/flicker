@@ -1,6 +1,7 @@
 export * from './device';
 export * from './feed';
 export * from './live';
+export * from './locked';
 export {
   Contain,
   DockSlot,

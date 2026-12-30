@@ -402,6 +402,7 @@ describe('what other docks may ask', () => {
           name: 'Till',
           billSeries: 'A',
           idleLockMinutes: 15,
+          kitchenScreen: false,
         },
       },
     });

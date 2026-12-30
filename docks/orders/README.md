@@ -63,6 +63,17 @@ A refusal is `409 { refusal: { reason, ... } }`, and nothing was saved. Those a 
 - `needs_approval`: `orders.cancel_accepted`, for the line's id and its price, or for the order's id and
   its total
 
+## Pre-orders, phones and the pickup screen (T-050)
+
+- A pre-order is a held order with a pickup time. Staff send it to the kitchen; they are reminded half an hour before
+- With the setting `takeawayOrdersOnWhatsapp` off, a diner's takeaway order comes here (`POST .../preorders` on a visit). It is held until staff accept it, so nothing reaches the kitchen from outside. Menu keeps `takeawayInApp` beside it, so that a diner's page asks Orders only where this is chosen
+- One phone number can leave 3 orders waiting, a restaurant 40. A diner may order up to 7 days ahead
+- An order's status page is `<order app>/#/d/orders/view/<restaurant code>/<order code>`. Both codes are needed, the order's has 80 random bits, and the page shows no name or number. It stops a day after the order is finished
+- The pickup screen is `<order app>/#/d/orders/pickup/<restaurant code>`: today's token numbers only, with no sign-in
+- The restaurant code is the one on its printed menu. Replacing it ends both addresses: make them again
+- Phones that look are remembered in `dk_orders_watchers` for a day, so that only they are told of changes
+- Not built: advance money (waits for Payments)
+
 ## Without internet
 
 `ordersSyncKinds` has `orders.order.add`, `add_lines`, `mark_paid` and `set_stage`. The bodies are in

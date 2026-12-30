@@ -339,7 +339,7 @@ describe('the plan', () => {
     const [end] = await sql(`SELECT ($1::date + 29)::text AS day`, [today]);
     expect((await browser.ok('GET', 'plan')).paidUntil).toBe(end.day);
 
-    // Another owner sees their own, and the features' own role sees no price at all.
+    // Another owner sees their own.
     const other = await waiting(['menu']);
     await approve(other.id, { menu: { kind: 'free' } });
     other.browser.preparing = false;
@@ -349,6 +349,32 @@ describe('the plan', () => {
       monthPaise: 0,
       paidUntil: null,
     });
+  });
+
+  test('the database gives each person only their own restaurants, and no names or notes', async () => {
+    const [mine, theirs] = [await waiting(['menu']), await waiting(['menu'])];
+    for (const { id } of [mine, theirs]) await approve(id, { menu: { kind: 'paid' } });
+    const [{ user_id: userId }] = await sql(
+      `SELECT user_id FROM tenant_members WHERE tenant_id = $1`,
+      [mine.id],
+    );
+    const asOwner = (text: string) =>
+      withClient(cluster.url('flicker_auth', 'control'), async (c) => {
+        await c.query(`SELECT set_config('app.user_id', $1, false)`, [userId]);
+        return (await c.query(text)).rows;
+      });
+    const own = await asOwner('SELECT DISTINCT tenant_id FROM tenant_prices');
+    expect(own).toEqual([{ tenant_id: mine.id }]);
+    for (const [table, column] of [
+      ['tenant_prices', '*'],
+      ['tenant_payments', 'reference'],
+      ['tenant_payments', 'note'],
+      ['tenant_payments', 'recorded_by'],
+    ]) {
+      await expect(asOwner(`SELECT ${column} FROM ${table}`)).rejects.toMatchObject({
+        code: '42501',
+      });
+    }
   });
 
   test('is the owner’s alone, also when a till is used', async () => {

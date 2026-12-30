@@ -4,7 +4,7 @@ import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import type { SafeLogger } from '../src/logger';
 import { clientAddress } from '../src/rate-limit';
-import { getPrincipal, type Principal } from '../staff/access';
+import { getPrincipal, type LockedScreen, type Principal } from '../staff/access';
 import type { StaffService } from '../staff/service';
 import type { LiveHub } from './hub';
 import { withNotices } from './notices';
@@ -31,6 +31,9 @@ const signInOf = (principal: Principal): string =>
   principal.kind === 'staff'
     ? `staff:${principal.tenantId}:${principal.sessionId}:${principal.role}`
     : `owner:${principal.tenantId}:${principal.userId}`;
+
+const lockedSignIn = ({ tenantId, deviceId, sessionId }: LockedScreen): string =>
+  `locked:${tenantId}:${deviceId}:${sessionId}`;
 
 /** Before every other route: passes on what they tell screens and visits, and notices changed sign-ins. */
 export function liveMiddleware(hub: LiveHub): MiddlewareHandler<StationEnv> {
@@ -64,12 +67,17 @@ export function liveMiddleware(hub: LiveHub): MiddlewareHandler<StationEnv> {
 
 export interface LiveOptions {
   readonly hub: LiveHub;
-  readonly staff: Pick<StaffService, 'requireStaff'>;
+  readonly staff: Pick<StaffService, 'requireStaff' | 'requireLockedScreen'>;
+  /** Docks with something to show on a locked kitchen screen. */
+  readonly lockedDocks?: readonly string[];
   readonly logger: SafeLogger;
 }
 
 /** `GET /api/live`: one long answer (server-sent events) for as long as the staff screen is open. */
-export function mountLive(app: Hono<StationEnv>, { hub, staff, logger }: LiveOptions): void {
+export function mountLive(
+  app: Hono<StationEnv>,
+  { hub, staff, logger, lockedDocks = [] }: LiveOptions,
+): void {
   // An open screen is not a person using the device, so it must not keep it unlocked.
   const signedIn = staff.requireStaff(undefined, { activity: false });
 
@@ -84,6 +92,7 @@ export function mountLive(app: Hono<StationEnv>, { hub, staff, logger }: LiveOpt
     const principal = getPrincipal(c);
     return principal === undefined ? c.body(null, 401) : c.text(signInOf(principal));
   });
+  again.get('/locked', async (c) => c.text(lockedSignIn(await staff.requireLockedScreen(c))));
   again.onError((_, c) => c.body(null, 401));
 
   app.get('/api/live', signedIn, (c) => {
@@ -100,6 +109,28 @@ export function mountLive(app: Hono<StationEnv>, { hub, staff, logger }: LiveOpt
       cookies: cookiesOf(cookie),
       async stillAllowed() {
         const res = await again.request('/', { headers: { cookie } });
+        return res.ok && (await res.text()) === signIn;
+      },
+    });
+    return c.body(stream, 200, SSE_HEADERS);
+  });
+
+  /** For a kitchen screen that is locked: only that this one dock changed. */
+  app.get('/api/locked/live/:dockId', async (c) => {
+    const screen = await staff.requireLockedScreen(c);
+    const dockId = c.req.param('dockId');
+    if (!lockedDocks.includes(dockId)) throw new AppError('NOT_FOUND');
+    if (c.req.raw.method === 'HEAD') return c.body(null, 204);
+    const cookie = c.req.header('cookie') ?? '';
+    const signIn = lockedSignIn(screen);
+    const stream = hub.open({
+      tenantId: screen.tenantId,
+      dockId,
+      signIn,
+      after: c.req.header('last-event-id'),
+      cookies: cookiesOf(cookie),
+      async stillAllowed() {
+        const res = await again.request('/locked', { headers: { cookie } });
         return res.ok && (await res.text()) === signIn;
       },
     });

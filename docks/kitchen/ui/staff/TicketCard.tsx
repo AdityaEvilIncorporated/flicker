@@ -29,6 +29,8 @@ export interface CardProps {
   showStation: boolean;
   /** False where nobody at the station can tap, so whoever serves finishes it. */
   hasScreen: boolean;
+  /** Pages that need someone signed in are offered. */
+  links: boolean;
   /** Its place on the board. */
   place: number;
   onItem: (itemId: string) => void;
@@ -203,7 +205,7 @@ export default function TicketCard(props: CardProps) {
           {step.word}
         </Button>
       )}
-      {courses && (
+      {props.links && courses && (
         <a
           href={`${BOARD}/order/${ticket.orderId}`}
           className="flex min-h-touch items-center justify-center text-label-lg text-primary"
