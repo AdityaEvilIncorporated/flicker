@@ -5,6 +5,12 @@ import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { dkQrCalls, dkQrOrders, dkQrPlaces, dkQrSittings } from '../db/schema';
 import { qrManifest } from '../manifest';
 import { onTick, qrOffers, registerCallDinerRoutes, registerCallStaffRoutes } from './calls';
+import {
+  registerChangeDinerRoutes,
+  registerChangeStaffRoutes,
+  registerDisputeDinerRoutes,
+  registerDisputeStaffRoutes,
+} from './changes';
 import { registerCartDinerRoutes } from './cart';
 import { OPEN_ITEMS_LISTED } from './common';
 import { registerOrderDinerRoutes, registerOrderStaffRoutes } from './orders';
@@ -22,6 +28,8 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
     registerRoutes(app, deps) {
       registerPlaceRoutes(app, deps);
       registerOrderStaffRoutes(app, deps);
+      registerChangeStaffRoutes(app, deps);
+      registerDisputeStaffRoutes(app, deps);
       registerCallStaffRoutes(app, deps, now);
     },
     registerPublicRoutes(app, deps) {
@@ -30,6 +38,8 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
     registerDinerRoutes(app, deps) {
       registerCartDinerRoutes(app, deps);
       registerOrderDinerRoutes(app, deps);
+      registerChangeDinerRoutes(app, deps);
+      registerDisputeDinerRoutes(app, deps, now);
       registerCallDinerRoutes(app, deps, now);
       registerStateDinerRoute(app, deps, now);
     },
@@ -125,3 +135,4 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
 
 export const qrDock = createQrDock();
 export { createQrEventConsumer, qrEventConsumer } from './events';
+export { qrSyncKinds } from './offline';

@@ -5,11 +5,21 @@ const WIDTH = 640;
 const HEIGHT = 480;
 const SCALE = 5;
 
+/** The squares of one code, true for dark. */
+type Squares = readonly (readonly boolean[])[];
+
 /** A film for Chromium's pretend camera: these codes in turn on a grey table, over and over. */
-export async function filmCodes(path: string, codes: readonly string[]): Promise<void> {
+export const filmCodes = (path: string, codes: readonly string[]) =>
+  filmSquares(
+    path,
+    codes.map((code) => encode(code, { ecc: 'M', border: 4 }).data),
+  );
+
+/** The same, of codes as they were drawn on another screen. */
+export async function filmSquares(path: string, codes: readonly Squares[]): Promise<void> {
   const parts = [Buffer.from(`YUV4MPEG2 W${WIDTH} H${HEIGHT} F5:1 Ip A1:1 C420\n`)];
-  for (const code of codes) {
-    const { size, data } = encode(code, { ecc: 'M', border: 4 });
+  for (const data of codes) {
+    const size = data.length;
     const light = Buffer.alloc(WIDTH * HEIGHT, 120);
     const left = Math.floor((WIDTH - size * SCALE) / 2);
     const top = Math.floor((HEIGHT - size * SCALE) / 2);

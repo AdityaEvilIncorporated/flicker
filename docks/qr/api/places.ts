@@ -6,12 +6,20 @@ import {
   type PublicRoutes,
   type PublicRouteDeps,
 } from '@flicker/dock-sdk';
-import { isOpenOrder, ordersCalls, recordId, tablesCalls, type Sitting } from '@flicker/schemas';
+import {
+  isOpenOrder,
+  menuCalls,
+  ordersCalls,
+  recordId,
+  tablesCalls,
+  type Sitting,
+} from '@flicker/schemas';
 import { AppError, insertIdempotent, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { sendEvent, type CallDock } from '@flicker/station/events';
 import {
   codesForPlaces,
+  codesInUse,
   endVisits,
   openVisitsAt,
   replaceCode,
@@ -55,6 +63,8 @@ import {
   uuids,
 } from './common';
 import { callsOf, closeCalls, closeLeftCalls, loadOpenCalls, moveCalls } from './calls/store';
+import { closeWaitingChanges } from './changes/store';
+import { releaseNextGuests } from './next-guests';
 import { orderChanged } from './phones';
 
 export interface ResolvedPlace {
@@ -521,33 +531,36 @@ export async function resolvePlaceForDiner(
   };
 }
 
-/** Verifies whether a sitting is still open when Tables or QR holds a sitting record. */
-export async function isSittingEnded(
+/** When a sitting ended, as Tables or QR holds it. Null while it is open. */
+export async function sittingEndedAt(
   tx: Tx,
   session: TenantSession,
   callDock: CallDock,
   sittingId: string,
   ownerKind: QrPlaceOwner,
-): Promise<boolean> {
+): Promise<Date | null> {
   const [mirror] = await tx
     .select({ endedAt: dkQrSittings.endedAt, mergedInto: dkQrSittings.mergedIntoSittingId })
     .from(dkQrSittings)
     .where(and(eq(dkQrSittings.tenantId, session.tenantId), eq(dkQrSittings.id, sittingId)));
   if (mirror !== undefined && mirror.endedAt !== null && mirror.mergedInto === null) {
-    return true;
+    return mirror.endedAt;
   }
   if (ownerKind === 'table') {
     const tables = callDock('tables', tablesCalls);
     const answer = await tables.readSitting({ by: { kind: 'sitting', sittingId } });
     if (answer.ok && answer.value.sitting !== null) {
-      return answer.value.sitting.endedAt !== null;
+      const { endedAt } = answer.value.sitting;
+      return endedAt === null ? null : new Date(endedAt);
     }
   }
   if (mirror !== undefined && mirror.mergedInto !== null) {
-    return isSittingEnded(tx, session, callDock, mirror.mergedInto, ownerKind);
+    return sittingEndedAt(tx, session, callDock, mirror.mergedInto, ownerKind);
   }
-  return false;
+  return null;
 }
+export const isSittingEnded = async (...args: Parameters<typeof sittingEndedAt>) =>
+  (await sittingEndedAt(...args)) !== null;
 
 /** Ensures an existing QR-owned place has an open sitting id, creating one on first accept. */
 export async function ensureSpotSitting(
@@ -637,6 +650,28 @@ const ofThisParty = (place: typeof dkQrPlaces.$inferSelect) =>
     place.sittingId !== null ? eq(dkQrOrders.sittingId, place.sittingId) : undefined,
   );
 
+/** Nobody is left to answer what staff asked about an accepted order either. */
+async function closeChangesOfSittings(
+  tx: Tx,
+  session: TenantSession,
+  sittingIds: readonly string[],
+): Promise<void> {
+  const orders = await tx
+    .select({ id: dkQrOrders.id })
+    .from(dkQrOrders)
+    .where(
+      and(
+        eq(dkQrOrders.tenantId, session.tenantId),
+        inArray(dkQrOrders.sittingId, [...sittingIds]),
+      ),
+    );
+  await closeWaitingChanges(
+    tx,
+    session,
+    orders.map((o) => o.id),
+  );
+}
+
 /** Closes a QR-owned place's sitting, carts, waiting orders, and all active visits there. */
 async function freeLocalPlace(
   tx: Tx,
@@ -724,6 +759,13 @@ async function freeLocalPlace(
     }
   }
 
+  await closeWaitingChanges(
+    tx,
+    session,
+    waiting.map((o) => o.id),
+  );
+  if (endedSittingId !== null) await closeChangesOfSittings(tx, session, [endedSittingId]);
+
   const endedVisits = await endVisits(tx, session, { placeId: place.id });
 
   await closeCalls(
@@ -781,6 +823,7 @@ export async function closeTableSittingRecords(
       );
   }
 
+  await releaseNextGuests(tx, session, sitting, endedAt);
   await closeCalls(tx, session, callsOf(allSittingIds, []), 'left', changeId);
   await closeLeftCalls(tx, session, changeId, new Date());
 
@@ -814,7 +857,12 @@ export async function closeTableSittingRecords(
             AND NOT EXISTS (SELECT 1 FROM ${dkQrVisitLinks}
               WHERE ${dkQrVisitLinks.tenantId} = ${session.tenantId}
                 AND ${dkQrVisitLinks.cartId} = ${dkQrCarts.id}
-                AND ${dkQrVisitLinks.visitId} = ANY (${uuids(stillHere)}))))`,
+                AND ${dkQrVisitLinks.visitId} = ANY (${uuids(stillHere)}))
+            AND NOT EXISTS (SELECT 1 FROM ${dkQrCartItems}
+              WHERE ${dkQrCartItems.tenantId} = ${session.tenantId}
+                AND ${dkQrCartItems.cartId} = ${dkQrCarts.id}
+                AND ${dkQrCartItems.state} = 'active'
+                AND ${dkQrCartItems.addedByVisitId} = ANY (${uuids(stillHere)}))))`,
       ),
     );
 
@@ -859,6 +907,13 @@ export async function closeTableSittingRecords(
       await tellOrder(tx, session, 'qr.order.rejected', order.id, changeId);
     }
   }
+
+  await closeWaitingChanges(
+    tx,
+    session,
+    waiting.map((o) => o.id),
+  );
+  await closeChangesOfSittings(tx, session, allSittingIds);
 
   // Safety net: ensure any visits linked to these sittings are ended too.
   const linkedVisits = await tx
@@ -1086,6 +1141,35 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
     return c.json({
       tablesSource: tablesOn ? ('tables_dock' as const) : ('local' as const),
       places: [...externalTables, ...localPlaces],
+    });
+  });
+
+  /**
+   * What a device keeps, to read a diner's order from its phone without internet: which code is which
+   * place, and the menu. The same menu is for adding a dish to an order.
+   */
+  app.get('/scan', requirePermission('orders.take'), async (c) => {
+    const session = deps.getSession(c);
+    const tables = await deps.callDock(c, 'tables', tablesCalls).listTables({});
+    const menu = await deps.callDock(c, 'menu', menuCalls).readMenu({ channel: 'dine_in' });
+    if (!menu.ok) throw new AppError('SERVICE_UNAVAILABLE');
+    const { codes, spots } = await deps.dataDb.withTenant(session, async (tx) => ({
+      codes: await codesInUse(tx, session),
+      spots: await tx
+        .select({ id: dkQrPlaces.id, name: dkQrPlaces.name })
+        .from(dkQrPlaces)
+        .where(and(eq(dkQrPlaces.tenantId, session.tenantId), eq(dkQrPlaces.active, true))),
+    }));
+    const names = new Map([
+      ...(tables.ok ? tables.value.tables.map((t) => [t.tableId, t.name] as const) : []),
+      ...spots.map((s) => [s.id, s.name] as const),
+    ]);
+    return c.json({
+      places: codes.flatMap(({ placeId, code }) => {
+        const name = names.get(placeId);
+        return name === undefined ? [] : [{ code, name }];
+      }),
+      categories: menu.value.categories,
     });
   });
 

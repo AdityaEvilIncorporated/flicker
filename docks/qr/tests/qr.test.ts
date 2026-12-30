@@ -337,8 +337,17 @@ describe('shared cart, concurrency, and server pricing', () => {
     });
     expect(other.body.problems[0]).toMatchObject({ problem: 'price_changed', nowPaise: 24_000 });
 
-    // Accept with the price they saw updates line and order totals to the server price
-    const accepted = await waiter.ok('POST', `/orders/${orderId}/accept`, { agreed: seen });
+    // Staff alone cannot agree to a new price for the guests
+    const alone = await waiter.call('POST', `/orders/${orderId}/accept`, { agreed: seen });
+    expect(alone.status).toBe(409);
+    expect(alone.body.reason).toBe('guests_must_agree');
+
+    // Accept with the price they agreed to updates line and order totals to the server price
+    const accepted = await waiter.ok('POST', `/orders/${orderId}/accept`, {
+      agreed: seen,
+      confirmedAtTable: true,
+    });
+    expect(accepted.order.changes).toMatchObject([{ status: 'confirmed_at_table' }]);
     expect(accepted.order.status).toBe('accepted');
     expect(accepted.order.totalPaise).toBe(24_000);
     expect(accepted.order.storage).toBe('kept');
@@ -368,7 +377,10 @@ describe('accept, edit, reject, settings, and withdraw', () => {
 
     // Staff edits order: drops coffee, changes dosa count to 2, adds combo
     const l3 = randomUUID();
-    const edited = await waiter.ok('PATCH', `/orders/${o1}`, {
+    const edited = await waiter.ok('POST', `/orders/${o1}/changes`, {
+      id: randomUUID(),
+      kind: 'edit',
+      confirmedAtTable: true,
       items: [
         dosa(2, l1),
         {
@@ -398,7 +410,8 @@ describe('accept, edit, reject, settings, and withdraw', () => {
     const detail = await waiter.ok('GET', `/orders/${o1}`);
     expect(detail.history.map((h: { action: string }) => h.action)).toEqual([
       'sent',
-      'edited',
+      'change_proposed',
+      'change_confirmed',
       'rejected',
     ]);
   });
@@ -420,6 +433,9 @@ describe('accept, edit, reject, settings, and withdraw', () => {
     const { order } = await waiter.ok('GET', `/orders/${first}`);
     const line = order.lines[0];
     const edit = (count: number) => ({
+      id: randomUUID(),
+      kind: 'edit',
+      confirmedAtTable: true,
       expectedRevision: order.revision,
       items: [
         {
@@ -432,8 +448,8 @@ describe('accept, edit, reject, settings, and withdraw', () => {
         },
       ],
     });
-    await waiter.ok('PATCH', `/orders/${first}`, edit(9));
-    const stale = await waiter.call('PATCH', `/orders/${first}`, edit(3));
+    await waiter.ok('POST', `/orders/${first}/changes`, edit(9));
+    const stale = await waiter.call('POST', `/orders/${first}/changes`, edit(3));
     expect(stale.status).toBe(409);
     expect(stale.body.reason).toBe('order_changed');
     expect((await waiter.ok('GET', `/orders/${first}`)).order.lines[0].amount.count).toBe(9);
@@ -765,7 +781,12 @@ describe('Orders on/off, freeing tables, events, history, isolation, and export'
     await phone.ok('POST', '/cart/send', { orderId });
 
     // Staff edits out coffee before accepting so it stays soft-cancelled.
-    await waiter.ok('PATCH', `/orders/${orderId}`, { items: [dosa(1, dosaId)] });
+    await waiter.ok('POST', `/orders/${orderId}/changes`, {
+      id: randomUUID(),
+      kind: 'edit',
+      confirmedAtTable: true,
+      items: [dosa(1, dosaId)],
+    });
     await waiter.ok('POST', `/orders/${orderId}/accept`, {});
 
     // Kitchen on (orders off, so QR sends straight to Kitchen): dish state comes from Kitchen.

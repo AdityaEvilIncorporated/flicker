@@ -7,7 +7,7 @@ import { helloDock } from '@flicker/dock-hello';
 import { kitchenConsumer, kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
-import { qrDock, qrEventConsumer } from '@flicker/dock-qr';
+import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
@@ -110,7 +110,7 @@ const api = await startApi({
   port: PORT,
   docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
   eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
-  syncKinds: [...ordersSyncKinds, ...tablesSyncKinds],
+  syncKinds: [...ordersSyncKinds, ...tablesSyncKinds, ...qrSyncKinds],
 });
 
 const answers: Record<string, (url: URL) => Promise<unknown>> = {
