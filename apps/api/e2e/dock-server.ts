@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
+import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
 import { helloDock } from '@flicker/dock-hello';
 import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
 import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
@@ -11,6 +12,7 @@ import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
+import { gstinCheckDigit } from '@flicker/station/legal/check';
 import { startApi } from '../src/start';
 
 /**
@@ -27,15 +29,19 @@ await migrate(cluster.url('flicker_owner', 'data'), [
   MIGRATIONS.data,
   fileURLToPath(new URL('../../../docks/hello/db/migrations', import.meta.url)),
   fileURLToPath(new URL('../../../docks/menu/db/migrations', import.meta.url)),
-  ...['orders', 'tables', 'kitchen', 'qr'].map((dock) =>
+  ...['orders', 'tables', 'kitchen', 'qr', 'billing'].map((dock) =>
     fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
   ),
 ]);
 
+const withCheckDigit = (start: string) => start + gstinCheckDigit(start);
+
 /** `hello` unless the test asks for others, as in `?dock=menu,orders`. */
 async function addRestaurant(url?: URL) {
   const asked = url?.searchParams.get('dock')?.split(',') ?? [];
-  const docks = asked.filter((d) => ['menu', 'orders', 'tables', 'kitchen', 'qr'].includes(d));
+  const docks = asked.filter((d) =>
+    ['menu', 'orders', 'tables', 'kitchen', 'qr', 'billing'].includes(d),
+  );
   // The floor screens show what each table has ordered.
   if (docks.includes('tables') && !docks.includes('orders')) docks.push('orders');
   if (docks.length === 0) docks.push('hello');
@@ -60,6 +66,15 @@ async function addRestaurant(url?: URL) {
         `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
          VALUES ($1, $2, true, true)`,
         [tenantId, dock],
+      );
+    }
+    // Bills need the legal details of the restaurant. Made up; the last letter of the GSTIN fits.
+    if (docks.includes('billing')) {
+      const gstin = url?.searchParams.get('gst') === 'no' ? null : withCheckDigit('08ABCDE1234F1Z');
+      await c.query(
+        `INSERT INTO tenant_legal (tenant_id, id, legal_name, address, gstin, fssai)
+         VALUES ($1, $2, 'Made Up Foods', '1 Test Road, Jaipur 302001', $3, '12345678901234')`,
+        [tenantId, randomUUID(), gstin],
       );
     }
     if (url?.searchParams.has('kitchen')) {
@@ -108,7 +123,7 @@ const api = await startApi({
   name: 'Public Name',
   logger: createLogger({ write: () => undefined }),
   port: PORT,
-  docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
+  docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock, billingDock],
   eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
   syncKinds: [
     ...menuSyncKinds,
@@ -116,6 +131,7 @@ const api = await startApi({
     ...tablesSyncKinds,
     ...kitchenSyncKinds,
     ...qrSyncKinds,
+    ...billingSyncKinds,
   ],
 });
 

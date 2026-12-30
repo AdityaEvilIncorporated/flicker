@@ -60,6 +60,33 @@ const notFound = refusal('not_found');
 /** Already served, collected or cancelled: nothing can be added or cancelled. It may be unpaid. */
 const orderClosed = refusal('order_closed');
 
+/**
+ * Orders of one party that could be billed, as Orders' screens hand them to whoever makes bills. Also
+ * what is only on that device, so it works without internet. In the slot `orders.to-bill`, as JSON in
+ * `parties`.
+ */
+export interface PartyToBill {
+  /** What staff call it, such as a table's name or a token. */
+  readonly label: string;
+  readonly orders: readonly {
+    readonly orderId: string;
+    /** Something about it is on this device only. */
+    readonly unsent: boolean;
+    /** Without those that were cancelled. */
+    readonly lines: readonly Pick<
+      z.infer<typeof orderLine>,
+      | 'lineId'
+      | 'name'
+      | 'variantName'
+      | 'choices'
+      | 'amount'
+      | 'unitPaise'
+      | 'linePaise'
+      | 'taxClass'
+    >[];
+  }[];
+}
+
 export const ordersCalls = {
   /**
    * Takes an accepted order. Lines come from Menu's `priceItems`, unchanged. A diner's request may

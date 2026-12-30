@@ -492,6 +492,7 @@ describe('void, refund and correction', () => {
     const gone = (await till.ok(path, body, changeId)).bill;
     expect(gone).toEqual({
       ...bill,
+      people: { ...bill.people, [shop.people.manager]: 'The manager' },
       payablePaise: 0,
       void: {
         kind: 'void',

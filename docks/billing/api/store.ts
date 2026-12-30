@@ -1,4 +1,4 @@
-import type { TenantSession, Tx } from '@flicker/db';
+import { data, type TenantSession, type Tx } from '@flicker/db';
 import { billTitle, readTaxClass, taxRows } from '@flicker/money';
 import type { recordActivity } from '@flicker/station/activity';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
@@ -55,6 +55,10 @@ export interface Bill {
   readonly chargeOff: typeof t.chargeRemovals.$inferSelect | null;
   /** The newest, whether or not it still fits. */
   readonly split: typeof t.splits.$inferSelect | null;
+  /** The names of everyone who did something to it. */
+  readonly people: Readonly<Record<string, string>>;
+  /** The numbers of the bills it replaces, or that count instead of it, by their ids. */
+  readonly numbers: Readonly<Record<string, string>>;
 }
 
 /** Whole bills, in the order of `rows`. */
@@ -94,19 +98,63 @@ export async function withContents(
     .where(and(eq(t.splits.tenantId, tenantId), inArray(t.splits.billId, ids)))
     .orderBy(t.splits.billId, desc(t.splits.createdAt), desc(t.splits.id));
 
+  const isThere = (id: string | null): id is string => id !== null;
+  const staffIds = [
+    ...rows.flatMap((r) => [r.staffId, r.discountApprovedBy, r.serviceChargeBy]),
+    ...voids.flatMap((v) => [v.staffId, v.approvedBy]),
+    ...refunds.flatMap((r) => [r.staffId, r.approvedBy]),
+    ...removals.map((r) => r.staffId),
+  ].filter(isThere);
+  const s = data.staff;
+  const people =
+    staffIds.length === 0
+      ? []
+      : await tx
+          .select({ id: s.id, name: s.name })
+          .from(s)
+          .where(and(eq(s.tenantId, tenantId), inArray(s.id, [...new Set(staffIds)])));
+  const otherIds = [
+    ...rows.map((r) => r.correctsBillId),
+    ...voids.map((v) => v.otherBillId),
+  ].filter(isThere);
+  const others =
+    otherIds.length === 0
+      ? []
+      : await tx
+          .select({ id: t.bills.id, number: t.bills.number })
+          .from(t.bills)
+          .where(and(eq(t.bills.tenantId, tenantId), inArray(t.bills.id, [...new Set(otherIds)])));
+  const pick = (from: readonly { id: string; text: string }[], ids: readonly (string | null)[]) =>
+    Object.fromEntries(from.filter((f) => ids.includes(f.id)).map((f) => [f.id, f.text]));
+  const names = people.map((p) => ({ id: p.id, text: p.name }));
+  const numbers = others.map((o) => ({ id: o.id, text: o.number }));
+
   const linesOf = Map.groupBy(lines, (l) => l.billId);
   const refundsOf = Map.groupBy(refunds, (r) => r.billId);
   return rows.map((row) => {
     const business = businesses.find((b) => b.id === row.businessId);
     if (business === undefined) throw new Error('A bill without its business details');
+    const voided = voids.find((v) => v.billId === row.id) ?? null;
+    const refunds = refundsOf.get(row.id) ?? [];
+    const chargeOff = removals.find((r) => r.billId === row.id) ?? null;
     return {
       row,
       business,
       lines: linesOf.get(row.id) ?? [],
-      voided: voids.find((v) => v.billId === row.id) ?? null,
-      refunds: refundsOf.get(row.id) ?? [],
-      chargeOff: removals.find((r) => r.billId === row.id) ?? null,
+      voided,
+      refunds,
+      chargeOff,
       split: splits.find((s) => s.billId === row.id) ?? null,
+      people: pick(names, [
+        row.staffId,
+        row.discountApprovedBy,
+        row.serviceChargeBy,
+        voided?.staffId ?? null,
+        voided?.approvedBy ?? null,
+        chargeOff?.staffId ?? null,
+        ...refunds.flatMap((r) => [r.staffId, r.approvedBy]),
+      ]),
+      numbers: pick(numbers, [row.correctsBillId, voided?.otherBillId ?? null]),
     };
   });
 }
@@ -225,6 +273,8 @@ export function toView(bill: Bill) {
           percent: serviceChargePercent,
           amountPaise: serviceChargePaise,
           taxClass: serviceChargeTaxClass,
+          cgstPaise: row.serviceChargeCgstPaise ?? 0,
+          sgstPaise: row.serviceChargeSgstPaise ?? 0,
           addedBy: row.serviceChargeBy,
           agreedAt: row.serviceChargeAgreedAt === null ? null : iso(row.serviceChargeAgreedAt),
           takenOff:
@@ -243,6 +293,7 @@ export function toView(bill: Bill) {
     vatPaise: row.vatPaise,
     taxes,
     vatTotals,
+    roundToRupee: row.roundToRupee,
     roundOffPaise: row.roundOffPaise,
     totalPaise: row.totalPaise,
     /** The total without a service charge that was taken off, and nothing for a void bill. */
@@ -268,6 +319,8 @@ export function toView(bill: Bill) {
       approvedBy: r.approvedBy,
     })),
     refundedPaise: refundedPaise(bill),
+    people: bill.people,
+    numbers: bill.numbers,
     // A split of what the bill was before is of no use to anybody.
     split:
       split === null || voided !== null || split.payablePaise !== payable

@@ -41,6 +41,7 @@ import {
 import { useOrder } from './orders';
 import { useToken } from './token';
 import { isStopped } from './unsent';
+import { ToBill } from './ToBill';
 
 export function Detail({ orderId, canChange }: { orderId: string; canChange: boolean }) {
   const { order, guestName, since, error, reload } = useOrder(orderId);
@@ -154,6 +155,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
             : `${rupees(-due)} more was paid than is now on the order.`}
         </p>
       )}
+      <ToBill orders={[order]} look="order" />
       {takes && connected && !place && !order.practice && stage !== 'cancelled' && (
         <StatusLink orderId={orderId} />
       )}

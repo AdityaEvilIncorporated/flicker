@@ -16,6 +16,7 @@ import * as t from '../db/schema';
 import { billingManifest } from '../manifest';
 import { refundBill, splitBill, takeChargeOff } from './changes';
 import {
+  billedInput,
   listInput,
   newBill,
   numbersInput,
@@ -25,7 +26,7 @@ import {
   splitInput,
   voidInput,
 } from './input';
-import { issueBill, preview, voidBill, type Approve, type DeviceAct } from './issue';
+import { billedOf, issueBill, preview, voidBill, type Approve, type DeviceAct } from './issue';
 import { copyBusiness, findRules, newestRules, numbersFor, sameRules, saveRules } from './setup';
 import {
   findBill,
@@ -219,6 +220,14 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         approveBy(principal, act),
       ),
     );
+  });
+
+  /** Which lines of these orders are on a bill already. Screens ask before they offer to bill them. */
+  app.get('/billed', mayCollect, async (c) => {
+    const session = deps.getSession(c);
+    const { orders } = billedInput.parse(c.req.query());
+    const lines = await deps.dataDb.withTenant(session, (tx) => billedOf({ tx, session }, orders));
+    return c.json({ lines });
   });
 
   /** Newest first. */

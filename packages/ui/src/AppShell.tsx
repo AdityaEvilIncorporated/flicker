@@ -1,7 +1,13 @@
 import type { ReactNode } from 'react';
 import { cx } from './cx';
 
-export type NavItem = { label: string; href: string; icon: ReactNode; current?: boolean };
+export type NavItem = {
+  label: string;
+  href: string;
+  icon: ReactNode;
+  current?: boolean;
+  wideOnly?: boolean;
+};
 
 export type AppShellProps = {
   title: string;
@@ -42,7 +48,8 @@ export function AppShell({ title, subtitle, status, nav = [], children }: AppShe
               href={item.href}
               aria-current={item.current ? 'page' : undefined}
               className={cx(
-                'relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded text-caption -outline-offset-2',
+                item.wideOnly ? 'hidden lg:flex' : 'flex',
+                'relative min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded text-caption -outline-offset-2',
                 'lg:min-h-touch lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-label-lg',
                 item.current
                   ? 'text-primary lg:bg-primary-container lg:text-on-primary-container'

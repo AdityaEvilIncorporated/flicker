@@ -3,6 +3,7 @@ import { Button } from '@flicker/ui';
 import { CARD, ROW, StageChip } from './common';
 import { itemsText, orderHref, PAD_HREF, pieces, rupees } from './model';
 import { useOpenOrders } from './orders';
+import { ToBill } from './ToBill';
 import type { ShownOrder } from './unsent';
 
 /** On the table card of whoever shows one: this table's open orders, and a new one. */
@@ -34,6 +35,7 @@ export default function TableOrders({ context }: PartProps) {
           ))}
         </ul>
       )}
+      <ToBill orders={orders} look="table" />
       <Button
         onClick={() =>
           (window.location.hash = `${PAD_HREF}/table/${tableId}${sittingId ? `~${sittingId}` : ''}`)
