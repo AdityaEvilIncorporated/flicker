@@ -61,6 +61,8 @@ export interface DockScreen {
   readonly onlyNew?: boolean;
   /** These roles start here instead of on the home screen. */
   readonly landsFor?: readonly Role[];
+  /** These roles rarely need it, so the home screen has it under "More". It hides nothing. */
+  readonly more?: readonly Role[];
   readonly load: Lazy<ScreenProps>;
 }
 

@@ -1166,7 +1166,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
     }
   });
 
-  app.get('/super-waiters', mayRead, async (c) => {
+  app.get('/super-waiters', requirePermission('docks.manage'), async (c) => {
     const session = deps.getSession(c);
     const rows = await deps.dataDb.withTenant(session, (tx) =>
       tx

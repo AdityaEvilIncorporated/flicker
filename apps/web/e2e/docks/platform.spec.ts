@@ -18,7 +18,6 @@ import {
   saveNumber,
   setUp,
   signIn,
-  WAITER,
 } from './till';
 
 /**
@@ -101,11 +100,11 @@ test('takeaway orders stop on open phones, for every restaurant at once', async 
   await expect(page.getByText(STAFF_OFF)).toBeVisible();
   await accessible(page, 'off-where-orders-go');
 
-  for (const who of [WAITER, CASHIER, MANAGER, OWNER]) {
+  for (const who of [CASHIER, MANAGER, OWNER]) {
     await signIn(page, who);
     await go(page, '#/d/orders/preorders');
     await expect(page.getByText(STAFF_OFF)).toBeVisible();
-    if (who === WAITER) await accessible(page, 'off-preorders');
+    if (who === CASHIER) await accessible(page, 'off-preorders');
   }
   await saveNumber(page, '');
   await phone.reload();

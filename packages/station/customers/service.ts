@@ -35,6 +35,11 @@ export interface Customer {
 /** For a dock's own records. A deleted customer has no name and stays in the list. */
 export type CustomerRef = Customer & { readonly deleted: boolean };
 
+/** Whoever writes down who waits at the door adds a name, without getting the list of customers. */
+function assertMayAdd(actor: Principal): void {
+  if (!can(actor.role, 'waitlist.keep')) assertMay(actor, 'customers.use');
+}
+
 /** Docks call these functions without passing the check on an address. */
 function assertMay(actor: Principal, permission: Permission): void {
   if (!can(actor.role, permission)) throw new AppError('FORBIDDEN');
@@ -196,7 +201,7 @@ export async function addCustomer(
   /** Someone else's record: they already had this number. */
   existing: boolean;
 }> {
-  assertMay(actor, 'customers.use');
+  assertMayAdd(actor);
   const { tenantId } = actor;
   // Checked here too, for docks: Postgres would log the values of a row that it refuses.
   const { id, name = null, phone = null } = customerInput.parse(input);
@@ -274,7 +279,7 @@ export async function nameCustomer(
   id: string,
   name: string,
 ): Promise<Customer> {
-  assertMay(actor, 'customers.use');
+  assertMayAdd(actor);
   const { tenantId } = actor;
   const row = await lockCustomer(tx, tenantId, id);
   if (row.name !== null) return toCustomer(tx, tenantId, row);

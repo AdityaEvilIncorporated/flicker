@@ -333,7 +333,7 @@ test('without the internet a person has their own menu, not the last one’s', a
       body: JSON.stringify(person),
     });
   }, cook);
-  const customers = page.getByRole('navigation').getByRole('link', { name: 'Customers' });
+  const customers = page.getByRole('main').getByRole('link', { name: 'Customers' });
   await page.reload();
   await pin(page, cook.name, cook.pin);
   await signedInAs(page, cook.name);

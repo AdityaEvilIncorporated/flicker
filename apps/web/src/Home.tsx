@@ -1,16 +1,26 @@
-import { DockSlot, type Entry } from '@flicker/dock-sdk/ui';
+import { Contain, DockSlot, type Entry, type Role } from '@flicker/dock-sdk/ui';
 import { Chip, Empty } from '@flicker/ui';
-import { ChevronRight } from 'lucide-react';
-import { AgreementAsk } from './agreement/AgreementAsk';
-import { LegalAsk } from './legal/LegalAsk';
-import { OwnerRows } from './setup/OwnerRows';
+import { ChevronDown, ChevronRight, ContactRound } from 'lucide-react';
+import { lazy, Suspense } from 'react';
+import { CUSTOMERS_HASH } from './customers/format';
+
+const OwnerAsks = lazy(() => import('./OwnerAsks'));
 
 const ROW =
   'flex min-h-16 items-center gap-3 px-4 py-3 -outline-offset-2 hover:bg-surface-container';
 
-function Entries({ entries }: { entries: readonly Entry[] }) {
+const LIST =
+  'divide-y divide-outline-variant overflow-hidden rounded-md border border-outline-variant bg-surface-bright';
+
+function Entries({
+  entries,
+  customers = false,
+}: {
+  entries: readonly Entry[];
+  customers?: boolean;
+}) {
   return (
-    <ul className="divide-y divide-outline-variant overflow-hidden rounded-md border border-outline-variant bg-surface-bright">
+    <ul className={LIST}>
       {entries.map(({ dock, screen, href }) => {
         const Icon = screen.icon;
         return (
@@ -30,6 +40,18 @@ function Entries({ entries }: { entries: readonly Entry[] }) {
           </li>
         );
       })}
+      {customers && (
+        <li>
+          <a href={CUSTOMERS_HASH} className={ROW}>
+            <ContactRound aria-hidden className="size-5 shrink-0 text-primary" />
+            <span className="min-w-0 grow">
+              <span className="block text-title">Customers</span>
+              <span className="block text-on-surface-variant">Names, and who may be messaged</span>
+            </span>
+            <ChevronRight aria-hidden className="size-5 shrink-0 text-on-surface-variant" />
+          </a>
+        </li>
+      )}
     </ul>
   );
 }
@@ -38,18 +60,23 @@ function Entries({ entries }: { entries: readonly Entry[] }) {
 export function Home({
   entries,
   past,
-  owner,
+  role,
+  customers,
   ownDevice,
   notOpen,
 }: {
   entries: readonly Entry[];
   past: readonly Entry[];
-  owner: boolean;
+  role: Role;
+  /** Whether this person may use the customer list. */
+  customers: boolean;
   /** The owner, signed in by email on their own browser. */
   ownDevice: boolean;
   /** Nothing works, which is so until the owner has agreed to the price. */
   notOpen: boolean;
 }) {
+  const rare = entries.filter((e) => e.screen.more?.includes(role));
+  const daily = entries.filter((e) => !rare.includes(e));
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-5">
       {/* Both stay out of sight until a dock puts an item in them. */}
@@ -68,17 +95,32 @@ export function Home({
         </ul>
       </section>
 
-      {ownDevice && <AgreementAsk />}
-      {ownDevice && <OwnerRows />}
-      {owner && <LegalAsk />}
-      {entries.length > 0 ? (
-        <Entries entries={entries} />
-      ) : (
+      {role === 'owner' && (
+        // Without internet, or if it cannot load, the rest of Home still works.
+        <Contain fallback={null}>
+          <Suspense fallback={null}>
+            <OwnerAsks ownDevice={ownDevice} />
+          </Suspense>
+        </Contain>
+      )}
+      {daily.length > 0 || (customers && !notOpen) ? (
+        <Entries entries={daily} customers={customers && !notOpen} />
+      ) : rare.length > 0 ? null : (
         <Empty title="Nothing here yet">
           {notOpen && !ownDevice
             ? 'Screens appear once the owner has signed in with their email and agreed to the features and price.'
             : 'Screens appear as features are switched on.'}
         </Empty>
+      )}
+
+      {rare.length > 0 && (
+        <details className="group" open={daily.length === 0}>
+          <summary className="flex min-h-touch cursor-pointer list-none items-center justify-between px-4 text-label-lg [&::-webkit-details-marker]:hidden">
+            More
+            <ChevronDown aria-hidden className="size-5 group-open:rotate-180" />
+          </summary>
+          <Entries entries={rare} />
+        </details>
       )}
 
       {past.length > 0 && (
