@@ -1,7 +1,7 @@
 import type { SlipContent } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
 import { holdCustomer } from '@flicker/station/customers';
-import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
 import type { AnySlip } from '../slips';
 import type { ResultInput } from './input';
@@ -57,6 +57,18 @@ const sameThing = (tenantId: string, kind: t.JobKind, thingId: string, partId: s
     eq(t.jobs.copy, false),
   );
 
+/** Until this is saved the customer is not deleted. Asked for before any job is read or made. */
+export async function keepCustomer({ tx, session }: Work, customerId: string): Promise<void> {
+  try {
+    await holdCustomer(tx, session.tenantId, customerId);
+  } catch (err) {
+    if (err instanceof AppError && err.code === 'NOT_FOUND') refuse('customer_gone');
+    throw err;
+  }
+}
+
+const PRINTED = { state: 'printed', tryId: null, error: null, mayHavePrinted: false } as const;
+/** Whether paper came out stays unknown, so `mayHavePrinted` is left as it is. */
 const again = (now: Date) =>
   ({
     state: 'waiting',
@@ -82,11 +94,22 @@ export async function askFor(work: Work, asker: Asker, ask: Ask): Promise<Job | 
   /** Somebody pressed Print on something that was left unprinted. */
   const wake = async (job: Job): Promise<Job> => {
     if (!asked || job.content === null) return job;
-    if (!['asking', 'failed', 'skipped'].includes(job.state)) return job;
+    // Pressed here, so it does not wait for a device that was offline.
+    const held = job.state === 'waiting' && job.notBefore !== null && !ask.madeOffline;
+    if (!held && !['asking', 'failed', 'skipped'].includes(job.state)) return job;
     const [woken] = await tx
       .update(t.jobs)
-      .set(again(now))
-      .where(and(mine, inArray(t.jobs.state, ['asking', 'failed', 'skipped'])))
+      .set(held ? { notBefore: null } : again(now))
+      .where(
+        and(
+          mine,
+          held
+            ? eq(t.jobs.state, 'waiting')
+            : inArray(t.jobs.state, ['asking', 'failed', 'skipped']),
+          // Emptied at this very moment: then it is over, and the sale goes on.
+          isNotNull(t.jobs.content),
+        ),
+      )
       .returning();
     if (woken !== undefined) tell(session, woken.id);
     return woken ?? job;
@@ -101,14 +124,7 @@ export async function askFor(work: Work, asker: Asker, ask: Ask): Promise<Job | 
   if (wish === 'never') return 'not_wanted';
   const outlet = await findOutlet(tx, session, ask.outletId);
   if (outlet === undefined) refuse('outlet_needed');
-  if (ask.customerId !== null) {
-    try {
-      await holdCustomer(tx, tenantId, ask.customerId);
-    } catch (err) {
-      if (err instanceof AppError && err.code === 'NOT_FOUND') refuse('customer_gone');
-      throw err;
-    }
-  }
+  if (ask.customerId !== null) await keepCustomer(work, ask.customerId);
   const [made] = await tx
     .insert(t.jobs)
     .values({
@@ -192,6 +208,11 @@ export async function decide(work: Work, id: string, to: 'print' | 'skip' | 'ret
     // Not later than now, also when it waits for a device that was offline.
     return job.notBefore === null ? job : changeJob(work, id, { notBefore: null });
   }
+  // A test is for its own printer only.
+  if (job.kind === 'test' && job.forPrinterId !== null) {
+    const printer = await findPrinter(work.tx, work.session, job.forPrinterId);
+    if (printer === undefined) refuse('printer_gone');
+  }
   return changeJob(work, id, again(work.now));
 }
 
@@ -202,15 +223,17 @@ export async function decide(work: Work, id: string, to: 'print' | 'skip' | 'ret
 export async function giveBack(work: Work): Promise<void> {
   const { tx, session, now } = work;
   const { tenantId } = session;
+  // The try is locked too: a device that just got more time changed only that.
   const { rows: lost } = await tx.execute<{ id: string; try_id: string }>(sql`
     WITH lost AS (
       SELECT j.id, j.try_id FROM dk_printing_jobs j
         JOIN dk_printing_tries r ON r.tenant_id = j.tenant_id AND r.id = j.try_id
        WHERE j.tenant_id = ${tenantId} AND j.state = 'taken' AND r.until <= ${at(now)}
-       LIMIT ${AT_ONCE} FOR UPDATE OF j SKIP LOCKED)
+       LIMIT ${AT_ONCE} FOR UPDATE OF j, r SKIP LOCKED)
     UPDATE dk_printing_jobs j
-       SET state = CASE WHEN j.tries >= ${MOST_TRIES} THEN 'failed' ELSE 'waiting' END,
-           error = 'device_gone', try_id = NULL
+       SET state = CASE WHEN j.tries >= ${MOST_TRIES} OR j.kind = 'test' THEN 'failed'
+                        ELSE 'waiting' END,
+           error = 'device_gone', may_have_printed = true, try_id = NULL
       FROM lost WHERE j.tenant_id = ${tenantId} AND j.id = lost.id
     RETURNING j.id, lost.try_id`);
   if (lost.length > 0) {
@@ -236,13 +259,13 @@ export async function giveBack(work: Work): Promise<void> {
         LIMIT ${AT_ONCE} FOR UPDATE SKIP LOCKED))
     RETURNING id`);
   // The wait for an offline device is over. Told, so that a printing device looks again.
-  const ripe = await tx
-    .update(t.jobs)
-    .set({ notBefore: null })
-    .where(
-      and(eq(t.jobs.tenantId, tenantId), eq(t.jobs.state, 'waiting'), lte(t.jobs.notBefore, now)),
-    )
-    .returning({ id: t.jobs.id });
+  const { rows: ripe } = await tx.execute<{ id: string }>(sql`
+    UPDATE dk_printing_jobs SET not_before = NULL
+     WHERE tenant_id = ${tenantId} AND id = ANY (ARRAY(
+       SELECT id FROM dk_printing_jobs
+        WHERE tenant_id = ${tenantId} AND state = 'waiting' AND not_before <= ${at(now)}
+        LIMIT ${AT_ONCE} FOR UPDATE SKIP LOCKED))
+    RETURNING id`);
   for (const { id } of [...lost, ...stale, ...ripe]) tell(session, id);
 }
 
@@ -402,14 +425,12 @@ export async function finish(
   if (input.result === 'failed' && !current) return { job, twice: false };
   await tx.update(t.tries).set({ result: input.result, error, endedAt: now }).where(isTry);
   if (input.result === 'failed') {
-    return {
-      job: await changeJob(work, job.id, { state: 'failed', tryId: null, error }),
-      twice: false,
-    };
+    const mayHavePrinted = job.mayHavePrinted || error === 'no_answer';
+    const failed = { state: 'failed', tryId: null, error, mayHavePrinted } as const;
+    return { job: await changeJob(work, job.id, failed), twice: false };
   }
   if (job.state === 'printed') return { job, twice: true };
-  const done = { state: 'printed', tryId: null, error: null, finishedAt: now } as const;
-  return { job: await changeJob(work, job.id, done), twice: false };
+  return { job: await changeJob(work, job.id, { ...PRINTED, finishedAt: now }), twice: false };
 }
 
 const printedByOthers = async ({ tx, session }: Work, job: Job, takeId: string) =>
@@ -495,6 +516,6 @@ export async function savePrinted(
   if (there === undefined) refuse('id_used');
   await note(there.id);
   if (there.state === 'printed') return { twice: true };
-  await changeJob(work, there.id, { state: 'printed', tryId: null, error: null, finishedAt: now });
+  await changeJob(work, there.id, { ...PRINTED, finishedAt: now });
   return { twice: false };
 }

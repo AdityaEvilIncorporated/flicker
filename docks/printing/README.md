@@ -32,7 +32,8 @@ await deps.callDock(c, 'printing', printingCalls, tx).print({ changeId, thingId:
 - **One device takes it**, for a printer of the job's outlet that is for this kind. After 2 minutes without
   a word it is given back, and after 5 lost devices it is `failed`. `renew` asks for more time
 - **What printed never prints again** except as a copy. A late "printed" counts, also after the job was
-  given back. `mayHavePrinted`: nobody knows, so look at the printer first. If a device disappears between
+  given back. `mayHavePrinted`: a device disappeared or its printer never answered, so look at the printer
+  first. It stays until the slip is printed, whatever goes wrong later. If a device disappears between
   the paper and its report, the job is given back and a second slip can come out: a printer cannot be asked
 - A slip that waited 12 hours is `failed` (`too_old`), so that a new printer does not print last week
 - **A copy** is a new job that says "Copy". Who asked is on the job and, for longer, in the activity log
@@ -62,8 +63,8 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`.
 | `GET /printers`, `/settings`, `/logo` | everyone | |
 | `POST /printers`, `PATCH /printers/:id`, `POST /printers/:id/archive`, `PUT /settings`, `PUT /logo` | `docks.manage` | |
 | `POST /printers/:id/test` | whoever takes orders or cooks | prints on that printer only |
-| `GET /jobs?show=open`, `/jobs/:id` | by kind | of the device's own outlet |
-| `POST /jobs/:id/print`, `/skip`, `/retry`, `/copy` | by kind | `print` is yes to being asked |
+| `GET /jobs?show=open`, `/jobs/:id` | by kind | on a device, of its own outlet |
+| `POST /jobs/:id/print`, `/skip`, `/retry`, `/copy` | by kind | the same. `print` is yes to being asked |
 | `POST /jobs/take`, `/jobs/:id/renew`, `/jobs/:id/result` | by kind, on a device | `takeId` is made by the device |
 
 ## Without internet

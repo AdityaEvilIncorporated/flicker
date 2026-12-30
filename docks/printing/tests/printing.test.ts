@@ -18,6 +18,18 @@ const jobOf = (answer: { value?: { jobId: string | null } }): string => {
   return jobId;
 };
 const deny = { code: '42501' };
+/** Until so many connections stand before a lock that another one has. */
+const waitingForLock = (count: number) =>
+  vi.waitFor(
+    async () => {
+      const [row] = await world.superuser<{ n: number }>(
+        `SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+      );
+      expect(row?.n).toBe(count);
+    },
+    { timeout: 10_000, interval: 20 },
+  );
 
 describe('printers and choices', () => {
   test('a printer has a paper width, a way to reach it and a purpose', async () => {
@@ -333,6 +345,95 @@ describe('when printing goes wrong', () => {
     expect((await other.call('POST', `/jobs/${jobId}/result`, body)).status).toBe(404);
   });
 
+  test('that it may have printed is said until it is printed', async () => {
+    const shop = await world.restaurant();
+    const [till, other, printerId] = [
+      await shop.till(),
+      await shop.till(),
+      await shop.owner.printer(),
+    ];
+    const jobId = jobOf(await till.sell());
+    await till.take(printerId);
+    world.later(HOLD_MS + 1);
+    const second = id();
+    await other.take(printerId, second);
+    // The first may have printed, whatever the second says of its own printer.
+    expect((await other.report(jobId, second, 'no_paper')).job).toMatchObject({
+      state: 'failed',
+      error: 'no_paper',
+      mayHavePrinted: true,
+    });
+    await till.ok('POST', `/jobs/${jobId}/retry`);
+    world.later(STALE_MS + 1);
+    await shop.tick();
+    expect(await till.job(jobId)).toMatchObject({ error: 'too_old', mayHavePrinted: true });
+    await till.ok('POST', `/jobs/${jobId}/retry`);
+    const third = id();
+    await till.take(printerId, third);
+    expect((await till.report(jobId, third)).job).toMatchObject({
+      state: 'printed',
+      mayHavePrinted: false,
+    });
+
+    const silent = jobOf(await till.sell());
+    for (const error of ['no_answer', 'no_paper']) {
+      const takeId = id();
+      await till.take(printerId, takeId);
+      expect((await till.report(silent, takeId, error)).job.mayHavePrinted).toBe(true);
+      await till.ok('POST', `/jobs/${silent}/retry`);
+    }
+  });
+
+  test('a device that gets more time at the last moment keeps its job', async () => {
+    const shop = await world.restaurant();
+    const [till, printerId] = [await shop.till(), await shop.owner.printer()];
+    const jobId = jobOf(await till.sell());
+    await till.take(printerId);
+    world.later(HOLD_MS + 1);
+    // The clean-up reads the tries and is held there, before it locks anything.
+    await world.superuser(`CREATE FUNCTION public.test_pause() RETURNS boolean LANGUAGE plpgsql AS
+      $$ BEGIN PERFORM pg_advisory_xact_lock_shared(91091); RETURN true; END $$`);
+    await world.superuser(`CREATE POLICY test_pause ON dk_printing_tries AS RESTRICTIVE
+      FOR SELECT USING (public.test_pause())`);
+    try {
+      await withClient(world.cluster.url('postgres', 'data'), async (c) => {
+        await c.query('SELECT pg_advisory_lock(91091)');
+        const tick = shop.tick();
+        await waitingForLock(1);
+        await c.query(
+          `UPDATE dk_printing_tries SET until = until + interval '2 minutes' WHERE job_id = $1`,
+          [jobId],
+        );
+        await c.query('SELECT pg_advisory_unlock(91091)');
+        await tick;
+      });
+    } finally {
+      await world.superuser(`DROP POLICY test_pause ON dk_printing_tries`);
+      await world.superuser(`DROP FUNCTION public.test_pause()`);
+    }
+    expect((await till.job(jobId)).state).toBe('taken');
+    world.later(HOLD_MS);
+    await shop.tick();
+    expect((await till.job(jobId)).state).toBe('waiting');
+  });
+
+  test('a slip that somebody is changing does not hold up the others', async () => {
+    const shop = await world.restaurant();
+    const [till, printerId] = [await shop.till(), await shop.owner.printer()];
+    const offline = () => ask(kitchen(), { madeOffline: true });
+    const busy = jobOf(await till.sell(offline()));
+    const free = jobOf(await till.sell(offline()));
+    world.later(OFFLINE_WAIT_MS + 1);
+    await withClient(world.cluster.url('postgres', 'data'), async (c) => {
+      await c.query('BEGIN');
+      await c.query('SELECT 1 FROM dk_printing_jobs WHERE id = $1 FOR UPDATE', [busy]);
+      expect((await till.take(printerId))?.job.id).toBe(free);
+      await shop.tick();
+      await c.query('ROLLBACK');
+    });
+    expect((await till.take(printerId))?.job.id).toBe(busy);
+  });
+
   test('a slip from yesterday does not come out by itself', async () => {
     const shop = await world.restaurant();
     const [till, printerId] = [await shop.till(), await shop.owner.printer()];
@@ -550,6 +651,59 @@ describe('what is kept', () => {
   });
 });
 
+test('a customer who is being deleted does not come back', async () => {
+  const shop = await world.restaurant();
+  const till = await shop.till();
+  const note = 'For Meera';
+  for (const again of ['copy', 'print'] as const) {
+    const customerId = await shop.customer();
+    const slip = ask(kitchen({ note }), { customerId });
+    const jobId = jobOf(await till.sell(slip));
+    if (again === 'print') await till.ok('POST', `/jobs/${jobId}/skip`);
+    await withClient(world.cluster.url('postgres', 'data'), async (c) => {
+      await c.query('BEGIN');
+      await c.query('SELECT 1 FROM dk_printing_jobs WHERE id = $1 FOR UPDATE', [jobId]);
+      // The deletion has the customer and waits for the slip. Then somebody presses the button.
+      const deletion = shop.deleteCustomer(customerId);
+      await waitingForLock(1);
+      const pressed =
+        again === 'copy'
+          ? till.refused(`/jobs/${jobId}/copy`)
+          : till.sell({ ...slip, changeId: id(), asked: true });
+      await waitingForLock(2);
+      await c.query('ROLLBACK');
+      await deletion;
+      // The sale is saved, and the slip is over.
+      if (again === 'copy') expect(await pressed).toBe('customer_gone');
+      else expect(await pressed).toMatchObject({ ok: true, value: { state: 'skipped', jobId } });
+    });
+  }
+  const rows = await shop.rows<{ content: unknown; state: string }>('jobs');
+  expect(rows.map((r) => [r.state, r.content])).toEqual([
+    ['skipped', null],
+    ['skipped', null],
+  ]);
+});
+
+test('a device sees and changes the jobs of its own outlet only', async () => {
+  const shop = await world.restaurant();
+  const [till, printerId] = [await shop.till('manager'), await shop.owner.printer()];
+  const outletId = id();
+  await world.superuser(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Second')`, [
+    shop.tenantId,
+    outletId,
+  ]);
+  const away = jobOf(await till.sell(ask(kitchen(), { outletId })));
+  expect((await till.call('GET', `/jobs/${away}`)).status).toBe(404);
+  for (const path of ['print', 'skip', 'retry', 'copy']) {
+    expect((await till.call('POST', `/jobs/${away}/${path}`, {})).status, path).toBe(404);
+  }
+  // By email the owner is at no outlet, and sees them all.
+  expect((await shop.owner.job(away)).state).toBe('waiting');
+  expect(await till.take(printerId)).toBeNull();
+  expect(await shop.rows('jobs')).toHaveLength(1);
+});
+
 describe('as a dock', () => {
   test('works alone, beside others, unapproved, stopped and switched off', async () => {
     const shop = await world.restaurant();
@@ -596,6 +750,18 @@ describe('as a dock', () => {
     const taken = await till.take(two);
     expect(taken?.job.id).toBe(job.id);
     expect(taken?.slip.content).toMatchObject({ kind: 'test', outlet: 'Main' });
+  });
+
+  test('a test whose device disappeared is over, also when its printer is gone', async () => {
+    const shop = await world.restaurant();
+    const [till, printerId] = [await shop.till(), await shop.owner.printer()];
+    const { job } = await till.ok('POST', `/printers/${printerId}/test`);
+    await till.take(printerId);
+    await shop.owner.ok('POST', `/printers/${printerId}/archive`);
+    world.later(HOLD_MS + 1);
+    await shop.tick();
+    expect((await till.job(job.id)).state).toBe('failed');
+    expect(await till.refused(`/jobs/${job.id}/retry`)).toBe('printer_gone');
   });
 
   test('its tables are as the code thinks', async () => {
@@ -653,4 +819,9 @@ test('a slip of an order made without internet waits a little', async () => {
   world.later(OFFLINE_WAIT_MS + 1);
   await shop.tick();
   expect((await till.take(printerId))?.job.id).toBe(jobId);
+  // Pressing Print ends the wait.
+  const slip = ask(kitchen(), { madeOffline: true });
+  const pressed = jobOf(await till.sell(slip));
+  await till.sell({ ...slip, changeId: id(), madeOffline: false, asked: true });
+  expect((await till.take(printerId))?.job.id).toBe(pressed);
 });

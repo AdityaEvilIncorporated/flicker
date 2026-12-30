@@ -120,7 +120,17 @@ export async function changeJob(
   { tx, session }: Work,
   id: string,
   change: Partial<
-    Pick<Job, 'state' | 'tryId' | 'tries' | 'error' | 'waitingSince' | 'notBefore' | 'finishedAt'>
+    Pick<
+      Job,
+      | 'state'
+      | 'tryId'
+      | 'tries'
+      | 'error'
+      | 'mayHavePrinted'
+      | 'waitingSince'
+      | 'notBefore'
+      | 'finishedAt'
+    >
   >,
 ): Promise<Job> {
   const [job] = await tx.update(t.jobs).set(change).where(isJob(session, id)).returning();
@@ -136,9 +146,6 @@ function labelOf({ content }: Job): string | null {
   return content.kind === 'kitchen' ? content.place.name : 'Test';
 }
 
-/** The device was gone or the printer silent, so nobody knows whether paper came out. */
-const UNSURE: readonly (string | null)[] = ['device_gone', 'no_answer'];
-
 export function viewJob(job: Job) {
   const { id, kind, thingId, partId, outletId, copy, practice, state, error } = job;
   return {
@@ -153,7 +160,7 @@ export function viewJob(job: Job) {
     state: state satisfies JobState,
     error,
     /** Look at the printer before trying again. */
-    mayHavePrinted: UNSURE.includes(error) && (state === 'waiting' || state === 'failed'),
+    mayHavePrinted: job.mayHavePrinted,
     /** What is on it is no longer kept, so only whoever made it can print it again. */
     emptied: job.content === null,
     forPrinterId: job.forPrinterId,

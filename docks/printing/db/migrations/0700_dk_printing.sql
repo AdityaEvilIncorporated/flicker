@@ -65,6 +65,8 @@ CREATE TABLE dk_printing_jobs (
   -- How often a device took it since a person last asked for it.
   tries integer NOT NULL DEFAULT 0 CHECK (tries >= 0),
   error text CHECK (error ~ '^[a-z][a-z0-9_]{0,59}$'),
+  -- A device disappeared with it, or its printer never answered. A later error does not end that.
+  may_have_printed boolean NOT NULL DEFAULT false,
   -- Since when it has been waiting to print. Not before the other time, if there is one.
   waiting_since timestamptz NOT NULL,
   not_before timestamptz,
@@ -78,6 +80,7 @@ CREATE TABLE dk_printing_jobs (
   CHECK ((state = 'taken') = (try_id IS NOT NULL)),
   CHECK ((state IN ('printed', 'skipped')) = (finished_at IS NOT NULL)),
   CHECK (content IS NOT NULL OR state IN ('printed', 'skipped')),
+  CHECK (NOT (may_have_printed AND state = 'printed')),
   FOREIGN KEY (tenant_id, outlet_id) REFERENCES outlets (tenant_id, id)
     DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY (tenant_id, for_printer_id) REFERENCES dk_printing_printers (tenant_id, id)
@@ -96,7 +99,8 @@ CREATE INDEX dk_printing_jobs_customer ON dk_printing_jobs (tenant_id, customer_
   WHERE customer_id IS NOT NULL;
 SELECT app.protect('dk_printing_jobs');
 GRANT SELECT, INSERT, DELETE ON dk_printing_jobs TO flicker_app;
-GRANT UPDATE (state, try_id, tries, error, waiting_since, not_before, finished_at, content, for_printer_id)
+GRANT UPDATE (state, try_id, tries, error, may_have_printed, waiting_since, not_before, finished_at,
+    content, for_printer_id)
   ON dk_printing_jobs TO flicker_app;
 GRANT SELECT ON dk_printing_jobs TO flicker_jobs;
 

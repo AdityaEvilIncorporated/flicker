@@ -60,6 +60,7 @@ export const jobs = pgTable('dk_printing_jobs', {
   tryId: uuid('try_id'),
   tries: integer('tries').notNull().default(0),
   error: text('error'),
+  mayHavePrinted: boolean('may_have_printed').notNull().default(false),
   waitingSince: at('waiting_since').notNull(),
   notBefore: at('not_before'),
   staffId: uuid('staff_id'),

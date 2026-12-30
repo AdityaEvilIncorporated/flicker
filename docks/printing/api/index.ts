@@ -39,6 +39,7 @@ import {
   decide,
   finish,
   giveBack,
+  keepCustomer,
   renew,
   takeJob,
   type Asker,
@@ -136,10 +137,13 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     if (id === undefined) throw new AppError('RECORD_ID_REQUIRED');
     return id.toLowerCase();
   };
-  /** Of a kind this person may see. */
+  /** Of a kind this person may see, and at the outlet of the device they are at. */
   async function mustSee({ tx, session }: Work, person: Principal, id: string): Promise<Job> {
     const [job] = await tx.select().from(t.jobs).where(isJob(session, id));
     if (job === undefined || !mayPrint(person, job.kind)) throw new AppError('NOT_FOUND');
+    if (person.kind === 'staff' && job.outletId !== person.device.outletId) {
+      throw new AppError('NOT_FOUND');
+    }
     return job;
   }
 
@@ -243,7 +247,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
             and(
               eq(t.jobs.tenantId, tenantId),
               eq(t.jobs.forPrinterId, id),
-              inArray(t.jobs.state, [...OPEN]),
+              inArray(t.jobs.state, [...OPEN, 'skipped']),
               ne(t.jobs.kind, 'test'),
             ),
           );
@@ -390,11 +394,14 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const { printerId } = await readJson(c, copyInput);
     return save(c, async (work) => {
       const { tx, session } = work;
-      const { content, kind, outletId, thingId, partId, practice, customerId } = await mustSee(
-        work,
-        person,
-        jobId,
-      );
+      let from = await mustSee(work, person, jobId);
+      if (from.customerId !== null && from.content !== null) {
+        // The customer first and then the slip, as a deletion does. What was read before that could
+        // come back in the copy.
+        await keepCustomer(work, from.customerId);
+        from = await mustSee(work, person, jobId);
+      }
+      const { content, kind, outletId, thingId, partId, practice, customerId } = from;
       if (kind === 'test') refuse('not_for_tests');
       if (content === null) refuse('no_longer_kept');
       if (printerId !== null) {
