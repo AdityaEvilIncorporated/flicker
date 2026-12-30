@@ -109,3 +109,13 @@ L numbers come from an earlier AnatomLabs project; only entries that apply here 
 - **F-002** (2026-12-28) The plan described the old code from memory and got the database library wrong → check the code before writing a task that depends on it.
 - **F-003** (2026-12-28) Better Auth refuses the right email code for a person whose `email_verified` is false, because it reserves a row whose id is not a uuid → make sign-ins with `email_verified` true. Only a code sent to the address signs in, so nothing is lost.
 - **F-004** (2026-12-28) A role may fill only some columns, and Drizzle's `insert` names all of them → 42501. Write that insert by hand.
+- **F-005** (2026-12-30) Approving and merging a pull request that also holds your own unreviewed commit is refused, and rightly → each last commit gets a yes from an agent that did not write it, written on the pull request, and pull requests go in one at a time in their order.
+- **F-006** (2026-12-30) Telling others "it is merged" in the same step as the merge → the merge failed and the message was wrong. Send it after you have seen the answer.
+- **F-007** (2026-12-30) Two branches pass alone and fail together: tests of one did not know a new rule of the other, and the first load went 0.2 kB over its limit → build and test them joined before the last merge.
+- **F-008** (2026-12-30) A new gate, such as "agree first", breaks the tests of every branch still open → give the tests one helper for it (`sayYes` in `preparing.test.ts`) and tell the open branches.
+- **F-009** (2026-12-30) Waiting ten minutes for a suite that failed at once → look at the first lines of its log after 30 seconds.
+- **F-010** (2026-12-30) What saved usage: one lead who reads the difference and not the files, threads that send one message with commit, what ran and what did not, stacking a branch on one that is about to go in, and running only the suites a change touches until the last full run.
+- **F-011** (2026-12-30) Conflicts came from the same few files: `Staff.tsx`, `Home.tsx`, `apps/api/e2e/admin-server.ts` and the migration numbers → do not build two tasks that need them at the same time, and take the numbers from the board.
+- **F-012** (2026-12-30) One index file that also exports a big library puts it in every first load → `sideEffects` in the package's `package.json`, and lazy parts that only the owner needs.
+- **F-013** (2026-12-30) `apps/api/src/roles.test.ts` fails for every new address until it is listed → decide who needs it, do not just add it.
+- **F-014** (2026-12-30) When a role loses a right, browser tests of other features fail, because they used that role → search the tests for the role first. `FIRST_LOAD=1` with the web build prints the first load's size.

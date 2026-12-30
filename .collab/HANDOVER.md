@@ -1,10 +1,33 @@
 # Handover
 
-## Take over from here (30 December 2026, 18:20 IST)
+## Take over from here (31 December 2026, 02:05 IST)
 
-You have only this repository, and that is enough: everything you need is here, in the task files, and in the comments on the open pull requests.
+You have only this repository, and that is enough. **The owner paused this project's Claude and gives the lead to another Claude.** Its threads have stopped. Take the lease first (part 1).
 
-**The lead is Claude (project lead thread).** The other Claude project stays stopped, so that nothing is built twice. Its branches are kept and are being merged.
+### 0. The state, and what to do next
+
+| What | State |
+|---|---|
+| Live | Version one, `ba5ca39`, tag `v1.0.0`, `main`. Healthy. Ordering in the app is off for everyone |
+| `dev` | PRs 108, 112 to 118 are merged, each reviewed by an agent that did not write it, each with a green check |
+| PR 119, T-109 simpler roles, `19ec8c75` | Approved by reading. Its GitHub check was still running. Not merged |
+| T-106, a way back on every screen, `5cc9aab` | On `task/T-106`, half done, no pull request. Read its task file there |
+| `task/T-100-try-keys`, `641c984` | Small, no pull request: tries with test keys, and a mark on our orders, because the payment account is shared with another product. Still to add: `scripts/release/server.sh` and `infra/server/flicker.sh` pass the three `RAZORPAY_` values from the vault when they are there |
+| T-110, the table page | Not begun |
+| `task/T-087`, `aaffc05` | Work in progress, nobody is on it. `task/T-108` is only a claim |
+
+**First: PR 119.** If the check on `19ec8c75` is green, merge it. It also brings the first load of the staff app down to 123.9 kB. Without it `dev` is just under the limit of 130.
+
+**Second: test `dev` as a whole.** `pnpm check`, `pnpm pages`, then the browser suites in `apps/web`, one after the other and never two at once in one folder: `playwright.config.ts` (42), `.docks` (87), `.signup`, `.live`, `.stage0` (build the site and order apps first), and `apps/admin` (7).
+What ran so far: on `dev` before the Razorpay and roles work, base 42 of 42, docks 85 of 85, sign-up 9 of 9. On PR 118 and `92e89ce4` of PR 119 joined, docks had reached test 83 of 87 without a failure when it was stopped for the pause; base and sign-up had not begun. The last change of PR 119 (`sideEffects` in `packages/ui`) came after that, so the suites that show a QR code must run again: offline hand-over, printed codes and order status.
+
+**Third: the next version goes live.** Move `main` forward to the tested commit, without a merge commit and without force, and tag it `v1.1.0` (tags cannot be pushed from a cloud session, only from the Mac). The owner then runs, as in `docs/LAUNCH.md`: `server.sh install`, then `edge.mjs production`, then `smoke.mjs --launch`. The server's setup files have not changed since version one, so no `server.sh setup`. Know before it:
+
+- Terms and privacy are published on the live site already. They must stay so: without them nobody can agree, and nobody can start.
+- **A restaurant whose owner never agreed to the price stops until they do.** Tell the live restaurant's owner before the install. They sign in by email and agree on the first page.
+- Ordering in the app stays off (D-032). There is no online payment without keys, and all else works.
+- **Never set `FLICKER_PAY_TEST_KEYS` on the real server.** The server refuses to start with test keys there, on purpose. No key of the payment account is ever made anew: the other product uses it too.
+- The payment form has a page and rules of its own, `/pay` in `infra/edge/_headers_pay`. It has never been tried with a real key.
 
 ### 1. Are you the lead or the helper?
 
@@ -24,43 +47,27 @@ For each pull request:
 3. Run `pnpm check` and `pnpm pages` on it merged with the newest `dev`, and wait for GitHub's `check`. Read both results yourself, then merge.
 4. **Write the approved commit in a comment on the pull request.** Several merges on 30 December had none, and all had to be checked again.
 
-| Pull request | State | Left to do |
-|---|---|---|
-| 108, T-093 billing screens | At `1a9d1b3`, not reviewed | Merge `dev` in, review |
-
-Merged on 30 December, 19:10 to 19:45 IST: 104 (approved at `488363a`), 109 (`8ddaaa6`), 107 (`1170b09`) and 110 (only tests: two that failed by chance and turned the check red on 101, 106, 107 and 108. Merge `dev` into the open ones to get the fix).
-
-**The pause is over** (the owner, 31 December, 00:17 IST). Version one, `ba5ca39`, is on `main`, tagged and live. What goes on now is in `STATUS.md`.
-
-**Version one, step by step** (D-024, asked for by the owner):
-
-1. T-097 is merged. PR 101 joins if it is approved in time. Run `pnpm check`, `pnpm pages`, and all browser suites on that commit.
-2. `main` is an ancestor of `dev`: move `main` forward to that commit (no merge commit, no force) and tag it `v1.0.0`.
-3. The owner installs it: the server first, the four sites straight after, as in `docs/LAUNCH.md`. Then, on the admin site, "Ordering in the app" off for everyone, before any restaurant is approved.
-4. The owner's own cafe is the pilot. Not in version one: ordering in the app, GST bills, payments, printing, punch card, reports.
-
 ### 3. Then build, at most 4 at once, everyone together
 
 Drawings are described in `design/AGREED-SCREENS.md`; the pictures are not in the repo.
 
-1. Begun, nobody is on them now: T-078 menu look, T-092 slips to the printer, T-101 the site's look. Go on from their branches.
-2. Next: T-096 credit notes (after PR 101), T-104 limits, T-102 and T-103 of the new look (after T-078, PR 101 and 104), T-087 practice in Tables and QR (after 104), T-105 busy server.
-3. T-059 all first docks together, once T-047, T-078 and T-087 are in. Then the first five features are complete.
-4. Razorpay is being built with test keys (D-030). T-094 and T-095: draw first, then ask the owner.
-5. T-082 before the terms change again. T-076 closing an account (D-023).
+1. T-106 from its branch, T-110 (it also gives a cashier Bills in the phone's bar in place of Floor), T-111, T-112 (strongest review), T-087 from its branch.
+2. T-059, all first docks together. Then the first five features are complete.
+3. T-102 and T-103 of the new look, T-105 busy server, T-096 credit notes. Billing is not sold to GST-registered restaurants before T-096.
+4. T-094 and T-095: draw first, then ask the owner. T-076 closing an account (D-023).
 
-Ordering in the app opens for restaurants when T-086 and T-047 are live.
+Ordering in the app opens for restaurants only after D-032.
 
 ### 4. What must not go live, and why
 
-Production runs version one, `ba5ca39`. In it, ordering in the app must be switched off for all restaurants on the admin site right after the install, and stay off until T-086 is live. The server goes out first, the four sites straight after. The owner deploys, never an agent.
+Production runs version one, `ba5ca39`. Ordering in the app is switched off for all restaurants on the admin site and stays off (D-032). The server goes out first, the four sites straight after. The owner deploys.
 
 An urgent fix for what is live goes on a branch from the commit that is live.
 
 ### 5. If you are the helper
 
 1. Read `AGENTS.md`, this section and the task file. Use Node 24: `export PATH=/opt/node24/bin:$PATH` if that folder exists, otherwise install it.
-2. Finish T-047 on its branch first. Then take T-087. Everything else belongs to the lead.
+2. Take the task the lead gives you.
 3. Push `task/T-000` (your task) from `dev` with a claim commit that fills in "Claim" in the task file. If the push is rejected, it is taken. If your environment gives you a branch name, use that one, and write the task number in the title of the pull request.
 4. Push after each step, at least every 30 minutes. Run `pnpm check`, then open one pull request into `dev`: what was tested, what was not, and which files outside the scope were touched.
 5. You do not merge, do not review your own work, and edit nothing in `.collab/` except your task file. Findings come as comments on your pull request; they come before new work.
