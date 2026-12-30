@@ -1,4 +1,4 @@
-import { callServer, isNoAnswer, useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
+import { callServer, isNoAnswer, useDevice, useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
 import { Button, Field, useToast } from '@flicker/ui';
 import { useRef, useState } from 'react';
 import {
@@ -7,6 +7,7 @@ import {
   Header,
   Hint,
   OfflineNote,
+  openInstead,
   Pair,
   Pick,
   Problem,
@@ -17,19 +18,21 @@ import {
 } from './common';
 import { useBill } from './data';
 import { approve, ManagerPin, PinRefused, type Manager } from './ManagerPin';
-import { billHref, BILLING_PATH, readRupees, rupees, shortNumber } from './model';
+import { keepBills } from './kept';
+import { billHref, BILLING_PATH, readRupees, rupees, shortNumber, type Bill } from './model';
 import { useWhy } from './WhyField';
 
 /** Voids and refunds: with internet, a reason, and a manager's yes. */
 
 function useGiveBack(billId: string, action: 'bills.void' | 'payments.reverse', done: string) {
   const { can } = useSignedIn();
+  const device = useDevice();
   const toast = useToast();
   const { run, busy } = useWork();
   const [problem, setProblem] = useState<string>();
   const [pinError, setPinError] = useState<string>();
   /** The same try keeps its id and its approval, so that it happens once. */
-  const [tried, setTried] = useState<() => Promise<unknown>>();
+  const [tried, setTried] = useState<() => Promise<{ bill: Bill }>>();
   const changeId = useRef(crypto.randomUUID());
 
   const send = (
@@ -45,7 +48,7 @@ function useGiveBack(billId: string, action: 'bills.void' | 'payments.reverse', 
         const recordId = changeId.current;
         const approvalId = manager ? await approve(manager, { action, recordId, ...about }) : null;
         const post = () =>
-          callServer(`${BILLING_PATH}/bills/${billId}/${path}`, {
+          callServer<{ bill: Bill }>(`${BILLING_PATH}/bills/${billId}/${path}`, {
             method: 'POST',
             recordId,
             timeoutMs: ANSWER_MS,
@@ -55,15 +58,16 @@ function useGiveBack(billId: string, action: 'bills.void' | 'payments.reverse', 
       },
       (error) => fail(error),
     );
-  const finish = async (post: () => Promise<unknown>) => {
+  const finish = async (post: () => Promise<{ bill: Bill }>) => {
     try {
-      await post();
+      const { bill } = await post();
+      await keepBills(device, [bill]);
     } catch (error) {
       if (isNoAnswer(error)) setTried(() => post);
       throw error;
     }
     toast(done);
-    window.location.hash = billHref(billId);
+    openInstead(billHref(billId));
   };
   const fail = (error: unknown) => {
     if (error instanceof PinRefused) return setPinError(error.message);
