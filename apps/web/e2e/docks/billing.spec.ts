@@ -318,8 +318,10 @@ test('while read-only, an open order is billed and finished, and nothing new beg
   await takeOrder(page);
   await lookUp(`/read-only?id=${tenantId}&dock=orders`);
   await lookUp(`/read-only?id=${tenantId}&dock=billing`);
+  // Loaded again, so that the app asks which features are on. That locks the screen.
   await page.goto('/');
-  await page.goto(bills);
+  await signIn(page, CASHIER);
+  await nav(page, 'Bills');
   await expect(toBill(page)).toContainText('6 items');
   await expect(button(page, 'Bill without an order')).toBeHidden();
   await checked(page, 'read-only');
