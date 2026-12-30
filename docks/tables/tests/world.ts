@@ -219,6 +219,7 @@ export function tablesWorld(more: { readonly ordersDock?: DockDefinition } = {})
           tx,
           session,
           event: { id: randomUUID(), type, recordId, sentAt: new Date() },
+          mayBegin: true,
           callDock: createDockCalls(docks).from('tables', {
             session,
             states: { tables: 'on', orders: 'on', qr: 'on' },

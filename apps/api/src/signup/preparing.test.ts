@@ -304,6 +304,8 @@ describe('setting up while the request waits', () => {
   });
 });
 
+const indiaToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
 describe('the plan', () => {
   test('says what is on trial, until when, and the total, but no single price', async () => {
     const { browser, id } = await waiting(['menu', 'orders', 'kitchen']);
@@ -318,19 +320,26 @@ describe('the plan', () => {
     expect(plan).toEqual({
       restaurant: 'Test Cafe',
       features: [
-        { dockId: 'menu', name: 'Menu', trial: null },
-        { dockId: 'orders', name: 'Orders', trial: { endsAt: expect.any(String), over: false } },
-        { dockId: 'kitchen', name: 'Kitchen', trial: null },
+        { dockId: 'menu', name: 'Menu', trial: null, lastDay: null },
+        {
+          dockId: 'orders',
+          name: 'Orders',
+          trial: { endsAt: expect.any(String), over: false },
+          lastDay: null,
+        },
+        { dockId: 'kitchen', name: 'Kitchen', trial: null, lastDay: null },
       ],
       monthPaise: 100_00,
       afterTrialPaise: 200_00,
       paidUntil: null,
+      // From today, and nothing counts down before the owner was told.
+      due: { from: indiaToday(), paise: 100_00, payBy: null, readOnly: false },
     });
     const days = (new Date(plan.features[1].trial.endsAt).getTime() - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(12.9);
     expect(days).toBeLessThan(15.1);
 
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const today = indiaToday();
     await sql(
       `INSERT INTO tenant_payments (tenant_id, id, amount_paise, paid_on, reference, period_from, period_to, recorded_by)
        SELECT $1, $2, 10000, $3::date, 'TEST-0001', $3::date, $3::date + 29, user_id FROM admin_members LIMIT 1`,

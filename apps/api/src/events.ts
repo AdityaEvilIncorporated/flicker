@@ -5,6 +5,7 @@ import {
   oneTransactionAtATime,
   type DockDefinition,
   type DockState,
+  type DockSwitchSnapshot,
 } from '@flicker/dock-sdk';
 import type { SafeLogger } from '@flicker/station';
 import {
@@ -36,6 +37,8 @@ export interface ApiEventsOptions extends Pick<
 
 const CONSUMER_STATES: Readonly<Record<DockState, ConsumerState>> = {
   on: 'ready',
+  // What it has open goes on. `mayBegin` tells it to begin nothing.
+  read_only: 'ready',
   stopped: 'held',
   missing_dependency: 'held',
   off: 'off',
@@ -72,7 +75,7 @@ export function createApiEvents(options: ApiEventsOptions): EventDispatcher {
   const calls = createDockCalls(docks);
   const dataDb = oneTransactionAtATime(databases.data);
   /** The switches as read just before each delivery. A handler's transaction cannot ask for them. */
-  const statesOf = new WeakMap<TenantSession, Readonly<Record<string, DockState>>>();
+  const statesOf = new WeakMap<TenantSession, DockSwitchSnapshot>();
   return createEventDispatcher({
     dataDb: {
       ...dataDb,
@@ -107,21 +110,29 @@ export function createApiEvents(options: ApiEventsOptions): EventDispatcher {
       return rows.map((r) => r.id);
     },
     async consumerStates(session) {
-      const { states } = await loadTenantDockStates(
+      const found = await loadTenantDockStates(
         databases.control,
         session,
         docks,
         baseCapabilities !== undefined ? { baseCapabilities } : {},
       );
-      statesOf.set(session, states);
+      statesOf.set(session, found);
       return Object.fromEntries(
-        Object.entries(states).map(([id, state]) => [id, CONSUMER_STATES[state]]),
+        Object.entries(found.states).map(([id, state]) => [id, CONSUMER_STATES[state]]),
       );
     },
     callsFor(dockId, session, tx) {
-      const states = statesOf.get(session);
+      const states = statesOf.get(session)?.states;
       if (states === undefined) throw new Error('The switches of this restaurant were not read');
       return calls.from(dockId, { session, states, caller: { kind: 'event' }, tx });
+    },
+    mayBegin(dockId, session, event) {
+      const found = statesOf.get(session);
+      const since = found?.readOnlySince[dockId];
+      if (since === undefined || event.sentAt < since) return true;
+      // A sender that is read-only itself was only let in to finish something.
+      const sender = docks.find((d) => d.manifest.events.sends.includes(event.type));
+      return found?.states[sender?.manifest.id ?? ''] === 'read_only';
     },
     ...(options.sweepMs !== undefined ? { sweepMs: options.sweepMs } : {}),
     ...(options.retryDelayMs !== undefined ? { retryDelayMs: options.retryDelayMs } : {}),

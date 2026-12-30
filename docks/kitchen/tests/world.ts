@@ -177,6 +177,7 @@ export function kitchenWorld() {
           tx,
           session,
           event: { id: eventId, type, recordId: orderId, sentAt: clock.now },
+          mayBegin: true,
           callDock: calls.from('kitchen', {
             session,
             states: { kitchen: 'on', orders: 'on', menu: 'on' },

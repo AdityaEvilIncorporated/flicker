@@ -24,6 +24,19 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
       registerOrderStaffRoutes(app, deps);
       registerCallStaffRoutes(app, deps, now);
     },
+    whenReadOnly: {
+      finishes: [
+        'POST /orders/:orderId/accept',
+        'POST /orders/:orderId/reject',
+        'PATCH /orders/:orderId/stage',
+        'POST /orders/:orderId/mark-paid',
+        'POST /orders/:orderId/withdraw',
+        'POST /calls/:callId/cancel',
+        'POST /calls/:callId/take',
+        'POST /calls/:callId/done',
+        'POST /places/:placeId/free',
+      ],
+    },
     registerPublicRoutes(app, deps) {
       registerPlacePublicRoutes(app, deps);
     },

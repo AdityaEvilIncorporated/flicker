@@ -370,6 +370,18 @@ export function createTablesDock({ now = () => new Date() }: TablesOptions = {})
     manifest: tablesManifest,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
     offers,
+    whenReadOnly: {
+      finishes: [
+        'POST /sittings/:id/move',
+        'POST /sittings/:id/merge',
+        'POST /sittings/:id/handle',
+        'PUT /sittings/:id/guests',
+        'PUT /sittings/:id/bill',
+        'POST /sittings/:id/free',
+        'POST /guests/:id/close',
+        'POST /issues/:id/close',
+      ],
+    },
     setup: {
       routes: [
         'GET /',

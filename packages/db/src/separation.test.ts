@@ -63,6 +63,13 @@ const CONTROL_EXCEPTIONS = {
     // The owner's own plan, as flicker_auth, without names and notes. Tested in preparing.test.ts.
     'public.tenant_prices.auth_plan_reads',
     'public.tenant_payments.auth_plan_reads',
+    // What is due and what is taken away on a day (T-077). Tested in apps/api/src/dues.
+    'public.tenant_dues.admin_dues',
+    'public.tenant_planned_removals.admin_removals',
+    'public.tenant_prices.jobs_reads',
+    'public.tenant_prices.jobs_removes',
+    'public.tenant_payments.jobs_reads',
+    'public.signup_requests.jobs_reads',
   ],
 };
 

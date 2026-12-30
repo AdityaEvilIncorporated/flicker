@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { change, read, refusal, type Callable } from './call';
+import { change, finishing, read, refusal, type Callable } from './call';
 import {
   amountPaise,
   channel,
@@ -92,11 +92,13 @@ export const ordersCalls = {
    * manager's approval for that action, this line's id and its `linePaise`. A line that is already
    * cancelled gets a yes, also from a second device. Cancelling the last line cancels the order.
    */
-  cancelLine: change(
-    ['staff'],
-    { orderId: id, lineId: id, reason: name, approvalId: id.nullable() },
-    z.strictObject({ orderId: id, lineId: id }),
-    [notFound, orderClosed, refusal('needs_approval')],
+  cancelLine: finishing(
+    change(
+      ['staff'],
+      { orderId: id, lineId: id, reason: name, approvalId: id.nullable() },
+      z.strictObject({ orderId: id, lineId: id }),
+      [notFound, orderClosed, refusal('needs_approval')],
+    ),
   ),
 
   /**

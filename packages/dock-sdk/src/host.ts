@@ -133,6 +133,7 @@ function mountDinerRoutes(
       dockGuardMiddleware({
         ...guardOpts,
         resolveSession: async (c) => ({ tenantId: getVisit(c).tenantId }),
+        root: (c) => `/api/visits/${c.req.param('visitId') ?? ''}/docks/${id}`,
       }),
     );
     trackMiddleware(dinerApp);
@@ -349,6 +350,7 @@ export function mountDocks(
             preparing: isSetupRoute(dock, c.req.method, c.req.path.slice(root.length) || '/'),
           }),
         preparing: docksAskedFor,
+        root: () => root,
       }),
     );
     trackMiddleware(dockApp);
@@ -371,6 +373,7 @@ export function mountDocks(
         dockGuardMiddleware({
           ...guardOpts,
           onlyWhenOn: true,
+          orReadOnly: true,
           resolveSession: deps.resolveLockedScreen,
         }),
       );

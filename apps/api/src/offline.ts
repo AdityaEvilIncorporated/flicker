@@ -3,7 +3,7 @@ import {
   createDockCalls,
   loadTenantDockStates,
   oneTransactionAtATime,
-  type DockState,
+  type DockSwitchSnapshot,
 } from '@flicker/dock-sdk';
 import { createOfflineService, type SyncKind } from '@flicker/station/offline/server';
 import type { StaffServiceOptions } from '@flicker/station/staff';
@@ -30,24 +30,36 @@ export function createApiOffline({
   }
   const calls = createDockCalls(docks);
   /** The switches as read before the records are saved. Their transactions cannot ask for them. */
-  const statesOf = new WeakMap<TenantSession, Readonly<Record<string, DockState>>>();
+  const statesOf = new WeakMap<TenantSession, DockSwitchSnapshot>();
   return createOfflineService({
     ...options,
     databases: { ...options.databases, data: oneTransactionAtATime(options.databases.data) },
     kinds,
     async dockStates(session: TenantSession) {
-      const { states } = await loadTenantDockStates(
+      const found = await loadTenantDockStates(
         options.databases.control,
         session,
         docks,
         baseCapabilities !== undefined ? { baseCapabilities } : {},
       );
-      statesOf.set(session, states);
-      return Object.fromEntries(Object.entries(states).map(([id, state]) => [id, state === 'on']));
+      statesOf.set(session, found);
+      return Object.fromEntries(
+        Object.entries(found.states).map(([id, state]) => {
+          const readOnlySince = found.readOnlySince[id];
+          return [id, readOnlySince !== undefined ? { readOnlySince } : state === 'on'];
+        }),
+      );
     },
-    callsFor(dockId, session, tx, { maker, acceptedBy }) {
-      const states = statesOf.get(session);
-      if (states === undefined) throw new Error('The switches of this restaurant were not read');
+    callsFor(dockId, session, tx, { maker, acceptedBy, madeAt }) {
+      const found = statesOf.get(session);
+      if (found === undefined) throw new Error('The switches of this restaurant were not read');
+      // As they were when the record was made, so far as a dock has become read-only since.
+      const states = Object.fromEntries(
+        Object.entries(found.states).map(([id, state]) => {
+          const since = found.readOnlySince[id];
+          return [id, since !== undefined && madeAt < since ? ('on' as const) : state];
+        }),
+      );
       return calls.from(dockId, {
         session,
         states,

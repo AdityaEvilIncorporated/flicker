@@ -1,9 +1,15 @@
 import { control, type Database, type TenantSession, type Tx } from '@flicker/db';
 import { AppError, ERROR_CATALOG, type StationEnv } from '@flicker/station';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { Context, Handler, Hono, MiddlewareHandler } from 'hono';
 import { matchedRoutes } from 'hono/route';
-import type { DockContext, DockDefinition, DockOpenItem, DockState } from './manifest';
+import {
+  isFinishingRoute,
+  type DockContext,
+  type DockDefinition,
+  type DockOpenItem,
+  type DockState,
+} from './manifest';
 
 export const DOCK_STATE_HEADER = 'X-Dock-State';
 const READ_METHODS = new Set(['GET', 'HEAD']);
@@ -13,17 +19,20 @@ export interface DockSwitchFlags {
   readonly approved: boolean;
   readonly enabled: boolean;
   readonly dependenciesReady: boolean;
+  /** Not paid for, or its trial is over. What is open can still be finished. */
+  readonly readOnly?: boolean;
 }
 
 /**
  * Resolves a single dock's effective state in the required order:
- * emergency stop -> approved -> switched on -> needs.
+ * emergency stop -> approved -> switched on -> needs -> read-only.
  */
 export function resolveDockState(flags: DockSwitchFlags): DockState {
   if (flags.emergencyStopped) return 'stopped';
   if (!flags.approved) return 'unapproved';
   if (!flags.enabled) return 'off';
   if (!flags.dependenciesReady) return 'missing_dependency';
+  if (flags.readOnly === true) return 'read_only';
   return 'on';
 }
 
@@ -36,8 +45,11 @@ export interface TenantDockRow {
   readonly dockId: string;
   readonly approved: boolean;
   readonly enabled: boolean;
-  /** The free trial is over, or the dock was taken away, so it is read-only (T-015). */
-  readonly trialOver?: boolean;
+  /**
+   * Since then it is read-only: its trial ended, it was taken away (T-015), or it is not paid for
+   * (T-077). Null or left out while it is not.
+   */
+  readonly readOnlySince?: Date | null;
 }
 
 export interface DockSwitchEntry {
@@ -54,6 +66,8 @@ export interface DockSwitchEntry {
 export interface DockSwitchSnapshot {
   readonly docks: readonly DockSwitchEntry[];
   readonly states: Readonly<Record<string, DockState>>;
+  /** For each dock that is `read_only`: since when. Records made before that still count. */
+  readonly readOnlySince: Readonly<Record<string, Date>>;
 }
 
 export interface ResolveStatesOptions {
@@ -91,33 +105,65 @@ export function resolveAllDockStates(
     const id = dock.manifest.id;
     const emergencyStopped = controlMap.get(id) === true;
     const tenant = tenantMap.get(id);
-    const approved = tenant?.approved === true;
-    const enabled = tenant?.enabled === true && tenant.trialOver !== true;
     baseStateById.set(
       id,
-      resolveDockState({ emergencyStopped, approved, enabled, dependenciesReady: true }),
+      resolveDockState({
+        emergencyStopped,
+        approved: tenant?.approved === true,
+        enabled: tenant?.enabled === true,
+        dependenciesReady: true,
+        readOnly: tenant?.readOnlySince != null,
+      }),
     );
   }
 
-  const ready = new Set<string>();
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const dock of docks) {
-      const id = dock.manifest.id;
-      if (ready.has(id) || baseStateById.get(id) !== 'on') continue;
-      const docksOk = dock.manifest.requiresDocks.every((req) => ready.has(req));
-      const capsOk = dock.manifest.capabilities.requires.every((cap) => {
-        if (baseCaps.has(cap)) return true;
-        const provider = providerByCapability.get(cap);
-        return provider !== undefined && ready.has(provider);
-      });
-      if (docksOk && capsOk) {
-        ready.add(id);
-        changed = true;
+  /** Every dock in one of these states whose needs are met by docks that are in them too. */
+  const solve = (allowed: readonly DockState[]): Set<string> => {
+    const met = new Set<string>();
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const dock of docks) {
+        const id = dock.manifest.id;
+        const state = baseStateById.get(id);
+        if (met.has(id) || state === undefined || !allowed.includes(state)) continue;
+        const docksOk = dock.manifest.requiresDocks.every((req) => met.has(req));
+        const capsOk = dock.manifest.capabilities.requires.every((cap) => {
+          if (baseCaps.has(cap)) return true;
+          const provider = providerByCapability.get(cap);
+          return provider !== undefined && met.has(provider);
+        });
+        if (docksOk && capsOk) {
+          met.add(id);
+          changed = true;
+        }
       }
     }
-  }
+    return met;
+  };
+  const ready = solve(['on']);
+  /** Also those that can finish what is open. A dock that needs one of them is read-only with it. */
+  const finishing = solve(['on', 'read_only']);
+
+  /** The first moment at which this dock, or one it needs, took nothing new. */
+  const sinceOf = (id: string, seen = new Set<string>()): Date | undefined => {
+    if (seen.has(id)) return undefined;
+    seen.add(id);
+    const dock = docks.find((d) => d.manifest.id === id);
+    const needed = [
+      ...(dock?.manifest.requiresDocks ?? []),
+      ...(dock?.manifest.capabilities.requires ?? []).flatMap((cap) => {
+        const provider = baseCaps.has(cap) ? undefined : providerByCapability.get(cap);
+        return provider === undefined ? [] : [provider];
+      }),
+    ];
+    const moments = [
+      tenantMap.get(id)?.readOnlySince ?? undefined,
+      ...needed.map((need) => sinceOf(need, seen)),
+    ].filter((at) => at !== undefined);
+    return moments.sort((a, b) => a.getTime() - b.getTime())[0];
+  };
+  const readOnlySince: Record<string, Date> = {};
 
   const states: Record<string, DockState> = {};
   const entries: DockSwitchEntry[] = docks.map((dock) => {
@@ -125,7 +171,9 @@ export function resolveAllDockStates(
     const emergencyStopped = controlMap.get(id) === true;
     const tenant = tenantMap.get(id);
     const approved = tenant?.approved === true;
-    const enabled = tenant?.enabled === true && tenant.trialOver !== true;
+    // What the restaurant may use as it likes. A read-only one cannot be switched on again.
+    const readOnly = tenant?.readOnlySince != null;
+    const enabled = tenant?.enabled === true && !readOnly;
     const missingDocks = dock.manifest.requiresDocks.filter((req) => !ready.has(req));
     const missingCapabilities = dock.manifest.capabilities.requires.filter((cap) => {
       if (baseCaps.has(cap)) return false;
@@ -133,8 +181,16 @@ export function resolveAllDockStates(
       return provider === undefined || !ready.has(provider);
     });
     const dependenciesReady = missingDocks.length === 0 && missingCapabilities.length === 0;
-    const state = resolveDockState({ emergencyStopped, approved, enabled, dependenciesReady });
+    const state = resolveDockState({
+      emergencyStopped,
+      approved,
+      enabled: tenant?.enabled === true,
+      dependenciesReady: dependenciesReady || finishing.has(id),
+      readOnly: readOnly || !dependenciesReady,
+    });
     states[id] = state;
+    const since = state === 'read_only' ? sinceOf(id) : undefined;
+    if (since !== undefined) readOnlySince[id] = since;
     return {
       dockId: id,
       name: dock.manifest.name,
@@ -147,7 +203,7 @@ export function resolveAllDockStates(
     };
   });
 
-  return { docks: entries, states };
+  return { docks: entries, states, readOnlySince };
 }
 
 export interface SwitchRows {
@@ -172,12 +228,19 @@ export async function readSwitchRows(
     })
     .from(control.dockControls)
     .where(inArray(control.dockControls.dockId, [...dockIds]));
+  // The earlier of the two moments that a dock can have. `least` leaves out what is null.
+  // Written out, because Drizzle would leave the table's name away and so ask about `d` itself.
+  const since = sql`least(tenant_docks.trial_ends_at, (
+    SELECT d.read_only_from FROM tenant_dues d
+     WHERE d.tenant_id = tenant_docks.tenant_id AND tenant_docks.dock_id = ANY (d.dock_ids)))`;
   const query = tx
     .select({
       dockId: control.tenantDocks.dockId,
       approved: control.tenantDocks.approved,
       enabled: control.tenantDocks.enabled,
-      trialOver: sql<boolean>`coalesce(${control.tenantDocks.trialEndsAt} <= now(), false)`,
+      readOnlySince: sql`CASE WHEN ${since} <= now() THEN ${since} END`.mapWith(
+        control.tenantDocks.trialEndsAt,
+      ) as SQL<Date | null>,
     })
     .from(control.tenantDocks)
     .where(
@@ -206,7 +269,7 @@ export async function loadTenantDockStates(
   docks: readonly DockDefinition[],
   options: ResolveStatesOptions = {},
 ): Promise<DockSwitchSnapshot> {
-  if (docks.length === 0) return { docks: [], states: {} };
+  if (docks.length === 0) return { docks: [], states: {}, readOnlySince: {} };
   const ids = docks.map((d) => d.manifest.id);
   const { controlRows, tenantRows } = await controlDb.withTenant(session, (tx) =>
     readSwitchRows(tx, session, ids),
@@ -278,6 +341,10 @@ export interface DockGuardOptions {
   readonly preparing?: (c: Context<StationEnv>) => readonly string[] | undefined;
   /** For public pages: a dock that is off shows strangers nothing, not even old records. */
   readonly onlyWhenOn?: boolean;
+  /** With `onlyWhenOn`: also while it is read-only, because what is open is still being finished. */
+  readonly orReadOnly?: boolean;
+  /** Where the dock's own addresses begin, to find the ones that finish something. */
+  readonly root?: (c: Context<StationEnv>) => string;
 }
 
 type RouteStep = Handler<StationEnv> | MiddlewareHandler<StationEnv>;
@@ -333,11 +400,18 @@ function isMarkedRead(c: Context<StationEnv>): boolean {
  * - unapproved: 403 on all methods.
  * - off / stopped / missing_dependency: GET, HEAD and routes marked `asRead` allowed (old records
  *   stay readable); everything else blocked with 403.
+ * - read_only: the same, and the routes in the dock's `whenReadOnly.finishes`.
  * - on: all methods allowed.
  */
 export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandler<StationEnv> {
   const resolveOpts: ResolveStatesOptions =
     options.baseCapabilities !== undefined ? { baseCapabilities: options.baseCapabilities } : {};
+
+  const dock = options.docks.find((d) => d.manifest.id === options.dockId);
+  const finishes = (c: Context<StationEnv>): boolean =>
+    dock !== undefined &&
+    options.root !== undefined &&
+    isFinishingRoute(dock, c.req.method, c.req.path.slice(options.root(c).length) || '/');
 
   return async (c, next) => {
     const session = await options.resolveSession(c);
@@ -355,10 +429,17 @@ export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandle
     statesByContext.set(c, snapshot.states);
     c.header(DOCK_STATE_HEADER, state);
 
-    if (state === 'unapproved' || (options.onlyWhenOn === true && state !== 'on')) {
+    const works = state === 'on' || (options.orReadOnly === true && state === 'read_only');
+    if (state === 'unapproved' || (options.onlyWhenOn === true && !works)) {
       return forbiddenDockResponse(c, state);
     }
-    if (state !== 'on' && !READ_METHODS.has(c.req.method.toUpperCase()) && !isMarkedRead(c)) {
+    if (state === 'read_only' && finishes(c)) {
+      // Something that was open before.
+    } else if (
+      state !== 'on' &&
+      !READ_METHODS.has(c.req.method.toUpperCase()) &&
+      !isMarkedRead(c)
+    ) {
       return forbiddenDockResponse(c, state);
     }
 

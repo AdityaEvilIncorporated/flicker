@@ -159,7 +159,8 @@ export interface DockContext {
 }
 
 /** Possible resolved states of a dock for one restaurant. */
-export type DockState = 'stopped' | 'unapproved' | 'off' | 'missing_dependency' | 'on';
+export type DockState =
+  'stopped' | 'unapproved' | 'off' | 'missing_dependency' | 'read_only' | 'on';
 
 /** Dependencies passed to a dock's route registrar when mounted by the host. */
 export interface DockRouteDeps {
@@ -233,12 +234,24 @@ export interface DockSetup {
   }) => Promise<readonly DockSetupStep[]>;
 }
 
-const SETUP_ROUTE_RE = /^(GET|POST|PUT|PATCH) \/([a-z-]+|:[a-zA-Z]+)?(\/([a-z-]+|:[a-zA-Z]+))*$/;
+/**
+ * What a dock still does while it is read-only, because its trial ended or it is not paid for. Old
+ * records can always be read. Nothing new may begin, or the dock would go on as if it were paid for.
+ */
+export interface DockWhenReadOnly {
+  /**
+   * The routes that only bring something open to its end, such as `POST /orders/:id/paid`, for staff
+   * and for diners. Every other change is refused.
+   */
+  readonly finishes: readonly string[];
+}
 
-/** True when the dock lists this address, without its `/api/docks/<id>`, in `setup.routes`. */
-export function isSetupRoute(dock: DockDefinition, method: string, path: string): boolean {
+const ROUTE_RE = /^(GET|POST|PUT|PATCH|DELETE) \/([a-z-]+|:[a-zA-Z]+)?(\/([a-z-]+|:[a-zA-Z]+))*$/;
+
+/** True when one of `routes` is this address, without its `/api/docks/<id>`. */
+function isListed(routes: readonly string[], method: string, path: string): boolean {
   const asked = path.split('/');
-  return (dock.setup?.routes ?? []).some((route) => {
+  return routes.some((route) => {
     const [verb, pattern = ''] = route.split(' ');
     const parts = pattern.split('/');
     return (
@@ -248,6 +261,14 @@ export function isSetupRoute(dock: DockDefinition, method: string, path: string)
     );
   });
 }
+
+/** True when the dock lists this address in `setup.routes`. */
+export const isSetupRoute = (dock: DockDefinition, method: string, path: string): boolean =>
+  isListed(dock.setup?.routes ?? [], method, path);
+
+/** True when the dock lists this address in `whenReadOnly.finishes`. */
+export const isFinishingRoute = (dock: DockDefinition, method: string, path: string): boolean =>
+  isListed(dock.whenReadOnly?.finishes ?? [], method, path);
 
 export interface DockDefinition {
   readonly manifest: DockManifest;
@@ -277,13 +298,18 @@ export interface DockDefinition {
   readonly onTick?: (context: DockTickContext) => Promise<void>;
   /** What an owner prepares before opening. */
   readonly setup?: DockSetup;
+  /** Left out, nothing at all can be changed while the dock is read-only. */
+  readonly whenReadOnly?: DockWhenReadOnly;
 }
 
 /** Validates a dock manifest and returns a frozen dock definition. */
 export function defineDock(definition: DockDefinition): DockDefinition {
   const manifest = dockManifestSchema.parse(definition.manifest);
   for (const route of definition.setup?.routes ?? []) {
-    if (!SETUP_ROUTE_RE.test(route)) throw new Error(`Not a setup route: ${route}`);
+    if (!ROUTE_RE.test(route)) throw new Error(`Not a setup route: ${route}`);
+  }
+  for (const route of definition.whenReadOnly?.finishes ?? []) {
+    if (!ROUTE_RE.test(route)) throw new Error(`Not a route: ${route}`);
   }
   return Object.freeze({
     manifest: Object.freeze(manifest),
@@ -302,5 +328,6 @@ export function defineDock(definition: DockDefinition): DockDefinition {
     ...(definition.offers !== undefined ? { offers: definition.offers } : {}),
     ...(definition.onTick !== undefined ? { onTick: definition.onTick } : {}),
     ...(definition.setup !== undefined ? { setup: definition.setup } : {}),
+    ...(definition.whenReadOnly !== undefined ? { whenReadOnly: definition.whenReadOnly } : {}),
   });
 }

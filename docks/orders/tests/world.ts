@@ -268,6 +268,7 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
           tx,
           session,
           event: { id: eventId, type, recordId, sentAt: clock.now },
+          mayBegin: true,
           callDock: linked.from('orders', {
             session,
             states: allOn,

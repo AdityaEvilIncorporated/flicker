@@ -33,6 +33,11 @@ export interface EventHandlerContext {
    * tried again.
    */
   readonly callDock: CallDock;
+  /**
+   * False while this dock is read-only and the message comes from one that still works. Then change
+   * only what is here already, such as stopping a line, and begin nothing, such as a ticket.
+   */
+  readonly mayBegin: boolean;
 }
 
 /** Works only through `tx`. Never call an outside service or open a second connection (L-067). */

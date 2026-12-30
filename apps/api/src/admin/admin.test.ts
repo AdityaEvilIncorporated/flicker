@@ -574,7 +574,7 @@ describe('open screens of a restaurant', () => {
     expect(await state()).toBe('on');
     await owner.ok('POST', 'docks/menu/items');
     await sql(`UPDATE tenant_docks SET trial_ends_at = now() WHERE tenant_id = $1`, [id]);
-    expect(await state()).toBe('off');
+    expect(await state()).toBe('read_only');
     await owner.ok('GET', 'docks/menu/items');
     expect((await owner.send('POST', 'docks/menu/items')).status).toBe(403);
     // The restaurant cannot switch it back on by itself.

@@ -26,6 +26,8 @@ export interface EventDispatcherOptions {
    * just asked about, so the switches need not be read again inside the transaction (L-067).
    */
   readonly callsFor?: (dockId: string, session: TenantSession, tx: Tx) => CallDock;
+  /** Whether the dock may begin something new for this event. Left out, it always may. */
+  readonly mayBegin?: (dockId: string, session: TenantSession, event: DockEvent) => boolean;
   readonly logger: SafeLogger;
   /** How often every restaurant is looked at. Finds retries and what a restart left behind. */
   readonly sweepMs?: number;
@@ -251,7 +253,8 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
     // The dock listened when the event was sorted and no longer does.
     if (handler === undefined) return 'skipped' as const;
     const callDock = options.callsFor?.(dockId, session, tx) ?? noDocks;
-    await withTimeout(handler({ tx, session, event, callDock }), handlerTimeoutMs);
+    const mayBegin = options.mayBegin?.(dockId, session, event) ?? true;
+    await withTimeout(handler({ tx, session, event, callDock, mayBegin }), handlerTimeoutMs);
     return 'done' as const;
   }
 

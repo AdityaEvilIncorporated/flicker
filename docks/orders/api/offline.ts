@@ -148,6 +148,7 @@ export const ordersSyncKinds = [
     kind: 'orders.order.mark_paid',
     dockId: 'orders',
     permission: 'payments.collect',
+    finishes: true,
     body: offlinePaid,
     save: (context, body) =>
       orHold(async () => {
@@ -162,6 +163,7 @@ export const ordersSyncKinds = [
     kind: 'orders.order.set_stage',
     dockId: 'orders',
     permission: 'orders.take',
+    finishes: true,
     body: offlineStage,
     save: (context, body) =>
       orHold(async () => {

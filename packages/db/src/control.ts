@@ -191,6 +191,29 @@ export const tenantPayments = pgTable('tenant_payments', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** A restaurant that has something to pay. The database works out `readOnlyFrom`. */
+export const tenantDues = pgTable('tenant_dues', {
+  tenantId: uuid('tenant_id').notNull(),
+  dueFrom: date('due_from').notNull(),
+  noticeOn: date('notice_on'),
+  extraUntil: date('extra_until'),
+  dockIds: text('dock_ids').array().notNull().default([]),
+  readOnlyFrom: timestamp('read_only_from', { withTimezone: true }),
+  remindedFor: timestamp('reminded_for', { withTimezone: true }),
+  toldFor: timestamp('told_for', { withTimezone: true }),
+  loggedFor: timestamp('logged_for', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const tenantPlannedRemovals = pgTable('tenant_planned_removals', {
+  tenantId: uuid('tenant_id').notNull(),
+  dockId: text('dock_id').notNull(),
+  /** The feature still works on this day. */
+  lastDay: date('last_day').notNull(),
+  setBy: uuid('set_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Each change adds one; the newest counts. Read it with `@flicker/station/legal`. */
 export const tenantLegal = pgTable('tenant_legal', {
   tenantId: uuid('tenant_id').notNull(),

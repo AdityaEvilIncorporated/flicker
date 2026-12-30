@@ -1,4 +1,4 @@
-/** What a restaurant has paid for and what is due. It only reports: nothing is ever cut off by this. */
+/** What a restaurant has paid for and what is due. It only reports. `../dues` acts on it. */
 
 /** A date as `2027-01-31`, in India. */
 export type Day = string;
@@ -29,14 +29,12 @@ export const dayInIndia = (at: Date | number): Day =>
 const iso = (ms: number): Day => new Date(ms).toISOString().slice(0, 10);
 const parts = (day: Day) => day.split('-').map(Number) as [number, number, number];
 
-export function nextDay(day: Day): Day {
+export function addDays(day: Day, days: number): Day {
   const [y, m, d] = parts(day);
-  return iso(Date.UTC(y, m - 1, d + 1));
+  return iso(Date.UTC(y, m - 1, d + days));
 }
-const dayBefore = (day: Day): Day => {
-  const [y, m, d] = parts(day);
-  return iso(Date.UTC(y, m - 1, d - 1));
-};
+export const nextDay = (day: Day): Day => addDays(day, 1);
+const dayBefore = (day: Day): Day => addDays(day, -1);
 
 /** The same date `months` later, or the last day of that month: 31 January, then 28 February. */
 export function addMonths(day: Day, months: number): Day {

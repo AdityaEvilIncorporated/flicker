@@ -40,6 +40,8 @@ export interface SyncCaller {
   readonly maker: StaffPrincipal;
   /** The manager who accepted it after it was held. Their rights count too. */
   readonly acceptedBy?: StaffPrincipal;
+  /** When the record was made. A dock that became read-only later still counts as on for it. */
+  readonly madeAt: Date;
 }
 
 /** Connects a dock's record to the other docks, in the transaction that saves it. */
@@ -50,12 +52,21 @@ export type CallsFor = (
   caller: SyncCaller,
 ) => CallDock;
 
+/** Whether a dock takes records now. Read-only, it takes those made until `readOnlySince`. */
+export type DockUse = boolean | { readonly readOnlySince: Date };
+export type DockUses = Readonly<Record<string, DockUse>>;
+
 export interface SyncKind<T = unknown> {
   readonly kind: string;
   /** Left out for the base's own records. Otherwise `kind` starts with it, and it must be on. */
   readonly dockId?: string;
   /** What the person who made the record must be allowed to do, checked again on arrival. */
   readonly permission: Permission;
+  /**
+   * It only brings something open to its end, such as a payment. Then it is also taken when it was
+   * made after the dock became read-only.
+   */
+  readonly finishes?: boolean;
   /** A strict object without a restaurant field. */
   readonly body: z.ZodType<T>;
   /** What a manager must approve in this record, if anything. */
