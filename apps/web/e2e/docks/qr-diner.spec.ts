@@ -215,6 +215,14 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await expect(third.getByText('Added by someone at your table')).toHaveCount(2);
   await expect(third.getByText('Total, before tax')).toBeVisible();
   await accessible(third, '03-cart');
+  // Whom they order from is named on the cart, and stays there when the page is scrolled.
+  await third.setViewportSize({ width: 360, height: 480 });
+  await third.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(third.locator('header').getByText('Cafe · Table 4')).toBeInViewport();
+  await accessible(third, '03b-cart-scrolled');
+  // The keyboard's focus does not go behind the header.
+  expect(await third.evaluate(() => document.documentElement.style.scrollPaddingTop)).toBe('7rem');
+  await third.setViewportSize({ width: 390, height: 740 });
 
   // One sends; all three are told.
   await button(third, 'Send to your waiter').click();

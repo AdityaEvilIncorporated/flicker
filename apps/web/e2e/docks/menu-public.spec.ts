@@ -219,6 +219,8 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
   await diner.getByLabel('Your name (optional)').fill('Anu');
   await diner.getByLabel('Pickup time (optional)').fill('21:15');
   await accessible(diner, '04-order');
+  await expect(diner.getByRole('dialog', { name: 'Takeaway order from Cafe' })).toBeVisible();
+  await expect(diner.getByRole('dialog')).toContainText('Cafe replies there.');
   const href = await diner.getByRole('link', { name: 'Open WhatsApp' }).getAttribute('href');
   const sent = new URL(href ?? '');
   expect(sent.origin + sent.pathname).toBe('https://wa.me/919000000001');
