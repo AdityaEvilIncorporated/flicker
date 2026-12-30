@@ -80,6 +80,44 @@ describe('the hub', () => {
     hub.stop();
   });
 
+  test('a locked kitchen screen hears of its dock and of switches, and of nothing else', async () => {
+    const hub = createLiveHub();
+    const record = (dockId: string): LiveNotice => ({
+      kind: 'record',
+      dockId,
+      recordId: randomUUID(),
+    });
+    let allowed = true;
+    const kitchen = reader(
+      hub.open(screen(A, { dockId: 'kitchen', stillAllowed: async () => allowed })),
+    );
+    const all = reader(hub.open(screen(A)));
+    const elsewhere = reader(hub.open(screen(B, { dockId: 'kitchen' })));
+    for (const dockId of ['orders', 'orders', 'customers']) hub.publish(A, record(dockId));
+    hub.publish(A, record('kitchen'));
+    hub.publish(A, { kind: 'switches' });
+    await settle();
+    expect(kitchen.text).not.toMatch(/orders|customers/);
+    expect(kitchen.text).toContain('"dockId":"kitchen"');
+    expect(kitchen.text).toContain('switches');
+    // Its numbers do not show how much else goes on, and have no gap, which would mean a reload.
+    expect(lastId(kitchen.text)).toMatch(/\.2$/);
+    expect(lastId(all.text)).toMatch(/\.5$/);
+    expect(elsewhere.text).not.toContain('"dockId"');
+    // Coming back with the number of the whole channel does not get what others hear.
+    const back = reader(
+      hub.open(screen(A, { dockId: 'kitchen', after: lastId(all.text)?.replace('.5', '.0') })),
+    );
+    await settle();
+    expect(back.text).toContain('reload');
+    expect(back.text).not.toContain('orders');
+    allowed = false;
+    hub.recheck({ tenantId: A });
+    await settle();
+    expect([kitchen.ended, all.ended]).toEqual([true, false]);
+    hub.stop();
+  });
+
   test('a returning screen gets exactly what it missed', async () => {
     const hub = createLiveHub();
     const first = reader(hub.open(screen(A)));

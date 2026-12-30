@@ -1,6 +1,8 @@
 /** What the Kitchen routes answer, as far as the screens use it. */
 
 export const KITCHEN_PATH = '/api/docks/kitchen';
+/** For a kitchen screen that is locked. Its tickets lack what only a signed-in person needs. */
+export const LOCKED_PATH = '/api/locked/docks/kitchen';
 
 export type ItemState = 'new' | 'preparing' | 'ready' | 'served' | 'cancelled';
 

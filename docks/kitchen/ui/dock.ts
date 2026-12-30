@@ -32,7 +32,15 @@ export default defineDockUi({
       load: () => import('./staff/StationsScreen'),
     },
   ],
+  locked: { path: 'board', load: () => import('./staff/LockedBoard') },
   parts: [
+    // New tickets sound on every page: for the cook, and for anyone on a kitchen screen.
+    { slot: 'app.always', roles: ['kitchen'], load: () => import('./staff/Ring') },
+    {
+      slot: 'app.kitchen-screen',
+      roles: ['owner', 'manager', 'kitchen', 'waiter', 'cashier'],
+      load: () => import('./staff/Ring'),
+    },
     {
       slot: 'home.needs',
       roles: ['owner', 'manager', 'waiter', 'cashier'],

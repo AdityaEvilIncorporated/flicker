@@ -105,10 +105,18 @@ async function enter(
 const address = () => `person-${randomUUID()}@example.com`;
 let termsVersion = '1';
 let privacyVersion = '1';
+/** Made up. The GSTIN has the right check digit and belongs to nobody. */
+const legal = {
+  legalName: 'Sample Foods',
+  address: '1 Sample Road, Pune 411001',
+  gstin: '27ABCDE1234F1Z0',
+  fssai: '10000000000001',
+};
 const ask = (over: object = {}) => ({
   id: randomUUID(),
   restaurantName: 'Test Cafe',
   city: 'Pune',
+  legal,
   contactName: 'Asha',
   businessType: 'cafe',
   dockIds: ['menu'],
@@ -323,6 +331,80 @@ describe('signing up', () => {
       'CHANGED_MEANWHILE',
     );
     expect((await a.browser.ok('GET', 'signup')).restaurant.question).toBeNull();
+  });
+
+  test('legal details come with the request, can be corrected while it waits, and stay apart', async () => {
+    const a = await owner();
+    const b = await owner({ legal: { ...legal, legalName: 'Other Foods', gstin: null } });
+    const mine = async (who: typeof a) => (await who.browser.ok('GET', 'signup')).restaurant.legal;
+    expect(await mine(a)).toEqual(legal);
+    expect(await mine(b)).toMatchObject({ legalName: 'Other Foods', gstin: null });
+    expect((await boss.ok('GET', `admin/requests/${a.id}`)).legal).toEqual(legal);
+
+    const corrected = { ...legal, fssai: '10000000000002' };
+    await a.browser.refused(
+      'POST',
+      'signup/legal',
+      { ...legal, gstin: '27ABCDE1234F1Z9' },
+      'VALIDATION_FAILED',
+    );
+    await a.browser.ok('POST', 'signup/legal', corrected);
+    expect(await mine(a)).toEqual(corrected);
+    expect(await mine(b)).toMatchObject({ legalName: 'Other Foods' });
+    const actions = async (id: string) =>
+      withClient(cluster.url('postgres', 'data'), async (c) =>
+        (
+          await c.query<{ action: string }>(
+            `SELECT action FROM activity_log WHERE tenant_id = $1 ORDER BY at`,
+            [id],
+          )
+        ).rows.map((r) => r.action),
+      );
+    expect(await actions(a.id)).toEqual(['legal.changed', 'legal.change_asked', 'legal.changed']);
+    expect(await actions(b.id)).toEqual(['legal.changed']);
+
+    // Once approved they are changed in the settings, and the team still sees the newest.
+    await approve(a.id);
+    await a.browser.refused('POST', 'signup/legal', legal, 'CHANGED_MEANWHILE');
+    await a.browser.ok('POST', 'auth/select-tenant', { tenantId: a.id });
+    expect(await a.browser.ok('GET', 'legal')).toEqual({ legal: corrected });
+    await a.browser.ok('PUT', 'legal', { ...corrected, gstin: null });
+    expect((await boss.ok('GET', `admin/restaurants/${a.id}`)).legal).toMatchObject({
+      gstin: null,
+    });
+    expect(logs.join('')).not.toMatch(/Other Foods|27ABCDE1234F1Z|1000000000000/);
+  });
+
+  test('a request without legal details is refused, and an older one without them is asked', async () => {
+    const browser = await enter(address());
+    await browser.refused('POST', 'signup/request', ask({ legal: undefined }), 'VALIDATION_FAILED');
+    const body = ask();
+    await browser.ok('POST', 'signup/request', body);
+    await sql(`DELETE FROM tenant_legal WHERE tenant_id = $1`, [body.id]);
+    expect((await browser.ok('GET', 'signup')).restaurant.legal).toBeNull();
+    expect((await boss.ok('GET', `admin/requests/${body.id}`)).legal).toBeNull();
+    await browser.ok('POST', 'signup/legal', legal);
+    expect((await browser.ok('GET', 'signup')).restaurant.legal).toEqual(legal);
+  });
+
+  test('the database lets a sign-in add details only to its own waiting restaurant', async () => {
+    const a = await owner();
+    const b = await owner();
+    const [user] = await sql(`SELECT id FROM auth_users WHERE email = $1`, [a.email]);
+    const add = (tenantId: string) =>
+      withClient(cluster.url('flicker_auth', 'control'), async (c) => {
+        await c.query(`SELECT set_config('app.user_id', $1, false)`, [user.id]);
+        await c.query(
+          `INSERT INTO tenant_legal (tenant_id, id, legal_name, address, fssai)
+           VALUES ($1, gen_random_uuid(), 'X', 'Y', '10000000000001')`,
+          [tenantId],
+        );
+        return (await c.query(`SELECT DISTINCT tenant_id FROM tenant_legal`)).rows;
+      });
+    expect(await add(a.id)).toEqual([{ tenant_id: a.id }]);
+    await expect(add(b.id)).rejects.toMatchObject({ code: '42501' });
+    await approve(a.id);
+    await expect(add(a.id)).rejects.toMatchObject({ code: '42501' });
   });
 
   test('takes a question and an answer, and writes to the owner without the details', async () => {

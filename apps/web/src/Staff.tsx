@@ -1,8 +1,10 @@
 import {
   DeviceProvider,
+  DockSlot,
   DocksProvider,
   findScreen,
   landing,
+  leaveWish,
   menuEntries,
   navEntries,
   pastEntries,
@@ -13,6 +15,7 @@ import { AppShell, Button, Loading, type NavItem } from '@flicker/ui';
 import { ContactRound, House, Settings as Gear, Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useHeld } from './base/hold';
+import { peekResume, setResume } from './base/resume';
 import { PinScreen } from './base/PinScreen';
 import { ROLE_NAMES } from './base/roles';
 import { recordsRoute } from './base-records/route';
@@ -33,6 +36,7 @@ export function Staff({
   uis,
   person,
   switches,
+  kitchenScreen,
   hash,
   reload,
   lock,
@@ -40,6 +44,7 @@ export function Staff({
   uis: readonly DockUi[];
   person: Person;
   switches: readonly DockSwitch[];
+  kitchenScreen: boolean;
   hash: string;
   reload: () => Promise<unknown>;
   lock: () => void;
@@ -64,8 +69,17 @@ export function Staff({
       .then((names) => names && setSwitching(names));
 
   // Some roles start on their own work. Only with an empty address, so Home still goes home.
-  const [start] = useState(() => (window.location.hash ? undefined : landing(entries, role)));
+  // After a PIN on a locked kitchen screen, that board comes first, for whoever may open it.
+  const [start] = useState(() => {
+    const resume = peekResume();
+    const wanted = resume && findScreen(uis, switches, role, resume.href);
+    if (wanted?.kind === 'screen') return wanted.entry;
+    return window.location.hash ? undefined : landing(entries, role);
+  });
   useEffect(() => {
+    const resume = peekResume();
+    if (resume) leaveWish(resume.dockId, resume.wish);
+    setResume(undefined);
     if (start) window.location.replace(start.href);
   }, [start]);
 
@@ -121,9 +135,13 @@ export function Staff({
             ? found.entry.screen.title
             : person.name;
 
+  // What a dock does on every page, such as the sound of a new ticket.
+  const always = <DockSlot name={kitchenScreen ? 'app.kitchen-screen' : 'app.always'} />;
+
   if (switching) {
     return (
       <AppShell title="Switch staff" status={<SyncBadge />}>
+        <DocksProvider value={{ uis, switches, role, person: signedIn }}>{always}</DocksProvider>
         <PinScreen
           choices={switching}
           onCancel={() => setSwitching(undefined)}
@@ -139,6 +157,7 @@ export function Staff({
   return (
     <DocksProvider value={{ uis, switches, role, person: signedIn }}>
       <DeviceProvider value={device}>
+        {always}
         <AppShell
           title={title}
           {...(title === ROLE_NAMES[role] ? {} : { subtitle: ROLE_NAMES[role] })}
@@ -186,7 +205,7 @@ export function Staff({
           ) : found.kind === 'screen' ? (
             <DockPage entry={found.entry} rest={found.rest} switches={switches} />
           ) : (
-            <Home entries={entries} past={past} />
+            <Home entries={entries} past={past} owner={role === 'owner'} />
           )}
         </AppShell>
       </DeviceProvider>

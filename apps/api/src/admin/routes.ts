@@ -11,6 +11,7 @@ import {
 import type { DockDefinition } from '@flicker/dock-sdk';
 import { recordActivity, type Activity } from '@flicker/station/activity';
 import type { AuthService, EmailAdapter } from '@flicker/station/auth';
+import { newestLegal } from '@flicker/station/legal';
 import type { LiveHub } from '@flicker/station/live';
 import { and, asc, desc, eq, gt, inArray, isNull, max, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
@@ -423,6 +424,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           id,
           name: restaurant.name,
           city: restaurant.city,
+          legal: await newestLegal(tx, id),
           list: [...(await readList(tx)).values()],
           seen: await lastPriceChange(tx, id),
         };
@@ -556,6 +558,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           name: restaurant.name,
           city: restaurant.city,
           status: restaurant.status,
+          legal: await newestLegal(tx, id),
           createdAt: restaurant.createdAt,
           lines: lines
             .filter((l) => l.kind !== 'removed')

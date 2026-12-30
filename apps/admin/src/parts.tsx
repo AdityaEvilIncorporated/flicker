@@ -11,7 +11,7 @@ import {
 import { ArrowLeft } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useChange, wordsFor, type Loaded } from './api';
-import type { RestaurantRow } from './types';
+import type { Legal, RestaurantRow } from './types';
 
 /** Shows a page once its data is there. */
 export function Ready<T>({
@@ -96,6 +96,25 @@ export function Facts({ items }: { items: [string, ReactNode][] }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+export function LegalFacts({ legal }: { legal: Legal }) {
+  if (legal === null) return <p>The owner has not given these yet.</p>;
+  return (
+    <div className="flex flex-col gap-3">
+      <Facts
+        items={[
+          ['Legal name', legal.legalName],
+          ['Address', legal.address],
+          ['GSTIN', legal.gstin ?? 'Not registered'],
+          ['FSSAI number', legal.fssai],
+        ]}
+      />
+      <p className="text-caption text-on-surface-variant">
+        Only the form of the numbers is checked, not who they belong to.
+      </p>
+    </div>
   );
 }
 
