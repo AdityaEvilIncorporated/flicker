@@ -38,15 +38,19 @@ interface TileProps {
   href?: string | undefined;
   onClick?: (() => void) | undefined;
   current: boolean;
+  practice: boolean;
 }
 
 /** Drawn again only when what it says changes, so a full floor stays quick on a small phone. */
 const Tile = memo(
-  function Tile({ name, state, line, foot, href, onClick, current }: TileProps) {
+  function Tile({ name, state, line, foot, href, onClick, current, practice }: TileProps) {
     const { word, Icon } = MARK[state];
     const look = cx(
       'flex h-28 w-full flex-col justify-between rounded-md border-2 p-3 text-left',
       TILE[state],
+      // Its edge stays visible in every colour, so it is never taken for a real table.
+      practice && 'border-dashed',
+      practice && state !== 'free' && 'border-current!',
       current && 'outline-3 outline-offset-1 outline-primary',
     );
     const inside = (
@@ -82,6 +86,7 @@ const Tile = memo(
     a.foot === b.foot &&
     a.href === b.href &&
     a.current === b.current &&
+    a.practice === b.practice &&
     !a.onClick === !b.onClick,
 );
 
@@ -93,6 +98,7 @@ export function TableGrid({
   current,
   hrefOf,
   onFree,
+  practice = false,
 }: {
   label: string;
   tables: readonly Table[];
@@ -103,14 +109,21 @@ export function TableGrid({
   hrefOf: (sittingId: string) => string;
   /** Missing when this person cannot seat anyone now. */
   onFree?: ((tableId: string) => void) | undefined;
+  practice?: boolean;
 }) {
   return (
     <ul
       aria-label={label}
       className={cx(
-        'grid grid-cols-2 gap-2 sm:grid-cols-3',
-        // Beside an open table there is less room.
-        current === undefined ? 'md:grid-cols-4' : 'lg:grid-cols-2 xl:grid-cols-3',
+        'grid gap-2',
+        // The names of practice tables are long. There are only two.
+        practice
+          ? 'sm:grid-cols-2'
+          : [
+              'grid-cols-2 sm:grid-cols-3',
+              // Beside an open table there is less room.
+              current === undefined ? 'md:grid-cols-4' : 'lg:grid-cols-2 xl:grid-cols-3',
+            ].join(' '),
       )}
     >
       {tables.map((table) => {
@@ -144,6 +157,7 @@ export function TableGrid({
               href={party && hrefOf(party.sittingId)}
               onClick={!party && onFree ? () => onFree(table.id) : undefined}
               current={party !== undefined && party.sittingId === current}
+              practice={practice}
             />
           </li>
         );

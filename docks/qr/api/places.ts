@@ -116,6 +116,8 @@ const replaceCodeBody = z.strictObject({
   codeId: idSchema,
 });
 
+const practiceBody = z.strictObject({ tableId: idSchema.optional() });
+
 const freePlaceBody = z.strictObject({
   confirm: z.boolean().optional(),
   approvalId: idSchema.nullable().optional(),
@@ -1350,22 +1352,25 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
 
   /**
    * The code to practise an order with: of the first practice table where Tables is on, else of a
-   * place of our own. The same one each time, until somebody puts it away.
+   * place of our own. `tableId` asks for that practice table's. The same one each time, until somebody puts it away.
    */
   app.post('/practice', requirePermission('docks.manage'), async (c) => {
     const session = deps.getSession(c);
     const changeId = c.get('recordId') ?? randomUUID();
+    const { tableId } = await readJson(c, practiceBody);
     const answer = await deps.dataDb.withTenant(session, async (tx) => {
       const opened = await deps.callDock(c, 'tables', tablesCalls, tx).openPractice({ changeId });
       if (!opened.ok && opened.refusal.reason === 'not_allowed') throw new AppError('FORBIDDEN');
-      const [table] = opened.ok ? opened.value.tables : [];
+      const tables = opened.ok ? opened.value.tables : [];
+      const table = tables.find((t) => t.tableId === tableId) ?? tables[0];
       const place =
         table !== undefined
           ? { placeId: table.tableId, name: table.name, source: 'tables' as const }
           : await ownPracticePlace(tx, session);
       await keepAsPractice(tx, session, [place.placeId]);
       const [code] = await codesForPlaces(tx, session, [place.placeId]);
-      return { place, code };
+      const { tableOrdersOnWhatsapp } = await readSettings(tx, session, qrManifest);
+      return { place, code, whatsapp: tableOrdersOnWhatsapp };
     });
     return c.json(answer);
   });

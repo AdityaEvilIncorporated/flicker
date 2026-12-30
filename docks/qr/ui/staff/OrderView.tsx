@@ -1,5 +1,5 @@
 import { callServer, useServer } from '@flicker/dock-sdk/ui';
-import { Button, Dialog, Field, Select, useToast } from '@flicker/ui';
+import { Button, Dialog, Field, PracticeNote, Select, useToast } from '@flicker/ui';
 import { Check, X } from 'lucide-react';
 import { useState } from 'react';
 import { ChangeLines, totalAfter, waitingChange, wasConfirmedAtTable } from '../changes';
@@ -164,6 +164,7 @@ export function OrderView({
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
       <Header back={ORDERS_HREF} title={waiting ? 'New QR order' : 'QR order'} />
       <Stale error={error} />
+      {order.practice && <PracticeNote>Not a real order, and never counted.</PracticeNote>}
       {editing && !waiting && !takesMore && (
         <Warning>This order is no longer open. Your changes were not saved.</Warning>
       )}

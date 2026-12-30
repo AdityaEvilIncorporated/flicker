@@ -16,7 +16,8 @@ import {
   useSave,
 } from './common';
 import { TableGrid } from './Grid';
-import { bySection, FLOOR_HREF, PLAN_HREF, type Floor, type Table } from './model';
+import { bySection, FLOOR_HREF, PLAN_HREF, realFloor, type Floor, type Table } from './model';
+import { PracticeTables } from './Practice';
 import { SeatSheet } from './SeatSheet';
 import { TableCard } from './TableCard';
 
@@ -24,7 +25,7 @@ const tableHref = (sittingId: string) => `${FLOOR_HREF}/table/${sittingId}`;
 
 /** The floor, and one party's table: beside it on a wide screen, in its place on a phone. */
 export default function FloorScreen({ canChange, canFinish, rest }: ScreenProps) {
-  const { floor, error, loadedAt, reload } = useFloor();
+  const { floor, error, loadedAt, reload } = useFloor({ practice: true });
   const me = useMe();
   const online = useOnline();
   const canSave = useCanSave();
@@ -63,6 +64,33 @@ export default function FloorScreen({ canChange, canFinish, rest }: ScreenProps)
     if (!saved) return;
     setSeated({ ...saved, before });
     window.location.hash = tableHref(saved.id);
+  }
+
+  const seating = free && mayServe && (
+    <SeatSheet
+      key={free.id}
+      table={free}
+      busy={busy}
+      onSeat={(guests) => void seat(free, guests)}
+      onClose={() => setSeatAt(undefined)}
+    />
+  );
+  if (page === 'practice') {
+    return (
+      <div className="flex flex-col gap-3">
+        <Notes saves floor={floor} error={error} loadedAt={loadedAt} />
+        <PracticeTables
+          floor={floor}
+          now={now}
+          mayManage={me.manage && canChange && online}
+          owner={me.kind === 'owner'}
+          hrefOf={tableHref}
+          onFree={mayServe ? setSeatAt : undefined}
+          reload={() => reload()}
+        />
+        {seating}
+      </div>
+    );
   }
 
   return (
@@ -122,21 +150,13 @@ export default function FloorScreen({ canChange, canFinish, rest }: ScreenProps)
           )}
         </div>
       )}
-      {free && mayServe && (
-        <SeatSheet
-          key={free.id}
-          table={free}
-          busy={busy}
-          onSeat={(guests) => void seat(free, guests)}
-          onClose={() => setSeatAt(undefined)}
-        />
-      )}
+      {seating}
     </div>
   );
 }
 
 function Tables({
-  floor,
+  floor: all,
   filter,
   setFilter,
   now,
@@ -152,25 +172,47 @@ function Tables({
   onFree: ((tableId: string) => void) | undefined;
   manage: boolean;
 }) {
+  const floor = realFloor(all);
+  const sittings = new Map(all.sittings.map((s) => [s.sittingId, s]));
+  const practice = all.tables.filter((t) => t.practice);
+  const practising = practice.length > 0 && (
+    <section className="flex flex-col gap-2">
+      <Header title="Practice">
+        <span className="text-caption text-on-surface-variant">Not real tables</span>
+      </Header>
+      <TableGrid
+        practice
+        label="Practice"
+        tables={practice}
+        sittings={sittings}
+        now={now}
+        current={current}
+        hrefOf={tableHref}
+        onFree={onFree}
+      />
+    </section>
+  );
   if (floor.tables.length === 0) {
     return (
-      <Empty
-        title="No tables yet"
-        action={
-          manage ? (
-            <a href={PLAN_HREF} className="min-h-touch content-center text-label-lg text-primary">
-              Set up tables
-            </a>
-          ) : undefined
-        }
-      >
-        {manage
-          ? 'Add them once, then seat guests from here.'
-          : 'Ask the owner or a manager to add them.'}
-      </Empty>
+      <>
+        <Empty
+          title="No tables yet"
+          action={
+            manage ? (
+              <a href={PLAN_HREF} className="min-h-touch content-center text-label-lg text-primary">
+                Set up tables
+              </a>
+            ) : undefined
+          }
+        >
+          {manage
+            ? 'Add them once, then seat guests from here.'
+            : 'Ask the owner or a manager to add them.'}
+        </Empty>
+        {practising}
+      </>
     );
   }
-  const sittings = new Map(floor.sittings.map((s) => [s.sittingId, s]));
   const needs = floor.tables.filter((t) => t.needsMe);
   const section = floor.sections.find((s) => s.id === filter);
   const shown =
@@ -214,6 +256,7 @@ function Tables({
           />
         </section>
       ))}
+      {filter !== 'needs' && !section && practising}
     </>
   );
 }

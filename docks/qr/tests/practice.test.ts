@@ -156,6 +156,11 @@ describe('the practice code', () => {
 
   test('of a practice table is not counted, whoever asked for it', async () => {
     const { shop } = await open(['menu', 'tables']);
+    const second = await shop.owner.ok('POST', '/practice', { tableId: sampleTables.p2 });
+    expect(second.place.name).toBe('Practice 2');
+    // A real table's id does not turn it into one.
+    const real = await shop.owner.ok('POST', '/practice', { tableId: sampleTables.t1 });
+    expect(real.place.name).toBe('Practice 1');
     await shop.owner.ok('POST', '/places/codes', { placeIds: [sampleTables.p2] });
     expect(await step(shop, 'places')).toMatchObject({ done: false });
     await shop.owner.ok('POST', '/places/codes', { placeIds: [sampleTables.t1] });

@@ -8,6 +8,7 @@ import {
   partyLine,
   refsOf,
   rupees,
+  sameKind,
   sittingsOf,
   tableNames,
   type Sitting,
@@ -88,7 +89,8 @@ const freeChoices = (tables: readonly Table[]): Choice[] =>
       state: t.state,
     }));
 
-export function MoveTable({ floor, party, canSave, reload }: CardProps) {
+export function MoveTable({ floor: all, party, canSave, reload }: CardProps) {
+  const floor = sameKind(all, party);
   const { save, busy } = useSave(reload);
   // The party as it was when the table was picked: a move made meanwhile is not undone.
   const [picked, setPicked] = useState<{ to: string; shown: Sitting }>();
@@ -124,7 +126,8 @@ export function MoveTable({ floor, party, canSave, reload }: CardProps) {
   );
 }
 
-export function JoinTables({ floor, party, canSave, reload }: CardProps) {
+export function JoinTables({ floor: all, party, canSave, reload }: CardProps) {
+  const floor = sameKind(all, party);
   const { save, busy } = useSave(reload);
   const [picked, setPicked] = useState<{ id: string; shown: Sitting }>();
   const parties: Choice[] = floor.sittings

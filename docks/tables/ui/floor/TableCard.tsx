@@ -1,5 +1,5 @@
 import { DockSlot } from '@flicker/dock-sdk/ui';
-import { Button, Empty, Field, Sheet } from '@flicker/ui';
+import { Button, Empty, Field, PracticeNote, Sheet } from '@flicker/ui';
 import { ArrowLeftRight, BrushCleaning, Merge, TriangleAlert, Users } from 'lucide-react';
 import { useState } from 'react';
 import { kindText } from '../guests/model';
@@ -92,6 +92,7 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
       <Header back={FLOOR_HREF} title={`Table ${tableNames(party)}`}>
         <StateChip state={party.state} />
       </Header>
+      {party.practice && <PracticeNote>Not real guests, and never counted.</PracticeNote>}
 
       <div className="flex justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright p-3">
         <div>
@@ -164,6 +165,7 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
           tableId,
           sittingId: party.sittingId,
           sittingIds: sittingsOf(party).join(' '),
+          ...(party.practice ? { practice: 'yes' } : {}),
         }}
       />
 

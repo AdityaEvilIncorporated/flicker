@@ -135,6 +135,15 @@ export function OrderingOff({ listed = false }: { listed?: boolean }) {
   );
 }
 
+/** Above anything done only to try things out. Says what does not happen. */
+export function PracticeNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-md border border-dashed border-outline p-3">
+      <strong className="text-label-lg">Practice.</strong> {children}
+    </p>
+  );
+}
+
 /** Fill the screen with this and remove what was behind it, so nothing can be read while locked. */
 export function Locked({ title = 'Screen locked', children, action }: Partial<StateProps>) {
   const { hide } = useToastLayer();
