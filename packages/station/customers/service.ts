@@ -35,12 +35,12 @@ export interface Customer {
 /** For a dock's own records. A deleted customer has no name and stays in the list. */
 export type CustomerRef = Customer & { readonly deleted: boolean };
 
-/** Docks call these functions without passing the check on an address. */
 /** Whoever writes down who waits at the door adds a name, without getting the list of customers. */
 function assertMayAdd(actor: Principal): void {
   if (!can(actor.role, 'waitlist.keep')) assertMay(actor, 'customers.use');
 }
 
+/** Docks call these functions without passing the check on an address. */
 function assertMay(actor: Principal, permission: Permission): void {
   if (!can(actor.role, permission)) throw new AppError('FORBIDDEN');
 }

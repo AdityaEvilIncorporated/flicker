@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { splitByItem, splitByPerson } from '../calc';
+import { splitByItem, splitByPerson, withoutCharge } from '../calc';
 import * as t from '../db/schema';
 import type { Split } from '../offline-bodies';
 import type { Approve } from './issue';
@@ -59,22 +59,18 @@ export async function refundBill(
   return { repeat: false };
 }
 
-/** What a bill gets smaller by without its service charge, rounded as the bill is. */
-function withoutCharge({ row }: Bill) {
-  const { serviceChargePaise: taxable } = row;
+/** Null for a bill without a service charge. */
+function lessWithoutCharge({ row }: Bill) {
+  const { serviceChargePaise: taxable, totalPaise, roundOffPaise, roundToRupee } = row;
   if (taxable === null) return null;
   const cgst = row.serviceChargeCgstPaise ?? 0;
   const sgst = row.serviceChargeSgstPaise ?? 0;
-  const exact = row.totalPaise - row.roundOffPaise - taxable - cgst - sgst;
-  const total = row.roundToRupee ? Math.floor((exact + 50) / 100) * 100 : exact;
-  const amount = row.totalPaise - total;
-  return {
-    amountPaise: amount,
-    taxablePaise: taxable,
-    cgstPaise: cgst,
-    sgstPaise: sgst,
-    roundOffPaise: amount - taxable - cgst - sgst,
-  };
+  return withoutCharge({
+    totalPaise,
+    roundOffPaise,
+    roundToRupee,
+    charge: { taxable, cgst, sgst },
+  });
 }
 
 /** The diner does not want it after all. Anyone on the staff may do this, without a PIN. */
@@ -83,7 +79,7 @@ export async function takeChargeOff(act: Act, billId: string): Promise<{ repeat:
   // Two people may have tapped it.
   if (bill.chargeOff !== null) return { repeat: true };
   if (bill.voided !== null) refuse('bill_void');
-  const less = withoutCharge(bill);
+  const less = lessWithoutCharge(bill);
   if (less === null) refuse('no_service_charge');
   if (less.amountPaise > payablePaise(bill) - refundedPaise(bill)) refuse('has_refunds');
   await act.tx.insert(t.chargeRemovals).values({

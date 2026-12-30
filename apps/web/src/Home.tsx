@@ -63,6 +63,7 @@ export function Home({
   role,
   customers,
   ownDevice,
+  notOpen,
 }: {
   entries: readonly Entry[];
   past: readonly Entry[];
@@ -71,6 +72,8 @@ export function Home({
   customers: boolean;
   /** The owner, signed in by email on their own browser. */
   ownDevice: boolean;
+  /** Nothing works, which is so until the owner has agreed to the price. */
+  notOpen: boolean;
 }) {
   const rare = entries.filter((e) => e.screen.more?.includes(role));
   const daily = entries.filter((e) => !rare.includes(e));
@@ -95,10 +98,14 @@ export function Home({
       {ownDevice && <AgreementAsk />}
       {ownDevice && <OwnerRows />}
       {role === 'owner' && <LegalAsk />}
-      {daily.length > 0 || customers ? (
-        <Entries entries={daily} customers={customers} />
+      {daily.length > 0 || (customers && !notOpen) ? (
+        <Entries entries={daily} customers={customers && !notOpen} />
       ) : rare.length > 0 ? null : (
-        <Empty title="Nothing here yet">Screens appear as features are switched on.</Empty>
+        <Empty title="Nothing here yet">
+          {notOpen && !ownDevice
+            ? 'Screens appear once the owner has signed in with their email and agreed to the features and price.'
+            : 'Screens appear as features are switched on.'}
+        </Empty>
       )}
 
       {rare.length > 0 && (
