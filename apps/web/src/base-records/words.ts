@@ -5,6 +5,7 @@ import { reasonText } from '@flicker/dock-sdk/ui';
 export { reasonText };
 
 const KINDS: Record<string, string> = {
+  'punch-card.stamp.give': 'Punch card stamp',
   'orders.order.add': 'New order',
   'orders.order.add_lines': 'Items added to an order',
   'orders.order.cancel': 'Order cancelled',
@@ -51,6 +52,9 @@ const ACTIONS: Record<string, string> = {
   'platform.ordering_started': 'Ordering in the app turned on again by our team',
   'platform.ordering_stopped': 'Ordering in the app turned off by our team',
   'prices.override': 'Price changed',
+  'rewards.birthday_given': 'Birthday treat given',
+  'rewards.taken_back': 'Reward taken back',
+  'rewards.used': 'Reward used',
   'settings.changed': 'Settings changed',
   'sign_in.ended_everywhere': 'Signed out everywhere',
   'sign_in.recovery_codes_renewed': 'New recovery codes made',
@@ -62,6 +66,10 @@ const ACTIONS: Record<string, string> = {
   'sync.seen': 'Record marked as checked',
   'staff.approval_given': 'Manager PIN given',
   'staff.changed': 'Staff changed',
+  'stamps.birthday_changed': 'Birthday on a punch card changed',
+  'stamps.given': 'Stamp given',
+  'stamps.rules_changed': 'Punch card changed',
+  'stamps.taken_back': 'Stamp taken back',
   'staff.own_pin_changed': 'PIN changed',
   'staff.owner_pin_reset': 'Owner PIN reset',
 };
