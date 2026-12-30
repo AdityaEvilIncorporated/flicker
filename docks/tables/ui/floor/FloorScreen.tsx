@@ -178,9 +178,10 @@ function Tables({
   const practice = all.tables.filter((t) => t.practice);
   const practising = practice.length > 0 && (
     <section className="flex flex-col gap-2">
-      <Header title="Practice">
+      <div className="flex min-h-touch items-center justify-between gap-2">
+        <h2 className="text-title">Practice</h2>
         <span className="text-caption text-on-surface-variant">Not real tables</span>
-      </Header>
+      </div>
       <TableGrid
         practice
         label="Practice"
