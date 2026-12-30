@@ -4,7 +4,15 @@ import { Fragment, useState } from 'react';
 import { rupees } from '../base-records/words';
 import { errorText } from '../base/errors';
 import { Failure, LIST } from '../base/parts';
-import { AGREEMENT_HASH, AGREEMENT_PATH, newSetup, notReady, TEXTS, type Offer } from './data';
+import {
+  AGREEMENT_HASH,
+  AGREEMENT_PATH,
+  newSetup,
+  notReady,
+  setupText,
+  TEXTS,
+  type Offer,
+} from './data';
 import { FeatureList } from './FeatureList';
 
 /** The features, the total and the texts, and the one tick that says yes to all of it. */
@@ -31,20 +39,12 @@ export function OfferForm({
   const texts = TEXTS.filter((t) => versions[t.page] !== null);
   const trials = features.filter((f) => f.kind === 'trial').map((f) => f.name);
 
-  const setupIsNew = newSetup(offer);
+  const setup = setupText(offer);
   const month = (paise: number) => `${rupees(paise)} a month`;
   const rows: [name: string, value: string, look: string][] = [
-    ...(setupPaise > 0 || setupIsNew
+    ...(setup !== undefined
       ? ([
-          [
-            'Setup, once',
-            setupIsNew
-              ? setupPaise > 0
-                ? rupees(setupPaise)
-                : 'None'
-              : `${rupees(setupPaise)}, as agreed before`,
-            setupIsNew ? 'text-label-lg' : 'text-on-surface-variant',
-          ],
+          ['Setup, once', setup, newSetup(offer) ? 'text-label-lg' : 'text-on-surface-variant'],
         ] as [string, string, string][])
       : []),
     ...(was

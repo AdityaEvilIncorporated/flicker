@@ -760,7 +760,11 @@ describe('the agreement', () => {
 
       await reprice(id, [{ dockId: 'menu', kind: 'paid', pricePaise: 400_00 }]);
       const next = (await agreement(browser)).offer;
-      expect(next).toMatchObject({ setupPaise: 5000_00, was: { setupPaise: 5000_00 } });
+      expect(next).toMatchObject({
+        setupPaise: 5000_00,
+        setupPaidPaise: 5000_00,
+        was: { setupPaise: 5000_00 },
+      });
       await browser.ok('POST', 'agreement', yesTo(next));
       expect(await billing(id)).toMatchObject({ due: null, setup: { paidPaise: 5000_00 } });
     });
@@ -789,6 +793,20 @@ describe('the agreement', () => {
       expect(await due(id)).toMatchObject({ paise: 1300_00, setupPaise: 1000_00 });
       await setSetup(id, 0);
       expect(await due(id)).toMatchObject({ paise: 300_00, setupPaise: 0 });
+    });
+
+    test('a cost that was taken away and set again is asked for as new', async () => {
+      const { browser, id } = await openedWith(5000_00);
+      await browser.ok('POST', 'agreement', yesTo((await agreement(browser)).offer));
+      await setSetup(id, 0);
+      expect(await due(id)).toMatchObject({ setupPaise: 0 });
+      await setSetup(id, 5000_00);
+      const { offer } = await agreement(browser);
+      expect(offer).toMatchObject({ setupPaise: 5000_00, setupPaidPaise: 0 });
+      expect(offer.was.setupPaise).toBe(0);
+      expect(await due(id)).toMatchObject({ setupPaise: 0 });
+      await browser.ok('POST', 'agreement', yesTo(offer));
+      expect(await due(id)).toMatchObject({ setupPaise: 5000_00 });
     });
 
     test('one restaurant’s cost is not another’s, and the database takes only the true one', async () => {
