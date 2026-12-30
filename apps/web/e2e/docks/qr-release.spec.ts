@@ -204,6 +204,7 @@ for (const mix of mixes) {
       if (inOrders && i === 0) {
         const lines = waiter.getByRole('list', { name: 'Lines' });
         const coffees = lines.getByText('Filter coffee');
+        await expect(lines).toBeVisible();
         const before = await coffees.count();
         await button(waiter, 'Add items').click();
         await button(waiter, 'Add Filter coffee').click();
@@ -214,7 +215,9 @@ for (const mix of mixes) {
         await expect(coffees).toHaveCount(before);
         const yes = (page: Page) => button(page, /OK, looks good/);
         await expect(yes(one.page)).toBeVisible(SOON);
-        await yes(two.page).click(SOON);
+        // This one is on the menu, where a banner says so.
+        await button(two.page, /Your waiter changed your order/).click(SOON);
+        await yes(two.page).click();
         await expect(yes(one.page)).toBeHidden(SOON);
         await expect(waits).toBeHidden(SOON);
         await expect(coffees).toHaveCount(before + 1);
