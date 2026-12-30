@@ -255,7 +255,7 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
   await expect(page.getByRole('button', { name: 'Show number' })).toBeVisible();
 
   // Back to list and test POST search by partial name, partial phone (no match), full phone (match)
-  await page.getByRole('link', { name: 'Back to customers' }).click();
+  await page.getByRole('link', { name: 'Back' }).click();
   await expect(page.getByText('2 customers')).toBeVisible();
 
   const searchInput = page.getByLabel('Search customers');
@@ -428,6 +428,8 @@ test('email owner cannot turn on messages without a device outlet, and offline s
   context,
 }) => {
   const errors = trackErrors(page);
+  // This server has no payment service, and the owner's app asks whether there is one.
+  errors.expectHttpFailure(404, 5);
   const r = await lookUp<Restaurant>('/restaurant');
   await waitForAppReady(page, errors);
   await signInByEmail(page, r);
