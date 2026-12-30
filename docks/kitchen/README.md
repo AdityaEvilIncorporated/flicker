@@ -84,6 +84,23 @@ leaves the board until it is paid.
 More time, problems, sold out, holding a course, cancelling, "Seen", Done and the stations need the
 internet.
 
+## Slips on paper
+
+`api/print.ts` gives each new slip to Printing (D07) in the transaction that makes the ticket: new, added,
+cancelled, held and released. The order goes on whatever it answers.
+
+- **Its name**: lines that were added together are one slip, `thingId` the order or change that added them
+  and `partId` the station. A device without internet names the same, so an order that arrives twice, late
+  or merged with another prints once. Cancelled, held and released slips have the ticket's own id
+- The printer is that of the outlet where the order was taken
+- **Told by voice instead**: a slip that could not be made (`slip_problem` `no_slip`), or has something the
+  printer cannot write, such as a dish in Hindi (`names`), puts the ticket on `/to-tell`, also when the
+  station has a screen
+- Without Printing, or when it wants no kitchen slips, they wait in `/slips` as before
+- `/board` and `/stations` answer `slips`: `off` or `no_printer` when a station has only slips on and
+  nothing prints them. The screens warn about it
+- A copy leaves out what was cancelled since. `all_cancelled`: nothing is left
+
 ## Known limits
 
 - A cancellation by QR that the cook has seen comes once more when the server has it, if the kitchen's
@@ -91,8 +108,8 @@ internet.
 - If an order and its cancellation arrive together, the server never makes a ticket for the item. A board
   that had both by QR stops showing "Stop making these" about 20 seconds after they arrive, seen or not
 - Food put back before Orders' first "served" event arrives is still cleared by that event
-- **Nothing prints yet** (D07). Slips wait in `/slips`. A station with only slips hears nothing until then,
-  so its screen has to warn about that
+- An owner's or manager's change to a course from a computer without an outlet, in a restaurant with
+  several outlets, has no printer to go to: it goes on the "Tell the kitchen" list
 - A station without a screen has nobody to tap "Ready". Its items stay open until somebody taps
   "Served" or Orders says so. `/board` counts them in `stations[].openTickets`
 - Switched on in the middle of service, it gets an earlier order when that order next changes, with all
@@ -108,7 +125,7 @@ The bodies are in `api/input.ts`, and what a ticket looks like in `api/views.ts`
 |---|---|---|
 | `GET /board?station=` | everyone | Open tickets, oldest first. Follow `next`, or some are missing |
 | `GET /done`, `/orders/:id`, `/stations` | everyone | Finished, one order, stations |
-| `GET /to-tell`, `/slips` | everyone | Not said aloud yet, not printed yet |
+| `GET /to-tell`, `/slips` | everyone | Not said aloud yet, slips that Printing did not take |
 | `POST /tickets` | kitchen, takes orders | Type a ticket, or more for one typed here |
 | `POST /orders/:id/cancel` | the same | Only for typed orders. Others: `not_typed_here` |
 | `POST /orders/:id/hold`, `/release` | the same | One course |

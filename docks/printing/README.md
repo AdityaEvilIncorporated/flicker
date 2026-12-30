@@ -20,6 +20,11 @@ await deps.callDock(c, 'printing', printingCalls, tx).print({ changeId, thingId:
   however often. A device without internet names the same slip, so use an id that the device knows
 - Paper once more, or a bill that was voided since: `copy: true`. Only for staff
 - `asked: true` when a person pressed Print. The restaurant's `ask` and `never` then do not count
+- **What is on it changed** before it came out: `withdraw` it, and it never prints. `printed` in the answer:
+  it is out, or may be, so more paper is a copy
+- `losesText` in the answer: a printer cannot write all of it. The slip says so, and a person must too
+- A diner's order may cause a kitchen slip, never a bill, a copy or anything `asked`
+- `readKitchenPrinting`: whether kitchen slips come out of anything here
 - `madeOffline: true` when the order came from a device without internet. The job then waits 30 seconds
   for that device to say that it printed already
 - With `customerId`, deleting the customer empties the slip. `customer_gone`: ask again without them
@@ -51,8 +56,12 @@ printer is sent. 80 mm slips are those of `@flicker/money/receipt`, unchanged, w
 service charge, a tax inside the price, a note, "Copy", "Practice" and "ADDED". That code cuts what does
 not fit in its 48 letters. So 58 mm slips, and those that would lose something, have a layout here.
 
-These printers know plain English letters only. `losesText` is true when a slip has others, such as Hindi:
-the screens must then print a picture or say so, because **a dish could come out without its name**.
+A kitchen slip with a `label`, such as Kitchen's, and one about holding or starting a course have their own
+layout too. Dishes that wait for their course are listed apart, under "HOLD COURSE 2 / Do not start yet".
+
+These printers know plain English letters only. A name with others, such as Hindi, is marked
+`[NAME NOT PRINTED]` or `[NAME NOT COMPLETE]`, and the slip ends with "This printer cannot write some of the
+names above", so that **no dish is left out without a word**. `losesText` tells the screens.
 
 The logo is a black and white PBM picture (P4), at most 384 by 240 dots, its width a multiple of 8. The
 device makes it from the owner's picture.
@@ -79,8 +88,6 @@ its `takeId`. `printed_twice`: saved, and staff should look, because the kitchen
 
 ## Not here yet
 
-- **Nobody asks yet.** Kitchen keeps its own waiting slips (`dk_kitchen_slips`), and Billing makes no slips.
-  Each needs a small task to call `print`
 - **A device takes jobs only while somebody is signed in on it.** After the idle lock, slips wait
 - A printer for one kitchen station. Every kitchen printer of an outlet gets every kitchen slip
 - Slips in Hindi and other scripts, the Print Helper, and trying any of this on a real printer
