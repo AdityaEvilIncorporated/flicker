@@ -121,7 +121,7 @@ If there are any, also `SITE_EMAIL` and `SITE_PHONE`. `SITE_NAME` may have lette
 
 For B10. In Flicker's Cloudflare, open each of the four projects, then Custom domains, and add its address: the bare name for `flicker-site`, and `app.`, `order.` or `admin.` in front of it for the others. Do this first: a record made before it gives error 522. If the domain's records are in another Cloudflare account or elsewhere, then add a `CNAME` record there for each, from the address to the project's `<something>.pages.dev`. Not tried yet between two accounts, so do it a day early. This works only for an address below a domain, such as `flicker.example.com`. For the domain itself (`example.com`), Cloudflare wants it in the same account as the pages.
 
-**Getting the most from the trial.** The 90 days run out long before the $300 does, so start it only when the server is needed. Until it ends, use an `e2-medium`, as in B2, and do the load test then. Before day 80, change to the smallest size the test allows, outside meal hours. The server is down for a few minutes and starts everything by itself:
+**Getting the most from the trial.** The 90 days run out long before the $300 does, so start it only when the server is needed. Until it ends, use an `e2-medium`, as in B2, and do the load test then. Before day 80, change to the smallest size the test allows, outside meal hours. For QR ordering an `e2-micro` was too slow with 30 busy tables, in a test on another computer (T-047). The server is down for a few minutes and starts everything by itself:
 
 ```bash
 gcloud compute instances stop flicker --project "$FLICKER_PROJECT" --zone asia-south1-a

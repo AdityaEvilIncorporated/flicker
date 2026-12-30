@@ -83,6 +83,7 @@ interface Asked {
   readonly what: string;
   readonly ms: number;
   readonly status: number;
+  readonly code?: string | undefined;
 }
 let log: Asked[] = [];
 const timed = (who: Asked['who'], browser: Pick<Browser, 'send'>) =>
@@ -90,7 +91,13 @@ const timed = (who: Asked['who'], browser: Pick<Browser, 'send'>) =>
     const from = performance.now();
     const res = await browser.send(method, path, body);
     const what = `${method} ${path.replace(/[0-9a-f-]{36}/g, ':id').replace(/\?.*/, '')}`;
-    log.push({ who, what, ms: performance.now() - from, status: res.status });
+    log.push({
+      who,
+      what,
+      ms: performance.now() - from,
+      status: res.status,
+      code: res.body?.error?.code,
+    });
     return res;
   };
 /** As a screen does: one load at a time, and one more if something changed meanwhile. */
@@ -253,7 +260,7 @@ function table(name: string, list: readonly Asked[]) {
   }
   for (const [what, all] of [...rows].sort(([a], [b]) => a.localeCompare(b))) {
     const ms = all.map((a) => a.ms);
-    const failed = all.filter((a) => a.status >= 400).map((a) => a.status);
+    const failed = all.filter((a) => a.status >= 400).map((a) => `${a.status} ${a.code ?? ''}`);
     say(
       `${what.padEnd(48)} ${String(all.length).padStart(5)}  p50 ${at(ms, 0.5)}  p95 ${at(ms, 0.95)}  p99 ${at(ms, 0.99)} ms` +
         (failed.length > 0 ? `  FAILED ${failed.length}: ${[...new Set(failed)].join()}` : ''),
