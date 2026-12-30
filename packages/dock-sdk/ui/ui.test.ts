@@ -70,17 +70,20 @@ describe('what each role sees', () => {
 
   test('the bar holds three screens and a role can start on its own', () => {
     const all = menuEntries(uis, switches, 'owner');
-    expect(navEntries(all).map((e) => e.href)).toEqual([
+    const bar = navEntries(all);
+    expect(bar.filter((e) => !e.wideOnly).map((e) => e.href)).toEqual([
       '#/d/a/board',
       '#/d/b/board',
       '#/d/c/board',
     ]);
+    // A wide screen has room for the rest too.
+    expect(bar).toHaveLength(all.filter((e) => e.screen.nav).length);
     // One that comes last takes a place only if there is one left, and is always in the wide menu.
     const [first, ...others] = all.filter((e) => e.screen.nav === true);
     if (!first) throw new Error('missing');
     const last = { ...first, screen: { ...first.screen, nav: 'last' as const } };
     expect(navEntries([last, ...others]).map((e) => e.wideOnly)).toEqual([
-      ...others.slice(0, 3).map(() => false),
+      ...others.map((_, i) => i >= 3),
       others.length >= 3,
     ]);
     expect(navEntries([last, first, ...others]).at(-1)).toMatchObject({ wideOnly: true });

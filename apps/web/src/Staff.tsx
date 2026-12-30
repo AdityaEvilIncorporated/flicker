@@ -4,10 +4,12 @@ import {
   DocksProvider,
   findScreen,
   landing,
+  leaveTo,
   leaveWish,
   menuEntries,
   navEntries,
   pastEntries,
+  replacePage,
   type DockSwitch,
   type DockUi,
 } from '@flicker/dock-sdk/ui';
@@ -27,6 +29,7 @@ import { Home } from './Home';
 import { deviceFor } from './offline/dock-device';
 import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
 import type { Person } from './session';
+import { barPlace, follow, savedTrail, saveTrail, wayBack } from './way-back';
 
 const CustomersPage = lazy(() => import('./customers/CustomersPage'));
 const Settings = lazy(() => import('./base/Settings'));
@@ -55,6 +58,9 @@ export function Staff({
 }) {
   const { role, permissions } = person;
   const held = useHeld();
+  const [trail, setTrail] = useState(() => savedTrail(hash));
+  const [pressed, setPressed] = useState<string>();
+  useEffect(() => saveTrail(trail), [trail]);
   // Approved while the owner fills something in: nothing works until they agree to the price, and
   // the page they are on stays as it was until then, with what they typed.
   const [prepared] = useState(person.preparing === true ? current : undefined);
@@ -64,6 +70,11 @@ export function Staff({
     current.every((s) => s.state === 'unapproved' || s.state === 'stopped');
   const switches = notOpen && prepared !== undefined ? prepared : current;
   const entries = menuEntries(uis, switches, role);
+  if (trail.hash !== hash) {
+    const inBar = navEntries(entries).some((e) => !e.wideOnly && e.href === hash);
+    setTrail(follow(trail, hash, inBar || pressed === hash));
+    setPressed(undefined);
+  }
   const past = pastEntries(uis, switches, role);
   const canUseCustomers = permissions.includes('customers.use');
   const customerRoute = canUseCustomers ? parseCustomerRoute(hash) : null;
@@ -78,7 +89,8 @@ export function Staff({
   // Until the restaurant is open there is only what can be prepared: "Back" leads to the list too.
   const settings = preparing && atSettings?.[1] !== 'staff' ? null : atSettings;
   const ownDevice = role === 'owner' && person.staffId === undefined;
-  const setup = ownDevice && !settings && (preparing || hash === '#/setup');
+  const setup = ownDevice && !settings && (preparing || /^#\/setup(\/|$)/.test(hash));
+  const atList = setup && found.kind === 'none' && !hash.startsWith('#/setup/');
   // The names to choose from while someone else takes over the device.
   const [switching, setSwitching] = useState<PinChoices>();
   const startSwitching = () =>
@@ -102,7 +114,7 @@ export function Staff({
     const resume = peekResume();
     if (resume) leaveWish(resume.dockId, resume.wish);
     setResume(undefined);
-    if (start) window.location.replace(start.href);
+    if (start) replacePage(start.href);
   }, [start]);
 
   const { id, staffId } = person;
@@ -125,7 +137,7 @@ export function Staff({
       href,
       wideOnly,
       icon: <screen.icon aria-hidden className="size-5" />,
-      current: found.kind === 'screen' && found.entry.href === href,
+      current: found.kind === 'screen' && barPlace(trail) === href,
     })),
     ...(preparing
       ? []
@@ -152,7 +164,9 @@ export function Staff({
             ? found.entry.screen.title
             : setup
               ? 'Set up'
-              : person.name;
+              : ownDevice
+                ? 'Home'
+                : person.name;
 
   // What a dock does on every page, such as the sound of a new ticket.
   const always = <DockSlot name={kitchenScreen ? 'app.kitchen-screen' : 'app.always'} />;
@@ -186,7 +200,7 @@ export function Staff({
       <DockPage entry={found.entry} rest={found.rest} switches={switches} role={role} />
     ) : setup ? (
       <Suspense fallback={<Loading />}>
-        <SetupPage preparing={preparing} />
+        <SetupPage preparing={preparing} page={hash.slice('#/setup/'.length)} />
       </Suspense>
     ) : (
       <Home
@@ -222,8 +236,20 @@ export function Staff({
         {always}
         <AppShell
           title={title}
-          {...(title === ROLE_NAMES[role] ? {} : { subtitle: ROLE_NAMES[role] })}
+          // Who is signed in is said once, on Home.
+          {...(!ownDevice && title === person.name && title !== ROLE_NAMES[role]
+            ? { subtitle: ROLE_NAMES[role] }
+            : {})}
+          onLeave={leaveTo}
+          onNav={setPressed}
           nav={held ? [] : nav}
+          wayBack={(head) => {
+            if (held) return undefined;
+            // While preparing, only the request is above the list.
+            if (preparing && atList)
+              return typeof head?.back === 'function' ? head.back : undefined;
+            return wayBack(trail, head);
+          }}
           status={
             <div className="flex shrink-0 items-center gap-2">
               <SyncBadge link={!held} />

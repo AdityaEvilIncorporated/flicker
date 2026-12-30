@@ -2,7 +2,7 @@ import type { ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, cx, Dialog, Field, Select, Sheet, useToast } from '@flicker/ui';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { FloorWaiting, Header, Notes, useFloor, useOnline, useSave } from './common';
+import { FloorWaiting, Header, Notes, SectionHead, useFloor, useOnline, useSave } from './common';
 import {
   bySection,
   FLOOR_HREF,
@@ -89,7 +89,7 @@ function Setup({ locked, reload }: { locked: boolean; reload: () => void }) {
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
-      <h2 className="text-headline">Set up your tables</h2>
+      <Header back={FLOOR_HREF} title="Set up your tables" />
       <p className="text-on-surface-variant">
         Each part of the room has its own tables. Names and seats can be changed afterwards.
       </p>
@@ -251,7 +251,7 @@ function Editor({ floor, locked, reload }: { floor: Floor; locked: boolean; relo
           const own = sections[at];
           return (
             <section key={group.id ?? 'none'} className="flex flex-col gap-2">
-              <Header title={group.name}>
+              <SectionHead title={group.name}>
                 {own && (
                   <>
                     <Button
@@ -280,7 +280,7 @@ function Editor({ floor, locked, reload }: { floor: Floor; locked: boolean; relo
                     </Button>
                   </>
                 )}
-              </Header>
+              </SectionHead>
               {group.tables.length === 0 && (
                 <p className="text-on-surface-variant">No tables here.</p>
               )}

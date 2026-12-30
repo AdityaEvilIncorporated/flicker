@@ -1,4 +1,4 @@
-import { LiveProvider } from '@flicker/dock-sdk/ui';
+import { LiveProvider, notePage } from '@flicker/dock-sdk/ui';
 import { AppShell, Button, Empty, ErrorState, Loading, ToastProvider, useToast } from '@flicker/ui';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useIdleLock } from './base/idle';
@@ -19,6 +19,9 @@ const EmailSignIn = lazy(() => import('./base/EmailSignIn'));
 const Signup = lazy(() => import('./signup/Signup'));
 const QrTrial = lazy(() => import('./QrTrial'));
 
+/** The product's name, set when the app is built. */
+declare const SITE_NAME: string;
+
 const lockedUi = dockUis.find((ui): ui is LockedUi => ui.locked !== undefined);
 
 let shownHash = window.location.hash;
@@ -29,10 +32,12 @@ function onHashChange(changed: () => void) {
   const check = () => {
     if (isHeld()) {
       const { pathname, search } = window.location;
-      window.history.replaceState(null, '', pathname + search + shownHash);
+      window.history.replaceState(window.history.state, '', pathname + search + shownHash);
     }
+    notePage();
     changed();
   };
+  notePage();
   window.addEventListener('hashchange', check);
   return () => window.removeEventListener('hashchange', check);
 }
@@ -44,7 +49,7 @@ export function App() {
       {hash.startsWith('#gallery') || hash.startsWith('#signup') ? (
         <Suspense fallback={<Loading />}>
           {hash.startsWith('#signup') ? (
-            <Signup />
+            <Signup hash={hash} />
           ) : hash === '#gallery/qr' ? (
             <QrTrial />
           ) : (
@@ -112,7 +117,12 @@ function SignedIn({ hash }: { hash: string }) {
   const again = <Button onClick={() => void reload()}>Try again</Button>;
   return (
     <AppShell
-      title={session.kind === 'pin' ? (session.device ?? 'Staff') : 'Staff'}
+      title={
+        session.kind === 'signed_out'
+          ? SITE_NAME
+          : ((session.kind === 'pin' ? session.device : undefined) ?? 'Staff')
+      }
+      mark={session.kind === 'signed_out'}
       status={session.kind === 'removed' ? undefined : <SyncBadge />}
     >
       <OfflineWarnings />

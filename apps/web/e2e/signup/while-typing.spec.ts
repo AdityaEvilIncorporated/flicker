@@ -109,6 +109,7 @@ test('approved while an answer on the setup list is being typed', async ({ page 
   const id = await preparing(page);
   // By the menu, which gives the list its short address.
   await page.getByRole('navigation').getByRole('link', { name: 'Set up' }).first().click();
+  await page.getByRole('link', { name: /Answer a few questions/ }).click();
   const number = page.getByLabel(/^Which WhatsApp number should orders go to/);
   await number.fill('98765 43210');
   await decide(id, true);

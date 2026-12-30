@@ -11,7 +11,8 @@ import {
   useSignedIn,
 } from '@flicker/dock-sdk/ui';
 import { Button, Chip, cx, ErrorState, Loading, useToast } from '@flicker/ui';
-import { ArrowLeft, CloudOff, QrCode } from 'lucide-react';
+export { PageHeader as Header } from '@flicker/ui';
+import { CloudOff, QrCode } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { atText, CHIP, FLOOR_PATH, realFloor, type Floor, type TileState } from './model';
 import { withDevice } from './unsent';
@@ -309,26 +310,10 @@ export function useSave(after: () => void) {
   return { save, busy };
 }
 
-export function Header({
-  back,
-  title,
-  children,
-}: {
-  back?: string;
-  title: string;
-  children?: ReactNode;
-}) {
+/** The name of a part of the room, above its tables. */
+export function SectionHead({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="flex min-h-touch flex-wrap items-center gap-2">
-      {back !== undefined && (
-        <a
-          href={back}
-          aria-label="Back"
-          className="-ml-3 grid size-touch shrink-0 place-items-center"
-        >
-          <ArrowLeft aria-hidden className="size-5" />
-        </a>
-      )}
       <h2 className="min-w-0 grow truncate text-title">{title}</h2>
       {children}
     </div>

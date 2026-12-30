@@ -1,4 +1,4 @@
-import { Button } from '@flicker/ui';
+import { Button, usePageHead, useWayBack } from '@flicker/ui';
 import { CircleCheckBig } from 'lucide-react';
 import { useState } from 'react';
 import { CARD, Notes, StageChip, useSteps, Waiting } from './common';
@@ -10,11 +10,16 @@ import { useOrder } from './orders';
 export function Sent({ orderId, can }: { orderId: string; can: (p: string) => boolean }) {
   const { order, error, reload } = useOrder(orderId);
   const { pay, busy } = useSteps(reload);
+  usePageHead({ title: order?.place?.name });
+  // Of an order taken at a table: the page of that table.
+  const back = useWayBack();
+  const table = order?.place && typeof back.to === 'string' && back.to.startsWith('#/d/');
   // The sum first shown here. A later one is only taken once the person has seen it.
   const [seen, setSeen] = useState<number>();
   if (!order) return <Waiting error={error} reload={reload} what="the order" />;
   if (seen === undefined) setSeen(order.totalPaise);
-  const back = order.practice && !order.place ? '#/setup' : PAD_HREF;
+  // From the owner's setup list, and not at a practice table.
+  const fromSetup = order.practice && !order.place;
   const amount = seen ?? order.totalPaise;
   const due = amount - order.markedPaidPaise;
   return (
@@ -70,11 +75,12 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
             Mark {rupees(due)} as paid
           </Button>
         )}
+      {order.place && table && <Button onClick={back.go}>Back to {order.place.name}</Button>}
       <Button
-        look={order.markedPaid || order.place ? 'primary' : 'secondary'}
-        onClick={() => (window.location.hash = back)}
+        look={!table && (order.markedPaid || order.place) ? 'primary' : 'secondary'}
+        onClick={() => (window.location.hash = fromSetup ? '#/setup' : PAD_HREF)}
       >
-        {order.practice ? 'Done' : 'New order'}
+        {fromSetup ? 'Done' : 'New order'}
       </Button>
       {!order.place && !order.practice && order.where === undefined && (
         <StatusLink orderId={orderId} />

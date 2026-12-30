@@ -1,5 +1,5 @@
 import { callServer } from '@flicker/dock-sdk/ui';
-import { Button, Field } from '@flicker/ui';
+import { Button, Field, TableDrawing } from '@flicker/ui';
 import { useState, type FormEvent } from 'react';
 import { isCode } from './sign-in';
 import { Failure, LIST, ROW, useSend } from './parts';
@@ -116,20 +116,20 @@ export default function EmailSignIn({
   }
 
   const title = {
-    email: 'Sign in',
+    email: offerSignup ? 'Sign in to your restaurant' : 'Sign in',
     code: 'Check your email',
     two_step: 'Enter your code',
     recovery: 'Use a recovery code',
   }[step];
   const note = {
-    email: 'For owners. We email you a code.',
+    email: 'We email you a code. There is no password.',
     code: 'Enter the 6-digit code we sent, if this email has an account.',
     two_step: 'The 6-digit code from your authenticator app.',
     recovery: 'One of the codes you saved. This turns two-step sign-in off.',
   }[step];
 
-  return (
-    <form onSubmit={submit} className="mx-auto flex max-w-sm flex-col gap-4">
+  const form = (
+    <form onSubmit={submit} className="mx-auto flex w-full max-w-sm flex-col gap-4">
       <div>
         <h2 className="text-headline">{title}</h2>
         <p className="text-on-surface-variant">{note}</p>
@@ -137,7 +137,7 @@ export default function EmailSignIn({
       {step === 'email' ? (
         <Field
           key="email"
-          label="Email"
+          label="Your email address"
           type="email"
           autoComplete="email"
           required
@@ -167,9 +167,31 @@ export default function EmailSignIn({
         </Button>
       )}
       {offerSignup && step === 'email' && (
-        <a href="#signup" className="flex min-h-touch items-center justify-center underline">
-          New here, or waiting for approval?
-        </a>
+        <section
+          aria-labelledby="new-here"
+          className="mt-4 flex flex-col gap-3 border-t border-outline-variant pt-6"
+        >
+          <div>
+            <h3 id="new-here" className="text-title">
+              New here?
+            </h3>
+            <p className="text-on-surface-variant">
+              Tell us about your place. Keep your FSSAI licence at hand.
+            </p>
+          </div>
+          <a
+            href="#signup"
+            className="flex min-h-touch items-center justify-center rounded border border-outline bg-surface-bright px-4 text-label-lg"
+          >
+            Sign up your restaurant
+          </a>
+          <a
+            href="#signup"
+            className="flex min-h-touch items-center self-start underline underline-offset-4"
+          >
+            I have already asked
+          </a>
+        </section>
       )}
       {step !== 'email' && (
         <Button look="quiet" onClick={() => go('email')}>
@@ -177,5 +199,12 @@ export default function EmailSignIn({
         </Button>
       )}
     </form>
+  );
+  if (!offerSignup) return form;
+  return (
+    <div className="grid items-center gap-8 lg:min-h-[70vh] lg:grid-cols-2">
+      {form}
+      <TableDrawing className="mx-auto hidden w-96 lg:block" />
+    </div>
   );
 }

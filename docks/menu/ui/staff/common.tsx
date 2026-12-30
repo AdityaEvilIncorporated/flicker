@@ -10,8 +10,8 @@ import {
   useServer,
   type CallOptions,
 } from '@flicker/dock-sdk/ui';
-import { Button, Chip, Dialog, ErrorState, Loading, useToast } from '@flicker/ui';
-import { ArrowLeft, ChevronRight, CloudOff } from 'lucide-react';
+import { Button, Chip, Dialog, ErrorState, Loading, PageHeader, useToast } from '@flicker/ui';
+import { ChevronRight, CloudOff } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { BodyOf, MenuKind } from '../../offline-bodies';
 import { atText, MENU_PATH, type Menu } from './model';
@@ -256,19 +256,9 @@ export function Header({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-touch items-center gap-2">
-      {back !== undefined && (
-        <a
-          href={back}
-          aria-label="Back"
-          className="-ml-3 grid size-touch shrink-0 place-items-center"
-        >
-          <ArrowLeft aria-hidden className="size-5" />
-        </a>
-      )}
-      <h2 className="min-w-0 grow truncate text-title">{title}</h2>
+    <PageHeader back={back} title={title}>
       {action}
-    </div>
+    </PageHeader>
   );
 }
 

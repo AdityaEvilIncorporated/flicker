@@ -38,7 +38,7 @@ export function MyPin({ staffId }: { staffId: string }) {
   );
 
   return (
-    <Page>
+    <Page title="Change my PIN">
       <form onSubmit={save} className="flex flex-col gap-4">
         {field('current', 'Current PIN')}
         {field('next', 'New PIN')}

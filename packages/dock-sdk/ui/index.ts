@@ -25,6 +25,7 @@ export {
   type DockPerson,
   type Docks,
 } from './parts';
+export * from './pages';
 export * from './registry';
 export * from './server';
 export * from './types';

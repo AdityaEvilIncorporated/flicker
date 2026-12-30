@@ -21,15 +21,17 @@ export function PayPages({ rest }: { rest: string }) {
 
 /** The data of the page, or what stands there instead. */
 function Loaded({
+  title,
   back,
   children,
 }: {
+  title: string;
   back: string;
   children: (pay: Pay, reload: () => void) => ReactNode;
 }) {
   const { pay, none, error, reload } = usePay();
   return (
-    <Page back={back}>
+    <Page title={title} back={back}>
       {pay ? (
         children(pay, reload)
       ) : none ? (
@@ -56,7 +58,10 @@ function Lines({ rows }: { rows: readonly (readonly [name: string, value: ReactN
 
 function Paying({ way }: { way: 'card' | 'upi' | undefined }) {
   return (
-    <Loaded back={way === undefined ? PLAN_HASH : PAY_HASH}>
+    <Loaded
+      title={way === undefined ? 'How to pay' : `Autopay by ${way === 'card' ? 'card' : 'UPI'}`}
+      back={way === undefined ? PLAN_HASH : PAY_HASH}
+    >
       {(pay, reload) =>
         pay.charging ? (
           <Empty title="A payment is being checked">
@@ -103,7 +108,6 @@ function HowToPay({ pay, reload }: { pay: Pay; reload: () => void }) {
         else void begin('once', { paise: now?.paise });
       }}
     >
-      <h2 className="text-headline">How to pay</h2>
       <fieldset className={LIST}>
         <legend className="sr-only">How to pay</legend>
         {choices.map(([value, name, note]) => (
@@ -172,7 +176,6 @@ function Approve({ pay, way, reload }: { pay: Pay; way: 'card' | 'upi'; reload: 
         });
       }}
     >
-      <h2 className="text-headline">{way === 'card' ? 'Autopay by card' : 'Autopay by UPI'}</h2>
       <Lines
         rows={[
           ['Today', rupees(now?.paise ?? confirmPaise)],
@@ -309,7 +312,7 @@ function Check({ id, left }: { id: string; left: boolean }) {
   if (outcome?.status === 'paid') return <Paid id={id} counted={outcome.counted !== false} />;
   if (error) {
     return (
-      <Page back={PLAN_HASH}>
+      <Page title="Payment" back={PLAN_HASH}>
         <ErrorState
           title="This payment is not here"
           action={<Button onClick={() => setRound((n) => n + 1)}>Try again</Button>}
@@ -321,7 +324,7 @@ function Check({ id, left }: { id: string; left: boolean }) {
   }
   if (closed || outcome?.status === 'failed') {
     return (
-      <Page back={PLAN_HASH}>
+      <Page title="Payment" back={PLAN_HASH}>
         <h2 className="text-headline">Not paid</h2>
         <p>
           {outcome.failure ? reasonText(outcome.failure) : 'The payment form was closed.'} If money
@@ -334,7 +337,7 @@ function Check({ id, left }: { id: string; left: boolean }) {
     );
   }
   return (
-    <Page back={PLAN_HASH}>
+    <Page title="Payment" back={PLAN_HASH}>
       <div role="status" className="flex flex-col gap-2">
         <h2 className="text-headline">Checking your payment</h2>
         <p>This can take a minute. Please do not pay again.</p>
@@ -346,7 +349,7 @@ function Check({ id, left }: { id: string; left: boolean }) {
 
 function Paid({ id, counted }: { id: string; counted: boolean }) {
   return (
-    <Loaded back={PLAN_HASH}>
+    <Loaded title="Payment" back={PLAN_HASH}>
       {({ payments, autopay, next, then }) => {
         const row = payments.find((p) => p.id === id);
         const card = autopay ? cardText(autopay) : row && cardText(row);
@@ -386,7 +389,7 @@ function Paid({ id, counted }: { id: string; counted: boolean }) {
 
 function Receipt({ id }: { id: string }) {
   return (
-    <Loaded back={PLAN_HASH}>
+    <Loaded title="Payment" back={PLAN_HASH}>
       {({ payments }) => {
         const row = payments.find((p) => p.id === id);
         if (row === undefined) return <Empty title="This payment is not here" />;

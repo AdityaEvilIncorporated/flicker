@@ -91,7 +91,9 @@ async function pinSignIn(page: Page, name: Name, pin: string = PINS[name]) {
 }
 /** The app's own header, not the name above the PIN pad. */
 const signedInAs = (page: Page, name: Name | 'Owner') =>
-  expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+  expect(
+    page.getByRole('heading', { level: 1, name: name === 'Owner' ? 'Home' : name, exact: true }),
+  ).toBeVisible();
 
 async function settings(page: Page, entry?: string | RegExp) {
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
@@ -104,7 +106,7 @@ async function lockNow(page: Page) {
 }
 
 async function addPerson(page: Page, name: Name, role: string) {
-  await button(page, 'Add person').click();
+  await page.getByRole('button', { name: /^Add (person|yourself)$/ }).click();
   const sheet = page.getByRole('dialog');
   await sheet.getByLabel('Name').fill(name);
   await sheet.getByLabel('Role').selectOption({ label: role });
@@ -132,7 +134,7 @@ test('a till is set up, staff are added, and each role sees only its own', async
   const r = await lookUp<Restaurant>('/restaurant');
   await fromAddress(page, 1);
   await page.goto('/');
-  await expect(heading(page, 'Sign in')).toBeVisible();
+  await expect(heading(page, 'Sign in to your restaurant')).toBeVisible();
   await accessible(page, 'email');
   await emailCode(page, r.email);
   await signedInAs(page, 'Owner');
@@ -615,7 +617,7 @@ test('360px and 1366px widths, dark mode, touch targets, and role filter reset',
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/');
-  await expect(heading(page, 'Sign in')).toBeVisible();
+  await expect(heading(page, 'Sign in to your restaurant')).toBeVisible();
   await accessible(page, 'email-360-dark');
 
   await emailCode(page, r.email);

@@ -74,11 +74,11 @@ export const pastEntries = (
 
 /** The entries for the bar. With `wideOnly` there is room only in the sidebar of a wide screen. */
 export function navEntries(all: readonly Entry[]): (Entry & { readonly wideOnly: boolean })[] {
-  const first = all.filter((e) => e.screen.nav === true).slice(0, NAV_DOCK_SCREENS);
+  const first = all.filter((e) => e.screen.nav === true);
   const last = all.filter((e) => e.screen.nav === 'last');
   const room = NAV_DOCK_SCREENS - first.length;
   return [
-    ...first.map((e) => ({ ...e, wideOnly: false })),
+    ...first.map((e, i) => ({ ...e, wideOnly: i >= NAV_DOCK_SCREENS })),
     ...last.map((e, i) => ({ ...e, wideOnly: i >= room })),
   ];
 }

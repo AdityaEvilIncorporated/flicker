@@ -11,7 +11,7 @@ export default defineDockUi({
       hint: 'Items, prices and hours',
       icon: UtensilsCrossed,
       roles: ['owner', 'manager'],
-      nav: true,
+      nav: 'last',
       load: () => import('./staff/ItemsScreen'),
     },
     {
