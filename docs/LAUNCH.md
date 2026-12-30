@@ -176,6 +176,8 @@ If the 6 GB are full and not the disk, raise `SystemMaxUse` in `infra/server/jou
 
 **If the server or its data is lost.** Follow `infra/server/RESTORE.md`, step by step. It works on a new machine and on the one that is there, and keeps the old databases until the owner drops them by name.
 
+**If somebody broke in, or data got out.** Follow `docs/INCIDENT.md` at once: the report to CERT-In is due within 6 hours of noticing.
+
 **If it is down.** `server.sh status` first. `flicker-tunnel` not active: the token or Cloudflare. `flicker-api` not active: the last release or its settings. Both active: the daily requests (next), then Cloudflare's status page.
 
 **When the daily requests run out.** `/api` on every site shows Cloudflare's error 1027 until 05:30 India time, and UptimeRobot reports the staff app as down. Set-up tills go on offline; QR ordering stops (`infra/edge/README.md`).
