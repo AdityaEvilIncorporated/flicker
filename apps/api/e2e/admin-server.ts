@@ -59,11 +59,15 @@ async function addRequest(url: URL) {
   const [id, userId, outletId] = [randomUUID(), randomUUID(), randomUUID()];
   const name = url.searchParams.get('name') ?? 'Cafe';
   const email = `owner-${userId.slice(0, 8)}@example.com`;
-  await control(`INSERT INTO tenants (id, name, city) VALUES ($1, $2, 'Pune')`, [id, name]);
   await control(
     `INSERT INTO auth_users (id, email, email_verified, name) VALUES ($1, $2, true, 'Owner')`,
     [userId, email],
   );
+  await control(`INSERT INTO tenants (id, name, city, created_by) VALUES ($1, $2, 'Pune', $3)`, [
+    id,
+    name,
+    userId,
+  ]);
   await control(`INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`, [id, userId]);
   await control(
     `INSERT INTO signup_requests (tenant_id, contact_name, contact_email, dock_ids)
@@ -176,6 +180,23 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
       url.searchParams.get('tenant'),
       url.searchParams.get('days'),
     ]);
+    return true;
+  },
+  // The team answers at a moment the test picks, with nobody in the admin panel.
+  '/decide': async (url) => {
+    const id = url.searchParams.get('id');
+    const yes = url.searchParams.get('approve') === 'true';
+    await control(
+      `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
+       SELECT tenant_id, unnest(dock_ids), true, true FROM signup_requests
+        WHERE tenant_id = $1 AND $2`,
+      [id, yes],
+    );
+    await control(
+      `UPDATE signup_requests SET state = $2, decided_at = now() WHERE tenant_id = $1`,
+      [id, yes ? 'approved' : 'declined'],
+    );
+    await control(`UPDATE tenants SET status = $2 WHERE id = $1`, [id, yes ? 'active' : 'closed']);
     return true;
   },
   // Features on sale, as a superadmin sets them.

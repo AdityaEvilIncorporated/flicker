@@ -20,4 +20,6 @@ export const REASONS: Readonly<Record<string, string>> = {
   used_in_combo: 'It is part of a combo. Take it out of the combo first, then accept this.',
   category_not_empty: 'Items were added to it meanwhile. Move or archive them first.',
   menu_full: 'The menu has no room for more of these.',
+  archive_full:
+    'Too much is archived to add more. Bring something back from the archive and change that.',
 };

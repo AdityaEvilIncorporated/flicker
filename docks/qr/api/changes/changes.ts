@@ -6,6 +6,7 @@ import {
   ordersCalls,
   toTicketLine,
   type ChosenItem,
+  type OrderLine,
 } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
 import type { CallDock } from '@flicker/station/events';
@@ -15,6 +16,7 @@ import {
   dkQrOrderLines,
   dkQrOrders,
   type QrChangeKind,
+  type QrAskedLine,
   type QrChangeLine,
   type QrHistoryActorKind,
 } from '../../db/schema';
@@ -30,7 +32,15 @@ import {
   type OrderRow,
 } from '../common';
 import { isSittingEnded } from '../places';
-import { findWaitingChange, setDecided, type ChangeRow } from './store';
+import {
+  askNext,
+  findWaitingChange,
+  isPending,
+  setDecided,
+  tellQuestion,
+  toOrderLine,
+  type ChangeRow,
+} from './store';
 
 /** The stages in which nothing more can go on an order. */
 export const FINISHED: ReadonlySet<string> = new Set(['served', 'collected', 'cancelled']);
@@ -54,6 +64,9 @@ async function assertLineIdsFree(
     }
   }
 }
+
+/** What was picked in this dock is always from the menu. */
+const ownLines = (change: ChangeRow) => change.lines as QrChangeLine[];
 
 async function price(callDock: CallDock, order: OrderRow, lines: readonly QrChangeLine[]) {
   return priceChosen(
@@ -227,6 +240,7 @@ export async function proposeChange(
     reason,
     order: revised,
   });
+  await tellQuestion(tx, session, order, changeId, 'asked');
   return saved;
 }
 
@@ -250,7 +264,7 @@ async function applyEdit(tx: Tx, session: TenantSession, order: OrderRow, change
   const l = dkQrOrderLines;
   const now = new Date();
   const mine = (lineId: string) => and(eq(l.tenantId, session.tenantId), eq(l.id, lineId));
-  const next = new Map(change.lines.map((line) => [line.lineId, line]));
+  const next = new Map(ownLines(change).map((line) => [line.lineId, line]));
   const before = await loadOrderLines(tx, session, order.id);
   for (const line of before) {
     if (line.cancelledAt !== null || next.has(line.id)) continue;
@@ -264,7 +278,7 @@ async function applyEdit(tx: Tx, session: TenantSession, order: OrderRow, change
       .where(mine(line.id));
   }
   const known = new Set(before.map((line) => line.id));
-  for (const line of change.lines) {
+  for (const line of ownLines(change)) {
     if (known.has(line.lineId)) {
       await tx
         .update(l)
@@ -286,6 +300,54 @@ async function applyEdit(tx: Tx, session: TenantSession, order: OrderRow, change
   });
 }
 
+/** Dishes that staff picked in Orders, as Orders gave them: it knows their price, course and tax. */
+async function applyAsked(callDock: CallDock, order: OrderRow, change: ChangeRow) {
+  const lines = change.lines as QrAskedLine[];
+  const items = lines.flatMap(({ lineId, itemId, variantId, chosenChoices, amount, note }) =>
+    itemId === null
+      ? []
+      : [
+          {
+            lineId,
+            itemId,
+            variantId,
+            choices: chosenChoices.map((c) => ({ ...c })),
+            amount,
+            note,
+          },
+        ],
+  );
+  if (items.length > 0) {
+    const menu = callDock('menu', menuCalls);
+    const answer = await menu.priceItems({ channel: order.channel, items, agreed: [] });
+    // The guests said yes to the price that they saw, so only what cannot be made is refused.
+    if (!answer.ok && answer.refusal.reason === 'items_refused') {
+      const gone = answer.refusal.problems.filter((p) => p.problem === 'sold_out');
+      if (gone.length > 0) throw new ItemsRefusedError(gone);
+    }
+  }
+  await giveToOrders(callDock, order, change, lines.map(toOrderLine));
+}
+
+async function giveToOrders(
+  callDock: CallDock,
+  order: OrderRow,
+  change: ChangeRow,
+  lines: OrderLine[],
+) {
+  const added = await callDock('orders', ordersCalls).addLines({
+    changeId: change.id,
+    orderId: order.id,
+    lines,
+  });
+  if (added.ok) return;
+  const { reason } = added.refusal;
+  throw new DockConflictError(
+    reason === 'not_available' ? 'orders_unavailable' : reason,
+    'The Orders dock could not add this',
+  );
+}
+
 /** Gives agreed dishes to an accepted order, where it is kept, and to the kitchen. */
 async function applyAdd(
   tx: Tx,
@@ -295,25 +357,18 @@ async function applyAdd(
   change: ChangeRow,
 ) {
   await assertTakesMore(tx, session, callDock, order);
+  if (change.askedIn === 'orders') {
+    await applyAsked(callDock, order, change);
+    return bumpRevision(tx, session, order, { editedAt: new Date() });
+  }
   // Sold out or dearer since staff asked: then the yes was to something else.
-  const { lines, totalPaise } = await price(callDock, order, change.lines);
+  const { lines, totalPaise } = await price(callDock, order, ownLines(change));
   if (order.storage === 'orders_dock') {
-    const added = await callDock('orders', ordersCalls).addLines({
-      changeId: change.id,
-      orderId: order.id,
-      lines: lines.map(pricedToOrderLine),
-    });
-    if (!added.ok) {
-      const { reason } = added.refusal;
-      throw new DockConflictError(
-        reason === 'not_available' ? 'orders_unavailable' : reason,
-        'The Orders dock could not add this',
-      );
-    }
+    await giveToOrders(callDock, order, change, lines.map(pricedToOrderLine));
     return bumpRevision(tx, session, order, { editedAt: new Date() });
   }
   await tx.insert(dkQrOrderLines).values(
-    change.lines.map((line) => ({
+    ownLines(change).map((line) => ({
       tenantId: session.tenantId,
       id: line.lineId,
       orderId: order.id,
@@ -369,7 +424,7 @@ export async function decideChange(
     throw new DockConflictError('not_found', 'There is no such change on this order');
   }
   if (change.status === decision) return { order, replay: true };
-  if (change.status !== 'waiting') {
+  if (!isPending(change)) {
     throw new DockConflictError('already_decided', 'Someone else answered first', {
       decision: change.status,
     });
@@ -395,6 +450,8 @@ export async function decideChange(
     updated = await bumpRevision(tx, session, order);
   }
   await setDecided(tx, session, change.id, decision, by);
+  await askNext(tx, session, order.id);
+  await tellQuestion(tx, session, order, change.id, 'answered');
   await appendHistory(tx, session, {
     orderId: order.id,
     action: HISTORY[decision],

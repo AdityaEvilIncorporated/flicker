@@ -42,6 +42,7 @@ export const qrManifest = {
       'qr.order.withdrawn',
       'qr.order.stage_changed',
       'qr.order.marked_paid',
+      'qr.order.question_changed',
       'qr.call.opened',
       'qr.call.taken',
       'qr.call.closed',

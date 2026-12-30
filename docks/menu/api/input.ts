@@ -19,6 +19,19 @@ export const MAX_ITEMS = 2000;
 export const MAX_CATEGORIES = 500;
 export const MAX_TAXES = 50;
 export const MAX_TIMED_MENUS = 100;
+/**
+ * With what was archived, which stays for ever because old orders name it. Far more than a
+ * restaurant gets to, but adding and archiving in turns must not fill the disk.
+ */
+export const MOST_KEPT = {
+  items: 10_000,
+  categories: 2500,
+  taxes: 250,
+  timedMenus: 500,
+  variants: 50_000,
+  groups: 50_000,
+  choices: 100_000,
+} as const;
 export const MAX_IMPORT_ROWS = 1000;
 export const MAX_SIZES = 50;
 export const MAX_GROUPS = 30;

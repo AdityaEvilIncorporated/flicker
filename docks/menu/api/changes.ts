@@ -21,6 +21,7 @@ import {
   priceList,
   requireNewItem,
   requirePhoto,
+  requireRoom,
   saveItems,
   toDraft,
   type ItemDraft,
@@ -170,6 +171,7 @@ export async function addCategory(change: Change, input: Added<CategoryInput>): 
   if (categories.some((x) => nameKey(x.name) === nameKey(name))) refuse('name_taken');
   if (categories.length >= MAX_CATEGORIES) refuse('menu_full', { most: MAX_CATEGORIES });
   await tx.insert(t.categories).values({ tenantId, id, name, position: lastCategory(tenantId, 1) });
+  await requireRoom(tx, session, ['categories']);
   await tell('menu.category.changed', [id]);
   return { id, version: 1 };
 }
@@ -248,6 +250,7 @@ export async function addTimedMenu(change: Change, input: Added<TimedMenuInput>)
   if (timedMenus.length >= MAX_TIMED_MENUS) refuse('menu_full', { most: MAX_TIMED_MENUS });
   requireItems(items, itemIds);
   await tx.insert(t.timedMenus).values({ tenantId: session.tenantId, id, ...record });
+  await requireRoom(tx, session, ['timedMenus']);
   await setTimedItems(tx, session, id, itemIds);
   await tell('menu.item.changed', itemIds);
   return { id, version: 1 };

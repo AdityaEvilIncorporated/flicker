@@ -12,6 +12,7 @@ import { StatusLink } from '../preorders/links';
 import {
   CARD,
   FOOT,
+  ForGuests,
   Header,
   Notes,
   OfflineNote,
@@ -30,12 +31,14 @@ import {
   amountText,
   clockText,
   FINISHED,
+  isSettled,
   lineName,
   OPEN_HREF,
   orderHref,
   orderTitle,
   PAD_HREF,
   rupees,
+  SETTLED,
   type Stage,
 } from './model';
 import { useOrder } from './orders';
@@ -108,6 +111,7 @@ export function Detail({
       />
       <OfflineNote since={since}>No internet. Changes are saved on this device.</OfflineNote>
       <Notes order={order} />
+      <ForGuests order={order} canAnswer={changes} onDone={reload} />
       <div className="flex flex-wrap justify-between gap-2 text-on-surface-variant">
         <span>
           {clockText(order.placedAt)}
@@ -207,8 +211,9 @@ export function Detail({
             <p className="text-on-surface-variant">Pay first: hand over after it is paid.</p>
           )}
           {takes && open && !cancels && <Reason>Cancelling needs the internet.</Reason>}
+          {takes && open && isSettled(order) && <Reason>{SETTLED}</Reason>}
           <div className={FOOT}>
-            {takes && open && canChange && (
+            {takes && open && canChange && !isSettled(order) && (
               <Button
                 block
                 look="secondary"

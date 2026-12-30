@@ -181,6 +181,9 @@ function Orders({
                       {'notes' in o && o.notes[0] && (
                         <span className="block text-error">{o.notes[0]}</span>
                       )}
+                      {(o.guests?.waiting.length ?? 0) > 0 && (
+                        <span className="block">Added dishes wait for the guests</span>
+                      )}
                       {o.tokenDoubtful && (
                         <span className="block text-error">Token may be used twice</span>
                       )}

@@ -27,8 +27,15 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-022 | 2026-12-30 | From about 13:50 IST on 30 December a second Claude works beside the lead. How they share the work is in `.collab/HANDOVER.md`. The limit of 4 (D-020) counts both together. | Owner |
 | D-023 | 2026-12-30 | When a restaurant closes its account, it gets a copy of all its bills, and after 90 days everything is deleted, bills too, except our own invoices to it. This is the one exception to "never delete bills", and only for a closed restaurant (T-076). | Owner |
 | D-024 | 2026-12-30 | Version one goes to `main` with a tag and then live: everything merged and reviewed by then. Ordering in the app stays switched off in it (T-083) until T-086 is live. The owner's own cafe is the first pilot and settles O-7. | Owner |
+| D-025 | 2026-12-30 | The new look is agreed: public site, loading, missing and down pages, and calmer screens inside the apps (T-101 to T-103). It must not look machine-made. The menu look (T-078), the billing screens (T-093) and the screens of T-077, T-081 and T-083 are agreed as drawn. In words: `design/AGREED-SCREENS.md`. | Owner |
+| D-026 | 2026-12-30 | Restaurants will pay us through Razorpay: card autopay first, UPI autopay behind a switch, single payments, a setup cost, and a price of its own for each feature and restaurant. The owner asked for it; the drawings are not agreed yet, so nothing is built (T-098 to T-100). | Owner |
+| D-027 | 2026-12-30 | A split is one bill with one number and a share for each person. Bill numbers may have gaps, with a list that explains them. A refund by a GST-registered restaurant needs a numbered credit note (T-096). From research, not yet confirmed by a CA. | Agent, can be changed |
 
 ## Waiting for the owner
+
+- **Razorpay drawings** (D-026): yes or changes. Until then T-098 to T-100 wait.
+- **Ordering in the app after March 2027.** A proposal, not decided: switch it off on 31 March 2027 unless it is clear by then what the new tax law means for it. WhatsApp orders would stay. The switch is there (T-083).
+- **For the CA:** may bill numbers have gaps, do refunds need numbered credit notes, and does the written advice hold after 1 April 2027.
 
 **D-006 Old acceptance tests.** They call the old app's addresses and cannot run on Flicker.
 - Recommended: keep the golden bills exactly as they are. Rewrite the acceptance tests dock by dock with the same expected results, and list each one that is dropped with the reason.
@@ -39,7 +46,7 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 |---|---|
 | Round bills to nearest rupee? | Yes, editable |
 | Kitchen before or after payment at counters? | Set per restaurant; pay first |
-| First pilot restaurant | Not chosen |
+| First pilot restaurant | The owner's own cafe (D-024) |
 | Is Flicker's ₹1,000 to 1,500 a month separate from Soma's costs? | Ask before anything paid |
 | Must data stay in India? | Yes (Mumbai) |
 | Meal plans detail | Plan before building |

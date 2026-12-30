@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { ownAddress } from '../address';
 
 /** The waitlist, reservations and table problems, as each role uses them. All names are made up. */
 
@@ -83,10 +84,8 @@ async function setUp(page: Page) {
   await signIn(page, OWNER);
 }
 
-let phones = 0;
 /** Each test is another place, or the limit on sign-in emails from one address would stop them. */
-const elsewhereOnTheInternet = (page: Page) =>
-  page.setExtraHTTPHeaders({ 'cf-connecting-ip': `198.51.100.${(phones += 1)}` });
+const elsewhereOnTheInternet = (page: Page) => page.setExtraHTTPHeaders(ownAddress());
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' });
