@@ -31,6 +31,7 @@ interface Source {
 export const CONTROL_TABLES: Readonly<Record<string, Source>> = {
   tenants: { owner: 'id', orderBy: ['id'] },
   tenant_docks: { owner: 'tenant_id', orderBy: ['dock_id'] },
+  tenant_legal: { owner: 'tenant_id', orderBy: ['created_at', 'id'] },
 };
 export const CONTROL_LEFT_OUT: Readonly<Record<string, string>> = {
   admin_assignments: 'Who in our own team looks after which restaurant.',
@@ -63,6 +64,7 @@ Each .csv file holds one kind of record. Open them in Excel, Google Sheets or an
 - Times are India time.
 - Records point to each other by id. For example, outlet_id in devices.csv is the id in outlets.csv.
 - tenants.csv holds your restaurant's name, and tenant_docks.csv which features are switched on.
+- tenant_legal.csv holds your legal details, one line for each change. The last line counts.
 - Photos are in the photos folder. A photo's file name is its id.
 - PINs and sign-in keys are never included.
 - A ' in front of a text stops your spreadsheet program from running it as a formula.

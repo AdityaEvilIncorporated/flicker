@@ -50,6 +50,7 @@ import {
   actorStaffIdOf,
   appendHistory,
   assertMayApprove,
+  mayApproveOrder,
   chosenFromLine,
   conflictWithProblems,
   conflictWithReason,
@@ -106,6 +107,8 @@ const editOrderBody = z.strictObject({
     ),
   note: noteSchema.optional(),
   reason: nameSchema.optional(),
+  /** The revision the change was made from, so that it cannot undo someone else's. */
+  expectedRevision: z.int().min(1).optional(),
 });
 
 const acceptOrderBody = z.strictObject({
@@ -137,6 +140,10 @@ const superWaiterBody = z.strictObject({
 const listOrdersQuery = pageInput.extend({
   status: z.enum(['waiting', 'accepted', 'rejected', 'withdrawn']).optional(),
   storage: z.enum(['waiting', 'orders_dock', 'kept', 'closed']).optional(),
+  /** Only those kept here that are still open, so that a long day cannot push one off the list. */
+  open: z.literal('kept').optional(),
+  /** Longest waiting first, so that a full page never hides them. Newest first without it. */
+  sort: z.literal('oldest').optional(),
   placeId: idSchema.optional(),
   sittingId: idSchema.optional(),
 });
@@ -538,6 +545,14 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
       if (filter.sittingId !== undefined) {
         filters.push(eq(dkQrOrders.sittingId, filter.sittingId));
       }
+      if (filter.open === 'kept') {
+        filters.push(
+          eq(dkQrOrders.status, 'accepted'),
+          eq(dkQrOrders.storage, 'kept'),
+          // `isOpenOrder` of the schemas, in SQL.
+          sql`${dkQrOrders.stage} <> 'cancelled' AND NOT (${dkQrOrders.markedPaid} AND ${dkQrOrders.stage} IN ('served', 'collected'))`,
+        );
+      }
       const whereBase = and(...filters);
 
       let older;
@@ -547,14 +562,19 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           .from(dkQrOrders)
           .where(and(eq(dkQrOrders.tenantId, session.tenantId), eq(dkQrOrders.id, paging.after)));
         if (last === undefined) throw new AppError('NOT_FOUND');
-        older = sql`(${dkQrOrders.sentAt}, ${dkQrOrders.id}) < (${last.at}::timestamptz, ${paging.after}::uuid)`;
+        const past = filter.sort === 'oldest' ? sql`>` : sql`<`;
+        older = sql`(${dkQrOrders.sentAt}, ${dkQrOrders.id}) ${past} (${last.at}::timestamptz, ${paging.after}::uuid)`;
       }
 
       const found = await tx
         .select()
         .from(dkQrOrders)
         .where(and(whereBase, older))
-        .orderBy(desc(dkQrOrders.sentAt), desc(dkQrOrders.id))
+        .orderBy(
+          ...(filter.sort === 'oldest'
+            ? [asc(dkQrOrders.sentAt), asc(dkQrOrders.id)]
+            : [desc(dkQrOrders.sentAt), desc(dkQrOrders.id)]),
+        )
         .limit(paging.limit + 1);
       const [counted] = await tx.select({ total: count() }).from(dkQrOrders).where(whereBase);
       const { rows, next } = toPage(found, paging.limit);
@@ -576,7 +596,10 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           : [];
       const byOrder = serializeLinesByOrder(lineRows);
       await nameUnseated(deps.callDock(c, 'tables', tablesCalls, tx), rows);
+      const { approverMode } = await readQrSettings(tx, session);
       return {
+        /** So that a screen offers Accept only to those the server will let through. */
+        mayDecide: await mayApproveOrder(tx, requireActor(c), approverMode),
         orders: rows.map((o) => serializeOrder(o, byOrder.get(o.id) ?? [])),
         total: counted?.total ?? 0,
         next,
@@ -599,7 +622,9 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
       const lines = await loadOrderLines(tx, session, order.id);
       const history = await loadOrderHistory(tx, session, order.id);
       await nameUnseated(deps.callDock(c, 'tables', tablesCalls, tx), [order]);
+      const { approverMode } = await readQrSettings(tx, session);
       return {
+        mayDecide: await mayApproveOrder(tx, requireActor(c), approverMode),
         order: serializeOrder(order, lines),
         history: history.map(serializeHistory),
       };
@@ -693,6 +718,13 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           }
           if (order.status === 'withdrawn') {
             throw new DockConflictError('already_withdrawn', 'Withdrawn orders cannot be edited');
+          }
+          if (input.expectedRevision !== undefined && input.expectedRevision !== order.revision) {
+            throw new DockConflictError(
+              'order_changed',
+              'This order changed; refresh and try again',
+              { currentRevision: order.revision },
+            );
           }
 
           const existingLines = await loadOrderLines(tx, session, order.id);

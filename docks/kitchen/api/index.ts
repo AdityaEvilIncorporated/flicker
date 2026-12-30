@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { answerCalls, defineDock, pageInput, type DockRouteDeps } from '@flicker/dock-sdk';
+import {
+  answerCalls,
+  defineDock,
+  pageInput,
+  type DockDefinition,
+  type DockRouteDeps,
+} from '@flicker/dock-sdk';
 import type { AnswerContext } from '@flicker/dock-sdk';
 import { kitchenCalls, menuCalls } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
@@ -47,6 +53,7 @@ import { cancelLines, editItems, moveItems, openTicketsAt, setCourse, takeTicket
 import {
   readBoard,
   readDone,
+  readLockedBoard,
   readItemStates,
   readOpenItems,
   readOrder,
@@ -128,7 +135,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   app.get('/board', async (c) => {
     const session = deps.getSession(c);
-    const input = pageInput.extend({ station: id.optional() }).parse(c.req.query());
+    const input = boardInput.parse(c.req.query());
     return c.json(
       await deps.dataDb.withTenant(session, (tx) => readBoard(tx, session, input, now())),
     );
@@ -515,6 +522,20 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   });
 }
 
+const boardInput = pageInput.extend({ station: id.optional() });
+
+/** The board on a kitchen screen that is locked. */
+const registerLockedRoutes =
+  (now: () => Date): NonNullable<DockDefinition['registerLockedRoutes']> =>
+  (app, deps) =>
+    app.get('/board', async (c) => {
+      const session = deps.getSession(c);
+      const input = boardInput.parse(c.req.query());
+      return c.json(
+        await deps.dataDb.withTenant(session, (tx) => readLockedBoard(tx, session, input, now())),
+      );
+    });
+
 const workOf = (
   { tx, session, caller }: AnswerContext,
   changeId: string,
@@ -532,6 +553,7 @@ export function createKitchenDock({ now = () => new Date() }: { now?: () => Date
   return defineDock({
     manifest: kitchenManifest,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
+    registerLockedRoutes: registerLockedRoutes(now),
     offers: answerCalls(kitchenCalls)({
       takeTicket: {
         staff: 'orders.take',

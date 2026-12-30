@@ -5,6 +5,7 @@ import { DeviceSetup, Devices } from './Devices';
 import { Features } from './Features';
 import { MyPin } from './MyPin';
 import { LinkRow, LIST, Page } from './parts';
+import { LegalPage } from '../legal/LegalPage';
 import { manages } from './roles';
 import { Security } from './Security';
 import { StaffRoles } from './StaffRoles';
@@ -28,11 +29,12 @@ export default function Settings(props: SettingsProps) {
   const away = staffId === undefined;
 
   if (page === 'staff' && manages(role)) return <StaffRoles person={person} />;
-  if (page === 'devices' && manages(role)) return <Devices away={away} />;
+  if (page === 'devices' && manages(role)) return <Devices away={away} onChanged={onChanged} />;
   if (page === 'device-setup' && away) return <DeviceSetup onDone={onChanged} />;
   if (page === 'features' && manages(role)) {
     return <Features switches={switches} onChanged={onChanged} />;
   }
+  if (page === 'legal' && owner) return <LegalPage />;
   if (page === 'security' && owner) return <Security away={away} onSignedOut={onChanged} />;
   if (page === 'pin' && staffId !== undefined) return <MyPin staffId={staffId} />;
 
@@ -58,6 +60,13 @@ export default function Settings(props: SettingsProps) {
             href="#/settings/device-setup"
             title="Use this browser for staff"
             note="Staff sign in here with their PIN"
+          />
+        )}
+        {owner && (
+          <LinkRow
+            href="#/settings/legal"
+            title="Legal details"
+            note="Name, address, GSTIN and FSSAI number"
           />
         )}
         {owner && <LinkRow href="#/settings/security" title="Security" />}

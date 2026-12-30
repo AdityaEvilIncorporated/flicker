@@ -1,6 +1,7 @@
 import { DockSlot, type Entry } from '@flicker/dock-sdk/ui';
 import { Chip, Empty } from '@flicker/ui';
 import { ChevronRight } from 'lucide-react';
+import { LegalAsk } from './legal/LegalAsk';
 
 const ROW =
   'flex min-h-16 items-center gap-3 px-4 py-3 -outline-offset-2 hover:bg-surface-container';
@@ -31,7 +32,15 @@ function Entries({ entries }: { entries: readonly Entry[] }) {
 }
 
 /** Figures, what a person should look at, and the ways into each dock. The docks fill all three. */
-export function Home({ entries, past }: { entries: readonly Entry[]; past: readonly Entry[] }) {
+export function Home({
+  entries,
+  past,
+  owner,
+}: {
+  entries: readonly Entry[];
+  past: readonly Entry[];
+  owner: boolean;
+}) {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-5">
       {/* Both stay out of sight until a dock puts an item in them. */}
@@ -50,6 +59,7 @@ export function Home({ entries, past }: { entries: readonly Entry[]; past: reado
         </ul>
       </section>
 
+      {owner && <LegalAsk />}
       {entries.length > 0 ? (
         <Entries entries={entries} />
       ) : (

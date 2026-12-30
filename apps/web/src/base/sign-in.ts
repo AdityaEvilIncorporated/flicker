@@ -17,6 +17,10 @@ export interface PinChoices {
   readonly offline: boolean;
   /** Who locked it, so they can unlock with one tap. */
   readonly lastId?: string | undefined;
+  /** A kitchen screen: its board may stay on while the names wait. */
+  readonly lockedScreen?: boolean | undefined;
+  /** The restaurant of whoever was here last in this tab. */
+  readonly place?: string | undefined;
 }
 
 export async function namesOffline(): Promise<PinChoices | undefined> {
@@ -53,11 +57,19 @@ export const isNoAnswer = (error: unknown) =>
   (error.code === 'OFFLINE' || error.code === 'FAILED' || error.status >= 500);
 
 export async function namesFromServer(): Promise<PinChoices> {
-  const answer = await timed<{ device: { name: string }; staff: Someone[] }>('/api/device', {
-    quiet: true,
-  });
+  const answer = await timed<{
+    device: { name: string };
+    staff: Someone[];
+    lockedScreen?: boolean;
+  }>('/api/device', { quiet: true });
   flags.setDevice(true);
-  return { kind: 'pin', device: answer.device.name, people: answer.staff, offline: false };
+  return {
+    kind: 'pin',
+    device: answer.device.name,
+    people: answer.staff,
+    offline: false,
+    lockedScreen: answer.lockedScreen === true,
+  };
 }
 
 let entering = false;

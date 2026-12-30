@@ -59,7 +59,7 @@ export function Account({ onDone }: { onDone: () => void }) {
   if (step === 'email') {
     return (
       <Page
-        step="Step 1 of 4 · Account"
+        step="Step 1 of 5 · Account"
         title="Create your account"
         lead="We send a code to your email address. There is no password to remember."
       >

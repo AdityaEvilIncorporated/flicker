@@ -2,6 +2,7 @@ import { ServerError } from '@flicker/dock-sdk/ui';
 import { Button, Checkbox, cx, Field } from '@flicker/ui';
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
+import { detailsOf, draftOf, LegalFields } from '../legal/LegalFields';
 import { call, rupees, wordsFor, type Feature, type Kind, type Signup } from './api';
 import { Form, Page, Problem, useAction } from './parts';
 
@@ -38,10 +39,12 @@ export function Ask({
   onReload: () => void;
 }) {
   const { features, kinds } = signup;
-  const [step, setStep] = useState<'kind' | 'features' | 'details'>('kind');
+  const [step, setStep] = useState<'kind' | 'features' | 'details' | 'legal'>('kind');
   const [kind, setKind] = useState<Kind>();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [form, setForm] = useState({ restaurantName: '', city: '', contactName: '', phone: '' });
+  const [legal, setLegal] = useState(() => draftOf(null));
+  const [tried, setTried] = useState(false);
   const [agreed, setAgreed] = useState(false);
   // Keep the versions the owner actually viewed so background refreshes cannot swap them silently.
   const [seenLegal, setSeenLegal] = useState({
@@ -79,7 +82,7 @@ export function Ask({
 
   if (step === 'kind') {
     return (
-      <Page step="Step 2 of 4" title="What kind of place do you run?">
+      <Page step="Step 2 of 5" title="What kind of place do you run?">
         <Form submit="Continue" busy={false} disabled={!kind} onSubmit={() => setStep('features')}>
           <fieldset className="flex flex-col gap-2">
             <legend className="sr-only">Kind of place</legend>
@@ -113,7 +116,7 @@ export function Ask({
   if (step === 'features') {
     const soon = features.filter((f) => !availableIds.has(f.dockId));
     return (
-      <Page step="Step 3 of 4" title="Pick your features">
+      <Page step="Step 3 of 5" title="Pick your features">
         <Back onClick={() => setStep('kind')} />
         <Form
           submit="Continue"
@@ -174,7 +177,10 @@ export function Ask({
     e instanceof ServerError && e.code === 'CHANGED_MEANWHILE'
       ? 'The terms of service or privacy policy changed. Review them and agree again.'
       : wordsFor(e);
-  const send = () =>
+  const send = () => {
+    setTried(true);
+    const details = detailsOf(legal);
+    if (details === undefined) return;
     run(async () => {
       if (seenLegal.terms === null || seenLegal.privacy === null) return;
       const { phone, ...rest } = form;
@@ -184,6 +190,7 @@ export function Ask({
           body: {
             id,
             ...rest,
+            legal: details,
             ...(phone.trim() ? { contactPhone: phone.trim() } : {}),
             businessType: kind?.id,
             dockIds: chosen.map((f) => f.dockId),
@@ -207,6 +214,7 @@ export function Ask({
         throw e;
       }
     }, legalWords);
+  };
   const page = (path: string, words: string) =>
     SITE_URL ? (
       <a className="underline" href={`${SITE_URL}/${path}`} target="_blank" rel="noreferrer">
@@ -216,38 +224,49 @@ export function Ask({
       words
     );
 
+  if (step === 'details') {
+    return (
+      <Page step="Step 4 of 5" title="Your restaurant">
+        <Back onClick={() => setStep('features')} />
+        <Form submit="Continue" busy={false} onSubmit={() => setStep('legal')}>
+          <Field
+            label="Restaurant name"
+            required
+            maxLength={120}
+            autoComplete="organization"
+            {...field('restaurantName')}
+          />
+          <Field
+            label="City"
+            required
+            maxLength={80}
+            autoComplete="address-level2"
+            {...field('city')}
+          />
+          <Field
+            label="Your name"
+            required
+            maxLength={120}
+            autoComplete="name"
+            {...field('contactName')}
+          />
+          <Field
+            label="Mobile number (optional)"
+            type="tel"
+            pattern="\+?[0-9][0-9 \-]{3,18}"
+            autoComplete="tel"
+            {...field('phone')}
+          />
+        </Form>
+      </Page>
+    );
+  }
+
   return (
-    <Page step="Step 4 of 4" title="Your restaurant">
-      <Back onClick={() => setStep('features')} />
+    <Page step="Step 5 of 5" title="Legal details" lead="For your bills and your agreement.">
+      <Back onClick={() => setStep('details')} />
       <Form submit="Send request" busy={busy} disabled={!agreed || !legalReady} onSubmit={send}>
-        <Field
-          label="Restaurant name"
-          required
-          maxLength={120}
-          autoComplete="organization"
-          {...field('restaurantName')}
-        />
-        <Field
-          label="City"
-          required
-          maxLength={80}
-          autoComplete="address-level2"
-          {...field('city')}
-        />
-        <Field
-          label="Your name"
-          required
-          maxLength={120}
-          autoComplete="name"
-          {...field('contactName')}
-        />
-        <Field
-          label="Mobile number (optional)"
-          type="tel"
-          pattern="\+?[0-9][0-9 \-]{3,18}"
-          autoComplete="tel"
-          {...field('phone')}
-        />
+        <LegalFields value={legal} onChange={setLegal} tried={tried} />
         {!legalReady && (
           <p className="text-caption text-on-surface-variant">
             The terms of service and privacy policy are not published yet. Please check back later.

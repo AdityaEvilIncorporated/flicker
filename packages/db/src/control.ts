@@ -191,6 +191,18 @@ export const tenantPayments = pgTable('tenant_payments', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Each change adds one; the newest counts. Read it with `@flicker/station/legal`. */
+export const tenantLegal = pgTable('tenant_legal', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  legalName: text('legal_name').notNull(),
+  address: text('address').notNull(),
+  /** Empty: not registered for GST, as the restaurant says. */
+  gstin: text('gstin'),
+  fssai: text('fssai').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const adminLog = pgTable('admin_log', {
   id: uuid('id').notNull(),
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),

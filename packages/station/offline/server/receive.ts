@@ -57,7 +57,14 @@ const NO_SIGN_IN = '00000000-0000-0000-0000-000000000000';
 /** Who made a record, as other docks and the activity log know people. */
 const makerOf = (
   person: typeof data.staff.$inferSelect,
-  { id, outletId, name, billSeries, idleLockMinutes }: typeof data.devices.$inferSelect,
+  {
+    id,
+    outletId,
+    name,
+    billSeries,
+    idleLockMinutes,
+    kitchenScreen,
+  }: typeof data.devices.$inferSelect,
 ): StaffPrincipal => ({
   kind: 'staff',
   tenantId: person.tenantId,
@@ -65,7 +72,15 @@ const makerOf = (
   staffId: person.id,
   name: person.name,
   sessionId: NO_SIGN_IN,
-  device: { tenantId: person.tenantId, id, outletId, name, billSeries, idleLockMinutes },
+  device: {
+    tenantId: person.tenantId,
+    id,
+    outletId,
+    name,
+    billSeries,
+    idleLockMinutes,
+    kitchenScreen,
+  },
 });
 
 /** What the driver says when the connection is gone: it has no SQLSTATE then. */

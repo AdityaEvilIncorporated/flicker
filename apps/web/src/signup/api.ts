@@ -1,3 +1,4 @@
+import type { LegalDetails } from '@flicker/station/legal/check';
 import { callServer, ServerError, type CallOptions } from '@flicker/dock-sdk/ui';
 
 export interface Kind {
@@ -23,6 +24,8 @@ export interface Restaurant {
   readonly question: string | null;
   readonly answer: string | null;
   readonly declineReason: string | null;
+  /** Null for a request from before these were asked. */
+  readonly legal: LegalDetails | null;
 }
 export interface Signup {
   readonly email: string;
