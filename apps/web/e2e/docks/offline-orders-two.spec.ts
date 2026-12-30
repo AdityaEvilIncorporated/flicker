@@ -42,6 +42,7 @@ async function openBrowser(name: string, args: string[] = []) {
     args,
   });
   open.push(context);
+  context.setDefaultTimeout(20_000);
   const page = context.pages()[0] ?? (await context.newPage());
   await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -105,7 +106,7 @@ const codesOf = (page: Page) =>
   });
 
 test('orders passed by QR arrive once, and a cancel or a typed price needs a manager', async () => {
-  test.setTimeout(300_000);
+  test.setTimeout(240_000);
   const waiter = await openBrowser('waiter');
   const r = await setUp(waiter, 'menu,orders');
   await addMenu(waiter);
@@ -155,12 +156,9 @@ test('orders passed by QR arrive once, and a cancel or a typed price needs a man
   await pad(waiter);
   await button(waiter, 'Add something not on the menu').click();
   const typed = waiter.getByRole('dialog', { name: 'Not on the menu' });
-  await typed
-    .getByLabel(/name|What/i)
-    .first()
-    .fill('Plum cake');
+  await typed.getByLabel('Item').fill('Plum cake');
   await typed.getByLabel(/Price/).fill('250');
-  await typed.getByRole('button', { name: /^Add/ }).click();
+  await typed.getByRole('button', { name: 'Add item' }).click();
   const second = await sendIt(waiter);
   await expect(sync(waiter)).toHaveText('Offline, 3 waiting');
 
