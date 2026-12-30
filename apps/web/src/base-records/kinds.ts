@@ -35,13 +35,28 @@ const trial = (): RecordsModule => ({
   ],
 });
 
-export async function loadRecords(): Promise<Required<RecordsModule>> {
-  const modules = await Promise.all(Object.values(found).map((load) => load()));
+export interface Records {
+  readonly kinds: readonly QrKind[];
+  readonly requests: readonly QrRequest[];
+  /** Each dock has its own words: one code can mean something else to another dock. */
+  readonly reasonsOf: (kind: string) => Readonly<Record<string, string>>;
+}
+
+export async function loadRecords(): Promise<Records> {
+  const reasons = new Map<string, Readonly<Record<string, string>>>();
+  const modules = await Promise.all(
+    Object.entries(found).map(async ([path, load]) => {
+      const module = await load();
+      const dockId = /docks\/([^/]+)\/ui/.exec(path)?.[1];
+      if (dockId !== undefined) reasons.set(dockId, module.reasons ?? {});
+      return module;
+    }),
+  );
   if (BROWSER_TEST) modules.push(trial());
   return {
     kinds: modules.flatMap((m) => m.kinds ?? []),
     requests: modules.flatMap((m) => m.requests ?? []),
-    reasons: Object.assign({}, ...modules.map((m) => m.reasons ?? {})) as Record<string, string>,
+    reasonsOf: (kind) => reasons.get(kind.split('.')[0] ?? '') ?? {},
   };
 }
 

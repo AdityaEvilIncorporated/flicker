@@ -7,8 +7,8 @@ import {
   storable,
 } from '@flicker/schemas';
 import { z } from 'zod';
-import { MAX_TABLES_OF_A_PARTY } from '../input';
 
+import { MAX_TABLES_OF_A_PARTY } from '../../offline-bodies';
 const id = recordId.toLowerCase();
 const tableIds = z
   .array(id)

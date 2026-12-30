@@ -66,8 +66,8 @@ export const tablesManifest = {
   },
   setupQuestions: [],
   offline: {
-    mode: 'none',
-    qrSupported: false,
+    mode: 'queue',
+    qrSupported: true,
   },
   behaviour: {
     alone: 'Staff seat, move, join and free parties, and mark the bill due or paid by hand.',

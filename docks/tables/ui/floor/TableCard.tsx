@@ -6,13 +6,15 @@ import { kindText } from '../guests/model';
 import { ReportProblem } from '../guests/ReportProblem';
 import { Header, StateChip, useSave } from './common';
 import { FreeTable } from './FreeTable';
-import { JoinTables, MoveTable } from './MoveMerge';
+import { JoinTables, moveTo, MoveTable } from './MoveMerge';
 import {
   callText,
   FLOOR_HREF,
   guestsText,
+  refsOf,
   rupees,
   since,
+  sittingsOf,
   tableNames,
   type Floor,
   type Sitting,
@@ -30,6 +32,8 @@ export interface CardProps {
   /** False while the dock is off or stopped. */
   canChange: boolean;
   online: boolean;
+  /** Also true without internet on a device that keeps what is done there. */
+  canSave: boolean;
   me: Me;
   reload: () => void;
 }
@@ -68,10 +72,12 @@ export function TableCard({
   return <Card {...props} />;
 }
 
-function Card({ floor, party, now, canChange, online, me, reload }: CardProps) {
+function Card({ floor, party, now, canChange, online, canSave, me, reload }: CardProps) {
   const { save, busy } = useSave(reload);
   const [counting, setCounting] = useState(false);
-  const mayServe = canChange && online && me.serve;
+  const mayServe = canChange && canSave && me.serve;
+  /** The rest is not kept on a device, and the server must know the party first. */
+  const connected = online && party.unsent !== true;
   const path = `/sittings/${party.sittingId}`;
   const href = `${FLOOR_HREF}/table/${party.sittingId}`;
   const tableId = party.tables[0]?.tableId ?? '';
@@ -107,6 +113,15 @@ function Card({ floor, party, now, canChange, online, me, reload }: CardProps) {
         </div>
       </div>
 
+      {(party.unsent || (party.notes?.length ?? 0) > 0) && (
+        <div role="status" className="rounded-md border border-secondary p-3">
+          {party.unsent && <p>Not sent yet. It is only on this device.</p>}
+          {party.notes?.map((note) => (
+            <p key={note}>{note}</p>
+          ))}
+        </div>
+      )}
+
       {(party.calls.length > 0 || party.issues.length > 0) && (
         <ul
           aria-label="Waiting for someone"
@@ -129,6 +144,7 @@ function Card({ floor, party, now, canChange, online, me, reload }: CardProps) {
                 <Button
                   look="quiet"
                   busy={busy}
+                  disabled={!connected}
                   onClick={() => void save({ path: `/issues/${i.issueId}/close`, once: true })}
                 >
                   Sorted
@@ -140,9 +156,16 @@ function Card({ floor, party, now, canChange, online, me, reload }: CardProps) {
       )}
 
       {/* What Orders and QR ordering show for this table. Nothing when they are off. */}
-      <DockSlot name="table.card" context={{ tableId, sittingId: party.sittingId }} />
+      <DockSlot
+        name="table.card"
+        context={{
+          tableId,
+          sittingId: party.sittingId,
+          sittingIds: sittingsOf(party).join(' '),
+        }}
+      />
 
-      {canChange && online && (
+      {canChange && connected && (
         <Action href={`${href}/problem`} icon={<TriangleAlert aria-hidden className="size-5" />}>
           Report a problem
         </Action>
@@ -160,21 +183,37 @@ function Card({ floor, party, now, canChange, online, me, reload }: CardProps) {
             <Button
               look="secondary"
               icon={<Users aria-hidden className="size-5" />}
+              disabled={!connected}
               onClick={() => setCounting(true)}
             >
               Guests
             </Button>
             {party.bill === 'none' ? (
-              <Button look="secondary" busy={busy} onClick={() => mark('due')}>
+              <Button
+                look="secondary"
+                busy={busy}
+                disabled={!connected}
+                onClick={() => mark('due')}
+              >
                 Mark bill due
               </Button>
             ) : (
-              <Button look="secondary" busy={busy} onClick={() => mark('none')}>
+              <Button
+                look="secondary"
+                busy={busy}
+                disabled={!connected}
+                onClick={() => mark('none')}
+              >
                 Clear bill mark
               </Button>
             )}
             {party.bill !== 'paid' && (
-              <Button look="secondary" busy={busy} onClick={() => mark('paid')}>
+              <Button
+                look="secondary"
+                busy={busy}
+                disabled={!connected}
+                onClick={() => mark('paid')}
+              >
                 Mark paid
               </Button>
             )}
@@ -182,21 +221,28 @@ function Card({ floor, party, now, canChange, online, me, reload }: CardProps) {
               <Button
                 look="secondary"
                 busy={busy}
+                disabled={!connected}
                 onClick={() => void save({ path: `${path}/handle` })}
               >
                 I will look after it
               </Button>
             )}
           </div>
+          {!connected && (
+            <p className="text-caption text-on-surface-variant">
+              {online
+                ? 'Guests, bill marks and problems wait until this table is sent.'
+                : 'Guests, bill marks and problems need the internet.'}
+            </p>
+          )}
           {extra.map((t) => (
             <Button
               key={t.tableId}
               look="quiet"
               busy={busy}
               onClick={() => {
-                const from = party.tables.map((x) => x.tableId);
-                const to = from.filter((id) => id !== t.tableId);
-                void save({ path: `${path}/move`, body: { from, to } });
+                const to = refsOf(party).filter((x) => x.tableId !== t.tableId);
+                void save(moveTo(party, to));
               }}
             >
               Give back {t.name}

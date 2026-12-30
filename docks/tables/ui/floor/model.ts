@@ -41,6 +41,8 @@ export interface Table {
   /** Only on a table without a party. */
   waitingOrders?: number;
   calls?: Call[];
+  /** Something about it is on this device only. */
+  unsent?: boolean;
 }
 export interface Sitting {
   sittingId: string;
@@ -59,6 +61,10 @@ export interface Sitting {
   readyOrders: number;
   notServed: number;
   calls: Call[];
+  /** Something about them is on this device only. */
+  unsent?: boolean;
+  /** What staff should know or look at, in plain words. */
+  notes?: string[];
 }
 export interface Floor {
   sections: Section[];
@@ -128,6 +134,22 @@ export function freeLine(table: Table): string {
 }
 
 export const tableNames = (party: Sitting) => party.tables.map((t) => t.name).join(' + ');
+
+/** What a saved change says about tables: the names are for whoever reads it. */
+export const refsOf = (party: Sitting) =>
+  party.tables.map(({ tableId, name }) => ({ tableId, name }));
+
+/** Everyone who is this party, as this device shows it: theirs, and those that joined them. */
+export const sittingsOf = (party: Sitting) => [party.sittingId, ...party.mergedSittingIds];
+
+/** When something was loaded: the time, and the day if that is long ago. */
+export function atText(at: number): string {
+  const said = (options: Intl.DateTimeFormatOptions) =>
+    new Date(at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', ...options });
+  const time = `at ${said({ hour: '2-digit', minute: '2-digit' })}`;
+  if (Date.now() - at < 12 * 3_600_000) return time;
+  return `on ${said({ day: 'numeric', month: 'short' })} ${time}`;
+}
 
 /** Tables by section, in the order the floor plan has them. */
 export function bySection(floor: Floor, tables: readonly Table[] = floor.tables) {
