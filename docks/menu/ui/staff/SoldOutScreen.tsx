@@ -1,8 +1,8 @@
-import type { ScreenProps } from '@flicker/dock-sdk/ui';
+import { useDevice, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, Chip, Empty, Field, useToast } from '@flicker/ui';
 import { Search } from 'lucide-react';
 import { useState } from 'react';
-import { CARD, MenuWaiting, OfflineNote, useMenu, useOnline, useSave } from './common';
+import { CARD, MenuWaiting, OfflineNote, savedText, useCanSave, useMenu, useSave } from './common';
 import { nameKey, outNow, type Menu } from './model';
 
 interface Target {
@@ -55,32 +55,39 @@ const at = (iso: string) =>
 const PAGE = 100;
 
 export default function SoldOutScreen({ canChange }: ScreenProps) {
-  const { menu, error, reload } = useMenu();
+  const { menu, error, loadedAt, reload } = useMenu();
   const [search, setSearch] = useState('');
   const [shown, setShown] = useState(PAGE);
   const { save, busy } = useSave();
   const toast = useToast();
-  const online = useOnline();
+  const device = useDevice();
+  const canSave = useCanSave();
   if (!menu) return <MenuWaiting error={error} reload={reload} />;
 
   const count = targets(menu).filter((t) => t.soldOut).length;
   const found = targets(menu).filter((t) => nameKey(t.name).includes(nameKey(search)));
   const out = found.filter((t) => t.soldOut);
   const available = found.filter((t) => !t.soldOut && (!t.inner || search.trim() !== ''));
-  const locked = !canChange || !online;
+  const locked = !canChange || !canSave;
 
   async function mark(target: Target, soldOut: boolean) {
-    const done = await save('/sold-out', {
-      method: 'POST',
-      body: { targetId: target.id, soldOut, markedAt: new Date().toISOString() },
-    });
+    // The later tap counts, so it goes by the server's clock as far as this device knows it.
+    const markedAt = new Date((await device?.time()) ?? Date.now()).toISOString();
+    const body = { targetId: target.id, soldOut, markedAt };
+    const done = await save(
+      '/sold-out',
+      { method: 'POST', body },
+      { local: { kind: 'menu.stock.mark', body: { ...body, name: target.name.slice(0, 120) } } },
+    );
     reload();
-    if (done) toast(soldOut ? `${target.name} is sold out` : `${target.name} is back`);
+    if (done) {
+      toast(savedText(soldOut ? `${target.name} is sold out` : `${target.name} is back`, done));
+    }
   }
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
-      <OfflineNote />
+      <OfflineNote loadedAt={loadedAt} />
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-title">Sold out</h2>
         {count > 0 && <Chip status="overdue" label={`${count} sold out`} />}

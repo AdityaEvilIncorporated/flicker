@@ -10,7 +10,7 @@ const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
 
 const REFUSALS: Record<string, string> = {
   app_off:
-    'The restaurant has changed how it takes orders, so this was not sent. Reload this page to order.',
+    'This page no longer takes orders. If you already sent this order, ask them before ordering again.',
   replaced: 'You changed this order and sent it again already. Reload this page.',
   total_changed: 'A price has changed. Reload this page and check your order.',
   items_refused: 'Something in your order is no longer available. Reload this page.',

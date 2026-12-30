@@ -48,6 +48,8 @@ const ACTIONS: Record<string, string> = {
   'orders.practice_marked_paid': 'Practice order marked paid',
   'orders.take': 'Order taken',
   'payments.reverse': 'Payment reversed',
+  'platform.ordering_started': 'Ordering in the app turned on again by our team',
+  'platform.ordering_stopped': 'Ordering in the app turned off by our team',
   'prices.override': 'Price changed',
   'settings.changed': 'Settings changed',
   'sign_in.ended_everywhere': 'Signed out everywhere',

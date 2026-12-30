@@ -1,34 +1,59 @@
-import { callServer, ServerError, useServer, type CallOptions } from '@flicker/dock-sdk/ui';
-import { Button, Dialog, ErrorState, Loading, useToast } from '@flicker/ui';
+import {
+  callServer,
+  deviceProblem,
+  isNoAnswer,
+  ServerError,
+  useDevice,
+  useDeviceRecords,
+  useOnline,
+  useOpenRecords,
+  useServer,
+  type CallOptions,
+} from '@flicker/dock-sdk/ui';
+import { Button, Chip, Dialog, ErrorState, Loading, useToast } from '@flicker/ui';
 import { ArrowLeft, ChevronRight, CloudOff } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { MENU_PATH, type Menu } from './model';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { BodyOf, MenuKind } from '../../offline-bodies';
+import { atText, MENU_PATH, type Menu } from './model';
+import { withDevice } from './unsent';
 
-function subscribeOnline(changed: () => void) {
-  window.addEventListener('online', changed);
-  window.addEventListener('offline', changed);
-  return () => {
-    window.removeEventListener('online', changed);
-    window.removeEventListener('offline', changed);
-  };
+export { useOnline };
+
+/** Whether something can be saved now: on the server, or on this device. */
+export function useCanSave(): boolean {
+  const device = useDevice();
+  return useOnline() || device !== undefined;
 }
-export const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine);
 
-/** The menu, asked again when the person comes back to the screen. */
+/**
+ * The menu, with what this device saved since. Asked again when it changes and when the person comes
+ * back, and kept on the device to be read without internet.
+ */
 export function useMenu() {
-  const { data, error, reload } = useServer<{ menu: Menu }>(MENU_PATH);
+  const { data, error, loadedAt, reload } = useServer<{ menu: Menu }>(MENU_PATH, {
+    live: true,
+    keep: true,
+  });
+  const records = useDeviceRecords();
+  const open = useOpenRecords();
+  const menu = useMemo(
+    () => (data && records ? withDevice(data.menu, { loadedAt, records, open }) : undefined),
+    [data, loadedAt, records, open],
+  );
+  // Once the server took something that this answer cannot have yet, ask again.
+  const sentAt = Math.max(0, ...(records ?? []).map((r) => r.sentAt ?? 0));
+  const behind = loadedAt !== undefined && sentAt >= loadedAt;
+  useEffect(() => {
+    if (behind) reload({ background: true });
+  }, [behind, sentAt, reload]);
   useEffect(() => {
     const again = () => {
       if (document.visibilityState === 'visible') reload({ background: true });
     };
     document.addEventListener('visibilitychange', again);
-    window.addEventListener('online', again);
-    return () => {
-      document.removeEventListener('visibilitychange', again);
-      window.removeEventListener('online', again);
-    };
+    return () => document.removeEventListener('visibilitychange', again);
   }, [reload]);
-  return { menu: data?.menu, error, reload };
+  return { menu, error, loadedAt, reload };
 }
 
 export function MenuWaiting({
@@ -49,17 +74,30 @@ export function MenuWaiting({
   );
 }
 
-export function OfflineNote() {
-  return useOnline() ? null : (
+export function OfflineNote({ loadedAt }: { loadedAt: number | undefined }) {
+  const online = useOnline();
+  const saves = useDevice() !== undefined;
+  return online ? null : (
     <p
       role="status"
       className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
     >
       <CloudOff aria-hidden className="size-5 shrink-0" />
-      No internet. You can look, but a change needs a connection.
+      <span>
+        {saves
+          ? 'No internet. Changes are saved on this device and sent later.'
+          : 'No internet. You can look, but a change needs a connection.'}
+        {loadedAt !== undefined && ` Last updated ${atText(loadedAt)}.`}
+      </span>
     </p>
   );
 }
+
+/** For the few things that cannot wait on the device. */
+export const NeedsInternet = ({ children }: { children: ReactNode }) =>
+  useOnline() ? null : <p className="text-caption text-on-surface-variant">{children}</p>;
+
+export const NotSent = () => <Chip status="queued" label="Not sent yet" />;
 
 const REFUSALS: Record<string, string> = {
   name_taken: 'That name is already used.',
@@ -77,6 +115,9 @@ const REFUSALS: Record<string, string> = {
   tax_in_use: 'Items still use this tax.',
 };
 
+/** For what the screen can see by itself, so that it is said without internet too. */
+export const refusalText = (reason: string) => REFUSALS[reason] ?? 'That could not be saved.';
+
 export interface Refusal {
   reason: string;
   message?: string;
@@ -88,18 +129,44 @@ export const refusalOf = (error: unknown): Refusal | undefined =>
 
 export function problemText(error: unknown): string {
   const refusal = refusalOf(error);
-  if (refusal) return refusal.message ?? REFUSALS[refusal.reason] ?? 'That could not be saved.';
+  if (refusal) return refusal.message ?? refusalText(refusal.reason);
   if (error instanceof ServerError && error.code === 'OFFLINE')
     return 'No answer from the server. It may or may not have saved: check before trying again.';
   return error instanceof ServerError ? error.message : 'That could not be saved.';
 }
 
+/** How long to wait for the server before a change is kept on the device instead. */
+const ANSWER_MS = 8_000;
+
+/** The same change as a record of this device. */
+export type Local = {
+  [K in MenuKind]: {
+    readonly kind: K;
+    readonly body: BodyOf<K>;
+    /** What it changes is only guessed here, so the server must go by what was shown. */
+    readonly guessed?: boolean | undefined;
+  };
+}[MenuKind];
+
+export interface Saved<T> {
+  /** What the server answered. */
+  readonly answer: T | undefined;
+  /** It is on this device, and not on the server yet. */
+  readonly here: boolean;
+}
+export const savedText = (what: string, { here }: Saved<unknown>) =>
+  here ? `${what} on this device. It will be sent.` : what;
+
 /**
  * Sends changes one at a time. The same change tried again carries the same id, so the server
  * saves it once even if the first answer was lost.
+ *
+ * With `local`, a change that gets no answer is saved on this device under the same id. While others
+ * wait there it goes behind them, or it would arrive first.
  */
 export function useSave() {
   const toast = useToast();
+  const device = useDevice();
   const [busy, setBusy] = useState(false);
   const ids = useRef(new Map<string, string>());
   const sending = useRef(false);
@@ -108,8 +175,12 @@ export function useSave() {
   async function save<T = unknown>(
     path: string,
     options: CallOptions,
-    { content = '', onRefused }: { content?: string; onRefused?: (refusal: Refusal) => void } = {},
-  ): Promise<T | undefined> {
+    {
+      content = '',
+      local,
+      onRefused,
+    }: { content?: string; local?: Local; onRefused?: (refusal: Refusal) => void } = {},
+  ): Promise<Saved<T> | undefined> {
     if (sending.current) return undefined;
     sending.current = true;
     setBusy(true);
@@ -117,14 +188,34 @@ export function useSave() {
     const key = `${path} ${content} ${JSON.stringify(options.body)}`;
     const recordId = options.recordId ?? body?.id ?? ids.current.get(key) ?? crypto.randomUUID();
     ids.current.set(key, recordId);
+    const keep = device && local ? { device, ...local } : undefined;
     try {
-      const answer = await callServer<T>(`${MENU_PATH}${path}`, { ...options, recordId });
+      let answer: T | undefined;
+      let here = keep !== undefined && (keep.guessed === true || !keep.device.online());
+      if (keep && !here) here = (await keep.device.records()).some((r) => r.state === 'waiting');
+      if (!here) {
+        try {
+          answer = await callServer<T>(`${MENU_PATH}${path}`, {
+            ...options,
+            recordId,
+            ...(keep ? { timeoutMs: ANSWER_MS } : {}),
+          });
+        } catch (error) {
+          if (!keep || !isNoAnswer(error)) {
+            toast(problemText(error), { failed: true });
+            const refusal = refusalOf(error);
+            if (refusal) onRefused?.(refusal);
+            return undefined;
+          }
+          here = true;
+        }
+      }
+      if (here && keep) await keep.device.save(keep.kind, keep.body, recordId);
       ids.current.delete(key);
-      return answer;
+      return { answer, here };
     } catch (error) {
-      toast(problemText(error), { failed: true });
-      const refusal = refusalOf(error);
-      if (refusal) onRefused?.(refusal);
+      // Neither the server nor this device has it for sure. Trying again is the same change.
+      toast(deviceProblem(error), { failed: true });
       return undefined;
     } finally {
       sending.current = false;

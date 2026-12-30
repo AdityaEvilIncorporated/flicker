@@ -6,6 +6,7 @@ For people without a login. A printed code opens one place in one restaurant, an
 |---|---|---|
 | `GET /api/public/:code` | Anyone with the code | The restaurant's name and which docks are open to diners |
 | `GET /api/public/:code/docks/<id>/...` | Anyone with the code | A dock's public pages, such as a menu. Only reading |
+| `GET /api/public/:code/live` | Anyone with the code | One long answer that says when something on a public page changed |
 | `POST /api/visits` with `{ code }` | Anyone with the code | Opens a visit, or carries on with the one this phone has here |
 | `GET /api/visits/:visitId` | That phone | Whether the visit is still open. 401 `VISIT_ENDED` means scan again |
 | `/api/visits/:visitId/docks/<id>/...` | That phone | A dock's diner routes, such as the cart |
@@ -38,7 +39,7 @@ A visit is one phone at one place for up to 12 hours. It holds nothing about the
 
 ## Keeping pages for a minute
 
-A public page that answers 200 is sent with `Cache-Control: public, max-age=60`, so a reload costs no request. The code is in the address, so two restaurants never share a kept page. Cookies are removed before the dock's route runs, because the answer must be the same for everyone. A changed menu, a replaced code or a dock turned off can therefore show up to a minute late on a phone that has just looked. Visits and changes are always checked at once.
+A public page that answers 200 is sent with `Cache-Control: public, max-age=60`, so a reload costs no request. The code is in the address, so two restaurants never share a kept page. Cookies are removed before the dock's route runs, because the answer must be the same for everyone. A changed menu, a replaced code or a dock turned off can therefore show up to a minute late on a phone that has just looked, unless the page listens for changes and asks with `cache: 'no-cache'`, as the menu does. Visits and changes are always checked at once.
 
 ## Retention and orders
 

@@ -118,6 +118,46 @@ describe('the hub', () => {
     hub.stop();
   });
 
+  test('phones and public pages of one restaurant are told to load again, or of all', async () => {
+    const hub = createLiveHub({ reloadSpreadMs: 20 });
+    const visit = randomUUID();
+    const phone = (tenantId: string, after?: string) =>
+      reader(
+        hub.openVisit({
+          tenantId,
+          visitId: visit,
+          address: '10.0.0.1',
+          after,
+          stillAllowed: async () => true,
+        }),
+      );
+    const a = phone(A);
+    const page = reader(
+      hub.openPublic({
+        tenantId: A,
+        address: '10.0.0.1',
+        after: undefined,
+        stillAllowed: async () => true,
+      }),
+    );
+    const b = phone(B);
+    const staff = reader(hub.open(screen(A)));
+    const reloads = () =>
+      [a, page, b, staff].map((r) => [...r.text.matchAll(/event: reload/g)].length);
+    await settle();
+    const known = lastId(a.text);
+    expect(reloads()).toEqual([1, 1, 1, 1]);
+    hub.reloadDiners(A);
+    await vi.waitFor(() => expect(reloads()).toEqual([2, 2, 1, 1]));
+    hub.reloadDiners();
+    await vi.waitFor(() => expect(reloads()).toEqual([3, 3, 2, 1]));
+    // A phone that was away in that moment hears of it when it is back.
+    const back = phone(A, known);
+    await settle();
+    expect([...back.text.matchAll(/event: reload/g)]).toHaveLength(2);
+    hub.stop();
+  });
+
   test('a returning screen gets exactly what it missed', async () => {
     const hub = createLiveHub();
     const first = reader(hub.open(screen(A)));
@@ -727,6 +767,37 @@ describe('visit channels on the hub', () => {
     for (let i = 0; i < 200; i++) hub.openVisit(visitScreen(A, randomUUID()));
     expect(hub.counts().diners).toBe(200);
     hub.stop();
+  });
+
+  test('public pages hear of their own restaurant only, and never take the place of visits', async () => {
+    const hub = createLiveHub({ maxDiners: 1, maxPublicPerTenant: 2 });
+    const look = (tenantId: string, stillAllowed = async () => true) =>
+      hub.openPublic({ tenantId, address: 'local', after: undefined, stillAllowed });
+    let open = true;
+    const [a, b] = [reader(look(A, async () => open)), reader(look(B))];
+    look(A);
+    expect(refusal(() => look(A))).toBe('RATE_LIMITED');
+    const visitId = randomUUID();
+    const seated = reader(hub.openVisit(visitScreen(A, visitId)));
+    expect(hub.counts()).toEqual({ staff: 0, diners: 4, visitChannels: 3 });
+
+    const [dish, cart] = [randomUUID(), randomUUID()];
+    hub.publishPublic(A, recordNotice('menu', dish));
+    hub.publishVisit(A, visitId, recordNotice('cart', cart));
+    hub.publish(A, { kind: 'switches' });
+    await settle();
+    expect(a.text).toContain(dish);
+    expect(a.text).not.toContain(cart);
+    expect(a.text).not.toContain('switches');
+    expect(b.text).not.toContain(dish);
+    expect(seated.text).not.toContain(dish);
+
+    open = false;
+    hub.recheckVisits(A);
+    await settle();
+    expect(a.text).toContain('event: visit_ended');
+    hub.stop();
+    expect(hub.counts().diners).toBe(0);
   });
 
   test('all restaurants together stay within what the server holds, without costing staff', async () => {

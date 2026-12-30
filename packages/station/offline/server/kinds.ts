@@ -30,6 +30,11 @@ export interface SyncContext {
    * Otherwise use `approval` of the kind.
    */
   readonly allowedBy: (action: ApprovalAction) => Promise<string | undefined>;
+  /**
+   * Since when our team has turned off ordering in the app (T-083), or null. Hold what a diner
+   * ordered after it, also when a manager accepts it. What staff order themselves is not stopped.
+   */
+  readonly orderingStoppedAt?: Date | null;
   /** Adds to the activity log, in the name of the person and device that made the record. */
   readonly log: (activity: Omit<Activity, 'approvedBy'>) => Promise<void>;
   /**
