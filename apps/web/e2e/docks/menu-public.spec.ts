@@ -268,13 +268,21 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
   await page.getByLabel("Restaurant's WhatsApp number").fill('');
   await button(page, 'Save number').click();
   await expect(page.getByText('WhatsApp ordering is off')).toBeVisible();
-  // A phone may keep the menu for a minute, so this is one that has not looked before.
   const later = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const off = await later.newPage();
   await off.goto(`${address}/t/Patio`);
   await button(off, /^Veg Masala dosa/).click();
   await expect(off.getByRole('dialog')).toBeVisible();
   await expect(off.getByRole('button', { name: /^Add to order/ })).toHaveCount(0);
+  // No signal: the copy kept on the phone is shown, and says it is a copy.
+  await diner.route('**/api/**', (route) => route.abort());
+  await diner.reload();
+  await expect(diner.getByText(/This is the menu as it was at/)).toBeVisible();
+  await expect(diner.getByText('Egg dosa')).toBeVisible();
+  await accessible(diner, '05-saved-copy');
+  await diner.unroute('**/api/**');
+  await button(diner, 'Try again').click();
+  await expect(diner.getByText(/This is the menu as it was at/)).toBeHidden();
   // A replaced code opens nothing, from a table's address too.
   await button(page, 'Make a new code').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Make a new code' }).click();
@@ -287,15 +295,6 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
   await last.close();
   await seated.close();
 
-  // No signal: the copy kept on the phone is shown, and says it is a copy.
-  await diner.route('**/api/**', (route) => route.abort());
-  await diner.reload();
-  await expect(diner.getByText(/This is the menu as it was at/)).toBeVisible();
-  await expect(diner.getByText('Egg dosa')).toBeVisible();
-  await accessible(diner, '05-saved-copy');
-  await diner.unroute('**/api/**');
-  await button(diner, 'Try again').click();
-  await expect(diner.getByText(/This is the menu as it was at/)).toBeHidden();
   await context.close();
 });
 
