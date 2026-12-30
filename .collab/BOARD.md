@@ -143,6 +143,6 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-086](tasks/T-086.md) | Dishes staff add in Orders wait for the guests' yes | T-046, T-051 | Strongest | Open |
 | [T-087](tasks/T-087.md) | Practice in Tables and QR ordering | T-046, T-051, T-065 | Strongest | Open |
 | [T-088](tasks/T-088.md) | Small faults in the setup while waiting | T-041, T-065 | Mid, with strongest review | Open |
-| [T-089](tasks/T-089.md) | Punch card records and rules | T-031, T-036, T-061 | Strongest | Set aside for the second Claude |
+| [T-089](tasks/T-089.md) | Punch card records and rules | T-031, T-036, T-061 | Strongest | Open |
 | [T-090](tasks/T-090.md) | Bill records and rules | T-031, T-048, T-051 | Strongest | In review (PR 100) |
-| [T-091](tasks/T-091.md) | Print jobs and rules | T-031, T-048 | Strongest | Set aside for the second Claude |
+| [T-091](tasks/T-091.md) | Print jobs and rules | T-031, T-048 | Strongest | Open |
