@@ -255,6 +255,8 @@ export function tablesWorld(more: { readonly ordersDock?: DockDefinition } = {})
               record: { id, madeAt, deviceId },
               staffId: place.people.waiter,
               accepted,
+              docks: { tables: true, orders: true, qr: true },
+              allowedBy: async () => undefined,
               log: (activity) => recordActivity(tx, maker, activity),
               callDock: createDockCalls(docks).from('tables', {
                 session,

@@ -8,6 +8,7 @@ const KINDS: Record<string, string> = {
   'punch-card.stamp.give': 'Punch card stamp',
   'orders.order.add': 'New order',
   'orders.order.add_lines': 'Items added to an order',
+  'orders.order.cancel': 'Order cancelled',
   'orders.order.mark_paid': 'Order marked paid',
   'orders.order.set_stage': 'Order status',
   'kitchen.ticket.add': 'Kitchen ticket',

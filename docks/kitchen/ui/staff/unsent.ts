@@ -241,7 +241,11 @@ class Changing {
     );
   }
 
-  cancel(recordId: string, orderId: string, lineIds: readonly string[], reason: string) {
+  cancel(
+    { recordId, orderId, state }: KitchenRecord,
+    { lineIds, reason }: { readonly lineIds: readonly string[]; readonly reason: string },
+  ): void {
+    const waiting = state === 'waiting';
     const stopped = new Map<string, { ticket: Ticket; items: Item[] }>();
     this.each(
       (i, t) => t.orderId === orderId && t.mark !== 'cancelled' && lineIds.includes(i.lineId),
@@ -262,7 +266,7 @@ class Changing {
         }
         return next;
       },
-      true,
+      waiting,
     );
     for (const [stationId, { ticket, items }] of stopped) {
       const ticketId = `${recordId}/${stationId}`;
@@ -278,7 +282,7 @@ class Changing {
         toTell: spoken,
         items,
         local: true,
-        unsent: true,
+        ...(waiting ? { unsent: true as const } : {}),
         notes: [],
       });
     }
@@ -402,9 +406,7 @@ export function withDevice(tickets: readonly Ticket[], device: OnDevice): Ticket
   for (const { record, state } of own) attempt(() => applyOwn(all, record, state));
   for (const n of news) {
     if (n.state === 'held' || n.state === 'refused' || !ahead(n)) continue;
-    if (n.cancelled) {
-      all.cancel(n.recordId, n.orderId, n.cancelled.lineIds, n.cancelled.reason);
-    }
+    if (n.cancelled) all.cancel(n, n.cancelled);
     if (n.over) {
       all.each(
         (i, t) => t.orderId === n.orderId && t.mark !== 'cancelled' && open(i),

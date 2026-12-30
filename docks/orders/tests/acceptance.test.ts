@@ -6,7 +6,8 @@ import { chosen, orderInput, ordersWorld } from './world';
 /**
  * The old app's acceptance tests for orders, on these routes, with the same results (D-018). What
  * belongs to other docks now is tested there: ticket numbers and cancel tickets in Kitchen, free and
- * occupied tables in Tables, the waiter's screen in T-051.
+ * occupied tables in Tables. The waiter's screen and work without internet are in the browser tests
+ * `apps/web/e2e/docks/orders.spec.ts`, `offline-orders.spec.ts` and `offline-orders-two.spec.ts`.
  */
 vi.setConfig({ testTimeout: 30_000 });
 const world = ordersWorld();
