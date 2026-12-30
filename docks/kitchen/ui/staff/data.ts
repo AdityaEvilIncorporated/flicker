@@ -326,6 +326,7 @@ const REFUSALS: Record<string, string> = {
   name_taken: 'Another station has that name.',
   needs_an_output: 'Turn on at least one of screen, slip or voice.',
   too_many_stations: 'There is no room for more stations.',
+  archive_full: 'Too many stations were removed to add another. Rename one instead.',
   main_station: 'The main station cannot be removed.',
   station_busy: 'Finish the open tickets at this station first.',
   nothing_to_tell: 'Someone has already told the kitchen.',

@@ -214,6 +214,27 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
     await control(`UPDATE tenants SET status = $2 WHERE id = $1`, [id, yes ? 'active' : 'closed']);
     return true;
   },
+  // Another open restaurant of the same owner.
+  '/another': async (url) => {
+    const id = randomUUID();
+    const first = url.searchParams.get('id');
+    await control(
+      `INSERT INTO tenants (id, name, city, status, created_by)
+       SELECT $1, 'Second cafe', 'Pune', 'active', created_by FROM tenants WHERE id = $2`,
+      [id, first],
+    );
+    await control(
+      `INSERT INTO tenant_members (tenant_id, user_id)
+       SELECT $1, user_id FROM tenant_members WHERE tenant_id = $2`,
+      [id, first],
+    );
+    await control(
+      `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
+       SELECT $1, dock_id, approved, enabled FROM tenant_docks WHERE tenant_id = $2`,
+      [id, first],
+    );
+    return { id };
+  },
   // Features on sale, as a superadmin sets them.
   '/sale': async (url) => {
     for (const id of (url.searchParams.get('docks') ?? '').split(',')) {
