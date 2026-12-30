@@ -93,6 +93,7 @@ const BOTH = [
 ];
 /** Tables, orders, calls and collecting. */
 const WAITER = [
+  'GET billing/billed',
   'GET billing/bills',
   'GET billing/bills/:id',
   'GET billing/tax',
