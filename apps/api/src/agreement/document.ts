@@ -11,6 +11,7 @@ export interface AgreementDocument {
   readonly features: readonly control.AgreedFeature[];
   readonly monthPaise: number;
   readonly afterTrialsPaise: number;
+  readonly setupPaise: number;
   readonly legal: LegalDetails;
   /** In the order they are printed. */
   readonly texts: readonly {
@@ -72,6 +73,11 @@ export function agreementText(a: AgreementDocument): string {
       ...(a.afterTrialsPaise !== a.monthPaise
         ? [
             `${rupees(a.afterTrialsPaise)} a month if every feature on trial is kept. That needs a new yes.`,
+          ]
+        : []),
+      ...(a.setupPaise > 0
+        ? [
+            `${rupees(a.setupPaise)} for the setup. This is charged once, not again with a later yes.`,
           ]
         : []),
     ].join('\n'),

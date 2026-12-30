@@ -185,14 +185,34 @@ export const tenantPrices = pgTable('tenant_prices', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** What new restaurants are asked for the setup. One row or none. */
+export const setupList = pgTable('setup_list', {
+  one: boolean('one').notNull().default(true),
+  pricePaise: bigint('price_paise', { mode: 'number' }).notNull(),
+  floorPaise: bigint('floor_paise', { mode: 'number' }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A restaurant's setup cost. Each change adds one; the newest counts. It is charged once. */
+export const tenantSetupPrices = pgTable('tenant_setup_prices', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  pricePaise: bigint('price_paise', { mode: 'number' }).notNull(),
+  setBy: uuid('set_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const tenantPayments = pgTable('tenant_payments', {
   tenantId: uuid('tenant_id').notNull(),
   id: uuid('id').notNull(),
   amountPaise: bigint('amount_paise', { mode: 'number' }).notNull(),
   paidOn: date('paid_on').notNull(),
   reference: text('reference').notNull(),
-  periodFrom: date('period_from').notNull(),
-  periodTo: date('period_to').notNull(),
+  /** The part of the amount that is for the setup cost. */
+  setupPaise: bigint('setup_paise', { mode: 'number' }).notNull().default(0),
+  /** Empty: the payment is for the setup cost alone. */
+  periodFrom: date('period_from'),
+  periodTo: date('period_to'),
   corrects: uuid('corrects'),
   note: text('note'),
   recordedBy: uuid('recorded_by').notNull(),
@@ -254,6 +274,9 @@ export const tenantAgreements = pgTable('tenant_agreements', {
   features: jsonb('features').$type<AgreedFeature[]>().notNull(),
   monthPaise: bigint('month_paise', { mode: 'number' }).notNull(),
   afterTrialsPaise: bigint('after_trials_paise', { mode: 'number' }).notNull(),
+  /** The newest setup cost at that moment. Empty: none was ever set. */
+  setupId: uuid('setup_id'),
+  setupPaise: bigint('setup_paise', { mode: 'number' }).notNull().default(0),
   termsVersion: integer('terms_version').notNull(),
   privacyVersion: integer('privacy_version').notNull(),
   refundsVersion: integer('refunds_version'),

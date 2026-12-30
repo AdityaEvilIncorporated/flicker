@@ -66,9 +66,9 @@ The floor, the order pad and the kitchen board stay as they are.
 - **Admin home:** the heading says what needs doing ("2 restaurants are waiting for a price"), the restaurants with "Set price", then three plain numbers (active restaurants, plans a month, server and backups), then "Ordering in the app is on" with "Turn off for everyone" as a red link, and the legal pages with "Edit".
 - "In stock" shows only when something is sold out.
 
-## Restaurants pay us, with Razorpay (T-098 to T-100). NOT agreed yet
+## Restaurants pay us, with Razorpay (T-098 to T-100)
 
-The owner has the pictures and has not answered. Do not build these before the yes.
+Agreed on 30 December 2026, with one setup cost for each restaurant.
 
 - **Owner agrees:** the features without single prices, "Setup, once ₹5,000", "Each month ₹1,198", one tick for features, prices, terms and privacy, "Agree". "Nothing is charged before you agree."
 - **How to pay:** "Autopay by card" or "Pay each month yourself" (UPI, card or net banking, with a reminder); autopay by UPI appears once it is switched on. "Today" and "Then" amounts.
@@ -77,4 +77,4 @@ The owner has the pictures and has not answered. Do not build these before the y
 - **Your plan, Autopay, Payments:** the price, paid until, use another card, turn off autopay ("your plan goes on, you then pay each month yourself"), the list of payments with receipts.
 - **A payment failed:** a yellow box with the bank's reason, the dates of the two more tries, the last day, and that paid features then become read-only; "Pay now", "Use another card".
 - **A new price above the limit:** now and new, a tick, "Agree and approve card". Until then the old price counts.
-- **Admin, features and prices:** for each restaurant its own price for each feature, and a setup cost (0 for none), with "What the owner sees" beside it: only the two sums, never the price of one feature. **Billing:** the month's price, setup, paid until, autopay and its limit, next try, "Record payment", "Give more days", the payments. **Ways to pay** (superadmin): switches for card autopay, UPI autopay and single payments; test mode is shown. **Admin home:** "Payments that need you", only when there are any: failed, paid twice (with "Refund"), autopay turned off at the bank.
+- **Admin, features and prices:** for each restaurant its own price for each feature, and a setup cost (0 for none), with "What the owner sees" beside it: only the two sums, never the price of one feature. **Billing:** the month's price, setup, paid until, autopay and its limit, next try, "Record payment", "Give more days", the payments. **Ways to pay** (superadmin): switches for card autopay, UPI autopay and single payments; test mode is shown. **Admin home:** "Payments that need you", only when there are any: failed, paid twice (with "Refund"), autopay turned off at the bank. **Start setup:** while the setup cost is paid and the setup has not begun, Billing says so with "Start setup". The question says that the owner gets an email, and that from then on the setup cost is refunded only if we cannot finish it.

@@ -32,6 +32,7 @@ export const ERROR_CATALOG = {
     status: 503,
     message: 'Unfinished work could not be read, so nothing was removed',
   },
+  SETUP_PAID: { status: 409, message: 'This setup cost is already paid' },
   PRICE_NOT_ALLOWED: { status: 403, message: 'This price is outside your limit' },
   TRIAL_NOT_ALLOWED: { status: 403, message: 'This trial is outside your limit' },
   APPROVAL_REQUIRED: { status: 403, message: 'A manager must approve this' },

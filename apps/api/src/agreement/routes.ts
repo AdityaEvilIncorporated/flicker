@@ -21,6 +21,7 @@ const {
   tenants,
   tenantPrices,
   tenantLegal,
+  tenantSetupPrices,
   tenantAgreements,
   siteVersions,
   signupRequests,
@@ -35,6 +36,8 @@ const acceptBody = z.strictObject({
   agreed: z.literal(true),
   /** What was on the owner's screen, so that nobody agrees to something they have not seen. */
   seen: z.uuid(),
+  /** The same for the setup cost. Null: none was ever set. */
+  seenSetup: z.uuid().nullable().default(null),
   terms: version,
   privacy: version,
   refunds: version.nullable(),
@@ -104,7 +107,21 @@ async function readOffer(tx: Tx, tenantId: string) {
       { dock: f.dockId, name: f.name, kind, trialEndsAt: trialEndsAt?.toISOString() ?? null },
     ];
   });
-  return { priceId: first.last, features, monthPaise: nowPaise, afterTrialsPaise };
+  // A change between the two readings is refused by the database when the yes is saved.
+  const [setup] = await tx
+    .select({ id: tenantSetupPrices.id, pricePaise: tenantSetupPrices.pricePaise })
+    .from(tenantSetupPrices)
+    .where(eq(tenantSetupPrices.tenantId, tenantId))
+    .orderBy(desc(tenantSetupPrices.createdAt), desc(tenantSetupPrices.id))
+    .limit(1);
+  return {
+    priceId: first.last,
+    features,
+    monthPaise: nowPaise,
+    afterTrialsPaise,
+    setupId: setup?.id ?? null,
+    setupPaise: setup?.pricePaise ?? 0,
+  };
 }
 
 /** An agreement with the legal details it names, for this restaurant only. */
@@ -113,11 +130,13 @@ function agreements(tx: Tx, tenantId: string, id?: string) {
     .select({
       id: tenantAgreements.id,
       priceId: tenantAgreements.priceId,
+      setupId: tenantAgreements.setupId,
       acceptedAt: tenantAgreements.createdAt,
       acceptedEmail: tenantAgreements.acceptedEmail,
       features: tenantAgreements.features,
       monthPaise: tenantAgreements.monthPaise,
       afterTrialsPaise: tenantAgreements.afterTrialsPaise,
+      setupPaise: tenantAgreements.setupPaise,
       versions: {
         terms: tenantAgreements.termsVersion,
         privacy: tenantAgreements.privacyVersion,
@@ -196,18 +215,28 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
           .from(signupRequests)
           .where(eq(signupRequests.tenantId, tenantId));
         const [last] = rows;
-        const waiting = offer !== undefined && offer.priceId !== last?.priceId;
+        const waiting =
+          offer !== undefined &&
+          (offer.priceId !== last?.priceId || offer.setupId !== last.setupId);
         return {
           offer: waiting
             ? {
                 seen: offer.priceId,
+                seenSetup: offer.setupId,
                 features: offer.features,
                 monthPaise: offer.monthPaise,
                 afterTrialsPaise: offer.afterTrialsPaise,
+                setupPaise: offer.setupPaise,
                 versions: await newestVersions(tx),
                 hasLegal: legal !== undefined,
                 /** What was agreed to last, to show both totals. */
-                was: last ? { features: last.features, monthPaise: last.monthPaise } : null,
+                was: last
+                  ? {
+                      features: last.features,
+                      monthPaise: last.monthPaise,
+                      setupPaise: last.setupPaise,
+                    }
+                  : null,
               }
             : null,
           entries: rows,
@@ -257,7 +286,7 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
       const rows = await agreements(tx, tenantId);
       if (rows.some((r) => r.id === id)) return false;
       // The same yes from another screen.
-      if (rows[0]?.priceId === body.seen) return false;
+      if (rows[0]?.priceId === body.seen && rows[0].setupId === body.seenSetup) return false;
 
       const offer = await readOffer(tx, tenantId);
       const versions = await newestVersions(tx);
@@ -266,6 +295,7 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
       }
       if (
         offer.priceId !== body.seen ||
+        offer.setupId !== body.seenSetup ||
         versions.terms !== body.terms ||
         versions.privacy !== body.privacy ||
         versions.refunds !== body.refunds
