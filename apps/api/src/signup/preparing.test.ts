@@ -224,6 +224,17 @@ describe('setting up while the request waits', () => {
     expect(await browser.code('GET', 'signup/setup')).toBe('CHANGED_MEANWHILE');
     browser.preparing = false;
     await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
+    // Open once the owner has agreed to the price.
+    expect((await browser.send('GET', 'docks/tables')).status).toBe(403);
+    const { offer } = await browser.ok('GET', 'agreement');
+    await browser.ok('POST', 'agreement', {
+      agreed: true,
+      seen: offer.seen,
+      seenSetup: offer.seenSetup,
+      terms: offer.versions.terms,
+      privacy: offer.versions.privacy,
+      refunds: offer.versions.refunds,
+    });
     expect((await browser.ok('GET', 'docks/tables')).tables).toMatchObject([{ name: 'T1' }]);
     const after = await browser.ok('GET', 'signup/setup');
     expect(after.waiting).toBe(false);

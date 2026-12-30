@@ -8,10 +8,11 @@ import { Failure, LinkRow, LIST, Page, Waiting } from '../base/parts';
 import {
   AGREEMENT_HASH,
   AGREEMENT_PATH,
+  askNote,
+  askTitle,
   capital,
   day,
   dayAndTime,
-  offerText,
   TEXTS,
   type Agreement,
   type Entry,
@@ -52,9 +53,7 @@ export default function AgreementPages({ rest }: { rest: string }) {
   if (which === 'new' && offer) {
     return (
       <Page back={AGREEMENT_HASH}>
-        <h2 className="text-headline">
-          {offer.was ? 'Your new price' : 'Your features and price'}
-        </h2>
+        <h2 className="text-headline">{askTitle(offer)}</h2>
         <OfferForm
           offer={offer}
           submit="Agree"
@@ -85,11 +84,7 @@ export default function AgreementPages({ rest }: { rest: string }) {
       <h2 className="text-headline">Your agreement</h2>
       {offer && (
         <ul aria-label="To agree to" className={LIST}>
-          <LinkRow
-            href={`${AGREEMENT_HASH}/new`}
-            title="Agree to your features and price"
-            note={offerText(offer)}
-          />
+          <LinkRow href={`${AGREEMENT_HASH}/new`} title={askTitle(offer)} note={askNote(offer)} />
         </ul>
       )}
       {entries.length > 0 || signup ? (

@@ -475,6 +475,21 @@ describe('signing up', () => {
     expect((await browser.ok('GET', 'signup')).restaurant.state).toBe('approved');
 
     await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
+    // Nothing works before the yes to the features and the price.
+    const states = async () =>
+      (await browser.ok('GET', 'docks/switches')).docks.map((d: { state: string }) => d.state);
+    expect(await states()).toEqual(['unapproved', 'unapproved']);
+    const { offer, mustAgree } = await browser.ok('GET', 'agreement');
+    expect(mustAgree).toBe(true);
+    await browser.ok('POST', 'agreement', {
+      agreed: true,
+      seen: offer.seen,
+      seenSetup: offer.seenSetup,
+      terms: offer.versions.terms,
+      privacy: offer.versions.privacy,
+      refunds: offer.versions.refunds,
+    });
+    expect(await states()).toEqual(['on', 'on']);
     const { steps } = await browser.ok('GET', 'signup/setup');
     expect(steps.map((s: { dockId: string }) => s.dockId)).toEqual(['menu', 'qr']);
     expect(steps[0].questions).toEqual([
@@ -540,7 +555,11 @@ describe('signing up', () => {
       privacyVersion: '1',
     });
     // A newer terms version is published while the owner fills in the form.
-    await boss.ok('POST', 'admin/site/terms', { body: 'Placeholder terms v2.', seen: 1 });
+    await boss.ok('POST', 'admin/site/terms', {
+      body: 'Placeholder terms v2.',
+      seen: 1,
+      change: null,
+    });
     termsVersion = '2';
 
     const stale = ask({ termsVersion: '1', privacyVersion: '1' });
@@ -563,7 +582,11 @@ describe('signing up', () => {
     ).toEqual([{ terms_version: '2', privacy_version: '1' }]);
 
     // Retrying an already-saved request still replays idempotently after another publish.
-    await boss.ok('POST', 'admin/site/privacy', { body: 'Placeholder privacy v2.', seen: 1 });
+    await boss.ok('POST', 'admin/site/privacy', {
+      body: 'Placeholder privacy v2.',
+      seen: 1,
+      change: null,
+    });
     privacyVersion = '2';
     await browser.ok('POST', 'signup/request', fresh);
   });
@@ -872,18 +895,22 @@ describe('the agreement', () => {
   test('keeps the words as they were, in the page, the file and the email', async () => {
     const page = await boss.ok('GET', 'admin/site/terms');
     const seen = page.versions[0].number;
-    await boss.ok('POST', 'admin/site/terms', { body: '## One\n\nOld words.', seen });
+    await boss.ok('POST', 'admin/site/terms', { body: '## One\n\nOld words.', seen, change: null });
     await boss.ok('POST', 'admin/site/refunds', { body: 'Refund words.', seen: 0 });
     await boss.ok('POST', 'admin/site/business', { body: 'Sample Seller, Pune', seen: 0 });
     termsVersion = String(seen + 1);
     const { browser, email } = await opened();
     const { offer } = await agreement(browser);
     expect(offer.versions).toMatchObject({ terms: seen + 1, refunds: 1, business: 1 });
-    await boss.ok('POST', 'admin/site/terms', { body: 'New words.', seen: seen + 1 });
+    await boss.ok('POST', 'admin/site/terms', { body: 'New words.', seen: seen + 1, change: null });
     termsVersion = String(seen + 2);
     await browser.refused('POST', 'agreement', yesTo(offer), 'CHANGED_MEANWHILE');
     await browser.ok('POST', 'agreement', yesTo((await agreement(browser)).offer));
-    await boss.ok('POST', 'admin/site/terms', { body: 'Newest words.', seen: seen + 2 });
+    await boss.ok('POST', 'admin/site/terms', {
+      body: 'Newest words.',
+      seen: seen + 2,
+      change: null,
+    });
     termsVersion = String(seen + 3);
 
     const [entry] = (await agreement(browser)).entries;
@@ -924,6 +951,63 @@ describe('the agreement', () => {
     expect(mail[0]?.text).toContain('New words.');
     for (let i = 0; i < 4; i++) await browser.ok('POST', `agreement/${entry.id}/email`);
     await browser.refused('POST', `agreement/${entry.id}/email`, undefined, 'RATE_LIMITED');
+  });
+
+  test('is asked again when the terms change, and must be given from the day they start', async () => {
+    const made = await opened();
+    const { browser, id } = made;
+    await browser.ok('POST', 'agreement', yesTo((await agreement(browser)).offer));
+    const publish = async (change: object | null, body: string) => {
+      const { versions } = await boss.ok('GET', 'admin/site/terms');
+      const seen = versions[0].number;
+      await boss.ok('POST', 'admin/site/terms', { body, seen, change });
+      termsVersion = String(seen + 1);
+      return seen + 1;
+    };
+    const waitsFor = async () =>
+      (await boss.ok('GET', 'admin/site/terms')).notAgreed.map((r: { id: string }) => r.id);
+
+    // A correction asks for nothing.
+    await publish(null, 'Corrected words.');
+    expect(await agreement(browser)).toMatchObject({ offer: null, mustAgree: false });
+    expect(await waitsFor()).not.toContain(id);
+
+    const startsOn = new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10);
+    const number = await publish({ startsOn, what: 'We may change prices once a year.' }, 'Newer.');
+    // A later correction does not hide that something changed.
+    const newest = await publish(null, 'Newer, corrected.');
+    const asked = await agreement(browser);
+    expect(asked).toMatchObject({
+      mustAgree: false,
+      offer: {
+        newPrice: false,
+        texts: [{ page: 'terms', number, startsOn, what: 'We may change prices once a year.' }],
+        versions: { terms: newest },
+      },
+    });
+    expect(await waitsFor()).toContain(id);
+    expect((await boss.ok('GET', `admin/restaurants/${id}/agreements`)).texts).toMatchObject([
+      { page: 'terms', number },
+    ]);
+
+    // From that day the owner must answer. The staff go on in the meantime.
+    await withClient(cluster.url('postgres', 'control'), async (c) => {
+      await c.query(`SET session_replication_role = replica`);
+      await c.query(`UPDATE site_versions SET asks_from = now() WHERE asks_from IS NOT NULL`);
+    });
+    expect((await agreement(browser)).mustAgree).toBe(true);
+    const { docks } = await browser.ok('GET', 'docks/switches');
+    expect(docks[0].state).toBe('on');
+
+    // The same price, and still a yes of its own. Twice is once.
+    await browser.ok('POST', 'agreement', yesTo(asked.offer));
+    await browser.ok('POST', 'agreement', yesTo(asked.offer));
+    const after = await agreement(browser);
+    expect(after).toMatchObject({ offer: null, mustAgree: false });
+    expect(after.entries).toHaveLength(2);
+    expect(after.entries[0].versions.terms).toBe(newest);
+    expect(await waitsFor()).not.toContain(id);
+    expect(await billing(id)).toMatchObject({ monthPaise: 300_00 });
   });
 
   test('is one owner’s own, and never another’s or a team member’s to give', async () => {

@@ -424,7 +424,7 @@ test('superadmin: writes a site page, publishes it and brings an old version bac
   await boss.goto('/#/site/privacy');
   const publish = boss.getByRole('button', { name: 'Publish', exact: true });
   await expect(publish).toBeDisabled();
-  const write = async (text: string) => {
+  const write = async (text: string, again = false) => {
     for (const width of [1366, 360]) {
       await boss.setViewportSize({ width, height: 800 });
       if (width === 360) await boss.getByRole('tab', { name: 'Edit' }).click();
@@ -432,12 +432,13 @@ test('superadmin: writes a site page, publishes it and brings an old version bac
     }
     await boss.setViewportSize({ width: 1366, height: 800 });
     await publish.click();
+    if (again) await dialog(boss).getByLabel('What kind of change is it?').selectOption('no');
     await dialog(boss).getByRole('button', { name: 'Publish now' }).click();
     await expect(dialog(boss)).toBeHidden();
     await expect(publish).toBeDisabled();
   };
   await write('## Where data is kept\nMade-up words for a test.\n\n- see it\n- delete it');
-  await write('## Where data is kept\nOther made-up words. <script>alert(1)</script>');
+  await write('## Where data is kept\nOther made-up words. <script>alert(1)</script>', true);
   await boss.getByRole('textbox').fill('## Not published yet\nWrite to help@example.test');
   await expect(boss.getByText('Unpublished changes')).toBeVisible();
   // Another page and back: what was typed is still there.
@@ -455,6 +456,7 @@ test('superadmin: writes a site page, publishes it and brings an old version bac
   await dismiss(boss);
   await boss.getByRole('button', { name: /^Publish again/ }).click();
   await check(boss, 'site-confirm');
+  await dialog(boss).getByLabel('What kind of change is it?').selectOption('no');
   await dialog(boss).getByRole('button', { name: 'Publish now' }).click();
   await expect(dialog(boss)).toBeHidden();
   await expect(boss.getByRole('button', { name: /^View version/ })).toHaveCount(3);

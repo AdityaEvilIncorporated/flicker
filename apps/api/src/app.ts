@@ -260,6 +260,7 @@ export function createApp(options: AppOptions) {
       mountAgreement(app, {
         databases: { signup, control: databases.control, data: databases.data },
         staff,
+        live,
         ...(options.mail !== undefined ? { mail: options.mail } : {}),
         ...(options.name !== undefined ? { name: options.name } : {}),
         ...(options.now !== undefined ? { now: options.now } : {}),
