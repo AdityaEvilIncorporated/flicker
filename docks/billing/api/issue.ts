@@ -115,7 +115,7 @@ async function gatherOrders(
   const views = orderIds.map((orderId) => {
     const order = found.get(orderId);
     if (order === undefined || order === 'not_found') refuse('order_not_found', { orderId });
-    if (order === 'not_available') refuse('orders_is_off');
+    if (order === 'not_available') refuse('orders_not_available');
     if (order.practice === true) refuse('practice_order', { orderId });
     if (order.stage === 'draft') refuse('order_held', { orderId });
     if (order.stage === 'cancelled') refuse('order_cancelled', { orderId });
