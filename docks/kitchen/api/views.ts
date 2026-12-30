@@ -225,7 +225,7 @@ export async function readLockedBoard(...args: Parameters<typeof readBoard>) {
         held: i.held,
         state: i.state,
         dueAt: i.dueAt,
-        problem: i.problem,
+        problem: i.problem && { at: i.problem.at, note: i.problem.note },
       })),
     })),
   };
