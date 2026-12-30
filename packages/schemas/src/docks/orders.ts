@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { change, read, refusal, type Callable } from './call';
+import { change, read, readWhenOn, refusal, type Callable } from './call';
 import {
   amountPaise,
   channel,
@@ -111,10 +111,33 @@ export const ordersCalls = {
     [],
   ),
 
+  /**
+   * Every order of one sitting in any stage, also paid, cancelled and practice ones. For a dock that
+   * looks at a whole meal. An order that was closed before its party joined another stays with the
+   * sitting it had.
+   */
+  listSittingOrders: read(
+    ['staff'],
+    z.strictObject({ sittingId: id }),
+    z.strictObject({ orders: z.array(orderView) }),
+    [],
+  ),
+
   /** One order in any stage. For a dock that received an event, which holds only the order's id. */
   readOrder: read(['staff', 'diner', 'event'], z.strictObject({ orderId: id }), orderView, [
     notFound,
   ]),
+
+  /**
+   * Whether orders are taken here now. `not_available` when Orders is off or not there, although it
+   * still reads old ones. For a dock that asks for an order, and otherwise lets staff type.
+   */
+  isTakingOrders: readWhenOn(
+    ['staff'],
+    z.strictObject({}),
+    z.strictObject({ taking: z.literal(true) }),
+    [],
+  ),
 };
 export type OrdersCalls = Callable<typeof ordersCalls>;
 

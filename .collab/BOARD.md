@@ -97,17 +97,17 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-038](tasks/T-038.md) | Menu records and rules | T-031 | Strongest | Done |
 | [T-039](tasks/T-039.md) | Menu screens for staff | T-032, T-037, T-038 | Mid | Done (PR 54) |
 | [T-040](tasks/T-040.md) | Public menu and WhatsApp order | T-032, T-035, T-038, T-062 | Mid, with strongest review | Done (PR 67) |
-| [T-041](tasks/T-041.md) | Menu offline and release check | T-011, T-013, T-039, T-040 | Strongest | In review (PR 93) |
+| [T-041](tasks/T-041.md) | Menu offline and release check | T-011, T-013, T-039, T-040 | Strongest | Done (PR 93) |
 | [T-042](tasks/T-042.md) | QR ordering records and rules | T-031, T-035, T-064 | Strongest | Done (PR 55) |
 | [T-043](tasks/T-043.md) | Waiter calls and reminders | T-013, T-042 | Mid, with strongest review | Done (PR 68) |
 | [T-044](tasks/T-044.md) | QR ordering screens for diners | T-032, T-042, T-060 | Mid | Done (PR 71, PR 80) |
 | [T-045](tasks/T-045.md) | QR ordering screens for staff | T-032, T-042, T-043 | Mid | Done (PR 77) |
 | [T-046](tasks/T-046.md) | Staff edits, disputes and offline orders | T-012, T-044, T-066 | Strongest | Done (PR 92) |
-| [T-047](tasks/T-047.md) | QR ordering release check | T-041, T-045, T-046 | Strongest | Open |
+| [T-047](tasks/T-047.md) | QR ordering release check | T-041, T-045, T-046 | Strongest | Claimed |
 | [T-048](tasks/T-048.md) | Order records and rules | T-031, T-064 | Strongest | Done |
 | [T-049](tasks/T-049.md) | Order pad and counter screens | T-032, T-048 | Mid | Done (PR 61) |
 | [T-050](tasks/T-050.md) | Token status, pickup screen and pre-orders | T-013, T-032, T-035, T-036, T-048 | Mid, with strongest review | Done (PR 83) |
-| [T-051](tasks/T-051.md) | Orders offline and release check | T-011, T-012, T-049, T-050, T-066, T-069 | Strongest | In review (PR 96) |
+| [T-051](tasks/T-051.md) | Orders offline and release check | T-011, T-012, T-049, T-050, T-066, T-069 | Strongest | Done (PR 96) |
 | [T-052](tasks/T-052.md) | Table records and rules | T-031, T-064 | Strongest | Done |
 | [T-053](tasks/T-053.md) | Floor screens | T-013, T-032, T-052 | Mid | Done (PR 60) |
 | [T-054](tasks/T-054.md) | Waitlist, reservations and table issues | T-032, T-036, T-052 | Mid, with strongest review | Done (PR 76) |
@@ -131,18 +131,18 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-074](tasks/T-074.md) | Two-step sign-in must not lose the recovery codes (urgent) | T-006, T-033 | Strongest | Done (PR 75) |
 | [T-075](tasks/T-075.md) | Keep logs 180 days, and link the privacy page for diners | T-068 | Strongest | Done (PR 79) |
 | [T-076](tasks/T-076.md) | Close an account and delete its data | T-023, T-061, T-063 | Strongest | Open |
-| [T-077](tasks/T-077.md) | Unpaid restaurants become read-only by themselves | T-063 | Strongest | Claimed |
+| [T-077](tasks/T-077.md) | Unpaid restaurants become read-only by themselves | T-063 | Strongest | In review (PR 101) |
 | [T-078](tasks/T-078.md) | The restaurant's own look on its public menu | T-040, T-044, T-045 | Mid | Open |
 | [T-079](tasks/T-079.md) | No table codes in the server's logs | T-075 | Strongest | Done (PR 85) |
 | [T-080](tasks/T-080.md) | The restaurant's own legal details | T-016, T-063 | Strongest | Done (PR 89) |
 | [T-081](tasks/T-081.md) | The owner's agreement page | T-024, T-063, T-080 | Strongest | In review (PR 99) |
 | [T-082](tasks/T-082.md) | Asking again when the terms change | T-081 | Strongest | Open |
-| [T-083](tasks/T-083.md) | Turning off ordering in the app | T-045, T-050, T-073 | Strongest | In review (PR 98) |
+| [T-083](tasks/T-083.md) | Turning off ordering in the app | T-045, T-050, T-073 | Strongest | Done (PR 98) |
 | [T-084](tasks/T-084.md) | Saving the logs after a security incident | T-075, T-079 | Strongest | Done (PR 90) |
 | [T-085](tasks/T-085.md) | Words that say the restaurant takes the order | T-044, T-045, T-050 | Mid, with strongest review | Done (PR 94) |
-| [T-086](tasks/T-086.md) | Dishes staff add in Orders wait for the guests' yes | T-046, T-051 | Strongest | Open |
+| [T-086](tasks/T-086.md) | Dishes staff add in Orders wait for the guests' yes | T-046, T-051 | Strongest | Claimed |
 | [T-087](tasks/T-087.md) | Practice in Tables and QR ordering | T-046, T-051, T-065 | Strongest | Open |
-| [T-088](tasks/T-088.md) | Small faults in the setup while waiting | T-041, T-065 | Mid, with strongest review | Open |
-| [T-089](tasks/T-089.md) | Punch card records and rules | T-031, T-036, T-061 | Strongest | Open |
+| [T-088](tasks/T-088.md) | Small faults in the setup while waiting | T-041, T-065 | Mid, with strongest review | Claimed |
+| [T-089](tasks/T-089.md) | Punch card records and rules | T-031, T-036, T-061 | Strongest | In review (PR 102) |
 | [T-090](tasks/T-090.md) | Bill records and rules | T-031, T-048, T-051 | Strongest | In review (PR 100) |
-| [T-091](tasks/T-091.md) | Print jobs and rules | T-031, T-048 | Strongest | Open |
+| [T-091](tasks/T-091.md) | Print jobs and rules | T-031, T-048 | Strongest | Claimed |

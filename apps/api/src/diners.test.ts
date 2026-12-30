@@ -734,6 +734,8 @@ describe('every route', () => {
     'GET /api/public/:code/docks/menu/photos/:id',
     // The name and kind of the scanned place.
     'GET /api/public/:code/docks/orders/place',
+    // The one card whose code is held, without anything about whose it is (T-089).
+    'GET /api/public/:code/docks/punch-card/cards/:card',
     'GET /api/public/:code/docks/qr/place',
     'GET /api/public/:code/docks/sample/broken',
     'GET /api/public/:code/docks/sample/menu',
