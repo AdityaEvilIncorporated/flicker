@@ -3,15 +3,21 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { addToast, type Toast } from './toasts';
+import { addToast, onScreen, withoutFailed, type Toast } from './toasts';
 
-type Show = (message: string, options?: { failed?: boolean }) => void;
+interface Show {
+  /** `about` names what was tried: a later message about the same thing replaces this one. */
+  (message: string, options?: { failed?: boolean; about?: string }): void;
+  /** What was tried has worked, with nothing to say about it: its failure goes away. */
+  worked: (about: string) => void;
+}
 
 type Layer = {
   /** An open dialog shows the messages, or they would sit behind it, out of reach. */
@@ -23,7 +29,10 @@ type Layer = {
 const ToastContext = createContext<Show | null>(null);
 const LayerContext = createContext<Layer>({ addHost: () => () => {}, hide: () => () => {} });
 
-/** A success leaves by itself. A failure stays until someone has dismissed it. */
+/**
+ * A success leaves by itself. A failure stays until someone dismisses it, another screen opens, or
+ * what failed has worked.
+ */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [hosts, setHosts] = useState<HTMLElement[]>([]);
@@ -33,15 +42,26 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (id: number) => setToasts((all) => all.filter((t) => t.id !== id)),
     [],
   );
-  const show = useCallback<Show>(
-    (message, options) => {
-      const id = ++nextId.current;
-      const failed = options?.failed ?? false;
-      setToasts((all) => addToast(all, { id, message, failed }));
-      if (!failed) setTimeout(() => dismiss(id), 4000);
-    },
+  const show = useMemo<Show>(
+    () =>
+      Object.assign(
+        (message: string, options?: { failed?: boolean; about?: string }) => {
+          const id = ++nextId.current;
+          const failed = options?.failed ?? false;
+          const at = window.location.href;
+          setToasts((all) => addToast(all, { id, message, failed, about: options?.about, at }));
+          if (!failed) setTimeout(() => dismiss(id), 4000);
+        },
+        { worked: (about: string) => setToasts((all) => withoutFailed(all, about)) },
+      ),
     [dismiss],
   );
+  useEffect(() => {
+    // Comparing addresses keeps a failure that was raised on the way to the screen it is about.
+    const moved = () => setToasts((all) => onScreen(all, window.location.href));
+    window.addEventListener('hashchange', moved);
+    return () => window.removeEventListener('hashchange', moved);
+  }, []);
   const layer = useMemo<Layer>(
     () => ({
       addHost: (host) => {

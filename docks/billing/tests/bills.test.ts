@@ -108,6 +108,20 @@ describe('making a bill', () => {
     expect((await kitchen.call('GET', `/billed?orders=${one}`)).status).toBe(403);
   });
 
+  test('one bill for a table that ordered six times', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    const place = { kind: 'table', placeId: randomUUID(), name: '4', sittingId: randomUUID() };
+    const orderIds: string[] = [];
+    for (let i = 0; i < 6; i++) orderIds.push(await shop.order(undefined, place));
+    expect((await till.issue({ orderIds })).totalPaise).toBe(6 * 10_500);
+    const again = await till.input({ lines: [typed()] });
+    for (const orderId of orderIds) {
+      const refusal = await till.refused('/bills', { ...again, lines: [], orderIds: [orderId] });
+      expect(refusal.reason).toBe('already_billed');
+    }
+  });
+
   test('orders that cannot be billed: practice, held, cancelled, unknown, other tables, off', async () => {
     const shop = await world.restaurant();
     const till = await shop.till();
@@ -248,6 +262,11 @@ describe('making a bill', () => {
     expect((await shop.bills.read(bill.billId)).number).toBe(bill.number);
     expect((await kitchen.call('GET', `/bills/${bill.billId}`)).status).toBe(403);
     expect((await kitchen.call('GET', '/bills')).status).toBe(403);
+    // Not the whole day's takings, only the bills of an order.
+    expect((await waiter.call('GET', '/bills')).status).toBe(403);
+    expect((await waiter.call('GET', '/bills?day=2026-12-28')).status).toBe(403);
+    expect((await waiter.call('GET', `/bills?orderId=${randomUUID()}`)).status).toBe(200);
+    expect((await till.call('GET', '/bills')).status).toBe(200);
   });
 
   test('lists pages, newest first, and one day', async () => {

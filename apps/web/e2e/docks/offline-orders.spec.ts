@@ -178,7 +178,6 @@ test('orders taken offline survive a closed browser and arrive once, with their 
   const names = page.getByRole('list', { name: 'Staff' });
   await names.getByRole('button', { name: new RegExp(`^${WAITER.name}`) }).click();
   for (const digit of WAITER.pin) await button(page, digit).click();
-  await button(page, 'Unlock').click();
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   await nav(page, 'Orders');
   await expect(page.getByRole('list', { name: 'Orders' }).getByText('Not sent yet')).toHaveCount(4);
@@ -243,7 +242,6 @@ test('while the server still has the person before, nothing is done in their nam
   const names = page.getByRole('list', { name: 'Staff' });
   await names.getByRole('button', { name: new RegExp(`^${WAITER.name}`) }).click();
   for (const digit of WAITER.pin) await button(page, digit).click();
-  await button(page, 'Unlock').click();
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   await take();
   await expect(page.getByText('Not sent yet').first()).toBeVisible();

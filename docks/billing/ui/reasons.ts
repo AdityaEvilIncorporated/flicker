@@ -2,7 +2,7 @@
 
 /** With internet: said beside the button. */
 export const REFUSALS: Readonly<Record<string, string>> = {
-  already_billed: 'This was already billed on another device. Look under Today.',
+  already_billed: 'This was already billed. Look under Today.',
   already_void: 'This bill is already void.',
   amount_wrong: 'The discount is more than the bill.',
   bill_too_long: 'Too many items for one bill. Bill some of them first.',

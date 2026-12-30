@@ -169,5 +169,5 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-111](tasks/T-111.md) | Calling a waiter when tables order by WhatsApp | T-073 | Mid, with strongest review | Open |
 | [T-112](tasks/T-112.md) | Setting up several phones in a row | T-019 | Strongest | Open |
 | [T-107](tasks/T-107.md) | See a restaurant that fills the disk | T-104 | Mid, with strongest review | Open |
-| [T-113](tasks/T-113.md) | No order is billed twice, and no bill is forgotten | T-093 | Strongest | Claimed |
+| [T-113](tasks/T-113.md) | No order is billed twice, and no bill is forgotten | T-093 | Strongest | Done (PR 121) |
 | [T-114](tasks/T-114.md) | Payment keys reach the server safely | T-100 | Strongest | Open, before any live payment key |

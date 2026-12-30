@@ -263,7 +263,8 @@ export function useSave(after: () => void) {
     const keep = withId || once || 'version' in body || local !== undefined;
     const id = unanswered.current?.key === key ? unanswered.current.id : crypto.randomUUID();
     unanswered.current = keep ? { key, id } : undefined;
-    const say = failed ?? ((text: string) => toast(text, { failed: true }));
+    const about = `tables ${method} ${path}`;
+    const say = failed ?? ((text: string) => toast(text, { failed: true, about }));
     try {
       let here = local !== undefined && !local.device.online();
       if (local && !here) here = (await local.device.records()).some((r) => r.state === 'waiting');
@@ -291,6 +292,7 @@ export function useSave(after: () => void) {
         await local.device.save(local.kind, local.body, id);
       }
       unanswered.current = undefined;
+      toast.worked(about);
       return { id, here };
     } catch (error) {
       // Neither the server nor this device has it for sure. Trying again is the same change.

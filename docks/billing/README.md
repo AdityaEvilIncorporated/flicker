@@ -66,7 +66,8 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`.
 | `POST /numbers/mine` | `bills.issue`, on a device | its series, last number, and the rules and details to work without internet |
 | `POST /preview` | `bills.issue` | what the bill would be |
 | `POST /bills` | `bills.issue`, on a device | makes a bill, or corrects one |
-| `GET /bills`, `GET /bills/:id` | `payments.collect` | `day`, `orderId`, `after`, `limit` |
+| `GET /bills` | `bills.issue`, or `payments.collect` with `orderId` | `day`, `orderId`, `after`, `limit` |
+| `GET /bills/:id` | `payments.collect` | |
 | `GET /billed?orders=a,b` | `payments.collect` | which lines of these orders are on a bill that counts |
 | `POST /bills/:id/void`, `/refunds` | `bills.issue` | with a manager's approval |
 | `POST /bills/:id/service-charge/off` | everyone | one tap |
@@ -85,6 +86,13 @@ and refund.
 - **The device works out what is shown** with `calc.ts`, the same way with and without internet, and the
   server checks the total. The number is taken on the device before the bill is sent, and a bill without an
   answer is saved on the device under the same id and number
+- **Nothing is billed twice.** `ui/kept.ts` keeps the bills that the server's last answers had and which
+  lines are billed, order by order, with the time. `billedLines` in `ui/shown.ts` puts that together with
+  what this device saved. It is read again right before a number is taken, also for what another tab did.
+  After a change, `openInstead` puts the bill in the place of the page that made it
+- One bill is for up to 20 orders of a party. With more, the screen says how many are left
+- If the total changed, the page says so and keeps the discount and the charge. A charge counts only for the
+  percentage the guest agreed to: at another one it comes off, and staff ask again
 - A manager's yes for a discount is for that bill and that amount. If the bill changes, it is asked again
 - `ui/shown.ts` puts what this device saved on top of what the server gave. `ui/data.ts` keeps today's
   bills, the billed lines, the numbers and the tax settings for when the internet goes

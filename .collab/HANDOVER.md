@@ -9,14 +9,13 @@ You have only this repository, and that is enough. The cloud lead holds the leas
 | What | State |
 |---|---|
 | Live | Version one, `ba5ca39`, tag `v1.0.0`, `main`. Healthy. Ordering in the app is off for everyone |
-| `dev` | PRs 108 and 111 to 119 are merged, each approved at its exact commit. `pnpm check` and `pnpm pages` pass at `d2c6985`. The browser suites have not run on all of it together |
-| T-113, no order billed twice | **Must be in before `v1.1.0`.** A late review of PR 108 found it; the steps are in the last comment there |
+| `dev` | PRs 108, 111 to 119 and 121 are merged, each approved at its exact commit. `pnpm check` and `pnpm pages` pass at `2efe361`. The browser suites have not run on all of it together |
 | T-106, a way back on every screen | Built on `task/T-106`. Left: merge `dev`, full check, sign-up suite, pull request, review |
 | T-110, the table page | Being built. It holds what is left of the faults from the first real meal; `task/T-108` needs no pull request |
 | T-087, practice in Tables and QR | Being built on `task/T-087` |
-| PR 120, a try with test payment keys | Approved at `740c7a1`. **Not in `v1.1.0`:** merge it after that commit is named. With it in, `server.sh setup` must run once before the first payment values. T-114 comes before any live key |
+| PR 120, a try with test payment keys | Approved at `9f01851`, which also does T-114. **Not in `v1.1.0`:** merge it after that commit is named. With it in, `server.sh setup` must run once before the first payment values. |
 
-**First:** review and merge T-113, T-106 and T-110, and T-087 if it is ready in time.
+**First:** review and merge T-106 and T-110, and T-087 if it is ready in time.
 
 **Second: test `dev` as a whole, once.** `pnpm check`, `pnpm pages`, then the browser suites in `apps/web`, one after the other and never two at once in one folder: `playwright.config.ts`, `.docks`, `.signup`, `.live`, `.stage0` (build the site and order apps first), and `apps/admin`.
 
@@ -50,7 +49,7 @@ For each pull request:
 
 Drawings are described in `design/AGREED-SCREENS.md`; the pictures are not in the repo.
 
-1. Being built: T-106, T-110 (it also gives a cashier Bills in the phone's bar in place of Floor), T-113, T-087. Then T-111 and T-112 (strongest review).
+1. Being built: T-106, T-110 (it also gives a cashier Bills in the phone's bar in place of Floor), T-087. Then T-111 and T-112 (strongest review).
 2. T-059, all first docks together. Then the first five features are complete.
 3. T-102 and T-103 of the new look, T-105 busy server, T-096 credit notes. Billing is not sold to GST-registered restaurants before T-096.
 4. T-094 and T-095: draw first; while the owner is away take the simplest version (D-035). T-107 disk use. T-076 closing an account (D-023).

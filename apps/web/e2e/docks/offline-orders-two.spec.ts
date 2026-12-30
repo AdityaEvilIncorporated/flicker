@@ -79,7 +79,6 @@ async function sendIt(page: Page) {
 }
 async function pin(page: Page, digits: string) {
   for (const digit of digits) await button(page, digit).click();
-  await button(page, /^(Unlock|Done|OK|Enter|Confirm|Approve)$/).click();
 }
 const toOrder = async (page: Page, token: string) => {
   await page.goto('/#/d/orders/open');

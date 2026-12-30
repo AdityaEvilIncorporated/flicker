@@ -155,27 +155,28 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
     const still = extra.length
       ? ` The order still has ${extra.join(', ')}: cancel on the order what is not wanted.`
       : '';
+    // Told after moving on: a failure goes away when the screen it was told on does.
     const say = (what: string) => toast(what + still, { failed: still !== '' });
     if (target.kind === 'add') {
       cart.reset(left);
+      if (!added) window.location.hash = orderHref(order.orderId);
       say(
         added
           ? 'The first try was saved. What is left here is not on the order yet.'
           : 'It was already saved.',
       );
-      if (!added) window.location.hash = orderHref(order.orderId);
       return true;
     }
     cart.reset();
     const held = order.stage === 'draft';
     if (added) {
       putLines(`${who}/add/${order.orderId}`, left);
-      say('The first try was saved. The items added since are not on it yet.');
       window.location.hash = `${PAD_HREF}/add/${order.orderId}/cart`;
+      say('The first try was saved. The items added since are not on it yet.');
     } else {
-      say(held ? 'It was saved as held, not sent.' : 'It was already saved.');
       window.location.hash =
         held || still ? orderHref(order.orderId) : `${PAD_HREF}/sent/${order.orderId}`;
+      say(held ? 'It was saved as held, not sent.' : 'It was already saved.');
     }
     return true;
   }
@@ -348,13 +349,20 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
     }
   }
 
-  /** The money of quick sell. The order is in, so if this fails the next page offers it again. */
-  async function markPaid(orderId: string, totalPaise: number, sent: boolean) {
+  /**
+   * The money of quick sell. The order is in, so if this fails the next page offers it again. The answer
+   * is what went wrong, to be told on that page.
+   */
+  async function markPaid(
+    orderId: string,
+    totalPaise: number,
+    sent: boolean,
+  ): Promise<string | undefined> {
     const id = crypto.randomUUID();
     const here = () =>
       device?.save('orders.order.mark_paid', { orderId, amountPaise: totalPaise }, id);
     try {
-      if (!sent) return await here();
+      if (!sent) return void (await here());
       const { order } = await send(`/orders/${orderId}/paid`, {
         recordId: id,
         body: { totalPaise },
@@ -362,10 +370,15 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
       });
       await remember(order);
     } catch (error) {
-      if (sent && device && isNoAnswer(error)) {
-        await here()?.catch((e: unknown) => toast(deviceProblem(e), { failed: true }));
-      } else toast(sent ? problemText(error) : deviceProblem(error), { failed: true });
+      if (!sent) return deviceProblem(error);
+      if (!device || !isNoAnswer(error)) return problemText(error);
+      try {
+        await here();
+      } catch (e) {
+        return deviceProblem(e);
+      }
     }
+    return undefined;
   }
 
   const explain = (error: unknown, refusal: Refusal | undefined) => {
@@ -422,7 +435,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
       }
       cart.reset();
       if (order === HERE) {
-        if (how.paid) await markPaid(orderId, totalPaise, false);
+        const unpaid = how.paid && (await markPaid(orderId, totalPaise, false));
         if (target.kind === 'add') {
           toast(
             target.order.guests?.asks
@@ -431,10 +444,12 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
           );
           window.location.hash = orderHref(target.order.orderId);
         } else replacePage(`${PAD_HREF}/sent/${orderId}`);
+        if (unpaid) toast(unpaid, { failed: true });
         return;
       }
       await remember(order);
-      if (how.paid && !order.markedPaid) await markPaid(order.orderId, order.totalPaise, true);
+      const unpaid =
+        how.paid && !order.markedPaid && (await markPaid(order.orderId, order.totalPaise, true));
       if (how.preorder) {
         toast('Pre-order saved');
         window.location.hash = PREORDERS_HREF;
@@ -448,6 +463,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
         }
         replacePage(`${PAD_HREF}/sent/${order.orderId}`);
       }
+      if (unpaid) toast(unpaid, { failed: true });
     });
   }
 

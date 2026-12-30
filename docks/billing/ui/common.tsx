@@ -2,6 +2,7 @@ import {
   callServer,
   deviceProblem,
   isNoAnswer,
+  replacePage,
   ServerError,
   useDevice,
   useOnline,
@@ -9,7 +10,8 @@ import {
 import { Button, Chip, ErrorState, Loading, PageHeader, useToast } from '@flicker/ui';
 import { CloudOff } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
-import { clockText, dayText } from './model';
+import { keepBills } from './kept';
+import { clockText, dayText, type Bill } from './model';
 import { REFUSALS } from './reasons';
 import type { ShownBill } from './shown';
 
@@ -20,6 +22,7 @@ export interface Refusal {
   readonly reason: string;
   readonly last?: number;
   readonly billId?: string;
+  readonly number?: string;
 }
 export const refusalOf = (error: unknown): Refusal | undefined =>
   error instanceof ServerError
@@ -190,6 +193,9 @@ export function BillChip({ bill }: { bill: ShownBill }) {
   return bill.notes.length > 0 ? <Chip status="billDue" label="Check" /> : null;
 }
 
+/** Opens a page in the place of this one, so that going back does not do the same thing again. */
+export const openInstead = (href: string) => replacePage(href);
+
 /** Sends one change at a time, and says what went wrong. */
 export function useWork() {
   const toast = useToast();
@@ -230,7 +236,13 @@ export function useChange() {
     if (!device || (device.online() && !unsent)) {
       try {
         const timeout = device ? { timeoutMs: ANSWER_MS } : {};
-        await callServer(path, { method: 'POST', body, recordId, ...timeout });
+        const { bill } = await callServer<{ bill?: Bill }>(path, {
+          method: 'POST',
+          body,
+          recordId,
+          ...timeout,
+        });
+        if (bill) await keepBills(device, [bill]);
         ids.current.delete(key);
         return 'sent';
       } catch (error) {
