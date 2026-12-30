@@ -1,5 +1,4 @@
-import { Mail, Phone } from 'lucide-react';
-import { Card, LinkButton, PageTitle } from '../parts';
+import { LinkButton, PageTitle, PlainLink, Rows } from '../parts';
 import { signupUrl, type Settings } from '../settings';
 
 /** The phone number and email in the build settings. A build may have one, both or neither. */
@@ -7,38 +6,28 @@ function Ways({ email, phone }: Settings) {
   const ways = [
     phone && {
       label: 'Phone',
-      Icon: Phone,
       value: phone,
       href: `tel:${phone.replace(/[^+\d]/g, '')}`,
     },
-    email && { label: 'Email', Icon: Mail, value: email, href: `mailto:${email}` },
+    email && { label: 'Email', value: email, href: `mailto:${email}` },
   ].filter((way) => !!way);
   if (ways.length === 0) {
-    return (
-      <Card>
-        <p>Our phone number and email are not published yet.</p>
-      </Card>
-    );
+    return <p className="text-body-lg">Our phone number and email are not published yet.</p>;
   }
   return (
-    <ul className="flex flex-col gap-2">
-      {ways.map(({ label, Icon, value, href }) => (
-        <li key={label}>
-          <Card className="flex items-center gap-3">
-            <Icon aria-hidden className="size-5 shrink-0 text-primary" />
-            <span className="flex min-w-0 flex-col">
-              <span className="text-label">{label}</span>
-              <a
-                href={href}
-                className="flex min-h-touch items-center text-body-lg break-all underline"
-              >
-                {value}
-              </a>
-            </span>
-          </Card>
+    <Rows>
+      {ways.map(({ label, value, href }) => (
+        <li key={label} className="flex flex-wrap items-center gap-x-6 py-2">
+          <span className="w-14 text-body-lg text-on-surface-variant">{label}</span>
+          <a
+            href={href}
+            className="flex min-h-touch items-center text-lg font-semibold break-all underline decoration-1 underline-offset-4"
+          >
+            {value}
+          </a>
         </li>
       ))}
-    </ul>
+    </Rows>
   );
 }
 
@@ -57,6 +46,13 @@ export function Demo(settings: Settings) {
   );
 }
 
+const BILLING = [
+  'You see the price before you agree to it.',
+  'You see the old and new total before any change.',
+  'Nothing is charged without your approval.',
+  'A feature you remove stops at the next billing date.',
+];
+
 export function Pricing(settings: Settings) {
   const signup = signupUrl(settings);
   return (
@@ -64,22 +60,25 @@ export function Pricing(settings: Settings) {
       <PageTitle title="Pricing">
         Each restaurant gets its own price for the features it picks, in rupees.
       </PageTitle>
-      <Card className="flex flex-col gap-2">
+      <section className="flex flex-col gap-3">
         <h2 className="text-title">How billing works</h2>
-        <ul className="list-disc pl-5 text-on-surface-variant">
-          <li>You see the price before you agree to it.</li>
-          <li>You see the old and new total before any change.</li>
-          <li>Nothing is charged without your approval.</li>
-          <li>A feature you remove stops at the next billing date.</li>
-        </ul>
-      </Card>
+        <Rows>
+          {BILLING.map((line) => (
+            <li key={line} className="py-3 text-body-lg">
+              {line}
+            </li>
+          ))}
+        </Rows>
+      </section>
       {signup && (
         <section className="flex flex-col gap-3">
           <h2 className="text-title">Get your price</h2>
           <p className="text-body-lg text-on-surface-variant">
             Sign up and pick your features. We check each request by hand, then send you the price.
           </p>
-          <LinkButton href={signup}>Sign up</LinkButton>
+          <LinkButton href={signup} className="self-start">
+            Sign up
+          </LinkButton>
         </section>
       )}
       <section className="flex flex-col gap-3">
@@ -94,9 +93,12 @@ export function Contact(settings: Settings) {
   return (
     <>
       <PageTitle title="Contact AnatomLabs">
-        {reachable(settings) && 'Call or write to us.'}
+        {reachable(settings) && 'Call or write to us. We can also show you how it works.'}
       </PageTitle>
       <Ways {...settings} />
+      <div>
+        <PlainLink href="/demo">Book a demo</PlainLink>
+      </div>
     </>
   );
 }
