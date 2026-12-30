@@ -325,7 +325,7 @@ export function PlanEditor(props: PlanEditorProps) {
 
 function When(props: { label: string; hint: string; checked: boolean; onChoose: () => void }) {
   return (
-    <label className="flex cursor-pointer gap-4">
+    <label className="flex min-h-touch cursor-pointer items-start gap-4 py-1">
       <input
         type="radio"
         name="when"
