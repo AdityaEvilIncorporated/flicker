@@ -40,12 +40,18 @@ function entries(
 /** These work, or say why they take nothing new. */
 const IN_MENU: readonly DockState[] = ['on', 'read_only', 'stopped'];
 
+const allEntries = (uis: readonly DockUi[], switches: readonly DockSwitch[], role: Role): Entry[] =>
+  entries(uis, switches, role, (d) => IN_MENU.includes(d.state));
+
 /** A stopped or read-only dock stays in the menu, so that it can say why it takes nothing new. */
 export const menuEntries = (
   uis: readonly DockUi[],
   switches: readonly DockSwitch[],
   role: Role,
-): Entry[] => entries(uis, switches, role, (d) => IN_MENU.includes(d.state));
+): Entry[] =>
+  allEntries(uis, switches, role).filter(
+    ({ dock, screen }) => !(screen.onlyNew && dock.state === 'read_only'),
+  );
 
 /**
  * Only these are shown the past records of a dock that is switched off. This hides screens and
@@ -88,7 +94,8 @@ export function findScreen(
   const at = parseHref(hash);
   const entry =
     at &&
-    [...menuEntries(uis, switches, role), ...pastEntries(uis, switches, role)].find(
+    // Also what the menu leaves out: whoever is on it when it becomes read-only is told so there.
+    [...allEntries(uis, switches, role), ...pastEntries(uis, switches, role)].find(
       (e) => e.dock.dockId === at.dockId && e.screen.path === at.path,
     );
   return entry ? { kind: 'screen', entry, rest: at?.rest ?? '' } : { kind: 'none' };

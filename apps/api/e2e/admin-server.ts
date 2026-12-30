@@ -87,6 +87,36 @@ async function addRequest(url: URL) {
   return { id, email };
 }
 
+const indiaToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+/** An open restaurant that pays for these features since 20 days ago, and has not paid yet. */
+async function addUnpaid(url: URL) {
+  const { id, email } = await addRequest(url);
+  const { id: boss } = await addSuperadmin(new URL('http://localhost/?name=Price%20Helper'));
+  await control(`UPDATE tenants SET status = 'active' WHERE id = $1`, [id]);
+  await control(`UPDATE signup_requests SET state = 'approved' WHERE tenant_id = $1`, [id]);
+  await withClient(cluster.url('postgres', 'control'), async (c) => {
+    // The database dates a price itself, so an old one needs its triggers off.
+    await c.query(`SET session_replication_role = replica`);
+    for (const dock of (url.searchParams.get('docks') ?? 'menu').split(',')) {
+      await c.query(
+        `INSERT INTO tenant_prices (tenant_id, id, dock_id, kind, price_paise, set_by, created_at)
+         VALUES ($1, gen_random_uuid(), $2, 'paid', 49900, $3, now() - interval '20 days')`,
+        [id, dock, boss],
+      );
+      await c.query(
+        `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
+         VALUES ($1, $2, true, true)`,
+        [id, dock],
+      );
+    }
+  });
+  const { rows } = await withClient(cluster.url('postgres', 'data'), (c) =>
+    c.query<{ id: string }>(`SELECT id FROM outlets WHERE tenant_id = $1`, [id]),
+  );
+  return { tenantId: id, email, outletId: rows[0]?.id };
+}
+
 const emailAdapter = createTestEmailAdapter();
 /** What the server's backup service would have noted: a good run `hours` ago, and a failed one since. */
 const backupStatus = mkdtempSync(join(tmpdir(), 'flicker-status-'));
@@ -114,6 +144,8 @@ const api = await startApi({
   logger: createLogger({ write: () => undefined }),
   port: PORT,
   backupStatus,
+  // Looks often, and by a clock at noon, because owners are told in the daytime only.
+  dues: { everyMs: 500, now: () => new Date(`${indiaToday()}T12:00:00+05:30`).getTime() },
   ...(withDocks
     ? {
         docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
@@ -127,6 +159,15 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
   '/ready': async () => true,
   '/superadmin': addSuperadmin,
   '/request': addRequest,
+  '/unpaid': addUnpaid,
+  // As if the owner had been told that many days ago.
+  '/told': async (url) => {
+    await control(`UPDATE tenant_dues SET notice_on = notice_on - $2::int WHERE tenant_id = $1`, [
+      url.searchParams.get('tenant'),
+      url.searchParams.get('days'),
+    ]);
+    return true;
+  },
   // Features on sale, as a superadmin sets them.
   '/sale': async (url) => {
     for (const id of (url.searchParams.get('docks') ?? '').split(',')) {

@@ -54,6 +54,8 @@ export interface DockScreen {
   readonly roles: readonly Role[];
   /** Also in the bottom bar. There is room for three such screens. */
   readonly nav?: boolean;
+  /** Only for beginning something, such as a new order: left out of the menu while read-only. */
+  readonly onlyNew?: boolean;
   /** These roles start here instead of on the home screen. */
   readonly landsFor?: readonly Role[];
   readonly load: Lazy<ScreenProps>;

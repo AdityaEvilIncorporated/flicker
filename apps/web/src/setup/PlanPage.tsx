@@ -69,7 +69,9 @@ export function PlanPage() {
           Tell us if you want to keep it.
         </p>
       )}
-      <p className="text-on-surface-variant">Nothing is charged before you agree to it.</p>
+      {due?.payBy == null && (
+        <p className="text-on-surface-variant">Nothing is charged before you agree to it.</p>
+      )}
     </Page>
   );
 }

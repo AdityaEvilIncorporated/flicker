@@ -182,7 +182,7 @@ export function PlanEditor(props: PlanEditorProps) {
         {line?.lastDay != null && choice.chosen && mayRemove && onRemove && (
           <Button
             look="secondary"
-            className="self-start"
+            className="self-start sm:self-end"
             busy={busy}
             aria-label={`Keep ${name}`}
             onClick={() => {

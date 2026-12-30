@@ -118,6 +118,12 @@ describe('what each role sees', () => {
       { dockId: 'a', canChange: false },
       { dockId: 'b', canChange: true },
     ]);
+    // A screen that only begins something is not offered, and says so to whoever is on it.
+    const starts = ui('s');
+    const pad = { ...starts, screens: starts.screens.map((s) => ({ ...s, onlyNew: true })) };
+    expect(menuEntries([pad], [dock('s', 'read_only')], 'owner')).toEqual([]);
+    expect(menuEntries([pad], [dock('s', 'on')], 'owner')).not.toEqual([]);
+    expect(findScreen([pad], [dock('s', 'read_only')], 'owner', '#/d/s/board').kind).toBe('screen');
     const says = (role: Role) => dockNotice(dock('a', 'read_only'), readOnly, role);
     expect(says('waiter')).toBe(
       'A is read-only for now. You can finish what is open. Ask the owner about the rest.',

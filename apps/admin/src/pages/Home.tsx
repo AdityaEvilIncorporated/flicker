@@ -117,14 +117,17 @@ export function Home({ me }: { me: Me }) {
                     return (
                       <Row
                         key={u.restaurantId}
-                        title={<a href={`#/restaurants/${u.restaurantId}/billing`}>{u.name}</a>}
+                        title={u.name}
                         text={`Due ${day(u.dueFrom)}. ${from}`}
                         end={
-                          since ? (
-                            <Chip status="overdue" label="Read-only" />
-                          ) : (
-                            <Chip status="billDue" label="Due" />
-                          )
+                          <span className="flex items-center gap-3">
+                            {since ? (
+                              <Chip status="overdue" label="Read-only" />
+                            ) : (
+                              <Chip status="billDue" label="Due" />
+                            )}
+                            {link(`restaurants/${u.restaurantId}/billing`, u.name, 'Open')}
+                          </span>
                         }
                       />
                     );
