@@ -70,10 +70,9 @@ test('keyboard: tabs, PIN pad and dialog', async ({ page }) => {
 
   const pad = page.getByRole('group', { name: 'PIN pad' });
   await pad.focus();
+  // The last digit sends it.
   await page.keyboard.type('1234');
-  await page.keyboard.press('Enter');
   await expect(pad.getByRole('alert')).toContainText('Wrong PIN');
-  await expect(pad.getByRole('button', { name: 'Unlock' })).toBeDisabled();
 
   await page.getByRole('button', { name: 'Open dialog' }).click();
   await page.keyboard.press('Escape');
@@ -104,10 +103,9 @@ test('dialogs, lock screen and PIN keep their place', async ({ page }) => {
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // A tap on Unlock leaves the keyboard on the pad.
+  // The last tap leaves the keyboard on the pad.
   const pad = page.getByRole('group', { name: 'PIN pad' });
   for (const digit of ['1', '2', '3', '4']) await pad.getByRole('button', { name: digit }).click();
-  await pad.getByRole('button', { name: 'Unlock' }).click();
   await expect(pad).toBeFocused();
 
   // A failure hidden by the lock is still there after unlocking.
@@ -117,4 +115,24 @@ test('dialogs, lock screen and PIN keep their place', async ({ page }) => {
   await expect(page.getByText('Could not print the bill')).toBeHidden();
   await page.getByRole('button', { name: 'Unlock with PIN' }).click();
   await expect(page.getByText('Could not print the bill')).toBeVisible();
+
+  // Once however often it fails, and gone with the screen it was about.
+  await page.getByRole('button', { name: 'Show failure' }).click();
+  await expect(page.getByText('Could not print the bill')).toHaveCount(1);
+  await page.evaluate(() => (window.location.hash = '#gallery/other'));
+  await expect(page.getByText('Could not print the bill')).toBeHidden();
+});
+
+test('the veg, egg and non-veg marks have their colours, also in the dark', async ({ page }) => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto('/#gallery');
+    for (const [name, colour] of [
+      ['Veg', 'rgb(21, 128, 61)'],
+      ['Egg', 'rgb(180, 83, 9)'],
+      ['Non-veg', 'rgb(153, 27, 27)'],
+    ] as const) {
+      await expect(page.getByRole('img', { name, exact: true }).first()).toHaveCSS('color', colour);
+    }
+  }
 });

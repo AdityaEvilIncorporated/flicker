@@ -15,6 +15,7 @@ import {
   rupees,
   since,
   TILE,
+  TO_ACCEPT,
   type Sitting,
   type Table,
   type TileState,
@@ -125,6 +126,10 @@ export function TableGrid({
               foot={
                 party
                   ? [
+                      // Whatever else the line above says first.
+                      party.waitingOrders > 0 && partyLine(party) !== TO_ACCEPT
+                        ? TO_ACCEPT
+                        : undefined,
                       party.unsent ? 'Not sent yet' : undefined,
                       party.notes?.length ? 'Check' : undefined,
                       others.length > 0
@@ -135,11 +140,13 @@ export function TableGrid({
                     ]
                       .filter(Boolean)
                       .join(' · ')
-                  : table.unsent
-                    ? 'Not sent yet'
-                    : onFree
-                      ? 'Tap to seat'
-                      : ''
+                  : (table.waitingOrders ?? 0) > 0 && freeLine(table) !== TO_ACCEPT
+                    ? TO_ACCEPT
+                    : table.unsent
+                      ? 'Not sent yet'
+                      : onFree
+                        ? 'Tap to seat'
+                        : ''
               }
               href={party && hrefOf(party.sittingId)}
               onClick={!party && onFree ? () => onFree(table.id) : undefined}

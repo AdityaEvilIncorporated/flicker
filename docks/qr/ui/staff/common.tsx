@@ -1,7 +1,7 @@
 import { useServer, type ServerError } from '@flicker/dock-sdk/ui';
 import { Button, ErrorState, Loading, useToast } from '@flicker/ui';
 import { ArrowLeft, CloudOff, TriangleAlert } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { failureText } from './model';
 
 function subscribeOnline(changed: () => void) {
@@ -47,19 +47,30 @@ export type Me = ReturnType<typeof useMe>;
 /** One change at a time, with what went wrong told to the person. */
 export function useAction(after: () => void) {
   const toast = useToast();
+  const own = useId();
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
 
-  /** True when it went through. `onError` returns true when it has dealt with the failure itself. */
-  async function run(work: () => Promise<unknown>, onError?: (error: unknown) => boolean) {
+  /**
+   * True when it went through. `onError` returns true when it has dealt with the failure itself.
+   * Where one screen does several things, `what` tells them apart: only the same thing, once it has
+   * worked, takes its failure away.
+   */
+  async function run(
+    work: () => Promise<unknown>,
+    onError?: (error: unknown) => boolean,
+    what = '',
+  ) {
+    const about = `${own} ${what}`;
     if (running.current) return false;
     running.current = true;
     setBusy(true);
     try {
       await work();
+      toast.worked(about);
       return true;
     } catch (error) {
-      if (!onError?.(error)) toast(failureText(error), { failed: true });
+      if (!onError?.(error)) toast(failureText(error), { failed: true, about });
       return false;
     } finally {
       running.current = false;

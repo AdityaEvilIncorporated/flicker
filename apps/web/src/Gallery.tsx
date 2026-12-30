@@ -3,6 +3,7 @@ import {
   Button,
   Checkbox,
   Chip,
+  DietMark,
   Dialog,
   Empty,
   ErrorState,
@@ -133,6 +134,12 @@ export default function Gallery() {
               <Chip key={status} status={status} />
             ))}
           </div>
+        </Section>
+
+        <Section title="Food marks">
+          <DietMark diet="veg" />
+          <DietMark diet="egg" />
+          <DietMark diet="non_veg" />
         </Section>
 
         <Section title="Sheet, dialog, toast, lock">

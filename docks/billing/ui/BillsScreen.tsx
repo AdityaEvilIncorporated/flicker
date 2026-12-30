@@ -30,6 +30,7 @@ function readLabel(text: string): string {
 /** The list, one bill, or one step on it: what follows `bills/` says which. */
 export default function BillsScreen({ canChange, canFinish, rest }: ScreenProps) {
   const [asked = '', second = '', third = ''] = rest.split('/');
+  const seesAll = useSignedIn().can('bills.issue');
   // Nothing without an order is begun while read-only.
   const first = asked === 'new' && !canChange ? '' : asked;
   const page = () => {
@@ -46,7 +47,10 @@ export default function BillsScreen({ canChange, canFinish, rest }: ScreenProps)
   };
   // On a wide screen the list stays beside the bill. A step on it gets the whole page.
   const isBill = first !== '' && second === '' && first !== 'new';
-  if (first === '' || isBill) {
+  if (first === '' && !seesAll) {
+    return <Empty title="Open a bill from its table or its order" />;
+  }
+  if (seesAll && (first === '' || isBill)) {
     return (
       <div className="lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-6">
         <div className={`mx-auto w-full max-w-md ${isBill ? 'hidden lg:block' : ''}`}>

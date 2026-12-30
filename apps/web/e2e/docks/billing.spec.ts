@@ -49,7 +49,6 @@ const paper = (page: Page) => page.getByRole('region', { name: /^Bill / });
 const pin = async (page: Page, who: typeof MANAGER) => {
   await page.getByLabel('Manager', { exact: true }).selectOption({ label: who.name });
   for (const digit of who.pin) await button(page, digit).click();
-  await button(page, 'Unlock').click();
 };
 
 /** Two dosas, a vada and three coffees: ₹490, and ₹515 with tax. */
@@ -236,10 +235,11 @@ test('each role sees what it may do', async ({ page, browser }) => {
   const now = page.url();
 
   await signIn(page, WAITER);
+  await expect(page.getByRole('link', { name: /^Bills/ })).toBeHidden();
   await page.goto(bills);
-  await expect(made(page)).toBeVisible();
-  await expect(heading(page, 'To bill')).toBeHidden();
-  await expect(button(page, 'Bill without an order')).toBeHidden();
+  await expect(heading(page, /Open a bill from its table/)).toBeVisible();
+  await expect(made(page)).toBeHidden();
+  expect(await call(page, '/api/docks/billing/bills?limit=1')).not.toHaveProperty('bills');
   await page.goto(now);
   await expect(button(page, 'Split')).toBeVisible();
   for (const name of ['Correct', 'Refund', 'Void']) await expect(button(page, name)).toBeHidden();

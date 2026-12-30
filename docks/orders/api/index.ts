@@ -32,6 +32,7 @@ import {
   listInput,
   newOrder,
   paidInput,
+  paidTogetherInput,
   placeInput,
   stageInput,
   toTypedOrderLine,
@@ -47,6 +48,7 @@ import {
   confirmPlace,
   findSent,
   markPaid,
+  markPaidTogether,
   placeDraft,
   setStage,
   type Act,
@@ -101,32 +103,39 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     return view;
   }
 
-  /** One change to one order: saved whole or not at all, and once however often it is sent. */
-  async function save(
-    c: Ctx,
-    work: (act: Act, principal: Principal) => Promise<{ order: Order; repeat: boolean }>,
-  ): Promise<Response> {
+  /** One transaction, for whoever is signed in: saved whole or not at all. */
+  function inOne<T>(c: Ctx, work: (act: Act, principal: Principal) => Promise<T>): Promise<T> {
     const session = deps.getSession(c);
     const principal = principalOf(c);
     const changeId = c.get('recordId');
     if (changeId === undefined) throw new AppError('RECORD_ID_REQUIRED');
+    return deps.dataDb.withTenant(session, (tx) =>
+      work(
+        {
+          tx,
+          session,
+          changeId: changeId.toLowerCase(),
+          at: now(),
+          offline: false,
+          tables: deps.callDock(c, 'tables', tablesCalls, tx),
+          guests: deps.callDock(c, 'qr', qrCalls, tx),
+          qrIsOn: getAllDockStates(c)['qr'] === 'on',
+          ...whoIs(principal, tx),
+        },
+        principal,
+      ),
+    );
+  }
+
+  /** One change to one order, once however often it is sent. */
+  async function save(
+    c: Ctx,
+    work: (act: Act, principal: Principal) => Promise<{ order: Order; repeat: boolean }>,
+  ): Promise<Response> {
     return answer(c, async () => {
-      const { order, repeat } = await deps.dataDb.withTenant(session, async (tx) => {
-        const done = await work(
-          {
-            tx,
-            session,
-            changeId: changeId.toLowerCase(),
-            at: now(),
-            offline: false,
-            tables: deps.callDock(c, 'tables', tablesCalls, tx),
-            guests: deps.callDock(c, 'qr', qrCalls, tx),
-            qrIsOn: getAllDockStates(c)['qr'] === 'on',
-            ...whoIs(principal, tx),
-          },
-          principal,
-        );
-        return { order: await shownOne(c, tx, done.order), repeat: done.repeat };
+      const { order, repeat } = await inOne(c, async (act, principal) => {
+        const done = await work(act, principal);
+        return { order: await shownOne(c, act.tx, done.order), repeat: done.repeat };
       });
       if (repeat) c.header('X-Idempotent-Replay', 'true');
       return { order };
@@ -395,6 +404,19 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     return save(c, (act) => markPaid(act, { orderId, seenPaise: totalPaise }));
   });
 
+  /** All that a table has to pay, in one step. */
+  app.post('/orders/paid', requirePermission('payments.collect'), async (c) => {
+    const input = await readJson(c, paidTogetherInput);
+    return answer(c, async () => {
+      const { orders, repeat } = await inOne(c, async (act) => {
+        const done = await markPaidTogether(act, input);
+        return { orders: await shown(c, act.tx, done.orders), repeat: done.repeat };
+      });
+      if (repeat) c.header('X-Idempotent-Replay', 'true');
+      return { orders };
+    });
+  });
+
   app.post('/orders/:id/stage', async (c) => {
     const orderId = param(c, 'id');
     const { stage } = await readJson(c, stageInput);
@@ -454,6 +476,7 @@ export function createOrdersDock({
         'POST /orders/:id/lines/:lineId/cancel',
         'POST /orders/:id/cancel',
         'POST /orders/:id/paid',
+        'POST /orders/paid',
         'POST /orders/:id/stage',
         'POST /preorders/:id/accept',
       ],

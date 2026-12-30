@@ -134,7 +134,7 @@ export function PlaceSheet({
     onClose();
     return true;
   }
-  const free = () => run(() => freeIt(unfinished ? { confirm: true } : {}));
+  const free = () => run(() => freeIt(unfinished ? { confirm: true } : {}), undefined, 'free');
 
   /** With a manager's yes. What goes wrong is thrown, to be shown on the pad. */
   async function freeUnpaid(approvalId: string) {
@@ -165,6 +165,7 @@ export function PlaceSheet({
         setArchiveAsks(true);
         return true;
       },
+      'archive',
     );
 
   const needsPin = unfinished !== undefined && unfinished.unpaidOrders > 0 && me.kind === 'staff';
@@ -220,11 +221,15 @@ export function PlaceSheet({
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void run(async () => {
-              await callServer(path, { method: 'PATCH', body: { name: name.trim() } });
-              toast('Renamed. Print its code again if the name is on the paper.');
-              onClose();
-            });
+            void run(
+              async () => {
+                await callServer(path, { method: 'PATCH', body: { name: name.trim() } });
+                toast('Renamed. Print its code again if the name is on the paper.');
+                onClose();
+              },
+              undefined,
+              'rename',
+            );
           }}
         >
           <Field

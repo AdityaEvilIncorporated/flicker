@@ -10,6 +10,7 @@ import {
 } from '@flicker/schemas';
 import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
 import * as t from '../db/schema';
+import type { PaidMethod } from '../offline-bodies';
 import { FINISHED, formatNumber, isPaid, paidPaise } from './rules';
 
 /** Why nothing was saved. Throwing undoes the transaction. */
@@ -37,7 +38,11 @@ export interface Order {
   /** The lines it began with. */
   readonly firstLines: readonly OrderLineView[];
   readonly totalPaise: number;
-  readonly marks: readonly { readonly id: string; readonly amountPaise: number }[];
+  readonly marks: readonly {
+    readonly id: string;
+    readonly amountPaise: number;
+    readonly method: PaidMethod | null;
+  }[];
 }
 
 function toLine(row: typeof t.lines.$inferSelect): OrderLine {
@@ -129,7 +134,11 @@ export async function withContents(
       lines,
       firstLines: all.filter((l) => l.isFirst).map((l) => l.view),
       totalPaise: lines.reduce((sum, l) => sum + (l.cancelled === null ? l.linePaise : 0), 0),
-      marks: (marksOf.get(row.id) ?? []).map(({ id, amountPaise }) => ({ id, amountPaise })),
+      marks: (marksOf.get(row.id) ?? []).map(({ id, amountPaise, method }) => ({
+        id,
+        amountPaise,
+        method,
+      })),
     };
   });
 }
@@ -214,6 +223,8 @@ export function toStaffView(order: Order) {
     payFirst: row.payFirst,
     /** More than the total if something was cancelled after paying. */
     markedPaidPaise: paidPaise(order),
+    /** How the money came, as far as staff said. */
+    paidMethods: [...new Set(order.marks.flatMap((m) => m.method ?? []))],
     customerId: row.customerId,
     pickupAt: row.pickupAt?.toISOString() ?? null,
     remindAt: row.remindAt?.toISOString() ?? null,

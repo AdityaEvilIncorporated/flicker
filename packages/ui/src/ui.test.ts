@@ -5,7 +5,7 @@ import { Chip, STATUSES, type Status } from './Chip';
 import { Field } from './Field';
 import { pinKey } from './pin';
 import { qrPath } from './qr';
-import { addToast, type Toast } from './toasts';
+import { addToast, onScreen, withoutFailed, type Toast } from './toasts';
 
 describe('PIN keys', () => {
   const type = (keys: string[]) => keys.reduce(pinKey, '');
@@ -57,5 +57,30 @@ describe('toasts', () => {
     const toast = (id: number, failed = false): Toast => ({ id, message: 'x', failed });
     const all = [toast(1, true), toast(2), toast(3), toast(4)].reduce(addToast, []);
     expect(all.map((t) => t.id)).toEqual([1, 3, 4]);
+  });
+
+  const failure = (id: number, about?: string, at = 'here'): Toast => ({
+    id,
+    message: `${id}`,
+    failed: true,
+    about,
+    at,
+  });
+  const ids = (all: Toast[]) => all.map((t) => t.id);
+
+  it('says a failure once, and lets a later try at the same thing take its place', () => {
+    const same = { ...failure(1), message: 'No answer' };
+    expect(ids([same, { ...same, id: 2 }].reduce(addToast, []))).toEqual([2]);
+    const saved: Toast = { id: 3, message: 'Saved', failed: false, about: 'a' };
+    expect(ids([failure(1, 'a'), failure(2, 'b'), saved].reduce(addToast, []))).toEqual([2, 3]);
+  });
+
+  it('drops a failure once that very thing worked, and no other', () => {
+    expect(ids(withoutFailed([failure(1, 'a'), failure(2, 'b'), failure(3)], 'a'))).toEqual([2, 3]);
+  });
+
+  it('drops the failures of another screen, and keeps what succeeded', () => {
+    const saved: Toast = { id: 3, message: 'Saved', failed: false, at: 'there' };
+    expect(ids(onScreen([failure(1, 'a', 'there'), failure(2), saved], 'here'))).toEqual([2, 3]);
   });
 });

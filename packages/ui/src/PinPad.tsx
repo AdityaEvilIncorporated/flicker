@@ -1,4 +1,4 @@
-import { ArrowRight, CircleAlert } from 'lucide-react';
+import { CircleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { cx } from './cx';
 import { PIN_LENGTH, pinKey } from './pin';
@@ -13,11 +13,10 @@ export type PinPadProps = {
 const KEY =
   'h-14 rounded-md border border-outline-variant bg-surface-bright text-heading disabled:opacity-50';
 
-/** The PIN is shown only as dots, and is cleared as soon as it is handed over. */
+/** The PIN is shown only as dots. The last digit hands it over and clears it. */
 export function PinPad({ onSubmit, error, disabled = false }: PinPadProps) {
   const [pin, setPin] = useState('');
   const box = useRef<HTMLDivElement>(null);
-  const full = pin.length === PIN_LENGTH;
 
   // A new message box for each try, so the same error is read out again.
   const [tries, setTries] = useState(0);
@@ -26,14 +25,19 @@ export function PinPad({ onSubmit, error, disabled = false }: PinPadProps) {
     if (!disabled) box.current?.focus({ preventScroll: true });
   }, [disabled]);
 
-  const press = (key: string) => setPin((now) => pinKey(now, key));
-  const submit = () => {
-    if (!full || disabled) return;
-    setPin('');
+  // Two keys can come before the screen is drawn again, so the digits are counted here.
+  const typed = useRef('');
+  const press = (key: string) => {
+    if (disabled) return;
+    const next = pinKey(typed.current, key);
+    const full = next.length === PIN_LENGTH;
+    typed.current = full ? '' : next;
+    setPin(typed.current);
+    if (!full) return;
     setTries((n) => n + 1);
-    // The Unlock key switches off now, which would drop the keyboard's place.
+    // The keys may switch off now, which would drop the keyboard's place.
     box.current?.focus({ preventScroll: true });
-    onSubmit(pin);
+    onSubmit(next);
   };
 
   return (
@@ -47,9 +51,7 @@ export function PinPad({ onSubmit, error, disabled = false }: PinPadProps) {
       onKeyDown={(e) => {
         // Browser shortcuts such as Ctrl+1 are not PIN digits.
         if (e.ctrlKey || e.metaKey || e.altKey) return;
-        // Enter on a focused key presses that key, not submit.
-        if (e.key === 'Enter' && e.target === e.currentTarget) submit();
-        else if (!disabled) press(e.key);
+        press(e.key);
       }}
     >
       <p aria-live="polite" className="sr-only">
@@ -94,15 +96,6 @@ export function PinPad({ onSubmit, error, disabled = false }: PinPadProps) {
         </button>
         <button type="button" className={KEY} disabled={disabled} onClick={() => press('0')}>
           0
-        </button>
-        <button
-          type="button"
-          aria-label="Unlock"
-          className="grid h-14 place-items-center rounded-md bg-primary text-on-primary disabled:opacity-50"
-          disabled={disabled || !full}
-          onClick={submit}
-        >
-          <ArrowRight aria-hidden className="size-6" />
         </button>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import {
+  callServer,
   isNoAnswer,
   useDevice,
   useDeviceRecords,
@@ -8,8 +9,10 @@ import {
   useServer,
   useSignedIn,
   type DeviceRecord,
+  type DockDevice,
 } from '@flicker/dock-sdk/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ANSWER_MS } from './common';
 import { byOrder, keepLines, readLines, useNews } from './kept';
 import { BILLING_PATH, NEWEST_PATH, today, type Bill } from './model';
 import { askMine, readMine, type Mine } from './numbers';
@@ -84,10 +87,12 @@ export function useBill(billId: string) {
   return { bill, error, reload };
 }
 
+const billedPath = (ids: string) => `${BILLING_PATH}/billed?orders=${ids}`;
+
 /** Which lines of these orders are billed. `known` is false while nobody could say. */
 export function useBilled(orderIds: readonly string[]) {
   const ids = orderIds.join(',');
-  const path = `${BILLING_PATH}/billed?orders=${ids}`;
+  const path = billedPath(ids);
   const { data, loadedAt, error, reload } = useServer<{ lines: Billed[] }>(path, { live: true });
   const records = useDeviceRecords();
   const news = useNews();
@@ -116,6 +121,21 @@ export function useBilled(orderIds: readonly string[]) {
     [ids, known, news, records],
   );
   return { billed, known: known !== undefined && news !== undefined && records !== undefined };
+}
+
+/** The same, asked once. Undefined: no answer, and what the device knows has to do. */
+export async function askBilled(device: DockDevice, orderIds: readonly string[]) {
+  const at = Date.now();
+  try {
+    const { lines } = await callServer<{ lines: Billed[] }>(billedPath(orderIds.join(',')), {
+      timeoutMs: ANSWER_MS,
+    });
+    const answer = byOrder(orderIds, at, lines);
+    await keepLines(device, answer).catch(() => undefined);
+    return answer;
+  } catch {
+    return undefined;
+  }
 }
 
 const FRESH_MS = 60_000;

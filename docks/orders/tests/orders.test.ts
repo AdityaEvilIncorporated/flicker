@@ -5,6 +5,7 @@ import { sample } from '@flicker/schemas/testing';
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, test, vi } from 'vitest';
 import * as schema from '../db/schema';
+import type { StaffView } from '../api/store';
 import { chosen, orderInput, ordersWorld, TODAY, typed } from './world';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -261,6 +262,99 @@ describe('lines are added and never changed', () => {
       totalPaise: 7_500,
     });
     expect(await till.pay(more)).toMatchObject({ markedPaid: true, markedPaidPaise: 7_500 });
+  });
+
+  describe('a table settled in one step', () => {
+    const ask = (orders: readonly StaffView[], method = 'upi') => ({
+      method,
+      orders: orders.map((o) => ({
+        orderId: o.orderId,
+        markId: randomUUID(),
+        totalPaise: o.totalPaise,
+      })),
+    });
+
+    const settle = async (
+      by: { call: (method: string, path: string, body: object) => Promise<{ body: unknown }> },
+      body: object,
+    ) => {
+      const answer = (await by.call('POST', '/orders/paid', body)).body as { orders?: StaffView[] };
+      expect(answer.orders).toBeDefined();
+      return answer.orders ?? [];
+    };
+
+    test('each order gets one mark, however often it is sent', async () => {
+      const shop = await world.restaurant();
+      const till = await shop.till('manager');
+      const waiter = await shop.till('waiter');
+      const orders = [await till.take(), await till.take()];
+      const body = ask(orders);
+      const paid = await settle(waiter, body);
+      expect(paid).toHaveLength(2);
+      for (const o of paid) {
+        expect(o).toMatchObject({ markedPaid: true, markedPaidPaise: 5_000, paidMethods: ['upi'] });
+      }
+      // The same again, at once with another till that never heard of it, and with other ids.
+      await Promise.all([settle(waiter, body), settle(till, ask([...orders].reverse(), 'cash'))]);
+      await settle(till, ask(orders, 'cash'));
+      // An answer that was lost: the device then saves it under the same ids.
+      for (const { orderId, markId, totalPaise } of body.orders) {
+        await shop.sync(
+          'mark_paid',
+          waiter.deviceId,
+          { orderId, amountPaise: totalPaise, method: 'upi' },
+          { id: markId },
+        );
+      }
+      for (const { orderId } of orders) {
+        expect(await till.read(orderId)).toMatchObject({
+          markedPaidPaise: 5_000,
+          paidMethods: ['upi'],
+        });
+      }
+    });
+
+    test('two tills at once count it once', async () => {
+      const shop = await world.restaurant();
+      const [one, two] = [await shop.till('manager'), await shop.till('waiter')];
+      const orders = [await one.take(), await one.take(), await one.take()];
+      await Promise.all([settle(one, ask(orders)), settle(two, ask([...orders].reverse()))]);
+      for (const { orderId } of orders) {
+        expect((await one.read(orderId)).markedPaidPaise).toBe(5_000);
+      }
+    });
+
+    test('nothing is marked when one of them cannot be', async () => {
+      const shop = await world.restaurant();
+      const till = await shop.till();
+      const [first, second] = [await till.take(), await till.take()];
+      const body = ask([first, second]);
+      await till.add(second, [typed('Bun', 2_500)], 2_500);
+      expect(await till.refused('/orders/paid', body)).toMatchObject({ reason: 'total_changed' });
+      expect((await till.read(first.orderId)).markedPaid).toBe(false);
+
+      // Another restaurant's order is not there.
+      const other = await (await world.restaurant()).till();
+      const theirs = await other.take();
+      expect(await till.refused('/orders/paid', ask([first, theirs]))).toEqual({
+        reason: 'not_found',
+      });
+      expect((await till.read(first.orderId)).markedPaid).toBe(false);
+      expect((await other.read(theirs.orderId)).markedPaid).toBe(false);
+      // One order twice would be two payments.
+      const twice = ask([first, first]);
+      expect((await till.call('POST', '/orders/paid', twice)).status).toBe(400);
+    });
+
+    test('only the rest is counted on an order that was paid in part', async () => {
+      const shop = await world.restaurant();
+      const till = await shop.till();
+      const order = await till.take();
+      await till.pay(order);
+      const more = await till.add(order, [typed('Bun', 2_500)], 2_500);
+      const orders = await settle(till, ask([more], 'card'));
+      expect(orders[0]).toMatchObject({ markedPaidPaise: 7_500, paidMethods: ['card'] });
+    });
   });
 
   test('the database itself refuses to change or delete what was recorded', async () => {

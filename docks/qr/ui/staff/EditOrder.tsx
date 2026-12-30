@@ -35,6 +35,7 @@ const picked = (item: MenuItem, chosen: ChosenItem): Line => ({
   })),
   amount: chosen.amount,
   linePaise: 0,
+  taxClass: item.taxClass,
   note: chosen.note,
   cancelled: null,
 });

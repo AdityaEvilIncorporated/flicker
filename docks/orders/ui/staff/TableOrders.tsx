@@ -3,6 +3,7 @@ import { Button } from '@flicker/ui';
 import { CARD, ROW, StageChip } from './common';
 import { itemsText, orderHref, PAD_HREF, pieces, rupees } from './model';
 import { useOpenOrders } from './orders';
+import { Settle } from './Settle';
 import { ToBill } from './ToBill';
 import type { ShownOrder } from './unsent';
 
@@ -36,6 +37,7 @@ export default function TableOrders({ context, canChange }: PartProps) {
         </ul>
       )}
       <ToBill orders={orders} look="table" />
+      <Settle orders={orders} reload={all.reload} />
       {canChange && (
         <Button
           onClick={() =>

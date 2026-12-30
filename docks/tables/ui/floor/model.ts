@@ -113,13 +113,15 @@ export function since(iso: string, now: number): string {
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
+export const TO_ACCEPT = 'Order to accept';
+
 /** The one thing a waiter should know about a party. */
 export function partyLine(party: Sitting): string {
   const call = party.calls.find((c) => c.takenByStaffId === null);
   if (call) return callText(call.reason);
   if (party.issues.length > 0) return 'Problem reported';
   if (party.readyOrders > 0) return `${party.readyOrders} to pick up`;
-  if (party.waitingOrders > 0) return 'Order to accept';
+  if (party.waitingOrders > 0) return TO_ACCEPT;
   return party.guests === null ? 'Party seated' : guestsText(party.guests);
 }
 
@@ -129,7 +131,7 @@ export const guestsText = (guests: number) => `${guests} ${guests === 1 ? 'guest
 export function freeLine(table: Table): string {
   const call = table.calls?.find((c) => c.takenByStaffId === null);
   if (call) return callText(call.reason);
-  if ((table.waitingOrders ?? 0) > 0) return 'Order to accept';
+  if ((table.waitingOrders ?? 0) > 0) return TO_ACCEPT;
   return `${table.seats} ${table.seats === 1 ? 'seat' : 'seats'}`;
 }
 

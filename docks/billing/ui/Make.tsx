@@ -25,7 +25,7 @@ import {
   refusalOf,
   useWork,
 } from './common';
-import { useBill, useMine } from './data';
+import { askBilled, useBill, useMine } from './data';
 import { DiscountPage, useNeedsManager, type Allowed } from './Discount';
 import { takeParty } from './handover';
 import { byOrder, keepBills, readBilled } from './kept';
@@ -192,7 +192,11 @@ function FromOrders(props: MakingProps) {
       const found = party ?? (await askLines(orderIds, undefined));
       // The server cannot know what waits on this device.
       const known = party ? undefined : byOrder(orderIds, askedAt, []);
-      const billed = await readBilled(device, orderIds, known);
+      let billed = await readBilled(device, orderIds, known);
+      // The bill may be void by now, which only the server can say.
+      if (party && found.lines.some((l) => l.lineId !== null && billed.has(l.lineId))) {
+        billed = await readBilled(device, orderIds, await askBilled(device, orderIds));
+      }
       const all = billsOf(found.lines, billed);
       if (all) {
         setDone(all);

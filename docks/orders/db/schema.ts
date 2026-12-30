@@ -1,5 +1,6 @@
 import type { Channel, OrderLine, OrderPlace, OrderStage } from '@flicker/schemas';
 import { sql } from 'drizzle-orm';
+import type { PaidMethod } from '../offline-bodies';
 import {
   bigint,
   boolean,
@@ -123,6 +124,8 @@ export const paidMarks = pgTable('dk_orders_paid_marks', {
   id: uuid('id').notNull(),
   orderId: uuid('order_id').notNull(),
   amountPaise: paise('amount_paise').notNull(),
+  /** Null: nobody said. */
+  method: text('method').$type<PaidMethod>(),
   staffId: uuid('staff_id'),
   deviceId: uuid('device_id'),
   markedAt: time('marked_at').notNull(),

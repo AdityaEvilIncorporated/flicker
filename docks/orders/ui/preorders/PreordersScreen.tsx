@@ -91,13 +91,14 @@ function Card({
   const { run, busy } = useSave();
   const takeToken = useToken();
   const toast = useToast();
+  const about = `preorder ${p.orderId}`;
   const attempt = (work: () => Promise<unknown>, done: string) =>
     void run(async () => {
       try {
         await work();
-        toast(done);
+        toast(done, { about });
       } catch (failure) {
-        toast(problemText(failure), { failed: true });
+        toast(problemText(failure), { failed: true, about });
       }
       reload();
     });

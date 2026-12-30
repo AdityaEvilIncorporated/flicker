@@ -108,7 +108,6 @@ const codesOf = (page: Page, prefix = '') =>
 
 async function pin(page: Page, digits: string) {
   for (const digit of digits) await button(page, digit).click();
-  await button(page, /^(Unlock|Done|OK|Enter|Confirm|Approve)$/).click();
 }
 
 /** Scans what the pretend camera sees, and accepts it. */

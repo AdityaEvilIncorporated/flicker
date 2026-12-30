@@ -94,7 +94,6 @@ const BOTH = [
 /** Tables, orders, calls and collecting. */
 const WAITER = [
   'GET billing/billed',
-  'GET billing/bills',
   'GET billing/bills/:id',
   'GET billing/tax',
   'GET orders/orders',
@@ -118,6 +117,7 @@ const WAITER = [
   'POST orders/orders/:id/lines/:lineId/cancel',
   'POST orders/orders/:id/paid',
   'POST orders/orders/:id/place',
+  'POST orders/orders/paid',
   'POST orders/tokens/mine',
   'POST qr/calls/:callId/done',
   'POST qr/calls/:callId/take',
