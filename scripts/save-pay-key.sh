@@ -10,6 +10,8 @@ case $id in
 esac
 printf 'Copy the secret in Razorpay now, then come back here and press Enter. '
 read -r _
+# Whatever happens next, the secret does not stay on the clipboard.
+trap 'pbcopy </dev/null' EXIT
 key=$(pbpaste | tr -d '[:space:]')
 case $key in
   '' | *[!A-Za-z0-9]*) echo 'That is not a secret, so nothing was saved. Copy it and start again.' >&2; exit 1 ;;
@@ -22,5 +24,4 @@ if [ "$status" != 200 ]; then
   exit 1
 fi
 printf %s "$key" | sh scripts/secret.sh put flicker/razorpay-test-secret-2
-pbcopy </dev/null
-echo 'Razorpay accepts it. The clipboard is empty again.'
+echo 'Razorpay accepts it. The clipboard is emptied.'

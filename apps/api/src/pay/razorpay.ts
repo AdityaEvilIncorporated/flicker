@@ -223,7 +223,7 @@ export function createRazorpay(options: RazorpayOptions): PayService {
                 method: approval.method,
                 token: {
                   max_amount: approval.maxPaise,
-                  // Asked for with cards. Ten years is what the service takes when none is given.
+                  // The service lists it as required. A card may end sooner, and then so does the approval.
                   expire_at: Math.floor(Date.now() / 1000) + APPROVAL_SECONDS,
                   // Another try after a failed one must be possible in the same month.
                   frequency: 'as_presented',

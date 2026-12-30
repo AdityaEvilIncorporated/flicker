@@ -8,6 +8,8 @@ The key id is saved already. Razorpay shows a secret once, so make a new one: in
 
 ```
 cd ~/Flicker/repo && flicker-unlock
+git fetch origin dev && git worktree add --detach ../try-pay origin/dev
+cd ../try-pay
 sh scripts/save-pay-key.sh
 ```
 
@@ -17,9 +19,10 @@ No webhook and no webhook secret are needed: Razorpay cannot reach the Mac, so t
 
 ## 2. Start the test copy
 
+In the same window:
+
 ```
-git fetch origin task/T-100-try-keys && git worktree add ../try-pay origin/task/T-100-try-keys
-cd ../try-pay && corepack enable && pnpm install --frozen-lockfile
+corepack enable && pnpm install --frozen-lockfile
 sh scripts/try-pay.sh
 ```
 

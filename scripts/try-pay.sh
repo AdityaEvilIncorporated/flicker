@@ -24,11 +24,15 @@ trap 'kill 0' EXIT
 trap 'exit 0' INT TERM
 RAZORPAY_KEY_ID=$id RAZORPAY_KEY_SECRET=$key FLICKER_E2E_DOCKS=1 \
   pnpm --filter @flicker/api exec tsx e2e/admin-server.ts &
+server=$!
 unset id key
 pnpm --filter @flicker/web preview --host 127.0.0.1 --port 4173 --bypass-lock >/dev/null &
 pnpm --filter @flicker/admin preview --host 127.0.0.1 --port 4175 >/dev/null &
 helper=http://127.0.0.1:3002
-until curl -fs "$helper/ready" >/dev/null 2>&1; do sleep 1; done
+until curl -fs "$helper/ready" >/dev/null 2>&1; do
+  kill -0 "$server" 2>/dev/null || { echo "The test server stopped, see above" >&2; exit 1; }
+  sleep 1
+done
 owner=$(curl -fs "$helper/unpaid?name=Sample%20Cafe" | jq -r .email)
 team=$(curl -fs "$helper/superadmin?name=Test%20Admin" | jq -r .email)
 cat <<END
