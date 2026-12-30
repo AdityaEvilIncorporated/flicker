@@ -1,6 +1,7 @@
 import { ServerError } from '@flicker/dock-sdk/ui';
 import { Button, ErrorState, Loading } from '@flicker/ui';
 import { useCallback, useEffect, useState } from 'react';
+import { endSetup } from '../setup/preparing';
 import { Account } from './Account';
 import { call, wordsFor, type Signup as State } from './api';
 import { Approved } from './Approved';
@@ -16,7 +17,11 @@ type Loaded =
 
 /** `#signup`: from an email address to an open restaurant. */
 export default function Signup() {
-  const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
+  const [loaded, setLoaded] = useState<Loaded>(() => {
+    // Every call from here is about the request itself.
+    endSetup();
+    return { kind: 'loading' };
+  });
   const [again, setAgain] = useState(false);
   const [lost, setLost] = useState<string>();
 

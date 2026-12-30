@@ -140,6 +140,18 @@ screen reads it while nobody is signed in, so there is no principal and no `call
 past can read the answer: name each field, and leave out customers and prices. When the dock is off it
 is 403. See `docks/kitchen`.
 
+## Setting up while the request waits
+
+A new owner can prepare the restaurant before it is approved. The app then sends `X-Preparing: 1` (or
+`?preparing=1` where no header can be sent), and the server finds their waiting restaurant from the
+sign-in. A dock opts in with `setup`:
+
+- `routes`: the staff routes open then, such as `PUT /items/:id`. Every other one refuses. List nothing
+  that sells or that a guest could see
+- `steps(ctx)`: what the owner's list shows, with what is there now. `afterApproval` keeps a step out
+  until the request is approved, such as a practice order
+- A text setting asked at setup lists its answers in `setupQuestions[].choices`, in the owner's words
+
 ## Work by the clock
 
 For what falls due (a call nobody answered), give `defineDock` an `onTick({ tx, session, now })`. The

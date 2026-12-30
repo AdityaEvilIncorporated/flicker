@@ -44,6 +44,7 @@ export interface SetupStep {
     readonly prompt: string;
     readonly type: 'boolean' | 'string' | 'number';
     readonly value: boolean | string | number;
+    readonly choices?: readonly { readonly value: string; readonly label: string }[];
   }[];
 }
 

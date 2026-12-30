@@ -2,7 +2,20 @@ import type { TenantSession, Tx } from '@flicker/db';
 import { toPage, type PageInput } from '@flicker/dock-sdk';
 import type { CallAnswer, ItemState, kitchenCalls } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  notExists,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import * as t from '../db/schema';
 import { loadStations } from './store';
 
@@ -62,6 +75,8 @@ async function describe(tx: Tx, session: TenantSession, rows: readonly TicketRow
       label: order.label,
       /** Lines of other orders are cancelled where the order was taken. */
       typedHere: order.typed,
+      /** Made to try things out. Its number is 0. */
+      practice: order.practice,
       stationId: row.stationId,
       stationName: station.name,
       note: row.note,
@@ -203,6 +218,7 @@ export async function readLockedBoard(...args: Parameters<typeof readBoard>) {
     tickets: tickets.map((k) => ({
       ticketId: k.ticketId,
       number: k.number,
+      practice: k.practice,
       mark: k.mark,
       orderId: k.orderId,
       label: k.label,
@@ -261,6 +277,19 @@ export async function readDone(
     .orderBy(desc(t.tickets.doneAt), desc(t.tickets.id))
     .limit(limit + 1);
   const { rows, next } = toPage(found, limit);
+  const real = (orderId: AnyPgColumn) =>
+    notExists(
+      tx
+        .select({ id: t.orders.id })
+        .from(t.orders)
+        .where(
+          and(
+            eq(t.orders.tenantId, session.tenantId),
+            eq(t.orders.id, orderId),
+            eq(t.orders.practice, true),
+          ),
+        ),
+    );
   const today = sql`date_trunc('day', ${now.toISOString()}::timestamptz, 'Asia/Kolkata')`;
   const [cooked] = await tx
     .select({
@@ -268,13 +297,22 @@ export async function readDone(
         round(avg(extract(epoch FROM ${t.items.readyAt} - ${t.items.startAt})))::int`,
     })
     .from(t.items)
-    .where(and(eq(t.items.tenantId, session.tenantId), sql`${t.items.readyAt} >= ${today}`));
+    .where(
+      and(
+        eq(t.items.tenantId, session.tenantId),
+        sql`${t.items.readyAt} >= ${today}`,
+        real(t.items.orderId),
+      ),
+    );
   return {
     tickets: await describe(tx, session, rows, now),
     total: await tx.$count(t.tickets, done),
     next,
     today: {
-      done: await tx.$count(t.tickets, and(done, sql`${t.tickets.doneAt} >= ${today}`)),
+      done: await tx.$count(
+        t.tickets,
+        and(done, sql`${t.tickets.doneAt} >= ${today}`, real(t.tickets.orderId)),
+      ),
       averageSeconds: cooked?.seconds ?? null,
     },
   };
@@ -386,7 +424,12 @@ export async function readOpenItems(tx: Tx, { tenantId }: TenantSession) {
     inArray(t.tickets.mark, ['new', 'added']),
   );
   const rows = await tx
-    .select({ id: t.tickets.id, number: t.tickets.number, label: t.orders.label })
+    .select({
+      id: t.tickets.id,
+      number: t.tickets.number,
+      label: t.orders.label,
+      practice: t.orders.practice,
+    })
     .from(t.tickets)
     .innerJoin(
       t.orders,
@@ -396,7 +439,11 @@ export async function readOpenItems(tx: Tx, { tenantId }: TenantSession) {
     .orderBy(desc(t.tickets.createdAt), desc(t.tickets.id))
     .limit(50);
   return {
-    items: rows.map((r) => ({ kind: 'ticket', id: r.id, label: `${r.label}, ticket ${r.number}` })),
+    items: rows.map((r) => ({
+      kind: 'ticket',
+      id: r.id,
+      label: r.practice ? 'Practice ticket' : `${r.label}, ticket ${r.number}`,
+    })),
     total: await tx.$count(t.tickets, mine),
   };
 }

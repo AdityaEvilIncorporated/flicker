@@ -32,6 +32,8 @@ once is safe: a line is made once. Mount it with `docks: [kitchenDock], eventCon
 - Late: `startAt`, the station's target and any extra time have passed and it is not ready. A held item
   has no `startAt` until its course is released
 - The parts of one message share `batchId` and `number`. Numbers start at 1 each day in India
+- A practice ticket has number 0 and uses up none. It is marked on every list, also on a locked screen.
+  With Orders off, the owner's setup list sends one from `board/practice`
 
 ## Screens (`ui/`)
 

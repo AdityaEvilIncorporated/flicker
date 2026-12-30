@@ -94,11 +94,21 @@ export const qrManifest = {
       key: 'acceptMode',
       prompt: 'Should staff accept every QR order or only the first order of a visit?',
       required: false,
+      choices: [
+        { value: 'every_order', label: 'Every order' },
+        { value: 'first_order', label: 'First order of each visit' },
+      ],
     },
     {
       key: 'approverMode',
       prompt: 'Who should accept incoming QR orders?',
       required: false,
+      choices: [
+        { value: 'any_waiter', label: 'Any waiter' },
+        { value: 'super_waiters', label: 'Chosen waiters' },
+        { value: 'reception_or_manager', label: 'Reception or manager' },
+        { value: 'manager_only', label: 'Manager only' },
+      ],
     },
     {
       key: 'maxWaitingPerPlace',

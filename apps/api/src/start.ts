@@ -13,6 +13,7 @@ import type { SyncKind } from '@flicker/station/offline/server';
 import { createStaffService } from '@flicker/station/staff';
 import { serve } from '@hono/node-server';
 import { ne } from 'drizzle-orm';
+import { createFindWaiting } from './signup/waiting';
 import { createApp, type AppOptions } from './app';
 import { createApiEvents, type ApiEventsOptions } from './events';
 import { createFaultWatch } from './health';
@@ -109,7 +110,12 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       logger,
     });
     opened.push(auth);
-    const staff = createStaffService({ databases, auth, secret: options.secret });
+    const staff = createStaffService({
+      databases,
+      auth,
+      secret: options.secret,
+      findWaiting: createFindWaiting(databases.signup),
+    });
     const diners = createDinerService({ databases, secret: options.secret });
     const jobsControl =
       docks.length > 0 || urls.jobsData !== undefined ? open(urls.jobs, 1) : undefined;

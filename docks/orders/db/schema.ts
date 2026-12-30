@@ -50,6 +50,7 @@ export const orders = pgTable('dk_orders_orders', {
   numberDoubtful: boolean('number_doubtful').notNull().default(false),
   source: text('source').$type<OrderSource>().notNull(),
   madeOffline: boolean('made_offline').notNull().default(false),
+  practice: boolean('practice').notNull().default(false),
   staffId: uuid('staff_id'),
   deviceId: uuid('device_id'),
   placedAt: time('placed_at').notNull(),

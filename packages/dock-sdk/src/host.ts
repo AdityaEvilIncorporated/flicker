@@ -6,7 +6,12 @@ import { and, eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { createDockCalls, oneTransactionAtATime, type CallerIdentity } from './calls';
-import { dockManifestSchema, type DockDefinition, type DockRouteDeps } from './manifest';
+import {
+  dockManifestSchema,
+  isSetupRoute,
+  type DockDefinition,
+  type DockRouteDeps,
+} from './manifest';
 import {
   DOCK_STATE_HEADER,
   dockGuardMiddleware,
@@ -28,7 +33,11 @@ import {
 export interface MountDocksDeps {
   readonly controlDb: Database;
   readonly dataDb: Database;
-  readonly resolveSession: (c: Context<StationEnv>) => Promise<TenantSession | undefined>;
+  /** With `preparing`, also for an owner whose request still waits. Without it they are refused. */
+  readonly resolveSession: (
+    c: Context<StationEnv>,
+    access?: { readonly preparing: boolean },
+  ) => Promise<TenantSession | undefined>;
   /** The restaurant of a locked kitchen screen. Without it, such screens can read nothing. */
   readonly resolveLockedScreen?: (c: Context<StationEnv>) => Promise<TenantSession>;
   readonly baseCapabilities?: readonly string[];
@@ -39,6 +48,12 @@ export interface MountDocksDeps {
 const disableBodySchema = z.strictObject({
   confirm: z.boolean().optional(),
 });
+
+/** The docks asked for, if this is an owner whose request still waits. */
+function docksAskedFor(c: Context<StationEnv>): readonly string[] | undefined {
+  const principal = getPrincipal(c);
+  return principal?.kind === 'owner' ? principal.preparing : undefined;
+}
 
 async function readOptionalDisableBody(c: Context<StationEnv>): Promise<{ confirm?: boolean }> {
   const contentType = c.req.header('content-type');
@@ -152,9 +167,13 @@ export function mountDocks(
     deps.baseCapabilities !== undefined ? { baseCapabilities: deps.baseCapabilities } : {};
 
   app.get('/api/docks/switches', async (c) => {
-    const session = await deps.resolveSession(c);
+    const session = await deps.resolveSession(c, { preparing: true });
     if (session === undefined) throw new AppError('UNAUTHORIZED');
-    const snapshot = await loadTenantDockStates(deps.controlDb, session, docks, resolveOpts);
+    const preparing = docksAskedFor(c);
+    const snapshot = await loadTenantDockStates(deps.controlDb, session, docks, {
+      ...resolveOpts,
+      ...(preparing !== undefined ? { preparing } : {}),
+    });
     return c.json(snapshot);
   });
 
@@ -320,10 +339,20 @@ export function mountDocks(
       dockId: dock.manifest.id,
       docks,
       controlDb: deps.controlDb,
-      resolveSession: deps.resolveSession,
       ...(deps.baseCapabilities !== undefined ? { baseCapabilities: deps.baseCapabilities } : {}),
     };
-    dockApp.use('*', dockGuardMiddleware(guardOpts));
+    const root = `/api/docks/${dock.manifest.id}`;
+    dockApp.use(
+      '*',
+      dockGuardMiddleware({
+        ...guardOpts,
+        resolveSession: (c) =>
+          deps.resolveSession(c, {
+            preparing: isSetupRoute(dock, c.req.method, c.req.path.slice(root.length) || '/'),
+          }),
+        preparing: docksAskedFor,
+      }),
+    );
     trackMiddleware(dockApp);
     dock.registerRoutes(dockApp, {
       dataDb,
@@ -335,7 +364,7 @@ export function mountDocks(
         return { kind: 'staff', principal };
       }),
     });
-    app.route(`/api/docks/${dock.manifest.id}`, dockApp);
+    app.route(root, dockApp);
     if (deps.resolveLockedScreen !== undefined && dock.registerLockedRoutes !== undefined) {
       // Addresses of their own, so that no staff route can be reached from a locked screen by mistake.
       const lockedApp = new Hono<StationEnv>();

@@ -9,6 +9,7 @@ export {
 export {
   codesForPlaces,
   codesInUse,
+  countCodes,
   findCode,
   newPublicCode,
   replaceCode,
