@@ -66,6 +66,7 @@ const tickets: Record<string, KitchenSlip> = {
         choices: [{ name: 'Extra cheese on the side please', count: 1 }],
         amount: { unit: 'gram', grams: 750 },
         note: `No peanuts!\n${long}`,
+        heldCourse: null,
       },
     ],
   }),
@@ -230,7 +231,9 @@ describe.each([58, 80] as const)('on %i mm paper', (paper) => {
 test('says when letters are lost', () => {
   expect(losesText(slip(bill()))).toBe(false);
   expect(losesText(slip(kitchen({ note: 'Crème brûlée – ₹50 “now”' })))).toBe(false);
-  expect(losesText(slip(kitchen({ station: 'तंदूर' })))).toBe(true);
+  expect(losesText(slip(kitchen({ reason: 'गलती' })))).toBe(true);
+  // Which station and who sent it are known without the paper, so nobody has to be told.
+  expect(losesText(slip(kitchen({ station: 'तंदूर', staffName: 'रवि' })))).toBe(false);
   expect(losesText(slip(bill(), { footer: 'धन्यवाद' }))).toBe(true);
 });
 

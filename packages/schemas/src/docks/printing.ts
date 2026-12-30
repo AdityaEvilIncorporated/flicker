@@ -42,7 +42,8 @@ export const billSlip = z.strictObject({
       }),
     )
     .min(1)
-    .max(500),
+    // Several full orders on one bill.
+    .max(1_000),
   subtotalPaise: amountPaise,
   discount: z.strictObject({ label: text(30), amountPaise }).nullable(),
   /** Only when the diner agreed. `takenOffPaise`, with its tax, once it was removed from the bill. */

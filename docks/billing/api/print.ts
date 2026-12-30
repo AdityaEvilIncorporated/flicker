@@ -14,11 +14,15 @@ import { toView, type Bill } from './store';
 type Printing = Pick<PrintingCalls, 'print' | 'withdraw'>;
 /** What came of asking. `losesText`: the printer cannot write all of it, so tell the person. */
 export interface Asked {
-  readonly state: Extract<CallAnswer<typeof printingCalls.print>, { ok: true }>['value']['state'];
+  /** As Printing says, or `not_asked`: it did not work, so there will be no paper. */
+  readonly state:
+    Extract<CallAnswer<typeof printingCalls.print>, { ok: true }>['value']['state'] | 'not_asked';
   readonly copy: boolean;
   readonly losesText: boolean;
 }
 
+/** Printing forgets a slip after 15 days, and with it whether it came out. */
+const REMEMBERED_MS = 14 * 24 * 60 * 60_000;
 const MAX_NAME = 120;
 const MAX_ADDRESS = 500;
 const clip = (text: string, max: number) => text.slice(0, max).trim();
@@ -126,7 +130,11 @@ async function ask(
       content: toSlip(bill),
     }),
   );
-  if (answer?.ok !== true) return null;
+  if (answer?.ok !== true) {
+    // Nobody prints here, so there is nothing to tell.
+    if (answer?.refusal.reason === 'not_available') return null;
+    return { state: 'not_asked', copy, losesText: false };
+  }
   const { state, losesText } = answer.value;
   return { state, copy, losesText };
 }
@@ -162,10 +170,14 @@ export async function printChanged(printing: Printing, bill: Bill): Promise<void
   await ask(printing, bill, { asked: old.wanted, copy: false });
 }
 
-/** Somebody pressed Print. The first paper of a bill is the bill, and every other one is a copy. */
-export async function printAgain(printing: Printing, bill: Bill): Promise<Asked | null> {
+/**
+ * Somebody pressed Print. The first paper of a bill is the bill, and every other one is a copy. So is
+ * that of an old bill, because nobody knows any more whether it was printed.
+ */
+export async function printAgain(printing: Printing, bill: Bill, now: Date): Promise<Asked | null> {
   const old = await withdrawOld(printing, bill);
-  if (!old.printed) {
+  const isOld = now.getTime() - bill.row.createdAt.getTime() > REMEMBERED_MS;
+  if (!old.printed && !isOld) {
     const first = await ask(printing, bill, { asked: true, copy: false });
     if (first?.state !== 'printed') return first;
   }

@@ -220,7 +220,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     );
   });
 
-  /** `slip` says what came of the paper: null when nobody prints here, or it did not work. */
+  /** `slip` says what came of the paper. Null when nobody prints here. */
   app.post('/bills', mayIssue, async (c) => {
     const input = await readJson(c, newBill);
     // From the other database, so before the transaction.
@@ -256,7 +256,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       run(c, async (act) => {
         const bill = await lockBill(act, billId);
         const printing = deps.callDock(c, 'printing', printingCalls, act.tx);
-        return { slip: await printAgain(printing, bill) };
+        return { slip: await printAgain(printing, bill, act.at) };
       }),
     );
   });
