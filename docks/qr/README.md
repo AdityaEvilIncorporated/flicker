@@ -77,6 +77,17 @@ Not the restaurant's own pause: a superadmin does it, for one restaurant or all 
 - Known gap: someone who opens the WhatsApp page by another way, such as the menu's own table code, can still
   order there while an order from the app is under way
 
+## Practice orders (T-087)
+
+The owner's setup list and Tables open `places/practice`: a code to scan, and the order that comes back.
+
+- With Tables on, the code is for a practice table. With it off, QR ordering has one place of its own,
+  `Practice`, which cannot be renamed and is not on the sheet of codes
+- An order is practice because its place is. The phone never says so, and the database holds the mark
+- It goes the whole way: Orders and Kitchen get it marked, it uses no token, and the phone and staff both
+  see that it is practice. `GET /changes/summary` leaves it out, and its history is logged as `qr.practice_*`
+- There is none while our team has turned off ordering in the app, or where table orders go to WhatsApp
+
 ## A table freed late
 
 A device without internet may say long after that a table was freed. Phones that scanned it since are the
@@ -111,9 +122,9 @@ it goes to them, whichever message comes first.
 - `tableOrdersOnWhatsapp`: tables order on WhatsApp (default `false`). Chosen on the public menu page,
   together with Menu's own settings. Without a number in Menu, tables order in the app.
 
-## Tables (migrations `0800`, `0820`, `0830`, `0850`)
+## Tables (migrations `0800`, `0820`, `0830`, `0850`, `0855`)
 
-All fourteen tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`, `tenant_id` in every unique key and foreign key, forced RLS via `app.protect`, and no `DELETE` grant for `flicker_app`. `dk_qr_send_requests` and `dk_qr_order_history` are append-only (`SELECT`, `INSERT` only). All tables include `id` and `tenant_id` for automatic inclusion in the owner's CSV export.
+All fifteen tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)`, `tenant_id` in every unique key and foreign key, forced RLS via `app.protect`, and no `DELETE` grant for `flicker_app`. `dk_qr_send_requests` and `dk_qr_order_history` are append-only (`SELECT`, `INSERT` only). All tables include `id` and `tenant_id` for automatic inclusion in the owner's CSV export.
 
 ## Routes
 
@@ -149,6 +160,7 @@ All fourteen tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id
 - `POST /orders/:orderId/changes` (`id`, `kind`, `items`, `note`, `reason`, `confirmedAtTable`) — ask the guests for a change (priced via Menu). `/changes/:changeId/confirm` says they agreed at the table, `/withdraw` takes it back.
 - `GET /changes/summary?days=` — how changes were agreed (`reports.view`).
 - `POST /orders/:orderId/disputes/:disputeId/close` — sorted out with the guests.
+- `POST /practice` (`tableId`, optional) — the practice place and its code, made when there is none.
 - `GET /scan` — working codes by place name, and the dine-in menu, for a device to keep.
 - `POST /orders/:orderId/accept` — re-price via Menu (a new price needs `agreed`, the prices staff saw, and `confirmedAtTable`), open sitting if needed, send to Orders or keep locally.
 - `POST /orders/:orderId/reject` — reject a waiting order with a reason.
@@ -163,7 +175,7 @@ All fourteen tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id
 ## Staff screens (`ui/staff`)
 
 - `#/d/qr/orders` (accept, edit, reject, and the orders kept here), `calls`, `places` (with `places/print`,
-  the A4 sheet of codes) and `settings`. Also a part on the home screen and one on a table's card.
+  the A4 sheet of codes, and `places/practice`) and `settings`. Also a part on the home screen and one on a table's card.
 - A screen sounds when something new needs the person, only while it is open.
 - `GET /orders` and `GET /orders/:orderId` answer `mayDecide`, and `open=kept` lists the kept orders
   still open. `sort=oldest` lists the longest waiting first. An edit may say `expectedRevision`.

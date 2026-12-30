@@ -85,7 +85,8 @@ export function PracticeTables({
           busy={busy}
           onClick={async () => {
             asked.current = true;
-            const ended = await save({ path: '/practice/end' }, () => {
+            const ended = await save({ path: '/practice/end' }, ({ reason }) => {
+              if (reason !== 'table_occupied') return false;
               toast('Free both practice tables first.', { failed: true });
               return true;
             });

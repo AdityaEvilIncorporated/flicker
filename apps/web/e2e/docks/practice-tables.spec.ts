@@ -61,6 +61,7 @@ test('a practice party and its QR order, from the setup list to the free table',
   await expect(page.getByText(NOT_COUNTED)).toBeVisible();
 
   // Moved: only the other practice table is offered.
+  await page.getByText('More for this table').click();
   await link(page, 'Move').click();
   await expect(page.getByRole('radio')).toHaveCount(1);
   await page.getByRole('radio', { name: /Practice 2/ }).check();
@@ -125,7 +126,12 @@ test('a practice party and its QR order, from the setup list to the free table',
   await go(page, '#/d/tables/floor/practice');
   await button(page, 'Put these tables away').click();
   await expect(page.getByText('Free both practice tables first.')).toBeVisible();
-  await button(page, 'Dismiss').click();
+  await page
+    .getByRole('status')
+    .locator('div', { hasText: 'Free both practice tables first.' })
+    .getByRole('button', { name: 'Dismiss' })
+    .last()
+    .click();
   const path = `/api/docks/orders/orders/${orders[0]?.orderId ?? ''}`;
   await post(page, `${path}/paid`, { totalPaise: 14_000 });
   for (const stage of ['preparing', 'ready', 'served']) {

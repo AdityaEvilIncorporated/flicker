@@ -94,10 +94,13 @@ A refusal is `409 { refusal: { reason, ... } }`, and nothing was saved. Those a 
 - Phones that look are remembered in `dk_orders_watchers` for a day, so that only they are told of changes
 - Not built: advance money (waits for Payments)
 
-## Practice orders (T-065)
+## Practice orders (T-065, T-087)
 
 `POST /orders` with `practice: true` goes the whole way, and the kitchen gets it marked. It has no token,
 table, phone, held state or offline record, and no status link. The database never lets the mark change.
+An order at one of Tables' practice tables is always practice too, whatever was asked, also from QR
+ordering and from a device without internet. A QR order at another place says it itself (`takeOrder`).
+Known gap: an order taken offline at a practice table arrives unmarked if Tables was switched off since.
 `orderView` has `practice`: **every dock that counts orders, money or stock must leave these out.**
 
 ## Without internet
