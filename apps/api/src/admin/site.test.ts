@@ -129,8 +129,13 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => api?.stop());
 
-const publish = (page: string, body: string, seen: number, id?: string) =>
-  boss.browser.send('POST', `admin/site/${page}`, { body, seen }, id);
+const publish = (page: string, body: string, seen: number, id?: string, change?: object | null) =>
+  boss.browser.send(
+    'POST',
+    `admin/site/${page}`,
+    { body, seen, ...(change !== undefined ? { change } : {}) },
+    id,
+  );
 const visitor = async (page: string) => (await new Browser().ok('GET', `site/${page}`)) as unknown;
 const count = async () => (await sql('SELECT count(*)::int AS n FROM site_versions'))[0].n;
 
@@ -158,7 +163,9 @@ describe('the legal pages editor', () => {
 
   test('publishes, keeps every version, and logs who did it', async () => {
     expect((await publish('privacy', '## First\r\nMade-up words', 0)).status).toBe(200);
-    expect((await publish('privacy', '## Second\nMore made-up words', 1)).status).toBe(200);
+    expect(
+      (await publish('privacy', '## Second\nMore made-up words', 1, undefined, null)).status,
+    ).toBe(200);
     expect((await publish('business', 'Made-up Foods, 1 Sample Road', 0)).status).toBe(200);
     expect(await visitor('privacy')).toEqual({
       published: {
@@ -196,9 +203,41 @@ describe('the legal pages editor', () => {
     expect((await publish('terms', 'Made-up terms', 0, randomUUID())).status).toBe(200);
     expect((await publish('terms', 'Other words', 0)).body.error.code).toBe('CHANGED_MEANWHILE');
     const id = randomUUID();
-    await publish('terms', 'New terms', 1, id);
-    await publish('terms', 'New terms', 1, id);
+    await publish('terms', 'New terms', 1, id, null);
+    await publish('terms', 'New terms', 1, id, null);
     expect(await count()).toBe(before + 2);
+  });
+
+  test('asks whether the owners must agree again, with at least 30 days’ notice', async () => {
+    const day = (n: number) =>
+      new Date(Date.now() + 5.5 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
+    const send = (change?: object | null) => publish('terms', 'Yet newer', 2, undefined, change);
+    const before = await count();
+    for (const change of [
+      undefined,
+      { startsOn: day(29), what: 'More' },
+      { startsOn: day(30), what: ' ' },
+    ]) {
+      expect((await send(change)).status).toBe(400);
+    }
+    // There is nothing to compare a first version or the business details with.
+    const asks = { startsOn: day(30), what: 'More' };
+    expect((await publish('refunds', 'First', 0, undefined, asks)).status).toBe(400);
+    expect((await publish('business', 'Other', 1, undefined, asks)).status).toBe(400);
+    expect(await count()).toBe(before);
+    expect((await send(asks)).status).toBe(200);
+    expect((await boss.browser.ok('GET', 'admin/site/terms')).versions[0]).toMatchObject({
+      number: 3,
+      startsOn: day(30),
+    });
+    // The database holds it as well.
+    await expect(
+      sql(
+        `INSERT INTO site_versions (page, number, body, published_by, asks_from, what_changed)
+         VALUES ('terms', 4, 'x', $1, $2, 'More')`,
+        [boss.id, day(29)],
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
   });
 
   test('refuses empty, over-long and null-character text', async () => {

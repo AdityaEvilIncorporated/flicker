@@ -40,12 +40,15 @@ export function Home({
   past,
   owner,
   ownDevice,
+  notOpen,
 }: {
   entries: readonly Entry[];
   past: readonly Entry[];
   owner: boolean;
   /** The owner, signed in by email on their own browser. */
   ownDevice: boolean;
+  /** Nothing works, which is so until the owner has agreed to the price. */
+  notOpen: boolean;
 }) {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-5">
@@ -71,7 +74,11 @@ export function Home({
       {entries.length > 0 ? (
         <Entries entries={entries} />
       ) : (
-        <Empty title="Nothing here yet">Screens appear as features are switched on.</Empty>
+        <Empty title="Nothing here yet">
+          {notOpen && !ownDevice
+            ? 'Screens appear once the owner has signed in with their email and agreed to the features and price.'
+            : 'Screens appear as features are switched on.'}
+        </Empty>
       )}
 
       {past.length > 0 && (

@@ -10,13 +10,16 @@ import {
 } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import type { EmailAdapter } from '@flicker/station/auth';
+import type { LiveHub } from '@flicker/station/live';
 import { getPrincipal, type OwnerPrincipal, type StaffService } from '@flicker/station/staff';
 import { and, desc, eq, or, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { totals } from '../admin/plan';
+import { dayInIndia } from '../admin/billing';
 import { readAccount } from '../dues';
 import { agreementText } from './document';
+import { newTexts } from './texts';
 
 const {
   tenants,
@@ -53,6 +56,8 @@ export interface AgreementOptions {
     readonly data: Database;
   };
   readonly staff: Pick<StaffService, 'requireStaff'>;
+  /** Other screens learn that the features work now. */
+  readonly live?: Pick<LiveHub, 'publish'>;
   readonly mail?: EmailAdapter;
   readonly name?: string;
   readonly emailRateLimit?: RateLimitOptions;
@@ -217,10 +222,18 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
           .where(eq(signupRequests.tenantId, tenantId));
         const [last] = rows;
         const { setup } = await readAccount(tx, tenantId, (now ?? Date.now)());
-        const waiting =
+        const texts = last === undefined ? [] : await newTexts(tx, last.versions);
+        const newPrice =
           offer !== undefined &&
           (offer.priceId !== last?.priceId || offer.setupId !== last.setupId);
+        const waiting = offer !== undefined && (newPrice || texts.length > 0);
+        const today = dayInIndia((now ?? Date.now)());
         return {
+          /**
+           * The owner's app shows nothing else until they agree: before the first yes, and from the day
+           * new texts start. Staff go on serving with new texts; before the first yes nothing works.
+           */
+          mustAgree: waiting && (last === undefined || texts.some((t) => t.startsOn <= today)),
           offer: waiting
             ? {
                 seen: offer.priceId,
@@ -232,6 +245,8 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
                 setupPaidPaise: setup.paidPaise,
                 versions: await newestVersions(tx),
                 hasLegal: legal !== undefined,
+                newPrice,
+                texts,
                 /**
                  * What was agreed to last, to show both totals. The setup cost is what counts now: one
                  * that was taken away and set again is asked for anew.
@@ -292,7 +307,16 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
       const rows = await agreements(tx, tenantId);
       if (rows.some((r) => r.id === id)) return false;
       // The same yes from another screen.
-      if (rows[0]?.priceId === body.seen && rows[0].setupId === body.seenSetup) return false;
+      const [last] = rows;
+      if (
+        last?.priceId === body.seen &&
+        last.setupId === body.seenSetup &&
+        (last.versions.terms ?? 0) >= body.terms &&
+        (last.versions.privacy ?? 0) >= body.privacy &&
+        (last.versions.refunds ?? 0) >= (body.refunds ?? 0)
+      ) {
+        return false;
+      }
 
       const offer = await readOffer(tx, tenantId);
       const versions = await newestVersions(tx);
@@ -331,6 +355,7 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
       return true;
     });
     if (saved) {
+      options.live?.publish(tenantId, { kind: 'switches' });
       try {
         // The other database, so not in the same transaction (L-067). The agreement itself is the
         // record; this entry only shows it among the restaurant's other changes.
