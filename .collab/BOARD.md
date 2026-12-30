@@ -104,7 +104,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-044](tasks/T-044.md) | QR ordering screens for diners | T-032, T-042, T-060 | Mid | Done (PR 71, PR 80) |
 | [T-045](tasks/T-045.md) | QR ordering screens for staff | T-032, T-042, T-043 | Mid | Done (PR 77) |
 | [T-046](tasks/T-046.md) | Staff edits, disputes and offline orders | T-012, T-044, T-066 | Strongest | Done (PR 92) |
-| [T-047](tasks/T-047.md) | QR ordering release check | T-041, T-045, T-046 | Strongest | Claimed |
+| [T-047](tasks/T-047.md) | QR ordering release check | T-041, T-045, T-046 | Strongest | In review (PR 106) |
 | [T-048](tasks/T-048.md) | Order records and rules | T-031, T-064 | Strongest | Done |
 | [T-049](tasks/T-049.md) | Order pad and counter screens | T-032, T-048 | Mid | Done (PR 61) |
 | [T-050](tasks/T-050.md) | Token status, pickup screen and pre-orders | T-013, T-032, T-035, T-036, T-048 | Mid, with strongest review | Done (PR 83) |
@@ -147,7 +147,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-089](tasks/T-089.md) | Punch card records and rules | T-031, T-036, T-061 | Strongest | Done (PR 102) |
 | [T-090](tasks/T-090.md) | Bill records and rules | T-031, T-048, T-051 | Strongest | Done (PR 100) |
 | [T-091](tasks/T-091.md) | Print jobs and rules | T-031, T-048 | Strongest | Done (PR 103) |
-| [T-092](tasks/T-092.md) | Slips from Kitchen and bills from Billing go to the printer | T-090, T-091 | Strongest | Open |
+| [T-092](tasks/T-092.md) | Slips from Kitchen and bills from Billing go to the printer | T-090, T-091 | Strongest | Claimed |
 | [T-093](tasks/T-093.md) | Billing screens | T-090 | Mid, with strongest review | Claimed |
 | [T-094](tasks/T-094.md) | Punch card screens | T-089 | Mid, with strongest review | Open, drawings to the owner first |
 | [T-095](tasks/T-095.md) | Printing screens | T-091 | Mid, with strongest review | Open, drawings to the owner first |
@@ -160,3 +160,4 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-102](tasks/T-102.md) | Loading, missing and down pages | T-078 | Mid, with strongest review | Open |
 | [T-103](tasks/T-103.md) | Calmer screens inside the apps | T-077, T-078, T-086 | Mid | Open |
 | [T-104](tasks/T-104.md) | Limits and mix-ups with several windows | T-077, T-088 | Strongest | Open |
+| [T-105](tasks/T-105.md) | Busy, not broken | T-047 | Mid, with strongest review | Open |
