@@ -9,9 +9,13 @@
 #   server.sh drop-old   drop the databases that a restore has set aside
 #   server.sh superadmin make yourself superadmin of the admin panel
 #   server.sh status     what is running
+#   server.sh incident FROM [TO]   after a security incident: save the logs and draft the report. In
+#                        India time, such as: 2026-12-30 01:00. Changes nothing. See docs/INCIDENT.md
+#   server.sh incident read FILE   unpack saved logs, into a pipe
 # Needs FLICKER_PROJECT, and gcloud signed in to Flicker's own Google account.
 set -euo pipefail
 
+started_in=$PWD
 cd "$(dirname "$0")/../.."
 : "${FLICKER_PROJECT:?Set FLICKER_PROJECT to the Google Cloud project id}"
 ZONE=asia-south1-a
@@ -149,8 +153,9 @@ case "${1:-}" in
     printf '%s\n%s\n' "$email" "$name" | on_server 'sudo flicker superadmin'
     ;;
   status) on_server 'sudo flicker status' ;;
+  incident) FLICKER_FROM=$started_in exec node scripts/release/incident.mjs "${@:2}" ;;
   *)
-    echo 'Usage: server.sh setup | settings | install | rollback | restore [BACKUP] | drop-old | superadmin | status' >&2
+    echo 'Usage: server.sh setup | settings | install | rollback | restore [BACKUP] | drop-old | superadmin | status | incident' >&2
     exit 2
     ;;
 esac
