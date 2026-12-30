@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { checkChoices, choose, isChanged, startChoices } from './plan';
+import { checkChoices, checkSetup, choose, isChanged, startChoices } from './plan';
 import type { ListPrice, Me } from './types';
 
 const boss: Me = {
@@ -69,4 +69,21 @@ test('a running trial is kept, and saving without a change is noticed', () => {
     true,
   );
   expect(isChanged(lines, [])).toBe(true);
+});
+
+test('the setup cost keeps the same limits as the server', () => {
+  const none = { pricePaise: 0, paidPaise: 0 };
+  const listed = { pricePaise: 500_000, floorPaise: 200_000 };
+  const error = (...of: Parameters<typeof checkSetup>) => checkSetup(...of).error;
+  expect(checkSetup(boss, '1', none, null)).toEqual({ pricePaise: 100 });
+  expect(error(boss, 'five', none, listed)).toBe('Enter a price in rupees');
+  expect(error(clerk, '1999', none, listed)).toBe('Not below ₹2000');
+  expect(error(clerk, '2000', none, listed)).toBeUndefined();
+  expect(error(clerk, '100', none, null)).toBe('No list price yet');
+  expect(error(clerk, '0', none, null)).toBeUndefined();
+  // Once paid it is never raised, and never less than what was paid.
+  const paid = { pricePaise: 500_000, paidPaise: 300_000 };
+  expect(error(boss, '5001', paid, listed)).toBe('Paid already, so not higher');
+  expect(error(boss, '2999', paid, listed)).toBe('₹3000 is paid already');
+  expect(error(boss, '3000', paid, listed)).toBeUndefined();
 });
