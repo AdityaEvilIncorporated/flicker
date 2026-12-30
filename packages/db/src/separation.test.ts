@@ -27,6 +27,8 @@ const CONTROL_EXCEPTIONS = {
     'public.admin_log',
     'public.price_list',
     'public.setup_list',
+    'public.pay_settings',
+    'public.pay_heard',
     'public.site_versions',
     'public.auth_users',
     'public.auth_sessions',
@@ -83,6 +85,15 @@ const CONTROL_EXCEPTIONS = {
     'public.tenant_payments.jobs_reads',
     'public.signup_requests.jobs_reads',
     'public.tenant_agreements.jobs_reads',
+    // Payments through the payment service (T-099). Tested in apps/api/src/pay and admin.test.ts.
+    'public.pay_approvals.jobs_find',
+    'public.pay_orders.jobs_find',
+    'public.pay_refunds.jobs_find',
+    'public.pay_approvals.admin_reads',
+    'public.pay_orders.admin_reads',
+    'public.pay_refunds.admin_reads',
+    'public.pay_refunds.admin_asks',
+    'public.tenant_payments.jobs_adds',
   ],
 };
 
