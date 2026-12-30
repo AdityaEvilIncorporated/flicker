@@ -177,6 +177,31 @@ let helper: Awaited<ReturnType<typeof member>>;
 const paid = (dockId: string, pricePaise: number) => ({ dockId, kind: 'paid', pricePaise });
 const approve = (who: { browser: Browser }, id: string, lines: object[]) =>
   who.browser.ok('POST', `admin/requests/${id}/approve`, { lines, seen: null });
+
+/** The owner's yes to the price as it stands. How it is given is tested in signup.test.ts. */
+const agree = async (id: string) => {
+  await sql(
+    `INSERT INTO tenant_legal (tenant_id, id, legal_name, address, fssai)
+     VALUES ($1, $1, 'X', 'Y', '10000000000001')`,
+    [id],
+  );
+  await sql(
+    `INSERT INTO site_versions (page, number, body, published_by)
+     SELECT p, 1, 'Words', $1 FROM unnest(ARRAY['terms', 'privacy']) p ON CONFLICT DO NOTHING`,
+    [boss.id],
+  );
+  await sql(
+    `INSERT INTO tenant_agreements (tenant_id, id, accepted_by, accepted_email, price_id, features,
+       month_paise, after_trials_paise, terms_version, privacy_version, legal_id, setup_id, setup_paise)
+     SELECT p.tenant_id, gen_random_uuid(), m.user_id, 'owner@example.com', p.id,
+            jsonb_build_array(jsonb_build_object('dock', p.dock_id, 'name', p.dock_id, 'kind', p.kind)), p.price_paise, p.price_paise,
+            1, 1, p.tenant_id, s.id, coalesce(s.price_paise, 0)
+       FROM tenant_prices p JOIN tenant_members m USING (tenant_id)
+       LEFT JOIN tenant_setup_prices s USING (tenant_id) WHERE p.tenant_id = $1`,
+    [id],
+  );
+};
+
 const priceOf = (dockId: string, pricePaise: number, floorPaise: number, release = 'live') =>
   boss.browser.ok('POST', `admin/prices/${dockId}`, { pricePaise, floorPaise, release });
 const assign = (userId: string, id: string) =>
@@ -274,8 +299,9 @@ describe('requests', () => {
 
     const owner = await signIn(email);
     await owner.ok('POST', 'auth/select-tenant', { tenantId: id });
+    // It works from the owner's yes on, which signup.test.ts gives.
     const { docks } = await owner.ok('GET', 'docks/switches');
-    expect(docks).toMatchObject([{ dockId: 'menu', state: 'on' }]);
+    expect(docks).toMatchObject([{ dockId: 'menu', state: 'unapproved' }]);
     const { entries } = await owner.ok('GET', 'activity');
     expect(entries).toMatchObject([{ action: 'platform.approved', by: { kind: 'platform' } }]);
     // Decided once.
@@ -548,6 +574,7 @@ describe('open screens of a restaurant', () => {
   test('hear of a switch, a stop and a suspension at once', async () => {
     const { id, email } = await request();
     await approve(boss, id, [paid('menu', 50_000)]);
+    await agree(id);
     const owner = await signIn(email);
     await owner.ok('POST', 'auth/select-tenant', { tenantId: id });
     const seen = { reloads: 0, notices: [] as LiveNotice[], signedOut: false };
@@ -657,6 +684,7 @@ describe('ordering in the app', () => {
   async function open(name: string) {
     const { id, email } = await request(name);
     await approve(boss, id, [paid('menu', 50_000)]);
+    await agree(id);
     const owner = await signIn(email);
     await owner.ok('POST', 'auth/select-tenant', { tenantId: id });
     const phone = new Browser();
@@ -993,30 +1021,6 @@ describe('payments recorded by hand', () => {
     const { id } = await request(name);
     await approve(boss, id, [paid('menu', 50_000)]);
     return { id, path: `admin/restaurants/${id}/payments` };
-  };
-
-  /** The owner's yes to the price as it stands. How it is given is tested in signup.test.ts. */
-  const agree = async (id: string) => {
-    await sql(
-      `INSERT INTO tenant_legal (tenant_id, id, legal_name, address, fssai)
-       VALUES ($1, $1, 'X', 'Y', '10000000000001')`,
-      [id],
-    );
-    await sql(
-      `INSERT INTO site_versions (page, number, body, published_by)
-       SELECT p, 1, 'Words', $1 FROM unnest(ARRAY['terms', 'privacy']) p ON CONFLICT DO NOTHING`,
-      [boss.id],
-    );
-    await sql(
-      `INSERT INTO tenant_agreements (tenant_id, id, accepted_by, accepted_email, price_id, features,
-         month_paise, after_trials_paise, terms_version, privacy_version, legal_id, setup_id, setup_paise)
-       SELECT p.tenant_id, gen_random_uuid(), m.user_id, 'owner@example.com', p.id,
-              jsonb_build_array(jsonb_build_object('dock', p.dock_id, 'name', p.dock_id, 'kind', p.kind)), p.price_paise, p.price_paise,
-              1, 1, p.tenant_id, s.id, coalesce(s.price_paise, 0)
-         FROM tenant_prices p JOIN tenant_members m USING (tenant_id)
-         LEFT JOIN tenant_setup_prices s USING (tenant_id) WHERE p.tenant_id = $1`,
-      [id],
-    );
   };
 
   test('the same payment, twice or from two screens at once, is one entry', async () => {

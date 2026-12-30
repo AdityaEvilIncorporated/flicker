@@ -35,6 +35,7 @@ export function follow(trail: Trail | undefined, hash: string): Trail {
 
 /** Where the arrow leads: the list the person came from, or what the page itself says. */
 export function wayBack({ hash, place, up, entry }: Trail, head: PageHead | undefined) {
+  if (typeof head?.back === 'function') return head.back;
   if (up === undefined || hash === entry) return up;
   return head?.back ?? (hash === place ? up : undefined);
 }

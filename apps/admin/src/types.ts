@@ -189,6 +189,7 @@ export type Account = {
 export type AgreedFeature = { dock: string; name: string; kind: Kind; trialEndsAt: string | null };
 export type AgreementsPage = {
   /** A price the owner has not said yes to. */
+  texts: { page: string; number: number; startsOn: string }[];
   waiting: { since: string; monthPaise: number; setupPaise: number | null } | null;
   entries: {
     id: string;

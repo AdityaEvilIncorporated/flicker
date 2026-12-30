@@ -45,8 +45,8 @@ export function Approved({ restaurant, onDone }: { restaurant: Restaurant; onDon
     );
   }
   const { offer } = agreement;
-  // Agreed already, or not possible yet: then Home asks, and setting up need not wait.
-  if (!offer || notReady(offer) !== undefined) {
+  // Agreed already.
+  if (!offer) {
     return (
       <Page title="Approved" lead={lead}>
         <div>
@@ -59,15 +59,21 @@ export function Approved({ restaurant, onDone }: { restaurant: Restaurant; onDon
       </Page>
     );
   }
+  // The app asks for the yes, and leads to what is missing.
+  if (notReady(offer) !== undefined) {
+    return (
+      <Page title="Approved" lead={lead}>
+        <p>Your restaurant is approved. Agree to your features and price to start.</p>
+        <Button onClick={onDone} block>
+          Continue
+        </Button>
+      </Page>
+    );
+  }
   return (
     <Page title="Approved" lead={lead}>
       <h2 className="text-title">{restaurant.name} Bundle</h2>
-      <OfferForm
-        offer={offer}
-        submit="Agree and set up"
-        onChanged={load}
-        onAgreed={onDone}
-      />
+      <OfferForm offer={offer} submit="Agree and set up" onChanged={load} onAgreed={onDone} />
     </Page>
   );
 }

@@ -1,20 +1,39 @@
 import { ArrowLeft } from 'lucide-react';
-import { Children, createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
+import {
+  Children,
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
 import { cx } from './cx';
 
-export type NavItem = { label: string; href: string; icon: ReactNode; current?: boolean };
+export type NavItem = {
+  label: string;
+  href: string;
+  icon: ReactNode;
+  current?: boolean;
+  wideOnly?: boolean;
+};
 
 /** What the page that is open says about itself. */
-export type PageHead = { title?: string | undefined; back?: string | undefined };
+export type PageHead = { title?: string | undefined; back?: Back | undefined };
+/** An address, or a step back inside the page. */
+export type Back = string | (() => void);
 
-const HeadContext = createContext<((head: PageHead | undefined) => void) | null>(null);
+const HeadContext = createContext<Dispatch<SetStateAction<PageHead | undefined>> | null>(null);
 
 /** Puts the page's own name and way back in the app's header. False: there is none to put it in. */
 export function usePageHead({ title, back }: PageHead): boolean {
   const put = useContext(HeadContext);
   useLayoutEffect(() => {
-    put?.({ title, back });
-    return () => put?.(undefined);
+    const mine = { title, back };
+    put?.(mine);
+    // The next page may have put its own there already.
+    return () => put?.((now) => (now === mine ? undefined : now));
   }, [put, title, back]);
   return put !== null;
 }
@@ -26,7 +45,7 @@ export function PageHeader({
   children,
 }: {
   title: string;
-  back?: string | undefined;
+  back?: Back | undefined;
   children?: ReactNode;
 }) {
   const inShell = usePageHead({ title, back });
@@ -40,22 +59,24 @@ export function PageHeader({
   }
   return (
     <div className="flex min-h-touch flex-wrap items-center gap-2 print:hidden">
-      {back !== undefined && <BackArrow href={back} />}
+      {back !== undefined && <BackArrow to={back} />}
       <h2 className="min-w-0 grow truncate text-title">{title}</h2>
       {children}
     </div>
   );
 }
 
-function BackArrow({ href }: { href: string }) {
-  return (
-    <a
-      href={href}
-      aria-label="Back"
-      className="-ml-3 grid size-touch shrink-0 place-items-center rounded"
-    >
-      <ArrowLeft aria-hidden className="size-5" />
+function BackArrow({ to }: { to: Back }) {
+  const look = '-ml-3 grid size-touch shrink-0 place-items-center rounded';
+  const arrow = <ArrowLeft aria-hidden className="size-5" />;
+  return typeof to === 'string' ? (
+    <a href={to} aria-label="Back" className={look}>
+      {arrow}
     </a>
+  ) : (
+    <button type="button" onClick={to} aria-label="Back" className={look}>
+      {arrow}
+    </button>
   );
 }
 
@@ -67,7 +88,7 @@ export type AppShellProps = {
   /** Bottom bar on a phone, left sidebar on a wide screen. Five at most on a phone. */
   nav?: NavItem[];
   /** Where the arrow leads, from what the page says. With it, pages put their names up here. */
-  wayBack?: (head: PageHead | undefined) => string | undefined;
+  wayBack?: (head: PageHead | undefined) => Back | undefined;
   children: ReactNode;
 };
 
@@ -78,7 +99,7 @@ export function AppShell({ title, subtitle, status, nav = [], wayBack, children 
     <div className={cx('flex min-h-dvh flex-col', nav.length > 0 && 'lg:pl-60 print:pl-0')}>
       <header className="sticky top-0 z-10 flex print:hidden min-h-14 items-center justify-between gap-3 border-b border-outline-variant bg-surface px-4 py-2">
         <div className="flex min-w-0 items-center">
-          {back !== undefined && <BackArrow href={back} />}
+          {back !== undefined && <BackArrow to={back} />}
           <div className="min-w-0">
             <h1 className="line-clamp-2 text-title wrap-anywhere">{head?.title ?? title}</h1>
             {subtitle && (
@@ -107,7 +128,8 @@ export function AppShell({ title, subtitle, status, nav = [], wayBack, children 
               href={item.href}
               aria-current={item.current ? 'page' : undefined}
               className={cx(
-                'relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded text-caption -outline-offset-2',
+                item.wideOnly ? 'hidden lg:flex' : 'flex',
+                'relative min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded text-caption -outline-offset-2',
                 'lg:min-h-touch lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-label-lg',
                 item.current
                   ? 'text-primary lg:bg-primary-container lg:text-on-primary-container'

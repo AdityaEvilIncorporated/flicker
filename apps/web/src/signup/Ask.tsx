@@ -1,5 +1,5 @@
 import { ServerError } from '@flicker/dock-sdk/ui';
-import { Button, Checkbox, cx, Field } from '@flicker/ui';
+import { Checkbox, cx, Field } from '@flicker/ui';
 import { useState } from 'react';
 import { detailsOf, draftOf, LegalFields } from '../legal/LegalFields';
 import { call, rupees, wordsFor, type Feature, type Kind, type Signup } from './api';
@@ -287,7 +287,12 @@ export function Ask({
   }
 
   return (
-    <Page step="Step 5 of 5" title="Legal details" lead="For your bills and your agreement." onBack={() => goBack('details')}>
+    <Page
+      step="Step 5 of 5"
+      title="Legal details"
+      lead="For your bills and your agreement."
+      onBack={() => goBack('details')}
+    >
       <Form submit="Send request" busy={busy} disabled={!agreed || !legalReady} onSubmit={send}>
         <LegalFields value={legal} onChange={(next) => change({ legal: next })} tried={tried} />
         {!legalReady && (

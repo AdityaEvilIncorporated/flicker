@@ -6,11 +6,42 @@ import { toRequest } from './preparing';
 import { Questions } from './Questions';
 
 /** What to do before the first guest. Also open while the request still waits. */
-export default function SetupPage({ preparing }: { preparing: boolean }) {
+export default function SetupPage({
+  preparing,
+  page,
+}: {
+  preparing: boolean;
+  /** The part of the address after `#/setup/`. */
+  page: string;
+}) {
+  return page === 'questions' ? <QuestionsPage /> : <SetupListPage preparing={preparing} />;
+}
+
+function QuestionsPage() {
   const { data, error, reload } = useServer<SetupList>(SETUP_PATH);
-  // One frame before and after the approval, so that an answer half typed stays.
   return (
-    <Page back={preparing ? null : '#/'}>
+    <Page title="A few questions" back="#/setup">
+      {data ? (
+        <>
+          <p className="text-on-surface-variant">You can change your answers later.</p>
+          <Questions
+            steps={data.steps}
+            onDone={() => {
+              window.location.hash = '#/setup';
+            }}
+          />
+        </>
+      ) : (
+        <Waiting error={error} retry={reload} />
+      )}
+    </Page>
+  );
+}
+
+function SetupListPage({ preparing }: { preparing: boolean }) {
+  const { data, error, reload } = useServer<SetupList>(SETUP_PATH);
+  return (
+    <Page back="#/">
       {data ? (
         <>
           {preparing ? (
@@ -34,7 +65,6 @@ export default function SetupPage({ preparing }: { preparing: boolean }) {
               ))}
             </ul>
           </section>
-          {data.steps.length > 0 && <Questions steps={data.steps} />}
         </>
       ) : (
         <Waiting error={error} retry={reload} />

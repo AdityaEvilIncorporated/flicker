@@ -2,7 +2,6 @@ import { useOnline, type ServerError } from '@flicker/dock-sdk/ui';
 import { Button, ErrorState, Loading } from '@flicker/ui';
 export { PageHeader as Header } from '@flicker/ui';
 import { CloudOff, QrCode, ScanLine } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { useCanSave } from './data';
 import { onlySlips, type SlipsReach, type Station } from './model';
 

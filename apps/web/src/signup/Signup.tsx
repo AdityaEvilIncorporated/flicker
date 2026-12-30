@@ -99,7 +99,9 @@ export default function Signup({ hash }: { hash: string }) {
   const { restaurant } = state;
   return (
     <>
-      {!restaurant && !isAsk(step) ? (
+      {isAsk(step) && (!restaurant || (restaurant.state === 'declined' && state.canAskAgain)) ? (
+        <Ask step={step} signup={state} onReload={load} onSent={load} />
+      ) : !restaurant ? (
         <Page
           step="Step 1 of 5 · Account"
           title="Your account"
@@ -112,9 +114,6 @@ export default function Signup({ hash }: { hash: string }) {
             Continue
           </Button>
         </Page>
-      ) : isAsk(step) &&
-        (!restaurant || (restaurant.state === 'declined' && state.canAskAgain)) ? (
-        <Ask step={step} signup={state} onReload={load} onSent={load} />
       ) : restaurant.state === 'approved' ? (
         <Approved
           restaurant={restaurant}

@@ -7,6 +7,8 @@ import { Failure, LIST } from '../base/parts';
 import {
   AGREEMENT_HASH,
   AGREEMENT_PATH,
+  capital,
+  day,
   newSetup,
   notReady,
   setupText,
@@ -28,7 +30,7 @@ export function OfferForm({
   /** What is offered changed while it was on the screen. */
   onChanged: () => void;
 }) {
-  const { features, monthPaise, afterTrialsPaise, setupPaise, was, versions } = offer;
+  const { features, monthPaise, afterTrialsPaise, setupPaise, was, versions, newPrice } = offer;
   const [agreedTo, setAgreedTo] = useState<Offer>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -47,7 +49,7 @@ export function OfferForm({
           ['Setup, once', setup, newSetup(offer) ? 'text-label-lg' : 'text-on-surface-variant'],
         ] as [string, string, string][])
       : []),
-    ...(was
+    ...(was && newPrice
       ? ([
           ['Now', month(was.monthPaise), 'text-on-surface-variant'],
           ['New', month(monthPaise), 'text-label-lg'],
@@ -90,6 +92,19 @@ export function OfferForm({
         void send();
       }}
     >
+      {offer.texts.length > 0 && (
+        <ul aria-label="What changed" className="flex flex-col gap-3">
+          {offer.texts.map(({ page, number, startsOn, what }) => (
+            <li key={`${page}${number}`}>
+              <h3 className="text-title">
+                {capital(TEXTS.find((t) => t.page === page)?.name ?? '')}
+              </h3>
+              <p className="text-caption text-on-surface-variant">From {day(startsOn)}</p>
+              <p className="whitespace-pre-line wrap-anywhere">{what}</p>
+            </li>
+          ))}
+        </ul>
+      )}
       <FeatureList features={features} before={was?.features} at={openedAt} />
       <div>
         {rows.length > 1 ? (

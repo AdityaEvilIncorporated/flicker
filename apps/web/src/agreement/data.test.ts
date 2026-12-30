@@ -5,6 +5,8 @@ const offer = (setupPaise: number, wasPaise: number, setupPaidPaise = 0): Offer 
   seen: 'x',
   seenSetup: 'y',
   hasLegal: true,
+  newPrice: true,
+  texts: [],
   versions: { terms: 1, privacy: 1, refunds: 1 },
   features: [],
   monthPaise: 300_00,

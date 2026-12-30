@@ -44,6 +44,7 @@ import {
 import { useOrder } from './orders';
 import { useToken } from './token';
 import { isStopped } from './unsent';
+import { ToBill } from './ToBill';
 
 export function Detail({
   orderId,
@@ -166,6 +167,7 @@ export function Detail({
             : `${rupees(-due)} more was paid than is now on the order.`}
         </p>
       )}
+      <ToBill orders={[order]} look="order" />
       {takes && connected && !place && !order.practice && stage !== 'cancelled' && (
         <StatusLink orderId={orderId} />
       )}

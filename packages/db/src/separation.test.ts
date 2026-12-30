@@ -83,6 +83,8 @@ const CONTROL_EXCEPTIONS = {
     'public.tenant_payments.jobs_reads',
     'public.signup_requests.jobs_reads',
     'public.tenant_agreements.jobs_reads',
+    'public.tenant_prices.tenant_reads',
+    'public.tenant_text_notices.jobs_rows',
   ],
 };
 

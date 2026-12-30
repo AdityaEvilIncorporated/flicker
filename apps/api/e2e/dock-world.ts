@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
+import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
 import { helloDock } from '@flicker/dock-hello';
 import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
 import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
@@ -10,6 +11,7 @@ import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
+import { gstinCheckDigit } from '@flicker/station/legal/check';
 import { startApi } from '../src/start';
 
 /** The real server with every dock, on a throwaway Postgres, with its real limits. */
@@ -19,7 +21,7 @@ export async function startDockWorld(port: number) {
   await migrate(cluster.url('flicker_owner', 'control'), MIGRATIONS.control);
   await migrate(cluster.url('flicker_owner', 'data'), [
     MIGRATIONS.data,
-    ...['hello', 'menu', 'orders', 'tables', 'kitchen', 'qr'].map((dock) =>
+    ...['hello', 'menu', 'orders', 'tables', 'kitchen', 'qr', 'billing'].map((dock) =>
       fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
     ),
   ]);
@@ -45,6 +47,15 @@ export async function startDockWorld(port: number) {
           `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
            VALUES ($1, $2, true, true)`,
           [tenantId, dock],
+        );
+      }
+      // Bills need the legal details of the restaurant. Made up; the last letter of the GSTIN fits.
+      if (docks.includes('billing')) {
+        const start = '08ABCDE1234F1Z';
+        await c.query(
+          `INSERT INTO tenant_legal (tenant_id, id, legal_name, address, gstin, fssai)
+           VALUES ($1, $2, 'Made Up Foods', '1 Test Road, Jaipur 302001', $3, '12345678901234')`,
+          [tenantId, randomUUID(), start + gstinCheckDigit(start)],
         );
       }
     });
@@ -73,7 +84,7 @@ export async function startDockWorld(port: number) {
     name: 'Public Name',
     logger: createLogger({ write: () => undefined }),
     port,
-    docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
+    docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock, billingDock],
     eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
     syncKinds: [
       ...menuSyncKinds,
@@ -81,6 +92,7 @@ export async function startDockWorld(port: number) {
       ...tablesSyncKinds,
       ...kitchenSyncKinds,
       ...qrSyncKinds,
+      ...billingSyncKinds,
     ],
   });
   return {

@@ -33,7 +33,8 @@ export function beginSetup() {
 export function approvedMeanwhile() {
   endSetup();
   // With any other address the list was showing, which now has one of its own.
-  if (!/^#\/(d\/|settings\/staff$)/.test(window.location.hash)) window.location.hash = '#/setup';
+  if (!/^#\/(d\/|setup\/|settings\/staff$)/.test(window.location.hash))
+    window.location.hash = '#/setup';
 }
 /** Back to the request: it was answered, or the owner wants to look at it. */
 export function toRequest() {
