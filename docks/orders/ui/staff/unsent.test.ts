@@ -11,6 +11,7 @@ import {
   type Item,
   type Order,
 } from './model';
+import { partiesOf } from './ToBill';
 import { nextToken } from './token';
 import { partyOnDevice, staysOpen, withDevice, type OnDevice } from './unsent';
 import { forKitchen, kinds } from '../records';
@@ -458,4 +459,28 @@ test('the cook gets what a record means, and calls the order what the server cal
   });
   expect(news('mark_paid', { orderId: id(1), amountPaise: 5_000 })).toMatchObject({ paid: true });
   expect(news('set_stage', { orderId: id(1), stage: 'served' })).toMatchObject({ over: true });
+});
+
+test('what is handed over for bills: each party once, oldest first, without what is not to pay', () => {
+  const place = { kind: 'table', placeId: id(7), name: 'T-3', sittingId: id(70) } as Order['place'];
+  const [one] = withDevice([listed({ place })], here([]));
+  const line = one?.lines[0];
+  if (!one || !line) throw new Error('missing');
+  const gone = { ...line, lineId: id(102), cancelled: { reason: 'Mistake' } } as typeof line;
+  const later = { ...one, orderId: id(2), lines: [{ ...line, lineId: id(101) }, gone] };
+  const parties = partiesOf([
+    { ...one, orderId: id(3), place: null, stage: 'cancelled' },
+    { ...one, orderId: id(4), place: null, practice: true },
+    { ...one, orderId: id(5), place: null, where: 'held' },
+    { ...one, orderId: id(6), place: null, unsent: true },
+    later,
+    one,
+  ]);
+  expect(parties).toHaveLength(2);
+  expect(parties[0]?.orders).toMatchObject([{ orderId: id(6), unsent: true }]);
+  expect(parties[1]?.label).toBe('T-3');
+  expect(parties[1]?.orders.map((o) => o.orderId)).toEqual([id(1), id(2)]);
+  expect(parties[1]?.orders[1]?.lines).toMatchObject([
+    { lineId: id(101), linePaise: 5_000, taxClass: 'gst_5' },
+  ]);
 });

@@ -126,9 +126,10 @@ export function Staff({
           },
         ]
       : []),
-    ...navEntries(preparing ? [] : entries).map(({ screen, href }) => ({
+    ...navEntries(preparing ? [] : entries).map(({ screen, href, wideOnly }) => ({
       label: screen.title,
       href,
+      wideOnly,
       icon: <screen.icon aria-hidden className="size-5" />,
       current: found.kind === 'screen' && found.entry.href === href,
     })),

@@ -61,5 +61,10 @@ export default defineDockUi({
       roles: ['owner', 'manager', 'cashier', 'waiter'],
       load: () => import('./staff/TableOrders'),
     },
+    {
+      slot: 'billing.to-bill',
+      roles: ['owner', 'manager', 'cashier'],
+      load: () => import('./staff/ToBill'),
+    },
   ],
 });

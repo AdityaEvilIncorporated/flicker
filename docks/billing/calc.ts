@@ -1,5 +1,6 @@
 import {
   computeFullBill,
+  priceForWeight,
   readTaxClass,
   splitByWeights,
   splitEqually,
@@ -61,6 +62,46 @@ export function workOut(bill: {
         : null,
     round: rules.roundToRupee,
   });
+}
+
+/** Something staff typed, with its price for one piece or one kilogram, as a line of a bill. */
+export function toBillLine(
+  typed: Pick<BillLine, 'name' | 'amount' | 'unitPaise'> & { readonly taxClass: string | null },
+  typedTaxClass: string,
+): BillLine {
+  const { name, amount, unitPaise, taxClass } = typed;
+  return {
+    orderId: null,
+    lineId: null,
+    name,
+    variantName: null,
+    choices: [],
+    amount,
+    unitPaise,
+    linePaise:
+      amount.unit === 'piece' ? unitPaise * amount.count : priceForWeight(unitPaise, amount.grams),
+    taxClass: taxClass ?? typedTaxClass,
+  };
+}
+
+/** What a bill gets smaller by without its service charge, rounded as the bill is. */
+export function withoutCharge(bill: {
+  readonly totalPaise: number;
+  readonly roundOffPaise: number;
+  readonly roundToRupee: boolean;
+  readonly charge: { readonly taxable: number; readonly cgst: number; readonly sgst: number };
+}) {
+  const { taxable, cgst, sgst } = bill.charge;
+  const exact = bill.totalPaise - bill.roundOffPaise - taxable - cgst - sgst;
+  const total = bill.roundToRupee ? Math.floor((exact + 50) / 100) * 100 : exact;
+  const amount = bill.totalPaise - total;
+  return {
+    amountPaise: amount,
+    taxablePaise: taxable,
+    cgstPaise: cgst,
+    sgstPaise: sgst,
+    roundOffPaise: amount - taxable - cgst - sgst,
+  };
 }
 
 /** Whether a discount is above what the restaurant lets a cashier give alone. */

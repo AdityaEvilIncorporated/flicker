@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { DockLiveScope } from './live';
-import { slotParts } from './registry';
+import { canFinish, slotParts } from './registry';
 import type { DockSwitch, DockUi, PartProps, Role } from './types';
 
 const loaded = new WeakMap<() => unknown, ComponentType<never>>();
@@ -70,6 +70,8 @@ export function useSignedIn() {
     orderingOff,
     can: (permission: string) => person.permissions.includes(permission),
     isOn: (dockId: string) => switches.some((d) => d.dockId === dockId && d.state === 'on'),
+    /** Also true while that dock is read-only: what was begun in it can still be finished. */
+    canFinish: (dockId: string) => switches.some((d) => d.dockId === dockId && canFinish(d)),
   };
 }
 
