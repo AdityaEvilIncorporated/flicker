@@ -4,3 +4,4 @@ export * from './orders';
 export * from './tables';
 export * from './kitchen';
 export * from './qr';
+export * from './printing';

@@ -325,6 +325,7 @@ const REASONS: Record<string, string> = {
   invalid: 'The server could not understand it.',
   kind_unknown: 'The server does not know this kind of record yet.',
   missing_record: 'What it belongs to is not there.',
+  printed_twice: 'This slip was printed in two places. Check that it is not made twice.',
   not_allowed: 'The person is not allowed to do this now.',
   person_left: 'The person who made it no longer works here.',
   person_unknown: 'It cannot be told who made it.',

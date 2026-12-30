@@ -1,5 +1,5 @@
 /** Printed bills and kitchen slips: layout, printer bytes and preview. Safe in the browser. */
-export { COLS, encodeLines, type PrintLine } from './carried/escpos/encode.ts';
+export { COLS, encodeLines, toPrintable, type PrintLine } from './carried/escpos/encode.ts';
 export { decodeEscpos, renderEscpos } from './carried/escpos/render.ts';
 export {
   documentLines,
