@@ -920,7 +920,7 @@ describe('the roles in the database', () => {
       `UPDATE tenant_dues SET extra_until = NULL`,
       `SELECT reference FROM tenant_payments`,
       `SELECT set_by FROM tenant_prices`,
-      `SELECT contact_name FROM signup_requests`,
+      `SELECT business_type FROM signup_requests`,
     ]) {
       await expect(as('flicker_jobs', r.id, change), change).rejects.toMatchObject(refused);
     }

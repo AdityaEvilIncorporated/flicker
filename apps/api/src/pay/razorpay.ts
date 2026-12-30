@@ -29,7 +29,8 @@ export interface Payment {
 }
 
 export interface Token {
-  readonly status: 'waiting' | 'confirmed' | 'paused' | 'cancelled' | 'rejected';
+  /** `ending`: asked to be cancelled, and the bank has not said that it is. */
+  readonly status: 'waiting' | 'confirmed' | 'paused' | 'ending' | 'cancelled' | 'rejected';
   readonly last4: string | null;
   readonly network: string | null;
 }
@@ -55,21 +56,23 @@ export interface PayService {
   /** Public: the payment page needs it. */
   readonly keyId: string;
   isFromService(body: Uint8Array, signature: string): boolean;
-  createCustomer(who: { name: string; email: string; phone: string | null }): Promise<string>;
+  createCustomer(who: { name: string; email: string; phone: string }): Promise<string>;
   createOrder(order: NewOrder): Promise<string>;
   /** Every try to pay one order. */
   payments(orderId: string): Promise<Payment[]>;
   capture(paymentId: string, amountPaise: number): Promise<void>;
   charge(charge: {
+    method: 'card' | 'upi';
     orderId: string;
     amountPaise: number;
     customerId: string;
     tokenId: string;
     email: string;
-    phone: string | null;
+    phone: string;
   }): Promise<void>;
   token(customerId: string, tokenId: string): Promise<Token>;
-  deleteToken(customerId: string, tokenId: string): Promise<void>;
+  /** For UPI it only begins here: the bank ends it, and `token` says when. */
+  endToken(method: 'card' | 'upi', customerId: string, tokenId: string): Promise<void>;
   /** The same `key` never sends money back twice. */
   refund(paymentId: string, amountPaise: number, key: string): Promise<Refund>;
   readRefund(paymentId: string, refundId: string): Promise<Refund>;
@@ -86,6 +89,19 @@ export interface RazorpayOptions {
   readonly webhookSecret: string;
   readonly fetch?: typeof fetch;
 }
+
+/** Every state the service names. Any other is an error, so that nothing is charged on a guess. */
+const STATES: Readonly<Record<string, Token['status']>> = {
+  '': 'waiting',
+  created: 'waiting',
+  initiated: 'waiting',
+  confirmed: 'confirmed',
+  paused: 'paused',
+  cancellation_initiated: 'ending',
+  cancelled: 'cancelled',
+  expired: 'cancelled',
+  rejected: 'rejected',
+};
 
 const codeText = (raw: unknown) =>
   typeof raw === 'string' && /^[a-zA-Z0-9_ ]{1,60}$/.test(raw)
@@ -183,7 +199,7 @@ export function createRazorpay(options: RazorpayOptions): PayService {
               .trim()
               .slice(0, 50) || 'Restaurant',
           email,
-          ...(phone !== null ? { contact: phone } : {}),
+          contact: phone,
           // One who is there already is given back.
           fail_existing: '0',
         })
@@ -233,10 +249,11 @@ export function createRazorpay(options: RazorpayOptions): PayService {
         currency: 'INR',
       });
     },
-    async charge({ orderId, amountPaise, customerId, tokenId, email, phone }) {
+    async charge({ method, orderId, amountPaise, customerId, tokenId, email, phone }) {
       await call('POST', '/payments/create/recurring', z.unknown(), {
         email,
-        ...(phone !== null ? { contact: phone } : {}),
+        contact: phone,
+        ...(method === 'upi' ? { method } : {}),
         amount: amountPaise,
         currency: 'INR',
         order_id: orderId,
@@ -247,20 +264,19 @@ export function createRazorpay(options: RazorpayOptions): PayService {
     },
     async token(customerId, tokenId) {
       const t = await call('GET', `/customers/${at(customerId)}/tokens/${at(tokenId)}`, token);
-      const said = t.recurring_details?.status ?? '';
+      const status = STATES[t.recurring_details?.status ?? ''];
+      if (status === undefined) throw new PayError('unknown', 'unreadable');
       return {
-        status:
-          said === 'confirmed' || said === 'paused' || said === 'rejected'
-            ? said
-            : /^cancel/.test(said)
-              ? 'cancelled'
-              : 'waiting',
+        status,
         last4: /^\d{4}$/.test(t.card?.last4 ?? '') ? (t.card?.last4 ?? null) : null,
         network: t.card?.network?.slice(0, 30) || null,
       };
     },
-    async deleteToken(customerId, tokenId) {
-      await call('DELETE', `/customers/${at(customerId)}/tokens/${at(tokenId)}`, z.unknown());
+    async endToken(method, customerId, tokenId) {
+      const path = `/customers/${at(customerId)}/tokens/${at(tokenId)}`;
+      // Deleting a UPI approval would leave it standing at the bank.
+      if (method === 'upi') await call('PUT', `${path}/cancel`, z.unknown());
+      else await call('DELETE', path, z.unknown());
     },
     refund: (paymentId, amountPaise, key) =>
       call(

@@ -1,4 +1,4 @@
-import { recordId } from '@flicker/schemas';
+import { phoneNumber, recordId } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { getPrincipal, type StaffService } from '@flicker/station/staff';
 import type { Context, Hono } from 'hono';
@@ -11,7 +11,13 @@ export const PAY_MESSAGES = { method: 'POST', path: '/api/pay/messages' } as con
 
 const paise = z.int().min(100).max(10_000_000_000);
 const once = z.strictObject({ paise });
-const approval = z.strictObject({ method: z.enum(['card', 'upi']), paise, maxPaise: paise });
+const approval = z.strictObject({
+  method: z.enum(['card', 'upi']),
+  paise,
+  maxPaise: paise,
+  /** Asked for when we know none that the service takes. */
+  phone: phoneNumber.optional(),
+});
 
 const id = z.string().max(60).optional().catch(undefined);
 const entity = <T extends z.ZodRawShape>(shape: T) =>
@@ -96,13 +102,13 @@ export function mountPay(app: Hono<StationEnv>, { desk, staff }: PayOptions): vo
     }
     // One we cannot read is not worth sending again for a day.
     const { order, payment, refund, token } = parsed?.payload ?? {};
-    const tenantId = await desk.heard({
+    const about = await desk.heard({
       orderId: payment?.entity.order_id ?? order?.entity.id,
       paymentId: refund?.entity.payment_id ?? payment?.entity.id,
       tokenId: token?.entity.id,
     });
     // They wait five seconds for an answer, so the work comes after it.
-    if (tenantId !== undefined) void desk.work(tenantId).catch(() => undefined);
+    for (const tenantId of about) void desk.work(tenantId).catch(() => undefined);
     return c.json({ ok: true });
   });
 }

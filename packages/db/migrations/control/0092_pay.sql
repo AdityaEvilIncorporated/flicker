@@ -48,7 +48,10 @@ CREATE TABLE pay_approvals (
   status text NOT NULL DEFAULT 'asked'
     CHECK (status IN ('asked', 'active', 'paused', 'ending', 'ended', 'failed')),
   max_paise bigint NOT NULL CHECK (max_paise BETWEEN 100 AND 1500000),
-  token_id text UNIQUE CHECK (token_id ~ '^token_[A-Za-z0-9]{6,40}$'),
+  -- Not unique: a card that is approved again can have the id it had.
+  token_id text CHECK (token_id ~ '^token_[A-Za-z0-9]{6,40}$'),
+  -- For the charge. The service refuses one without it.
+  phone text NOT NULL CHECK (phone ~ '^\+[1-9][0-9]{7,14}$'),
   last4 text CHECK (last4 ~ '^[0-9]{4}$'),
   network text CHECK (length(network) BETWEEN 1 AND 30),
   ended_by text CHECK (ended_by IN ('owner', 'bank', 'replaced')),
@@ -78,8 +81,8 @@ CREATE TABLE pay_orders (
   status text NOT NULL CHECK (status IN ('open', 'waiting', 'charging', 'paid', 'failed', 'cancelled')),
   charge_at timestamptz,
   attempt integer NOT NULL DEFAULT 1 CHECK (attempt BETWEEN 1 AND 3),
-  provider_id text UNIQUE CHECK (provider_id ~ '^order_[A-Za-z0-9]{6,40}$'),
-  payment_id text UNIQUE CHECK (payment_id ~ '^pay_[A-Za-z0-9]{6,36}$'),
+  provider_id text CHECK (provider_id ~ '^order_[A-Za-z0-9]{6,40}$'),
+  payment_id text CHECK (payment_id ~ '^pay_[A-Za-z0-9]{6,36}$'),
   paid_at timestamptz,
   -- False: it was paid already, or it only confirmed the card. The money goes back.
   counted boolean,
@@ -92,6 +95,8 @@ CREATE TABLE pay_orders (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, provider_id),
+  UNIQUE (tenant_id, payment_id),
   FOREIGN KEY (tenant_id, approval_id) REFERENCES pay_approvals (tenant_id, id),
   CHECK ((kind = 'once') = (approval_id IS NULL)),
   CHECK ((period_from IS NULL) = (period_to IS NULL)),
@@ -120,12 +125,13 @@ CREATE TABLE pay_refunds (
   asked_by uuid REFERENCES admin_members (user_id),
   note text CHECK (length(btrim(note)) BETWEEN 5 AND 500),
   status text NOT NULL DEFAULT 'asked' CHECK (status IN ('asked', 'sent', 'done', 'failed')),
-  provider_id text UNIQUE CHECK (provider_id ~ '^rfnd_[A-Za-z0-9]{6,40}$'),
+  provider_id text CHECK (provider_id ~ '^rfnd_[A-Za-z0-9]{6,40}$'),
   check_at timestamptz DEFAULT now(),
   checks integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, provider_id),
   FOREIGN KEY (tenant_id, order_id) REFERENCES pay_orders (tenant_id, id),
   CHECK ((asked_by IS NULL) = (note IS NULL))
 );

@@ -1,4 +1,5 @@
 import { control, type Database, type Tx } from '@flicker/db';
+import { phoneNumber } from '@flicker/schemas';
 import { AppError, classifyError, type SafeLogger } from '@flicker/station';
 import type { EmailAdapter } from '@flicker/station/auth';
 import type { LiveHub } from '@flicker/station/live';
@@ -23,8 +24,11 @@ const DAY = 24 * HOUR;
 const LOOKS = [2 * MINUTE, 5 * MINUTE, 15 * MINUTE, HOUR, 4 * HOUR, 12 * HOUR];
 /** An order nobody paid is not asked for again after this. A message about it still counts. */
 const GIVE_UP_MS = 4 * DAY;
-/** The bank must tell the payer a day before. This leaves it two hours more. */
-const NOTICE_MS = 26 * HOUR;
+/**
+ * How long before a charge it is announced. The bank must tell the payer a day before: for UPI the
+ * service wants 24 hours, for cards 36 hours and 5 minutes. Both get two hours more.
+ */
+const NOTICE_MS = { card: 38 * HOUR, upi: 26 * HOUR } as const;
 /** A charge is announced this many days before its day. */
 const NOTICE_DAYS = 2;
 export const TRIES = 3;
@@ -142,6 +146,10 @@ export function createPayDesk(options: PayDeskOptions) {
     return found;
   }
 
+  /** The number given at signup, if the service takes it. */
+  const phoneOf = (who: Awaited<ReturnType<typeof contact>>) =>
+    phoneNumber.safeParse(who?.phone ?? '').data ?? null;
+
   async function customerOf(tenantId: string): Promise<string | undefined> {
     const c = payCustomers;
     const [found] = await as(tenantId, (tx) =>
@@ -153,12 +161,12 @@ export function createPayDesk(options: PayDeskOptions) {
     return found?.id;
   }
 
-  async function makeCustomer(tenantId: string): Promise<string> {
+  async function makeCustomer(tenantId: string, phone: string): Promise<string> {
     const known = await customerOf(tenantId);
     if (known !== undefined) return known;
     const who = await as(tenantId, (tx) => contact(tx, tenantId));
     if (who === undefined) throw new AppError('PAYMENTS_UNAVAILABLE');
-    const customerId = await service.createCustomer(who);
+    const customerId = await service.createCustomer({ ...who, phone });
     await as(tenantId, (tx) =>
       tx.insert(payCustomers).values({ tenantId, live, customerId }).onConflictDoNothing(),
     );
@@ -301,7 +309,11 @@ export function createPayDesk(options: PayDeskOptions) {
     tenantId: string,
     id: string,
     method: 'card' | 'upi',
-    seen: { readonly paise: number; readonly maxPaise: number },
+    seen: {
+      readonly paise: number;
+      readonly maxPaise: number;
+      readonly phone?: string | undefined;
+    },
   ): Promise<Start> {
     return inLine(tenantId, async () => {
       const check = async (tx: Tx) => {
@@ -310,8 +322,14 @@ export function createPayDesk(options: PayDeskOptions) {
           throw new AppError('PAYMENTS_UNAVAILABLE');
         }
       };
-      await as(tenantId, check);
-      const customerId = await makeCustomer(tenantId);
+      const phone =
+        seen.phone ??
+        (await as(tenantId, async (tx) => {
+          await check(tx);
+          return phoneOf(await contact(tx, tenantId));
+        }));
+      if (phone === null) throw new AppError('VALIDATION_FAILED');
+      const customerId = await makeCustomer(tenantId, phone);
       const { order, approval } = await as(tenantId, async (tx) => {
         await lockDues(tx, tenantId);
         const [again] = await tx.select().from(payOrders).where(thisOrder({ tenantId, id }));
@@ -334,7 +352,7 @@ export function createPayDesk(options: PayDeskOptions) {
         }
         const [made] = await tx
           .insert(payApprovals)
-          .values({ tenantId, id, live, method, maxPaise })
+          .values({ tenantId, id, live, method, maxPaise, phone })
           .returning();
         if (made === undefined) throw new AppError('INTERNAL_ERROR');
         const order = await insertOrder(tx, {
@@ -515,7 +533,8 @@ export function createPayDesk(options: PayDeskOptions) {
           checkAt: at(now()),
         });
       }
-      if (order.kind === 'approval' && order.approvalId !== null && tokenId !== null) {
+      if (order.kind === 'approval' && order.approvalId !== null) {
+        // Without a token yet, it is asked for again.
         await tx
           .update(payApprovals)
           .set({ tokenId, checkAt: at(now()), updatedAt: sql`now()` })
@@ -545,6 +564,37 @@ export function createPayDesk(options: PayDeskOptions) {
     });
   }
 
+  const ended = async (a: Approval): Promise<void> => {
+    await as(a.tenantId, (tx) =>
+      tx
+        .update(payApprovals)
+        .set({ status: 'ended', checkAt: null, updatedAt: sql`now()` })
+        .where(and(thisApproval(a), eq(payApprovals.status, 'ending'))),
+    );
+  };
+
+  /** The payment arrived before its token did. An approval without a payment has none. */
+  async function lateToken(a: Approval): Promise<string | null> {
+    const [order] = await as(a.tenantId, (tx) => tx.select().from(payOrders).where(thisOrder(a)));
+    if (order?.status !== 'paid' || order.providerId === null) return null;
+    const tries = await service.payments(order.providerId);
+    const tokenId = tries.find((p) => p.id === order.paymentId)?.tokenId ?? null;
+    const over = now() - a.createdAt.getTime() > 7 * DAY;
+    await as(a.tenantId, (tx) =>
+      tx
+        .update(payApprovals)
+        .set(
+          tokenId !== null
+            ? { tokenId }
+            : over
+              ? { status: 'failed', checkAt: null }
+              : { checkAt: at(now() + 5 * MINUTE) },
+        )
+        .where(and(thisApproval(a), eq(payApprovals.status, 'asked'))),
+    );
+    return tokenId;
+  }
+
   /** Brings one approval up to date with the service, and deletes there what has ended here. */
   async function tidyApproval(tenantId: string, id: string): Promise<void> {
     const [a] = await as(tenantId, (tx) =>
@@ -553,38 +603,59 @@ export function createPayDesk(options: PayDeskOptions) {
         .from(payApprovals)
         .where(and(thisApproval({ tenantId, id }), eq(payApprovals.live, live))),
     );
-    if (a === undefined || a.tokenId === null) return;
+    if (a === undefined || (a.tokenId === null && a.status !== 'asked')) return;
     const customerId = await customerOf(tenantId);
     if (customerId === undefined) return;
+    const tokenId = a.tokenId ?? (await lateToken(a));
+    if (tokenId === null) return;
     if (a.status === 'ending') {
+      // The same card was approved again and kept its id, here or in another restaurant of the
+      // owner. Ending it at the service would end that one too.
+      const p = payApprovals;
+      const [again] = await jobs.withoutTenant((tx) =>
+        tx
+          .select({ id: p.id })
+          .from(p)
+          .where(
+            and(
+              eq(p.live, live),
+              eq(p.tokenId, tokenId),
+              ne(p.id, a.id),
+              inArray(p.status, ['asked', 'active', 'paused']),
+            ),
+          )
+          .limit(1),
+      );
+      if (again !== undefined) return ended(a);
       await as(tenantId, (tx) =>
         tx
           .update(payApprovals)
           .set({ checkAt: at(now() + HOUR) })
           .where(thisApproval(a)),
       );
+      let refusal: PayError | undefined;
       try {
-        await service.deleteToken(customerId, a.tokenId);
+        await service.endToken(a.method, customerId, tokenId);
+        if (a.method === 'card') return ended(a);
       } catch (err) {
-        // Refused: it is not there any more, or cannot be deleted. Either way we never use it again.
+        // Refused: it is not there any more, or cannot be ended. Either way we never use it again.
         if (!(err instanceof PayError) || err.kind !== 'refused') throw err;
         if (err.status !== 400 && err.status !== 404) throw err;
-        const { status } = await service.token(customerId, a.tokenId).catch((e: unknown) => {
-          if (e instanceof PayError && e.kind === 'refused') return { status: 'cancelled' };
-          throw e;
-        });
-        if (status !== 'cancelled' && status !== 'rejected') throw err;
+        refusal = err;
       }
-      await as(tenantId, (tx) =>
-        tx
-          .update(payApprovals)
-          .set({ status: 'ended', checkAt: null, updatedAt: sql`now()` })
-          .where(and(thisApproval(a), eq(payApprovals.status, 'ending'))),
-      );
+      const { status } = await service.token(customerId, tokenId).catch((e: unknown) => {
+        if (e instanceof PayError && e.kind === 'refused' && [400, 404].includes(e.status ?? 0)) {
+          return { status: 'cancelled' };
+        }
+        throw e;
+      });
+      if (status === 'cancelled' || status === 'rejected') return ended(a);
+      // The bank is still at it: looked at again in an hour.
+      if (status !== 'ending' && refusal !== undefined) throw refusal;
       return;
     }
     if (a.status === 'ended' || a.status === 'failed') return;
-    const token = await service.token(customerId, a.tokenId);
+    const token = await service.token(customerId, tokenId);
     const endedByBank = await as(tenantId, async (tx) => {
       await lockDues(tx, tenantId);
       const [fresh] = await tx.select().from(payApprovals).where(thisApproval(a)).for('update');
@@ -598,7 +669,7 @@ export function createPayDesk(options: PayDeskOptions) {
           .where(thisApproval(a));
         return false;
       }
-      if (token.status === 'cancelled' || token.status === 'rejected') {
+      if (token.status !== 'confirmed' && token.status !== 'paused') {
         if (a.status !== 'asked') {
           await endApproval(tx, a, 'bank');
           return true;
@@ -711,7 +782,7 @@ export function createPayDesk(options: PayDeskOptions) {
       const next = tryOn(what.period.from, tries);
       if (next === null || addDays(next.day, -NOTICE_DAYS) > today()) return undefined;
       // Never at night: a late announcement moves the charge to the next morning.
-      let chargeAt = Math.max(at10(next.day), now() + NOTICE_MS);
+      let chargeAt = Math.max(at10(next.day), now() + NOTICE_MS[approval.method]);
       const hour = new Date(chargeAt + 5.5 * HOUR).getUTCHours();
       if (hour >= LAST_HOUR || hour < FIRST_HOUR) {
         const day = dayInIndia(chargeAt);
@@ -845,18 +916,21 @@ export function createPayDesk(options: PayDeskOptions) {
           updatedAt: at(now()),
         })
         .where(thisOrder(order));
-      return { orderId: fresh.providerId, tokenId: approval.tokenId, who };
+      return {
+        orderId: fresh.providerId,
+        tokenId: approval.tokenId,
+        method: approval.method,
+        phone: approval.phone,
+        email: who.email,
+      };
     });
     const customerId = await customerOf(tenantId);
     if (ready === undefined || customerId === undefined) return;
     try {
       await service.charge({
-        orderId: ready.orderId,
+        ...ready,
         amountPaise: order.amountPaise,
         customerId,
-        tokenId: ready.tokenId,
-        email: ready.who.email,
-        phone: ready.who.phone,
       });
     } catch (err) {
       if (!(err instanceof PayError)) throw err;
@@ -1103,7 +1177,7 @@ export function createPayDesk(options: PayDeskOptions) {
     readonly orderId?: string | undefined;
     readonly paymentId?: string | undefined;
     readonly tokenId?: string | undefined;
-  }): Promise<string | undefined> {
+  }): Promise<string[]> {
     const { orderId, paymentId, tokenId } = about;
     const found = await jobs.withoutTenant(async (tx) => {
       await tx
@@ -1126,16 +1200,16 @@ export function createPayDesk(options: PayDeskOptions) {
                   ),
                 ),
               );
-      const [approval] =
+      const approvals =
         tokenId === undefined
           ? []
           : await tx
               .select({ tenantId: payApprovals.tenantId, id: payApprovals.id })
               .from(payApprovals)
               .where(and(eq(payApprovals.live, live), eq(payApprovals.tokenId, tokenId)));
-      return { order, approval };
+      return { order, approvals };
     });
-    const { order, approval } = found;
+    const { order, approvals } = found;
     if (order !== undefined) {
       await as(order.tenantId, async (tx) => {
         await tx
@@ -1154,7 +1228,7 @@ export function createPayDesk(options: PayDeskOptions) {
           );
       });
     }
-    if (approval !== undefined) {
+    for (const approval of approvals) {
       await as(approval.tenantId, (tx) =>
         tx
           .update(payApprovals)
@@ -1168,7 +1242,7 @@ export function createPayDesk(options: PayDeskOptions) {
           ),
       );
     }
-    return order?.tenantId ?? approval?.tenantId;
+    return [...new Set([...(order ? [order] : []), ...approvals].map((o) => o.tenantId))];
   }
 
   /** What the owner's pages show. */
@@ -1223,6 +1297,8 @@ export function createPayDesk(options: PayDeskOptions) {
         maxPaise,
         /** What the payment page takes with a new approval when nothing is to be paid. It goes back. */
         confirmPaise: CONFIRM_PAISE,
+        /** We know no phone number that the service takes, so a new approval must bring one. */
+        askPhone: phoneOf(await contact(tx, tenantId)) === null,
         autopay: approval
           ? {
               method: approval.method,

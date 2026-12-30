@@ -322,6 +322,8 @@ export const payApprovals = pgTable('pay_approvals', {
     .default('asked'),
   maxPaise: bigint('max_paise', { mode: 'number' }).notNull(),
   tokenId: text('token_id'),
+  /** For the charge. The service refuses one without it. */
+  phone: text('phone').notNull(),
   last4: text('last4'),
   network: text('network'),
   endedBy: text('ended_by').$type<'owner' | 'bank' | 'replaced'>(),
