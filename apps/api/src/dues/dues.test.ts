@@ -592,7 +592,7 @@ describe('a removal on a chosen day', () => {
     const due = async (one: Restaurant) => (await (await one.owner()).ok('GET', 'plan')).due;
     // Before the job, in the owner's plan and for our team.
     expect(await due(r)).toBeNull();
-    expect((await boss.browser.ok('GET', `admin/restaurants/${r.id}/payments`)).due).toBeNull();
+    expect((await boss.browser.ok('GET', `admin/restaurants/${r.id}/billing`)).due).toBeNull();
     expect(await due(still)).toMatchObject({ from: addDays(last, 1) });
 
     await look();
