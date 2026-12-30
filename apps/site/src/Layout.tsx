@@ -1,6 +1,6 @@
 import { cx } from '@flicker/ui';
 import type { ReactNode } from 'react';
-import { Mark } from './drawing';
+import { Mark } from '@flicker/ui';
 import { LinkButton } from './parts';
 import { signupUrl, type Settings } from './settings';
 

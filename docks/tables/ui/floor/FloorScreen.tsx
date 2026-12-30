@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { BOOKINGS_HREF, WAITLIST_HREF } from '../guests/model';
 import {
   FloorWaiting,
-  Header,
+  SectionHead,
   Notes,
   Pill,
   useFloor,
@@ -203,7 +203,7 @@ function Tables({
       )}
       {bySection(floor, shown).map((group) => (
         <section key={group.id ?? 'none'} className="flex flex-col gap-2">
-          {floor.sections.length > 0 && !section && <Header title={group.name} />}
+          {floor.sections.length > 0 && !section && <SectionHead title={group.name} />}
           <TableGrid
             label={group.name}
             tables={group.tables}

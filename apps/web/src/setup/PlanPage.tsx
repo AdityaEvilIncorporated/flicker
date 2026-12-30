@@ -13,7 +13,7 @@ export function PlanPage() {
   const { pay, reload: reloadPay } = usePay();
   if (!data) {
     return (
-      <Page>
+      <Page title="Your plan">
         <Waiting error={error} retry={reload} />
       </Page>
     );
@@ -45,8 +45,7 @@ export function PlanPage() {
     ...(paidUntil !== null ? [['Paid until', dayText(paidUntil)] as [string, string]] : []),
   ];
   return (
-    <Page>
-      <h2 className="text-title">Your plan</h2>
+    <Page title="Your plan">
       {(pay?.failed || (due !== null && due.payBy !== null)) && (
         <div
           role="status"

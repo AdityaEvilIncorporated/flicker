@@ -4,6 +4,7 @@ import {
   isNoAnswer,
   ServerError,
   useDevice,
+  replacePage,
 } from '@flicker/dock-sdk/ui';
 import { useToast } from '@flicker/ui';
 import { useState } from 'react';
@@ -442,7 +443,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
               : 'Saved on this device. It is sent when the internet is back.',
           );
           window.location.hash = orderHref(target.order.orderId);
-        } else window.location.hash = `${PAD_HREF}/sent/${orderId}`;
+        } else replacePage(`${PAD_HREF}/sent/${orderId}`);
         if (unpaid) toast(unpaid, { failed: true });
         return;
       }
@@ -460,7 +461,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
         if (target.kind === 'table' && order.place && order.place.placeId !== target.tableId) {
           toast(`They moved. The order went to ${order.place.name}.`);
         }
-        window.location.hash = `${PAD_HREF}/sent/${order.orderId}`;
+        replacePage(`${PAD_HREF}/sent/${order.orderId}`);
       }
       if (unpaid) toast(unpaid, { failed: true });
     });

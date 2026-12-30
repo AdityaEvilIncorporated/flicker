@@ -493,7 +493,13 @@ describe('signing up', () => {
     const { steps } = await browser.ok('GET', 'signup/setup');
     expect(steps.map((s: { dockId: string }) => s.dockId)).toEqual(['menu', 'qr']);
     expect(steps[0].questions).toEqual([
-      { key: 'showClosed', prompt: 'Show closed ones?', type: 'boolean', value: true },
+      {
+        key: 'showClosed',
+        prompt: 'Show closed ones?',
+        type: 'boolean',
+        value: true,
+        answered: false,
+      },
     ]);
     await browser.ok('PATCH', 'settings/menu', { showClosed: false });
     expect((await browser.ok('GET', 'signup/setup')).steps[0].questions[0].value).toBe(false);

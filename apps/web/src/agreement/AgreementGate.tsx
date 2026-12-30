@@ -107,8 +107,7 @@ function Ask({
     );
   }
   return (
-    <Page back={null}>
-      <h2 className="text-headline">{askTitle(offer)}</h2>
+    <Page back="#/" title={askTitle(offer)}>
       {form}
       {!mustAgree && (
         <Button

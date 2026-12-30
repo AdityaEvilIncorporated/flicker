@@ -27,7 +27,10 @@ test('a practice order goes through Orders and Kitchen, marked, and uses up no t
   await addMenu(page);
   await page.goto('/#/');
   await page.getByRole('link', { name: /Finish setting up/ }).click();
-  await expect(page.getByText('3 of 4 done')).toBeVisible();
+  await expect(page.getByText('3 of 5 done')).toBeVisible();
+  await page.getByRole('link', { name: /Answer a few questions/ }).click();
+  await button(page, 'Done').click();
+  await expect(page.getByText('4 of 5 done')).toBeVisible();
   await accessible(page, 'practice-1-setup');
   await page.getByRole('link', { name: /Send a practice order/ }).click();
   await expect(heading(page, 'Practice order')).toBeVisible();
@@ -52,7 +55,7 @@ test('a practice order goes through Orders and Kitchen, marked, and uses up no t
   await button(page, /^Mark ₹140 as paid/).click();
   await expect(page.getByText('Marked as paid')).toBeVisible();
   await button(page, 'Done').click();
-  await expect(page.getByText('4 of 4 done')).toBeVisible();
+  await expect(page.getByText('5 of 5 done')).toBeVisible();
   await page.goto('/#/');
   await expect(page.getByRole('link', { name: 'New order' }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: /Finish setting up/ })).toHaveCount(0);

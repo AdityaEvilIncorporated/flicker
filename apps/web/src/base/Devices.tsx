@@ -44,7 +44,7 @@ function DevicesList({
   const gone = data?.devices.filter((d) => d.removedAt);
 
   return (
-    <Page>
+    <Page title="Devices">
       {away && (
         <ul className={LIST}>
           <LinkRow href="#/settings/device-setup" title="Use this browser for staff" />
@@ -227,13 +227,13 @@ export function DeviceSetup({ onDone }: { onDone: () => Promise<unknown> }) {
 
   if (!outlets) {
     return (
-      <Page>
+      <Page title="Use this browser for staff">
         <Waiting error={error} retry={reload} />
       </Page>
     );
   }
   return (
-    <Page>
+    <Page title="Use this browser for staff">
       <form onSubmit={save} className="flex flex-col gap-4">
         <p>
           Staff will sign in here with their PIN. You are signed out of email on this browser, so

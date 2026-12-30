@@ -1,5 +1,16 @@
-import type { ReactNode } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import {
+  Children,
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
 import { cx } from './cx';
+import { Mark } from './drawings';
 
 export type NavItem = {
   label: string;
@@ -9,23 +20,125 @@ export type NavItem = {
   wideOnly?: boolean;
 };
 
+/** What the page that is open says about itself. */
+export type PageHead = { title?: string | undefined; back?: Back | undefined };
+/** An address, or a step back inside the page. */
+export type Back = string | (() => void);
+
+const HeadContext = createContext<Dispatch<SetStateAction<PageHead | undefined>> | null>(null);
+
+const BackContext = createContext<{ to?: Back | undefined; go: () => void }>({
+  go: () => undefined,
+});
+/** Where the arrow in the app's header leads now, for a page that also says it in words. */
+export const useWayBack = () => useContext(BackContext);
+
+/** Puts the page's own name and way back in the app's header. False: there is none to put it in. */
+export function usePageHead({ title, back }: PageHead): boolean {
+  const put = useContext(HeadContext);
+  useLayoutEffect(() => {
+    const mine = { title, back };
+    put?.(mine);
+    // The next page may have put its own there already.
+    return () => put?.((now) => (now === mine ? undefined : now));
+  }, [put, title, back]);
+  return put !== null;
+}
+
+/** A page's name, its way back and its actions. The name is shown once, in the app's header. */
+export function PageHeader({
+  title,
+  back,
+  children,
+}: {
+  title: string;
+  back?: Back | undefined;
+  children?: ReactNode;
+}) {
+  const inShell = usePageHead({ title, back });
+  if (inShell) {
+    if (Children.toArray(children).length === 0) return null;
+    return (
+      <div className="flex min-h-touch flex-wrap items-center justify-end gap-2 print:hidden">
+        {children}
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-h-touch flex-wrap items-center gap-2 print:hidden">
+      {back !== undefined && <BackArrow to={back} />}
+      <h2 className="min-w-0 grow truncate text-title">{title}</h2>
+      {children}
+    </div>
+  );
+}
+
+function BackArrow({ to, onLeave }: { to: Back; onLeave?: ((href: string) => void) | undefined }) {
+  const look = '-ml-3 grid size-touch shrink-0 place-items-center rounded';
+  const arrow = <ArrowLeft aria-hidden className="size-5" />;
+  return typeof to === 'string' ? (
+    <a
+      href={to}
+      aria-label="Back"
+      className={look}
+      onClick={(e) => {
+        if (!onLeave || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        onLeave(to);
+      }}
+    >
+      {arrow}
+    </a>
+  ) : (
+    <button type="button" onClick={to} aria-label="Back" className={look}>
+      {arrow}
+    </button>
+  );
+}
+
 export type AppShellProps = {
   title: string;
   subtitle?: string;
+  /** The mark beside the title, where the title is the product's name. */
+  mark?: boolean;
   /** Top right: usually the sync chip. */
   status?: ReactNode;
   /** Bottom bar on a phone, left sidebar on a wide screen. Five at most on a phone. */
   nav?: NavItem[];
+  /** Where the arrow leads, from what the page says. With it, pages put their names up here. */
+  wayBack?: (head: PageHead | undefined) => Back | undefined;
+  /** Follows the arrow. Without it the arrow is a plain link. */
+  onLeave?: (href: string) => void;
+  /** Something in the bar was pressed. */
+  onNav?: (href: string) => void;
   children: ReactNode;
 };
 
-export function AppShell({ title, subtitle, status, nav = [], children }: AppShellProps) {
+export function AppShell({
+  title,
+  subtitle,
+  mark,
+  status,
+  nav = [],
+  wayBack,
+  onLeave,
+  onNav,
+  children,
+}: AppShellProps) {
+  const [head, setHead] = useState<PageHead>();
+  const back = wayBack?.(head);
   return (
     <div className={cx('flex min-h-dvh flex-col', nav.length > 0 && 'lg:pl-60 print:pl-0')}>
       <header className="sticky top-0 z-10 flex print:hidden min-h-14 items-center justify-between gap-3 border-b border-outline-variant bg-surface px-4 py-2">
-        <div className="min-w-0">
-          <h1 className="truncate text-title">{title}</h1>
-          {subtitle && <p className="truncate text-caption text-on-surface-variant">{subtitle}</p>}
+        <div className="flex min-w-0 items-center">
+          {back !== undefined && <BackArrow to={back} onLeave={onLeave} />}
+          {mark && <Mark className="mr-2 size-7 text-primary" />}
+          <div className="min-w-0">
+            <h1 className="line-clamp-2 text-title wrap-anywhere">{head?.title ?? title}</h1>
+            {subtitle && (
+              <p className="truncate text-caption text-on-surface-variant">{subtitle}</p>
+            )}
+          </div>
         </div>
         {status}
       </header>
@@ -35,7 +148,19 @@ export function AppShell({ title, subtitle, status, nav = [], children }: AppShe
           nav.length > 0 && 'pb-24 lg:pb-6',
         )}
       >
-        {children}
+        <HeadContext.Provider value={wayBack ? setHead : null}>
+          <BackContext.Provider
+            value={{
+              to: back,
+              go: () => {
+                if (typeof back === 'function') back();
+                else if (back !== undefined) onLeave?.(back);
+              },
+            }}
+          >
+            {children}
+          </BackContext.Provider>
+        </HeadContext.Provider>
       </main>
       {nav.length > 0 && (
         <nav
@@ -46,6 +171,7 @@ export function AppShell({ title, subtitle, status, nav = [], children }: AppShe
             <a
               key={item.href}
               href={item.href}
+              onClick={() => onNav?.(item.href)}
               aria-current={item.current ? 'page' : undefined}
               className={cx(
                 item.wideOnly ? 'hidden lg:flex' : 'flex',

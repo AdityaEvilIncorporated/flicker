@@ -2,12 +2,13 @@ import {
   callServer,
   deviceProblem,
   isNoAnswer,
+  replacePage,
   ServerError,
   useDevice,
   useOnline,
 } from '@flicker/dock-sdk/ui';
-import { Button, Chip, ErrorState, Loading, useToast } from '@flicker/ui';
-import { ArrowLeft, CloudOff } from 'lucide-react';
+import { Button, Chip, ErrorState, Loading, PageHeader, useToast } from '@flicker/ui';
+import { CloudOff } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { keepBills } from './kept';
 import { clockText, dayText, type Bill } from './model';
@@ -91,23 +92,10 @@ export function Header({
   title: string;
   action?: ReactNode;
 }) {
-  const look = '-ml-3 grid size-touch shrink-0 place-items-center';
-  const arrow = <ArrowLeft aria-hidden className="size-5" />;
   return (
-    <div className="flex min-h-touch items-center gap-2">
-      {typeof back === 'string' && (
-        <a href={back} aria-label="Back" className={look}>
-          {arrow}
-        </a>
-      )}
-      {typeof back === 'function' && (
-        <button type="button" onClick={back} aria-label="Back" className={look}>
-          {arrow}
-        </button>
-      )}
-      <h2 className="min-w-0 grow truncate text-title">{title}</h2>
+    <PageHeader back={back} title={title}>
       {action}
-    </div>
+    </PageHeader>
   );
 }
 
@@ -206,7 +194,7 @@ export function BillChip({ bill }: { bill: ShownBill }) {
 }
 
 /** Opens a page in the place of this one, so that going back does not do the same thing again. */
-export const openInstead = (href: string) => window.location.replace(href);
+export const openInstead = (href: string) => replacePage(href);
 
 /** Sends one change at a time, and says what went wrong. */
 export function useWork() {

@@ -27,7 +27,7 @@ export function Security({
   // Nothing else to tap while the key or the codes are on the screen.
   const [settingUp, setSettingUp] = useState(false);
   return (
-    <Page>
+    <Page title="Security">
       {away ? (
         <EmailSecurity onSignedOut={onSignedOut} onSettingUp={setSettingUp} />
       ) : (

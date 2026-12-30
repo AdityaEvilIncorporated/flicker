@@ -96,6 +96,7 @@ test('the owner sets the tax, and until then no bill can be made', async ({ page
   await expect(page.getByText('Saved. It counts for new bills.')).toBeVisible();
 
   await signIn(page, CASHIER);
+  await page.goto(bills);
   await page.goto(`${bills}/new`);
   await page.getByLabel('Item', { exact: true }).fill('Birthday cake');
   await page.getByLabel('Price', { exact: true }).fill('800');
@@ -106,6 +107,10 @@ test('the owner sets the tax, and until then no bill can be made', async ({ page
   await expect(paper(page)).toContainText('Birthday cake');
   await expect(paper(page)).toContainText('₹840');
   await expect(paper(page)).not.toContainText('Service charge');
+  // The bill took the place of the form, so the arrow finds the list right behind it.
+  await link(page, 'Back').click();
+  await expect(page).toHaveURL(/#\/d\/billing\/bills$/);
+  await expect(made(page)).toBeVisible();
 });
 
 test('a cashier bills an order, splits it, and corrects, refunds and voids with a PIN', async ({

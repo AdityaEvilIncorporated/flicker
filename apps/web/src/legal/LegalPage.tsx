@@ -13,8 +13,7 @@ interface Answer {
 export function LegalPage() {
   const { data, error, reload } = useServer<Answer>('/api/legal');
   return (
-    <Page>
-      <h2 className="text-headline">Legal details</h2>
+    <Page title="Legal details">
       {data ? <Form details={data.legal} /> : <Waiting error={error} retry={reload} />}
     </Page>
   );

@@ -1,6 +1,7 @@
 import { useServer, type ServerError } from '@flicker/dock-sdk/ui';
 import { Button, ErrorState, Loading, useToast } from '@flicker/ui';
-import { ArrowLeft, CloudOff, TriangleAlert } from 'lucide-react';
+export { PageHeader as Header } from '@flicker/ui';
+import { CloudOff, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { failureText } from './model';
 
@@ -79,32 +80,6 @@ export function useAction(after: () => void) {
     }
   }
   return { run, busy };
-}
-
-export function Header({
-  back,
-  title,
-  children,
-}: {
-  back?: string;
-  title: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-touch flex-wrap items-center gap-2 print:hidden">
-      {back !== undefined && (
-        <a
-          href={back}
-          aria-label="Back"
-          className="-ml-3 grid size-touch shrink-0 place-items-center"
-        >
-          <ArrowLeft aria-hidden className="size-5" />
-        </a>
-      )}
-      <h2 className="min-w-0 grow truncate text-title">{title}</h2>
-      {children}
-    </div>
-  );
 }
 
 /** While the first answer is on its way, or when it did not come. */

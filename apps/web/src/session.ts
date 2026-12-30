@@ -288,7 +288,8 @@ async function load(background: boolean, open: boolean): Promise<Session> {
 function clearAddress() {
   const { hash, pathname, search } = window.location;
   if (!hash || hash.startsWith('#gallery')) return;
-  window.history.replaceState(null, '', pathname + search);
+  // The state holds the page's number, by which the arrow finds its way back.
+  window.history.replaceState(window.history.state, '', pathname + search);
   // replaceState is silent, and the app draws from the address.
   window.dispatchEvent(new HashChangeEvent('hashchange'));
 }

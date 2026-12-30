@@ -202,6 +202,7 @@ describe('setting up while the request waits', () => {
       '#/d/kitchen/stations': true,
       '#/d/qr/places': false,
       '#/settings/staff': false,
+      '#/setup/questions': false,
     });
 
     const tableId = randomUUID();
@@ -290,7 +291,19 @@ describe('setting up while the request waits', () => {
     await browser.ok('GET', 'docks/menu');
     expect(await browser.code('GET', 'docks/tables')).toBeDefined();
     const { tasks } = await browser.ok('GET', 'signup/setup');
-    expect(tasks.map((t: Task) => t.href)).toEqual(['#/d/menu/items', '#/settings/staff']);
+    expect(tasks.map((t: Task) => t.href)).toEqual([
+      '#/d/menu/items',
+      '#/setup/questions',
+      '#/settings/staff',
+    ]);
+    // Done once every question has an answer, also one that stays as it was.
+    const [step] = (await browser.ok('GET', 'signup/setup')).steps;
+    for (const { key, value } of step.questions) {
+      await browser.ok('PATCH', 'settings/menu', { [key]: value });
+    }
+    expect(doneOf(await browser.ok('GET', 'signup/setup'))).toMatchObject({
+      '#/setup/questions': true,
+    });
   });
 
   test('each person sets up their own restaurant, whatever they send', async () => {

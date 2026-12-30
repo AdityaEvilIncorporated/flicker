@@ -1,31 +1,34 @@
 import { callServer } from '@flicker/dock-sdk/ui';
-import { Field, Select, Toggle } from '@flicker/ui';
-import { useState } from 'react';
+import { Button, Field, Select, Toggle } from '@flicker/ui';
+import { useRef, useState } from 'react';
 import type { SetupStep } from '../signup/api';
 import { Problem, useAction } from '../signup/parts';
 import { isPreparing } from './preparing';
 
 type Value = boolean | string | number;
 
+const saveAnswers = (dockId: string, answers: Record<string, Value>) =>
+  callServer(`/api/settings/${dockId}`, {
+    method: 'PATCH',
+    body: answers,
+    signInStep: true,
+    // The sign-up page shows its own sign-in. While preparing, the app must hear of an answer.
+    quiet: !isPreparing(),
+  });
+
 function Question({
-  dockId,
   question,
+  onAnswer,
 }: {
-  dockId: string;
   question: SetupStep['questions'][number];
+  onAnswer: (value: Value) => Promise<unknown>;
 }) {
   const [value, setValue] = useState<Value>(question.value);
   const [lastSaved, setLastSaved] = useState<Value>(question.value);
   const { error, run } = useAction();
   const save = (next: Value) =>
     run(async () => {
-      await callServer(`/api/settings/${dockId}`, {
-        method: 'PATCH',
-        body: { [question.key]: next },
-        signInStep: true,
-        // The sign-up page shows its own sign-in. While preparing, the app must hear of an answer.
-        quiet: !isPreparing(),
-      });
+      await onAnswer(next);
       setLastSaved(next);
     });
   return (
@@ -71,17 +74,49 @@ function Question({
 }
 
 /** Each feature's own questions. An answer is saved as soon as it is given. */
-export function Questions({ steps }: { steps: readonly SetupStep[] }) {
-  return steps.map((step) => (
-    <section
-      key={step.dockId}
-      aria-label={step.name}
-      className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-bright p-3"
-    >
-      <h2 className="text-title">{step.name}</h2>
-      {step.questions.map((question) => (
-        <Question key={question.key} dockId={step.dockId} question={question} />
+export function Questions({ steps, onDone }: { steps: readonly SetupStep[]; onDone: () => void }) {
+  const { busy, error, run } = useAction();
+  const given = useRef(new Map<string, Promise<unknown>>());
+  const answer = (dockId: string, key: string, value: Value) => {
+    const saving = saveAnswers(dockId, { [key]: value });
+    given.current.set(`${dockId}.${key}`, saving);
+    return saving;
+  };
+  /** What was left as it stood is an answer too. */
+  const finish = () =>
+    run(async () => {
+      await Promise.all(given.current.values());
+      for (const { dockId, questions } of steps) {
+        const left = questions.filter(
+          (q) => !q.answered && !given.current.has(`${dockId}.${q.key}`),
+        );
+        if (left.length === 0) continue;
+        await saveAnswers(dockId, Object.fromEntries(left.map((q) => [q.key, q.value])));
+      }
+      onDone();
+    });
+  return (
+    <>
+      {steps.map((step) => (
+        <section
+          key={step.dockId}
+          aria-label={step.name}
+          className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-bright p-3"
+        >
+          <h2 className="text-title">{step.name}</h2>
+          {step.questions.map((question) => (
+            <Question
+              key={question.key}
+              question={question}
+              onAnswer={(value) => answer(step.dockId, question.key, value)}
+            />
+          ))}
+        </section>
       ))}
-    </section>
-  ));
+      <Problem>{error}</Problem>
+      <Button block busy={busy} onClick={finish}>
+        Done
+      </Button>
+    </>
+  );
 }

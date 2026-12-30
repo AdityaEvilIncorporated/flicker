@@ -1,4 +1,12 @@
-export { AppShell, type AppShellProps, type NavItem } from './AppShell';
+export {
+  AppShell,
+  PageHeader,
+  usePageHead,
+  useWayBack,
+  type AppShellProps,
+  type NavItem,
+  type PageHead,
+} from './AppShell';
 export { Button, type ButtonProps } from './Button';
 export { Chip, STATUSES, type Status } from './Chip';
 export { Checkbox, Select, TextArea, Toggle, type SelectProps, type TextAreaProps } from './Choice';
@@ -6,6 +14,7 @@ export { cx } from './cx';
 export { DietMark, DIETS, type Diet } from './DietMark';
 export { Field, type FieldProps } from './Field';
 export { Dialog, Sheet, type ModalProps } from './Modal';
+export { Mark, TableDrawing } from './drawings';
 export { PIN_LENGTH } from './pin';
 export { PinPad, type PinPadProps } from './PinPad';
 export { QrDisplay, type QrDisplayProps } from './QrDisplay';
