@@ -174,6 +174,186 @@ describe('every mix of docks', () => {
   });
 });
 
+// T-086: what staff add in Orders to an order that came by QR waits for its guests.
+describe('dishes that staff add in Orders', () => {
+  const inOrders = (orderId: string) => `/api/docks/orders/orders/${orderId}`;
+  /** An accepted order of one Dish 1, and a way to add dishes to it in Orders. */
+  async function accepted(mix: readonly string[]) {
+    const shop = await openRestaurant(world, base, mix);
+    const waiter = await shop.waiter();
+    const table = first(shop.tables);
+    const phone = await phoneAt(table.code);
+    const [dosa, coffee] = shop.items as [Restaurant['items'][0], Restaurant['items'][0]];
+    const { orderId } = await order(phone, [dosa.id]);
+    await waiter.ok('POST', `${QR}/orders/${orderId}/accept`, {});
+    const add = async (count = 1, totalPaise = coffee.paise * count) => {
+      const id = randomUUID();
+      const res = await waiter.send(
+        'POST',
+        `${inOrders(orderId)}/lines`,
+        { lines: [dish(coffee.id, count)], totalPaise },
+        { 'x-record-id': id },
+      );
+      return { id, res };
+    };
+    const read = async () => (await waiter.ok('GET', inOrders(orderId))).order;
+    const answer = (who: Phone, id: string, how: 'agree' | 'decline') =>
+      who.call('POST', `/orders/${orderId}/changes/${id}/${how}`, {});
+    const board = async () => JSON.stringify(await waiter.ok('GET', '/api/docks/kitchen/board'));
+    return { shop, waiter, table, phone, dosa, coffee, orderId, add, read, answer, board };
+  }
+
+  test.each(mixes.filter((m) => m.includes('orders')).map((m) => [m.join(' + '), m] as const))(
+    'wait for the guests, with %s',
+    async (_name, mix) => {
+      const { waiter, table, phone, dosa, coffee, orderId, add, read, answer, board } =
+        await accepted(mix);
+      const kitchen = mix.includes('kitchen');
+      if (kitchen) await expect.poll(board).toContain('Dish 1');
+      const friend = await phoneAt(table.code);
+
+      const { id, res } = await add();
+      expect(res.status).toBe(200);
+      // Both phones are asked. The bill and the kitchen know nothing of it.
+      for (const p of [phone, friend]) {
+        const state = await p.get('/state');
+        expect(state.orders[0].totalPaise).toBe(dosa.paise);
+        expect(JSON.stringify(state)).toContain(id);
+      }
+      expect(await read()).toMatchObject({
+        totalPaise: dosa.paise,
+        guests: { waiting: [{ changeId: id }] },
+      });
+
+      // The other phone says yes, and only then is it on, once.
+      expect((await answer(friend, id, 'agree')).status).toBe(200);
+      expect(await read()).toMatchObject({
+        totalPaise: dosa.paise + coffee.paise,
+        guests: { waiting: [] },
+      });
+      if (kitchen) {
+        // Had it been sent on early, it would be there twice.
+        await expect.poll(async () => (await board()).split('Dish 2').length - 1).toBe(1);
+      }
+
+      // A no, and what staff take back, change nothing. "Confirmed at table" adds it.
+      const [refused, back, confirmed] = [await add(), await add(), await add()];
+      expect((await answer(phone, refused.id, 'decline')).status).toBe(200);
+      const changes = `${QR}/orders/${orderId}/changes`;
+      await waiter.ok('POST', `${changes}/${back.id}/withdraw`, {});
+      expect((await read()).totalPaise).toBe(dosa.paise + coffee.paise);
+      await waiter.ok('POST', `${changes}/${confirmed.id}/confirm`, {});
+      const total = dosa.paise + 2 * coffee.paise;
+      expect(await read()).toMatchObject({ totalPaise: total, guests: { waiting: [] } });
+      expect((await phone.get('/state')).orders[0].totalPaise).toBe(total);
+    },
+  );
+
+  test('a question that waits when the guests pay or leave is closed', async () => {
+    for (const how of ['paid', 'free']) {
+      const { shop, waiter, phone, dosa, orderId, add, answer } = await accepted([
+        'orders',
+        'tables',
+      ]);
+      const { id } = await add();
+      if (how === 'paid') {
+        await shop.owner.ok('POST', `${inOrders(orderId)}/paid`, { totalPaise: dosa.paise });
+        const late = await add();
+        expect(late.res.status).toBe(409);
+        expect(late.res.body.refusal.reason).toBe('order_paid');
+        // Closing it takes a moment. A yes is refused before and after.
+        expect((await answer(phone, id, 'agree')).status).toBe(409);
+      } else {
+        await waiter.ok('POST', `${inOrders(orderId)}/stage`, { stage: 'served' });
+        await shop.owner.ok('POST', `${inOrders(orderId)}/paid`, { totalPaise: dosa.paise });
+        const { sittings } = await waiter.ok('GET', '/api/docks/tables');
+        await waiter.ok('POST', `/api/docks/tables/sittings/${sittings[0].sittingId}/free`, {});
+        await expect.poll(async () => (await answer(phone, id, 'agree')).status).toBe(401);
+      }
+      const { order: held } = await waiter.ok('GET', inOrders(orderId));
+      expect(held.totalPaise).toBe(dosa.paise);
+      await expect
+        .poll(async () => {
+          const { order: seen } = await waiter.ok('GET', `${QR}/orders/${orderId}`);
+          return seen.changes.filter((c: { status: string }) => c.status === 'waiting');
+        })
+        .toEqual([]);
+    }
+  });
+
+  test('docks switched off while a question waits lose nothing and add nothing', async () => {
+    const { shop, waiter, phone, dosa, coffee, orderId, add, read, answer } = await accepted([
+      'orders',
+      'tables',
+    ]);
+    const { id } = await add();
+
+    // Without Orders there is nowhere to put it: the guests may say yes again later.
+    await setDock(shop, 'orders', false);
+    const early = await answer(phone, id, 'agree');
+    expect(early.status).toBe(409);
+    expect(early.body.reason).toBe('orders_unavailable');
+    await setDock(shop, 'orders', true);
+    expect((await read()).totalPaise).toBe(dosa.paise);
+    expect((await answer(phone, id, 'agree')).status).toBe(200);
+    expect((await read()).totalPaise).toBe(dosa.paise + coffee.paise);
+
+    // Without QR ordering no phone can answer, so what staff add goes on at once.
+    const waits = await add();
+    await setDock(shop, 'qr', false);
+    const { res } = await add(2);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.order.totalPaise).toBe(dosa.paise + 3 * coffee.paise);
+    await setDock(shop, 'qr', true);
+    // What waited before still waits, and is not lost.
+    expect((await read()).guests.waiting).toMatchObject([{ changeId: waits.id }]);
+    await waiter.ok('POST', `${QR}/orders/${orderId}/changes/${waits.id}/confirm`, {});
+    expect((await read()).totalPaise).toBe(dosa.paise + 4 * coffee.paise);
+  });
+
+  test('nobody else can answer, and twenty answers at once are one', async () => {
+    const { shop, waiter, phone, dosa, coffee, orderId, add, read, answer } = await accepted([
+      'orders',
+    ]);
+    const other = await openRestaurant(world, base, ['orders'], { tables: 2 });
+    const { id } = await add();
+    const outsider = await phoneAt(first(other.tables).code);
+    for (const how of ['agree', 'decline'] as const) {
+      expect((await answer(outsider, id, how)).status).toBe(404);
+    }
+    const theirs = await other.waiter();
+    for (const how of ['confirm', 'withdraw']) {
+      const path = `${QR}/orders/${orderId}/changes/${id}/${how}`;
+      expect((await theirs.send('POST', path, {})).status).toBe(404);
+      expect((await phone.send('POST', path, {})).status).toBe(401);
+    }
+    const lines = { lines: [dish(coffee.id)], totalPaise: coffee.paise };
+    // As for an order that never was.
+    for (const some of [orderId, randomUUID()]) {
+      const res = await theirs.send('POST', `${inOrders(some)}/lines`, lines);
+      expect(res).toMatchObject({ status: 409, body: { refusal: { reason: 'not_found' } } });
+    }
+    expect((await phone.send('POST', `${inOrders(orderId)}/lines`, lines)).status).toBe(401);
+    // Another table of the same restaurant, once the guests there have a visit of their own.
+    const placeId = randomUUID();
+    const { code } = await shop.owner.ok('POST', `${QR}/places`, {
+      id: placeId,
+      name: 'T9',
+      kind: 'table',
+    });
+    const neighbour = await phoneAt(code.code);
+    expect((await answer(neighbour, id, 'agree')).status).toBe(404);
+    expect((await read()).totalPaise).toBe(dosa.paise);
+
+    const all = await Promise.all(Array.from({ length: 20 }, () => answer(phone, id, 'agree')));
+    expect(new Set(all.map((a) => a.status))).toEqual(new Set([200]));
+    const now = await read();
+    expect(now.totalPaise).toBe(dosa.paise + coffee.paise);
+    expect(now.lines).toHaveLength(2);
+    expect((await waiter.ok('GET', `${QR}/orders/${orderId}`)).order.changes).toHaveLength(1);
+  });
+});
+
 // From the old app's acceptance tests (D-018).
 test('a menu of 200 items stays under 60 KB on the way to a phone', async () => {
   const shop = await openRestaurant(world, base, [], { dishes: 200 });

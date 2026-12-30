@@ -200,6 +200,25 @@ for (const mix of mixes) {
     for (let i = 0; i < 2; i++) {
       await openOrders();
       await list.getByRole('link', { name: /T1/ }).nth(i).click();
+      // The waiter adds a dish: both phones are asked, and one of them says yes.
+      if (inOrders && i === 0) {
+        const lines = waiter.getByRole('list', { name: 'Lines' });
+        const coffees = lines.getByText('Filter coffee');
+        const before = await coffees.count();
+        await button(waiter, 'Add items').click();
+        await button(waiter, 'Add Filter coffee').click();
+        await button(waiter, /Review order/).click();
+        await button(waiter, 'Add to order').click();
+        const waits = waiter.getByRole('region', { name: 'Waiting for the guests' });
+        await expect(waits).toContainText('1× Filter coffee');
+        await expect(coffees).toHaveCount(before);
+        const yes = (page: Page) => button(page, /OK, looks good/);
+        await expect(yes(one.page)).toBeVisible(SOON);
+        await yes(two.page).click(SOON);
+        await expect(yes(one.page)).toBeHidden(SOON);
+        await expect(waits).toBeHidden(SOON);
+        await expect(coffees).toHaveCount(before + 1);
+      }
       if (inOrders) await button(waiter, 'Mark served').click();
       else {
         for (const step of ['preparing', 'ready', 'served']) {
