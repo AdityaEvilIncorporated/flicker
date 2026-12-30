@@ -119,6 +119,23 @@ export function account(
   return { paidUntil, due };
 }
 
+/** The part of `agreedPrices` that a setup cost needs: the same rule for a single price. */
+export function agreedSetup(
+  rows: readonly { readonly id: string; readonly pricePaise: number; readonly createdAt: Date }[],
+  yeses: readonly { readonly at: Date; readonly setupId: string | null }[],
+): { readonly paise: number; readonly since: Day | null } {
+  const counted = agreedPrices(
+    rows.map((r) => ({ ...r, dockId: 'setup', kind: 'paid' })),
+    yeses.map(({ at, setupId }) => ({ at, priceId: setupId ?? '' })),
+  );
+  // Since it was last more than nothing. A lower amount later does not start the time to pay again.
+  let since: Day | null = null;
+  for (const { pricePaise, createdAt } of counted) {
+    since = pricePaise === 0 ? null : (since ?? dayInIndia(createdAt));
+  }
+  return { paise: counted.at(-1)?.pricePaise ?? 0, since };
+}
+
 /** An owner's yes to everything on the price sheet up to and including one of its rows. */
 export interface Yes {
   readonly at: Date;

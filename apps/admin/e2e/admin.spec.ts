@@ -172,6 +172,12 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await boss.goto('/#/prices');
   await setPrice(boss, 'Menu', '500', '300', 'live');
   await setPrice(boss, 'QR ordering', '400', '200', 'live');
+  await boss.getByRole('button', { name: 'Change Setup', exact: true }).click();
+  await dialog(boss).getByLabel('Price, once').fill('5000');
+  await dialog(boss).getByLabel('Lowest price').fill('2000');
+  await check(boss, 'price-setup');
+  await dialog(boss).getByRole('button', { name: 'Save price' }).click();
+  await expect(boss.getByText('₹5,000 once, lowest ₹2,000')).toBeVisible();
   await check(boss, 'prices');
   await boss.getByRole('button', { name: 'Change Menu', exact: true }).click();
   await dialog(boss).getByLabel('Lowest price').fill('501');
@@ -185,7 +191,8 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await boss.getByRole('link', { name: 'Open Test Cafe' }).click();
   // What is not released yet cannot be given.
   await expect(boss.getByRole('checkbox', { name: 'Kitchen' })).toBeDisabled();
-  await expect(boss.getByText('₹900 a month')).toBeVisible();
+  await expect(boss.getByText('₹900', { exact: true })).toBeVisible();
+  await expect(boss.getByLabel('Setup, once')).toHaveValue('5000');
   await why(boss, 'Ask a question', 'How many tables do you have?', 'Question');
   await expect(boss.getByText('You asked: How many tables do you have?')).toBeVisible();
   await boss.getByLabel('Menu: price a month').fill('450');
@@ -210,6 +217,8 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await expect(boss.getByRole('checkbox', { name: 'QR ordering' })).not.toBeChecked();
   await boss.getByRole('checkbox', { name: 'QR ordering' }).check();
   await expect(boss.getByRole('checkbox', { name: 'Menu', exact: true })).toBeChecked();
+  await expect(boss.getByLabel('Setup, once')).toHaveValue('5000');
+  await boss.getByLabel('Setup, once').fill('4500');
   await boss.getByLabel('Menu: price a month').fill('480');
   await check(boss, 'features');
   await boss.getByRole('button', { name: 'Save changes' }).click();
@@ -217,6 +226,7 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await expect(dialog(boss)).toBeHidden();
   await expect(boss.getByRole('button', { name: 'Save changes' })).toBeDisabled();
   await expect(boss.getByLabel('Menu: price a month')).toHaveValue('480');
+  await expect(boss.getByLabel('Setup, once')).toHaveValue('4500');
 
   await boss.getByRole('tab', { name: 'Private data' }).click();
   await expect(boss.getByText('Front till')).toBeHidden();
@@ -228,7 +238,7 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await expect(boss.getByText('Front till')).toBeHidden();
   await boss.getByRole('tab', { name: 'History' }).click();
   await expect(boss.getByText('Owner asked for help with a till')).toBeVisible();
-  await expect(boss.getByText('₹450 to ₹480 a month')).toBeVisible();
+  await expect(boss.getByText('₹450 to ₹480 a month · Setup ₹5,000 to ₹4,500')).toBeVisible();
   await check(boss, 'history');
 
   // A payment, recorded and then corrected. Nothing is changed or lost.
@@ -314,6 +324,7 @@ test('an admin with rights approves at set prices and no more', async ({ browser
   await clerk.goto('/#/requests');
   await clerk.getByRole('link', { name: 'Open Second Kitchen' }).click();
   await expect(clerk.getByLabel('Menu: price a month')).not.toBeEditable();
+  await expect(clerk.getByLabel('Setup, once')).not.toBeEditable();
   await clerk.getByLabel('Menu: how it is given').selectOption('trial');
   await clerk.getByLabel('Menu: days of trial').fill('8');
   await expect(clerk.getByText('Enter 1 to 7 days')).toBeVisible();

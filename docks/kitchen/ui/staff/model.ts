@@ -47,6 +47,8 @@ export interface Ticket {
   reason: string | null;
   sentAt: string;
   toTell: boolean;
+  /** Why it is said aloud although the station has slips. */
+  slipProblem?: 'names' | 'no_slip' | null;
   doneAt: string | null;
   items: readonly Item[];
   /** All of it came from this device. */
@@ -69,12 +71,16 @@ export interface Station {
   openTickets?: number;
 }
 
+export type SlipsReach = 'printed' | 'no_printer' | 'off';
+
 export interface TicketPage {
   now: string;
   tickets: Ticket[];
   total: number;
   next: string | null;
   stations?: Station[];
+  /** Whether anything prints the slips of a station that has only those. */
+  slips?: SlipsReach;
   today?: { done: number; averageSeconds: number | null };
 }
 
@@ -98,8 +104,8 @@ export const outputs = (s: Station) =>
     .filter(Boolean)
     .join(', ');
 
-/** Only slips on: nothing prints yet, so such a station hears nothing. */
-export const hearsNothing = (s: Station) => s.slip && !s.screen && !s.spoken;
+/** Only slips on, so without a printer such a station hears nothing. */
+export const onlySlips = (s: Station) => s.slip && !s.screen && !s.spoken;
 
 export const ticketName = (t: Ticket) =>
   t.practice

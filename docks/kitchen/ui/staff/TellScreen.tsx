@@ -15,6 +15,11 @@ const HEADING: Record<Ticket['mark'], string | undefined> = {
   released: 'Start now',
 };
 
+const SLIP_PROBLEM = {
+  names: 'The printer cannot write this name. Tell the kitchen.',
+  no_slip: 'No slip could be made. Tell the kitchen.',
+};
+
 /** One message can go to several stations. It is said once. */
 function messages(tickets: readonly Ticket[]) {
   const found = new Map<string, Ticket[]>();
@@ -61,6 +66,8 @@ export default function TellScreen({ canFinish }: ScreenProps) {
           {messages(data.tickets).map(([key, tickets]) => {
             const [first] = tickets as [Ticket];
             const age = minutes(first.sentAt, now);
+            const problems = tickets.map((t) => t.slipProblem);
+            const problem = problems.includes('no_slip') ? 'no_slip' : problems.find(Boolean);
             return (
               <li
                 key={key}
@@ -81,6 +88,7 @@ export default function TellScreen({ canFinish }: ScreenProps) {
                     {age} min ago
                   </p>
                 </div>
+                {problem && <p className="text-body-lg text-secondary">{SLIP_PROBLEM[problem]}</p>}
                 {HEADING[first.mark] && (
                   <p>
                     <Chip

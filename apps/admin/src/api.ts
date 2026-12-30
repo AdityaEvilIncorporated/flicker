@@ -16,6 +16,7 @@ const WORDS: Record<string, string> = {
   NOT_FOUND: 'This is not there, or not yours to see.',
   CONFLICT: 'This is already in use.',
   CHANGED_MEANWHILE: 'Someone else changed this in the meantime. Load the page again.',
+  SETUP_PAID: 'The setup cost is already paid, so it cannot be raised or go below what was paid.',
   PRICE_NOT_ALLOWED: 'This price is outside your limit.',
   TRIAL_NOT_ALLOWED: 'This trial is outside your limit.',
   LAST_SUPERADMIN: 'At least one superadmin with two-step sign-in must stay.',

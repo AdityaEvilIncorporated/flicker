@@ -10,6 +10,7 @@ import { createLogger } from '../src/logger';
 import { getPrincipal, requirePermission } from './access';
 import { useApproval } from './approvals';
 import { APPROVABLE, ROLE_PERMISSIONS, STAFF_ROLES, type StaffRole } from './roles';
+import { MOST_STAFF } from './routes';
 import { createStaffService } from './service';
 
 // Every PIN check is slow on purpose, and GitHub's machines are several times slower than ours.
@@ -141,6 +142,9 @@ function setUp(logs: string[] = []) {
       getInBackground: (path: string) => call('GET', path, undefined, { 'x-background': '1' }),
       post: (path: string, body?: unknown) => call('POST', path, body),
       patch: (path: string, body?: unknown) => call('PATCH', path, body),
+      /** From a screen that shows this restaurant. */
+      showing: (tenantId: string, method: string, path: string, body?: unknown) =>
+        call(method, path, body, { 'x-restaurant': tenantId }),
       signIn: (staffId: string, pin: string) =>
         call('POST', '/api/staff-session', { staffId, pin }),
     };
@@ -324,6 +328,34 @@ describe('roles', () => {
     expect(again.headers.get('x-idempotent-replay')).toBe('true');
     expect((await till.signIn(person.id, '8520')).code).toBe('PIN_INCORRECT');
     expect((await till.signIn(person.id, '3690')).status).toBe(201);
+  });
+});
+
+describe('how many people', () => {
+  test('those who left count too, and whoever is there can still be changed', async () => {
+    const { owner, staff, tenantId } = await restaurant();
+    await superuser(
+      `INSERT INTO staff (tenant_id, id, name, role, pin_hash, active)
+       SELECT $1, gen_random_uuid(), 'Left ' || n, 'waiter', 'x', false
+         FROM generate_series(1, $2::int - 1
+                - (SELECT count(*)::int FROM staff WHERE tenant_id = $1)) n`,
+      [tenantId, MOST_STAFF],
+    );
+    const person = () => ({ id: randomUUID(), name: 'New', role: 'waiter', pin: '3690' });
+    const last = person();
+    // Two at once for one place: only one gets it.
+    const both = await Promise.all([last, person()].map((p) => owner.post('/api/staff', p)));
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(both.find((r) => r.status === 409)?.code).toBe('STAFF_FULL');
+    const [count] = await superuser('SELECT count(*)::int AS n FROM staff WHERE tenant_id = $1', [
+      tenantId,
+    ]);
+    expect(count).toEqual({ n: MOST_STAFF });
+    const added = both[0]?.status === 201 ? last : undefined;
+    if (added) expect((await owner.post('/api/staff', added)).status).toBe(200);
+    const change = await owner.patch(`/api/staff/${staff.waiter}`, { active: false });
+    expect(change.status).toBe(200);
+    expect((await owner.post('/api/staff', person())).code).toBe('STAFF_FULL');
   });
 });
 
@@ -952,6 +984,37 @@ describe('two restaurants', () => {
     });
     expect(elsewhere.code).toBe('REFERENCE_INVALID');
     expect((await b.till.get('/api/device')).body.device.name).toBe('Till');
+  });
+
+  test('a screen that shows one cannot save in the other', async () => {
+    const app = setUp();
+    const [a, b] = [await restaurant(app), await restaurant(app)];
+    await b.signIn('owner');
+    const person = () => ({ id: randomUUID(), name: 'New', role: 'waiter', pin: '3690' });
+    // The browser is signed in to `b`, by email or as its device, and this window still shows `a`.
+    for (const from of [b.owner, b.till]) {
+      const refused = await from.showing(a.tenantId, 'POST', '/api/staff', person());
+      expect(refused).toMatchObject({ status: 409, code: 'OTHER_RESTAURANT' });
+      expect(refused.body.error.message).toMatch(/^Nothing was saved: another window/);
+      const own = await from.showing(b.tenantId.toUpperCase(), 'POST', '/api/staff', person());
+      expect(own.status).toBe(201);
+    }
+    const device = { id: randomUUID(), name: 'Second till', outletId: b.outletId };
+    const setUpHere = emailOwner(app, b.tenantId);
+    expect((await setUpHere.showing(a.tenantId, 'POST', '/api/devices', device)).code).toBe(
+      'OTHER_RESTAURANT',
+    );
+    expect((await setUpHere.showing(b.tenantId, 'POST', '/api/devices', device)).status).toBe(201);
+    for (const { tenantId, more } of [
+      { tenantId: a.tenantId, more: 0 },
+      { tenantId: b.tenantId, more: 2 },
+    ]) {
+      const rows = await superuser('SELECT id FROM staff WHERE tenant_id = $1', [tenantId]);
+      expect(rows).toHaveLength(STAFF_ROLES.length + more);
+    }
+    // It never opens anything: the restaurant still comes from the sign-in.
+    const nobody = app.browser();
+    expect((await nobody.showing(a.tenantId, 'GET', '/api/staff')).code).toBe('UNAUTHORIZED');
   });
 
   test('a cookie cannot be pointed at another restaurant or mixed between devices', async () => {

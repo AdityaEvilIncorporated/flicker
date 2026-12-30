@@ -4,6 +4,8 @@ import { cookState, course, id, listOf, name, note, typedLines } from '../offlin
 export { id } from '../offline-bodies';
 
 export const MAX_STATIONS = 30;
+/** With removed ones, which stay for ever because old tickets name them. */
+export const MOST_STATIONS_KEPT = 300;
 /** The target of a station nobody has set. */
 export const DEFAULT_TARGET_MINUTES = 15;
 export const MAX_EXTRA_MINUTES = 240;

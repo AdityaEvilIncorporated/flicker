@@ -88,6 +88,7 @@ export const lines = pgTable('dk_orders_lines', {
   staffId: uuid('staff_id'),
   deviceId: uuid('device_id'),
   addedAt: time('added_at').notNull(),
+  madeOffline: boolean('made_offline').notNull().default(false),
   createdAt: time('created_at').notNull().defaultNow(),
 });
 

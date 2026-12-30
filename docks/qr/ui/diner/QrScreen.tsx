@@ -7,9 +7,17 @@ import {
   ServerError,
   type ScreenProps,
 } from '@flicker/dock-sdk/ui';
-import { Button, Empty, ErrorState, Loading } from '@flicker/ui';
+import { Button, Empty, ErrorState, Loading, useLook } from '@flicker/ui';
 import { useCallback, useEffect, useState } from 'react';
-import { tablePage, takesWhatsapp, underway, type Cart, type Order } from './data';
+import {
+  askLook,
+  tablePage,
+  takesWhatsapp,
+  underway,
+  type Cart,
+  type Look,
+  type Order,
+} from './data';
 import { Ordering } from './Ordering';
 
 interface Place {
@@ -24,7 +32,12 @@ interface Place {
 
 type Opened =
   | { readonly state: 'loading' }
-  | { readonly state: 'ready'; readonly place: Place; readonly visitId: string }
+  | {
+      readonly state: 'ready';
+      readonly place: Place;
+      readonly visitId: string;
+      readonly look: Look;
+    }
   | { readonly state: 'gone' | 'off' | 'busy' | 'failed' };
 
 const problemOf = (error: unknown): 'gone' | 'off' | 'busy' | 'failed' => {
@@ -59,6 +72,7 @@ function Visit({ code }: { code: string }) {
         );
         // Without a number on the menu there is nowhere to send, so the order is taken here.
         const onWhatsapp = place.whatsapp === true && (await takesWhatsapp(code, signal));
+        const looking = askLook(code, signal);
         // Opens a visit, or carries on with the one this phone has here.
         const { visitId } = await callServer<{ visitId: string }>('/api/visits', {
           method: 'POST',
@@ -91,7 +105,7 @@ function Visit({ code }: { code: string }) {
           }
         }
         document.title = place.restaurantName;
-        setOpened({ state: 'ready', place, visitId });
+        setOpened({ state: 'ready', place, visitId, look: await looking });
       } catch (error) {
         if (!stop.signal.aborted) setOpened({ state: problemOf(error) });
       }
@@ -100,6 +114,7 @@ function Visit({ code }: { code: string }) {
   }, [code, attempt]);
 
   const visitId = opened.state === 'ready' ? opened.visitId : undefined;
+  useLook(opened.state === 'ready' && !ended ? opened.look.theme : undefined);
   useEffect(() => {
     if (visitId === undefined) return;
     const live = connectLive({
@@ -178,6 +193,7 @@ function Visit({ code }: { code: string }) {
         <LiveProvider value={feed}>
           <Ordering
             code={code}
+            look={opened.look}
             visitId={opened.visitId}
             restaurant={opened.place.restaurantName}
             placeName={opened.place.name}

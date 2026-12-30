@@ -99,8 +99,8 @@ describe('what Orders holds', () => {
     const template = order.value.lines.find((l) => l.lineId === kept);
     if (template === undefined) throw new Error('Orders lost a line');
     const line = Object.fromEntries(
-      Object.entries(template).filter(([key]) => key !== 'cancelled'),
-    ) as Omit<typeof template, 'cancelled'>;
+      Object.entries(template).filter(([key]) => key !== 'cancelled' && key !== 'added'),
+    ) as Omit<typeof template, 'cancelled' | 'added'>;
     await world.orders.calls.addLines({
       changeId: randomUUID(),
       orderId,

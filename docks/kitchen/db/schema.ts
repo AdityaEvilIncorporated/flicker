@@ -57,6 +57,7 @@ export const tickets = pgTable('dk_kitchen_tickets', {
   toTell: boolean('to_tell').notNull(),
   toldAt: moment('told_at'),
   toldBy: uuid('told_by'),
+  slipProblem: text('slip_problem').$type<'names' | 'no_slip'>(),
   doneAt: moment('done_at'),
 });
 
@@ -102,6 +103,7 @@ export const slips = pgTable('dk_kitchen_slips', {
   copy: boolean('copy').notNull(),
   createdAt: moment('created_at').notNull(),
   printedAt: moment('printed_at'),
+  handedAt: moment('handed_at'),
 });
 
 export const changes = pgTable('dk_kitchen_changes', {

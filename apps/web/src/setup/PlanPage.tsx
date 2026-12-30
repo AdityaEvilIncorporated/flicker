@@ -13,10 +13,16 @@ export function PlanPage() {
       </Page>
     );
   }
-  const { features, monthPaise, offeredPaise, afterTrialPaise, paidUntil, due } = data;
+  const { features, monthPaise, offeredPaise, setup, afterTrialPaise, paidUntil, due } = data;
   const trial = features.some((f) => f.trial?.over === false);
   const over = features.some((f) => f.trial?.over === true);
   const lines: [string, string][] = [
+    ...(setup.paise > 0
+      ? [['Setup, once', setupText(setup.paise, setup.paidPaise)] as [string, string]]
+      : []),
+    ...(setup.offeredPaise !== null
+      ? [['Setup, once you agree', rupees(setup.offeredPaise)] as [string, string]]
+      : []),
     ...(monthPaise !== null
       ? [
           [trial || over || offeredPaise !== null ? 'Now' : 'Your price', perMonth(monthPaise)] as [
@@ -86,4 +92,8 @@ export function PlanPage() {
   );
 }
 
+const setupText = (paise: number, paidPaise: number) => {
+  if (paidPaise >= paise) return `${rupees(paise)}, paid`;
+  return paidPaise > 0 ? `${rupees(paidPaise)} of ${rupees(paise)} paid` : rupees(paise);
+};
 const perMonth = (paise: number) => (paise === 0 ? 'Free' : `${rupees(paise)} a month`);

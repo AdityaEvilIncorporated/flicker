@@ -1,5 +1,5 @@
 import { financialYear, type FullBill } from '@flicker/money';
-import { ordersCalls, type OrderView } from '@flicker/schemas';
+import { ordersCalls, printingCalls, type OrderView } from '@flicker/schemas';
 import { defineSyncKind, SyncHold, type SyncContext } from '@flicker/station/offline/server';
 import { isAboveLimit, lastSequence, workOut } from '../calc';
 import { offlineBill, offlineChargeOff, offlineSplit, type OfflineBill } from '../offline-bodies';
@@ -13,6 +13,7 @@ import {
   lockOrders,
   type DeviceAct,
 } from './issue';
+import { printChanged, printNew } from './print';
 import {
   checkBusiness,
   findRules,
@@ -220,7 +221,17 @@ export const billingSyncKinds = [
       const bill = body.discount === null ? undefined : workedOut(body);
       return bill !== undefined && isAboveLimit(body.rules, bill) ? 'discounts.give' : undefined;
     },
-    save: saveOfflineBill,
+    save: async (context, body) => {
+      const { tx, session, record } = context;
+      const before = await findBill(tx, session, record.id);
+      const result = await saveOfflineBill(context, body);
+      const bill = await findBill(tx, session, record.id);
+      // The device may have printed it. Printing waits a moment for it to say so.
+      if (before === undefined && bill !== undefined) {
+        await printNew(context.callDock('printing', printingCalls), bill);
+      }
+      return result;
+    },
   }),
   defineSyncKind({
     kind: 'billing.bill.split',
@@ -236,6 +247,13 @@ export const billingSyncKinds = [
     finishes: true,
     permission: 'any_role',
     body: offlineChargeOff,
-    save: (context, { billId }) => orHold(() => takeChargeOff(actFor(context), billId)),
+    save: (context, { billId }) =>
+      orHold(async () => {
+        const { repeat } = await takeChargeOff(actFor(context), billId);
+        const bill = await findBill(context.tx, context.session, billId);
+        if (!repeat && bill !== undefined) {
+          await printChanged(context.callDock('printing', printingCalls), bill);
+        }
+      }),
   }),
 ];

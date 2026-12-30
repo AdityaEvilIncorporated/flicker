@@ -11,6 +11,7 @@ import {
   capital,
   day,
   dayAndTime,
+  offerText,
   TEXTS,
   type Agreement,
   type Entry,
@@ -87,7 +88,7 @@ export default function AgreementPages({ rest }: { rest: string }) {
           <LinkRow
             href={`${AGREEMENT_HASH}/new`}
             title="Agree to your features and price"
-            note={`${rupees(offer.monthPaise)} a month`}
+            note={offerText(offer)}
           />
         </ul>
       )}
@@ -132,7 +133,7 @@ function Texts({ versions, at }: { versions: Versions; at: string }) {
 }
 
 function EntryPage({ entry }: { entry: Entry }) {
-  const { id, legal, features, monthPaise, afterTrialsPaise } = entry;
+  const { id, legal, features, monthPaise, afterTrialsPaise, setupPaise } = entry;
   const [busy, setBusy] = useState<'file' | 'email'>();
   const [error, setError] = useState<string>();
   const toast = useToast();
@@ -169,6 +170,9 @@ function EntryPage({ entry }: { entry: Entry }) {
         <p className="text-on-surface-variant">
           {rupees(afterTrialsPaise)} a month if every feature on trial is kept.
         </p>
+      )}
+      {setupPaise > 0 && (
+        <p className="text-on-surface-variant">{rupees(setupPaise)} once, for the setup.</p>
       )}
       <dl className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-bright p-4 wrap-anywhere">
         {[

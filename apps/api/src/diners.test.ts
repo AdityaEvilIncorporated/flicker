@@ -731,6 +731,8 @@ describe('every route', () => {
     'GET /api/public/:code',
     // The menu behind a printed code, and the photos on it (T-040).
     'GET /api/public/:code/docks/menu',
+    // The logo, cover photo and colours, for other features' diner pages (T-078).
+    'GET /api/public/:code/docks/menu/look',
     'GET /api/public/:code/docks/menu/photos/:id',
     // The name and kind of the scanned place.
     'GET /api/public/:code/docks/orders/place',

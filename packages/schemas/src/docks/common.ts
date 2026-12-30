@@ -139,6 +139,11 @@ export const orderLineView = z
   .strictObject({
     ...orderLineShape,
     cancelled: z.strictObject({ at: moment, reason: name }).nullable(),
+    /**
+     * The change that added it, under the id its sender made: the order's own id for its first lines.
+     * `offline` when a device made that change without internet.
+     */
+    added: z.strictObject({ with: id, offline: z.boolean() }).optional(),
   })
   .refine(addsUp, addsUpMessage)
   .refine(fromMenuOrTyped, fromMenuMessage)

@@ -94,7 +94,11 @@ describe('printers and choices', () => {
 
     // Never, unless a person presses Print.
     const slip = ask(kitchen());
-    expect((await till.sell(slip)).value).toEqual({ state: 'not_wanted', jobId: null });
+    expect((await till.sell(slip)).value).toEqual({
+      state: 'not_wanted',
+      jobId: null,
+      losesText: false,
+    });
     const pressed = { ...slip, changeId: id(), asked: true };
     expect((await till.sell(pressed)).value?.state).toBe('waiting');
     // Pressed on something that was skipped, it prints after all.
@@ -102,7 +106,7 @@ describe('printers and choices', () => {
     const second = jobOf(await till.sell(bills));
     await till.ok('POST', `/jobs/${second}/skip`);
     const after = await till.sell({ ...bills, changeId: id(), asked: true });
-    expect(after.value).toEqual({ state: 'waiting', jobId: second });
+    expect(after.value).toEqual({ state: 'waiting', jobId: second, losesText: false });
   });
 
   test('a logo and a footer go with a slip', async () => {
@@ -337,7 +341,7 @@ describe('when printing goes wrong', () => {
     }
     const [row] = await shop.rows<{ thing_id: string }>('jobs');
     const same = await till.sell(ask(bill(), { thingId: row?.thing_id, asked: true }));
-    expect(same.value).toEqual({ state: 'printed', jobId });
+    expect(same.value).toEqual({ state: 'printed', jobId, losesText: false });
     expect(await till.take(printerId)).toBeNull();
     // Another device cannot speak for this one.
     const other = await shop.till();
@@ -824,4 +828,129 @@ test('a slip of an order made without internet waits a little', async () => {
   const pressed = jobOf(await till.sell(slip));
   await till.sell({ ...slip, changeId: id(), madeOffline: false, asked: true });
   expect((await till.take(printerId))?.job.id).toBe(pressed);
+});
+
+describe('a slip that is no longer right', () => {
+  const thing = (slip: { thingId: string; content: { kind: string } }) => ({
+    ...{ changeId: id(), kind: slip.content.kind as 'bill', thingId: slip.thingId, partId: null },
+  });
+  test('never comes out once it is withdrawn, also when somebody tries again', async () => {
+    const shop = await world.restaurant();
+    const [till, printerId] = [await shop.till(), await shop.owner.printer()];
+    const slip = ask();
+    const jobId = jobOf(await till.sell(slip));
+    const there = { state: 'waiting', printed: false };
+    expect(await till.withdraw(thing(slip))).toEqual({ ok: true, value: there });
+    expect(await till.take(printerId)).toBeNull();
+    expect(await till.refused(`/jobs/${jobId}/retry`)).toBe('no_longer_kept');
+    const again = await till.sell({ ...slip, changeId: id(), asked: true });
+    expect(again.value?.state).toBe('skipped');
+    expect(await till.withdraw(thing(slip))).toMatchObject({ value: { state: 'skipped' } });
+    expect(await till.withdraw(thing(ask()))).toEqual({
+      ok: true,
+      value: { state: null, printed: false },
+    });
+  });
+
+  test('that is out, or may be, stays, and more of it is a copy', async () => {
+    const shop = await world.restaurant();
+    const [till, printerId] = [await shop.till(), await shop.owner.printer()];
+    const slip = ask();
+    const jobId = jobOf(await till.sell(slip));
+    const takeId = id();
+    await till.take(printerId, takeId);
+    expect(await till.withdraw(thing(slip))).toMatchObject({
+      value: { state: 'taken', printed: true },
+    });
+    // The device went silent: nobody knows, and the old words do not come out again.
+    world.later(3 * 60_000);
+    await shop.tick();
+    expect(await till.withdraw(thing(slip))).toMatchObject({
+      value: { state: 'waiting', printed: true },
+    });
+    expect(await till.take(printerId)).toBeNull();
+    expect((await till.job(jobId)).state).toBe('skipped');
+  });
+
+  test('of another restaurant is not found', async () => {
+    const [a, b] = [await world.restaurant(), await world.restaurant()];
+    const slip = ask();
+    const theirs = await b.till();
+    const jobId = jobOf(await theirs.sell(slip));
+    const mine = await a.till();
+    expect(await mine.withdraw(thing(slip))).toMatchObject({ value: { state: null } });
+    expect((await theirs.job(jobId)).state).toBe('waiting');
+  });
+});
+
+test('Print on what may have come out leaves it, and a clear failure prints', async () => {
+  const shop = await world.restaurant();
+  const [till, printerId] = [await shop.till(), await shop.owner.printer()];
+  for (const [error, state] of [
+    ['no_paper', 'waiting'],
+    ['no_answer', 'failed'],
+  ] as const) {
+    const slip = ask();
+    const jobId = jobOf(await till.sell(slip));
+    const takeId = id();
+    await till.take(printerId, takeId);
+    await till.report(jobId, takeId, error);
+    const pressed = await till.sell({ ...slip, changeId: id(), asked: true });
+    expect(pressed.value).toMatchObject({ jobId, state });
+    if (state === 'waiting') await till.take(printerId);
+  }
+  // Somebody who looked at the printer can still say so.
+  const [open] = (await till.jobs('open')).filter((j) => j.state === 'failed');
+  expect((await till.ok('POST', `/jobs/${open?.id}/retry`)).job.state).toBe('waiting');
+});
+
+describe('what a diner sends', () => {
+  test('gives a kitchen slip by itself, and never a bill, a copy or what the restaurant refused', async () => {
+    const shop = await world.restaurant();
+    const no = { ok: false, refusal: { reason: 'not_allowed' } };
+    expect(await shop.byDiner(ask(kitchen()))).toMatchObject({ value: { state: 'waiting' } });
+    expect(await shop.byDiner(ask())).toEqual(no);
+    expect(await shop.byDiner(ask(kitchen(), { asked: true }))).toEqual(no);
+    expect(await shop.byDiner(ask(kitchen(), { copy: true }))).toEqual(no);
+    expect(await shop.rows('jobs')).toHaveLength(1);
+  });
+});
+
+test('says what a printer cannot write, also in a copy', async () => {
+  const shop = await world.restaurant();
+  const till = await shop.till();
+  const [line] = kitchen().lines;
+  if (line === undefined) throw new Error('No line');
+  const slip = ask(kitchen({ lines: [{ ...line, name: 'मसाला डोसा' }] }));
+  for (const more of [{}, { copy: true }]) {
+    const answer = await till.sell({ ...slip, changeId: id(), ...more });
+    expect(answer.value).toMatchObject({ state: 'waiting', losesText: true });
+  }
+});
+
+test('kitchen slips come out only with a printer for them, at this outlet, if they are wanted', async () => {
+  const shop = await world.restaurant();
+  const till = await shop.till();
+  const reach = async (at: { reach: () => Promise<unknown> } = till) => at.reach();
+  const prints = (yes: boolean) => ({ ok: true, value: { prints: yes } });
+  await shop.owner.printer({ purpose: 'bills' });
+  const outletId = id();
+  await world.superuser(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Second')`, [
+    shop.tenantId,
+    outletId,
+  ]);
+  await shop.owner.printer({ purpose: 'kitchen', outletId });
+  const other = await world.restaurant();
+  await other.owner.printer();
+  expect(await reach()).toEqual(prints(false));
+  // The owner is not at a device, so all outlets count.
+  expect(await reach(shop.owner)).toEqual(prints(true));
+  const printerId = await shop.owner.printer({ purpose: 'kitchen', outletId: shop.outletId });
+  expect(await reach()).toEqual(prints(true));
+  await shop.choose({ kitchen: 'never' });
+  expect(await reach()).toEqual(prints(false));
+  await shop.choose({ kitchen: 'ask' });
+  expect(await reach()).toEqual(prints(true));
+  await shop.owner.ok('POST', `/printers/${printerId}/archive`);
+  expect(await reach()).toEqual(prints(false));
 });

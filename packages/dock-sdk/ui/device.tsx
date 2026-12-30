@@ -294,6 +294,8 @@ export function useOpenOf(
 const PROBLEMS: Record<string, string> = {
   STORAGE_FULL:
     'This device is full, so nothing was saved. Delete photos or apps to free some space, then try again.',
+  NOT_THIS_RESTAURANT:
+    'Nothing was saved: another window has set this browser up for a different restaurant.',
   PIN_REQUIRED: 'Nothing was saved. Enter your PIN again, then try once more.',
   FEATURES_EXPIRED:
     'Nothing was saved. This device was offline for 14 days: connect to the internet first.',

@@ -97,6 +97,8 @@ export async function askFor(work: Work, asker: Asker, ask: Ask): Promise<Job | 
     // Pressed here, so it does not wait for a device that was offline.
     const held = job.state === 'waiting' && job.notBefore !== null && !ask.madeOffline;
     if (!held && !['asking', 'failed', 'skipped'].includes(job.state)) return job;
+    // It may be on paper already, and then this would be a second one that does not say so.
+    if (!held && job.mayHavePrinted) return job;
     const [woken] = await tx
       .update(t.jobs)
       .set(held ? { notBefore: null } : again(now))
@@ -106,6 +108,7 @@ export async function askFor(work: Work, asker: Asker, ask: Ask): Promise<Job | 
           held
             ? eq(t.jobs.state, 'waiting')
             : inArray(t.jobs.state, ['asking', 'failed', 'skipped']),
+          held ? undefined : eq(t.jobs.mayHavePrinted, false),
           // Emptied at this very moment: then it is over, and the sale goes on.
           isNotNull(t.jobs.content),
         ),
@@ -153,6 +156,29 @@ export async function askFor(work: Work, asker: Asker, ask: Ask): Promise<Job | 
   const [first] = copy ? [] : await tx.select().from(t.jobs).where(mine);
   if (first === undefined) refuse('id_used');
   return wake(first);
+}
+
+/**
+ * What the slip says is no longer right, so it is emptied and never prints. Paper that is out, or may be,
+ * stays as it is.
+ */
+export async function withdraw(
+  work: Work,
+  thing: { readonly kind: t.JobKind; readonly thingId: string; readonly partId: string | null },
+): Promise<{ state: Job['state'] | null; printed: boolean }> {
+  const [job] = await work.tx
+    .select()
+    .from(t.jobs)
+    .where(sameThing(work.session.tenantId, thing.kind, thing.thingId, thing.partId))
+    .for('update');
+  if (job === undefined) return { state: null, printed: false };
+  const { state } = job;
+  // A device that has it may be printing at this moment.
+  if (state === 'printed' || state === 'taken') return { state, printed: true };
+  if (job.content !== null) {
+    await changeJob(work, job.id, { state: 'skipped', content: null, finishedAt: work.now });
+  }
+  return { state, printed: job.mayHavePrinted };
 }
 
 /** A job that comes from a person here: one more of a slip that is kept, or a test. */
