@@ -1,10 +1,10 @@
-import { DockSlot, type Entry, type Role } from '@flicker/dock-sdk/ui';
+import { Contain, DockSlot, type Entry, type Role } from '@flicker/dock-sdk/ui';
 import { Chip, Empty } from '@flicker/ui';
 import { ChevronDown, ChevronRight, ContactRound } from 'lucide-react';
-import { AgreementAsk } from './agreement/AgreementAsk';
+import { lazy, Suspense } from 'react';
 import { CUSTOMERS_HASH } from './customers/format';
-import { LegalAsk } from './legal/LegalAsk';
-import { OwnerRows } from './setup/OwnerRows';
+
+const OwnerAsks = lazy(() => import('./OwnerAsks'));
 
 const ROW =
   'flex min-h-16 items-center gap-3 px-4 py-3 -outline-offset-2 hover:bg-surface-container';
@@ -95,9 +95,14 @@ export function Home({
         </ul>
       </section>
 
-      {ownDevice && <AgreementAsk />}
-      {ownDevice && <OwnerRows />}
-      {role === 'owner' && <LegalAsk />}
+      {role === 'owner' && (
+        // Without internet, or if it cannot load, the rest of Home still works.
+        <Contain fallback={null}>
+          <Suspense fallback={null}>
+            <OwnerAsks ownDevice={ownDevice} />
+          </Suspense>
+        </Contain>
+      )}
       {daily.length > 0 || (customers && !notOpen) ? (
         <Entries entries={daily} customers={customers && !notOpen} />
       ) : rare.length > 0 ? null : (
