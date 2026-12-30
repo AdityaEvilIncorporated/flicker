@@ -1,36 +1,50 @@
-import { ordersCalls, toTicketLine, type CallAnswer, type OrderView } from '@flicker/schemas';
+import {
+  kitchenLabel,
+  ordersCalls,
+  toTicketLine,
+  type CallAnswer,
+  type OrderView,
+} from '@flicker/schemas';
 import { defineEventConsumer, type EventHandlerContext } from '@flicker/station/events';
 import { kitchenManifest } from '../manifest';
 import type { Work } from './store';
 import { cancelLines, renameOrder, serveOrder, takeTicket } from './tickets';
 
-/** What the cook calls out for an order from Orders. */
-export function labelOf({ place, token, channel, practice }: OrderView): string {
-  if (practice === true) return 'Practice';
-  if (place !== null) return place.name;
-  const kind = { dine_in: 'Counter', parcel: 'Parcel', delivery: 'Delivery' }[channel];
-  if (token === null) return kind;
-  return channel === 'dine_in' ? token : `${kind} ${token}`;
+const OVER: readonly OrderView['stage'][] = ['served', 'collected', 'cancelled'];
+
+/**
+ * Lines that Orders is done with. The kitchen may never have got them, when all of it happened
+ * without internet, and then there is nothing left to do for a tap about them.
+ */
+export function endedLines(order: OrderView | undefined): readonly OrderView['lines'][number][] {
+  if (order === undefined) return [];
+  const over = OVER.includes(order.stage);
+  return order.lines.filter((l) => over || l.cancelled !== null);
 }
 
 /**
  * Brings the kitchen up to date with one order. It reads the order as it is now and never trusts
  * what the event was about, so events may come late, twice or in any order.
  */
-export async function followOrder(work: Work, order: OrderView): Promise<void> {
+export async function followOrder(
+  work: Work,
+  order: OrderView,
+  /** A cook already works on it: it was handed to them by QR, also if it still waits for payment. */
+  { cooking = false }: { cooking?: boolean } = {},
+): Promise<void> {
   const { orderId, stage } = order;
   // Nobody has said yes to it yet.
-  if (stage === 'draft' || stage === 'waiting') return;
+  if (stage === 'draft' || (stage === 'waiting' && !cooking)) return;
 
   const lines = order.lines.filter((l) => l.cancelled === null).map(toTicketLine);
-  const over = stage === 'served' || stage === 'collected' || stage === 'cancelled';
+  const over = OVER.includes(stage);
   // Before cancelling, so that an order with something new in it is not called ready in between.
   // Once it was handed over, what the kitchen never got was made without it.
   if (!over && lines.length > 0) {
     const taken = await takeTicket(work, {
       ticketId: work.changeId,
       orderId,
-      label: labelOf(order),
+      label: kitchenLabel(order),
       typed: false,
       practice: order.practice === true,
       note: order.note,
@@ -49,7 +63,7 @@ export async function followOrder(work: Work, order: OrderView): Promise<void> {
     if (done === 'id_used') throw new Error('A line of this order belongs to another order');
   }
 
-  if (over) await renameOrder(work, orderId, labelOf(order));
+  if (over) await renameOrder(work, orderId, kitchenLabel(order));
   if (stage === 'served' || stage === 'collected') await serveOrder(work, orderId);
 }
 

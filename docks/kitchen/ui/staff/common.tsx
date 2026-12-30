@@ -1,8 +1,8 @@
-import type { ServerError } from '@flicker/dock-sdk/ui';
+import { useOnline, type ServerError } from '@flicker/dock-sdk/ui';
 import { Button, ErrorState, Loading } from '@flicker/ui';
-import { ArrowLeft, CloudOff } from 'lucide-react';
+import { ArrowLeft, CloudOff, QrCode, ScanLine } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useOnline } from './data';
+import { useCanSave } from './data';
 import { hearsNothing, type Station } from './model';
 
 export function Waiting({ error, reload }: { error: ServerError | undefined; reload: () => void }) {
@@ -20,31 +20,61 @@ export function Waiting({ error, reload }: { error: ServerError | undefined; rel
 const WARNING =
   'flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-body-lg text-on-secondary-container';
 
-/** Says plainly that nothing can be saved, and that what is shown may be old. */
+const clock = (at: number) =>
+  new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    // Not from today: say which day.
+    ...(Date.now() - at < 12 * 3_600_000 ? {} : { day: 'numeric', month: 'short' }),
+  }).format(at);
+
+/** Says plainly what still works without an answer from the server, and how old the screen is. */
 export function ConnectionNote({
   error,
   loadedAt,
+  looking = false,
+  locked = false,
 }: {
   error: ServerError | undefined;
   loadedAt?: number;
+  /** A page that saves nothing on the device. */
+  looking?: boolean;
+  /** Nobody is signed in, so nothing can be scanned. */
+  locked?: boolean;
 }) {
   const online = useOnline();
-  if (online && !error) return null;
-  const at =
-    loadedAt === undefined
-      ? undefined
-      : new Intl.DateTimeFormat('en-IN', {
-          timeZone: 'Asia/Kolkata',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-        }).format(loadedAt);
+  const can = useCanSave(error);
+  if (can.reaches) return null;
+  const taps = locked || (can.taps && !looking);
   return (
-    <p role="alert" className={WARNING}>
-      <CloudOff aria-hidden className="size-5 shrink-0" />
-      {online ? 'The server does not answer.' : 'No internet.'} Nothing can be saved, and new orders
-      do not show.{at && ` This is what there was at ${at}.`}
-    </p>
+    <div role="alert" className={`${WARNING} flex-col`}>
+      <p className="flex gap-2">
+        <CloudOff aria-hidden className="size-5 shrink-0" />
+        <span>
+          {online ? 'The server does not answer.' : 'No internet.'}{' '}
+          {taps
+            ? 'New orders do not arrive by themselves: scan them from the waiter’s phone. What you tap is saved here and sent later.'
+            : 'Nothing can be saved, and new orders do not show.'}
+          {loadedAt !== undefined &&
+            loadedAt > 0 &&
+            ` This is what the server had at ${clock(loadedAt)}.`}
+        </span>
+      </p>
+      {taps && !locked && (
+        <span className="flex flex-wrap gap-2">
+          <a href="#/records/scan" className={LINK}>
+            <ScanLine aria-hidden className="size-5" />
+            Scan an order
+          </a>
+          <a href="#/records/send" className={LINK}>
+            <QrCode aria-hidden className="size-5" />
+            Pass on by QR
+          </a>
+        </span>
+      )}
+    </div>
   );
 }
 

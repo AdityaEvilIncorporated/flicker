@@ -49,7 +49,16 @@ import {
   type Station,
   type Work,
 } from './store';
-import { cancelLines, editItems, moveItems, openTicketsAt, setCourse, takeTicket } from './tickets';
+import {
+  cancelLines,
+  editItems,
+  moveItems,
+  openTicketsAt,
+  renameOrder,
+  setCourse,
+  takeTicket,
+  typeTicket,
+} from './tickets';
 import {
   readBoard,
   readDone,
@@ -62,6 +71,7 @@ import {
 } from './views';
 
 export { createKitchenConsumer, kitchenConsumer } from './from-orders';
+export { createKitchenSyncKinds, kitchenSyncKinds } from './offline';
 
 type Ctx = Context<StationEnv>;
 
@@ -315,40 +325,16 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const input = await readJson(c, typedTicketInput);
     return save(c, 'type_ticket', input, async (work) => {
       const { tx, session } = work;
-      const { to } = input;
-      const orderId = 'orderId' in to ? to.orderId : input.id;
-      const [order] = await tx
-        .select()
-        .from(t.orders)
-        .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, orderId)));
-      if ('orderId' in to) {
-        if (order === undefined) throw new AppError('NOT_FOUND');
-        if (!order.typed) refuse('not_typed_here');
-      } else if (order !== undefined) refuse('id_used');
-      const practice = 'practice' in to || order?.practice === true;
-      const label = 'label' in to ? to.label : practice ? 'Practice' : order?.label;
-      if (label === undefined) throw new AppError('NOT_FOUND');
-
       const inUse = new Set((await loadStations(tx, session)).map((s) => s.id));
       if (input.lines.some((l) => l.stationId !== null && !inUse.has(l.stationId))) {
         refuse('station_gone');
       }
-      const taken = await takeTicket(work, {
-        ticketId: input.id,
-        orderId,
-        label,
-        typed: true,
-        practice,
-        note: input.note,
-        lines: input.lines.map((l) => ({
-          ...l,
-          itemId: null,
-          categoryId: null,
-          variantName: null,
-        })),
-      });
-      if (taken === 'id_used') refuse('id_used');
-      return { ticketId: input.id, orderId };
+      const answer = await typeTicket(work, input);
+      if ('refused' in answer) {
+        if (answer.refused === 'not_found') throw new AppError('NOT_FOUND');
+        return refuse(answer.refused);
+      }
+      return { ticketId: input.id, orderId: answer.orderId };
     });
   });
 
@@ -613,6 +599,14 @@ export function createKitchenDock({ now = () => new Date() }: { now?: () => Date
           return done === 'id_used'
             ? no('id_used')
             : { ok: true, value: { lineIds: input.lineIds } };
+        },
+      },
+      renameOrders: {
+        staff: 'orders.take',
+        async answer(context, { changeId, orderIds, label }) {
+          const work = workOf(context, changeId, now);
+          for (const orderId of orderIds) await renameOrder(work, orderId, label);
+          return { ok: true, value: { orderIds } };
         },
       },
       holdCourse: {

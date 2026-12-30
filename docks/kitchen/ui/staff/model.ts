@@ -9,6 +9,8 @@ export type ItemState = 'new' | 'preparing' | 'ready' | 'served' | 'cancelled';
 export interface Item {
   itemId: string;
   lineId: string;
+  /** 0, or the place of the part in its combo from 1. */
+  part: number;
   number: number;
   name: string;
   variantName: string | null;
@@ -25,6 +27,8 @@ export interface Item {
   startAt: string | null;
   dueAt: string | null;
   problem: { at: string | null; note: string | null } | null;
+  /** The server does not have it yet, so its `itemId` means nothing there. */
+  local?: true;
 }
 
 export interface Ticket {
@@ -45,12 +49,19 @@ export interface Ticket {
   toTell: boolean;
   doneAt: string | null;
   items: readonly Item[];
+  /** All of it came from this device. */
+  local?: true;
+  /** Something about it is on this device only. */
+  unsent?: true;
+  /** What to know about it, in plain words. */
+  notes?: readonly string[];
 }
 
 export interface Station {
   id: string;
   name: string;
-  targetMinutes: number;
+  /** Not said to a locked screen. */
+  targetMinutes?: number;
   screen: boolean;
   slip: boolean;
   spoken: boolean;
@@ -91,4 +102,9 @@ export const outputs = (s: Station) =>
 export const hearsNothing = (s: Station) => s.slip && !s.screen && !s.spoken;
 
 export const ticketName = (t: Ticket) =>
-  t.practice ? 'Practice ticket' : `${t.label}, ticket ${t.number}`;
+  t.practice
+    ? 'Practice ticket'
+    : `${t.label}, ${t.number > 0 ? `ticket ${t.number}` : 'no number yet'}`;
+
+export const numberOf = (t: Ticket) =>
+  t.practice ? 'Not a real order' : t.number > 0 ? `#${t.number}` : 'No number yet';

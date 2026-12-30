@@ -93,6 +93,7 @@ test('who may call what', () => {
     'tables.listTables',
     'tables.openSitting',
     'kitchen.cancelLines',
+    'kitchen.renameOrders',
     'kitchen.holdCourse',
     'kitchen.releaseCourse',
     'qr.listOpen',

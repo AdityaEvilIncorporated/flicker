@@ -6,7 +6,8 @@ come by themselves. When it is off, old tickets can be read and nothing changes.
 ## Asking it from another dock
 
 `kitchenCalls` in `packages/schemas/src/docks`: `takeTicket`, `cancelLines`, `holdCourse`,
-`releaseCourse` and `readItemStates`. Events: `kitchen.order.items_changed` whenever something about an
+`releaseCourse`, `readItemStates` and `renameOrders`, for a dock that keeps its own orders and whose party
+moved. Events: `kitchen.order.items_changed` whenever something about an
 order changed, and `kitchen.order.ready` when all that is still wanted is ready.
 
 It listens to Orders, so a dock sends a ticket itself only for orders that Orders does not keep. Both at
@@ -38,7 +39,7 @@ once is safe: a line is made once. Mount it with `docks: [kitchenDock], eventCon
 ## Screens (`ui/`)
 
 `board` (with `done`, `new` and `order/<id>` under it), `tell` and `stations`, and a `home.needs` part
-for what has not been said aloud. Nothing is saved without internet.
+for what has not been said aloud.
 
 New tickets sound on every page of the app for the kitchen role, and for anyone on a kitchen screen
 (`Ring.tsx`).
@@ -53,10 +54,41 @@ once that person is signed in, with their own rights.
 
 What staff type as a ticket's title, and notes for the cook, are shown as they are.
 
+## Without internet
+
+The board keeps the last tickets on the device, for whoever signs in there, and says how old they are.
+New orders do not arrive by themselves: the cook scans them from the waiter's phone, and passes "Ready"
+back the same way. `ui/staff/unsent.ts` lays all this over the server's last answer. An order that came by
+QR is a ticket "Not sent yet" until the server's own takes its place, and sounds once.
+
+What an order means for the cook, the dock that made it says: `forKitchen` in its `ui/records.ts` (see
+`packages/dock-sdk/SCREENS.md`). Kitchen's own five kinds are in `offline-bodies.ts`, and
+`api/offline.ts` takes them under the same id and rules as the routes. Pass `kitchenSyncKinds` to the server
+beside the dock. They name items by line and part, because an order by QR has no ids of the kitchen yet.
+
+| It arrives and | Then |
+|---|---|
+| The kitchen has not heard of the order yet, but Orders has it | It is taken from Orders first, also if it waits for payment |
+| The order was served, collected or cancelled before the kitchen ever got it | Saved, nothing changes, and it does not come back on the board |
+| Nobody has the order | Held, `missing_record`. Accept it once the order is there |
+| The item is further by now | Saved, nothing changes: cooking never goes back by a late tap |
+| It is a step back, and the item is not where the cook saw it | Held. A manager can accept |
+| The item was cancelled, and the cook made it | Saved, for someone to look at |
+| Its station was removed | A typed ticket is made at the main station. Putting back what was served is held |
+
+A counter order may still have to be paid, and the kitchen does not know the setting for that. On the
+phone that took it, it is not on the board until it is paid or the cook works on it. Passed on by QR, it is
+shown with a word about it. Once the server has it, the rule of Orders counts: unpaid and untouched, it
+leaves the board until it is paid.
+
+More time, problems, sold out, holding a course, cancelling, "Seen", Done and the stations need the
+internet.
+
 ## Known limits
 
+- A cancellation by QR that the cook has seen comes once more when the server has it, if the kitchen's
+  server knew the item
 - Food put back before Orders' first "served" event arrives is still cleared by that event
-
 - **Nothing prints yet** (D07). Slips wait in `/slips`. A station with only slips hears nothing until then,
   so its screen has to warn about that
 - A station without a screen has nobody to tap "Ready". Its items stay open until somebody taps
@@ -89,5 +121,7 @@ The bodies are in `api/input.ts`, and what a ticket looks like in `api/views.ts`
 
 "Kitchen" is the kitchen role, managers and owners. "Takes orders" is waiters, cashiers, managers and
 owners.
+
+Records saved without internet follow the same roles, and are checked again on arrival.
 
 Run the tests with `node tools/dock-matrix-test/run.mjs kitchen`.
