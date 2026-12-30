@@ -186,7 +186,7 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
               {refused}
             </p>
           )}
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid auto-cols-fr grid-flow-col gap-2">
             {party.bill === 'none' ? (
               <Button
                 look="secondary"

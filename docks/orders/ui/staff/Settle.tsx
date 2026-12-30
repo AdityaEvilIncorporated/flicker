@@ -1,11 +1,10 @@
-import { isNoAnswer, useDevice, useSignedIn } from '@flicker/dock-sdk/ui';
+import { deviceProblem, isNoAnswer, useDevice, useSignedIn } from '@flicker/dock-sdk/ui';
 import { Button, Sheet } from '@flicker/ui';
 import { useRef, useState } from 'react';
 import type { PaidMethod } from '../../offline-bodies';
 import {
   ANSWER_MS,
   CARD,
-  deviceProblem,
   Pills,
   problemText,
   refusalOf,
