@@ -118,7 +118,7 @@ test('a change is told in words, and a price that comes in by QR asks for a mana
     'Description: none to Crisp',
   ]);
   const editing = kinds.find((k) => k.kind === 'menu.item.edit');
-  const asks = (to: object) => editing?.approval?.({ id: 'dosa', version: 3, was, record: to });
+  const asks = (to: object) => editing?.approval?.({ id: 'dosa', version: 3, was, record: to }, {});
   expect(asks({ ...was, prices: prices(15_000) })).toEqual({
     action: 'prices.override',
     text: 'Dosa: Dine-in: ₹140 to ₹150',
