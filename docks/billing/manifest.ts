@@ -5,13 +5,23 @@ export const billingManifest = {
   number: 3,
   name: 'Billing and GST',
   screens: [],
-  tables: [],
+  tables: [
+    'dk_billing_businesses',
+    'dk_billing_tax_rules',
+    'dk_billing_series',
+    'dk_billing_bills',
+    'dk_billing_lines',
+    'dk_billing_voids',
+    'dk_billing_refunds',
+    'dk_billing_charge_removals',
+    'dk_billing_splits',
+  ],
   capabilities: {
-    provides: [],
+    provides: ['billing.records'],
     requires: [],
   },
   requiresDocks: [],
-  usesDocks: [],
+  usesDocks: ['orders'],
   events: {
     sends: [],
     consumes: [],
@@ -19,11 +29,11 @@ export const billingManifest = {
   settings: {},
   setupQuestions: [],
   offline: {
-    mode: 'none',
+    mode: 'queue',
     qrSupported: false,
   },
   behaviour: {
-    alone: 'Runs independently without other docks.',
-    whenOff: 'New writes return 403; existing records stay readable.',
+    alone: 'Staff type the items and amounts of a bill.',
+    whenOff: 'No bill can be made or changed. Old bills stay readable.',
   },
 } as const satisfies DockManifest;
