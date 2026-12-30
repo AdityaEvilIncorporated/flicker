@@ -58,7 +58,10 @@ export function Staff({
   // Approved while the owner fills something in: nothing works until they agree to the price, and
   // the page they are on stays as it was until then, with what they typed.
   const [prepared] = useState(person.preparing === true ? current : undefined);
-  const notOpen = current.every((s) => s.state === 'unapproved');
+  // Agreed to nothing yet. One stopped for everyone says so before anything else.
+  const notOpen =
+    current.some((s) => s.state === 'unapproved') &&
+    current.every((s) => s.state === 'unapproved' || s.state === 'stopped');
   const switches = notOpen && prepared !== undefined ? prepared : current;
   const entries = menuEntries(uis, switches, role);
   const past = pastEntries(uis, switches, role);
