@@ -11,7 +11,9 @@ export async function downloadFile(
     method,
     credentials: 'same-origin',
     cache: 'no-store',
-    ...(method === 'POST' ? { headers: { 'X-Record-Id': crypto.randomUUID(), ...restaurantHeader() } } : {}),
+    ...(method === 'POST'
+      ? { headers: { 'X-Record-Id': crypto.randomUUID(), ...restaurantHeader() } }
+      : {}),
   });
   if (!res.ok) throw new Error(String(res.status));
   const given = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1];
