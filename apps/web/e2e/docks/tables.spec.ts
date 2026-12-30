@@ -246,17 +246,20 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
 
   // Move, add a table, give it back, join two parties.
   await tile(page, 'T2').click();
+  await page.getByText('More for this table').click();
   await link(page, 'Move').click();
   await page.getByRole('radio', { name: /^T5/ }).check();
   await accessible(page, '14-move');
   await button(page, 'Move to T5').click();
   await expect(heading(page, 'Table T5')).toBeVisible();
+  await page.getByText('More for this table').click();
   await link(page, 'Join tables').click();
   await page.getByRole('radio', { name: /^T6/ }).check();
   await button(page, 'Join T6').click();
   await expect(heading(page, 'Table T5 + T6')).toBeVisible();
   await button(page, 'Give back T6').click();
   await expect(heading(page, 'Table T5')).toBeVisible();
+  await page.getByText('More for this table').click();
   await link(page, 'Join tables').click();
   await page.getByRole('radio', { name: /^T1/ }).check();
   await expect(page.getByText('Together, before tax')).toBeVisible();

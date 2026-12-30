@@ -82,7 +82,7 @@ describe('alone, at the counter', () => {
 
   test('parcel and phone orders have no table, and a phone order is paid at pickup', async () => {
     const shop = await world.restaurant();
-    const till = await shop.till();
+    const till = await shop.till('manager');
     const parcel = await till.take({ channel: 'parcel' });
     expect(parcel).toMatchObject({ kind: 'parcel', stage: 'waiting', token: 'A-1' });
 
@@ -103,7 +103,7 @@ describe('alone, at the counter', () => {
     });
     expect((await till.refused('/orders', unknown)).reason).toBe('customer_not_found');
     // Another restaurant's customer is as good as none.
-    const next = await (await world.restaurant()).till();
+    const next = await (await world.restaurant()).till('manager');
     const theirs = orderInput({
       token: await next.token(),
       phone: { customerId, pickupAt: null },
@@ -832,7 +832,10 @@ describe('the dock itself', () => {
     await shop.signIn(till, cook, '4719');
     const path = `/orders/${order.orderId}`;
     expect((await till.step(order, 'ready')).stage).toBe('ready');
-    expect((await till.read(order.orderId)).stage).toBe('ready');
+    // Orders have amounts and names. A cook has the tickets of the kitchen.
+    for (const read of ['/orders', '/orders?open=false', path, '/preorders']) {
+      expect((await till.call('GET', read)).status, read).toBe(403);
+    }
     for (const [to, body] of [
       ['/orders', orderInput()],
       [`${path}/stage`, { stage: 'collected' }],
@@ -844,6 +847,25 @@ describe('the dock itself', () => {
     }
     await shop.signIn(till, shop.cashierId, '8264');
     expect((await till.step(order, 'collected')).stage).toBe('collected');
+  });
+
+  test('a waiter has the open orders, and not the sales or the lists of customers', async () => {
+    const shop = await world.restaurant();
+    const waiter = await shop.till('waiter');
+    const order = await waiter.take();
+    const customerId = randomUUID();
+    await shop.owner.send('POST', '/api/customers', { id: customerId, name: 'A regular' });
+    expect((await waiter.call('GET', '/orders')).body.total).toBe(1);
+    expect((await waiter.read(order.orderId)).orderId).toBe(order.orderId);
+    for (const path of ['/orders?open=false', '/preorders']) {
+      expect((await waiter.call('GET', path)).status, path).toBe(403);
+      expect((await shop.orders.call('GET', path)).status, path).toBe(200);
+    }
+    const accept = `/preorders/${order.orderId}/accept`;
+    expect((await waiter.call('POST', accept, {})).status).toBe(403);
+    const phone = { customerId, pickupAt: null };
+    const named = orderInput({ token: await waiter.token(), channel: 'parcel', phone });
+    expect((await waiter.call('POST', '/orders', named)).status).toBe(403);
   });
 
   test('pages reach every order once, and turning it off counts all open ones', async () => {

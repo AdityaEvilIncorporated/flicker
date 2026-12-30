@@ -17,7 +17,7 @@ describe('a stamp made without internet', () => {
     expect(await send(body, id)).toBe('saved');
     expect((await till.card(cardId)).stamps).toBe(1);
     expect(await shop.rows('stamps')).toMatchObject([
-      { id, made_offline: true, staff_id: shop.people.waiter, device_id: till.deviceId },
+      { id, made_offline: true, staff_id: shop.people.cashier, device_id: till.deviceId },
     ]);
 
     // The route saved it, and the device never heard the answer.

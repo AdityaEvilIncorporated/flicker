@@ -1,6 +1,13 @@
 import { DockSlot } from '@flicker/dock-sdk/ui';
-import { Button, Empty, Field, PracticeNote, Sheet } from '@flicker/ui';
-import { ArrowLeftRight, BrushCleaning, Merge, TriangleAlert, Users } from 'lucide-react';
+import { Button, cx, Empty, Field, PracticeNote, Sheet } from '@flicker/ui';
+import {
+  ArrowLeftRight,
+  BrushCleaning,
+  ChevronDown,
+  Merge,
+  TriangleAlert,
+  Users,
+} from 'lucide-react';
 import { useState } from 'react';
 import { kindText } from '../guests/model';
 import { ReportProblem } from '../guests/ReportProblem';
@@ -169,29 +176,9 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
         }}
       />
 
-      {canChange && connected && (
-        <Action href={`${href}/problem`} icon={<TriangleAlert aria-hidden className="size-5" />}>
-          Report a problem
-        </Action>
-      )}
-
       {mayServe && (
         <>
           <div className="grid grid-cols-2 gap-2">
-            <Action href={`${href}/move`} icon={<ArrowLeftRight aria-hidden className="size-5" />}>
-              Move
-            </Action>
-            <Action href={`${href}/join`} icon={<Merge aria-hidden className="size-5" />}>
-              Join tables
-            </Action>
-            <Button
-              look="secondary"
-              icon={<Users aria-hidden className="size-5" />}
-              disabled={!connected}
-              onClick={() => setCounting(true)}
-            >
-              Guests
-            </Button>
             {party.bill === 'none' ? (
               <Button
                 look="secondary"
@@ -221,24 +208,20 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
                 Mark paid
               </Button>
             )}
-            {me.kind === 'staff' && (
-              <Button
-                look="secondary"
-                busy={busy}
-                disabled={!connected}
-                onClick={() => void save({ path: `${path}/handle` })}
-              >
-                I will look after it
-              </Button>
-            )}
           </div>
-          {!connected && (
-            <p className="text-caption text-on-surface-variant">
-              {online
-                ? 'Guests, bill marks and problems wait until this table is sent.'
-                : 'Guests, bill marks and problems need the internet.'}
-            </p>
-          )}
+          {/* The next step once they have paid. Before that, the order is. */}
+          <a
+            href={`${href}/free`}
+            className={cx(
+              'flex min-h-touch items-center justify-center gap-2 rounded text-label-lg',
+              party.bill === 'paid'
+                ? 'bg-primary text-on-primary'
+                : 'border border-outline bg-surface-bright',
+            )}
+          >
+            <BrushCleaning aria-hidden className="size-5" />
+            Free table
+          </a>
           {extra.map((t) => (
             <Button
               key={t.tableId}
@@ -252,14 +235,63 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
               Give back {t.name}
             </Button>
           ))}
-          <a
-            href={`${href}/free`}
-            className="flex min-h-touch items-center justify-center gap-2 rounded bg-primary text-label-lg text-on-primary"
-          >
-            <BrushCleaning aria-hidden className="size-5" />
-            Free table
-          </a>
+          {!connected && (
+            <p className="text-caption text-on-surface-variant">
+              {online
+                ? 'Guests, bill marks and problems wait until this table is sent.'
+                : 'Guests, bill marks and problems need the internet.'}
+            </p>
+          )}
         </>
+      )}
+      {(mayServe || (canChange && connected)) && (
+        <details className="group">
+          <summary className="flex min-h-touch cursor-pointer list-none items-center justify-between px-1 text-label-lg [&::-webkit-details-marker]:hidden">
+            More for this table
+            <ChevronDown aria-hidden className="size-5 group-open:rotate-180" />
+          </summary>
+          <div className="grid grid-cols-2 gap-2">
+            {mayServe && (
+              <>
+                <Action
+                  href={`${href}/move`}
+                  icon={<ArrowLeftRight aria-hidden className="size-5" />}
+                >
+                  Move
+                </Action>
+                <Action href={`${href}/join`} icon={<Merge aria-hidden className="size-5" />}>
+                  Join tables
+                </Action>
+                <Button
+                  look="secondary"
+                  icon={<Users aria-hidden className="size-5" />}
+                  disabled={!connected}
+                  onClick={() => setCounting(true)}
+                >
+                  Guests
+                </Button>
+                {me.kind === 'staff' && (
+                  <Button
+                    look="secondary"
+                    busy={busy}
+                    disabled={!connected}
+                    onClick={() => void save({ path: `${path}/handle` })}
+                  >
+                    I will look after it
+                  </Button>
+                )}
+              </>
+            )}
+            {canChange && connected && (
+              <Action
+                href={`${href}/problem`}
+                icon={<TriangleAlert aria-hidden className="size-5" />}
+              >
+                Report a problem
+              </Action>
+            )}
+          </div>
+        </details>
       )}
       {counting && (
         <Guests

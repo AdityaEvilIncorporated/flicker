@@ -184,17 +184,17 @@ describe('a card', () => {
 });
 
 describe('who may stamp', () => {
-  test('signed-in staff who serve guests. Not the kitchen, and nobody without a sign-in', async () => {
+  test('who keeps the customer list. Not waiters or the kitchen, and nobody without a sign-in', async () => {
     const shop = await world.restaurant();
     const cardId = await shop.newCard();
-    for (const role of ['waiter', 'manager', 'owner'] as const) {
+    for (const role of ['cashier', 'manager', 'owner'] as const) {
       await (await shop.till(role)).stamp(cardId);
     }
     const { stamps } = await shop.owner.ok('GET', `/cards/${cardId}/stamps`);
     expect(stamps.map((s: { staffId: string }) => s.staffId)).toEqual([
       shop.people.owner,
       shop.people.manager,
-      shop.people.waiter,
+      shop.people.cashier,
     ]);
 
     const cook = await shop.till();
@@ -212,6 +212,9 @@ describe('who may stamp', () => {
     const body = { card: { cardId }, reference: 'B-1' };
     expect((await cook.call('POST', '/stamps', { id: id(), ...body })).status).toBe(403);
     expect((await cook.call('GET', `/cards/${cardId}`)).status).toBe(403);
+    const waiter = await shop.till('waiter');
+    expect((await waiter.call('POST', '/stamps', { id: id(), ...body })).status).toBe(403);
+    expect((await waiter.call('GET', `/cards/${cardId}`)).status).toBe(403);
 
     const { place, card } = await shop.owner.ok('POST', `/cards/${cardId}/link`, {});
     const headers = {
@@ -528,16 +531,16 @@ describe('using a reward', () => {
     const again = await till.use(rewardId, useId);
     expect([again.status, again.headers.get('X-Idempotent-Replay')]).toEqual([200, 'true']);
     expect(await shop.rows('uses')).toMatchObject([
-      { confirmed_by: 'staff', staff_id: shop.people.waiter, device_id: till.deviceId },
+      { confirmed_by: 'staff', staff_id: shop.people.cashier, device_id: till.deviceId },
     ]);
     const { rewards } = await till.ok('GET', `/cards/${cardId}/rewards`);
-    expect(rewards).toMatchObject([{ state: 'used', usedByStaffId: shop.people.waiter }]);
+    expect(rewards).toMatchObject([{ state: 'used', usedByStaffId: shop.people.cashier }]);
     const log = await world.superuser(
       `SELECT staff_id, details FROM activity_log WHERE tenant_id = $1 AND action = 'rewards.used'`,
       [shop.tenantId],
     );
     expect(log).toEqual([
-      { staff_id: shop.people.waiter, details: { card: cardId, confirmed: 'staff' } },
+      { staff_id: shop.people.cashier, details: { card: cardId, confirmed: 'staff' } },
     ]);
   });
 
@@ -584,7 +587,7 @@ describe('taking back', () => {
       {
         stamp_id: first.id,
         reason: 'wrong_card',
-        staff_id: shop.people.waiter,
+        staff_id: shop.people.cashier,
         approved_by: shop.people.manager,
       },
     ]);

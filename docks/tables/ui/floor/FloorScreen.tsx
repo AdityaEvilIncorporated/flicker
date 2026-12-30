@@ -101,21 +101,6 @@ export default function FloorScreen({ canChange, canFinish, rest }: ScreenProps)
     >
       <div className={cx('flex flex-col gap-3', open !== undefined && 'hidden lg:flex')}>
         <Notes saves floor={floor} error={error} loadedAt={loadedAt} />
-        <div className="grid grid-cols-2 gap-2">
-          {[
-            { href: WAITLIST_HREF, text: 'Waitlist', Icon: Hourglass },
-            { href: BOOKINGS_HREF, text: 'Reservations', Icon: CalendarDays },
-          ].map(({ href, text, Icon }) => (
-            <a
-              key={href}
-              href={href}
-              className="flex min-h-touch items-center justify-center gap-2 rounded border border-outline bg-surface-bright px-3 text-label-lg"
-            >
-              <Icon aria-hidden className="size-5" />
-              {text}
-            </a>
-          ))}
-        </div>
         <Tables
           floor={floor}
           filter={filter}
@@ -125,6 +110,22 @@ export default function FloorScreen({ canChange, canFinish, rest }: ScreenProps)
           onFree={mayServe ? setSeatAt : undefined}
           manage={me.manage && canChange}
         />
+        {/* Below the tables: they are what everyone comes here for. */}
+        <div className="flex gap-2">
+          {[
+            { href: WAITLIST_HREF, text: 'Waitlist', Icon: Hourglass },
+            ...(me.book ? [{ href: BOOKINGS_HREF, text: 'Reservations', Icon: CalendarDays }] : []),
+          ].map(({ href, text, Icon }) => (
+            <a
+              key={href}
+              href={href}
+              className="flex min-h-touch flex-1 items-center justify-center gap-2 rounded border border-outline bg-surface-bright px-3 text-label-lg"
+            >
+              <Icon aria-hidden className="size-5" />
+              {text}
+            </a>
+          ))}
+        </div>
       </div>
       {open !== undefined && (
         <div className="flex flex-col gap-3">

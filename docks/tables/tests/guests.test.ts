@@ -237,28 +237,59 @@ describe('reservations', () => {
   test('are listed by the day in India, can miss, come late and be seated', async () => {
     const place = await world.restaurant();
     const [t1 = ''] = await place.add('T1');
-    const waiter = await place.till('waiter');
+    const manager = await place.till('manager');
     // 00:30 on the 3rd in India is still the 2nd in UTC.
-    const late = await add(waiter, { bookedFor: '2027-01-03T00:30:00+05:30' });
-    const dinner = await add(waiter, {
+    const late = await add(manager, { bookedFor: '2027-01-03T00:30:00+05:30' });
+    const dinner = await add(manager, {
       bookedFor: '2027-01-02T20:00:00+05:30',
       tableIds: [t1],
       note: 'Window side',
     });
 
-    const second = await list(waiter, '2027-01-02');
+    const second = await list(manager, '2027-01-02');
     expect(second.bookings.map((b: any) => b.guestId)).toEqual([dinner]);
     expect(second.bookings[0]).toMatchObject({ tableIds: [t1], note: 'Window side' });
     expect(second.waiting).toEqual([]);
-    expect((await list(waiter, '2027-01-03')).bookings.map((b: any) => b.guestId)).toEqual([late]);
+    expect((await list(manager, '2027-01-03')).bookings.map((b: any) => b.guestId)).toEqual([late]);
 
-    await waiter.ok('POST', `/guests/${dinner}/close`, { as: 'no_show' });
-    expect((await list(waiter, '2027-01-02')).bookings[0].outcome).toBe('no_show');
+    await manager.ok('POST', `/guests/${dinner}/close`, { as: 'no_show' });
+    expect((await list(manager, '2027-01-02')).bookings[0].outcome).toBe('no_show');
     // They turn up after all, wait, and sit down.
-    await waiter.ok('POST', `/guests/${dinner}/arrive`);
-    expect((await list(waiter)).waiting.map((w: any) => w.guestId)).toEqual([dinner]);
-    expect((await seatIt(waiter, dinner, [t1])).status).toBe(200);
-    expect((await list(waiter, '2027-01-02')).bookings[0].outcome).toBe('seated');
+    await manager.ok('POST', `/guests/${dinner}/arrive`);
+    expect((await list(manager)).waiting.map((w: any) => w.guestId)).toEqual([dinner]);
+    expect((await seatIt(manager, dinner, [t1])).status).toBe(200);
+    expect((await list(manager, '2027-01-02')).bookings[0].outcome).toBe('seated');
+  });
+
+  test('are not for a waiter, who has the waitlist and sees which tables to keep back', async () => {
+    const place = await world.restaurant();
+    const [t1 = ''] = await place.add('T1');
+    const waiter = await place.till('waiter');
+    const soon = new Date(Date.now() + 3_600_000).toISOString();
+    const booked = await add(place.owner, {
+      name: 'Meera',
+      phone: '9000012347',
+      bookedFor: soon,
+      tableIds: [t1],
+      note: 'Birthday',
+    });
+    const status = async (method: string, path: string, body?: object) =>
+      (await waiter.call(method, path, body)).status;
+
+    const seen = await list(waiter);
+    expect(seen.bookings).toEqual([]);
+    expect(seen.upcoming).toMatchObject([{ guestId: booked, tableIds: [t1], hasPhone: false }]);
+    expect(JSON.stringify(seen)).not.toMatch(/Meera|Birthday/);
+    expect(await status('GET', '/guests?day=2027-01-02')).toBe(403);
+    const another = { id: randomUUID(), name: 'Dev', guests: 2, bookedFor: soon };
+    expect(await status('POST', '/guests', another)).toBe(403);
+    expect(await status('POST', `/guests/${booked}/arrive`)).toBe(403);
+    for (const as of ['no_show', 'cancelled']) {
+      expect(await status('POST', `/guests/${booked}/close`, { as })).toBe(403);
+    }
+
+    const walkIn = await add(waiter);
+    expect(await status('POST', `/guests/${walkIn}/close`, { as: 'left' })).toBe(200);
   });
 
   test('need tables that exist, and another restaurant sees and changes nothing', async () => {

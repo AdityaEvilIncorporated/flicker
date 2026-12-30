@@ -9,7 +9,7 @@ import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { getCustomers } from '@flicker/station/customers';
 import { tellScreens } from '@flicker/station/live';
 import { codesForPlaces, newPublicCode } from '@flicker/station/public';
-import { can, getPrincipal, requirePermission } from '@flicker/station/staff';
+import { requirePermission } from '@flicker/station/staff';
 import { and, eq, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
@@ -54,31 +54,29 @@ const linksInput = z.strictObject({ orderId: recordId.toLowerCase().nullable() }
 
 export function registerPreorderRoutes(app: Hono<StationEnv>, deps: DockRouteDeps): void {
   const mayTake = requirePermission('orders.take');
+  /** They come with who ordered and when they collect, so they are for who has the customer list. */
+  const mayPlan = requirePermission('customers.use');
 
   /** Soonest first; what was wanted as soon as possible before everything. */
-  app.get('/preorders', async (c) => {
+  app.get('/preorders', mayPlan, async (c) => {
     const session = deps.getSession(c);
-    const principal = getPrincipal(c);
-    if (principal === undefined) throw new AppError('UNAUTHORIZED');
     const body = await deps.dataDb.withTenant(session, async (tx) => {
       const found = await findOrders(tx, session, held(session));
       const sorted = found.sort(
         (a, b) => (a.row.pickupAt?.getTime() ?? 0) - (b.row.pickupAt?.getTime() ?? 0),
       );
       const shown = sorted.slice(0, PREORDERS_LISTED);
-      // Names only for who may use the customer list. The number stays behind its own check.
+      // The number stays behind its own check.
       const ids = shown.flatMap((o) => (o.row.customerId === null ? [] : [o.row.customerId]));
-      const people = can(principal.role, 'customers.use')
-        ? await getCustomers(tx, session.tenantId, ids)
-        : [];
+      const people = await getCustomers(tx, session.tenantId, ids);
       const names = new Map(people.map((p) => [p.id, p.name]));
       return {
         preorders: shown.map((o) => ({
           ...toStaffView(o),
           waiting: isRequest(o),
           customerName: names.get(o.row.customerId ?? '') ?? null,
-          // What the diner typed, for the same people who may see the saved name.
-          guestName: can(principal.role, 'customers.use') ? o.row.guestName : null,
+          // What the diner typed.
+          guestName: o.row.guestName,
         })),
         total: sorted.length,
       };
@@ -87,7 +85,7 @@ export function registerPreorderRoutes(app: Hono<StationEnv>, deps: DockRouteDep
   });
 
   /** Says yes to a diner's order. It goes to the kitchen when staff send it. */
-  app.post('/preorders/:id/accept', mayTake, async (c) => {
+  app.post('/preorders/:id/accept', mayPlan, async (c) => {
     const session = deps.getSession(c);
     const parsed = recordId.safeParse(c.req.param('id'));
     if (!parsed.success) throw new AppError('INVALID_RECORD_ID');

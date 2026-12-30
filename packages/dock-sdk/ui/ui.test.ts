@@ -56,8 +56,9 @@ describe('what each role sees', () => {
 
   test('switched-off and unapproved docks leave the menu, stopped ones stay', () => {
     expect(menuEntries(uis, switches, 'kitchen').map((e) => e.dock.dockId)).toEqual([
-      'a',
+      // What the role starts on is first.
       'b',
+      'a',
       'c',
     ]);
     expect(menuEntries(uis, switches, 'waiter')).toEqual([]);
