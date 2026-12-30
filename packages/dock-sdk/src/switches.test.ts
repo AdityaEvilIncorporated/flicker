@@ -123,6 +123,54 @@ describe('resolveDockState order', () => {
     ).toBe('on');
   });
 
+  test('read-only comes last: whatever stops a dock altogether goes first', () => {
+    const flags = {
+      emergencyStopped: false,
+      approved: true,
+      enabled: true,
+      dependenciesReady: true,
+      readOnly: true,
+    };
+    expect(resolveDockState(flags)).toBe('read_only');
+    expect(resolveDockState({ ...flags, emergencyStopped: true })).toBe('stopped');
+    expect(resolveDockState({ ...flags, approved: false })).toBe('unapproved');
+    expect(resolveDockState({ ...flags, enabled: false })).toBe('off');
+    expect(resolveDockState({ ...flags, dependenciesReady: false })).toBe('missing_dependency');
+  });
+
+  test('a dock is read-only with the one it needs, since the earlier moment', () => {
+    const menu = makeDock({ id: 'm', number: 1, tables: [] });
+    const qr = makeDock({ id: 'q', number: 2, tables: [], requiresDocks: ['m'] });
+    const other = makeDock({ id: 'o', number: 3, tables: [] });
+    const [early, late] = [new Date('2026-12-01'), new Date('2026-12-08')];
+    const states = (m: Date | null, q: Date | null, menuOn = true) =>
+      resolveAllDockStates(
+        [menu, qr, other],
+        [],
+        [
+          { dockId: 'm', approved: true, enabled: menuOn, readOnlySince: m },
+          { dockId: 'q', approved: true, enabled: true, readOnlySince: q },
+          { dockId: 'o', approved: true, enabled: true, readOnlySince: null },
+        ],
+      );
+    expect(states(late, null)).toMatchObject({
+      states: { m: 'read_only', q: 'read_only', o: 'on' },
+      readOnlySince: { m: late, q: late },
+    });
+    expect(states(late, early).readOnlySince).toEqual({ m: late, q: early });
+    expect(states(null, late).states).toEqual({ m: 'on', q: 'read_only', o: 'on' });
+    // Switched off, it is off, and what needs it cannot finish anything either.
+    expect(states(null, late, false)).toMatchObject({
+      states: { m: 'off', q: 'missing_dependency' },
+      readOnlySince: {},
+    });
+    // Nobody can switch a read-only dock on.
+    expect(states(late, null).docks.find((d) => d.dockId === 'm')).toMatchObject({
+      enabled: false,
+      state: 'read_only',
+    });
+  });
+
   test('resolves transitive dependencies and fails closed on cycles', () => {
     const a = makeDock({
       id: 'a',

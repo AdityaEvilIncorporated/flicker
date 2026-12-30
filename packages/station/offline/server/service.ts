@@ -115,6 +115,9 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
       idleLockMinutes: device.idleLockMinutes,
       now: new Date(now()).toISOString(),
       docks: Object.fromEntries(Object.entries(docks).map(([id, use]) => [id, use === true])),
+      finishes: [...kinds.values()]
+        .filter((k) => k.finishes && k.dockId !== undefined && typeof docks[k.dockId] === 'object')
+        .map((k) => k.kind),
       people: people.map((p) => ({
         id: p.id,
         name: p.name,

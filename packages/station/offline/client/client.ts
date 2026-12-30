@@ -125,6 +125,8 @@ interface SealedPerson extends OfflinePerson {
 }
 interface Features {
   readonly docks: Readonly<Record<string, boolean>>;
+  /** Left out on a device that saved it before there was such a thing. */
+  readonly finishes?: readonly string[];
   readonly savedAt: number;
 }
 
@@ -557,7 +559,8 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
       const resealed = await sealFor(row, personPlace(tenantId, staffId), next);
       changes.push({ before, next: { tenantId, staffId, sealed: resealed } });
     }
-    const features: Features = { docks: state.docks, savedAt: serverMs };
+    const { docks, finishes = [] } = state;
+    const features: Features = { docks, finishes, savedAt: serverMs };
     const sealed = await sealFor(row, place(tenantId, 'copies', FEATURES), features);
 
     const gone: string[] = [];
@@ -854,9 +857,13 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
       throw new OfflineError('PIN_REQUIRED');
     }
     const nowMs = timeOn(row);
-    const features = featuresAt(await readCopy<Features>(FEATURES), nowMs);
+    const copy = await readCopy<Features>(FEATURES);
+    const features = featuresAt(copy, nowMs);
     if (features.state === 'expired') throw new OfflineError('FEATURES_EXPIRED');
-    if (kinds.some((kind) => features.docks[kind.slice(0, kind.indexOf('.'))] === false)) {
+    const isOff = (kind: string) =>
+      features.docks[kind.slice(0, kind.indexOf('.'))] === false &&
+      copy?.finishes?.includes(kind) !== true;
+    if (kinds.some(isOff)) {
       throw new OfflineError('DOCK_OFF');
     }
     return { row, who, nowMs };

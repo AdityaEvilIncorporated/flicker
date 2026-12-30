@@ -1,0 +1,32 @@
+import type { StationEnv } from '@flicker/station';
+import { kitchenDock } from '@flicker/dock-kitchen';
+import { menuDock } from '@flicker/dock-menu';
+import { ordersDock } from '@flicker/dock-orders';
+import { qrDock } from '@flicker/dock-qr';
+import { tablesDock } from '@flicker/dock-tables';
+import { Hono } from 'hono';
+import { expect, test } from 'vitest';
+
+/** Needed only once someone asks. Nobody does here. */
+const later: never = new Proxy(() => undefined, { get: () => later }) as never;
+
+test('every address that a read-only dock still answers is a real one', () => {
+  const counted = [menuDock, ordersDock, tablesDock, kitchenDock, qrDock].map((dock) => {
+    const app = new Hono<StationEnv>();
+    dock.registerRoutes(app, later);
+    dock.registerDinerRoutes?.(app, later);
+    const real = new Set(app.routes.map((r) => `${r.method} ${r.path}`));
+    const finishes = dock.whenReadOnly?.finishes ?? [];
+    // A slip here would leave an open order that nobody can finish.
+    expect(finishes.filter((route) => !real.has(route))).toEqual([]);
+    return [dock.manifest.id, finishes.length > 0];
+  });
+  // Menu has nothing open, so nothing at all can be changed in it.
+  expect(Object.fromEntries(counted)).toEqual({
+    menu: false,
+    orders: true,
+    tables: true,
+    kitchen: true,
+    qr: true,
+  });
+});

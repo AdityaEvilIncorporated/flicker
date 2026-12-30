@@ -168,7 +168,7 @@ export function kitchenWorld() {
     const hear = (
       type: Parameters<(typeof consumer)['handlers']['get']>[0],
       orderId: string,
-      eventId: string = randomUUID(),
+      { eventId = randomUUID(), mayBegin = true }: { eventId?: string; mayBegin?: boolean } = {},
     ) =>
       dataDb.withTenant(session, async (tx) => {
         const handler = consumer.handlers.get(type);
@@ -177,7 +177,7 @@ export function kitchenWorld() {
           tx,
           session,
           event: { id: eventId, type, recordId: orderId, sentAt: clock.now },
-          mayBegin: true,
+          mayBegin,
           callDock: calls.from('kitchen', {
             session,
             states: { kitchen: 'on', orders: 'on', menu: 'on' },

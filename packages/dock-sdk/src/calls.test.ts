@@ -55,6 +55,14 @@ const keepCalls = {
     input: addInput,
     answer: answerOf(added),
   },
+  end: {
+    changes: true,
+    whenOff: 'refuses',
+    finishes: true,
+    callers: everyone,
+    input: addInput,
+    answer: answerOf(added),
+  },
   managersOnly: {
     changes: true,
     whenOff: 'refuses',
@@ -142,6 +150,7 @@ const calls = createDockCalls([
     ['ask', 'third'],
     answerCalls(keepCalls)({
       add: { staff: 'any_role', answer: add },
+      end: { staff: 'any_role', answer: add },
       managersOnly: { staff: 'menu.manage', answer: add },
       list: { staff: 'any_role', answer: list },
       listNew: { staff: 'any_role', answer: list },
@@ -211,6 +220,25 @@ describe('who may ask, and when', () => {
       if (!rest) expect(await keep.add(change('new'))).toEqual(no('not_available'));
     }
     expect(await names(t)).toEqual(['old']);
+  });
+
+  test('a read-only dock finishes what is open and begins nothing', async () => {
+    const t = randomUUID();
+    const keep = asking(t, { state: 'read_only' })('keep', keepCalls);
+    expect(await keep.add(change('new'))).toEqual(no('not_available'));
+    expect(await keep.end(change('end'))).toMatchObject({ ok: true });
+    expect(await keep.list({})).toEqual({ ok: true, value: ['end'] });
+    expect(await asking(t, { state: 'off' })('keep', keepCalls).end(change('x'))).toEqual(
+      no('not_available'),
+    );
+    // One that asks and is read-only itself was only let in to finish something.
+    const both = calls.from('ask', {
+      session: { tenantId: t },
+      states: { ask: 'read_only', keep: 'read_only' },
+      caller: staff('waiter'),
+      db,
+    })('keep', keepCalls);
+    expect(await both.add(change('part of it'))).toMatchObject({ ok: true });
   });
 
   test('a dock that is not there, or answers nothing, is not available', async () => {
