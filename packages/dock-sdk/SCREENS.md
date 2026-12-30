@@ -6,7 +6,8 @@ The apps find a dock's screens by path, so nothing in `apps/` changes. See `dock
   manifest's `id`. Import each screen with `load: () => import('./X')`, so the file stays small.
 - `ui/diner.ts` (diner app): `defineDinerUi({ id, screens })`.
 - `roles` only hides an entry. Every route still needs `requirePermission`. `nav: true` puts a screen
-  in the bottom bar (room for three) and `landsFor` starts roles there.
+  in the bottom bar (room for three) and `landsFor` starts roles there. With `nav: 'last'` it gets a
+  place only if one is left, and is always in the menu of a wide screen.
 - A screen gets `canChange`, false while the dock is off or stopped: show records, offer no changes.
   Only the owner and managers are shown the screens of a switched-off dock.
 - Use `callServer` or `useServer`. They send the record id. Pass `background: true` for a request no

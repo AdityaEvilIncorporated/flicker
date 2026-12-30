@@ -86,6 +86,28 @@ describe('making a bill', () => {
     ]);
   });
 
+  test('says which lines are billed, until the bill is void', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till('manager');
+    const [one, two] = [await shop.order(), await shop.order()];
+    const billed = async () => (await till.call('GET', `/billed?orders=${one},${two}`)).body.lines;
+    expect(await billed()).toEqual([]);
+    const bill = await till.issue({ orderIds: [one] });
+    expect(await billed()).toEqual(
+      bill.lines.map((l) => ({
+        orderId: one,
+        lineId: l.lineId,
+        billId: bill.billId,
+        number: bill.number,
+      })),
+    );
+    await till.change(bill, '/void', { reason: 'Mistake', approvalId: null });
+    expect(await billed()).toEqual([]);
+    expect((await till.call('GET', '/billed?orders=x')).status).toBe(400);
+    const kitchen = await shop.till('kitchen');
+    expect((await kitchen.call('GET', `/billed?orders=${one}`)).status).toBe(403);
+  });
+
   test('orders that cannot be billed: practice, held, cancelled, unknown, other tables, off', async () => {
     const shop = await world.restaurant();
     const till = await shop.till();
@@ -730,6 +752,9 @@ describe('the dock itself', () => {
         reason: 'not_found',
       });
     }
+    const orderId = await mine.order();
+    await till.issue({ orderIds: [orderId] });
+    expect((await other.call('GET', `/billed?orders=${orderId}`)).body).toEqual({ lines: [] });
     // Even the same id is another bill there.
     const same = await other.input({ id: input.id });
     expect((await other.ok('/bills', same)).bill.number).toBe(bill.number);
