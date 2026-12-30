@@ -11,6 +11,7 @@ import { manages } from './roles';
 import { Security } from './Security';
 import { StaffRoles } from './StaffRoles';
 import { PlanPage } from '../setup/PlanPage';
+import { PayPages } from '../pay/PayPages';
 
 export interface SettingsProps {
   person: Person;
@@ -38,7 +39,7 @@ export default function Settings(props: SettingsProps) {
   if (page === 'features' && manages(role)) {
     return <Features switches={switches} onChanged={onChanged} />;
   }
-  if (page === 'plan' && owner && away) return <PlanPage />;
+  if (page === 'plan' && owner && away) return rest ? <PayPages rest={rest} /> : <PlanPage />;
   if (page === 'agreement' && owner && away) return <AgreementPages rest={rest} />;
   if (page === 'legal' && owner) return <LegalPage />;
   if (page === 'security' && owner) return <Security away={away} onSignedOut={onChanged} />;

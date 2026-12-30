@@ -36,14 +36,21 @@ function find(dir, path) {
 }
 
 function serve(dir) {
-  // Only the rules for every page; the others are about storing files.
-  const rules = readFileSync(join(dir, '_headers'), 'utf8').split('\n\n')[0].split('\n').slice(1);
-  const headers = Object.fromEntries(
-    rules
-      .map((r) => /^\s+([\w-]+): (.*)$/.exec(r))
-      .filter(Boolean)
-      .map((m) => [m[1], m[2]]),
-  );
+  const blocks = readFileSync(join(dir, '_headers'), 'utf8').trim().split('\n\n');
+  const read = (block) =>
+    Object.fromEntries(
+      block
+        .split('\n')
+        .map((r) => /^\s+([\w-]+): (.*)$/.exec(r))
+        .filter(Boolean)
+        .map((m) => [m[1], m[2]]),
+    );
+  const everyPage = read(blocks[0]);
+  /** The rules for every page, and those of one page alone. Others are about storing files. */
+  const headersOf = (path) => {
+    const own = blocks.slice(1).find((b) => b.split('\n')[0] === path);
+    return own === undefined ? everyPage : { ...everyPage, ...read(own) };
+  };
   const server = createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
     if (pathname.startsWith('/api/')) {
@@ -51,6 +58,7 @@ function serve(dir) {
       return;
     }
     const file = find(dir, decodeURIComponent(pathname));
+    const headers = headersOf(pathname);
     if (!file) {
       res.writeHead(404, headers).end();
       return;

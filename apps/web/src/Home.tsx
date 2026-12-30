@@ -1,9 +1,9 @@
 import { DockSlot, type Entry } from '@flicker/dock-sdk/ui';
 import { Chip, Empty } from '@flicker/ui';
 import { ChevronRight } from 'lucide-react';
-import { AgreementAsk } from './agreement/AgreementAsk';
-import { LegalAsk } from './legal/LegalAsk';
-import { OwnerRows } from './setup/OwnerRows';
+import { lazy, Suspense } from 'react';
+
+const OwnerHome = lazy(() => import('./setup/OwnerHome'));
 
 const ROW =
   'flex min-h-16 items-center gap-3 px-4 py-3 -outline-offset-2 hover:bg-surface-container';
@@ -68,9 +68,11 @@ export function Home({
         </ul>
       </section>
 
-      {ownDevice && <AgreementAsk />}
-      {ownDevice && <OwnerRows />}
-      {owner && <LegalAsk />}
+      {owner && (
+        <Suspense>
+          <OwnerHome ownDevice={ownDevice} />
+        </Suspense>
+      )}
       {entries.length > 0 ? (
         <Entries entries={entries} />
       ) : (

@@ -1115,6 +1115,12 @@ describe('payments recorded by hand', () => {
     await boss.browser.ok('POST', path, only('SET1', 300_000), part);
     await boss.browser.ok('POST', path, only('SET1', 300_000));
     await boss.browser.refused('POST', path, only('SET2', 200_001), 'VALIDATION_FAILED');
+    await boss.browser.refused(
+      'POST',
+      `admin/restaurants/${id}/setup-start`,
+      {},
+      'CHANGED_MEANWHILE',
+    );
     let found = await billing(boss, id);
     expect(found).toMatchObject({
       paidUntil: null,
@@ -1140,6 +1146,19 @@ describe('payments recorded by hand', () => {
     await boss.browser.ok('POST', path, all, second);
     found = await billing(boss, id);
     expect(found).toMatchObject({ due: { months: 1, paise: 50_000, setupPaise: 0 } });
+
+    // Begun once it is paid, by whoever may record payments, and once. The owner hears of it.
+    const start = `admin/restaurants/${id}/setup-start`;
+    const other = await member('no-money', { level: 'admin' });
+    await assign(other.id, id);
+    await other.browser.refused('POST', start, {}, 'FORBIDDEN');
+    expect(found.setup.startedAt).toBeNull();
+    await boss.browser.ok('POST', start, {});
+    await boss.browser.refused('POST', start, {}, 'CHANGED_MEANWHILE');
+    expect((await billing(boss, id)).setup.startedAt).not.toBeNull();
+    const news = emailAdapter.outbox.filter((m) => /started your setup/.test(m.subject));
+    expect(news).toHaveLength(1);
+    expect(news[0]?.text).toContain('refunded only if we cannot finish it');
     await boss.browser.ok('POST', path, only('SET1', 0, { corrects: second, note }));
     found = await billing(boss, id);
     expect(found).toMatchObject({

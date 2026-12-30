@@ -1,11 +1,12 @@
 import { control, type Tx } from '@flicker/db';
-import { and, eq, lt, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
   account,
   agreedPrices,
   agreedSetup,
   dayInIndia,
   monthlyOn,
+  nextBill,
   nextDay,
   type Account,
   type PriceRow,
@@ -42,8 +43,23 @@ export interface RestaurantAccount extends Omit<Account, 'due'> {
   readonly monthPaise: number;
   /** The newest price, while it waits for the owner's yes. */
   readonly offeredPaise: number | null;
+  /** Every feature at its newest price, those on trial too. */
+  readonly afterTrialsPaise: number;
+  /**
+   * What the next payment is for, whether it is due yet or not: days, what is left of the setup
+   * cost, or both. Null: nothing will have to be paid.
+   */
+  readonly next: NextPayment | null;
   /** The owner said yes at least once. */
   readonly agreedOnce: boolean;
+}
+
+export interface NextPayment {
+  /** Null: for the setup alone. */
+  readonly period: { readonly from: string; readonly to: string; readonly months: number } | null;
+  /** All of it, the setup too. */
+  readonly paise: number;
+  readonly setupPaise: number;
 }
 
 /**
@@ -89,17 +105,17 @@ export async function readAccount(
     .orderBy(tenantSetupPrices.createdAt, tenantSetupPrices.id);
   // Its last day is over, and the job has not come by yet: nothing after that day is charged. The job
   // dates the removal as here.
-  const over = await tx
+  const planned = await tx
     .select({ dockId: tenantPlannedRemovals.dockId, lastDay: tenantPlannedRemovals.lastDay })
     .from(tenantPlannedRemovals)
-    .where(
-      and(eq(tenantPlannedRemovals.tenantId, tenantId), lt(tenantPlannedRemovals.lastDay, today)),
-    );
-  for (const { dockId, lastDay } of over) {
+    .where(eq(tenantPlannedRemovals.tenantId, tenantId));
+  const later: typeof prices = [];
+  for (const { dockId, lastDay } of planned) {
     const agreed = prices.filter((p) => p.dockId === dockId).map((p) => p.createdAt.getTime() + 1);
     const ended = Date.parse(`${nextDay(lastDay)}T00:00:00+05:30`);
     const createdAt = new Date(Math.max(ended, ...agreed));
-    prices.push({ id: `end of ${dockId}`, dockId, kind: 'removed', pricePaise: 0, createdAt });
+    const row = { id: `end of ${dockId}`, dockId, kind: 'removed', pricePaise: 0, createdAt };
+    (lastDay < today ? prices : later).push(row);
   }
   const payments = await tx
     .select({
@@ -132,6 +148,9 @@ export async function readAccount(
       .map((p) => [p.dockId, p]),
   );
   const { paidUntil, due } = account(agreed, periods, today);
+  // The coming month leaves out a feature that ends before it.
+  const bill = nextBill(agreedPrices([...prices, ...later], yeses), periods, today);
+  const offered = new Map(prices.map((p) => [p.dockId, p]));
   return {
     paidUntil,
     due: withSetup(due, setupPaise, setup.since),
@@ -146,6 +165,15 @@ export async function readAccount(
       .sort(),
     monthPaise,
     offeredPaise: newestPaise === monthPaise ? null : newestPaise,
+    afterTrialsPaise: [...offered.values()].reduce((sum, p) => sum + p.pricePaise, 0),
+    next:
+      bill === null && setupPaise === 0
+        ? null
+        : {
+            period: bill && { from: bill.from, to: bill.to, months: bill.months },
+            paise: (bill?.paise ?? 0) + setupPaise,
+            setupPaise,
+          },
     agreedOnce: yeses.length > 0,
   };
 }

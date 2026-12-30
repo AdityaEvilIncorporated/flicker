@@ -20,6 +20,7 @@ import { createDuesJob, type DuesJobOptions } from './dues';
 import { createApiEvents, type ApiEventsOptions } from './events';
 import { createFaultWatch } from './health';
 import { createApiOffline } from './offline';
+import { createPayDesk, createPayJob, type PayService } from './pay';
 import { createDockTicker, type DockTickerOptions } from './ticker';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -64,6 +65,14 @@ export interface StartOptions extends Pick<
   readonly tick?: Pick<DockTickerOptions, 'everyMs' | 'now'>;
   /** How often it is looked at what restaurants owe, and the clock that goes by. */
   readonly dues?: Pick<DuesJobOptions, 'everyMs' | 'now'>;
+  /** The payment service. Left out, nobody can pay online and nothing is charged. */
+  readonly pay?: {
+    readonly service: PayService;
+    /** Never on the real server: made-up money would count. Without it, test keys are refused. */
+    readonly allowTestKeys?: boolean;
+    readonly everyMs?: number;
+    readonly now?: () => number;
+  };
   /** The server cannot listen any more. */
   readonly onError?: () => void;
 }
@@ -183,6 +192,29 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
             ...options.dues,
           })
         : undefined;
+    const { pay } = options;
+    const desk =
+      pay !== undefined
+        ? createPayDesk({
+            // Of its own, so that a payment never waits for the other jobs.
+            jobs: open(urls.jobs, 2),
+            service: pay.service,
+            ...(pay.allowTestKeys !== undefined ? { allowTestKeys: pay.allowTestKeys } : {}),
+            mail: options.emailAdapter,
+            name: options.name ?? 'Flicker',
+            live,
+            logger,
+            ...(pay.now !== undefined ? { now: pay.now } : {}),
+          })
+        : undefined;
+    const payJob =
+      desk !== undefined
+        ? createPayJob({
+            desk,
+            logger,
+            ...(pay?.everyMs !== undefined ? { everyMs: pay.everyMs } : {}),
+          })
+        : undefined;
     const offline = createApiOffline({
       databases,
       auth,
@@ -200,6 +232,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       staff,
       diners,
       offline,
+      ...(desk !== undefined ? { pay: desk } : {}),
       docks,
       mail: options.emailAdapter,
       ...(options.name !== undefined ? { name: options.name } : {}),
@@ -234,6 +267,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
     visitCleanup?.start();
     ticker?.start();
     dues?.start();
+    payJob?.start();
 
     const finish = async (): Promise<boolean> => {
       // Their answers never end by themselves, so the server would wait for them.
@@ -256,6 +290,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
         visitCleanup?.stop(),
         ticker?.stop(),
         dues?.stop(),
+        payJob?.stop(),
       ]).then(() => true);
       const inTime = await Promise.race([finished, tooLate]);
       clearTimeout(timer);

@@ -18,6 +18,7 @@ import {
   type Entry,
   type Versions,
 } from './data';
+import { useAfterYes } from '../pay/data';
 import { FeatureList } from './FeatureList';
 import { OfferForm } from './OfferForm';
 import { PublishedTextPage } from './TextPage';
@@ -25,6 +26,7 @@ import { PublishedTextPage } from './TextPage';
 /** Settings, Your agreement. `rest` is `new`, `signup` or an entry's id, and then maybe a text. */
 export default function AgreementPages({ rest }: { rest: string }) {
   const { data, error, reload } = useServer<Agreement>(AGREEMENT_PATH);
+  const next = useAfterYes(data?.offer);
   const [which = '', text] = rest.split('/');
   if (!data) {
     return (
@@ -55,11 +57,11 @@ export default function AgreementPages({ rest }: { rest: string }) {
       <Page back={AGREEMENT_HASH} title={askTitle(offer)}>
         <OfferForm
           offer={offer}
-          submit="Agree"
+          submit={next.submit}
           onChanged={reload}
           onAgreed={() => {
             reload();
-            window.location.hash = AGREEMENT_HASH;
+            window.location.hash = next.hash ?? AGREEMENT_HASH;
           }}
         />
       </Page>

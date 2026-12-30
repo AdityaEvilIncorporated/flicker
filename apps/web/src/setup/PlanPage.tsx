@@ -1,11 +1,16 @@
 import { useServer } from '@flicker/dock-sdk/ui';
+import { Button } from '@flicker/ui';
 import { LIST, Page, Waiting } from '../base/parts';
 import { rupees } from '../base-records/words';
+import { Autopay } from '../pay/Autopay';
+import { daysText, PAY_HASH, reasonText, usePay, type Pay } from '../pay/data';
+import { PaymentList } from '../pay/PayPages';
 import { dayText, PLAN_PATH, type Plan } from './data';
 
 /** What the restaurant has, whether that is a trial, until when, and what comes next. */
 export function PlanPage() {
   const { data, error, reload } = useServer<Plan>(PLAN_PATH);
+  const { pay, reload: reloadPay } = usePay();
   if (!data) {
     return (
       <Page title="Your plan">
@@ -41,21 +46,27 @@ export function PlanPage() {
   ];
   return (
     <Page title="Your plan">
-      {due !== null && due.payBy !== null && (
+      {(pay?.failed || (due !== null && due.payBy !== null)) && (
         <div
           role="status"
           className="rounded-md border border-secondary bg-secondary-container p-4 text-on-secondary-container"
         >
           <p className="text-title">
-            {rupees(due.paise)} was due on {dayText(due.from)}
+            {pay?.failed
+              ? `${rupees(pay.failed.paise)} could not be taken`
+              : due && `${rupees(due.paise)} was due on ${dayText(due.from)}`}
           </p>
-          <p>
-            {due.readOnly
-              ? 'Your paid features are read-only until paid. You can see and download everything and finish what is open.'
-              : `Pay by ${dayText(due.payBy)}. After that your paid features are read-only until paid.`}
-          </p>
+          {pay?.failed && <p>{failedText(pay.failed)}</p>}
+          {due !== null && due.payBy !== null && (
+            <p>
+              {due.readOnly
+                ? 'Your paid features are read-only until paid. You can see and download everything and finish what is open.'
+                : `Pay by ${dayText(due.payBy)}. After that your paid features are read-only until paid.`}
+            </p>
+          )}
         </div>
       )}
+      {pay && <PayNow pay={pay} />}
       <ul aria-label="Features" className={LIST}>
         {features.map(({ dockId, name, trial: t, lastDay }) => (
           <li key={dockId} className="flex min-h-14 items-center justify-between gap-3 px-4 py-2">
@@ -78,6 +89,8 @@ export function PlanPage() {
           </div>
         ))}
       </dl>
+      {pay && <Autopay pay={pay} reload={reloadPay} />}
+      {pay && <PaymentList payments={pay.payments} />}
       {(trial || over) && (
         <p>
           When a trial ends, that feature takes no new work. What you saved stays and can be read.
@@ -89,6 +102,40 @@ export function PlanPage() {
       )}
     </Page>
   );
+}
+
+const failedText = ({ reason, tries }: NonNullable<Pay['failed']>) =>
+  `${reasonText(reason)} ${tries.length > 0 ? `We try again on ${daysText(tries)}.` : 'We do not try again by ourselves.'}`;
+
+/** The one main action of the page, when there is something to pay or a way to pay to choose. */
+function PayNow({ pay: { now, ways, failed, autopay, charging } }: { pay: Pay }) {
+  const go = (to: string) => () => void (window.location.hash = to);
+  if (charging) return <p>Your payment is being checked. Please do not pay again.</p>;
+  if (failed) {
+    return (
+      <div className="flex flex-wrap gap-3">
+        {now && ways.once && <Button onClick={go(PAY_HASH)}>Pay now</Button>}
+        {ways.card && (
+          <Button look="secondary" onClick={go(`${PAY_HASH}/card`)}>
+            Use another card
+          </Button>
+        )}
+      </div>
+    );
+  }
+  if (autopay !== null && !autopay.tooLow && !autopay.paused) return null;
+  if (now && (ways.once || ways.card || ways.upi)) {
+    return (
+      <Button block onClick={go(PAY_HASH)}>
+        Pay {rupees(now.paise)}
+      </Button>
+    );
+  }
+  return autopay === null && (ways.card || ways.upi) ? (
+    <Button block look="secondary" onClick={go(PAY_HASH)}>
+      Set up autopay
+    </Button>
+  ) : null;
 }
 
 const setupText = (paise: number, paidPaise: number) => {

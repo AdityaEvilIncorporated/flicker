@@ -1,5 +1,5 @@
 import { useDevice, type ScreenProps } from '@flicker/dock-sdk/ui';
-import { Button, Chip, Empty, Field, useToast } from '@flicker/ui';
+import { Button, Chip, Empty, Field, useToast, PageHeader } from '@flicker/ui';
 import { Search } from 'lucide-react';
 import { useState } from 'react';
 import { CARD, MenuWaiting, OfflineNote, savedText, useCanSave, useMenu, useSave } from './common';

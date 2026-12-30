@@ -1,9 +1,12 @@
 import { useServer } from '@flicker/dock-sdk/ui';
-import { Button, Dialog } from '@flicker/ui';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Button, Dialog, Loading } from '@flicker/ui';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Page } from '../base/parts';
+import { useAfterYes } from '../pay/data';
 import { AGREEMENT_PATH, askTitle, type Agreement } from './data';
-import { OfferForm } from './OfferForm';
+
+// Most days nothing is asked, so it is not in the first load.
+const OfferForm = lazy(() => import('./OfferForm').then((m) => ({ default: m.OfferForm })));
 
 /** Which offers were put off. Until the page is loaded again they wait as a row on Home. */
 const later = new Set<string>();
@@ -59,6 +62,7 @@ function Ask({
   const { data, reload } = useServer<Agreement>(AGREEMENT_PATH);
   const [, setPutOff] = useState(0);
   const offer = data?.offer;
+  const next = useAfterYes(offer);
   const mustAgree = data?.mustAgree === true;
   const key = offer && JSON.stringify([offer.seen, offer.seenSetup, offer.versions]);
   const shown = key != null && (mustAgree || (home && !later.has(key)));
@@ -77,15 +81,23 @@ function Ask({
 
   if (!shown || !offer) return null;
   const form = (
-    <OfferForm
-      offer={offer}
-      submit="Agree"
-      onChanged={reload}
-      onAgreed={() => {
-        reload();
-        onAgreed();
-      }}
-    />
+    <Suspense fallback={<Loading />}>
+      <OfferForm
+        offer={offer}
+        submit={next.submit}
+        onChanged={reload}
+        onAgreed={() => {
+          reload();
+          onAgreed();
+          // Never away from another page that they opened, or from what they were typing. `home` does
+          // not say: before the yes, a feature's page is none yet.
+          const atHome = /^(#\/?)?$/.test(window.location.hash);
+          if (atHome && onClose === undefined && next.hash !== undefined) {
+            window.location.hash = next.hash;
+          }
+        }}
+      />
+    </Suspense>
   );
   if (onClose !== undefined) {
     return (
