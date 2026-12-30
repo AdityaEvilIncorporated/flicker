@@ -174,9 +174,19 @@ sign-in. A dock opts in with `setup`:
 
 - `routes`: the staff routes open then, such as `PUT /items/:id`. Every other one refuses. List nothing
   that sells or that a guest could see
+- `changeLog`: the dock's table that gets a row with every such change. Together with the activity log
+  and the messages between docks it is limited until the approval (`apps/api/src/signup/room.ts`)
 - `steps(ctx)`: what the owner's list shows, with what is there now. `afterApproval` keeps a step out
   until the request is approved, such as a practice order
 - A text setting asked at setup lists its answers in `setupQuestions[].choices`, in the owner's words
+
+## Several windows
+
+All windows of a browser share one sign-in, so another one may open a different restaurant. Every save
+through `callServer` therefore names the restaurant on the screen (`X-Restaurant`). If the sign-in is
+for another one by then, the server saves nothing and answers `OTHER_RESTAURANT` in plain words. A
+save that uses `fetch` itself adds `restaurantHeader()`. The header can only stop a save: the
+restaurant still comes from the sign-in.
 
 ## Work by the clock
 

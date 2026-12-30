@@ -75,6 +75,11 @@ async function addRequest(url: URL) {
      VALUES ($1, 'Test Owner', $2, $3)`,
     [id, email, (url.searchParams.get('docks') ?? 'menu').split(',')],
   );
+  await control(
+    `INSERT INTO tenant_legal (tenant_id, id, legal_name, address, fssai)
+     VALUES ($1, gen_random_uuid(), 'Sample Foods', '1 Sample Road, Pune 411001', '10000000000001')`,
+    [id],
+  );
   await data(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Main outlet')`, [
     id,
     outletId,
@@ -119,8 +124,9 @@ async function addUnpaid(url: URL) {
     await c.query(
       `INSERT INTO tenant_agreements (tenant_id, id, accepted_by, accepted_email, price_id, features,
          month_paise, after_trials_paise, terms_version, privacy_version, legal_id, created_at)
-       SELECT p.tenant_id, gen_random_uuid(), m.user_id, $2, p.id, '[]', 0, 0, 1, 1,
-              gen_random_uuid(), p.created_at
+       SELECT p.tenant_id, gen_random_uuid(), m.user_id, $2, p.id, '[]', 0, 0,
+              coalesce((SELECT max(number) FROM site_versions WHERE page = 'terms'), 1), 1,
+              (SELECT id FROM tenant_legal WHERE tenant_id = p.tenant_id), p.created_at
          FROM tenant_prices p JOIN tenant_members m ON m.tenant_id = p.tenant_id
         WHERE p.tenant_id = $1 ORDER BY p.created_at DESC, p.id DESC LIMIT 1`,
       [id, email],
@@ -193,12 +199,42 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
         WHERE tenant_id = $1 AND $2`,
       [id, yes],
     );
+    if (yes) {
+      const { id: boss } = await addSuperadmin(new URL('http://localhost/?name=Price%20Helper'));
+      await control(
+        `INSERT INTO tenant_prices (tenant_id, id, dock_id, kind, price_paise, set_by)
+         SELECT tenant_id, gen_random_uuid(), unnest(dock_ids), 'paid', 49900, $2
+           FROM signup_requests WHERE tenant_id = $1`,
+        [id, boss],
+      );
+    }
     await control(
       `UPDATE signup_requests SET state = $2, decided_at = now() WHERE tenant_id = $1`,
       [id, yes ? 'approved' : 'declined'],
     );
     await control(`UPDATE tenants SET status = $2 WHERE id = $1`, [id, yes ? 'active' : 'closed']);
     return true;
+  },
+  // Another open restaurant of the same owner.
+  '/another': async (url) => {
+    const id = randomUUID();
+    const first = url.searchParams.get('id');
+    await control(
+      `INSERT INTO tenants (id, name, city, status, created_by)
+       SELECT $1, 'Second cafe', 'Pune', 'active', created_by FROM tenants WHERE id = $2`,
+      [id, first],
+    );
+    await control(
+      `INSERT INTO tenant_members (tenant_id, user_id)
+       SELECT $1, user_id FROM tenant_members WHERE tenant_id = $2`,
+      [id, first],
+    );
+    await control(
+      `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
+       SELECT $1, dock_id, approved, enabled FROM tenant_docks WHERE tenant_id = $2`,
+      [id, first],
+    );
+    return { id };
   },
   // Features on sale, as a superadmin sets them.
   '/sale': async (url) => {

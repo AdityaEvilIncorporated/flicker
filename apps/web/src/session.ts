@@ -3,12 +3,13 @@ import {
   holdCallsWhile,
   keepConnected,
   onServerNews,
+  saveOnlyIn,
   ServerError,
   type DockSwitch,
   type Role,
 } from '@flicker/dock-sdk/ui';
 import { connectLive } from '@flicker/station/live/client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flags } from './base/flags';
 import { isHeld, onHoldChange } from './base/hold';
 import {
@@ -411,6 +412,13 @@ export function useSession() {
       }),
     [reload],
   );
+
+  // Set together with the screens, so that none of them ever saves in the name of the one before.
+  const restaurant = session.kind === 'ready' ? session.person.id.split('/')[0] : undefined;
+  useLayoutEffect(() => {
+    saveOnlyIn(restaurant);
+    return () => saveOnlyIn(undefined);
+  }, [restaurant]);
 
   // One connection per sign-in, shared by the shell and every open dock screen.
   // There are no messages for a restaurant that is not open yet.

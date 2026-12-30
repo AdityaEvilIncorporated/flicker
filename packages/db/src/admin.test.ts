@@ -129,8 +129,16 @@ describe('what each team member sees', () => {
   });
 
   test('the app sees no prices, requests, team or history', async () => {
+    // Only that there is a price for this restaurant, so that nothing is used before the yes.
+    const asApp = (text: string) =>
+      withClient(db.url('flicker_app', 'control'), (c) => c.query(text));
+    expect((await asApp('SELECT tenant_id FROM tenant_prices')).rows).toEqual([]);
+    for (const column of ['price_paise', 'kind', 'set_by']) {
+      await expect(asApp(`SELECT ${column} FROM tenant_prices`)).rejects.toMatchObject({
+        code: '42501',
+      });
+    }
     for (const table of [
-      'tenant_prices',
       'tenant_setup_prices',
       'setup_list',
       'signup_requests',

@@ -14,6 +14,7 @@ import {
 import { AppShell, Button, Loading, type NavItem } from '@flicker/ui';
 import { ContactRound, House, Settings as Gear, Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { AgreementGate } from './agreement/AgreementGate';
 import { useHeld } from './base/hold';
 import { peekResume, setResume } from './base/resume';
 import { PinScreen } from './base/PinScreen';
@@ -36,7 +37,7 @@ const RecordsPages = lazy(() => import('./base-records/RecordsPages'));
 export function Staff({
   uis,
   person,
-  switches,
+  switches: current,
   orderingOff,
   kitchenScreen,
   hash,
@@ -54,6 +55,14 @@ export function Staff({
 }) {
   const { role, permissions } = person;
   const held = useHeld();
+  // Approved while the owner fills something in: nothing works until they agree to the price, and
+  // the page they are on stays as it was until then, with what they typed.
+  const [prepared] = useState(person.preparing === true ? current : undefined);
+  // Agreed to nothing yet. One stopped for everyone says so before anything else.
+  const notOpen =
+    current.some((s) => s.state === 'unapproved') &&
+    current.every((s) => s.state === 'unapproved' || s.state === 'stopped');
+  const switches = notOpen && prepared !== undefined ? prepared : current;
   const entries = menuEntries(uis, switches, role);
   const past = pastEntries(uis, switches, role);
   const customerRoute = parseCustomerRoute(hash);
@@ -154,6 +163,47 @@ export function Staff({
   // What a dock does on every page, such as the sound of a new ticket.
   const always = <DockSlot name={kitchenScreen ? 'app.kitchen-screen' : 'app.always'} />;
 
+  const page =
+    customerRoute !== null ? (
+      <Suspense fallback={<Loading />}>
+        <CustomersPage
+          hash={hash}
+          permissions={permissions}
+          kind={person.staffId !== undefined ? 'staff' : 'owner'}
+        />
+      </Suspense>
+    ) : records ? (
+      <Suspense fallback={<Loading />}>
+        <RecordsPages route={records} person={person} />
+      </Suspense>
+    ) : settings ? (
+      <Suspense fallback={<Loading />}>
+        <Settings
+          person={person}
+          switches={switches}
+          page={settings[1] ?? ''}
+          rest={settings[2] ?? ''}
+          onChanged={reload}
+          onSwitch={startSwitching}
+          onLock={lock}
+        />
+      </Suspense>
+    ) : found.kind === 'screen' ? (
+      <DockPage entry={found.entry} rest={found.rest} switches={switches} role={role} />
+    ) : setup ? (
+      <Suspense fallback={<Loading />}>
+        <SetupPage preparing={preparing} />
+      </Suspense>
+    ) : (
+      <Home
+        entries={entries}
+        past={past}
+        owner={role === 'owner'}
+        ownDevice={ownDevice}
+        notOpen={notOpen}
+      />
+    );
+
   const docks = { uis, switches, role, person: signedIn, orderingOff };
   if (switching) {
     return (
@@ -196,39 +246,13 @@ export function Staff({
           }
         >
           <OfflineWarnings />
-          {customerRoute !== null ? (
-            <Suspense fallback={<Loading />}>
-              <CustomersPage
-                hash={hash}
-                permissions={permissions}
-                kind={person.staffId !== undefined ? 'staff' : 'owner'}
-              />
-            </Suspense>
-          ) : records ? (
-            <Suspense fallback={<Loading />}>
-              <RecordsPages route={records} person={person} />
-            </Suspense>
-          ) : settings ? (
-            <Suspense fallback={<Loading />}>
-              <Settings
-                person={person}
-                switches={switches}
-                page={settings[1] ?? ''}
-                rest={settings[2] ?? ''}
-                onChanged={reload}
-                onSwitch={startSwitching}
-                onLock={lock}
-              />
-            </Suspense>
-          ) : found.kind === 'screen' ? (
-            <DockPage entry={found.entry} rest={found.rest} switches={switches} role={role} />
-          ) : setup ? (
-            <Suspense fallback={<Loading />}>
-              <SetupPage preparing={preparing} />
-            </Suspense>
-          ) : (
-            <Home entries={entries} past={past} owner={role === 'owner'} ownDevice={ownDevice} />
-          )}
+          <AgreementGate
+            active={ownDevice && !preparing && !settings}
+            home={customerRoute === null && !records && found.kind === 'none' && !setup}
+            onAgreed={() => void reload()}
+          >
+            {page}
+          </AgreementGate>
         </AppShell>
       </DeviceProvider>
     </DocksProvider>

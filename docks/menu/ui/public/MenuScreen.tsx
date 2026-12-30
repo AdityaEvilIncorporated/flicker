@@ -1,10 +1,10 @@
 import type { ScreenProps } from '@flicker/dock-sdk/ui';
-import { Button, cx, Empty, ErrorState, Loading } from '@flicker/ui';
+import { Button, cx, Empty, ErrorState, Loading, LookCover, LookLogo, useLook } from '@flicker/ui';
 import { useEffect, useState } from 'react';
 import type { PublicItem, PublicMenu } from '../../client/public-menu';
 import { DietMark, DIETS } from './common';
 import { ItemSheet } from './ItemSheet';
-import { usePublicMenu } from './load';
+import { menuAddress, usePublicMenu } from './load';
 import { unanswered } from './SendHere';
 import {
   canOrder,
@@ -113,6 +113,8 @@ function Menu({
     const items = category.items.filter((i) => chosen.length === 0 || chosen.includes(i.diet));
     return items.length === 0 ? [] : [{ ...category, items }];
   });
+  useLook(menu.look.theme);
+  const picture = (id: string) => `${menuAddress(code)}/photos/${id}`;
   const extraTax = all.filter((i) => !i.taxIncluded).length;
   const mixedTax = extraTax > 0 && extraTax < all.length;
   const open = all.find((i) => i.id === openId);
@@ -137,8 +139,12 @@ function Menu({
 
   return (
     <div className={cx('flex flex-col gap-4', lines.length > 0 && 'pb-20')}>
+      {menu.look.coverId && <LookCover src={picture(menu.look.coverId)} />}
       <div>
-        <h1 className="break-words text-headline">{menu.restaurant}</h1>
+        <div className="flex items-center gap-3">
+          {menu.look.logoId && <LookLogo src={picture(menu.look.logoId)} />}
+          <h1 className="min-w-0 break-words text-headline">{menu.restaurant}</h1>
+        </div>
         {atTable && <p className="break-words text-title">{tableLabel(table)}</p>}
         {atTable && inApp !== undefined && digits === null && (
           <p className="text-on-surface-variant">

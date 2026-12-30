@@ -15,6 +15,7 @@ async function helper<T>(path: string): Promise<T> {
 
 /** An owner with a request, signed in and on the setup list. */
 async function preparing(page: Page): Promise<string> {
+  await helper('legal');
   const { id, email } = await helper<{ id: string; email: string }>('request?docks=menu,tables');
   await page.setExtraHTTPHeaders(ownAddress());
   await page.goto(`${WEB}/#signup`);
@@ -38,6 +39,13 @@ async function startCategory(page: Page, name: string) {
   await page.goto(`${WEB}/#/d/menu/items/categories`);
   await page.getByRole('button', { name: 'Add category' }).click();
   await field(page).fill(name);
+}
+/** The question comes on top of what is being typed. */
+async function agree(page: Page) {
+  const ask = page.getByRole('dialog', { name: 'Agree to your features and price' });
+  await ask.getByRole('checkbox', { name: /I agree/ }).check();
+  await ask.getByRole('button', { name: 'Agree', exact: true }).click();
+  await expect(ask).toBeHidden();
 }
 const save = (page: Page) =>
   page
@@ -74,6 +82,7 @@ test('approved when the owner comes back to a half-filled form', async ({ page }
   await decide(id, true);
   await comeBack(page);
   await expect(page.getByText(APPROVED)).toBeVisible();
+  await agree(page);
   await expect(field(page)).toHaveValue('Breakfast');
   await save(page);
   await expect(page.getByRole('dialog')).toBeHidden();
@@ -88,6 +97,7 @@ test('approved just before the owner saves', async ({ page }) => {
   await save(page);
   await expect(page.getByText('Your request was answered. Try again.')).toBeVisible();
   await expect(page.getByText(APPROVED)).toBeVisible();
+  await agree(page);
   await expect(page.getByText('Someone else changed this')).toHaveCount(0);
   await expect(field(page)).toHaveValue('Breakfast');
   await save(page);
@@ -104,8 +114,10 @@ test('approved while an answer on the setup list is being typed', async ({ page 
   await decide(id, true);
   await comeBack(page);
   await expect(page.getByText(APPROVED)).toBeVisible();
+  await agree(page);
   await expect(number).toHaveValue('98765 43210');
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/settings/menu'));
+  await number.focus();
   await number.blur();
   expect((await saved).status()).toBe(200);
 });

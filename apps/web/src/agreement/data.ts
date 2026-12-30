@@ -28,6 +28,13 @@ interface Terms {
   readonly setupPaise: number;
   readonly versions: Versions;
 }
+export interface NewText {
+  readonly page: TextPage;
+  readonly number: number;
+  /** The first day on which it counts: 2027-02-01. */
+  readonly startsOn: string;
+  readonly what: string;
+}
 export interface Offer extends Terms {
   /** Sent back with the yes, so that it is to what was on the screen. */
   readonly seen: string;
@@ -35,6 +42,10 @@ export interface Offer extends Terms {
   /** The part of the setup cost that is paid already. */
   readonly setupPaidPaise: number;
   readonly hasLegal: boolean;
+  /** Whether the features or the price are new. If not, only a text is. */
+  readonly newPrice: boolean;
+  /** What changed in the texts since the last yes, in the words of our team. */
+  readonly texts: readonly NewText[];
   /** `setupPaise` is what counts now, not what the last yes was to. */
   readonly was: Pick<Terms, 'features' | 'monthPaise' | 'setupPaise'> | null;
 }
@@ -47,6 +58,8 @@ export interface Entry extends Terms {
 export interface Agreement {
   /** Null: nothing waits for a yes. */
   readonly offer: Offer | null;
+  /** Before the first yes, and from the day new texts start, the owner sees nothing else. */
+  readonly mustAgree: boolean;
   readonly entries: readonly Entry[];
   readonly signup: { readonly at: string; readonly terms: number; readonly privacy: number } | null;
 }
@@ -72,6 +85,22 @@ export function setupText(offer: Offer): string | undefined {
 /** "₹5,000 once and ₹1,198 a month". */
 export const offerText = (offer: Offer) =>
   `${newSetup(offer) && offer.setupPaise > 0 ? `${rupees(offer.setupPaise)} once and ` : ''}${rupees(offer.monthPaise)} a month`;
+
+/** "terms of service and privacy policy", of the texts that changed. */
+export const textNames = ({ texts }: Offer) =>
+  TEXTS.filter((t) => texts.some((n) => n.page === t.page))
+    .map((t) => t.name)
+    .join(' and ');
+
+/** What the owner is asked, in one line. */
+export const askTitle = (offer: Offer) =>
+  offer.was === null
+    ? 'Agree to your features and price'
+    : offer.newPrice
+      ? 'Agree to your new price'
+      : `Agree to the new ${textNames(offer)}`;
+export const askNote = (offer: Offer) =>
+  offer.newPrice ? offerText(offer) : `From ${day(offer.texts[0]?.startsOn ?? '')}`;
 
 export const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
