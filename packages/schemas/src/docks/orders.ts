@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { change, read, refusal, type Callable } from './call';
+import { change, read, readWhenOn, refusal, type Callable } from './call';
 import {
   amountPaise,
   channel,
@@ -115,6 +115,17 @@ export const ordersCalls = {
   readOrder: read(['staff', 'diner', 'event'], z.strictObject({ orderId: id }), orderView, [
     notFound,
   ]),
+
+  /**
+   * Whether orders are taken here now. `not_available` when Orders is off or not there, although it
+   * still reads old ones. For a dock that asks for an order, and otherwise lets staff type.
+   */
+  isTakingOrders: readWhenOn(
+    ['staff'],
+    z.strictObject({}),
+    z.strictObject({ taking: z.literal(true) }),
+    [],
+  ),
 };
 export type OrdersCalls = Callable<typeof ordersCalls>;
 

@@ -33,6 +33,7 @@ export const APPROVABLE = [
   'payments.reverse',
   'tables.close_unpaid',
   'cash.adjust',
+  'stamps.take_back',
 ] as const;
 export type ApprovalAction = (typeof APPROVABLE)[number];
 

@@ -171,4 +171,10 @@ export const ordersOffer = (now: () => Date) =>
         return { ok: true, value: toView(order) };
       },
     },
+
+    isTakingOrders: {
+      staff: 'any_role',
+      // The base refuses for this dock when it is not on.
+      answer: async () => ({ ok: true, value: { taking: true } }),
+    },
   });

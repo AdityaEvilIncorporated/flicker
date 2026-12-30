@@ -81,6 +81,8 @@ export function fakeOrders() {
       const order = orders.get(orderId);
       return order ? yes(structuredClone(order)) : no('not_found');
     },
+
+    isTakingOrders: () => yes({ taking: true }),
   });
 
   return {
