@@ -141,18 +141,18 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-083](tasks/T-083.md) | Turning off ordering in the app | T-045, T-050, T-073 | Strongest | Done (PR 98) |
 | [T-084](tasks/T-084.md) | Saving the logs after a security incident | T-075, T-079 | Strongest | Done (PR 90) |
 | [T-085](tasks/T-085.md) | Words that say the restaurant takes the order | T-044, T-045, T-050 | Mid, with strongest review | Done (PR 94) |
-| [T-086](tasks/T-086.md) | Dishes staff add in Orders wait for the guests' yes | T-046, T-051 | Strongest | In review (PR 104) |
+| [T-086](tasks/T-086.md) | Dishes staff add in Orders wait for the guests' yes | T-046, T-051 | Strongest | Done (PR 104, PR 109) |
 | [T-087](tasks/T-087.md) | Practice in Tables and QR ordering | T-046, T-051, T-065 | Strongest | Open |
 | [T-088](tasks/T-088.md) | Small faults in the setup while waiting | T-041, T-065 | Mid, with strongest review | Done (PR 105) |
 | [T-089](tasks/T-089.md) | Punch card records and rules | T-031, T-036, T-061 | Strongest | Done (PR 102) |
 | [T-090](tasks/T-090.md) | Bill records and rules | T-031, T-048, T-051 | Strongest | Done (PR 100) |
 | [T-091](tasks/T-091.md) | Print jobs and rules | T-031, T-048 | Strongest | Done (PR 103) |
 | [T-092](tasks/T-092.md) | Slips from Kitchen and bills from Billing go to the printer | T-090, T-091 | Strongest | Claimed |
-| [T-093](tasks/T-093.md) | Billing screens | T-090 | Mid, with strongest review | Claimed |
+| [T-093](tasks/T-093.md) | Billing screens | T-090 | Mid, with strongest review | In review (PR 108) |
 | [T-094](tasks/T-094.md) | Punch card screens | T-089 | Mid, with strongest review | Open, drawings to the owner first |
 | [T-095](tasks/T-095.md) | Printing screens | T-091 | Mid, with strongest review | Open, drawings to the owner first |
 | [T-096](tasks/T-096.md) | Credit notes, and bills for business guests | T-077, T-090 | Strongest | Open |
-| [T-097](tasks/T-097.md) | The site says what is really open | T-021 | Mid, with strongest review | Claimed |
+| [T-097](tasks/T-097.md) | The site says what is really open | T-021 | Mid, with strongest review | In review (PR 107) |
 | [T-098](tasks/T-098.md) | A setup cost in the price | T-077, T-081 | Strongest | Waits for the owner's yes |
 | [T-099](tasks/T-099.md) | Restaurants pay us through Razorpay: the server | T-098 | Strongest | Waits for the owner's yes |
 | [T-100](tasks/T-100.md) | Restaurants pay us through Razorpay: the screens | T-099 | Mid, with strongest review | Waits for the owner's yes |

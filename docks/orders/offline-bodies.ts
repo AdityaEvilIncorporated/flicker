@@ -83,6 +83,11 @@ export const offlineLines = z.strictObject({
   picked,
   /** What the order is called, for whoever reads this without having the order, such as the cook. */
   label: displayName.nullable().default(null),
+  /**
+   * As far as the device knew, the guests have to say yes first, so the cook does not make it. The
+   * server finds out by itself.
+   */
+  guestsDecide: z.boolean().default(false),
 });
 export const offlinePaid = z.strictObject({ orderId: id, amountPaise });
 export const offlineStage = z.strictObject({ orderId: id, stage: orderStage });
