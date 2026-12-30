@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { Activity } from '../../activity/record';
 import type { CallDock } from '../../events/consumer';
 import type { StaffPrincipal } from '../../staff/access';
-import type { ApprovalAction, Permission } from '../../staff/roles';
+import { can, type ApprovalAction, type Permission, type StaffRole } from '../../staff/roles';
 
 export const KIND_RE = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9_-]*){1,3}$/;
 /** The activity log takes codes of this length at most. */
@@ -54,8 +54,11 @@ export interface SyncKind<T = unknown> {
   readonly kind: string;
   /** Left out for the base's own records. Otherwise `kind` starts with it, and it must be on. */
   readonly dockId?: string;
-  /** What the person who made the record must be allowed to do, checked again on arrival. */
-  readonly permission: Permission;
+  /**
+   * What the person who made the record must be allowed to do, checked again on arrival. `any_role`
+   * is for what everyone on the staff may do.
+   */
+  readonly permission: Permission | 'any_role';
   /** A strict object without a restaurant field. */
   readonly body: z.ZodType<T>;
   /** What a manager must approve in this record, if anything. */
@@ -86,6 +89,10 @@ export function checkReason(reason: string): string {
   if (!REASON_RE.test(reason)) throw new Error('A reason must be a short code');
   return reason;
 }
+
+/** Whether someone with this role may make such a record. */
+export const mayMake = (role: StaffRole, { permission }: Pick<SyncKind, 'permission'>): boolean =>
+  permission === 'any_role' || can(role, permission);
 
 export function defineSyncKind<T>(kind: SyncKind<T>): SyncKind {
   if (!KIND_RE.test(kind.kind) || kind.kind.length > MAX_KIND_LENGTH) {

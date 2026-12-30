@@ -21,6 +21,15 @@ export {
 export type { Discount } from './carried/core/gst.ts';
 export { computeTaxBill } from './bill.ts';
 export { gstRatesOn, readTaxClass, RESTAURANT_GST_RATES } from './rates.ts';
-export { splitEqually } from './split.ts';
+export { splitByWeights, splitEqually } from './split.ts';
+export {
+  canTaxServiceCharge,
+  computeFullBill,
+  taxRows,
+  type FullBill,
+  type FullBillInput,
+  type ServiceCharge,
+  type ServiceChargeInput,
+} from './full-bill.ts';
 export { withoutRounding } from './rounding.ts';
 export { priceForWeight } from './weight.ts';
