@@ -1,5 +1,5 @@
 import { data, type TenantSession, type Tx } from '@flicker/db';
-import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { tellVisitsEnded } from '../live/notices';
 import { AppError } from '../src/errors';
 
@@ -36,18 +36,30 @@ export async function endVisits(
   return ended.length;
 }
 
-/** The open visits at these places, for a dock that must know whose they are before it ends some. */
+/**
+ * The open visits at these places, for a dock that must know whose they are before it ends some.
+ * A table that was freed earlier than the server hears of it may have new guests: `startedBefore`
+ * and `startedAfter` tell them apart by when they scanned.
+ */
 export async function openVisitsAt(
   tx: Tx,
   session: TenantSession,
   placeIds: readonly string[],
+  when: { readonly startedBefore?: Date; readonly startedAfter?: Date } = {},
 ): Promise<string[]> {
   if (placeIds.length === 0) return [];
+  const { startedBefore, startedAfter } = when;
   const found = await tx
     .select({ id: v.id })
     .from(v)
     .where(
-      and(eq(v.tenantId, session.tenantId), isNull(v.endedAt), inArray(v.placeId, [...placeIds])),
+      and(
+        eq(v.tenantId, session.tenantId),
+        isNull(v.endedAt),
+        inArray(v.placeId, [...placeIds]),
+        startedBefore && lte(v.startedAt, startedBefore),
+        startedAfter && gt(v.startedAt, startedAfter),
+      ),
     );
   return found.map((row) => row.id);
 }

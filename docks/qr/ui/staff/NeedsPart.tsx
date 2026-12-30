@@ -1,6 +1,14 @@
-import { useServer } from '@flicker/dock-sdk/ui';
+import { useKeepReady, useServer } from '@flicker/dock-sdk/ui';
 import { BellRing, ChevronRight, QrCode, type LucideIcon } from 'lucide-react';
-import { CALLS_HREF, ORDERS_HREF, QR_PATH, type Calls, type OrderPage } from './model';
+import {
+  CALLS_HREF,
+  ORDERS_HREF,
+  QR_PATH,
+  SCAN_FRESH_MS,
+  SCAN_PATH,
+  type Calls,
+  type OrderPage,
+} from './model';
 import { useRing } from './ring';
 
 function Need({ href, icon: Icon, words }: { href: string; icon: LucideIcon; words: string }) {
@@ -17,6 +25,8 @@ function Need({ href, icon: Icon, words }: { href: string; icon: LucideIcon; wor
 
 /** On the home screen: what tables wait for. */
 export default function NeedsPart() {
+  // So that a guest's code can be read once the internet is gone.
+  useKeepReady([SCAN_PATH], SCAN_FRESH_MS);
   const orders = useServer<OrderPage>(`${QR_PATH}/orders?status=waiting&limit=1`, { live: true });
   const calls = useServer<Calls>(`${QR_PATH}/calls`, { live: true });
   const waiting = orders.data?.total ?? 0;

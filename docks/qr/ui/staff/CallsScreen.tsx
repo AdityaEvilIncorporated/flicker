@@ -3,6 +3,7 @@ import { Button, Empty, useToast } from '@flicker/ui';
 import { BellRing, Check, Hand } from 'lucide-react';
 import { Header, Stale, useAction, useMe, useNow, useOnline, Waiting } from './common';
 import { CALL_REASONS, ORDERS_HREF, QR_PATH, waited, type Call, type Calls } from './model';
+import { Disputes } from './OrderList';
 import { useRing } from './ring';
 
 const URGENT = new Set(['waiters', 'manager']);
@@ -43,7 +44,7 @@ export default function CallsScreen({ canFinish }: ScreenProps) {
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
       <Header title={open.length === 0 ? 'Table calls' : `Table calls (${open.length})`} />
       <Stale error={error} />
-      {data.calls.length === 0 && data.overdueOrders.length === 0 && (
+      {data.calls.length === 0 && data.overdueOrders.length === 0 && data.disputes.length === 0 && (
         <Empty title="No calls">When a table asks for someone, it shows here.</Empty>
       )}
       {data.overdueOrders.map((order) => (
@@ -56,6 +57,7 @@ export default function CallsScreen({ canFinish }: ScreenProps) {
           <span>Order not answered for {waited(order.sentAt, now)}. Open it.</span>
         </a>
       ))}
+      <Disputes disputes={data.disputes} />
       <ul aria-label="Calls" className="flex flex-col gap-3">
         {open.map((call) => (
           <li
