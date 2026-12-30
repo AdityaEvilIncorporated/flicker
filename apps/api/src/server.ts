@@ -63,6 +63,9 @@ async function main() {
       })
     : undefined;
 
+  // The real server never has this. Without it, it does not start with test keys.
+  const allowTestKeys = process.env['FLICKER_PAY_TEST_KEYS']?.trim() === 'allowed';
+
   let closing = false;
   const api = await startApi({
     urls: {
@@ -86,7 +89,7 @@ async function main() {
     logger,
     port,
     ...(backupStatus ? { backupStatus } : {}),
-    ...(pay !== undefined ? { pay: { service: pay } } : {}),
+    ...(pay !== undefined ? { pay: { service: pay, allowTestKeys } } : {}),
     // Each feature joins here when its screens are built.
     docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
     eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],

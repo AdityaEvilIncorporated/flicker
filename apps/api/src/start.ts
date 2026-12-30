@@ -67,6 +67,8 @@ export interface StartOptions extends Pick<
   /** The payment service. Left out, nobody can pay online and nothing is charged. */
   readonly pay?: {
     readonly service: PayService;
+    /** Never on the real server: made-up money would count. Without it, test keys are refused. */
+    readonly allowTestKeys?: boolean;
     readonly everyMs?: number;
     readonly now?: () => number;
   };
@@ -195,6 +197,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
             // Of its own, so that a payment never waits for the other jobs.
             jobs: open(urls.jobs, 2),
             service: pay.service,
+            ...(pay.allowTestKeys !== undefined ? { allowTestKeys: pay.allowTestKeys } : {}),
             mail: options.emailAdapter,
             name: options.name ?? 'Flicker',
             live,

@@ -39,9 +39,10 @@ const door = new Proxy({} as PayService, {
 
 let api: RunningApi;
 let jobs: Database;
-const newDesk = () =>
+const newDesk = (allowTestKeys = true) =>
   createPayDesk({
     jobs,
+    allowTestKeys,
     service: bank,
     mail,
     name: 'Flicker',
@@ -292,7 +293,7 @@ beforeAll(async () => {
     port: 0,
     docks: [],
     dues: { everyMs: DAY },
-    pay: { service: door, everyMs: DAY, now: () => clock },
+    pay: { service: door, allowTestKeys: true, everyMs: DAY, now: () => clock },
   });
   jobs = openDatabase(cluster.url('flicker_jobs', 'control'));
   boss = await member('superadmin');
@@ -412,6 +413,29 @@ describe('paying once', () => {
     expect([...bank.refunds.values()]).toMatchObject([{ paise: PRICE }]);
     expect(await mine()).toEqual([]);
     expect(await r.entries()).toHaveLength(1);
+  });
+
+  test('money that went back at the service before we looked pays for nothing', async () => {
+    const r = await restaurant(today, { setup: 5_000_00 });
+    const { now: due } = await r.desk.view(r.id);
+    const order = await r.desk.startOnce(r.id, randomUUID(), due?.paise ?? 0);
+    bank.pay(order.orderId, { status: 'refunded' });
+    expect(await r.desk.check(r.id, order.id)).toMatchObject({ status: 'paid', counted: false });
+    clock += MINUTE;
+    await r.work();
+    expect(await r.entries()).toEqual([]);
+    expect((await r.view()).now).toMatchObject({ paise: due?.paise });
+    // Nothing is left to send back, and nobody paid twice.
+    expect(bank.refunds.size).toBe(0);
+    expect(r.told()).toEqual([]);
+    const { paidTwice } = await boss.browser.ok('GET', 'admin/pay');
+    expect(paidTwice.map((p: { id: string }) => p.id)).not.toContain(order.id);
+    const again = await boss.browser.send(
+      'POST',
+      `admin/restaurants/${r.id}/pay/${order.id}/refund`,
+      { part: 'all', paise: order.amountPaise, reason: 'Once more' },
+    );
+    expect(again.body.error.code).toBe('CHANGED_MEANWHILE');
   });
 
   test('two payments for the same month: the second does not count', async () => {
@@ -667,6 +691,20 @@ describe('the monthly charge', () => {
     expect((await off.view()).autopay).toBeNull();
   });
 
+  test('is not taken a second time after the money went back', async () => {
+    const r = await onAutopay();
+    bank.onCharge = 'created';
+    await live(r, 33, (day) => {
+      const charge = bank.charges[0];
+      if (day === r.next && charge) bank.pay(charge.orderId, { status: 'refunded' });
+    });
+    expect(await r.orders()).toMatchObject([{}, { status: 'paid', counted: false }]);
+    await live(r, 10);
+    expect(bank.charges).toHaveLength(1);
+    expect(await r.entries()).toHaveLength(1);
+    expect((await r.view()).now).toMatchObject({ paise: PRICE });
+  });
+
   test('is not taken when the bank has ended the approval, and the owner is told', async () => {
     const r = await onAutopay();
     clock = at(addDays(r.next, -1), '12:00');
@@ -856,6 +894,31 @@ describe('who may do what', () => {
     } finally {
       await settings();
     }
+  });
+
+  test('test keys are refused, unless the server says that it is for tests', async () => {
+    expect(() => newDesk(false)).toThrow('Test keys');
+    bank = new Bank(true);
+    expect(() => newDesk(false)).not.toThrow();
+    await expect(
+      startApi({
+        urls: {
+          control: cluster.url('flicker_app', 'control'),
+          data: cluster.url('flicker_app', 'data'),
+          auth: cluster.url('flicker_auth', 'control'),
+          admin: cluster.url('flicker_admin', 'control'),
+          jobs: cluster.url('flicker_jobs', 'control'),
+        },
+        secret: 'unit-test-placeholder-only-value-not-real',
+        baseUrl: ORIGIN,
+        allowedOrigins: [ORIGIN],
+        emailAdapter: mail,
+        logger,
+        port: 0,
+        docks: [],
+        pay: { service: new Bank() },
+      }),
+    ).rejects.toThrow('Test keys');
   });
 
   test('live keys do nothing until real charges are switched on, in the database too', async () => {
