@@ -121,7 +121,9 @@ export async function recordVisitLink(
   sittingId: string | null,
   cartId: string | null,
 ): Promise<void> {
-  await tx
+  // A phone loads the menu and its table at the same moment, so two of these meet. An upsert names one
+  // unique rule and is refused by the other one then. This way both rules are only waited for.
+  const [added] = await tx
     .insert(dkQrVisitLinks)
     .values({
       tenantId: visit.tenantId,
@@ -131,14 +133,19 @@ export async function recordVisitLink(
       sittingId,
       cartId,
     })
-    .onConflictDoUpdate({
-      target: [dkQrVisitLinks.tenantId, dkQrVisitLinks.visitId],
-      set: {
-        ...(sittingId !== null ? { sittingId } : {}),
-        ...(cartId !== null ? { cartId } : {}),
-        updatedAt: new Date(),
-      },
-    });
+    .onConflictDoNothing()
+    .returning({ id: dkQrVisitLinks.id });
+  if (added !== undefined) return;
+  await tx
+    .update(dkQrVisitLinks)
+    .set({
+      ...(sittingId !== null ? { sittingId } : {}),
+      ...(cartId !== null ? { cartId } : {}),
+      updatedAt: new Date(),
+    })
+    .where(
+      and(eq(dkQrVisitLinks.tenantId, visit.tenantId), eq(dkQrVisitLinks.visitId, visit.visitId)),
+    );
 }
 
 /** Checks that a visit's earlier sitting hasn't ended before allowing cart/order actions. */

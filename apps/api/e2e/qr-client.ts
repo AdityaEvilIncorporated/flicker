@@ -96,7 +96,8 @@ export async function openRestaurant(
   docks: readonly string[],
   { tables = 1, dishes = 2 } = {},
 ) {
-  const network = `198.51.100.${++networks}`;
+  networks += 1;
+  const network = `100.64.${networks >> 8}.${networks & 255}`;
   const made = await world.addRestaurant(['menu', 'qr', ...docks]);
   const signInOwner = async () => {
     const owner = browser(base, STAFF_ORIGIN, network);
