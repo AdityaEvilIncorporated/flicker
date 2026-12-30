@@ -82,6 +82,8 @@ async function describe(tx: Tx, session: TenantSession, rows: readonly TicketRow
         return {
           itemId: i.id,
           lineId: i.lineId,
+          /** 0, or the place of the part in its combo from 1. */
+          part: i.part,
           /** The ticket it first came on, which a cancellation points back to. */
           number: entry.number,
           name: i.name,
@@ -213,6 +215,8 @@ export async function readLockedBoard(...args: Parameters<typeof readBoard>) {
       sentAt: k.sentAt,
       items: k.items.map((i) => ({
         itemId: i.itemId,
+        lineId: i.lineId,
+        part: i.part,
         number: i.number,
         name: i.name,
         variantName: i.variantName,
@@ -268,7 +272,13 @@ export async function readDone(
         round(avg(extract(epoch FROM ${t.items.readyAt} - ${t.items.startAt})))::int`,
     })
     .from(t.items)
-    .where(and(eq(t.items.tenantId, session.tenantId), sql`${t.items.readyAt} >= ${today}`));
+    .where(
+      and(
+        eq(t.items.tenantId, session.tenantId),
+        sql`${t.items.readyAt} >= ${today}`,
+        sql`${t.items.readyAt} > ${t.items.startAt}`,
+      ),
+    );
   return {
     tickets: await describe(tx, session, rows, now),
     total: await tx.$count(t.tickets, done),

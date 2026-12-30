@@ -1,27 +1,13 @@
-import { displayName, MAX_LINES, recordId, ticketLine } from '@flicker/schemas';
 import { z } from 'zod';
+import { cookState, course, id, listOf, name, note, typedLines } from '../offline-bodies';
 
-/** Lower case, as Postgres gives it back, so that one id is always one text. */
-export const id = recordId.toLowerCase();
+export { id } from '../offline-bodies';
 
 export const MAX_STATIONS = 30;
 /** The target of a station nobody has set. */
 export const DEFAULT_TARGET_MINUTES = 15;
 export const MAX_EXTRA_MINUTES = 240;
 
-// Postgres cannot store the character U+0000.
-const storable = (text: string) => !text.includes('\0');
-const name = displayName.refine(storable);
-const note = z.string().trim().min(1).max(300).refine(storable).nullable();
-const course = z.int().min(1).max(9);
-
-function listOf<T extends z.ZodType>(entry: T, key: (e: z.output<T>) => string, max: number) {
-  return z
-    .array(entry)
-    .min(1)
-    .max(max)
-    .refine((list) => new Set(list.map(key)).size === list.length, 'The same one is there twice');
-}
 const idList = listOf(id, (v) => v, 500);
 
 const station = {
@@ -51,32 +37,17 @@ export const routingInput = z.strictObject({
   ),
 });
 
-const typedLine = z
-  .strictObject({
-    lineId: id,
-    name,
-    amount: ticketLine.shape.amount,
-    note,
-    /** Null: the main station. */
-    stationId: id.nullable(),
-    course: course.nullable(),
-    hold: z.boolean(),
-  })
-  .refine((l) => !l.hold || l.course !== null, 'Only a line with a course can be held');
-export type TypedLine = z.infer<typeof typedLine>;
-
 export const typedTicketInput = z.strictObject({
   id,
   /** A new order, or more for one that was typed here before. */
   to: z.union([z.strictObject({ label: name }), z.strictObject({ orderId: id })]),
   note,
-  lines: listOf(typedLine, (l) => l.lineId, MAX_LINES),
+  lines: typedLines,
 });
 
 export const cancelInput = z.strictObject({ lineIds: idList, reason: name });
 export const courseInput = z.strictObject({ course });
 
-export const cookState = z.enum(['new', 'preparing', 'ready', 'served']);
 export const moveInput = z.strictObject({
   to: cookState,
   /** `from` is what the screen showed. If somebody else was first, the tap is refused. */

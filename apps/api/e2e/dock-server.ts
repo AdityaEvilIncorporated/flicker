@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
 import { helloDock } from '@flicker/dock-hello';
-import { kitchenConsumer, kitchenDock } from '@flicker/dock-kitchen';
+import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
 import { qrDock, qrEventConsumer } from '@flicker/dock-qr';
@@ -110,7 +110,7 @@ const api = await startApi({
   port: PORT,
   docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
   eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
-  syncKinds: [...ordersSyncKinds, ...tablesSyncKinds],
+  syncKinds: [...ordersSyncKinds, ...tablesSyncKinds, ...kitchenSyncKinds],
 });
 
 const answers: Record<string, (url: URL) => Promise<unknown>> = {

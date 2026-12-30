@@ -307,6 +307,23 @@ test('an order kept here goes to the kitchen, and cancelling it needs a manager'
   expect((await waiter.call('POST', `/orders/${orderId}/mark-paid`, {})).status).toBe(409);
 });
 
+test('an order kept here keeps its place in the kitchen up to date when the party moves', async () => {
+  const { shop, waiter, scan, seat, order } = await floor(['menu', 'tables', 'kitchen']);
+  const party = await seat(t1);
+  const phone = await scan(t1);
+  const taken = await order(phone);
+  const waiting = await order(phone);
+  await waiter.ok('POST', `/orders/${taken}/accept`, {});
+  expect(world.kitchen.labelOf(taken)).toBe('T1');
+
+  world.tables.move(party, t2, [phone.visitId]);
+  await shop.deliver('tables.sitting.moved', party, { qr: 'on', tables: 'on', kitchen: 'on' });
+  expect(world.kitchen.labelOf(taken)).toBe('T2');
+  // Not said yes to yet: the kitchen does not have it, and gets it with the new table.
+  await waiter.ok('POST', `/orders/${waiting}/accept`, {});
+  expect(world.kitchen.labelOf(waiting)).toBe('T2');
+});
+
 test('what an earlier party left unpaid is not asked of the next', async () => {
   const shop = await world.restaurant(['menu']);
   const room = await shop.createPlace('room', 'Room 1');

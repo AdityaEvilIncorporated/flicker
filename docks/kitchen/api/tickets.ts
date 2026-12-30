@@ -438,12 +438,15 @@ const FAR: Readonly<Record<OpenState, number>> = { new: 0, preparing: 1, ready: 
 
 /** Sets a state and its times. Going back clears the times of the steps that are undone. */
 async function setState(work: Work, itemIds: readonly string[], to: OpenState) {
-  const { tx, session, now } = work;
+  const { tx, session } = work;
+  const now = sql`${work.now.toISOString()}::timestamptz`;
+  // A device that was without internet may name a time before the ticket arrived here.
+  const reached = sql`greatest(${now}, ${t.items.startAt})`;
   const at = (state: OpenState, column: typeof t.items.readyAt) =>
     FAR[to] < FAR[state]
       ? null
       : FAR[to] === FAR[state]
-        ? sql`coalesce(${column}, ${now.toISOString()}::timestamptz)`
+        ? sql`coalesce(${column}, ${reached})`
         : undefined;
   const times = {
     preparingAt: at('preparing', t.items.preparingAt),
@@ -455,7 +458,7 @@ async function setState(work: Work, itemIds: readonly string[], to: OpenState) {
     .set({
       state: to,
       held: false,
-      startAt: sql`coalesce(${t.items.startAt}, ${now.toISOString()}::timestamptz)`,
+      startAt: sql`coalesce(${t.items.startAt}, ${now})`,
       ...Object.fromEntries(Object.entries(times).filter(([, v]) => v !== undefined)),
       ...(FAR[to] >= FAR.ready ? { problemAt: null, problemNote: null } : {}),
     })
@@ -519,6 +522,155 @@ export async function moveItems(
     return change;
   });
   return 'moved';
+}
+
+/** An item as a device names it, which may have it from another device and not from the server. */
+export interface NamedItem {
+  readonly lineId: string;
+  readonly part: number;
+  readonly from: OpenState;
+}
+
+/** Which of these lines the kitchen has, or was told to stop before it got them. */
+export async function hasLines(work: Work, lineIds: readonly string[]): Promise<boolean> {
+  const known = new Set((await knownLines(work, lineIds)).all.map((l) => l.lineId));
+  return lineIds.every((id) => known.has(id));
+}
+
+/**
+ * What a cook tapped without internet, arriving late. Cooking only goes forward here: what is
+ * further by now stays. A step back is only done from where the cook saw it, unless a manager says so.
+ */
+export async function moveFromDevice(
+  work: Work,
+  { orderId, to, items }: { orderId: string; to: OpenState; items: readonly NamedItem[] },
+  accepted: boolean,
+): Promise<{ readonly refused: string } | { readonly cancelled: boolean }> {
+  const { tx, session } = work;
+  await lockKitchen(tx, session);
+  const lineIds = [...new Set(items.map((i) => i.lineId))];
+  const { made, all } = await knownLines(work, lineIds);
+  if (all.some((l) => l.orderId !== orderId)) return { refused: 'id_used' };
+  const found = await tx
+    .select()
+    .from(t.items)
+    .where(and(ofOrders(session, [orderId]), inArray(t.items.lineId, lineIds)));
+
+  const change: Item[] = [];
+  let cancelled = false;
+  for (const { lineId, part, from } of items) {
+    const item = found.find((i) => i.lineId === lineId && i.part === part);
+    if (item === undefined) {
+      if (made.has(lineId) || !all.some((l) => l.lineId === lineId)) {
+        return { refused: 'missing_record' };
+      }
+      cancelled = true;
+      continue;
+    }
+    const { state } = item;
+    const forward = FAR[to] > FAR[from];
+    // Food was made, or carried out, that nobody wants any more.
+    if (state === 'cancelled') cancelled ||= forward;
+    else if (forward ? FAR[state] < FAR[to] : FAR[state] > FAR[to]) {
+      if (!forward && state !== from && !accepted) return { refused: 'moved_by_someone' };
+      change.push(item);
+    }
+  }
+  if (change.some((i) => i.state === 'served')) {
+    // Back on the board of a station that was removed since, nobody would see it.
+    const inUse = new Set((await loadStations(tx, session)).map((s) => s.id));
+    if (change.some((i) => !inUse.has(i.stationId))) return { refused: 'station_gone' };
+  }
+  if (change.length > 0) {
+    await changing(work, [orderId], async () => {
+      await setState(
+        work,
+        change.map((i) => i.id),
+        to,
+      );
+      return change;
+    });
+  }
+  return { cancelled };
+}
+
+/** Somebody said it aloud in the kitchen. What was told already, or need not be, stays as it is. */
+export async function toldFromDevice(
+  { tx, session, now, staffId }: Work,
+  orderId: string,
+  told: { readonly ticketIds: readonly string[]; readonly lineIds: readonly string[] },
+): Promise<void> {
+  const { tenantId } = session;
+  const waiting = await tx
+    .select({ id: t.tickets.id, mark: t.tickets.mark, itemIds: t.tickets.itemIds })
+    .from(t.tickets)
+    .where(
+      and(
+        eq(t.tickets.tenantId, tenantId),
+        eq(t.tickets.orderId, orderId),
+        eq(t.tickets.toTell, true),
+        isNull(t.tickets.toldAt),
+      ),
+    );
+  const items = await tx
+    .select({ id: t.items.id })
+    .from(t.items)
+    .where(and(ofOrders(session, [orderId]), inArray(t.items.lineId, [...told.lineIds])));
+  const said = new Set(items.map((i) => i.id));
+  const ids = waiting
+    .filter(
+      (k) =>
+        told.ticketIds.includes(k.id) ||
+        // Not a cancellation or a hold of the same lines: that is news of its own.
+        ((k.mark === 'new' || k.mark === 'added') && k.itemIds.every((id) => said.has(id))),
+    )
+    .map((k) => k.id);
+  if (ids.length === 0) return;
+  await tx
+    .update(t.tickets)
+    .set({ toldAt: now, toldBy: staffId })
+    .where(and(eq(t.tickets.tenantId, tenantId), inArray(t.tickets.id, ids)));
+  tellScreens(session, kitchenManifest, orderId);
+}
+
+export interface TypedTicket {
+  readonly id: string;
+  readonly to: { readonly label: string } | { readonly orderId: string };
+  readonly note: string | null;
+  readonly lines: readonly Pick<
+    NewLine,
+    'lineId' | 'name' | 'amount' | 'note' | 'stationId' | 'course' | 'hold'
+  >[];
+}
+
+/** A ticket that staff typed: a new order, or more for one that was typed here before. */
+export async function typeTicket(
+  work: Work,
+  { id, to, note, lines }: TypedTicket,
+): Promise<
+  { readonly orderId: string } | { readonly refused: 'not_found' | 'not_typed_here' | 'id_used' }
+> {
+  const { tx, session } = work;
+  const orderId = 'orderId' in to ? to.orderId : id;
+  const [order] = await tx
+    .select()
+    .from(t.orders)
+    .where(and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.id, orderId)));
+  if ('orderId' in to) {
+    if (order === undefined) return { refused: 'not_found' };
+    if (!order.typed) return { refused: 'not_typed_here' };
+  } else if (order !== undefined) return { refused: 'id_used' };
+  const label = 'orderId' in to ? order?.label : to.label;
+  if (label === undefined) return { refused: 'not_found' };
+  const taken = await takeTicket(work, {
+    ticketId: id,
+    orderId,
+    label,
+    typed: true,
+    note,
+    lines: lines.map((l) => ({ ...l, itemId: null, categoryId: null, variantName: null })),
+  });
+  return taken === 'id_used' ? { refused: 'id_used' } : { orderId };
 }
 
 /**

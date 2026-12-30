@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { change, read, refusal, type Callable } from './call';
-import { id, ids, linesOf, name, note, ticketLine } from './common';
+import { id, ids, linesOf, name, note, ticketLine, type TicketLine } from './common';
 
 export const itemState = z.enum(['new', 'preparing', 'ready', 'served', 'cancelled']);
 export type ItemState = z.infer<typeof itemState>;
@@ -49,6 +49,17 @@ export const kitchenCalls = {
     [],
   ),
 
+  /**
+   * What the cook calls these orders from now on, after their party moved. For a dock that keeps its
+   * own orders: those of Orders are followed by event. One the kitchen does not have is left out.
+   */
+  renameOrders: change(
+    ['staff', 'event'],
+    { orderIds: ids.min(1), label: name },
+    z.strictObject({ orderIds: ids }),
+    [],
+  ),
+
   /** Keeps a course back. Refused once any of it is being made. */
   holdCourse: change(['staff'], { orderId: id, course }, z.strictObject({ lineIds: ids }), [
     notFound,
@@ -72,3 +83,21 @@ export type KitchenCalls = Callable<typeof kitchenCalls>;
 
 /** The record is the order. Read its item states to see what changed. */
 export const kitchenEvents = ['kitchen.order.items_changed', 'kitchen.order.ready'] as const;
+
+/**
+ * What a record that a device saved without internet means for the cook. The dock that owns the record
+ * says it, in `forKitchen` of its `ui/records.ts`, so that the kitchen's board can show an order that
+ * came by QR before the server has it.
+ */
+export interface KitchenNews {
+  readonly orderId: string;
+  /** What the cook calls out. Undefined when the record does not say. */
+  readonly label?: string | undefined;
+  readonly note?: string | null;
+  /** To be made. */
+  readonly lines?: readonly TicketLine[];
+  readonly cancelled?: { readonly lineIds: readonly string[]; readonly reason: string };
+}
+export type ForKitchen = Readonly<
+  Record<string, (record: { readonly id: string; readonly body: unknown }) => KitchenNews>
+>;

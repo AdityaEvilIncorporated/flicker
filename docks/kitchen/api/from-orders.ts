@@ -16,10 +16,15 @@ export function labelOf({ place, token, channel }: OrderView): string {
  * Brings the kitchen up to date with one order. It reads the order as it is now and never trusts
  * what the event was about, so events may come late, twice or in any order.
  */
-export async function followOrder(work: Work, order: OrderView): Promise<void> {
+export async function followOrder(
+  work: Work,
+  order: OrderView,
+  /** A cook already works on it: it was handed to them by QR, also if it still waits for payment. */
+  { cooking = false }: { cooking?: boolean } = {},
+): Promise<void> {
   const { orderId, stage } = order;
   // Nobody has said yes to it yet.
-  if (stage === 'draft' || stage === 'waiting') return;
+  if (stage === 'draft' || (stage === 'waiting' && !cooking)) return;
 
   const lines = order.lines.filter((l) => l.cancelled === null).map(toTicketLine);
   const over = stage === 'served' || stage === 'collected' || stage === 'cancelled';
