@@ -72,6 +72,11 @@ const simpleOrders = defineDock({
     addLines: { staff: 'orders.take', answer: () => Promise.reject(new Error('Not used')) },
     cancelLine: { staff: 'orders.take', answer: () => Promise.reject(new Error('Not used')) },
     readOrder: { staff: 'orders.take', answer: () => Promise.reject(new Error('Not used')) },
+    listSittingOrders: {
+      staff: 'orders.take',
+      answer: () => Promise.reject(new Error('Not used')),
+    },
+    isTakingOrders: { staff: 'orders.take', answer: () => Promise.reject(new Error('Not used')) },
     listOpenOrders: {
       staff: 'orders.take',
       async answer({ tx, session }, { sittingIds }) {

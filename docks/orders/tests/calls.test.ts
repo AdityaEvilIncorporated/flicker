@@ -274,6 +274,13 @@ describe('a call that is cut off or comes again', () => {
     // What it has not saved yet is refused, and reading goes on.
     expect(await off.takeOrder(parcel())).toEqual(no('not_available'));
     expect(await off.takeOrder({ ...input, changeId: randomUUID() })).toEqual(no('not_available'));
+    // Old orders can still be read, so a dock that needs a new one has to ask.
+    const staffOff = shop.ask(staff(shop, 'waiter'), { states: { orders: 'off' } });
+    expect(await staffOff.isTakingOrders({})).toEqual(no('not_available'));
+    expect(await shop.ask(staff(shop, 'waiter')).isTakingOrders({})).toEqual({
+      ok: true,
+      value: { taking: true },
+    });
     expect(await off.readOrder({ orderId: input.orderId })).toMatchObject({ ok: true });
     // The same change cannot be used by someone of another kind.
     expect(await shop.ask().takeOrder(input)).toEqual(no('id_used'));
@@ -309,6 +316,22 @@ describe('at a table', () => {
     expect(await shop.ask().listOpenOrders({ sittingIds: [sittingId] })).toMatchObject({
       value: { orders: [{ orderId: second.orderId }] },
     });
+    // The whole meal has the paid one too, also after Orders was switched off.
+    for (const orders of ['on', 'off'] as const) {
+      const waiter = shop.ask(staff(shop, 'waiter'), { states: { orders } });
+      const meal = await waiter.listSittingOrders({ sittingId });
+      expect(meal.ok && new Set(meal.value.orders.map((o) => o.orderId))).toEqual(
+        new Set([first.orderId, second.orderId]),
+      );
+      expect(await waiter.listSittingOrders({ sittingId: randomUUID() })).toEqual({
+        ok: true,
+        value: { orders: [] },
+      });
+    }
+    const elsewhere = await world.restaurant(['tables']);
+    expect(
+      await elsewhere.ask(staff(elsewhere, 'waiter')).listSittingOrders({ sittingId }),
+    ).toEqual({ ok: true, value: { orders: [] } });
     expect(await shop.ask().listOpenOrders({ sittingIds: [randomUUID()] })).toEqual({
       ok: true,
       value: { orders: [] },
