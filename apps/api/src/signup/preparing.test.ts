@@ -108,6 +108,19 @@ async function waiting(dockIds: readonly string[] = ALL) {
   return { browser, id };
 }
 type Line = { kind: 'paid' | 'free' } | { kind: 'trial'; days: number };
+/** The owner's yes to the price and the terms. Nothing works before it. */
+async function sayYes(browser: Browser) {
+  const { offer } = await browser.ok('GET', 'agreement');
+  await browser.ok('POST', 'agreement', {
+    agreed: true,
+    seen: offer.seen,
+    seenSetup: offer.seenSetup,
+    terms: offer.versions.terms,
+    privacy: offer.versions.privacy,
+    refunds: offer.versions.refunds,
+  });
+}
+
 const approve = (id: string, lines: Record<string, Line>) =>
   boss.ok('POST', `admin/requests/${id}/approve`, {
     lines: Object.entries(lines).map(([dockId, line]) => ({
@@ -230,15 +243,7 @@ describe('setting up while the request waits', () => {
     await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
     // Open once the owner has agreed to the price.
     expect((await browser.send('GET', 'docks/tables')).status).toBe(403);
-    const { offer } = await browser.ok('GET', 'agreement');
-    await browser.ok('POST', 'agreement', {
-      agreed: true,
-      seen: offer.seen,
-      seenSetup: offer.seenSetup,
-      terms: offer.versions.terms,
-      privacy: offer.versions.privacy,
-      refunds: offer.versions.refunds,
-    });
+    await sayYes(browser);
     expect((await browser.ok('GET', 'docks/tables')).tables).toMatchObject([{ name: 'T1' }]);
     const after = await browser.ok('GET', 'signup/setup');
     expect(after.waiting).toBe(false);
@@ -310,6 +315,7 @@ describe('setting up while the request waits', () => {
     await approve(id, allPaid);
     browser.preparing = false;
     await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
+    await sayYes(browser);
     browser.shows = id;
     await browser.ok('POST', 'docks/tables/tables', addTable());
     browser.shows = randomUUID();
@@ -378,6 +384,7 @@ describe('setting up while the request waits', () => {
       await approve(id, allPaid);
       browser.preparing = false;
       await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
+      await sayYes(browser);
       await browser.ok('POST', 'docks/menu/categories', category());
     },
   );
