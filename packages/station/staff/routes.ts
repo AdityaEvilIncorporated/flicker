@@ -6,13 +6,7 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { recordActivity } from '../activity/record';
 import { isFreshSignIn } from '../auth/service';
-import {
-  clearStaffCookie,
-  hashToken,
-  newToken,
-  renewDeviceCookie,
-  setStaffCookie,
-} from '../devices/credentials';
+import { hashToken, newToken, renewDeviceCookie, setStaffCookie } from '../devices/credentials';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { insertIdempotent } from '../src/idempotency';
@@ -277,7 +271,8 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
         .set({ endedAt: new Date(access.now()) })
         .where(and(eq(s.tenantId, device.tenantId), eq(s.deviceId, device.id), isNull(s.endedAt))),
     );
-    clearStaffCookie(c);
+    // The cookie stays: it opens nothing any more. On a slow line this answer can arrive after the
+    // next person's PIN, and clearing it then would sign them out instead.
     return c.json({ ok: true });
   });
 

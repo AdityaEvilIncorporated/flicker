@@ -5,7 +5,7 @@ import { MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
 import { helloDock } from '@flicker/dock-hello';
 import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
-import { menuDock } from '@flicker/dock-menu';
+import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
@@ -110,7 +110,13 @@ const api = await startApi({
   port: PORT,
   docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
   eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
-  syncKinds: [...ordersSyncKinds, ...tablesSyncKinds, ...kitchenSyncKinds, ...qrSyncKinds],
+  syncKinds: [
+    ...menuSyncKinds,
+    ...ordersSyncKinds,
+    ...tablesSyncKinds,
+    ...kitchenSyncKinds,
+    ...qrSyncKinds,
+  ],
 });
 
 const answers: Record<string, (url: URL) => Promise<unknown>> = {
@@ -137,6 +143,20 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
         [url.searchParams.get('on') === 'true', url.searchParams.get('dock') ?? 'hello'],
       ),
     );
+    return true;
+  },
+  // As the admin panel's switch does it, for one restaurant or, without an id, for all.
+  '/ordering': async (url) => {
+    const id = url.searchParams.get('id') ?? undefined;
+    const at = url.searchParams.get('on') === 'true' ? null : new Date();
+    await withClient(cluster.url('postgres', 'control'), (c) =>
+      id === undefined
+        ? c.query('UPDATE ordering_control SET stopped_at = $1', [at])
+        : c.query('UPDATE tenants SET ordering_stopped_at = $1 WHERE id = $2', [at, id]),
+    );
+    if (id === undefined) api.live.publishAll({ kind: 'switches' });
+    else api.live.publish(id, { kind: 'switches' });
+    api.live.reloadDiners(id);
     return true;
   },
 };

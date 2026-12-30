@@ -28,7 +28,10 @@ export interface Plan {
     readonly name: string;
     readonly trial: { readonly endsAt: string; readonly over: boolean } | null;
   }[];
-  readonly monthPaise: number;
+  /** What counts now. Null: a price waits and the owner never agreed to any. */
+  readonly monthPaise: number | null;
+  /** The newest price, while it waits for the owner's yes. */
+  readonly offeredPaise: number | null;
   readonly afterTrialPaise: number;
   readonly paidUntil: string | null;
 }

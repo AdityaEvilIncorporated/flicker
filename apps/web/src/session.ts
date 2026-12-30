@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flags } from './base/flags';
 import { isHeld, onHoldChange } from './base/hold';
 import {
+  beforeAsking,
   isCode,
   isEntering,
   isNoAnswer,
@@ -47,6 +48,8 @@ export type Session =
       readonly kind: 'ready';
       readonly person: Person;
       readonly switches: readonly DockSwitch[];
+      /** Our team has turned off ordering from diners' phones. */
+      readonly orderingOff: boolean;
       readonly idleMinutes: number;
       /** This device keeps its kitchen board while it is locked. */
       readonly kitchenScreen: boolean;
@@ -66,6 +69,7 @@ type Who = { restaurantId: string; permissions?: readonly string[] } & (
 interface Saved {
   readonly restaurantId: string;
   readonly switches: readonly DockSwitch[];
+  readonly orderingOff?: boolean;
   readonly idleMinutes: number;
   readonly kitchenScreen?: boolean;
 }
@@ -74,16 +78,18 @@ holdCallsWhile(flags.unheard);
 
 const DEFAULT_IDLE_MINUTES = 5;
 
-async function loadSwitches(background: boolean): Promise<readonly DockSwitch[]> {
+async function loadSwitches(
+  background: boolean,
+): Promise<{ switches: readonly DockSwitch[]; orderingOff: boolean }> {
   try {
-    const answer = await timed<{ docks: DockSwitch[] }>('/api/docks/switches', {
-      background,
-      quiet: true,
-    });
-    return answer.docks;
+    const answer = await timed<{ docks: DockSwitch[]; orderingStoppedAt?: string | null }>(
+      '/api/docks/switches',
+      { background, quiet: true },
+    );
+    return { switches: answer.docks, orderingOff: Boolean(answer.orderingStoppedAt) };
   } catch (error) {
     // A server with no docks mounted has no switches.
-    if (isCode(error, 'NOT_FOUND')) return [];
+    if (isCode(error, 'NOT_FOUND')) return { switches: [], orderingOff: false };
     throw error;
   }
 }
@@ -107,7 +113,13 @@ async function withoutInternet(): Promise<Session> {
     const who = await offline.person();
     const saved = who && (await offline.readCopy<Saved>('session'));
     if (who && saved) {
-      const { restaurantId, switches, idleMinutes, kitchenScreen = false } = saved;
+      const {
+        restaurantId,
+        switches,
+        orderingOff = false,
+        idleMinutes,
+        kitchenScreen = false,
+      } = saved;
       // This person's own rights: the saved copy is from whoever was online last.
       const { staffId, name, role, permissions } = who;
       return {
@@ -120,6 +132,7 @@ async function withoutInternet(): Promise<Session> {
           permissions,
         },
         switches,
+        orderingOff,
         idleMinutes,
         kitchenScreen,
       };
@@ -152,11 +165,12 @@ async function whilePreparing(background: boolean): Promise<Session> {
       permissions: who.permissions ?? [],
       preparing: true,
     };
-    const switches = await loadSwitches(background);
+    const { switches, orderingOff } = await loadSwitches(background);
     return {
       kind: 'ready',
       person,
       switches,
+      orderingOff,
       idleMinutes: DEFAULT_IDLE_MINUTES,
       kitchenScreen: false,
     };
@@ -169,9 +183,15 @@ async function whilePreparing(background: boolean): Promise<Session> {
 
 async function load(background: boolean): Promise<Session> {
   if (isPreparing()) return whilePreparing(background);
+  const { overtaken, settled } = beforeAsking();
+  const again = async () => {
+    await settled();
+    return load(background);
+  };
   if (flags.unheard()) {
     try {
       await timed('/api/staff-session/lock', { method: 'POST', quiet: true, body: {} });
+      if (overtaken()) return await again();
       flags.setUnheard(false);
       offline.lock();
       return await atThePin();
@@ -188,6 +208,7 @@ async function load(background: boolean): Promise<Session> {
       // reload, or a switch in another tab, the PIN is asked for.
       const here = await offline.person().catch(() => undefined);
       if (here?.staffId !== who.staff.id) {
+        if (overtaken()) return await again();
         offline.lock();
         return await atThePin();
       }
@@ -202,17 +223,24 @@ async function load(background: boolean): Promise<Session> {
             permissions,
           }
         : { name: 'Owner', role: 'owner', id: `${who.restaurantId}/owner`, permissions };
-    const switches = await loadSwitches(background);
+    const { switches, orderingOff } = await loadSwitches(background);
     const idleMinutes = who.kind === 'staff' ? who.idleLockMinutes : DEFAULT_IDLE_MINUTES;
     const kitchenScreen = who.kind === 'staff' && who.kitchenScreen === true;
     flags.setDevice(who.kind === 'staff');
     if (who.kind === 'staff') {
-      const saved: Saved = { restaurantId: who.restaurantId, switches, idleMinutes, kitchenScreen };
+      const saved: Saved = {
+        restaurantId: who.restaurantId,
+        switches,
+        orderingOff,
+        idleMinutes,
+        kitchenScreen,
+      };
       void offline.saveCopy('session', saved).catch(() => undefined);
     }
-    return { kind: 'ready', person, switches, idleMinutes, kitchenScreen };
+    return { kind: 'ready', person, switches, orderingOff, idleMinutes, kitchenScreen };
   } catch (error) {
     if (isCode(error, 'PIN_REQUIRED')) {
+      if (overtaken()) return again();
       // Or the person the server just turned away would be let back in once the internet drops.
       offline.lock();
       return atThePin();

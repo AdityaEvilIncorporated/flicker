@@ -58,6 +58,8 @@ export const orders = pgTable('dk_orders_orders', {
   statusCode: text('status_code'),
   guestName: text('guest_name'),
   confirmedAt: time('confirmed_at'),
+  staysOpen: boolean('stays_open').notNull().default(false),
+  replaces: uuid('replaces').array(),
   createdAt: time('created_at').notNull().defaultNow(),
   updatedAt: time('updated_at').notNull().defaultNow(),
 });

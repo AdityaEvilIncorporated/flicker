@@ -13,11 +13,21 @@ export function PlanPage() {
       </Page>
     );
   }
-  const { features, monthPaise, afterTrialPaise, paidUntil } = data;
+  const { features, monthPaise, offeredPaise, afterTrialPaise, paidUntil } = data;
   const trial = features.some((f) => f.trial?.over === false);
   const over = features.some((f) => f.trial?.over === true);
   const lines: [string, string][] = [
-    [trial || over ? 'Now' : 'Your price', perMonth(monthPaise)],
+    ...(monthPaise !== null
+      ? [
+          [trial || over || offeredPaise !== null ? 'Now' : 'Your price', perMonth(monthPaise)] as [
+            string,
+            string,
+          ],
+        ]
+      : []),
+    ...(offeredPaise !== null
+      ? [['Once you agree', perMonth(offeredPaise)] as [string, string]]
+      : []),
     ...(trial || over
       ? [['If you keep everything after the trial', perMonth(afterTrialPaise)] as [string, string]]
       : []),

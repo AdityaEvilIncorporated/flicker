@@ -17,6 +17,14 @@ export function Billing({ id, mayRecord }: { id: string; mayRecord: boolean }) {
             <Facts
               items={[
                 ['A month', rupees(account.monthPaise)],
+                ...(account.offeredPaise !== null
+                  ? [
+                      ['Not agreed yet', `${rupees(account.offeredPaise)} a month`] as [
+                        string,
+                        string,
+                      ],
+                    ]
+                  : []),
                 ['Paid until', account.paidUntil ? day(account.paidUntil) : 'Nothing paid yet'],
                 [
                   'Due',

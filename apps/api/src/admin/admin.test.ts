@@ -426,6 +426,10 @@ describe('the limits of an admin', () => {
         ['prices/menu', { pricePaise: 1, floorPaise: 0, release: 'live' }],
         ['features/menu/stop', because],
         ['features/menu/start', because],
+        [`restaurants/${id}/ordering/stop`, because],
+        [`restaurants/${id}/ordering/start`, because],
+        ['ordering/stop', because],
+        ['ordering/start', because],
         [`restaurants/${id}/suspend`, because],
         [`restaurants/${id}/restore`, because],
         [`team/${userId}`, await rights(userId, { level: 'superadmin' })],
@@ -642,6 +646,104 @@ describe('open screens of a restaurant', () => {
   }, 30_000);
 });
 
+describe('ordering in the app', () => {
+  const connections: AbortController[] = [];
+  afterAll(() => connections.forEach((c) => c.abort()));
+
+  /** A restaurant with its owner signed in, and one phone and one public page that listen. */
+  async function open(name: string) {
+    const { id, email } = await request(name);
+    await approve(boss, id, [paid('menu', 50_000)]);
+    const owner = await signIn(email);
+    await owner.ok('POST', 'auth/select-tenant', { tenantId: id });
+    const phone = new Browser();
+    const { code } = await owner.ok('POST', 'docks/menu/code');
+    const { visitId } = await phone.ok('POST', 'visits', { code });
+    const listen = async (path: string) => {
+      const stop = new AbortController();
+      connections.push(stop);
+      const res = await fetch(`http://127.0.0.1:${api.port}/api/${path}`, {
+        headers: { cookie: phone.cookie() },
+        signal: stop.signal,
+      });
+      let text = '';
+      res.body
+        ?.pipeThrough(new TextDecoderStream())
+        .pipeTo(new WritableStream({ write: (part) => void (text += part) }))
+        .catch(() => undefined);
+      return () => [...text.matchAll(/event: reload/g)].length;
+    };
+    const heard = [await listen(`visits/${visitId}/live`), await listen(`public/${code}/live`)];
+    const since = async () => (await owner.ok('GET', 'docks/switches')).orderingStoppedAt;
+    const log = async () =>
+      (
+        await withClient(cluster.url('postgres', 'data'), (c) =>
+          c.query(
+            `SELECT action, details FROM activity_log
+              WHERE tenant_id = $1 AND action LIKE 'platform.ordering%' ORDER BY at`,
+            [id],
+          ),
+        )
+      ).rows;
+    return { id, heard: () => heard.map((h) => h()), since, log };
+  }
+  const soon = (check: () => void) => vi.waitFor(check, { timeout: 15_000, interval: 20 });
+  const post = (path: string, reason = 'Orders arrive twice') =>
+    boss.browser.ok('POST', `admin/${path}`, { reason });
+
+  test('is turned off for one restaurant and for all, and open phones hear of it', async () => {
+    const [here, there] = [await open('Here Cafe'), await open('There Cafe')];
+    await soon(() => expect([...here.heard(), ...there.heard()]).toEqual([1, 1, 1, 1]));
+
+    const switchHere = `restaurants/${here.id}/ordering`;
+    await boss.browser.refused('POST', `admin/${switchHere}/stop`, {}, 'VALIDATION_FAILED');
+    await post(`${switchHere}/stop`);
+    const again = { reason: 'Once more please' };
+    await boss.browser.refused('POST', `admin/${switchHere}/stop`, again, 'CHANGED_MEANWHILE');
+    expect(await here.since()).toEqual(expect.any(String));
+    expect(await there.since()).toBeNull();
+    await soon(() => expect(here.heard()).toEqual([2, 2]));
+    expect(there.heard()).toEqual([1, 1]);
+
+    const page = await boss.browser.ok('GET', `admin/restaurants/${here.id}`);
+    expect(page.ordering).toEqual({
+      here: { since: await here.since(), by: 'boss', reason: 'Orders arrive twice' },
+      everywhere: null,
+    });
+    const home = await boss.browser.ok('GET', 'admin/home');
+    expect(home.ordering).toMatchObject({ everywhere: null, restaurants: [{ id: here.id }] });
+
+    await post('ordering/stop', 'Something is wrong everywhere');
+    expect(await there.since()).toEqual(expect.any(String));
+    await soon(() => expect([...here.heard(), ...there.heard()]).toEqual([3, 3, 2, 2]));
+    expect((await boss.browser.ok('GET', 'admin/home')).ordering.everywhere).toMatchObject({
+      by: 'boss',
+      reason: 'Something is wrong everywhere',
+    });
+    await post('ordering/start');
+    // Its own switch is still off.
+    expect(await here.since()).toEqual(expect.any(String));
+    expect(await there.since()).toBeNull();
+    await post(`${switchHere}/start`);
+    expect(await here.since()).toBeNull();
+
+    // In the restaurant's own log, without the reason, and in the history of the team with it.
+    const everywhere = { everywhere: true };
+    expect(await here.log()).toEqual([
+      { action: 'platform.ordering_stopped', details: {} },
+      { action: 'platform.ordering_stopped', details: everywhere },
+      { action: 'platform.ordering_started', details: everywhere },
+      { action: 'platform.ordering_started', details: {} },
+    ]);
+    expect(await there.log()).toHaveLength(2);
+    const { entries } = await boss.browser.ok('GET', `admin/restaurants/${here.id}/history`);
+    expect(entries.slice(0, 2)).toMatchObject([
+      { action: 'ordering.started' },
+      { action: 'ordering.stopped', note: 'Orders arrive twice', by: 'boss' },
+    ]);
+  }, 60_000);
+});
+
 describe('private data', () => {
   test('needs a reason, is logged on both sides, and ends', async () => {
     const [{ id }, other] = [await request(), await request()];
@@ -812,6 +914,29 @@ describe('payments recorded by hand', () => {
     return { id, path: `admin/restaurants/${id}/payments` };
   };
 
+  /** The owner's yes to the price as it stands. How it is given is tested in signup.test.ts. */
+  const agree = async (id: string) => {
+    await sql(
+      `INSERT INTO tenant_legal (tenant_id, id, legal_name, address, fssai)
+       VALUES ($1, $1, 'X', 'Y', '10000000000001')`,
+      [id],
+    );
+    await sql(
+      `INSERT INTO site_versions (page, number, body, published_by)
+       SELECT p, 1, 'Words', $1 FROM unnest(ARRAY['terms', 'privacy']) p ON CONFLICT DO NOTHING`,
+      [boss.id],
+    );
+    await sql(
+      `INSERT INTO tenant_agreements (tenant_id, id, accepted_by, accepted_email, price_id, features,
+         month_paise, after_trials_paise, terms_version, privacy_version, legal_id)
+       SELECT p.tenant_id, gen_random_uuid(), m.user_id, 'owner@example.com', p.id,
+              jsonb_build_array(jsonb_build_object('dock', p.dock_id, 'name', p.dock_id, 'kind', p.kind)), p.price_paise, p.price_paise,
+              1, 1, p.tenant_id
+         FROM tenant_prices p JOIN tenant_members m USING (tenant_id) WHERE p.tenant_id = $1`,
+      [id],
+    );
+  };
+
   test('the same payment, twice or from two screens at once, is one entry', async () => {
     const { id, path } = await open('Paying Cafe');
     const changeId = randomUUID();
@@ -879,8 +1004,19 @@ describe('payments recorded by hand', () => {
 
   test('what is due shows, and nothing is switched off', async () => {
     const { id, path } = await open('Due Cafe');
+    expect(await billing(boss, id)).toMatchObject({
+      monthPaise: 0,
+      offeredPaise: 50_000,
+      due: null,
+    });
+    await agree(id);
     const before = await billing(boss, id);
-    expect(before).toMatchObject({ paidUntil: null, monthPaise: 50_000, due: { months: 1 } });
+    expect(before).toMatchObject({
+      paidUntil: null,
+      monthPaise: 50_000,
+      offeredPaise: null,
+      due: { months: 1 },
+    });
     const today = dayInIndia(Date.now());
     await boss.browser.ok('POST', path, entry('UTR4444', { from: today, to: today }));
     expect(await billing(boss, id)).toMatchObject({ paidUntil: today, due: null });

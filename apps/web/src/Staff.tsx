@@ -37,6 +37,7 @@ export function Staff({
   uis,
   person,
   switches,
+  orderingOff,
   kitchenScreen,
   hash,
   reload,
@@ -45,6 +46,7 @@ export function Staff({
   uis: readonly DockUi[];
   person: Person;
   switches: readonly DockSwitch[];
+  orderingOff: boolean;
   kitchenScreen: boolean;
   hash: string;
   reload: () => Promise<unknown>;
@@ -62,7 +64,8 @@ export function Staff({
       : findScreen(uis, switches, role, hash);
   const canUseCustomers = permissions.includes('customers.use');
   const preparing = person.preparing === true;
-  const atSettings = customerRoute === null ? /^#\/settings(?:\/([a-z-]*))?$/.exec(hash) : null;
+  const atSettings =
+    customerRoute === null ? /^#\/settings(?:\/([a-z-]*)(?:\/([a-z0-9/-]*))?)?$/.exec(hash) : null;
   // Until the restaurant is open there is only what can be prepared: "Back" leads to the list too.
   const settings = preparing && atSettings?.[1] !== 'staff' ? null : atSettings;
   const ownDevice = role === 'owner' && person.staffId === undefined;
@@ -150,10 +153,11 @@ export function Staff({
   // What a dock does on every page, such as the sound of a new ticket.
   const always = <DockSlot name={kitchenScreen ? 'app.kitchen-screen' : 'app.always'} />;
 
+  const docks = { uis, switches, role, person: signedIn, orderingOff };
   if (switching) {
     return (
       <AppShell title="Switch staff" status={<SyncBadge />}>
-        <DocksProvider value={{ uis, switches, role, person: signedIn }}>{always}</DocksProvider>
+        <DocksProvider value={docks}>{always}</DocksProvider>
         <PinScreen
           choices={switching}
           onCancel={() => setSwitching(undefined)}
@@ -167,7 +171,7 @@ export function Staff({
     );
   }
   return (
-    <DocksProvider value={{ uis, switches, role, person: signedIn }}>
+    <DocksProvider value={docks}>
       <DeviceProvider value={device}>
         {always}
         <AppShell
@@ -209,6 +213,7 @@ export function Staff({
                 person={person}
                 switches={switches}
                 page={settings[1] ?? ''}
+                rest={settings[2] ?? ''}
                 onChanged={reload}
                 onSwitch={startSwitching}
                 onLock={lock}

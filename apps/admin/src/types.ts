@@ -74,6 +74,7 @@ export type RestaurantPage = Omit<RestaurantRow, 'onTrial'> & {
   lines: Line[];
   list: ListPrice[];
   stopped: string[];
+  ordering: { here: OrderingStop; everywhere: OrderingStop };
   seen: string | null;
   suspendAdvice: Advice | null;
 };
@@ -100,7 +101,14 @@ export type PrivateData = {
   }[];
 };
 
+/** Null: ordering in the app is on. Who and why are null for someone who may not read them. */
+export type OrderingStop = { since: string; by: string | null; reason: string | null } | null;
+
 export type HomePage = {
+  ordering: {
+    everywhere: OrderingStop;
+    restaurants: { id: string; name: string; since: string }[];
+  };
   requests: Pick<RequestRow, 'id' | 'name' | 'city' | 'state' | 'createdAt'>[];
   activeRestaurants: number;
   totalPaise: number;
@@ -153,6 +161,25 @@ export type Payment = {
 export type Account = {
   paidUntil: string | null;
   due: { from: string; months: number; paise: number } | null;
+  /** What the owner agreed to pay. */
   monthPaise: number;
+  /** The newest price, while it waits for the owner's yes. */
+  offeredPaise: number | null;
   payments: Payment[];
+};
+
+export type AgreedFeature = { dock: string; name: string; kind: Kind; trialEndsAt: string | null };
+export type AgreementsPage = {
+  /** A price the owner has not said yes to. */
+  waiting: { since: string; monthPaise: number } | null;
+  entries: {
+    id: string;
+    acceptedAt: string;
+    acceptedEmail: string;
+    features: AgreedFeature[];
+    monthPaise: number;
+    afterTrialsPaise: number;
+    versions: { terms: number; privacy: number; refunds: number | null };
+  }[];
+  signup: { at: string; email: string; terms: string | null; privacy: string | null } | null;
 };

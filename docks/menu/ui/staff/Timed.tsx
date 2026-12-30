@@ -1,7 +1,19 @@
 import { Button, Checkbox, Chip, Empty, ErrorState, Field, Sheet, useToast } from '@flicker/ui';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
-import { CARD, Confirm, Header, OpenRow, ROW, Stale, useSave } from './common';
+import {
+  CARD,
+  Confirm,
+  Header,
+  NotSent,
+  OpenRow,
+  ROW,
+  savedText,
+  Stale,
+  useCanSave,
+  useSave,
+} from './common';
+import { same, timedRecord } from '../../records';
 import { clock, hrefTo, isOnAt, nameKey, type TimedMenu } from './model';
 import type { PageProps } from './page';
 
@@ -52,6 +64,7 @@ export function TimedMenus({ menu, canChange }: PageProps) {
                     {t.itemIds.length === 1 ? '1 item' : `${t.itemIds.length} items`}
                   </span>
                 </span>
+                {t.unsent && <NotSent />}
                 {isOnAt(t, now) ? (
                   <Chip status="ready" label="On now" />
                 ) : (
@@ -85,6 +98,8 @@ const minuteOf = (text: string) => {
   return (h ?? 0) * 60 + (m ?? 0);
 };
 
+const before = (t: TimedMenu) => ({ id: t.id, version: t.version, was: timedRecord(t) });
+
 function Editor({
   menu,
   reload,
@@ -93,7 +108,8 @@ function Editor({
   onFresh,
 }: PageProps & { latest: TimedMenu | undefined; onFresh: () => void }) {
   const [timed] = useState(latest);
-  const stale = timed !== undefined && latest !== undefined && latest.version !== timed.version;
+  const stale =
+    timed !== undefined && latest !== undefined && !same(timedRecord(latest), timedRecord(timed));
   const [name, setName] = useState(timed?.name ?? '');
   const [from, setFrom] = useState(timed ? clock(timed.fromMinute) : '07:00');
   const [to, setTo] = useState(timed ? clock(timed.toMinute) : '11:00');
@@ -105,6 +121,7 @@ function Editor({
   const [newId] = useState(() => crypto.randomUUID());
   const { save, busy } = useSave();
   const toast = useToast();
+  const canSave = useCanSave();
   const locked = !canChange;
 
   async function submit() {
@@ -123,25 +140,42 @@ function Editor({
               : undefined;
     if (problem) return toast(problem, { failed: true });
     const record = { name: name.trim(), fromMinute, toMinute, days, itemIds };
-    const done = await save(timed ? `/timed-menus/${timed.id}` : '/timed-menus', {
-      method: timed ? 'PUT' : 'POST',
-      body: timed ? { version: timed.version, record } : { id: newId, record },
-    });
+    const done = latest
+      ? await save(
+          `/timed-menus/${latest.id}`,
+          { method: 'PUT', body: { version: latest.version, record } },
+          {
+            local: {
+              kind: 'menu.timed.edit',
+              body: { ...before(latest), record },
+              guessed: latest.guessed,
+            },
+          },
+        )
+      : await save(
+          '/timed-menus',
+          { method: 'POST', body: { id: newId, record } },
+          { local: { kind: 'menu.timed.add', body: { record } } },
+        );
     reload();
     if (!done) return;
-    toast('Timed menu saved');
+    toast(savedText('Timed menu saved', done));
     window.location.hash = hrefTo('hours');
   }
 
   async function remove() {
-    if (!timed) return;
-    const done = await save(`/timed-menus/${timed.id}/archive`, {
-      method: 'POST',
-      body: { version: timed.version },
-    });
+    if (!latest) return;
+    const done = await save(
+      `/timed-menus/${latest.id}/archive`,
+      { method: 'POST', body: { version: latest.version } },
+      {
+        local: { kind: 'menu.timed.archive', body: before(latest), guessed: latest.guessed },
+      },
+    );
     setAsking(false);
     if (!done) return;
     reload();
+    toast(savedText('Timed menu removed', done));
     window.location.hash = hrefTo('hours');
   }
 
@@ -195,11 +229,11 @@ function Editor({
       </div>
       {!locked && (
         <>
-          <Button block busy={busy} disabled={stale} onClick={() => void submit()}>
+          <Button block busy={busy} disabled={stale || !canSave} onClick={() => void submit()}>
             Save
           </Button>
           {timed && (
-            <Button block look="quiet" onClick={() => setAsking(true)}>
+            <Button block look="quiet" disabled={stale || !canSave} onClick={() => setAsking(true)}>
               Remove timed menu
             </Button>
           )}

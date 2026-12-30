@@ -19,7 +19,8 @@ import { z } from 'zod';
 import { readBackups } from '../backup-report';
 import type { FaultWatch } from '../health';
 import { createAdminAccess, type Member } from './access';
-import { account, addMonths, dayInIndia } from './billing';
+import { account, addMonths, agreedPrices, dayInIndia, monthlyOn } from './billing';
+import { mountOrderingSwitch, readOrderingStop, stoppedRestaurants } from './ordering';
 import { mountSiteEditor } from './site';
 import {
   dockId,
@@ -33,7 +34,7 @@ import {
 } from './plan';
 
 const { tenants, tenantDocks, dockControls, signupRequests, tenantPrices, priceList } = control;
-const { tenantPayments } = control;
+const { tenantPayments, tenantAgreements } = control;
 const { adminLog, adminMembers, adminAssignments, authUsers } = control;
 
 /** How long one reason opens a restaurant's private data. */
@@ -127,7 +128,12 @@ function newestPrices(tx: Tx, tenantId?: string) {
     .selectDistinctOn([tenantPrices.tenantId, tenantPrices.dockId])
     .from(tenantPrices)
     .where(tenantId !== undefined ? eq(tenantPrices.tenantId, tenantId) : undefined)
-    .orderBy(tenantPrices.tenantId, tenantPrices.dockId, desc(tenantPrices.createdAt));
+    .orderBy(
+      tenantPrices.tenantId,
+      tenantPrices.dockId,
+      desc(tenantPrices.createdAt),
+      desc(tenantPrices.id),
+    );
 }
 
 /** The id of the last change to a restaurant's prices, or null if it has none. */
@@ -136,7 +142,7 @@ async function lastPriceChange(tx: Tx, tenantId: string): Promise<string | null>
     .select({ id: tenantPrices.id })
     .from(tenantPrices)
     .where(eq(tenantPrices.tenantId, tenantId))
-    .orderBy(desc(tenantPrices.createdAt))
+    .orderBy(desc(tenantPrices.createdAt), desc(tenantPrices.id))
     .limit(1);
   return last?.id ?? null;
 }
@@ -319,6 +325,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
 
   app.use('/api/admin/*', signedIn);
   mountSiteEditor(app, { read, change });
+  mountOrderingSwitch(app, { change, live, tell: tellAfterwards, reasonBody, now });
 
   app.get('/api/admin/me', async (c) => c.json(await read(c, 'any', async (_, member) => member)));
 
@@ -364,6 +371,10 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
             }))
             .slice(0, 50),
           stopped,
+          ordering: {
+            everywhere: await readOrderingStop(tx, null),
+            restaurants: await stoppedRestaurants(tx),
+          },
           faultsOk: faults?.report().ok ?? true,
         };
       }),
@@ -573,6 +584,10 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           ...totals(lines),
           list: [...(await readList(tx)).values()],
           stopped,
+          ordering: {
+            here: await readOrderingStop(tx, id),
+            everywhere: await readOrderingStop(tx, null),
+          },
           seen: await lastPriceChange(tx, id),
           suspendAdvice: advice ?? null,
         };
@@ -739,6 +754,55 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
     });
   });
 
+  /** What the owner said yes to, and whether something waits for a yes. Nobody here can add one. */
+  app.get('/api/admin/restaurants/:id/agreements', async (c) => {
+    const id = restaurantId(c);
+    return c.json(
+      await read(c, 'any', async (tx) => {
+        await findRestaurant(tx, id);
+        const a = tenantAgreements;
+        const rows = await tx
+          .select({
+            id: a.id,
+            priceId: a.priceId,
+            acceptedAt: a.createdAt,
+            acceptedEmail: a.acceptedEmail,
+            features: a.features,
+            monthPaise: a.monthPaise,
+            afterTrialsPaise: a.afterTrialsPaise,
+            versions: {
+              terms: a.termsVersion,
+              privacy: a.privacyVersion,
+              refunds: a.refundsVersion,
+            },
+          })
+          .from(a)
+          .where(eq(a.tenantId, id))
+          .orderBy(desc(a.createdAt), desc(a.id));
+        const [asked] = await tx
+          .select({
+            at: signupRequests.agreedAt,
+            email: signupRequests.contactEmail,
+            terms: signupRequests.termsVersion,
+            privacy: signupRequests.privacyVersion,
+          })
+          .from(signupRequests)
+          .where(eq(signupRequests.tenantId, id));
+        const newest = await newestPrices(tx, id);
+        const [last] = [...newest].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime());
+        const offered = newest.some((l) => l.kind !== 'removed');
+        return {
+          waiting:
+            offered && last !== undefined && (await lastPriceChange(tx, id)) !== rows[0]?.priceId
+              ? { since: last.createdAt, monthPaise: totals(newest).nowPaise }
+              : null,
+          entries: rows,
+          signup: asked?.at ? asked : null,
+        };
+      }),
+    );
+  });
+
   // Payments recorded by hand
 
   app.get('/api/admin/restaurants/:id/billing', async (c) => {
@@ -765,10 +829,24 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           .orderBy(desc(tenantPayments.paidOn), desc(tenantPayments.createdAt));
         const replaced = new Set(entries.map((e) => e.corrects));
         const counts = (e: (typeof entries)[number]) => e.amountPaise > 0 && !replaced.has(e.id);
-        const prices = await tx.select().from(tenantPrices).where(eq(tenantPrices.tenantId, id));
+        // The yeses first, so that each finds the price it names.
+        const yeses = await tx
+          .select({ at: tenantAgreements.createdAt, priceId: tenantAgreements.priceId })
+          .from(tenantAgreements)
+          .where(eq(tenantAgreements.tenantId, id));
+        const agreed = agreedPrices(
+          await tx.select().from(tenantPrices).where(eq(tenantPrices.tenantId, id)),
+          yeses,
+        );
+        const today = dayInIndia(now());
+        const monthPaise = monthlyOn(agreed, today);
+        const { nowPaise } = totals(await newestPrices(tx, id));
         return {
-          ...account(prices, entries.filter(counts), dayInIndia(now())),
-          monthPaise: totals(await newestPrices(tx, id)).nowPaise,
+          ...account(agreed, entries.filter(counts), today),
+          /** What the owner agreed to pay. */
+          monthPaise,
+          /** The newest price, while it waits for the owner's yes. */
+          offeredPaise: nowPaise === monthPaise ? null : nowPaise,
           payments: entries.map((e) => ({ ...e, replaced: replaced.has(e.id) })),
         };
       }),

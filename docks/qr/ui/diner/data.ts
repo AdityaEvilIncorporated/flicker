@@ -1,4 +1,4 @@
-import { ServerError } from '@flicker/dock-sdk/ui';
+import { callServer, ServerError } from '@flicker/dock-sdk/ui';
 import { formatPaise, priceForWeight } from '@flicker/money';
 import type { MenuCategory, MenuItem, OrderStage, ItemState } from '@flicker/schemas';
 import type { Change, Dispute } from '../changes';
@@ -65,6 +65,8 @@ export interface Order {
 
 /** Whether new orders are stopped for now, and how long food takes, if the restaurant says. */
 export interface Service {
+  /** Our team has turned off ordering in the app. Calls and orders already sent go on. */
+  readonly off: boolean;
   readonly paused: boolean;
   readonly waitMinutes: number | null;
 }
@@ -95,6 +97,30 @@ export interface DinerState {
   readonly service: Service;
   readonly calls: readonly Call[];
 }
+
+/** Sent and not yet on the table. */
+export const underway = ({ status, stage }: Order) =>
+  status === 'waiting' ||
+  (status === 'accepted' && !['served', 'collected', 'cancelled'].includes(stage));
+
+/** What the menu says about ordering on WhatsApp. It is asked by address: no dock imports another. */
+interface WhatsappOrders {
+  readonly whatsapp: string | null;
+  readonly orders?: { readonly table: boolean };
+}
+
+/** Whether a table's orders can go to WhatsApp here. Without a number there is nowhere to send. */
+export async function takesWhatsapp(code: string, signal: AbortSignal): Promise<boolean> {
+  const menu = await callServer<WhatsappOrders>(
+    `/api/public/${encodeURIComponent(code)}/docks/menu`,
+    { signal, quiet: true },
+  );
+  return menu.whatsapp !== null && menu.orders?.table === true;
+}
+
+/** The menu page of this table, where an order can be written for WhatsApp. */
+export const tablePage = (code: string, table: string) =>
+  `#/d/menu/view/${encodeURIComponent(code)}/t/${encodeURIComponent(table)}`;
 
 export const GRAM_STEP = 250;
 export const MAX_PIECES = 50;
@@ -187,6 +213,8 @@ export function problemText(error: unknown): string {
       return 'Your waiter is already on the way.';
     case 'orders_paused':
       return 'Ordering is paused just now. Call your waiter.';
+    case 'ordering_off':
+      return 'Ordering here was just turned off, so nothing was sent.';
     case 'already_decided':
       return DECIDED[
         (error.body as { decision?: keyof typeof DECIDED } | undefined)?.decision ?? 'closed'

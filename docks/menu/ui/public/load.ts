@@ -1,3 +1,4 @@
+import { connectLive, keepConnected } from '@flicker/dock-sdk/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PublicMenu } from '../../client/public-menu';
 
@@ -6,6 +7,10 @@ const COPY_MS = 24 * 60 * 60 * 1000;
 /** Coming back to the page asks again only after this, to spare requests. */
 const AGAIN_MS = 5 * 60 * 1000;
 const WAIT_MS = 30_000;
+/** The menu is asked for once the live connection stands, so that no change falls between the two. */
+const LIVE_FIRST_MS = 1500;
+/** Phones do not all ask in the same moment when something changes. */
+const SPREAD_MS = 800;
 /** Change the number whenever `PublicMenu` changes shape: an old copy would break the page. */
 const PREFIX = 'menu:v2:';
 
@@ -50,19 +55,24 @@ function writeCopy(code: string, copy: Copy | undefined) {
   }
 }
 
+const visible = () => document.visibilityState === 'visible';
+
 export const menuAddress = (code: string) => `/api/public/${encodeURIComponent(code)}/docks/menu`;
 
 /**
  * Whether QR ordering takes table orders here, so that one meal is never offered twice. A server
- * without QR ordering, or with it off for this restaurant, says 404 or 403. It is asked by address:
- * no dock imports another.
+ * without QR ordering, or with it off for this restaurant, says 404 or 403. `off`: our team has
+ * turned off ordering in the app. It is asked by address: no dock imports another.
  */
 async function askInApp(code: string, signal: AbortSignal): Promise<boolean> {
-  const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/qr/place`, { signal });
+  const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/qr/place`, {
+    signal,
+    cache: 'no-cache',
+  });
   if (res.status === 404 || res.status === 403) return false;
   if (!res.ok) throw new Error(String(res.status));
-  const place = (await res.json()) as { whatsapp?: boolean };
-  return place.whatsapp !== true;
+  const place = (await res.json()) as { whatsapp?: boolean; off?: boolean };
+  return place.whatsapp !== true && place.off !== true;
 }
 
 /**
@@ -70,10 +80,24 @@ async function askInApp(code: string, signal: AbortSignal): Promise<boolean> {
  * or with it off, says 404 or 403.
  */
 async function askTakeaway(code: string, signal: AbortSignal): Promise<boolean> {
-  const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/orders/place`, { signal });
+  const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/orders/place`, {
+    signal,
+    cache: 'no-cache',
+  });
   if (res.status === 404 || res.status === 403) return false;
   if (!res.ok) throw new Error(String(res.status));
   return ((await res.json()) as { app?: boolean }).app === true;
+}
+
+/** Orders itself is off here, so nothing that was sent before can still be on its way in. */
+export async function ordersAreOff(code: string): Promise<boolean> {
+  try {
+    const path = `/api/public/${encodeURIComponent(code)}/docks/orders/place`;
+    const { status } = await fetch(path, { cache: 'no-store' });
+    return status === 403 || status === 404;
+  } catch {
+    return false;
+  }
 }
 
 /** Shows the saved copy at once, then what the server says now. */
@@ -91,15 +115,17 @@ export function usePublicMenu(code: string, atTable: boolean) {
   });
   const asked = useRef(0);
   const asking = useRef(false);
+  /** Something changed while the page was asking, or while nobody looked at it. */
+  const due = useRef(false);
 
-  const load = useCallback(async () => {
-    if (asking.current) return;
-    asking.current = true;
+  const gone = useRef(false);
+
+  const ask = useCallback(async () => {
     asked.current = Date.now();
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), WAIT_MS);
     try {
-      const res = await fetch(menuAddress(code), { signal: stop.signal });
+      const res = await fetch(menuAddress(code), { signal: stop.signal, cache: 'no-cache' });
       // Unknown or replaced code, or the menu is switched off: the copy must go too.
       if (res.status === 404 || res.status === 403) {
         writeCopy(code, undefined);
@@ -111,6 +137,7 @@ export function usePublicMenu(code: string, atTable: boolean) {
           takeawayInApp: undefined,
           problem: 'gone',
         });
+        gone.current = true;
         return;
       }
       if (!res.ok) throw new Error(String(res.status));
@@ -133,25 +160,68 @@ export function usePublicMenu(code: string, atTable: boolean) {
       }));
     } finally {
       clearTimeout(timer);
-      asking.current = false;
     }
   }, [code, atTable]);
 
+  const load = useCallback(async () => {
+    if (asking.current) return;
+    asking.current = true;
+    do {
+      due.current = false;
+      await ask();
+      // What came in during that answer may be missing from it.
+    } while (due.current && visible() && !gone.current);
+    asking.current = false;
+  }, [ask]);
+
   useEffect(() => {
-    void load();
-    const again = () => {
-      if (document.visibilityState === 'visible' && Date.now() - asked.current > AGAIN_MS) {
-        void load();
-      }
+    let connected = false;
+    let spread: ReturnType<typeof setTimeout> | undefined;
+    const look = async () => {
+      await load();
+      // Nothing more to hear about a code that opens nothing.
+      if (gone.current) live.close();
     };
-    const online = () => void load();
+    const live = connectLive({
+      url: `/api/public/${encodeURIComponent(code)}/live`,
+      onReload: () => {
+        connected = true;
+        due.current = true;
+        if (visible()) void look();
+      },
+      onChange: () => {
+        due.current = true;
+        spread ??= setTimeout(() => {
+          spread = undefined;
+          // Unless an answer since then has it already.
+          if (due.current && visible()) void look();
+        }, Math.random() * SPREAD_MS);
+      },
+      // The code was replaced: the server says so to `load`.
+      onSignedOut: () => void look(),
+    });
+    const release = keepConnected(live);
+    // Without it the page still works, and asks as it is opened and looked at again.
+    const first = setTimeout(() => {
+      if (asked.current === 0) void look();
+    }, LIVE_FIRST_MS);
+    const again = () => {
+      if (visible() && (due.current || Date.now() - asked.current > AGAIN_MS)) void look();
+    };
+    const online = () => {
+      if (!connected) void look();
+    };
     document.addEventListener('visibilitychange', again);
     window.addEventListener('online', online);
     return () => {
+      live.close();
+      release();
+      clearTimeout(first);
+      clearTimeout(spread);
       document.removeEventListener('visibilitychange', again);
       window.removeEventListener('online', online);
     };
-  }, [load]);
+  }, [code, load]);
 
   return { ...state, reload: load };
 }

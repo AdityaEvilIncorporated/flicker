@@ -22,6 +22,8 @@ export const tenants = pgTable('tenants', {
   city: text('city'),
   /** Who asked for it at signup. Empty for one the team made. */
   createdBy: uuid('created_by'),
+  /** Since when diners cannot order in the app here. */
+  orderingStoppedAt: timestamp('ordering_stopped_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -100,6 +102,12 @@ export const dockControls = pgTable('dock_controls', {
   dockId: text('dock_id').notNull(),
   emergencyStopped: boolean('emergency_stopped').notNull().default(false),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** One row: since when no diner of any restaurant can order in the app. */
+export const orderingControl = pgTable('ordering_control', {
+  onlyRow: boolean('only_row').notNull().default(true),
+  stoppedAt: timestamp('stopped_at', { withTimezone: true }),
 });
 
 export const tenantDocks = pgTable('tenant_docks', {
@@ -200,6 +208,34 @@ export const tenantLegal = pgTable('tenant_legal', {
   /** Empty: not registered for GST, as the restaurant says. */
   gstin: text('gstin'),
   fssai: text('fssai').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** One feature in an agreement. Its own price is left out: owners see the total only. */
+export interface AgreedFeature {
+  readonly dock: string;
+  /** What it was called that day. */
+  readonly name: string;
+  readonly kind: Exclude<PriceKind, 'removed'>;
+  readonly trialEndsAt: string | null;
+}
+
+/** What an owner said yes to. Only added to; the database checks it against what stands there. */
+export const tenantAgreements = pgTable('tenant_agreements', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  acceptedBy: uuid('accepted_by').notNull(),
+  acceptedEmail: text('accepted_email').notNull(),
+  /** The newest price row at that moment. Everything up to it is agreed to. */
+  priceId: uuid('price_id').notNull(),
+  features: jsonb('features').$type<AgreedFeature[]>().notNull(),
+  monthPaise: bigint('month_paise', { mode: 'number' }).notNull(),
+  afterTrialsPaise: bigint('after_trials_paise', { mode: 'number' }).notNull(),
+  termsVersion: integer('terms_version').notNull(),
+  privacyVersion: integer('privacy_version').notNull(),
+  refundsVersion: integer('refunds_version'),
+  businessVersion: integer('business_version'),
+  legalId: uuid('legal_id').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

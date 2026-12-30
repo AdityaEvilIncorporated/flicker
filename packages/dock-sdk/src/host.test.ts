@@ -121,6 +121,37 @@ describe('dock host HTTP switch enforcement', () => {
     ).toBe(401);
   });
 
+  test('says when ordering in the app is off here or everywhere, and to no other restaurant', async () => {
+    const at = (tenantId: string) => async () => {
+      const app = createStationApp({
+        allowedOrigins: [ORIGIN],
+        logger: createLogger({ write: () => undefined }),
+      });
+      mountDocks(app, [makeDock('alpha', 1)], {
+        controlDb,
+        dataDb,
+        resolveSession: async () => ({ tenantId }),
+      });
+      const { orderingStoppedAt } = (await (await app.request('/api/docks/switches')).json()) as {
+        orderingStoppedAt: string | null;
+      };
+      return orderingStoppedAt;
+    };
+    const [a, b] = [at(TENANT_A), at(TENANT_B)];
+    const set = (text: string, values: unknown[]) =>
+      withClient(cluster.url('postgres', 'control'), (c) => c.query(text, values));
+    const [first, second] = ['2026-12-30T03:00:00.000Z', '2026-12-30T04:00:00.000Z'];
+    expect([await a(), await b()]).toEqual([null, null]);
+    await set('UPDATE tenants SET ordering_stopped_at = $1 WHERE id = $2', [second, TENANT_A]);
+    expect([await a(), await b()]).toEqual([second, null]);
+    await set('UPDATE ordering_control SET stopped_at = $1', [first]);
+    expect([await a(), await b()]).toEqual([first, first]);
+    await set('UPDATE tenants SET ordering_stopped_at = NULL WHERE id = $1', [TENANT_A]);
+    expect(await a()).toBe(first);
+    await set('UPDATE ordering_control SET stopped_at = NULL', []);
+    expect(await a()).toBe(null);
+  });
+
   test('missing_dependency allows GET 200 and blocks writes and enable with 403', async () => {
     const baseDock = makeDock('base-dep', 10);
     const childDock = makeDock('child-dep', 11, { requiresDocks: ['base-dep'] });

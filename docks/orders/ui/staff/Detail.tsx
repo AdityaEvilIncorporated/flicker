@@ -1,6 +1,12 @@
 import { Button, Dialog, useToast } from '@flicker/ui';
 import { X } from 'lucide-react';
-import { deviceProblem, ServerError, useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
+import {
+  deviceProblem,
+  ServerError,
+  useDevice,
+  useOnline,
+  useSignedIn,
+} from '@flicker/dock-sdk/ui';
 import { useState } from 'react';
 import { StatusLink } from '../preorders/links';
 import {
@@ -45,6 +51,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
   const takeToken = useToken();
   const remember = useRemember();
   const online = useOnline();
+  const device = useDevice();
   const toast = useToast();
   // The sum as it was when asked: it must not change under the finger.
   const [asking, setAsking] = useState<{ totalPaise: number; due: number }>();
@@ -52,8 +59,9 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
   const { stage, place } = order;
   // The server holds or refused it, so nothing can be done to it here.
   const changes = canChange && !isStopped(order);
-  // Cancelling and sending a held order happen only on the server.
+  // Sending a held order happens only on the server.
   const connected = online && !order.unsent;
+  const cancels = connected || device !== undefined;
   const open = !FINISHED.has(stage) && order.closedAt === null;
   const takes = changes && can('orders.take');
   const due = order.totalPaise - order.markedPaidPaise;
@@ -90,9 +98,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
           </span>
         }
       />
-      <OfflineNote since={since}>
-        No internet. Payments and the next status are saved on this device.
-      </OfflineNote>
+      <OfflineNote since={since}>No internet. Changes are saved on this device.</OfflineNote>
       <Notes order={order} />
       <div className="flex flex-wrap justify-between gap-2 text-on-surface-variant">
         <span>
@@ -123,7 +129,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
               {l.cancelled && <span className="block">Cancelled: {l.cancelled.reason}</span>}
             </span>
             <span>{l.cancelled ? '' : rupees(l.linePaise)}</span>
-            {takes && open && connected && !l.cancelled && (
+            {takes && open && cancels && !l.cancelled && (
               <a
                 href={`${orderHref(orderId)}/cancel/${l.lineId}`}
                 aria-label={`Cancel ${l.name}`}
@@ -192,11 +198,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
           {unpaidFirst && stage !== 'cancelled' && (
             <p className="text-on-surface-variant">Pay first: hand over after it is paid.</p>
           )}
-          {takes && open && !connected && (
-            <Reason>
-              {online ? 'It can be cancelled once it is sent.' : 'Cancelling needs the internet.'}
-            </Reason>
-          )}
+          {takes && open && !cancels && <Reason>Cancelling needs the internet.</Reason>}
           <div className={FOOT}>
             {takes && open && (
               <Button
@@ -211,7 +213,7 @@ export function Detail({ orderId, canChange }: { orderId: string; canChange: boo
               <Button
                 block
                 look="secondary"
-                disabled={!connected}
+                disabled={!cancels}
                 onClick={() => (window.location.hash = `${orderHref(orderId)}/cancel/all`)}
               >
                 Cancel order

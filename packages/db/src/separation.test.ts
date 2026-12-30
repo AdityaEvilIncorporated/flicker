@@ -22,6 +22,7 @@ const CONTROL_EXCEPTIONS = {
     'app.schema_migrations',
     'public.tenants',
     'public.dock_controls',
+    'public.ordering_control',
     'public.admin_members',
     'public.admin_log',
     'public.price_list',
@@ -60,6 +61,10 @@ const CONTROL_EXCEPTIONS = {
     'public.tenant_legal.auth_reads_own',
     'public.tenant_legal.auth_adds_own',
     'public.tenant_legal.admin_reads',
+    // Agreements: the owner's own restaurants, and the team's. Tested in signup.test.ts.
+    'public.tenant_agreements.auth_reads_own',
+    'public.tenant_agreements.auth_agrees',
+    'public.tenant_agreements.admin_reads',
     // The owner's own plan, as flicker_auth, without names and notes. Tested in preparing.test.ts.
     'public.tenant_prices.auth_plan_reads',
     'public.tenant_payments.auth_plan_reads',

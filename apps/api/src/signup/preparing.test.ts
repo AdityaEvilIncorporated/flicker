@@ -322,7 +322,9 @@ describe('the plan', () => {
         { dockId: 'orders', name: 'Orders', trial: { endsAt: expect.any(String), over: false } },
         { dockId: 'kitchen', name: 'Kitchen', trial: null },
       ],
-      monthPaise: 100_00,
+      // Nobody has agreed to it yet.
+      monthPaise: null,
+      offeredPaise: 100_00,
       afterTrialPaise: 200_00,
       paidUntil: null,
     });
@@ -347,6 +349,7 @@ describe('the plan', () => {
     expect(await other.browser.ok('GET', 'plan')).toMatchObject({
       features: [{ dockId: 'menu' }],
       monthPaise: 0,
+      offeredPaise: null,
       paidUntil: null,
     });
   });

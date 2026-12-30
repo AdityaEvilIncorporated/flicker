@@ -1,6 +1,7 @@
 import type { TenantSession, Tx } from '@flicker/db';
 import { and, eq, inArray, isNull, sql, type AnyColumn } from 'drizzle-orm';
 import * as t from '../db/schema';
+import { itemRecord } from '../records';
 import { MAX_ITEMS, nameKey, type ItemInput } from './input';
 import { refuse, type Item, type Menu } from './store';
 
@@ -37,35 +38,7 @@ export function checkItem(menu: Menu, draft: ItemDraft): void {
 }
 
 /** The saved item in the shape its screen sends, to restore or change part of it. */
-export function toDraft(item: Item): ItemDraft {
-  return {
-    id: item.id,
-    categoryId: item.categoryId,
-    taxId: item.taxId,
-    photoId: item.photoId,
-    name: item.name,
-    description: item.description,
-    diet: item.diet,
-    soldBy: item.soldBy,
-    channels: [...item.channels],
-    prices: item.prices,
-    variants: item.variants.map(({ id, name, pricePaise, parcelPaise, deliveryPaise }) => ({
-      id,
-      name,
-      pricePaise,
-      parcelPaise,
-      deliveryPaise,
-    })),
-    groups: item.groups.map(({ id, name, min, max, choices }) => ({
-      id,
-      name,
-      min,
-      max,
-      choices: choices.map((c) => ({ id: c.id, name: c.name, pricePaise: c.pricePaise })),
-    })),
-    parts: item.parts.map((p) => ({ ...p })),
-  };
-}
+export const toDraft = (item: Item): ItemDraft => ({ id: item.id, ...itemRecord(item) });
 
 /** Postgres takes 65,535 values in one statement. No row here has more than 8. */
 const ROWS_AT_ONCE = 5000;

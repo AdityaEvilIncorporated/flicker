@@ -20,6 +20,11 @@ export interface UseServerOptions {
    */
   readonly live?: boolean | DockLiveOptions;
   /**
+   * Changes that come one after another reload at most once in this time: the first at once, and one
+   * more after the last. For a screen many people have open, about records that change in bulk.
+   */
+  readonly liveEveryMs?: number;
+  /**
    * Keep the last answer on this device, for this person alone, and show it when the server does not
    * answer. For the few addresses a screen cannot do without: not for one that has an id in it.
    */
@@ -52,15 +57,21 @@ export function useServer<T>(path: string, options?: UseServerOptions): Loaded<T
   const liveOptions: DockLiveOptions =
     typeof options?.live === 'object' ? options.live : { enabled: options?.live ?? false };
   const live = liveOptions.enabled ?? true;
+  const everyMs = options?.liveEveryMs ?? 0;
+  const lastLive = useRef(-Infinity);
+  const later = useRef<ReturnType<typeof setTimeout>>(undefined);
   const retries = useRef(live);
   useEffect(() => {
     retries.current = live;
   }, [live]);
 
+  const changed = useRef<() => void>(() => undefined);
   const reload = useCallback(
     ({ background = false }: { background?: boolean } = {}) => {
       const load = (quietly: boolean, failures = 0) => {
         clearTimeout(retry.current);
+        // Whatever was to be asked for later is in this answer.
+        clearTimeout(later.current);
         current.current?.abort();
         const abort = new AbortController();
         current.current = abort;
@@ -90,7 +101,7 @@ export function useServer<T>(path: string, options?: UseServerOptions): Loaded<T
             busy.current = false;
             // A device that cannot keep it, such as a full one, still shows it now.
             void store?.keep(path, data, askedAt).catch(() => undefined);
-            if (askAgain.current) load(true);
+            if (askAgain.current) changed.current();
           },
           async (error: unknown) => {
             clearTimeout(slow);
@@ -108,7 +119,7 @@ export function useServer<T>(path: string, options?: UseServerOptions): Loaded<T
             // The notice that asked for this will not come twice, so a live screen tries again by
             // itself. Slower each time, because every request counts.
             if (!mayPass(failure)) {
-              if (askAgain.current) load(true);
+              if (askAgain.current) changed.current();
               return;
             }
             if (!retries.current) return;
@@ -129,16 +140,32 @@ export function useServer<T>(path: string, options?: UseServerOptions): Loaded<T
     reload();
     return () => {
       clearTimeout(retry.current);
+      clearTimeout(later.current);
       current.current?.abort();
     };
   }, [reload]);
+
+  useEffect(() => {
+    changed.current = () => {
+      const now = Date.now();
+      // Never longer than that, also when the device's clock was set back.
+      const wait = Math.min(everyMs, lastLive.current + everyMs - now);
+      clearTimeout(later.current);
+      if (wait > 0) later.current = setTimeout(() => changed.current(), wait);
+      else {
+        lastLive.current = now;
+        reload({ background: true });
+      }
+    };
+  }, [everyMs, reload]);
 
   useDockLive((update) => {
     // The answer under way may be from before this change, so ask once more after it. Starting over
     // each time would never finish while changes keep coming, and every request counts. After a gap
     // the request under way may be lost, so that one does start over.
     if (busy.current && update.kind !== 'reload') askAgain.current = true;
-    else reload({ background: true });
+    else if (update.kind === 'reload') reload({ background: true });
+    else changed.current();
   }, liveOptions);
 
   // An answer for another address is not this screen's answer.

@@ -85,6 +85,7 @@ function SignedIn({ hash }: { hash: string }) {
           uis={dockUis}
           person={session.person}
           switches={session.switches}
+          orderingOff={session.orderingOff}
           kitchenScreen={session.kitchenScreen}
           hash={hash}
           reload={reload}
