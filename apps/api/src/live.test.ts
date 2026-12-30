@@ -890,11 +890,14 @@ describe('diner visit live updates on the running server', () => {
     const leaked = await openCode(ownerA, randomUUID());
     const other = await openCode(ownerA, randomUUID());
     const abort = new AbortController();
+    // An answer nobody holds is cleaned up by fetch, which closes its line and frees the place.
+    const held: Response[] = [];
     const connect = async ({ phone, visitId }: { phone: Browser; visitId: string }, ip: string) => {
       const res = await fetch(`http://127.0.0.1:${port}/api/visits/${visitId}/live`, {
         headers: { cookie: phone.cookie(), 'cf-connecting-ip': ip },
         signal: abort.signal,
       });
+      held.push(res);
       if (!res.ok) await res.body?.cancel();
       return res.status;
     };
@@ -909,6 +912,7 @@ describe('diner visit live updates on the running server', () => {
       expect(answers.filter((status) => status === 200)).toHaveLength(250);
       expect(answers.filter((status) => status === 429)).toHaveLength(250);
       expect(await connect(await startVisit(other.code), '198.51.100.7')).toBe(200);
+      expect(held).toHaveLength(501);
     } finally {
       abort.abort();
     }
