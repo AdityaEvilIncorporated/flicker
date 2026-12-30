@@ -145,3 +145,4 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-088](tasks/T-088.md) | Small faults in the setup while waiting | T-041, T-065 | Mid, with strongest review | Open |
 | [T-089](tasks/T-089.md) | Punch card records and rules | T-031, T-036, T-061 | Strongest | Set aside for the second Claude |
 | [T-090](tasks/T-090.md) | Bill records and rules | T-031, T-048, T-051 | Strongest | Claimed |
+| [T-091](tasks/T-091.md) | Print jobs and rules | T-031, T-048 | Strongest | Set aside for the second Claude |
