@@ -1,11 +1,11 @@
-import type { Database, TenantSession } from '@flicker/db';
+import type { Database } from '@flicker/db';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { recordActivity } from '../activity/record';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { readJson } from '../src/record-id';
-import { confirmActor, getPrincipal } from '../staff/access';
+import { confirmActor, getPrincipal, type Principal } from '../staff/access';
 import type { StaffService } from '../staff/service';
 import {
   changeSettings,
@@ -30,7 +30,7 @@ export interface SettingsOptions {
   readonly staff: Pick<StaffService, 'requireStaff'>;
   readonly manifests: readonly SettingsManifest[];
   /** The docks this restaurant may use, switched on or not. The others stay hidden. */
-  readonly approvedDocks: (session: TenantSession) => Promise<ReadonlySet<string>>;
+  readonly approvedDocks: (principal: Principal) => Promise<ReadonlySet<string>>;
   readonly onChange: (tenantId: string, dockId: string) => void;
 }
 
@@ -64,11 +64,11 @@ function view(manifest: SettingsManifest, chosen: Readonly<Record<string, unknow
 export function mountSettings(app: Hono<StationEnv>, options: SettingsOptions): void {
   const { dataDb, staff, manifests } = options;
 
-  app.get('/api/settings', staff.requireStaff('docks.manage'), async (c) => {
+  app.get('/api/settings', staff.requireStaff('docks.manage', { preparing: true }), async (c) => {
     const principal = getPrincipal(c);
     if (principal === undefined) throw new AppError('UNAUTHORIZED');
     const session = { tenantId: principal.tenantId };
-    const approved = await options.approvedDocks(session);
+    const approved = await options.approvedDocks(principal);
     const chosen = await dataDb.withTenant(session, (tx) => readAllChosen(tx, session));
     return c.json({
       docks: manifests
@@ -78,25 +78,29 @@ export function mountSettings(app: Hono<StationEnv>, options: SettingsOptions): 
   });
 
   /** Only the settings named in the body change. `null` goes back to the default. */
-  app.patch('/api/settings/:dockId', staff.requireStaff('docks.manage'), async (c) => {
-    const principal = getPrincipal(c);
-    if (principal === undefined) throw new AppError('UNAUTHORIZED');
-    const session = { tenantId: principal.tenantId };
-    const manifest = manifests.find((m) => m.id === c.req.param('dockId'));
-    if (manifest === undefined || !(await options.approvedDocks(session)).has(manifest.id)) {
-      throw new AppError('NOT_FOUND');
-    }
-    const body = await readJson(c, changeBody);
-    const values = await dataDb.withTenant(session, async (tx) => {
-      await confirmActor(tx, principal, 'docks.manage');
-      const saved = await changeSettings(tx, session, manifest, body);
-      await recordActivity(tx, principal, {
-        action: 'settings.changed',
-        details: { dock: manifest.id, settings: Object.entries(body).map(logCode) },
+  app.patch(
+    '/api/settings/:dockId',
+    staff.requireStaff('docks.manage', { preparing: true }),
+    async (c) => {
+      const principal = getPrincipal(c);
+      if (principal === undefined) throw new AppError('UNAUTHORIZED');
+      const session = { tenantId: principal.tenantId };
+      const manifest = manifests.find((m) => m.id === c.req.param('dockId'));
+      if (manifest === undefined || !(await options.approvedDocks(principal)).has(manifest.id)) {
+        throw new AppError('NOT_FOUND');
+      }
+      const body = await readJson(c, changeBody);
+      const values = await dataDb.withTenant(session, async (tx) => {
+        await confirmActor(tx, principal, 'docks.manage');
+        const saved = await changeSettings(tx, session, manifest, body);
+        await recordActivity(tx, principal, {
+          action: 'settings.changed',
+          details: { dock: manifest.id, settings: Object.entries(body).map(logCode) },
+        });
+        return saved;
       });
-      return saved;
-    });
-    options.onChange(session.tenantId, manifest.id);
-    return c.json(view(manifest, values));
-  });
+      options.onChange(session.tenantId, manifest.id);
+      return c.json(view(manifest, values));
+    },
+  );
 }

@@ -40,6 +40,8 @@ export const orderView = z
     markedPaid: z.boolean(),
     note,
     placedAt: moment,
+    /** Made to try things out. It never counts in a bill, a report, stock or a token number. */
+    practice: z.boolean().optional(),
     lines: linesOf(orderLineView),
     /** The lines that are not cancelled, before any tax that comes on top. */
     totalPaise: amountPaise,

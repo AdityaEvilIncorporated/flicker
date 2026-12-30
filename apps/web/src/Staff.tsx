@@ -29,6 +29,7 @@ import type { Person } from './session';
 
 const CustomersPage = lazy(() => import('./customers/CustomersPage'));
 const Settings = lazy(() => import('./base/Settings'));
+const SetupPage = lazy(() => import('./setup/SetupPage'));
 const RecordsPages = lazy(() => import('./base-records/RecordsPages'));
 
 /** Everything after sign-in. Mounted afresh for each person. */
@@ -60,7 +61,12 @@ export function Staff({
       ? ({ kind: 'none' } as const)
       : findScreen(uis, switches, role, hash);
   const canUseCustomers = permissions.includes('customers.use');
-  const settings = customerRoute === null ? /^#\/settings(?:\/([a-z-]*))?$/.exec(hash) : null;
+  const preparing = person.preparing === true;
+  const atSettings = customerRoute === null ? /^#\/settings(?:\/([a-z-]*))?$/.exec(hash) : null;
+  // Until the restaurant is open there is only what can be prepared: "Back" leads to the list too.
+  const settings = preparing && atSettings?.[1] !== 'staff' ? null : atSettings;
+  const ownDevice = role === 'owner' && person.staffId === undefined;
+  const setup = ownDevice && !settings && (preparing || hash === '#/setup');
   // The names to choose from while someone else takes over the device.
   const [switching, setSwitching] = useState<PinChoices>();
   const startSwitching = () =>
@@ -93,12 +99,12 @@ export function Staff({
 
   const nav: NavItem[] = [
     {
-      label: 'Home',
+      label: preparing ? 'Set up' : 'Home',
       href: '#/',
       icon: <House aria-hidden className="size-5" />,
       current: customerRoute === null && !records && found.kind === 'none' && !settings,
     },
-    ...(canUseCustomers
+    ...(canUseCustomers && !preparing
       ? [
           {
             label: 'Customers',
@@ -108,18 +114,22 @@ export function Staff({
           },
         ]
       : []),
-    ...navEntries(entries).map(({ screen, href }) => ({
+    ...navEntries(preparing ? [] : entries).map(({ screen, href }) => ({
       label: screen.title,
       href,
       icon: <screen.icon aria-hidden className="size-5" />,
       current: found.kind === 'screen' && found.entry.href === href,
     })),
-    {
-      label: 'Settings',
-      href: '#/settings',
-      icon: <Gear aria-hidden className="size-5" />,
-      current: settings !== null || records !== undefined,
-    },
+    ...(preparing
+      ? []
+      : [
+          {
+            label: 'Settings',
+            href: '#/settings',
+            icon: <Gear aria-hidden className="size-5" />,
+            current: settings !== null || records !== undefined,
+          },
+        ]),
   ];
 
   const title =
@@ -133,7 +143,9 @@ export function Staff({
           ? 'Settings'
           : found.kind === 'screen'
             ? found.entry.screen.title
-            : person.name;
+            : setup
+              ? 'Set up'
+              : person.name;
 
   // What a dock does on every page, such as the sound of a new ticket.
   const always = <DockSlot name={kitchenScreen ? 'app.kitchen-screen' : 'app.always'} />;
@@ -204,8 +216,12 @@ export function Staff({
             </Suspense>
           ) : found.kind === 'screen' ? (
             <DockPage entry={found.entry} rest={found.rest} switches={switches} />
+          ) : setup ? (
+            <Suspense fallback={<Loading />}>
+              <SetupPage preparing={preparing} />
+            </Suspense>
           ) : (
-            <Home entries={entries} past={past} owner={role === 'owner'} />
+            <Home entries={entries} past={past} owner={role === 'owner'} ownDevice={ownDevice} />
           )}
         </AppShell>
       </DeviceProvider>

@@ -35,7 +35,12 @@ const held = ({ tenantId }: TenantSession) =>
 
 /** The code in an order's own address, made the first time it is asked for. */
 export async function statusCodeOf(tx: Tx, { tenantId }: TenantSession, orderId: string) {
-  const mine = and(eq(t.orders.tenantId, tenantId), eq(t.orders.id, orderId));
+  // Nobody outside is shown a practice order.
+  const mine = and(
+    eq(t.orders.tenantId, tenantId),
+    eq(t.orders.id, orderId),
+    eq(t.orders.practice, false),
+  );
   await tx
     .update(t.orders)
     .set({ statusCode: newPublicCode() })
