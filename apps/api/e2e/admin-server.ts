@@ -290,8 +290,12 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
     return true;
   },
   '/otp': async (url) => {
-    const text = emailAdapter.lastFor(url.searchParams.get('email') ?? '')?.text ?? '';
-    return /\b(\d{6})\b/.exec(text)?.[1] ?? null;
+    // Another email, such as that a payment is due, may have come after the one with the code.
+    const to = url.searchParams.get('email');
+    const codes = emailAdapter.outbox.flatMap((m) =>
+      m.to === to ? (/\b(\d{6})\b/.exec(m.text)?.[1] ?? []) : [],
+    );
+    return codes.at(-1) ?? null;
   },
 };
 const helper = createServer((req, res) => {

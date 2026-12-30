@@ -89,8 +89,12 @@ function Ask({
         onAgreed={() => {
           reload();
           onAgreed();
-          // Never away from what the owner was typing.
-          if (onClose === undefined && next.hash !== undefined) window.location.hash = next.hash;
+          // Never away from another page that they opened, or from what they were typing. `home` does
+          // not say: before the yes, a feature's page is none yet.
+          const atHome = /^(#\/?)?$/.test(window.location.hash);
+          if (atHome && onClose === undefined && next.hash !== undefined) {
+            window.location.hash = next.hash;
+          }
         }}
       />
     </Suspense>
