@@ -14,6 +14,11 @@ import type { BillLine, Discount, TaxRules } from './offline-bodies';
  * they get the same amounts. Nothing here may import either.
  */
 
+/** The most orders one bill is made for. */
+export const MAX_ORDERS = 20;
+/** The most lines on a bill, with those of every order. The database has the same limit. */
+export const MAX_BILL_LINES = 1000;
+
 /** GST allows 16 characters: the series, a slash, the year, a slash and the count. */
 const FOR_SERIES_AND_COUNT = 10;
 const MOST_IN_A_YEAR = 9_999_999;

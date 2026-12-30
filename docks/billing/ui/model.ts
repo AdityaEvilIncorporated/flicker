@@ -83,6 +83,12 @@ export const pieces = (lines: readonly Pick<BillLine, 'amount'>[]) =>
   lines.reduce((sum, l) => sum + (l.amount.unit === 'piece' ? l.amount.count : 1), 0);
 export const itemsText = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
 
+/** Said where a party has more orders than one bill is made for. */
+export const leftText = (now: number, left: number) =>
+  `This bill is for the first ${now === 1 ? 'order' : `${now} orders`}. ${left} more ${
+    left === 1 ? 'needs' : 'need'
+  } another bill.`;
+
 /** `000042` of `A/2627/000042`: enough within one device's day. */
 export const shortNumber = (number: string) => number.split('/').at(-1) ?? number;
 

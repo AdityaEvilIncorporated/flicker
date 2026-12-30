@@ -190,3 +190,204 @@ test('a bill whose answer was lost is made once, with the same number', async ()
   expect(all).toHaveLength(1);
   expect(Number(all[0]?.number.split('/').at(-1))).toBe(given);
 });
+
+const RULES = {
+  regime: 'regular',
+  typedTaxClass: 'gst_5',
+  roundToRupee: true,
+  discountLimitPercent: 10,
+  serviceCharge: { percent: 5, taxClass: 'gst_5' },
+};
+
+async function shop(docks = 'menu,orders,billing') {
+  const page = await openBrowser();
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await setUp(page, docks);
+  await addMenu(page);
+  await post(page, '/api/docks/billing/tax', RULES);
+  await signIn(page, MANAGER);
+  await signIn(page, CASHIER);
+  return page;
+}
+async function openBills(page: Page) {
+  await page.goto(bills);
+  await expect(toBill(page).getByRole('listitem')).toHaveCount(1);
+}
+const nothingToBill = (page: Page) => expect(page.getByText('Nothing to bill.')).toBeVisible();
+
+test('no way back, reload or second window makes a second bill', async () => {
+  test.setTimeout(200_000);
+  const page = await shop();
+  await takeOrder(page, 'Medu vada');
+  await openBills(page);
+  // A second window has the same order open before the bill is made.
+  const other = await context.newPage();
+  await other.goto('/');
+  await signIn(other, CASHIER);
+  // Where a cashier starts. Leaving before it opens would be undone.
+  await expect(heading(other, 'Counter')).toBeVisible();
+  await openBills(other);
+  await context.setOffline(true);
+  await toBill(other).getByRole('button').click();
+  await expect(button(other, 'Make bill for ₹79')).toBeVisible();
+  await toBill(page).getByRole('button').click();
+  await expect(button(page, 'Make bill for ₹79')).toBeVisible();
+  const address = page.url();
+  await button(page, 'Make bill for ₹79').click();
+  await expect(paper(page)).toBeVisible();
+  const given = await number(page);
+
+  await page.goBack();
+  await nothingToBill(page);
+  await expect(button(page, 'Make bill for ₹79')).toBeHidden();
+  // The address itself, as from a reload or a bookmark.
+  await page.goto(address);
+  await expect(page.getByText('Already billed')).toBeVisible();
+  await accessible(page, 'billing-already');
+  await button(page, /^Open bill/).click();
+  await expect(paper(page)).toBeVisible();
+  expect(await number(page)).toBe(given);
+
+  await button(other, 'Make bill for ₹79').click();
+  await expect(other.getByRole('alert')).toContainText('already billed');
+  await other.close();
+  await page.goto(bills);
+  await expect(made(page).getByRole('listitem')).toHaveCount(1);
+});
+
+test('a bill is there when the connection drops right after it was made', async () => {
+  test.setTimeout(200_000);
+  const page = await shop();
+  await takeOrder(page, 'Medu vada');
+  await openBills(page);
+  await toBill(page).getByRole('button').click();
+  await expect(button(page, 'Make bill for ₹79')).toBeVisible();
+  await page.route('**/api/docks/billing/bills', async (route) => {
+    const response = await route.fetch();
+    await page.route('**/api/**', (r) => r.abort());
+    await route.fulfill({ response });
+  });
+  await button(page, 'Make bill for ₹79').click();
+  await expect(paper(page)).toContainText('₹79');
+  await context.setOffline(true);
+  await page.goto(bills);
+  await nothingToBill(page);
+  await expect(made(page).getByRole('listitem')).toHaveCount(1);
+});
+
+test('a table that ordered six times gets one bill for everything', async () => {
+  test.setTimeout(200_000);
+  const page = await shop('menu,orders,tables,billing');
+  const id = crypto.randomUUID();
+  await signIn(page, MANAGER);
+  await post(page, '/api/docks/tables/tables', {
+    id: crypto.randomUUID(),
+    tables: [{ id, name: 'T-3', sectionId: null, seats: 4, shape: 'square' }],
+  });
+  for (let i = 0; i < 6; i++) {
+    await page.goto(`/#/d/orders/pad/table/${id}`);
+    await expect(heading(page, 'T-3')).toBeVisible();
+    await add(page, 'Medu vada');
+    await button(page, /Review order/).click();
+    await button(page, 'Send order').click();
+    await expect(heading(page, 'Order taken')).toBeVisible();
+  }
+  await openBills(page);
+  await expect(toBill(page)).toContainText('6 items');
+  await button(page, 'Make bill for T-3').click();
+  // 450 and tax of 22.50, to the whole rupee.
+  await button(page, /^Make bill for ₹47[23]$/).click();
+  await expect(paper(page).getByText('Medu vada')).toHaveCount(6);
+  await page.goto(bills);
+  await nothingToBill(page);
+});
+
+test('an order is free again without internet once its bill is void', async () => {
+  test.setTimeout(200_000);
+  const page = await shop();
+  await takeOrder(page, 'Medu vada');
+  await openBills(page);
+  await context.setOffline(true);
+  await toBill(page).getByRole('button').click();
+  await button(page, 'Make bill for ₹79').click();
+  await expect(paper(page)).toBeVisible();
+  await context.setOffline(false);
+  await expect(sync(page)).toHaveText('Synced', { timeout: 60_000 });
+  await signIn(page, MANAGER);
+  await page.goto(bills);
+  await made(page).getByRole('link').click();
+  await button(page, 'Void').click();
+  await button(page, 'Void bill').click();
+  await expect(paper(page)).toBeVisible();
+  await context.setOffline(true);
+  await page.goto(bills);
+  await expect(toBill(page).getByRole('listitem')).toHaveCount(1);
+  await toBill(page).getByRole('button').click();
+  await button(page, 'Make bill for ₹79').click();
+  await expect(paper(page)).toBeVisible();
+  expect(await number(page)).toBe(2);
+});
+
+test('an amount that changed meanwhile is said, and what was agreed stays', async () => {
+  test.setTimeout(200_000);
+  const page = await shop();
+  await takeOrder(page, 'Medu vada');
+  await signIn(page, MANAGER);
+  await openBills(page);
+  await toBill(page).getByRole('button').click();
+  await button(page, 'Service charge').click();
+  await button(page, 'Guest agreed, add it').click();
+  await expect(button(page, 'Make bill for ₹83')).toBeVisible();
+  // Bills are no longer rounded: another total, and the 5% is still what the guest agreed to.
+  await post(page, '/api/docks/billing/tax', { ...RULES, roundToRupee: false });
+  await button(page, 'Make bill for ₹83').click();
+  await expect(page.getByRole('alert')).toContainText('The amount changed');
+  await expect(button(page, 'Remove charge')).toBeVisible();
+  await expect(button(page, 'Make bill for ₹82.69')).toBeVisible();
+
+  // Another percentage is something the guest never agreed to.
+  await post(page, '/api/docks/billing/tax', {
+    ...RULES,
+    serviceCharge: { percent: 20, taxClass: 'gst_5' },
+  });
+  await button(page, 'Make bill for ₹82.69').click();
+  await expect(page.getByText(/The service charge is now 20%/)).toBeVisible();
+  await expect(button(page, 'Make bill for ₹79')).toBeVisible();
+  await accessible(page, 'billing-charge-changed');
+  await button(page, 'Service charge').click();
+  await button(page, 'Guest agreed, add it').click();
+  await button(page, 'Make bill for ₹95').click();
+  await expect(paper(page)).toContainText('₹95');
+});
+
+test('a manager’s yes that is too old without internet can be given again', async () => {
+  test.setTimeout(200_000);
+  const page = await shop();
+  await takeOrder(page, 'Medu vada');
+  await openBills(page);
+  await context.setOffline(true);
+  await toBill(page).getByRole('button').click();
+  const giveHalf = async () => {
+    await page.getByLabel('Percent', { exact: true }).fill('50');
+    await page.getByLabel('Manager', { exact: true }).selectOption({ label: MANAGER.name });
+    for (const digit of MANAGER.pin) await button(page, digit).click();
+    await button(page, 'Unlock').click();
+  };
+  await button(page, 'Discount').click();
+  await giveHalf();
+  await expect(button(page, 'Make bill for ₹39')).toBeVisible();
+  // Six minutes later by this device's clock, with somebody at the screen meanwhile.
+  for (let i = 0; i < 6; i++) {
+    await page.evaluate(() => {
+      const now = Date.now;
+      Date.now = () => now() + 60_000;
+    });
+    await page.keyboard.press('Shift');
+  }
+  await button(page, 'Make bill for ₹39').click();
+  await expect(page.getByRole('alert')).toContainText('Enter the PIN again');
+  await button(page, 'Enter the PIN for the discount').click();
+  await giveHalf();
+  await button(page, 'Make bill for ₹39').click();
+  await expect(paper(page)).toBeVisible();
+});
