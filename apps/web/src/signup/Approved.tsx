@@ -22,7 +22,7 @@ export function Approved({ restaurant, onDone }: { restaurant: Restaurant; onDon
 
   if (status !== 'active') {
     return (
-      <Page title="This restaurant is paused" lead={restaurant.name}>
+      <Page bar="Your restaurant" title="This restaurant is paused" lead={restaurant.name}>
         <p>Write to us to find out why and what to do.</p>
       </Page>
     );
@@ -30,7 +30,7 @@ export function Approved({ restaurant, onDone }: { restaurant: Restaurant; onDon
   const lead = [restaurant.name, restaurant.city].filter(Boolean).join(', ');
   if (!agreement) {
     return (
-      <Page title="Approved" lead={lead}>
+      <Page bar="Your restaurant" title="Approved" lead={lead}>
         {error ? (
           <>
             <Problem>{error}</Problem>
@@ -48,7 +48,7 @@ export function Approved({ restaurant, onDone }: { restaurant: Restaurant; onDon
   // Agreed already.
   if (!offer) {
     return (
-      <Page title="Approved" lead={lead}>
+      <Page bar="Your restaurant" title="Approved" lead={lead}>
         <div>
           <Chip status="ready" />
         </div>
@@ -62,7 +62,7 @@ export function Approved({ restaurant, onDone }: { restaurant: Restaurant; onDon
   // The app asks for the yes, and leads to what is missing.
   if (notReady(offer) !== undefined) {
     return (
-      <Page title="Approved" lead={lead}>
+      <Page bar="Your restaurant" title="Approved" lead={lead}>
         <p>Your restaurant is approved. Agree to your features and price to start.</p>
         <Button onClick={onDone} block>
           Continue
@@ -71,7 +71,7 @@ export function Approved({ restaurant, onDone }: { restaurant: Restaurant; onDon
     );
   }
   return (
-    <Page title="Approved" lead={lead}>
+    <Page bar="Your restaurant" title="Approved" lead={lead}>
       <h2 className="text-title">{restaurant.name} Bundle</h2>
       <OfferForm offer={offer} submit="Agree and set up" onChanged={load} onAgreed={onDone} />
     </Page>

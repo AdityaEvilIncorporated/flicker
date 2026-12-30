@@ -30,7 +30,12 @@ export function go(step: Step): void {
 
 /** In place of a step that is used up, such as a code that was accepted. */
 export function goInstead(step: Step): void {
-  window.history.replaceState(step ? window.history.state : null, '', address(step));
+  const { afterStep, ...state } = (window.history.state ?? {}) as { afterStep?: boolean };
+  window.history.replaceState(
+    step && afterStep ? { ...state, afterStep } : state,
+    '',
+    address(step),
+  );
   changed();
 }
 

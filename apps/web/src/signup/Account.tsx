@@ -74,11 +74,8 @@ export function Account({ step: at, onDone }: { step: Step; onDone: () => void }
   if (step !== 'code' && step !== 'authenticator') {
     return (
       <Page
-        step="Step 1 of 5 · Account"
+        step="Step 1 of 5"
         title="Create your account"
-        onBack={() => {
-          window.location.hash = '#/';
-        }}
         lead="We send a code to your email address. There is no password to remember."
       >
         <Form submit="Send code" busy={busy} onSubmit={send}>
@@ -105,6 +102,7 @@ export function Account({ step: at, onDone }: { step: Step; onDone: () => void }
   }
   return (
     <Page
+      step="Step 1 of 5"
       onBack={() => goBack('')}
       title={step === 'code' ? 'Enter the code' : 'Enter your authenticator code'}
       lead={step === 'code' ? `Sent to ${sentTo}. It works for 5 minutes.` : undefined}
@@ -122,7 +120,7 @@ export function Account({ step: at, onDone }: { step: Step; onDone: () => void }
       </Form>
       {step === 'code' && (
         <Button look="quiet" onClick={() => goBack('')}>
-          Use another address or send again
+          Send a new code
         </Button>
       )}
     </Page>

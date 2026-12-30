@@ -4,10 +4,12 @@ import {
   DocksProvider,
   findScreen,
   landing,
+  leaveTo,
   leaveWish,
   menuEntries,
   navEntries,
   pastEntries,
+  replacePage,
   type DockSwitch,
   type DockUi,
 } from '@flicker/dock-sdk/ui';
@@ -107,7 +109,7 @@ export function Staff({
     const resume = peekResume();
     if (resume) leaveWish(resume.dockId, resume.wish);
     setResume(undefined);
-    if (start) window.location.replace(start.href);
+    if (start) replacePage(start.href);
   }, [start]);
 
   const { id, staffId } = person;
@@ -157,7 +159,9 @@ export function Staff({
             ? found.entry.screen.title
             : setup
               ? 'Set up'
-              : person.name;
+              : ownDevice
+                ? 'Home'
+                : person.name;
 
   // What a dock does on every page, such as the sound of a new ticket.
   const always = <DockSlot name={kitchenScreen ? 'app.kitchen-screen' : 'app.always'} />;
@@ -227,10 +231,19 @@ export function Staff({
         {always}
         <AppShell
           title={title}
-          {...(title === ROLE_NAMES[role] ? {} : { subtitle: ROLE_NAMES[role] })}
+          // Who is signed in is said once, on Home.
+          {...(!ownDevice && title === person.name && title !== ROLE_NAMES[role]
+            ? { subtitle: ROLE_NAMES[role] }
+            : {})}
+          onLeave={leaveTo}
           nav={held ? [] : nav}
-          // While preparing, the list is all there is above a page.
-          wayBack={(head) => (held || (preparing && atList) ? undefined : wayBack(trail, head))}
+          wayBack={(head) => {
+            if (held) return undefined;
+            // While preparing, only the request is above the list.
+            if (preparing && atList)
+              return typeof head?.back === 'function' ? head.back : undefined;
+            return wayBack(trail, head);
+          }}
           status={
             <div className="flex shrink-0 items-center gap-2">
               <SyncBadge link={!held} />

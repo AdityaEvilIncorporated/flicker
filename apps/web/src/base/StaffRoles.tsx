@@ -30,7 +30,7 @@ export function StaffRoles({ person }: { person: Person }) {
         icon={<UserPlus aria-hidden className="size-5" />}
         onClick={() => setOpen({ id: crypto.randomUUID(), new: true })}
       >
-        Add person
+        {empty ? 'Add yourself' : 'Add person'}
       </Button>
       {!shown ? (
         <Waiting error={error} retry={reload} />
@@ -58,7 +58,9 @@ export function StaffRoles({ person }: { person: Person }) {
           )}
           {shown.length === 0 &&
             (empty ? (
-              <p>No one yet. Add yourself first, as an owner.</p>
+              <p className="text-body-lg text-on-surface-variant">
+                No one yet. Start with yourself, as the owner. Then add your waiters and kitchen.
+              </p>
             ) : (
               <div className="flex flex-col items-start gap-2">
                 <p>No one has this role.</p>

@@ -1,4 +1,4 @@
-import { LiveProvider } from '@flicker/dock-sdk/ui';
+import { LiveProvider, notePage } from '@flicker/dock-sdk/ui';
 import { AppShell, Button, Empty, ErrorState, Loading, ToastProvider, useToast } from '@flicker/ui';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useIdleLock } from './base/idle';
@@ -32,10 +32,12 @@ function onHashChange(changed: () => void) {
   const check = () => {
     if (isHeld()) {
       const { pathname, search } = window.location;
-      window.history.replaceState(null, '', pathname + search + shownHash);
+      window.history.replaceState(window.history.state, '', pathname + search + shownHash);
     }
+    notePage();
     changed();
   };
+  notePage();
   window.addEventListener('hashchange', check);
   return () => window.removeEventListener('hashchange', check);
 }
@@ -120,6 +122,7 @@ function SignedIn({ hash }: { hash: string }) {
           ? SITE_NAME
           : ((session.kind === 'pin' ? session.device : undefined) ?? 'Staff')
       }
+      mark={session.kind === 'signed_out'}
       status={session.kind === 'removed' ? undefined : <SyncBadge />}
     >
       <OfflineWarnings />

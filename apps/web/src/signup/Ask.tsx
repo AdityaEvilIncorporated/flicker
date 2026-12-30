@@ -1,5 +1,6 @@
 import { ServerError } from '@flicker/dock-sdk/ui';
-import { Checkbox, cx, Field } from '@flicker/ui';
+import { Checkbox, cx, Field, TableDrawing } from '@flicker/ui';
+import { Circle, CircleCheckBig } from 'lucide-react';
 import { useState } from 'react';
 import { detailsOf, draftOf, LegalFields } from '../legal/LegalFields';
 import { call, rupees, wordsFor, type Feature, type Kind, type Signup } from './api';
@@ -105,24 +106,68 @@ export function Ask({
         ? 'details'
         : at;
 
+  // On a wide screen: what is done, and a way back to each of it.
+  const beside = (
+    <ol
+      aria-label="Steps"
+      className="divide-y divide-outline-variant border-y border-outline-variant"
+    >
+      {[
+        { to: undefined, name: 'Account', note: signup.email },
+        { to: 'kind' as const, name: 'Kind of place', note: kind?.name },
+        { to: 'features' as const, name: 'Features', note: chosen.map((f) => f.name).join(', ') },
+        { to: 'details' as const, name: 'Your restaurant', note: form.restaurantName },
+        { to: 'legal' as const, name: 'Legal details', note: undefined },
+      ].map(({ to, name, note }, i, all) => {
+        const now = all.findIndex((s) => s.to === step);
+        const done = i < now;
+        const Icon = done ? CircleCheckBig : Circle;
+        return (
+          <li key={name} className="flex min-h-14 items-center gap-3 py-2">
+            <Icon
+              aria-hidden
+              className={cx('size-5 shrink-0', done ? 'text-primary' : 'text-on-surface-variant')}
+            />
+            <span className="min-w-0 grow">
+              <span className="block text-label-lg">{name}</span>
+              <span className="block text-on-surface-variant">
+                {i === now ? 'You are here' : done && note}
+              </span>
+            </span>
+            {done && to && (
+              <button
+                type="button"
+                aria-label={`Change: ${name}`}
+                className="min-h-touch px-2 underline underline-offset-4"
+                onClick={() => go(to)}
+              >
+                Change
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+
   if (step === 'kind') {
     return (
-      <Page step="Step 2 of 5" title="What kind of place do you run?" onBack={() => goBack('')}>
+      <Page
+        beside={beside}
+        lead="We tick the features that suit it. You can change them on the next page."
+        step="Step 2 of 5"
+        title="What kind of place do you run?"
+        onBack={() => goBack('')}
+      >
         <Form submit="Continue" busy={false} disabled={!kind} onSubmit={() => go('features')}>
-          <fieldset className="flex flex-col gap-2">
+          <fieldset className="divide-y divide-outline-variant border-y border-outline-variant">
             <legend className="sr-only">Kind of place</legend>
             {kinds.map((k) => (
-              <label
-                key={k.id}
-                className={cx(
-                  'flex cursor-pointer gap-3 rounded-md border bg-surface-bright p-3',
-                  kind?.id === k.id ? 'border-primary' : 'border-outline-variant',
-                )}
-              >
+              <label key={k.id} className="flex cursor-pointer items-center gap-3 py-3">
                 <input
                   type="radio"
                   name="kind"
-                  className="mt-1 size-5 shrink-0 accent-primary"
+                  className="size-5 shrink-0 accent-primary"
                   checked={kind?.id === k.id}
                   onChange={() => choose(k)}
                 />
@@ -141,20 +186,29 @@ export function Ask({
   if (step === 'features') {
     const soon = features.filter((f) => !availableIds.has(f.dockId));
     return (
-      <Page step="Step 3 of 5" title="Pick your features" onBack={() => goBack('kind')}>
+      <Page
+        beside={beside}
+        step="Step 3 of 5"
+        title={sale.length > 0 ? 'Tick what you want' : 'There is nothing to tick yet'}
+        lead={
+          sale.length === 0
+            ? 'We have not opened any features for sign-up today. Send your request now, and we choose them with you before we approve it.'
+            : chosen.length > 0
+              ? 'We ticked these for your kind of place. Change what you like.'
+              : undefined
+        }
+        onBack={() => goBack('kind')}
+      >
         <Form
-          submit="Continue"
+          submit={sale.length > 0 ? 'Continue' : 'Continue without features'}
           busy={false}
           disabled={sale.length > 0 && chosen.length === 0}
           onSubmit={() => go('details')}
         >
           {sale.length === 0 ? (
-            <p>
-              No feature is on sale yet. Send your request anyway, and we tell you when they are
-              ready.
-            </p>
+            <TableDrawing closed className="mx-auto my-6 w-72" />
           ) : (
-            <ul className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright px-3">
+            <ul className="divide-y divide-outline-variant border-y border-outline-variant">
               {sale.map((f) => (
                 <li key={f.dockId} className="py-1">
                   <Checkbox
@@ -171,15 +225,19 @@ export function Ask({
               ))}
             </ul>
           )}
-          {soon.length > 0 && (
+          {sale.length > 0 && soon.length > 0 && (
             <p className="text-caption text-on-surface-variant">
-              Coming later: {soon.map((f) => f.name).join(', ')}.
+              More features come later. You can add them then.
             </p>
           )}
           {sale.length > 0 && (
-            <div aria-live="polite" className="border-t border-outline-variant pt-3">
-              <p className="text-caption text-on-surface-variant">Each month</p>
-              <p className="text-headline tabular-nums">{rupees(total)}</p>
+            <div aria-live="polite">
+              <p className="flex items-baseline justify-between gap-3">
+                <span className="text-title">Each month</span>
+                <span className="text-headline tabular-nums">
+                  {total === 0 ? 'Free' : rupees(total)}
+                </span>
+              </p>
               <p className="text-caption text-on-surface-variant">
                 From our price list. We confirm it when we approve, and nothing is charged before
                 you agree.
@@ -251,7 +309,12 @@ export function Ask({
 
   if (step === 'details') {
     return (
-      <Page step="Step 4 of 5" title="Your restaurant" onBack={() => goBack('features')}>
+      <Page
+        beside={beside}
+        step="Step 4 of 5"
+        title="Your restaurant"
+        onBack={() => goBack('features')}
+      >
         <Form submit="Continue" busy={false} onSubmit={() => go('legal')}>
           <Field
             label="Restaurant name"
@@ -288,6 +351,7 @@ export function Ask({
 
   return (
     <Page
+      beside={beside}
       step="Step 5 of 5"
       title="Legal details"
       lead="For your bills and your agreement."

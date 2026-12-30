@@ -1,5 +1,5 @@
 import { ServerError } from '@flicker/dock-sdk/ui';
-import { Button, ErrorState, Loading, usePageHead } from '@flicker/ui';
+import { Button, ErrorState, Loading, usePageHead, type PageHead } from '@flicker/ui';
 import { ChevronRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { errorText } from './errors';
@@ -17,8 +17,8 @@ export function Page({
   children,
 }: {
   /** Left out: the name that the address has. */
-  title?: string;
-  back?: string | undefined;
+  title?: string | undefined;
+  back?: PageHead['back'];
   children: ReactNode;
 }) {
   usePageHead({ title, back });

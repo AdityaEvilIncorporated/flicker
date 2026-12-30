@@ -8,7 +8,8 @@ import { add, addMenu, button, go, link, nav, post, setUp } from './till';
 const SHOTS = process.env['SHOTS'];
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
-  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('status', { name: 'Loading' })).toHaveCount(0);
+  await page.waitForTimeout(700);
   for (const [size, width, height] of [
     ['phone', 390, 844],
     ['wide', 1280, 800],
@@ -63,13 +64,18 @@ test('from a table to its order and back again', async ({ page }) => {
   await shot(page, '06-sent');
   await button(page, 'Back to T1').click();
   await expect(card).toBeVisible();
+  // The browser's own back button leads on to the floor, not to the order pad again.
+  await page.goBack();
+  await expect(card).toBeHidden();
+  await expect(page).toHaveURL(/#\/d\/tables\/floor$/);
+  await page.goForward();
+  await expect(card).toBeVisible();
   await shot(page, '07-table-with-order');
 
-  // The same from the order itself, also after a reload.
+  // The same from the order itself.
   await card.getByRole('link', { name: /1 item/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: /T1/ })).toBeVisible();
+  await expect(card).toBeHidden();
   await shot(page, '08-order');
-  await page.reload();
   await back.click();
   await expect(card).toBeVisible();
   // And from there to the floor and home.

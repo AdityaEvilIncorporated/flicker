@@ -41,30 +41,29 @@ function QuestionsPage() {
 function SetupListPage({ preparing }: { preparing: boolean }) {
   const { data, error, reload } = useServer<SetupList>(SETUP_PATH);
   return (
-    <Page back="#/">
+    <Page title={data && `Set up ${data.restaurant}`} back={preparing ? toRequest : '#/'}>
       {data ? (
         <>
-          {preparing ? (
-            <div className="rounded-md border border-secondary bg-secondary-container p-4 text-on-secondary-container">
-              <p>Your request is being checked. Guests see nothing until you are approved.</p>
-              <button type="button" className="min-h-touch underline" onClick={toRequest}>
-                See your request
-              </button>
-            </div>
-          ) : null}
-          <section aria-labelledby="to-do" className="flex flex-col gap-2">
-            <div className="flex items-baseline justify-between gap-3">
-              <h2 id="to-do" className="text-title">
-                {data.restaurant}
-              </h2>
-              <span className="text-on-surface-variant">{doneText(data.tasks)}</span>
-            </div>
+          <section aria-label="To do" className="flex flex-col gap-2">
+            <p className="text-on-surface-variant">{doneText(data.tasks)}</p>
             <ul className={LIST}>
               {data.tasks.map((task) => (
                 <Row key={task.href} task={task} />
               ))}
             </ul>
           </section>
+          {preparing && (
+            <div className="text-on-surface-variant">
+              <p>Your request is being checked. Guests see nothing until you are approved.</p>
+              <button
+                type="button"
+                className="min-h-touch text-on-surface underline underline-offset-4"
+                onClick={toRequest}
+              >
+                See your request
+              </button>
+            </div>
+          )}
         </>
       ) : (
         <Waiting error={error} retry={reload} />

@@ -6,7 +6,7 @@ import { Account } from './Account';
 import { call, wordsFor, type Signup as State } from './api';
 import { Approved } from './Approved';
 import { Ask } from './Ask';
-import { Page, Problem } from './parts';
+import { AccountContext, Page, Problem } from './parts';
 import { go, goInstead, isAsk, keep, stepOf } from './steps';
 import { Waiting } from './Waiting';
 
@@ -98,18 +98,11 @@ export default function Signup({ hash }: { hash: string }) {
   const { state } = loaded;
   const { restaurant } = state;
   return (
-    <>
+    <AccountContext.Provider value={{ email: state.email, signOut }}>
       {isAsk(step) && (!restaurant || (restaurant.state === 'declined' && state.canAskAgain)) ? (
         <Ask step={step} signup={state} onReload={load} onSent={load} />
       ) : !restaurant ? (
-        <Page
-          step="Step 1 of 5 · Account"
-          title="Your account"
-          lead={`You are signed in as ${state.email}.`}
-          onBack={() => {
-            window.location.hash = '#/';
-          }}
-        >
+        <Page step="Step 1 of 5" title="Your account" lead={`You are signed in as ${state.email}.`}>
           <Button onClick={() => go('kind')} block>
             Continue
           </Button>
@@ -122,7 +115,7 @@ export default function Signup({ hash }: { hash: string }) {
           }}
         />
       ) : restaurant.state === 'declined' ? (
-        <Page title="Request declined" lead={restaurant.name}>
+        <Page bar="Your request" title="Request declined" lead={restaurant.name}>
           {restaurant.declineReason && (
             <p className="rounded-md border border-outline-variant bg-surface-bright p-3">
               {restaurant.declineReason}
@@ -139,19 +132,13 @@ export default function Signup({ hash }: { hash: string }) {
           )}
         </Page>
       ) : (
-        <Waiting restaurant={restaurant} onChange={load} />
+        <Waiting restaurant={restaurant} features={state.features} onChange={load} />
       )}
       {lost && (
         <div className="mx-auto w-full max-w-md px-4 pb-4">
           <Problem>{lost}</Problem>
         </div>
       )}
-      <p className="pb-6 text-center text-caption text-on-surface-variant">
-        {state.email} ·{' '}
-        <button type="button" className="min-h-touch underline" onClick={signOut}>
-          Sign out
-        </button>
-      </p>
-    </>
+    </AccountContext.Provider>
   );
 }

@@ -13,7 +13,7 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
   usePageHead({ title: order?.place?.name });
   // Of an order taken at a table: the page of that table.
   const back = useWayBack();
-  const table = order?.place && typeof back === 'string' && back.startsWith('#/d/') && back;
+  const table = order?.place && typeof back.to === 'string' && back.to.startsWith('#/d/');
   // The sum first shown here. A later one is only taken once the person has seen it.
   const [seen, setSeen] = useState<number>();
   if (!order) return <Waiting error={error} reload={reload} what="the order" />;
@@ -73,9 +73,7 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
             Mark {rupees(due)} as paid
           </Button>
         )}
-      {order.place && table && (
-        <Button onClick={() => (window.location.hash = table)}>Back to {order.place.name}</Button>
-      )}
+      {order.place && table && <Button onClick={back.go}>Back to {order.place.name}</Button>}
       <Button
         look={!table && (order.markedPaid || order.place) ? 'primary' : 'secondary'}
         onClick={() => (window.location.hash = order.practice ? '#/setup' : PAD_HREF)}

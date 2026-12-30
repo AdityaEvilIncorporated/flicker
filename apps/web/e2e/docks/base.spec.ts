@@ -104,7 +104,7 @@ async function lockNow(page: Page) {
 }
 
 async function addPerson(page: Page, name: Name, role: string) {
-  await button(page, 'Add person').click();
+  await page.getByRole('button', { name: /^Add (person|yourself)$/ }).click();
   const sheet = page.getByRole('dialog');
   await sheet.getByLabel('Name').fill(name);
   await sheet.getByLabel('Role').selectOption({ label: role });

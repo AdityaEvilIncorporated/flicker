@@ -1,22 +1,6 @@
 import { cx } from '@flicker/ui';
 import type { ReactNode } from 'react';
 
-/** The mark: a cafe table seen from the side. `text-primary` or another text colour sets it. */
-export function Mark({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 32 32" aria-hidden className={cx('shrink-0', className)}>
-      <rect x="2" y="7" width="28" height="5" rx="1.5" fill="currentColor" />
-      <path
-        d="M16 12V24M8 27.5C12 26.5 14.5 25.5 16 23C17.5 25.5 20 26.5 24 27.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="3.4"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
 /** The same mark for the browser tab, where the page's colours do not reach. */
 export const MARK_ICON = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="2" y="7" width="28" height="5" rx="1.5" fill="#0f766e"/><path d="M16 12V24M8 27.5C12 26.5 14.5 25.5 16 23C17.5 25.5 20 26.5 24 27.5" fill="none" stroke="#0f766e" stroke-width="3.4" stroke-linecap="round"/></svg>',

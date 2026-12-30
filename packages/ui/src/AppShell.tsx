@@ -10,6 +10,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { cx } from './cx';
+import { Mark } from './drawings';
 
 export type NavItem = {
   label: string;
@@ -26,7 +27,9 @@ export type Back = string | (() => void);
 
 const HeadContext = createContext<Dispatch<SetStateAction<PageHead | undefined>> | null>(null);
 
-const BackContext = createContext<Back | undefined>(undefined);
+const BackContext = createContext<{ to?: Back | undefined; go: () => void }>({
+  go: () => undefined,
+});
 /** Where the arrow in the app's header leads now, for a page that also says it in words. */
 export const useWayBack = () => useContext(BackContext);
 
@@ -70,11 +73,20 @@ export function PageHeader({
   );
 }
 
-function BackArrow({ to }: { to: Back }) {
+function BackArrow({ to, onLeave }: { to: Back; onLeave?: ((href: string) => void) | undefined }) {
   const look = '-ml-3 grid size-touch shrink-0 place-items-center rounded';
   const arrow = <ArrowLeft aria-hidden className="size-5" />;
   return typeof to === 'string' ? (
-    <a href={to} aria-label="Back" className={look}>
+    <a
+      href={to}
+      aria-label="Back"
+      className={look}
+      onClick={(e) => {
+        if (!onLeave || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        onLeave(to);
+      }}
+    >
       {arrow}
     </a>
   ) : (
@@ -87,23 +99,37 @@ function BackArrow({ to }: { to: Back }) {
 export type AppShellProps = {
   title: string;
   subtitle?: string;
+  /** The mark beside the title, where the title is the product's name. */
+  mark?: boolean;
   /** Top right: usually the sync chip. */
   status?: ReactNode;
   /** Bottom bar on a phone, left sidebar on a wide screen. Five at most on a phone. */
   nav?: NavItem[];
   /** Where the arrow leads, from what the page says. With it, pages put their names up here. */
   wayBack?: (head: PageHead | undefined) => Back | undefined;
+  /** Follows the arrow. Without it the arrow is a plain link. */
+  onLeave?: (href: string) => void;
   children: ReactNode;
 };
 
-export function AppShell({ title, subtitle, status, nav = [], wayBack, children }: AppShellProps) {
+export function AppShell({
+  title,
+  subtitle,
+  mark,
+  status,
+  nav = [],
+  wayBack,
+  onLeave,
+  children,
+}: AppShellProps) {
   const [head, setHead] = useState<PageHead>();
   const back = wayBack?.(head);
   return (
     <div className={cx('flex min-h-dvh flex-col', nav.length > 0 && 'lg:pl-60 print:pl-0')}>
       <header className="sticky top-0 z-10 flex print:hidden min-h-14 items-center justify-between gap-3 border-b border-outline-variant bg-surface px-4 py-2">
         <div className="flex min-w-0 items-center">
-          {back !== undefined && <BackArrow to={back} />}
+          {back !== undefined && <BackArrow to={back} onLeave={onLeave} />}
+          {mark && <Mark className="mr-2 size-7 text-primary" />}
           <div className="min-w-0">
             <h1 className="line-clamp-2 text-title wrap-anywhere">{head?.title ?? title}</h1>
             {subtitle && (
@@ -120,7 +146,17 @@ export function AppShell({ title, subtitle, status, nav = [], wayBack, children 
         )}
       >
         <HeadContext.Provider value={wayBack ? setHead : null}>
-          <BackContext.Provider value={back}>{children}</BackContext.Provider>
+          <BackContext.Provider
+            value={{
+              to: back,
+              go: () => {
+                if (typeof back === 'function') back();
+                else if (back !== undefined) onLeave?.(back);
+              },
+            }}
+          >
+            {children}
+          </BackContext.Provider>
         </HeadContext.Provider>
       </main>
       {nav.length > 0 && (

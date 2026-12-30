@@ -162,10 +162,10 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
     if (r.url().endsWith('/api/signup/request')) sent += 1;
   });
   await owner.getByRole('button', { name: 'Send request' }).click();
-  await expect(owner.getByRole('heading', { name: 'Request sent' })).toBeVisible();
+  await expect(owner.getByRole('heading', { name: 'We have your request' })).toBeVisible();
   // Going back does not open the form again, or send it.
   await owner.goBack();
-  await expect(owner.getByRole('heading', { name: 'Request sent' })).toBeVisible();
+  await expect(owner.getByRole('heading', { name: 'We have your request' })).toBeVisible();
   expect(sent).toBe(1);
   await expect(owner.getByText('1 Sample Road, Pune 411001')).toBeVisible();
   await expect(owner.getByText('27ABCDE1234F1Z0')).toBeVisible();
@@ -177,11 +177,11 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await expect(owner.getByText('Not registered')).toBeVisible();
   // A check the owner asks for that fails says so, and keeps the screen.
   await owner.route('**/api/signup', (route) => route.abort());
-  await owner.getByRole('button', { name: 'Check again' }).click();
+  await owner.getByRole('button', { name: 'Check for an answer' }).click();
   await expect(owner.getByRole('alert')).toBeVisible();
-  await expect(owner.getByRole('heading', { name: 'Request sent' })).toBeVisible();
+  await expect(owner.getByRole('heading', { name: 'We have your request' })).toBeVisible();
   await owner.unroute('**/api/signup');
-  await owner.getByRole('button', { name: 'Check again' }).click();
+  await owner.getByRole('button', { name: 'Check for an answer' }).click();
   await expect(owner.getByRole('alert')).toBeHidden();
 
   // Set up while the request waits: only what can be prepared, and guests see nothing.
@@ -211,7 +211,7 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await owner.goto('/#/setup');
   await owner.reload();
   await owner.getByRole('button', { name: 'See your request' }).click();
-  await expect(owner.getByRole('heading', { name: 'Request sent' })).toBeVisible();
+  await expect(owner.getByRole('heading', { name: 'We have your request' })).toBeVisible();
 
   const admin = await adminSignIn(browser);
   await admin.getByRole('link', { name: 'Requests' }).first().click();
@@ -227,12 +227,12 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
     .click();
   await expect(admin.getByRole('dialog')).toBeHidden();
 
-  await owner.getByRole('button', { name: 'Check again' }).click();
+  await owner.getByRole('button', { name: 'Check for an answer' }).click();
   await expect(owner.getByRole('heading', { name: 'We have a question' })).toBeVisible();
   await owner.getByLabel('Your answer').fill('Eight tables.');
   await check(owner, '7-question');
   await owner.getByRole('button', { name: 'Send answer' }).click();
-  await expect(owner.getByRole('heading', { name: 'Request sent' })).toBeVisible();
+  await expect(owner.getByRole('heading', { name: 'We have your request' })).toBeVisible();
 
   await admin.reload();
   await expect(admin.getByText('Eight tables.')).toBeVisible();

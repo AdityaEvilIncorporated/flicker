@@ -55,8 +55,8 @@ test('each role starts on its own work, and has nothing it may not use', async (
     [WAITER, '#/d/tables/floor', ['Home', 'Floor', 'New order', 'Orders', 'Settings']],
     [CASHIER, '#/d/orders/pad', ['Home', 'New order', 'Orders', 'Floor', 'Settings']],
     [KITCHEN, '#/d/kitchen/board', ['Home', 'Kitchen', 'Sold out', 'Settings']],
-    [MANAGER, undefined, ['Home', 'Menu', 'New order', 'Orders', 'Settings']],
-    [OWNER, undefined, ['Home', 'Menu', 'New order', 'Orders', 'Settings']],
+    [MANAGER, undefined, ['Home', 'New order', 'Orders', 'Floor', 'Settings']],
+    [OWNER, undefined, ['Home', 'New order', 'Orders', 'Floor', 'Settings']],
   ] as const) {
     await page.evaluate(() => history.replaceState(null, '', '/'));
     await signIn(page, who);
