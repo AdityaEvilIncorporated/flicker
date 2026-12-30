@@ -170,6 +170,8 @@ export function menuWorld() {
                 staffId: by,
                 accepted,
                 mayBegin: true,
+                docks: { menu: true },
+                allowedBy: async () => undefined,
                 log: (activity) => recordActivity(inner, maker, activity),
                 callDock: () => {
                   throw new Error('Menu asks nobody');

@@ -421,6 +421,11 @@ export function qrWorld(
             staffId,
             accepted,
             mayBegin: true,
+            docks: Object.fromEntries(
+              Object.entries(states).map(([dock, state]) => [dock, state === 'on']),
+            ),
+            // A waiter may do none of what needs a manager.
+            allowedBy: async () => undefined,
             orderingStoppedAt,
             log: () => Promise.resolve(),
             callDock: createDockCalls(docks).from('qr', {

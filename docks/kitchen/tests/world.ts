@@ -239,6 +239,8 @@ export function kitchenWorld() {
             staffId: place.people.waiter,
             accepted,
             mayBegin,
+            docks: { kitchen: true, orders: true, menu: true },
+            allowedBy: async () => undefined,
             log: (activity) => recordActivity(tx, maker, activity),
             callDock: calls.from('kitchen', {
               session,

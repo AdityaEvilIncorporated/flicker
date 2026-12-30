@@ -1,25 +1,34 @@
 import { lockSittings } from '@flicker/dock-sdk';
-import { tablesCalls, type OrderPlace } from '@flicker/schemas';
+import {
+  menuCalls,
+  tablesCalls,
+  type Channel,
+  type OrderLine,
+  type OrderPlace,
+} from '@flicker/schemas';
 import { AppError } from '@flicker/station';
 import { defineSyncKind, SyncHold, type SyncContext } from '@flicker/station/offline/server';
 import { readSettings } from '@flicker/station/settings';
 import { ordersManifest } from '../manifest';
-import { offlineLines, offlineOrder, offlinePaid, offlineStage } from './input';
+import type { OfflineOrder } from '../offline-bodies';
+import { offlineCancel, offlineLines, offlineOrder, offlinePaid, offlineStage } from './input';
 import {
   addLines,
   beginOrder,
+  cancelSeen,
   confirmPlace,
   findSent,
   markPaid,
   setStage,
   type Act,
+  type PlaceNow,
 } from './orders';
-import { Refused, refuse } from './store';
+import { Refused, refuse, type Order } from './store';
 
 /**
  * What a device may save without internet and send later. The record's id is the order's id, or the
- * id of the change. Tables is asked where the party is now. Menu is not asked yet (T-051), so the
- * lines keep the price that the device worked out from its copy of the menu.
+ * id of the change. Tables is asked where the party is now. Lines keep the price that the device
+ * worked out, because that is what the guest was told. Menu says whether it was the right one.
  */
 type OfflineAct = Act & { readonly tables: NonNullable<Act['tables']> };
 const actFor = ({ tx, session, record, staffId, log, callDock }: SyncContext): OfflineAct => ({
@@ -57,7 +66,7 @@ async function seat(
   act: OfflineAct,
   place: OrderPlace,
   accepted: boolean,
-): Promise<{ place: OrderPlace; taken: boolean }> {
+): Promise<{ place: PlaceNow; taken: boolean }> {
   if (place.kind === 'table') {
     const { sittingId, placeId: tableId } = place;
     const known = await act.tables.readSitting({ by: { kind: 'sitting', sittingId } });
@@ -75,12 +84,56 @@ async function seat(
       }
       const { reason } = opened.refusal;
       if (reason === 'not_allowed') throw new AppError('FORBIDDEN');
-      if (accepted) return { place, taken: false };
+      // The table is gone. Nobody sits there who could pay with it.
+      if (accepted) return { place: { ...place, left: true }, taken: false };
       // Without Tables there is nobody to tell. The order keeps its table.
       if (reason !== 'not_available') refuse(reason === 'not_found' ? 'table_not_found' : reason);
     }
   }
   return { place: await confirmPlace(act, place, { allowClosedTable: accepted }), taken: false };
+}
+
+/** Of several things to look at, staff are told the one that matters most for the money. */
+const FIRST = ['table_taken', 'price_changed', 'price_unchecked', 'sold_out', 'token_twice'];
+const firstOf = (reasons: readonly (string | undefined)[]) => {
+  const review = FIRST.find((r) => reasons.includes(r));
+  return review === undefined ? undefined : { review };
+};
+
+/**
+ * The same rules for prices as with internet. With a menu, a typed price needs somebody who may give
+ * one, or it waits for a manager. A price that is no longer the menu's, or an item that was sold out,
+ * is saved and shown: the guest was told so, and the food may be made already.
+ */
+async function checkPrices(
+  { docks, accepted, allowedBy, callDock }: SyncContext,
+  channel: Channel,
+  { lines, picked }: Pick<OfflineOrder, 'lines' | 'picked'>,
+): Promise<string | undefined> {
+  if (docks['menu'] !== true) return undefined;
+  const isTyped = (l: OrderLine) => l.itemId === null;
+  if (lines.some(isTyped) && !accepted && (await allowedBy('prices.override')) === undefined) {
+    throw new SyncHold('approval_missing');
+  }
+  const items = lines.flatMap(({ lineId, itemId, amount, note }) => {
+    if (itemId === null) return [];
+    const { variantId = null, choices = [] } = picked.find((p) => p.lineId === lineId) ?? {};
+    return [{ lineId, itemId, variantId, choices, amount, note }];
+  });
+  if (items.length === 0) return undefined;
+  const agreed = lines.flatMap(({ lineId, itemId, linePaise, taxClass }) =>
+    itemId === null || taxClass === null ? [] : [{ lineId, linePaise, taxClass }],
+  );
+  const answer = await callDock('menu', menuCalls).priceItems({ channel, items, agreed });
+  if (answer.ok) return agreed.length === items.length ? undefined : 'price_unchecked';
+  const { refusal } = answer;
+  if (refusal.reason === 'not_available') return undefined;
+  if (refusal.reason !== 'items_refused') return 'price_unchecked';
+  const found = new Set(refusal.problems.map((p) => p.problem));
+  if (found.has('price_changed')) return 'price_changed';
+  // Breakfast that arrives at lunch is no news: Menu knows only what is on now.
+  if (found.has('not_on_menu') || found.has('bad_choice')) return 'price_unchecked';
+  return found.has('sold_out') ? 'sold_out' : undefined;
 }
 
 export const ordersSyncKinds = [
@@ -113,13 +166,15 @@ export const ordersSyncKinds = [
         ) {
           return undefined;
         }
+        const price = await checkPrices(context, body.channel, body);
         const seated =
           body.place === null ? undefined : await seat(act, body.place, context.accepted);
         const rules = await readSettings(context.tx, context.session, ordersManifest);
-        const { tokenDoubtful } = await beginOrder(
+        const { channel, phone, note, token, lines } = body;
+        const { repeat, tokenDoubtful } = await beginOrder(
           act,
           {
-            ...body,
+            ...{ channel, phone, note, token, lines },
             place: seated?.place ?? null,
             orderId,
             draft: false,
@@ -128,8 +183,13 @@ export const ordersSyncKinds = [
           },
           rules,
         );
-        if (seated?.taken === true) return { review: 'table_taken' };
-        return tokenDoubtful ? { review: 'token_twice' } : undefined;
+        if (repeat) return undefined;
+        const taken = seated?.taken === true;
+        return firstOf([
+          taken ? 'table_taken' : undefined,
+          price,
+          tokenDoubtful ? 'token_twice' : undefined,
+        ]);
       }),
   }),
   defineSyncKind({
@@ -138,12 +198,17 @@ export const ordersSyncKinds = [
     permission: 'orders.take',
     seenBy: 'kitchen.tickets',
     body: offlineLines,
-    save: (context, { orderId, lines }) =>
+    save: (context, { orderId, lines, picked }) =>
       orHold(async () => {
-        await addLines(actFor(context), orderId, lines, async () => lines, {
+        let price: string | undefined;
+        const makeLines = async ({ row }: Order) => {
+          price = await checkPrices(context, row.channel, { lines, picked });
+          return lines;
+        };
+        await addLines(actFor(context), orderId, lines, makeLines, {
           allowClosedTable: context.accepted,
         });
-        return undefined;
+        return firstOf([price]);
       }),
   }),
   defineSyncKind({
@@ -171,6 +236,24 @@ export const ordersSyncKinds = [
       orHold(async () => {
         await setStage(actFor(context), body);
         return undefined;
+      }),
+  }),
+  defineSyncKind({
+    kind: 'orders.order.cancel',
+    dockId: 'orders',
+    permission: 'orders.take',
+    seenBy: 'kitchen.tickets',
+    finishes: true,
+    body: offlineCancel,
+    save: (context, body) =>
+      orHold(async () => {
+        // Whether it needs a manager depends on how far the order is now, not on what the device saw.
+        const { review } = await cancelSeen(actFor(context), body, async () => {
+          const who = await context.allowedBy('orders.cancel_accepted');
+          if (who === undefined) throw new SyncHold('approval_missing');
+          return who === context.staffId ? undefined : who;
+        });
+        return review !== undefined ? { review } : undefined;
       }),
   }),
 ];

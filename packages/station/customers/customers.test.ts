@@ -111,6 +111,49 @@ describe('one record per customer', () => {
     expect((await search(owner)).total).toBe(2);
   });
 
+  test('a number whose customer is deleted at that very moment is free for the next', async () => {
+    const { owner, tenantId } = await world.restaurant();
+    const phone = newPhone();
+    const old = (await add(owner, { name: 'Old', phone })).body.id;
+    const id = randomUUID();
+    const actor: Principal = { kind: 'owner', tenantId, userId: randomUUID(), role: 'owner' };
+    let inserts = 0;
+    const result = await world.dataDb.withTenant({ tenantId }, (tx) => {
+      /** The first insert meets the old number. The deletion is saved before anyone looks for it. */
+      const deletedBetween = new Proxy(tx, {
+        get(target, key) {
+          if (key !== 'insert') return Reflect.get(target, key, target) as unknown;
+          return (table: typeof data.customers) => {
+            if (table !== data.customers) return target.insert(table);
+            return {
+              values: (row: typeof data.customers.$inferInsert) => ({
+                onConflictDoNothing: () => ({
+                  async returning() {
+                    const rows = await target
+                      .insert(table)
+                      .values(row)
+                      .onConflictDoNothing()
+                      .returning();
+                    if (++inserts === 1) {
+                      expect(rows).toEqual([]);
+                      expect((await call(owner, 'POST', `/${old}/delete`)).status).toBe(200);
+                    }
+                    return rows;
+                  },
+                }),
+              }),
+            };
+          };
+        },
+      });
+      return addCustomer(deletedBetween, actor, { id, name: 'New', phone });
+    });
+    expect(result).toMatchObject({ added: true, existing: false, customer: { id, name: 'New' } });
+    expect(inserts).toBe(2);
+    expect(await logOf(id)).toEqual([['customer.added', {}]]);
+    expect((await search(owner, { text: phone })).customers.map((c) => c.id)).toEqual([id]);
+  });
+
   test('a number cannot be moved onto another customer, also not at the same moment', async () => {
     const { owner } = await world.restaurant();
     const taken = newPhone();
