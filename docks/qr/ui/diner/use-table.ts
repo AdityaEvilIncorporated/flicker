@@ -1,7 +1,7 @@
 import { callServer, isNoAnswer, mayPass, ServerError, useServer } from '@flicker/dock-sdk/ui';
 import type { ChosenItem } from '@flicker/schemas';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { MENU_NOTICE } from "../../menu-notice";
+import { MENU_NOTICE } from '../../menu-notice';
 import type { Cart, DinerMenu, DinerState } from './data';
 import { problemText, reasonOf } from './data';
 import {

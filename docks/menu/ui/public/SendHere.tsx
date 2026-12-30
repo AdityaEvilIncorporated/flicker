@@ -162,8 +162,8 @@ export function SendHere({
         onChange={(e) => change({ time: e.target.value })}
       />
       <p className="text-caption text-on-surface-variant">
-        These are takeaway prices. You pay when you collect. The restaurant saves your name and
-        number in its customer list.
+        These are takeaway prices. You pay {menu.restaurant} when you collect. It saves your name
+        and number in its customer list.
       </p>
       {problem && (
         <p

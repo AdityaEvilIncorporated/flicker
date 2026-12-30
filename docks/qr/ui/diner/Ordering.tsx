@@ -154,7 +154,13 @@ export function Ordering({
 
   return (
     <div className="flex flex-col gap-4 pb-24">
-      <header className="flex items-center gap-2">
+      {/* On the cart and the orders it stays on screen, so the diner sees whom they order from. */}
+      <header
+        className={cx(
+          'flex items-center gap-2',
+          page !== 'menu' && 'sticky top-0 z-10 -mx-4 bg-surface px-4 py-2',
+        )}
+      >
         {page !== 'menu' && (
           <button
             type="button"
@@ -169,7 +175,11 @@ export function Ordering({
           <h1 ref={heading} tabIndex={-1} className="break-words text-title">
             {title}
           </h1>
-          {name && <p className="break-words text-caption text-on-surface-variant">{name}</p>}
+          {(name || page !== 'menu') && (
+            <p className="break-words text-caption text-on-surface-variant">
+              {[page !== 'menu' && restaurant, name].filter(Boolean).join(' · ')}
+            </p>
+          )}
         </div>
         <Button
           look="secondary"
