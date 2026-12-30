@@ -364,12 +364,16 @@ export function withDevice(tickets: readonly Ticket[], device: OnDevice): Ticket
     n.state !== 'sent' || (n.sentAt ?? 0) >= loadedAt || now - (n.sentAt ?? 0) < GRACE_MS;
 
   const paid = new Set(news.filter((n) => n.paid === true).map((n) => n.orderId));
+  /** The kitchen works on it, so whoever took it has passed it on. */
+  const cooked = new Set(
+    own.flatMap(({ record }) => (record.body as { orderId?: unknown }).orderId ?? []),
+  );
   const added = [
     ...news.flatMap((n): Added[] => {
       if (!n.lines || !ahead(n)) return [];
       const unpaid = n.paid === false && !paid.has(n.orderId);
       // Whoever took it sends it to the kitchen by collecting the money, or by passing it on.
-      if (unpaid && !n.received) return [];
+      if (unpaid && !n.received && !cooked.has(n.orderId)) return [];
       const { recordId, madeAt, state, orderId, label, note = null, lines } = n;
       return [{ recordId, madeAt, state, orderId, label, note, lines, unpaid, typed: false }];
     }),

@@ -95,6 +95,14 @@ export const forKitchen: ForKitchen = {
     const { orderId, label, lines } = offlineLines.parse(body);
     return { orderId, label: label ?? undefined, lines: lines.map(toTicketLine) };
   },
+  // Saved by a device from T-051 on.
+  'orders.order.cancel': ({ body }) => {
+    const { orderId, lineIds, reason } = body as Record<string, unknown>;
+    if (typeof orderId !== 'string' || !Array.isArray(lineIds) || typeof reason !== 'string') {
+      throw new Error('Not a cancellation');
+    }
+    return { orderId, cancelled: { lineIds: lineIds.map(String), reason } };
+  },
   'orders.order.mark_paid': ({ body }) => ({
     orderId: offlinePaid.parse(body).orderId,
     paid: true,

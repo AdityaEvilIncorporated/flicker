@@ -77,6 +77,11 @@ const onServer = async (page: Page) =>
   ((await call(page, '/api/docks/kitchen/board')) as Board).tickets
     .map((t) => `${t.label} ${t.mark}: ${t.items.map((i) => `${i.name} ${i.state}`).join(', ')}`)
     .sort();
+/** The same by item: whether an added one has a ticket of its own depends on what was heard first. */
+const itemsOnServer = async (page: Page) =>
+  ((await call(page, '/api/docks/kitchen/board')) as Board).tickets
+    .flatMap((t) => t.items.map((i) => `${t.label} ${i.name} ${i.state}`))
+    .sort();
 const openRecords = async (page: Page) =>
   ((await call(page, '/api/sync/records')) as { records: { kind: string; reason: string }[] })
     .records;
@@ -204,12 +209,10 @@ test('with internet: a waiter orders, adds and cancels, and the kitchen sees eac
   await expect(card(cook, name).filter({ hasText: 'Bar' })).toContainText('Filter coffee');
 
   await toOrder(waiter, token);
-  await link(waiter, 'Add items').click();
+  await button(waiter, 'Add items').click();
   await add(waiter, 'Medu vada');
   await button(waiter, /Review order/).click();
-  await button(waiter, /^(Send|Add)/)
-    .last()
-    .click();
+  await button(waiter, 'Add to order').click();
   await expect(card(cook, name).filter({ hasText: 'Added' })).toContainText('Medu vada');
 
   // Cancelling needs a manager's PIN, which the order screens' own test enters.
@@ -247,12 +250,10 @@ test('without internet: orders come by QR, and what the cook taps arrives once',
   await add(waiter, 'Filter coffee');
   const late = await sendIt(waiter);
   await toOrder(waiter, late);
-  await link(waiter, 'Add items').click();
+  await button(waiter, 'Add items').click();
   await add(waiter, 'Medu vada');
   await button(waiter, /Review order/).click();
-  await button(waiter, /^(Send|Add)/)
-    .last()
-    .click();
+  await button(waiter, 'Add to order').click();
   await expect(sync(waiter)).toHaveText('Offline, 2 waiting');
 
   // The kitchen saw the first order before the internet went.
@@ -307,20 +308,21 @@ test('without internet: orders come by QR, and what the cook taps arrives once',
   await expect(card(phone, name).filter({ hasText: 'Masala dosa' })).toContainText('Ready');
   await phone.context().setOffline(false);
   await expect(sync(phone)).not.toContainText('waiting', { timeout: 30_000 });
+  // The PIN was only checked by the phone. The server hears of it now.
+  await signIn(phone, WAITER);
   const expected = [
-    `${early} new: Medu vada preparing`,
-    `${late} added: Medu vada new`,
-    `${late} new: Filter coffee new`,
-    `${late} new: Masala dosa ready`,
+    `${early} Medu vada preparing`,
+    `${late} Filter coffee new`,
+    `${late} Masala dosa ready`,
+    `${late} Medu vada new`,
   ].sort();
-  // The kitchen of the server may hear of the order before or after the cook's taps.
-  await expect.poll(async () => (await onServer(phone)).map(plain)).toEqual(expected.map(plain));
+  await expect.poll(() => itemsOnServer(phone)).toEqual(expected);
   const readyOnce = await events(phone, late);
 
   // The tablet sends the same ones again. Nothing happens twice.
   await cook.context().setOffline(false);
   await expect(sync(cook)).not.toContainText('waiting', { timeout: 30_000 });
-  expect((await onServer(phone)).map(plain)).toEqual(expected.map(plain));
+  expect(await itemsOnServer(phone)).toEqual(expected);
   expect(await events(phone, late)).toEqual(readyOnce);
   expect(await openRecords(phone)).toEqual([]);
   await signIn(cook, KITCHEN);
@@ -360,9 +362,6 @@ test('a tap whose answer is lost on the way counts once', async () => {
   await expect.poll(() => onServer(page)).toEqual(['T4 new: Idli ready']);
   expect(await openRecords(page)).toEqual([]);
 });
-
-/** Which lines are on one ticket depends on what the server's kitchen heard first. */
-const plain = (ticket: string) => ticket.replace(/ (new|added): /, ': ');
 
 /** How often the order was moved on, from what the server's kitchen shows of it. */
 async function events(page: Page, token: string) {

@@ -298,6 +298,12 @@ test('a counter order that may not be paid: on the board only when it was passed
     ).tickets;
   expect(board({ received: false })).toEqual([]);
   expect(board({})[0]?.notes).toEqual(['Taken at the counter. It may not be paid yet.']);
+  // The cook's tap came back by QR, so they have it.
+  const own = order(5, 'A-7', [line(11, 'Idli')], { ...unpaid, received: false });
+  const tap = cook(20, id(5), [11], 'new', 'ready');
+  expect(names(boardWith(page(), '', here({ news: [own], records: [tap] })))).toEqual([
+    'A-7 new: Idli ready',
+  ]);
   const paid = news(9, { orderId: id(5), paid: true });
   expect(board({ received: false }, [paid])[0]?.notes).toEqual([]);
   // Handed over by the waiter.

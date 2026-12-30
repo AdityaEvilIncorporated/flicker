@@ -314,15 +314,17 @@ test('stations, telling the kitchen by voice, and switching off', async ({ page 
   await expect(link(page, 'New ticket')).toBeVisible();
   await expect(link(page, 'Stations')).toBeHidden();
 
-  // A server that does not answer at first shows loading, then why.
+  // A server that does not answer: the last board stays, and says so.
   await page.route('**/api/docks/kitchen/board*', (route) => route.abort());
   await page.goto('/#/');
   await page.goto('/#/d/kitchen/board');
-  await expect(heading(page, 'No connection')).toBeVisible();
+  await expect(
+    page.getByRole('alert').filter({ hasText: /This is what the server had at \d\d:\d\d/ }),
+  ).toBeVisible();
+  await expect(heading(page, /^Kitchen \(/)).toBeVisible();
   await accessible(page, '25-error');
   await page.unroute('**/api/docks/kitchen/board*');
-  await button(page, 'Try again').click();
-  await expect(heading(page, /^Kitchen \(/)).toBeVisible();
+  await expect(page.getByText('This is what the server had')).toBeHidden({ timeout: 20_000 });
 
   // Switched off: old tickets can be read and nothing changes.
   await signIn(page, OWNER);

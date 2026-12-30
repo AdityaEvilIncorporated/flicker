@@ -337,6 +337,10 @@ test('the cook gets what a record means, and calls the order what the server cal
   expect(JSON.stringify(cooked)).not.toContain('Paise');
   // Saved by an app from before the label.
   expect(news('add_lines', { orderId: id(1), lines: [line] })).toMatchObject({ label: undefined });
+  expect(news('cancel', { orderId: id(1), lineIds: [id(100)], reason: 'Too slow' })).toEqual({
+    orderId: id(1),
+    cancelled: { lineIds: [id(100)], reason: 'Too slow' },
+  });
   expect(news('mark_paid', { orderId: id(1), amountPaise: 5_000 })).toMatchObject({ paid: true });
   expect(news('set_stage', { orderId: id(1), stage: 'served' })).toMatchObject({ over: true });
 });
