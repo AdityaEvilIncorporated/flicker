@@ -5,6 +5,9 @@ import { reasonText } from '@flicker/dock-sdk/ui';
 export { reasonText };
 
 const KINDS: Record<string, string> = {
+  'billing.bill.issue': 'New bill',
+  'billing.bill.split': 'Bill split',
+  'billing.charge.off': 'Service charge taken off',
   'punch-card.stamp.give': 'Punch card stamp',
   'orders.order.add': 'New order',
   'orders.order.add_lines': 'Items added to an order',
@@ -16,6 +19,8 @@ const KINDS: Record<string, string> = {
   'kitchen.items.serve': 'Food served',
   'kitchen.course.start': 'Course started',
   'kitchen.order.told': 'Kitchen told',
+  'printing.bill.printed': 'Bill printed',
+  'printing.kitchen.printed': 'Kitchen slip printed',
   'tables.sitting.seat': 'Party seated',
   'tables.sitting.move': 'Party moved',
   'tables.sitting.merge': 'Tables joined',
@@ -25,6 +30,10 @@ const KINDS: Record<string, string> = {
 export const kindLabel = (kind: string): string => KINDS[kind] ?? 'Saved record';
 
 const ACTIONS: Record<string, string> = {
+  'bills.issue': 'Bill made',
+  'bills.service_charge_added': 'Service charge added',
+  'bills.service_charge_removed': 'Service charge taken off',
+  'bills.tax_changed': 'Tax settings changed',
   'agreement.accepted': 'Agreement accepted',
   'bills.void': 'Bill voided',
   'codes.replaced': 'Printed codes replaced',
@@ -53,6 +62,12 @@ const ACTIONS: Record<string, string> = {
   'platform.ordering_started': 'Ordering in the app turned on again by our team',
   'platform.ordering_stopped': 'Ordering in the app turned off by our team',
   'prices.override': 'Price changed',
+  'printing.copy_asked': 'Copy of a slip printed',
+  'printing.logo_changed': 'Logo on bills changed',
+  'printing.printer_added': 'Printer added',
+  'printing.printer_changed': 'Printer changed',
+  'printing.printer_removed': 'Printer removed',
+  'printing.settings_changed': 'Printing choices changed',
   'rewards.birthday_given': 'Birthday treat given',
   'rewards.taken_back': 'Reward taken back',
   'rewards.used': 'Reward used',

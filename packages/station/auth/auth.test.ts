@@ -944,7 +944,9 @@ describe('sign-in security invariants', () => {
         {},
         { cookie: pendingCookie },
       );
-      expect(late.status).toBe(401);
+      // The old sign-in stays for a few minutes in case the answer to confirm is lost, but only for
+      // the second step.
+      expect(late.status).toBe(403);
     } else {
       expect(concurrentSetup.status).toBe(200);
     }

@@ -70,9 +70,9 @@ export interface SyncKind<T = unknown> {
   readonly dockId?: string;
   /**
    * What the person who made the record must be allowed to do, checked again on arrival. Of a list,
-   * any one is enough.
+   * any one is enough. `any_role` is for what everyone on the staff may do.
    */
-  readonly permission: Permission | readonly Permission[];
+  readonly permission: Permission | readonly Permission[] | 'any_role';
   /** Who else sees it while it is held or to be checked, because it is about their work too. */
   readonly seenBy?: Permission | readonly Permission[];
   /** A strict object without a restaurant field. */
@@ -90,10 +90,8 @@ export interface SyncKind<T = unknown> {
   ) => Promise<{ readonly review: string } | undefined>;
 }
 
-export const mayAny = (
-  role: StaffRole,
-  permission: Permission | readonly Permission[] = [],
-): boolean => [permission].flat().some((p) => can(role, p));
+export const mayAny = (role: StaffRole, permission: SyncKind['permission'] = []): boolean =>
+  permission === 'any_role' || [permission].flat().some((p) => can(role, p));
 
 /** Keeps the record on the server, unapplied, and shows it to staff with this reason. */
 export class SyncHold extends Error {
