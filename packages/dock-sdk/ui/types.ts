@@ -52,8 +52,11 @@ export interface DockScreen {
   readonly icon: Icon;
   /** Who sees the entry. It only hides: the dock's routes check rights with `requirePermission`. */
   readonly roles: readonly Role[];
-  /** Also in the bottom bar. There is room for three such screens. */
-  readonly nav?: boolean;
+  /**
+   * Also in the bottom bar. There is room for three such screens. `last`: only when the others leave
+   * room, and always in the sidebar of a wide screen.
+   */
+  readonly nav?: boolean | 'last';
   /** Only for beginning something, such as a new order: left out of the menu while read-only. */
   readonly onlyNew?: boolean;
   /** These roles start here instead of on the home screen. */

@@ -184,8 +184,16 @@ export function punchCardWorld() {
       owner.ok('POST', '/rules', { id: randomUUID(), ...RULES, ...changes });
     if (rules !== null) await setRules(rules);
 
-    const till = async (role: 'owner' | 'manager' | 'waiter' = 'waiter') => {
-      const device = await place.till(role, `Till ${randomUUID()}`);
+    const cashier = { id: randomUUID(), name: 'The cashier', role: 'cashier', pin: '8264' };
+    const added = await place.owner.send('POST', '/api/staff', cashier);
+    expect(added.status).toBe(201);
+
+    const till = async (role: 'owner' | 'manager' | 'waiter' | 'cashier' = 'cashier') => {
+      const device = await place.till(role === 'cashier' ? 'waiter' : role, `Till ${randomUUID()}`);
+      if (role === 'cashier') {
+        const pin = { staffId: cashier.id, pin: cashier.pin };
+        expect((await device.send('POST', '/api/staff-session', pin)).status).toBeLessThan(300);
+      }
       return { ...as(device), deviceId: device.id };
     };
     /** Somebody new, with a card. All names made up. */
@@ -281,6 +289,7 @@ export function punchCardWorld() {
       world.app.request(`/api/public/${placeCode}/docks/punch-card/cards/${cardCode}`);
     return {
       ...place,
+      people: { ...place.people, cashier: cashier.id },
       owner,
       turn,
       setRules,
