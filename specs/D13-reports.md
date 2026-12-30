@@ -7,6 +7,7 @@
 ## Rules
 
 .01 sales · .02 items, busy hours · .03 tax, discounts, voids, refunds · .04 day summary. Show only active docks. Excel/PDF. Offline is marked incomplete.
+- Orders marked `practice` (T-065) are left out: they never count in totals, tax, numbers or stock
 
 ## Reuse from `tableos-fresh`
 
