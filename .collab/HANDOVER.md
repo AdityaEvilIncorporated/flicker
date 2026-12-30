@@ -26,15 +26,30 @@ For each pull request:
 
 | Pull request | State | Left to do |
 |---|---|---|
-| 101, T-077 unpaid restaurants | Approved at `7e6d00a`, before T-081 and Billing were joined | A look at the newest commit |
-| 104, T-086 guests' yes | Three fixes asked, being made | A second review |
-| 105, T-088 small faults | First review running | Fixes, if any |
+| T-097, the site's text | Being written, no pull request yet | Review, merge. **Version one waits for it** |
+| 101, T-077 unpaid restaurants | At `ad4b8cc`, in its last review | Joins version one if approved in time |
+| 104, T-086 guests' yes | Three fixes pushed at `488363a` | A second review |
+| 106, T-047 QR ordering check | In review at `d56238b` | Merge after 104, then repeat its check with 104 in |
+| T-093, billing screens | Built on its branch | Pull request, review. After 101, because both change Billing |
+
+**Version one, step by step** (D-024, asked for by the owner):
+
+1. Merge T-097, and PR 101 if it is approved. Run `pnpm check`, `pnpm pages`, and all browser suites on that commit.
+2. `main` is an ancestor of `dev`: move `main` forward to that commit (no merge commit, no force) and tag it `v1.0.0`.
+3. The owner installs it: the server first, the four sites straight after, as in `docs/LAUNCH.md`. Then, on the admin site, "Ordering in the app" off for everyone, before any restaurant is approved.
+4. The owner's own cafe is the pilot. Not in version one: ordering in the app, GST bills, payments, printing, punch card, reports.
 
 ### 3. Then build, at most 4 at once, everyone together
 
-1. T-047, the release check for QR ordering, once T-086 is in. Then T-078 the restaurant's own look, T-087 practice in Tables and QR, and T-059 all first docks together. With these the first five features are complete.
-2. T-093 Billing screens (drawings agreed), T-096 credit notes, T-092 slips to the printer.
-3. T-094 and T-095, drawings to the owner first. T-082 before the terms change again. T-076 is answered (D-023).
+Drawings are described in `design/AGREED-SCREENS.md`; the pictures are not in the repo.
+
+1. Being built now: T-078 menu look, T-092 slips to the printer, T-097 then T-101 by the same agent.
+2. Next: T-096 credit notes (after PR 101), T-104 limits, T-102 and T-103 of the new look (after T-078, PR 101 and 104), T-087 practice in Tables and QR (after 104), T-105 busy server.
+3. T-059 all first docks together, once T-047, T-078 and T-087 are in. Then the first five features are complete.
+4. T-098 to T-100 Razorpay: **only after the owner's yes to the drawings.** T-094 and T-095: draw first, then ask the owner.
+5. T-082 before the terms change again. T-076 closing an account (D-023).
+
+Ordering in the app opens for restaurants when T-086 and T-047 are live.
 
 ### 4. What must not go live, and why
 
