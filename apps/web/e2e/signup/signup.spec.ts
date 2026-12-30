@@ -314,7 +314,11 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await expect(line('Once you agree')).toContainText('₹1,198 a month');
   await check(owner, '14b-plan-new-price');
   await admin.getByRole('tab', { name: 'Billing' }).click();
-  await expect(admin.getByText('₹1,198 a month')).toBeVisible();
+  // By its name: the plan editor beside it shows the same sum until it has closed.
+  const waits = admin
+    .locator('dl > div')
+    .filter({ has: admin.getByText('Not agreed yet', { exact: true }) });
+  await expect(waits).toContainText('₹1,198 a month');
   await admin.getByRole('button', { name: 'Record payment' }).click();
   await expect(admin.getByLabel('Amount')).toHaveValue('1098');
   if (SHOTS) await admin.screenshot({ path: `${SHOTS}/14c-admin-billing.png` });
