@@ -16,6 +16,7 @@ import {
   sameRules,
   saveRules,
   taxTypeFits,
+  wasRestored,
 } from './setup';
 import { findBill, lock, Refused } from './store';
 
@@ -23,8 +24,8 @@ import { findBill, lock, Refused } from './store';
  * What a device may save without internet and send later. The guest already holds the paper, so a
  * bill is saved exactly as it was given, or waits for a manager. Its record id is the bill's id.
  *
- * What a manager may accept: numbers from an unknown device or year, details the server does not
- * know, and a second bill for the same food, which is then void from the start. What nobody can: a
+ * What a manager may accept: numbers from an unknown device or year, details the server lost in a
+ * restore, and a second bill for the same food, which is then void from the start. What nobody can: a
  * wrong amount, a number that is taken, and a bill for a practice order.
  */
 const actFor = ({ tx, session, record, staffId, log }: SyncContext): DeviceAct => ({
@@ -124,17 +125,23 @@ async function saveOfflineBill(
   const found = await lockOrders(act, context.callDock('orders', ordersCalls), orderIds);
   let review = compareOrders(body, found);
 
-  // Copies the server gave to the device. After a restore it may not have them any more.
+  // Copies the server gave to the device. Only after a restore can it have lost them: otherwise the
+  // device made them up, and no manager may put them on a tax invoice.
+  const mayBeLost = await wasRestored(act);
+  const holdUnlessLost = (reason: string) => {
+    if (!mayBeLost) throw new SyncHold(reason);
+    holdUnlessAccepted(reason);
+  };
   await lock(act, 'setup');
   const known = await checkBusiness(act, business);
   if (known === 'different') throw new SyncHold('details_differ');
   if (known === 'unknown') {
-    holdUnlessAccepted('details_unknown');
+    holdUnlessLost('details_unknown');
     await keepBusiness(act, business);
   }
   const saved = await findRules(tx, session, rules.id);
   if (saved === undefined) {
-    holdUnlessAccepted('tax_unknown');
+    holdUnlessLost('tax_unknown');
     await saveRules(act, rules, { fromDevice: true });
   } else if (!sameRules(saved, rules)) {
     throw new SyncHold('tax_differs');
@@ -174,6 +181,8 @@ async function saveOfflineBill(
     correctsBillId: null,
     duplicate: first === undefined ? null : { of: first.billId, approvedBy },
   });
+  // Whoever accepted it may have been asked about something else, such as a discount.
+  if (first !== undefined) return { review: 'already_billed' };
   return review === undefined ? undefined : { review };
 }
 

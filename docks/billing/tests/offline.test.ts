@@ -97,7 +97,7 @@ describe('bills made without internet', () => {
     const body = offlineBill(numbers, { lines: [billedLine(orderId, line)] });
     expect(await send('bill.issue', body, { id })).toBe('held: already_billed');
     expect(await count(shop)).toBe(1);
-    expect(await shop.decide(manager, id)).toBe('saved');
+    expect(await shop.decide(manager, id)).toBe('review: already_billed');
     expect(await till.read(id)).toMatchObject({
       number: printed(numbers, 1),
       payablePaise: 0,
@@ -178,23 +178,43 @@ describe('bills made without internet', () => {
     expect((await till.read(id)).cgstPaise).toBe(250);
   });
 
-  test('copies and series that the server does not know wait for a manager', async () => {
+  test('details and rules that the server never gave out: no manager can accept them', async () => {
     const { shop, till, numbers, send } = await setUp();
     const manager = await shop.till('manager');
-    const strange = {
-      ...numbers,
-      business: { ...numbers.business, id: randomUUID() },
-      rules: { ...numbers.rules, id: randomUUID() },
-    };
+    for (const [reason, made] of [
+      ['details_unknown', { business: { ...numbers.business, id: randomUUID() } }],
+      ['tax_unknown', { rules: { ...numbers.rules, id: randomUUID() } }],
+    ] as const) {
+      const id = randomUUID();
+      const body = offlineBill({ ...numbers, ...made });
+      expect(await send('bill.issue', body, { id })).toBe(`held: ${reason}`);
+      expect(await shop.decide(manager, id)).toBe(`held: ${reason}`);
+      expect((await till.call('GET', `/bills/${id}`)).status).toBe(404);
+    }
+  });
+
+  test('a discount without its PIN on a bill that another device made too: staff are told', async () => {
+    const { shop, till, numbers, send } = await setUp();
+    const manager = await shop.till('manager');
+    const line = orderLine();
+    const orderId = await shop.order([line]);
+    const first = await manager.issue({ orderIds: [orderId] });
     const id = randomUUID();
-    expect(await send('bill.issue', offlineBill(strange), { id })).toBe('held: details_unknown');
-    expect(await shop.decide(manager, id)).toBe('review: old_tax_rules');
-    expect((await till.read(id)).number).toBe(printed(numbers, 1));
-    // They are kept for that bill only: new bills go by what the owner set.
-    expect(await till.numbers({ ...known(numbers), last: 1 })).toMatchObject({
-      rules: numbers.rules,
-      business: numbers.business,
+    const body = offlineBill(numbers, {
+      lines: [billedLine(orderId, line)],
+      discount: { type: 'percent', value: 50, reason: 'Long wait' },
     });
+    expect(await send('bill.issue', body, { id })).toBe('held: approval_missing');
+    expect(await shop.decide(manager, id)).toBe('review: already_billed');
+    expect((await till.read(id)).void).toMatchObject({
+      kind: 'duplicate',
+      otherBillId: first.billId,
+    });
+  });
+
+  test('a series or a year that does not fit waits for a manager', async () => {
+    const { shop, numbers, send } = await setUp();
+    const manager = await shop.till('manager');
     const wrong = randomUUID();
     const body = offlineBill({ ...numbers, series: 'Z' });
     expect(await send('bill.issue', body, { id: wrong })).toBe('held: wrong_series');
@@ -249,9 +269,4 @@ describe('changes made without internet', () => {
     const { send } = await setUp();
     expect(await send('charge.off', { billId: randomUUID() })).toBe('held: missing_record');
   });
-});
-
-const known = ({ series, financialYear }: { series: string; financialYear: string }) => ({
-  series,
-  financialYear,
 });

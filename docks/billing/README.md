@@ -38,6 +38,8 @@ is off, no bill can be made or changed, and old bills stay readable.
 - **The device counts by itself, also with internet.** Only it knows the bills it has not sent yet. It
   asks `POST /numbers/mine` when it starts, says what it remembers, and goes on from the higher of its
   own last number and the server's. Save the number on the device before showing the bill
+- **A device keeps its last number for each year**, and sends the one for the current year. If it sends a
+  later year than the server's, its clock ran ahead and it gets a new series
 - The first series of a device is its own letters. A browser that lost its memory gets the letters with a
   code for the hour behind them, such as `A7KQ`, because nobody can say what is already on paper
 - After the database is put back from a backup (`app.was_restored()`), a device that remembers goes on
@@ -70,8 +72,9 @@ internet. The guest already holds the paper, so a bill is saved exactly as print
   `no_numbers_left`, `wrong_time`, and rules or details that differ from the server's (`tax_differs`,
   `details_differ`)
 - A manager can accept: `already_billed` (kept with its number, but void from the start), `wrong_series`,
-  `wrong_year`, and copies the server lost (`tax_unknown`, `details_unknown`)
-- Saved, for staff to look at: `order_changed`, `order_missing`, `old_tax_rules`
+  `wrong_year`, and, only after a restore, copies the server lost (`tax_unknown`, `details_unknown`).
+  Without a restore nobody can accept those: the device made them up
+- Saved, for staff to look at: `already_billed` once accepted, for whatever reason, `order_changed`, `order_missing`, `old_tax_rules`
 
 An accepted `already_billed` bill is void as a whole. If it had something that was on no other bill, that
 can be billed again.
@@ -80,6 +83,8 @@ can be billed again.
 
 - The buyer's GSTIN on a bill, and numbered credit notes for refunds
 - How a refund was paid back, and calls or events for other docks: they come with Payments
+- Legal details that changed while a device had no internet: its bills are saved as printed, with
+  nothing to look at
 - A line cancelled on the order after it was billed changes nothing on the bill. Staff correct the bill
 
 ## The golden trading day

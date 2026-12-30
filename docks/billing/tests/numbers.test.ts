@@ -92,6 +92,19 @@ describe('numbers', () => {
     expect(bill.number).toBe(`${later.series}/2627/000001`);
   });
 
+  test('a clock that ran ahead into the next year does not bring numbers of this year back', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    const { series } = await till.numbers();
+    // Its bills of this year have not arrived, and it remembers only the later year.
+    const id = randomUUID();
+    const ahead = { series, financialYear: '2728', last: 3 };
+    const next = await till.numbers(ahead, id);
+    expect(next).toMatchObject({ financialYear: '2627', last: 0 });
+    expect(next.series).toMatch(CODED);
+    expect((await till.numbers(ahead, id)).series).toBe(next.series);
+  });
+
   test('a full series is followed by a new one', async () => {
     const shop = await world.restaurant();
     const till = await shop.till();
@@ -139,6 +152,27 @@ describe('after the database was put back from a backup', () => {
     expect((await emptied.numbers()).series).toMatch(/^B[0-9A-Z]{3}$/);
     // Nor does a device that is new: its letters may have been those of one the server forgot.
     expect((await (await shop.till()).numbers()).series).toMatch(/^C[0-9A-Z]{3}$/);
+  });
+
+  test('a manager can accept details and rules that the server lost', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    const manager = await shop.till('manager');
+    world.clock.now = new Date();
+    const numbers = { ...(await till.numbers()), series: 'A' };
+    const lost = {
+      ...numbers,
+      business: { ...numbers.business, id: randomUUID() },
+      rules: { ...numbers.rules, id: randomUUID() },
+    };
+    const id = randomUUID();
+    const send = await shop.offline(till);
+    expect(await send('bill.issue', offlineBill(lost), { id })).toBe('held: details_unknown');
+    expect(await shop.decide(manager, id)).toBe('review: old_tax_rules');
+    expect((await till.read(id)).number).toMatch(/^A\/\d{4}\/000001$/);
+    // They are kept for that bill only: new bills go by what the owner set.
+    const { rules, business } = await till.numbers();
+    expect({ rules, business }).toEqual({ rules: numbers.rules, business: numbers.business });
   });
 
   test('bills made without internet before it arrive with the number on the paper', async () => {

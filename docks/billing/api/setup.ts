@@ -167,6 +167,12 @@ function codeFor(at: Date, later: number): string {
 /** The letters of a series, without its code. */
 const lettersOf = (series: string) => (series.length > 3 ? series.slice(0, -3) : series);
 
+/** Whether the server may have forgotten something that devices still know. */
+export async function wasRestored({ tx }: Pick<Act, 'tx'>): Promise<boolean> {
+  const { rows } = await tx.execute<{ yes: boolean }>(sql`SELECT app.was_restored() AS yes`);
+  return rows[0]?.yes !== false;
+}
+
 async function seriesRow({ tx, session }: Where, series: string) {
   const [row] = await tx
     .select()
@@ -239,7 +245,9 @@ export async function numbersFor(
   const { tx, session, deviceId, at } = act;
   const year = financialYear(at);
   await lock(act, `device:${deviceId}`);
-  if (known !== null && (await ownsSeries(act, deviceId, known.series))) {
+  // A clock that ran ahead: how far it counted this year is forgotten, and may be on paper.
+  const isLater = known !== null && known.financialYear > year;
+  if (known !== null && !isLater && (await ownsSeries(act, deviceId, known.series))) {
     const saved = await lastSaved(act, known.series, year);
     const last = Math.max(saved, known.financialYear === year ? known.last : 0);
     if (last < lastSequence(known.series)) {
@@ -258,11 +266,8 @@ export async function numbersFor(
   const letters = await deviceLetters(act, deviceId);
   if (letters === null) throw new Error('Numbers for a device that is not there');
   await lock(act, 'setup');
-  const { rows } = await tx.execute<{ restored: boolean }>(
-    sql`SELECT app.was_restored() AS restored`,
-  );
   // After a restore even the letters may have been another device's, one that the server forgot.
-  const isFirst = earlier.length === 0 && known === null && rows[0]?.restored === false;
+  const isFirst = earlier.length === 0 && known === null && !(await wasRestored(act));
   let series = isFirst ? letters : `${letters}${codeFor(at, 0)}`;
   for (let n = 1; (await seriesRow(act, series)) !== undefined; n++) {
     series = `${letters}${codeFor(at, n)}`;
