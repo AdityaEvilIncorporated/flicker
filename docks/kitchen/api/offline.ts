@@ -1,4 +1,4 @@
-import { ordersCalls, type OrderView } from '@flicker/schemas';
+import { ordersCalls, printingCalls, type OrderView } from '@flicker/schemas';
 import type { Permission } from '@flicker/station/staff';
 import { defineSyncKind, SyncHold, type SyncContext } from '@flicker/station/offline/server';
 import {
@@ -24,11 +24,12 @@ const COOK_OR_WAITER: readonly Permission[] = ['kitchen.status', 'orders.take'];
 
 export function createKitchenSyncKinds(now: () => Date = () => new Date()) {
   /** When the person tapped, unless their clock is ahead. */
-  const workOf = ({ tx, session, record, staffId }: SyncContext): Work => ({
+  const workOf = ({ tx, session, record, staffId, callDock }: SyncContext): Work => ({
     tx,
     session,
     changeId: record.id,
     staffId,
+    printing: callDock('printing', printingCalls),
     now: new Date(Math.min(record.madeAt.getTime(), now().getTime())),
   });
 
@@ -88,7 +89,7 @@ export function createKitchenSyncKinds(now: () => Date = () => new Date()) {
       body: offlineTicket,
       async save(context, body) {
         await saveOnce(context, 'type_ticket', body, undefined, async (work) => {
-          const done = await typeTicket(work, { id: context.record.id, ...body });
+          const done = await typeTicket(work, { id: context.record.id, offline: true, ...body });
           if ('refused' in done) {
             throw new SyncHold(done.refused === 'not_found' ? 'missing_record' : done.refused);
           }

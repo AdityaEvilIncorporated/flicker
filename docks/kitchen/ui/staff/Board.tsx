@@ -155,7 +155,8 @@ function BoardView({
   const locked = !canChange || !(can.taps || (lockedScreen && (!error || isNoAnswer(error))));
   const sheetTicket = data.tickets.find((t) => t.ticketId === picked?.ticketId);
   const sheetItem = sheetTicket?.items.find((i) => i.itemId === picked?.itemId);
-  const toTell = stations.some((s) => s.spoken);
+  // Also a slip that could not be made, or not all of it, is said aloud.
+  const toTell = stations.some((s) => s.spoken || s.slip);
   const tabs = stations.length > 1 || stations.some((s) => !s.screen);
   const elsewhere =
     station === '' && !lateOnly ? stations.filter((s) => !s.screen && s.openTickets) : [];
@@ -216,7 +217,7 @@ function BoardView({
         )}
       </Header>
       <ConnectionNote error={error} loadedAt={data.loadedAt} locked={lockedScreen !== undefined} />
-      <SlipWarning stations={stations} />
+      <SlipWarning stations={stations} slips={data.slips} />
       <div role="group" aria-label="Show" className="flex gap-2 overflow-x-auto pb-1">
         {tabs && chip('All screens', station === '' && !lateOnly, () => choose(''))}
         {tabs &&

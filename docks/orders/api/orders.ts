@@ -157,6 +157,7 @@ async function saveLines(
         hold: line.hold,
         ...by(act),
         addedAt: at,
+        madeOffline: act.offline,
       })),
     )
     .onConflictDoNothing()

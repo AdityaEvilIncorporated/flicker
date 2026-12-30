@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { change, refusal, type Callable } from './call';
+import { change, readWhenOn, refusal, type Callable } from './call';
 import { amount, amountPaise, id, moment, name, note, unitPrice } from './common';
 
 /**
@@ -75,14 +75,16 @@ export type BillSlip = z.infer<typeof billSlip>;
 /** For the cook. There is no field for a price, on purpose. */
 export const kitchenSlip = z.strictObject({
   kind: z.literal('kitchen'),
-  mark: z.enum(['new', 'added', 'cancelled']),
+  /** `held`: do not start these yet. `released`: start them now. */
+  mark: z.enum(['new', 'added', 'cancelled', 'held', 'released']),
   /** The ticket's number of the day. */
   number: z.int().min(0).max(1_000_000),
-  place,
+  /** `label`: what the cook calls out, whole, such as `T4` or `Parcel A-12`. */
+  place: z.strictObject({ kind: z.enum(['table', 'order', 'label']), name }),
   /** When the restaurant has more than one station. */
   station: name.nullable(),
   sentAt: moment,
-  /** Who took the order. Null when a diner sent it. */
+  /** Who took the order. Null when a diner sent it, or when it is not known. */
   staffName: name.nullable(),
   lines: z
     .array(
@@ -92,6 +94,8 @@ export const kitchenSlip = z.strictObject({
         choices: z.array(z.strictObject({ name, count: z.int().min(1).max(20) })).max(50),
         amount,
         note,
+        /** The course it waits for. It is listed apart, so that nobody starts it. */
+        heldCourse: z.int().min(1).max(9).nullable(),
       }),
     )
     .min(1)
@@ -123,7 +127,8 @@ export const printingCalls = {
    * gives the job that is there, and it does not print again. For more paper send `copy`.
    */
   print: change(
-    ['staff', 'event'],
+    // For a diner only a kitchen slip, of what they ordered.
+    ['staff', 'diner', 'event'],
     {
       /**
        * What is printed: the bill, or the kitchen's ticket. A device that prints without internet
@@ -149,10 +154,13 @@ export const printingCalls = {
       madeOffline: z.boolean(),
       content: slipContent,
     },
-    /** `jobId` is null when the restaurant never prints these. */
+    /**
+     * `jobId` is null when the restaurant never prints these. `losesText`: thermal printers cannot
+     * write all of it, such as a dish in Hindi. The slip says so. Tell a person too.
+     */
     z.discriminatedUnion('state', [
-      z.strictObject({ state: z.literal('not_wanted'), jobId: z.null() }),
-      z.strictObject({ state: jobState, jobId: id }),
+      z.strictObject({ state: z.literal('not_wanted'), jobId: z.null(), losesText: z.boolean() }),
+      z.strictObject({ state: jobState, jobId: id, losesText: z.boolean() }),
     ]),
     [
       /** No such outlet, or there are several and none was named. */
@@ -160,6 +168,14 @@ export const printingCalls = {
       /** They were deleted, or are not on the list. Ask again without what is about them. */
       refusal('customer_gone'),
     ],
+  ),
+
+  /** Whether kitchen slips come out of anything: there is a printer for them, and they are wanted. */
+  readKitchenPrinting: readWhenOn(
+    ['staff', 'event'],
+    z.strictObject({}),
+    z.strictObject({ prints: z.boolean() }),
+    [],
   ),
 };
 export type PrintingCalls = Callable<typeof printingCalls>;

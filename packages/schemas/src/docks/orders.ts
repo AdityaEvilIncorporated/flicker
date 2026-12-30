@@ -42,6 +42,8 @@ export const orderView = z
     placedAt: moment,
     /** Made to try things out. It never counts in a bill, a report, stock or a token number. */
     practice: z.boolean().optional(),
+    /** Of the device that took it. Null when that was no device of the restaurant, as with a diner. */
+    outletId: id.nullable().optional(),
     lines: linesOf(orderLineView),
     /** The lines that are not cancelled, before any tax that comes on top. */
     totalPaise: amountPaise,

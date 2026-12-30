@@ -7,7 +7,7 @@ import {
   type DockRouteDeps,
 } from '@flicker/dock-sdk';
 import type { AnswerContext, DockSetupStep } from '@flicker/dock-sdk';
-import { kitchenCalls, menuCalls } from '@flicker/schemas';
+import { kitchenCalls, menuCalls, printingCalls } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { tellScreens } from '@flicker/station/live';
@@ -39,6 +39,7 @@ import {
   ticketsInput,
   typedTicketInput,
 } from './input';
+import { printCopy, slipsReach } from './print';
 import { readRouting } from './routing';
 import {
   changeOnce,
@@ -128,6 +129,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
           changeId,
           staffId: staffIdOf(principal),
           now: now(),
+          printing: deps.callDock(c, 'printing', printingCalls, tx),
         };
         return changeOnce(work, action, [c.req.path, request], () => change(work));
       });
@@ -147,7 +149,11 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const session = deps.getSession(c);
     const input = boardInput.parse(c.req.query());
     return c.json(
-      await deps.dataDb.withTenant(session, (tx) => readBoard(tx, session, input, now())),
+      await deps.dataDb.withTenant(session, async (tx) => {
+        const board = await readBoard(tx, session, input, now());
+        const printing = deps.callDock(c, 'printing', printingCalls, tx);
+        return { ...board, slips: await slipsReach(printing, board.stations) };
+      }),
     );
   });
   app.get('/done', async (c) => {
@@ -176,9 +182,13 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   });
   app.get('/stations', async (c) => {
     const session = deps.getSession(c);
-    return c.json({
-      stations: await deps.dataDb.withTenant(session, (tx) => loadStations(tx, session)),
-    });
+    return c.json(
+      await deps.dataDb.withTenant(session, async (tx) => {
+        const stations = await loadStations(tx, session);
+        const printing = deps.callDock(c, 'printing', printingCalls, tx);
+        return { stations, slips: await slipsReach(printing, stations) };
+      }),
+    );
   });
   /** The menu with the station of each item, for choosing where things are made. */
   app.get('/routing', async (c) => {
@@ -434,12 +444,15 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     return save(c, 'copy_slip', null, async (work) => {
       await allTickets(work, [ticketId]);
       const slipId = randomUUID();
+      const printed = await printCopy(work, ticketId);
+      if (typeof printed === 'object') refuse(printed.refused);
       await work.tx.insert(t.slips).values({
         tenantId: work.session.tenantId,
         id: slipId,
         ticketId,
         copy: true,
         createdAt: work.now,
+        handedAt: printed === 'taken' ? work.now : null,
       });
       return { slipId };
     });
@@ -525,7 +538,7 @@ const registerLockedRoutes =
     });
 
 const workOf = (
-  { tx, session, caller }: AnswerContext,
+  { tx, session, caller, callDock }: AnswerContext,
   changeId: string,
   now: () => Date,
 ): Work => ({
@@ -534,6 +547,7 @@ const workOf = (
   changeId,
   now: now(),
   staffId: caller.kind === 'staff' ? staffIdOf(caller.principal) : null,
+  printing: callDock('printing', printingCalls),
 });
 const no = <R extends string>(reason: R) => ({ ok: false, refusal: { reason } }) as const;
 

@@ -20,7 +20,7 @@ import type { Context, Hono } from 'hono';
 import * as t from '../db/schema';
 import { printingManifest } from '../manifest';
 import { id as recordIdText } from '../offline-bodies';
-import { readLogo, type Slip } from '../slips';
+import { losesText, readLogo, type Slip } from '../slips';
 import {
   copyInput,
   listInput,
@@ -492,15 +492,23 @@ export function createPrintingDock({ now = () => new Date() }: { now?: () => Dat
           }
           // Nobody would be there to say who asked.
           if (input.copy && person === undefined) return no('not_allowed');
+          // What a diner sent goes to the kitchen by the restaurant's own choice, and nothing else.
+          if (caller.kind === 'diner' && (kind !== 'kitchen' || input.asked)) {
+            return no('not_allowed');
+          }
           const outletId =
             input.outletId ?? (person?.kind === 'staff' ? person.device.outletId : null);
           try {
             const asker =
               person === undefined ? { staffId: null, deviceId: null } : askerOf(person);
             const job = await askFor(work, asker, { ...input, id: randomUUID(), outletId });
-            if (job === 'not_wanted') return { ok: true, value: { state: job, jobId: null } };
+            const { footer } = await readSettings(tx, session);
+            const loses = losesText({ content: input.content, footer });
+            if (job === 'not_wanted') {
+              return { ok: true, value: { state: job, jobId: null, losesText: loses } };
+            }
             if (input.copy && person !== undefined) await noteCopy(work, person, job);
-            return { ok: true, value: { state: job.state, jobId: job.id } };
+            return { ok: true, value: { state: job.state, jobId: job.id, losesText: loses } };
           } catch (err) {
             if (!(err instanceof Refused)) throw err;
             const { reason } = err.refusal;
@@ -509,6 +517,24 @@ export function createPrintingDock({ now = () => new Date() }: { now?: () => Dat
             }
             throw err;
           }
+        },
+      },
+      readKitchenPrinting: {
+        staff: 'any_role',
+        async answer({ tx, session, caller }) {
+          const { kitchen } = await readSettings(tx, session);
+          const { tenantId } = session;
+          // Someone at a device means its own outlet. An owner elsewhere means all of them.
+          const person = caller.kind === 'staff' ? caller.principal : undefined;
+          const outletId = person?.kind === 'staff' ? person.device.outletId : undefined;
+          const forKitchen = and(
+            eq(t.printers.tenantId, tenantId),
+            isNull(t.printers.archivedAt),
+            inArray(t.printers.purpose, ['kitchen', 'both']),
+            outletId === undefined ? undefined : eq(t.printers.outletId, outletId),
+          );
+          const prints = kitchen !== 'never' && (await tx.$count(t.printers, forKitchen)) > 0;
+          return { ok: true, value: { prints } };
         },
       },
     }),

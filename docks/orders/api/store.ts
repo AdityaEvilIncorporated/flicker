@@ -1,4 +1,4 @@
-import type { TenantSession, Tx } from '@flicker/db';
+import { data, type TenantSession, type Tx } from '@flicker/db';
 import {
   isOpenOrder,
   type OrderLine,
@@ -28,6 +28,8 @@ type Row = typeof t.orders.$inferSelect;
 
 export interface Order {
   readonly row: Row;
+  /** Of the device that took it. */
+  readonly outletId: string | null;
   readonly place: OrderPlace | null;
   readonly lines: readonly OrderLineView[];
   /** The lines it began with. */
@@ -95,6 +97,16 @@ export async function withContents(
 
   const linesOf = Map.groupBy(found, (f) => f.line.orderId);
   const marksOf = Map.groupBy(marks, (m) => m.orderId);
+  const deviceIds = [...new Set(rows.flatMap((r) => r.deviceId ?? []))];
+  const { devices } = data;
+  const places =
+    deviceIds.length === 0
+      ? []
+      : await tx
+          .select({ id: devices.id, outletId: devices.outletId })
+          .from(devices)
+          .where(and(eq(devices.tenantId, tenantId), inArray(devices.id, deviceIds)));
+  const outletOf = new Map(places.map((d) => [d.id, d.outletId]));
   return rows.map((row) => {
     const all = (linesOf.get(row.id) ?? []).map(({ line, reason, cancelledAt }) => ({
       isFirst: line.addedWith === row.id,
@@ -104,11 +116,13 @@ export async function withContents(
           reason === null || cancelledAt === null
             ? null
             : { at: cancelledAt.toISOString(), reason },
+        added: { with: line.addedWith, offline: line.madeOffline },
       },
     }));
     const lines = all.map((l) => l.view);
     return {
       row,
+      outletId: outletOf.get(row.deviceId ?? '') ?? null,
       place: toPlace(row),
       lines,
       firstLines: all.filter((l) => l.isFirst).map((l) => l.view),
@@ -162,6 +176,7 @@ export function toView(order: Order): OrderView {
     note: row.note,
     placedAt: row.placedAt.toISOString(),
     practice: row.practice,
+    outletId: order.outletId,
     lines: [...order.lines],
     totalPaise: order.totalPaise,
   };
