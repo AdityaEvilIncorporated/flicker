@@ -187,6 +187,7 @@ function Visit({ code }: { code: string }) {
       return (
         <LiveProvider value={feed}>
           <Ordering
+            code={code}
             visitId={opened.visitId}
             restaurant={opened.place.restaurantName}
             placeName={opened.place.name}

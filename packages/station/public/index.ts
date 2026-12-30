@@ -8,7 +8,9 @@ export {
 } from './cleanup';
 export {
   codesForPlaces,
+  codesInUse,
   countCodes,
+  findCode,
   newPublicCode,
   replaceCode,
   retireCode,

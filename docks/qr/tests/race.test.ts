@@ -236,3 +236,54 @@ test('Tables sitting free vs accepting an order refuses ended sitting as table_c
   }
   expect(seen.size).toBeGreaterThanOrEqual(1);
 });
+
+test('a diner who says no while staff confirm: one clear answer, and both see the same', async () => {
+  const shop = await world.restaurant(['menu']);
+  const waiter = await shop.till('waiter');
+  const seen = new Set<string>();
+  for (let round = 0; round < 20; round++) {
+    const place = await shop.createPlace('room', `Change Room ${round}`);
+    const phone = await shop.phone().openVisit(place.code);
+    const item = dosa();
+    await phone.ok('POST', '/cart/items', { item });
+    const orderId = randomUUID();
+    await phone.ok('POST', '/cart/send', { orderId });
+    const id = randomUUID();
+    const path = `/orders/${orderId}/changes`;
+    await waiter.ok('POST', path, {
+      id,
+      kind: 'edit',
+      items: [{ ...item, amount: { unit: 'piece', count: 2 } }],
+    });
+
+    const [no, yes] = await (round % 2 === 0
+      ? together(
+          round,
+          () => phone.call('POST', `${path}/${id}/decline`),
+          () => waiter.call('POST', `${path}/${id}/confirm`),
+        )
+      : together(
+          round,
+          () => waiter.call('POST', `${path}/${id}/confirm`),
+          () => phone.call('POST', `${path}/${id}/decline`),
+        ).then(([a, b]) => [b, a] as const));
+
+    expect([no.status, yes.status].sort()).toEqual([200, 409]);
+    const confirmed = yes.status === 200;
+    const loser = confirmed ? no : yes;
+    expect(loser.body).toMatchObject({
+      reason: 'already_decided',
+      decision: confirmed ? 'confirmed_at_table' : 'declined',
+    });
+    const { order, history } = await waiter.ok('GET', `/orders/${orderId}`);
+    expect(order.lines).toHaveLength(1);
+    expect(order.lines[0].amount.count).toBe(confirmed ? 2 : 1);
+    expect(order.totalPaise).toBe(order.lines[0].linePaise);
+    expect(history).toHaveLength(3);
+    const [theirs] = (await phone.ok('GET', '/orders')).orders;
+    expect(theirs.totalPaise).toBe(order.totalPaise);
+    expect(theirs.changes[0].status).toBe(order.changes[0].status);
+    seen.add(confirmed ? 'confirmed' : 'declined');
+  }
+  expect(seen.size).toBe(2);
+});

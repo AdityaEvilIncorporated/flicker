@@ -79,9 +79,10 @@ export function fakeTables() {
 
   return {
     ...fake,
-    free(sittingId: string) {
+    /** `at`: when it was really freed, for a device that says so late. */
+    free(sittingId: string, at = new Date()) {
       const sitting = open(sittingId);
-      sitting.endedAt = new Date().toISOString();
+      sitting.endedAt = at.toISOString();
       leaveTables(sitting);
     },
     /** `visitIds` are the phones that scanned the table they leave. */

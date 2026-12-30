@@ -11,6 +11,7 @@ import {
 } from '@flicker/station/qr';
 import { Button, ErrorState } from '@flicker/ui';
 import { Camera as CameraIcon, CircleCheck, Flashlight } from 'lucide-react';
+import { callServer, isNoAnswer } from '@flicker/dock-sdk/ui';
 import { useEffect, useRef, useState } from 'react';
 import { Failure } from '../base/parts';
 import { offline } from '../offline/client';
@@ -121,6 +122,25 @@ function Viewfinder({
   );
 }
 
+/** How long the server has before what this device kept will do. */
+const PATIENCE_MS = 4_000;
+
+/** For a diner's code: the server's answer, or the one that this person's screens kept. */
+async function readHere<A>(path: string): Promise<A | undefined> {
+  const person = await offline.person();
+  if (!person) return undefined;
+  const { staffId } = person;
+  const askedAt = Date.now();
+  try {
+    const answer = await callServer<A>(path, { quiet: true, timeoutMs: PATIENCE_MS });
+    await offline.saveView(staffId, path, answer, askedAt).catch(() => undefined);
+    return answer;
+  } catch (error) {
+    if (!isNoAnswer(error)) throw error;
+    return (await offline.readView<A>(staffId, path))?.value;
+  }
+}
+
 type Step =
   | { readonly at: 'checking' | 'ask' | 'camera' }
   | { readonly at: 'problem'; readonly code: CameraErrorCode }
@@ -151,7 +171,7 @@ export default function Scan() {
 
   const scan = () => setStep({ at: 'camera' });
   const read = async (scanned: Scanned) => {
-    const qr = createQr({ offline, kinds: kinds.kinds, requests: kinds.requests });
+    const qr = createQr({ offline, kinds: kinds.kinds, requests: kinds.requests, read: readHere });
     try {
       setStep({ at: 'read', qr, preview: await qr.read(scanned) });
     } catch (error) {

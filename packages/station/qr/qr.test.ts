@@ -114,10 +114,18 @@ const readyKind = defineQrKind({
 const dinerOrder = defineQrRequest({
   kind: 'shop.order.request',
   body: z.strictObject({ item: z.string().max(100), discount: z.boolean().optional() }),
-  toRecord: async (b) => ({
-    kind: 'shop.order.add',
-    body: { item: b.item, ...(b.discount === true ? { pricePaise: 1 } : {}) },
-  }),
+  toRecord: async (b, { read }) => {
+    const prices = await read<Readonly<Record<string, number>>>('/prices');
+    const totalPaise = prices?.[b.item];
+    if (b.item === 'Sold out tea') throw new QrError('NOT_POSSIBLE', 'Tea is sold out.');
+    return {
+      kind: 'shop.order.add',
+      body: { item: b.item, ...(b.discount === true ? { pricePaise: 1 } : {}) },
+      ...(totalPaise === undefined
+        ? {}
+        : { view: { title: 'Order', lines: [{ text: b.item }], totalPaise } }),
+    };
+  },
 });
 
 const logs: string[] = [];
@@ -195,7 +203,12 @@ async function makePhone(shop: Shop, ...roles: StaffRole[]) {
     automatic: false,
   });
   open.push(client);
-  const qr = createQr({ offline: client, kinds: [orderKind, readyKind], requests: [dinerOrder] });
+  const qr = createQr({
+    offline: client,
+    kinds: [orderKind, readyKind],
+    requests: [dinerOrder],
+    read: async <A>() => ({ 'Priced tea': 4_000 }) as A,
+  });
   /** Sets this browser up as a device of a shop, with these people. */
   async function moveTo(shop: Shop, ...roles: StaffRole[]) {
     net.up = true;
@@ -681,6 +694,26 @@ describe("a diner's code", () => {
       { item: 'vada, no onion' },
       { item: 'coffee' },
     ]);
+  });
+
+  test('shows the prices of this device, which the record does not hold', async () => {
+    const body = { item: 'Priced tea' };
+    const id = randomUUID();
+    const codes = await requestCodes({ id, kind: 'shop.order.request', body });
+    const preview = await waiter.qr.read(await scan(codes));
+    expect(preview.items[0]?.view.totalPaise).toBe(4_000);
+    await waiter.qr.accept(preview);
+    const saved = (await waiter.client.records()).find((r) => r.id === id);
+    expect(saved?.body).toEqual(body);
+  });
+
+  test('says in words why an order cannot be taken', async () => {
+    const body = { item: 'Sold out tea' };
+    const codes = await requestCodes({ id: randomUUID(), kind: 'shop.order.request', body });
+    await expect(waiter.qr.read(await scan(codes))).rejects.toMatchObject({
+      code: 'NOT_POSSIBLE',
+      text: 'Tea is sold out.',
+    });
   });
 
   test('cannot ask for what a manager decides, or for something unknown', async () => {

@@ -40,7 +40,17 @@ export interface QrRequest<T = unknown> {
    * Works everything out again from this device's own menu: names, prices, what is sold out. Take
    * only what the diner chose from the body, and check that it was meant for this restaurant.
    */
-  readonly toRecord: (body: T) => Promise<{ readonly kind: string; readonly body: unknown }>;
+  readonly toRecord: (body: T, tools: RequestTools) => Promise<MadeRecord>;
+}
+export interface RequestTools {
+  /** What the server answers at this address, or what this device kept from it. */
+  readonly read: <A>(path: string) => Promise<A | undefined>;
+}
+export interface MadeRecord {
+  readonly kind: string;
+  readonly body: unknown;
+  /** Only for the person who looks now, such as today's prices. Else the kind's own `view`. */
+  readonly view?: QrView;
 }
 export const defineQrRequest = <T>(request: QrRequest<T>) => request as QrRequest;
 
@@ -77,14 +87,18 @@ export type QrErrorCode =
   /** What the code holds is not a proper record. */
   | 'UNREADABLE'
   /** Too much for one set of codes. Send fewer records at a time. */
-  | 'TOO_LARGE';
+  | 'TOO_LARGE'
+  /** A diner's request that cannot become a record. `text` says why, for staff to read. */
+  | 'NOT_POSSIBLE';
 /** Everything else fails with an `OfflineError`, as saving does. */
 export class QrError extends Error {
   readonly code: QrErrorCode;
-  constructor(code: QrErrorCode) {
+  readonly text: string | undefined;
+  constructor(code: QrErrorCode, text?: string) {
     super(code);
     this.name = 'QrError';
     this.code = code;
+    this.text = text;
   }
 }
 
@@ -92,6 +106,8 @@ interface QrOptions {
   readonly offline: OfflineClient;
   readonly kinds: readonly QrKind[];
   readonly requests?: readonly QrRequest[];
+  /** For requests that need this device's own data. Without it they find none. */
+  readonly read?: RequestTools['read'];
 }
 interface OfStaff {
   readonly source: 'staff';
@@ -106,7 +122,12 @@ interface OfDiner {
   readonly body: unknown;
 }
 
-export function createQr({ offline, kinds, requests = [] }: QrOptions) {
+export function createQr({
+  offline,
+  kinds,
+  requests = [],
+  read = async () => undefined,
+}: QrOptions) {
   /** What a preview stands for. Not on the preview itself, so that a screen cannot change it. */
   const inside = new WeakMap<Preview, OfStaff | OfDiner>();
 
@@ -150,13 +171,20 @@ export function createQr({ offline, kinds, requests = [] }: QrOptions) {
     if (request === undefined) throw new QrError('UNKNOWN_KIND');
     const { id } = asked;
     const tenantId = await offline.restaurant();
-    const { kind, body } = await request.toRecord(parse(request.body, asked.body));
+    const made = await request.toRecord(parse(request.body, asked.body), { read });
+    const { kind, body } = made;
     const { view, needs } = look(kind, body);
     // A diner may ask for food, never for something that a manager decides.
     if (needs !== undefined) throw new QrError('UNREADABLE');
     const mine = (await offline.records()).find((r) => r.id === id);
     const here = mine?.kind === kind && JSON.stringify(mine.body) === JSON.stringify(body);
-    const item: PreviewItem = { id, kind, view, here, clash: mine !== undefined && !here };
+    const item: PreviewItem = {
+      id,
+      kind,
+      view: made.view ?? view,
+      here,
+      clash: mine !== undefined && !here,
+    };
     const preview: Preview = { source: 'diner', items: [item], needsManager: false };
     inside.set(preview, { source: 'diner', tenantId, id, kind, body });
     return preview;

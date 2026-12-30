@@ -134,4 +134,26 @@ export const isolationCases: IsolationCases = {
     row: (tenantId) => ids(tenantId),
     change: { paused: true },
   },
+  dk_qr_order_changes: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      order_id: randomUUID(),
+      kind: 'edit',
+      lines: '[]',
+      total_paise: 12000,
+      proposed_by_kind: 'staff',
+      proposed_by_staff_id: randomUUID(),
+    }),
+    change: { reason: 'Coffee is finished' },
+  },
+  dk_qr_disputes: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      order_id: randomUUID(),
+      line_id: randomUUID(),
+      line_name: 'Masala Dosa',
+      opened_by_visit_id: randomUUID(),
+    }),
+    change: { closed_at: new Date().toISOString() },
+  },
 };

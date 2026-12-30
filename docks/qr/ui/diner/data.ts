@@ -1,6 +1,7 @@
 import { ServerError } from '@flicker/dock-sdk/ui';
 import { formatPaise, priceForWeight } from '@flicker/money';
 import type { MenuCategory, MenuItem, OrderStage, ItemState } from '@flicker/schemas';
+import type { Change, Dispute } from '../changes';
 
 /** What the diner routes of this dock answer. Prices are in paise and come from the server. */
 export interface DinerMenu {
@@ -16,6 +17,8 @@ export interface Amount {
 export interface CartItem {
   readonly lineId: string;
   readonly itemId: string;
+  readonly variantId: string | null;
+  readonly choices: readonly { readonly choiceId: string; readonly count: number }[];
   readonly amount: Amount;
   readonly note: string | null;
   readonly addedByMe: boolean;
@@ -55,6 +58,9 @@ export interface Order {
   readonly rejectReason: string | null;
   readonly sentAt: string;
   readonly lines: readonly OrderLine[];
+  /** What staff asked to change, and what was answered. */
+  readonly changes: readonly Change[];
+  readonly disputes: readonly Dispute[];
 }
 
 /** Whether new orders are stopped for now, and how long food takes, if the restaurant says. */
@@ -149,6 +155,15 @@ export const reasonOf = (error: unknown): string | undefined =>
     ? (error.body as { reason?: string } | undefined)?.reason
     : undefined;
 
+/** Someone answered the same question a moment earlier. */
+const DECIDED = {
+  agreed: 'Someone at your table has already said OK.',
+  declined: 'Someone at your table has already said no.',
+  confirmed_at_table: 'Your waiter has already confirmed this with your table.',
+  withdrawn: 'Your waiter took this change back.',
+  closed: 'This is over. Look at the order again.',
+} as const;
+
 export function problemText(error: unknown): string {
   if (!(error instanceof ServerError)) return 'That did not work. Try again.';
   if (error.status === 0) return 'No internet. Try again, or tell your waiter.';
@@ -172,6 +187,12 @@ export function problemText(error: unknown): string {
       return 'Your waiter is already on the way.';
     case 'orders_paused':
       return 'Ordering is paused just now. Call your waiter.';
+    case 'already_decided':
+      return DECIDED[
+        (error.body as { decision?: keyof typeof DECIDED } | undefined)?.decision ?? 'closed'
+      ];
+    case 'order_closed':
+      return 'This order is finished. Ask your waiter.';
     case 'already_accepted':
       return 'Your waiter has already accepted this order.';
   }
