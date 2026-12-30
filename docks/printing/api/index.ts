@@ -154,12 +154,9 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     return { printers: rows.map(viewPrinter) };
   };
   /** Whoever adds or renames takes turns, so that a name is never there twice. */
+  const lockPrinters = ({ tx, session: { tenantId } }: Work) =>
+    tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`printers:${tenantId}`}, 0))`);
   async function checkName(work: Work, outletId: string, name: string, except?: string) {
-    const { tx, session } = work;
-    const { tenantId } = session;
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtextextended(${`printers:${tenantId}`}, 0))`,
-    );
     const { printers } = await listPrinters(work);
     const taken = printers.some(
       (p) =>
@@ -177,6 +174,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     return save(c, async (work) => {
       const { tx, session } = work;
       const { tenantId } = session;
+      await lockPrinters(work);
       const [there] = await tx
         .select()
         .from(t.printers)
@@ -187,7 +185,6 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       if (outlet === undefined) refuse('outlet_needed');
       const count = await checkName(work, outlet.id, input.name);
       if (count >= MAX_PRINTERS) refuse('too_many_printers');
-      // The same request twice at one moment: the second waited for the name, and finds it taken.
       await tx.insert(t.printers).values({ tenantId, id, outletId: outlet.id, ...input });
       await recordActivity(tx, person, {
         action: 'printing.printer_added',
@@ -203,6 +200,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const [id, input, person] = [idParam(c), await readJson(c, printerInput), principalOf(c)];
     return save(c, async (work) => {
       const { tx, session } = work;
+      await lockPrinters(work);
       const printer = await findPrinter(tx, session, id);
       if (printer === undefined) throw new AppError('NOT_FOUND');
       if (input.name !== undefined) await checkName(work, printer.outletId, input.name, id);
