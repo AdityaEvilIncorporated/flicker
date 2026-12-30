@@ -92,7 +92,7 @@ export const reasons: Readonly<Record<string, string>> = {
   qr_items_changed: 'Something in it is sold out or has changed on the menu.',
   qr_menu_off: 'Menu is switched off, so it has no prices.',
   qr_ordering_off:
-    'Ordering in the app was off when this was scanned. Ask the guests and take the order yourself.',
+    'Ordering in the app was off when this was scanned. Some dishes may be ordered already: check with the guests, then take the rest yourself.',
   qr_dishes_differ: 'The guests changed some of these dishes in the app since. Ask them.',
   qr_dishes_left_out: 'Dishes that are not on the menu now were left out. Tell the guests.',
 };

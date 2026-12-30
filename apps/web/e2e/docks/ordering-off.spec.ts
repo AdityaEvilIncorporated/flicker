@@ -201,3 +201,44 @@ test('takeaway orders stop on open phones, for every restaurant at once', async 
   await expect(link(page, 'Home')).toBeVisible();
   await expect(page.getByText(STAFF_OFF)).toBeHidden();
 });
+
+test('a dish the server has not heard of is sent before the cart is emptied for WhatsApp', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(200_000);
+  const { tenantId } = await setUp(page, 'qr');
+  await addMenu(page);
+  await saveNumber(page, '9000000002');
+  const made = (await call(page, '/api/docks/qr/places', {
+    id: randomUUID(),
+    kind: 'table',
+    name: 'T4',
+    section: null,
+  })) as { code: { code: string } };
+  const address = `${DINER}/#/d/qr/view/${made.code.code}`;
+  const phone = await phoneAt(browser, address);
+  let blocked = true;
+  const got: string[] = [];
+  await phone.route('**/cart/items**', (route) => {
+    if (blocked) return route.abort();
+    got.push(route.request().method());
+    return route.continue();
+  });
+  await choose(phone, 'Masala dosa');
+  await turn(false, tenantId);
+  const leave = button(phone, 'Order on WhatsApp');
+  await expect(leave).toBeVisible(MINUTE);
+  await leave.click();
+  await expect(phone.getByText('Your last changes are still being sent.')).toBeVisible(MINUTE);
+  await expect(button(phone, /1 dish in the cart/)).toBeVisible();
+
+  blocked = false;
+  await expect(async () => {
+    if (phone.url().includes('/qr/view/')) await leave.click({ timeout: 1000 });
+    expect(phone.url()).toContain('/menu/view/');
+  }).toPass({ timeout: 40_000 });
+  expect(got).toEqual(expect.arrayContaining(['POST', 'DELETE']));
+  const late = await phoneAt(browser, address);
+  await expect(button(late, /in the cart/)).toHaveCount(0);
+});
