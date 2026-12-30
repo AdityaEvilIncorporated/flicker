@@ -14,6 +14,7 @@ import {
   getAllDockStates,
   getDockSession,
   getDockState,
+  isOrderingStopped,
   loadTenantDockStates,
   readSwitchRows,
   requestDisableDock,
@@ -106,7 +107,7 @@ function mountDinerRoutes(
     );
     dock.registerPublicRoutes(
       { get: (path, handler) => void publicApp.get(path, handler) },
-      { dataDb, getSession: getDockSession, getPlace: getPublicPlace },
+      { dataDb, getSession: getDockSession, getPlace: getPublicPlace, isOrderingStopped },
     );
     app.route(`/api/public/:code/docks/${id}`, publicApp);
   }
@@ -126,6 +127,7 @@ function mountDinerRoutes(
       getSession: getDockSession,
       getState: getDockState,
       getVisit,
+      isOrderingStopped,
       callDock: callDockFor((c) => ({ kind: 'diner', visit: getVisit(c) })),
     });
     app.route(`/api/visits/:visitId/docks/${id}`, dinerApp);

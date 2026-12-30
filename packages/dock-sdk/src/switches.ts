@@ -56,6 +56,11 @@ export interface DockSwitchSnapshot {
   readonly states: Readonly<Record<string, DockState>>;
 }
 
+export interface TenantSwitches extends DockSwitchSnapshot {
+  /** Our team has turned off what diners send from their phones, here or everywhere (T-083). */
+  readonly orderingStopped: boolean;
+}
+
 export interface ResolveStatesOptions {
   readonly baseCapabilities?: readonly string[];
 }
@@ -186,6 +191,18 @@ export async function readSwitchRows(
   return { controlRows, tenantRows };
 }
 
+/** Whether diners may not order in the app here, by the one switch or by the other. */
+async function readOrderingStopped(tx: Tx, session: TenantSession): Promise<boolean> {
+  const { tenants, orderingControl } = control;
+  const [row] = await tx
+    .select({ here: tenants.orderingStoppedAt, everywhere: orderingControl.stoppedAt })
+    .from(tenants)
+    .innerJoin(orderingControl, eq(orderingControl.onlyRow, true))
+    .where(eq(tenants.id, session.tenantId));
+  // Not found: nothing says that they may.
+  return row === undefined || row.here !== null || row.everywhere !== null;
+}
+
 /** The same rows, as if this restaurant had just turned one dock on or off. */
 export function withSwitch(rows: SwitchRows, dockId: string, enabled: boolean): SwitchRows {
   return {
@@ -200,18 +217,23 @@ export async function loadTenantDockStates(
   session: TenantSession,
   docks: readonly DockDefinition[],
   options: ResolveStatesOptions = {},
-): Promise<DockSwitchSnapshot> {
-  if (docks.length === 0) return { docks: [], states: {} };
+): Promise<TenantSwitches> {
+  if (docks.length === 0) return { docks: [], states: {}, orderingStopped: false };
   const ids = docks.map((d) => d.manifest.id);
-  const { controlRows, tenantRows } = await controlDb.withTenant(session, (tx) =>
-    readSwitchRows(tx, session, ids),
+  const { controlRows, tenantRows, orderingStopped } = await controlDb.withTenant(
+    session,
+    async (tx) => ({
+      ...(await readSwitchRows(tx, session, ids)),
+      orderingStopped: await readOrderingStopped(tx, session),
+    }),
   );
-  return resolveAllDockStates(docks, controlRows, tenantRows, options);
+  return { ...resolveAllDockStates(docks, controlRows, tenantRows, options), orderingStopped };
 }
 
 const sessionByContext = new WeakMap<Context<StationEnv>, TenantSession>();
 const stateByContext = new WeakMap<Context<StationEnv>, DockState>();
 const statesByContext = new WeakMap<Context<StationEnv>, DockSwitchSnapshot['states']>();
+const orderingByContext = new WeakMap<Context<StationEnv>, boolean>();
 
 export function getDockSession(c: Context<StationEnv>): TenantSession {
   const session = sessionByContext.get(c);
@@ -230,6 +252,13 @@ export function getAllDockStates(c: Context<StationEnv>): DockSwitchSnapshot['st
   const states = statesByContext.get(c);
   if (states === undefined) throw new AppError('FORBIDDEN');
   return states;
+}
+
+/** Whether diners may not order in the app, as the guard read it for this request. */
+export function isOrderingStopped(c: Context<StationEnv>): boolean {
+  const stopped = orderingByContext.get(c);
+  if (stopped === undefined) throw new AppError('FORBIDDEN');
+  return stopped;
 }
 
 export function setDockStateHeader(c: Context<StationEnv>, state: DockState): void {
@@ -343,6 +372,7 @@ export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandle
     sessionByContext.set(c, session);
     stateByContext.set(c, state);
     statesByContext.set(c, snapshot.states);
+    orderingByContext.set(c, snapshot.orderingStopped);
     c.header(DOCK_STATE_HEADER, state);
 
     if (state === 'unapproved' || (options.onlyWhenOn === true && state !== 'on')) {

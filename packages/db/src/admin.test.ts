@@ -138,6 +138,11 @@ describe('what each team member may change', () => {
       'an emergency stop',
       `INSERT INTO dock_controls (dock_id, emergency_stopped) VALUES ('menu', true)`,
     ],
+    [
+      'ordering in the app at one restaurant',
+      `UPDATE tenants SET ordering_stopped_at = now() WHERE id = '${assigned}'`,
+    ],
+    ['ordering in the app everywhere', `UPDATE ordering_control SET stopped_at = now()`],
     ['someone’s restaurants', `INSERT INTO admin_assignments VALUES ('${other}', app.user_id())`],
     [
       'a sign-in for the team',
