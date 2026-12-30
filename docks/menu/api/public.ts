@@ -5,13 +5,14 @@ import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { codesForPlaces, replaceCode } from '@flicker/station/public';
 import { readSettings } from '@flicker/station/settings';
 import { getPrincipal, requirePermission } from '@flicker/station/staff';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, exists, isNull, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { whatsappDigits, type PublicItem, type PublicMenu } from '../client/public-menu';
 import * as t from '../db/schema';
 import { menuManifest } from '../manifest';
 import { menuNow } from './rules';
+import { readLook } from './look';
 import { loadMenu } from './store';
 
 /** Tax is already in the price, or there is none to add. */
@@ -27,6 +28,7 @@ export async function publicMenu(
 ): Promise<PublicMenu> {
   const menu = await loadMenu(tx, session);
   const settings = await readSettings(tx, session, menuManifest);
+  const { version: _version, ...look } = await readLook(tx, session);
   const byItem = (categories: readonly MenuCategory[]) =>
     new Map(categories.flatMap((c) => c.items.map((i) => [i.itemId, i] as const)));
   const photoId = (id: string) => id;
@@ -42,7 +44,7 @@ export async function publicMenu(
       description: item.description,
       diet: item.diet,
       unit: item.soldBy,
-      photo: item.photoUrl,
+      photo: look.showPhotos ? item.photoUrl : null,
       soldOut: item.soldOut,
       taxIncluded: taxIncluded(item.taxClass),
       price: dine?.unitPaise ?? null,
@@ -82,7 +84,8 @@ export async function publicMenu(
     takeawayInApp: settings.takeawayInApp,
     table: settings.whatsappTables,
   };
-  return { restaurant, whatsapp: whatsappDigits(settings.whatsappNumber), orders, categories };
+  const whatsapp = whatsappDigits(settings.whatsappNumber);
+  return { restaurant, look, whatsapp, orders, categories };
 }
 
 /**
@@ -102,28 +105,45 @@ export function registerMenuPublicRoutes(
     );
   });
 
-  /** Only a photo that is on the menu: one that was uploaded and never used stays private. */
+  /** The look alone, for the pages of other features that show this restaurant. */
+  app.get('/look', async (c) => {
+    const session = deps.getSession(c);
+    const { version: _version, ...look } = await deps.dataDb.withTenant(session, (tx) =>
+      readLook(tx, session),
+    );
+    return c.json(look);
+  });
+
+  /** Only a photo that is on the menu or part of its look: one that was uploaded and never used stays private. */
   app.get('/photos/:id', async (c) => {
     const id = z.uuid().safeParse(c.req.param('id'));
     if (!id.success) throw new AppError('NOT_FOUND');
     const { tenantId } = deps.getSession(c);
-    const [photo] = await deps.dataDb.withTenant({ tenantId }, (tx) =>
-      tx
+    const [photo] = await deps.dataDb.withTenant({ tenantId }, async (tx) => {
+      const onItem = tx
+        .select({ id: t.items.id })
+        .from(t.items)
+        .where(
+          and(
+            eq(t.items.tenantId, tenantId),
+            eq(t.items.photoId, id.data),
+            isNull(t.items.archivedAt),
+          ),
+        );
+      const look = await readLook(tx, { tenantId });
+      const inLook = look.logoId === id.data || look.coverId === id.data;
+      return tx
         .select({ jpeg: t.photos.jpeg })
         .from(t.photos)
-        .innerJoin(
-          t.items,
-          and(eq(t.items.tenantId, t.photos.tenantId), eq(t.items.photoId, t.photos.id)),
-        )
         .where(
           and(
             eq(t.photos.tenantId, tenantId),
             eq(t.photos.id, id.data),
-            isNull(t.items.archivedAt),
+            inLook ? undefined : look.showPhotos ? exists(onItem) : sql`false`,
           ),
         )
-        .limit(1),
-    );
+        .limit(1);
+    });
     if (photo === undefined) throw new AppError('NOT_FOUND');
     return c.body(new Uint8Array(photo.jpeg), 200, {
       'Content-Type': 'image/jpeg',

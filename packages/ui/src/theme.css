@@ -129,6 +129,94 @@
   --ui-on-overdue: #fee2e2;
 }
 
+/*
+ * The looks a restaurant may give the pages its diners see (T-078). `data-look` on the page, or on
+ * a part of it for a preview. Plain is the colours above. Contrast is tested in `look.test.ts`.
+ */
+[data-look='warm'] {
+  color-scheme: light;
+  --ui-surface: #fbf6ee;
+  --ui-on-surface: #2b2118;
+  --ui-on-surface-variant: #6b5b4b;
+  --ui-surface-bright: #fffdf9;
+  --ui-surface-low: #f7efe3;
+  --ui-surface-mid: #f2e8da;
+  --ui-surface-high: #ece0ce;
+  --ui-outline: #8a7560;
+  --ui-outline-variant: #e4d8c6;
+  --ui-primary: #9a3412;
+  --ui-on-primary: #ffffff;
+  --ui-primary-container: #fbe4d2;
+  --ui-on-primary-container: #7c2d12;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light'])[data-look='warm'],
+  :root:not([data-theme='light']) [data-look='warm'] {
+    color-scheme: dark;
+    --ui-surface: #17120e;
+    --ui-on-surface: #f5ede3;
+    --ui-on-surface-variant: #bfae9b;
+    --ui-surface-bright: #201914;
+    --ui-surface-low: #201914;
+    --ui-surface-mid: #292019;
+    --ui-surface-high: #33281f;
+    --ui-outline: #8a7560;
+    --ui-outline-variant: #43362a;
+    --ui-primary: #fdba74;
+    --ui-on-primary: #431407;
+    --ui-primary-container: #7c2d12;
+    --ui-on-primary-container: #ffedd5;
+  }
+}
+
+:root[data-theme='dark'][data-look='warm'],
+:root[data-theme='dark'] [data-look='warm'] {
+  color-scheme: dark;
+  --ui-surface: #17120e;
+  --ui-on-surface: #f5ede3;
+  --ui-on-surface-variant: #bfae9b;
+  --ui-surface-bright: #201914;
+  --ui-surface-low: #201914;
+  --ui-surface-mid: #292019;
+  --ui-surface-high: #33281f;
+  --ui-outline: #8a7560;
+  --ui-outline-variant: #43362a;
+  --ui-primary: #fdba74;
+  --ui-on-primary: #431407;
+  --ui-primary-container: #7c2d12;
+  --ui-on-primary-container: #ffedd5;
+}
+
+/* Dark stays dark, whatever the phone is set to. */
+:root[data-look='dark'][data-look='dark'],
+:root [data-look='dark'][data-look='dark'] {
+  color-scheme: dark;
+  --ui-surface: #101211;
+  --ui-on-surface: #f2f0ea;
+  --ui-on-surface-variant: #a8a69e;
+  --ui-surface-bright: #1a1d1c;
+  --ui-surface-low: #1a1d1c;
+  --ui-surface-mid: #222624;
+  --ui-surface-high: #2b302e;
+  --ui-outline: #6f7570;
+  --ui-outline-variant: #33373a;
+  --ui-primary: #e7c36a;
+  --ui-on-primary: #201800;
+  --ui-primary-container: #3a3218;
+  --ui-on-primary-container: #f6e3ad;
+  --ui-secondary: #fbbf24;
+  --ui-on-secondary: #451a03;
+  --ui-secondary-container: #92400e;
+  --ui-on-secondary-container: #fef3c7;
+  --ui-error: #f87171;
+  --ui-on-error: #450a0a;
+  --ui-error-container: #991b1b;
+  --ui-on-error-container: #fee2e2;
+  --ui-inverse-surface: #f3f4f6;
+  --ui-inverse-on-surface: #11181c;
+}
+
 @theme inline {
   --color-*: initial;
   --color-transparent: transparent;
