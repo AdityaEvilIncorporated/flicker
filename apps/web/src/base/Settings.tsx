@@ -5,6 +5,7 @@ import { DeviceSetup, Devices } from './Devices';
 import { Features } from './Features';
 import { MyPin } from './MyPin';
 import { LinkRow, LIST, Page } from './parts';
+import AgreementPages from '../agreement/AgreementPages';
 import { LegalPage } from '../legal/LegalPage';
 import { manages } from './roles';
 import { Security } from './Security';
@@ -16,6 +17,8 @@ export interface SettingsProps {
   switches: readonly DockSwitch[];
   /** The part of the address after `#/settings/`. */
   page: string;
+  /** What follows the page, such as one entry of the agreement. */
+  rest: string;
   onChanged: () => Promise<unknown>;
   onSwitch: () => void;
   onLock: () => void;
@@ -23,7 +26,7 @@ export interface SettingsProps {
 
 /** Everything about staff, devices, features and sign-in. Loaded only when opened. */
 export default function Settings(props: SettingsProps) {
-  const { person, switches, page, onChanged, onSwitch, onLock } = props;
+  const { person, switches, page, rest, onChanged, onSwitch, onLock } = props;
   const { role, staffId } = person;
   const owner = role === 'owner';
   // Signed in by email on their own browser, not by PIN on a shared device.
@@ -36,6 +39,7 @@ export default function Settings(props: SettingsProps) {
     return <Features switches={switches} onChanged={onChanged} />;
   }
   if (page === 'plan' && owner && away) return <PlanPage />;
+  if (page === 'agreement' && owner && away) return <AgreementPages rest={rest} />;
   if (page === 'legal' && owner) return <LegalPage />;
   if (page === 'security' && owner) return <Security away={away} onSignedOut={onChanged} />;
   if (page === 'pin' && staffId !== undefined) return <MyPin staffId={staffId} />;
@@ -69,6 +73,13 @@ export default function Settings(props: SettingsProps) {
         )}
         {owner && away && (
           <LinkRow href="#/settings/plan" title="Your plan" note="Features, trial and price" />
+        )}
+        {owner && away && (
+          <LinkRow
+            href="#/settings/agreement"
+            title="Your agreement"
+            note="What you agreed to, and when"
+          />
         )}
         {owner && (
           <LinkRow

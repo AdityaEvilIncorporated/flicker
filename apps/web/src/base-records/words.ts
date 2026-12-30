@@ -25,6 +25,7 @@ const KINDS: Record<string, string> = {
 export const kindLabel = (kind: string): string => KINDS[kind] ?? 'Saved record';
 
 const ACTIONS: Record<string, string> = {
+  'agreement.accepted': 'Agreement accepted',
   'bills.void': 'Bill voided',
   'codes.replaced': 'Printed codes replaced',
   'codes.retired': 'Printed code retired',
