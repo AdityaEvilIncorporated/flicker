@@ -13,7 +13,7 @@ Public site → sign up and verify → business type → pick features (live pri
 - Removals apply at the next billing date.
 
 ### Autopay (subscription only)
-Since 30 December 2026: the gateway is Razorpay, card autopay first, UPI autopay behind a switch, also single payments, a setup cost, and a price of its own for each feature and restaurant (D-026, T-098 to T-100). Not agreed as drawn yet.
+Since 30 December 2026: the gateway is Razorpay, card autopay first, UPI autopay behind a switch, also single payments, a setup cost, and a price of its own for each feature and restaurant (D-026, T-098 to T-100). Agreed as drawn.
 
 Variable autopay with a maximum (suggested about 30% above the total, editable), via Cashfree or Razorpay (compare in the autopay task; limits depend on the gateway). Owner approves once; each month the current total is charged after notice. Above the limit needs a new approval (UPI mandates cannot be edited); UPI debits above ₹15,000 need extra approval each time. Failure: retry, pay link, 7-day grace, read-only. Until the gateway is verified, collect by UPI and record it manually.
 

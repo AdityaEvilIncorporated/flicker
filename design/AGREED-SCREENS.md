@@ -66,9 +66,9 @@ The floor, the order pad and the kitchen board stay as they are.
 - **Admin home:** the heading says what needs doing ("2 restaurants are waiting for a price"), the restaurants with "Set price", then three plain numbers (active restaurants, plans a month, server and backups), then "Ordering in the app is on" with "Turn off for everyone" as a red link, and the legal pages with "Edit".
 - "In stock" shows only when something is sold out.
 
-## Restaurants pay us, with Razorpay (T-098 to T-100)
+## Restaurants pay us, with Razorpay (T-098 to T-100). Agreed
 
-Agreed on 30 December 2026, with one setup cost for each restaurant.
+Agreed as drawn, 30 December, with one setup cost for each restaurant.
 
 - **Owner agrees:** the features without single prices, "Setup, once ₹5,000", "Each month ₹1,198", one tick for features, prices, terms and privacy, "Agree". "Nothing is charged before you agree."
 - **How to pay:** "Autopay by card" or "Pay each month yourself" (UPI, card or net banking, with a reminder); autopay by UPI appears once it is switched on. "Today" and "Then" amounts.
@@ -77,4 +77,16 @@ Agreed on 30 December 2026, with one setup cost for each restaurant.
 - **Your plan, Autopay, Payments:** the price, paid until, use another card, turn off autopay ("your plan goes on, you then pay each month yourself"), the list of payments with receipts.
 - **A payment failed:** a yellow box with the bank's reason, the dates of the two more tries, the last day, and that paid features then become read-only; "Pay now", "Use another card".
 - **A new price above the limit:** now and new, a tick, "Agree and approve card". Until then the old price counts.
-- **Admin, features and prices:** for each restaurant its own price for each feature, and a setup cost (0 for none), with "What the owner sees" beside it: only the two sums, never the price of one feature. **Billing:** the month's price, setup, paid until, autopay and its limit, next try, "Record payment", "Give more days", the payments. **Ways to pay** (superadmin): switches for card autopay, UPI autopay and single payments; test mode is shown. **Admin home:** "Payments that need you", only when there are any: failed, paid twice (with "Refund"), autopay turned off at the bank. **Start setup:** while the setup cost is paid and the setup has not begun, Billing says so with "Start setup". The question says that the owner gets an email, and that from then on the setup cost is refunded only if we cannot finish it.
+- **Admin, features and prices:** for each restaurant its own price for each feature, and a setup cost (0 for none), with "What the owner sees" beside it: only the two sums, never the price of one feature. **Billing:** the month's price, setup, paid until, autopay and its limit, next try, "Record payment", "Give more days", the payments. **Ways to pay** (superadmin): switches for card autopay, UPI autopay and single payments; test mode is shown. **Admin home:** "Payments that need you", only when there are any: failed, paid twice (with "Refund"), autopay turned off at the bank.
+- **Setup, before it starts** (admin, Billing): the row "Setup" reads "₹5,000 paid 5 Jan 2027. Not started, so refunded in full if they cancel", with a "Start setup" button.
+- **Start setup,** a small window: "We email the owner of Sample Kitchen that setup starts now. From then on the ₹5,000 is refunded only if we cannot finish it." with "Cancel" and "Start setup". The time it started is saved. The live terms say the same, so the build must match them.
+
+## Kitchen slips and the printed bill (T-092). Agreed
+
+- **Every kitchen slip:** "KITCHEN TICKET" on top, the table or parcel in very large letters, KOT number, date and time, staff, station, then the dishes in bold ("2 x Paneer Tikka (Large) + Extra mint chutney") with a note on the line below. No prices.
+- **More for the same table:** "\*\*\* ADDED \*\*\*" on top. **Cancelled:** "CANCELLED" very large, the dishes, the reason. **A later course:** the first dishes, then "HOLD COURSE 2" very large, "Do not start yet" and its dishes. When the waiter starts it: "START NOW" very large, "These were on hold".
+- **Printed again:** "\*\*\* Copy \*\*\*" on top, on slips and bills. Small paper has the same order of lines, wrapped.
+- **A name that the printer cannot write:** "[NAME NOT PRINTED]" with the quantity, and at the end "This printer cannot write some of the names above. Ask the waiter."
+- **The bill on paper:** name, address, GSTIN, FSSAI, "TAX INVOICE", number, table, date and time; item, quantity, rate, amount; subtotal, discount, CGST, SGST, round off, "TOTAL" in bold, how it was paid, "Thank you. Please visit again."
+- **The waiter, "Tell the kitchen":** each slip that did not reach the kitchen, with the reason in orange ("The printer cannot write this name. Tell the kitchen.", "No slip could be made. Tell the kitchen."), the dishes in their own script, and "Told kitchen".
+- **Kitchen stations:** a yellow box when nothing would reach a station: "Tandoor only has printed slips on, and no printer is set up for the kitchen. Nothing reaches it: add a printer, or turn on its screen or voice."
