@@ -7,7 +7,7 @@ export default defineConfig({
   testDir: 'e2e/docks',
   reporter: 'line',
   // One server for all, but a restaurant of its own for each test.
-  workers: 3,
+  workers: 2,
   projects: [
     { name: 'docks', testIgnore: 'platform.spec.ts' },
     // Stops things for every restaurant, so it waits for the others and runs alone. To run only
