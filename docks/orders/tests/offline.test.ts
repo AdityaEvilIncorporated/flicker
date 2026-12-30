@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sample, sampleTables } from '@flicker/schemas/testing';
 import { describe, expect, test, vi } from 'vitest';
+import { ordersSyncKinds } from '../api/offline';
 import { chosen, orderInput, orderLine, ordersWorld, TODAY, typed } from './world';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -674,4 +675,12 @@ describe('money and steps saved without internet', () => {
       held('order_closed'),
     );
   });
+});
+
+test('while Orders is read-only, an order can be paid, moved on or cancelled, and none begun', () => {
+  expect(ordersSyncKinds.filter((k) => k.finishes).map((k) => k.kind)).toEqual([
+    'orders.order.mark_paid',
+    'orders.order.set_stage',
+    'orders.order.cancel',
+  ]);
 });

@@ -16,6 +16,8 @@ export interface DockEvent {
   readonly type: string;
   readonly recordId: string;
   readonly sentAt: Date;
+  /** Set when it came of a record saved without internet: when that was made, before it arrived. */
+  readonly madeAt?: Date | null;
 }
 
 /** Gives the calls of another dock, which the asking dock's manifest must name. */
@@ -33,6 +35,11 @@ export interface EventHandlerContext {
    * tried again.
    */
   readonly callDock: CallDock;
+  /**
+   * False while this dock is read-only and the message comes from one that still works. Then change
+   * only what is here already, such as stopping a line, and begin nothing, such as a ticket.
+   */
+  readonly mayBegin: boolean;
 }
 
 /** Works only through `tx`. Never call an outside service or open a second connection (L-067). */

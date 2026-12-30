@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { DockLiveScope } from './live';
-import { slotParts } from './registry';
+import { canFinish, slotParts } from './registry';
 import type { DockSwitch, DockUi, PartProps, Role } from './types';
 
 const loaded = new WeakMap<() => unknown, ComponentType<never>>();
@@ -70,6 +70,8 @@ export function useSignedIn() {
     orderingOff,
     can: (permission: string) => person.permissions.includes(permission),
     isOn: (dockId: string) => switches.some((d) => d.dockId === dockId && d.state === 'on'),
+    /** Also true while that dock is read-only: what was begun in it can still be finished. */
+    canFinish: (dockId: string) => switches.some((d) => d.dockId === dockId && canFinish(d)),
   };
 }
 
@@ -86,16 +88,18 @@ export function DockSlot({
 }) {
   const docks = useContext(DocksContext);
   if (!docks) return null;
-  return slotParts(docks.uis, docks.switches, docks.role, name).map(({ dockId, part }, i) => {
-    const Part = lazyOnce<PartProps>(part.load);
-    return (
-      <Contain key={`${dockId}-${i}`} fallback={null}>
-        <Suspense fallback={null}>
-          <DockLiveScope dockId={dockId}>
-            <Part context={context} />
-          </DockLiveScope>
-        </Suspense>
-      </Contain>
-    );
-  });
+  return slotParts(docks.uis, docks.switches, docks.role, name).map(
+    ({ dockId, part, canChange }, i) => {
+      const Part = lazyOnce<PartProps>(part.load);
+      return (
+        <Contain key={`${dockId}-${i}`} fallback={null}>
+          <Suspense fallback={null}>
+            <DockLiveScope dockId={dockId}>
+              <Part context={context} canChange={canChange} />
+            </DockLiveScope>
+          </Suspense>
+        </Contain>
+      );
+    },
+  );
 }

@@ -1,5 +1,6 @@
 import { kitchenCalls, tablesCalls } from '@flicker/schemas';
 import { defineEventConsumer, type EventHandlerContext } from '@flicker/station/events';
+import { tellScreens } from '@flicker/station/live';
 import { ordersManifest } from '../manifest';
 import { endSittings, followKitchen, movePlace, type Act } from './orders';
 import { stageFromKitchen } from './rules';
@@ -69,11 +70,16 @@ async function readKitchen(context: EventHandlerContext): Promise<void> {
   if (stage !== undefined) await followKitchen(actFor(context), order, stage);
 }
 
+/** What waits for the guests of an order is on this dock's screens. */
+const askedGuests = async ({ session, event }: EventHandlerContext) =>
+  tellScreens(session, ordersManifest, event.recordId);
+
 export const ordersEventConsumer = defineEventConsumer(ordersManifest, {
   'tables.sitting.moved': followParty,
   'tables.sitting.merged': followParty,
   'tables.sitting.ended': partyLeft,
   'qr.sitting.ended': spotLeft,
+  'qr.order.question_changed': askedGuests,
   'kitchen.order.items_changed': readKitchen,
   'kitchen.order.ready': readKitchen,
 });

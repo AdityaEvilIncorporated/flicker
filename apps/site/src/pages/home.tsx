@@ -9,7 +9,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { Card, LinkButton, RowLink } from '../parts';
-import type { Settings } from '../settings';
+import { signupUrl, type Settings } from '../settings';
 
 /** Made-up tables, only to show the six states. */
 const TABLES: { table: string; status: Status; note: string }[] = [
@@ -25,21 +25,23 @@ const PLANS = [
   {
     Icon: Smartphone,
     title: 'Nothing to install',
-    text: 'It will run in the browser of the phones and computers you have.',
+    text: 'It runs in the browser of the phones and computers you have.',
   },
   {
     Icon: ToggleRight,
     title: 'Switch features on and off',
-    text: 'You will take only the features you need, and change them later.',
+    text: 'Take only the features you need, and change them later.',
   },
   {
     Icon: Wrench,
     title: 'Set up without code',
-    text: 'You will sign up and set up your restaurant yourself.',
+    text: 'Add your menu, tables and staff yourself, from a phone or a computer.',
   },
 ];
 
-export function Home({ name }: Settings) {
+export function Home(settings: Settings) {
+  const { name } = settings;
+  const signup = signupUrl(settings);
   return (
     <>
       <div className="grid gap-6 lg:grid-cols-2 lg:items-center">
@@ -52,24 +54,23 @@ export function Home({ name }: Settings) {
             Take only the features your restaurant needs.
           </h1>
           <p className="text-body-lg text-on-surface-variant">
-            We are building {name} for cafes and restaurants in India. It is not open for signup
-            yet.
+            {name} is for cafes and restaurants in India. Menu, orders, tables and kitchen are
+            ready.
+            {signup && ' Sign-up is open, and we approve each restaurant by hand.'}
           </p>
           <div className="flex w-full flex-col gap-2 sm:flex-row">
-            <LinkButton href="/features">
-              See what is coming
+            {signup && <LinkButton href={signup}>Sign up</LinkButton>}
+            <LinkButton href="/features" look={signup ? 'secondary' : 'primary'}>
+              See the features
               <ArrowRight aria-hidden className="size-5" />
-            </LinkButton>
-            <LinkButton href="/demo" look="secondary">
-              Book a demo
             </LinkButton>
           </div>
         </div>
 
         <Card className="hidden flex-col gap-3 rounded-lg p-6 lg:flex">
           <div>
-            <p className="text-title">Design preview: the table view</p>
-            <p className="text-body text-on-surface-variant">Made-up tables. Coming soon.</p>
+            <p className="text-title">The table view</p>
+            <p className="text-body text-on-surface-variant">An example, with made-up tables.</p>
           </div>
           <ul className="grid grid-cols-3 gap-3">
             {TABLES.map((t) => (

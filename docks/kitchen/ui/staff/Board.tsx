@@ -1,4 +1,10 @@
-import { isNoAnswer, takeWish, useSignedIn, type LockedProps } from '@flicker/dock-sdk/ui';
+import {
+  isNoAnswer,
+  takeWish,
+  useSignedIn,
+  type LockedProps,
+  type ScreenProps,
+} from '@flicker/dock-sdk/ui';
 import { Button, cx, Empty } from '@flicker/ui';
 import { Bell, BellOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -28,6 +34,8 @@ type Wish =
 /** The last board seen, so that it stays readable when the device locks without a connection. */
 let last: { place: string; station: string; data: NonNullable<Tickets['data']> } | undefined;
 
+type Can = Pick<ScreenProps, 'canChange' | 'canFinish'>;
+
 /** The station this device shows, kept through a restart. */
 function useStation() {
   const [station, setStation] = useState(() => localStorage.getItem(STATION) ?? '');
@@ -39,12 +47,12 @@ function useStation() {
   return [station, choose] as const;
 }
 
-export default function Board({ canChange }: { canChange: boolean }) {
+export default function Board({ canChange, canFinish }: Can) {
   const [station, setStation] = useStation();
   const rights = useRights();
   const place = useSignedIn().person.key.split('/')[0];
   const board = useBoard(station);
-  return <BoardView {...{ canChange, rights, place, board, station, setStation }} />;
+  return <BoardView {...{ canChange, canFinish, rights, place, board, station, setStation }} />;
 }
 
 /** The board of a kitchen screen that is locked, from an address that knows only tickets. */
@@ -64,20 +72,26 @@ export function LockedBoardView({
   const shown = data ?? before;
   const now = useNow(shown?.skew);
   const board = { data: shown, error, reload, now, waiting: false, see: async () => undefined };
-  return <BoardView canChange {...{ rights, place, board, station, setStation, lockedScreen }} />;
+  return (
+    <BoardView
+      canChange
+      canFinish
+      {...{ rights, place, board, station, setStation, lockedScreen }}
+    />
+  );
 }
 
 /** For whoever is signed in or, with `lockedScreen`, for nobody: then each change asks for a PIN first. */
 function BoardView({
   canChange,
+  canFinish,
   rights,
   place,
   board,
   station,
   setStation,
   lockedScreen,
-}: {
-  canChange: boolean;
+}: Can & {
   rights: ReturnType<typeof useRights>;
   place: string | undefined;
   board: ReturnType<typeof useBoard>;
@@ -152,7 +166,7 @@ function BoardView({
   const late = data.tickets.filter((t) => t.items.some((i) => isLate(i, now)));
   const shown = lateOnly ? late : data.tickets;
   // A kitchen screen saves on itself once someone entered a PIN, also without internet.
-  const locked = !canChange || !(can.taps || (lockedScreen && (!error || isNoAnswer(error))));
+  const locked = !canFinish || !(can.taps || (lockedScreen && (!error || isNoAnswer(error))));
   const sheetTicket = data.tickets.find((t) => t.ticketId === picked?.ticketId);
   const sheetItem = sheetTicket?.items.find((i) => i.itemId === picked?.itemId);
   const toTell = stations.some((s) => s.spoken);

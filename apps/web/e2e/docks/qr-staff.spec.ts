@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { ownAddress } from '../address';
 
 /**
  * The staff screens of QR ordering, as each role uses them, with a diner's phone at the other end,
@@ -82,14 +83,12 @@ async function signIn(page: Page, who: typeof OWNER) {
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 }
 
-let network = 100;
-
 async function setUp(page: Page, dock: 'qr' | 'qr,tables') {
   const r = await lookUp<{ tenantId: string; outletId: string; email: string }>(
     `/restaurant?dock=${dock}`,
   );
   // Sign-in codes are counted by network address, so each test takes one of its own.
-  await page.setExtraHTTPHeaders({ 'cf-connecting-ip': `203.0.113.${++network}` });
+  await page.setExtraHTTPHeaders(ownAddress());
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await post(page, '/api/auth/email-otp/send', { email: r.email });

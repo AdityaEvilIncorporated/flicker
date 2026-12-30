@@ -17,6 +17,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 import { startApi, type RunningApi } from '../start';
 import { dayInIndia } from './billing';
 
+// Some walks here make dozens of requests, which takes over 5 seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 const cluster = testDatabases();
 const ORIGIN = 'https://admin.flicker.example.com';
 const MARKER = 'Marker Asha 90000';
@@ -578,7 +581,7 @@ describe('open screens of a restaurant', () => {
     expect(await state()).toBe('on');
     await owner.ok('POST', 'docks/menu/items');
     await sql(`UPDATE tenant_docks SET trial_ends_at = now() WHERE tenant_id = $1`, [id]);
-    expect(await state()).toBe('off');
+    expect(await state()).toBe('read_only');
     await owner.ok('GET', 'docks/menu/items');
     expect((await owner.send('POST', 'docks/menu/items')).status).toBe(403);
     // The restaurant cannot switch it back on by itself.

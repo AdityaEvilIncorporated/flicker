@@ -16,13 +16,14 @@ export function Page({
   back = '#/settings',
   children,
 }: {
-  back?: string | undefined;
+  /** Null: there is nowhere to go back to. */
+  back?: string | null | undefined;
   children: ReactNode;
 }) {
   const held = useHeld();
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
-      {!held && (
+      {!held && back !== null && (
         <a href={back} className="flex min-h-touch items-center gap-2 self-start text-primary">
           <ArrowLeft aria-hidden className="size-5" />
           Back

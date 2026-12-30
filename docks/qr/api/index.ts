@@ -32,6 +32,28 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
       registerDisputeStaffRoutes(app, deps);
       registerCallStaffRoutes(app, deps, now);
     },
+    whenReadOnly: {
+      finishes: [
+        'POST /orders/:orderId/accept',
+        'POST /orders/:orderId/reject',
+        'PATCH /orders/:orderId/stage',
+        'POST /orders/:orderId/mark-paid',
+        'POST /orders/:orderId/withdraw',
+        // What staff asked the guests before is answered. A new question is not asked.
+        'POST /orders/:orderId/changes/:changeId/agree',
+        'POST /orders/:orderId/changes/:changeId/decline',
+        'POST /orders/:orderId/changes/:changeId/confirm',
+        'POST /orders/:orderId/changes/:changeId/withdraw',
+        'POST /orders/:orderId/disputes',
+        'POST /orders/:orderId/disputes/:disputeId/close',
+        'POST /calls/:callId/cancel',
+        'POST /calls/:callId/take',
+        'POST /calls/:callId/done',
+        'POST /places/:placeId/free',
+      ],
+      // A guest who loads the page again must find the order that is still open.
+      publicPages: ['GET /place'],
+    },
     registerPublicRoutes(app, deps) {
       registerPlacePublicRoutes(app, deps);
     },

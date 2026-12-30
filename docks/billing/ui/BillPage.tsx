@@ -16,7 +16,7 @@ import {
 import { Paper } from './Paper';
 import { KIND, type ShownBill } from './shown';
 
-export function BillPage({ billId, canChange }: { billId: string; canChange: boolean }) {
+export function BillPage({ billId, canFinish }: { billId: string; canFinish: boolean }) {
   const { bill, error, reload } = useBill(billId);
   if (!bill) {
     return (
@@ -75,7 +75,7 @@ export function BillPage({ billId, canChange }: { billId: string; canChange: boo
           ))}
         </section>
       )}
-      {canChange && <Actions bill={bill} reload={reload} />}
+      {canFinish && <Actions bill={bill} reload={reload} />}
     </div>
   );
 }

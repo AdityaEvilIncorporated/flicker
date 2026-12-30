@@ -2,9 +2,13 @@ import { answerCalls } from '@flicker/dock-sdk';
 import { isOpenOrder, qrCalls } from '@flicker/schemas';
 import { and, asc, count, eq, inArray, isNull, or } from 'drizzle-orm';
 import { dkQrOrderLines, dkQrOrders } from '../../db/schema';
+import { askGuests, readQuestions } from '../changes/asked';
 import { callsOf, loadOpenCalls } from './store';
 
 export const qrOffers = answerCalls(qrCalls)({
+  readQuestions: { staff: 'any_role', answer: readQuestions },
+  askGuests: { staff: 'orders.take', answer: askGuests },
+
   listOpen: {
     staff: 'orders.take',
     async answer({ tx, session }, { sittingIds, placeIds }) {

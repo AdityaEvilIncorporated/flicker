@@ -4,7 +4,15 @@ import { defineSyncKind, SyncHold, type SyncContext } from '@flicker/station/off
 import { isAboveLimit, lastSequence, workOut } from '../calc';
 import { offlineBill, offlineChargeOff, offlineSplit, type OfflineBill } from '../offline-bodies';
 import { splitBill, takeChargeOff } from './changes';
-import { findBilled, insertBill, isSameBill, lockOrders, type DeviceAct } from './issue';
+import {
+  addsToOldBill,
+  findBilled,
+  insertBill,
+  isOlder,
+  isSameBill,
+  lockOrders,
+  type DeviceAct,
+} from './issue';
 import {
   checkBusiness,
   findRules,
@@ -123,6 +131,21 @@ async function saveOfflineBill(
 
   const orderIds = body.lines.flatMap((l) => l.orderId ?? []);
   const found = await lockOrders(act, context.callDock('orders', ordersCalls), orderIds);
+  // Made while Billing was read-only: only for orders from before, as with internet. The rest waits.
+  const since = context.readOnlySince ?? null;
+  if (since !== null) {
+    const isOpenWork = body.lines.every(({ orderId }) => {
+      const order = orderId === null ? undefined : found.get(orderId);
+      return typeof order === 'object' && isOlder(order, since);
+    });
+    const added = await addsToOldBill(act, {
+      lineIds: body.lines.flatMap((l) => l.lineId ?? []),
+      correctsBillId: null,
+      discount: body.discount,
+      serviceCharge: serviceCharge !== null,
+    });
+    if (!isOpenWork || added) throw new SyncHold('read_only');
+  }
   let review = compareOrders(body, found);
 
   // Copies the server gave to the device. Only after a restore can it have lost them: otherwise the
@@ -190,6 +213,7 @@ export const billingSyncKinds = [
   defineSyncKind({
     kind: 'billing.bill.issue',
     dockId: 'billing',
+    finishes: true,
     permission: 'bills.issue',
     body: offlineBill,
     approval: (body) => {
@@ -201,6 +225,7 @@ export const billingSyncKinds = [
   defineSyncKind({
     kind: 'billing.bill.split',
     dockId: 'billing',
+    finishes: true,
     permission: 'payments.collect',
     body: offlineSplit,
     save: (context, body) => orHold(() => splitBill(actFor(context), body)),
@@ -208,6 +233,7 @@ export const billingSyncKinds = [
   defineSyncKind({
     kind: 'billing.charge.off',
     dockId: 'billing',
+    finishes: true,
     permission: 'any_role',
     body: offlineChargeOff,
     save: (context, { billId }) => orHold(() => takeChargeOff(actFor(context), billId)),

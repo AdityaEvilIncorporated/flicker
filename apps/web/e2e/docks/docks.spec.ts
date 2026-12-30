@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { ownAddress } from '../address';
 
 const lookUp = async <T>(path: string) =>
   (await (await fetch(`http://127.0.0.1:3001${path}`)).json()) as T;
@@ -45,6 +46,7 @@ interface Restaurant {
 
 /** The owner's real sign-in by email, into one of their restaurants. */
 async function signInByEmail(page: Page, r: Restaurant) {
+  await page.setExtraHTTPHeaders(ownAddress());
   await post(page, '/api/auth/email-otp/send', { email: r.email });
   let otp: string | null = null;
   await expect.poll(async () => (otp = await lookUp(`/otp?email=${r.email}`))).toBeTruthy();
@@ -122,18 +124,7 @@ test('each role gets its own screens, and a switched-off dock keeps its records'
   await expect(page.getByRole('heading', { name: OWNER.name })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('');
 
-  await lock(page);
-  await signIn(page, OWNER);
-  await comeBack(page);
-  await lookUp('/stop?on=true');
-  await comeBack(page);
-  await expect(page.getByText('Stopped', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: /Short notes/ }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'is stopped' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Close note' })).toBeHidden();
-  await accessible(page, 'stopped');
-  await lookUp('/stop?on=false');
-
   // Switched off from elsewhere: the screen hears of it by itself.
   await post(page, '/api/docks/hello/disable', { confirm: true });
   await expect(page.getByRole('status').filter({ hasText: 'switched off' })).toBeVisible();

@@ -8,6 +8,10 @@ export type Settings = {
   year: number;
 };
 
+/** Where an owner signs up. Nothing in a build that does not know the staff app. */
+export const signupUrl = ({ appUrl }: Settings) =>
+  appUrl && `${appUrl.replace(/\/+$/, '')}/#signup`;
+
 export function readSettings(env: Record<string, string | undefined>, now = new Date()): Settings {
   const read = (key: string) => env[key]?.trim() || undefined;
   return {

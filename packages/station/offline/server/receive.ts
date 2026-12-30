@@ -12,6 +12,8 @@ import {
   mayAny,
   SyncHold,
   type CallsFor,
+  type DockUse,
+  type DockUses,
   type SyncCaller,
   type SyncContext,
   type SyncKind,
@@ -43,7 +45,6 @@ export interface ReceiveOptions {
   readonly orderingStoppedAt?: (session: TenantSession) => Date | null;
   readonly now: () => number;
 }
-type DockStates = Readonly<Record<string, boolean>>;
 type Outcome = { readonly status: StoredStatus; readonly reason: string | null };
 
 /** Who allows an action in one record. Undefined: nobody. */
@@ -55,6 +56,12 @@ const held = (reason: string): Outcome => ({ status: 'held', reason });
 const noDocks: CallDock = () => {
   throw new Error('No docks to call here');
 };
+
+/** Records made while the dock still worked are never refused for arriving late. */
+const madeInTime = (use: DockUse | undefined, madeAt: Date): boolean =>
+  typeof use === 'object' ? madeAt.getTime() < use.readOnlySince.getTime() : use === true;
+const takes = (use: DockUse | undefined, kind: SyncKind, madeAt: Date): boolean =>
+  madeInTime(use, madeAt) || (typeof use === 'object' && kind.finishes === true);
 
 /** Belongs to no sign-in, so whatever needs one that is open refuses. It may be long over. */
 const NO_SIGN_IN = '00000000-0000-0000-0000-000000000000';
@@ -179,14 +186,23 @@ export function createReceiver({
     body: unknown,
     context: Omit<
       SyncContext,
-      'log' | 'callDock' | 'staffId' | 'docks' | 'allowedBy' | 'orderingStoppedAt'
+      | 'log'
+      | 'callDock'
+      | 'staffId'
+      | 'docks'
+      | 'allowedBy'
+      | 'mayBegin'
+      | 'readOnlySince'
+      | 'orderingStoppedAt'
     >,
     caller: SyncCaller,
-    docks: DockStates,
+    docks: DockUses,
     allows: Allows,
     approval?: ApprovalAction,
   ): Promise<Outcome> {
-    if (kind.dockId !== undefined && docks[kind.dockId] !== true) return held('dock_off');
+    if (kind.dockId !== undefined && !takes(docks[kind.dockId], kind, context.record.madeAt)) {
+      return held(typeof docks[kind.dockId] === 'object' ? 'read_only' : 'dock_off');
+    }
     try {
       const result = await context.tx.transaction(async (tx) => {
         await tx.execute(
@@ -220,15 +236,21 @@ export function createReceiver({
           kind.dockId !== undefined && callsFor !== undefined
             ? callsFor(kind.dockId, session, tx, caller)
             : noDocks;
+        const use = kind.dockId === undefined ? true : docks[kind.dockId];
+        const mayBegin = madeInTime(use, record.madeAt);
         const answer = await kind.save(
           {
             ...context,
+            mayBegin,
+            readOnlySince: !mayBegin && typeof use === 'object' ? use.readOnlySince : null,
             staffId: maker.staffId,
             orderingStoppedAt: orderingStoppedAt(session),
             tx,
             log,
             callDock,
-            docks,
+            docks: Object.fromEntries(
+              Object.entries(docks).map(([id, use]) => [id, madeInTime(use, record.madeAt)]),
+            ),
             allowedBy,
           },
           body,
@@ -251,7 +273,7 @@ export function createReceiver({
    */
   async function callerOf(
     tx: Tx,
-    row: Pick<typeof t.$inferSelect, 'tenantId' | 'staffId' | 'deviceId' | 'reason'>,
+    row: Pick<typeof t.$inferSelect, 'tenantId' | 'staffId' | 'deviceId' | 'reason' | 'madeAt'>,
     acceptedBy: StaffPrincipal,
   ): Promise<SyncCaller> {
     const [person] = await tx
@@ -277,6 +299,7 @@ export function createReceiver({
           ? maker
           : { ...maker, role: acceptedBy.role },
       acceptedBy,
+      madeAt: row.madeAt,
     };
   }
 
@@ -297,7 +320,7 @@ export function createReceiver({
     senderId: string,
     record: SyncRecord,
     claims: PassClaims | undefined,
-    docks: DockStates,
+    docks: DockUses,
   ): Promise<Outcome> {
     if (claims === undefined) return held('person_unknown');
     const madeAt = Date.parse(record.madeAt);
@@ -353,7 +376,7 @@ export function createReceiver({
         ...(approvedBy !== undefined ? { approvedBy } : {}),
         accepted: false,
       },
-      { maker: makerOf(person, device) },
+      { maker: makerOf(person, device), madeAt: new Date(madeAt) },
       docks,
       allows,
       approvedBy !== undefined && approvedBy !== person.id ? action : undefined,
@@ -439,7 +462,7 @@ export function createReceiver({
       session: TenantSession,
       deviceId: string,
       sent: SyncRecord,
-      docks: DockStates,
+      docks: DockUses,
     ): Promise<SyncResult> {
       const record = { ...sent, id: sent.id.toLowerCase() };
       const read = passes.readFor(record);
@@ -470,7 +493,7 @@ export function createReceiver({
       actor: StaffPrincipal,
       id: string,
       decision: Decision,
-      docks: DockStates,
+      docks: DockUses,
     ): Promise<SyncResult> {
       const isRecord = and(eq(t.tenantId, actor.tenantId), eq(t.id, id));
       return dataDb.withTenant(session, async (tx) => {

@@ -53,7 +53,10 @@ export function createKitchenSyncKinds(now: () => Date = () => new Date()) {
     try {
       return await changeFromDevice(work, action, body, async () => {
         if (order !== undefined)
-          await followOrder({ ...work, now: now() }, order, { cooking: true });
+          await followOrder({ ...work, now: now() }, order, {
+            cooking: true,
+            mayBegin: context.mayBegin,
+          });
         return change(work);
       });
     } catch (err) {
@@ -100,6 +103,7 @@ export function createKitchenSyncKinds(now: () => Date = () => new Date()) {
     defineSyncKind({
       kind: 'kitchen.items.cook',
       dockId: 'kitchen',
+      finishes: true,
       permission: 'kitchen.status',
       body: offlineCook,
       seenBy: COOK_OR_WAITER,
@@ -109,6 +113,7 @@ export function createKitchenSyncKinds(now: () => Date = () => new Date()) {
     defineSyncKind({
       kind: 'kitchen.items.serve',
       dockId: 'kitchen',
+      finishes: true,
       permission: COOK_OR_WAITER,
       body: offlineServe,
       save: (context, body) => move(context, body, 'served'),
@@ -117,6 +122,7 @@ export function createKitchenSyncKinds(now: () => Date = () => new Date()) {
     defineSyncKind({
       kind: 'kitchen.course.start',
       dockId: 'kitchen',
+      finishes: true,
       permission: COOK_OR_WAITER,
       body: offlineCourse,
       async save(context, body) {
@@ -136,6 +142,7 @@ export function createKitchenSyncKinds(now: () => Date = () => new Date()) {
     defineSyncKind({
       kind: 'kitchen.order.told',
       dockId: 'kitchen',
+      finishes: true,
       permission: COOK_OR_WAITER,
       body: offlineTold,
       async save(context, body) {

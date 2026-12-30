@@ -53,7 +53,7 @@ export function Features({
   const waiting = (s: DockSwitch) => s.state === 'missing_dependency' && s.enabled === true;
 
   const groups: [string, (s: DockSwitch) => boolean][] = [
-    ['On', (s) => s.state === 'on' || s.state === 'stopped' || waiting(s)],
+    ['On', (s) => ['on', 'read_only', 'stopped'].includes(s.state) || waiting(s)],
     ['Off', (s) => s.state === 'off' || (s.state === 'missing_dependency' && !s.enabled)],
     ['Waiting for approval', (s) => s.state === 'unapproved'],
   ];
@@ -71,12 +71,14 @@ export function Features({
         : missing
           ? 'Turn on the feature it needs first'
           : undefined;
-    if (dock.state === 'unapproved' || dock.state === 'stopped') {
+    if (['unapproved', 'stopped', 'read_only'].includes(dock.state)) {
       return (
         <>
           <RowText title={dock.name} />
           {dock.state === 'stopped' ? (
             <Chip status="overdue" label="Stopped" />
+          ) : dock.state === 'read_only' ? (
+            <Chip status="overdue" label="Read-only" />
           ) : (
             <Chip status="queued" label="Waiting" />
           )}

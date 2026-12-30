@@ -2,7 +2,13 @@ import type { Tx } from '@flicker/db';
 import { menuCalls, type ChosenItem } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
 import { defineSyncKind, SyncHold, type SyncContext } from '@flicker/station/offline/server';
-import { confirmVisit, findCode, openVisitsAt, type DinerVisit } from '@flicker/station/public';
+import {
+  confirmVisit,
+  findCode,
+  openVisitsAt,
+  visitStartedAt,
+  type DinerVisit,
+} from '@flicker/station/public';
 import { and, eq, inArray } from 'drizzle-orm';
 import { dkQrCartItems, dkQrCarts, dkQrOrderLines, dkQrOrders } from '../db/schema';
 import { SCANNED_KIND, scannedOrder } from '../offline-bodies';
@@ -70,6 +76,11 @@ export const qrSyncKinds = [
       }
 
       const now = new Date();
+      // The device says when, so never before these guests came or later than now.
+      const startedAt = await visitStartedAt(tx, visit);
+      const scannedAt = new Date(
+        Math.min(Math.max(record.madeAt.getTime(), startedAt.getTime()), now.getTime()),
+      );
       const [order] = await tx
         .insert(dkQrOrders)
         .values({
@@ -88,6 +99,7 @@ export const qrSyncKinds = [
           note,
           totalPaise: priced.value.totalPaise,
           sentAt: now,
+          scannedAt,
         })
         .returning();
       if (order === undefined) throw new AppError('DATABASE_ERROR');

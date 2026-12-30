@@ -9,6 +9,7 @@ import {
   heading,
   KITCHEN,
   link,
+  lookUp,
   MANAGER,
   nav,
   OWNER,
@@ -306,4 +307,35 @@ test('a table gets one bill for all its orders, and another for what came later'
   await link(page, 'Back').first().click();
   await expect(made(page).getByRole('listitem')).toHaveCount(2);
   await expect(page.getByText('Nothing to bill.')).toBeVisible();
+});
+
+test('while read-only, an open order is billed and finished, and nothing new begins', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const { tenantId } = await shop(page);
+  await signIn(page, CASHIER);
+  await takeOrder(page);
+  await lookUp(`/read-only?id=${tenantId}&dock=orders`);
+  await lookUp(`/read-only?id=${tenantId}&dock=billing`);
+  await page.goto('/');
+  await page.goto(bills);
+  await expect(toBill(page)).toContainText('6 items');
+  await expect(button(page, 'Bill without an order')).toBeHidden();
+  await checked(page, 'read-only');
+  await toBill(page).getByRole('button').click();
+  await button(page, 'Make bill for ₹515').click();
+  await expect(paper(page)).toContainText('₹515');
+  await button(page, 'Split').click();
+  await button(page, 'Save split').click();
+  await expect(page.getByRole('region', { name: 'Split between 2' })).toBeVisible();
+  // Finished: a correction adds no service charge to it, and says why.
+  await button(page, 'Correct').click();
+  await button(page, 'Service charge').click();
+  await button(page, 'Guest agreed, add it').click();
+  await button(page, /^Next: manager/).click();
+  await pin(page, MANAGER);
+  await expect(page.getByRole('alert')).toContainText('Billing is read-only');
+  await page.goto(`${bills}/new`);
+  await expect(page.getByLabel('Item', { exact: true })).toBeHidden();
 });

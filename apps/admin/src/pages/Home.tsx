@@ -123,6 +123,36 @@ export function Home({ me }: { me: Me }) {
                 <Rows>{todo}</Rows>
               )}
             </Panel>
+            {home.unpaid.length > 0 && (
+              <Panel title="Payments due">
+                <Rows>
+                  {home.unpaid.map((u) => {
+                    const since = u.readOnlyFrom !== null && new Date(u.readOnlyFrom) <= new Date();
+                    const from =
+                      u.readOnlyFrom === null
+                        ? 'Owner not told yet'
+                        : `Read-only ${since ? 'since' : 'from'} ${day(u.readOnlyFrom)}`;
+                    return (
+                      <Row
+                        key={u.restaurantId}
+                        title={u.name}
+                        text={`Due ${day(u.dueFrom)}. ${from}`}
+                        end={
+                          <span className="flex items-center gap-3">
+                            {since ? (
+                              <Chip status="overdue" label="Read-only" />
+                            ) : (
+                              <Chip status="billDue" label="Due" />
+                            )}
+                            {link(`restaurants/${u.restaurantId}/billing`, u.name, 'Open')}
+                          </span>
+                        }
+                      />
+                    );
+                  })}
+                </Rows>
+              </Panel>
+            )}
             {boss && (
               <Panel title="Every restaurant">
                 <Rows>

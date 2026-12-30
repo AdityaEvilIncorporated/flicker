@@ -102,6 +102,8 @@ export const NotSent = () => <Chip status="queued" label="Not sent yet" />;
 const REFUSALS: Record<string, string> = {
   name_taken: 'That name is already used.',
   menu_full: 'The menu has no room for more of these.',
+  archive_full:
+    'Too much is archived to add more. Bring something back from the archive and change that.',
   category_not_empty: 'Move or archive its items first.',
   used_in_combo: 'It is part of a combo. Take it out of the combo first.',
   changed_by_someone: 'Someone else changed this meanwhile. Check it and try again.',

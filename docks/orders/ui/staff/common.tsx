@@ -12,7 +12,18 @@ import {
 import { Button, Chip, ErrorState, Loading, useToast, type Status } from '@flicker/ui';
 import { ArrowLeft, CloudOff, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { clockText, OPEN_PATH, ORDERS_PATH, STAGE_WORDS, type Order, type Stage } from './model';
+import {
+  clockText,
+  dishesText,
+  OPEN_PATH,
+  ORDERS_PATH,
+  qrOrderPath,
+  rupees,
+  SETTLED,
+  STAGE_WORDS,
+  type Order,
+  type Stage,
+} from './model';
 import type { ShownOrder } from './unsent';
 
 /**
@@ -131,6 +142,7 @@ const REFUSALS: Record<string, string> = {
   table_not_found: 'That table is no longer there.',
   tables_is_off: 'Tables is switched off.',
   order_closed: 'This order is already finished.',
+  order_paid: SETTLED,
   order_full: 'This order is full. Start another one.',
   not_paid: 'It has to be marked as paid first.',
   not_placed: 'Send the order first.',
@@ -359,6 +371,110 @@ export function Notes({ order }: { order: ShownOrder }) {
         {order.where === 'refused' ? 'See what is on this device' : 'See what to check'}
       </a>
     </div>
+  );
+}
+
+type Asked = NonNullable<ShownOrder['guests']>['waiting'][number];
+
+function AskedDishes({ asked }: { asked: Asked }) {
+  return (
+    <p className="flex justify-between gap-3">
+      <span className="min-w-0 break-words">{dishesText(asked.lines)}</span>
+      <span className="shrink-0">{rupees(asked.totalPaise)}</span>
+    </p>
+  );
+}
+
+/** What waits, with the buttons to answer for the guests at the table, if QR ordering lets this person. */
+function GuestAnswers({
+  orderId,
+  waiting,
+  onDone,
+}: {
+  orderId: string;
+  waiting: readonly Asked[];
+  onDone: () => void;
+}) {
+  const toast = useToast();
+  const { run, busy } = useSave();
+  const path = qrOrderPath(orderId);
+  const mayDecide = useFresh<{ mayDecide: boolean }>(path).data?.mayDecide === true;
+
+  const answer = (changeId: string, how: 'confirm' | 'withdraw') =>
+    void run(async () => {
+      try {
+        await callServer(`${path}/changes/${changeId}/${how}`, { method: 'POST' });
+        toast(how === 'confirm' ? 'Saved as confirmed at the table' : 'Taken back');
+      } catch (error) {
+        const soldOut = error instanceof ServerError && error.code === 'ITEMS_REFUSED';
+        toast(soldOut ? 'That is sold out now. Take it back.' : problemText(error), {
+          failed: true,
+        });
+      }
+      onDone();
+    });
+
+  return waiting.map((q) => (
+    <div key={q.changeId} className="flex flex-col gap-2">
+      <AskedDishes asked={q} />
+      {mayDecide && (
+        <div className="grid grid-cols-2 gap-3">
+          <Button
+            aria-label={`Confirmed at table: ${dishesText(q.lines)}`}
+            disabled={busy}
+            onClick={() => answer(q.changeId, 'confirm')}
+          >
+            Confirmed at table
+          </Button>
+          <Button
+            look="secondary"
+            aria-label={`Take back: ${dishesText(q.lines)}`}
+            disabled={busy}
+            onClick={() => answer(q.changeId, 'withdraw')}
+          >
+            Take back
+          </Button>
+        </div>
+      )}
+    </div>
+  ));
+}
+
+/** Dishes that are not on the order, because its guests have not said yes. */
+export function ForGuests({
+  order,
+  canAnswer,
+  onDone,
+}: {
+  order: ShownOrder;
+  canAnswer: boolean;
+  onDone: () => void;
+}) {
+  const { asks = false, waiting = [], declined = null } = order.guests ?? {};
+  const online = useOnline();
+  if (waiting.length === 0 && declined === null) return null;
+  // What is still on this device has not been asked yet.
+  const answers = canAnswer && asks && online && !order.unsent;
+  return (
+    <section
+      aria-label="Waiting for the guests"
+      className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+    >
+      {waiting.length > 0 ? (
+        <>
+          <p className="text-label-lg">Waiting for the guests to say OK</p>
+          {answers ? (
+            <GuestAnswers orderId={order.orderId} waiting={waiting} onDone={onDone} />
+          ) : (
+            waiting.map((q) => <AskedDishes key={q.changeId} asked={q} />)
+          )}
+          <p>Not on the order and not in the kitchen yet.</p>
+          {!asks && <p>QR ordering is off, so they cannot answer now.</p>}
+        </>
+      ) : (
+        declined && <p>The guests said no to {dishesText(declined.lines)}.</p>
+      )}
+    </section>
   );
 }
 

@@ -84,12 +84,14 @@ export function PlaceSheet({
   place,
   me,
   mayChange,
+  mayFree,
   onClose,
   reload,
 }: {
   place: Place;
   me: Me;
   mayChange: boolean;
+  mayFree: boolean;
   onClose: () => void;
   reload: () => void;
 }) {
@@ -192,7 +194,7 @@ export function PlaceSheet({
             ) : (
               <Loading rows={1} />
             ))}
-          {local && me.serve && mayChange && place.sittingId !== null && (
+          {local && me.serve && mayFree && place.sittingId !== null && (
             <Button onClick={() => setStep('free')}>Mark free</Button>
           )}
           {local && me.manage && mayChange && (

@@ -1,0 +1,110 @@
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { MIGRATIONS, migrate, setup } from '@flicker/db';
+import { startCluster, withClient } from '@flicker/db/testing';
+import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
+import { helloDock } from '@flicker/dock-hello';
+import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
+import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
+import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
+import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
+import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
+import { createLogger } from '@flicker/station';
+import { createTestEmailAdapter } from '@flicker/station/auth';
+import { gstinCheckDigit } from '@flicker/station/legal/check';
+import { startApi } from '../src/start';
+
+/** The real server with every dock, on a throwaway Postgres, with its real limits. */
+export async function startDockWorld(port: number) {
+  const cluster = await startCluster();
+  await setup(cluster.url('provider', 'postgres'));
+  await migrate(cluster.url('flicker_owner', 'control'), MIGRATIONS.control);
+  await migrate(cluster.url('flicker_owner', 'data'), [
+    MIGRATIONS.data,
+    ...['hello', 'menu', 'orders', 'tables', 'kitchen', 'qr', 'billing'].map((dock) =>
+      fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
+    ),
+  ]);
+
+  /** A restaurant with just these docks on, and the email of its owner. */
+  async function addRestaurant(docks: readonly string[]) {
+    const [tenantId, outletId, userId] = [randomUUID(), randomUUID(), randomUUID()];
+    const email = `owner-${userId}@example.com`;
+    await withClient(cluster.url('postgres', 'control'), async (c) => {
+      await c.query(`INSERT INTO tenants (id, name, status) VALUES ($1, 'Cafe', 'active')`, [
+        tenantId,
+      ]);
+      await c.query(
+        `INSERT INTO auth_users (id, email, email_verified, name) VALUES ($1, $2, true, 'Owner')`,
+        [userId, email],
+      );
+      await c.query(`INSERT INTO tenant_members (tenant_id, user_id) VALUES ($1, $2)`, [
+        tenantId,
+        userId,
+      ]);
+      for (const dock of docks) {
+        await c.query(
+          `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled)
+           VALUES ($1, $2, true, true)`,
+          [tenantId, dock],
+        );
+      }
+      // Bills need the legal details of the restaurant. Made up; the last letter of the GSTIN fits.
+      if (docks.includes('billing')) {
+        const start = '08ABCDE1234F1Z';
+        await c.query(
+          `INSERT INTO tenant_legal (tenant_id, id, legal_name, address, gstin, fssai)
+           VALUES ($1, $2, 'Made Up Foods', '1 Test Road, Jaipur 302001', $3, '12345678901234')`,
+          [tenantId, randomUUID(), start + gstinCheckDigit(start)],
+        );
+      }
+    });
+    await withClient(cluster.url('postgres', 'data'), (c) =>
+      c.query(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Main')`, [
+        tenantId,
+        outletId,
+      ]),
+    );
+    return { tenantId, outletId, email };
+  }
+
+  const emailAdapter = createTestEmailAdapter();
+  const api = await startApi({
+    urls: {
+      control: cluster.url('flicker_app', 'control'),
+      data: cluster.url('flicker_app', 'data'),
+      auth: cluster.url('flicker_auth', 'control'),
+      jobs: cluster.url('flicker_jobs', 'control'),
+    },
+    secret: 'unit-test-placeholder-only-value-not-real',
+    baseUrl: 'http://localhost:4173',
+    allowedOrigins: ['http://localhost:4173', 'http://127.0.0.1:4174'],
+    allowLoopbackHttp: true,
+    emailAdapter,
+    name: 'Public Name',
+    logger: createLogger({ write: () => undefined }),
+    port,
+    docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock, billingDock],
+    eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
+    syncKinds: [
+      ...menuSyncKinds,
+      ...ordersSyncKinds,
+      ...tablesSyncKinds,
+      ...kitchenSyncKinds,
+      ...qrSyncKinds,
+      ...billingSyncKinds,
+    ],
+  });
+  return {
+    cluster,
+    api,
+    addRestaurant,
+    /** The code in the last email to this person. */
+    otp: (email: string) => /\b(\d{6})\b/.exec(emailAdapter.lastFor(email)?.text ?? '')?.[1],
+    async stop() {
+      await api.stop();
+      await cluster.stop();
+    },
+  };
+}
+export type DockWorld = Awaited<ReturnType<typeof startDockWorld>>;

@@ -24,6 +24,8 @@ export const REFUSALS: Readonly<Record<string, string>> = {
   order_not_found: 'The order is no longer there.',
   orders_not_available: 'Orders is switched off, so its orders cannot be billed.',
   practice_order: 'A practice order gets no bill.',
+  read_only:
+    'Billing is read-only. Only orders from before can be billed, and a finished bill gets no new discount or service charge.',
   tax_not_set: 'The owner or a manager has to set the tax first.',
   tax_type_mismatch: 'The GST type does not fit the GSTIN. Ask the owner to check Bills and tax.',
   total_changed: 'The amount changed. Check the new total, then try again.',

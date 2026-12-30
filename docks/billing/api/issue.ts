@@ -3,7 +3,7 @@ import { lockSittings } from '@flicker/dock-sdk';
 import { businessDate, type FullBill } from '@flicker/money';
 import type { OrderLineView, OrdersCalls, OrderView } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
-import { and, eq, inArray, isNotNull, isNull, max } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, max } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { formatNumber, isAboveLimit, toBillLine, workOut } from '../calc';
 import * as t from '../db/schema';
@@ -128,6 +128,59 @@ export async function findBilled(
   );
 }
 
+/** Whether the order was there before Billing became read-only. */
+export const isOlder = (order: OrderView, since: Date): boolean =>
+  Date.parse(order.begunAt ?? order.placedAt) < since.getTime();
+
+/**
+ * While Billing is read-only a bill for an open order can still be made, or put right. What has had
+ * a bill before gets no service charge and no discount that its newest one did not have, also not by
+ * voiding first.
+ */
+export async function addsToOldBill(
+  { tx, session }: Pick<Act, 'tx' | 'session'>,
+  wanted: {
+    readonly lineIds: readonly string[];
+    readonly correctsBillId: string | null;
+    readonly discount: Discount | null;
+    readonly serviceCharge: boolean;
+  },
+): Promise<boolean> {
+  const { lineIds, correctsBillId, discount, serviceCharge } = wanted;
+  if (discount === null && !serviceCharge) return false;
+  const before =
+    lineIds.length === 0
+      ? []
+      : await tx
+          .selectDistinctOn([t.lines.orderLineId], { id: t.lines.billId })
+          .from(t.lines)
+          .innerJoin(
+            t.bills,
+            and(eq(t.bills.tenantId, t.lines.tenantId), eq(t.bills.id, t.lines.billId)),
+          )
+          .where(
+            and(eq(t.lines.tenantId, session.tenantId), inArray(t.lines.orderLineId, [...lineIds])),
+          )
+          .orderBy(t.lines.orderLineId, desc(t.bills.createdAt), desc(t.bills.id));
+  const ids = new Set([
+    ...before.map((b) => b.id),
+    ...(correctsBillId === null ? [] : [correctsBillId]),
+  ]);
+  for (const id of ids) {
+    const old = await findBill(tx, session, id);
+    if (old === undefined) continue;
+    const { discountKind, discountValue, serviceChargePaise } = old.row;
+    if (serviceCharge && (serviceChargePaise === null || old.chargeOff !== null)) return true;
+    if (
+      discount !== null &&
+      (discountKind !== discount.type || discountValue === null || discountValue < discount.value)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** What of these orders is still to be billed. `instead` is the bill that this one replaces. */
 async function gatherOrders(
   act: Act,
@@ -135,6 +188,7 @@ async function gatherOrders(
   orderIds: readonly string[],
   rules: TaxRules,
   instead: string | null,
+  readOnlySince: Date | null,
 ): Promise<BillLine[]> {
   const found = await lockOrders(act, orders, orderIds);
   const views = orderIds.map((orderId) => {
@@ -142,6 +196,7 @@ async function gatherOrders(
     if (order === undefined || order === 'not_found') refuse('order_not_found', { orderId });
     if (order === 'not_available') refuse('orders_not_available');
     if (order.practice === true) refuse('practice_order', { orderId });
+    if (readOnlySince !== null && !isOlder(order, readOnlySince)) refuse('read_only', { orderId });
     if (order.stage === 'draft') refuse('order_held', { orderId });
     if (order.stage === 'cancelled') refuse('order_cancelled', { orderId });
     return order;
@@ -183,13 +238,17 @@ interface Worked {
 async function prepare(
   act: Act,
   orders: OrdersCalls,
-  input: Pick<PreviewInput, 'orderIds' | 'lines' | 'discount'> & { serviceCharge: unknown },
+  input: Pick<PreviewInput, 'orderIds' | 'lines' | 'discount' | 'correctsBillId'> & {
+    serviceCharge: unknown;
+  },
   instead: string | null,
+  readOnlySince: Date | null,
 ): Promise<Worked> {
+  if (readOnlySince !== null && input.lines.length > 0) refuse('read_only');
   const rules = await newestRules(act.tx, act.session);
   if (rules === undefined) refuse('tax_not_set');
   const lines = [
-    ...(await gatherOrders(act, orders, input.orderIds, rules, instead)),
+    ...(await gatherOrders(act, orders, input.orderIds, rules, instead, readOnlySince)),
     ...input.lines.map((l) => toBillLine(l, rules.typedTaxClass)),
   ];
   if (lines.length === 0) refuse('nothing_to_bill');
@@ -197,6 +256,13 @@ async function prepare(
   const { discount } = input;
   const serviceCharge = input.serviceCharge !== null;
   if (serviceCharge && rules.serviceCharge === null) refuse('no_service_charge');
+  if (readOnlySince !== null) {
+    const { correctsBillId } = input;
+    const lineIds = lines.flatMap((l) => l.lineId ?? []);
+    if (await addsToOldBill(act, { lineIds, correctsBillId, discount, serviceCharge })) {
+      refuse('read_only');
+    }
+  }
   try {
     return { rules, lines, bill: workOut({ rules, lines, discount, serviceCharge }) };
   } catch (err) {
@@ -206,8 +272,19 @@ async function prepare(
 }
 
 /** What the bill would be. Nothing is saved and no number is used. */
-export async function preview(act: Act, orders: OrdersCalls, input: PreviewInput) {
-  const { rules, lines, bill } = await prepare(act, orders, input, input.correctsBillId);
+export async function preview(
+  act: Act,
+  orders: OrdersCalls,
+  input: PreviewInput,
+  readOnlySince: Date | null,
+) {
+  const { rules, lines, bill } = await prepare(
+    act,
+    orders,
+    input,
+    input.correctsBillId,
+    readOnlySince,
+  );
   return {
     lines: lines.map((l, i) => ({ position: i + 1, ...l })),
     subtotalPaise: bill.subtotal,
@@ -385,6 +462,7 @@ export async function issueBill(
   input: NewBill,
   details: BusinessDetails | null,
   approve: Approve,
+  readOnlySince: Date | null,
 ): Promise<{ bill: Bill; repeat: boolean }> {
   const { tx, session } = act;
   await lock(act, `bill:${input.id}`);
@@ -404,7 +482,8 @@ export async function issueBill(
     if (corrects.billId === input.id) refuse('id_used');
     await voidBill(act, { ...corrects, kind: 'correction', otherBillId: input.id }, approve);
   }
-  const worked = await prepare(act, orders, input, null);
+  const asked = { ...input, correctsBillId: corrects?.billId ?? null };
+  const worked = await prepare(act, orders, asked, null, readOnlySince);
   const { rules, bill } = worked;
   if (!taxTypeFits(rules.regime, details.gstin)) refuse('tax_type_mismatch');
   if (bill.total !== input.totalPaise) refuse('total_changed', { totalPaise: bill.total });

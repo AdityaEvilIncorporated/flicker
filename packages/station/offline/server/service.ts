@@ -25,14 +25,21 @@ import {
   type SyncRecord,
   type SyncResult,
 } from '../wire';
-import { KIND_RE, MAX_KIND_LENGTH, mayAny, type CallsFor, type SyncKind } from './kinds';
+import {
+  KIND_RE,
+  MAX_KIND_LENGTH,
+  mayAny,
+  type CallsFor,
+  type DockUses,
+  type SyncKind,
+} from './kinds';
 import { createPasses, storeKey } from './pass';
 import { createReceiver, DECIDE_PERMISSION, DECISIONS, isPassing } from './receive';
 
 export interface OfflineServiceOptions extends StaffServiceOptions {
   readonly kinds?: readonly SyncKind[];
   /** Which docks this restaurant can use now. Asked on every request, like the dock switches. */
-  readonly dockStates: (session: TenantSession) => Promise<Readonly<Record<string, boolean>>>;
+  readonly dockStates: (session: TenantSession) => Promise<DockUses>;
   /**
    * How a record's dock asks the others. `session` is the one that `dockStates` was last asked with,
    * so the switches are known without a second connection. Left out, records cannot ask.
@@ -119,7 +126,10 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
       deviceId: device.id,
       idleLockMinutes: device.idleLockMinutes,
       now: new Date(now()).toISOString(),
-      docks,
+      docks: Object.fromEntries(Object.entries(docks).map(([id, use]) => [id, use === true])),
+      finishes: [...kinds.values()]
+        .filter((k) => k.finishes && k.dockId !== undefined && typeof docks[k.dockId] === 'object')
+        .map((k) => k.kind),
       people: people.map((p) => ({
         id: p.id,
         name: p.name,

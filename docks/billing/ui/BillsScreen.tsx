@@ -28,19 +28,21 @@ function readLabel(text: string): string {
 }
 
 /** The list, one bill, or one step on it: what follows `bills/` says which. */
-export default function BillsScreen({ canChange, rest }: ScreenProps) {
-  const [first = '', second = '', third = ''] = rest.split('/');
+export default function BillsScreen({ canChange, canFinish, rest }: ScreenProps) {
+  const [asked = '', second = '', third = ''] = rest.split('/');
+  // Nothing without an order is begun while read-only.
+  const first = asked === 'new' && !canChange ? '' : asked;
   const page = () => {
-    if (first === '') return <List canChange={canChange} />;
-    if (canChange && first === 'make') {
+    if (first === '') return <List canChange={canChange} canFinish={canFinish} />;
+    if (canFinish && first === 'make') {
       return <MakeBill key={rest} orderIds={second} label={readLabel(third)} />;
     }
-    if (canChange && first === 'new') return <TypedBill />;
-    if (canChange && second === 'split') return <SplitPage key={first} billId={first} />;
-    if (canChange && second === 'correct') return <CorrectBill key={first} billId={first} />;
-    if (canChange && second === 'void') return <VoidPage key={first} billId={first} />;
-    if (canChange && second === 'refund') return <RefundPage key={first} billId={first} />;
-    return <BillPage key={first} billId={first} canChange={canChange} />;
+    if (first === 'new') return <TypedBill />;
+    if (canFinish && second === 'split') return <SplitPage key={first} billId={first} />;
+    if (canFinish && second === 'correct') return <CorrectBill key={first} billId={first} />;
+    if (canFinish && second === 'void') return <VoidPage key={first} billId={first} />;
+    if (canFinish && second === 'refund') return <RefundPage key={first} billId={first} />;
+    return <BillPage key={first} billId={first} canFinish={canFinish} />;
   };
   // On a wide screen the list stays beside the bill. A step on it gets the whole page.
   const isBill = first !== '' && second === '' && first !== 'new';
@@ -48,7 +50,7 @@ export default function BillsScreen({ canChange, rest }: ScreenProps) {
     return (
       <div className="lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-6">
         <div className={`mx-auto w-full max-w-md ${isBill ? 'hidden lg:block' : ''}`}>
-          <List canChange={canChange} current={first} />
+          <List canChange={canChange} canFinish={canFinish} current={first} />
         </div>
         <div className="mx-auto w-full max-w-md lg:max-w-none">{isBill && page()}</div>
       </div>
@@ -57,13 +59,21 @@ export default function BillsScreen({ canChange, rest }: ScreenProps) {
   return <div className="mx-auto flex w-full max-w-md flex-col gap-3">{page()}</div>;
 }
 
-function List({ canChange, current = '' }: { canChange: boolean; current?: string }) {
-  const { can, isOn } = useSignedIn();
+function List({
+  canChange,
+  canFinish,
+  current = '',
+}: {
+  canChange: boolean;
+  canFinish: boolean;
+  current?: string;
+}) {
+  const { can, canFinish: finishes } = useSignedIn();
   const [day, setDay] = useState(today);
-  const mayMake = canChange && can('bills.issue');
+  const mayMake = canFinish && can('bills.issue');
   return (
     <div className="flex flex-col gap-3">
-      {mayMake && isOn('orders') && (
+      {mayMake && finishes('orders') && (
         <section aria-labelledby="to-bill" className="flex flex-col gap-2">
           <h2 id="to-bill" className="text-title">
             To bill
@@ -87,7 +97,7 @@ function List({ canChange, current = '' }: { canChange: boolean; current?: strin
         </div>
         <Made key={day} day={day} current={current} />
       </section>
-      {mayMake && (
+      {mayMake && canChange && (
         <Button look="secondary" onClick={() => (window.location.hash = `${BILLS_HREF}/new`)}>
           Bill without an order
         </Button>
