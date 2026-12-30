@@ -36,6 +36,7 @@ export function Staff({
   uis,
   person,
   switches,
+  orderingOff,
   kitchenScreen,
   hash,
   reload,
@@ -44,6 +45,7 @@ export function Staff({
   uis: readonly DockUi[];
   person: Person;
   switches: readonly DockSwitch[];
+  orderingOff: boolean;
   kitchenScreen: boolean;
   hash: string;
   reload: () => Promise<unknown>;
@@ -138,10 +140,11 @@ export function Staff({
   // What a dock does on every page, such as the sound of a new ticket.
   const always = <DockSlot name={kitchenScreen ? 'app.kitchen-screen' : 'app.always'} />;
 
+  const docks = { uis, switches, role, person: signedIn, orderingOff };
   if (switching) {
     return (
       <AppShell title="Switch staff" status={<SyncBadge />}>
-        <DocksProvider value={{ uis, switches, role, person: signedIn }}>{always}</DocksProvider>
+        <DocksProvider value={docks}>{always}</DocksProvider>
         <PinScreen
           choices={switching}
           onCancel={() => setSwitching(undefined)}
@@ -155,7 +158,7 @@ export function Staff({
     );
   }
   return (
-    <DocksProvider value={{ uis, switches, role, person: signedIn }}>
+    <DocksProvider value={docks}>
       <DeviceProvider value={device}>
         {always}
         <AppShell

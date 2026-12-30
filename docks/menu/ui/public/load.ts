@@ -61,15 +61,18 @@ export const menuAddress = (code: string) => `/api/public/${encodeURIComponent(c
 
 /**
  * Whether QR ordering takes table orders here, so that one meal is never offered twice. A server
- * without QR ordering, or with it off for this restaurant, says 404 or 403. It is asked by address:
- * no dock imports another.
+ * without QR ordering, or with it off for this restaurant, says 404 or 403. `off`: our team has
+ * turned off ordering in the app. It is asked by address: no dock imports another.
  */
 async function askInApp(code: string, signal: AbortSignal): Promise<boolean> {
-  const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/qr/place`, { signal });
+  const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/qr/place`, {
+    signal,
+    cache: 'no-cache',
+  });
   if (res.status === 404 || res.status === 403) return false;
   if (!res.ok) throw new Error(String(res.status));
-  const place = (await res.json()) as { whatsapp?: boolean };
-  return place.whatsapp !== true;
+  const place = (await res.json()) as { whatsapp?: boolean; off?: boolean };
+  return place.whatsapp !== true && place.off !== true;
 }
 
 /**
@@ -77,7 +80,10 @@ async function askInApp(code: string, signal: AbortSignal): Promise<boolean> {
  * or with it off, says 404 or 403.
  */
 async function askTakeaway(code: string, signal: AbortSignal): Promise<boolean> {
-  const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/orders/place`, { signal });
+  const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/orders/place`, {
+    signal,
+    cache: 'no-cache',
+  });
   if (res.status === 404 || res.status === 403) return false;
   if (!res.ok) throw new Error(String(res.status));
   return ((await res.json()) as { app?: boolean }).app === true;

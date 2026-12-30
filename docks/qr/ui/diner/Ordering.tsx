@@ -2,10 +2,11 @@ import { Button, cx, Empty, ErrorState, Loading } from '@flicker/ui';
 import { ArrowLeft, CloudOff, ConciergeBell } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { waitingChange } from '../changes';
-import { money, problemText } from './data';
+import { money, problemText, underway } from './data';
 import { CallSheet } from './CallSheet';
 import { CartView } from './CartView';
 import { MenuView } from './MenuView';
+import { OffNote } from './OffNote';
 import type { OfflineCode } from './OfflineCode';
 import { OrdersView } from './OrdersView';
 import { useTable } from './use-table';
@@ -69,13 +70,15 @@ export function Ordering({
   onEnded: () => void;
 }) {
   const table = useTable(visitId, onEnded);
-  const { menu, state, cart: theCart, change, weak, notice, clearNotice } = table;
+  const { menu, state, cart: theCart, change, emptyCart, weak, notice, clearNotice } = table;
   const Code = useOfflineCode(weak);
   const [note, setNote] = useState('');
   const [calling, setCalling] = useState(false);
   const { page: wanted, go, home } = usePage();
-  // Nothing to show as a code: the dishes were sent, or the page was loaded again without it.
-  const page = wanted === 'code' && (!Code || !theCart?.items.length) ? 'cart' : wanted;
+  const off = state.data?.service.off === true;
+  // Nothing to show as a code: the dishes were sent, the page was loaded again without it, or staff
+  // could not take it now.
+  const page = wanted === 'code' && (!Code || off || !theCart?.items.length) ? 'cart' : wanted;
 
   // Moves a screen reader and the keyboard to the new page.
   const heading = useRef<HTMLHeadingElement>(null);
@@ -200,7 +203,7 @@ export function Ordering({
           className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
         >
           <CloudOff aria-hidden className="size-5 shrink-0" />
-          {Code
+          {Code && !off
             ? 'Weak internet. You can go on choosing, then show your waiter a code from the cart.'
             : 'No internet. Nothing can be sent from this phone now. Tell your waiter.'}
         </p>
@@ -215,7 +218,17 @@ export function Ordering({
         </div>
       )}
 
-      {paused && (
+      {off && (
+        <OffNote
+          code={code}
+          table={name}
+          begun={list.some(underway)}
+          inCart={page === 'cart' && theCart.items.length > 0}
+          emptyCart={emptyCart}
+        />
+      )}
+
+      {paused && !off && (
         <div
           role="status"
           className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
@@ -251,7 +264,7 @@ export function Ordering({
         <MenuView
           menu={menu.data}
           cart={theCart}
-          canAdd={!paused}
+          canAdd={!paused && !off}
           add={(item) => change('/cart/items', 'POST', { item })}
         />
       )}
@@ -261,11 +274,12 @@ export function Ordering({
           onOrders={() => go('orders')}
           cart={theCart}
           paused={paused}
+          off={off}
           change={change}
           note={note}
           setNote={setNote}
           weak={weak}
-          {...(Code ? { onCode: () => go('code') } : {})}
+          {...(Code && !off ? { onCode: () => go('code') } : {})}
           onSent={() => {
             setNote('');
             go('orders');

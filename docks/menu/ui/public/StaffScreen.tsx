@@ -1,4 +1,10 @@
-import { callServer, useServer, type DockSwitch, type ScreenProps } from '@flicker/dock-sdk/ui';
+import {
+  callServer,
+  useServer,
+  useSignedIn,
+  type DockSwitch,
+  type ScreenProps,
+} from '@flicker/dock-sdk/ui';
 import {
   Button,
   cx,
@@ -6,6 +12,7 @@ import {
   ErrorState,
   Field,
   Loading,
+  OrderingOff,
   QrDisplay,
   Select,
   useToast,
@@ -242,6 +249,7 @@ function Where({
   const { data, error, reload } = useServer<{ docks: readonly DockSwitch[] }>(
     '/api/docks/switches',
   );
+  const { orderingOff } = useSignedIn();
   const [busy, setBusy] = useState(false);
   if (!data) {
     return error ? (
@@ -299,6 +307,7 @@ function Where({
 
   return (
     <section aria-label="Where orders go" className="flex flex-col gap-3 print:hidden">
+      {orderingOff && <OrderingOff />}
       <Select
         label="Takeaway orders go to"
         value={takeawayTo}

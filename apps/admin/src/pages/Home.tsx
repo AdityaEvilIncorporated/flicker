@@ -1,9 +1,10 @@
 import { Chip } from '@flicker/ui';
 import type { ReactNode } from 'react';
 import { useLoad } from '../api';
+import { OrderingSwitch } from '../OrderingSwitch';
 import { LINK_BUTTON, Panel, Ready, Row, Rows } from '../parts';
 import type { HomePage, Me } from '../types';
-import { count, day, featureName, rupees } from '../words';
+import { count, day, dayAndTime, featureName, rupees, stopWords } from '../words';
 
 const link = (to: string, about: string, words: string) => (
   <a className={LINK_BUTTON} href={`#/${to}`} aria-label={`${words}: ${about}`}>
@@ -47,6 +48,23 @@ export function Home({ me }: { me: Me }) {
               title={`${featureName(dockId)} is stopped for everyone`}
               text="Restaurants can read their records, and add nothing"
               end={link('prices', featureName(dockId), 'Open')}
+            />
+          )),
+          ...(home.ordering.everywhere
+            ? [
+                <Row
+                  key="ordering"
+                  title="Ordering in the app is off for everyone"
+                  text={`Since ${dayAndTime(home.ordering.everywhere.since)}`}
+                />,
+              ]
+            : []),
+          ...home.ordering.restaurants.map((r) => (
+            <Row
+              key={`ordering ${r.id}`}
+              title={`Ordering in the app is off for ${r.name}`}
+              text={`Since ${dayAndTime(r.since)}`}
+              end={link(`restaurants/${r.id}`, r.name, 'Open')}
             />
           )),
           ...(mayApprove
@@ -105,6 +123,33 @@ export function Home({ me }: { me: Me }) {
                 <Rows>{todo}</Rows>
               )}
             </Panel>
+            {boss && (
+              <Panel title="Every restaurant">
+                <Rows>
+                  <Row
+                    title="Ordering in the app"
+                    text={
+                      home.ordering.everywhere
+                        ? stopWords(home.ordering.everywhere)
+                        : 'Table and takeaway orders from diners’ phones'
+                    }
+                    end={
+                      home.ordering.everywhere ? (
+                        <Chip status="overdue" label="Off" />
+                      ) : (
+                        <Chip status="ready" label="On" />
+                      )
+                    }
+                  />
+                </Rows>
+                <OrderingSwitch
+                  path="ordering"
+                  everyone
+                  off={home.ordering.everywhere !== null}
+                  onDone={page.reload}
+                />
+              </Panel>
+            )}
             {boss && (
               <Panel title="Public site">
                 <Rows>
