@@ -186,6 +186,58 @@ export type Account = {
   payments: Payment[];
 };
 
+/** `GET /api/admin/pay`. */
+export type OnlinePayments = {
+  /** Null: the server has no keys for the payment service. */
+  mode: 'test' | 'live' | null;
+  lastMessageAt: string | null;
+  settings: { cardAutopay: boolean; upiAutopay: boolean; oneTime: boolean; realCharges: boolean };
+  /** The last try failed too, and it is still due. */
+  failed: { restaurantId: string; restaurant: string; paise: number; reason: string | null }[];
+  /** Autopay that the bank ended, without a new one since. */
+  ended: { restaurantId: string; restaurant: string; on: string }[];
+  /** Money for something that was paid already, and not sent back yet. */
+  paidTwice: { restaurantId: string; restaurant: string; id: string; paise: number }[];
+  failedRefunds: { restaurantId: string; restaurant: string; orderId: string; paise: number }[];
+};
+export type OnlineOrder = {
+  id: string;
+  test: boolean;
+  kind: 'once' | 'approval' | 'monthly';
+  status: 'waiting' | 'charging' | 'paid' | 'failed';
+  paise: number;
+  setupPaise: number;
+  from: string | null;
+  to: string | null;
+  chargeAt: string | null;
+  attempt: number;
+  at: string;
+  reference: string | null;
+  reason: string | null;
+  counted: boolean | null;
+  refunds: {
+    id: string;
+    paise: number;
+    part: 'all' | 'setup';
+    status: 'asked' | 'sent' | 'done' | 'failed';
+    note: string | null;
+    at: string;
+  }[];
+};
+/** `GET /api/admin/restaurants/:id/pay`. */
+export type RestaurantPay = {
+  autopay: {
+    method: 'card' | 'upi';
+    last4: string | null;
+    network: string | null;
+    maxPaise: number;
+    paused: boolean;
+    test: boolean;
+  } | null;
+  ended: { by: 'owner' | 'bank' | 'replaced'; at: string } | null;
+  orders: OnlineOrder[];
+};
+
 export type AgreedFeature = { dock: string; name: string; kind: Kind; trialEndsAt: string | null };
 export type AgreementsPage = {
   /** A price the owner has not said yes to. */

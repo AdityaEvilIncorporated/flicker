@@ -6,9 +6,9 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AdminAccess } from '../admin/access';
 import { lockDues } from '../dues';
-import type { PayDesk } from './service';
+import { TRIES, type PayDesk } from './service';
 
-const { tenants, tenantSetupPrices } = control;
+const { tenants, tenantDues, tenantSetupPrices } = control;
 const { paySettings, payHeard, payApprovals, payOrders, payRefunds } = control;
 
 const settings = z.strictObject({
@@ -85,7 +85,53 @@ export function mountPayAdmin(app: Hono<StationEnv>, { access, desk }: PayAdminO
                                AND r.order_id = ${payRefunds.orderId} AND r.status <> 'failed')`,
             ),
           );
+        // The last try for the days still due failed, and nothing is tried again by itself.
+        const failed = await tx
+          .select({
+            restaurantId: payOrders.tenantId,
+            restaurant: tenants.name,
+            paise: payOrders.amountPaise,
+            reason: payOrders.failure,
+          })
+          .from(payOrders)
+          .innerJoin(tenants, eq(tenants.id, payOrders.tenantId))
+          .innerJoin(
+            tenantDues,
+            and(
+              eq(tenantDues.tenantId, payOrders.tenantId),
+              eq(tenantDues.dueFrom, payOrders.periodFrom),
+            ),
+          )
+          .where(
+            and(
+              eq(payOrders.kind, 'monthly'),
+              eq(payOrders.status, 'failed'),
+              eq(payOrders.attempt, TRIES),
+            ),
+          )
+          .orderBy(desc(payOrders.updatedAt));
+        // Until there is a new one, for a month at most: then they have chosen to pay by hand.
+        const ended = await tx
+          .select({
+            restaurantId: payApprovals.tenantId,
+            restaurant: tenants.name,
+            on: payApprovals.updatedAt,
+          })
+          .from(payApprovals)
+          .innerJoin(tenants, eq(tenants.id, payApprovals.tenantId))
+          .where(
+            and(
+              eq(payApprovals.endedBy, 'bank'),
+              sql`${payApprovals.updatedAt} > now() - interval '30 days'`,
+              sql`NOT EXISTS (SELECT 1 FROM pay_approvals a WHERE a.tenant_id = ${payApprovals.tenantId}
+                               AND a.created_at > ${payApprovals.createdAt}
+                               AND a.status IN ('active', 'paused', 'ending', 'ended'))`,
+            ),
+          )
+          .orderBy(desc(payApprovals.updatedAt));
         return {
+          failed,
+          ended,
           /** Null: no keys. */
           mode: desk === undefined ? null : desk.live ? 'live' : 'test',
           lastMessageAt: heard?.lastAt ?? null,

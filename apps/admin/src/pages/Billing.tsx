@@ -2,7 +2,8 @@ import { Button, Chip, Dialog, Field, TextArea, useToast } from '@flicker/ui';
 import { useState } from 'react';
 import { useChange, useLoad, wordsFor } from '../api';
 import { Facts, Panel, Ready, Row, Rows } from '../parts';
-import type { Account, Payment } from '../types';
+import type { Account, OnlineOrder, Payment, RestaurantPay } from '../types';
+import { autopayFacts, mayRefund, OnlineRows, Refund, refundText } from './Online';
 import {
   count,
   day,
@@ -27,6 +28,10 @@ export function Billing({
   mayExtend: boolean;
 }) {
   const page = useLoad<Account>(`restaurants/${id}/billing`);
+  const online = useLoad<RestaurantPay>(`restaurants/${id}/pay`);
+  const [refund, setRefund] = useState<OnlineOrder>();
+  const orders = online.data?.orders ?? [];
+  const refundable = (paymentId: string) => orders.find((o) => o.id === paymentId && mayRefund(o));
   const [open, setOpen] = useState<{ correct?: Payment }>();
   const [extending, setExtending] = useState(false);
   return (
@@ -53,6 +58,7 @@ export function Billing({
                     ? `${rupees(account.due.paise)}: ${dueFor(account.due)} from ${day(account.due.from)}`
                     : 'Nothing due',
                 ],
+                ...autopayFacts(online.data),
                 ...(account.countdown
                   ? ([
                       [
@@ -103,7 +109,8 @@ export function Billing({
                       paidFor(p.setupPaise, p.from, p.to) &&
                         `for ${paidFor(p.setupPaise, p.from, p.to)}`,
                       p.note,
-                      `By ${p.by ?? 'someone'}`,
+                      p.by === null && isOnline(p) ? 'Paid online' : `By ${p.by ?? 'someone'}`,
+                      refundText(orders.find((o) => o.id === p.id)),
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -116,7 +123,16 @@ export function Billing({
                         ) : (
                           <Chip status="paid" label="Paid" />
                         )}
-                        {mayRecord && !p.replaced && (
+                        {mayRecord && refundable(p.id) && (
+                          <Button
+                            look="secondary"
+                            aria-label={`Refund ${p.reference}`}
+                            onClick={() => setRefund(refundable(p.id))}
+                          >
+                            Refund
+                          </Button>
+                        )}
+                        {mayRecord && !p.replaced && !isOnline(p) && (
                           <Button
                             look="secondary"
                             aria-label={`Correct ${p.reference}`}
@@ -132,6 +148,19 @@ export function Billing({
               </Rows>
             )}
           </Panel>
+          <OnlineRows orders={orders} mayRefund={mayRecord} onRefund={setRefund} />
+          {refund && (
+            <Refund
+              id={id}
+              order={refund}
+              onClose={() => setRefund(undefined)}
+              onSaved={() => {
+                setRefund(undefined);
+                page.reload();
+                online.reload();
+              }}
+            />
+          )}
           {extending && account.countdown && (
             <MoreDays
               id={id}
@@ -160,6 +189,9 @@ export function Billing({
     </Ready>
   );
 }
+
+/** It came through the payment service, so only a refund takes it back. */
+const isOnline = (p: Payment) => p.reference.startsWith('pay_');
 
 function setupFacts({ setup, payments }: Account): [string, string][] {
   const { paise, paidPaise, offeredPaise } = setup;

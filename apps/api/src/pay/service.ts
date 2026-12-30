@@ -198,6 +198,12 @@ export function createPayDesk(options: PayDeskOptions) {
       : null;
   }
 
+  function afterwards(account: Awaited<ReturnType<typeof readAccount>>) {
+    const paying = payable(account)?.period;
+    const on = paying != null ? addDays(paying.to, 1) : account.next?.period?.from;
+    return on === undefined || account.monthPaise === 0 ? null : { paise: account.monthPaise, on };
+  }
+
   const highest = (account: Awaited<ReturnType<typeof readAccount>>) =>
     highestAmount(Math.max(account.monthPaise, account.afterTrialsPaise));
 
@@ -1266,7 +1272,7 @@ export function createPayDesk(options: PayDeskOptions) {
       const next = approval && charge(account, approval);
       const announced = orders.find((o) => o.status === 'waiting' || o.status === 'charging');
       let plannedFor: { paise: number; on: string } | null = null;
-      let failed: { paise: number; reason: string | null; nextTry: string | null } | null = null;
+      let failed: { paise: number; reason: string | null; tries: string[] } | null = null;
       // Also when more is due by now than was approved: the owner still sees why.
       const from = account.next?.period?.from;
       if (from !== undefined) {
@@ -1280,7 +1286,13 @@ export function createPayDesk(options: PayDeskOptions) {
           failed = {
             paise: last.amountPaise,
             reason: last.failure,
-            nextTry: active ? day : null,
+            /** The days of the tries that are left. */
+            tries:
+              active && then !== null && day !== null
+                ? Array.from({ length: TRIES - then.attempt + 1 }, (_, i) =>
+                    addDays(day, i * RETRY_DAYS),
+                  )
+                : [],
           };
         }
       }
@@ -1295,6 +1307,8 @@ export function createPayDesk(options: PayDeskOptions) {
           once: settings.once,
         },
         now: payable(account),
+        /** The month after that, or after what is paid already. */
+        then: afterwards(account),
         /** What a new approval would be for. Null: the price is too high to be charged by itself. */
         maxPaise,
         /** What the payment page takes with a new approval when nothing is to be paid. It goes back. */

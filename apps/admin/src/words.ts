@@ -82,6 +82,8 @@ const ACTIONS: Record<string, string> = {
   'restaurant.viewed': 'Viewed private data',
   'payment.recorded': 'Recorded a payment',
   'payment.corrected': 'Corrected a payment',
+  'payment.refund_asked': 'Sent money back',
+  'pay.settings_changed': 'Changed the ways to pay',
   'ordering.stopped': 'Turned off ordering in the app',
   'ordering.started': 'Turned on ordering in the app again',
   'site.published': 'Published a site page',

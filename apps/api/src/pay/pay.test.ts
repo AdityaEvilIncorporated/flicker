@@ -440,7 +440,10 @@ beforeEach(() => {
 describe('paying once', () => {
   test('counts for the month that is due, once, however often it is heard of', async () => {
     const r = await restaurant(today);
-    expect((await r.view()).now).toMatchObject({ paise: PRICE, period: { from: today } });
+    expect(await r.view()).toMatchObject({
+      now: { paise: PRICE, period: { from: today } },
+      then: { paise: PRICE, on: addMonths(today, 1) },
+    });
     const { id, paymentId, orderId, answer } = await r.payOnce();
     expect(answer).toMatchObject({ status: 'paid', counted: true });
     for (let i = 0; i < 2; i += 1) {
@@ -736,7 +739,17 @@ describe('the monthly charge', () => {
     expect(days).toEqual([r.next, addDays(r.next, 3), addDays(r.next, 6)]);
     expect(await r.entries()).toHaveLength(1);
     expect(r.told().filter((t) => t.includes('could not be taken'))).toHaveLength(3);
-    expect((await r.view()).failed).toMatchObject({ reason: 'insufficient_funds', nextTry: null });
+    expect((await r.view()).failed).toMatchObject({ reason: 'insufficient_funds', tries: [] });
+    // As the job that looks for dues notes it. It has its own tests.
+    await sql(
+      `INSERT INTO tenant_dues (tenant_id, due_from) VALUES ($1, $2)
+       ON CONFLICT (tenant_id) DO UPDATE SET due_from = $2`,
+      [r.id, r.next],
+    );
+    const { failed } = await boss.browser.ok('GET', 'admin/pay');
+    expect(failed.filter((f: { restaurantId: string }) => f.restaurantId === r.id)).toMatchObject([
+      { paise: PRICE, reason: 'insufficient_funds' },
+    ]);
     // The owner pays for both months by hand, and autopay goes on.
     bank.onCharge = 'captured';
     const { now } = await r.view();
@@ -749,6 +762,7 @@ describe('the monthly charge', () => {
     await live(r, 33);
     const first = (await r.orders()).find((o) => o.status === 'failed');
     expect(bank.charges).toHaveLength(1);
+    expect((await r.view()).failed?.tries).toEqual([addDays(r.next, 3), addDays(r.next, 6)]);
     bank.pay(first?.provider_id);
     bank.onCharge = 'captured';
     await live(r, 10);
@@ -792,6 +806,8 @@ describe('the monthly charge', () => {
     await live(r, 5);
     expect(bank.charges).toEqual([]);
     expect((await r.approvals())[0]).toMatchObject({ status: 'ended', ended_by: 'bank' });
+    const { ended } = await boss.browser.ok('GET', 'admin/pay');
+    expect(ended.map((e: { restaurantId: string }) => e.restaurantId)).toContain(r.id);
     expect(r.told()).toContain('Flicker: Autopay is off');
   });
 

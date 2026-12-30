@@ -17,6 +17,7 @@ import {
   type Entry,
   type Versions,
 } from './data';
+import { PAY_HASH, usePay } from '../pay/data';
 import { FeatureList } from './FeatureList';
 import { OfferForm } from './OfferForm';
 import { PublishedTextPage } from './TextPage';
@@ -24,6 +25,7 @@ import { PublishedTextPage } from './TextPage';
 /** Settings, Your agreement. `rest` is `new`, `signup` or an entry's id, and then maybe a text. */
 export default function AgreementPages({ rest }: { rest: string }) {
   const { data, error, reload } = useServer<Agreement>(AGREEMENT_PATH);
+  const { pay } = usePay();
   const [which = '', text] = rest.split('/');
   if (!data) {
     return (
@@ -50,6 +52,9 @@ export default function AgreementPages({ rest }: { rest: string }) {
   }
 
   if (which === 'new' && offer) {
+    // A higher price than autopay may take needs a new approval too.
+    const autopay = pay?.autopay ?? null;
+    const aboveLimit = autopay !== null && offer.monthPaise > autopay.maxPaise;
     return (
       <Page back={AGREEMENT_HASH}>
         <h2 className="text-headline">
@@ -57,11 +62,20 @@ export default function AgreementPages({ rest }: { rest: string }) {
         </h2>
         <OfferForm
           offer={offer}
-          submit="Agree"
+          submit={
+            aboveLimit
+              ? `Agree and approve ${autopay?.method === 'upi' ? 'autopay' : 'card'}`
+              : 'Agree'
+          }
           onChanged={reload}
           onAgreed={() => {
             reload();
-            window.location.hash = AGREEMENT_HASH;
+            // Straight on to paying it, when that is possible here and not set up yet.
+            window.location.hash = aboveLimit
+              ? `${PAY_HASH}/${autopay?.method ?? 'card'}`
+              : pay && autopay === null && (pay.ways.once || pay.ways.card || pay.ways.upi)
+                ? PAY_HASH
+                : AGREEMENT_HASH;
           }}
         />
       </Page>
