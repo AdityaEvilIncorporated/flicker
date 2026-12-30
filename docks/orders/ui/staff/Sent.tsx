@@ -14,6 +14,7 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
   const [seen, setSeen] = useState<number>();
   if (!order) return <Waiting error={error} reload={reload} what="the order" />;
   if (seen === undefined) setSeen(order.totalPaise);
+  const back = order.practice && !order.place ? '#/setup' : PAD_HREF;
   const amount = seen ?? order.totalPaise;
   const due = amount - order.markedPaidPaise;
   return (
@@ -71,7 +72,7 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
         )}
       <Button
         look={order.markedPaid || order.place ? 'primary' : 'secondary'}
-        onClick={() => (window.location.hash = order.practice ? '#/setup' : PAD_HREF)}
+        onClick={() => (window.location.hash = back)}
       >
         {order.practice ? 'Done' : 'New order'}
       </Button>

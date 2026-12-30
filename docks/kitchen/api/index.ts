@@ -600,7 +600,11 @@ export function createKitchenDock({ now = () => new Date() }: { now?: () => Date
         staff: 'orders.take',
         async answer(context, { changeId, ...ticket }) {
           const work = workOf(context, changeId, now);
-          const taken = await takeTicket(work, { ...ticket, typed: false });
+          const taken = await takeTicket(work, {
+            ...ticket,
+            typed: false,
+            practice: ticket.practice === true,
+          });
           return taken === 'id_used'
             ? no('id_used')
             : { ok: true, value: { ticketId: ticket.ticketId } };

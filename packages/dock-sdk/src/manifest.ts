@@ -247,6 +247,8 @@ export interface DockSetupStep {
   readonly screen: string;
   /** Left out of the list until the restaurant is approved. */
   readonly afterApproval?: boolean;
+  /** Left out while our team has turned off ordering in the app: it could not be done. */
+  readonly needsOrdering?: boolean;
 }
 
 export interface DockSetup {

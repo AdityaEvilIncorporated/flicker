@@ -94,8 +94,17 @@ export const dkQrPlaces = pgTable('dk_qr_places', {
   active: boolean('active').notNull().default(true),
   sittingId: uuid('sitting_id'),
   sittingStartedAt: timestamp('sitting_started_at', { withTimezone: true }),
+  /** To try things out, where Tables is off. Set once. */
+  practice: boolean('practice').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Every place that was given a practice code, of this dock or of Tables. */
+export const dkQrPracticePlaces = pgTable('dk_qr_practice_places', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const dkQrSittings = pgTable('dk_qr_sittings', {
@@ -166,6 +175,8 @@ export const dkQrOrders = pgTable('dk_qr_orders', {
   storage: text('storage').$type<QrOrderStorage>().notNull(),
   stage: text('stage').$type<OrderStage>().notNull(),
   markedPaid: boolean('marked_paid').notNull().default(false),
+  /** Sent from a practice code: never made or charged, never counted. Set once. */
+  practice: boolean('practice').notNull().default(false),
   note: text('note'),
   totalPaise: bigint('total_paise', { mode: 'number' }).notNull(),
   rejectReason: text('reject_reason'),
@@ -307,6 +318,7 @@ export const dkQrDisputes = pgTable('dk_qr_disputes', {
 
 export const qrSchemaTables = [
   dkQrPlaces,
+  dkQrPracticePlaces,
   dkQrSittings,
   dkQrCarts,
   dkQrVisitLinks,

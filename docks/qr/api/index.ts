@@ -1,8 +1,9 @@
 import { defineDock, type DockDefinition } from '@flicker/dock-sdk';
 import { isOpenOrder } from '@flicker/schemas';
 import { countCodes } from '@flicker/station/public';
+import { readSettings } from '@flicker/station/settings';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
-import { dkQrCalls, dkQrOrders, dkQrPlaces, dkQrSittings } from '../db/schema';
+import { dkQrCalls, dkQrOrders, dkQrPlaces, dkQrPracticePlaces, dkQrSittings } from '../db/schema';
 import { qrManifest } from '../manifest';
 import { onTick, qrOffers, registerCallDinerRoutes, registerCallStaffRoutes } from './calls';
 import {
@@ -78,9 +79,35 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
       async steps({ tx, session, states }) {
         const places = await tx.$count(
           dkQrPlaces,
-          and(eq(dkQrPlaces.tenantId, session.tenantId), eq(dkQrPlaces.active, true)),
+          and(
+            eq(dkQrPlaces.tenantId, session.tenantId),
+            eq(dkQrPlaces.active, true),
+            eq(dkQrPlaces.practice, false),
+          ),
         );
-        const codes = await countCodes(tx, session);
+        const practiceIds = await tx
+          .select({ id: dkQrPracticePlaces.id })
+          .from(dkQrPracticePlaces)
+          .where(eq(dkQrPracticePlaces.tenantId, session.tenantId));
+        const codes = await countCodes(
+          tx,
+          session,
+          practiceIds.map((p) => p.id),
+        );
+        // Where table orders go to WhatsApp, none can come back here.
+        const toWhatsapp = (await readSettings(tx, session, qrManifest)).tableOrdersOnWhatsapp;
+        const [practised] = await tx
+          .select({ id: dkQrOrders.id })
+          .from(dkQrOrders)
+          .where(
+            and(
+              eq(dkQrOrders.tenantId, session.tenantId),
+              eq(dkQrOrders.practice, true),
+              eq(dkQrOrders.status, 'accepted'),
+            ),
+          )
+          .limit(1);
+        const done = practised !== undefined;
         return [
           {
             screen: 'places',
@@ -93,6 +120,18 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
                   : 'One for each table',
             done: codes > 0,
           },
+          ...(toWhatsapp === true
+            ? []
+            : [
+                {
+                  screen: 'places/practice',
+                  title: 'Practise an order by QR',
+                  detail: done ? 'Done' : 'With your own phone',
+                  done,
+                  afterApproval: true,
+                  needsOrdering: true,
+                },
+              ]),
         ];
       },
     },

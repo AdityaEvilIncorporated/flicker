@@ -32,6 +32,8 @@ export const kitchenCalls = {
       label: name,
       note,
       lines: linesOf(ticketLine),
+      /** Made to try things out. The board marks it, and it has no number. */
+      practice: z.boolean().optional(),
     },
     z.strictObject({ ticketId: id }),
     [],
@@ -103,8 +105,8 @@ export function kitchenLabel({
   readonly channel: Channel;
   readonly practice?: boolean | undefined;
 }): string {
-  if (practice === true) return 'Practice';
   if (place !== null) return place.name;
+  if (practice === true) return 'Practice';
   const kind = { dine_in: 'Counter', parcel: 'Parcel', delivery: 'Delivery' }[channel];
   if (token === null) return kind;
   return channel === 'dine_in' ? token : `${kind} ${token}`;

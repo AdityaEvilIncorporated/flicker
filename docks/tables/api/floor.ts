@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { TenantSession, Tx } from '@flicker/db';
 import type { TableView } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
@@ -22,6 +23,7 @@ export interface FloorTable {
   readonly shape: t.Shape;
   readonly plan: { readonly x: number; readonly y: number } | null;
   readonly version: number;
+  readonly practice: boolean;
 }
 export interface FloorSection {
   readonly id: string;
@@ -29,8 +31,15 @@ export interface FloorSection {
   readonly version: number;
 }
 
-/** Tables in use, in floor order: by section, those without one last. It never sorts by itself. */
-export async function loadTables(tx: Tx, { tenantId }: TenantSession): Promise<FloorTable[]> {
+/**
+ * Tables in use, in floor order: by section, those without one last. It never sorts by itself. The
+ * practice tables come after them, and only when asked for: they are no part of the floor plan.
+ */
+export async function loadTables(
+  tx: Tx,
+  { tenantId }: TenantSession,
+  which: 'real' | 'with_practice' = 'real',
+): Promise<FloorTable[]> {
   const { tables, sections } = t;
   const rows = await tx
     .select({
@@ -43,14 +52,22 @@ export async function loadTables(tx: Tx, { tenantId }: TenantSession): Promise<F
       x: tables.planX,
       y: tables.planY,
       version: tables.version,
+      practice: tables.practice,
     })
     .from(tables)
     .leftJoin(
       sections,
       and(eq(sections.tenantId, tables.tenantId), eq(sections.id, tables.sectionId)),
     )
-    .where(and(eq(tables.tenantId, tenantId), isNull(tables.archivedAt)))
+    .where(
+      and(
+        eq(tables.tenantId, tenantId),
+        isNull(tables.archivedAt),
+        which === 'real' ? eq(tables.practice, false) : undefined,
+      ),
+    )
     .orderBy(
+      asc(tables.practice),
       sql`${sections.position} NULLS LAST`,
       sql`${sections.id} NULLS LAST`,
       asc(tables.position),
@@ -72,7 +89,7 @@ export async function loadSections(tx: Tx, { tenantId }: TenantSession): Promise
 }
 
 export async function listTables(tx: Tx, session: TenantSession): Promise<TableView[]> {
-  const tables = await loadTables(tx, session);
+  const tables = await loadTables(tx, session, 'with_practice');
   const rows = await tx
     .select({ tableId: t.places.tableId, sittingId: t.places.sittingId })
     .from(t.places)
@@ -84,12 +101,13 @@ export async function listTables(tx: Tx, session: TenantSession): Promise<TableV
       ),
     );
   const at = new Map(rows.map((row) => [row.tableId, row.sittingId]));
-  return tables.map(({ id, name, sectionName, seats }) => ({
+  return tables.map(({ id, name, sectionName, seats, practice }) => ({
     tableId: id,
     name,
     section: sectionName,
     seats,
     sittingId: at.get(id) ?? null,
+    ...(practice ? { practice } : {}),
   }));
 }
 
@@ -275,19 +293,76 @@ export async function archiveTable(
   // Waits for anyone seating a party here at this moment, and keeps the next one out.
   await tx.select({ id: t.tables.id }).from(t.tables).where(theTable(doing, id)).for('update');
   current(await loadTables(tx, session), id, version);
+  await requireNobodyAt(doing, others, id);
+  await putAway(doing, id);
+  await recordActivity(tx, principal, { action: 'tables.table_archived', recordId: id });
+  await tellChanged(doing, [id]);
+}
+
+async function requireNobodyAt({ tx, session }: Doing, others: Others, id: string): Promise<void> {
   if ((await partyAt(tx, session, id)) !== undefined) refuse('table_occupied', { tableIds: [id] });
   const live = await askOthers(others, { sittingIds: [], placeIds: [id] });
   if (live.unknown.length > 0) throw new AppError('FORBIDDEN');
   if (live.orders.length + live.waitingOrders.length + live.calls.length > 0) {
     refuse('table_in_use');
   }
+}
+
+async function putAway(doing: StaffDoing, id: string): Promise<void> {
+  const { tx, principal } = doing;
   await tx
     .update(t.tables)
     .set({ archivedAt: sql`now()`, ...next(t.tables.version) })
     .where(theTable(doing, id));
   await retireCode(tx, principal, id);
-  await recordActivity(tx, principal, { action: 'tables.table_archived', recordId: id });
-  await tellChanged(doing, [id]);
+}
+
+const PRACTICE_TABLES = 2;
+
+/**
+ * The practice tables, made if there are none: two, so that a party can also be moved and joined.
+ * They say so in their name, which nobody can change, because every other dock and screen shows it.
+ */
+export async function openPractice(doing: Doing): Promise<{ tableId: string; name: string }[]> {
+  const { tx, session } = doing;
+  const { tenantId } = session;
+  await lockFloor(tx, session);
+  const all = await loadTables(tx, session, 'with_practice');
+  const there = all.filter((x) => x.practice);
+  if (there.length > 0) return there.map(({ id, name }) => ({ tableId: id, name }));
+  const used = new Set(all.map((x) => x.name.toLowerCase()));
+  const made: { tableId: string; name: string }[] = [];
+  for (let n = 1; made.length < PRACTICE_TABLES; n++) {
+    const name = `Practice ${n}`;
+    if (!used.has(name.toLowerCase())) made.push({ tableId: randomUUID(), name });
+  }
+  await tx.insert(t.tables).values(
+    made.map(({ tableId, name }, position) => ({
+      ...{ tenantId, id: tableId, name, position },
+      seats: 4,
+      practice: true,
+    })),
+  );
+  await tellChanged(
+    doing,
+    made.map((x) => x.tableId),
+  );
+  return made;
+}
+
+/** Puts the practice tables away. Whoever is seated there for practice is freed first. */
+export async function endPractice(doing: StaffDoing, others: Others): Promise<void> {
+  const { tx, session } = doing;
+  const ids = (await loadTables(tx, session, 'with_practice'))
+    .filter((x) => x.practice)
+    .map((x) => x.id)
+    .sort();
+  for (const id of ids) {
+    await tx.select({ id: t.tables.id }).from(t.tables).where(theTable(doing, id)).for('update');
+    await requireNobodyAt(doing, others, id);
+    await putAway(doing, id);
+  }
+  if (ids.length > 0) await tellChanged(doing, ids);
 }
 
 /** Puts every table and section where the person dragged it, or nothing if the floor has changed. */
@@ -354,6 +429,7 @@ export async function areInUse(
   tx: Tx,
   { tenantId }: TenantSession,
   ids: readonly string[],
+  which: 'real' | 'with_practice' = 'real',
 ): Promise<boolean> {
   const [found] = await tx
     .select({ total: count() })
@@ -363,6 +439,7 @@ export async function areInUse(
         eq(t.tables.tenantId, tenantId),
         inArray(t.tables.id, [...ids]),
         isNull(t.tables.archivedAt),
+        which === 'real' ? eq(t.tables.practice, false) : undefined,
       ),
     );
   return found?.total === new Set(ids).size;

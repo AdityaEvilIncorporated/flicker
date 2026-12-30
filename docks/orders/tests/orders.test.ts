@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { schemaDrift, withClient } from '@flicker/db/testing';
 import { runDockMatrix } from '@flicker/dock-sdk/testing';
-import { sample } from '@flicker/schemas/testing';
+import { sample, sampleTables } from '@flicker/schemas/testing';
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, test, vi } from 'vitest';
 import * as schema from '../db/schema';
-import { chosen, orderInput, ordersWorld, TODAY, typed } from './world';
+import { chosen, orderInput, orderLine, ordersWorld, TODAY, typed } from './world';
 
 vi.setConfig({ testTimeout: 30_000 });
 const world = ordersWorld();
@@ -136,6 +136,42 @@ describe('alone, at the counter', () => {
     expect(seen).toMatchObject({ ok: true, value: { practice: true, stage: 'collected' } });
     // The next real order, also one that the server numbers, starts at 1.
     expect(await till.take()).toMatchObject({ token: 'A-1', practice: false });
+  });
+
+  test('Tables says whether an order at a table is practice, not whoever sends it', async () => {
+    const shop = await world.restaurant(['tables']);
+    const till = await shop.till();
+    const { tables } = world.fakes();
+    await tables.calls.openPractice({ changeId: randomUUID() });
+    const at = (tableId: string) => ({ tableId, sittingId: randomUUID() });
+    const body = orderInput({ table: at(sampleTables.p1) });
+    const practice = await till.ok('/orders', body);
+    expect(practice).toMatchObject({ practice: true, token: null, place: { name: 'Practice 1' } });
+    expect((await till.ok('/orders', body)).orderId).toBe(practice.orderId);
+    const real = await till.ok('/orders', orderInput({ table: at(sampleTables.t1) }));
+    expect(real.practice).toBe(false);
+
+    // The same from another dock, whatever it says about a table.
+    const take = async (sittingId: string, kind: 'table' | 'spot', said?: boolean) => {
+      const orderId = randomUUID();
+      const input = {
+        ...{ changeId: orderId, orderId, channel: 'dine_in' as const, note: null },
+        place: { kind, placeId: sampleTables.t1, name: 'T1', sittingId },
+        lines: [orderLine()],
+        ...(said === undefined ? {} : { practice: said }),
+      };
+      expect(await shop.ask().takeOrder(input)).toMatchObject({ ok: true });
+      // Sent again, it is the same one.
+      expect(await shop.ask().takeOrder(input)).toMatchObject({ ok: true });
+      return (await till.read(orderId)).practice;
+    };
+    expect(await take(real.place?.sittingId ?? '', 'table', true)).toBe(false);
+    expect(await take(practice.place?.sittingId ?? '', 'table')).toBe(true);
+    // A place that Tables does not know, such as one of QR ordering's own.
+    expect(await take(randomUUID(), 'spot', true)).toBe(true);
+    expect(await take(randomUUID(), 'spot')).toBe(false);
+    // None of them used up a token.
+    expect((await till.take()).token).toBe('A-1');
   });
 
   test('a practice order is never at a table, on the phone, held, numbered or turned real', async () => {

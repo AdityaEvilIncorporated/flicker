@@ -22,7 +22,7 @@ export function fakeOrders() {
     place !== null && closedSittings.has(place.sittingId);
 
   const fake = makeFake(ordersCalls, {
-    takeOrder: ({ orderId, channel, place, note, lines, begunAt }) => {
+    takeOrder: ({ orderId, channel, place, note, lines, begunAt, practice }) => {
       if (orders.has(orderId) || knownLine(lines)) return no('id_used');
       if (tableClosed(place)) return no('table_closed');
       const now = new Date().toISOString();
@@ -36,6 +36,7 @@ export function fakeOrders() {
         note,
         placedAt: now,
         begunAt: begunAt !== undefined && Date.parse(begunAt) < Date.parse(now) ? begunAt : now,
+        ...(practice ? { practice } : {}),
         lines: viewed(lines),
         totalPaise: 0,
       };

@@ -82,8 +82,11 @@ const tell = (act: Act, order: Order, type: EventType) =>
     changeId: act.changeId,
   });
 
-/** `left`: they are gone, and a manager lets it be saved all the same. */
-export type PlaceNow = OrderPlace & { readonly left?: true };
+/**
+ * `left`: they are gone, and a manager lets it be saved all the same. `practice`: Tables says the
+ * party is there to try things out.
+ */
+export type PlaceNow = OrderPlace & { readonly left?: true; readonly practice?: true };
 
 /**
  * Where the party is now, or a refusal if it has left. Call it before locking any order: whoever
@@ -105,9 +108,10 @@ export async function confirmPlace(
       const answer = await tables.readSitting({ by: { kind: 'sitting', sittingId } });
       if (answer.ok) {
         const { sitting } = answer.value;
+        const practice = sitting?.practice === true ? ({ practice: true } as const) : {};
         if (sitting === null || sitting.endedAt !== null) {
           if (!mayHaveLeft) refuse('table_closed');
-          return { ...place, sittingId: sitting?.sittingId ?? sittingId, left: true };
+          return { ...place, sittingId: sitting?.sittingId ?? sittingId, left: true, ...practice };
         }
         if (sitting.sittingId !== sittingId) {
           sittingId = sitting.sittingId;
@@ -115,7 +119,7 @@ export async function confirmPlace(
         }
         const [main] = sitting.tables;
         if (main === undefined) refuse('table_closed');
-        return { kind: 'table', placeId: main.tableId, name: main.name, sittingId };
+        return { kind: 'table', placeId: main.tableId, name: main.name, sittingId, ...practice };
       }
       const { reason } = answer.refusal;
       if (reason === 'not_allowed') throw new AppError('FORBIDDEN');
@@ -238,7 +242,7 @@ export interface SentOrder {
   readonly phone: { readonly customerId: string | null; readonly pickupAt: string | null } | null;
   readonly note: string | null;
   readonly draft: boolean;
-  /** Only from this dock's own screens. */
+  /** From this dock's own screens, or from a practice code. For a table, Tables decides. */
   readonly practice?: boolean;
   readonly lines: readonly SentLine[];
 }
@@ -303,7 +307,7 @@ export async function findSent(
   if (
     wasDraft !== sent.draft ||
     row.channel !== sent.channel ||
-    row.practice !== (sent.practice ?? false) ||
+    (sent.place === null && row.practice !== (sent.practice ?? false)) ||
     row.note !== sent.note ||
     // Not which table: the party may have moved since, or sat there under another sitting.
     sent.place?.kind !== order.place?.kind ||
@@ -341,6 +345,12 @@ export async function beginOrder(
 ): Promise<{ order: Order; repeat: boolean; tokenDoubtful: boolean }> {
   const { tx, session, at } = act;
   const { place, phone, draft } = start;
+  // The table decides, whatever the sender says: a practice party's food is never counted, and what a
+  // real party eats always is.
+  const practice =
+    place?.kind === 'table' && act.tables !== undefined
+      ? place.practice === true
+      : start.practice === true;
   // The same order may come from two sides at once. The second waits here and finds the first.
   await lockOrderIds(tx, session, [start.orderId]);
   const earlier = await findSent(act, start);
@@ -354,7 +364,7 @@ export async function beginOrder(
 
   let number: TokenNumber | null = null;
   let doubtful = false;
-  if (!draft && place === null && start.practice !== true) {
+  if (!draft && place === null && !practice) {
     if (act.offline) {
       number = start.token;
       if (number !== null) ({ doubtful } = await keepNumber(tx, session, number));
@@ -384,7 +394,7 @@ export async function beginOrder(
     numberDoubtful: doubtful,
     source: act.source,
     madeOffline: act.offline,
-    practice: start.practice ?? false,
+    practice,
     ...by(act),
     placedAt: at,
     begunAt: start.begunAt ?? null,

@@ -13,7 +13,14 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { dkQrCartItems, dkQrCarts, dkQrOrderLines, dkQrOrders } from '../db/schema';
 import { SCANNED_KIND, scannedOrder } from '../offline-bodies';
 import { findOpenCart, lockAndConfirmDinerPlace, orderLineRows, recordVisitLink } from './cart';
-import { appendHistory, DockConflictError, RetryLockError, sameJson, tellOrder } from './common';
+import {
+  appendHistory,
+  DockConflictError,
+  logged,
+  RetryLockError,
+  sameJson,
+  tellOrder,
+} from './common';
 import type { ResolvedPlace } from './places';
 
 /**
@@ -90,6 +97,7 @@ export const qrSyncKinds = [
           placeKind: resolved.kind,
           placeName: resolved.name,
           placeOwner: resolved.owner,
+          practice: resolved.practice,
           sittingId: resolved.sittingId,
           sentByVisitId: visit.visitId,
           channel: 'dine_in',
@@ -126,7 +134,7 @@ export const qrSyncKinds = [
         lines,
       });
       await context.log({
-        action: 'qr.order_scanned',
+        action: logged(order, 'order_scanned'),
         recordId: order.id,
         amountPaise: order.totalPaise,
       });

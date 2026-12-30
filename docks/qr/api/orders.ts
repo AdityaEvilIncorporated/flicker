@@ -46,6 +46,7 @@ import {
   KEPT_STAGE_ORDER,
   loadOrderHistory,
   loadOrderLines,
+  logged,
   MenuUnavailableError,
   pricedToOrderLine,
   qrId as idSchema,
@@ -838,6 +839,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             note: order.note,
             lines: menuAnswer.value.lines.map(pricedToOrderLine),
             begunAt: (order.scannedAt ?? order.sentAt).toISOString(),
+            ...(order.practice ? { practice: true } : {}),
           });
           if (ordersAnswer.ok) {
             storage = 'orders_dock';
@@ -848,6 +850,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
             await sendToKitchen(callDock, {
               orderId: order.id,
               label: placeName,
+              practice: order.practice,
               note: order.note,
               lines: menuAnswer.value.lines,
             });
@@ -891,7 +894,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           });
           await tellOrder(tx, session, 'qr.order.accepted', updated.id, changeId);
           await recordActivity(tx, actor, {
-            action: 'qr.order_accepted',
+            action: logged(order, 'order_accepted'),
             recordId: updated.id,
             amountPaise: updated.totalPaise,
             details: {
@@ -981,7 +984,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           });
           await tellOrder(tx, session, 'qr.order.rejected', updated.id, changeId);
           await recordActivity(tx, actor, {
-            action: 'qr.order_rejected',
+            action: logged(order, 'order_rejected'),
             recordId: updated.id,
           });
           return { replay: false, order: await showOneForStaff(tx, session, updated, lines) };
@@ -1059,7 +1062,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
               );
             }
             await recordActivity(tx, actor, {
-              action: 'qr.order_cancelled',
+              action: logged(order, 'order_cancelled'),
               recordId: order.id,
               amountPaise: order.totalPaise,
               ...(approvedBy !== undefined ? { approvedBy } : {}),
@@ -1149,7 +1152,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
           });
           await tellOrder(tx, session, 'qr.order.marked_paid', updated.id, changeId);
           await recordActivity(tx, actor, {
-            action: 'qr.order_marked_paid',
+            action: logged(order, 'order_marked_paid'),
             recordId: updated.id,
             amountPaise: updated.totalPaise,
           });

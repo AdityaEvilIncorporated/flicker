@@ -182,6 +182,14 @@ describe('an order for a table, taken without internet', () => {
     expect(await there).toMatchObject({ value: { sitting: { sittingId } } });
   });
 
+  test('is practice when the table is, and uses up no token', async () => {
+    const { shop, till } = await shopWithTill(['tables']);
+    await world.fakes().tables.calls.openPractice({ changeId: randomUUID() });
+    const id = randomUUID();
+    expect(await shop.sync('add', till.deviceId, atTable(sampleTables.p1), { id })).toBe('saved');
+    expect(await till.read(id)).toMatchObject({ practice: true, token: null });
+  });
+
   test('joins the party that others seated there meanwhile, and says so', async () => {
     const { shop, till } = await shopWithTill(['tables']);
     const table = { tableId: sampleTables.t1, sittingId: randomUUID() };

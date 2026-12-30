@@ -28,6 +28,7 @@ export function registerStateDinerRoute(
       const at = now();
       const calls = await loadOpenCalls(tx, visit, theirs(visit, resolved));
       return {
+        practice: resolved.practice,
         cart: await readCart(tx, visit, callDock, resolved),
         orders: await readOrders(tx, visit, callDock, resolved),
         service: { ...(await readService(tx, visit)), off: deps.isOrderingStopped(c) },

@@ -248,13 +248,11 @@ export function createApp(options: AppOptions) {
         auth,
         staff,
         docks,
-        async dockStates({ tenantId, preparing }) {
-          const found = await loadTenantDockStates(databases.control, { tenantId }, docks, {
+        switches: ({ tenantId, preparing }) =>
+          loadTenantDockStates(databases.control, { tenantId }, docks, {
             ...(baseCapabilities !== undefined ? { baseCapabilities } : {}),
             ...(preparing !== undefined ? { preparing } : {}),
-          });
-          return found.states;
-        },
+          }),
         ...(options.now !== undefined ? { now: options.now } : {}),
       });
       mountAgreement(app, {

@@ -52,7 +52,7 @@ async function findKept(
 ): Promise<KeptOrder | undefined> {
   const qr = callDock('qr', qrCalls);
   const sittings = (await loadParties(tx, session, 'here_now')).flatMap(sittingsOf);
-  const places = (await loadTables(tx, session)).map((x) => x.id);
+  const places = (await loadTables(tx, session, 'with_practice')).map((x) => x.id);
   for (let i = 0; i < Math.max(sittings.length, places.length); i += 500) {
     const answer = await qr.listOpen({
       sittingIds: sittings.slice(i, i + 500),
