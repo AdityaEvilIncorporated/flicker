@@ -1,0 +1,109 @@
+import { COMPOSITION_NOTE } from '@flicker/money';
+import type { ReactNode } from 'react';
+import { CARD, Pair } from './common';
+import { clockText, dayText, exact, lineText, rupees, type Bill } from './model';
+import { taxLines } from './taxes';
+
+const BLOCK = 'flex flex-col gap-1 p-3';
+
+export function Items({ bill }: { bill: Pick<Bill, 'lines'> }) {
+  return (
+    <ul aria-label="Items" className={BLOCK}>
+      {bill.lines.map((l) => (
+        <li key={l.position}>
+          <Pair name={lineText(l)} value={exact(l.linePaise)} />
+          {l.choices.length > 0 && (
+            <p className="text-caption text-on-surface-variant">
+              {l.choices.map((c) => (c.count > 1 ? `${c.count}× ${c.name}` : c.name)).join(', ')}
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** From the subtotal to the total. The rows add up: tax that the prices have in them comes last. */
+export function Sums({ bill, totalName = 'Total' }: { bill: Bill; totalName?: string }) {
+  const { discount, serviceCharge: charge } = bill;
+  const { added, included } = taxLines(bill);
+  const off = charge?.takenOff ?? null;
+  return (
+    <>
+      <div className={BLOCK}>
+        <Pair soft name="Subtotal" value={exact(bill.subtotalPaise)} />
+        {discount && (
+          <Pair
+            soft
+            name={discount.type === 'percent' ? `Discount ${discount.value}%` : 'Discount'}
+            value={exact(-discount.amountPaise)}
+          />
+        )}
+        {charge && (
+          <Pair
+            soft
+            name={
+              <>
+                Service charge {charge.percent}%{' '}
+                <span className="text-caption">(added with your OK)</span>
+              </>
+            }
+            value={exact(charge.amountPaise)}
+          />
+        )}
+        {added.map((t) => (
+          <Pair soft key={t.name} name={t.name} value={exact(t.paise)} />
+        ))}
+        {bill.roundOffPaise !== 0 && (
+          <Pair soft name="Round off" value={exact(bill.roundOffPaise)} />
+        )}
+      </div>
+      <div className={BLOCK}>
+        <Pair strong name={totalName} value={rupees(bill.totalPaise)} />
+        {included.map((t) => (
+          <Pair soft key={t.name} name={`Prices include ${t.name}`} value={exact(t.paise)} />
+        ))}
+      </div>
+      {off && (
+        <div className={BLOCK}>
+          <Pair soft name="Service charge taken off" value={exact(-off.amountPaise)} />
+          <Pair strong name="To pay" value={rupees(bill.totalPaise - off.amountPaise)} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The bill as the guest gets it. */
+export function Paper({ bill, children }: { bill: Bill; children?: ReactNode }) {
+  const { business } = bill;
+  return (
+    <section aria-label={`Bill ${bill.number}`} className={CARD}>
+      <div className="p-3">
+        <p className="text-title">{business.name}</p>
+        <p className="text-caption break-words text-on-surface-variant">
+          {business.legalName}, {business.address}
+          <br />
+          {business.gstin && `GSTIN ${business.gstin} · `}FSSAI {business.fssai}
+        </p>
+      </div>
+      <div className={BLOCK}>
+        <Pair
+          name={
+            <span className="text-label-lg">
+              {bill.title.charAt(0) + bill.title.slice(1).toLowerCase()}
+            </span>
+          }
+          value={`${dayText(bill.issuedAt)}, ${clockText(bill.issuedAt)}`}
+        />
+        <Pair name={bill.number} value={bill.label} />
+      </div>
+      <Items bill={bill} />
+      <Sums bill={bill} />
+      {bill.regime === 'composition' && (
+        <p className="p-3 text-caption text-on-surface-variant">{COMPOSITION_NOTE}</p>
+      )}
+      {children}
+    </section>
+  );
+}
