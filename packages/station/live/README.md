@@ -54,6 +54,10 @@ const live = connectLive({
 - `endVisits` (also called by `replaceCode` and `retireCode`) triggers `tellVisitsEnded`, so affected phones receive `event: visit_ended`, stop reconnecting, and their channel is removed right after the transaction finishes. Heartbeats skip diner rate limiters and spread DB checks across `beatMs` (`jitter: true`).
 - Limits: at most 5 connections per visit, 500 diner connections per restaurant and 2,000 on the server. One internet address gets at most 250 in one restaurant and 500 on the server, so one person with a leaked code cannot shut other tables out, and 200 phones on the restaurant's Wi-Fi still fit. Staff connections are counted apart, so phones never take their place. Transient database errors close the stream without `visit_ended` so the phone backs off and retries.
 
+## Public pages
+
+A page behind a printed code, open without a visit, connects to `GET /api/public/:code/live`. `tellPublic(session, manifest, recordId)` reaches every such page of the restaurant, so tell only of what the page shows to anyone. It ends when the code is replaced, within the 30 seconds between two checks. Limits, counted apart from visits: 300 pages per restaurant, 1,000 on the server, and 150 and 300 for one internet address. A page that is refused works on without it.
+
 ## How many phones
 
 Tried on 2026-12-29 on a cloud machine with 4 cores: the real API and Postgres, with the phones in a process of their own.

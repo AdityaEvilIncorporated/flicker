@@ -2,6 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { cameraArgs, filmCodes } from '../camera';
+import type { WithClient } from '../restaurant';
 import {
   accessible,
   addMenu,
@@ -30,11 +32,12 @@ test.afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-async function openBrowser(name: string, { offline = false } = {}) {
+async function openBrowser(name: string, { offline = false, args = [] as string[] } = {}) {
   const context = await chromium.launchPersistentContext(join(folder, name), {
     baseURL: 'http://localhost:4173',
     viewport: { width: 390, height: 844 },
     offline,
+    args,
   });
   open.push(context);
   const page = context.pages()[0] ?? (await context.newPage());
@@ -241,4 +244,63 @@ test('an answer that is lost on the way does not save a menu change twice', asyn
   expect(await openReasons(page)).toEqual([]);
   await toItems(page);
   await expect(row(page, 'Rava idli')).toHaveCount(1);
+});
+
+/** The codes that the screen shows for everything that waits on this device. */
+const codesOf = (page: Page) =>
+  page.evaluate(async () => {
+    const { flickerOffline: offline, flickerQr } = window as unknown as WithClient;
+    const { createQr } = await flickerQr;
+    const waiting = (await offline.records()).filter((r) => r.state === 'waiting');
+    const kinds = [...new Set(waiting.map((r) => r.kind))].map((kind) => ({
+      kind,
+      body: { parse: (b: unknown) => b },
+      view: () => ({ title: kind, lines: [] }),
+    }));
+    return [...(await createQr({ offline, kinds }).send(waiting.map((r) => r.id)))];
+  });
+
+test('changes passed on by QR arrive once', async () => {
+  test.setTimeout(240_000);
+  const first = await openBrowser('first');
+  const r = await setUp(first, 'menu');
+  await addMenu(first);
+  await toItems(first);
+  await expect(sync(first)).toHaveText('Synced');
+  await first.context().setOffline(true);
+  await setPrice(first, 'Masala dosa', '150');
+  await toSoldOut(first);
+  await button(first, 'Mark out: Medu vada').click();
+  await expect(outNow(first)).toContainText('Medu vada');
+  await expect(sync(first)).toHaveText('Offline, 2 waiting');
+
+  const film = join(folder, 'film.y4m');
+  await filmCodes(film, await codesOf(first));
+  const other = await openBrowser('second', { args: cameraArgs(film) });
+  await setUpAnother(other, r, 'Counter');
+  await signIn(other, MANAGER);
+  await other.goto('/#/records/scan');
+  const allow = button(other, 'Allow camera');
+  const check = heading(other, 'Check before adding');
+  await expect(allow.or(check).or(other.getByLabel('Camera', { exact: true }))).toBeVisible();
+  if (await allow.isVisible()) await allow.click();
+  await expect(check).toBeVisible({ timeout: 60_000 });
+  await expect(other.getByText('Changed: Masala dosa')).toBeVisible();
+  await expect(other.getByText(/Dine-in: ₹140 to ₹150/).first()).toBeVisible();
+  await expect(other.getByText('Sold out: Medu vada')).toBeVisible();
+  await accessible(other, '76-check-scanned');
+  await button(other, 'Accept').click();
+  await expect(heading(other, 'Added 2 records')).toBeVisible();
+  await expect.poll(async () => (await itemOf(other, 'Medu vada')).soldOut).toBe(true);
+  expect((await itemOf(other, 'Masala dosa')).prices?.pricePaise).toBe(15000);
+
+  // Changed again meanwhile. The first device sends the same records, and nothing is put back.
+  await toSoldOut(other);
+  await button(other, 'Back in stock: Medu vada').click();
+  await expect(outNow(other)).toBeHidden();
+  await first.context().setOffline(false);
+  await sent(first);
+  expect((await itemOf(other, 'Medu vada')).soldOut).toBe(false);
+  expect((await itemOf(other, 'Masala dosa')).prices?.pricePaise).toBe(15000);
+  expect(await openReasons(other)).toEqual([]);
 });

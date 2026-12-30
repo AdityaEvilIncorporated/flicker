@@ -155,3 +155,20 @@ export async function partyHere(tx: Tx, session: TenantSession, sittingId: strin
   if (party.endedAt !== null) refuse('table_closed');
   return party;
 }
+
+/** What the party's own record says, as every change to it answers. */
+export const partyRecord = (party: Party) => ({
+  ...toSitting(party),
+  handlerName: party.handlerName,
+  guests: party.guests,
+  bill: party.bill,
+});
+
+export async function answerWith(
+  { tx, session }: { readonly tx: Tx; readonly session: TenantSession },
+  sittingId: string,
+) {
+  const [party] = await loadParties(tx, session, { sittingId });
+  if (party === undefined) throw new Error('The sitting is missing');
+  return { sitting: partyRecord(party) };
+}

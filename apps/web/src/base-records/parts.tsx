@@ -3,11 +3,11 @@ import { ErrorState, Loading } from '@flicker/ui';
 import { useEffect, useState } from 'react';
 import { offline } from '../offline/client';
 import { useOfflineStatus } from '../offline/SyncBadge';
-import { loadRecords, type RecordsModule } from './kinds';
+import { loadRecords, type Records } from './kinds';
 import { rupees } from './words';
 
 export function useRecordKinds() {
-  const [kinds, setKinds] = useState<Required<RecordsModule>>();
+  const [kinds, setKinds] = useState<Records>();
   useEffect(() => void loadRecords().then(setKinds), []);
   return kinds;
 }
