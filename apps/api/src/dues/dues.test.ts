@@ -425,7 +425,7 @@ describe('the count', () => {
 describe('without the owner’s yes', () => {
   const prices = (id: string) => boss.browser.ok('GET', `admin/restaurants/${id}/billing`);
 
-  test('nothing is due, nobody is told and nothing becomes read-only', async () => {
+  test('nothing is due, nobody is told, and nothing is used', async () => {
     const r = await restaurant(addDays(today, -60), { menu: 'paid' }, { agreed: false });
     // As one from before the agreement page: it has paid once, and never answered.
     const paidBefore = await restaurant(addDays(today, -60), { menu: 'paid' }, { agreed: false });
@@ -437,7 +437,7 @@ describe('without the owner’s yes', () => {
     for (const one of [r, paidBefore]) {
       expect(await one.row()).toBeUndefined();
       expect(one.told()).toEqual([]);
-      expect(await one.states()).toMatchObject({ menu: 'on' });
+      expect(await one.states()).toMatchObject({ menu: 'unapproved' });
       expect(await prices(one.id)).toMatchObject({
         due: null,
         monthPaise: 0,
@@ -453,9 +453,9 @@ describe('without the owner’s yes', () => {
       `INSERT INTO tenant_dues (tenant_id, due_from, notice_on, dock_ids) VALUES ($1, $2, $2, '{menu}')`,
       [r.id, addDays(today, -20)],
     );
-    expect(await r.states()).toMatchObject({ menu: 'read_only' });
     await look();
-    expect(await r.states()).toMatchObject({ menu: 'on' });
+    expect((await r.row())?.dock_ids ?? []).toEqual([]);
+    expect(await r.states()).toMatchObject({ menu: 'unapproved' });
     expect(r.told()).toEqual([]);
   });
 
@@ -926,5 +926,33 @@ describe('the roles in the database', () => {
     }
     await as('flicker_jobs', r.id, price('removed'));
     await as('flicker_jobs', r.id, end);
+  });
+});
+
+// Last, because from here on every owner has new terms to read.
+describe('new terms', () => {
+  test('new terms are told once, by day, to owners who agreed to the ones before', async () => {
+    const [r, never] = [
+      await restaurant(today),
+      await restaurant(today, { menu: 'paid' }, { agreed: false }),
+    ];
+    const starts = addDays(today, 40);
+    await sql(
+      `INSERT INTO site_versions (page, number, body, published_by, asks_from, what_changed)
+       VALUES ('terms', 1, 'x', $1, NULL, NULL), ('terms', 2, 'x', $1, $2, 'Prices may change once a year.')`,
+      [boss.id, starts],
+    );
+    const told = () => r.told().filter((subject) => /terms/.test(subject));
+    clock = midnight(today) + 2 * HOUR;
+    await look();
+    expect(told()).toEqual([]);
+    clock = noon;
+    await look();
+    await look();
+    expect(told()).toEqual([expect.stringMatching(/^Flicker: New terms of service from /)]);
+    expect(
+      emailAdapter.outbox.find((m) => m.to === r.email && /terms/.test(m.subject))?.text,
+    ).toContain('Prices may change once a year.');
+    expect(never.told()).toEqual([]);
   });
 });

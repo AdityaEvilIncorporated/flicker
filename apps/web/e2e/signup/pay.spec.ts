@@ -135,7 +135,10 @@ test('an owner pays once, then by autopay, and a charge that fails', async ({ br
       headers: { 'X-Record-Id': crypto.randomUUID(), Origin: 'http://localhost:4173' },
     });
   await owner.goto('/');
-  await send('/api/auth/email-otp/send', { email: r.email });
+  // The first request of all may meet a server that has only just started.
+  await expect(async () => {
+    expect((await send('/api/auth/email-otp/send', { email: r.email })).status()).toBe(200);
+  }).toPass({ timeout: 20_000 });
   await expect(async () => {
     const otp = await code(r.email);
     expect((await send('/api/auth/email-otp/verify', { email: r.email, otp })).ok()).toBe(true);

@@ -62,6 +62,28 @@ export function usePay() {
   return { pay: data, none: error?.status === 404, error, reload };
 }
 
+/**
+ * What follows a yes to a price. A price above the limit of the autopay needs a new approval, and
+ * after the first yes comes how to pay, when that is possible here.
+ */
+export function useAfterYes(
+  offer: { readonly monthPaise: number; readonly was: object | null } | null | undefined,
+): { readonly submit: string; readonly hash?: string } {
+  const { pay } = usePay();
+  if (!pay || !offer) return { submit: 'Agree' };
+  const { autopay, ways } = pay;
+  if (autopay !== null) {
+    return offer.monthPaise > autopay.maxPaise
+      ? {
+          submit: `Agree and approve ${autopay.method === 'upi' ? 'autopay' : 'card'}`,
+          hash: `${PAY_HASH}/${autopay.method}`,
+        }
+      : { submit: 'Agree' };
+  }
+  const possible = ways.once || ways.card || ways.upi;
+  return { submit: 'Agree', ...(offer.was === null && possible ? { hash: PAY_HASH } : {}) };
+}
+
 const REASONS: Readonly<Record<string, string>> = {
   insufficient_funds: 'There was not enough balance.',
   card_declined: 'The bank declined the card.',

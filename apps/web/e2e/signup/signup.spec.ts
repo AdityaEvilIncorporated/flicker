@@ -306,6 +306,10 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await setMenu('699');
   await owner.goto('/#/');
   await owner.reload();
+  // It comes first, and can wait.
+  await expect(owner.getByRole('heading', { name: 'Agree to your new price' })).toBeVisible();
+  await check(owner, '13-ask-new-price');
+  await owner.getByRole('button', { name: 'Not now' }).click();
   await expect(owner.getByText('Everything goes on working until you answer.')).toBeVisible();
   await check(owner, '14-home-new-price');
   // The setup is paid with the first month, and never asked for again.
@@ -345,7 +349,7 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   if (SHOTS) await admin.screenshot({ path: `${SHOTS}/14c-admin-billing.png` });
   await admin.getByRole('button', { name: 'Cancel' }).click();
   await owner.goto('/#/');
-  await owner.getByRole('link', { name: /Agree to your features and price/ }).click();
+  await owner.getByRole('link', { name: /Agree to your new price/ }).click();
   await expect(owner.getByText('₹1,098 a month')).toBeVisible();
   await expect(owner.getByText('₹1,198 a month')).toBeVisible();
   await expect(owner.getByText('₹5,000, paid')).toBeVisible();
@@ -377,6 +381,32 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   ).toBeVisible();
   await expect(admin.getByText(/not agreed yet/i)).toHaveCount(0);
   if (SHOTS) await admin.screenshot({ path: `${SHOTS}/19-admin-agreement.png`, fullPage: true });
+
+  // New terms: the team says from when and what changes, and the owner is asked the next time.
+  await admin.goto('/#/site/terms');
+  await admin.getByRole('textbox').first().fill('Changed terms for tests.');
+  await admin.getByRole('button', { name: 'Publish', exact: true }).click();
+  const publish = admin.getByRole('dialog').getByRole('button', { name: 'Publish now' });
+  await expect(publish).toBeDisabled();
+  await admin.getByLabel('What kind of change is it?').selectOption('yes');
+  await expect(publish).toBeDisabled();
+  await admin.getByLabel('What changes, in plain words').fill('Prices may change once a year.');
+  if (SHOTS) await admin.screenshot({ path: `${SHOTS}/20-admin-new-terms.png` });
+  await publish.click();
+  await expect(admin.getByText('Not agreed yet')).toBeVisible();
+  await expect(admin.getByRole('link', { name: 'Sample Kitchen' })).toBeVisible();
+  if (SHOTS) await admin.screenshot({ path: `${SHOTS}/21-admin-not-agreed.png`, fullPage: true });
+  await owner.goto('/#/');
+  await owner.reload();
+  await expect(
+    owner.getByRole('heading', { name: 'Agree to the new terms of service' }),
+  ).toBeVisible();
+  await expect(owner.getByText('Prices may change once a year.')).toBeVisible();
+  await expect(owner.getByRole('button', { name: 'Not now' })).toBeVisible();
+  await check(owner, '22-new-terms');
+  await owner.getByRole('checkbox', { name: /I agree/ }).check();
+  await owner.getByRole('button', { name: 'Agree', exact: true }).click();
+  await expect(owner.getByRole('link', { name: /You are on a trial/ })).toBeVisible();
 
   // A restaurant from before these were asked works on, and its owner is asked on Home.
   await owner.route('**/api/legal', (route) => route.fulfill({ json: { legal: null } }));

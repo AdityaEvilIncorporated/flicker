@@ -27,6 +27,11 @@ export interface StaffServiceOptions {
    * set anything up before they are approved.
    */
   readonly findWaiting?: (userId: string) => Promise<WaitingRestaurant | undefined>;
+  /**
+   * Runs before anything is saved for a restaurant that still waits, and throws once it has written
+   * too much. Nobody has looked at such a request yet, so it must not be able to fill the disk.
+   */
+  readonly beforePreparing?: (tenantId: string) => Promise<void>;
   readonly now?: () => number;
 }
 
@@ -97,6 +102,23 @@ export interface AccessOptions {
 export const PREPARING_HEADER = 'X-Preparing';
 /** A picture's address cannot carry a header. */
 const PREPARING_QUERY = 'preparing';
+
+/** The restaurant that the screen shows. Every save of the staff app names it. */
+export const RESTAURANT_HEADER = 'X-Restaurant';
+
+/**
+ * All windows of a browser share one sign-in, so another window may have opened a different
+ * restaurant since this screen was drawn. The restaurant always comes from the sign-in: what the
+ * screen says can only stop a save, never choose where it goes. Older apps do not say it.
+ */
+function requireShown(c: Context<StationEnv>, tenantId: string): void {
+  const shown = c.req.header(RESTAURANT_HEADER);
+  if (shown !== undefined && shown.toLowerCase() !== tenantId.toLowerCase()) {
+    throw new AppError('OTHER_RESTAURANT');
+  }
+}
+
+const READS = new Set(['GET', 'HEAD']);
 
 const wantsToPrepare = (c: Context<StationEnv>): boolean =>
   c.req.header(PREPARING_HEADER) === '1' ||
@@ -358,7 +380,10 @@ export function createAccess(options: StaffServiceOptions) {
    */
   async function findOwnerAway(c: Context<StationEnv>) {
     const owner = await findEmailOwner(c);
-    if (owner?.sharedDevice !== true) return owner;
+    if (owner?.sharedDevice !== true) {
+      if (owner !== undefined) requireShown(c, owner.activeTenantId);
+      return owner;
+    }
     await options.auth.endSession(c);
     return undefined;
   }
@@ -375,6 +400,8 @@ export function createAccess(options: StaffServiceOptions) {
     // Answered since: the screen has to look again.
     if (waiting === undefined) throw new AppError('CHANGED_MEANWHILE');
     const { tenantId, dockIds } = waiting;
+    requireShown(c, tenantId);
+    if (!READS.has(c.req.method)) await options.beforePreparing?.(tenantId);
     return { kind: 'owner', role: 'owner', tenantId, userId: session.userId, preparing: dockIds };
   }
 
@@ -397,6 +424,7 @@ export function createAccess(options: StaffServiceOptions) {
     }
     let principal: Principal | undefined;
     if (device !== undefined) {
+      requireShown(c, device.tenantId);
       principal = await findStaff(c, device, activity);
       if (principal === undefined) throw new AppError('PIN_REQUIRED');
     } else {

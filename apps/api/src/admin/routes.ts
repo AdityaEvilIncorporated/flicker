@@ -18,6 +18,7 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { readBackups } from '../backup-report';
 import type { FaultWatch } from '../health';
+import { newTexts } from '../agreement/texts';
 import { mountPayAdmin, type PayDesk } from '../pay';
 import { createAdminAccess, type Member } from './access';
 import { lockDues, readAccount, setPaidDocks, startAgain } from '../dues';
@@ -990,6 +991,8 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           ...(newSetup && setup !== null ? [setup.since] : []),
         ].sort((x, y) => y.getTime() - x.getTime())[0];
         return {
+          /** New texts that the owner has not agreed to. */
+          texts: rows[0] && offered ? await newTexts(tx, rows[0].versions) : [],
           waiting:
             offered && since !== undefined
               ? {

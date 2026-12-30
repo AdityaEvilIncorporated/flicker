@@ -151,3 +151,13 @@ export const changes = pgTable('dk_menu_changes', {
     .notNull()
     .default(sql`clock_timestamp()`),
 });
+
+export const look = pgTable('dk_menu_look', {
+  ...ids,
+  theme: text('theme').$type<'plain' | 'warm' | 'dark'>().notNull(),
+  showPhotos: boolean('show_photos').notNull(),
+  logoId: uuid('logo_id'),
+  coverId: uuid('cover_id'),
+  version: integer('version').notNull().default(1),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

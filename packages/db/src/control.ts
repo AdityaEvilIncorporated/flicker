@@ -401,4 +401,15 @@ export const siteVersions = pgTable('site_versions', {
   body: text('body').notNull(),
   publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow(),
   publishedBy: uuid('published_by').notNull(),
+  /** From this day the owners must have agreed to it. Empty: nobody is asked again. */
+  asksFrom: date('asks_from'),
+  whatChanged: text('what_changed'),
+});
+
+/** Which owner was sent an email about which version of a text. */
+export const tenantTextNotices = pgTable('tenant_text_notices', {
+  tenantId: uuid('tenant_id').notNull(),
+  page: text('page').$type<SitePage>().notNull(),
+  number: integer('number').notNull(),
+  toldAt: timestamp('told_at', { withTimezone: true }).notNull().defaultNow(),
 });

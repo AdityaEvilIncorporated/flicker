@@ -96,6 +96,8 @@ const CONTROL_EXCEPTIONS = {
     'public.pay_refunds.admin_reads',
     'public.pay_refunds.admin_asks',
     'public.tenant_payments.jobs_adds',
+    'public.tenant_prices.tenant_reads',
+    'public.tenant_text_notices.jobs_rows',
   ],
 };
 

@@ -8,16 +8,17 @@ import { Failure, LinkRow, LIST, Page, Waiting } from '../base/parts';
 import {
   AGREEMENT_HASH,
   AGREEMENT_PATH,
+  askNote,
+  askTitle,
   capital,
   day,
   dayAndTime,
-  offerText,
   TEXTS,
   type Agreement,
   type Entry,
   type Versions,
 } from './data';
-import { PAY_HASH, usePay } from '../pay/data';
+import { useAfterYes } from '../pay/data';
 import { FeatureList } from './FeatureList';
 import { OfferForm } from './OfferForm';
 import { PublishedTextPage } from './TextPage';
@@ -25,7 +26,7 @@ import { PublishedTextPage } from './TextPage';
 /** Settings, Your agreement. `rest` is `new`, `signup` or an entry's id, and then maybe a text. */
 export default function AgreementPages({ rest }: { rest: string }) {
   const { data, error, reload } = useServer<Agreement>(AGREEMENT_PATH);
-  const { pay } = usePay();
+  const next = useAfterYes(data?.offer);
   const [which = '', text] = rest.split('/');
   if (!data) {
     return (
@@ -52,30 +53,16 @@ export default function AgreementPages({ rest }: { rest: string }) {
   }
 
   if (which === 'new' && offer) {
-    // A higher price than autopay may take needs a new approval too.
-    const autopay = pay?.autopay ?? null;
-    const aboveLimit = autopay !== null && offer.monthPaise > autopay.maxPaise;
     return (
       <Page back={AGREEMENT_HASH}>
-        <h2 className="text-headline">
-          {offer.was ? 'Your new price' : 'Your features and price'}
-        </h2>
+        <h2 className="text-headline">{askTitle(offer)}</h2>
         <OfferForm
           offer={offer}
-          submit={
-            aboveLimit
-              ? `Agree and approve ${autopay?.method === 'upi' ? 'autopay' : 'card'}`
-              : 'Agree'
-          }
+          submit={next.submit}
           onChanged={reload}
           onAgreed={() => {
             reload();
-            // Straight on to paying it, when that is possible here and not set up yet.
-            window.location.hash = aboveLimit
-              ? `${PAY_HASH}/${autopay?.method ?? 'card'}`
-              : pay && autopay === null && (pay.ways.once || pay.ways.card || pay.ways.upi)
-                ? PAY_HASH
-                : AGREEMENT_HASH;
+            window.location.hash = next.hash ?? AGREEMENT_HASH;
           }}
         />
       </Page>
@@ -99,11 +86,7 @@ export default function AgreementPages({ rest }: { rest: string }) {
       <h2 className="text-headline">Your agreement</h2>
       {offer && (
         <ul aria-label="To agree to" className={LIST}>
-          <LinkRow
-            href={`${AGREEMENT_HASH}/new`}
-            title="Agree to your features and price"
-            note={offerText(offer)}
-          />
+          <LinkRow href={`${AGREEMENT_HASH}/new`} title={askTitle(offer)} note={askNote(offer)} />
         </ul>
       )}
       {entries.length > 0 || signup ? (

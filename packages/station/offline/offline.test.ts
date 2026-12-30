@@ -1183,6 +1183,37 @@ test('two tabs that count on from one number never get the same', async () => {
 });
 
 describe('one restaurant after another in the same browser', () => {
+  test('a window of the restaurant before saves nothing in the new one', async () => {
+    const [mine, other] = [await makeShop(), await makeShop()];
+    const till = makeBrowser();
+    await till.becomeDeviceOf(mine);
+    await till.signIn(mine.people.cashier);
+    till.net.up = false;
+    const { id } = await till.client.save('shop.sale.add', tea(1));
+    till.net.up = true;
+
+    // Another window sets the browser up for a different restaurant. This one stays open.
+    await till.becomeDeviceOf(other);
+    const tab = openTab(till);
+    const { id: staffId, pin } = other.people.owner;
+    expect((await till.post('/api/staff-session', { staffId, pin })).status).toBe(201);
+    await tab.signedIn({ staffId, pin });
+    expect(await code(till.client.save('shop.sale.add', tea(2)))).toBe('NOT_THIS_RESTAURANT');
+    await tab.save('shop.sale.add', tea(3));
+    await tab.sync();
+    await till.client.sync();
+    expect(await sales(other)).toMatchObject([{ item: 'tea 3' }]);
+    expect(await sales(mine)).toEqual([]);
+    tab.close();
+
+    // What was made in the first one is sent there once the browser belongs to it again.
+    await till.becomeDeviceOf(mine);
+    await till.signIn(mine.people.cashier);
+    await till.client.sync();
+    expect(await sales(mine)).toMatchObject([{ id, item: 'tea 1' }]);
+    expect(await sales(other)).toHaveLength(1);
+  });
+
   test('the first one’s data cannot be read, and its unsent records are not lost', async () => {
     await till.signIn(shop.people.cashier);
     await till.client.saveCopy('menu', { dish: 'secret-recipe' });

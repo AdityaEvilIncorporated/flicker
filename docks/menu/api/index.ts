@@ -10,8 +10,9 @@ import { MAX_FILE_BYTES, MenuFileError, readMenuFile } from '@flicker/menu-impor
 import { channel, menuCalls, recordId } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
+import { tellPublic } from '@flicker/station/live';
 import { getPrincipal, requirePermission } from '@flicker/station/staff';
-import { and, count, desc, eq, isNotNull, isNull, lt, notExists, sql } from 'drizzle-orm';
+import { and, count, desc, eq, isNotNull, isNull, lt, notExists, or, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import * as t from '../db/schema';
 import { menuManifest } from '../manifest';
@@ -33,6 +34,7 @@ import {
   type Change,
 } from './changes';
 import { planImport } from './import';
+import { lookInput, readLook } from './look';
 import {
   adding,
   categoryInput,
@@ -50,7 +52,7 @@ import {
   timedMenuInput,
   versionOnly,
 } from './input';
-import { checkItem, combosWith, requireRoom, toDraft } from './items';
+import { checkItem, combosWith, dropPhoto, requirePhoto, requireRoom, toDraft } from './items';
 import { cleanJpeg, MAX_PHOTO_BYTES, MAX_PHOTOS_BYTES } from './photo';
 import { registerMenuCodeRoutes, registerMenuPublicRoutes } from './public';
 import { markSoldOut } from './sold-out';
@@ -61,6 +63,8 @@ const SETUP_ROUTES = [
   'GET /',
   'GET /archive',
   'GET /photos/:id',
+  'GET /look',
+  'PUT /look',
   'POST /photos',
   'POST /categories',
   'PUT /categories/:id',
@@ -357,6 +361,17 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
               .from(t.items)
               .where(and(eq(t.items.tenantId, tenantId), eq(t.items.photoId, t.photos.id))),
           ),
+          notExists(
+            tx
+              .select({ id: t.look.id })
+              .from(t.look)
+              .where(
+                and(
+                  eq(t.look.tenantId, tenantId),
+                  or(eq(t.look.logoId, t.photos.id), eq(t.look.coverId, t.photos.id)),
+                ),
+              ),
+          ),
         ),
       );
       const [used] = await tx
@@ -385,6 +400,43 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       'Cache-Control': 'private, max-age=31536000, immutable',
       'Content-Security-Policy': "default-src 'none'; sandbox",
       'X-Content-Type-Options': 'nosniff',
+    });
+  });
+
+  // The look of the pages diners see
+
+  app.get('/look', mayManage, async (c) => {
+    const session = deps.getSession(c);
+    return c.json(await deps.dataDb.withTenant(session, (tx) => readLook(tx, session)));
+  });
+
+  app.put('/look', mayManage, async (c) => {
+    const input = await readJson(c, lookInput);
+    return save(c, 'edit_look', input, async ({ tx, session, changeId, log }) => {
+      const { tenantId } = session;
+      const { version: opened, ...look } = input;
+      const was = await readLook(tx, session);
+      if (was.version !== opened) refuse('changed_by_someone');
+      await requirePhoto(tx, session, look.logoId);
+      await requirePhoto(tx, session, look.coverId);
+      const version = was.version + 1;
+      const values = { ...look, version, updatedAt: sql`now()` };
+      const saved = await tx
+        .insert(t.look)
+        .values({ tenantId, id: tenantId, ...values })
+        .onConflictDoUpdate({
+          target: [t.look.tenantId, t.look.id],
+          set: values,
+          // Two saves at the same moment: the second finds a newer version.
+          setWhere: eq(t.look.version, was.version),
+        })
+        .returning({ id: t.look.id });
+      if (saved.length === 0) refuse('changed_by_someone');
+      await dropPhoto(tx, session, was.logoId);
+      await dropPhoto(tx, session, was.coverId);
+      await log('menu.look_changed', { details: { theme: look.theme } });
+      tellPublic(session, menuManifest, changeId);
+      return { version };
     });
   });
 
@@ -555,6 +607,7 @@ export function createMenuDock(options: { readonly now?: () => Date } = {}) {
     },
     registerPublicRoutes: (app, deps) => registerMenuPublicRoutes(app, deps, now),
     setup: {
+      changeLog: 'dk_menu_changes',
       routes: SETUP_ROUTES,
       async steps({ tx, session }) {
         const inUse = and(eq(t.items.tenantId, session.tenantId), isNull(t.items.archivedAt));

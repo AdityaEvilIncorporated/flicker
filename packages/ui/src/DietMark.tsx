@@ -2,10 +2,11 @@ import { cx } from './cx';
 
 export type Diet = 'veg' | 'egg' | 'non_veg';
 
+// The theme has no stock colours, and the mark keeps its own on every look.
 export const DIETS = {
-  veg: { word: 'Veg', colour: 'text-green-700' },
-  egg: { word: 'Egg', colour: 'text-amber-700' },
-  non_veg: { word: 'Non-veg', colour: 'text-red-800' },
+  veg: { word: 'Veg', colour: 'text-[#15803d]' },
+  egg: { word: 'Egg', colour: 'text-[#b45309]' },
+  non_veg: { word: 'Non-veg', colour: 'text-[#991b1b]' },
 } as const;
 
 /** The square mark used on Indian food. The shape inside differs too, not only the colour. */

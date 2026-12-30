@@ -239,10 +239,15 @@ export async function readSwitchRows(
   const since = sql`least(tenant_docks.trial_ends_at, (
     SELECT d.read_only_from FROM tenant_dues d
      WHERE d.tenant_id = tenant_docks.tenant_id AND tenant_docks.dock_id = ANY (d.dock_ids)))`;
+  // Our team said yes and set a price, but the owner has not agreed to it yet (T-082). Nothing is
+  // used before that. A restaurant that agreed once goes on, whatever changes later.
+  const agreed = sql<boolean>`(NOT EXISTS (
+      SELECT 1 FROM tenant_prices p WHERE p.tenant_id = tenant_docks.tenant_id)
+    OR EXISTS (SELECT 1 FROM tenant_agreements a WHERE a.tenant_id = tenant_docks.tenant_id))`;
   const query = tx
     .select({
       dockId: control.tenantDocks.dockId,
-      approved: control.tenantDocks.approved,
+      approved: sql<boolean>`tenant_docks.approved AND ${agreed}`,
       enabled: control.tenantDocks.enabled,
       readOnlySince: sql`CASE WHEN ${since} <= now() THEN ${since} END`.mapWith(
         control.tenantDocks.trialEndsAt,
