@@ -383,6 +383,7 @@ export function createTablesDock({ now = () => new Date() }: TablesOptions = {})
       ],
     },
     setup: {
+      changeLog: 'dk_tables_changes',
       routes: [
         'GET /',
         'POST /tables',

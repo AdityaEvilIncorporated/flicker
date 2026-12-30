@@ -6,6 +6,7 @@ import { withNotices, type VisitNotice } from '@flicker/station/live';
 import { endVisits, openVisits } from '@flicker/station/public';
 import { describe, expect, test, vi } from 'vitest';
 import { tellPhonesOfOrder } from '../api/phones';
+import { MAX_PLACES, MOST_PLACES_KEPT } from '../api/places';
 import { qrSchemaTables } from '../db/schema';
 import { qrDock } from '../api/index';
 import { qrWorld } from './world';
@@ -107,6 +108,46 @@ describe('schema and manifest rules', () => {
 });
 
 describe('places and printed codes', () => {
+  test('places in use have a limit, and removed ones have one too', async () => {
+    const shop = await world.restaurant(['menu']);
+    const fill = (active: boolean, most: number) =>
+      world.superuser(
+        `INSERT INTO dk_qr_places (tenant_id, id, kind, name, active)
+         SELECT $1, gen_random_uuid(), 'room', 'Room ' || n, $2
+           FROM generate_series(1, $3::int - 1
+                  - (SELECT count(*)::int FROM dk_qr_places WHERE tenant_id = $1)) n`,
+        [shop.tenantId, active, most],
+      );
+    const room = (name: string) => ({ id: randomUUID(), kind: 'room', name });
+    const add = (body: object) => shop.owner.call('POST', '/places', body);
+    const kept = await shop.createPlace('room', 'Suite');
+    await fill(true, MAX_PLACES);
+
+    // Two at once for one place: only one gets it.
+    const wanted = [room('A'), room('B')];
+    const both = await Promise.all(wanted.map(add));
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(both.find((r) => r.status === 409)?.body).toMatchObject({ reason: 'places_full' });
+    const added = wanted[both.findIndex((r) => r.status === 201)] ?? room('C');
+    // The answer got lost: asking again is no new place.
+    expect((await add(added)).status).toBe(200);
+
+    await shop.owner.ok('POST', `/places/${added.id}/archive`, {});
+    await fill(false, MOST_PLACES_KEPT);
+    const last = room('Last');
+    expect((await add(last)).status).toBe(201);
+    await shop.owner.ok('POST', `/places/${last.id}/archive`, {});
+    expect(await add(room('More'))).toMatchObject({
+      status: 409,
+      body: { reason: 'archive_full' },
+    });
+    await shop.owner.ok('PATCH', `/places/${kept.placeId}`, { name: 'Suite 1' });
+    const rows = await world.superuser('SELECT 1 FROM dk_qr_places WHERE tenant_id = $1', [
+      shop.tenantId,
+    ]);
+    expect(rows).toHaveLength(MOST_PLACES_KEPT);
+  });
+
   test('keeps table, room and outdoor places locally when Tables is off, each with its own code', async () => {
     const shop = await world.restaurant(['menu']);
     const table = await shop.createPlace('table', 'T1', 'Main');

@@ -14,11 +14,11 @@ const TRIES = [
  * Makes a phone photo small enough to send: a JPEG of at most 60 KB. Drawing it again also leaves
  * out where it was taken. Rejects if the browser cannot open the file as a picture.
  */
-export async function shrinkPhoto(file: Blob): Promise<Blob> {
+export async function shrinkPhoto(file: Blob, longest = 800): Promise<Blob> {
   const picture = await createImageBitmap(file);
   try {
     for (const [side, quality] of TRIES) {
-      const scale = Math.min(1, side / Math.max(picture.width, picture.height));
+      const scale = Math.min(1, Math.min(side, longest) / Math.max(picture.width, picture.height));
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(picture.width * scale));
       canvas.height = Math.max(1, Math.round(picture.height * scale));

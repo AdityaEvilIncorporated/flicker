@@ -3,6 +3,7 @@ import { and, eq, inArray, isNull, sql, type AnyColumn } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { itemRecord } from '../records';
 import { MAX_ITEMS, MOST_KEPT, nameKey, type ItemInput } from './input';
+import { lookUses } from './look';
 import { refuse, type Item, type Menu } from './store';
 
 export interface ItemDraft extends ItemInput {
@@ -260,7 +261,7 @@ export async function dropPhoto(
     .from(t.items)
     .where(and(eq(t.items.tenantId, tenantId), eq(t.items.photoId, photoId)))
     .limit(1);
-  if (user !== undefined) return;
+  if (user !== undefined || (await lookUses(tx, { tenantId }, photoId))) return;
   await tx.delete(t.photos).where(and(eq(t.photos.tenantId, tenantId), eq(t.photos.id, photoId)));
 }
 
