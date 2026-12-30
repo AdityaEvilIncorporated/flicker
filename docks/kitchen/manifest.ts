@@ -35,8 +35,8 @@ export const kitchenManifest = {
   settings: {},
   setupQuestions: [],
   offline: {
-    mode: 'none',
-    qrSupported: false,
+    mode: 'queue',
+    qrSupported: true,
   },
   behaviour: {
     alone: 'Staff type tickets. The kitchen sees them by station and marks each item until served.',

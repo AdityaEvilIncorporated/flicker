@@ -65,7 +65,17 @@ test('it reads the same tickets as the board, and only what a cook needs of them
       ...['now', 'total', 'next', 'stations', 'tickets', 'items'],
       ...['id', 'name', 'screen', 'main', 'openTickets'],
       ...['ticketId', 'number', 'practice', 'mark', 'orderId', 'label', 'stationId', 'stationName'],
-      ...['note', 'reason', 'sentAt', 'itemId', 'variantName', 'comboName', 'choices'],
+      ...[
+        'note',
+        'reason',
+        'sentAt',
+        'itemId',
+        'lineId',
+        'part',
+        'variantName',
+        'comboName',
+        'choices',
+      ],
       ...['unit', 'quantity', 'course', 'held', 'state', 'dueAt', 'problem', 'at'],
     ].sort(),
   );

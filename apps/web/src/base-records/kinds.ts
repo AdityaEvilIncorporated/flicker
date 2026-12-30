@@ -1,3 +1,4 @@
+import type { ForKitchen } from '@flicker/dock-sdk/ui';
 import type { QrKind, QrRequest, QrView } from '@flicker/station/qr';
 import { kindLabel, plainLines } from './words';
 
@@ -10,6 +11,8 @@ export interface RecordsModule {
   readonly requests?: readonly QrRequest[];
   /** Plain words for the reasons this dock gives for holding a record, by their code. */
   readonly reasons?: Readonly<Record<string, string>>;
+  /** What its records mean for the cook, by kind. */
+  readonly forKitchen?: ForKitchen;
 }
 
 const found = import.meta.glob<RecordsModule>('../../../../docks/*/ui/records.ts');
@@ -39,6 +42,7 @@ export interface Records {
   readonly kinds: readonly QrKind[];
   readonly requests: readonly QrRequest[];
   /** Each dock has its own words: one code can mean something else to another dock. */
+  readonly forKitchen: ForKitchen;
   readonly reasonsOf: (kind: string) => Readonly<Record<string, string>>;
 }
 
@@ -56,6 +60,7 @@ export async function loadRecords(): Promise<Records> {
   return {
     kinds: modules.flatMap((m) => m.kinds ?? []),
     requests: modules.flatMap((m) => m.requests ?? []),
+    forKitchen: Object.assign({}, ...modules.map((m) => m.forKitchen)) as ForKitchen,
     reasonsOf: (kind) => reasons.get(kind.split('.')[0] ?? '') ?? {},
   };
 }

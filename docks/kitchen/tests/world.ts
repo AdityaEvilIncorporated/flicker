@@ -17,10 +17,11 @@ import {
   type TicketLine,
 } from '@flicker/schemas';
 import { fakeMenu, fakeOrders } from '@flicker/schemas/testing';
+import { recordActivity } from '@flicker/station/activity';
 import { mountExport } from '@flicker/station/export';
 import { createTestRestaurants } from '@flicker/station/testing';
 import { afterAll, beforeAll, expect } from 'vitest';
-import { createKitchenConsumer, createKitchenDock } from '../api/index';
+import { createKitchenConsumer, createKitchenDock, createKitchenSyncKinds } from '../api/index';
 import type { TicketView } from '../api/views';
 
 /** Noon in India. */
@@ -34,6 +35,7 @@ export function kitchenWorld() {
   const now = () => clock.now;
   const dock = createKitchenDock({ now });
   const consumer = createKitchenConsumer(now);
+  const syncKinds = createKitchenSyncKinds(now);
   const [menu, orders] = [fakeMenu(), fakeOrders()];
   const others = [
     standInDock({ id: 'menu', number: 1, contract: menuCalls, calls: menu.calls }),
@@ -192,6 +194,61 @@ export function kitchenWorld() {
         answer.value.items.map((i) => [i.lineId, i.held ? 'held' : i.state]),
       );
     };
+    let offlineDevice: Promise<string> | undefined;
+    /**
+     * Hands over a record that a device saved without internet, as the base does. Answers `saved`, or
+     * what a manager should look at. Held: it throws with the reason.
+     */
+    const sync = async (
+      what: 'ticket.add' | 'items.cook' | 'items.serve' | 'course.start' | 'order.told',
+      body: object,
+      {
+        id = randomUUID(),
+        accepted = false,
+        madeAt = clock.now,
+      }: { id?: string; accepted?: boolean; madeAt?: Date } = {},
+    ) => {
+      const kind = syncKinds.find((k) => k.kind === `kitchen.${what}`);
+      if (kind === undefined) throw new Error(`No such kind: ${what}`);
+      const deviceId = await (offlineDevice ??= place.till('waiter', 'Offline').then((d) => d.id));
+      const maker = {
+        kind: 'staff' as const,
+        tenantId: place.tenantId,
+        role: 'waiter' as const,
+        staffId: place.people.waiter,
+        name: 'The waiter',
+        sessionId: randomUUID(),
+        device: {
+          tenantId: place.tenantId,
+          id: deviceId,
+          outletId: place.outletId,
+          name: 'Offline',
+          billSeries: 'A',
+          idleLockMinutes: 15,
+          kitchenScreen: false,
+        },
+      };
+      return dataDb.withTenant(session, async (tx) => {
+        const result = await kind.save(
+          {
+            tx,
+            session,
+            record: { id, madeAt, deviceId },
+            staffId: place.people.waiter,
+            accepted,
+            log: (activity) => recordActivity(tx, maker, activity),
+            callDock: calls.from('kitchen', {
+              session,
+              states: { kitchen: 'on', orders: 'on', menu: 'on' },
+              caller: { kind: 'staff', principal: maker },
+              tx,
+            }),
+          },
+          kind.body.parse(body),
+        );
+        return result?.review ?? 'saved';
+      });
+    };
     /** Which events the kitchen sent about an order, in order. */
     const sent = async (orderId: string) =>
       (
@@ -201,7 +258,7 @@ export function kitchenWorld() {
           [place.tenantId, orderId],
         )
       ).map((e) => e.type.replace('kitchen.order.', ''));
-    return { ...place, kitchen: as(place.owner), as, cook, ask, hear, states, sent };
+    return { ...place, kitchen: as(place.owner), as, cook, ask, hear, states, sent, sync };
   }
 
   return {

@@ -1,4 +1,4 @@
 {
   "extends": "@flicker/config/tsconfig.node.json",
-  "include": ["manifest.ts", "api", "db", "tests"]
+  "include": ["manifest.ts", "offline-bodies.ts", "api", "db", "tests"]
 }
