@@ -44,7 +44,11 @@ test('looks at every restaurant, tells its screens, and one failure stops nobody
       }),
     ],
     listTenants: async () => [first, second],
-    live: { publish: (tenantId) => told.push(tenantId), publishVisit: () => undefined },
+    live: {
+      publish: (tenantId) => told.push(tenantId),
+      publishVisit: () => undefined,
+      publishPublic: () => undefined,
+    },
     logger: createLogger(),
     now: () => at,
   });

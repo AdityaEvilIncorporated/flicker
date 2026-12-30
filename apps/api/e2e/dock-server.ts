@@ -5,7 +5,7 @@ import { MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
 import { helloDock } from '@flicker/dock-hello';
 import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
-import { menuDock } from '@flicker/dock-menu';
+import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
@@ -110,7 +110,13 @@ const api = await startApi({
   port: PORT,
   docks: [helloDock, menuDock, ordersDock, tablesDock, kitchenDock, qrDock],
   eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
-  syncKinds: [...ordersSyncKinds, ...tablesSyncKinds, ...kitchenSyncKinds, ...qrSyncKinds],
+  syncKinds: [
+    ...menuSyncKinds,
+    ...ordersSyncKinds,
+    ...tablesSyncKinds,
+    ...kitchenSyncKinds,
+    ...qrSyncKinds,
+  ],
 });
 
 const answers: Record<string, (url: URL) => Promise<unknown>> = {

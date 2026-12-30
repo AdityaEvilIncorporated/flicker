@@ -7,6 +7,7 @@ import { createTestEmailAdapter } from '@flicker/station/auth';
 import { defineEventConsumer, sendEvent } from '@flicker/station/events';
 import {
   createLiveHub,
+  tellPublic,
   tellScreens,
   tellVisit,
   tellVisits,
@@ -114,6 +115,11 @@ const docks = [
         const session = deps.getSession(c);
         const body = (await c.req.json()) as { recordId: string; visitIds: string[] };
         tellVisits(session, notes, body.recordId, body.visitIds);
+        return c.json({ ok: true });
+      });
+      app.post('/public/tell', async (c) => {
+        const { recordId } = (await c.req.json()) as { recordId: string };
+        tellPublic(deps.getSession(c), notes, recordId);
         return c.json({ ok: true });
       });
       app.post('/visits/tell-event', async (c) => {
@@ -645,6 +651,48 @@ describe('diner visit live updates on the running server', () => {
     const res = await phone.ok('POST', 'visits', { code });
     return { phone, visitId: res['visitId'] as string };
   }
+
+  test('a public page hears of its own restaurant, until its code is replaced', async () => {
+    await start({ live: { beatMs: 200 } });
+    const table = randomUUID();
+    const { code, codeId } = await openCode(ownerA, table);
+    const other = await openCode(ownerB, randomUUID());
+    const { phone, visitId } = await startVisit(code);
+    const look = async (with_: string) => {
+      const stop = new AbortController();
+      const res = await fetch(`http://127.0.0.1:${port}/api/public/${with_}/live`, {
+        signal: stop.signal,
+      });
+      const seen = { res, text: '', stop: () => stop.abort() };
+      void (async () => {
+        const decoder = new TextDecoder();
+        for await (const part of res.body ?? [])
+          seen.text += decoder.decode(part, { stream: true });
+      })().catch(() => undefined);
+      return seen;
+    };
+    expect((await new Browser().send('GET', 'public/nosuchcode/live')).status).toBe(404);
+    const [a, b] = [await look(code), await look(other.code)];
+    expect(a.res.headers.get('cache-control')).toBe('no-store, no-transform');
+    expect(a.res.headers.get('content-type')).toContain('text/event-stream');
+    const seated = dinerPage(phone, visitId);
+    await soon(() => expect([a.text, b.text].every((t) => t.includes('reload'))).toBe(true));
+    await soon(() => expect(seated.reloads).toBe(1));
+
+    const recordId = randomUUID();
+    await ownerA.ok('POST', 'docks/test-notes/public/tell', { recordId });
+    await soon(() => expect(a.text).toContain(recordId));
+    await ownerA.ok('POST', 'docks/test-notes/change');
+    expect(b.text).not.toContain(recordId);
+    expect(seated.notices).toEqual([]);
+    expect(a.text.match(/event: change/g)).toHaveLength(1);
+
+    await ownerA.ok('POST', `docks/test-notes/places/${table}/replace`, { codeId });
+    expect((await new Browser().send('GET', `public/${code}/live`)).status).toBe(404);
+    await soon(() => expect(a.text).toContain('event: visit_ended'));
+    a.stop();
+    b.stop();
+  });
 
   test('refuses missing, foreign, forged, or mismatched visit cookies', async () => {
     const table = randomUUID();

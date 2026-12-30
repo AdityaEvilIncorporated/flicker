@@ -39,10 +39,16 @@ export const menuManifest = {
     takeawayInApp: { label: 'Takeaway orders in the app', type: 'boolean', default: false },
     whatsappTables: { label: 'Table orders on WhatsApp', type: 'boolean', default: true },
   },
-  setupQuestions: [],
+  setupQuestions: [
+    {
+      key: 'whatsappNumber',
+      prompt: 'Which WhatsApp number should orders go to? Leave it empty for no WhatsApp orders.',
+      required: false,
+    },
+  ],
   offline: {
-    mode: 'none',
-    qrSupported: false,
+    mode: 'queue',
+    qrSupported: true,
   },
   behaviour: {
     alone: 'Keeps the menu with its prices, taxes, hours and sold-out marks, for staff to read.',

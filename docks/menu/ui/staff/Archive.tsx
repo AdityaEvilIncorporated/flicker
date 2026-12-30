@@ -1,7 +1,7 @@
 import { useServer } from '@flicker/dock-sdk/ui';
 import { Button, Empty, ErrorState, Loading, Sheet, useToast } from '@flicker/ui';
 import { useState } from 'react';
-import { CARD, Header, useSave } from './common';
+import { CARD, Header, NeedsInternet, useOnline, useSave } from './common';
 import { hrefTo, MENU_PATH } from './model';
 import type { PageProps } from './page';
 import { TaxPicker } from './pickers';
@@ -16,6 +16,7 @@ interface Archived {
 export function Archive({ menu, reload, canChange }: PageProps) {
   const list = useServer<{ items: Archived[]; total: number }>(`${MENU_PATH}/archive?limit=200`);
   const { save, busy } = useSave();
+  const online = useOnline();
   const toast = useToast();
 
   /** An item whose tax is gone needs another before it can come back. */
@@ -76,13 +77,18 @@ export function Archive({ menu, reload, canChange }: PageProps) {
               <li key={item.id} className="flex min-h-14 items-center gap-3 px-3">
                 <span className="grow">{item.name}</span>
                 {canChange && (
-                  <Button look="secondary" disabled={busy} onClick={() => void restore(item)}>
+                  <Button
+                    look="secondary"
+                    disabled={busy || !online}
+                    onClick={() => void restore(item)}
+                  >
                     Bring back
                   </Button>
                 )}
               </li>
             ))}
           </ul>
+          <NeedsInternet>Bringing an item back needs the internet.</NeedsInternet>
           {list.data.total > list.data.items.length && (
             <p className="text-on-surface-variant">
               The newest {list.data.items.length} of {list.data.total} are shown.
