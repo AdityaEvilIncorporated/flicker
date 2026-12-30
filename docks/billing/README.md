@@ -1,15 +1,88 @@
 # Billing and GST (`billing`)
 
-Dock number 3. Table prefix: `dk_billing_`.
+Dock number 3. Table prefix `dk_billing_`. Bills, their numbers, tax rules, voids, refunds, splits and
+the service charge. The server only: screens, taking payments (D04) and printing (D07) are built later,
+and the dock is not in the running app before its screens are.
 
-## Behaviour
+Works alone: staff type the items. With Orders, the lines, prices and taxes come from the order. When it
+is off, no bill can be made or changed, and old bills stay readable.
 
-- Alone: runs independently without other docks.
-- Switched off: writes are blocked (`403`); existing records stay readable (`200`).
+## Rules
 
-## Next steps
+- A bill is never changed or deleted. The database refuses it, for the owner of the tables too. A void,
+  a refund, a service charge taken off and a split are rows of their own that point to the bill
+- All amounts come from `@flicker/money`. The screen sends the total it shows, and if that is not what
+  the bill comes to, nothing is saved (`total_changed`)
+- A bill keeps copies: names, prices, taxes, and which business details and tax rules it was made with.
+  Rules are added, never changed, and the newest count for new bills
+- No bill before the restaurant is approved and has given its legal details (`legal_details_needed`), or
+  before the owner or a manager has set the tax (`tax_not_set`). Who has a GSTIN bills as `regular` or
+  `composition`, who has none as `unregistered`
+- An order's line is on one bill that counts. The database refuses a second. Voiding frees it. Items
+  added to an order later go on a second bill
+- Practice orders get no bill, also not with a manager's yes
+- The service charge is off on every bill. `serviceCharge: { agreedAt }` adds it once the diner agreed;
+  who added it and when are kept. `POST /bills/:id/service-charge/off` is for everyone on the staff, the
+  kitchen too, without a PIN
+- A discount needs a reason. Above the percent that the restaurant sets it needs `discounts.give`
+- A void needs `bills.void`, a refund `payments.reverse`. A manager may do both alone; a cashier needs
+  their PIN for that bill (void) or that refund's own id, and the exact amount
+- A correction voids the old bill and makes the new one together, or neither
+- A split says who pays how much of one bill. It stays one bill with one number. The parts are exactly
+  what is to be paid; the service charge and the rounding are shared out like the food
 
-1. Add numbered SQL migrations under `db/migrations/` and call `SELECT app.protect('...')`.
-2. List each table in `manifest.ts` and give it a case in `tests/isolation.ts`. `pnpm check` fails until you do.
-3. Add `schemaDrift` and `runDockMatrix` checks in `tests/dock.test.ts`.
-4. Run `pnpm docks:lint` and `node tools/dock-matrix-test/run.mjs billing`.
+## Numbers
+
+`A/2627/000001`: the series, the financial year in India, and a count. Never more than 16 characters.
+
+- **The device counts by itself, also with internet.** Only it knows the bills it has not sent yet. It
+  asks `POST /numbers/mine` when it starts, says what it remembers, and goes on from the higher of its
+  own last number and the server's. Save the number on the device before showing the bill
+- The first series of a device is its own letters. A browser that lost its memory gets the letters with a
+  code for the hour behind them, such as `A7KQ`, because nobody can say what is already on paper
+- After the database is put back from a backup (`app.was_restored()`), a device that remembers goes on
+  with its series, and every other one gets a code. The server then never gives out plain letters again
+- Gaps are allowed. A number is refused when it is taken, not above the last one (with internet), of
+  another year, or of another device's series
+
+## Routes, under `/api/docks/billing`
+
+The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`.
+
+| Route | Who | |
+| --- | --- | --- |
+| `GET /tax`, `POST /tax` | `payments.collect`, `docks.manage` | tax type, rounding, discount limit, service charge |
+| `POST /numbers/mine` | `bills.issue`, on a device | its series, last number, and the rules and details to work without internet |
+| `POST /preview` | `bills.issue` | what the bill would be |
+| `POST /bills` | `bills.issue`, on a device | makes a bill, or corrects one |
+| `GET /bills`, `GET /bills/:id` | `payments.collect` | `day`, `orderId`, `after`, `limit` |
+| `POST /bills/:id/void`, `/refunds` | `bills.issue` | with a manager's approval |
+| `POST /bills/:id/service-charge/off` | everyone | one tap |
+| `POST /bills/:id/split` | `payments.collect` | by person or by item |
+
+## Without internet
+
+`offline-bodies.ts` and `calc.ts` run on both sides, so the device works out the same amounts. Records:
+`billing.bill.issue`, `billing.bill.split`, `billing.charge.off`. Voids, refunds and corrections need the
+internet. The guest already holds the paper, so a bill is saved exactly as printed or waits:
+
+- Nobody can accept: `amount_wrong`, `number_taken`, `practice_order`, `tax_type_mismatch`, `id_used`,
+  `no_numbers_left`, `wrong_time`, and rules or details that differ from the server's (`tax_differs`,
+  `details_differ`)
+- A manager can accept: `already_billed` (kept with its number, but void from the start), `wrong_series`,
+  `wrong_year`, and copies the server lost (`tax_unknown`, `details_unknown`)
+- Saved, for staff to look at: `order_changed`, `order_missing`, `old_tax_rules`
+
+An accepted `already_billed` bill is void as a whole. If it had something that was on no other bill, that
+can be billed again.
+
+## Not here yet
+
+- The buyer's GSTIN on a bill, and numbered credit notes for refunds
+- How a refund was paid back, and calls or events for other docks: they come with Payments
+- A line cancelled on the order after it was billed changes nothing on the bill. Staff correct the bill
+
+## The golden trading day
+
+`tests/__golden__/tax-day.json` is what the old app billed, printed and reported on one day. It is never
+edited, and a test checks its fingerprint. `tests/golden-day.test.ts` bills the same day through this dock.

@@ -4,7 +4,7 @@ import { testDatabases, withClient } from '@flicker/db/testing';
 import { AppError, createLogger, createStationApp } from '@flicker/station';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { mountDocks } from './host';
-import { defineDock, type DockOpenItems } from './manifest';
+import { defineDock, type DockDefinition, type DockOpenItems } from './manifest';
 import { asRead, requestDisableDock } from './switches';
 
 const cluster = testDatabases();
@@ -528,5 +528,54 @@ describe('dock host HTTP switch enforcement', () => {
     await setDockControl('reads', false);
     await setTenantDock(TENANT_A, 'reads', { approved: false, enabled: true });
     expect(await statuses()).toEqual([403, 403, 403, 403, 403, 403, 403, 403, 403]);
+  });
+});
+
+describe('the details that a bill needs', () => {
+  test('only of its own restaurant, the newest, and none before it is approved', async () => {
+    const [mine, theirs] = [randomUUID(), randomUUID()];
+    const control = (text: string, values: unknown[]) =>
+      withClient(cluster.url('postgres', 'control'), (c) => c.query(text, values));
+    await control(
+      `INSERT INTO tenants (id, name, status) VALUES ($1, 'Mine', 'pending'), ($2, 'Theirs', 'active')`,
+      [mine, theirs],
+    );
+    const give = (tenantId: string, legalName: string) =>
+      control(
+        `INSERT INTO tenant_legal (tenant_id, id, legal_name, address, gstin, fssai)
+         VALUES ($1, $2, $3, '1 Test Road', NULL, '12345678901234')`,
+        [tenantId, randomUUID(), legalName],
+      );
+    const dock = {
+      ...makeDock('payer', 77),
+      registerRoutes: ((app, deps) => {
+        app.get('/business', async (c) => c.json({ business: await deps.readBusiness(c) }));
+      }) satisfies DockDefinition['registerRoutes'],
+    };
+    for (const id of [mine, theirs]) {
+      await setTenantDock(id, 'payer', { approved: true, enabled: true });
+    }
+    const app = createStationApp({
+      allowedOrigins: [ORIGIN],
+      logger: createLogger({ write: () => undefined }),
+    });
+    mountDocks(app, [dock], {
+      controlDb,
+      dataDb,
+      resolveSession: async (c) => ({ tenantId: c.req.header('x-tenant') ?? '' }),
+    });
+    const read = async (tenantId: string) => {
+      const res = await app.request('/api/docks/payer/business', {
+        headers: { 'x-tenant': tenantId },
+      });
+      return ((await res.json()) as { business: unknown }).business;
+    };
+    await give(mine, 'Old Name');
+    expect(await read(mine)).toBeNull();
+    expect(await read(theirs)).toBeNull();
+    await control(`UPDATE tenants SET status = 'active' WHERE id = $1`, [mine]);
+    await give(mine, 'New Name');
+    expect(await read(mine)).toMatchObject({ name: 'Mine', legalName: 'New Name', gstin: null });
+    expect(await read(theirs)).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ A record is saved on the device first, always, and then sent. It leaves the wait
 export const addOrder = defineSyncKind({
   kind: 'orders.order.add', // starts with the dock's id
   dockId: 'orders',
-  permission: 'orders.take', // checked again on arrival
+  permission: 'orders.take', // checked again on arrival; 'any_role' for what everyone may do
   body: orderInput, // z.strictObject, no restaurant field
   approval: (body) => (body.discountPaise ? 'discounts.give' : undefined),
   async save({ tx, session, record, staffId, approvedBy, accepted, log }, body) {

@@ -132,4 +132,3 @@ export function taxRows(
 /** Whether a class can be used for a service charge: GST on top of it, or no tax. */
 export const canTaxServiceCharge = (taxClass: TaxClass): boolean =>
   !taxClass.inclusive && taxClass.kind !== 'vat';
-

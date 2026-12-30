@@ -152,7 +152,7 @@ describe('making a bill', () => {
           number: bill.number,
         });
       }
-      const { body } = await tills[0]!.call('GET', `/bills?orderId=${orderId}`);
+      const { body } = await shop.bills.call('GET', `/bills?orderId=${orderId}`);
       expect(body.bills).toHaveLength(1);
     }
   });

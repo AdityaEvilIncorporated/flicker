@@ -227,9 +227,7 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
           const principal = await access.resolvePrincipal(c);
           const { tenantId, role } = principal;
           const mayDecide = can(role, DECIDE_PERMISSION);
-          const mine = [...kinds.values()]
-            .filter((k) => mayMake(role, k))
-            .map((k) => k.kind);
+          const mine = [...kinds.values()].filter((k) => mayMake(role, k)).map((k) => k.kind);
           const visible = mayDecide
             ? undefined
             : or(
