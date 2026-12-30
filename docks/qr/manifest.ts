@@ -103,7 +103,7 @@ export const qrManifest = {
     },
   ],
   offline: {
-    mode: 'none',
+    mode: 'queue',
     qrSupported: true,
   },
   behaviour: {

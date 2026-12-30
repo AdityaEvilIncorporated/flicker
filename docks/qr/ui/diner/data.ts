@@ -17,6 +17,8 @@ export interface Amount {
 export interface CartItem {
   readonly lineId: string;
   readonly itemId: string;
+  readonly variantId: string | null;
+  readonly choices: readonly { readonly choiceId: string; readonly count: number }[];
   readonly amount: Amount;
   readonly note: string | null;
   readonly addedByMe: boolean;

@@ -1,6 +1,6 @@
-import { callServer, useServer } from '@flicker/dock-sdk/ui';
+import { callServer, useKeepReady, useServer } from '@flicker/dock-sdk/ui';
 import { Button, Empty, useToast } from '@flicker/ui';
-import { BellRing, ChevronRight, Clock, Pause } from 'lucide-react';
+import { BellRing, ChevronRight, Clock, Pause, ScanLine } from 'lucide-react';
 import { waitingChange } from '../changes';
 import { Header, Rows, Stale, useAction, useMe, useNow, useOnline, Waiting } from './common';
 import {
@@ -12,6 +12,9 @@ import {
   problemsOf,
   QR_PATH,
   rupees,
+  SCAN_FRESH_MS,
+  SCAN_HREF,
+  SCAN_PATH,
   SETTINGS_HREF,
   waited,
   type Calls,
@@ -105,6 +108,7 @@ export function OrderList({ canChange }: { canChange: boolean }) {
   const calls = useServer<Calls>(`${QR_PATH}/calls`, { live: true });
   const service = useServer<Service>(`${QR_PATH}/service`, { live: true });
   const online = useOnline();
+  useKeepReady([SCAN_PATH], SCAN_FRESH_MS);
   const me = useMe();
   const now = useNow();
   const toast = useToast();
@@ -121,9 +125,23 @@ export function OrderList({ canChange }: { canChange: boolean }) {
     ...openCalls.filter((c) => c.ringsForMe).map((c) => c.callId),
   ]);
 
+  // Also without internet, when the orders themselves cannot load: that is when it is needed.
+  const scan = canChange && me.kind !== 'owner' && (
+    <a
+      href={SCAN_HREF}
+      className="flex min-h-touch items-center gap-2 rounded-md border border-outline-variant bg-surface-bright px-3"
+    >
+      <ScanLine aria-hidden className="size-5" />
+      <span className="grow text-label-lg">Scan a guest’s code</span>
+      <ChevronRight aria-hidden className="size-5" />
+    </a>
+  );
   if (!waiting.data || !kept.data) {
     return (
-      <Waiting what="the orders" error={waiting.error ?? kept.error} reload={() => reload()} />
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+        <Waiting what="the orders" error={waiting.error ?? kept.error} reload={() => reload()} />
+        {scan}
+      </div>
     );
   }
   const { orders } = waiting.data;
@@ -153,6 +171,7 @@ export function OrderList({ canChange }: { canChange: boolean }) {
       <Header title="QR orders" />
       <Stale error={waiting.error ?? kept.error} />
       {service.data?.paused && <Paused link={me.pause} />}
+      {scan}
       {openCalls.length > 0 && (
         <a
           href={CALLS_HREF}

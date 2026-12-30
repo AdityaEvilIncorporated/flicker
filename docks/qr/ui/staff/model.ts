@@ -104,6 +104,9 @@ export interface ScanData {
   readonly categories: readonly MenuCategory[];
 }
 export const SCAN_PATH = '/api/docks/qr/scan';
+/** How old the copy may get while there is internet, before it is asked for again. */
+export const SCAN_FRESH_MS = 2 * 3_600_000;
+export const SCAN_HREF = '#/records/scan';
 
 export interface Service {
   readonly paused: boolean;
