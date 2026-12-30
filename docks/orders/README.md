@@ -67,6 +67,7 @@ A refusal is `409 { refusal: { reason, ... } }`, and nothing was saved. Those a 
 
 - A pre-order is a held order with a pickup time. Staff send it to the kitchen; they are reminded half an hour before
 - With the setting `takeawayOrdersOnWhatsapp` off, a diner's takeaway order comes here (`POST .../preorders` on a visit). It is held until staff accept it, so nothing reaches the kitchen from outside. Menu keeps `takeawayInApp` beside it, so that a diner's page asks Orders only where this is chosen
+- A phone that got no answer sends the ids of those tries as `replaces` when it tries again with something changed. Only one of them is ever saved, whichever arrives first. If an earlier one is here, the answer is `already_here` with its status code, unless the restaurant turned it down
 - One phone number can leave 3 orders waiting, a restaurant 40. A diner may order up to 7 days ahead
 - When our team turns off ordering in the app (T-083), a diner's new takeaway order is refused with `app_off`, and the public `/place` says `app: false`, so the menu page offers WhatsApp or the counter. The same order sent again still gets its answer. Staff go on taking, accepting and finishing orders
 - An order's status page is `<order app>/#/d/orders/view/<restaurant code>/<order code>`. Both codes are needed, the order's has 80 random bits, and the page shows no name or number. It stops a day after the order is finished
@@ -83,22 +84,32 @@ table, phone, held state or offline record, and no status link. The database nev
 
 ## Without internet
 
-`ordersSyncKinds` has `orders.order.add`, `add_lines`, `mark_paid` and `set_stage`. The bodies are in
-`offline-bodies.ts`, which the screens share. Menu is not asked while such a record is saved (T-051), so
-the lines keep the price the device worked out. Tables is.
+`ordersSyncKinds` has `orders.order.add`, `add_lines`, `mark_paid`, `set_stage` and `cancel`. The bodies
+are in `offline-bodies.ts`, which the screens share. Tables is asked where the party is, and Menu about
+the prices.
 
 - A party that the device seated itself is seated when its order arrives. If others sit there by then,
   the order joins theirs and is shown for review (`table_taken`)
 - When the server does not answer a new order, the device saves the same order under the same id and
-  token. `toSavedLine` in the screens therefore has to match Menu's `priceLine`
-
-- What no longer fits is held for a manager, such as `table_closed` or `wrong_step`. Lines that a manager
-  accepts after the party left put the order back on the open list, because they are unpaid
-- Saved, and shown for review: `table_taken`, `token_twice`, `paid_twice`, `paid_cancelled`, `other_amount`. Money that
-  was taken is always kept
+  token. `toSavedLine` in the screens therefore has to match Menu's `priceLine`. Names are not compared:
+  an item may be renamed in between
+- **Prices** are the same rules as with internet. With Menu on, a line typed by hand needs somebody who
+  may give a price, or their PIN: otherwise it is held (`approval_missing`). An item keeps the price that
+  the guest was told. If Menu has another one now, or it was sold out, the order is saved and shown for
+  review (`price_changed`, `price_unchecked`, `sold_out`). `picked` carries the size and extras by id,
+  because a line has only their names: whoever makes such a record has to fill it, or it cannot be checked
+- **Cancelling** names the lines that were on the screen, so what others added since stays
+  (`cancelled_partly`). Whether it needs a manager depends on how far the order is when the record
+  arrives. The amount has to be right, because it is what the manager saw. `what` is only for people
+- What no longer fits is held for a manager, such as `table_closed` or `wrong_step`. An order or lines that
+  a manager accepts after the party left are marked `stays_open`: Tables freeing the table does not close
+  them, so they stay on the open list until paid or cancelled
+- Saved, and shown for review: also `token_twice`, `paid_twice`, `paid_cancelled`, `other_amount`. Money
+  that was taken is always kept
 - `ui/staff/unsent.ts` lays what the device saved over the server's list. `ui/records.ts` shows the
-  records in the list of saved ones and passes them on by QR
+  records in the list of saved ones and passes them on by QR. Whoever takes them in enters a manager's
+  PIN for a typed price, a cancel or money
 - `forKitchen` in `ui/records.ts` says what the records mean for the cook, whose board shows them
-- Holding, sending a held order, cancelling and the customer list need the internet (T-051)
+- Holding, sending a held order and the customer list need the internet
 
 Run the tests with `node tools/dock-matrix-test/run.mjs orders`.

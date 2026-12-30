@@ -89,6 +89,17 @@ async function askTakeaway(code: string, signal: AbortSignal): Promise<boolean> 
   return ((await res.json()) as { app?: boolean }).app === true;
 }
 
+/** Orders itself is off here, so nothing that was sent before can still be on its way in. */
+export async function ordersAreOff(code: string): Promise<boolean> {
+  try {
+    const path = `/api/public/${encodeURIComponent(code)}/docks/orders/place`;
+    const { status } = await fetch(path, { cache: 'no-store' });
+    return status === 403 || status === 404;
+  } catch {
+    return false;
+  }
+}
+
 /** Shows the saved copy at once, then what the server says now. */
 export function usePublicMenu(code: string, atTable: boolean) {
   const [state, setState] = useState<MenuState>(() => {

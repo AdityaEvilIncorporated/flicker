@@ -21,6 +21,15 @@ export interface SyncContext {
   readonly approvedBy?: string;
   /** A manager saw the conflict and accepted the record: do not hold it for that again. */
   readonly accepted: boolean;
+  /** The docks this restaurant can use now. */
+  readonly docks: Readonly<Record<string, boolean>>;
+  /**
+   * Who allows this in the record: the person who made it if they may alone, else the manager whose
+   * PIN came with it or who accepted it. Undefined: nobody, so throw `SyncHold('approval_missing')`,
+   * which a copy of the record with a PIN settles. For what depends on more than the record itself.
+   * Otherwise use `approval` of the kind.
+   */
+  readonly allowedBy: (action: ApprovalAction) => Promise<string | undefined>;
   /**
    * Since when our team has turned off ordering in the app (T-083), or null. Hold what a diner
    * ordered after it, also when a manager accepts it. What staff order themselves is not stopped.

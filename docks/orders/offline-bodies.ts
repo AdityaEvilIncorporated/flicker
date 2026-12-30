@@ -53,6 +53,17 @@ export const beginning = {
   note,
 };
 
+/**
+ * What was picked of the items that have sizes or extras. A line has only their names, and Menu needs
+ * the ids to check the price. An item without them is left out.
+ */
+const picked = z
+  .array(
+    z.strictObject({ lineId: id, variantId: id.nullable(), choices: chosenItem.shape.choices }),
+  )
+  .max(MAX_LINES)
+  .default([]);
+
 // Lines have the price that the device worked out. The id is the record's own.
 
 export const offlineOrder = z
@@ -61,6 +72,7 @@ export const offlineOrder = z
     token: token.nullable(),
     place: orderPlace.nullable(),
     lines: linesOf(orderLine),
+    picked,
   })
   .refine((o) => o.place === null || o.channel === 'dine_in', 'An order at a table is eaten there')
   .refine((o) => o.place === null || (o.token === null && o.phone === null))
@@ -68,13 +80,33 @@ export const offlineOrder = z
 export const offlineLines = z.strictObject({
   orderId: id,
   lines: linesOf(orderLine),
+  picked,
   /** What the order is called, for whoever reads this without having the order, such as the cook. */
   label: displayName.nullable().default(null),
 });
 export const offlinePaid = z.strictObject({ orderId: id, amountPaise });
 export const offlineStage = z.strictObject({ orderId: id, stage: orderStage });
+/**
+ * Names the lines that the person saw and did not want, so that what others added since is never
+ * cancelled with them. `all`: they meant the whole order.
+ */
+export const offlineCancel = z.strictObject({
+  orderId: id,
+  lineIds: z
+    .array(id)
+    .min(1)
+    .max(MAX_LINES)
+    .refine((ids) => new Set(ids).size === ids.length, 'The same line is there twice'),
+  all: z.boolean(),
+  /** Which order and items, as on the screen: for the manager who decides. Nothing is worked out from it. */
+  what: z.string().trim().min(1).max(200),
+  reason: displayName,
+  /** What these lines cost: the sum that a manager was shown. */
+  amountPaise,
+});
 
 export type OfflineOrder = z.output<typeof offlineOrder>;
 export type OfflineLines = z.output<typeof offlineLines>;
 export type OfflinePaid = z.output<typeof offlinePaid>;
 export type OfflineStage = z.output<typeof offlineStage>;
+export type OfflineCancel = z.output<typeof offlineCancel>;
