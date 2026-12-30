@@ -1,5 +1,5 @@
 import { lockSittings } from '@flicker/dock-sdk';
-import { ordersCalls, tablesCalls, type Sitting } from '@flicker/schemas';
+import { kitchenCalls, ordersCalls, tablesCalls, type Sitting } from '@flicker/schemas';
 import { defineEventConsumer, type EventHandlerContext } from '@flicker/station/events';
 import { tellScreens } from '@flicker/station/live';
 import { and, eq } from 'drizzle-orm';
@@ -74,7 +74,19 @@ async function partyChanged(context: EventHandlerContext, now: Date): Promise<vo
   }
   if (party.endedAt !== null) return;
   await attachUnseated(tx, session, callDock, party, event.id, now);
-  await followMovedParty(tx, session, party);
+  const moved = await followMovedParty(tx, session, party);
+  if (moved !== undefined && moved.orderIds.length > 0) {
+    // With Orders on, the kitchen follows them by itself. Without a kitchen, nobody has to know.
+    const { label, orderIds } = moved;
+    const answer = await callDock('kitchen', kitchenCalls).renameOrders({
+      changeId: event.id,
+      orderIds: [...orderIds],
+      label,
+    });
+    if (!answer.ok && answer.refusal.reason !== 'not_available') {
+      throw new Error(`The kitchen did not take the new table: ${answer.refusal.reason}`);
+    }
+  }
   // Their cart may have moved or been joined, with or without an order.
   await tellPhones(tx, session, party.sittingId, {
     placeIds: party.tables.map((t) => t.tableId),

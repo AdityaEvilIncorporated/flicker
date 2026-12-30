@@ -11,6 +11,8 @@ export const deviceFor = (staffId: string): Device => ({
   keep: (name, value, askedAt) => offline.saveView(staffId, name, value, askedAt),
   kept: (name) => offline.readView(staffId, name),
   change: (name, change) => offline.changeCopy(name, change),
+  // Fetched when first asked for: it reads the records with their schemas.
+  forKitchen: async () => (await (await import('../base-records/kinds')).loadRecords()).forKitchen,
   time: () => offline.time(),
   // While the server takes this browser for someone else, nothing may go out as them.
   online: () => offline.status().online && !flags.unheard(),

@@ -10,7 +10,11 @@ export interface ItemSheetProps {
   busy: boolean;
   /** No connection, or the dock takes no changes. What was typed stays. */
   locked: boolean;
-  save: (path: string, body: unknown, options?: { once?: string }) => Promise<boolean>;
+  /** The server answers, and has this item. The rest cannot wait on the device. */
+  online: boolean;
+  save: (path: string, body: unknown, options?: { once?: string }) => Promise<unknown>;
+  /** Works without internet too. */
+  move: (to: ItemState) => Promise<unknown>;
   onClose: () => void;
 }
 
@@ -29,20 +33,21 @@ export default function ItemSheet({
   rights,
   busy,
   locked,
+  online,
   save,
+  move: moveTo,
   onClose,
 }: ItemSheetProps) {
   const toast = useToast();
   const [asking, setAsking] = useState<'problem' | 'cancel'>();
   const [text, setText] = useState('');
-  const done = (saved: Promise<boolean>, said?: string) =>
+  const done = (saved: Promise<unknown>, said?: string) =>
     void saved.then((ok) => {
       if (!ok) return;
       if (said) toast(said);
       onClose();
     });
-  const move = (to: ItemState) =>
-    done(save('/items/move', { to, items: [{ itemId: item.itemId, from: item.state }] }));
+  const move = (to: ItemState) => done(moveTo(to));
   const itemIds = [item.itemId];
   const live = open(item) && !item.held;
 
@@ -65,6 +70,14 @@ export default function ItemSheet({
           {locked && (
             <p role="alert" className="text-body-lg text-error">
               Nothing can be saved just now.
+            </p>
+          )}
+          {!locked && !online && (
+            <p className="text-body-lg text-on-surface-variant">
+              {item.local
+                ? 'The server does not have this item yet.'
+                : 'There is no answer from the server.'}{' '}
+              You can say how far it is. The rest needs the internet.
             </p>
           )}
           {item.state === 'served' ? (
@@ -94,7 +107,12 @@ export default function ItemSheet({
                 required={asking === 'cancel'}
                 onChange={(e) => setText(e.target.value)}
               />
-              <Button type="submit" look={asking === 'cancel' ? 'danger' : 'primary'} busy={busy}>
+              <Button
+                type="submit"
+                look={asking === 'cancel' ? 'danger' : 'primary'}
+                busy={busy}
+                disabled={!online}
+              >
                 {asking === 'problem' ? 'Tell the waiter' : 'Cancel item'}
               </Button>
             </form>
@@ -130,7 +148,7 @@ export default function ItemSheet({
                     <Button
                       key={more}
                       look="secondary"
-                      disabled={busy}
+                      disabled={busy || !online}
                       onClick={() =>
                         done(
                           save(
@@ -151,12 +169,13 @@ export default function ItemSheet({
                 <Button
                   look="secondary"
                   busy={busy}
+                  disabled={!online}
                   onClick={() => done(save('/items/problem', { itemIds, problem: null }))}
                 >
                   Problem solved
                 </Button>
               ) : (
-                <Button look="secondary" onClick={() => setAsking('problem')}>
+                <Button look="secondary" disabled={!online} onClick={() => setAsking('problem')}>
                   Tell the waiter there is a problem
                 </Button>
               )}
@@ -164,6 +183,7 @@ export default function ItemSheet({
                 <Button
                   look="secondary"
                   busy={busy}
+                  disabled={!online}
                   onClick={() =>
                     done(
                       save('/sold-out', {
@@ -179,7 +199,7 @@ export default function ItemSheet({
                 </Button>
               )}
               {ticket.typedHere && rights.takesOrders && (
-                <Button look="danger" onClick={() => setAsking('cancel')}>
+                <Button look="danger" disabled={!online} onClick={() => setAsking('cancel')}>
                   Cancel this item
                 </Button>
               )}

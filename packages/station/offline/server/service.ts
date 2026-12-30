@@ -25,7 +25,7 @@ import {
   type SyncRecord,
   type SyncResult,
 } from '../wire';
-import { KIND_RE, MAX_KIND_LENGTH, mayMake, type CallsFor, type SyncKind } from './kinds';
+import { KIND_RE, MAX_KIND_LENGTH, mayAny, type CallsFor, type SyncKind } from './kinds';
 import { createPasses, storeKey } from './pass';
 import { createReceiver, DECIDE_PERMISSION, DECISIONS, isPassing } from './receive';
 
@@ -227,7 +227,9 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
           const principal = await access.resolvePrincipal(c);
           const { tenantId, role } = principal;
           const mayDecide = can(role, DECIDE_PERMISSION);
-          const mine = [...kinds.values()].filter((k) => mayMake(role, k)).map((k) => k.kind);
+          const mine = [...kinds.values()]
+            .filter((k) => mayAny(role, k.permission) || mayAny(role, k.seenBy))
+            .map((k) => k.kind);
           const visible = mayDecide
             ? undefined
             : or(
