@@ -339,7 +339,7 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await owner.getByRole('link', { name: /Agree to your features and price/ }).click();
   await expect(owner.getByText('₹1,098 a month')).toBeVisible();
   await expect(owner.getByText('₹1,198 a month')).toBeVisible();
-  await expect(owner.getByText('₹5,000, as agreed before')).toBeVisible();
+  await expect(owner.getByText('₹5,000, paid')).toBeVisible();
   await owner.getByRole('checkbox', { name: /I agree/ }).check();
   await check(owner, '15-new-price');
   await owner.getByRole('button', { name: 'Agree', exact: true }).click();

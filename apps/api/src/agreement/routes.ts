@@ -15,6 +15,7 @@ import { and, desc, eq, or, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { totals } from '../admin/plan';
+import { readAccount } from '../dues';
 import { agreementText } from './document';
 
 const {
@@ -215,6 +216,7 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
           .from(signupRequests)
           .where(eq(signupRequests.tenantId, tenantId));
         const [last] = rows;
+        const { setup } = await readAccount(tx, tenantId, (now ?? Date.now)());
         const waiting =
           offer !== undefined &&
           (offer.priceId !== last?.priceId || offer.setupId !== last.setupId);
@@ -227,14 +229,18 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
                 monthPaise: offer.monthPaise,
                 afterTrialsPaise: offer.afterTrialsPaise,
                 setupPaise: offer.setupPaise,
+                setupPaidPaise: setup.paidPaise,
                 versions: await newestVersions(tx),
                 hasLegal: legal !== undefined,
-                /** What was agreed to last, to show both totals. */
+                /**
+                 * What was agreed to last, to show both totals. The setup cost is what counts now: one
+                 * that was taken away and set again is asked for anew.
+                 */
                 was: last
                   ? {
                       features: last.features,
                       monthPaise: last.monthPaise,
-                      setupPaise: last.setupPaise,
+                      setupPaise: setup.paise,
                     }
                   : null,
               }
