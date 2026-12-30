@@ -68,7 +68,7 @@ export default function PadScreen({ canChange, rest }: ScreenProps) {
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
-      {page !== 'sent' && (
+      {page !== 'sent' && first !== 'add' && (
         <OfflineNote>
           {practice
             ? 'No internet. A practice order needs it.'
@@ -151,6 +151,21 @@ function Party({
 
 function Adding({ orderId, ...shared }: Shared & { orderId: string }) {
   const { order, error, reload } = useOrder(orderId);
+  const device = useDevice();
   if (!order) return <Waiting error={error} reload={reload} what="the order" />;
-  return <Pad {...shared} base={`${PAD_HREF}/add/${orderId}`} target={{ kind: 'add', order }} />;
+  return (
+    <>
+      <OfflineNote>
+        {device
+          ? `No internet. Items are saved on this device and sent when it is back. ${
+              order.guests?.asks
+                ? 'The guests are asked then, and nothing is made before they say OK.'
+                : 'Tell the kitchen yourself.'
+            }`
+          : 'No internet, so orders cannot be saved. What you pick is kept only while the app stays open.'}
+      </OfflineNote>
+      {order.guests?.asks && <p>The guests have to say OK to what you add.</p>}
+      <Pad {...shared} base={`${PAD_HREF}/add/${orderId}`} target={{ kind: 'add', order }} />
+    </>
+  );
 }

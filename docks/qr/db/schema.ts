@@ -9,7 +9,14 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { Amount, CallReason, Channel, OrderLine, OrderStage, PricedLine } from '@flicker/schemas';
+import type {
+  Amount,
+  CallReason,
+  Channel,
+  OrderLine,
+  OrderStage,
+  PricedLine,
+} from '@flicker/schemas';
 
 export type QrPlaceKind = 'table' | 'room' | 'outdoor';
 export type QrPlaceOwner = 'spot' | 'table';

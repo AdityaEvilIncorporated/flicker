@@ -232,9 +232,7 @@ export async function toStaffViews(
       !isPaid(o),
   );
   const read =
-    live.length === 0
-      ? undefined
-      : await qr.readQuestions({ orderIds: live.map((o) => o.row.id) });
+    live.length === 0 ? undefined : await qr.readQuestions({ orderIds: live.map((o) => o.row.id) });
   const found = new Map(
     read?.ok === true ? read.value.orders.map((o) => [o.orderId, o.questions]) : [],
   );

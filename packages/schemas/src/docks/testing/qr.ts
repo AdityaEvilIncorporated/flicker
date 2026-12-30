@@ -1,5 +1,11 @@
 import { isOpenOrder } from '../common';
-import { qrCalls, type GuestQuestion, type KeptOrder, type OpenCall, type WaitingOrder } from '../qr';
+import {
+  qrCalls,
+  type GuestQuestion,
+  type KeptOrder,
+  type OpenCall,
+  type WaitingOrder,
+} from '../qr';
 import { makeFake, no, yes } from './fake';
 
 /** A pretend QR ordering. Put what diners did into `open`, and take it out when staff handle it. */

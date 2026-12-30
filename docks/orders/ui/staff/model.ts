@@ -26,6 +26,20 @@ export interface OrderLine {
   cancelled: { at: string; reason: string } | null;
 }
 
+/** Dishes that the guests of a QR order have to say yes to. Not on the order until then. */
+export interface Question {
+  changeId: string;
+  lines: Omit<OrderLine, 'cancelled'>[];
+  totalPaise: number;
+}
+export interface Guests {
+  /** What is added now waits for them. */
+  asks: boolean;
+  waiting: Question[];
+  /** What they said no to last. */
+  declined: Question | null;
+}
+
 export const STAGE_WORDS: Record<Stage, string> = {
   draft: 'Held',
   waiting: 'Waiting for payment',
@@ -59,6 +73,8 @@ export interface Order {
   practice: boolean;
   lines: OrderLine[];
   totalPaise: number;
+  /** Only of an order that came by QR. An older answer kept on the device has none. */
+  guests?: Guests | null;
 }
 
 /**
@@ -243,6 +259,10 @@ export const taxWords = (lines: readonly Priced[]) =>
 
 export const lineName = (l: Pick<OrderLine, 'name' | 'variantName'>) =>
   [l.name, l.variantName].filter(Boolean).join(', ');
+
+/** `2× Tea, 1× Vada` */
+export const dishesText = (lines: readonly Pick<OrderLine, 'name' | 'variantName' | 'amount'>[]) =>
+  lines.map((l) => `${amountText(l.amount)} ${lineName(l)}`).join(', ');
 
 export const FINISHED: ReadonlySet<Stage> = new Set(['served', 'collected', 'cancelled']);
 /** The kitchen may have begun, so cancelling needs a manager. */

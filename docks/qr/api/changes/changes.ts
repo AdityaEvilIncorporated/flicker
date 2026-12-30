@@ -298,7 +298,16 @@ async function applyAsked(callDock: CallDock, order: OrderRow, change: ChangeRow
   const items = lines.flatMap(({ lineId, itemId, variantId, chosenChoices, amount, note }) =>
     itemId === null
       ? []
-      : [{ lineId, itemId, variantId, choices: chosenChoices.map((c) => ({ ...c })), amount, note }],
+      : [
+          {
+            lineId,
+            itemId,
+            variantId,
+            choices: chosenChoices.map((c) => ({ ...c })),
+            amount,
+            note,
+          },
+        ],
   );
   if (items.length > 0) {
     const menu = callDock('menu', menuCalls);

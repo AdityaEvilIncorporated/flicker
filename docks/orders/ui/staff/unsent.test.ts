@@ -79,6 +79,30 @@ const listed = (changes: Partial<Order> = {}): Order => {
   return { ...order, ...changes };
 };
 
+test('dishes for an order that came by QR wait for its guests, on the device too', () => {
+  const guests = { asks: true, waiting: [], declined: null };
+  const lines = [orderLine({ lineId: id(101) })];
+  const asked = offlineLines.parse({ orderId: id(1), lines, guestsDecide: true });
+  const add = record(2, 'add_lines', asked);
+  const [order] = withDevice([listed({ guests })], here([add]));
+  expect(order).toMatchObject({ totalPaise: 5_000, unsent: true });
+  expect(order?.lines).toHaveLength(1);
+  expect(order?.guests?.waiting).toMatchObject([{ changeId: id(2), totalPaise: 5_000 }]);
+  // The server's answer has it by now: still once.
+  const [again] = withDevice([must(order)], here([add]));
+  expect(again?.guests?.waiting).toHaveLength(1);
+  // The cook gets nothing to make, and whoever passes it on reads why.
+  expect(must(forKitchen['orders.order.add_lines'])({ id: id(2), body: asked })).toEqual({
+    orderId: id(1),
+  });
+  const kind = must(kinds.find((k) => k.kind === 'orders.order.add_lines'));
+  expect(kind.view({ ...asked, label: 'T4' }).title).toBe('Added to T4, if the guests agree');
+  // Any other order takes it at once.
+  const plain = offlineLines.parse({ orderId: id(1), lines });
+  const [direct] = withDevice([listed()], here([record(2, 'add_lines', plain)]));
+  expect(direct).toMatchObject({ totalPaise: 10_000 });
+});
+
 test('an order on this device is listed once, with its token, until the server lists it', () => {
   const add = record(1, 'add', body());
   const [order, ...more] = withDevice([], here([add]));
