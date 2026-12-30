@@ -53,7 +53,11 @@ export function LockedScreen({
         if (notices.some((n) => n.kind === 'switches')) feed.emitReload();
         feed.emitChange(notices);
       },
-      onSignedOut: () => void reload(true),
+      onSignedOut: () => {
+        void reload(true);
+        // A suspended restaurant is refused only here and on the board, which then goes.
+        feed.emitReload();
+      },
     });
     const release = keepConnected(live);
     return () => {
