@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import {
   accessible,
   addMenu,
   button,
   call,
   CASHIER,
+  DINER,
+  go,
   heading,
-  link,
   lookUp,
   MANAGER,
   OWNER,
+  phoneAt,
+  saveNumber,
   setUp,
   signIn,
   WAITER,
@@ -21,39 +24,17 @@ import {
  * Nobody touches those phones: they hear it by themselves, within a minute.
  */
 
-const DINER = 'http://127.0.0.1:4174';
 const MINUTE = { timeout: 60_000 };
 const OFF = 'Ordering here is off right now';
 const STAFF_OFF = 'Diners cannot order in the app';
 
-const turn = (on: boolean, id?: string) =>
-  lookUp(`/ordering?on=${on}${id === undefined ? '' : `&id=${id}`}`);
-test.afterEach(() => turn(true));
-
-const go = (page: Page, hash: string) => page.evaluate((to) => (window.location.hash = to), hash);
-
-async function phoneAt(browser: Browser, address: string) {
-  const context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    deviceScaleFactor: 2,
-  });
-  const phone = await context.newPage();
-  await phone.goto(address);
-  await expect(phone.getByRole('heading', { name: 'Tiffin' })).toBeVisible();
-  return phone;
-}
+/** For one restaurant. For all of them at once: `platform.spec.ts`. */
+const turn = (on: boolean, id: string) => lookUp(`/ordering?on=${on}&id=${id}`);
 
 async function choose(phone: Page, dish: string) {
   await button(phone, new RegExp(dish)).click();
   await button(phone, /Add to the cart/).click();
   await expect(phone.getByRole('dialog')).toBeHidden();
-}
-
-async function saveNumber(page: Page, number: string) {
-  await go(page, '#/d/menu/public');
-  await page.getByLabel("Restaurant's WhatsApp number").fill(number);
-  await button(page, 'Save number').click();
-  await expect(page.getByText(/Number saved|WhatsApp ordering is off/).first()).toBeVisible();
 }
 
 test('table orders stop on open phones, orders already sent go on', async ({ page, browser }) => {
@@ -157,49 +138,6 @@ test('table orders stop on open phones, orders already sent go on', async ({ pag
   await go(page, '#/d/qr/orders');
   await expect(button(page, 'Accept the order of T5')).toBeVisible();
   await expect(page.getByText(STAFF_OFF)).toHaveCount(0);
-});
-
-test('takeaway orders stop on open phones, for every restaurant at once', async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(240_000);
-  await setUp(page, 'orders,menu');
-  await addMenu(page);
-  await saveNumber(page, '9000000002');
-  const choice = page.getByLabel('Takeaway orders go to');
-  await choice.selectOption('app');
-  await expect(choice).toHaveValue('app');
-  const address = (await page.getByText(/#\/d\/menu\/view\//).textContent()) ?? '';
-  const phone = await phoneAt(browser, `${DINER}/${address.slice(address.indexOf('#'))}`);
-  await button(phone, /Masala dosa/).click();
-  await button(phone, /^Add to order/).click();
-  await button(phone, /^View order/).click();
-  await expect(button(phone, 'Send order')).toBeVisible();
-
-  await turn(false);
-  // The same order is still there, and now goes on WhatsApp.
-  await expect(phone.getByRole('link', { name: 'Open WhatsApp' })).toBeVisible(MINUTE);
-  await expect(button(phone, 'Send order')).toHaveCount(0);
-  await accessible(phone, 'off-takeaway-whatsapp');
-  await expect(page.getByText(STAFF_OFF)).toBeVisible();
-  await accessible(page, 'off-where-orders-go');
-
-  for (const who of [WAITER, CASHIER, MANAGER, OWNER]) {
-    await signIn(page, who);
-    await go(page, '#/d/orders/preorders');
-    await expect(page.getByText(STAFF_OFF)).toBeVisible();
-    if (who === WAITER) await accessible(page, 'off-preorders');
-  }
-  await saveNumber(page, '');
-  await phone.reload();
-  await expect(phone.getByText('To order, ask at the counter.')).toBeVisible();
-  await accessible(phone, 'off-takeaway-counter');
-
-  await turn(true);
-  await expect(phone.getByText('To order, ask at the counter.')).toBeHidden(MINUTE);
-  await expect(link(page, 'Home')).toBeVisible();
-  await expect(page.getByText(STAFF_OFF)).toBeHidden();
 });
 
 test('a dish the server has not heard of is sent before the cart is emptied for WhatsApp', async ({

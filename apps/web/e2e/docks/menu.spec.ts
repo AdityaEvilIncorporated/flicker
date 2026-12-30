@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { ownAddress } from '../address';
 
 /** The Menu screens against the real server, as each role uses them. All names are made up. */
 
@@ -62,6 +63,7 @@ async function setUp(page: Page) {
   const r = await lookUp<{ tenantId: string; outletId: string; email: string }>(
     '/restaurant?dock=menu',
   );
+  await page.setExtraHTTPHeaders(ownAddress());
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await post(page, '/api/auth/email-otp/send', { email: r.email });

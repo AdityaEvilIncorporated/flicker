@@ -2,7 +2,10 @@
 
 export class ServerError extends Error {
   constructor(
-    /** A code of the server, `OFFLINE`, or `FAILED` when the answer was not understood. */
+    /**
+     * A code of the server, `OFFLINE`, or `FAILED` when the answer was not understood. `ANSWERED`
+     * while an owner prepares: their request no longer waits, and nothing was saved.
+     */
     readonly code: string,
     readonly status: number,
     message: string,
@@ -79,8 +82,8 @@ export const fileAddress = (path: string): string => {
 
 export const callsAreHeld = () => isSomeoneElse();
 
-/** Nobody is signed in any more, or a dock turned out to be off. */
-export type ServerNews = 'signed_out' | 'switches';
+/** Nobody is signed in any more, a dock turned out to be off, or the request no longer waits. */
+export type ServerNews = 'signed_out' | 'switches' | 'answered';
 
 const listeners = new Set<(news: ServerNews) => void>();
 
@@ -139,5 +142,10 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
   if (!quiet && SIGNED_OUT.has(code)) tell('signed_out');
   const state = res.headers.get('X-Dock-State');
   if (!quiet && res.status === 403 && state !== null && state !== 'on') tell('switches');
+  // Said by the server for anything an owner prepares once their request was answered.
+  if (headers['X-Preparing'] !== undefined && code === 'CHANGED_MEANWHILE') {
+    if (!quiet) tell('answered');
+    throw new ServerError('ANSWERED', res.status, 'Your request was answered. Try again.', answer);
+  }
   throw new ServerError(code, res.status, error?.message ?? 'Something went wrong', answer);
 }
