@@ -729,6 +729,37 @@ describe('visit channels on the hub', () => {
     hub.stop();
   });
 
+  test('public pages hear of their own restaurant only, and never take the place of visits', async () => {
+    const hub = createLiveHub({ maxDiners: 1, maxPublicPerTenant: 2 });
+    const look = (tenantId: string, stillAllowed = async () => true) =>
+      hub.openPublic({ tenantId, address: 'local', after: undefined, stillAllowed });
+    let open = true;
+    const [a, b] = [reader(look(A, async () => open)), reader(look(B))];
+    look(A);
+    expect(refusal(() => look(A))).toBe('RATE_LIMITED');
+    const visitId = randomUUID();
+    const seated = reader(hub.openVisit(visitScreen(A, visitId)));
+    expect(hub.counts()).toEqual({ staff: 0, diners: 4, visitChannels: 3 });
+
+    const [dish, cart] = [randomUUID(), randomUUID()];
+    hub.publishPublic(A, recordNotice('menu', dish));
+    hub.publishVisit(A, visitId, recordNotice('cart', cart));
+    hub.publish(A, { kind: 'switches' });
+    await settle();
+    expect(a.text).toContain(dish);
+    expect(a.text).not.toContain(cart);
+    expect(a.text).not.toContain('switches');
+    expect(b.text).not.toContain(dish);
+    expect(seated.text).not.toContain(dish);
+
+    open = false;
+    hub.recheckVisits(A);
+    await settle();
+    expect(a.text).toContain('event: visit_ended');
+    hub.stop();
+    expect(hub.counts().diners).toBe(0);
+  });
+
   test('all restaurants together stay within what the server holds, without costing staff', async () => {
     const hub = createLiveHub({ maxDiners: 2 });
     const first = reader(hub.openVisit(visitScreen(A, randomUUID())));

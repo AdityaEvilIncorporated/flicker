@@ -11,7 +11,7 @@ export interface DockTickerOptions {
   readonly docks: readonly DockDefinition[];
   /** Every restaurant that may have something due. */
   readonly listTenants: () => Promise<readonly string[]>;
-  readonly live: Pick<LiveHub, 'publish' | 'publishVisit'>;
+  readonly live: Pick<LiveHub, 'publish' | 'publishVisit' | 'publishPublic'>;
   readonly logger: SafeLogger;
   readonly everyMs?: number;
   readonly now?: () => Date;
@@ -62,6 +62,9 @@ export function createDockTicker(options: DockTickerOptions): DockTicker {
             {
               publishVisit: (notices) => {
                 for (const n of notices) live.publishVisit(n.tenantId, n.visitId, n.notice);
+              },
+              publishPublic: (notices) => {
+                for (const n of notices) live.publishPublic(n.tenantId, n.notice);
               },
             },
           );

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { MANAGER, signIn } from './till';
 
 /**
  * The printed menu and the WhatsApp order: the owner in the staff app, a diner with no login in the
@@ -189,7 +190,8 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
   await expect(diner.getByRole('heading', { name: 'Cafe' })).toBeVisible();
   await expect(diner.getByText('Prices do not include tax.')).toBeVisible();
   await expect(diner).toHaveTitle('Cafe');
-  expect(requests, 'one request for one diner').toBe(1);
+  // One that stays open, to hear of changes, and one for the menu.
+  expect(requests, 'two requests for one diner').toBe(2);
   await accessible(diner, '02-menu');
 
   await diner.getByRole('button', { name: 'Egg', exact: true }).click();
@@ -268,13 +270,21 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
   await page.getByLabel("Restaurant's WhatsApp number").fill('');
   await button(page, 'Save number').click();
   await expect(page.getByText('WhatsApp ordering is off')).toBeVisible();
-  // A phone may keep the menu for a minute, so this is one that has not looked before.
   const later = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const off = await later.newPage();
   await off.goto(`${address}/t/Patio`);
   await button(off, /^Veg Masala dosa/).click();
   await expect(off.getByRole('dialog')).toBeVisible();
   await expect(off.getByRole('button', { name: /^Add to order/ })).toHaveCount(0);
+  // No signal: the copy kept on the phone is shown, and says it is a copy.
+  await diner.route('**/api/**', (route) => route.abort());
+  await diner.reload();
+  await expect(diner.getByText(/This is the menu as it was at/)).toBeVisible();
+  await expect(diner.getByText('Egg dosa')).toBeVisible();
+  await accessible(diner, '05-saved-copy');
+  await diner.unroute('**/api/**');
+  await button(diner, 'Try again').click();
+  await expect(diner.getByText(/This is the menu as it was at/)).toBeHidden();
   // A replaced code opens nothing, from a table's address too.
   await button(page, 'Make a new code').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Make a new code' }).click();
@@ -287,15 +297,6 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
   await last.close();
   await seated.close();
 
-  // No signal: the copy kept on the phone is shown, and says it is a copy.
-  await diner.route('**/api/**', (route) => route.abort());
-  await diner.reload();
-  await expect(diner.getByText(/This is the menu as it was at/)).toBeVisible();
-  await expect(diner.getByText('Egg dosa')).toBeVisible();
-  await accessible(diner, '05-saved-copy');
-  await diner.unroute('**/api/**');
-  await button(diner, 'Try again').click();
-  await expect(diner.getByText(/This is the menu as it was at/)).toBeHidden();
   await context.close();
 });
 
@@ -392,6 +393,14 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   const fourth = await look(printed);
   await expect(fourth.diner.getByRole('heading', { name: 'Dosa', exact: true })).toBeVisible();
   expect(fourth.diner.url()).toBe(printed);
+  // Sold out is said on the phone at once, and taken back too.
+  const dish = button(fourth.diner, /Masala dosa/);
+  await page.goto('/#/d/menu/sold-out');
+  await page.getByRole('button', { name: 'Mark out: Masala dosa' }).click();
+  await expect(dish).toContainText('Sold out', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Back in stock: Masala dosa' }).click();
+  await expect(dish).not.toContainText('Sold out', { timeout: 15_000 });
+  await page.goto('/#/d/menu/public');
   // A meal begun in the app stays there when the choice changes.
   await button(fourth.diner, /Masala dosa/).click();
   await button(fourth.diner, /^Add to the cart/).click();
@@ -406,6 +415,66 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   await expect(button(fourth.diner, /1 dish in the cart/)).toBeVisible();
   expect(fourth.diner.url()).toBe(printed);
   await fourth.context.close();
+});
+
+test('what a manager changes reaches a diner who has the menu open', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await setUp(page);
+  await addMenu(
+    page,
+    ['Dosa'],
+    [
+      { section: 0, name: 'Masala dosa', diet: 'veg', paise: 14_000 },
+      { section: 0, name: 'Egg dosa', diet: 'egg', paise: 12_000 },
+    ],
+  );
+  const address = await publish(page, '9000000003');
+  await post(page, '/api/staff', MANAGER);
+  await signIn(page, MANAGER);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const diner = await context.newPage();
+  await diner.goto(address);
+  const dish = (name: RegExp) => diner.getByRole('button', { name });
+  await expect(dish(/^Veg Masala dosa/)).toContainText('₹140');
+  await dish(/^Egg Egg dosa/).click();
+  await button(diner, /^Add to order/).click();
+  await expect(button(diner, 'View order · ₹120')).toBeVisible();
+
+  // Another price, typed on the item page.
+  await page.goto('/#/d/menu/items');
+  await page.getByRole('link', { name: /Masala dosa/ }).click();
+  await page.getByRole('link', { name: /^Prices/ }).click();
+  await page.getByLabel('Dine-in').fill('155');
+  await page.getByRole('link', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Save item', exact: true }).click();
+  await expect(dish(/^Veg Masala dosa/)).toContainText('₹155');
+
+  // Sold out, with the dish already in the order.
+  await page.goto('/#/d/menu/sold-out');
+  await page.getByRole('button', { name: 'Mark out: Egg dosa' }).click();
+  await expect(dish(/^Egg Egg dosa/)).toContainText('Sold out');
+  await accessible(diner, '14-sold-out-while-open');
+  await button(diner, /^View order/).click();
+  await expect(diner.getByRole('dialog')).not.toContainText('₹120');
+  await diner.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Back in stock: Egg dosa' }).click();
+  await expect(dish(/^Egg Egg dosa/)).not.toContainText('Sold out');
+
+  // A mark made without internet arrives when the device is online again.
+  await page.context().setOffline(true);
+  await expect(page.getByText('Changes are saved on this device')).toBeVisible();
+  await page.getByRole('button', { name: 'Mark out: Egg dosa' }).click();
+  await expect(page.getByRole('list', { name: 'Sold out now' })).toContainText('Egg dosa');
+  await expect(dish(/^Egg Egg dosa/)).not.toContainText('Sold out');
+  await page.context().setOffline(false);
+  await expect(dish(/^Egg Egg dosa/)).toContainText('Sold out', { timeout: 30_000 });
+
+  // The code is replaced: the open page stops too, without being opened again.
+  await page.goto('/#/d/menu/public');
+  await button(page, 'Make a new code').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Make a new code' }).click();
+  await expect(diner.getByText('This menu is not available')).toBeVisible({ timeout: 45_000 });
+  await context.close();
 });
 
 test('two hundred items open quickly on a slow phone', async ({ page, browser }) => {

@@ -334,16 +334,23 @@ function Where({
   );
 }
 
+const problemWith = (number: string) =>
+  number !== '' && whatsappDigits(number) === null
+    ? 'Enter a 10 digit mobile number, or the number with its country code.'
+    : undefined;
+
 function NumberForm({ saved, onSaved }: { saved: string; onSaved: () => void }) {
   const toast = useToast();
   const [typed, setTyped] = useState(saved);
-  const [problem, setProblem] = useState<string>();
+  // It may have been typed in the setup steps, which take any text.
+  const [problem, setProblem] = useState(() => problemWith(saved));
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
     const number = typed.trim();
-    if (number !== '' && whatsappDigits(number) === null) {
-      setProblem('Enter a 10 digit mobile number, or the number with its country code.');
+    const wrong = problemWith(number);
+    if (wrong !== undefined) {
+      setProblem(wrong);
       return;
     }
     setBusy(true);
