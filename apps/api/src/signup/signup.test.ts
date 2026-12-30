@@ -759,6 +759,31 @@ describe('the agreement', () => {
     );
   });
 
+  test('is refused to everyone who signs in with a PIN, the owner included', async () => {
+    const { browser } = await opened();
+    const { offer } = await agreement(browser);
+    await browser.ok('POST', 'agreement', yesTo(offer));
+    const { entries } = await agreement(browser);
+    await browser.ok('GET', 'signup/setup');
+    const { outlets } = await browser.ok('GET', 'outlets');
+    const outletId = outlets[0].id;
+    const people: string[] = [];
+    for (const role of ['owner', 'manager', 'cashier', 'waiter']) {
+      const staffId = randomUUID();
+      await browser.ok('POST', 'staff', { id: staffId, name: role, role, pin: '7261' });
+      people.push(staffId);
+    }
+    await browser.ok('POST', 'devices', { id: randomUUID(), name: 'Till', outletId });
+    for (const staffId of people) {
+      await browser.ok('POST', 'staff-session', { staffId, pin: '7261' });
+      await browser.refused('GET', 'agreement', undefined, 'FORBIDDEN');
+      await browser.refused('GET', 'agreement/texts/terms/1', undefined, 'FORBIDDEN');
+      await browser.refused('POST', 'agreement', yesTo(offer), 'FORBIDDEN');
+      await browser.refused('POST', `agreement/${entries[0].id}/email`, undefined, 'FORBIDDEN');
+      expect((await file(browser, entries[0].id)).status).toBe(403);
+    }
+  });
+
   test('needs the legal details first, for a restaurant from before them', async () => {
     const { browser, id } = await opened();
     // As it was before: the rule that keeps the rows is lifted by hand for this one.

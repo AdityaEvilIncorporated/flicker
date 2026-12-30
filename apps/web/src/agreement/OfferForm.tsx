@@ -123,7 +123,10 @@ export function OfferForm({
             </>
           }
           checked={agreed}
-          onChange={(on) => setAgreedTo(on ? offer : undefined)}
+          onChange={(on) => {
+            setAgreedTo(on ? offer : undefined);
+            setError(undefined);
+          }}
         />
       )}
       <Failure>{error}</Failure>
