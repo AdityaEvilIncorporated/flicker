@@ -100,7 +100,7 @@ const approveBy =
   };
 
 function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {
-  /** Waiters, cashiers, managers and owners: whoever keeps customer records. */
+  /** Cashiers, managers and owners: whoever keeps customer records. */
   const mayStamp = requirePermission('customers.use');
   const mayManage = requirePermission('docks.manage');
 

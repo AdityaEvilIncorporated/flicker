@@ -2,6 +2,7 @@ export {
   AppShell,
   PageHeader,
   usePageHead,
+  useWayBack,
   type AppShellProps,
   type NavItem,
   type PageHead,

@@ -4,22 +4,26 @@ export type StaffRole = data.StaffRole;
 export const STAFF_ROLES = ['owner', 'manager', 'cashier', 'waiter', 'kitchen'] as const;
 
 // customers.use: find and add customers and record their yes or no to messages, without seeing a
-// number. customers.phone: see a number, and correct a name or number.
+// number. Also reservations and pre-orders, which are lists of customers. customers.phone: see a
+// number, and correct a name or number. waitlist.keep: only who waits at the door now.
+// orders.past: finished orders, which together are the day's sales.
 const KITCHEN = ['kitchen.tickets', 'kitchen.status', 'stock.mark'] as const;
 const WAITER = [
   'orders.take',
   'tables.serve',
   'calls.answer',
   'payments.collect',
-  'customers.use',
+  'waitlist.keep',
   'stock.mark',
 ] as const;
 const CASHIER = [
   'orders.take',
+  'orders.past',
   'bills.issue',
   'payments.collect',
   'payments.record',
   'shifts.manage',
+  'waitlist.keep',
   'customers.use',
   'customers.phone',
 ] as const;

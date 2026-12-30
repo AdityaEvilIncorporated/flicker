@@ -79,6 +79,8 @@ export function useMe() {
     serve: can('tables.serve'),
     manage: can('tables.manage'),
     phone: can('customers.phone'),
+    /** The reservations are a list of customers. */
+    book: can('customers.use'),
   };
 }
 

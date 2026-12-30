@@ -11,7 +11,7 @@ export default defineDockUi({
       hint: 'Items, prices and hours',
       icon: UtensilsCrossed,
       roles: ['owner', 'manager'],
-      nav: true,
+      nav: 'last',
       load: () => import('./staff/ItemsScreen'),
     },
     {
@@ -20,7 +20,7 @@ export default defineDockUi({
       hint: 'Mark what has run out',
       icon: Ban,
       roles: ['owner', 'manager', 'waiter', 'kitchen'],
-      nav: true,
+      nav: 'last',
       load: () => import('./staff/SoldOutScreen'),
     },
     {
@@ -29,6 +29,7 @@ export default defineDockUi({
       hint: 'Printed code and WhatsApp orders',
       icon: QrCode,
       roles: ['owner', 'manager'],
+      more: ['owner', 'manager'],
       load: () => import('./public/StaffScreen'),
     },
   ],

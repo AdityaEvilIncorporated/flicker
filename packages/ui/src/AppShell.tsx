@@ -26,6 +26,10 @@ export type Back = string | (() => void);
 
 const HeadContext = createContext<Dispatch<SetStateAction<PageHead | undefined>> | null>(null);
 
+const BackContext = createContext<Back | undefined>(undefined);
+/** Where the arrow in the app's header leads now, for a page that also says it in words. */
+export const useWayBack = () => useContext(BackContext);
+
 /** Puts the page's own name and way back in the app's header. False: there is none to put it in. */
 export function usePageHead({ title, back }: PageHead): boolean {
   const put = useContext(HeadContext);
@@ -115,7 +119,9 @@ export function AppShell({ title, subtitle, status, nav = [], wayBack, children 
           nav.length > 0 && 'pb-24 lg:pb-6',
         )}
       >
-        <HeadContext.Provider value={wayBack ? setHead : null}>{children}</HeadContext.Provider>
+        <HeadContext.Provider value={wayBack ? setHead : null}>
+          <BackContext.Provider value={back}>{children}</BackContext.Provider>
+        </HeadContext.Provider>
       </main>
       {nav.length > 0 && (
         <nav

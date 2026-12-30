@@ -8,20 +8,22 @@ test('each role has the rights in the spec and no others', () => {
   expect(rights('kitchen')).toEqual(['kitchen.status', 'kitchen.tickets', 'stock.mark']);
   expect(rights('waiter')).toEqual([
     'calls.answer',
-    'customers.use',
     'orders.take',
     'payments.collect',
     'stock.mark',
     'tables.serve',
+    'waitlist.keep',
   ]);
   expect(rights('cashier')).toEqual([
     'bills.issue',
     'customers.phone',
     'customers.use',
+    'orders.past',
     'orders.take',
     'payments.collect',
     'payments.record',
     'shifts.manage',
+    'waitlist.keep',
   ]);
   for (const right of [
     'menu.manage',

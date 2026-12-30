@@ -4,6 +4,13 @@ import { follow, wayBack, type Trail } from './way-back';
 const walk = (...hashes: string[]) =>
   hashes.reduce<Trail | undefined>((trail, hash) => follow(trail, hash), undefined) as Trail;
 
+const TABLE = '#/d/tables/floor/table/1';
+const AT_TABLE = ['#/', '#/d/tables/floor', TABLE];
+const PAD = '#/d/orders/pad/table/1~2';
+const SENT = '#/d/orders/pad/sent/3';
+const ORDER = '#/d/orders/open/3';
+const BILL = '#/d/billing/list/4';
+
 test.each([
   ['Home has no arrow', ['#/d/menu/items', ''], undefined, undefined],
   ['a screen opened from Home', ['', '#/d/tables/plan'], '#/d/tables/floor', '#/'],
@@ -14,7 +21,12 @@ test.each([
   ['the plan, opened from Home', ['#/', '#/settings/plan'], '#/settings', '#/'],
   ['Set up, opened from Settings', ['#/settings', '#/setup'], undefined, '#/settings'],
   ['a page inside a screen', ['#/', '#/d/menu/items', '#/d/menu/items/i/1'], '#/x', '#/x'],
-  ['one with no way back', ['#/', '#/d/menu/items', '#/d/menu/items/i/1'], undefined, undefined],
+  [
+    'one that says nothing',
+    ['#/', '#/d/menu/items', '#/d/menu/items/i/1'],
+    undefined,
+    '#/d/menu/items',
+  ],
   [
     'back out of it',
     ['#/setup', '#/d/menu/items', '#/d/menu/items/i/1', '#/d/menu/items'],
@@ -28,6 +40,15 @@ test.each([
     '#/d/tables/floor',
   ],
   ['and on from there', ['#/setup', '#/d/tables/plan', '#/d/tables/floor'], undefined, '#/setup'],
+  ['an order taken at a table', [...AT_TABLE, PAD], '#/', TABLE],
+  ['the cart of it', [...AT_TABLE, PAD, `${PAD}/cart`], PAD, PAD],
+  ['after it was sent', [...AT_TABLE, PAD, `${PAD}/cart`, SENT], undefined, TABLE],
+  ['the order itself', [...AT_TABLE, PAD, SENT, ORDER], '#/d/orders/open', TABLE],
+  ['a page inside the order', [...AT_TABLE, ORDER, `${ORDER}/cancel/all`], ORDER, ORDER],
+  ['back at the table', [...AT_TABLE, PAD, SENT, TABLE], '#/d/tables/floor', '#/d/tables/floor'],
+  ['the list of orders, from the bar', [...AT_TABLE, ORDER, '#/d/orders/open'], undefined, '#/'],
+  ['its bill', [...AT_TABLE, ORDER, BILL], '#/d/billing/list', ORDER],
+  ['the order again, from its bill', [...AT_TABLE, ORDER, BILL, ORDER], '#/d/orders/open', TABLE],
   ['an address typed in', ['#/d/tables/plan'], '#/d/tables/floor', '#/d/tables/floor'],
   ['one that says nothing', ['#/d/tables/floor'], undefined, '#/'],
 ])('%s', (_, hashes, says, leads) => {

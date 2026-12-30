@@ -41,8 +41,13 @@ export function registerGuestRoutes(
     readonly now: () => Date;
   },
 ): void {
-  /** Whoever keeps customer records: waiters, cashiers, managers and owners. */
-  const mayKeep = requirePermission('customers.use');
+  /** The reservations are a list of customers, so not for waiters. */
+  const mayBook = requirePermission('customers.use');
+  const mayKeep = requirePermission('waitlist.keep');
+  const booksToo = (c: Context<StationEnv>) => {
+    const principal = getPrincipal(c);
+    return principal !== undefined && can(principal.role, 'customers.use');
+  };
   const mayServe = requirePermission('tables.serve');
 
   // The waitlist and reservations
@@ -53,21 +58,32 @@ export function registerGuestRoutes(
     const today = new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
     const day = dayInput.safeParse(c.req.query('day') ?? today);
     if (!day.success) throw new AppError('VALIDATION_FAILED');
+    const books = booksToo(c);
+    if (!books && day.data !== today) throw new AppError('FORBIDDEN');
     const session = deps.getSession(c);
     const found = await deps.dataDb.withTenant(session, (tx) =>
       loadGuests(tx, session, day.data, at),
     );
-    return c.json({ day: day.data, ...found });
+    // A waiter needs to know which tables to keep back, not for whom.
+    const shown = books
+      ? found
+      : {
+          waiting: found.waiting,
+          bookings: [],
+          upcoming: found.upcoming.map((g) => ({ ...g, name: null, note: null, hasPhone: false })),
+        };
+    return c.json({ day: day.data, ...shown });
   });
 
   app.post('/guests', mayKeep, async (c) => {
     const input = await readJson(c, addGuestInput);
+    if (input.bookedFor !== null && !booksToo(c)) throw new AppError('FORBIDDEN');
     // What is remembered of a request never holds the name or number, not even scrambled.
     const { id, guests, bookedFor, tableIds } = input;
     return save(c, NOTHING, { id, guests, bookedFor, tableIds }, (doing) => addGuest(doing, input));
   });
 
-  app.post('/guests/:id/arrive', mayKeep, async (c) => {
+  app.post('/guests/:id/arrive', mayBook, async (c) => {
     const id = idParam(c);
     return save(c, NOTHING, null, async (doing) => {
       await arrive(doing, id);
@@ -78,6 +94,7 @@ export function registerGuestRoutes(
   app.post('/guests/:id/close', mayKeep, async (c) => {
     const id = idParam(c);
     const input = await readJson(c, closeGuestInput);
+    if (input.as !== 'left' && !booksToo(c)) throw new AppError('FORBIDDEN');
     return save(c, NOTHING, input, async (doing) => {
       await closeGuest(doing, id, input.as);
       return { guestId: id };
