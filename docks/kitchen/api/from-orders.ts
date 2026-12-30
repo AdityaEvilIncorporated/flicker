@@ -1,16 +1,14 @@
-import { ordersCalls, toTicketLine, type CallAnswer, type OrderView } from '@flicker/schemas';
+import {
+  kitchenLabel,
+  ordersCalls,
+  toTicketLine,
+  type CallAnswer,
+  type OrderView,
+} from '@flicker/schemas';
 import { defineEventConsumer, type EventHandlerContext } from '@flicker/station/events';
 import { kitchenManifest } from '../manifest';
 import type { Work } from './store';
 import { cancelLines, renameOrder, serveOrder, takeTicket } from './tickets';
-
-/** What the cook calls out for an order from Orders. */
-export function labelOf({ place, token, channel }: OrderView): string {
-  if (place !== null) return place.name;
-  const kind = { dine_in: 'Counter', parcel: 'Parcel', delivery: 'Delivery' }[channel];
-  if (token === null) return kind;
-  return channel === 'dine_in' ? token : `${kind} ${token}`;
-}
 
 /**
  * Brings the kitchen up to date with one order. It reads the order as it is now and never trusts
@@ -34,7 +32,7 @@ export async function followOrder(
     const taken = await takeTicket(work, {
       ticketId: work.changeId,
       orderId,
-      label: labelOf(order),
+      label: kitchenLabel(order),
       typed: false,
       note: order.note,
       lines,
@@ -52,7 +50,7 @@ export async function followOrder(
     if (done === 'id_used') throw new Error('A line of this order belongs to another order');
   }
 
-  if (over) await renameOrder(work, orderId, labelOf(order));
+  if (over) await renameOrder(work, orderId, kitchenLabel(order));
   if (stage === 'served' || stage === 'collected') await serveOrder(work, orderId);
 }
 

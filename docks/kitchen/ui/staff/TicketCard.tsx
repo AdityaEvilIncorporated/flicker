@@ -23,6 +23,8 @@ export interface CardProps {
   now: number;
   rights: Rights;
   locked: boolean;
+  /** The server answers: some changes cannot wait on the device. */
+  online: boolean;
   busy: boolean;
   /** Shown when the board mixes stations. */
   showStation: boolean;
@@ -81,7 +83,7 @@ function next(items: readonly Item[], rights: Rights, hasScreen: boolean) {
 }
 
 export default function TicketCard(props: CardProps) {
-  const { ticket, now, rights, locked, busy } = props;
+  const { ticket, now, rights, locked, online, busy } = props;
   const cancelled = ticket.mark === 'cancelled';
   const late = ticket.items.filter((i) => isLate(i, now));
   const lateBy = Math.max(0, ...late.map((i) => minutes(i.dueAt as string, now)));
@@ -90,7 +92,7 @@ export default function TicketCard(props: CardProps) {
   const held = [...new Set(ticket.items.filter((i) => i.held).map((i) => i.course as number))];
   const courses = ticket.items.some((i) => i.course !== null);
   const step = cancelled ? undefined : next(ticket.items, rights, props.hasScreen);
-  const name = `${ticket.label}, ticket ${ticket.number}`;
+  const name = `${ticket.label}, ${ticket.number > 0 ? `ticket ${ticket.number}` : 'no number yet'}`;
   const settling = useSettling(
     [props.place, step?.to, ...(step?.items.map((i) => i.itemId) ?? []), ...held].join(),
   );
@@ -111,7 +113,8 @@ export default function TicketCard(props: CardProps) {
         <div className="min-w-0">
           <h3 className="text-headline">{ticket.label}</h3>
           <p className="text-body-lg text-on-surface-variant">
-            #{ticket.number} · {minutes(ticket.sentAt, now)} min
+            {ticket.number > 0 ? `#${ticket.number}` : 'No number yet'} ·{' '}
+            {minutes(ticket.sentAt, now)} min
             {props.showStation && ` · ${ticket.stationName}`}
           </p>
         </div>
@@ -128,6 +131,7 @@ export default function TicketCard(props: CardProps) {
             <Chip status="newOrder" label="New" />
           ) : null}
           {ticket.toTell && <Chip status="queued" label="Not told" />}
+          {ticket.unsent && <Chip status="queued" label="Not sent yet" />}
         </div>
       </div>
       {cancelled && (
@@ -136,6 +140,11 @@ export default function TicketCard(props: CardProps) {
         </p>
       )}
       {ticket.note && <p className="text-title text-secondary">Note: {ticket.note}</p>}
+      {ticket.notes?.map((note) => (
+        <p key={note} className="text-body-lg text-error">
+          {note}
+        </p>
+      ))}
 
       <ul className="divide-y divide-outline-variant border-y border-outline-variant">
         {ticket.items.map((item) => {
@@ -186,7 +195,11 @@ export default function TicketCard(props: CardProps) {
           </Button>
         ))}
       {!locked && cancelled && rights.cook && (
-        <Button className={BIG} disabled={busy || settling} onClick={props.onSeen}>
+        <Button
+          className={BIG}
+          disabled={busy || settling || (!online && !ticket.local)}
+          onClick={props.onSeen}
+        >
           Seen
         </Button>
       )}
@@ -203,7 +216,7 @@ export default function TicketCard(props: CardProps) {
           {step.word}
         </Button>
       )}
-      {props.links && courses && (
+      {props.links && online && courses && !ticket.local && (
         <a
           href={`${BOARD}/order/${ticket.orderId}`}
           className="flex min-h-touch items-center justify-center text-label-lg text-primary"

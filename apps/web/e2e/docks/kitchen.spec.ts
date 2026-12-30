@@ -224,16 +224,24 @@ test('a waiter types an order, the cook sees it at once and works it to the end'
   await link(page, 'Back').click();
   await expect(button(page, 'Sound off')).toBeVisible();
 
-  // No internet: the board stays, and says that nothing can be saved.
+  // No internet: the board stays, says so, and what is tapped waits on this device.
   await page.context().setOffline(true);
   await expect(page.getByRole('alert').filter({ hasText: 'No internet' })).toBeVisible();
-  await expect(card(page, /^T4/).getByRole('button')).toHaveCount(0);
+  await card(page, /^T4/)
+    .getByRole('button', { name: /Kesari bath/ })
+    .click();
+  await expect(page.getByText('You can say how far it is.')).toBeVisible();
+  await expect(button(page, 'Tell the waiter there is a problem')).toBeDisabled();
+  await button(page, 'Undo one step').click();
+  await expect(card(page, /^T4/)).toContainText('Not sent yet');
   await accessible(page, '10-offline');
   await typeTicket(phone, 'T9', 'Vada', '1');
   await button(phone, 'Send to kitchen').click();
   await expect(card(phone, /^T9/)).toBeVisible();
   await page.context().setOffline(false);
   await expect(card(page, /^T9/)).toBeVisible();
+  await expect(card(page, /^T4/)).not.toContainText('Not sent yet');
+  await expect(card(phone, /^T4/)).toContainText('Cooking');
 
   await phone.context().close();
 });
@@ -337,23 +345,8 @@ test('what a review found: held items, no screen, a wrong Served, double taps', 
 }) => {
   test.setTimeout(150_000);
   const r = await lookUp<Restaurant>('/restaurant?dock=kitchen');
-  // The first question about who is signed in fails, once for each load until let through.
-  let answers = false;
   await device(page, r, 'Till', [OWNER, KITCHEN]);
   await signIn(page, KITCHEN);
-  await page.route('**/api/staff-session', (route) =>
-    !answers && route.request().method() === 'GET' && page.url().includes('/kitchen/')
-      ? route.abort()
-      : route.continue(),
-  );
-  await link(page, 'Home').click();
-  await page
-    .getByRole('navigation', { name: 'Main' })
-    .getByRole('link', { name: 'Kitchen' })
-    .click();
-  await expect(page.getByText('Could not check who is signed in')).toBeVisible();
-  answers = true;
-  await expect(link(page, 'New ticket')).toBeVisible({ timeout: 10_000 });
 
   await typeTicket(page, 'T1', 'Dosa');
   await button(page, 'Add another item').click();

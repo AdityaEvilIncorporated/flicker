@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { change, read, refusal, type Callable } from './call';
-import { id, ids, linesOf, name, note, ticketLine, type TicketLine } from './common';
+import { id, ids, linesOf, name, note, ticketLine, type Channel, type TicketLine } from './common';
 
 export const itemState = z.enum(['new', 'preparing', 'ready', 'served', 'cancelled']);
 export type ItemState = z.infer<typeof itemState>;
@@ -84,6 +84,22 @@ export type KitchenCalls = Callable<typeof kitchenCalls>;
 /** The record is the order. Read its item states to see what changed. */
 export const kitchenEvents = ['kitchen.order.items_changed', 'kitchen.order.ready'] as const;
 
+/** What the cook calls out for an order. */
+export function kitchenLabel({
+  place,
+  token,
+  channel,
+}: {
+  readonly place: { readonly name: string } | null;
+  readonly token: string | null;
+  readonly channel: Channel;
+}): string {
+  if (place !== null) return place.name;
+  const kind = { dine_in: 'Counter', parcel: 'Parcel', delivery: 'Delivery' }[channel];
+  if (token === null) return kind;
+  return channel === 'dine_in' ? token : `${kind} ${token}`;
+}
+
 /**
  * What a record that a device saved without internet means for the cook. The dock that owns the record
  * says it, in `forKitchen` of its `ui/records.ts`, so that the kitchen's board can show an order that
@@ -97,6 +113,10 @@ export interface KitchenNews {
   /** To be made. */
   readonly lines?: readonly TicketLine[];
   readonly cancelled?: { readonly lineIds: readonly string[]; readonly reason: string };
+  /** False for an order at the counter that may still have to be paid, true once someone paid. */
+  readonly paid?: boolean;
+  /** Everything was handed over. */
+  readonly over?: true;
 }
 export type ForKitchen = Readonly<
   Record<string, (record: { readonly id: string; readonly body: unknown }) => KitchenNews>
