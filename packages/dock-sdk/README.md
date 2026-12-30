@@ -54,6 +54,9 @@ whenReadOnly: { finishes: ['POST /orders/:orderId/cancel', 'PATCH /orders/:order
 - `publicPages` names the public pages that stay open, for a guest who comes back to an open order. Such
   a page asks `deps.isReadOnly(c)` and lets nobody begin something new
 - In an event handler, `mayBegin` is false when the dock must begin nothing new
+- A route that can finish or begin, such as a bill for an order, asks `deps.readOnlySince(c)` and lets
+  only older things through. Records from devices have `readOnlySince` in their context. See
+  `docks/billing`
 - Records from offline devices: `finishes` in `packages/station/offline/README.md`
 
 A search by name or phone uses `POST`, so what people type stays out of addresses and logs (L-151).
@@ -100,6 +103,9 @@ The contracts are in `packages/schemas/src/docks`. Answer your own:
 offers: answerCalls(ordersCalls)({
   takeOrder: { staff: 'orders.take', answer: async ({ tx, session, caller }, input) => { ... } },
 ```
+
+`await deps.readBusiness(c)` gives the restaurant's name and legal details for a bill, or null until it is
+approved and has given them. Ask before you open a transaction. Never show them to diners.
 
 Ask another dock, which `requiresDocks` or `usesDocks` must name:
 

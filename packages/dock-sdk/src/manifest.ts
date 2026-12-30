@@ -1,6 +1,7 @@
 import type { Database, TenantSession, Tx } from '@flicker/db';
 import type { Callable, DockCallSet } from '@flicker/schemas';
 import type { LargerBody, StationEnv } from '@flicker/station';
+import type { LegalDetails } from '@flicker/station/legal';
 import type { DinerVisit, OpenPlace } from '@flicker/station/public';
 import type { Context, Handler, Hono } from 'hono';
 import { z } from 'zod';
@@ -178,6 +179,21 @@ export interface DockRouteDeps {
     contract: S,
     tx?: Tx,
   ) => Callable<S>;
+  /**
+   * Whose food it is, as a bill must say it: the name guests know, and the legal details. Null until
+   * the restaurant is approved and its owner has given them. They are in the other database, so ask
+   * before opening a transaction (L-067). Diners' pages never show them.
+   */
+  readonly readBusiness: (c: Context<StationEnv>) => Promise<BusinessDetails | null>;
+  /**
+   * Since when this dock is read-only, or null while it is not. For a route in
+   * `whenReadOnly.finishes` that could also begin something: let it finish only what is older.
+   */
+  readonly readOnlySince: (c: Context<StationEnv>) => Date | null;
+}
+
+export interface BusinessDetails extends LegalDetails {
+  readonly name: string;
 }
 
 /** Pages anyone holding a printed code may open, or a locked kitchen screen. They can only read. */
@@ -204,7 +220,7 @@ export interface LockedRouteDeps {
   readonly getSession: (c: Context<StationEnv>) => TenantSession;
 }
 
-export interface DinerRouteDeps extends DockRouteDeps {
+export interface DinerRouteDeps extends Omit<DockRouteDeps, 'readBusiness' | 'readOnlySince'> {
   /** The phone asking. Show only what belongs to this visit or its place. */
   readonly getVisit: (c: Context<StationEnv>) => DinerVisit;
   /**

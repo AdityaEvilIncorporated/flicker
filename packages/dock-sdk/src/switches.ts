@@ -312,6 +312,7 @@ const sessionByContext = new WeakMap<Context<StationEnv>, TenantSession>();
 const stateByContext = new WeakMap<Context<StationEnv>, DockState>();
 const statesByContext = new WeakMap<Context<StationEnv>, DockSwitchSnapshot['states']>();
 const orderingByContext = new WeakMap<Context<StationEnv>, boolean>();
+const readOnlyByContext = new WeakMap<Context<StationEnv>, Date | null>();
 
 export function getDockSession(c: Context<StationEnv>): TenantSession {
   const session = sessionByContext.get(c);
@@ -330,6 +331,13 @@ export function getAllDockStates(c: Context<StationEnv>): DockSwitchSnapshot['st
   const states = statesByContext.get(c);
   if (states === undefined) throw new AppError('FORBIDDEN');
   return states;
+}
+
+/** Since when the dock of this request is read-only, as the guard read it. Null while it is not. */
+export function getReadOnlySince(c: Context<StationEnv>): Date | null {
+  const since = readOnlyByContext.get(c);
+  if (since === undefined) throw new AppError('FORBIDDEN');
+  return since;
 }
 
 /** Whether diners may not order in the app, as the guard read it for this request. */
@@ -466,6 +474,10 @@ export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandle
     stateByContext.set(c, state);
     statesByContext.set(c, snapshot.states);
     orderingByContext.set(c, snapshot.orderingStoppedAt !== null);
+    readOnlyByContext.set(
+      c,
+      state === 'read_only' ? (snapshot.readOnlySince[options.dockId] ?? new Date(0)) : null,
+    );
     c.header(DOCK_STATE_HEADER, state);
 
     const works =

@@ -35,6 +35,8 @@ export interface SyncContext {
    * changes only what is here already and begins nothing, such as a ticket.
    */
   readonly mayBegin: boolean;
+  /** Since when, if `mayBegin` is false: to finish what is older. Null otherwise. */
+  readonly readOnlySince?: Date | null;
   /**
    * Since when our team has turned off ordering in the app (T-083), or null. Hold what a diner
    * ordered after it, also when a manager accepts it. What staff order themselves is not stopped.
@@ -81,9 +83,9 @@ export interface SyncKind<T = unknown> {
   readonly dockId?: string;
   /**
    * What the person who made the record must be allowed to do, checked again on arrival. Of a list,
-   * any one is enough.
+   * any one is enough. `any_role` is for what everyone on the staff may do.
    */
-  readonly permission: Permission | readonly Permission[];
+  readonly permission: Permission | readonly Permission[] | 'any_role';
   /**
    * It only brings something open to its end, such as a payment. Then it is also taken when it was
    * made after the dock became read-only.
@@ -106,10 +108,8 @@ export interface SyncKind<T = unknown> {
   ) => Promise<{ readonly review: string } | undefined>;
 }
 
-export const mayAny = (
-  role: StaffRole,
-  permission: Permission | readonly Permission[] = [],
-): boolean => [permission].flat().some((p) => can(role, p));
+export const mayAny = (role: StaffRole, permission: SyncKind['permission'] = []): boolean =>
+  permission === 'any_role' || [permission].flat().some((p) => can(role, p));
 
 /** Keeps the record on the server, unapplied, and shows it to staff with this reason. */
 export class SyncHold extends Error {

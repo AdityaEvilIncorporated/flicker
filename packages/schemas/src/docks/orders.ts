@@ -40,6 +40,11 @@ export const orderView = z
     markedPaid: z.boolean(),
     note,
     placedAt: moment,
+    /**
+     * When it was begun, by the server's clock, or on the device if it was made without internet. A
+     * held order is begun long before it is placed.
+     */
+    begunAt: moment.optional(),
     /** Made to try things out. It never counts in a bill, a report, stock or a token number. */
     practice: z.boolean().optional(),
     lines: linesOf(orderLineView),

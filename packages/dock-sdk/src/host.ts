@@ -1,5 +1,6 @@
 import { control, type Database, type TenantSession } from '@flicker/db';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
+import { newestLegal } from '@flicker/station/legal';
 import { getPrincipal } from '@flicker/station/staff';
 import { getPublicPlace, getVisit, type DinerService } from '@flicker/station/public';
 import { and, eq } from 'drizzle-orm';
@@ -9,6 +10,7 @@ import { createDockCalls, oneTransactionAtATime, type CallerIdentity } from './c
 import {
   dockManifestSchema,
   isSetupRoute,
+  type BusinessDetails,
   type DockDefinition,
   type DockRouteDeps,
 } from './manifest';
@@ -19,6 +21,7 @@ import {
   getAllDockStates,
   getDockSession,
   getDockState,
+  getReadOnlySince,
   isOrderingStopped,
   loadTenantDockStates,
   readSwitchRows,
@@ -48,6 +51,22 @@ export interface MountDocksDeps {
 const disableBodySchema = z.strictObject({
   confirm: z.boolean().optional(),
 });
+
+/** Nothing before the restaurant is approved, or while its owner has not given the details. */
+async function readBusiness(
+  controlDb: Database,
+  session: TenantSession,
+): Promise<BusinessDetails | null> {
+  return controlDb.withTenant(session, async (tx) => {
+    const t = control.tenants;
+    const [tenant] = await tx
+      .select({ name: t.name })
+      .from(t)
+      .where(and(eq(t.id, session.tenantId), eq(t.status, 'active')));
+    const legal = await newestLegal(tx, session.tenantId);
+    return tenant === undefined || legal === null ? null : { name: tenant.name, ...legal };
+  });
+}
 
 /** The docks asked for, if this is an owner whose request still waits. */
 function docksAskedFor(c: Context<StationEnv>): readonly string[] | undefined {
@@ -372,6 +391,8 @@ export function mountDocks(
         if (principal === undefined) throw new AppError('UNAUTHORIZED');
         return { kind: 'staff', principal };
       }),
+      readBusiness: (c) => readBusiness(deps.controlDb, getDockSession(c)),
+      readOnlySince: getReadOnlySince,
     });
     app.route(root, dockApp);
     if (deps.resolveLockedScreen !== undefined && dock.registerLockedRoutes !== undefined) {

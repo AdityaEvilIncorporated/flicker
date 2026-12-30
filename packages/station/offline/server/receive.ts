@@ -186,7 +186,14 @@ export function createReceiver({
     body: unknown,
     context: Omit<
       SyncContext,
-      'log' | 'callDock' | 'staffId' | 'docks' | 'allowedBy' | 'mayBegin' | 'orderingStoppedAt'
+      | 'log'
+      | 'callDock'
+      | 'staffId'
+      | 'docks'
+      | 'allowedBy'
+      | 'mayBegin'
+      | 'readOnlySince'
+      | 'orderingStoppedAt'
     >,
     caller: SyncCaller,
     docks: DockUses,
@@ -229,11 +236,13 @@ export function createReceiver({
           kind.dockId !== undefined && callsFor !== undefined
             ? callsFor(kind.dockId, session, tx, caller)
             : noDocks;
-        const mayBegin = kind.dockId === undefined || madeInTime(docks[kind.dockId], record.madeAt);
+        const use = kind.dockId === undefined ? true : docks[kind.dockId];
+        const mayBegin = madeInTime(use, record.madeAt);
         const answer = await kind.save(
           {
             ...context,
             mayBegin,
+            readOnlySince: !mayBegin && typeof use === 'object' ? use.readOnlySince : null,
             staffId: maker.staffId,
             orderingStoppedAt: orderingStoppedAt(session),
             tx,
