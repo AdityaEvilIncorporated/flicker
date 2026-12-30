@@ -3,7 +3,7 @@ import { isOpenOrder, ordersCalls, tablesCalls } from '@flicker/schemas';
 import { recordActivity } from '@flicker/station/activity';
 import { can, useApproval, type Principal } from '@flicker/station/staff';
 import { AppError } from '@flicker/station';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import * as t from '../db/schema';
 import {
   addLines,
@@ -163,6 +163,14 @@ export const ordersOffer = (now: () => Date) =>
       },
     },
 
+    listSittingOrders: {
+      staff: 'any_role',
+      async answer({ tx, session }, { sittingId }) {
+        const found = await findOrders(tx, session, eq(t.orders.sittingId, sittingId));
+        return { ok: true, value: { orders: found.map(toView) } };
+      },
+    },
+
     readOrder: {
       staff: 'any_role',
       async answer({ tx, session }, { orderId }) {
@@ -170,5 +178,11 @@ export const ordersOffer = (now: () => Date) =>
         if (order === undefined) return { ok: false, refusal: { reason: 'not_found' } };
         return { ok: true, value: toView(order) };
       },
+    },
+
+    isTakingOrders: {
+      staff: 'any_role',
+      // The base refuses for this dock when it is not on.
+      answer: async () => ({ ok: true, value: { taking: true } }),
     },
   });

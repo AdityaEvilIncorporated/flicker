@@ -161,6 +161,25 @@ export type Payment = {
 export type Account = {
   paidUntil: string | null;
   due: { from: string; months: number; paise: number } | null;
+  /** What the owner agreed to pay. */
   monthPaise: number;
+  /** The newest price, while it waits for the owner's yes. */
+  offeredPaise: number | null;
   payments: Payment[];
+};
+
+export type AgreedFeature = { dock: string; name: string; kind: Kind; trialEndsAt: string | null };
+export type AgreementsPage = {
+  /** A price the owner has not said yes to. */
+  waiting: { since: string; monthPaise: number } | null;
+  entries: {
+    id: string;
+    acceptedAt: string;
+    acceptedEmail: string;
+    features: AgreedFeature[];
+    monthPaise: number;
+    afterTrialsPaise: number;
+    versions: { terms: number; privacy: number; refunds: number | null };
+  }[];
+  signup: { at: string; email: string; terms: string | null; privacy: string | null } | null;
 };
