@@ -20,7 +20,8 @@ await deps.callDock(c, 'printing', printingCalls, tx).print({ changeId, thingId:
   however often. A device without internet names the same slip, so use an id that the device knows
 - Paper once more, or a bill that was voided since: `copy: true`. Only for staff
 - `asked: true` when a person pressed Print. The restaurant's `ask` and `never` then do not count.
-  It wakes a failed job, but not one that may have printed: `failed` in the answer means ask for a copy
+  It wakes a failed or skipped job, but not one that may have printed: `failed` or `skipped` in the answer
+  means ask for a copy
 - **What is on it changed** before it came out: `withdraw` it, and it never prints. `printed` in the answer:
   it is out, or may be, so more paper is a copy
 - `losesText` in the answer: a printer cannot write all of it. The slip says so, and a person must too

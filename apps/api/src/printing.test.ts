@@ -176,7 +176,10 @@ describe('with a printer', () => {
     expect(await print()).toBeNull();
   });
 
-  test('Print after the printer did not answer gives a copy, never a second bill', async () => {
+  test.each([
+    ['left as it is', false],
+    ['skipped by staff', true],
+  ])('Print after the printer did not answer, %s, gives a copy', async (_, skipped) => {
     const shop = await restaurant();
     const { ok, till, owner } = shop;
     const printerId = randomUUID();
@@ -193,6 +196,7 @@ describe('with a printer', () => {
     const { job } = await take(takeId);
     const silent = { takeId, result: 'failed', error: 'no_answer' };
     await ok(till, 'POST', `${path}/${job.id}/result`, silent);
+    if (skipped) await ok(till, 'POST', `${path}/${job.id}/skip`);
     const again = await ok(till, 'POST', `/api/docks/billing/bills/${bill.billId}/print`, {});
     expect(again.slip).toMatchObject({ state: 'waiting', copy: true });
     expect((await take()).slip.copy).toBe(true);
