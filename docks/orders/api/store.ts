@@ -163,7 +163,9 @@ export function toView(order: Order): OrderView {
     markedPaid: isPaid(order),
     note: row.note,
     placedAt: row.placedAt.toISOString(),
-    begunAt: new Date(Math.min(row.createdAt.getTime(), row.placedAt.getTime())).toISOString(),
+    begunAt: new Date(
+      Math.min(...[row.begunAt ?? row.placedAt, row.createdAt, row.placedAt].map(Number)),
+    ).toISOString(),
     practice: row.practice,
     lines: [...order.lines],
     totalPaise: order.totalPaise,

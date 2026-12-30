@@ -3,7 +3,7 @@ import { lockSittings } from '@flicker/dock-sdk';
 import { businessDate, type FullBill } from '@flicker/money';
 import type { OrderLineView, OrdersCalls, OrderView } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
-import { and, eq, inArray, isNotNull, isNull, max } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, max } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { formatNumber, isAboveLimit, workOut } from '../calc';
 import * as t from '../db/schema';
@@ -109,7 +109,8 @@ export const isOlder = (order: OrderView, since: Date): boolean =>
 
 /**
  * While Billing is read-only a bill for an open order can still be made, or put right. What has had
- * a bill before gets no service charge and no discount that was not on it, also not by voiding first.
+ * a bill before gets no service charge and no discount that its newest one did not have, also not by
+ * voiding first.
  */
 export async function addsToOldBill(
   { tx, session }: Pick<Act, 'tx' | 'session'>,
@@ -126,11 +127,16 @@ export async function addsToOldBill(
     lineIds.length === 0
       ? []
       : await tx
-          .selectDistinct({ id: t.lines.billId })
+          .selectDistinctOn([t.lines.orderLineId], { id: t.lines.billId })
           .from(t.lines)
+          .innerJoin(
+            t.bills,
+            and(eq(t.bills.tenantId, t.lines.tenantId), eq(t.bills.id, t.lines.billId)),
+          )
           .where(
             and(eq(t.lines.tenantId, session.tenantId), inArray(t.lines.orderLineId, [...lineIds])),
-          );
+          )
+          .orderBy(t.lines.orderLineId, desc(t.bills.createdAt), desc(t.bills.id));
   const ids = new Set([
     ...before.map((b) => b.id),
     ...(correctsBillId === null ? [] : [correctsBillId]),

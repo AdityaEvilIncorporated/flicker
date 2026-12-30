@@ -34,9 +34,10 @@ is off, no bill can be made or changed, and old bills stay readable.
 ## Read-only (not paid for)
 
 - Still possible: a bill for an order that was begun before that moment, a split, taking the service
-  charge off, and a void or refund with the same approval as always. `begunAt` of the order decides
-- Refused (`read_only`): typed items, newer orders, and a service charge or discount that an earlier
-  bill for the same food did not have, also after a void
+  charge off, and a void or refund with the same approval as always. `begunAt` of the order
+  decides: for a guest's order that is when the guest sent it, not when staff accepted it
+- Refused (`read_only`): typed items, newer orders, and a service charge or discount that the
+  newest bill for the same food did not have, also after a void
 - A bill made without internet before the moment is always saved. A later one follows the same rules,
   and what they refuse is held (`read_only`) until the feature is paid for again
 

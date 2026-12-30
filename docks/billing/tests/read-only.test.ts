@@ -139,6 +139,35 @@ describe('with internet', () => {
     const corrected = await manager.issue({ ...same, label: 'T5', discount: percent(10) });
     expect(corrected.totalPaise).toBe(other.totalPaise);
   });
+
+  test('a discount given in a correction can stay when that bill is corrected again', async () => {
+    const { shop, manager, stop } = await setUp();
+    const place = { kind: 'table', placeId: randomUUID(), name: 'T1', sittingId: randomUUID() };
+    const [orderId, plain] = [
+      await shop.order(undefined, place),
+      await shop.order(undefined, place),
+    ];
+    const reason = 'Wrong name';
+    const corrects = (billId: string) => ({ billId, reason, approvalId: null });
+    const first = await manager.issue({ orderIds: [orderId] });
+    const what = { orderIds: [orderId], discount: percent(10) };
+    const second = await manager.issue({ ...what, corrects: corrects(first.billId) });
+    const other = await manager.issue({ orderIds: [plain] });
+    await manager.change(other, '/void', { reason });
+    await stop();
+    const third = await manager.issue({ ...what, corrects: corrects(second.billId) });
+    expect(third.totalPaise).toBe(second.totalPaise);
+    const more = { orderIds: [orderId], discount: percent(20), correctsBillId: third.billId };
+    expect(await manager.refused('/preview', more)).toEqual(READ_ONLY);
+    // Food whose own bill had none does not get it by joining this one.
+    const joined = { ...what, orderIds: [orderId, plain], correctsBillId: third.billId };
+    expect(await manager.refused('/preview', joined)).toEqual(READ_ONLY);
+    // Taken off again, it does not come back.
+    const fourth = await manager.issue({ orderIds: [orderId], corrects: corrects(third.billId) });
+    expect(await manager.refused('/preview', { ...what, correctsBillId: fourth.billId })).toEqual(
+      READ_ONLY,
+    );
+  });
 });
 
 describe('without internet', () => {

@@ -73,6 +73,16 @@ export async function openVisits(tx: Tx, session: TenantSession): Promise<string
   return found.map((row) => row.id);
 }
 
+/** When these guests opened the page, by the server's clock. */
+export async function visitStartedAt(tx: Tx, visit: DinerVisit): Promise<Date> {
+  const [found] = await tx
+    .select({ startedAt: v.startedAt })
+    .from(v)
+    .where(and(eq(v.tenantId, visit.tenantId), eq(v.id, visit.visitId)));
+  if (found === undefined) throw new AppError('VISIT_ENDED');
+  return found.startedAt;
+}
+
 /**
  * Checks the visit again inside the transaction that saves something for a diner, and holds it
  * open until that is saved. Without this, an order sent while the table is being freed could land
