@@ -59,7 +59,7 @@ export function Staff({
   const { role, permissions } = person;
   const held = useHeld();
   const [trail, setTrail] = useState(() => savedTrail(hash));
-  if (trail.hash !== hash) setTrail(follow(trail, hash));
+  const [pressed, setPressed] = useState<string>();
   useEffect(() => saveTrail(trail), [trail]);
   // Approved while the owner fills something in: nothing works until they agree to the price, and
   // the page they are on stays as it was until then, with what they typed.
@@ -70,6 +70,11 @@ export function Staff({
     current.every((s) => s.state === 'unapproved' || s.state === 'stopped');
   const switches = notOpen && prepared !== undefined ? prepared : current;
   const entries = menuEntries(uis, switches, role);
+  if (trail.hash !== hash) {
+    const inBar = navEntries(entries).some((e) => !e.wideOnly && e.href === hash);
+    setTrail(follow(trail, hash, inBar || pressed === hash));
+    setPressed(undefined);
+  }
   const past = pastEntries(uis, switches, role);
   const canUseCustomers = permissions.includes('customers.use');
   const customerRoute = canUseCustomers ? parseCustomerRoute(hash) : null;
@@ -236,6 +241,7 @@ export function Staff({
             ? { subtitle: ROLE_NAMES[role] }
             : {})}
           onLeave={leaveTo}
+          onNav={setPressed}
           nav={held ? [] : nav}
           wayBack={(head) => {
             if (held) return undefined;

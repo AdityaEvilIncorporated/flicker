@@ -20,8 +20,16 @@ const plain = (hash: string) => (/^#?\/?$/.test(hash) ? '#/' : hash);
 
 /** Call on every change of the address, before anything else hears of it. */
 export function notePage(): void {
-  pages ??= read();
   const known = numberOf();
+  if (pages === undefined) {
+    pages = read();
+    // Arrived from outside the app: how many pages lie between is not known, so the arrow does not
+    // go back past here.
+    if (known === undefined) {
+      at = pages.length - 1;
+      pages.fill('');
+    }
+  }
   if (known === undefined) {
     // A new page: what was ahead of the one before is gone.
     at += 1;

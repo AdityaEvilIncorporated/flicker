@@ -1,6 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { add, addMenu, button, go, link, nav, post, setUp } from './till';
+import {
+  add,
+  addMenu,
+  button,
+  go,
+  heading,
+  link,
+  nav,
+  OWNER,
+  post,
+  setUp,
+  signIn,
+  WAITER,
+} from './till';
 
 /** An order taken at a table never leaves the person without a way to that table. */
 
@@ -99,4 +112,51 @@ test('from a table to its order and back again', async ({ page }) => {
     await go(page, at);
     await shot(page, name);
   }
+});
+
+test('the arrow stays in the app after a switch, a lock and a reload', async ({ page }) => {
+  await setUp(page, 'orders,tables,kitchen,qr');
+  const back = link(page, 'Back');
+  const at = (hash: string) => expect.poll(() => new URL(page.url()).hash || '#/').toBe(hash);
+  const home = async (name: string) => {
+    await back.click();
+    await expect(heading(page, name)).toBeVisible();
+    await at('#/');
+  };
+
+  await signIn(page, OWNER);
+  await nav(page, 'Floor');
+  await at('#/d/tables/floor');
+  // A waiter starts on the floor, without having seen Home.
+  await signIn(page, WAITER);
+  await at('#/d/tables/floor');
+  await home('Ravi');
+  // The bar, then the arrow.
+  await nav(page, 'Orders');
+  await at('#/d/orders/open');
+  await home('Ravi');
+
+  // Locked, on a page some way into the app.
+  await nav(page, 'Floor');
+  await nav(page, 'Orders');
+  await nav(page, 'Settings');
+  await button(page, 'Lock screen').click();
+  await signIn(page, OWNER);
+  await nav(page, 'Floor');
+  await at('#/d/tables/floor');
+  await home('Meera');
+
+  // Loaded again, which also locks a shared device.
+  await nav(page, 'Orders');
+  await page.reload();
+  await signIn(page, WAITER);
+  await at('#/d/tables/floor');
+  await home('Ravi');
+
+  // One list opened from another leads back to that one.
+  await signIn(page, OWNER);
+  await go(page, '#/d/orders/open');
+  await go(page, '#/d/orders/tokens');
+  await back.click();
+  await at('#/d/orders/open');
 });

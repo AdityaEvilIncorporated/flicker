@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { follow, wayBack, type Trail } from './way-back';
+import { barPlace, follow, wayBack, type Trail } from './way-back';
 
 const walk = (...hashes: string[]) =>
   hashes.reduce<Trail | undefined>((trail, hash) => follow(trail, hash), undefined) as Trail;
@@ -39,7 +39,31 @@ test.each([
     '#/d/tables/floor',
     '#/d/tables/floor',
   ],
-  ['and on from there', ['#/setup', '#/d/tables/plan', '#/d/tables/floor'], undefined, '#/setup'],
+  [
+    'a list from another list',
+    ['#/', '#/d/orders/open', '#/d/orders/tokens'],
+    undefined,
+    '#/d/orders/open',
+  ],
+  [
+    'one with a list of its own above',
+    ['#/', '#/d/tables/waitlist', '#/d/tables/bookings'],
+    '#/d/tables/floor',
+    '#/d/tables/waitlist',
+  ],
+  [
+    'a screen of another feature',
+    ['#/settings', '#/d/qr/settings', '#/d/menu/public'],
+    undefined,
+    '#/d/qr/settings',
+  ],
+  [
+    'the QR reader, from the orders',
+    ['#/', '#/d/qr/orders', '#/records/scan'],
+    '#/records',
+    '#/d/qr/orders',
+  ],
+  ['the QR reader, from its list', ['#/', '#/records', '#/records/scan'], '#/records', '#/records'],
   ['an order taken at a table', [...AT_TABLE, PAD], '#/', TABLE],
   ['the cart of it', [...AT_TABLE, PAD, `${PAD}/cart`], PAD, PAD],
   ['after it was sent', [...AT_TABLE, PAD, `${PAD}/cart`, SENT], undefined, TABLE],
@@ -53,4 +77,13 @@ test.each([
   ['one that says nothing', ['#/d/tables/floor'], undefined, '#/'],
 ])('%s', (_, hashes, says, leads) => {
   expect(wayBack(walk(...hashes), { back: says })).toBe(leads);
+});
+
+test('from the bar a screen starts anew', () => {
+  const plan = walk('#/setup', '#/d/tables/plan');
+  expect(wayBack(follow(plan, '#/d/tables/floor', true), undefined)).toBe('#/setup');
+  const open = walk('#/', '#/d/orders/open');
+  const tokens = follow(open, '#/d/orders/tokens', true);
+  expect(wayBack(tokens, undefined)).toBe('#/');
+  expect(barPlace(tokens)).toBe('#/d/orders/tokens');
 });

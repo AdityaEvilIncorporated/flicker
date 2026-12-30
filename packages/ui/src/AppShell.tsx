@@ -109,6 +109,8 @@ export type AppShellProps = {
   wayBack?: (head: PageHead | undefined) => Back | undefined;
   /** Follows the arrow. Without it the arrow is a plain link. */
   onLeave?: (href: string) => void;
+  /** Something in the bar was pressed. */
+  onNav?: (href: string) => void;
   children: ReactNode;
 };
 
@@ -120,6 +122,7 @@ export function AppShell({
   nav = [],
   wayBack,
   onLeave,
+  onNav,
   children,
 }: AppShellProps) {
   const [head, setHead] = useState<PageHead>();
@@ -168,6 +171,7 @@ export function AppShell({
             <a
               key={item.href}
               href={item.href}
+              onClick={() => onNav?.(item.href)}
               aria-current={item.current ? 'page' : undefined}
               className={cx(
                 item.wideOnly ? 'hidden lg:flex' : 'flex',

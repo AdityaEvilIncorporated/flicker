@@ -2,7 +2,7 @@ import type { PageHead } from '@flicker/ui';
 
 /**
  * Where the person is, and where they came from: a list such as Home, Set up or Settings, or a page
- * of another feature, such as the table an order was taken at.
+ * that opened this one, such as the table an order was taken at.
  */
 export interface Trail {
   readonly hash: string;
@@ -12,7 +12,7 @@ export interface Trail {
   readonly up: string | undefined;
   /** The address the list led to. Undefined when the person came from another screen. */
   readonly entry: string | undefined;
-  /** The page of another feature that opened this one. Kept until the person leaves both. */
+  /** The page that opened this one. Kept until the person leaves both. */
   readonly caller?: Trail | undefined;
 }
 
@@ -25,12 +25,14 @@ function placeOf(hash: string): string {
   return /^#\/(?:d\/[^/]+\/[^/]+|settings\/[^/]+|customers)/.exec(address)?.[0] ?? address;
 }
 
-const featureOf = (place: string) => /^#\/d\/([^/]+)/.exec(place)?.[1];
+const featureOf = (place: string) =>
+  /^#\/(?:d\/)?(records|customers|(?<=d\/)[^/]+)/.exec(place)?.[1];
 /** Loops between two features are cut here. */
 const DEEPEST = 5;
 const depth = (trail: Trail): number => (trail.caller ? 1 + depth(trail.caller) : 0);
 
-export function follow(trail: Trail | undefined, hash: string): Trail {
+/** `fresh`: from the bar, or to one of its own screens. That starts anew, whatever was open. */
+export function follow(trail: Trail | undefined, hash: string, fresh = false): Trail {
   const place = placeOf(hash);
   if (place === HOME) return { hash, place, up: undefined, entry: undefined };
   // Back on the page that led here, by whichever way: it stands as it was.
@@ -40,11 +42,12 @@ export function follow(trail: Trail | undefined, hash: string): Trail {
     return { ...trail, hash, caller: hash === place ? undefined : trail.caller };
   }
   const [feature, before] = [featureOf(place), trail && featureOf(trail.place)];
-  if (trail && feature && before && hash !== place) {
-    if (feature !== before && depth(trail) < DEEPEST) {
+  if (trail && feature && before && !fresh) {
+    const opened = feature !== before || hash === place;
+    if (opened && depth(trail) < DEEPEST) {
       return { hash, place, up: trail.up ?? HOME, entry: undefined, caller: trail };
     }
-    if (feature === before && trail.caller) return { ...trail, hash, place };
+    if (!opened && trail.caller) return { ...trail, hash, place };
   }
   const from = trail?.place;
   if (HUBS.has(place)) {
@@ -69,7 +72,7 @@ export function wayBack({ hash, place, up, entry, caller }: Trail, head: PageHea
 
 /** The screen the bar marks: an order taken at a table is still work on the floor. */
 export const barPlace = (trail: Trail): string =>
-  trail.caller ? barPlace(trail.caller) : trail.place;
+  trail.caller && trail.hash !== trail.place ? barPlace(trail.caller) : trail.place;
 
 const KEY = 'flicker.trail';
 
