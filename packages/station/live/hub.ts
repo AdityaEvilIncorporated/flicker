@@ -30,6 +30,8 @@ export interface LiveHubOptions {
 export interface LiveScreen {
   /** From the signed-in session, never from the request. */
   readonly tenantId: string;
+  /** Only what concerns this dock, numbered apart, for a kitchen screen that is locked. */
+  readonly dockId?: string;
   /** Who is signed in, to limit how many connections one sign-in holds. */
   readonly signIn: string;
   /** The id of the last notice this screen got, if it was connected before. */
@@ -99,6 +101,10 @@ interface Connection {
 }
 
 interface Channel {
+  /** Undefined for diners' phones, whose channels are kept apart. */
+  readonly tenantId?: string;
+  /** Hears only of this dock and of switches. */
+  readonly dockId?: string | undefined;
   /**
    * Made up when the first screen connects. After a restart it differs, which shows that this
    * server cannot know what a returning screen has missed (L-089).
@@ -148,9 +154,9 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
   /** Forgets restaurants whose staff screens have all been gone for a while. */
   function tidyStaff(): void {
     const now = performance.now();
-    for (const [tenantId, channel] of channels) {
+    for (const [key, channel] of channels) {
       if (channel.connections.size === 0 && now - channel.emptySince > 10 * beatMs) {
-        channels.delete(tenantId);
+        channels.delete(key);
       }
     }
   }
@@ -168,19 +174,23 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
     }
   }
 
-  function newChannel(): Channel {
-    return { run: randomUUID(), last: 0, recent: [], connections: new Set(), emptySince: 0 };
+  function newChannel(of: Pick<Channel, 'tenantId' | 'dockId'> = {}): Channel {
+    return { ...of, run: randomUUID(), last: 0, recent: [], connections: new Set(), emptySince: 0 };
   }
 
-  function channelOf(tenantId: string): Channel {
-    let channel = channels.get(tenantId);
+  function channelOf(tenantId: string, dockId?: string): Channel {
+    const key = dockId === undefined ? tenantId : `${tenantId} ${dockId}`;
+    let channel = channels.get(key);
     if (channel === undefined) {
       tidyStaff();
-      channel = newChannel();
-      channels.set(tenantId, channel);
+      channel = newChannel({ tenantId, dockId });
+      channels.set(key, channel);
     }
     return channel;
   }
+
+  const channelsOf = (tenantId: string) =>
+    [...channels.values()].filter((channel) => channel.tenantId === tenantId);
 
   function visitChannelOf(tenantId: string, visitId: string): { key: string; channel: Channel } {
     const key = visitKey(tenantId, visitId);
@@ -326,7 +336,7 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
 
   function open(screen: LiveScreen): ReadableStream<Uint8Array> {
     if (stopped) throw new AppError('SERVICE_UNAVAILABLE');
-    const channel = channelOf(screen.tenantId);
+    const channel = channelOf(screen.tenantId, screen.dockId);
     const { connections } = channel;
     const own = [...connections].filter((c) => c.signIn === screen.signIn);
     if (connections.size >= maxPerTenant || own.length >= maxPerSignIn) {
@@ -384,6 +394,8 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
   }
 
   function publishTo(channel: Channel, notice: LiveNotice, limit: number): void {
+    const { dockId } = channel;
+    if (dockId !== undefined && notice.kind !== 'switches' && notice.dockId !== dockId) return;
     const n = ++channel.last;
     const text = `id: ${channel.run}.${n}\nevent: change\ndata: ${JSON.stringify(notice)}\n\n`;
     channel.recent.push({ n, text });
@@ -397,8 +409,7 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
     publish(tenantId, notice) {
       const checked = assertLiveNotice(notice);
       // Without a channel no screen has been connected, so there is nobody to catch up either.
-      const channel = channels.get(tenantId);
-      if (channel !== undefined) publishTo(channel, checked, keep);
+      for (const channel of channelsOf(tenantId)) publishTo(channel, checked, keep);
     },
     publishVisit(tenantId, visitId, notice) {
       const checked = assertRecordNotice(notice);
@@ -412,7 +423,7 @@ export function createLiveHub(options: LiveHubOptions = {}): LiveHub {
     recheck(which) {
       const inQuestion =
         'tenantId' in which
-          ? [...(channels.get(which.tenantId)?.connections ?? [])]
+          ? channelsOf(which.tenantId).flatMap((channel) => [...channel.connections])
           : [...channels.values()]
               .flatMap((channel) => [...channel.connections])
               .filter((c) => [...which.cookies].some((cookie) => c.cookies.has(cookie)));

@@ -45,6 +45,8 @@ export type Session =
       readonly person: Person;
       readonly switches: readonly DockSwitch[];
       readonly idleMinutes: number;
+      /** This device keeps its kitchen board while it is locked. */
+      readonly kitchenScreen: boolean;
     };
 
 type Who = { restaurantId: string; permissions?: readonly string[] } & (
@@ -52,6 +54,7 @@ type Who = { restaurantId: string; permissions?: readonly string[] } & (
       kind: 'staff';
       staff: { id: string; name: string; role: Role };
       idleLockMinutes: number;
+      kitchenScreen?: boolean;
     }
   | { kind: 'owner' }
 );
@@ -61,6 +64,7 @@ interface Saved {
   readonly restaurantId: string;
   readonly switches: readonly DockSwitch[];
   readonly idleMinutes: number;
+  readonly kitchenScreen?: boolean;
 }
 
 holdCallsWhile(flags.unheard);
@@ -100,7 +104,7 @@ async function withoutInternet(): Promise<Session> {
     const who = await offline.person();
     const saved = who && (await offline.readCopy<Saved>('session'));
     if (who && saved) {
-      const { restaurantId, switches, idleMinutes } = saved;
+      const { restaurantId, switches, idleMinutes, kitchenScreen = false } = saved;
       // This person's own rights: the saved copy is from whoever was online last.
       const { staffId, name, role, permissions } = who;
       return {
@@ -114,6 +118,7 @@ async function withoutInternet(): Promise<Session> {
         },
         switches,
         idleMinutes,
+        kitchenScreen,
       };
     }
   } catch {
@@ -169,12 +174,13 @@ async function load(background: boolean): Promise<Session> {
         : { name: 'Owner', role: 'owner', id: `${who.restaurantId}/owner`, permissions };
     const switches = await loadSwitches(background);
     const idleMinutes = who.kind === 'staff' ? who.idleLockMinutes : DEFAULT_IDLE_MINUTES;
+    const kitchenScreen = who.kind === 'staff' && who.kitchenScreen === true;
     flags.setDevice(who.kind === 'staff');
     if (who.kind === 'staff') {
-      const saved: Saved = { restaurantId: who.restaurantId, switches, idleMinutes };
+      const saved: Saved = { restaurantId: who.restaurantId, switches, idleMinutes, kitchenScreen };
       void offline.saveCopy('session', saved).catch(() => undefined);
     }
-    return { kind: 'ready', person, switches, idleMinutes };
+    return { kind: 'ready', person, switches, idleMinutes, kitchenScreen };
   } catch (error) {
     if (isCode(error, 'PIN_REQUIRED')) {
       // Or the person the server just turned away would be let back in once the internet drops.
@@ -210,27 +216,46 @@ export function useSession() {
   const asking = useRef(0);
   const lastStaff = useRef<string>(undefined);
   const lastNames = useRef<PinChoices>(undefined);
+  /** The mark, as known when this device locks. */
+  const marked = useRef(false);
+  const boardShown = useRef(false);
 
-  const ask = useCallback(async (background: boolean, keepOnFailure: boolean) => {
-    // Whoever holds the screen has the server asked again on letting go.
-    if (isEntering() || isHeld()) return;
-    const mine = ++asked.current;
-    asking.current += 1;
-    const next = await load(background).finally(() => (asking.current -= 1));
-    if (mine !== asked.current || isHeld()) return;
-    // A check nobody asked for must not replace a working screen because the network dropped.
-    const dropped = next.kind === 'failed' || (next.kind === 'pin' && next.offline);
-    if (dropped && keepOnFailure && ready.current) return;
-    const person = next.kind === 'ready' ? next.person.id : undefined;
-    const someoneElse =
-      person !== undefined && lastPerson.current !== undefined && person !== lastPerson.current;
-    if (next.kind === 'signed_out' || next.kind === 'pin' || someoneElse) clearAddress();
-    if (person !== undefined) lastPerson.current = person;
-    if (next.kind === 'ready') lastStaff.current = next.person.staffId;
-    if (next.kind === 'pin') lastNames.current = next;
-    ready.current = next.kind === 'ready';
-    setSession(next.kind === 'pin' ? { ...next, lastId: lastStaff.current } : next);
+  const showNames = useCallback((names: PinChoices) => {
+    boardShown.current = names.lockedScreen === true;
+    const place = lastPerson.current?.split('/')[0];
+    setSession({ ...names, lastId: lastStaff.current, place });
   }, []);
+
+  const ask = useCallback(
+    async (background: boolean, keepOnFailure: boolean) => {
+      // Whoever holds the screen has the server asked again on letting go.
+      if (isEntering() || isHeld()) return;
+      const mine = ++asked.current;
+      asking.current += 1;
+      const next = await load(background).finally(() => (asking.current -= 1));
+      if (mine !== asked.current || isHeld()) return;
+      // A check nobody asked for must not replace a working screen because the network dropped.
+      const dropped = next.kind === 'failed' || (next.kind === 'pin' && next.offline);
+      if (dropped && ((keepOnFailure && ready.current) || boardShown.current)) return;
+      const person = next.kind === 'ready' ? next.person.id : undefined;
+      const someoneElse =
+        person !== undefined && lastPerson.current !== undefined && person !== lastPerson.current;
+      if (next.kind === 'signed_out' || next.kind === 'pin' || someoneElse) clearAddress();
+      if (person !== undefined) lastPerson.current = person;
+      if (next.kind === 'ready') {
+        lastStaff.current = next.person.staffId;
+        marked.current = next.kitchenScreen;
+      }
+      ready.current = next.kind === 'ready';
+      if (next.kind === 'pin') {
+        lastNames.current = next;
+        return showNames(next);
+      }
+      boardShown.current = false;
+      setSession(next);
+    },
+    [showNames],
+  );
 
   const reload = useCallback((background = false) => ask(background, background), [ask]);
 
@@ -241,10 +266,15 @@ export function useSession() {
     asked.current += 1;
     ready.current = false;
     clearAddress();
-    const names = lastNames.current;
-    setSession(names ? { ...names, lastId: lastStaff.current } : { kind: 'loading' });
+    const names =
+      lastNames.current ??
+      (marked.current
+        ? ({ kind: 'pin', device: undefined, people: [], offline: false } as const)
+        : undefined);
+    if (names) showNames({ ...names, lockedScreen: marked.current });
+    else setSession({ kind: 'loading' });
     void ask(true, false);
-  }, [ask]);
+  }, [ask, showNames]);
 
   /**
    * A refusal may be a late answer to the person before, so the server is asked who is here now.
@@ -252,7 +282,7 @@ export function useSession() {
    * device; otherwise the app shows the offline names or a failure screen.
    */
   const confirm = useCallback(() => {
-    if (ready.current) void ask(true, false);
+    if (ready.current || boardShown.current) void ask(true, false);
   }, [ask]);
 
   useEffect(() => {

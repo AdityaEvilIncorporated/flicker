@@ -317,6 +317,7 @@ function sessionView(person: Pick<StaffRow, 'id' | 'name' | 'role'>, device: Act
     staff: { id: person.id, name: person.name, role: person.role },
     permissions: [...ROLE_PERMISSIONS[person.role]].sort(),
     idleLockMinutes: device.idleLockMinutes,
+    kitchenScreen: device.kitchenScreen,
   };
 }
 

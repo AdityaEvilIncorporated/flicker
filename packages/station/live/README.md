@@ -42,6 +42,10 @@ const live = connectLive({
 - At most 10 connections per sign-in and 200 per restaurant.
 - Code that changes a switch elsewhere, such as the admin panel, must call `hub.publish(tenantId, { kind: 'switches' })`, or `publishAll` for an emergency stop.
 
+## A locked kitchen screen
+
+`GET /api/locked/live/:dockId`, for a device marked as a kitchen screen while nobody is signed in on it, and only for a dock with locked routes. It hears `record` and `settings` notices of that dock and `switches`, on a channel with numbers of its own. It ends when the device is removed or loses the mark, or when whoever signed in last is stopped.
+
 ## Diner visits
 
 - A phone with an open visit connects to `GET /api/visits/:visitId/live`. It is authorised only by the signed `__Host-flicker.visit.<visitId>` cookie and bound strictly to `(tenantId, visitId)`.
