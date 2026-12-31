@@ -6,7 +6,7 @@ import {
   type PartProps,
 } from '@flicker/dock-sdk/ui';
 import { Button, ErrorState, Sheet } from '@flicker/ui';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MENU_NOTICE } from '../../menu-notice';
 import { CallButton } from './CallButton';
 import { CallSheet } from './CallSheet';
@@ -17,7 +17,7 @@ import { openVisit, useVisitFeed } from './visit';
 const PATIENCE_MS = 10_000;
 
 /**
- * The visit that called, so that a page loaded again after WhatsApp still shows its call. A phone
+ * The visit with a call still open, so that a page loaded again after WhatsApp still shows its call. A phone
  * may refuse storage; then the call shows once the button is tapped.
  */
 const keyOf = (code: string) => `qr:called:${code}`;
@@ -47,21 +47,25 @@ function Calls({ code }: { code: string }) {
   const [visitId, setVisitId] = useState(() => readCalled(code));
   const [calling, setCalling] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const [ended, setEnded] = useState(false);
 
-  const onEnded = useCallback(() => {
-    keepCalled(code, undefined);
-    setVisitId(undefined);
-    setProblem('This visit has ended. Scan the code on your table again.');
-  }, [code]);
+  /** `seen`: it was open on this page. One kept from before says nothing about who is here now. */
+  const onEnded = useCallback(
+    (seen: boolean) => {
+      keepCalled(code, undefined);
+      setVisitId(undefined);
+      if (seen) setEnded(true);
+      else setCalling(false);
+    },
+    [code],
+  );
   const close = () => setCalling(false);
 
   const start = async () => {
     setProblem(undefined);
     setCalling(true);
     try {
-      const opened = await openVisit(code);
-      keepCalled(code, opened);
-      setVisitId(opened);
+      setVisitId(await openVisit(code));
     } catch (error) {
       setProblem(
         error instanceof ServerError && error.status === 404
@@ -71,10 +75,24 @@ function Calls({ code }: { code: string }) {
     }
   };
 
+  if (ended) {
+    // The table may have other guests by now, so this page cannot call to it any more.
+    return (
+      <>
+        <CallButton calls={[]} onClick={() => setCalling(true)} />
+        {calling && (
+          <Sheet open onClose={close} title="This visit has ended">
+            <p>To call your waiter, scan the code on your table again.</p>
+          </Sheet>
+        )}
+      </>
+    );
+  }
   if (visitId !== undefined) {
     return (
       <VisitCalls
         key={visitId}
+        code={code}
         visitId={visitId}
         calling={calling}
         onOpen={() => setCalling(true)}
@@ -112,29 +130,53 @@ function Problem({
 }
 
 interface VisitProps {
+  readonly code: string;
   readonly visitId: string;
   readonly calling: boolean;
   readonly onOpen: () => void;
   readonly onClose: () => void;
-  readonly onEnded: () => void;
+  readonly onEnded: (seen: boolean) => void;
 }
 
 function VisitCalls(props: VisitProps) {
-  const { feed, listening } = useVisitFeed(props.visitId, props.onEnded);
+  const { onEnded } = props;
+  const seen = useRef(false);
+  const onOver = useCallback(() => onEnded(seen.current), [onEnded]);
+  const onSeen = useCallback(() => {
+    seen.current = true;
+  }, []);
+  const { feed, listening } = useVisitFeed(props.visitId, onOver);
   if (!listening) return <CallButton calls={[]} busy={props.calling} onClick={props.onOpen} />;
   return (
     <LiveProvider value={feed}>
-      <ShownCalls {...props} />
+      <ShownCalls {...props} onEnded={onOver} onSeen={onSeen} />
     </LiveProvider>
   );
 }
 
-function ShownCalls({ visitId, calling, onOpen, onClose, onEnded }: VisitProps) {
+function ShownCalls({
+  code,
+  visitId,
+  calling,
+  onOpen,
+  onClose,
+  onEnded,
+  onSeen,
+}: Omit<VisitProps, 'onEnded'> & {
+  readonly onEnded: () => void;
+  readonly onSeen: () => void;
+}) {
   const base = `/api/visits/${encodeURIComponent(visitId)}/docks/qr`;
   const { data, error, reload } = useServer<{ calls: readonly Call[] }>(`${base}/calls`, {
     live: { exceptIds: [MENU_NOTICE] },
   });
   const calls = useOpenCalls(data?.calls);
+  const anyOpen = data && data.calls.length > 0;
+  useEffect(() => {
+    if (anyOpen === undefined) return;
+    onSeen();
+    keepCalled(code, anyOpen ? visitId : undefined);
+  }, [anyOpen, code, visitId, onSeen]);
   const ended = error?.code === 'VISIT_ENDED';
   useEffect(() => {
     if (ended) onEnded();

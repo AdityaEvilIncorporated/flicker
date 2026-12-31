@@ -393,8 +393,22 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   await button(second.diner, 'Waiter called').click();
   await button(second.diner, 'Cancel: Water').click();
   await expect(button(second.diner, 'Water')).toBeVisible();
+  // The table is freed: this phone cannot call to whoever sits there next without a new scan.
+  const sittingId = randomUUID();
+  await post(page, '/api/docks/tables/sittings', {
+    id: sittingId,
+    tableIds: [tableId],
+    guests: 2,
+  });
+  await post(page, `/api/docks/tables/sittings/${sittingId}/free`, {});
+  const over = second.diner.getByRole('dialog', { name: 'This visit has ended' });
+  await expect(over).toContainText('scan the code on your table again');
+  await expect(over.getByRole('button')).toHaveCount(1);
+  await accessible(second.diner, '13d-visit-ended');
   await second.diner.getByRole('button', { name: 'Close' }).click();
-  await expect(button(second.diner, 'Call waiter')).toBeVisible();
+  await button(second.diner, 'Call waiter').click();
+  await expect(over).toBeVisible();
+  await second.diner.getByRole('button', { name: 'Close' }).click();
   // No answer from QR ordering: the saved menu is shown, with nothing to order by.
   await second.diner.route('**/docks/qr/place', (r) => r.fulfill({ status: 500 }));
   await second.diner.reload();
