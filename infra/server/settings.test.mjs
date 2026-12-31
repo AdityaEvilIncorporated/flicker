@@ -68,6 +68,7 @@ describe('settings the owner sends', () => {
   writeFileSync(
     join(folder, 'bw'),
     `#!/bin/sh
+[ -z "$VAULT_FAILS" ] || case "$4" in *"$VAULT_FAILS"*) exit "$VAULT_CODE" ;; esac
 case "$1 $2" in
   'list items') jq -c --arg s "$4" 'map(select(.name | contains($s)))' "$VAULT" ;;
   'get template') echo '{}' ;;
@@ -101,8 +102,9 @@ esac
     SITE_NAME: 'My Cafe',
     FLICKER_PROJECT: 'made-up',
   };
-  const send = () =>
-    bash(`set -euo pipefail\n${take('scripts/release/server.sh', 'settings')}\nsettings`, [], env);
+  const release = ['optional', 'settings'].map((name) => take('scripts/release/server.sh', name));
+  const send = (more = {}) =>
+    bash(`set -euo pipefail\n${release.join('\n')}\nsettings`, [], { ...env, ...more });
   const settings = (base) => {
     fill({ ...ALL, 'flicker/web-address': base });
     return send();
@@ -124,6 +126,54 @@ esac
     expect(lines).toContain('TUNNEL_TOKEN=of-the-real-one');
     const check = `${take('infra/server/flicker.sh', 'allowed')}\nallowed "\${1%%=*}" "\${1#*=}"`;
     expect(lines.filter((line) => bash(check, [line]).status !== 0)).toEqual([]);
+  });
+
+  const PAY = {
+    'flicker/razorpay-live-id': 'rzp_live_madeup123',
+    'flicker/razorpay-live-secret': 'made-up',
+    'flicker/razorpay-live-webhook': 'made-up',
+  };
+  const base = { 'flicker/web-address': 'example.com' };
+
+  it('sends the three payment values when they are there, and never the test ones', () => {
+    fill({ ...ALL, ...base, 'flicker/razorpay-test-id': 'rzp_test_madeup123' });
+    const without = send();
+    expect(without.status).toBe(0);
+    expect(without.stdout).not.toContain('RAZORPAY');
+    expect(without.stderr).toContain('nobody can pay online');
+    fill({ ...ALL, ...base, ...PAY });
+    const { status, stdout } = send();
+    expect(status).toBe(0);
+    const lines = stdout.trim().split('\n');
+    expect(lines).toContain('RAZORPAY_KEY_ID=rzp_live_madeup123');
+    expect(lines.filter((line) => line.startsWith('RAZORPAY_'))).toHaveLength(3);
+    const check = `${take('infra/server/flicker.sh', 'allowed')}\nallowed "\${1%%=*}" "\${1#*=}"`;
+    expect(lines.filter((line) => bash(check, [line]).status !== 0)).toEqual([]);
+  });
+
+  it.each(['rzp_test_madeup123', 'made-up'])('sends nothing with %s as the live key', (id) => {
+    fill({ ...ALL, ...base, ...PAY, 'flicker/razorpay-live-id': id });
+    const { status, stdout, stderr } = send();
+    expect(status).not.toBe(0);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('not a live key');
+    expect(stderr).not.toContain(id);
+  });
+
+  it.each([1, 4])('sends nothing when the vault fails with %i on payment values', (code) => {
+    fill({ ...ALL, ...base });
+    const { status, stdout, stderr } = send({ VAULT_FAILS: 'razorpay', VAULT_CODE: `${code}` });
+    expect(status).not.toBe(0);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('could not be read');
+  });
+
+  it.each(Object.keys(PAY))('sends nothing when only %s is missing', (name) => {
+    const all = { ...ALL, ...base, ...PAY };
+    fill(Object.fromEntries(Object.entries(all).filter(([key]) => key !== name)));
+    const { status, stdout } = send();
+    expect(status).not.toBe(0);
+    expect(stdout).toBe('');
   });
 
   it.each([
@@ -169,9 +219,15 @@ esac
       { name: 'a/twice', login: { password: 'two' } },
     ];
     writeFileSync(vaultFile, JSON.stringify(items));
-    for (const name of ['a/note', 'a/twice', 'a/missing', 'a/']) {
+    // Its own code, so that a script can tell "not there" from every other failure.
+    for (const [name, code] of [
+      ['a/note', 1],
+      ['a/twice', 1],
+      ['a/missing', 4],
+      ['a/', 4],
+    ]) {
       const { status, stdout } = secret('', 'get', name);
-      expect([name, status, stdout]).toEqual([name, 1, '']);
+      expect([name, status, stdout]).toEqual([name, code, '']);
     }
     // The vault does not answer: that must not look like "not there yet".
     rmSync(vaultFile);
