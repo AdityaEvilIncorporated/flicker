@@ -121,7 +121,7 @@ and refund.
 - **A credit note** is a page of its own under its bill, and `ui/UsedScreen.tsx` has the numbers of a month
   for the owner and managers, with a CSV file. A refund can be for some items: `ui/refund.ts`
 - **Print or save as PDF** opens the browser's own print window with only the bill or the note on it, also
-  without internet. It does not use Printing, which has no screens yet (T-095)
+  without internet. It does not use Printing
 - **Open orders come through slots.** The bills screen has the slot `billing.to-bill`. Orders fills it, and
   has the slot `orders.to-bill` around its orders there, on an order and on a table. Billing fills that one
   with the buttons and links. The context is `look` and `parties`, a list of `PartyToBill` as JSON
