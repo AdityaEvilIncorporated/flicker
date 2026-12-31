@@ -175,7 +175,8 @@ test('a printer is set up, tested and prints the kitchen slips by itself', async
   await change(page, { paper: true });
   await button(page, 'Try now').click();
   await expect(strip(page)).toBeHidden();
-  expect((await papers(page))[3]).toContain('T5');
+  // The printer is well before the slip is out.
+  await expect.poll(async () => (await papers(page))[3]).toContain('T5');
 
   // It broke off in the middle, so some of it may be on paper.
   await change(page, { works: false });
@@ -189,7 +190,7 @@ test('a printer is set up, tested and prints the kitchen slips by itself', async
   await button(page, 'Print again').click();
   await expect(heading(page, 'Not printed')).toBeHidden();
   await expect(strip(page)).toBeHidden();
-  expect(await papers(page)).toHaveLength(5);
+  await expect.poll(async () => (await papers(page)).length).toBe(5);
 
   await link(page, 'Recent slips').click();
   await checked(page, 'recent');
