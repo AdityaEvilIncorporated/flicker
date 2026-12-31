@@ -235,12 +235,10 @@ test('each feature switched off during a meal: open first, its buttons go, nothi
     ).toBeVisible(SOON);
     await expect(owner.locator('main')).toContainText(open ? 'T1' : 'Masala dosa');
     await expect(
-      owner
-        .locator('main')
-        .getByRole('button', {
-          name: /^(Accept|Take order|New|Mark|Start|Ready|Seat)/,
-          disabled: false,
-        }),
+      owner.locator('main').getByRole('button', {
+        name: /^(Accept|Take order|New|Mark|Start|Ready|Seat)/,
+        disabled: false,
+      }),
       feature,
     ).toHaveCount(0);
 
