@@ -54,6 +54,7 @@ interface Listed {
   totalPaise: number;
   split: { parts: unknown[] } | null;
   discount: { amountPaise: number } | null;
+  buyer: { name: string } | null;
   void: unknown;
 }
 
@@ -123,9 +124,15 @@ test('bills made without internet keep their numbers and arrive once', async () 
   await page.goto(bills);
   await expect(toBill(page).getByRole('listitem')).toHaveCount(1);
   await toBill(page).getByRole('button').click();
+  await button(page, 'Business guest').click();
+  await page.getByLabel('GSTIN', { exact: true }).fill('09AAAAA0000A1Z0');
+  await page.getByLabel('Business name', { exact: true }).fill('Made Up Traders');
+  await page.getByLabel('Address', { exact: true }).fill('12 Sample Road, Jaipur');
+  await button(page, 'Put on the bill').click();
   await button(page, 'Make bill for ₹47').click();
-  await expect(paper(page)).toBeVisible();
+  await expect(paper(page)).toContainText('GSTIN 09AAAAA0000A1Z0');
   expect(await number(page)).toBe(first + 2);
+  await accessible(page, 'billing-offline-buyer');
 
   // The browser is closed and opened, and still nothing is billed twice.
   await context.close();
@@ -155,6 +162,7 @@ test('bills made without internet keep their numbers and arrive once', async () 
   expect(by[1]?.discount?.amountPaise).toBe(7000);
   expect(by[1]?.payablePaise).toBe(7400);
   expect(by[1]?.split?.parts).toHaveLength(2);
+  expect(by.map((b) => b.buyer?.name)).toEqual([undefined, undefined, 'Made Up Traders']);
 });
 
 test('a bill whose answer was lost is made once, with the same number', async () => {

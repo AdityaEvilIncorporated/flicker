@@ -1,5 +1,5 @@
 import { defineDockUi } from '@flicker/dock-sdk/ui';
-import { Percent, ReceiptText } from 'lucide-react';
+import { ListOrdered, Percent, ReceiptText } from 'lucide-react';
 
 /** Kept small: the app reads this at start. Screens are fetched when first opened. */
 export default defineDockUi({
@@ -22,6 +22,14 @@ export default defineDockUi({
       icon: Percent,
       roles: ['owner', 'manager'],
       load: () => import('./TaxScreen'),
+    },
+    {
+      path: 'numbers',
+      title: 'Bill numbers',
+      hint: 'The month’s list for your accountant',
+      icon: ListOrdered,
+      roles: ['owner', 'manager'],
+      load: () => import('./UsedScreen'),
     },
   ],
   parts: [

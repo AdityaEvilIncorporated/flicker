@@ -71,7 +71,7 @@ export function OfflineNote({
   return (
     <p
       role="status"
-      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container print:hidden"
     >
       <CloudOff aria-hidden className="size-5 shrink-0" />
       <span>
@@ -146,7 +146,7 @@ export function Pair({
   );
 }
 
-/** Two choices side by side. */
+/** Two or three choices side by side. */
 export function Pick<V extends string>({
   label,
   value,
@@ -159,7 +159,11 @@ export function Pick<V extends string>({
   onChange: (value: V) => void;
 }) {
   return (
-    <div role="group" aria-label={label} className="grid grid-cols-2 gap-2">
+    <div
+      role="group"
+      aria-label={label}
+      className={`grid gap-2 ${options.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}
+    >
       {options.map(([key, text]) => (
         <button
           key={key}

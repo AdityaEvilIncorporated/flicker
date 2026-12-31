@@ -50,6 +50,7 @@ const body = (changes: Partial<OfflineBill> = {}): OfflineBill => ({
     roundToRupee: true,
     discountLimitPercent: 10,
     serviceCharge: { percent: 5, taxClass: 'gst_5' },
+    serviceCode: '9963',
   },
   label: 'Table 4',
   lines: [line('Dosa', 2, 14_000), line('Vada', 1, 7_500), line('Coffee', 3, 4_500)],

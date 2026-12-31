@@ -3,6 +3,7 @@ import { billTitle, readTaxClass, taxRows } from '@flicker/money';
 import type { recordActivity } from '@flicker/station/activity';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
+import type { ServiceCode } from '../offline-bodies';
 
 /** Why nothing was saved. Throwing undoes the transaction. */
 export type Refusal = { readonly reason: string } & Readonly<Record<string, unknown>>;
@@ -69,6 +70,8 @@ export interface Bill {
   /** The newest, whether or not it still fits. */
   readonly split: typeof t.splits.$inferSelect | null;
   /** The names of everyone who did something to it. */
+  /** From the settings that it was made with. */
+  readonly serviceCode: ServiceCode;
   readonly people: Readonly<Record<string, string>>;
   /** The numbers of the bills it replaces, or that count instead of it, by their ids. */
   readonly numbers: Readonly<Record<string, string>>;
@@ -87,6 +90,11 @@ export async function withContents(
     .select()
     .from(t.businesses)
     .where(and(eq(t.businesses.tenantId, tenantId), inArray(t.businesses.id, businessIds)));
+  const rulesIds = [...new Set(rows.map((r) => r.rulesId))];
+  const rules = await tx
+    .select({ id: t.taxRules.id, serviceCode: t.taxRules.serviceCode })
+    .from(t.taxRules)
+    .where(and(eq(t.taxRules.tenantId, tenantId), inArray(t.taxRules.id, rulesIds)));
   const lines = await tx
     .select()
     .from(t.lines)
@@ -163,12 +171,15 @@ export async function withContents(
   return rows.map((row) => {
     const business = businesses.find((b) => b.id === row.businessId);
     if (business === undefined) throw new Error('A bill without its business details');
+    const madeWith = rules.find((r) => r.id === row.rulesId);
+    if (madeWith === undefined) throw new Error('A bill without its tax settings');
     const voided = voids.find((v) => v.billId === row.id) ?? null;
     const refunds = refundsOf.get(row.id) ?? [];
     const chargeOff = removals.find((r) => r.billId === row.id) ?? null;
     return {
       row,
       business,
+      serviceCode: madeWith.serviceCode,
       lines: linesOf.get(row.id) ?? [],
       voided,
       refunds,
@@ -219,9 +230,6 @@ export const payablePaise = (bill: Bill): number =>
   bill.voided === null ? bill.row.totalPaise - (bill.chargeOff?.amountPaise ?? 0) : 0;
 
 const iso = (at: Date) => at.toISOString();
-
-/** Services Accounting Code for food and drink served by a restaurant. GST wants it on an invoice. */
-const SERVICE_CODE = '9963';
 
 /** Taxes by rate. The amounts are the saved ones. */
 function taxesOf(
@@ -319,7 +327,7 @@ export function toView(bill: Bill) {
     billId: row.id,
     number: row.number,
     title,
-    serviceCode: title === 'TAX INVOICE' ? SERVICE_CODE : null,
+    serviceCode: title === 'TAX INVOICE' ? bill.serviceCode : null,
     regime: row.regime,
     business: {
       name: business.name,

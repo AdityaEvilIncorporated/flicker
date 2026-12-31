@@ -31,6 +31,10 @@ export const billNumber = z.strictObject({
 });
 export type BillNumber = z.output<typeof billNumber>;
 
+/** What GST calls a restaurant's service, in four digits or, above Rs 5 crore a year, in six. */
+export const SERVICE_CODES = ['9963', '996331'] as const;
+export type ServiceCode = (typeof SERVICE_CODES)[number];
+
 export const rulesShape = {
   regime: z.enum(TAX_REGIMES),
   typedTaxClass: knownTax,
@@ -45,6 +49,8 @@ export const rulesShape = {
       }, 'A service charge has GST on top, or none'),
     })
     .nullable(),
+  /** Left out by devices from before there was a choice. */
+  serviceCode: z.enum(SERVICE_CODES).default('9963'),
 };
 const taxRules = z.strictObject({ id, ...rulesShape });
 export type TaxRules = z.output<typeof taxRules>;
