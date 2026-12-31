@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
 import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
 import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
@@ -54,6 +55,10 @@ async function main() {
   // Only the real server has backups. Elsewhere there is nothing to watch.
   const backupStatus = process.env['FLICKER_BACKUP_STATUS_DIR'];
 
+  // A release has this file at its top (scripts/release/pack.mjs). Run from the code, there is none.
+  const versionFile = new URL('../../../VERSION', import.meta.url);
+  const version = existsSync(versionFile) ? readFileSync(versionFile, 'utf8').trim() : undefined;
+
   // All three or none: without them restaurants pay as before.
   const payNames = ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'] as const;
   const pay = payNames.some((n) => process.env[n]?.trim())
@@ -90,6 +95,7 @@ async function main() {
     logger,
     port,
     ...(backupStatus ? { backupStatus } : {}),
+    ...(version !== undefined ? { version } : {}),
     ...(pay !== undefined ? { pay: { service: pay, allowTestKeys } } : {}),
     // Each feature joins here when its screens are built.
     docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock, billingDock],
