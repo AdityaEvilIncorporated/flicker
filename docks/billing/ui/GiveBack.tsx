@@ -301,7 +301,9 @@ function ItemsBack({
               <span className="block break-words text-label-lg">{name}</span>
               <span className="block text-caption text-on-surface-variant">
                 {row.most === 0
-                  ? 'Refunded'
+                  ? row.wholePaise === 0
+                    ? 'Free'
+                    : 'Refunded'
                   : count > 0
                     ? `${exact(forPieces(row, count))} back`
                     : `${exact(row.leftPaise)} with tax`}

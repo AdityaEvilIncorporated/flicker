@@ -33,6 +33,10 @@ const bill = (creditNotes: Note[] = [], refundedPaise = 0) => ({
   payablePaise: 39_440,
   refundedPaise,
 });
+const charge = {
+  ...{ percent: 5, taxClass: 'gst_5', takenOff: null },
+  ...{ amountPaise: 1_000, cgstPaise: 25, sgstPaise: 25 },
+};
 const rowOf = (b: ReturnType<typeof bill>, position: number) => {
   const row = refundableLines(b).find((r) => r.position === position);
   if (!row) throw new Error('No such line');
@@ -71,8 +75,30 @@ test('chosen items name their lines, and all of them are the whole bill with its
   const rest = bill([note(1, 29_400)], 29_400);
   expect(refundOf(rest, new Map([[2, 3]]))).toEqual({ amountPaise: 10_040, lines: null });
   // A service charge that is still on the bill does not go back with the food.
-  const charge = { takenOff: null } as Bill['serviceCharge'];
   expect(refundOf({ ...bill(), serviceCharge: charge }, all).lines).toHaveLength(2);
+});
+
+test('all items are the rest of the bill once refunds used up its service charge', () => {
+  // Rounded down by ₹0.40, and the whole charge of ₹10.50 went back.
+  const charged = {
+    ...bill([note(0, 1_050)], 1_050),
+    serviceCharge: charge,
+    payablePaise: 40_410,
+  };
+  const all = new Map([
+    [1, 2],
+    [2, 3],
+  ]);
+  expect(refundOf(charged, all)).toEqual({ amountPaise: 39_360, lines: null });
+});
+
+test('every piece can be chosen, also when there are many that cost little', () => {
+  const cheap = { ...bill(), lines: [line(1, 120, 12_000, 300)] };
+  const [row] = refundableLines(cheap);
+  expect(row).toMatchObject({ wholePaise: 12_600, of: 120, most: 120 });
+  expect(row && forPieces(row, 119)).toBe(12_495);
+  const [rest] = refundableLines({ ...cheap, creditNotes: [note(1, 105)] });
+  expect(rest?.most).toBe(119);
 });
 
 test('the file for the accountant has each series and a reason for each gap', () => {

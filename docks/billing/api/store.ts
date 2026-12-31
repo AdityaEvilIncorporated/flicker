@@ -69,9 +69,9 @@ export interface Bill {
   }[];
   /** The newest, whether or not it still fits. */
   readonly split: typeof t.splits.$inferSelect | null;
-  /** The names of everyone who did something to it. */
   /** From the settings that it was made with. */
   readonly serviceCode: ServiceCode;
+  /** The names of everyone who did something to it. */
   readonly people: Readonly<Record<string, string>>;
   /** The numbers of the bills it replaces, or that count instead of it, by their ids. */
   readonly numbers: Readonly<Record<string, string>>;

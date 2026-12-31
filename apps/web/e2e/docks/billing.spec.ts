@@ -321,13 +321,19 @@ test('a business guest gets a bill with their GSTIN, and a credit note for one d
   const url = page.url();
 
   // On paper there is the bill alone.
-  await page.emulateMedia({ media: 'print' });
+  await page.emulateMedia({ media: 'screen', colorScheme: 'light' });
+  const ink = await paper(page).evaluate((e) => getComputedStyle(e).color);
+  // Also from a device in dark mode, whose light letters nobody could read there.
+  await page.emulateMedia({ media: 'screen', colorScheme: 'dark' });
+  await expect(paper(page)).not.toHaveCSS('color', ink);
+  await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
+  await expect(paper(page)).toHaveCSS('color', ink);
   await expect(paper(page)).toBeVisible();
   await expect(button(page, 'Refund')).toBeHidden();
   await expect(link(page, 'Back')).toBeHidden();
   await page.setViewportSize(COMPUTER);
   await expect(made(page)).toBeHidden();
-  await page.emulateMedia({ media: null });
+  await page.emulateMedia({ media: null, colorScheme: null });
   await page.setViewportSize(PHONE);
 
   // One of the two dosas: ₹140 and its tax.
