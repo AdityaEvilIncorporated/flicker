@@ -162,7 +162,7 @@ gh workflow run deploy-production.yml --ref main -f tag=v1.2.0
 
 Without the workflow: `node scripts/release/edge.mjs production v1.2.0`, then `smoke.mjs --launch`. Both checks are the same. Without a tag, `install` and `production` ask for the words "go live", as at launch.
 
-**What GitHub holds**, all as Actions secrets, because the repo and its logs are public: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `FLICKER_LINK_PRODUCTION`, `FLICKER_STORE_PRODUCTION`, `SITE_NAME`, `SITE_URL`, `SITE_APP_URL`, `SITE_EMAIL`, `SITE_PHONE`. The token is for Flicker's Cloudflare account only, with Account rights Cloudflare Pages: Edit, Workers Scripts: Edit, Workers KV Storage: Edit, Connectivity Directory: Bind and Account Settings: Read. It is saved in the vault too (`flicker/cloudflare-deploy`).
+**What GitHub holds**, all as Actions secrets, because the repo and its logs are public: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `FLICKER_LINK_PRODUCTION`, `FLICKER_STORE_PRODUCTION`, `SITE_NAME`, `SITE_URL`, `SITE_APP_URL`, `SITE_EMAIL`, `SITE_PHONE`. The token is for Flicker's Cloudflare account only, with Account rights Cloudflare Pages: Edit, Workers Scripts: Edit, Workers KV Storage: Edit, and Account Settings: Read. If the deploy says that the private link is not allowed, add Connectivity Directory: Bind. It is saved in the vault too (`flicker/cloudflare-deploy`).
 
 **Running setup again** on a server in use changes only what is new in the setup files. The API and the database keep running, unless a changed database setting needs a restart, Ubuntu has a newer Postgres, or the tunnel program has a new version. So do it outside meal hours.
 
