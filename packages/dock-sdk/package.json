@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
-    "./ui": "./ui/index.ts"
+    "./ui": "./ui/index.ts",
+    "./counter": "./counter/index.ts"
   },
   "scripts": {
     "typecheck": "tsc && tsc -p tsconfig.ui.json"
@@ -14,8 +15,10 @@
     "@flicker/db": "workspace:*",
     "@flicker/schemas": "workspace:*",
     "@flicker/station": "workspace:*",
+    "@flicker/ui": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "5.0.6",
+    "lucide-react": "1.96.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
