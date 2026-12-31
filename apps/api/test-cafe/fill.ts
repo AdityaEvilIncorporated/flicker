@@ -1,0 +1,598 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { control, data, type Database } from '@flicker/db';
+import type { DockDefinition } from '@flicker/dock-sdk';
+import { createLogger, type StationEnv } from '@flicker/station';
+import { gstinCheckDigit } from '@flicker/station/legal/check';
+import type { AuthService, AuthSessionInfo } from '@flicker/station/auth';
+import { createStaffService } from '@flicker/station/staff';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import type { Hono } from 'hono';
+import { createApp } from '../src/app';
+import { CAFE, FLOOR, MENU, NAMES, ROLES, STATIONS, type Dish, type Role } from './data';
+
+/**
+ * Makes one test restaurant, or adds to it what is new. Everything goes through the server's own
+ * routes and checks, as the restaurant's owner, so a change that would break it breaks here too.
+ * Only the first steps, which our team normally does, are written here.
+ *
+ * It never agrees to anything for anybody. The price is put in last: until then a restaurant works
+ * without an agreement, and from then on its owner has to read and accept it, as every owner does.
+ */
+export interface Options {
+  readonly databases: {
+    readonly control: Database;
+    readonly data: Database;
+    /** `flicker_auth` on the control database. */
+    readonly signup: Database;
+    readonly admin: Database;
+  };
+  readonly docks: readonly DockDefinition[];
+  /** The server's own, or the PINs would not fit. */
+  readonly secret: string;
+  readonly origin: string;
+  /** Who may sign in as the owner. */
+  readonly email: string;
+  readonly pins: Readonly<Record<Role, string>>;
+  readonly say?: (text: string) => void;
+}
+
+const hashed = (text: string) => createHash('sha256').update(`test-cafe ${text}`).digest('hex');
+/** Always the same id for the same thing, so that running this again adds nothing twice. */
+export function idOf(...what: string[]): string {
+  const h = hashed(what.join(' / '));
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+export const TENANT = idOf('restaurant');
+
+interface Answer {
+  readonly status: number;
+  readonly body: Record<string, unknown>;
+}
+
+/** Who the owner is, creating them the first time. Never someone who is there for another reason. */
+async function ownerId({ databases, email }: Options): Promise<string> {
+  const { authUsers, tenantMembers } = control;
+  const id = idOf('owner');
+  return databases.signup.withUser({ userId: id }, async (tx) => {
+    const [known] = await tx.select().from(authUsers).where(eq(authUsers.email, email));
+    if (known !== undefined && known.id !== id) {
+      throw new Error('This email address already belongs to somebody else. Take another one.');
+    }
+    if (known === undefined) {
+      await tx.insert(authUsers).values({ id, email, emailVerified: true, name: NAMES.owner });
+    }
+    const mine = await tx.select().from(tenantMembers).where(eq(tenantMembers.userId, id));
+    if (mine.length === 0) {
+      // By hand, because this role may fill only these columns.
+      await tx.execute(
+        sql`INSERT INTO tenants (id, name, city, created_by)
+            VALUES (${TENANT}, ${CAFE.name}, ${CAFE.city}, ${id})`,
+      );
+      await tx.execute(
+        sql`INSERT INTO tenant_members (tenant_id, user_id) VALUES (${TENANT}, ${id})`,
+      );
+    }
+    return id;
+  });
+}
+
+/** Any superadmin: the database lets nobody else open a restaurant. */
+async function superadmin(admin: Database): Promise<string> {
+  const m = control.adminMembers;
+  const [first] = await admin.withoutTenant((tx) =>
+    tx
+      .select({ id: m.userId })
+      .from(m)
+      .where(and(eq(m.level, 'superadmin'), eq(m.active, true)))
+      .orderBy(asc(m.createdAt))
+      .limit(1),
+  );
+  if (first === undefined) throw new Error('There is no superadmin yet (docs/LAUNCH.md, C7)');
+  return first.id;
+}
+
+/** Every feature on. */
+async function open({ databases, docks }: Options, userId: string): Promise<void> {
+  const { tenants, tenantDocks, adminLog } = control;
+  await databases.admin.withUser({ userId }, async (tx) => {
+    const [was] = await tx.select().from(tenants).where(eq(tenants.id, TENANT));
+    if (was === undefined) throw new Error('The restaurant is not there');
+    if (was.status === 'pending') {
+      await tx.update(tenants).set({ status: 'active' }).where(eq(tenants.id, TENANT));
+      await tx.insert(adminLog).values({
+        id: randomUUID(),
+        userId,
+        restaurantId: TENANT,
+        action: 'restaurant.test_from_server',
+      });
+    } else if (was.status !== 'active') {
+      throw new Error(`The test restaurant is ${was.status}. Open it in the admin panel first.`);
+    }
+    for (const { manifest } of docks) {
+      await tx
+        .insert(tenantDocks)
+        .values({ tenantId: TENANT, dockId: manifest.id, approved: true, enabled: true })
+        .onConflictDoNothing();
+    }
+  });
+}
+
+/** Free, so that nothing ever has to be paid for it. */
+async function price({ databases, docks }: Options, userId: string): Promise<boolean> {
+  const { tenantPrices } = control;
+  return databases.admin.withUser({ userId }, async (tx) => {
+    const rows = await tx
+      .select({ dockId: tenantPrices.dockId })
+      .from(tenantPrices)
+      .where(eq(tenantPrices.tenantId, TENANT));
+    const has = new Set(rows.map((r) => r.dockId));
+    const missing = docks.filter((d) => !has.has(d.manifest.id));
+    for (const { manifest } of missing) {
+      await tx.insert(tenantPrices).values({
+        tenantId: TENANT,
+        id: randomUUID(),
+        dockId: manifest.id,
+        kind: 'free',
+        pricePaise: 0,
+        setBy: userId,
+      });
+    }
+    return missing.length > 0;
+  });
+}
+
+async function mustAgreeFirst({ databases }: Options): Promise<boolean> {
+  const { tenantPrices, tenantAgreements } = control;
+  const userId = idOf('owner');
+  return databases.signup.withUser({ userId }, async (tx) => {
+    const prices = await tx
+      .select({ id: tenantPrices.id })
+      .from(tenantPrices)
+      .where(eq(tenantPrices.tenantId, TENANT));
+    const yeses = await tx
+      .select({ id: tenantAgreements.id })
+      .from(tenantAgreements)
+      .where(eq(tenantAgreements.tenantId, TENANT));
+    return prices.length > 0 && yeses.length === 0;
+  });
+}
+
+/** The server's own routes, called without a network. `cookies`: a till. Without: the owner. */
+function caller(app: Hono<StationEnv>, origin: string, cookies?: Map<string, string>) {
+  return async (method: string, path: string, body?: object, id?: string): Promise<Answer> => {
+    const res = await app.request(path, {
+      method,
+      headers: {
+        Origin: origin,
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(method !== 'GET'
+          ? { 'X-Record-Id': id ?? (body as { id?: string } | undefined)?.id ?? randomUUID() }
+          : {}),
+        ...(cookies !== undefined
+          ? { Cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join('; ') }
+          : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    for (const cookie of cookies === undefined ? [] : res.headers.getSetCookie()) {
+      const [pair = ''] = cookie.split(';');
+      const at = pair.indexOf('=');
+      if (at === pair.length - 1) cookies?.delete(pair.slice(0, at));
+      else cookies?.set(pair.slice(0, at), pair.slice(at + 1));
+    }
+    return {
+      status: res.status,
+      body: (await res.json().catch(() => ({}))) as Record<string, unknown>,
+    };
+  };
+}
+type Call = ReturnType<typeof caller>;
+
+/** What the owner's email sign-in would say. Nothing is signed in: it exists only in this program. */
+function ownerOnly(userId: string): Pick<AuthService, 'readSession' | 'endSession'> {
+  const session: AuthSessionInfo = {
+    sessionId: idOf('session'),
+    userId,
+    accountKind: 'owner',
+    twoFactorEnabled: false,
+    twoFactorVerified: false,
+    activeTenantId: TENANT,
+    createdAt: new Date(),
+    sharedDevice: false,
+  };
+  return {
+    // A till has a cookie of its own, and nobody's email sign-in.
+    readSession: async (c) =>
+      /flicker/i.test(c.req.header('cookie') ?? '') ? null : { ...session },
+    endSession: async () => undefined,
+  };
+}
+
+/** The till that the sample orders come from. It is removed again at the end. */
+const TILL = 'Sample orders';
+
+const paise = (rupees: number) => Math.round(rupees * 100);
+const itemId = (name: string) => idOf('dish', name);
+
+function dishRecord(categoryName: string, taxId: string, dish: Dish) {
+  const { name, price: cost, parcel, pick } = dish;
+  const one = (rupees: number) => ({
+    pricePaise: paise(rupees),
+    parcelPaise: parcel !== undefined ? paise(parcel) : null,
+    deliveryPaise: null,
+  });
+  const parts = new Map<string, number>();
+  for (const part of dish.parts ?? []) parts.set(part, (parts.get(part) ?? 0) + 1);
+  return {
+    categoryId: idOf('category', categoryName),
+    taxId,
+    photoId: null,
+    name,
+    description: dish.about ?? null,
+    diet: dish.diet ?? 'veg',
+    soldBy: dish.weight === true ? 'weight' : 'piece',
+    channels: ['dine_in', 'parcel'],
+    prices: typeof cost === 'number' ? one(cost) : null,
+    variants:
+      typeof cost === 'number'
+        ? []
+        : Object.entries(cost).map(([size, rupees]) => ({
+            id: idOf('dish', name, size),
+            name: size,
+            ...one(rupees),
+          })),
+    groups:
+      pick === undefined
+        ? []
+        : [
+            {
+              id: idOf('dish', name, 'pick'),
+              name: pick.name,
+              min: pick.min,
+              max: pick.max,
+              choices: Object.entries(pick.from).map(([choice, rupees]) => ({
+                id: idOf('dish', name, 'pick', choice),
+                name: choice,
+                pricePaise: paise(rupees),
+              })),
+            },
+          ],
+    parts: [...parts].map(([part, count]) => ({ itemId: itemId(part), count })),
+  };
+}
+
+interface Wanted {
+  readonly dish: string;
+  readonly count?: number;
+  readonly grams?: number;
+  readonly size?: string;
+  readonly pick?: string;
+  readonly note?: string;
+}
+
+export interface Done {
+  /** Things that were there already, or that somebody has changed since. They stay as they are. */
+  readonly kept: readonly string[];
+  /** The owner has to accept the agreement before the restaurant works again. */
+  readonly waitsForYes: boolean;
+}
+
+export async function makeTestCafe(options: Options): Promise<Done> {
+  const { databases, docks, origin, pins, say = () => undefined } = options;
+  if (new Set(Object.values(pins)).size < ROLES.length) throw new Error('Two roles share a PIN');
+  const userId = await ownerId(options);
+  if (await mustAgreeFirst(options)) {
+    throw new Error(
+      'The owner has to sign in and accept the agreement first. Nothing was changed.',
+    );
+  }
+  const team = await superadmin(databases.admin);
+  await open(options, team);
+  await databases.data.withTenant({ tenantId: TENANT }, (tx) =>
+    tx
+      .insert(data.outlets)
+      .values({ tenantId: TENANT, id: TENANT, name: 'Main outlet' })
+      .onConflictDoNothing(),
+  );
+
+  const logger = createLogger({ write: () => undefined });
+  const staff = createStaffService({
+    databases,
+    auth: ownerOnly(userId),
+    secret: options.secret,
+  });
+  const app = createApp({
+    databases,
+    staff,
+    docks,
+    allowedOrigins: [origin],
+    logger,
+    signedInLimit: 100_000,
+    rateLimit: { limit: 100_000, windowMs: 60_000 },
+  });
+
+  const kept: string[] = [];
+  const has = (dock: string) => docks.some((d) => d.manifest.id === dock);
+  /** Saves something once. What is there already in another form was changed by hand, and stays. */
+  async function save(call: Call, method: string, path: string, body?: object, id?: string) {
+    const answer = await call(method, path, body, id);
+    if (answer.status === 200 || answer.status === 201) return answer.body;
+    // A refusal names its reason. It is not something changed by hand, so it must not go unseen.
+    if (answer.status !== 409 || answer.body['refusal'] !== undefined) {
+      throw new Error(`${method} ${path}: ${answer.status} ${JSON.stringify(answer.body)}`);
+    }
+    kept.push(`${method} ${path} ${JSON.stringify(answer.body)}`);
+    return undefined;
+  }
+  const owner = caller(app, origin);
+
+  // The details that every bill shows
+
+  const start = '08ABCDE1234F1Z';
+  await save(owner, 'PUT', '/api/legal', {
+    ...CAFE.legal,
+    // Made up. Only its last letter follows the rule for real ones.
+    gstin: start + gstinCheckDigit(start),
+  });
+  for (const role of ROLES) {
+    await save(owner, 'POST', '/api/staff', {
+      id: idOf('staff', role),
+      name: NAMES[role],
+      role,
+      pin: pins[role],
+    });
+  }
+  say('Staff of every role');
+
+  if (has('menu')) {
+    const add = (what: string, id: string, record: object) =>
+      save(owner, 'POST', `/api/docks/menu/${what}`, { id, record });
+    const taxId = idOf('tax');
+    await add('taxes', taxId, { name: 'GST 5%', taxClass: 'gst_5' });
+    for (const [category, dishes] of Object.entries(MENU)) {
+      await add('categories', idOf('category', category), { name: category });
+      for (const dish of dishes) {
+        await add('items', itemId(dish.name), dishRecord(category, taxId, dish));
+      }
+    }
+    await add('timed-menus', idOf('timed menu'), {
+      name: 'Lunch only',
+      fromMinute: 12 * 60,
+      toMinute: 16 * 60,
+      days: [1, 2, 3, 4, 5, 6],
+      itemIds: [itemId('Lunch thali')],
+    });
+    await save(owner, 'POST', '/api/docks/menu/public-code', undefined, idOf('public menu'));
+    say('Menu');
+  }
+
+  if (has('kitchen')) {
+    for (const { name, minutes, categories } of STATIONS) {
+      const id = idOf('station', name);
+      await save(owner, 'POST', '/api/docks/kitchen/stations', {
+        id,
+        name,
+        targetMinutes: minutes,
+        screen: true,
+        slip: false,
+        spoken: false,
+      });
+      const routes = categories.map((category) => ({
+        kind: 'category',
+        targetId: idOf('category', category),
+        stationId: id,
+      }));
+      if (has('menu')) {
+        await save(owner, 'PUT', '/api/docks/kitchen/routing', { routes }, idOf('routing', name));
+      }
+    }
+    say('Kitchen stations');
+  }
+
+  const tableId = (name: string) => idOf('table', name);
+  if (has('tables')) {
+    const sections = Object.entries(FLOOR);
+    await save(owner, 'POST', '/api/docks/tables/tables', {
+      id: idOf('floor'),
+      sections: sections.map(([name]) => ({ id: idOf('section', name), name })),
+      tables: sections.flatMap(([section, tables]) =>
+        Object.entries(tables).map(([name, seats]) => ({
+          id: tableId(name),
+          name,
+          sectionId: idOf('section', section),
+          seats,
+        })),
+      ),
+    });
+    const tableIds = sections.flatMap(([, tables]) => Object.keys(tables).map(tableId));
+    await save(owner, 'POST', '/api/docks/tables/codes', { tableIds }, idOf('table codes'));
+    say('Tables with their QR codes');
+  }
+
+  if (has('billing')) {
+    // The service charge is only offered. Staff add it after the guest agrees.
+    await save(
+      owner,
+      'POST',
+      '/api/docks/billing/tax',
+      {
+        regime: 'regular',
+        typedTaxClass: 'gst_5',
+        roundToRupee: true,
+        discountLimitPercent: 10,
+        serviceCharge: { percent: 5, taxClass: 'gst_5' },
+      },
+      idOf('tax rules'),
+    );
+  }
+
+  if (has('orders') && has('menu') && has('tables')) await sampleDay();
+
+  /** A few guests, orders in every state, and bills. From a till, by the people who would do it. */
+  async function sampleDay() {
+    const seen = await owner('GET', `/api/docks/orders/orders/${idOf('order', 'sweets')}`);
+    if (seen.status === 200) return;
+    // Left behind if this broke off half way the last time.
+    const { devices = [] } = (await save(owner, 'GET', '/api/devices')) as {
+      devices?: { id: string; name: string; removedAt: string | null }[];
+    };
+    for (const old of devices) {
+      if (old.name === TILL && old.removedAt === null) {
+        await save(owner, 'POST', `/api/devices/${old.id}/remove`);
+      }
+    }
+    const deviceId = randomUUID();
+    // The owner sets the till up, and staff use it from then on.
+    const desk = caller(app, origin, new Map());
+    await save(desk, 'POST', '/api/devices', { id: deviceId, name: TILL, outletId: TENANT });
+    try {
+      await sampleOrders(desk);
+    } finally {
+      // Nobody holds this till, so it must not stay signed in.
+      await save(owner, 'POST', `/api/devices/${deviceId}/remove`);
+    }
+  }
+
+  async function sampleOrders(desk: Call) {
+    const signIn = (role: Role) =>
+      save(desk, 'POST', '/api/staff-session', { staffId: idOf('staff', role), pin: pins[role] });
+
+    const lineOf = (order: string, w: Wanted, n: number) => ({
+      lineId: idOf('order', order, 'line', String(n)),
+      itemId: itemId(w.dish),
+      variantId: w.size !== undefined ? idOf('dish', w.dish, w.size) : null,
+      choices:
+        w.pick !== undefined ? [{ choiceId: idOf('dish', w.dish, 'pick', w.pick), count: 1 }] : [],
+      amount:
+        w.grams !== undefined
+          ? { unit: 'gram', grams: w.grams }
+          : { unit: 'piece', count: w.count ?? 1 },
+      note: w.note ?? null,
+    });
+    /** The server works out the total: the first answer names it, as a screen with old prices hears it. */
+    async function order(name: string, table: string | null, wanted: readonly Wanted[]) {
+      // Without a table the till gives out the number, as it does without internet.
+      const mine =
+        table === null
+          ? ((await save(desk, 'POST', '/api/docks/orders/tokens/mine')) as {
+              day: string;
+              letter: string;
+              next: number;
+            })
+          : null;
+      const body = (totalPaise: number) => ({
+        id: idOf('order', name),
+        token: mine !== null ? { day: mine.day, letter: mine.letter, number: mine.next } : null,
+        channel: table !== null ? 'dine_in' : 'parcel',
+        note: null,
+        table:
+          table !== null ? { tableId: tableId(table), sittingId: idOf('sitting', table) } : null,
+        lines: wanted.map((w, n) => lineOf(name, w, n)),
+        totalPaise,
+      });
+      const path = '/api/docks/orders/orders';
+      const asked = await desk('POST', path, body(0));
+      const refusal = asked.body['refusal'] as { reason?: string; totalPaise?: number } | undefined;
+      if (refusal?.reason !== 'total_changed' || refusal.totalPaise === undefined) {
+        throw new Error(`Order ${name}: ${asked.status} ${JSON.stringify(asked.body)}`);
+      }
+      await save(desk, 'POST', path, body(refusal.totalPaise));
+      return {
+        id: idOf('order', name),
+        totalPaise: refusal.totalPaise,
+        label: table ?? `Parcel · ${mine?.letter}-${mine?.next}`,
+      };
+    }
+    const seat = (table: string, guests: number) =>
+      save(desk, 'POST', '/api/docks/tables/sittings', {
+        id: idOf('sitting', table),
+        tableIds: [tableId(table)],
+        guests,
+      });
+    const stage = (name: string, to: string) =>
+      save(
+        desk,
+        'POST',
+        `/api/docks/orders/orders/${idOf('order', name)}/stage`,
+        { stage: to },
+        idOf('order', name, to),
+      );
+
+    await signIn('waiter');
+    await seat('T1', 2);
+    await order('first', 'T1', [
+      { dish: 'Paneer tikka', size: 'Full' },
+      { dish: 'Butter naan', count: 3, pick: 'Garlic' },
+      { dish: 'Lassi', size: 'Large', pick: 'Sweet', count: 2, note: 'Less sugar' },
+    ]);
+    await seat('T4', 5);
+    const party = await order('party', 'T4', [
+      { dish: 'Veg biryani', size: 'Full', count: 2 },
+      { dish: 'Chicken curry' },
+      { dish: 'Tandoori roti', count: 8 },
+      { dish: 'Fresh lime soda', count: 5 },
+    ]);
+    await save(desk, 'POST', '/api/docks/tables/guests', {
+      id: idOf('waiting guest'),
+      name: 'Waiting Guest',
+      guests: 3,
+    });
+    say('Guests at two tables, one party waiting');
+
+    await signIn('cashier');
+    await save(desk, 'POST', '/api/docks/tables/guests', {
+      id: idOf('booking'),
+      name: 'Booked Guest',
+      guests: 6,
+      bookedFor: new Date(Date.now() + 24 * 60 * 60_000).toISOString(),
+      tableIds: [tableId('R2')],
+    });
+    const parcel = await order('parcel', null, [
+      { dish: 'Dal makhani' },
+      { dish: 'Butter naan', count: 2 },
+    ]);
+    const sweets = await order('sweets', null, [
+      { dish: 'Kaju katli', grams: 250 },
+      { dish: 'Masala chai', count: 4 },
+    ]);
+    if (has('billing')) {
+      const mine = await save(desk, 'POST', '/api/docks/billing/numbers/mine', { known: null });
+      const numbers = mine as unknown as { series: string; financialYear: string; last: number };
+      let sequence = numbers.last;
+      for (const [{ id, label }, more] of [
+        [party, {}],
+        [parcel, { discount: { type: 'percent', value: 10, reason: 'Regular guest' } }],
+        [sweets, {}],
+      ] as const) {
+        const contents = { orderIds: [id], label, ...more };
+        const seenFirst = await save(desk, 'POST', '/api/docks/billing/preview', contents);
+        const totalPaise = Number(seenFirst?.['totalPaise']);
+        sequence += 1;
+        await save(desk, 'POST', '/api/docks/billing/bills', {
+          id: idOf('bill', id),
+          ...contents,
+          number: {
+            series: numbers.series,
+            financialYear: numbers.financialYear,
+            sequence,
+          },
+          totalPaise,
+        });
+      }
+    }
+    for (const paid of [parcel, sweets]) {
+      await save(
+        desk,
+        'POST',
+        `/api/docks/orders/orders/${paid.id}/paid`,
+        { totalPaise: paid.totalPaise },
+        idOf('paid', paid.id),
+      );
+    }
+    for (const to of ['preparing', 'ready', 'collected']) await stage('sweets', to);
+    say('Parcels and bills');
+  }
+
+  const waitsForYes = await price(options, team);
+  return { kept, waitsForYes: waitsForYes && (await mustAgreeFirst(options)) };
+}

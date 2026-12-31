@@ -188,6 +188,14 @@ If the 6 GB are full and not the disk, raise `SystemMaxUse` in `infra/server/jou
 3. Wait until 05:30, or the owner turns on Workers Paid ($5 a month or more), which helps at once. What tills have saved is sent by itself.
 4. If it was one table's code, that restaurant replaces the code once `/api` answers again. That stops new visits with it, but not the requests: if they go on, only the paid plan or a domain of our own helps.
 
+## The test restaurant
+
+One made-up restaurant on the real server, with every feature on, for trying things out. Its name says that its data is made up. Everything in it comes from `apps/api/test-cafe/data.ts`.
+
+1. Once: `node scripts/release/test-cafe.mjs sign-in`, with the owner's address on stdin. Take one that you can read and that has no restaurant yet. It makes a PIN for each role and saves everything in the vault as `flicker/test-cafe`.
+2. `node scripts/release/test-cafe.mjs run`, from the version that the server runs. Again after each release: it adds what is new and leaves the rest as it is.
+3. The owner signs in on the staff app by email and accepts the agreement. Until then it does nothing, as with every restaurant, and step 2 refuses to run again.
+
 ## Dates
 
 - **Day 80 of the Google trial:** move to a paid account. Otherwise Google stops the server on day 90 and deletes it 30 days later.

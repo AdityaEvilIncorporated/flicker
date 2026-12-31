@@ -1,11 +1,6 @@
-import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
-import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
-import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
-import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
-import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
-import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 import { createLogger, parseAllowedOriginsEnv } from '@flicker/station';
 import { createBrevoEmailAdapter } from '@flicker/station/auth';
+import { docks, eventConsumers, syncKinds } from './docks';
 import { createRazorpay } from './pay';
 import { startApi } from './start';
 
@@ -91,17 +86,9 @@ async function main() {
     port,
     ...(backupStatus ? { backupStatus } : {}),
     ...(pay !== undefined ? { pay: { service: pay, allowTestKeys } } : {}),
-    // Each feature joins here when its screens are built.
-    docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock, billingDock],
-    eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
-    syncKinds: [
-      ...menuSyncKinds,
-      ...ordersSyncKinds,
-      ...tablesSyncKinds,
-      ...kitchenSyncKinds,
-      ...qrSyncKinds,
-      ...billingSyncKinds,
-    ],
+    docks,
+    eventConsumers,
+    syncKinds,
     onError: () => {
       logger.error('server.error');
       shutdown(1);
