@@ -4,7 +4,10 @@ import { offerText, setupText, type Offer } from './data';
 const offer = (setupPaise: number, wasPaise: number, setupPaidPaise = 0): Offer => ({
   seen: 'x',
   seenSetup: 'y',
-  hasLegal: true,
+  seenDeal: null,
+  seenLegal: 'z',
+  legal: { legalName: 'Sample Foods', address: '1 Sample Road', gstin: null, fssai: null },
+  deal: null,
   newPrice: true,
   texts: [],
   versions: { terms: 1, privacy: 1, refunds: 1 },

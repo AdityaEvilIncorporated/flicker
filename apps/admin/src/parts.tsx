@@ -108,11 +108,11 @@ export function LegalFacts({ legal }: { legal: Legal }) {
           ['Legal name', legal.legalName],
           ['Address', legal.address],
           ['GSTIN', legal.gstin ?? 'Not registered'],
-          ['FSSAI number', legal.fssai],
+          ['FSSAI number', legal.fssai ?? 'Not given'],
         ]}
       />
       <p className="text-caption text-on-surface-variant">
-        Only the form of the numbers is checked, not who they belong to.
+        Only the length of the numbers is checked.
       </p>
     </div>
   );

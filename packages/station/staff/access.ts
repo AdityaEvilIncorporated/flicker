@@ -87,8 +87,6 @@ function requireShown(c: Context<StationEnv>, tenantId: string): void {
   }
 }
 
-const READS = new Set(['GET', 'HEAD']);
-
 const principals = new WeakMap<Request, Principal>();
 
 /** Who is making this request, once `requireStaff` or `resolveTenantSession` has run. */

@@ -80,7 +80,9 @@ export const Seller = ({ business }: Pick<Bill, 'business'>) => (
     <p className="text-caption break-words text-on-surface-variant">
       {business.legalName}, {business.address}
       <br />
-      {business.gstin && `GSTIN ${business.gstin} · `}FSSAI {business.fssai}
+      {[business.gstin && `GSTIN ${business.gstin}`, business.fssai && `FSSAI ${business.fssai}`]
+        .filter(Boolean)
+        .join(' · ')}
     </p>
   </div>
 );

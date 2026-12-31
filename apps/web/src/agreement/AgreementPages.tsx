@@ -21,6 +21,7 @@ import {
 import { useAfterYes } from '../pay/data';
 import { FeatureList } from './FeatureList';
 import { OfferForm } from './OfferForm';
+import { Parties } from './Parties';
 import { PublishedTextPage } from './TextPage';
 
 /** Settings, Your agreement. `rest` is `new`, `signup` or an entry's id, and then maybe a text. */
@@ -163,19 +164,7 @@ function EntryPage({ entry }: { entry: Entry }) {
       {setupPaise > 0 && (
         <p className="text-on-surface-variant">{rupees(setupPaise)} once, for the setup.</p>
       )}
-      <dl className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-bright p-4 wrap-anywhere">
-        {[
-          ['Legal name', legal.legalName],
-          ['Address', legal.address],
-          ['GSTIN', legal.gstin ?? 'Not registered'],
-          ['FSSAI number', legal.fssai],
-        ].map(([name, value]) => (
-          <div key={name}>
-            <dt className="text-caption text-on-surface-variant">{name}</dt>
-            <dd className="text-label-lg">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <Parties legal={legal} deal={entry.deal} />
       <Texts versions={entry.versions} at={id} />
       <Failure>{error}</Failure>
       <Button

@@ -346,7 +346,7 @@ describe('signing up', () => {
     await a.browser.refused(
       'POST',
       'signup/legal',
-      { ...legal, gstin: '27ABCDE1234F1Z9' },
+      { ...legal, gstin: '27ABCDE1234F1' },
       'VALIDATION_FAILED',
     );
     await a.browser.ok('POST', 'signup/legal', corrected);
@@ -610,12 +610,20 @@ describe('the agreement', () => {
   ];
   const agreement = (browser: Browser) => browser.ok('GET', 'agreement');
   const yesTo = (
-    offer: { seen: string; seenSetup: string | null; versions: Record<string, number | null> },
+    offer: {
+      seen: string;
+      seenSetup: string | null;
+      seenDeal: string | null;
+      seenLegal: string | null;
+      versions: Record<string, number | null>;
+    },
     over = {},
   ) => ({
     ...AGREED,
     seen: offer.seen,
     seenSetup: offer.seenSetup,
+    seenDeal: offer.seenDeal,
+    seenLegal: offer.seenLegal ?? undefined,
     terms: offer.versions.terms,
     privacy: offer.versions.privacy,
     refunds: offer.versions.refunds,
@@ -655,7 +663,8 @@ describe('the agreement', () => {
     expect(offer).toMatchObject({
       monthPaise: 300_00,
       afterTrialsPaise: 500_00,
-      hasLegal: true,
+      legal,
+      deal: null,
       was: null,
       features: [
         { dock: 'menu', name: 'Menu', kind: 'paid', trialEndsAt: null },
@@ -1016,6 +1025,73 @@ describe('the agreement', () => {
     expect(await billing(id)).toMatchObject({ monthPaise: 300_00 });
   });
 
+  test('has what the team filled in while approving, and the owner only reads and agrees', async () => {
+    const { browser, id } = await owner({ dockIds: ['menu'] });
+    const form = {
+      legalName: 'Sample Foods and Sons',
+      address: '2 Sample Road, Pune 411001',
+      gstin: null,
+      fssai: '',
+      signatory: 'Asha Sample',
+      notes: 'The first month is half price.\nWe bring the printer.',
+    };
+    const send = (agreement: object) =>
+      boss.send('POST', `admin/requests/${id}/approve`, {
+        lines: [{ dockId: 'menu', kind: 'paid', pricePaise: 300_00 }],
+        seen: null,
+        agreement,
+      });
+    for (const wrong of [{ signatory: ' ' }, { legalName: '' }, { notes: 'x'.repeat(2001) }]) {
+      expect((await send({ ...form, ...wrong })).status).toBe(400);
+    }
+    expect((await send(form)).status).toBe(200);
+    await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
+    const { offer, mustAgree } = await agreement(browser);
+    expect(mustAgree).toBe(true);
+    const { signatory, notes, ...details } = form;
+    expect(offer).toMatchObject({ legal: { ...details, fssai: null }, deal: { signatory, notes } });
+
+    // Nobody agrees to words that were not on the screen.
+    await browser.refused(
+      'POST',
+      'agreement',
+      yesTo(offer, { seenDeal: null }),
+      'CHANGED_MEANWHILE',
+    );
+    await browser.refused(
+      'POST',
+      'agreement',
+      yesTo(offer, { seenLegal: randomUUID() }),
+      'CHANGED_MEANWHILE',
+    );
+    await browser.ok('POST', 'agreement', yesTo(offer));
+    const { offer: none, entries } = await agreement(browser);
+    expect(none).toBeNull();
+    expect(entries).toMatchObject([{ deal: { signatory, notes }, legal: { gstin: null } }]);
+    const { text } = await file(browser, entries[0].id);
+    expect(text).toContain('Agreed for the restaurant by: Asha Sample');
+    expect(text).toContain('We bring the printer.');
+    expect(await boss.ok('GET', `admin/restaurants/${id}/agreements`)).toMatchObject({
+      waiting: null,
+      entries: [{ signatory, notes }],
+    });
+
+    // Another restaurant's words stay its own, and nobody can change them.
+    const other = await opened();
+    expect((await agreement(other.browser)).offer.deal).toBeNull();
+    const [user] = await sql(`SELECT id FROM auth_users WHERE email = $1`, [other.email]);
+    await withClient(cluster.url('flicker_auth', 'control'), async (c) => {
+      await c.query(`SELECT set_config('app.user_id', $1, false)`, [user.id]);
+      expect((await c.query('SELECT id FROM tenant_deals')).rows).toEqual([]);
+      await expect(c.query('SELECT set_by FROM tenant_deals')).rejects.toMatchObject({
+        code: '42501',
+      });
+    });
+    for (const change of [`UPDATE tenant_deals SET notes = 'x'`, 'DELETE FROM tenant_deals']) {
+      await expect(sql(change)).rejects.toMatchObject({ code: '42501' });
+    }
+  });
+
   test('is one owner’s own, and never another’s or a team member’s to give', async () => {
     const a = await opened();
     const b = await opened();
@@ -1070,7 +1146,7 @@ describe('the agreement', () => {
     await sql(`DELETE FROM tenant_legal WHERE tenant_id = $1`, [id]);
     await sql(`ALTER TABLE tenant_legal ENABLE TRIGGER no_change`);
     const { offer } = await agreement(browser);
-    expect(offer.hasLegal).toBe(false);
+    expect(offer.legal).toBeNull();
     await browser.refused('POST', 'agreement', yesTo(offer), 'VALIDATION_FAILED');
     await browser.ok('PUT', 'legal', legal);
     await browser.ok('POST', 'agreement', yesTo((await agreement(browser)).offer));

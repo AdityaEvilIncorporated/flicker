@@ -37,11 +37,11 @@ function Legal({ restaurant, onChange }: { restaurant: Restaurant; onChange: () 
             <div>
               <p>{legal.legalName}</p>
               <p>{legal.address}</p>
-              <p>{legal.gstin ? `GSTIN ${legal.gstin}` : 'Not registered for GST'}</p>
-              <p>FSSAI {legal.fssai}</p>
+              <p>{legal.gstin ? `GSTIN ${legal.gstin}` : 'No GST number'}</p>
+              {legal.fssai && <p>FSSAI {legal.fssai}</p>}
             </div>
           ) : (
-            <p>We need your legal name, address, GSTIN and FSSAI number.</p>
+            <p>We need your legal name and address.</p>
           )}
           <button
             type="button"

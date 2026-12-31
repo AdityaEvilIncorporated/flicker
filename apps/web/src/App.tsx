@@ -6,11 +6,10 @@ import {
   ErrorState,
   Loading,
   ToastProvider,
-  useToast,
   NoInternet,
   ServerDown,
 } from '@flicker/ui';
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { AtPin } from './AtPin';
 import { useIdleLock } from './base/idle';
 import { PinScreen } from './base/PinScreen';
