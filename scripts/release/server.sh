@@ -1,8 +1,10 @@
 #!/bin/bash
-# The real server, from the owner's Mac. Every command that changes it asks first.
+# The real server, from the owner's Mac. Every command that changes it asks first, but for
+# installing a released tag, which the owner has allowed.
 #   server.sh setup      prepare an empty server, or bring its setup up to date
 #   server.sh settings   send the settings from the password vault
 #   server.sh install    build this commit and install it
+#   server.sh install v1.2.0   the same without asking, for a tag that is on main
 #   server.sh rollback   go back to the release before
 #   server.sh restore    list the backups in the bucket
 #   server.sh restore BACKUP   put that backup in place, and set aside what is there now
@@ -127,8 +129,13 @@ case "${1:-}" in
     ;;
   install)
     option=${2:-}
-    [ -z "$option" ] || [ "$option" = without-backup ] || { echo 'The only option is without-backup' >&2; exit 2; }
-    confirm "This installs $(git log -1 --format='%h %s') on the real server. Do it outside meal hours."
+    if [[ "$option" == v* ]]; then
+      node scripts/release/released.mjs "$option"
+      option=''
+    else
+      [ -z "$option" ] || [ "$option" = without-backup ] || { echo 'Give a tag such as v1.2.0, or without-backup' >&2; exit 2; }
+      confirm "This installs $(git log -1 --format='%h %s') on the real server. Do it outside meal hours."
+    fi
     build
     send "$file" '~/flicker-release.tar.gz'
     on_server "sudo flicker install ~/flicker-release.tar.gz $sha $option; code=\$?; rm -f ~/flicker-release.tar.gz; exit \$code"

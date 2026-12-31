@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLoad, whenSignedOut, wordsFor } from './api';
 import { Health } from './pages/Health';
 import { Home } from './pages/Home';
+import { Messages } from './pages/Messages';
 import { Prices } from './pages/Prices';
 import { Request, Requests } from './pages/Requests';
 import { Restaurant } from './pages/Restaurant';
@@ -69,6 +70,9 @@ function pageFor(
     return second === undefined
       ? { title: 'Requests', under: first, body: <Requests /> }
       : { title: 'Request', under: first, body: <Request key={second} id={second} me={me} /> };
+  }
+  if (first === 'messages' && mayApprove) {
+    return { title: 'Messages', under: '', body: <Messages /> };
   }
   if (first === 'restaurants') {
     return second === undefined

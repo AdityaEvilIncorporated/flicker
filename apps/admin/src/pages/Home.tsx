@@ -82,6 +82,16 @@ export function Home({ me }: { me: Me }) {
                 />
               ))
             : []),
+          ...(mayApprove && home.messages > 0
+            ? [
+                <Row
+                  key="messages"
+                  title={count(home.messages, 'new message')}
+                  text="From the forms on the public site"
+                  end={link('messages', 'messages', 'Open')}
+                />,
+              ]
+            : []),
           ...home.suspendAdvice.map((a) => (
             <Row
               key={a.restaurantId}
@@ -133,34 +143,45 @@ export function Home({ me }: { me: Me }) {
               <Figure name="Plans a month" value={rupees(home.totalPaise)} to="restaurants" />
               <Figure name="Server" value={home.faultsOk ? 'Working' : 'Look now'} to="health" />
             </div>
-            {boss && (
+            {(boss || mayApprove) && (
               <Lines>
-                <Row
-                  title={`Ordering in the app is ${home.ordering.everywhere ? 'off' : 'on'}`}
-                  text={
-                    home.ordering.everywhere
-                      ? stopWords(home.ordering.everywhere)
-                      : 'For every restaurant'
-                  }
-                  end={
-                    <OrderingSwitch
-                      path="ordering"
-                      everyone
-                      off={home.ordering.everywhere !== null}
-                      onDone={page.reload}
+                {mayApprove && (
+                  <Row
+                    title="Messages"
+                    text="From the forms on the public site"
+                    end={link('messages', 'all messages', 'Open')}
+                  />
+                )}
+                {boss && (
+                  <>
+                    <Row
+                      title={`Ordering in the app is ${home.ordering.everywhere ? 'off' : 'on'}`}
+                      text={
+                        home.ordering.everywhere
+                          ? stopWords(home.ordering.everywhere)
+                          : 'For every restaurant'
+                      }
+                      end={
+                        <OrderingSwitch
+                          path="ordering"
+                          everyone
+                          off={home.ordering.everywhere !== null}
+                          onDone={page.reload}
+                        />
+                      }
                     />
-                  }
-                />
-                <Row
-                  title="Ways to pay"
-                  text="Autopay and single payments of restaurants to us"
-                  end={link('ways', 'ways to pay', 'Open')}
-                />
-                <Row
-                  title="Legal pages and business details"
-                  text="As visitors read them"
-                  end={link('site', 'legal pages', 'Edit')}
-                />
+                    <Row
+                      title="Ways to pay"
+                      text="Autopay and single payments of restaurants to us"
+                      end={link('ways', 'ways to pay', 'Open')}
+                    />
+                    <Row
+                      title="Legal pages and business details"
+                      text="As visitors read them"
+                      end={link('site', 'legal pages', 'Edit')}
+                    />
+                  </>
+                )}
               </Lines>
             )}
           </div>
