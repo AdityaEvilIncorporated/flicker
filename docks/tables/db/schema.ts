@@ -42,6 +42,8 @@ export const tables = pgTable('dk_tables_tables', {
   position: integer('position').notNull().default(0),
   planX: integer('plan_x'),
   planY: integer('plan_y'),
+  /** To try things out. Never with real guests: the keys see to it. */
+  practice: boolean('practice').notNull().default(false),
   ...history,
 });
 
@@ -55,6 +57,7 @@ export const sittings = pgTable('dk_tables_sittings', {
   endedAt: at('ended_at'),
   endedBy: uuid('ended_by'),
   mergedInto: uuid('merged_into'),
+  practice: boolean('practice').notNull().default(false),
   unpaidReason: text('unpaid_reason').$type<UnpaidReason>(),
   unpaidNote: text('unpaid_note'),
   unpaidPaise: bigint('unpaid_paise', { mode: 'number' }),
@@ -70,6 +73,7 @@ export const places = pgTable('dk_tables_places', {
   since: at('since').notNull().defaultNow(),
   leftAt: at('left_at'),
   freedAt: at('freed_at'),
+  practice: boolean('practice').notNull().default(false),
 });
 
 export const movedVisits = pgTable('dk_tables_moved_visits', {

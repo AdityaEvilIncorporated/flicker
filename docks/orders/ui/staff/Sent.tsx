@@ -18,6 +18,8 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
   const [seen, setSeen] = useState<number>();
   if (!order) return <Waiting error={error} reload={reload} what="the order" />;
   if (seen === undefined) setSeen(order.totalPaise);
+  // From the owner's setup list, and not at a practice table.
+  const fromSetup = order.practice && !order.place;
   const amount = seen ?? order.totalPaise;
   const due = amount - order.markedPaidPaise;
   return (
@@ -76,9 +78,9 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
       {order.place && table && <Button onClick={back.go}>Back to {order.place.name}</Button>}
       <Button
         look={!table && (order.markedPaid || order.place) ? 'primary' : 'secondary'}
-        onClick={() => (window.location.hash = order.practice ? '#/setup' : PAD_HREF)}
+        onClick={() => (window.location.hash = fromSetup ? '#/setup' : PAD_HREF)}
       >
-        {order.practice ? 'Done' : 'New order'}
+        {fromSetup ? 'Done' : 'New order'}
       </Button>
       {!order.place && !order.practice && order.where === undefined && (
         <StatusLink orderId={orderId} />

@@ -484,7 +484,11 @@ export function createOrdersDock({
     setup: {
       routes: [],
       async steps({ tx, session }) {
-        const practised = and(eq(t.orders.tenantId, session.tenantId), eq(t.orders.practice, true));
+        const practised = and(
+          eq(t.orders.tenantId, session.tenantId),
+          eq(t.orders.practice, true),
+          isNull(t.orders.placeId),
+        );
         const [made] = await tx
           .select({ id: t.orders.id })
           .from(t.orders)
@@ -515,9 +519,8 @@ export function createOrdersDock({
           items: rows.map((row) => ({
             kind: 'order',
             id: row.id,
-            label: row.practice
-              ? 'Practice order'
-              : (row.placeName ?? tokenOf(row) ?? 'Held order'),
+            label:
+              row.placeName ?? (row.practice ? 'Practice order' : (tokenOf(row) ?? 'Held order')),
           })),
           total: counted?.total ?? 0,
         };

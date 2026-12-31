@@ -1,5 +1,5 @@
 import { callServer, useKeepReady, useServer, useSignedIn } from '@flicker/dock-sdk/ui';
-import { Button, Empty, OrderingOff, useToast } from '@flicker/ui';
+import { Button, cx, Empty, OrderingOff, useToast } from '@flicker/ui';
 import { BellRing, ChevronRight, Clock, Pause, ScanLine } from 'lucide-react';
 import { waitingChange } from '../changes';
 import { taxWord } from '../tax';
@@ -54,6 +54,12 @@ export function WaitingChip({ since, now }: { since: string; now: number }) {
     </span>
   );
 }
+
+const PracticeTag = () => (
+  <span className="shrink-0 rounded border border-dashed border-outline px-2 py-1 text-label text-on-surface-variant">
+    Practice
+  </span>
+);
 
 const summary = (order: Order) =>
   liveLines(order)
@@ -206,7 +212,10 @@ export function OrderList({ canChange, canFinish }: { canChange: boolean; canFin
           {orders.map((order) => (
             <li
               key={order.orderId}
-              className="flex flex-col gap-2 rounded-md border border-outline-variant bg-surface-bright p-3"
+              className={cx(
+                'flex flex-col gap-2 rounded-md border bg-surface-bright p-3',
+                order.practice ? 'border-dashed border-outline' : 'border-outline-variant',
+              )}
             >
               <a
                 href={`${ORDERS_HREF}/${order.orderId}`}
@@ -214,7 +223,10 @@ export function OrderList({ canChange, canFinish }: { canChange: boolean; canFin
               >
                 <span className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-title">{order.placeName}</span>
-                  <WaitingChip since={order.sentAt} now={now} />
+                  <span className="flex flex-wrap items-center gap-2">
+                    {order.practice && <PracticeTag />}
+                    <WaitingChip since={order.sentAt} now={now} />
+                  </span>
                 </span>
                 <span>{summary(order)}</span>
                 {order.disputes.map((d) => (
@@ -267,6 +279,7 @@ export function OrderList({ canChange, canFinish }: { canChange: boolean; canFin
                       {stageWords(order)}
                     </span>
                   </span>
+                  {order.practice && <PracticeTag />}
                   <span>{rupees(order.totalPaise)}</span>
                   <ChevronRight aria-hidden className="size-5 shrink-0" />
                 </a>

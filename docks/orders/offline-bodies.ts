@@ -71,12 +71,15 @@ export const offlineOrder = z
     ...beginning,
     token: token.nullable(),
     place: orderPlace.nullable(),
+    /** As far as the device knew, it is a practice table. Used only if Tables cannot say. */
+    practice: z.literal(true).optional(),
     lines: linesOf(orderLine),
     picked,
   })
   .refine((o) => o.place === null || o.channel === 'dine_in', 'An order at a table is eaten there')
   .refine((o) => o.place === null || (o.token === null && o.phone === null))
-  .refine((o) => o.place !== null || o.token !== null, 'An order without a table has a token');
+  .refine((o) => o.place !== null || o.token !== null, 'An order without a table has a token')
+  .refine((o) => o.place !== null || o.practice === undefined, 'Only a table is for practice');
 export const offlineLines = z.strictObject({
   orderId: id,
   lines: linesOf(orderLine),

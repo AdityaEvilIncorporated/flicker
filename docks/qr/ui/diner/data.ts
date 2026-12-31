@@ -94,6 +94,8 @@ export interface Call {
 
 /** All of a diner's page that can change, in one answer. */
 export interface DinerState {
+  /** The code is only to try things out. */
+  readonly practice?: boolean;
   readonly cart: Cart;
   readonly orders: readonly Order[];
   readonly service: Service;

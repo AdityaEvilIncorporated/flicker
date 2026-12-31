@@ -92,8 +92,8 @@ export function cookLabel({
   channel,
   practice,
 }: Pick<Order, 'place' | 'token' | 'channel' | 'practice'>) {
-  if (practice) return 'Practice';
   if (place !== null) return place.name;
+  if (practice) return 'Practice';
   const kind = { dine_in: 'Counter', parcel: 'Parcel', delivery: 'Delivery' }[channel];
   if (token === null) return kind;
   return channel === 'dine_in' ? token : `${kind} ${token}`;
@@ -290,8 +290,8 @@ export const FINISHED: ReadonlySet<Stage> = new Set(['served', 'collected', 'can
 export const IN_KITCHEN: ReadonlySet<Stage> = new Set(['accepted', 'preparing', 'ready']);
 
 export function orderTitle(o: Order): string {
-  if (o.practice) return 'Practice order';
   if (o.place) return o.place.name;
+  if (o.practice) return 'Practice order';
   const kind = o.kind === 'phone' ? 'Phone' : o.kind === 'counter' ? 'Counter' : 'Parcel';
   return o.token ? `${kind} · ${o.token}` : `${kind} · held`;
 }

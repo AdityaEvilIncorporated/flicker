@@ -224,6 +224,10 @@ export async function seatGuest(
 ): Promise<void> {
   const row = await lockGuest(doing, guestId);
   if (row.outcome !== null) refuse('already_dealt');
+  const { tx, session } = doing;
+  if (!(await areInUse(tx, session, tableIds))) {
+    if (await areInUse(tx, session, tableIds, 'with_practice')) refuse('practice_apart');
+  }
   await seat(doing, { sittingId, tableIds, guests: row.guests });
   await change(doing, guestId, {
     outcome: 'seated',

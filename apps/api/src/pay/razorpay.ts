@@ -90,6 +90,8 @@ export interface RazorpayOptions {
   readonly fetch?: typeof fetch;
 }
 
+const APPROVAL_SECONDS = 10 * 365 * 24 * 60 * 60;
+
 /** Every state the service names. Any other is an error, so that nothing is charged on a guess. */
 const STATES: Readonly<Record<string, Token['status']>> = {
   '': 'waiting',
@@ -211,7 +213,9 @@ export function createRazorpay(options: RazorpayOptions): PayService {
         await call('POST', '/orders', withId, {
           amount: amountPaise,
           currency: 'INR',
-          receipt: id,
+          receipt: `f-${id}`,
+          // The account may serve other products too. This tells our orders from theirs.
+          notes: { app: 'flicker' },
           payment_capture: true,
           ...(customerId !== undefined ? { customer_id: customerId } : {}),
           ...(approval !== undefined
@@ -219,6 +223,8 @@ export function createRazorpay(options: RazorpayOptions): PayService {
                 method: approval.method,
                 token: {
                   max_amount: approval.maxPaise,
+                  // The service lists it as required. A card may end sooner, and then so does the approval.
+                  expire_at: Math.floor(Date.now() / 1000) + APPROVAL_SECONDS,
                   // Another try after a failed one must be possible in the same month.
                   frequency: 'as_presented',
                 },

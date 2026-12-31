@@ -31,7 +31,7 @@ export type Target =
   /** To try everything out. It needs the internet, and is never kept on the device. */
   | { kind: 'practice' }
   /** `party` is who it is picked for, or null while nobody sits there. */
-  | { kind: 'table'; tableId: string; name: string; party: string | null }
+  | { kind: 'table'; tableId: string; name: string; practice: boolean; party: string | null }
   | { kind: 'add'; order: ShownOrder };
 
 /** What the pad needs is asked again after this long, to be there when the internet goes. */
@@ -113,7 +113,7 @@ interface Shared {
 const NO_RULES = { counterPayFirst: false, kitchenAfterPayment: false };
 
 interface Floor {
-  tables: { id: string; name: string; sittingId: string | null }[];
+  tables: { id: string; name: string; sittingId: string | null; practice?: boolean }[];
 }
 
 /** `at` is the table, and after `~` the party, when the link came from their table card. */
@@ -153,7 +153,13 @@ function Party({
     <Pad
       {...shared}
       base={`${PAD_HREF}/table/${at}`}
-      target={{ kind: 'table', tableId: table.id, name: table.name, party: pinned }}
+      target={{
+        kind: 'table',
+        tableId: table.id,
+        name: table.name,
+        practice: table.practice === true,
+        party: pinned,
+      }}
     />
   );
 }

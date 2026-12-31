@@ -298,6 +298,7 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
         by = 'waiter',
         pin = false,
         off = [],
+        tables = 'on',
       }: {
         id?: ReturnType<typeof randomUUID>;
         accepted?: boolean;
@@ -308,6 +309,8 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
         pin?: boolean;
         /** Docks of this restaurant that are switched off. */
         off?: readonly string[];
+        /** Whether Tables can still be asked. */
+        tables?: DockState;
       } = {},
     ) =>
       db.withTenant(session, async (tx) => {
@@ -339,7 +342,7 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
             log: (activity) => recordActivity(tx, maker, activity),
             callDock: linked.from('orders', {
               session,
-              states: allOn,
+              states: { ...allOn, tables },
               caller: {
                 kind: 'staff',
                 principal: maker,

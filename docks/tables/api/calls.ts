@@ -4,7 +4,7 @@ import { tablesCalls, type CallAnswer, type CallInput } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
 import { and, eq } from 'drizzle-orm';
 import * as t from '../db/schema';
-import { areInUse, listTables } from './floor';
+import { areInUse, listTables, loadTables, openPractice } from './floor';
 import { saveIssue } from './issues';
 import { open, partyAt, waiterOf } from './parties';
 import { goesOnAs, loadParties, Refused, toSitting } from './store';
@@ -46,13 +46,21 @@ async function readSitting(
     const visitId = caller.kind === 'diner' ? (own ? caller.visit.visitId : undefined) : by.visitId;
     if (visitId !== undefined) sittingId = await partyOfMovedVisit(tx, session, visitId);
     if (sittingId === undefined) {
-      if (!(await areInUse(tx, session, [by.tableId]))) return refused('not_found');
+      if (!(await areInUse(tx, session, [by.tableId], 'with_practice')))
+        return refused('not_found');
       sittingId = await partyAt(tx, session, by.tableId);
       if (sittingId === undefined) {
-        const table = own
-          ? (await listTables(tx, session)).find((found) => found.tableId === by.tableId)
-          : undefined;
-        return { ok: true, value: { sitting: null, ...(table && { tableName: table.name }) } };
+        const table = (await loadTables(tx, session, 'with_practice')).find(
+          (found) => found.id === by.tableId,
+        );
+        return {
+          ok: true,
+          value: {
+            sitting: null,
+            ...(own && table && { tableName: table.name }),
+            ...(table?.practice ? { practice: true } : {}),
+          },
+        };
       }
     }
   }
@@ -104,5 +112,12 @@ export const offers = answerCalls(tablesCalls)({
   readSitting: { staff: 'any_role', answer: readSitting },
   // Whoever may take an order at a table, a cashier too, though only waiters seat parties by hand.
   openSitting: { staff: 'orders.take', answer: openSitting },
+  openPractice: {
+    staff: 'tables.manage',
+    answer: async ({ tx, session }, { changeId }) => ({
+      ok: true,
+      value: { tables: await openPractice({ tx, session, changeId }) },
+    }),
+  },
   reportIssue: { staff: 'any_role', answer: reportIssue },
 });
