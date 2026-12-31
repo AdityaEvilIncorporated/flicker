@@ -96,6 +96,9 @@ importers:
       '@flicker/dock-orders':
         specifier: workspace:*
         version: link:../../docks/orders
+      '@flicker/dock-payments':
+        specifier: workspace:*
+        version: link:../../docks/payments
       '@flicker/dock-qr':
         specifier: workspace:*
         version: link:../../docks/qr
@@ -507,9 +510,6 @@ importers:
       lucide-react:
         specifier: 1.96.0
         version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
-      uqr:
-        specifier: 0.1.3
-        version: 0.1.3
       zod:
         specifier: 4.6.7
         version: 4.6.7

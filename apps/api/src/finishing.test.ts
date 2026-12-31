@@ -3,6 +3,7 @@ import { billingDock } from '@flicker/dock-billing';
 import { kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock } from '@flicker/dock-orders';
+import { paymentsDock } from '@flicker/dock-payments';
 import { printingDock } from '@flicker/dock-printing';
 import { qrDock } from '@flicker/dock-qr';
 import { tablesDock } from '@flicker/dock-tables';
@@ -13,7 +14,16 @@ import { expect, test } from 'vitest';
 const later: never = new Proxy(() => undefined, { get: () => later }) as never;
 
 test('every address that a read-only dock still answers is a real one', () => {
-  const docks = [menuDock, ordersDock, billingDock, tablesDock, kitchenDock, printingDock, qrDock];
+  const docks = [
+    menuDock,
+    ordersDock,
+    billingDock,
+    tablesDock,
+    kitchenDock,
+    printingDock,
+    qrDock,
+    paymentsDock,
+  ];
   const counted = docks.map((dock) => {
     const app = new Hono<StationEnv>();
     dock.registerRoutes(app, later);
@@ -36,6 +46,7 @@ test('every address that a read-only dock still answers is a real one', () => {
     tables: true,
     kitchen: true,
     printing: true,
+    payments: true,
     qr: true,
   });
 });

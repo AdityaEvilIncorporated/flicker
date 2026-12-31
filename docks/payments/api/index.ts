@@ -231,7 +231,15 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         staffIds: null,
       });
       return {
-        rows: rows.map(({ deviceId: _device, ...row }) => row),
+        rows: rows.map((r) => ({
+          staffId: r.staffId,
+          method: r.method,
+          takenPaise: r.takenPaise,
+          takenCount: r.takenCount,
+          reversedPaise: r.reversedPaise,
+          reversedCount: r.reversedCount,
+          returnedPaise: r.returnedPaise,
+        })),
         people: await namesOf(
           tx,
           session,

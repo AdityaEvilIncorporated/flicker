@@ -777,7 +777,7 @@ export async function markPaid(
   act: Act,
   { orderId, seenPaise, method }: { orderId: string; seenPaise: number; method?: PaidMethod },
 ): Promise<{ order: Order; repeat: boolean; review?: string }> {
-  const { tx, session, at } = act;
+  const { tx, session } = act;
   const order = await lockOrder(tx, session, orderId);
   const { stage } = order.row;
   const existingIndex = order.marks.findIndex((m) => m.id === act.changeId);

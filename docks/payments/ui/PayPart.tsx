@@ -152,6 +152,7 @@ export default function PayPart({ context }: PartProps) {
           key={loadedAt}
           billId={billId}
           number={context['number'] ?? ''}
+          payee={context['payee'] ?? ''}
           asked={asked}
           unsent={unsent}
           onClose={() => setAsked(undefined)}

@@ -1,15 +1,48 @@
 # Payments (`payments`)
 
-Dock number 4. Table prefix: `dk_payments_`.
+Dock number 4. Table prefix `dk_payments_`. What guests paid for their bills: cash, UPI and card, taken
+by staff. What restaurants pay for this product is somewhere else (`apps/api/src/pay`).
 
-## Behaviour
+Needs Billing, because money is taken on a bill. With Orders, the orders on a bill are marked as paid
+once it is, and Orders' own "Mark as paid" is gone from the screens. When it is off nothing can be
+taken, and what was paid stays readable.
 
-- Alone: runs independently without other docks.
-- Switched off: writes are blocked (`403`); existing records stay readable (`200`).
+## Rules
 
-## Next steps
+- A payment, a payment taken back and money given back are rows of their own. The database refuses to
+  change or delete them, for the owner of the tables too
+- Together never more than what is to pay. The screen sends the sum it shows, and if that is old, nothing
+  is saved (`due_changed`)
+- Payments belong to the bill and to the bills that replace it: after a correction the money counts on
+  the new one. A refund, a void or a charge taken off can leave money to give back
+- Taking a payment back needs `payments.reverse`: a manager alone, anyone else with a manager's PIN for
+  exactly that payment. What was given back to the guest cannot be taken back again
+- Nothing here sees a bank account. For UPI the screen shows a code with the exact sum, and staff say that
+  the money came. Of a card only the last four digits are kept, and only if staff type them
+- Practice orders have no bill, so no payment
 
-1. Add numbered SQL migrations under `db/migrations/` and call `SELECT app.protect('...')`.
-2. List each table in `manifest.ts` and give it a case in `tests/isolation.ts`. `pnpm check` fails until you do.
-3. Add `schemaDrift` and `runDockMatrix` checks in `tests/dock.test.ts`.
-4. Run `pnpm docks:lint` and `node tools/dock-matrix-test/run.mjs payments`.
+## Without internet
+
+A payment is saved on the device with the id that it has on the server, so it counts once. Money that was
+really taken is always kept. What does not fit is for staff to look at: `bill_missing`, `bill_void`,
+`paid_more`. Taking back, giving back and the lists need the server.
+
+## Addresses, under `/api/docks/payments`
+
+| Address | Right | |
+|---|---|---|
+| `POST /payments` | `payments.collect`, on a device | `billId`, `method`, `amountPaise`, `duePaise`, and what else the guest gave |
+| `POST /payments/:id/reverse` | `payments.collect` and a yes | `reason`, `approvalId` |
+| `POST /bills/:id/returns` | `payments.record` | money given back |
+| `GET /bills/:id` | `payments.collect` | one bill: owed, paid, each payment |
+| `GET /bills?show=open` or `over` | `payments.record` | not paid, or paid too much |
+| `GET /day?day=` | `payments.record` | sums by way of paying and person |
+| `GET /payments?day=` | `payments.record` | each payment, newest first, with `after` and `limit` |
+| `GET /settings`, `POST /settings` | `payments.collect`, the owner | the UPI ID |
+
+## For other docks
+
+- `payments.records` (`packages/schemas/src/docks/payments.ts`): `readPaid`, `sumMoves` for a drawer and
+  `sumDays` for reports
+- The event `payments.bill.paid`
+- Billing's bill page has the place `billing.pay`, which this dock fills

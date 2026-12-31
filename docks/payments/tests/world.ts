@@ -1,13 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
-import {
-  createDockCalls,
-  defineDock,
-  mountDocks,
-  oneTransactionAtATime,
-  type DockState,
-} from '@flicker/dock-sdk';
+import { createDockCalls, defineDock, mountDocks, oneTransactionAtATime } from '@flicker/dock-sdk';
 import { standInDock } from '@flicker/dock-sdk/testing';
 import { billingCalls, ordersCalls, paymentsCalls, type OrderLine } from '@flicker/schemas';
 import { fakeBilling, fakeOrders } from '@flicker/schemas/testing';

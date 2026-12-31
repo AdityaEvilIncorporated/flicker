@@ -3,6 +3,8 @@ import { Button, Sheet } from '@flicker/ui';
 import { useRef, useState } from 'react';
 import type { PaidMethod } from '../../offline-bodies';
 import {
+  PaidOnBill,
+  usePaidOnBill,
   ANSWER_MS,
   CARD,
   Pills,
@@ -23,9 +25,17 @@ interface Owed {
   unsent: boolean;
 }
 
-const owedOn = (orders: readonly ShownOrder[]): Owed[] =>
+/** `onBill`: guests pay their bill, so only practice orders are marked here. */
+const owedOn = (orders: readonly ShownOrder[], onBill: boolean): Owed[] =>
   orders
-    .filter((o) => !o.markedPaid && o.stage !== 'draft' && o.stage !== 'cancelled' && !isStopped(o))
+    .filter(
+      (o) =>
+        (!onBill || o.practice) &&
+        !o.markedPaid &&
+        o.stage !== 'draft' &&
+        o.stage !== 'cancelled' &&
+        !isStopped(o),
+    )
     .map((o) => ({
       orderId: o.orderId,
       items: pieces(o.lines.filter((l) => !l.cancelled)),
@@ -40,6 +50,7 @@ const sumOf = (owed: readonly Owed[]) => owed.reduce((sum, o) => sum + o.duePais
 export function Settle({ orders, reload }: { orders: readonly ShownOrder[]; reload: () => void }) {
   const { can, canFinish } = useSignedIn();
   const device = useDevice();
+  const onBill = usePaidOnBill();
   const remember = useRemember();
   const { run, busy } = useSave();
   // As it was when asked: the sum must not change under the finger.
@@ -49,7 +60,10 @@ export function Settle({ orders, reload }: { orders: readonly ShownOrder[]; relo
   /** One id for each payment of an order, also when it is tried again, so it counts once. */
   const marks = useRef(new Map<string, string>());
 
-  const owed = owedOn(orders);
+  const owed = owedOn(orders, onBill);
+  if (onBill && owed.length === 0 && !asked) {
+    return owedOn(orders, false).length > 0 ? <PaidOnBill /> : null;
+  }
   if (!can('payments.collect') || !canFinish('orders') || (owed.length === 0 && !asked)) {
     return null;
   }

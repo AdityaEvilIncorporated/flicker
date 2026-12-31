@@ -25,8 +25,10 @@ function join<K extends Key>(
   returned: readonly (K & { paise: number; count: number })[],
 ): (K & Sums)[] {
   const all = new Map<string, K & Sums>();
-  const at = ({ paise: _paise, count: _count, ...key }: K & { paise: number; count: number }) => {
-    const name = JSON.stringify(Object.entries(key).sort());
+  const at = (one: K & { paise: number; count: number }) => {
+    const same = Object.entries(one).filter(([name]) => name !== 'paise' && name !== 'count');
+    const key = Object.fromEntries(same);
+    const name = JSON.stringify(same.sort());
     const none = { takenPaise: 0, takenCount: 0, reversedPaise: 0, reversedCount: 0 };
     const row = all.get(name) ?? ({ ...key, ...none, returnedPaise: 0 } as unknown as K & Sums);
     all.set(name, row);

@@ -24,6 +24,7 @@ export interface Asked {
 export function Take({
   billId,
   number,
+  payee,
   asked,
   unsent,
   onClose,
@@ -31,6 +32,8 @@ export function Take({
 }: {
   billId: string;
   number: string;
+  /** The restaurant, as it is on the bill. */
+  payee: string;
   asked: Asked;
   /** The bill or a payment on it is on this device only, so this one has to follow it. */
   unsent: boolean;
@@ -176,7 +179,7 @@ export function Take({
             )}
           </>
         )}
-        {method === 'upi' && isAmount && <UpiCode paise={amount} number={number} />}
+        {method === 'upi' && isAmount && <UpiCode paise={amount} number={number} payee={payee} />}
         {method === 'card' && (
           <Field
             label="Last 4 digits of the card (if you want)"
@@ -194,18 +197,18 @@ export function Take({
   );
 }
 
-function UpiCode({ paise, number }: { paise: number; number: string }) {
+function UpiCode({ paise, number, payee }: { paise: number; number: string; payee: string }) {
   const { data, error } = useServer<{ upiId: string | null }>(`${PAYMENTS_PATH}/settings`, {
     keep: true,
   });
-  const { restaurant, person } = useSignedIn();
+  const { can } = useSignedIn();
   const upiId = data?.upiId ?? null;
   if (!data && !error) return null;
   if (upiId === null) {
     return (
       <Hint>
         Take it on your own UPI app or code.{' '}
-        {person.role === 'owner' ? (
+        {can('subscription.manage') ? (
           <a href="#/d/payments/upi" className="text-primary underline">
             Add your UPI ID
           </a>
@@ -219,7 +222,7 @@ function UpiCode({ paise, number }: { paise: number; number: string }) {
   return (
     <>
       <QrDisplay
-        value={upiLink({ upiId, name: restaurant.name }, paise, number)}
+        value={upiLink({ upiId, name: payee }, paise, number)}
         label={`UPI code for ${rupees(paise)}`}
       />
       <p className="text-center text-label break-all">{upiId}</p>
