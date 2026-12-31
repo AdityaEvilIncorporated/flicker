@@ -745,6 +745,8 @@ describe('every route', () => {
     'GET /api/public/:code/live',
     // The public site's legal pages.
     'GET /api/site/:page',
+    // A new phone, with the code from the owner's screen. Without it nothing happens (T-112).
+    'POST /api/devices/join',
     'POST /api/visits',
   ];
   /** Sign-in itself. It answers a diner exactly as it answers a stranger. */
