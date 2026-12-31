@@ -145,6 +145,9 @@ function setUp(logs: string[] = []) {
       /** From a screen that shows this restaurant. */
       showing: (tenantId: string, method: string, path: string, body?: unknown) =>
         call(method, path, body, { 'x-restaurant': tenantId }),
+      /** Counted by address, as behind Cloudflare. */
+      callFrom: (address: string, method: string, path: string, body?: unknown) =>
+        call(method, path, body, { 'cf-connecting-ip': address }),
       signIn: (staffId: string, pin: string) =>
         call('POST', '/api/staff-session', { staffId, pin }),
     };
@@ -930,6 +933,218 @@ describe('devices', () => {
     }
     const own = emailOwner(app, tenantId);
     expect((await own.post('/api/devices', { id, name: 'Mine', outletId })).status).toBe(201);
+  });
+
+  describe('a code on the owner’s screen', () => {
+    type Place = Awaited<ReturnType<typeof restaurant>>;
+    const show = async ({ owner, outletId }: Place, name: string, more = {}) => {
+      const made = await owner.post('/api/device-codes', {
+        id: randomUUID(),
+        name,
+        outletId,
+        ...more,
+      });
+      expect(made.status).toBe(201);
+      return made.body as { id: string; code: string; expiresAt: string };
+    };
+    const scan = (phone: Browser, code: string, id = randomUUID()) =>
+      phone.post('/api/devices/join', { id, code });
+    const names = async ({ owner }: Place) =>
+      (await owner.get('/api/devices')).body.devices.map((d: { name: string }) => d.name);
+
+    test('adds many phones in a row, each a device and no more, and all in the log', async () => {
+      const place = await restaurant();
+      const { app, tenantId, staff, owner } = place;
+      const phones = [];
+      for (let i = 1; i <= 6; i++) {
+        const { id, code } = await show(place, `Phone ${i}`, { kitchenScreen: i === 6 });
+        expect((await owner.get(`/api/device-codes/${id}`)).body.state).toBe('waiting');
+        const phone = app.browser();
+        const added = await scan(phone, code);
+        expect(added.status).toBe(201);
+        expect((await owner.get(`/api/device-codes/${id}`)).body.state).toBe('used');
+        phones.push({ phone, ...(added.body as { id: string; billSeries: string }) });
+      }
+      // The owner stays signed in all the while.
+      expect(owner.signedIn()).toBe(true);
+      expect(await names(place)).toEqual(['Till', ...[1, 2, 3, 4, 5, 6].map((i) => `Phone ${i}`)]);
+      expect(phones.map((p) => p.billSeries)).toEqual(['B', 'C', 'D', 'E', 'F', 'G']);
+
+      const [first] = phones;
+      if (first === undefined) throw new Error('no phone');
+      for (const path of ['/api/staff', '/api/devices', '/api/staff-session', '/api/test-dock']) {
+        expect((await first.phone.get(path)).code).toBe('PIN_REQUIRED');
+      }
+      expect((await first.phone.get('/api/outlets')).code).toBe('UNAUTHORIZED');
+      expect((await first.phone.signIn(staff.waiter, PINS.waiter)).status).toBe(201);
+      expect((await first.phone.get('/api/devices')).code).toBe('FORBIDDEN');
+
+      const log = await superuser(
+        `SELECT record_id, actor_kind, details FROM activity_log
+         WHERE tenant_id = $1 AND action = 'device.added' AND details ? 'byCode' ORDER BY at`,
+        [tenantId],
+      );
+      expect(log.map((l) => l.record_id)).toEqual(phones.map((p) => p.id));
+      expect(log[5]).toMatchObject({
+        actor_kind: 'owner',
+        details: { series: 'G', kitchenScreen: true, byCode: true },
+      });
+
+      // Off the list: it stops at once. A new code brings it back as a new device.
+      await owner.post(`/api/devices/${first.id}/remove`);
+      expect((await first.phone.get('/api/staff-session')).code).toBe('DEVICE_REMOVED');
+      const back = await show(place, 'Phone 1');
+      expect((await scan(first.phone, back.code)).body.billSeries).toBe('H');
+      expect((await first.phone.get('/api/device')).status).toBe(200);
+    });
+
+    test('a phone still holding a removed device’s cookie joins in one try', async () => {
+      const place = await restaurant();
+      await place.owner.post(`/api/devices/${place.till.id}/remove`);
+      const { code } = await show(place, 'Till');
+      expect((await scan(place.till, code)).status).toBe(201);
+      expect((await place.till.get('/api/device')).body.device.name).toBe('Till');
+    });
+
+    test('works once, for five minutes, and only the newest', async () => {
+      const place = await restaurant();
+      const { app } = place;
+      const once = await show(place, 'One');
+      const two = await Promise.all([1, 2].map(() => scan(app.browser(), once.code)));
+      expect(two.map((r) => r.code ?? 'added').sort()).toEqual(['DEVICE_CODE_ENDED', 'added']);
+      expect((await scan(app.browser(), once.code)).code).toBe('DEVICE_CODE_ENDED');
+
+      const late = await show(place, 'Late');
+      expect(Date.parse(late.expiresAt)).toBe(clock + 5 * MINUTE);
+      clock += 5 * MINUTE;
+      expect((await scan(app.browser(), late.code)).code).toBe('DEVICE_CODE_ENDED');
+      expect((await place.owner.get(`/api/device-codes/${late.id}`)).body.state).toBe('ended');
+
+      const older = await show(place, 'Older');
+      const newer = await show(place, 'Newer');
+      expect((await scan(app.browser(), older.code)).code).toBe('DEVICE_CODE_ENDED');
+      expect((await scan(app.browser(), newer.code)).status).toBe(201);
+      expect(await names(place)).toEqual(['Till', 'One', 'Newer']);
+    });
+
+    test('the same phone may ask again when the answer got lost, until it is used', async () => {
+      const place = await restaurant();
+      const { app, staff } = place;
+      const { code } = await show(place, 'Tablet');
+      const id = randomUUID();
+      const lost = app.browser();
+      expect((await scan(lost, code, id)).status).toBe(201);
+      const phone = app.browser();
+      expect((await scan(phone, code, id)).body.billSeries).toBe('B');
+      expect((await scan(phone, code, id)).headers.get('x-idempotent-replay')).toBe('true');
+      expect((await lost.get('/api/device')).code).toBe('DEVICE_REMOVED');
+      expect((await phone.signIn(staff.waiter, PINS.waiter)).status).toBe(201);
+      expect((await scan(app.browser(), code, id)).code).toBe('CONFLICT');
+      expect(await names(place)).toEqual(['Till', 'Tablet']);
+    });
+
+    test('never takes over a device that is there, and a till stays what it is', async () => {
+      const place = await restaurant();
+      const { app, till } = place;
+      const unused = await place.addDevice('Unused');
+      const { id, code } = await show(place, 'New');
+      expect((await scan(app.browser(), code, unused.id)).code).toBe('CONFLICT');
+      expect((await scan(till, code)).code).toBe('CONFLICT');
+      expect((await unused.get('/api/device')).status).toBe(200);
+      // Neither used it up.
+      expect((await place.owner.get(`/api/device-codes/${id}`)).body.state).toBe('waiting');
+      expect((await scan(app.browser(), code)).status).toBe(201);
+    });
+
+    test('cannot be made up, or turned into one of another restaurant', async () => {
+      const app = setUp();
+      const a = await restaurant(app);
+      const b = await restaurant(app);
+      const mine = (await show(a, 'Mine')).code.split('.');
+      const theirs = (await show(b, 'Theirs')).code.split('.');
+      for (const forged of [
+        [theirs[0], mine[1], mine[2]],
+        [theirs[0], mine[1], theirs[2]],
+        [mine[0], theirs[1], mine[2]],
+        [...mine, 'x'],
+        mine.slice(0, 2),
+        ['x'],
+      ]) {
+        const code = forged.join('.');
+        expect((await scan(app.browser(), code)).code).toBe('DEVICE_CODE_ENDED');
+      }
+      expect(await names(b)).toEqual(['Till']);
+      expect((await scan(app.browser(), mine.join('.'))).status).toBe(201);
+      expect(await names(a)).toEqual(['Till', 'Mine']);
+      expect(await names(b)).toEqual(['Till']);
+
+      const outlet = { id: randomUUID(), name: 'Here', outletId: b.outletId };
+      expect((await a.owner.post('/api/device-codes', outlet)).code).toBe('REFERENCE_INVALID');
+      const { id } = await show(b, 'Theirs');
+      expect((await a.owner.get(`/api/device-codes/${id}`)).code).toBe('NOT_FOUND');
+    });
+
+    test('tries are counted for each address, and for a restaurant only with real codes', async () => {
+      const place = await restaurant();
+      const { app } = place;
+      const from = (last: number, code: string) =>
+        app
+          .browser()
+          .callFrom(`203.0.113.${last}`, 'POST', '/api/devices/join', { id: randomUUID(), code });
+      const old = await show(place, 'Old');
+      const { code } = await show(place, 'New');
+      for (let i = 0; i < 30; i++) expect((await from(1, 'made.up.code')).status).toBe(409);
+      const refused = await from(1, code);
+      expect(refused.code).toBe('RATE_LIMITED');
+      expect(refused.headers.get('retry-after')).toBe('300');
+      // Those tries were not this restaurant's. These are, whatever address they come from.
+      for (let i = 0; i < 30; i++) {
+        expect((await from(2 + (i % 3), old.code)).code).toBe('DEVICE_CODE_ENDED');
+      }
+      expect((await from(9, code)).code).toBe('RATE_LIMITED');
+      clock += 5 * MINUTE;
+      const later = await show(place, 'New');
+      expect((await from(1, later.code)).status).toBe(201);
+    });
+
+    test('only an owner signed in by email makes one, and its secret is not kept', async () => {
+      const place = await restaurant();
+      const { app, till, tenantId, outletId, signIn } = place;
+      const body = () => ({ id: randomUUID(), name: 'New', outletId });
+      for (const role of STAFF_ROLES) {
+        await signIn(role);
+        expect((await till.post('/api/device-codes', body())).code).toBe('FORBIDDEN');
+      }
+      expect((await app.browser().post('/api/device-codes', body())).code).toBe('UNAUTHORIZED');
+      expect(
+        (await place.owner.post('/api/device-codes', { ...body(), name: ' till ' })).code,
+      ).toBe('CONFLICT');
+      const { code } = await show(place, 'New');
+      const kept = await superuser('SELECT * FROM device_codes WHERE tenant_id = $1', [tenantId]);
+      expect(JSON.stringify(kept)).not.toContain(code.split('.')[1]);
+
+      await withClient(cluster.url('postgres', 'control'), (c) =>
+        c.query(`UPDATE tenants SET status = 'suspended' WHERE id = $1`, [tenantId]),
+      );
+      expect((await scan(app.browser(), code)).code).toBe('DEVICE_CODE_ENDED');
+
+      const early = await restaurant(app);
+      await superuser(`UPDATE staff SET active = false WHERE tenant_id = $1`, [early.tenantId]);
+      const refused = await early.owner.post('/api/device-codes', {
+        ...body(),
+        outletId: early.outletId,
+      });
+      expect(refused.code).toBe('OWNER_PIN_REQUIRED');
+    });
+
+    test('an email sign-in on the new phone ends', async () => {
+      const place = await restaurant();
+      const { code } = await show(place, 'Mine');
+      const phone = emailOwner(place.app, place.tenantId);
+      expect((await scan(phone, code)).status).toBe(201);
+      expect(phone.signedIn()).toBe(false);
+      expect((await phone.get('/api/devices')).code).toBe('PIN_REQUIRED');
+    });
   });
 
   test('a closed restaurant’s devices stop', async () => {

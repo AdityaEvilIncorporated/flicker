@@ -18,6 +18,7 @@ export const ERROR_CATALOG = {
   UNAUTHORIZED: { status: 401, message: 'Sign-in required' },
   DEVICE_REQUIRED: { status: 401, message: 'This device is not set up' },
   DEVICE_REMOVED: { status: 401, message: 'This device was removed' },
+  DEVICE_CODE_ENDED: { status: 409, message: 'This code no longer works. Ask for a new one' },
   PIN_REQUIRED: { status: 401, message: 'Enter your PIN' },
   PIN_INCORRECT: { status: 401, message: 'Wrong PIN' },
   PIN_LOCKED: { status: 429, message: 'Too many wrong PINs' },

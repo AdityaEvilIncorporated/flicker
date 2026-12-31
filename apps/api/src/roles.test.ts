@@ -67,6 +67,8 @@ const BOTH = [
   'GET tables/issues',
   'PATCH qr/orders/:orderId/stage',
   'POST /api/approvals',
+  // Asks for no role: it needs the code on the owner's screen, and refuses a till.
+  'POST /api/devices/join',
   'POST billing/bills/:id/service-charge/off',
   'POST kitchen/items/move',
   'POST kitchen/items/problem',

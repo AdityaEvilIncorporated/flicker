@@ -193,6 +193,7 @@ export type Access = ReturnType<typeof createAccess>;
 export function createAccess(options: StaffServiceOptions) {
   const { control: controlDb, data: dataDb } = options.databases;
   const cookieKey = deriveKey(options.secret, 'device-cookie');
+  const codeKey = deriveKey(options.secret, 'device-code');
   const pinKey = deriveKey(options.secret, 'staff-pin');
   const now = options.now ?? (() => Date.now());
 
@@ -467,8 +468,10 @@ export function createAccess(options: StaffServiceOptions) {
     dataDb,
     auth: options.auth,
     cookieKey,
+    codeKey,
     pinKey,
     now,
+    tenantIsActive,
     findDevice,
     identifyDevice,
     requireDevice,
