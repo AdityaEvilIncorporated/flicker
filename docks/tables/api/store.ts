@@ -70,6 +70,7 @@ export interface Party extends Sitting {
   readonly bill: t.Bill;
   readonly billKept: boolean;
   readonly paidBefore: boolean;
+  readonly practice: boolean;
   /** Not closed yet, the oldest first. */
   readonly issues: readonly Issue[];
 }
@@ -77,7 +78,10 @@ export interface Party extends Sitting {
 /** What `tables.readSitting` and the other calls answer: exactly the contract's fields. */
 export function toSitting(party: Party): Sitting {
   const { sittingId, tables, mergedSittingIds, startedAt, endedAt, handlerStaffId } = party;
-  return { sittingId, tables, mergedSittingIds, startedAt, endedAt, handlerStaffId };
+  return {
+    ...{ sittingId, tables, mergedSittingIds, startedAt, endedAt, handlerStaffId },
+    ...(party.practice ? { practice: true } : {}),
+  };
 }
 
 /**
@@ -99,7 +103,7 @@ export async function loadParties(
     SELECT jsonb_build_object(
       'sittingId', s.id, 'guests', s.guests, 'bill', s.bill, 'billKept', s.bill_kept,
       'startedAt', s.started_at, 'endedAt', s.ended_at,
-      'handlerStaffId', s.handler_staff_id,
+      'handlerStaffId', s.handler_staff_id, 'practice', s.practice,
       'handlerName', (SELECT f.name FROM staff f
                        WHERE f.tenant_id = ${tenantId} AND f.id = s.handler_staff_id),
       'tables', (SELECT coalesce(jsonb_agg(jsonb_build_object('tableId', t.id, 'name', t.name)
@@ -162,6 +166,7 @@ export const partyRecord = (party: Party) => ({
   handlerName: party.handlerName,
   guests: party.guests,
   bill: party.bill,
+  practice: party.practice,
 });
 
 export async function answerWith(

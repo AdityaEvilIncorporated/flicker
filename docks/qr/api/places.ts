@@ -39,6 +39,7 @@ import {
   dkQrCarts,
   dkQrOrders,
   dkQrPlaces,
+  dkQrPracticePlaces,
   dkQrSittings,
   dkQrVisitLinks,
   type QrPlaceKind,
@@ -52,6 +53,7 @@ import {
   conflictWithReason,
   DockConflictError,
   loadOrderLines,
+  logged,
   noRepeats,
   qrId as idSchema,
   qrName as nameSchema,
@@ -79,6 +81,8 @@ export interface ResolvedPlace {
   readonly sittingId: string | null;
   readonly mergedSittingIds: readonly string[];
   readonly sittingEnded: boolean;
+  /** The code is only for trying things out: nothing here is made, charged or counted. */
+  readonly practice: boolean;
 }
 
 export const MAX_PLACES = 500;
@@ -116,6 +120,8 @@ const replaceCodeBody = z.strictObject({
   codeId: idSchema,
 });
 
+const practiceBody = z.strictObject({ tableId: idSchema.optional() });
+
 const freePlaceBody = z.strictObject({
   confirm: z.boolean().optional(),
   approvalId: idSchema.nullable().optional(),
@@ -131,6 +137,7 @@ export function serializeLocalPlace(row: typeof dkQrPlaces.$inferSelect) {
     active: row.active,
     sittingId: row.sittingId,
     sittingStartedAt: row.sittingStartedAt?.toISOString() ?? null,
+    practice: row.practice,
     source: 'local' as const,
   };
 }
@@ -517,6 +524,7 @@ export async function resolvePlaceForDiner(
       sittingId: local.sittingId,
       mergedSittingIds: [],
       sittingEnded: false,
+      practice: local.practice,
     };
   }
   const tables = callDock('tables', tablesCalls);
@@ -537,6 +545,7 @@ export async function resolvePlaceForDiner(
     sittingId: sitting?.sittingId ?? null,
     mergedSittingIds: sitting?.mergedSittingIds ?? [],
     sittingEnded: sitting !== null && sitting.endedAt !== null,
+    practice: (sitting ?? answer.value).practice === true,
   };
 }
 
@@ -1077,6 +1086,39 @@ export async function mergeTableSittingRecords(
     );
 }
 
+/** So that these codes are not counted as printed for guests. */
+async function keepAsPractice(
+  tx: Tx,
+  { tenantId }: TenantSession,
+  ids: readonly string[],
+): Promise<void> {
+  if (ids.length === 0) return;
+  await tx
+    .insert(dkQrPracticePlaces)
+    .values(ids.map((id) => ({ tenantId, id })))
+    .onConflictDoNothing();
+}
+
+/** One for each restaurant, which the database sees to. */
+async function ownPracticePlace(tx: Tx, { tenantId }: TenantSession) {
+  await tx
+    .insert(dkQrPlaces)
+    .values({ tenantId, id: randomUUID(), kind: 'table', name: 'Practice', practice: true })
+    .onConflictDoNothing();
+  const [place] = await tx
+    .select({ placeId: dkQrPlaces.id, name: dkQrPlaces.name })
+    .from(dkQrPlaces)
+    .where(
+      and(
+        eq(dkQrPlaces.tenantId, tenantId),
+        eq(dkQrPlaces.practice, true),
+        eq(dkQrPlaces.active, true),
+      ),
+    );
+  if (place === undefined) throw new AppError('CONFLICT');
+  return { ...place, source: 'local' as const };
+}
+
 export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDeps): void {
   app.get('/place', async (c) => {
     const session = deps.getSession(c);
@@ -1098,6 +1140,7 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
         name: local.name,
         section: local.section,
         restaurantName: openPlace.restaurantName,
+        practice: local.practice,
         whatsapp,
         calls,
         off,
@@ -1155,6 +1198,7 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
           seats: t.seats,
           active: true,
           sittingId: t.sittingId,
+          practice: t.practice === true,
           source: 'tables' as const,
         }))
       : [];
@@ -1286,6 +1330,8 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
     const updated = await deps.dataDb.withTenant(session, async (tx) => {
       const existing = await findLocalPlace(tx, session, placeId.data, { lock: true });
       if (existing === undefined) return undefined;
+      // Its name is what tells everyone that it is not a real one.
+      if (existing.practice) throw new AppError('CONFLICT');
       const [row] = await tx
         .update(dkQrPlaces)
         .set({
@@ -1308,13 +1354,12 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
     const session = deps.getSession(c);
     const input = await readJson(c, codesBody);
     const tablesAnswer = await deps.callDock(c, 'tables', tablesCalls).listTables({});
-    const externalTableIds = new Set(
-      tablesAnswer.ok ? tablesAnswer.value.tables.map((t) => t.tableId) : [],
-    );
+    const tables = tablesAnswer.ok ? tablesAnswer.value.tables : [];
+    const externalTableIds = new Set(tables.map((t) => t.tableId));
 
     const codes = await deps.dataDb.withTenant(session, async (tx) => {
       const localRows = await tx
-        .select({ id: dkQrPlaces.id })
+        .select({ id: dkQrPlaces.id, practice: dkQrPlaces.practice })
         .from(dkQrPlaces)
         .where(
           and(
@@ -1327,9 +1372,38 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
       for (const pid of input.placeIds) {
         if (!validIds.has(pid)) throw new AppError('NOT_FOUND');
       }
+      await keepAsPractice(tx, session, [
+        ...localRows.filter((r) => r.practice).map((r) => r.id),
+        ...tables.filter((t) => t.practice === true).map((t) => t.tableId),
+      ]);
       return codesForPlaces(tx, session, input.placeIds);
     });
     return c.json({ codes });
+  });
+
+  /**
+   * The code to practise an order with: of the first practice table where Tables is on, else of a
+   * place of our own. `tableId` asks for that practice table's. The same one each time, until somebody puts it away.
+   */
+  app.post('/practice', requirePermission('docks.manage'), async (c) => {
+    const session = deps.getSession(c);
+    const changeId = c.get('recordId') ?? randomUUID();
+    const { tableId } = await readJson(c, practiceBody);
+    const answer = await deps.dataDb.withTenant(session, async (tx) => {
+      const opened = await deps.callDock(c, 'tables', tablesCalls, tx).openPractice({ changeId });
+      if (!opened.ok && opened.refusal.reason === 'not_allowed') throw new AppError('FORBIDDEN');
+      const tables = opened.ok ? opened.value.tables : [];
+      const table = tables.find((t) => t.tableId === tableId) ?? tables[0];
+      const place =
+        table !== undefined
+          ? { placeId: table.tableId, name: table.name, source: 'tables' as const }
+          : await ownPracticePlace(tx, session);
+      await keepAsPractice(tx, session, [place.placeId]);
+      const [code] = await codesForPlaces(tx, session, [place.placeId]);
+      const { tableOrdersOnWhatsapp } = await readSettings(tx, session, qrManifest);
+      return { place, code, whatsapp: tableOrdersOnWhatsapp };
+    });
+    return c.json(answer);
   });
 
   app.post('/places/:placeId/code/replace', requirePermission('docks.manage'), async (c) => {
@@ -1574,7 +1648,7 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
             changeId,
           );
           await recordActivity(tx, actor, {
-            action: 'qr.place_freed',
+            action: logged(place, 'place_freed'),
             recordId: place.id,
             ...(approvedBy !== undefined ? { approvedBy } : {}),
             ...(unpaidPaise > 0 ? { amountPaise: unpaidPaise } : {}),

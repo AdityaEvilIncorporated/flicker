@@ -7,7 +7,7 @@ import { requirePermission } from '@flicker/station/staff';
 import { and, count, eq, gte } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
-import { dkQrOrderChanges } from '../../db/schema';
+import { dkQrOrderChanges, dkQrOrders } from '../../db/schema';
 import {
   actorKindOf,
   actorStaffIdOf,
@@ -17,6 +17,7 @@ import {
   DockConflictError,
   ItemsRefusedError,
   loadOrderLines,
+  logged,
   MenuUnavailableError,
   noRepeats,
   qrName,
@@ -184,8 +185,8 @@ export function registerChangeStaffRoutes(app: Hono<StationEnv>, deps: DockRoute
           await recordActivity(tx, actor, {
             action:
               input.confirmedAtTable === true
-                ? 'qr.change_confirmed_at_table'
-                : 'qr.change_proposed',
+                ? logged(current, 'change_confirmed_at_table')
+                : logged(current, 'change_proposed'),
             recordId: orderId,
             amountPaise: change.totalPaise,
           });
@@ -226,7 +227,7 @@ export function registerChangeStaffRoutes(app: Hono<StationEnv>, deps: DockRoute
             if (!done.replay) {
               if (decision === 'confirmed_at_table') {
                 await recordActivity(tx, actor, {
-                  action: 'qr.change_confirmed_at_table',
+                  action: logged(done.order, 'change_confirmed_at_table'),
                   recordId: orderId,
                   amountPaise: done.order.totalPaise,
                 });
@@ -254,9 +255,15 @@ export function registerChangeStaffRoutes(app: Hono<StationEnv>, deps: DockRoute
       tx
         .select({ status: ch.status, total: count() })
         .from(ch)
+        .innerJoin(
+          dkQrOrders,
+          and(eq(dkQrOrders.tenantId, ch.tenantId), eq(dkQrOrders.id, ch.orderId)),
+        )
         .where(
           and(
             eq(ch.tenantId, session.tenantId),
+            // Answers to practice orders say nothing about guests.
+            eq(dkQrOrders.practice, false),
             gte(ch.decidedAt, new Date(Date.now() - days * 86_400_000)),
           ),
         )

@@ -1,4 +1,13 @@
-import { Button, cx, Empty, ErrorState, Loading, LookCover, LookLogo } from '@flicker/ui';
+import {
+  Button,
+  cx,
+  Empty,
+  ErrorState,
+  Loading,
+  LookCover,
+  LookLogo,
+  PracticeNote,
+} from '@flicker/ui';
 import { ArrowLeft, CloudOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { waitingChange } from '../changes';
@@ -185,6 +194,10 @@ export function Ordering({
         </div>
         <CallButton calls={open} onClick={() => setCalling(true)} />
       </header>
+
+      {state.data.practice && (
+        <PracticeNote>Nothing you order here is made or charged.</PracticeNote>
+      )}
 
       {weak && page !== 'code' && (
         <p

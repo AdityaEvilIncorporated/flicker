@@ -44,6 +44,12 @@ export async function tellOrder(
   await orderChanged(tx, session, orderId);
 }
 
+/** Nobody may take a practice order in the activity log for real money. */
+export const logged = <const W extends string>(
+  { practice }: Pick<OrderRow, 'practice'>,
+  what: W,
+): `qr.practice_${W}` | `qr.${W}` => (practice ? `qr.practice_${what}` : `qr.${what}`);
+
 export const qrId = z.uuid().toLowerCase();
 export const qrName = z.string().trim().min(1).max(120).refine(storable, NOT_STORABLE);
 export const qrNote = z.string().trim().min(1).max(300).refine(storable, NOT_STORABLE).nullable();
@@ -262,6 +268,7 @@ export function serializeForDiner(order: OrderRow, lines: readonly OrderLineRow[
     placeOwner: order.placeOwner,
     sittingId: order.sittingId,
     channel: order.channel,
+    practice: order.practice,
     status: order.status,
     storage: order.storage,
     stage: order.stage,
@@ -441,17 +448,19 @@ export async function sendToKitchen(
   order: {
     readonly orderId: string;
     readonly label: string;
+    readonly practice: boolean;
     readonly note: string | null;
     readonly lines: readonly PricedLine[];
   },
 ): Promise<void> {
-  const { orderId, label, note, lines } = order;
+  const { orderId, label, practice, note, lines } = order;
   const answer = await callDock('kitchen', kitchenCalls).takeTicket({
     changeId: orderId,
     ticketId: orderId,
     orderId,
     label,
     note,
+    ...(practice ? { practice } : {}),
     lines: lines.map((line) => toTicketLine(pricedToOrderLine(line))),
   });
   if (!answer.ok && answer.refusal.reason !== 'not_available') {

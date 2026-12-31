@@ -38,6 +38,8 @@ export interface Table {
   state: TileState;
   needsMe: boolean;
   sittingId: string | null;
+  /** Not a real table. Shown apart, and never offered to guests. */
+  practice?: boolean;
   /** Only on a table without a party. */
   waitingOrders?: number;
   calls?: Call[];
@@ -61,6 +63,7 @@ export interface Sitting {
   readyOrders: number;
   notServed: number;
   calls: Call[];
+  practice?: boolean;
   /** Something about them is on this device only. */
   unsent?: boolean;
   /** What staff should know or look at, in plain words. */
@@ -73,6 +76,26 @@ export interface Floor {
   /** Docks this person may not ask, so what they know is missing. */
   unknown: ('orders' | 'qr')[];
 }
+
+/** The floor without the practice tables: what is planned, reserved and offered to guests. */
+export const realFloor = (floor: Floor): Floor =>
+  floor.tables.some((t) => t.practice)
+    ? {
+        ...floor,
+        tables: floor.tables.filter((t) => !t.practice),
+        sittings: floor.sittings.filter((s) => !s.practice),
+      }
+    : floor;
+
+/** Practice tables stay among themselves, and so do real ones. */
+export const sameKind = (floor: Floor, party: Sitting): Floor =>
+  party.practice
+    ? {
+        ...floor,
+        tables: floor.tables.filter((t) => t.practice),
+        sittings: floor.sittings.filter((s) => s.practice),
+      }
+    : realFloor(floor);
 
 export const CHIP: Record<TileState, Status> = {
   free: 'free',

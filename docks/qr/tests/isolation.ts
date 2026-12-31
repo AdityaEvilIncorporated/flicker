@@ -15,6 +15,8 @@ export const isolationCases: IsolationCases = {
     }),
     change: { name: 'Room Updated' },
   },
+  // Append-only: SELECT and INSERT only.
+  dk_qr_practice_places: { row: ids, change: {} },
   dk_qr_sittings: {
     row: (tenantId) => ({
       ...ids(tenantId),

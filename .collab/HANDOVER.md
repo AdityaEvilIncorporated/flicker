@@ -1,6 +1,6 @@
 # Handover
 
-## Take over from here (31 December 2026, 04:10 IST)
+## Take over from here (31 December 2026, 06:00 IST)
 
 You have only this repository, and that is enough. The cloud lead holds the lease again since 03:51 IST. The owner asked for the work to go on overnight. Look at the lease first (part 1).
 
@@ -8,23 +8,23 @@ You have only this repository, and that is enough. The cloud lead holds the leas
 
 | What | State |
 |---|---|
-| Live | Version one, `ba5ca39`, tag `v1.0.0`, `main`. Healthy. Ordering in the app is off for everyone |
-| `dev` | PRs 108, 111 to 119, 121, 123 and 125 are merged, each approved at its exact commit. `pnpm check` and `pnpm pages` pass at `d6942be`. The browser suites have not run on all of it together |
-| PR 122, T-106, a way back on every screen | Approved at `451b69c`. `dev` is being merged in; the joined places need a look, and the suites way-back, orders, tables and qr-staff |
-| PR 124, T-087, practice in Tables and QR | Not in `v1.1.0`. At `4559815` a practice order taken offline can still become a real one: see the review there |
-| PR 120, a try with test payment keys | Approved at `9f01851`, which also does T-114. **Not in `v1.1.0`:** merge it after that commit is named. With it in, `server.sh setup` must run once before the first payment values. |
+| Live | Version one, `ba5ca39`, tag `v1.0.0`, until the owner installs the next one. Healthy. Ordering in the app is off for everyone |
+| `v1.1.0` | `c18c688`, on `main` and tagged. Every browser suite passed on it, but for one test that was wrong itself (PR 127). Its database steps kept every row of a restored live backup. Built on the owner's Mac, and the owner has the commands |
+| `dev` | Ahead of `v1.1.0` by PR 124 (practice in Tables and QR) and PR 120 (a try with test payment keys). `pnpm check` and `pnpm pages` pass |
+| PR 126, T-111, call a waiter with WhatsApp orders | Approved at `a2c65a2`; `dev` must be merged in (`Ordering.tsx`), and the joined place looked at |
+| PR 127, the unsteady test of `qr-offline.spec.ts` | Needs a review |
+| T-102, loading, missing and down pages | Being built |
 
-**First:** merge PR 122.
-
-**Second: test `dev` as a whole, once.** `pnpm check`, `pnpm pages`, then the browser suites in `apps/web`, one after the other and never two at once in one folder: `playwright.config.ts`, `.docks`, `.signup`, `.live`, `.stage0` (build the site and order apps first), and `apps/admin`.
-
-**Third: the next version goes live.** Move `main` forward to the tested commit, without a merge commit and without force, and tag it `v1.1.0` (tags cannot be pushed from a cloud session, only from the Mac). The owner then runs, as in `docs/LAUNCH.md`: `server.sh install`, then `edge.mjs production`, then `smoke.mjs --launch`. The server's setup files have not changed since version one, so no `server.sh setup`. Know before it:
+Know before the owner installs `v1.1.0`:
 
 - Terms and privacy are published on the live site already. They must stay so: without them nobody can agree, and nobody can start.
-- **A restaurant whose owner never agreed to the price stops until they do.** Tell the live restaurant's owner before the install. They sign in by email and agree on the first page.
-- Ordering in the app stays off (D-032). There is no online payment without keys, and all else works.
+- A restaurant whose owner never agreed to its newest price stops until they do, on the first page after signing in by email. The pilot's yes counts already.
+- **The live version cannot be restored with `server.sh restore`:** it ends with "Do not use this copy", though the backup is whole. `v1.1.0` fixes that (PR 125).
+- `infra/server` is the same as in version one, so no `server.sh setup`. In the version after it, `server.sh setup` must run once before the first payment values are sent (PR 120).
 - **Never set `FLICKER_PAY_TEST_KEYS` on the real server.** The server refuses to start with test keys there, on purpose. No key of the payment account is ever made anew: the other product uses it too.
 - The payment form has a page and rules of its own, `/pay` in `infra/edge/_headers_pay`. It has never been tried with a real key.
+
+For each next version: merge, run `pnpm check` and `pnpm pages`, then all browser suites once on the exact commit (`apps/web`: `playwright.config.ts`, `.docks`, `.signup`, `.live`, `.stage0` after building the site and order apps; `apps/admin`), one after the other. Try the database steps on a restored backup. Move `main` forward without force. Tags can only be pushed from the Mac. The owner installs, as in `docs/LAUNCH.md`.
 
 ### 1. Are you the lead or the helper?
 
@@ -48,9 +48,9 @@ For each pull request:
 
 Drawings are described in `design/AGREED-SCREENS.md`; the pictures are not in the repo.
 
-1. T-087 (its fix). Then T-111 and T-112 (strongest review).
+1. T-112, several phones in a row (strongest review).
 2. T-059, all first docks together. Then the first five features are complete.
-3. T-102 and T-103 of the new look, T-105 busy server, T-096 credit notes. Billing is not sold to GST-registered restaurants before T-096.
+3. T-102 and T-103 of the new look, T-105 busy server, T-096 credit notes. Billing is not sold to GST-registered restaurants before T-096 and T-117.
 4. T-094 and T-095: draw first; while the owner is away take the simplest version (D-035). T-107 disk use. T-076 closing an account (D-023).
 
 Ordering in the app opens for restaurants only after D-032.

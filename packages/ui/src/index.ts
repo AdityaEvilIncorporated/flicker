@@ -19,7 +19,15 @@ export { PIN_LENGTH } from './pin';
 export { PinPad, type PinPadProps } from './PinPad';
 export { QrDisplay, type QrDisplayProps } from './QrDisplay';
 export { Stepper } from './Stepper';
-export { Empty, ErrorState, Loading, Locked, OfflineBanner, OrderingOff } from './states';
+export {
+  Empty,
+  ErrorState,
+  Loading,
+  Locked,
+  OfflineBanner,
+  OrderingOff,
+  PracticeNote,
+} from './states';
 export { Table, type Column, type TableProps } from './Table';
 export { Tabs, type Tab, type TabsProps } from './Tabs';
 export { ToastProvider, useToast } from './Toast';

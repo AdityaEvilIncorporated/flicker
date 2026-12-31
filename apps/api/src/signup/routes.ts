@@ -1,5 +1,5 @@
 import { control, data, type Database, type Tx } from '@flicker/db';
-import type { DockDefinition, DockState } from '@flicker/dock-sdk';
+import type { DockDefinition, TenantSwitches } from '@flicker/dock-sdk';
 import { FEATURES, featuresNeededBy, NAMED, recordId, SAID, typed } from '@flicker/schemas';
 import {
   AppError,
@@ -64,8 +64,10 @@ export interface SignupOptions {
   readonly auth: Pick<AuthService, 'readSession'>;
   readonly staff: Pick<StaffService, 'requireStaff'>;
   readonly docks: readonly DockDefinition[];
-  /** How each dock stands for one restaurant. */
-  readonly dockStates: (owner: OwnerPrincipal) => Promise<Readonly<Record<string, DockState>>>;
+  /** How each dock stands for one restaurant, and whether ordering in the app is turned off for it. */
+  readonly switches: (
+    owner: OwnerPrincipal,
+  ) => Promise<Pick<TenantSwitches, 'states' | 'orderingStoppedAt'>>;
   readonly requestRateLimit?: RateLimitOptions;
   readonly unauthRateLimit?: RateLimitOptions;
   readonly now?: () => number;
@@ -401,7 +403,7 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
       if (principal?.kind !== 'owner') throw new AppError('FORBIDDEN');
       const { tenantId } = principal;
       const waiting = principal.preparing !== undefined;
-      const states = await options.dockStates(principal);
+      const { states, orderingStoppedAt } = await options.switches(principal);
       const on = docks.filter((d) => states[d.manifest.id] === 'on');
       const restaurant = await databases.signup.withUser(
         { userId: principal.userId },
@@ -434,6 +436,7 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
             listed.push(
               ...found
                 .filter((s) => !waiting || s.afterApproval !== true)
+                .filter((s) => orderingStoppedAt === null || s.needsOrdering !== true)
                 .map(({ screen, title, detail, done }) => {
                   return { href: `#/d/${manifest.id}/${screen}`, title, detail, done };
                 }),

@@ -112,6 +112,8 @@ export const ordersCalls = {
        * give only a time that the server knows or has checked. Later than now counts as now.
        */
       begunAt: moment.optional(),
+      /** From a practice code. At a table, Tables says whether it is a practice one. */
+      practice: z.boolean().optional(),
     },
     z.strictObject({
       orderId: id,

@@ -5,7 +5,9 @@ import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { codesForPlaces, replaceCode } from '@flicker/station/public';
 import { readSettings } from '@flicker/station/settings';
 import { getPrincipal, requirePermission } from '@flicker/station/staff';
+import { and, eq } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
+import * as t from '../db/schema';
 import { tablesManifest } from '../manifest';
 import { offers } from './calls';
 import { registerGuestRoutes } from './guests';
@@ -17,9 +19,11 @@ import {
   arrange,
   editSection,
   editTable,
+  endPractice,
   loadSections,
   loadTables,
   lockFloor,
+  openPractice,
 } from './floor';
 import {
   addInput,
@@ -157,7 +161,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const session = deps.getSession(c);
     const floor = await deps.dataDb.withTenant(session, async (tx) => {
       const sections = await loadSections(tx, session);
-      const tables = await loadTables(tx, session);
+      const tables = await loadTables(tx, session, 'with_practice');
       const parties = await loadParties(tx, session, 'here_now');
       const live = await askOthers(others(c, tx), {
         sittingIds: parties.flatMap(sittingsOf),
@@ -274,6 +278,19 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   registerGuestRoutes(app, deps, { save, idParam, now });
 
+  // Practice tables
+
+  app.post('/practice', mayManage, (c) =>
+    save(c, 'floor', null, async (doing) => ({ tables: await openPractice(doing) })),
+  );
+
+  app.post('/practice/end', mayManage, (c) =>
+    save(c, 'floor', null, async (doing, docks) => {
+      await endPractice(doing, docks);
+      return { ended: true };
+    }),
+  );
+
   // The floor plan
 
   app.post('/tables', mayManage, async (c) => {
@@ -380,6 +397,7 @@ export function createTablesDock({ now = () => new Date() }: TablesOptions = {})
         'POST /sittings/:id/free',
         'POST /guests/:id/close',
         'POST /issues/:id/close',
+        'POST /practice/end',
       ],
     },
     setup: {
@@ -397,6 +415,10 @@ export function createTablesDock({ now = () => new Date() }: TablesOptions = {})
       ],
       async steps({ tx, session }) {
         const tables = (await loadTables(tx, session)).length;
+        const practised = await tx.$count(
+          t.sittings,
+          and(eq(t.sittings.tenantId, session.tenantId), eq(t.sittings.practice, true)),
+        );
         return [
           {
             screen: 'plan',
@@ -406,6 +428,13 @@ export function createTablesDock({ now = () => new Date() }: TablesOptions = {})
                 ? 'Add them as they stand on your floor'
                 : `${tables} ${tables === 1 ? 'table' : 'tables'}`,
             done: tables > 0,
+          },
+          {
+            screen: 'floor/practice',
+            title: 'Practise seating a party',
+            detail: practised > 0 ? 'Done' : 'On tables that are not on your floor',
+            done: practised > 0,
+            afterApproval: true,
           },
         ];
       },

@@ -88,6 +88,7 @@ const seated = (id: string, madeAt: string, table: Table, guests: number | null)
   readyOrders: 0,
   notServed: 0,
   calls: table.calls ?? [],
+  practice: table.practice === true,
 });
 
 const sameTables = (a: Sitting['tables'], b: Sitting['tables']) =>

@@ -13,6 +13,7 @@ import { qrDock, qrEventConsumer } from '@flicker/dock-qr';
 import { tablesConsumer, tablesDock } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
+import { createRazorpay } from '../src/pay/razorpay';
 import { Bank } from '../src/pay/stand-in';
 import { startApi } from '../src/start';
 
@@ -155,6 +156,19 @@ let later = 0;
 const payNow = () => new Date(`${indiaToday()}T12:00:00+05:30`).getTime() + later;
 const bank = new Bank(payNow);
 
+/** scripts/try-pay.sh gives these, to try Razorpay's own test mode. Real keys are refused. */
+const keyId = process.env['RAZORPAY_KEY_ID'];
+if (keyId !== undefined && !keyId.startsWith('rzp_test_')) throw new Error('Not a test key');
+const razorpay =
+  keyId === undefined
+    ? undefined
+    : createRazorpay({
+        keyId,
+        keySecret: process.env['RAZORPAY_KEY_SECRET'] ?? '',
+        // Razorpay cannot reach this computer, so the server asks it instead.
+        webhookSecret: randomUUID(),
+      });
+
 const api = await startApi({
   urls: {
     control: cluster.url('flicker_app', 'control'),
@@ -173,7 +187,12 @@ const api = await startApi({
   backupStatus,
   // Looks often, and by a clock at noon, because owners are told in the daytime only.
   dues: { everyMs: 500, now: () => new Date(`${indiaToday()}T12:00:00+05:30`).getTime() },
-  pay: { service: bank, allowTestKeys: true, everyMs: 500, now: payNow },
+  pay: {
+    service: razorpay ?? bank,
+    allowTestKeys: true,
+    everyMs: razorpay ? 5_000 : 500,
+    now: payNow,
+  },
   ...(withDocks
     ? {
         docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock, billingDock],
