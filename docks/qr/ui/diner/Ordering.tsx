@@ -1,14 +1,16 @@
 import { Button, cx, Empty, ErrorState, Loading, LookCover, LookLogo } from '@flicker/ui';
-import { ArrowLeft, CloudOff, ConciergeBell } from 'lucide-react';
+import { ArrowLeft, CloudOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { waitingChange } from '../changes';
 import { menuPhoto, money, problemText, underway, type Look } from './data';
+import { CallButton } from './CallButton';
 import { CallSheet } from './CallSheet';
 import { CartView } from './CartView';
 import { MenuView } from './MenuView';
 import { OffNote } from './OffNote';
 import type { OfflineCode } from './OfflineCode';
 import { OrdersView } from './OrdersView';
+import { useOpenCalls } from './use-calls';
 import { useTable } from './use-table';
 
 type Page = 'menu' | 'cart' | 'orders' | 'code';
@@ -102,21 +104,7 @@ export function Ordering({
     heading.current?.focus();
   }, [page]);
 
-  // A waiter who said they are coming and did not can be asked again after a while.
-  const [askAgain, setAskAgain] = useState<readonly string[]>([]);
-  useEffect(() => {
-    const timers = (state.data?.calls ?? []).flatMap((call) =>
-      call.againInSeconds === null
-        ? []
-        : [
-            setTimeout(
-              () => setAskAgain((ids) => [...ids, call.callId]),
-              call.againInSeconds * 1000,
-            ),
-          ],
-    );
-    return () => timers.forEach(clearTimeout);
-  }, [state.data]);
+  const open = useOpenCalls(state.data?.calls);
 
   const errors = [menu.error, state.error];
   const gone = errors.some((e) => e?.code === 'VISIT_ENDED');
@@ -155,10 +143,6 @@ export function Ordering({
   const list = state.data.orders;
   const name = theCart.placeName ?? placeName;
   const paused = state.data.service.paused;
-  const open = state.data.calls.map((call) => ({
-    ...call,
-    mayCallAgain: call.againInSeconds === 0 || askAgain.includes(call.callId),
-  }));
   const waiting = list.filter((o) => o.status === 'waiting').length;
   const asked = list.some((o) => waitingChange(o) !== undefined);
   const title = {
@@ -199,18 +183,7 @@ export function Ordering({
             </p>
           )}
         </div>
-        <Button
-          look="secondary"
-          className="shrink-0"
-          icon={<ConciergeBell aria-hidden className="size-5 shrink-0" />}
-          onClick={() => setCalling(true)}
-        >
-          {open.some((c) => c.taken)
-            ? 'Waiter is coming'
-            : open.length > 0
-              ? 'Waiter called'
-              : 'Call waiter'}
-        </Button>
+        <CallButton calls={open} onClick={() => setCalling(true)} />
       </header>
 
       {weak && page !== 'code' && (

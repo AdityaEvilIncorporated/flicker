@@ -1,12 +1,4 @@
-import {
-  callServer,
-  connectLive,
-  createLiveFeed,
-  keepConnected,
-  LiveProvider,
-  ServerError,
-  type ScreenProps,
-} from '@flicker/dock-sdk/ui';
+import { callServer, LiveProvider, ServerError, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, Empty, ErrorState, Loading, useLook } from '@flicker/ui';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -19,6 +11,7 @@ import {
   type Order,
 } from './data';
 import { Ordering } from './Ordering';
+import { openVisit, useVisitFeed } from './visit';
 
 interface Place {
   readonly name: string | null;
@@ -56,9 +49,6 @@ function Visit({ code }: { code: string }) {
   const [opened, setOpened] = useState<Opened>({ state: 'loading' });
   const [ended, setEnded] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [feed] = useState(() => createLiveFeed());
-  // The page's data is asked for once the live connection is up, not before and again after.
-  const [listening, setListening] = useState(false);
   const onEnded = useCallback(() => setEnded(true), []);
 
   useEffect(() => {
@@ -74,12 +64,7 @@ function Visit({ code }: { code: string }) {
         const onWhatsapp = place.whatsapp === true && (await takesWhatsapp(code, signal));
         const looking = askLook(code, signal);
         // Opens a visit, or carries on with the one this phone has here.
-        const { visitId } = await callServer<{ visitId: string }>('/api/visits', {
-          method: 'POST',
-          body: { code },
-          signal,
-          quiet: true,
-        });
+        const visitId = await openVisit(code, signal);
         if (place.readOnly === true) {
           const { orders } = await callServer<{ orders: readonly Order[] }>(
             `/api/visits/${encodeURIComponent(visitId)}/docks/qr/orders`,
@@ -115,26 +100,7 @@ function Visit({ code }: { code: string }) {
 
   const visitId = opened.state === 'ready' ? opened.visitId : undefined;
   useLook(opened.state === 'ready' && !ended ? opened.look.theme : undefined);
-  useEffect(() => {
-    if (visitId === undefined) return;
-    const live = connectLive({
-      url: `/api/visits/${encodeURIComponent(visitId)}/live`,
-      onReload: () => {
-        feed.emitReload();
-        setListening(true);
-      },
-      onChange: (notices) => feed.emitChange(notices),
-      onSignedOut: onEnded,
-    });
-    const release = keepConnected(live);
-    // Without a connection the page still works, only slower to change.
-    const giveUp = setTimeout(() => setListening(true), 3000);
-    return () => {
-      clearTimeout(giveUp);
-      release();
-      live.close();
-    };
-  }, [visitId, feed, onEnded]);
+  const { feed, listening } = useVisitFeed(visitId, onEnded);
 
   if (ended) {
     return (

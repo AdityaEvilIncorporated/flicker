@@ -328,6 +328,13 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   const choice = page.getByLabel('Table orders go to');
 
   await expect(choice).toHaveValue('other');
+  // Table codes are printed in one place, and this page leads there.
+  await expect(page.getByLabel('Table numbers')).toHaveCount(0);
+  await expect(page.getByText('Diners can call a waiter from their table code')).toBeVisible();
+  await page.getByRole('link', { name: /^Codes for tables/ }).click();
+  await expect(page.getByRole('heading', { name: 'Order places' })).toBeVisible();
+  await expect(button(page, 'Print QR codes')).toBeVisible();
+  await page.goto('/#/d/menu/public');
 
   // A diner who has not looked before, so that nothing is kept on the phone.
   const look = async (address: string) => {
@@ -343,6 +350,8 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   await button(first.diner, /^Veg Masala dosa/).click();
   await expect(first.diner.getByRole('dialog')).toBeVisible();
   await expect(first.diner.getByRole('button', { name: /^Add to order/ })).toHaveCount(0);
+  // The menu's own code does not say to staff which table it is.
+  await expect(button(first.diner, 'Call waiter')).toHaveCount(0);
   await accessible(first.diner, '11-table-in-app');
   await first.context.close();
 
@@ -361,12 +370,31 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   const link = await second.diner.getByRole('link', { name: 'Open WhatsApp' }).getAttribute('href');
   expect(new URL(link ?? '').searchParams.get('text')).toContain('Order for table T7 at Cafe');
   await accessible(second.diner, '13-qr-code-to-whatsapp');
+  await second.diner.getByRole('button', { name: 'Close' }).click();
+  // A waiter can be called from there, without losing the order.
+  await button(second.diner, 'Call waiter').click();
+  await button(second.diner, 'Water').click();
+  await expect(second.diner.getByRole('dialog').getByText('Called')).toBeVisible();
+  await accessible(second.diner, '13b-call-waiter');
+  await second.diner.getByRole('button', { name: 'Close' }).click();
+  await accessible(second.diner, '13c-waiter-called');
+  const heard = await page.evaluate(async () => (await fetch('/api/docks/qr/calls')).json());
+  expect(heard.calls).toMatchObject([{ placeName: 'T7', reason: 'water' }]);
+  await button(second.diner, 'View order · ₹140').click();
   // The order is opened again after the choice has changed: it is asked again, and not offered.
   await second.diner.getByRole('button', { name: 'Close' }).click();
   await second.diner.route('**/docks/qr/place', (r) => r.fulfill({ json: { whatsapp: false } }));
   await button(second.diner, 'View order · ₹140').click();
   await expect(second.diner.getByText(/scan the ordering code at your table/)).toBeVisible();
   await expect(second.diner.getByRole('dialog')).toHaveCount(0);
+  // Loaded again, the call is still there and can be taken back.
+  await second.diner.unroute('**/docks/qr/place');
+  await second.diner.reload();
+  await button(second.diner, 'Waiter called').click();
+  await button(second.diner, 'Cancel: Water').click();
+  await expect(button(second.diner, 'Water')).toBeVisible();
+  await second.diner.getByRole('button', { name: 'Close' }).click();
+  await expect(button(second.diner, 'Call waiter')).toBeVisible();
   // No answer from QR ordering: the saved menu is shown, with nothing to order by.
   await second.diner.route('**/docks/qr/place', (r) => r.fulfill({ status: 500 }));
   await second.diner.reload();

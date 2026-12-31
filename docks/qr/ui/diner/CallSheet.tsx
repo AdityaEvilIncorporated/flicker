@@ -1,13 +1,14 @@
 import { Button, Field, Sheet } from '@flicker/ui';
 import { useState } from 'react';
-import { CALL_REASONS, type Call, type CallReason } from './data';
+import { CALL_REASONS, type CallReason } from './data';
+import type { OpenCall } from './use-calls';
 
 export function CallSheet({
   calls,
   change,
   onClose,
 }: {
-  calls: readonly (Call & { mayCallAgain: boolean })[];
+  calls: readonly OpenCall[];
   change: (
     path: string,
     method: 'POST',

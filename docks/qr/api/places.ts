@@ -1085,6 +1085,8 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
     const off = deps.isOrderingStopped(c);
     // Not paid for: only a guest with an order here may go on.
     const readOnly = deps.isReadOnly(c);
+    // The menu's own code is for the whole restaurant, so nobody would know which table calls.
+    const calls = !readOnly && openPlace.placeId !== session.tenantId;
     const { local, whatsapp } = await deps.dataDb.withTenant(session, async (tx) => ({
       local: await findLocalPlace(tx, session, openPlace.placeId),
       whatsapp: (await readSettings(tx, session, qrManifest)).tableOrdersOnWhatsapp,
@@ -1097,6 +1099,7 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
         section: local.section,
         restaurantName: openPlace.restaurantName,
         whatsapp,
+        calls,
         off,
         readOnly,
       });
@@ -1108,6 +1111,7 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
       section: null,
       restaurantName: openPlace.restaurantName,
       whatsapp,
+      calls,
       off,
       readOnly,
     });

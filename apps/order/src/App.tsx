@@ -1,5 +1,6 @@
 import {
   Contain,
+  DinerDocksProvider,
   DockLiveScope,
   findDinerScreen,
   lazyOnce,
@@ -59,7 +60,9 @@ export function App({
           >
             <Suspense fallback={<Loading />}>
               <DockLiveScope dockId={found.dockId}>
-                <Screen canChange canFinish rest={found.rest} />
+                <DinerDocksProvider value={uis}>
+                  <Screen canChange canFinish rest={found.rest} />
+                </DinerDocksProvider>
               </DockLiveScope>
             </Suspense>
           </Contain>

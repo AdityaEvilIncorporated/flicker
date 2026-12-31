@@ -93,6 +93,8 @@ export interface DockUi {
 export interface DinerUi {
   readonly id: string;
   readonly screens: readonly { readonly path: string; readonly load: Lazy<ScreenProps> }[];
+  /** Small pieces for a page that another dock owns, such as `menu.table`. */
+  readonly parts?: readonly { readonly slot: string; readonly load: Lazy<PartProps> }[];
 }
 
 export const defineDockUi = (ui: DockUi): DockUi => ui;

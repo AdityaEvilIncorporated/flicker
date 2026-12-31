@@ -66,6 +66,8 @@ export default function PublicMenuScreen({ canChange, rest }: ScreenProps) {
 
 function PrintedCodes() {
   const toast = useToast();
+  // Its codes name the table to staff too, so with it on there is one place to print them.
+  const qrOn = useSignedIn().isOn('qr');
   const [code, setCode] = useState<Code>();
   const [failed, setFailed] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -170,48 +172,72 @@ function PrintedCodes() {
             </>
           }
         >
-          <p>Every printed copy of the old code stops working at once, table codes too.</p>
+          <p>
+            Every printed copy of the old code stops working at once
+            {qrOn ? '. Table codes from QR ordering go on working.' : ', table codes too.'}
+          </p>
         </Dialog>
       </section>
-      <section
-        aria-labelledby="tables"
-        className={cx('flex flex-col gap-3', printing !== 'tables' && 'print:hidden')}
-      >
-        <h2 id="tables" className="text-title print:hidden">
-          Codes for tables
-        </h2>
-        <Field
-          label="Table numbers"
-          className="print:hidden"
-          value={typed}
-          maxLength={1000}
-          error={problem}
-          hint="Such as 1-12, or A1, A2, Patio. Orders from a table's code name the table."
-          onChange={(e) => setTyped(e.target.value)}
-        />
-        {tables.length > 0 && (
-          <>
-            <Button
-              className="print:hidden"
-              onClick={() => (printing === 'tables' ? window.print() : setPrinting('tables'))}
-            >
-              Print {tables.length} table {tables.length === 1 ? 'code' : 'codes'}
-            </Button>
-            <ul className="grid grid-cols-2 gap-3">
-              {tables.map((table) => (
-                <li key={table} className="flex break-inside-avoid flex-col gap-1 text-center">
-                  <QrDisplay
-                    value={menuLink(window.location, code.code, table)}
-                    label={`Code for ${tableLabel(table)}`}
-                  />
-                  <span className="break-words text-label-lg">{tableLabel(table)}</span>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
+      {qrOn ? (
+        <TableCodesLink />
+      ) : (
+        <section
+          aria-labelledby="tables"
+          className={cx('flex flex-col gap-3', printing !== 'tables' && 'print:hidden')}
+        >
+          <h2 id="tables" className="text-title print:hidden">
+            Codes for tables
+          </h2>
+          <Field
+            label="Table numbers"
+            className="print:hidden"
+            value={typed}
+            maxLength={1000}
+            error={problem}
+            hint="Such as 1-12, or A1, A2, Patio. Orders from a table's code name the table."
+            onChange={(e) => setTyped(e.target.value)}
+          />
+          {tables.length > 0 && (
+            <>
+              <Button
+                className="print:hidden"
+                onClick={() => (printing === 'tables' ? window.print() : setPrinting('tables'))}
+              >
+                Print {tables.length} table {tables.length === 1 ? 'code' : 'codes'}
+              </Button>
+              <ul className="grid grid-cols-2 gap-3">
+                {tables.map((table) => (
+                  <li key={table} className="flex break-inside-avoid flex-col gap-1 text-center">
+                    <QrDisplay
+                      value={menuLink(window.location, code.code, table)}
+                      label={`Code for ${tableLabel(table)}`}
+                    />
+                    <span className="break-words text-label-lg">{tableLabel(table)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
     </>
+  );
+}
+
+function TableCodesLink() {
+  return (
+    <a
+      href="#/d/qr/places"
+      className="flex min-h-touch items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright px-3 py-2 print:hidden"
+    >
+      <span>
+        <span className="block text-label-lg">Codes for tables</span>
+        <span className="block text-caption text-on-surface-variant">
+          Print them in QR ordering. A table code printed on this page cannot call a waiter.
+        </span>
+      </span>
+      <ChevronRight aria-hidden className="size-5 shrink-0" />
+    </a>
   );
 }
 
@@ -353,9 +379,11 @@ function Where({
           onChange={(to) => void chooseTables(to)}
         />
       )}
-      {hasNumber && qrOn && (
+      {hasNumber && (
         <p className="text-caption text-on-surface-variant">
-          Print the table codes from QR ordering. They follow this choice.
+          {qrOn
+            ? 'Diners can call a waiter from their table code either way.'
+            : 'Calling a waiter from the table code needs QR ordering.'}
         </p>
       )}
     </section>
@@ -415,7 +443,7 @@ function NumberForm({ saved, onSaved }: { saved: string; onSaved: () => void }) 
         maxLength={20}
         value={typed}
         error={problem}
-        hint="Diners send their order to this number. Leave it empty to turn ordering off."
+        hint="Diners send their order to this number. Leave it empty to turn WhatsApp ordering off."
         onChange={(e) => {
           setTyped(e.target.value);
           setProblem(undefined);
