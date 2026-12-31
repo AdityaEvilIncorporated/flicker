@@ -161,7 +161,7 @@ function Actions({ bill, reload }: { bill: ShownBill; reload: () => void }) {
     : refundedPaise > 0
       ? 'A bill with a refund cannot be corrected or voided.'
       : hasNote
-        ? 'A bill with a credit note cannot be corrected or voided.'
+        ? 'A bill with a credit note cannot be corrected or voided. Refund what is too much.'
         : isMonthOver(bill)
           ? 'A bill from an earlier month cannot be corrected or voided. Refund it instead.'
           : undefined;

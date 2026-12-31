@@ -44,6 +44,7 @@ export async function refundBill(
     amountPaise,
     approvalId,
   });
+  if (credit !== null) await giveNote(act, bill, credit, { refundId: act.changeId });
   await act.tx.insert(t.refunds).values({
     tenantId,
     id: act.changeId,
@@ -64,7 +65,6 @@ export async function refundBill(
     },
     approvedBy,
   );
-  if (credit !== null) await giveNote(act, bill, credit, { refundId: act.changeId });
   return { repeat: false };
 }
 
@@ -92,6 +92,7 @@ export async function takeChargeOff(act: Act, billId: string): Promise<{ repeat:
   if (less === null) refuse('no_service_charge');
   if (less.amountPaise > payablePaise(bill) - refundedPaise(bill)) refuse('has_refunds');
   const credit = needsNote(bill) ? creditForCharge(bill, less.roundOffPaise) : null;
+  if (credit !== null) await giveNote(act, bill, credit, { removalId: act.changeId });
   await act.tx.insert(t.chargeRemovals).values({
     tenantId: act.session.tenantId,
     id: act.changeId,
@@ -106,7 +107,6 @@ export async function takeChargeOff(act: Act, billId: string): Promise<{ repeat:
     recordId: billId,
     amountPaise: less.amountPaise,
   });
-  if (credit !== null) await giveNote(act, bill, credit, { removalId: act.changeId });
   return { repeat: false };
 }
 

@@ -159,7 +159,10 @@ async function nextNumber(act: Act) {
   return { series, financialYear: year, sequence: 1 };
 }
 
-/** Saves the note with the next number. Call it after the refund or the removal is saved. */
+/**
+ * Saves the note with the next number. Call it before the refund or the removal is saved: the database
+ * checks them together then.
+ */
 export async function giveNote(
   act: Act,
   bill: Bill,

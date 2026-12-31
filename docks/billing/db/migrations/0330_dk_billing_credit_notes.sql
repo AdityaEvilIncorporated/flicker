@@ -99,34 +99,32 @@ GRANT SELECT, INSERT ON dk_billing_credit_lines TO flicker_app;
 CREATE TRIGGER no_change BEFORE UPDATE OR DELETE OR TRUNCATE ON dk_billing_credit_lines
   FOR EACH STATEMENT EXECUTE FUNCTION dk_billing_no_change();
 
--- The app checks these first. They hold also if it ever forgets to. They run at the end of the
--- transaction, when the refund, its note and its lines are all there.
+-- The app checks these first. They hold also if it ever forgets to. A note and its lines are saved
+-- before the refund or the removal they are for, and that closes them: what is checked then stays.
 
 CREATE FUNCTION dk_billing_check_credit() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
 DECLARE
-  -- The row is of one of two tables, so by name.
-  this uuid := coalesce((to_jsonb(NEW) ->> 'note_id'), (to_jsonb(NEW) ->> 'id'))::uuid;
   note public.dk_billing_credit_notes;
   bill public.dk_billing_bills;
 BEGIN
-  SELECT * INTO note FROM public.dk_billing_credit_notes n
-   WHERE n.tenant_id = NEW.tenant_id AND n.id = this;
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
-    'billing:' || note.tenant_id || ':bill:' || note.bill_id, 0));
+  -- `check_less` has taken the lock of the bill, so nobody else adds to it now.
   SELECT * INTO bill FROM public.dk_billing_bills b
-   WHERE b.tenant_id = note.tenant_id AND b.id = note.bill_id;
-  IF bill.regime IS DISTINCT FROM 'regular' THEN
+   WHERE b.tenant_id = NEW.tenant_id AND b.id = NEW.bill_id;
+  SELECT * INTO note FROM public.dk_billing_credit_notes n
+   WHERE n.tenant_id = NEW.tenant_id AND NEW.id IN (n.refund_id, n.removal_id);
+  IF note.id IS NULL THEN
+    -- A service charge of nothing has none.
+    IF bill.regime = 'regular' AND NOT (
+      NEW.amount_paise = 0 AND coalesce((to_jsonb(NEW) ->> 'taxable_paise')::bigint, 0) = 0
+    ) THEN
+      RAISE EXCEPTION 'A credit note is missing' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF bill.regime <> 'regular' THEN
     RAISE EXCEPTION 'Only a tax invoice has credit notes' USING ERRCODE = 'check_violation';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM public.dk_billing_refunds r
-     WHERE r.tenant_id = note.tenant_id AND r.id = note.refund_id
-       AND r.bill_id = note.bill_id AND r.amount_paise = note.total_paise
-    UNION ALL
-    SELECT 1 FROM public.dk_billing_charge_removals c
-     WHERE c.tenant_id = note.tenant_id AND c.id = note.removal_id
-       AND c.bill_id = note.bill_id AND c.amount_paise = note.total_paise
-  ) THEN
+  IF note.bill_id <> NEW.bill_id OR note.total_paise <> NEW.amount_paise THEN
     RAISE EXCEPTION 'The credit note is not what was given back' USING ERRCODE = 'check_violation';
   END IF;
   IF (SELECT (coalesce(sum(l.taxable_paise), 0), coalesce(sum(l.cgst_paise), 0),
@@ -162,30 +160,35 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'More than the bill' USING ERRCODE = 'check_violation';
   END IF;
-  RETURN NULL;
+  RETURN NEW;
 END $$;
-CREATE CONSTRAINT TRIGGER check_credit AFTER INSERT ON dk_billing_credit_notes
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION dk_billing_check_credit();
-CREATE CONSTRAINT TRIGGER check_credit AFTER INSERT ON dk_billing_credit_lines
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION dk_billing_check_credit();
+CREATE TRIGGER credit_refund AFTER INSERT ON dk_billing_refunds
+  FOR EACH ROW EXECUTE FUNCTION dk_billing_check_credit();
+CREATE TRIGGER credit_removal AFTER INSERT ON dk_billing_charge_removals
+  FOR EACH ROW EXECUTE FUNCTION dk_billing_check_credit();
 
--- Nothing is taken off a tax invoice without a note, unless it had no value.
-CREATE FUNCTION dk_billing_check_has_note() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+CREATE FUNCTION dk_billing_check_open_note() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+DECLARE
+  note public.dk_billing_credit_notes;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.dk_billing_bills b
-              WHERE b.tenant_id = NEW.tenant_id AND b.id = NEW.bill_id AND b.regime = 'regular')
-     AND NOT EXISTS (SELECT 1 FROM public.dk_billing_credit_notes n
-                      WHERE n.tenant_id = NEW.tenant_id AND NEW.id IN (n.refund_id, n.removal_id))
-     AND NOT (NEW.amount_paise = 0 AND coalesce((to_jsonb(NEW) ->> 'taxable_paise')::bigint, 0) = 0)
-  THEN
-    RAISE EXCEPTION 'A credit note is missing' USING ERRCODE = 'check_violation';
+  IF TG_TABLE_NAME = 'dk_billing_credit_notes' THEN
+    note := NEW;
+  ELSE
+    SELECT * INTO note FROM public.dk_billing_credit_notes n
+     WHERE n.tenant_id = NEW.tenant_id AND n.id = NEW.note_id;
   END IF;
-  RETURN NULL;
+  IF EXISTS (SELECT 1 FROM public.dk_billing_refunds r
+              WHERE r.tenant_id = note.tenant_id AND r.id = note.refund_id)
+     OR EXISTS (SELECT 1 FROM public.dk_billing_charge_removals c
+                 WHERE c.tenant_id = note.tenant_id AND c.id = note.removal_id) THEN
+    RAISE EXCEPTION 'This was given back already' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
 END $$;
-CREATE CONSTRAINT TRIGGER check_has_note AFTER INSERT ON dk_billing_refunds
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION dk_billing_check_has_note();
-CREATE CONSTRAINT TRIGGER check_has_note AFTER INSERT ON dk_billing_charge_removals
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION dk_billing_check_has_note();
+CREATE TRIGGER check_open BEFORE INSERT ON dk_billing_credit_notes
+  FOR EACH ROW EXECUTE FUNCTION dk_billing_check_open_note();
+CREATE TRIGGER check_open BEFORE INSERT ON dk_billing_credit_lines
+  FOR EACH ROW EXECUTE FUNCTION dk_billing_check_open_note();
 
 -- As in 0301, and: only in the month of the bill, and never beside a credit note, which would take
 -- the same tax off twice.

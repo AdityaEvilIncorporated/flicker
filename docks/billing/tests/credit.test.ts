@@ -126,16 +126,16 @@ describe('a refund of a tax invoice', () => {
 
   test('two devices at once: never more than the bill, and no number twice or left out', async () => {
     const shop = await world.restaurant();
-    const tills = [await shop.till('manager'), await shop.till('manager')];
-    const bills = [await tills[0]!.issue(), await tills[0]!.issue()];
+    const [a, b] = [await shop.till('manager'), await shop.till('manager')];
+    const bills = [await a.issue(), await a.issue()] as const;
     const tries = Array.from({ length: 24 }, (_, i) =>
-      tills[i % 2]!.call('POST', `/bills/${bills[i % 3 === 0 ? 1 : 0]!.billId}/refunds`, {
+      (i % 2 === 0 ? a : b).call('POST', `/bills/${bills[i % 3 === 0 ? 1 : 0].billId}/refunds`, {
         amountPaise: 1_500,
         reason: 'Cold',
       }),
     );
     const saved = (await Promise.all(tries)).filter((r) => r.status === 200).length;
-    const now = await Promise.all(bills.map((b) => tills[0]!.read(b.billId)));
+    const now = await Promise.all(bills.map((b) => a.read(b.billId)));
     expect(saved).toBe(14);
     for (const bill of now) {
       expect(bill.refundedPaise).toBe(10_500);
@@ -342,7 +342,8 @@ describe('a guest with a GSTIN', () => {
     const id = randomUUID();
     expect(await send('bill.issue', offlineBill(numbers, { buyer: BUYER }), { id })).toBe('saved');
     expect((await till.read(id)).buyer).toEqual(BUYER);
-    const { buyer: _, ...old } = offlineBill(numbers, { sequence: 2 });
+    const old: Partial<ReturnType<typeof offlineBill>> = offlineBill(numbers, { sequence: 2 });
+    delete old.buyer;
     expect(await send('bill.issue', old)).toBe('saved');
   });
 });
@@ -447,15 +448,10 @@ describe('what the database holds to by itself', () => {
     const till = await shop.till('manager');
     const bill = await till.issue();
     /** One transaction: a refund of Rs 10, and a note as given. */
-    const save = (note: { total: number; line: number; by?: string } | null) =>
+    const save = (note: { total: number; line: number } | null, position = 1) =>
       withClient(world.cluster.url('postgres', 'data'), async (c) => {
         const [refund, noteId] = [randomUUID(), randomUUID()];
         await c.query('BEGIN');
-        await c.query(
-          `INSERT INTO dk_billing_refunds (tenant_id, id, bill_id, amount_paise, reason, refunded_at)
-           VALUES ($1, $2, $3, 1000, 'x', now())`,
-          [shop.tenantId, refund, bill.billId],
-        );
         if (note !== null) {
           await c.query(
             `INSERT INTO dk_billing_credit_notes (tenant_id, id, bill_id, refund_id, series,
@@ -468,17 +464,34 @@ describe('what the database holds to by itself', () => {
           await c.query(
             `INSERT INTO dk_billing_credit_lines
                (tenant_id, note_id, position, taxable_paise, cgst_paise, sgst_paise, vat_paise)
-             VALUES ($1, $2, 1, $3, 0, 0, 0)`,
-            [shop.tenantId, noteId, note.line],
+             VALUES ($1, $2, $4, $3, 0, 0, 0)`,
+            [shop.tenantId, noteId, note.line, position],
           );
         }
+        await c.query(
+          `INSERT INTO dk_billing_refunds (tenant_id, id, bill_id, amount_paise, reason, refunded_at)
+           VALUES ($1, $2, $3, 1000, 'x', now())`,
+          [shop.tenantId, refund, bill.billId],
+        );
         await c.query('COMMIT');
       });
     await expect(save(null)).rejects.toThrow('credit note is missing');
     await expect(save({ total: 999, line: 999 })).rejects.toThrow('not what was given back');
     await expect(save({ total: 1_000, line: 999 })).rejects.toThrow('does not add up');
+    await expect(save({ total: 1_000, line: 1_000 }, 2)).rejects.toThrow('More than the bill');
     await save({ total: 1_000, line: 1_000 });
-    // Rs 10 of a line's Rs 100 before tax went back above. Nine times more is the most.
+    const [note] = await world.superuser<{ id: string }>(
+      'SELECT id FROM dk_billing_credit_notes WHERE tenant_id = $1',
+      [shop.tenantId],
+    );
+    await expect(
+      world.superuser(
+        `INSERT INTO dk_billing_credit_lines
+           (tenant_id, note_id, position, taxable_paise, cgst_paise, sgst_paise, vat_paise)
+         VALUES ($1, $2, 0, 1, 0, 0, 0)`,
+        [shop.tenantId, note?.id],
+      ),
+    ).rejects.toThrow('given back already');
     await till.change(bill, '/refunds', { amountPaise: 9_500, reason: 'Rest' });
     const read = await till.read(bill.billId);
     expect(read.creditNotes).toHaveLength(2);
