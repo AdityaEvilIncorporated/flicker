@@ -188,4 +188,5 @@ All fifteen tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)
 
 - Answers `qrCalls.listOpen` (open calls, all waiting orders and open kept orders).
 - `qrEventConsumer` goes to the server beside the dock.
-- Not here yet: following the kitchen's progress for kept orders. Staff move their stage by hand.
+- Not here yet: following the kitchen's progress for kept orders. Staff move their stage by hand. Only when
+  the cook takes back a wrong "Served" does a kept order that is served open again, as in Orders.

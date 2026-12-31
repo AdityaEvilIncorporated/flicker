@@ -36,7 +36,9 @@ export const orders = pgTable('dk_kitchen_orders', {
   label: text('label').notNull(),
   typed: boolean('typed').notNull(),
   practice: boolean('practice').notNull().default(false),
+  /** Not used any more: `recalledAt` says it better. */
   endedAt: moment('ended_at'),
+  recalledAt: moment('recalled_at'),
   createdAt,
   updatedAt,
 });

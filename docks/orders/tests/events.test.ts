@@ -165,6 +165,98 @@ describe('the kitchen', () => {
     expect((await till.read(orderId)).stage).toBe('served');
   });
 
+  /** An order with tea and a bun, both served as far as the kitchen knows. */
+  async function allServed() {
+    const { shop, till, order, sittingId } = await seated();
+    const { orderId } = order;
+    const more = await till.add(order, [typed('Bun', 2_500)], 2_500);
+    const { kitchen } = world.fakes();
+    await kitchen.calls.takeTicket({
+      changeId: randomUUID(),
+      ticketId: randomUUID(),
+      orderId,
+      label: 'T1',
+      note: null,
+      lines: more.lines.map((l) => toTicketLine(l)),
+    });
+    const lineIds = more.lines.map((l) => l.lineId);
+    const [tea = ''] = lineIds;
+    const minute = (n: number) => new Date(world.clock.now.getTime() + n * 60_000);
+    const hear = (what: string, n: number, id: string = randomUUID()) =>
+      shop.hear(`kitchen.order.${what}`, orderId, id, minute(n));
+    const stage = async () => (await till.read(orderId)).stage;
+    for (const id of lineIds) kitchen.setState(id, 'served');
+    await hear('items_changed', 1);
+    expect(await stage()).toBe('served');
+    return { shop, till, orderId, sittingId, kitchen, tea, hear, stage };
+  }
+
+  test('a wrong "Served" that a cook takes back opens the order again', async () => {
+    const { shop, till, orderId, kitchen, tea, hear, stage } = await allServed();
+    kitchen.setState(tea, 'ready');
+    // Only the message about it counts, not one that was late.
+    for (const what of ['ready', 'items_changed']) await hear(what, 3);
+    expect(await stage()).toBe('served');
+    const before = (await shop.events(orderId)).filter((e) => e === 'stage_changed').length;
+    const id = randomUUID();
+    for (let i = 0; i < 2; i++) await hear('recalled', 2, id);
+    expect(await stage()).toBe('ready');
+    const after = (await shop.events(orderId)).filter((e) => e === 'stage_changed').length;
+    expect(after).toBe(before + 1);
+
+    kitchen.setState(tea, 'new');
+    await hear('items_changed', 3);
+    expect(await stage()).toBe('preparing');
+    // It can be changed again.
+    const open = await till.read(orderId);
+    expect((await till.add(open, [typed('Jam', 1_000)], 1_000)).lines).toHaveLength(3);
+  });
+
+  test('served again before the message came: it stays served', async () => {
+    const { hear, stage } = await allServed();
+    await hear('recalled', 2);
+    expect(await stage()).toBe('served');
+  });
+
+  test('a waiter who taps "Mark served" after the cook took it back is right', async () => {
+    const { till, orderId, kitchen, tea, hear, stage } = await allServed();
+    kitchen.setState(tea, 'preparing');
+    await hear('recalled', 2);
+    expect(await stage()).toBe('preparing');
+    world.clock.now = new Date(world.clock.now.getTime() + 5 * 60_000);
+    await till.step(await till.read(orderId), 'served');
+    // The kitchen has not heard it yet, and its message comes once more, or late.
+    await hear('recalled', -3);
+    for (const what of ['ready', 'items_changed']) await hear(what, 1);
+    expect(await stage()).toBe('served');
+    // Taken back after that.
+    await hear('recalled', 1);
+    expect(await stage()).toBe('preparing');
+  });
+
+  test('a paid order, and one whose party has left, stay closed', async () => {
+    const paid = await allServed();
+    const order = await paid.till.read(paid.orderId);
+    await paid.till.ok(`/orders/${paid.orderId}/paid`, { totalPaise: order.totalPaise });
+    const left = await allServed();
+    await left.shop.hear('tables.sitting.ended', left.sittingId);
+    for (const { till, orderId, kitchen, tea, hear } of [paid, left]) {
+      const { closedAt } = await till.read(orderId);
+      expect(closedAt).not.toBeNull();
+      kitchen.setState(tea, 'ready');
+      await hear('recalled', 2);
+      expect(await till.read(orderId)).toMatchObject({ stage: 'served', closedAt });
+    }
+  });
+
+  test('a message of another restaurant changes nothing', async () => {
+    const { orderId, kitchen, tea, stage } = await allServed();
+    kitchen.setState(tea, 'ready');
+    const other = await world.restaurant(['tables', 'kitchen']);
+    await other.hear('kitchen.order.recalled', orderId);
+    expect(await stage()).toBe('served');
+  });
+
   test('orders of QR ordering that are not kept here are left alone', async () => {
     const { shop } = await seated();
     await shop.hear('kitchen.order.ready', randomUUID());

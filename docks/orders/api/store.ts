@@ -8,7 +8,7 @@ import {
   type OrderView,
   type QrCalls,
 } from '@flicker/schemas';
-import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, max, type SQL } from 'drizzle-orm';
 import * as t from '../db/schema';
 import type { PaidMethod } from '../offline-bodies';
 import { FINISHED, formatNumber, isPaid, paidPaise } from './rules';
@@ -31,6 +31,8 @@ type Row = typeof t.orders.$inferSelect;
 
 export interface Order {
   readonly row: Row;
+  /** When somebody last said that it was served or collected, while it is. */
+  readonly handedOverAt: Date | null;
   /** Of the device that took it. */
   readonly outletId: string | null;
   readonly place: OrderPlace | null;
@@ -102,6 +104,26 @@ export async function withContents(
     .where(and(eq(t.paidMarks.tenantId, tenantId), inArray(t.paidMarks.orderId, ids)))
     .orderBy(asc(t.paidMarks.createdAt), asc(t.paidMarks.id));
 
+  const over = rows.filter((r) => r.stage === 'served' || r.stage === 'collected');
+  const handedOver =
+    over.length === 0
+      ? []
+      : await tx
+          .select({ orderId: t.stages.orderId, at: max(t.stages.reachedAt) })
+          .from(t.stages)
+          .where(
+            and(
+              eq(t.stages.tenantId, tenantId),
+              inArray(
+                t.stages.orderId,
+                over.map((r) => r.id),
+              ),
+              inArray(t.stages.stage, ['served', 'collected']),
+            ),
+          )
+          .groupBy(t.stages.orderId);
+  const handedOverAt = new Map(handedOver.map((h) => [h.orderId, h.at]));
+
   const linesOf = Map.groupBy(found, (f) => f.line.orderId);
   const marksOf = Map.groupBy(marks, (m) => m.orderId);
   const deviceIds = [...new Set(rows.flatMap((r) => r.deviceId ?? []))];
@@ -129,6 +151,7 @@ export async function withContents(
     const lines = all.map((l) => l.view);
     return {
       row,
+      handedOverAt: handedOverAt.get(row.id) ?? null,
       outletId: outletOf.get(row.deviceId ?? '') ?? null,
       place: toPlace(row),
       lines,
@@ -186,6 +209,7 @@ export function toView(order: Order): OrderView {
     markedPaid: isPaid(order),
     note: row.note,
     placedAt: row.placedAt.toISOString(),
+    ...(order.handedOverAt === null ? {} : { handedOverAt: order.handedOverAt.toISOString() }),
     begunAt: new Date(
       Math.min(...[row.begunAt ?? row.placedAt, row.createdAt, row.placedAt].map(Number)),
     ).toISOString(),
