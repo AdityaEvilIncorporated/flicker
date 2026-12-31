@@ -18,6 +18,7 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { readBackups } from '../backup-report';
 import type { FaultWatch } from '../health';
+import { mountEnquiryAdmin } from '../enquiries';
 import { newTexts } from '../agreement/texts';
 import { mountPayAdmin, type PayDesk } from '../pay';
 import { createAdminAccess, type Member } from './access';
@@ -451,6 +452,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
 
   app.use('/api/admin/*', signedIn);
   mountSiteEditor(app, { read, change });
+  mountEnquiryAdmin(app, { read, change }, now);
   mountPayAdmin(app, { access: { read, change }, desk: options.pay });
   mountOrderingSwitch(app, { change, live, tell: tellAfterwards, reasonBody, now });
 
@@ -486,6 +488,8 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
           .orderBy(asc(tenantDues.dueFrom), asc(tenantDues.tenantId));
         return {
           requests,
+          // The database shows none to someone who may not read them.
+          messages: await tx.$count(control.enquiries, isNull(control.enquiries.doneAt)),
           unpaid: dues
             .filter((d) => active.has(d.tenantId))
             .map((d) => ({

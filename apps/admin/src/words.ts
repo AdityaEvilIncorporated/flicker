@@ -87,6 +87,8 @@ const ACTIONS: Record<string, string> = {
   'pay.settings_changed': 'Changed the ways to pay',
   'ordering.stopped': 'Turned off ordering in the app',
   'ordering.started': 'Turned on ordering in the app again',
+  'message.done': 'Answered a message',
+  'message.deleted': 'Deleted a message',
   'site.published': 'Published a site page',
   // As the restaurant's own activity log names them.
   'agreement.accepted': 'Agreed to the features and price',

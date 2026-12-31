@@ -551,6 +551,7 @@ describe('api base integration', () => {
         'POST /api/devices/join',
         'POST /api/docks/:dockId/disable',
         'POST /api/docks/:dockId/enable',
+        'POST /api/enquiries',
         'POST /api/export',
         'POST /api/staff',
         // Sign-ins are kept in staff_sessions.
