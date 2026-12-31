@@ -1,4 +1,4 @@
-import { ToastProvider } from '@flicker/ui';
+import { Boundary, ToastProvider } from '@flicker/ui';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
@@ -9,7 +9,9 @@ if (!root) throw new Error('Missing #root');
 createRoot(root).render(
   <StrictMode>
     <ToastProvider>
-      <App />
+      <Boundary>
+        <App />
+      </Boundary>
     </ToastProvider>
   </StrictMode>,
 );

@@ -1,27 +1,8 @@
-import { CircleAlert, CirclePause, CloudOff, Inbox, LockKeyhole, RefreshCw } from 'lucide-react';
+import { CircleAlert, CirclePause, CloudOff, LockKeyhole, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Button } from './Button';
 import { cx } from './cx';
 import { useToastLayer } from './Toast';
-
-/** Grey shapes in the place of the content, so nothing jumps when it arrives. */
-export function Loading({ rows = 3, label = 'Loading' }: { rows?: number; label?: string }) {
-  return (
-    <div role="status" className="flex flex-col gap-3">
-      <span className="sr-only">{label}</span>
-      {Array.from({ length: rows }, (_, i) => (
-        <div
-          key={i}
-          aria-hidden
-          className="animate-pulse rounded-md border border-outline-variant p-4"
-        >
-          <div className="h-4 w-2/5 rounded-full bg-surface-high" />
-          <div className="mt-3 h-3 w-3/5 rounded-full bg-surface-high" />
-        </div>
-      ))}
-    </div>
-  );
-}
 
 type StateProps = {
   /** What happened. */
@@ -31,59 +12,32 @@ type StateProps = {
   action?: ReactNode;
 };
 
-function State({
-  title,
-  children,
-  action,
-  icon,
-  className,
-}: StateProps & { icon: ReactNode; className: string }) {
+/** Plain words in the place where the list will be. */
+export function Empty({ title, children, action }: StateProps) {
   return (
-    <div
-      className={cx(
-        'mx-auto flex w-full max-w-sm flex-col items-center gap-2 rounded-md border p-6 text-center',
-        className,
-      )}
-    >
-      {icon}
-      <h2 className="text-heading">{title}</h2>
-      {children && <p className="text-body">{children}</p>}
-      {action && <div className="mt-2 flex w-full flex-col gap-2">{action}</div>}
+    <div className="flex max-w-md flex-col items-start gap-1 py-4">
+      <h2 className="text-title">{title}</h2>
+      {children && <p className="text-on-surface-variant">{children}</p>}
+      {action && <div className="mt-3 flex flex-wrap items-center gap-3">{action}</div>}
+    </div>
+  );
+}
+
+/** One part of a page did not work. What is around it goes on. */
+export function ErrorState({ title, children, action }: StateProps) {
+  return (
+    <div role="alert" className="flex max-w-md flex-col items-start gap-1 py-4">
+      <h2 className="flex gap-2 text-title">
+        <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-error" />
+        {title}
+      </h2>
+      {children && <p className="text-on-surface-variant">{children}</p>}
+      {action && <div className="mt-3 flex flex-wrap items-center gap-3">{action}</div>}
     </div>
   );
 }
 
 const BADGE = 'grid size-14 place-items-center rounded-full';
-
-export function Empty(props: StateProps) {
-  return (
-    <State
-      {...props}
-      className="border-outline-variant bg-surface-bright"
-      icon={
-        <span aria-hidden className={cx(BADGE, 'bg-primary-container text-on-primary-container')}>
-          <Inbox className="size-7" />
-        </span>
-      }
-    />
-  );
-}
-
-export function ErrorState(props: StateProps) {
-  return (
-    <div role="alert">
-      <State
-        {...props}
-        className="border-error bg-error-container text-on-error-container"
-        icon={
-          <span aria-hidden className={cx(BADGE, 'bg-error text-on-error')}>
-            <CircleAlert className="size-7" />
-          </span>
-        }
-      />
-    </div>
-  );
-}
 
 /** Work goes on without internet, so this is a banner above it, not a wall in front of it. */
 export function OfflineBanner({ queued = 0, onRetry }: { queued?: number; onRetry?: () => void }) {

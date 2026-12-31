@@ -1,5 +1,15 @@
 import type { ScreenProps } from '@flicker/dock-sdk/ui';
-import { Button, cx, Empty, ErrorState, Loading, LookCover, LookLogo, useLook } from '@flicker/ui';
+import {
+  cx,
+  Empty,
+  Loading,
+  LookCover,
+  LookLogo,
+  NoInternet,
+  ServerDown,
+  useLook,
+  Button,
+} from '@flicker/ui';
 import { useEffect, useState } from 'react';
 import type { PublicItem, PublicMenu } from '../../client/public-menu';
 import { DietMark, DIETS } from './common';
@@ -55,15 +65,21 @@ function CodeMenu({ code, table }: { code: string; table: string }) {
     );
   }
   if (!menu) {
+    if (problem === 'down') {
+      // Not "closed": a guest would think that the restaurant is.
+      return (
+        <ServerDown title="Back in a few minutes" onCheck={() => void reload()}>
+          Until then, ask for the menu at the counter or your table.
+        </ServerDown>
+      );
+    }
     return problem ? (
-      <ErrorState
-        title="Could not load the menu"
-        action={<Button onClick={() => void reload()}>Try again</Button>}
-      >
-        Check your internet, then try again.
-      </ErrorState>
+      <NoInternet onRetry={() => void reload()}>
+        This phone needs a connection the first time it opens the menu. Check the Wi-Fi or mobile
+        data.
+      </NoInternet>
     ) : (
-      <Loading />
+      <Loading shape="menu" onRetry={() => void reload()} />
     );
   }
   return (
@@ -74,7 +90,7 @@ function CodeMenu({ code, table }: { code: string; table: string }) {
       fresh={fresh}
       inApp={inApp}
       takeawayInApp={takeawayInApp}
-      savedAt={problem === 'failed' ? at : undefined}
+      savedAt={problem !== undefined ? at : undefined}
       reload={() => void reload()}
     />
   );

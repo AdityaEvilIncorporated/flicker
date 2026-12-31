@@ -96,9 +96,11 @@ export function Contact(settings: Settings) {
         {reachable(settings) && 'Call or write to us. We can also show you how it works.'}
       </PageTitle>
       <Ways {...settings} />
-      <div>
-        <PlainLink href="/demo">Book a demo</PlainLink>
-      </div>
+      {reachable(settings) && (
+        <div>
+          <PlainLink href="/demo">Book a demo</PlainLink>
+        </div>
+      )}
     </>
   );
 }

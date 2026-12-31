@@ -45,7 +45,7 @@ export type Session =
   | { readonly kind: 'signed_out' }
   | { readonly kind: 'removed' }
   | PinChoices
-  | { readonly kind: 'failed'; readonly offline: boolean }
+  | { readonly kind: 'failed'; readonly why: 'no_internet' | 'server_down' | 'refused' }
   | {
       readonly kind: 'ready';
       readonly person: Person;
@@ -102,15 +102,22 @@ async function removed(): Promise<Session> {
   return { kind: 'removed' };
 }
 
+/** An answer from something on the way, such as the sign-in page of a Wi-Fi, is no internet either. */
+function failed(error: unknown): Session {
+  if (!isNoAnswer(error)) return { kind: 'failed', why: 'refused' };
+  const down = error instanceof ServerError && error.status >= 500;
+  return { kind: 'failed', why: down ? 'server_down' : 'no_internet' };
+}
+
 async function refusal(error: unknown): Promise<Session> {
   if (isCode(error, 'DEVICE_REMOVED')) return removed();
   if (error instanceof ServerError && error.status === 401) {
     return flags.wasDevice() ? removed() : { kind: 'signed_out' };
   }
-  return { kind: 'failed', offline: isNoAnswer(error) };
+  return failed(error);
 }
 
-async function withoutInternet(): Promise<Session> {
+async function withoutInternet(error: unknown): Promise<Session> {
   try {
     const who = await offline.person();
     const saved = who && (await offline.readCopy<Saved>('session'));
@@ -142,7 +149,7 @@ async function withoutInternet(): Promise<Session> {
   } catch {
     // Fall back to the names.
   }
-  return (await namesOffline()) ?? { kind: 'failed', offline: true };
+  return (await namesOffline()) ?? failed(error);
 }
 
 /** The sign-in screen of this shared device. */
@@ -150,7 +157,7 @@ async function atThePin(): Promise<Session> {
   try {
     return await namesFromServer();
   } catch (error) {
-    if (isNoAnswer(error)) return withoutInternet();
+    if (isNoAnswer(error)) return withoutInternet(error);
     if (isCode(error, 'DEVICE_REQUIRED') && !flags.wasDevice()) return { kind: 'signed_out' };
     return refusal(error);
   }
@@ -196,7 +203,7 @@ async function whilePreparing(background: boolean, open: boolean): Promise<Sessi
     const answered = isCode(error, 'ANSWERED');
     const refused = error instanceof ServerError && [401, 403].includes(error.status);
     // Such as too many requests: that says nothing about the request.
-    if (!answered && !refused) return { kind: 'failed', offline: isNoAnswer(error) };
+    if (!answered && !refused) return failed(error);
     if (answered && open) {
       try {
         if (await openApproved(background)) {
@@ -205,7 +212,7 @@ async function whilePreparing(background: boolean, open: boolean): Promise<Sessi
         }
       } catch (e) {
         if (!(e instanceof ServerError && [401, 403].includes(e.status))) {
-          return { kind: 'failed', offline: isNoAnswer(e) };
+          return failed(e);
         }
       }
     }
@@ -230,7 +237,7 @@ async function load(background: boolean, open: boolean): Promise<Session> {
       offline.lock();
       return await atThePin();
     } catch (error) {
-      if (isNoAnswer(error)) return withoutInternet();
+      if (isNoAnswer(error)) return withoutInternet(error);
       if (!isCode(error, 'DEVICE_REQUIRED')) return refusal(error);
       flags.setUnheard(false);
     }
@@ -279,7 +286,7 @@ async function load(background: boolean, open: boolean): Promise<Session> {
       offline.lock();
       return atThePin();
     }
-    if (isNoAnswer(error)) return withoutInternet();
+    if (isNoAnswer(error)) return withoutInternet(error);
     return refusal(error);
   }
 }

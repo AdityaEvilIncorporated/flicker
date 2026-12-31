@@ -308,10 +308,10 @@ test('live updates work across two staff devices and three diner phones with str
     const p1LiveBeforeEnd = (await getTap(p1.page)).liveUrls.length;
     const p2LiveBeforeEnd = (await getTap(p2.page)).liveUrls.length;
     await apiPost(staff1, `/api/docks/live-orders/places/${table1}/free`, {});
-    await expect(p1.page.getByRole('heading', { name: 'Visit ended' })).toBeVisible({
+    await expect(p1.page.getByRole('heading', { name: 'This visit has ended' })).toBeVisible({
       timeout: 2_500,
     });
-    await expect(p2.page.getByRole('heading', { name: 'Visit ended' })).toBeVisible({
+    await expect(p2.page.getByRole('heading', { name: 'This visit has ended' })).toBeVisible({
       timeout: 2_500,
     });
     await p1.page.waitForTimeout(500);
