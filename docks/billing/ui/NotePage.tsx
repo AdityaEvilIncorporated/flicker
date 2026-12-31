@@ -15,9 +15,7 @@ export function NotePage({ billId, noteId }: { billId: string; noteId: string })
   if (!note) return <Empty title="This credit note is not here" />;
   return (
     <>
-      <div className="print:hidden">
-        <Header back={billHref(billId)} title="Credit note" />
-      </div>
+      <Header back={billHref(billId)} title="Credit note" />
       <OfflineNote>No internet. You can still open and print it.</OfflineNote>
       <NotePaper bill={bill} note={note} />
       <PrintButton />

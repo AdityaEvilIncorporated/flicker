@@ -669,7 +669,12 @@ function Draft({
               </Button>
             ))}
           {mayNameBuyer && (
-            <Button look="secondary" disabled={tried} onClick={() => setPage('buyer')}>
+            <Button
+              look="secondary"
+              className="odd:col-span-2"
+              disabled={tried}
+              onClick={() => setPage('buyer')}
+            >
               Business guest
             </Button>
           )}

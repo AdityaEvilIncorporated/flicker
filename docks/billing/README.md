@@ -40,8 +40,12 @@ as it is, with no note. From research on section 34 and rule 53(1A), not confirm
 - Each refund makes one in the same transaction, and so does a service charge taken off after the bill.
   `creditNotes` on the bill has its number, day, taxable value, rates and taxes. The rest of what the law
   wants on it (both parties, the bill's number and date) is on the bill
-- `POST /bills/:id/refunds` with `lines` makes those lines smaller. Without, the refund comes from
-  everything on the bill in proportion. Each amount is with its tax
+- `POST /bills/:id/refunds` with `lines` makes those lines smaller. Without, the refund comes from all
+  lines in proportion, and from the service charge last, so that it can still be taken off. Each amount
+  is with its tax
+- When nothing is left to pay after a refund, its note has all that is left of the bill, with the
+  rounding. The lines of a bill that was rounded down are a few paise more than the bill, so to give
+  every line back, send what is left to pay without `lines`. The screen does that
 - `@flicker/money` (`credit.ts`) works out the tax from the bill's own amounts. All notes of a bill add up
   to exactly the bill, line by line and tax by tax, and the database refuses more
 - **Numbers**: `C-A/2627/000001`, a series for each device, `C-0` for an owner without one. The server counts
@@ -54,7 +58,9 @@ as it is, with no note. From research on section 34 and rule 53(1A), not confirm
 
 `buyer` on a new bill, also one made without internet: name, address and GSTIN, all three. The form of
 the GSTIN and its check digit are checked, not whose it is. Without GST registration it is refused
-(`buyer_needs_gst`). Every tax invoice has `serviceCode`, 9963. Tax stays CGST and SGST for a guest from
+(`buyer_needs_gst`). Every tax invoice has `serviceCode`: 9963, or 996331, which the owner chooses in
+"Bills and tax" above Rs 5 crore of sales a year (Notification 78/2020). It is part of the tax settings, so a
+bill keeps the one it was made with. Tax stays CGST and SGST for a guest from
 another state too, because a meal is taxed where it is served.
 
 **Kept when a customer is deleted.** The law wants these details on the invoice (rule 46) and the invoice
@@ -112,6 +118,10 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`.
 owner and managers. Bills are made on a device of the restaurant; the owner's own browser can read, void
 and refund.
 
+- **A credit note** is a page of its own under its bill, and `ui/UsedScreen.tsx` has the numbers of a month
+  for the owner and managers, with a CSV file. A refund can be for some items: `ui/refund.ts`
+- **Print or save as PDF** opens the browser's own print window with only the bill or the note on it, also
+  without internet. It does not use Printing, which has no screens yet (T-095)
 - **Open orders come through slots.** The bills screen has the slot `billing.to-bill`. Orders fills it, and
   has the slot `orders.to-bill` around its orders there, on an order and on a table. Billing fills that one
   with the buttons and links. The context is `look` and `parties`, a list of `PartyToBill` as JSON
@@ -171,8 +181,7 @@ can be billed again.
 
 ## Not here yet
 
-- Screens to type a guest's GSTIN, to choose a line to refund, for the numbers of a month, and a credit
-  note on paper (T-117). A bill shows its notes and its guest already
+- A credit note on a thermal printer: Printing knows bills and kitchen slips only
 - A reminder that a note lowers the tax only until 30 November after the year of the bill, and only if a
   guest with a GSTIN gives back the credit they took
 - How a refund was paid back, and calls or events for other docks: they come with Payments

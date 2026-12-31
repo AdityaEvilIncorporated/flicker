@@ -2,7 +2,18 @@ import { useDevice, useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
 import { Button, useToast } from '@flicker/ui';
 import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { BillChip, CARD, Header, Hint, Pair, ROW, useChange, useWork, Waiting } from './common';
+import {
+  BillChip,
+  CARD,
+  hasChip,
+  Header,
+  Hint,
+  Pair,
+  ROW,
+  useChange,
+  useWork,
+  Waiting,
+} from './common';
 import { useBill } from './data';
 import {
   billHref,
@@ -34,13 +45,11 @@ export function BillPage({ billId, canFinish }: { billId: string; canFinish: boo
   }
   return (
     <div className="flex flex-col gap-3">
-      <div className="print:hidden">
-        <Header
-          back={back}
-          title={bill.label ?? `Bill ${shortNumber(bill.number)}`}
-          action={<BillChip bill={bill} />}
-        />
-      </div>
+      <Header
+        back={back}
+        title={bill.label ?? `Bill ${shortNumber(bill.number)}`}
+        action={hasChip(bill) && <BillChip bill={bill} />}
+      />
       {bill.notes.length > 0 && (
         <div className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container">
           {bill.where === 'held' && <p>A manager has to decide before this bill counts.</p>}

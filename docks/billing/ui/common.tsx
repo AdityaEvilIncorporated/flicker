@@ -189,6 +189,10 @@ const WHERE = {
   refused: ['overdue', 'Refused'],
 } as const;
 
+/** Whether `BillChip` shows anything. */
+export const hasChip = (bill: ShownBill): boolean =>
+  bill.where !== undefined || bill.void !== null || bill.unsent || bill.notes.length > 0;
+
 /** What staff have to know of a bill at a glance. Nothing for a usual one. */
 export function BillChip({ bill }: { bill: ShownBill }) {
   if (bill.where) return <Chip status={WHERE[bill.where][0]} label={WHERE[bill.where][1]} />;

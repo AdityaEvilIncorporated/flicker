@@ -8,6 +8,7 @@ import { nextNumber, type Mine } from './numbers';
 import { kinds } from './records';
 import {
   billedLines,
+  canTakeChargeOff,
   fromRecord,
   KIND,
   partsOf,
@@ -96,6 +97,31 @@ test('a bill has no service charge unless it was agreed to', () => {
   });
   expect(both.totalPaise).toBe(48_600);
   expect(both.serviceCharge).toMatchObject({ percent: 5, amountPaise: 2_205, takenOff: null });
+});
+
+test('a service charge can come off until a refund took a part of it', () => {
+  const made = fromRecord({
+    id: id(1),
+    madeAt: AT,
+    body: body({ serviceCharge: { agreedAt: AT } }),
+  });
+  if (!made) throw new Error('No bill');
+  const refunded = (refundedPaise: number, position: number): ShownBill => ({
+    ...made,
+    refundedPaise,
+    creditNotes: [
+      {
+        ...{ id: id(2), number: 'C-A/2627/000001', issuedAt: AT, reason: 'Cold' },
+        lines: [{ position, taxablePaise: 100, cgstPaise: 0, sgstPaise: 0, vatPaise: 0 }],
+        ...{ taxes: [], vatTotals: [], roundOffPaise: 0, totalPaise: refundedPaise },
+      },
+    ],
+  });
+  expect(made.serviceCode).toBe('9963');
+  expect(canTakeChargeOff(made)).toBe(true);
+  expect(canTakeChargeOff(refunded(100, 1))).toBe(true);
+  expect(canTakeChargeOff(refunded(100, 0))).toBe(false);
+  expect(canTakeChargeOff(refunded(made.payablePaise - 100, 1))).toBe(false);
 });
 
 test('the rows of a bill add up, and tax inside the prices is apart', () => {
