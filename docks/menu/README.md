@@ -66,7 +66,10 @@ Takeaway and table orders are switched apart (`whatsappTakeaway`, `whatsappTable
 ordering on, a table has WhatsApp or the app and never both: QR ordering's
 `tableOrdersOnWhatsapp` chooses, and is off unless set. A table's page then asks
 `GET /api/public/<code>/docks/qr/place` once, and offers WhatsApp only when told to. QR ordering's
-own table codes work either way: with WhatsApp chosen they lead to the page above. When our team has
+own table codes work either way: with WhatsApp chosen they lead to the page above. That answer also
+says `calls`: the page then shows "Call waiter", which QR ordering puts in the `menu.table` slot. The
+menu's own code belongs to the whole restaurant, so it cannot call. With QR ordering on, table codes
+are therefore printed there only, and this dock's page links to it. When our team has
 turned off ordering in the app (T-083), both features say so at these addresses, and the page offers
 WhatsApp if there is a number, or else the waiter or the counter.
 

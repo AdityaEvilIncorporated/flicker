@@ -152,7 +152,6 @@ test('a cashier bills an order, splits it, and corrects, refunds and voids with 
   await expect(paper(page)).toContainText('₹432');
   await expect(paper(page)).toContainText('Service charge 5%');
   await checked(page, 'bill');
-  const first = page.url();
 
   await button(page, 'Take service charge off').click();
   await expect(paper(page)).toContainText('To pay');
@@ -174,17 +173,28 @@ test('a cashier bills an order, splits it, and corrects, refunds and voids with 
   await checked(page, 'split-items');
   await button(page, 'Save split').click();
   await expect(page.getByRole('region', { name: 'Split between 2' })).toBeVisible();
+  // The charge that came off has its credit note, so this bill stays.
+  await expect(page.getByRole('region', { name: 'Credit notes' })).toContainText('Credit note C-');
+  await expect(button(page, 'Correct')).toBeDisabled();
+  await expect(page.getByText(/^A bill with a credit note cannot be corrected/)).toBeVisible();
+  await checked(page, 'credit-note');
 
+  await takeOrder(page);
+  await page.goto(bills);
+  await toBill(page).getByRole('button').click();
+  await button(page, 'Make bill for ₹515').click();
+  await expect(paper(page)).toContainText('₹515');
+  const wrong = page.url();
   await button(page, 'Correct').click();
   await expect(button(page, /^Next: manager/)).toBeVisible();
   await checked(page, 'correct');
   await button(page, /^Next: manager/).click();
   await checked(page, 'correct-pin');
   await pin(page, OWNER);
-  await expect(page).not.toHaveURL(first);
+  await expect(page).not.toHaveURL(wrong);
   await expect(paper(page)).toContainText('₹515');
   const second = page.url();
-  await page.goto(first);
+  await page.goto(wrong);
   await expect(page.getByText(/Replaced .* by Kiran, approved by Meera/)).toBeVisible();
   await expect(button(page, 'Split')).toBeHidden();
   await checked(page, 'replaced');
@@ -199,6 +209,9 @@ test('a cashier bills an order, splits it, and corrects, refunds and voids with 
   await checked(page, 'refund');
   await pin(page, MANAGER);
   await expect(page.getByRole('region', { name: 'Refunds' })).toContainText('₹440');
+  const notes = page.getByRole('region', { name: 'Credit notes' });
+  await expect(notes).toContainText(/Credit note C-[A-Z]\/\d{4}\/000002, .*−₹75\.00/);
+  await expect(paper(page)).toContainText('SAC 9963');
   await expect(button(page, 'Void')).toBeDisabled();
   await checked(page, 'refunded');
 
@@ -211,7 +224,7 @@ test('a cashier bills an order, splits it, and corrects, refunds and voids with 
   await pin(page, MANAGER);
   await expect(page.getByText(/Voided .* by Kiran, approved by Farah/)).toBeVisible();
   await page.goto(bills);
-  await expect(made(page).getByRole('listitem')).toHaveCount(3);
+  await expect(made(page).getByRole('listitem')).toHaveCount(4);
   // What is on a void bill can be billed again.
   await expect(toBill(page).getByRole('listitem')).toHaveCount(1);
   await checked(page, 'list-made');

@@ -7,13 +7,20 @@ export const REFUSALS: Readonly<Record<string, string>> = {
   amount_wrong: 'The discount is more than the bill.',
   bill_too_long: 'Too many items for one bill. Bill some of them first.',
   bill_void: 'This bill is void, so nothing can change on it.',
+  buyer_needs_gst: 'Without GST registration a bill cannot be for a business with a GSTIN.',
   different_tables: 'These orders are from different tables. Bill them one by one.',
   has_refunds: 'This bill has a refund, so it cannot be voided, corrected or made smaller.',
+  has_credit_note:
+    'This bill has a credit note, so it cannot be voided or corrected. Refund what is left.',
   id_used: 'This was already saved. Look under Today.',
   legal_details_needed: 'Bills need the legal details of the restaurant. Ask the owner.',
   lines_do_not_match: 'Every item needs somebody who had it.',
+  month_over:
+    'This bill is from an earlier month, so it cannot be voided or corrected. Refund it instead.',
   more_than_bill: 'That is more than is left on the bill.',
+  more_than_line: 'That is more than is left on this item.',
   needs_approval: 'A manager has to allow this. Enter the PIN again.',
+  no_credit_note: 'Without GST registration a refund is for the whole bill, not for one item.',
   no_numbers_left: 'This device has no bill numbers left. Go back and try again.',
   no_service_charge: 'There is no service charge to add or take off.',
   not_found: 'This bill is no longer there.',
@@ -26,6 +33,8 @@ export const REFUSALS: Readonly<Record<string, string>> = {
   practice_order: 'A practice order gets no bill.',
   read_only:
     'Billing is read-only. Only orders from before can be billed, and a finished bill gets no new discount or service charge.',
+  refund_without_note:
+    'An earlier refund on this bill has no credit note, so it cannot be refunded here. Ask us.',
   tax_not_set: 'The owner or a manager has to set the tax first.',
   tax_type_mismatch: 'The GST type does not fit the GSTIN. Ask the owner to check Bills and tax.',
   total_changed: 'The amount changed. Check the new total, then try again.',
@@ -39,6 +48,7 @@ export const REASONS: Readonly<Record<string, string>> = {
   already_billed: 'The same items were billed twice without internet. Only the other bill counts.',
   amount_wrong: 'The amounts do not add up.',
   bill_void: 'The bill is void.',
+  buyer_needs_gst: 'It is for a business with a GSTIN, but made without GST registration.',
   details_differ: 'The details of the restaurant on it are not the ones on the server.',
   details_unknown: 'The server does not know the details of the restaurant on it.',
   has_refunds: 'The bill has a refund.',

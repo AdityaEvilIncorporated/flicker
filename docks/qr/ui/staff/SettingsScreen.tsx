@@ -64,10 +64,13 @@ export default function SettingsScreen({ canChange, rest }: ScreenProps) {
 function ServiceRows({
   service,
   mayChange,
+  onWhatsapp = false,
   reload,
   children,
 }: {
   service: Service;
+  /** Table orders go to WhatsApp, as far as this person can know. */
+  onWhatsapp?: boolean;
   mayChange: boolean;
   reload: () => void;
   children?: React.ReactNode;
@@ -91,7 +94,11 @@ function ServiceRows({
       <div className="rounded-md border border-outline-variant bg-surface-bright px-3 py-1">
         <Toggle
           label="Take QR orders"
-          hint="When off: diners can still see the menu and call a waiter."
+          hint={
+            onWhatsapp
+              ? 'Only for orders in the app. Table orders go to WhatsApp, and this does not stop them. Diners can call a waiter either way.'
+              : 'When off: nothing can be ordered in the app. Diners can still see the menu and call a waiter.'
+          }
           checked={!service.paused}
           disabled={!mayChange || busy}
           onChange={(on) => void put({ paused: !on })}
@@ -225,7 +232,12 @@ function Managed({
         </span>
         <ChevronRight aria-hidden className="size-5 shrink-0" />
       </a>
-      <ServiceRows service={service} mayChange={mayChange} reload={reload}>
+      <ServiceRows
+        service={service}
+        mayChange={mayChange}
+        onWhatsapp={wantsWhatsapp && hasNumber}
+        reload={reload}
+      >
         <li>
           <Choice
             title="Staff check"

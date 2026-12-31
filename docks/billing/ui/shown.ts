@@ -51,6 +51,7 @@ export function fromRecord(record: {
       title: billTitle(rules.regime, business.gstin),
       regime: rules.regime,
       business,
+      buyer: body.buyer ?? null,
       day: businessDate(new Date(madeAt)),
       issuedAt: madeAt,
       label: body.label,

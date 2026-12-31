@@ -1,6 +1,6 @@
 import { canTaxServiceCharge, readTaxClass, TAX_REGIMES } from '@flicker/money';
 import { chosenItem, displayName, recordId, taxClass } from '@flicker/schemas';
-import { isFssai, isGstin } from '@flicker/station/legal/check';
+import { cleanNumber, isFssai, isGstin } from '@flicker/station/legal/check';
 import { z } from 'zod';
 import { MAX_BILL_LINES, MAX_ORDERS } from './calc';
 
@@ -60,6 +60,16 @@ const business = z.strictObject({
 });
 export type Business = z.output<typeof business>;
 
+/** A guest who bills it to their business. Without all three it is no proof for their tax. */
+export const buyer = z
+  .strictObject({
+    name: z.string().trim().min(1).max(200),
+    address: z.string().trim().min(1).max(400),
+    gstin: z.string().max(40).transform(cleanNumber).refine(isGstin, 'Not a GSTIN'),
+  })
+  .nullable();
+export type Buyer = NonNullable<z.output<typeof buyer>>;
+
 export const discount = z
   .strictObject({
     type: z.enum(['percent', 'amount']),
@@ -109,6 +119,8 @@ export const offlineBill = z
     lines: z.array(billLine).min(1).max(MAX_BILL_LINES),
     discount: discount,
     serviceCharge,
+    /** Left out by devices from before there was one. */
+    buyer: buyer.default(null),
     totalPaise: amountPaise,
   })
   .refine(({ lines }) => {

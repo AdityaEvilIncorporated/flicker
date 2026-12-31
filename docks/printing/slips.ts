@@ -109,6 +109,15 @@ const quantity = (amount: BillSlip['lines'][number]['amount']) =>
 const quantityText = (amount: BillSlip['lines'][number]['amount']) =>
   amount.unit === 'piece' ? String(amount.count) : `${amount.grams / 1000} kg`;
 
+/** What GST wants on a tax invoice, and for whose business it is. They go above the items. */
+function taxInvoiceLines({ serviceCode, buyer }: BillSlip, width: number): PrintLine[] {
+  const texts = [
+    ...(serviceCode ? [`SAC: ${serviceCode}`] : []),
+    ...(buyer ? [`Billed to: ${buyer.name}`, buyer.address, `GSTIN: ${buyer.gstin}`] : []),
+  ];
+  return texts.flatMap((text) => wrap(text, width).map((l) => T(l)));
+}
+
 /** Lines that only some bills have, for both layouts. */
 function chargeLines({ serviceCharge }: BillSlip, width: number): PrintLine[] {
   if (serviceCharge === null) return [];
@@ -386,6 +395,9 @@ const saidWords = (text: string | null) => (text !== null && isLost(text) ? '[NO
 const markedBill = (bill: BillSlip): BillSlip => ({
   ...bill,
   place: bill.place && { ...bill.place, name: said(bill.place.name) },
+  ...(bill.buyer
+    ? { buyer: { ...bill.buyer, name: said(bill.buyer.name), address: said(bill.buyer.address) } }
+    : {}),
   lines: bill.lines.map((l) => ({
     ...l,
     name: said(l.name),
@@ -429,6 +441,9 @@ export function slipLines(slip: Slip): PrintLine[] {
   }
   const bill = markedBill(content);
   const body = paper === 80 && fitsColumns(bill) ? wideBill(bill) : narrowBill(bill, width);
+  // The first double line is the one above the items, in both layouts.
+  const items = body.findIndex((l) => l.text === '='.repeat(width));
+  body.splice(items, 0, ...taxInvoiceLines(bill, width));
   const words = (footer ?? '').split('\n').flatMap((l) => centred(l, width));
   return [...top, ...body, ...words];
 }

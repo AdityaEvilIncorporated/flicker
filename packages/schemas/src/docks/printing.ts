@@ -28,6 +28,13 @@ export const billSlip = z.strictObject({
   /** The bill's own number, as it was given out. */
   number: text(30),
   issuedAt: moment,
+  /** What GST calls this service, on a tax invoice. Left out by slips from before it was printed. */
+  serviceCode: text(10).nullable().optional(),
+  /** A guest who bills it to their business. */
+  buyer: z
+    .strictObject({ name, address: z.string().trim().max(500), gstin: text(20) })
+    .nullable()
+    .optional(),
   /** Null for what was typed without a table or an order. */
   place: place.nullable(),
   lines: z

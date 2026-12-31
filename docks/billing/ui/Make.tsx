@@ -400,6 +400,8 @@ function Draft({
   const percent = rules.serviceCharge?.percent;
   const agreedAt = agreed !== undefined && agreed.percent === percent ? agreed.at : undefined;
 
+  // Whose business it is for stays when a bill is corrected.
+  const buyer = old?.buyer ?? null;
   const bodyWith = (discount: Discount | null, charge: string | undefined): OfflineBill => ({
     number: number.current ?? NO_NUMBER,
     business,
@@ -408,6 +410,7 @@ function Draft({
     lines: [...lines],
     discount,
     serviceCharge: charge === undefined ? null : { agreedAt: charge },
+    buyer,
     totalPaise: 0,
   });
   const [openedAt] = useState(() => new Date().toISOString());
@@ -449,6 +452,7 @@ function Draft({
             label,
             discount,
             serviceCharge: agreedAt === undefined ? null : { agreedAt },
+            buyer,
             number: number.current,
             totalPaise: total,
             approvalId: needsPin ? (allowed?.approvalId ?? null) : null,

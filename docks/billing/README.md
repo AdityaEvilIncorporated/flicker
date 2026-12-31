@@ -24,11 +24,42 @@ is off, no bill can be made or changed, and old bills stay readable.
   who added it and when are kept. `POST /bills/:id/service-charge/off` is for everyone on the staff, the
   kitchen too, without a PIN
 - A discount needs a reason. Above the percent that the restaurant sets it needs `discounts.give`
+- A void is possible only in the month (India) in which the bill was made (`month_over`), and never beside
+  a credit note (`has_credit_note`). After that, refund the bill. A correction is a void too
 - A void needs `bills.void`, a refund `payments.reverse`. A manager may do both alone; a cashier needs
   their PIN for that bill (void) or that refund's own id, and the exact amount
 - A correction voids the old bill and makes the new one together, or neither
 - A split says who pays how much of one bill. It stays one bill with one number. The parts are exactly
   what is to be paid; the service charge and the rounding are shared out like the food
+
+## Credit notes
+
+Only for a tax invoice, so only for a restaurant with a GSTIN (`regular`). Without GST a refund stays
+as it is, with no note. From research on section 34 and rule 53(1A), not confirmed by a CA.
+
+- Each refund makes one in the same transaction, and so does a service charge taken off after the bill.
+  `creditNotes` on the bill has its number, day, taxable value, rates and taxes. The rest of what the law
+  wants on it (both parties, the bill's number and date) is on the bill
+- `POST /bills/:id/refunds` with `lines` makes those lines smaller. Without, the refund comes from
+  everything on the bill in proportion. Each amount is with its tax
+- `@flicker/money` (`credit.ts`) works out the tax from the bill's own amounts. All notes of a bill add up
+  to exactly the bill, line by line and tax by tax, and the database refuses more
+- **Numbers**: `C-A/2627/000001`, a series for each device, `C-0` for an owner without one. The server counts
+  them, because a note is made only there, so there are no gaps. After a restore each device gets a new series
+- A note is dated when the server makes it. A charge taken off without internet gets its note on arrival
+- A refund from before there were notes stops the next one on that bill (`refund_without_note`). No
+  restaurant with a GSTIN had one
+
+## Guests with a GSTIN
+
+`buyer` on a new bill, also one made without internet: name, address and GSTIN, all three. The form of
+the GSTIN and its check digit are checked, not whose it is. Without GST registration it is refused
+(`buyer_needs_gst`). Every tax invoice has `serviceCode`, 9963. Tax stays CGST and SGST for a guest from
+another state too, because a meal is taxed where it is served.
+
+**Kept when a customer is deleted.** The law wants these details on the invoice (rule 46) and the invoice
+kept for 72 months after the year's return (section 36). A bill has no link to a customer, and the details
+are typed for that bill only. They are never in the activity log.
 
 ## Read-only (not paid for)
 
@@ -64,6 +95,7 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`.
 | --- | --- | --- |
 | `GET /tax`, `POST /tax` | `payments.collect`, `docks.manage` | tax type, rounding, discount limit, service charge |
 | `POST /numbers/mine` | `bills.issue`, on a device | its series, last number, and the rules and details to work without internet |
+| `GET /numbers/used?month=2026-12` | `reports.view` | for each series: first, last, issued, voided, and missing numbers with a reason |
 | `POST /preview` | `bills.issue` | what the bill would be |
 | `POST /bills` | `bills.issue`, on a device | makes a bill, or corrects one |
 | `GET /bills` | `bills.issue`, or `payments.collect` with `orderId` | `day`, `orderId`, `after`, `limit` |
@@ -113,6 +145,13 @@ printer cannot write all of it, such as a dish in Hindi: the paper says so, and 
   14 days is always a copy, because Printing forgets after 15
 - A bill that is void from the start does not print by itself
 
+## Numbers of a month
+
+A gap belongs to the month of the bill after it. The reason is `waiting` (a manager has to decide about a
+bill made without internet), `dismissed`, or `not_used`: a device took the number, and no bill arrived.
+`apart` has waiting and dismissed bills of the month that are in no gap there. With `wasRestored` a missing
+bill may also be one that the server lost.
+
 ## Without internet
 
 `offline-bodies.ts` and `calc.ts` run on both sides, so the device works out the same amounts. Records:
@@ -132,9 +171,10 @@ can be billed again.
 
 ## Not here yet
 
-- The buyer's GSTIN on a bill, and numbered credit notes for refunds. Both are needed before a restaurant
-  with a GSTIN refunds, or bills a guest who has one
-- A list per month of the first and last number, what was voided, and which numbers were never used
+- Screens to type a guest's GSTIN, to choose a line to refund, for the numbers of a month, and a credit
+  note on paper (T-117). A bill shows its notes and its guest already
+- A reminder that a note lowers the tax only until 30 November after the year of the bill, and only if a
+  guest with a GSTIN gives back the credit they took
 - How a refund was paid back, and calls or events for other docks: they come with Payments
 - Legal details that changed while a device had no internet: its bills are saved as printed, with
   nothing to look at
