@@ -9,6 +9,7 @@ export function fakeBilling() {
       const bill = bills.get(billId);
       return bill === undefined ? no('not_found') : yes(bill);
     },
+    readBills: ({ billIds }) => yes({ bills: billIds.flatMap((id) => bills.get(id) ?? []) }),
     listOrderBills: ({ orderId }) =>
       yes({ bills: [...bills.values()].filter((b) => !b.isVoid && b.orderIds.includes(orderId)) }),
   });
@@ -25,7 +26,9 @@ export function fakeBilling() {
         issuedAt: '2026-12-28T06:30:00.000Z',
         day: '2026-12-28',
         deviceId: '00000000-0000-4000-8000-000000000001',
+        outletId: null,
         orderIds: [],
+        shares: [],
         payablePaise: totalPaise,
         refundedPaise: 0,
         discountPaise: 0,

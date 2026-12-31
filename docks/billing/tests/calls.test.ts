@@ -35,6 +35,7 @@ test('another dock reads a bill, what came after it, and what it replaces', asyn
       issuedAt: first.issuedAt,
       day: '2026-12-28',
       deviceId: till.deviceId,
+      outletId: shop.outletId,
       orderIds: [orderId],
       totalPaise: first.totalPaise,
       payablePaise: first.totalPaise,
@@ -42,12 +43,31 @@ test('another dock reads a bill, what came after it, and what it replaces', asyn
       discountPaise: 0,
       isVoid: false,
       replaces: [],
+      shares: [],
       replacedBy: null,
+    },
+  });
+  await till.change(first, '/split', {
+    payablePaise: first.totalPaise,
+    split: { kind: 'equal', people: 2 },
+  });
+  const [half] = [first.totalPaise / 2];
+  expect(await ask.readBills({ billIds: [randomUUID(), first.billId] })).toMatchObject({
+    value: {
+      bills: [
+        {
+          billId: first.billId,
+          shares: [
+            { index: 0, payablePaise: half },
+            { index: 1, payablePaise: half },
+          ],
+        },
+      ],
     },
   });
   const less = await till.ok(`/bills/${first.billId}/service-charge/off`, {});
   expect(await ask.readBill({ billId: first.billId })).toMatchObject({
-    value: { totalPaise: first.totalPaise, payablePaise: less.payablePaise },
+    value: { totalPaise: first.totalPaise, payablePaise: less.payablePaise, shares: [] },
   });
 
   const other = await shop.order();

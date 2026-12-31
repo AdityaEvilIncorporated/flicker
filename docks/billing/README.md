@@ -164,7 +164,7 @@ bill may also be one that the server lost.
 
 ## Other docks
 
-`billingCalls` in the schemas: `readBill`, and `listOrderBills` for the bills that count with a line of an
+`billingCalls` in the schemas: `readBill`, `readBills` for up to 50, and `listOrderBills` for the bills that count with a line of an
 order. A bill says what it comes to now, whether it is void, and which bills it replaces, so that something
 done once for each bill is not done again for a corrected one. It never says who the guest was.
 
