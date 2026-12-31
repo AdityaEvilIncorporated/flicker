@@ -309,6 +309,37 @@ test('an order kept here goes to the kitchen, and cancelling it needs a manager'
   expect((await waiter.call('POST', `/orders/${orderId}/mark-paid`, {})).status).toBe(409);
 });
 
+test('an order kept here opens again when the cook takes back what was served', async () => {
+  const { shop, waiter, scan, order, read, seat } = await floor(['menu', 'tables', 'kitchen']);
+  await seat(t1);
+  const phone = await scan(t1);
+  const on = { qr: 'on', tables: 'on', kitchen: 'on' } as const;
+  const later = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+  const recalled = (id: string, at: Date) => shop.deliver('kitchen.order.recalled', id, on, at);
+  const served = async () => {
+    const orderId = await order(phone);
+    await waiter.ok('POST', `/orders/${orderId}/accept`, {});
+    await waiter.ok('PATCH', `/orders/${orderId}/stage`, { stage: 'served' });
+    for (const { lineId } of (await read(orderId)).lines) world.kitchen.setState(lineId, 'ready');
+    return orderId;
+  };
+  const orderId = await served();
+  await shop.deliver('kitchen.order.items_changed', orderId, on, later(1));
+  // Tapped before the waiter said that it was served.
+  await recalled(orderId, later(-5));
+  expect(await read(orderId)).toMatchObject({ stage: 'served' });
+  const other = await world.restaurant(['menu', 'tables', 'kitchen']);
+  await other.deliver('kitchen.order.recalled', orderId, on, later(1));
+  expect(await read(orderId)).toMatchObject({ stage: 'served' });
+  for (let i = 0; i < 2; i++) await recalled(orderId, later(1));
+  expect(await read(orderId)).toMatchObject({ stage: 'ready' });
+
+  const paid = await served();
+  await waiter.ok('POST', `/orders/${paid}/mark-paid`, {});
+  await recalled(paid, later(1));
+  expect(await read(paid)).toMatchObject({ stage: 'served', markedPaid: true });
+});
+
 test('an order kept here keeps its place in the kitchen up to date when the party moves', async () => {
   const { shop, waiter, scan, seat, order } = await floor(['menu', 'tables', 'kitchen']);
   const party = await seat(t1);

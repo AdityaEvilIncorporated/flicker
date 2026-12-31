@@ -39,6 +39,10 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-034 | 2026-12-30 | Keep usage low, ask few questions, and decide yourself what can be undone. Paying, terms with outside companies and production stay with the owner. | Owner |
 | D-035 | 2026-12-30 | While the owner is away, the recommended option is taken without asking, also for new screens; it is written down here and shown afterwards. Screens stay simple. Production, paying and terms stay with the owner. | Owner, as the lead reads it |
 | D-036 | 2026-12-31 | No `v1.0.1`: the faults of the first real meal go into `v1.1.0`, which waits for T-106, T-110 and T-113. | Lead, can be changed by the owner |
+| D-037 | 2026-12-31 | Everything finished goes from `dev` to `main` and from there live, by agents too, each time all checks pass. This replaces "only the owner deploys" (D-003, D-034). Paying and terms with outside companies stay with the owner. | Owner |
+| D-038 | 2026-12-31 | Before approval a restaurant can only ask for things. It adds no menu or anything else. The admin fills in the agreement while approving, and the owner accepts everything at sign-in (T-120). Replaces the setup while waiting of T-065. | Owner |
+| D-039 | 2026-12-31 | GSTIN and FSSAI numbers are optional, with friendly hints and light checks only. A bill that needs a GSTIN by law still asks for it. | Owner, the last sentence is the lead's |
+| D-040 | 2026-12-31 | All 22 features are built now, with one made-up test restaurant that has every one of them. Bar, prize games and prepaid meals stay "coming soon" for real restaurants until a CA or lawyer has looked at them (`specs/money.md`). | Owner, the last sentence is the lead's |
 
 ## Waiting for the owner
 

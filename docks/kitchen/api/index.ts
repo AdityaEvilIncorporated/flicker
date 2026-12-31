@@ -7,7 +7,7 @@ import {
   type DockRouteDeps,
 } from '@flicker/dock-sdk';
 import type { AnswerContext, DockSetupStep } from '@flicker/dock-sdk';
-import { kitchenCalls, menuCalls, printingCalls } from '@flicker/schemas';
+import { kitchenCalls, menuCalls, ordersCalls, printingCalls } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { tellScreens } from '@flicker/station/live';
@@ -40,6 +40,7 @@ import {
   ticketsInput,
   typedTicketInput,
 } from './input';
+import { isClosed } from './from-orders';
 import { printCopy, slipsReach } from './print';
 import { readRouting } from './routing';
 import {
@@ -99,7 +100,9 @@ function idParam(c: Ctx): string {
 const staffIdOf = (principal: Principal) => (principal.kind === 'staff' ? principal.staffId : null);
 
 /** How a refusal from the rules becomes the answer to a screen. */
-function orRefuse<T>(answer: T | 'not_found' | { refused: string }): asserts answer is T {
+function orRefuse<T>(
+  answer: T | 'not_found' | { refused: string },
+): asserts answer is Exclude<T, 'not_found' | { refused: string }> {
   if (answer === 'not_found') throw new AppError('NOT_FOUND');
   if (typeof answer === 'object' && answer !== null && 'refused' in answer) {
     const { refused, ...details } = answer;
@@ -490,7 +493,13 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     return save(c, 'move_items', input, async (work) => {
       const answer = await moveItems(work, input.to, input.items);
       orRefuse(answer);
-      return { state: input.to };
+      const orders = deps.callDock(c, 'orders', ordersCalls, work.tx);
+      let orderClosed = false;
+      for (const orderId of answer.recalled) {
+        const order = await orders.readOrder({ orderId });
+        orderClosed ||= order.ok && isClosed(order.value);
+      }
+      return { state: input.to, ...(orderClosed ? { orderClosed } : {}) };
     });
   });
 

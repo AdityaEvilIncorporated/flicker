@@ -193,6 +193,7 @@ export type Access = ReturnType<typeof createAccess>;
 export function createAccess(options: StaffServiceOptions) {
   const { control: controlDb, data: dataDb } = options.databases;
   const cookieKey = deriveKey(options.secret, 'device-cookie');
+  const codeKey = deriveKey(options.secret, 'device-code');
   const pinKey = deriveKey(options.secret, 'staff-pin');
   const now = options.now ?? (() => Date.now());
 
@@ -283,7 +284,11 @@ export function createAccess(options: StaffServiceOptions) {
    * gives no rights. The device's own cookie is what counts.
    */
   async function lockedScreenOf(device: ActiveDevice): Promise<LockedScreen | undefined> {
-    if (!device.kitchenScreen) return undefined;
+    return device.kitchenScreen ? lastSignInOf(device) : undefined;
+  }
+
+  /** The last sign-in on this device, if that person still works here. It may have ended. */
+  async function lastSignInOf(device: ActiveDevice): Promise<LockedScreen | undefined> {
     const { tenantId, id: deviceId } = device;
     const s = data.staffSessions;
     const [last] = await dataDb.withTenant({ tenantId }, (tx) =>
@@ -309,6 +314,16 @@ export function createAccess(options: StaffServiceOptions) {
     const screen = await lockedScreenOf(await requireDevice(c));
     if (screen === undefined) throw new AppError('PIN_REQUIRED');
     return screen;
+  }
+
+  /**
+   * For the one number that a dock tells a locked device, whichever it is. Never a principal either,
+   * and refused once whoever used it last has left.
+   */
+  async function requireLockedDevice(c: Context<StationEnv>): Promise<ActiveDevice> {
+    const device = await requireDevice(c);
+    if ((await lastSignInOf(device)) === undefined) throw new AppError('PIN_REQUIRED');
+    return device;
   }
 
   /** Checks everything again in one statement, so a lock or removal a moment ago still counts. */
@@ -467,13 +482,16 @@ export function createAccess(options: StaffServiceOptions) {
     dataDb,
     auth: options.auth,
     cookieKey,
+    codeKey,
     pinKey,
     now,
+    tenantIsActive,
     findDevice,
     identifyDevice,
     requireDevice,
     lockedScreenOf,
     requireLockedScreen,
+    requireLockedDevice,
     findEmailOwner,
     findOwnerAway,
     resolvePrincipal,

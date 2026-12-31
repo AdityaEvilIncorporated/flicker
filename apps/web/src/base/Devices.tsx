@@ -1,8 +1,9 @@
-import { callServer, useServer, useSignedIn } from '@flicker/dock-sdk/ui';
-import { Button, Checkbox, Chip, Dialog, Field, Select, Sheet, useToast } from '@flicker/ui';
+import { callServer, useServer } from '@flicker/dock-sdk/ui';
+import { Button, Chip, Dialog, Field, Sheet, useToast } from '@flicker/ui';
 import { useState, type FormEvent } from 'react';
 import { useOfflineStatus } from '../offline/SyncBadge';
 import { flags } from './flags';
+import { KitchenScreenMark, NewDevice } from './NewDevice';
 import { Failure, LinkRow, LIST, Page, ROW, RowText, useSend, Waiting } from './parts';
 
 interface Device {
@@ -47,13 +48,18 @@ function DevicesList({
     <Page title="Devices">
       {away && (
         <ul className={LIST}>
+          <LinkRow
+            href="#/settings/add-device"
+            title="Add a phone or till"
+            note="It scans a code from this screen"
+          />
           <LinkRow href="#/settings/device-setup" title="Use this browser for staff" />
         </ul>
       )}
       {!live ? (
         <Waiting error={error} retry={reload} />
       ) : live.length === 0 ? (
-        <p>No devices yet. Sign in by email on the phone or till, then name it there.</p>
+        <p>No devices yet.</p>
       ) : (
         <ul aria-label="Devices" className={LIST}>
           {live.map((d) => (
@@ -94,26 +100,6 @@ function DevicesList({
         )}
       </Sheet>
     </Page>
-  );
-}
-
-/** Offered where there is a kitchen board to show. */
-function KitchenScreenMark({
-  checked,
-  onChange,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  const { isOn } = useSignedIn();
-  if (!isOn('kitchen') && !checked) return null;
-  return (
-    <Checkbox
-      label="Kitchen screen"
-      hint="Anyone near it can read the open tickets while it is locked. Changes ask for a PIN."
-      checked={checked}
-      onChange={onChange}
-    />
   );
 }
 
@@ -195,46 +181,22 @@ function DeviceForm({ device, onSaved }: { device: Device; onSaved: () => void }
   );
 }
 
-const SUGGESTED = ['Counter', 'Waiter phone', 'Kitchen screen'];
-
 /** The owner, signed in by email on a new phone or till, names it. Staff use it from then on. */
 export function DeviceSetup({ onDone }: { onDone: () => Promise<unknown> }) {
-  const { data, error, reload } = useServer<{ outlets: { id: string; name: string }[] }>(
-    '/api/outlets',
-  );
   const [id] = useState(() => crypto.randomUUID());
-  const [name, setName] = useState('');
-  const [kitchenScreen, setKitchenScreen] = useState(false);
-  const [chosen, setOutlet] = useState<string>();
-  const sending = useSend();
   const { waiting, stuck } = useOfflineStatus();
-  const outlets = data?.outlets;
-  const outletId = chosen ?? outlets?.[0]?.id;
-
-  const save = (event: FormEvent) => {
-    event.preventDefault();
-    void sending.send(async () => {
-      await callServer('/api/devices', {
-        method: 'POST',
-        body: { id, name, outletId, kitchenScreen },
-      });
-      flags.setDevice(true);
-      flags.setUnheard(false);
-      window.location.hash = '';
-      await onDone();
-    });
-  };
-
-  if (!outlets) {
-    return (
-      <Page title="Use this browser for staff">
-        <Waiting error={error} retry={reload} />
-      </Page>
-    );
-  }
   return (
     <Page title="Use this browser for staff">
-      <form onSubmit={save} className="flex flex-col gap-4">
+      <NewDevice
+        action="Set up device"
+        onSave={async (device) => {
+          await callServer('/api/devices', { method: 'POST', body: { id, ...device } });
+          flags.setDevice(true);
+          flags.setUnheard(false);
+          window.location.hash = '';
+          await onDone();
+        }}
+      >
         <p>
           Staff will sign in here with their PIN. You are signed out of email on this browser, so
           add your own PIN first.
@@ -242,35 +204,7 @@ export function DeviceSetup({ onDone }: { onDone: () => Promise<unknown> }) {
         {waiting + stuck > 0 && (
           <p role="status">This browser still holds records that were not sent.</p>
         )}
-        <Field
-          label="Device name"
-          required
-          maxLength={60}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <div className="flex flex-wrap gap-2">
-          {SUGGESTED.map((s) => (
-            <Button key={s} look="secondary" onClick={() => setName(s)}>
-              {s}
-            </Button>
-          ))}
-        </div>
-        <KitchenScreenMark checked={kitchenScreen} onChange={setKitchenScreen} />
-        {outlets.length > 1 && (
-          <Select
-            label="Outlet"
-            value={outletId ?? ''}
-            options={outlets.map((o) => ({ value: o.id, label: o.name }))}
-            onChange={setOutlet}
-          />
-        )}
-        {outlets.length === 0 && <p>This restaurant has no outlet yet.</p>}
-        <Failure>{sending.error}</Failure>
-        <Button type="submit" block busy={sending.busy} disabled={!outletId}>
-          Set up device
-        </Button>
-      </form>
+      </NewDevice>
     </Page>
   );
 }

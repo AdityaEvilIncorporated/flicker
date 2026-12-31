@@ -72,6 +72,28 @@ async function settleTickets({ tx, session, now }: Work, ticketIds: readonly str
 }
 
 /**
+ * A cook took back what was called served. The message carries the moment of the tap: that of the
+ * record from offline that made it, or now. So when a manager decided, it is a change of its own.
+ */
+async function recall(
+  { tx, session, now, changeId }: Work,
+  orderIds: readonly string[],
+  decidedAt?: Date,
+): Promise<void> {
+  if (orderIds.length === 0) return;
+  const at = sql`${(decidedAt ?? now).toISOString()}::timestamptz`;
+  await tx
+    .update(t.orders)
+    .set({ recalledAt: sql`greatest(${t.orders.recalledAt}, ${at})` })
+    .where(and(eq(t.orders.tenantId, session.tenantId), inArray(t.orders.id, [...orderIds])));
+  await sendEvents(tx, session, kitchenManifest, {
+    type: 'kitchen.order.recalled',
+    recordIds: orderIds,
+    changeId: decidedAt === undefined ? changeId : randomUUID(),
+  });
+}
+
+/**
  * Makes a change to items and tells everyone, once for each order. `change` answers the items it
  * touched as they are now, or none if there was nothing to do.
  */
@@ -503,7 +525,8 @@ async function findItems({ tx, session }: Work, itemIds: readonly string[]) {
 }
 
 export type MoveAnswer =
-  | 'moved'
+  /** The orders of which something was served until now. */
+  | { readonly recalled: string[] }
   | 'not_found'
   | { readonly refused: 'held' | 'station_gone'; readonly itemIds: string[] }
   | {
@@ -534,7 +557,7 @@ export async function moveItems(
   const change = found.filter((i) => i.state !== to);
   const held = change.filter((i) => i.held);
   if (held.length > 0) return { refused: 'held', itemIds: held.map((i) => i.id) };
-  if (change.length === 0) return 'moved';
+  if (change.length === 0) return { recalled: [] };
   // Back on the board of a station that was removed since, nobody would see it.
   const recalled = change.filter((i) => i.state === 'served');
   if (recalled.length > 0) {
@@ -542,15 +565,19 @@ export async function moveItems(
     const gone = recalled.filter((i) => !inUse.has(i.stationId));
     if (gone.length > 0) return { refused: 'station_gone', itemIds: gone.map((i) => i.id) };
   }
+  const orderIds = [...new Set(recalled.map((i) => i.orderId))];
+  // It changes the order as well, as messages from Orders do.
+  if (orderIds.length > 0) await lockKitchen(work.tx, work.session);
   await changing(work, [...new Set(change.map((i) => i.orderId))], async () => {
     await setState(
       work,
       change.map((i) => i.id),
       to,
     );
+    await recall(work, orderIds);
     return change;
   });
-  return 'moved';
+  return { recalled: orderIds };
 }
 
 /** An item as a device names it, which may have it from another device and not from the server. */
@@ -584,8 +611,11 @@ export async function moveFromDevice(
     /** Lines that were handed over or cancelled, maybe before the kitchen ever got them. */
     ended: ReadonlySet<string>;
   },
-  accepted: boolean,
-): Promise<{ readonly refused: string } | { readonly cancelled: boolean }> {
+  /** When a manager said yes to it. */
+  acceptedAt: Date | undefined,
+): Promise<
+  { readonly refused: string } | { readonly cancelled: boolean; readonly recalled: boolean }
+> {
   const { tx, session } = work;
   await lockKitchen(tx, session);
   const lineIds = [...new Set(items.map((i) => i.lineId))];
@@ -611,11 +641,13 @@ export async function moveFromDevice(
     // Food was made, or carried out, that nobody wants any more.
     if (state === 'cancelled') cancelled ||= forward;
     else if (forward ? FAR[state] < FAR[to] : FAR[state] > FAR[to]) {
-      if (!forward && state !== from && !accepted) return { refused: 'moved_by_someone' };
+      if (!forward && state !== from && acceptedAt === undefined)
+        return { refused: 'moved_by_someone' };
       change.push(item);
     }
   }
-  if (change.some((i) => i.state === 'served')) {
+  const recalled = change.some((i) => i.state === 'served');
+  if (recalled) {
     // Back on the board of a station that was removed since, nobody would see it.
     const inUse = new Set((await loadStations(tx, session)).map((s) => s.id));
     if (change.some((i) => !inUse.has(i.stationId))) return { refused: 'station_gone' };
@@ -627,10 +659,11 @@ export async function moveFromDevice(
         change.map((i) => i.id),
         to,
       );
+      if (recalled) await recall(work, [orderId], acceptedAt);
       return change;
     });
   }
-  return { cancelled };
+  return { cancelled, recalled };
 }
 
 /** Somebody said it aloud in the kitchen. What was told already, or need not be, stays as it is. */
@@ -724,23 +757,17 @@ export async function typeTicket(
 }
 
 /**
- * The order was handed over, so nothing of it is still to be made. Only the first time: later events
- * still call it served, and must not take away what the cook has put back since.
+ * The order was handed over at `at`, so nothing of it is still to be made. Whatever a cook took back
+ * after that stays on the board, however often and late the message comes.
  */
-export async function serveOrder(work: Work, orderId: string): Promise<void> {
+export async function serveOrder(work: Work, orderId: string, at: Date | undefined): Promise<void> {
   await lockKitchen(work.tx, work.session);
-  const ended = await work.tx
-    .update(t.orders)
-    .set({ endedAt: work.now })
-    .where(
-      and(
-        eq(t.orders.tenantId, work.session.tenantId),
-        eq(t.orders.id, orderId),
-        isNull(t.orders.endedAt),
-      ),
-    )
-    .returning({ id: t.orders.id });
-  if (ended.length === 0) return;
+  const [order] = await work.tx
+    .select({ recalledAt: t.orders.recalledAt })
+    .from(t.orders)
+    .where(and(eq(t.orders.tenantId, work.session.tenantId), eq(t.orders.id, orderId)));
+  if (order === undefined) return;
+  if (order.recalledAt !== null && (at === undefined || at <= order.recalledAt)) return;
   await changing(work, [orderId], async () => {
     const left = await work.tx
       .select()

@@ -124,10 +124,13 @@ export function fakeOrders() {
       if (!order) throw new Error('No such order');
       order.outletId = outletId;
     },
-    setStage(orderId: string, stage: OrderStage) {
+    /** `handedOverAt`: when somebody said that it was served or collected. */
+    setStage(orderId: string, stage: OrderStage, handedOverAt?: Date) {
       const order = orders.get(orderId);
       if (!order) throw new Error('No such order');
       order.stage = stage;
+      delete order.handedOverAt;
+      if (handedOverAt !== undefined) order.handedOverAt = handedOverAt.toISOString();
     },
     /** As when staff tap "Paid at the counter". */
     markPaid(orderId: string) {

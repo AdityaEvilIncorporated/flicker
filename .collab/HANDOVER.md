@@ -1,24 +1,21 @@
 # Handover
 
-## Take over from here (31 December 2026, 09:30 IST)
+## Take over from here (31 December 2026, 14:00 IST)
 
-You have only this repository, and that is enough. The cloud lead holds the lease again since 03:51 IST. The owner asked for the work to go on overnight. Look at the lease first (part 1).
+You have only this repository, and that is enough. Look at the lease first (part 1).
 
 ### 0. The state, and what to do next
 
 | What | State |
 |---|---|
-| Live | Version one, `ba5ca39`, tag `v1.0.0`, until the owner installs the next one. Healthy. Ordering in the app is off for everyone |
-| `v1.1.0` | `c18c688`, on `main` and tagged. Every browser suite passed on it, but for one test that was wrong itself (PR 127). Its database steps kept every row of a restored live backup. Built on the owner's Mac, and the owner has the commands |
-| `dev` | Ahead of `v1.1.0` by PR 124 (practice in Tables and QR), 120 (a try with test payment keys), 126 (call a waiter with WhatsApp orders), 127 (one test), 128 (loading and error pages) and 129 (credit notes). `pnpm check` and `pnpm pages` pass at `7442781` |
-| PR 130, T-059, first features together | Tests and docs only. `dev` is being merged in; then merge it |
-| T-103, T-117, T-118 | Being built, each on its branch `task/T-000` |
+| Live | `v1.1.0`, `c18c688`, since 31 December, 05:25 IST. Healthy. Ordering in the app is off for everyone |
+| `v1.1.0` | `c18c688`, on `main` and tagged. Every browser suite passed on it, but for one test that was wrong itself (PR 127). Its database steps kept every row of a restored live backup. Installed |
+| `dev` | See `STATUS.md`: what is merged, what is being built, and how far each part is |
 
-Know before the owner installs `v1.1.0`:
+Know about what is live:
 
 - Terms and privacy are published on the live site already. They must stay so: without them nobody can agree, and nobody can start.
 - A restaurant whose owner never agreed to its newest price stops until they do, on the first page after signing in by email. The pilot's yes counts already.
-- **The live version cannot be restored with `server.sh restore`:** it ends with "Do not use this copy", though the backup is whole. `v1.1.0` fixes that (PR 125).
 - `infra/server` is the same as in version one, so no `server.sh setup`. In the version after it, `server.sh setup` must run once before the first payment values are sent (PR 120).
 - **Never set `FLICKER_PAY_TEST_KEYS` on the real server.** The server refuses to start with test keys there, on purpose. No key of the payment account is ever made anew: the other product uses it too.
 - The payment form has a page and rules of its own, `/pay` in `infra/edge/_headers_pay`. It has never been tried with a real key.
@@ -34,7 +31,7 @@ Read `.collab/LEASE.md` on the `coord` branch.
 
 ### 2. If you lead: finish these first
 
-You review, merge into `dev`, and edit the board, the status and the decisions. **You do not deploy. Only the owner does.**
+You review, merge into `dev`, move `main` forward, and edit the board, the status and the decisions. Deploys follow D-037.
 
 For each pull request:
 
@@ -45,18 +42,11 @@ For each pull request:
 
 ### 3. Then build, at most 4 at once, everyone together
 
-Drawings are described in `design/AGREED-SCREENS.md`; the pictures are not in the repo.
-
-1. T-112, several phones in a row (strongest review).
-2. T-107 disk use. All first features are complete once PR 130 is in.
-3. T-105 busy server. Billing is not sold to GST-registered restaurants before T-117.
-4. T-094 and T-095: draw first; while the owner is away take the simplest version (D-035). T-107 disk use. T-076 closing an account (D-023).
-
-Ordering in the app opens for restaurants only after D-032.
+The order is on the board and in `STATUS.md`. Drawings are described in `design/AGREED-SCREENS.md`; the pictures are not in the repo. Ordering in the app opens for restaurants only after D-032.
 
 ### 4. What must not go live, and why
 
-Production runs version one, `ba5ca39`. Ordering in the app is switched off for all restaurants on the admin site and stays off (D-032). The server goes out first, the four sites straight after. The owner deploys.
+Ordering in the app is switched off for all restaurants on the admin site and stays off (D-032). The server goes out first, the four sites straight after. 
 
 An urgent fix for what is live goes on a branch from the commit that is live.
 

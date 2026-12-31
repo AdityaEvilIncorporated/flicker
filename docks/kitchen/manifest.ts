@@ -22,7 +22,7 @@ export const kitchenManifest = {
   requiresDocks: [],
   usesDocks: ['menu', 'orders', 'printing'],
   events: {
-    sends: ['kitchen.order.items_changed', 'kitchen.order.ready'],
+    sends: ['kitchen.order.items_changed', 'kitchen.order.ready', 'kitchen.order.recalled'],
     consumes: [
       'orders.order.accepted',
       'orders.order.lines_added',

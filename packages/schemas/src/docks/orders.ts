@@ -40,6 +40,8 @@ export const orderView = z
     markedPaid: z.boolean(),
     note,
     placedAt: moment,
+    /** When somebody last said that it was served or collected, while it is. */
+    handedOverAt: moment.optional(),
     /**
      * When it was begun, by the server's clock, or on the device if it was made without internet. A
      * held order is begun long before it is placed, and a guest's order when the guest sent it.

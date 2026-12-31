@@ -1,4 +1,5 @@
 import {
+  isOpenOrder,
   kitchenLabel,
   ordersCalls,
   printingCalls,
@@ -22,6 +23,10 @@ export function endedLines(order: OrderView | undefined): readonly OrderView['li
   const over = OVER.includes(order.stage);
   return order.lines.filter((l) => over || l.cancelled !== null);
 }
+
+/** Handed over and paid. What a cook takes back is made, but the order stays closed. */
+export const isClosed = (order: OrderView | undefined): boolean =>
+  order !== undefined && order.stage !== 'cancelled' && !isOpenOrder(order);
 
 /**
  * Brings the kitchen up to date with one order. It reads the order as it is now and never trusts
@@ -69,8 +74,12 @@ export async function followOrder(
     if (done === 'id_used') throw new Error('A line of this order belongs to another order');
   }
 
+  if (stage === 'served' || stage === 'collected') {
+    const { handedOverAt: at } = order;
+    await serveOrder(work, orderId, at === undefined ? undefined : new Date(at));
+  }
+  // Last: it holds the order's row, and a cook's tap takes the kitchen's lock before that.
   if (over) await renameOrder(work, orderId, kitchenLabel(order));
-  if (stage === 'served' || stage === 'collected') await serveOrder(work, orderId);
 }
 
 export function createKitchenConsumer(now: () => Date = () => new Date()) {

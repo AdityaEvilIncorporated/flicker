@@ -269,14 +269,19 @@ export function ordersWorld(realDocks: { readonly tables?: DockDefinition } = {}
         ...(tx !== undefined ? { tx } : {}),
       })('orders', ordersCalls);
     /** Delivers a message from another dock, as the base does. */
-    const hear = (type: string, recordId: string, eventId: string = randomUUID()) =>
+    const hear = (
+      type: string,
+      recordId: string,
+      eventId: string = randomUUID(),
+      sentAt: Date = clock.now,
+    ) =>
       db.withTenant(session, async (tx) => {
         const handler = ordersEventConsumer.handlers.get(type);
         if (handler === undefined) throw new Error(`Nobody listens to ${type}`);
         await handler({
           tx,
           session,
-          event: { id: eventId, type, recordId, sentAt: clock.now },
+          event: { id: eventId, type, recordId, sentAt },
           mayBegin: true,
           callDock: linked.from('orders', {
             session,
