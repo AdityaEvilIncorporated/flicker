@@ -108,6 +108,9 @@ it goes to them, whichever message comes first.
 - `onTick` (run by the server every 5 s) spreads the alerts and tells the screens. Everything is worked
   out from saved times, so a restart loses nothing.
 - A call follows its party when it is seated, moved or joined, and ends when the table is freed.
+- A table that orders on WhatsApp has "Call waiter" on its menu page (`ui/diner/CallPart.tsx`, in Menu's
+  `menu.table` slot). It opens the visit and its live connection only when tapped, to spare requests.
+  `GET /place` says `calls`: false for the menu's own code, and while the dock is read-only.
 - Pausing stops new orders from being sent; calls still work. The waiting time shown to diners is the
   number of minutes staff set.
 - A closed tab or a locked phone does not ring: there are no push messages. **Not tried on a real
@@ -185,4 +188,5 @@ All fifteen tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)
 
 - Answers `qrCalls.listOpen` (open calls, all waiting orders and open kept orders).
 - `qrEventConsumer` goes to the server beside the dock.
-- Not here yet: following the kitchen's progress for kept orders. Staff move their stage by hand.
+- Not here yet: following the kitchen's progress for kept orders. Staff move their stage by hand. Only when
+  the cook takes back a wrong "Served" does a kept order that is served open again, as in Orders.

@@ -45,7 +45,8 @@
   --ui-on-overdue: #7f1d1d;
 }
 
-@media (prefers-color-scheme: dark) {
+/* Not on paper, which is white. */
+@media screen and (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
     --ui-primary: #2dd4bf;
@@ -150,7 +151,8 @@
   --ui-on-primary-container: #7c2d12;
 }
 
-@media (prefers-color-scheme: dark) {
+/* Not on paper, which is white. */
+@media screen and (prefers-color-scheme: dark) {
   :root:not([data-theme='light'])[data-look='warm'],
   :root:not([data-theme='light']) [data-look='warm'] {
     color-scheme: dark;

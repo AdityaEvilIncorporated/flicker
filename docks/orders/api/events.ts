@@ -1,8 +1,8 @@
-import { kitchenCalls, tablesCalls } from '@flicker/schemas';
+import { kitchenCalls, stageAfterRecall, tablesCalls } from '@flicker/schemas';
 import { defineEventConsumer, type EventHandlerContext } from '@flicker/station/events';
 import { tellScreens } from '@flicker/station/live';
 import { ordersManifest } from '../manifest';
-import { endSittings, followKitchen, movePlace, type Act } from './orders';
+import { endSittings, followKitchen, followRecall, movePlace, type Act } from './orders';
 import { stageFromKitchen } from './rules';
 import { findOrder, lockOrder } from './store';
 
@@ -54,7 +54,10 @@ async function partyLeft(context: EventHandlerContext): Promise<void> {
 const spotLeft = (context: EventHandlerContext) =>
   endSittings(actFor(context), [context.event.recordId]);
 
-/** Reads how far the kitchen is, so messages that come twice or late do no harm. */
+/**
+ * Reads how far the kitchen is, so messages that come twice or late do no harm. Only a message that
+ * something was taken back opens an order that is served.
+ */
 async function readKitchen(context: EventHandlerContext): Promise<void> {
   const { tx, session, event } = context;
   // QR ordering sends the kitchen orders of its own.
@@ -66,8 +69,14 @@ async function readKitchen(context: EventHandlerContext): Promise<void> {
   if (!answer.ok) throw new Error(`Kitchen did not say how far it is: ${answer.refusal.reason}`);
   const states = new Map(answer.value.items.map((i) => [i.lineId, i.state]));
   const wanted = order.lines.filter((l) => l.cancelled === null).map((l) => states.get(l.lineId));
+  // When the cook tapped, also if the device had no internet: it is compared with a waiter's tap.
+  const act = { ...actFor(context), at: event.madeAt ?? event.sentAt };
+  if (event.type === 'kitchen.order.recalled' && order.handedOverAt !== null) {
+    await followRecall(act, order, stageAfterRecall(wanted));
+    return;
+  }
   const stage = stageFromKitchen(wanted, order.place !== null);
-  if (stage !== undefined) await followKitchen(actFor(context), order, stage);
+  if (stage !== undefined) await followKitchen(act, order, stage);
 }
 
 /** What waits for the guests of an order is on this dock's screens. */
@@ -82,4 +91,5 @@ export const ordersEventConsumer = defineEventConsumer(ordersManifest, {
   'qr.order.question_changed': askedGuests,
   'kitchen.order.items_changed': readKitchen,
   'kitchen.order.ready': readKitchen,
+  'kitchen.order.recalled': readKitchen,
 });

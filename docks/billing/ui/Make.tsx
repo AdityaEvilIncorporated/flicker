@@ -10,7 +10,14 @@ import { Button, Empty, Field, Loading, Sheet, Stepper, useToast } from '@flicke
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { toBillLine } from '../calc';
-import type { BillLine, BillNumber, Discount, OfflineBill, TaxRules } from '../offline-bodies';
+import type {
+  BillLine,
+  BillNumber,
+  Buyer,
+  Discount,
+  OfflineBill,
+  TaxRules,
+} from '../offline-bodies';
 import {
   ANSWER_MS,
   CARD,
@@ -26,6 +33,7 @@ import {
   useWork,
 } from './common';
 import { askBilled, useBill, useMine } from './data';
+import { BuyerPage } from './Buyer';
 import { DiscountPage, useNeedsManager, type Allowed } from './Discount';
 import { takeParty } from './handover';
 import { byOrder, keepBills, readBilled } from './kept';
@@ -44,7 +52,7 @@ import {
   type Bill,
 } from './model';
 import { nextNumber, type Mine } from './numbers';
-import { Items, Sums } from './Paper';
+import { BilledTo, Items, Sums } from './Paper';
 import { fromRecord, KIND, type Billed, type ShownBill } from './shown';
 import { REFUSALS } from './reasons';
 import { useWhy } from './WhyField';
@@ -358,7 +366,7 @@ export function CorrectBill({ billId }: { billId: string }) {
   );
 }
 
-const WRONG = ['Wrong discount', 'Wrong items', 'Service charge', 'Wrong price'];
+const WRONG = ['Wrong discount', 'Wrong items', 'Service charge', 'Wrong price', 'Business guest'];
 /** Only to work out what is on the screen. The real number is taken when the bill is made. */
 const NO_NUMBER: BillNumber = { series: 'A', financialYear: '0000', sequence: 1 };
 
@@ -381,7 +389,7 @@ function Draft({
   const [allowed, setAllowed] = useState<Allowed>();
   /** The guest agreed to this percentage and to no other. */
   const [agreed, setAgreed] = useState<{ at: string; percent: number }>();
-  const [page, setPage] = useState<'bill' | 'discount' | 'pin'>('bill');
+  const [page, setPage] = useState<'bill' | 'discount' | 'buyer' | 'pin'>('bill');
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [pinError, setPinError] = useState<string>();
@@ -400,6 +408,10 @@ function Draft({
   const percent = rules.serviceCharge?.percent;
   const agreedAt = agreed !== undefined && agreed.percent === percent ? agreed.at : undefined;
 
+  // Whose business it is for stays when a bill is corrected.
+  const [typedBuyer, setBuyer] = useState<Buyer | null>(old?.buyer ?? null);
+  const mayNameBuyer = rules.regime !== 'unregistered';
+  const buyer = mayNameBuyer ? typedBuyer : null;
   const bodyWith = (discount: Discount | null, charge: string | undefined): OfflineBill => ({
     number: number.current ?? NO_NUMBER,
     business,
@@ -408,6 +420,7 @@ function Draft({
     lines: [...lines],
     discount,
     serviceCharge: charge === undefined ? null : { agreedAt: charge },
+    buyer,
     totalPaise: 0,
   });
   const [openedAt] = useState(() => new Date().toISOString());
@@ -449,6 +462,7 @@ function Draft({
             label,
             discount,
             serviceCharge: agreedAt === undefined ? null : { agreedAt },
+            buyer,
             number: number.current,
             totalPaise: total,
             approvalId: needsPin ? (allowed?.approvalId ?? null) : null,
@@ -568,6 +582,19 @@ function Draft({
       />
     );
   }
+  if (page === 'buyer') {
+    return (
+      <BuyerPage
+        buyer={buyer}
+        onBack={() => setPage('bill')}
+        onDone={(next) => {
+          setBuyer(next);
+          setProblem(undefined);
+          setPage('bill');
+        }}
+      />
+    );
+  }
   if (page === 'pin' && old) {
     return (
       <>
@@ -615,6 +642,7 @@ function Draft({
       {start.left > 0 && <Hint>{leftText(new Set(orderIds).size, start.left)}</Hint>}
       {bill && (
         <div className={CARD}>
+          <BilledTo buyer={buyer} />
           {!isTyped && <Items bill={bill} />}
           <Sums bill={bill} totalName={old ? 'New total' : 'Total'} />
         </div>
@@ -640,6 +668,16 @@ function Draft({
                 Remove charge
               </Button>
             ))}
+          {mayNameBuyer && (
+            <Button
+              look="secondary"
+              className="odd:col-span-2"
+              disabled={tried}
+              onClick={() => setPage('buyer')}
+            >
+              Business guest
+            </Button>
+          )}
         </div>
       )}
       <div className={`${FOOT} mt-auto`}>

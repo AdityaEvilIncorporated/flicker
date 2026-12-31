@@ -45,12 +45,16 @@ export function fromRecord(record: {
   try {
     const { rules, business, number, discount } = body;
     const bill = workOut({ ...body, serviceCharge: body.serviceCharge !== null });
+    const title = billTitle(rules.regime, business.gstin);
     return {
       billId: id,
       number: formatNumber(number.series, number.financialYear, number.sequence),
-      title: billTitle(rules.regime, business.gstin),
+      title,
+      serviceCode:
+        title === 'TAX INVOICE' ? ((rules.serviceCode as string | undefined) ?? '9963') : null,
       regime: rules.regime,
       business,
+      buyer: body.buyer ?? null,
       day: businessDate(new Date(madeAt)),
       issuedAt: madeAt,
       label: body.label,
@@ -93,14 +97,26 @@ export function fromRecord(record: {
   }
 }
 
+/** Whether the charge can come off: no refund took a part of it, and it is not more than is left. */
+export function canTakeChargeOff(bill: Bill): boolean {
+  const { serviceCharge: charge, creditNotes = [] } = bill;
+  if (charge === null || charge.takenOff !== null || bill.void !== null) return false;
+  if (creditNotes.some((n) => n.lines.some((l) => l.position === 0))) return false;
+  return chargeOf(bill, charge) <= bill.payablePaise - bill.refundedPaise;
+}
+
+/** What the bill becomes less by without it. */
+const chargeOf = (bill: Bill, charge: NonNullable<Bill['serviceCharge']>): number =>
+  withoutCharge({
+    ...bill,
+    charge: { taxable: charge.amountPaise, cgst: charge.cgstPaise, sgst: charge.sgstPaise },
+  }).amountPaise;
+
 /** The bill without its service charge, as the server works it out. */
 function takeOff(bill: ShownBill): ShownBill {
   const { serviceCharge: charge } = bill;
   if (charge === null || charge.takenOff !== null || bill.void !== null) return bill;
-  const { amountPaise } = withoutCharge({
-    ...bill,
-    charge: { taxable: charge.amountPaise, cgst: charge.cgstPaise, sgst: charge.sgstPaise },
-  });
+  const amountPaise = chargeOf(bill, charge);
   return {
     ...bill,
     serviceCharge: { ...charge, takenOff: { amountPaise } },

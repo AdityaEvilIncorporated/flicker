@@ -11,7 +11,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { Split } from '../offline-bodies';
+import type { ServiceCode, Split } from '../offline-bodies';
 
 // Names and types only. Keys, checks and row rules live in db/migrations.
 
@@ -43,6 +43,7 @@ export const taxRules = pgTable('dk_billing_tax_rules', {
   discountLimitPercent: integer('discount_limit_percent').notNull(),
   serviceChargePercent: integer('service_charge_percent'),
   serviceChargeTaxClass: text('service_charge_tax_class'),
+  serviceCode: text('service_code').$type<ServiceCode>().notNull().default('9963'),
   fromDevice: boolean('from_device').notNull().default(false),
   staffId: uuid('staff_id'),
   createdAt: clock(),
@@ -88,6 +89,9 @@ export const bills = pgTable('dk_billing_bills', {
   roundOffPaise: integer('round_off_paise').notNull(),
   totalPaise: paise('total_paise').notNull(),
   correctsBillId: uuid('corrects_bill_id'),
+  buyerName: text('buyer_name'),
+  buyerAddress: text('buyer_address'),
+  buyerGstin: text('buyer_gstin'),
   staffId: uuid('staff_id').notNull(),
   deviceId: uuid('device_id').notNull(),
   madeOffline: boolean('made_offline').notNull().default(false),
@@ -156,6 +160,48 @@ export const chargeRemovals = pgTable('dk_billing_charge_removals', {
   staffId: uuid('staff_id'),
   deviceId: uuid('device_id'),
   removedAt: time('removed_at').notNull(),
+  createdAt: now(),
+});
+
+export const creditSeries = pgTable('dk_billing_credit_series', {
+  ...key(),
+  deviceId: uuid('device_id'),
+  series: text('series').notNull(),
+  madeIn: text('made_in')
+    .notNull()
+    .default(sql`app.this_database()`),
+  createdAt: clock(),
+});
+
+export const creditNotes = pgTable('dk_billing_credit_notes', {
+  ...key(),
+  billId: uuid('bill_id').notNull(),
+  refundId: uuid('refund_id'),
+  removalId: uuid('removal_id'),
+  series: text('series').notNull(),
+  financialYear: text('financial_year').notNull(),
+  sequence: integer('sequence').notNull(),
+  number: text('number').notNull(),
+  day: date('day').notNull(),
+  taxablePaise: paise('taxable_paise').notNull(),
+  cgstPaise: paise('cgst_paise').notNull(),
+  sgstPaise: paise('sgst_paise').notNull(),
+  vatPaise: paise('vat_paise').notNull(),
+  roundOffPaise: integer('round_off_paise').notNull(),
+  totalPaise: paise('total_paise').notNull(),
+  issuedAt: time('issued_at').notNull(),
+  createdAt: now(),
+});
+
+export const creditLines = pgTable('dk_billing_credit_lines', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull().defaultRandom(),
+  noteId: uuid('note_id').notNull(),
+  position: integer('position').notNull(),
+  taxablePaise: paise('taxable_paise').notNull(),
+  cgstPaise: paise('cgst_paise').notNull(),
+  sgstPaise: paise('sgst_paise').notNull(),
+  vatPaise: paise('vat_paise').notNull(),
   createdAt: now(),
 });
 

@@ -1,5 +1,5 @@
 import { callServer, isNoAnswer, useDevice, useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
-import { Button, Field, useToast } from '@flicker/ui';
+import { Button, Field, Stepper, useToast } from '@flicker/ui';
 import { useRef, useState } from 'react';
 import {
   ANSWER_MS,
@@ -19,7 +19,17 @@ import {
 import { useBill } from './data';
 import { approve, ManagerPin, PinRefused, type Manager } from './ManagerPin';
 import { keepBills } from './kept';
-import { billHref, BILLING_PATH, readRupees, rupees, shortNumber, type Bill } from './model';
+import {
+  billHref,
+  BILLING_PATH,
+  exact,
+  lineText,
+  readRupees,
+  rupees,
+  shortNumber,
+  type Bill,
+} from './model';
+import { forPieces, refundableLines, refundOf } from './refund';
 import { useWhy } from './WhyField';
 
 /** Voids and refunds: with internet, a reason, and a manager's yes. */
@@ -154,7 +164,8 @@ const REFUND_REASONS = ['Dish was not good', 'Dish did not come', 'Paid twice', 
 export function RefundPage({ billId }: { billId: string }) {
   const { bill, error, reload } = useBill(billId);
   const online = useOnline();
-  const [how, setHow] = useState<'all' | 'part'>('all');
+  const [how, setHow] = useState<'all' | 'items' | 'part'>('all');
+  const [chosen, setChosen] = useState<ReadonlyMap<number, number>>(new Map());
   const [text, setText] = useState('');
   const { why, field } = useWhy('Reason', REFUND_REASONS);
   const { needsPin, send, again, busy, problem, pinError } = useGiveBack(
@@ -165,12 +176,22 @@ export function RefundPage({ billId }: { billId: string }) {
   if (!bill) return <Waiting error={error} reload={reload} what="the bill" />;
   if (!online && !again) return <NotNow billId={billId} title="Refund" />;
   const left = bill.payablePaise - bill.refundedPaise;
-  const amount = how === 'all' ? left : (readRupees(text) ?? 0);
+  // Only where a credit note says what the refund is for.
+  const byItem = bill.regime === 'regular';
+  const items = refundOf(bill, chosen);
+  const amount =
+    how === 'all' ? left : how === 'items' ? items.amountPaise : (readRupees(text) ?? 0);
+  const lines = how === 'items' ? items.lines : null;
   const tooMuch = amount > left;
   const isAmount = amount > 0 && !tooMuch;
   // The approval names this refund's own id, which `useGiveBack` puts in.
   const go = (manager?: Manager) =>
-    void send('refunds', { amountPaise: amount, reason: why }, { amountPaise: amount }, manager);
+    void send(
+      'refunds',
+      { amountPaise: amount, reason: why, lines },
+      { amountPaise: amount },
+      manager,
+    );
   const ok = isAmount && why !== '';
   return (
     <>
@@ -201,10 +222,17 @@ export function RefundPage({ billId }: { billId: string }) {
             value={how}
             options={[
               ['all', `All ${rupees(left)}`],
-              ['part', 'Part of it'],
+              ...(byItem ? ([['items', 'Items']] as const) : []),
+              ['part', byItem ? 'Amount' : 'Part of it'],
             ]}
             onChange={setHow}
           />
+          {how === 'items' && (
+            <>
+              <ItemsBack bill={bill} chosen={chosen} onChange={setChosen} />
+              {tooMuch && <Problem text={`Only ${rupees(left)} is left on the bill.`} />}
+            </>
+          )}
           {how === 'part' && (
             <Field
               label="Amount"
@@ -224,7 +252,11 @@ export function RefundPage({ billId }: { billId: string }) {
             />
           )}
           {field}
-          <Hint>This records the refund. Give the money back yourself.</Hint>
+          <Hint>
+            {byItem
+              ? 'This saves the refund and makes a credit note. Give the money back yourself.'
+              : 'This records the refund. Give the money back yourself.'}
+          </Hint>
           {needsPin ? (
             <ManagerPin
               // Another amount needs the PIN again.
@@ -242,5 +274,52 @@ export function RefundPage({ billId }: { billId: string }) {
         </>
       )}
     </>
+  );
+}
+
+/** How many of each item go back. The price is what the guest paid for it, with tax. */
+function ItemsBack({
+  bill,
+  chosen,
+  onChange,
+}: {
+  bill: Bill;
+  chosen: ReadonlyMap<number, number>;
+  onChange: (chosen: ReadonlyMap<number, number>) => void;
+}) {
+  return (
+    <ul aria-label="Items to refund" className={CARD}>
+      {refundableLines(bill).map((row) => {
+        const line = bill.lines.find((l) => l.position === row.position);
+        if (!line) return null;
+        const count = chosen.get(row.position) ?? 0;
+        const set = (next: number) => () => onChange(new Map(chosen).set(row.position, next));
+        const name = lineText(line);
+        return (
+          <li key={row.position} className={ROW}>
+            <span className="min-w-0 grow">
+              <span className="block break-words text-label-lg">{name}</span>
+              <span className="block text-caption text-on-surface-variant">
+                {row.most === 0
+                  ? row.wholePaise === 0
+                    ? 'Free'
+                    : 'Refunded'
+                  : count > 0
+                    ? `${exact(forPieces(row, count))} back`
+                    : `${exact(row.leftPaise)} with tax`}
+              </span>
+            </span>
+            {row.most > 0 && (
+              <Stepper
+                label={name}
+                text={String(count)}
+                less={count > 0 ? set(count - 1) : undefined}
+                more={count < row.most ? set(count + 1) : undefined}
+              />
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

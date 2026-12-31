@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { DockLiveScope } from './live';
 import { canFinish, slotParts, type Entry } from './registry';
-import type { DockSwitch, DockUi, PartProps, Role } from './types';
+import type { DinerUi, DockSwitch, DockUi, PartProps, Role } from './types';
 
 const loaded = new WeakMap<() => unknown, ComponentType<never>>();
 
@@ -116,5 +116,37 @@ export function ScreenNow({ dock, screen }: Pick<Entry, 'dock' | 'screen'>) {
         </DockLiveScope>
       </Suspense>
     </Contain>
+  );
+}
+
+const DinerDocksContext = createContext<readonly DinerUi[]>([]);
+export const DinerDocksProvider = DinerDocksContext.Provider;
+
+/**
+ * The same on a diner's page. A diner's phone does not know which docks are on, so the page that
+ * holds the place shows it only once the server has said that there is something for it.
+ */
+export function DinerSlot({
+  name,
+  context = {},
+}: {
+  name: string;
+  context?: Readonly<Record<string, string>>;
+}) {
+  return useContext(DinerDocksContext).flatMap(({ id, parts = [] }) =>
+    parts
+      .filter((part) => part.slot === name)
+      .map((part, i) => {
+        const Part = lazyOnce<PartProps>(part.load);
+        return (
+          <Contain key={`${id}-${i}`} fallback={null}>
+            <Suspense fallback={null}>
+              <DockLiveScope dockId={id}>
+                <Part context={context} canChange />
+              </DockLiveScope>
+            </Suspense>
+          </Contain>
+        );
+      }),
   );
 }

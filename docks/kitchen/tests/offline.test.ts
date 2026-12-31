@@ -326,6 +326,40 @@ describe('others were quicker', () => {
     expect(await place.states(orderId)).toEqual({ [id]: 'preparing' });
   });
 
+  test('"Served" taken back without internet counts from when it was tapped', async () => {
+    const place = await world.restaurant();
+    const line = dish({ name: 'Idli' });
+    const orderId = await takeOrder([line]);
+    await place.hear('orders.order.accepted', orderId);
+    await place.sync('items.serve', cook(orderId, [line.lineId], 'new', 'served'), {
+      madeAt: at(1),
+    });
+    const back = cook(orderId, [line.lineId], 'served', 'ready');
+    const recalls = async () => (await place.sent(orderId)).filter((e) => e === 'recalled');
+
+    // A waiter carried it out after that tap, so a manager has to say.
+    world.orders.setStage(orderId, 'served', at(3));
+    const late = { id: randomUUID(), madeAt: at(2) };
+    await expect(place.sync('items.cook', back, late)).rejects.toMatchObject(
+      held('moved_by_someone'),
+    );
+    expect(await recalls()).toEqual([]);
+    world.wait(10);
+    expect(await place.sync('items.cook', back, { ...late, accepted: true })).toBe('saved');
+    expect(await place.states(orderId)).toEqual({ [line.lineId]: 'ready' });
+    expect(await recalls()).toHaveLength(1);
+    // What the manager said is newer than the waiter's tap.
+    await place.hear('orders.order.stage_changed', orderId);
+    expect(await place.states(orderId)).toEqual({ [line.lineId]: 'ready' });
+
+    await place.sync('items.serve', cook(orderId, [line.lineId], 'ready', 'served'));
+    world.orders.setStage(orderId, 'served', world.clock.now);
+    world.orders.markPaid(orderId);
+    world.wait(1);
+    expect(await place.sync('items.cook', back)).toBe('order_closed');
+    expect(await recalls()).toHaveLength(2);
+  });
+
   test('a station that was removed since: the ticket is made at the main one', async () => {
     const place = await world.restaurant();
     const line = typed({ name: 'Idli', stationId: randomUUID() });

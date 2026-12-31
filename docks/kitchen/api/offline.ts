@@ -10,7 +10,7 @@ import {
   type CookState,
   type OfflineServe,
 } from '../offline-bodies';
-import { endedLines, followOrder } from './from-orders';
+import { endedLines, followOrder, isClosed } from './from-orders';
 import { changeFromDevice, Refused, type Work } from './store';
 import { hasLines, moveFromDevice, setCourse, toldFromDevice, typeTicket } from './tickets';
 
@@ -73,15 +73,29 @@ export function createKitchenSyncKinds(now: () => Date = () => new Date()) {
   ): Promise<{ review: string } | undefined> {
     const lineIds = [...new Set(items.map((i) => i.lineId))];
     const known = await hasLines(workOf(context), lineIds);
-    const order = known ? undefined : await readOrder(context, orderId);
+    const takesBack = to !== 'served' && items.some((i) => i.from === 'served');
+    const found = known && !takesBack ? undefined : await readOrder(context, orderId);
+    const order = known ? undefined : found;
     const body = { orderId, to, items };
+    // Whoever handed it over after this tap knew more than the cook did.
+    const handedOver = found?.handedOverAt;
+    if (
+      takesBack &&
+      !context.accepted &&
+      handedOver !== undefined &&
+      new Date(handedOver) > context.record.madeAt
+    ) {
+      throw new SyncHold('moved_by_someone');
+    }
     const ended = new Set(endedLines(order).map((l) => l.lineId));
+    const acceptedAt = context.accepted ? now() : undefined;
     const answer = await saveOnce(context, 'move_items', body, order, async (work) => {
-      const done = await moveFromDevice(work, { ...body, ended }, context.accepted);
+      const done = await moveFromDevice(work, { ...body, ended }, acceptedAt);
       if ('refused' in done) throw new SyncHold(done.refused);
       return done;
     });
-    return answer?.cancelled === true ? { review: 'cancelled_meanwhile' } : undefined;
+    if (answer?.cancelled === true) return { review: 'cancelled_meanwhile' };
+    return answer?.recalled === true && isClosed(found) ? { review: 'order_closed' } : undefined;
   }
 
   return [

@@ -5,6 +5,7 @@ import {
   amountPaise,
   billLine,
   billNumber,
+  buyer,
   discount,
   financialYearText,
   id,
@@ -60,6 +61,8 @@ export const newBill = z
     id,
     ...contents,
     number: billNumber,
+    /** Only for a guest who has a GSTIN. */
+    buyer: buyer.default(null),
     /** What the screen shows. If it is not what the bill comes to, nothing is saved. */
     totalPaise: amountPaise,
     /** For a discount above the limit: `discounts.give`, this bill's id and the discount. */
@@ -74,12 +77,34 @@ export const newBill = z
 export type NewBill = z.output<typeof newBill>;
 
 export const voidInput = z.strictObject({ reason, approvalId });
-export const refundInput = z.strictObject({
-  amountPaise: amountPaise.min(1),
-  reason,
-  /** For `payments.reverse`, this refund's own id and its amount. */
-  approvalId,
-});
+export const refundInput = z
+  .strictObject({
+    amountPaise: amountPaise.min(1),
+    reason,
+    /**
+     * On a tax invoice: which lines get smaller, each by an amount with its tax. Together they are
+     * the refund. Null: everything on the bill, in proportion.
+     */
+    lines: z
+      .array(
+        z.strictObject({
+          position: z.int().min(1).max(MAX_BILL_LINES),
+          amountPaise: amountPaise.min(1),
+        }),
+      )
+      .min(1)
+      .max(MAX_BILL_LINES)
+      .refine((all) => new Set(all.map((l) => l.position)).size === all.length, 'A line twice')
+      .nullable()
+      .default(null),
+    /** For `payments.reverse`, this refund's own id and its amount. */
+    approvalId,
+  })
+  .refine(
+    ({ amountPaise, lines }) =>
+      lines === null || lines.reduce((sum, l) => sum + l.amountPaise, 0) === amountPaise,
+    'The lines are not the amount',
+  );
 export const splitInput = z.strictObject({ split, payablePaise: amountPaise });
 export const rulesInput = z.strictObject(rulesShape);
 
@@ -94,6 +119,9 @@ export const numbersInput = z.strictObject({
     })
     .nullable(),
 });
+
+/** A month in India: 2026-12. */
+export const usedInput = z.object({ month: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/) });
 
 /** The orders that a screen shows, up to a hundred, with commas between. */
 export const billedInput = z.object({

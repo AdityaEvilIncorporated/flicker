@@ -122,6 +122,45 @@ export const isolationCases: IsolationCases = {
     }),
     change: {},
   },
+  dk_billing_credit_series: {
+    row: (tenantId) => ({ ...ids(tenantId), series: `C-A${String(100 + made++)}` }),
+    change: {},
+  },
+  dk_billing_credit_notes: {
+    row: (tenantId) => {
+      const sequence = 1 + made++;
+      return {
+        ...ids(tenantId),
+        bill_id: randomUUID(),
+        refund_id: randomUUID(),
+        series: 'C-A',
+        financial_year: '2627',
+        sequence,
+        number: `C-A/2627/${String(sequence).padStart(6, '0')}`,
+        day: '2026-12-28',
+        taxable_paise: 100,
+        cgst_paise: 3,
+        sgst_paise: 3,
+        vat_paise: 0,
+        round_off_paise: 0,
+        total_paise: 106,
+        issued_at: NOON,
+      };
+    },
+    change: {},
+  },
+  dk_billing_credit_lines: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      note_id: randomUUID(),
+      position: 1,
+      taxable_paise: 100,
+      cgst_paise: 3,
+      sgst_paise: 3,
+      vat_paise: 0,
+    }),
+    change: {},
+  },
   dk_billing_splits: {
     row: (tenantId) => ({
       ...ids(tenantId),

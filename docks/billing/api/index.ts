@@ -24,6 +24,7 @@ import {
   refundInput,
   rulesInput,
   splitInput,
+  usedInput,
   voidInput,
 } from './input';
 import { billedOf, issueBill, preview, voidBill, type Approve, type DeviceAct } from './issue';
@@ -41,6 +42,7 @@ import {
   type Act,
   type Bill,
 } from './store';
+import { usedNumbers } from './used';
 
 type Ctx = Context<StationEnv>;
 
@@ -88,6 +90,7 @@ const noPaper: Saved = async () => undefined;
 function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {
   const mayIssue = requirePermission('bills.issue');
   const mayCollect = requirePermission('payments.collect');
+  const maySeeReports = requirePermission('reports.view');
   const mayManage = requirePermission('docks.manage');
 
   async function answer(c: Ctx, work: () => Promise<object>): Promise<Response> {
@@ -105,13 +108,15 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const principal = principalOf(c);
     const changeId = c.get('recordId');
     if (changeId === undefined) throw new AppError('RECORD_ID_REQUIRED');
+    const at = now();
     return deps.dataDb.withTenant(session, (tx) =>
       work(
         {
           tx,
           session,
           changeId: changeId.toLowerCase(),
-          at: now(),
+          at,
+          now: at,
           staffId: principal.kind === 'staff' ? principal.staffId : null,
           deviceId: principal.kind === 'staff' ? principal.device.id : null,
           offline: false,
@@ -182,6 +187,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
             roundToRupee: rules.roundToRupee,
             discountLimit: rules.discountLimitPercent,
             serviceCharge: rules.serviceCharge?.percent ?? 0,
+            serviceCode: Number(rules.serviceCode),
           },
         });
         return rules;
@@ -208,6 +214,13 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         return { ...numbers, rules: rules ?? null, business };
       }),
     );
+  });
+
+  /** For the tax return: the numbers of bills and credit notes in a month, and those left out. */
+  app.get('/numbers/used', maySeeReports, async (c) => {
+    const session = deps.getSession(c);
+    const { month } = usedInput.parse(c.req.query());
+    return c.json(await deps.dataDb.withTenant(session, (tx) => usedNumbers(tx, session, month)));
   });
 
   // Bills

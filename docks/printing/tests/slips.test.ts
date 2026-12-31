@@ -50,6 +50,10 @@ const bills: Record<string, BillSlip> = {
     regime: 'composition',
     void: true,
   }),
+  business: bill({
+    serviceCode: '9963',
+    buyer: { name: long, address: 'Floor 2\nHill Road\nPune', gstin: '27ABCDE1234F1Z5' },
+  }),
 };
 const tickets: Record<string, KitchenSlip> = {
   plain: kitchen(),
@@ -123,6 +127,24 @@ describe('on 80 mm paper', () => {
     expect(slipLines(slip(kitchen({ mark: 'cancelled', reason: 'Guest left' })))).toEqual(
       documentLines({ ...doc, type: 'cancel', reason: 'Guest left' }),
     );
+  });
+
+  test('a tax invoice has its code, and whose business it is for, above the items', () => {
+    const buyer = { name: 'Blue Door LLP', address: '4 Hill Road, Pune', gstin: '27ABCDE1234F1Z5' };
+    for (const paper of [80, 58] as const) {
+      const lines = squeezed(texts(bill({ serviceCode: '9963', buyer }), { paper }));
+      const from = lines.indexOf('SAC: 9963');
+      expect(lines.slice(from - 1, from + 5)).toEqual([
+        '30-12-2026 00:35',
+        'SAC: 9963',
+        'Billed to: Blue Door LLP',
+        '4 Hill Road, Pune',
+        'GSTIN: 27ABCDE1234F1Z5',
+        '='.repeat(paper === 80 ? 48 : 32),
+      ]);
+      const without = squeezed(texts(bill({ serviceCode: null, buyer: null }), { paper }));
+      expect(without).toEqual(squeezed(texts(bill(), { paper })));
+    }
   });
 
   test('a service charge and a tax in the price get their own lines, in their own place', () => {

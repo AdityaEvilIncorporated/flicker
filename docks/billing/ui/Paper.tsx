@@ -74,19 +74,36 @@ export function Sums({ bill, totalName = 'Total' }: { bill: Bill; totalName?: st
   );
 }
 
+export const Seller = ({ business }: Pick<Bill, 'business'>) => (
+  <div className="p-3">
+    <p className="text-title">{business.name}</p>
+    <p className="text-caption break-words text-on-surface-variant">
+      {business.legalName}, {business.address}
+      <br />
+      {business.gstin && `GSTIN ${business.gstin} · `}FSSAI {business.fssai}
+    </p>
+  </div>
+);
+
+/** The guest's business, on a bill and its credit notes. */
+export const BilledTo = ({ buyer }: { buyer: Bill['buyer'] | undefined }) =>
+  buyer && (
+    <div className="p-3">
+      <p className="text-caption text-on-surface-variant">Billed to</p>
+      <p className="break-words">{buyer.name}</p>
+      <p className="text-caption break-words text-on-surface-variant">
+        {buyer.address}
+        <br />
+        GSTIN {buyer.gstin}
+      </p>
+    </div>
+  );
+
 /** The bill as the guest gets it. */
 export function Paper({ bill, children }: { bill: Bill; children?: ReactNode }) {
-  const { business } = bill;
   return (
     <section aria-label={`Bill ${bill.number}`} className={CARD}>
-      <div className="p-3">
-        <p className="text-title">{business.name}</p>
-        <p className="text-caption break-words text-on-surface-variant">
-          {business.legalName}, {business.address}
-          <br />
-          {business.gstin && `GSTIN ${business.gstin} · `}FSSAI {business.fssai}
-        </p>
-      </div>
+      <Seller business={bill.business} />
       <div className={BLOCK}>
         <Pair
           name={
@@ -97,7 +114,11 @@ export function Paper({ bill, children }: { bill: Bill; children?: ReactNode }) 
           value={`${dayText(bill.issuedAt)}, ${clockText(bill.issuedAt)}`}
         />
         <Pair name={bill.number} value={bill.label} />
+        {bill.serviceCode && (
+          <p className="text-caption text-on-surface-variant">SAC {bill.serviceCode}</p>
+        )}
       </div>
+      <BilledTo buyer={bill.buyer} />
       <Items bill={bill} />
       <Sums bill={bill} />
       {bill.regime === 'composition' && (

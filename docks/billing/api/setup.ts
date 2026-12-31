@@ -79,6 +79,7 @@ export function toRules(row: typeof t.taxRules.$inferSelect): TaxRules {
     roundToRupee: row.roundToRupee,
     discountLimitPercent: row.discountLimitPercent,
     serviceCharge: percent === null || taxClass === null ? null : { percent, taxClass },
+    serviceCode: row.serviceCode,
   };
 }
 
@@ -120,6 +121,7 @@ export const sameRules = (a: TaxRules, b: TaxRules): boolean =>
   a.typedTaxClass === b.typedTaxClass &&
   a.roundToRupee === b.roundToRupee &&
   a.discountLimitPercent === b.discountLimitPercent &&
+  a.serviceCode === b.serviceCode &&
   a.serviceCharge?.percent === b.serviceCharge?.percent &&
   a.serviceCharge?.taxClass === b.serviceCharge?.taxClass;
 
@@ -154,7 +156,7 @@ const HOUR_MS = 60 * 60_000;
  * Three characters that say in which hour a series began. They come round again after more than
  * three years, and a number only has to be new in its own financial year.
  */
-function codeFor(at: Date, later: number): string {
+export function codeFor(at: Date, later: number): string {
   let rest = (Math.floor(at.getTime() / HOUR_MS) + later) % CODES;
   let code = '';
   for (let i = 0; i < 3; i++) {
@@ -182,7 +184,10 @@ async function seriesRow({ tx, session }: Where, series: string) {
 }
 
 /** Null when no such device is known. */
-async function deviceLetters({ tx, session }: Where, deviceId: string): Promise<string | null> {
+export async function deviceLetters(
+  { tx, session }: Where,
+  deviceId: string,
+): Promise<string | null> {
   const d = data.devices;
   const [device] = await tx
     .select({ letters: d.billSeries })

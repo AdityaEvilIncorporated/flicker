@@ -15,6 +15,9 @@ export const billingManifest = {
     'dk_billing_refunds',
     'dk_billing_charge_removals',
     'dk_billing_splits',
+    'dk_billing_credit_series',
+    'dk_billing_credit_notes',
+    'dk_billing_credit_lines',
   ],
   capabilities: {
     provides: ['billing.records'],

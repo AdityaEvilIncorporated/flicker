@@ -327,6 +327,18 @@ describe('the real databases', () => {
       change: { failures: 1 },
     },
     devices: { row: device, change: { name: 'New' } },
+    device_codes: {
+      row: (tenantId) => ({
+        tenant_id: tenantId,
+        id: randomUUID(),
+        token_hash: randomUUID(),
+        created_by: randomUUID(),
+        name: 'Till',
+        outlet_id: outletId,
+        expires_at: new Date(),
+      }),
+      change: { expires_at: new Date(0) },
+    },
     staff: { row: person, change: { name: 'New' } },
     staff_sessions: {
       row: (tenantId) => ({

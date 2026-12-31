@@ -11,6 +11,8 @@ export class ServerError extends Error {
     message: string,
     /** The whole answer, for refusals that say more than why, such as what is still open. */
     readonly body?: unknown,
+    /** After too many tries: how long until the next one counts. */
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = 'ServerError';
@@ -162,5 +164,12 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
     if (!quiet) tell('answered');
     throw new ServerError('ANSWERED', res.status, 'Your request was answered. Try again.', answer);
   }
-  throw new ServerError(code, res.status, error?.message ?? 'Something went wrong', answer);
+  const wait = Number(res.headers.get('Retry-After') ?? undefined);
+  throw new ServerError(
+    code,
+    res.status,
+    error?.message ?? 'Something went wrong',
+    answer,
+    wait > 0 ? wait : undefined,
+  );
 }
