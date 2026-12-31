@@ -48,9 +48,9 @@ For each pull request:
 
 Drawings are described in `design/AGREED-SCREENS.md`; the pictures are not in the repo.
 
-1. T-112, several phones in a row (strongest review).
+1. T-118, a served item taken back (strongest review). T-112, several phones in a row (strongest review).
 2. T-059, all first docks together. Then the first five features are complete.
-3. T-102 and T-103 of the new look, T-105 busy server, T-096 credit notes. Billing is not sold to GST-registered restaurants before T-096.
+3. T-102 and T-103 of the new look, T-105 busy server, T-096 credit notes. Billing is not sold to GST-registered restaurants before T-096 and T-117.
 4. T-094 and T-095: draw first; while the owner is away take the simplest version (D-035). T-107 disk use. T-076 closing an account (D-023).
 
 Ordering in the app opens for restaurants only after D-032.
