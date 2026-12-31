@@ -16,6 +16,7 @@ import {
   type Discount,
   type TaxRules,
 } from '../offline-bodies';
+import { tellOthers } from './calls';
 import type { NewBill, PreviewInput } from './input';
 import { claimNumber, copyBusiness, newestRules, taxTypeFits } from './setup';
 import { findBill, lock, lockBill, refuse, type Act, type Bill } from './store';
@@ -447,6 +448,8 @@ export async function insertBill(act: DeviceAct, given: BillToSave): Promise<voi
       details: { percent: serviceCharge.percent },
     });
   }
+  // One that was billed twice counts for nobody.
+  if (given.duplicate === null) await tellOthers(act, 'issued', billId);
 }
 
 /** Whether this is the bill that was saved with this id. If not, two devices made up the same id. */
@@ -582,5 +585,6 @@ export async function voidBill(
     },
     approvedBy,
   );
+  await tellOthers(act, 'changed', billId);
   return { repeat: false };
 }
