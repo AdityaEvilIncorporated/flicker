@@ -65,6 +65,8 @@ export interface DockScreen {
   readonly more?: readonly Role[];
   /** These roles come to it only by a link, such as one bill from its table: it is in no menu. */
   readonly byLink?: readonly Role[];
+  /** What is seen while it loads. A list, when left out. Kept by the pages inside a pad. */
+  readonly shape?: 'tables' | 'menu' | 'tickets';
   readonly load: Lazy<ScreenProps>;
 }
 

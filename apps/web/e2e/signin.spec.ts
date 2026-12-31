@@ -93,7 +93,7 @@ test('a removed device keeps no names and takes no PIN', async ({ page, context,
     .toBe(0);
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'No connection' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No internet' })).toBeVisible();
   await expect(names(page)).toBeHidden();
   await other.close();
 });

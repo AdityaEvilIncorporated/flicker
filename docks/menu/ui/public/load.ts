@@ -31,8 +31,8 @@ export interface MenuState {
   readonly calls: boolean;
   /** Takeaway orders are sent in the app. Unknown until it answers, and never from a copy. */
   readonly takeawayInApp: boolean | undefined;
-  /** 'gone': the code opens nothing. 'failed': no answer, so what is shown is the saved copy. */
-  readonly problem: 'gone' | 'failed' | undefined;
+  /** 'gone': the code opens nothing. 'failed' and 'down', our server: no answer, so what is shown is the saved copy. */
+  readonly problem: 'gone' | 'down' | 'failed' | undefined;
 }
 
 /** Kept under the code, so two restaurants' menus never mix. A phone may refuse storage. */
@@ -68,7 +68,8 @@ interface AtTable {
 
 /**
  * Whether QR ordering takes table orders here, so that one meal is never offered twice, and whether
- * a waiter can be called, which goes on when orders go to WhatsApp. A server without QR ordering, or with it off for this restaurant, says 404 or 403. `off`: our team has
+ * a waiter can be called, which goes on when orders go to WhatsApp. A server without QR ordering, or
+ * with it off for this restaurant, says 404 or 403. `off`: our team has
  * turned off ordering in the app. It is asked by address: no dock imports another.
  */
 async function askTable(code: string, signal: AbortSignal): Promise<AtTable> {
@@ -175,13 +176,14 @@ export function usePublicMenu(code: string, atTable: boolean) {
         takeawayInApp,
         problem: undefined,
       });
-    } catch {
+    } catch (error) {
+      const down = error instanceof Error && /^5\d\d$/.test(error.message);
       setState((was) => ({
         ...was,
         fresh: false,
         inApp: undefined,
         takeawayInApp: undefined,
-        problem: 'failed',
+        problem: down ? 'down' : 'failed',
       }));
     } finally {
       clearTimeout(timer);

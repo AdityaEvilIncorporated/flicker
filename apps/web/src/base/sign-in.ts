@@ -47,7 +47,8 @@ export async function timed<T>(path: string, options: CallOptions = {}): Promise
     });
   } catch (error) {
     if (error instanceof ServerError) throw error;
-    throw new ServerError('OFFLINE', 0, 'No connection');
+    // It took too long: something is there, but it does not answer.
+    throw new ServerError('OFFLINE', 504, 'No connection');
   }
 }
 

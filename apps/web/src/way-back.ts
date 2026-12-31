@@ -44,7 +44,8 @@ export function follow(trail: Trail | undefined, hash: string, fresh = false): T
   // The list itself is not part of what another page opened, unless that page opened the list.
   if (trail?.place === place && !(fresh && hash === place && trail.caller)) {
     const own = hash === place && trail.entry !== hash;
-    return { ...trail, hash, caller: own ? undefined : trail.caller };
+    if (own && trail.caller) return { ...trail, hash, up: hubOf(trail), caller: undefined };
+    return { ...trail, hash };
   }
   const [feature, before] = [featureOf(place), trail && featureOf(trail.place)];
   if (trail && feature && before && !fresh) {
@@ -54,7 +55,9 @@ export function follow(trail: Trail | undefined, hash: string, fresh = false): T
       if (hash === place) return { hash, place, up: trail.hash, entry: hash, caller: trail };
       return { hash, place, up: hubOf(trail), entry: undefined, caller: trail };
     }
-    if (!opened && trail.caller) return { ...trail, hash, place };
+    if (!opened && trail.caller) {
+      return { ...trail, hash, place, up: hubOf(trail), entry: undefined };
+    }
   }
   const from = trail?.place;
   if (HUBS.has(place)) {

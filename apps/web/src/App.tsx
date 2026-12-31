@@ -1,5 +1,15 @@
 import { LiveProvider, notePage } from '@flicker/dock-sdk/ui';
-import { AppShell, Button, Empty, ErrorState, Loading, ToastProvider, useToast } from '@flicker/ui';
+import {
+  AppShell,
+  Button,
+  Empty,
+  ErrorState,
+  Loading,
+  ToastProvider,
+  useToast,
+  NoInternet,
+  ServerDown,
+} from '@flicker/ui';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useIdleLock } from './base/idle';
 import { PinScreen } from './base/PinScreen';
@@ -114,7 +124,6 @@ function SignedIn({ hash }: { hash: string }) {
     return <LockedScreen ui={board} choices={session} reload={reload} onGone={setNoBoard} />;
   }
 
-  const again = <Button onClick={() => void reload()}>Try again</Button>;
   return (
     <AppShell
       title={
@@ -150,11 +159,20 @@ function SignedIn({ hash }: { hash: string }) {
         >
           Ask the owner to set it up again.
         </Empty>
+      ) : session.why === 'server_down' ? (
+        <ServerDown onCheck={() => void reload()}>
+          Staff who are already signed in can go on working. Nothing they save is lost.
+        </ServerDown>
+      ) : session.why === 'no_internet' ? (
+        <NoInternet onRetry={() => void reload()}>
+          This device needs a connection the first time it opens. Check the Wi-Fi or mobile data.
+        </NoInternet>
       ) : (
-        <ErrorState title={session.offline ? 'No connection' : 'Could not load'} action={again}>
-          {session.offline
-            ? 'Check the internet connection, then try again.'
-            : 'Something went wrong. Try again in a moment.'}
+        <ErrorState
+          title="Could not load"
+          action={<Button onClick={() => void reload()}>Try again</Button>}
+        >
+          Something went wrong. Try again in a moment.
         </ErrorState>
       )}
     </AppShell>

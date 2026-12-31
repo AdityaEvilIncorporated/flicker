@@ -105,3 +105,27 @@ test('from the bar a screen starts anew', () => {
   expect(wayBack(list, undefined)).toBe(ORDER);
   expect(wayBack(follow(list, '#/d/orders/pad', true), undefined)).toBe('#/');
 });
+
+test('pressing the arrow again and again always ends at Home', () => {
+  const all = [
+    ...['', '#/setup', '#/settings', '#/settings/staff', '#/records', '#/records/scan'],
+    ...['#/d/tables/floor', TABLE, '#/d/tables/waitlist', '#/d/qr/calls', '#/d/qr/orders/3'],
+    ...['#/d/qr/orders', PAD, SENT, ORDER, '#/d/orders/open', BILL, '#/d/billing/list'],
+  ];
+  // The same walks every time.
+  let seed = 7;
+  const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let i = 0; i < 5_000; i++) {
+    let trail: Trail | undefined;
+    for (let step = 0; step < 12; step++) {
+      trail = follow(trail, all[next(all.length)] ?? '', next(4) === 0);
+    }
+    let left = 30;
+    for (let to = wayBack(trail as Trail, undefined); to !== undefined;) {
+      if (typeof to !== 'string' || left-- === 0) throw new Error(`Goes round at ${String(to)}`);
+      trail = follow(trail, to);
+      to = wayBack(trail, undefined);
+    }
+    expect(trail?.place).toBe('#/');
+  }
+});
