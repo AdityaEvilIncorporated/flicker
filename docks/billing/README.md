@@ -162,6 +162,16 @@ bill made without internet), `dismissed`, or `not_used`: a device took the numbe
 `apart` has waiting and dismissed bills of the month that are in no gap there. With `wasRestored` a missing
 bill may also be one that the server lost.
 
+## Other docks
+
+`billingCalls` in the schemas: `readBill`, `readBills` for up to 50, and `listOrderBills` for the bills that count with a line of an
+order. A bill says what it comes to now, whether it is void, and which bills it replaces, so that something
+done once for each bill is not done again for a corrected one. It never says who the guest was.
+
+The events are `billing.bill.issued` and `billing.bill.changed` (void, refund, service charge taken off),
+sent in the transaction of the change. A bill made without internet is told when it arrives, and one that
+was billed twice never. On a bill that counts, the page has the slot `billing.bill` with its `billId`.
+
 ## Without internet
 
 `offline-bodies.ts` and `calc.ts` run on both sides, so the device works out the same amounts. Records:
@@ -184,7 +194,7 @@ can be billed again.
 - A credit note on a thermal printer: Printing knows bills and kitchen slips only
 - A reminder that a note lowers the tax only until 30 November after the year of the bill, and only if a
   guest with a GSTIN gives back the credit they took
-- How a refund was paid back, and calls or events for other docks: they come with Payments
+- How a refund was paid back: it comes with Payments
 - Legal details that changed while a device had no internet: its bills are saved as printed, with
   nothing to look at
 - A line cancelled on the order after it was billed changes nothing on the bill. Staff correct the bill
