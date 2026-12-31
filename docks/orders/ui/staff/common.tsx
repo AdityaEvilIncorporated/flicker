@@ -60,7 +60,7 @@ export function Waiting({
   reload: () => void;
   what: string;
 }) {
-  if (!error) return <Loading />;
+  if (!error) return <Loading onRetry={() => reload()} />;
   return (
     <ErrorState
       title={error.code === 'OFFLINE' ? 'No connection' : `Could not load ${what}`}

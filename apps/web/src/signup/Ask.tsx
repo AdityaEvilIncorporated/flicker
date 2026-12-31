@@ -206,7 +206,7 @@ export function Ask({
           onSubmit={() => go('details')}
         >
           {sale.length === 0 ? (
-            <TableDrawing closed className="mx-auto my-6 w-72" />
+            <TableDrawing of="closed" className="mx-auto my-6 w-72" />
           ) : (
             <ul className="divide-y divide-outline-variant border-y border-outline-variant">
               {sale.map((f) => (

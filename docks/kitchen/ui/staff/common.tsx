@@ -6,7 +6,7 @@ import { useCanSave } from './data';
 import { onlySlips, type SlipsReach, type Station } from './model';
 
 export function Waiting({ error, reload }: { error: ServerError | undefined; reload: () => void }) {
-  if (!error) return <Loading />;
+  if (!error) return <Loading onRetry={() => reload()} />;
   return (
     <ErrorState
       title={error.code === 'OFFLINE' ? 'No connection' : 'Could not load the kitchen'}

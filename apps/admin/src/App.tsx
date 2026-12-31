@@ -1,5 +1,5 @@
 import type { SitePage } from '@flicker/schemas';
-import { AppShell, Button, ErrorState, type NavItem } from '@flicker/ui';
+import { AppShell, Button, ErrorState, NoInternet, ServerDown, type NavItem } from '@flicker/ui';
 import { House, Inbox, LogOut, Store, Tag, Users } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLoad, whenSignedOut, wordsFor } from './api';
@@ -27,12 +27,16 @@ export function App() {
   }, []);
 
   if (state.at === 'loading') return <Waiting />;
-  if (state.at === 'offline') {
+  if (state.at === 'failed') {
     return (
       <main className="p-4">
-        <ErrorState title="No connection" action={<Button onClick={check}>Try again</Button>}>
-          The admin panel needs the internet.
-        </ErrorState>
+        {state.why === 'no_internet' ? (
+          <NoInternet onRetry={check}>
+            The admin panel needs a connection. Check the Wi-Fi or mobile data.
+          </NoInternet>
+        ) : (
+          <ServerDown onCheck={check} />
+        )}
       </main>
     );
   }

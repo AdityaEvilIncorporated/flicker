@@ -1,6 +1,5 @@
 import {
   canFinish,
-  Contain,
   DockLiveScope,
   dockNotice,
   lazyOnce,
@@ -9,7 +8,7 @@ import {
   type Role,
   type ScreenProps,
 } from '@flicker/dock-sdk/ui';
-import { Button, ErrorState, Loading } from '@flicker/ui';
+import { Boundary, Loading, LoadingShapeProvider } from '@flicker/ui';
 import { Info } from 'lucide-react';
 import { Suspense } from 'react';
 
@@ -27,14 +26,7 @@ export function DockPage({
 }) {
   const Screen = lazyOnce<ScreenProps>(entry.screen.load);
   const notice = dockNotice(entry.dock, switches, role);
-  const failed = (
-    <ErrorState
-      title="Could not open this screen"
-      action={<Button onClick={() => window.location.reload()}>Try again</Button>}
-    >
-      Check the internet connection.
-    </ErrorState>
-  );
+  const { shape } = entry.screen;
 
   return (
     <div className="flex flex-col gap-4">
@@ -47,17 +39,19 @@ export function DockPage({
           {notice}
         </p>
       )}
-      <Contain key={entry.href} fallback={failed}>
-        <Suspense fallback={<Loading />}>
-          <DockLiveScope dockId={entry.dock.dockId}>
-            <Screen
-              canChange={entry.dock.state === 'on'}
-              canFinish={canFinish(entry.dock)}
-              rest={rest}
-            />
-          </DockLiveScope>
-        </Suspense>
-      </Contain>
+      <Boundary key={entry.href} home="#/" safe="Your saved work is safe.">
+        <LoadingShapeProvider value={shape && (rest === '' || shape === 'menu') ? shape : 'rows'}>
+          <Suspense fallback={<Loading />}>
+            <DockLiveScope dockId={entry.dock.dockId}>
+              <Screen
+                canChange={entry.dock.state === 'on'}
+                canFinish={canFinish(entry.dock)}
+                rest={rest}
+              />
+            </DockLiveScope>
+          </Suspense>
+        </LoadingShapeProvider>
+      </Boundary>
     </div>
   );
 }

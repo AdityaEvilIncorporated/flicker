@@ -157,7 +157,7 @@ export function Ordering({
         {problemText(failed)}
       </ErrorState>
     ) : (
-      <Loading />
+      <Loading shape="menu" />
     );
   }
 

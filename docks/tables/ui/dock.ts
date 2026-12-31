@@ -13,6 +13,7 @@ export default defineDockUi({
       roles: ['owner', 'manager', 'waiter', 'cashier'],
       nav: true,
       landsFor: ['waiter'],
+      shape: 'tables',
       load: () => import('./floor/FloorScreen'),
     },
     {

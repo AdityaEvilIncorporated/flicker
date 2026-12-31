@@ -230,16 +230,16 @@ test('diner order app renders empty and unknown routes cleanly with strict CSP, 
 
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto(`${url}/`);
-    await expect(page.getByText('Scan the code', { exact: true })).toBeVisible();
+    await expect(page.getByText('Scan the code on your table', { exact: true })).toBeVisible();
     await auditPage(page, 'diner-empty-360', true);
 
     await page.goto(`${url}/#/unknown/dock`);
-    await expect(page.getByText('Scan the code', { exact: true })).toBeVisible();
+    await expect(page.getByText('Scan the code on your table', { exact: true })).toBeVisible();
     await auditPage(page, 'diner-unknown-360', false);
 
     await page.setViewportSize({ width: 1366, height: 800 });
     await page.goto(`${url}/`);
-    await expect(page.getByText('Scan the code', { exact: true })).toBeVisible();
+    await expect(page.getByText('Scan the code on your table', { exact: true })).toBeVisible();
     await auditPage(page, 'diner-empty-1366', true);
 
     expect(errors).toEqual([]);
