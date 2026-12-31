@@ -153,7 +153,10 @@ noteBackups(30);
 
 /** Payments have a clock of their own, which a test can move on. Noon, because it charges by day. */
 let later = 0;
-const payNow = () => new Date(`${indiaToday()}T12:00:00+05:30`).getTime() + later;
+const started = Date.now();
+const payNow = () =>
+  // It runs on from there, or what waits a few minutes, such as a refund, would never be sent.
+  new Date(`${indiaToday()}T12:00:00+05:30`).getTime() + (Date.now() - started) + later;
 const bank = new Bank(payNow);
 
 /** scripts/try-pay.sh gives these, to try Razorpay's own test mode. Real keys are refused. */
