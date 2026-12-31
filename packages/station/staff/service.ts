@@ -1,4 +1,5 @@
 import type { Hono } from 'hono';
+import { mountDeviceCodes } from '../devices/codes';
 import { mountDevices } from '../devices/routes';
 import type { StationEnv } from '../src/app';
 import { createAccess, type Access, type StaffServiceOptions } from './access';
@@ -28,6 +29,7 @@ export function createStaffService(options: StaffServiceOptions): StaffService {
     mount(app) {
       mountStaff(app, access);
       mountDevices(app, access);
+      mountDeviceCodes(app, access);
       mountApprovals(app, access);
     },
   };

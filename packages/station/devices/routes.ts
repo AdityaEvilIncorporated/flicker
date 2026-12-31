@@ -1,18 +1,17 @@
 import { data } from '@flicker/db';
 import { recordId, NOT_STORABLE, storable } from '@flicker/schemas';
-import { and, asc, count, eq, isNull, max } from 'drizzle-orm';
+import { and, asc, eq, isNull, max } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { recordActivity } from '../activity/record';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { readJson } from '../src/record-id';
-import { confirmActor, lockTenant, type Access } from '../staff/access';
-import { hasActiveOwner } from '../staff/routes';
-import { clearStaffCookie, hashToken, newToken, setDeviceCookie } from './credentials';
-import { billSeries } from './series';
+import { confirmActor, type Access } from '../staff/access';
+import { clearStaffCookie, newToken, setDeviceCookie } from './credentials';
+import { registerDevice } from './register';
 
-const deviceName = z.string().trim().min(1).max(60).refine(storable, NOT_STORABLE);
+export const deviceName = z.string().trim().min(1).max(60).refine(storable, NOT_STORABLE);
 const idleLockMinutes = z.int().min(1).max(720);
 const registerBody = z.strictObject({
   id: recordId,
@@ -30,7 +29,7 @@ type DeviceView = Pick<
   typeof data.devices.$inferSelect,
   'id' | 'name' | 'outletId' | 'billSeries' | 'idleLockMinutes' | 'kitchenScreen'
 >;
-const view = (d: DeviceView) => ({
+export const deviceView = (d: DeviceView) => ({
   id: d.id,
   name: d.name,
   outletId: d.outletId,
@@ -57,7 +56,7 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
     );
     // Whether the board may stay on while the names wait for a PIN.
     const lockedScreen = (await access.lockedScreenOf(device)) !== undefined;
-    return c.json({ device: view(device), staff: people, lockedScreen });
+    return c.json({ device: deviceView(device), staff: people, lockedScreen });
   });
 
   /** Where a new device can be: asked while naming it, when it is not a device yet. */
@@ -86,69 +85,22 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
     if (current !== undefined) {
       if (current.id !== body.id.toLowerCase()) throw new AppError('CONFLICT');
       c.header('X-Idempotent-Replay', 'true');
-      return c.json(view(current));
+      return c.json(deviceView(current));
     }
     const owner = await access.findOwnerAway(c);
     if (owner === undefined) throw new AppError('UNAUTHORIZED');
     const tenantId = owner.activeTenantId;
     const token = newToken();
-    const isDevice = and(eq(d.tenantId, tenantId), eq(d.id, body.id));
     const actor = { kind: 'owner', tenantId, role: 'owner', userId: owner.userId } as const;
-
-    const device = await dataDb.withTenant({ tenantId }, async (tx) => {
-      // One at a time, so that no two devices get the same bill series (L-072).
-      await lockTenant(tx, tenantId, 'devices');
-      const [earlier] = await tx.select().from(d).where(isDevice);
-      if (earlier !== undefined) {
-        // The first answer got lost, so its cookie never arrived. Once a device has been used it
-        // cannot be set up again: two browsers would then make bills in one series.
-        const used = await tx
-          .select({ id: s.id })
-          .from(s)
-          .where(and(eq(s.tenantId, tenantId), eq(s.deviceId, earlier.id)))
-          .limit(1);
-        if (earlier.revokedAt !== null || used.length > 0) throw new AppError('CONFLICT');
-        await tx
-          .update(d)
-          .set({ tokenHash: hashToken(token) })
-          .where(isDevice);
-        // The browser that had it is shut out, so this must not go unnoticed.
-        await recordActivity(tx, actor, { action: 'device.set_up_again', recordId: earlier.id });
-        return earlier;
-      }
-      // The email sign-in ends below, so without an owner PIN nobody could manage this device.
-      if (!(await hasActiveOwner(tx, tenantId))) throw new AppError('OWNER_PIN_REQUIRED');
-      const [total] = await tx.select({ n: count() }).from(d).where(eq(d.tenantId, tenantId));
-      const [created] = await tx
-        .insert(d)
-        .values({
-          tenantId,
-          id: body.id,
-          outletId: body.outletId,
-          name: body.name,
-          billSeries: billSeries(total?.n ?? 0),
-          tokenHash: hashToken(token),
-          ...(body.idleLockMinutes !== undefined ? { idleLockMinutes: body.idleLockMinutes } : {}),
-          ...(body.kitchenScreen !== undefined ? { kitchenScreen: body.kitchenScreen } : {}),
-        })
-        .returning();
-      if (created === undefined) throw new AppError('INTERNAL_ERROR');
-      await recordActivity(tx, actor, {
-        action: 'device.added',
-        recordId: created.id,
-        details: {
-          series: created.billSeries,
-          ...(created.kitchenScreen ? { kitchenScreen: true } : {}),
-        },
-      });
-      return created;
-    });
+    const device = await dataDb.withTenant({ tenantId }, (tx) =>
+      registerDevice(tx, actor, body, token),
+    );
 
     await access.auth.endSession(c);
     clearStaffCookie(c);
     setDeviceCookie(c, access.cookieKey, { tenantId, deviceId: device.id, token });
     c.get('logger').info('device.registered', { requestId: c.get('requestId') });
-    return c.json(view(device), 201);
+    return c.json(deviceView(device), 201);
   });
 
   app.get('/api/devices', access.requireStaff('devices.manage'), async (c) => {
@@ -164,7 +116,7 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
     );
     return c.json({
       devices: rows.map(({ device, lastUsedAt }) => ({
-        ...view(device),
+        ...deviceView(device),
         lastUsedAt: lastUsedAt?.toISOString() ?? null,
         removedAt: device.revokedAt?.toISOString() ?? null,
       })),
@@ -206,7 +158,7 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
       });
       return after;
     });
-    return c.json(view(changed));
+    return c.json(deviceView(changed));
   });
 
   /** Every request looks the device up, so it stops working at once. Its bill series stays used. */

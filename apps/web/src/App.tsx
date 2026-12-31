@@ -15,6 +15,7 @@ import { useIdleLock } from './base/idle';
 import { PinScreen } from './base/PinScreen';
 import { BOARD_QUIET_MS, useQuietUpdates } from './base/updates';
 import { flags } from './base/flags';
+import { JOIN_HASH, keepScannedCode } from './base/scanned-code';
 import { isHeld } from './base/hold';
 import { dockUis } from './docks';
 import { LockedScreen, type LockedUi } from './LockedScreen';
@@ -26,6 +27,7 @@ import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
 // Every component on one page, with made-up data. Loaded only when asked for.
 const Gallery = lazy(() => import('./Gallery'));
 const EmailSignIn = lazy(() => import('./base/EmailSignIn'));
+const JoinDevice = lazy(() => import('./base/JoinDevice'));
 const Signup = lazy(() => import('./signup/Signup'));
 const QrTrial = lazy(() => import('./QrTrial'));
 
@@ -34,12 +36,14 @@ declare const SITE_NAME: string;
 
 const lockedUi = dockUis.find((ui): ui is LockedUi => ui.locked !== undefined);
 
+keepScannedCode();
 let shownHash = window.location.hash;
 /** Stays the same while the screen is held, whatever the back button does to the address. */
 const currentHash = () => (isHeld() ? shownHash : (shownHash = window.location.hash));
 
 function onHashChange(changed: () => void) {
   const check = () => {
+    keepScannedCode();
     if (isHeld()) {
       const { pathname, search } = window.location;
       window.history.replaceState(window.history.state, '', pathname + search + shownHash);
@@ -56,7 +60,11 @@ export function App() {
   const hash = useSyncExternalStore(onHashChange, currentHash);
   return (
     <ToastProvider>
-      {hash.startsWith('#gallery') || hash.startsWith('#signup') ? (
+      {hash === JOIN_HASH ? (
+        <Suspense fallback={<Loading />}>
+          <JoinDevice name={SITE_NAME} />
+        </Suspense>
+      ) : hash.startsWith('#gallery') || hash.startsWith('#signup') ? (
         <Suspense fallback={<Loading />}>
           {hash.startsWith('#signup') ? (
             <Signup hash={hash} />
