@@ -112,7 +112,6 @@ function stillOn(order: Order, lines: readonly CartLine[], tried: readonly strin
   });
 }
 
-/** Sends the cart: a new order, or more lines for one. */
 /** In place of the pad and its cart, which are empty now. */
 const showSent = (orderId: string) =>
   replaceSteps(
@@ -120,6 +119,7 @@ const showSent = (orderId: string) =>
     `${PAD_HREF}/sent/${orderId}`,
   );
 
+/** Sends the cart: a new order, or more lines for one. */
 export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
   const toast = useToast();
   const { run, busy } = useSave();
