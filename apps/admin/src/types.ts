@@ -111,7 +111,22 @@ export type PrivateData = {
 /** Null: ordering in the app is on. Who and why are null for someone who may not read them. */
 export type OrderingStop = { since: string; by: string | null; reason: string | null } | null;
 
+/** Written in a form of the public site. */
+export type Message = {
+  id: string;
+  about: 'contact' | 'demo' | 'pricing' | 'help';
+  name: string;
+  /** A phone number or an email address. */
+  reach: string;
+  restaurant: string | null;
+  message: string | null;
+  createdAt: string;
+  doneAt: string | null;
+};
+
 export type HomePage = {
+  /** How many wait for an answer. */
+  messages: number;
   ordering: {
     everywhere: OrderingStop;
     restaurants: { id: string; name: string; since: string }[];

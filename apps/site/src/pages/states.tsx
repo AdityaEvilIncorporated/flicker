@@ -1,6 +1,7 @@
 import { TableDrawing, type Picture } from '@flicker/ui';
 import type { ReactNode } from 'react';
 import { LinkButton, PageTitle, PlainLink } from '../parts';
+import type { Settings } from '../settings';
 
 function State({
   picture,
@@ -50,5 +51,28 @@ export function Maintenance({ phone }: { phone?: string | undefined }) {
       We are working on the server. Please check again in a few minutes.
       {phone && ` Need help now? Call ${phone}.`}
     </State>
+  );
+}
+
+export function MessageSent() {
+  return (
+    <>
+      <PageTitle title="We have your message">
+        We read each one ourselves and answer on the number or email you gave.
+      </PageTitle>
+      <LinkButton href="/" className="self-start">
+        Go to the home page
+      </LinkButton>
+    </>
+  );
+}
+
+export function MessageNotSent({ phone, email }: Settings) {
+  const other = [phone && `call ${phone}`, email && `write to ${email}`].filter(Boolean);
+  return (
+    <PageTitle title="Your message was not sent">
+      Go back to the form, where your words should still be, and check the phone number or email. If
+      it still fails, try again in an hour{other.length > 0 && `, or ${other.join(' or ')}`}.
+    </PageTitle>
   );
 }

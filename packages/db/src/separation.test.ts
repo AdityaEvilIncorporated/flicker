@@ -30,6 +30,8 @@ const CONTROL_EXCEPTIONS = {
     'public.pay_settings',
     'public.pay_heard',
     'public.site_versions',
+    // Messages from the public site. Tested in apps/api/src/enquiries.
+    'public.enquiries',
     'public.auth_users',
     'public.auth_sessions',
     'public.auth_accounts',
@@ -98,6 +100,8 @@ const CONTROL_EXCEPTIONS = {
     'public.tenant_payments.jobs_adds',
     'public.tenant_prices.tenant_reads',
     'public.tenant_text_notices.jobs_rows',
+    'public.enquiries.site_adds',
+    'public.enquiries.admin_enquiries',
   ],
 };
 

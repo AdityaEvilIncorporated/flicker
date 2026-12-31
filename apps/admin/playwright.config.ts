@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 const port = 4175;
+const site = 4176;
 
 /**
  * Run with `pnpm --filter @flicker/admin a11y`. Needs a browser, so it is not part of `pnpm check`.
@@ -22,6 +23,11 @@ export default defineConfig({
     {
       command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${port}`,
       url: `http://127.0.0.1:${port}`,
+      reuseExistingServer: false,
+    },
+    {
+      command: `pnpm --filter @flicker/site build && pnpm --filter @flicker/site preview --host 127.0.0.1 --port ${site}`,
+      url: `http://127.0.0.1:${site}`,
       reuseExistingServer: false,
     },
   ],

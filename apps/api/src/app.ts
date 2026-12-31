@@ -39,6 +39,7 @@ import { mountSignup } from './signup';
 import { createCallerKey, isDinerAddress, isSignedInCaller } from './caller';
 import { mountBackupReport } from './backup-report';
 import { mountBackupAlarm } from './backups';
+import { ENQUIRY_PATH, mountEnquiries } from './enquiries';
 import { mountHealthReports, type FaultWatch } from './health';
 import { mountSitePages } from './site';
 
@@ -106,10 +107,11 @@ export function createApp(options: AppOptions) {
       (c.req.method.toUpperCase() === 'GET' && c.req.path === '/api/health') ||
       (userSkip !== undefined && userSkip(c)),
   };
-  const skipRecordIdRoutes =
-    options.auth !== undefined
-      ? [...(options.skipRecordIdRoutes ?? []), ...AUTH_SKIP_RECORD_ID_ROUTES]
-      : (options.skipRecordIdRoutes ?? []);
+  const skipRecordIdRoutes = [
+    ...(options.skipRecordIdRoutes ?? []),
+    { method: 'POST', path: ENQUIRY_PATH },
+    ...(options.auth !== undefined ? AUTH_SKIP_RECORD_ID_ROUTES : []),
+  ];
   const largerBodies = (options.docks ?? []).flatMap(({ manifest, largerBodies: own = [] }) =>
     own.map(({ path, maxBytes }) => ({ path: `/api/docks/${manifest.id}${path}`, maxBytes })),
   );
@@ -228,6 +230,10 @@ export function createApp(options: AppOptions) {
 
   // Register feature routes here (one line per task).
   mountSitePages(app, options.databases.control);
+  mountEnquiries(app, {
+    controlDb: options.databases.control,
+    ...(options.now !== undefined ? { now: options.now } : {}),
+  });
   if (options.auth !== undefined) {
     options.auth.mount(app);
     const { admin } = options.databases;

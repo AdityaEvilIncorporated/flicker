@@ -2,6 +2,13 @@
  * The only way in to the server. It has no public address: the four sites call it through a
  * service binding, and it calls the server through the private link (specs/architecture.md).
  */
+/** The forms of the public site, which has no scripts: a browser shows whatever comes back. */
+const FORM = '/api/enquiries';
+const notSent = () =>
+  new Response(null, {
+    status: 303,
+    headers: { Location: '/message-not-sent', 'Cache-Control': 'no-store' },
+  });
 const UNAVAILABLE = 'SERVICE_UNAVAILABLE';
 
 function failure(status, code, message) {
@@ -32,7 +39,7 @@ export default {
 
     try {
       // The private link decides where this goes. The host here is only a label.
-      return await env.SERVER.fetch(`http://flicker.internal${url.pathname}${url.search}`, {
+      const answer = await env.SERVER.fetch(`http://flicker.internal${url.pathname}${url.search}`, {
         method: request.method,
         headers,
         body: request.body,
@@ -40,7 +47,9 @@ export default {
         // Lets a body pass through as it arrives. Node needs it said; Cloudflare ignores it.
         duplex: 'half',
       });
+      return url.pathname === FORM && answer.status !== 303 ? notSent() : answer;
     } catch {
+      if (url.pathname === FORM) return notSent();
       // The server or the link is down. Pages show "offline" and keep what was entered.
       return failure(503, UNAVAILABLE, 'Service temporarily unavailable');
     }
