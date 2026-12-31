@@ -808,7 +808,8 @@ describe('another restaurant that means harm', () => {
       [
         'menu.stock.mark',
         {
-          ...{ targetId: secretDish, soldOut: true, markedAt: new Date().toISOString() },
+          ...{ targetId: secretDish, name: 'Dish', soldOut: true },
+          markedAt: new Date().toISOString(),
         },
       ],
       ['orders.order.mark_paid', { orderId, amountPaise: 12_300 }],
@@ -841,6 +842,9 @@ describe('another restaurant that means harm', () => {
       expect(['held', 'refused'], `${kind} ${JSON.stringify(asMine.body)}`).toContain(
         asMine.body.results[0].status,
       );
+      // Not for a wrong body, which would say nothing about whose it is.
+      expect(asMine.body.results[0].reason, kind).toMatch(/^[a-z_]+$/);
+      expect(asMine.body.results[0].reason, kind).not.toBe('invalid');
       saysNothing(JSON.stringify(asMine.body));
       // With their pass, and in their name.
       const stolen = await send(thief.tenantId, [record(kind, body, own.pass)]);
