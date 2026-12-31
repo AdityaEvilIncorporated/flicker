@@ -79,6 +79,7 @@ export function toRules(row: typeof t.taxRules.$inferSelect): TaxRules {
     roundToRupee: row.roundToRupee,
     discountLimitPercent: row.discountLimitPercent,
     serviceCharge: percent === null || taxClass === null ? null : { percent, taxClass },
+    serviceCode: row.serviceCode,
   };
 }
 
@@ -120,6 +121,7 @@ export const sameRules = (a: TaxRules, b: TaxRules): boolean =>
   a.typedTaxClass === b.typedTaxClass &&
   a.roundToRupee === b.roundToRupee &&
   a.discountLimitPercent === b.discountLimitPercent &&
+  a.serviceCode === b.serviceCode &&
   a.serviceCharge?.percent === b.serviceCharge?.percent &&
   a.serviceCharge?.taxClass === b.serviceCharge?.taxClass;
 

@@ -227,22 +227,43 @@ describe('a service charge taken off after the bill', () => {
     );
   });
 
-  test('not once a refund took a part of the charge, but after one of a line only', async () => {
+  test('also after a refund, until one took a part of the charge', async () => {
     const shop = await world.restaurant({ rules: { ...RULES, serviceCharge: CHARGE } });
     const till = await shop.till('manager');
-    const [one, two] = [await till.issue(mixed()), await till.issue(mixed())];
+    const off = (bill: { billId: string }) => `/bills/${bill.billId}/service-charge/off`;
     const part = { amountPaise: 1_000, reason: 'Cold' };
-    await till.change(one, '/refunds', part);
-    expect(await till.refused(`/bills/${one.billId}/service-charge/off`, {})).toEqual({
-      reason: 'has_refunds',
+    // From everything in proportion, and from one line.
+    for (const lines of [null, [{ position: 1, amountPaise: 1_000 }]]) {
+      const bill = await till.issue(mixed());
+      const { creditNotes } = await till.change(bill, '/refunds', { ...part, lines });
+      expect(creditNotes[0]?.lines.map((l) => l.position)).not.toContain(0);
+      const { payablePaise } = await till.ok(off(bill), {});
+      const rest = { amountPaise: payablePaise - 1_000, reason: 'Rest' };
+      expectAllBack(await till.change(bill, '/refunds', rest));
+    }
+    const bill = await till.issue(mixed());
+    const big = { amountPaise: bill.payablePaise - 100, reason: 'Cold' };
+    await till.change(bill, '/refunds', big);
+    expect(await till.refused(off(bill), {})).toEqual({ reason: 'has_refunds' });
+  });
+
+  test('a bill that was rounded down goes back whole when its lines are named', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till('manager');
+    // 105.00 and 52.31 with their tax. The bill is for 157.
+    const bill = await till.issue({ lines: [typed('Tea', 10_000), typed('Bun', 4_981)] });
+    expect(bill.roundOffPaise).toBeLessThan(0);
+    const [tea, bun] = bill.lines.map((l) => l.taxablePaise + l.cgstPaise + l.sgstPaise);
+    const back = (lines: { position: number; amountPaise: number }[]) => ({
+      amountPaise: lines.reduce((sum, l) => sum + l.amountPaise, 0),
+      reason: 'Cold',
+      lines,
     });
-    await till.change(two, '/refunds', {
-      ...part,
-      lines: [{ position: 1, amountPaise: 1_000 }],
-    });
-    const { payablePaise } = await till.ok(`/bills/${two.billId}/service-charge/off`, {});
-    const rest = { amountPaise: payablePaise - 1_000, reason: 'Rest' };
-    expectAllBack(await till.change(two, '/refunds', rest));
+    await till.change(bill, '/refunds', back([{ position: 1, amountPaise: tea ?? 0 }]));
+    // All that is left to pay is a little less than the bun.
+    const amountPaise = bill.payablePaise - (tea ?? 0);
+    expect(amountPaise).toBe((bun ?? 0) + bill.roundOffPaise);
+    expectAllBack(await till.change(bill, '/refunds', back([{ position: 2, amountPaise }])));
   });
 
   test('made without internet, the note is numbered when the record arrives', async () => {
@@ -311,6 +332,17 @@ describe('a guest with a GSTIN', () => {
     expect(plain).toMatchObject({ buyer: null, serviceCode: '9963' });
     // Names and numbers of guests are not in the activity log.
     expect(JSON.stringify(await shop.log())).not.toContain(BUYER.name);
+  });
+
+  test('has the longer code for a restaurant that chose it, on new bills only', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till('manager');
+    const old = await till.issue({ lines: [typed('Tea', 2_000)] });
+    await till.ok('/tax', { ...RULES, serviceCode: '996331' });
+    const made = await till.issue({ lines: [typed('Tea', 2_000)] });
+    expect(made.serviceCode).toBe('996331');
+    expect((await till.read(old.billId)).serviceCode).toBe('9963');
+    expect((await till.call('POST', '/tax', { ...RULES, serviceCode: '1234' })).status).toBe(400);
   });
 
   test('needs all three, a GSTIN of the right form, and a restaurant with GST', async () => {

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import {
   accessible,
@@ -175,8 +176,10 @@ test('a cashier bills an order, splits it, and corrects, refunds and voids with 
   await expect(page.getByRole('region', { name: 'Split between 2' })).toBeVisible();
   // The charge that came off has its credit note, so this bill stays.
   await expect(page.getByRole('region', { name: 'Credit notes' })).toContainText('Credit note C-');
-  await expect(button(page, 'Correct')).toBeDisabled();
-  await expect(page.getByText(/^A bill with a credit note cannot be corrected/)).toBeVisible();
+  await expect(button(page, 'Correct')).toBeHidden();
+  await expect(
+    page.getByText(/^This bill has a credit note, so it cannot be corrected/),
+  ).toBeVisible();
   await checked(page, 'credit-note');
 
   await takeOrder(page);
@@ -202,7 +205,7 @@ test('a cashier bills an order, splits it, and corrects, refunds and voids with 
   await expect(page).toHaveURL(second);
 
   await button(page, 'Refund').click();
-  await button(page, 'Part of it').click();
+  await button(page, 'Amount').click();
   await page.getByLabel('Amount', { exact: true }).fill('600');
   await expect(page.getByText('At most ₹515 is left on the bill.')).toBeVisible();
   await page.getByLabel('Amount', { exact: true }).fill('75');
@@ -210,9 +213,9 @@ test('a cashier bills an order, splits it, and corrects, refunds and voids with 
   await pin(page, MANAGER);
   await expect(page.getByRole('region', { name: 'Refunds' })).toContainText('₹440');
   const notes = page.getByRole('region', { name: 'Credit notes' });
-  await expect(notes).toContainText(/Credit note C-[A-Z]\/\d{4}\/000002, .*−₹75\.00/);
+  await expect(notes).toContainText(/Credit note C-[A-Z]\/\d{4}\/000002.*−₹75\.00/);
   await expect(paper(page)).toContainText('SAC 9963');
-  await expect(button(page, 'Void')).toBeDisabled();
+  await expect(button(page, 'Void')).toBeHidden();
   await checked(page, 'refunded');
 
   await takeOrder(page);
@@ -286,6 +289,123 @@ test('each role sees what it may do', async ({ page, browser }) => {
   await expect(
     mine.getByText('Bills are made on a shared device of the restaurant.'),
   ).toBeVisible();
+  await own.close();
+});
+
+test('a business guest gets a bill with their GSTIN, and a credit note for one dish', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const r = await shop(page);
+  await signIn(page, CASHIER);
+  await takeOrder(page);
+  await page.goto(bills);
+  await toBill(page).getByRole('button').click();
+  await button(page, 'Business guest').click();
+  const gstin = page.getByLabel('GSTIN', { exact: true });
+  await gstin.fill('09AAAAA0000A1Z5');
+  await page.getByLabel('Business name', { exact: true }).fill('Made Up Traders');
+  await page.getByLabel('Address', { exact: true }).fill('12 Sample Road, Jaipur');
+  await expect(page.getByText(/^Check this GSTIN/)).toBeVisible();
+  await expect(button(page, 'Put on the bill')).toBeDisabled();
+  await checked(page, 'buyer-wrong');
+  await gstin.fill('09AAAAA0000A1Z0'.toLowerCase());
+  await checked(page, 'buyer');
+  await button(page, 'Put on the bill').click();
+  await expect(page.getByText('Made Up Traders')).toBeVisible();
+  await checked(page, 'buyer-draft');
+  await button(page, 'Make bill for ₹515').click();
+  await expect(paper(page)).toContainText('GSTIN 09AAAAA0000A1Z0');
+  await checked(page, 'buyer-bill');
+  const url = page.url();
+
+  // On paper there is the bill alone.
+  await page.emulateMedia({ media: 'screen', colorScheme: 'light' });
+  const ink = await paper(page).evaluate((e) => getComputedStyle(e).color);
+  // Also from a device in dark mode, whose light letters nobody could read there.
+  await page.emulateMedia({ media: 'screen', colorScheme: 'dark' });
+  await expect(paper(page)).not.toHaveCSS('color', ink);
+  await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
+  await expect(paper(page)).toHaveCSS('color', ink);
+  await expect(paper(page)).toBeVisible();
+  await expect(button(page, 'Refund')).toBeHidden();
+  await expect(link(page, 'Back')).toBeHidden();
+  await page.setViewportSize(COMPUTER);
+  await expect(made(page)).toBeHidden();
+  await page.emulateMedia({ media: null, colorScheme: null });
+  await page.setViewportSize(PHONE);
+
+  // One of the two dosas: ₹140 and its tax.
+  await button(page, 'Refund').click();
+  await button(page, 'Items').click();
+  await button(page, 'More 2× Masala dosa').click();
+  await expect(page.getByText('₹147.00 back')).toBeVisible();
+  await checked(page, 'refund-items');
+  await pin(page, MANAGER);
+  await expect(page.getByRole('region', { name: 'Refunds' })).toContainText('₹368');
+  const why = page.getByText(/^This bill has a refund, so it cannot be corrected or voided/);
+  await why.scrollIntoViewIfNeeded();
+  await checked(page, 'refunded-item');
+  await link(page, /^Credit note C-/).click();
+  const note = page.getByRole('region', { name: /^Credit note C-/ });
+  await expect(note).toContainText('From 2× Masala dosa₹140.00');
+  await expect(note).toContainText('CGST 2.5% on ₹140.00₹3.50');
+  await expect(note).toContainText('Total given back₹147');
+  await expect(note).toContainText('09AAAAA0000A1Z0');
+  await expect(note).toContainText(/For bill [A-Z]\/\d{4}\/000001 of/);
+  await checked(page, 'note');
+  await page.evaluate(() => {
+    window.print = () => (document.title = 'printed');
+  });
+  await button(page, 'Print or save as PDF').click();
+  await expect(page).toHaveTitle('printed');
+  await page.emulateMedia({ media: 'print' });
+  await expect(button(page, 'Print or save as PDF')).toBeHidden();
+  await expect(note).toBeVisible();
+  await page.emulateMedia({ media: null });
+
+  // The rest of the bill goes back with its rounding, and then nothing is left.
+  await page.goto(`${url}/refund`);
+  await button(page, 'Items').click();
+  await button(page, 'More 2× Masala dosa').click();
+  await expect(button(page, 'More 2× Masala dosa')).toBeDisabled();
+  await button(page, 'More 1× Medu vada').click();
+  for (let i = 0; i < 3; i++) await button(page, 'More 3× Filter coffee').click();
+  await pin(page, MANAGER);
+  await expect(page.getByRole('region', { name: 'Refunds' })).toContainText('Left₹0');
+  await expect(button(page, 'Refund')).toBeDisabled();
+
+  // The month's numbers are for the owner and managers.
+  const numbers = '/#/d/billing/numbers';
+  await page.goto(numbers);
+  await expect(page.getByLabel('Month', { exact: true })).toBeHidden();
+  const refused = (await call(page, '/api/docks/billing/numbers/used?month=2026-12')) as object;
+  expect(refused).not.toHaveProperty('series');
+  await signIn(page, MANAGER);
+  await page.goto(numbers);
+  await expect(page.getByRole('region', { name: /^Bills / })).toContainText('Made1');
+  await expect(page.getByRole('region', { name: /^Credit notes / })).toContainText('Given2');
+  await checked(page, 'numbers');
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    link(page, 'Download for your accountant').click(),
+  ]);
+  expect(file.suggestedFilename()).toMatch(/^bill-numbers-\d{4}-\d{2}\.csv$/);
+  const text = await readFile(await file.path(), 'utf8');
+  expect(text).toMatch(/Bills,[A-Z]\/\d{4}\/000001,[A-Z]\/\d{4}\/000001,1,0,/);
+  expect(text).toMatch(/Credit notes,C-[A-Z]\/\d{4}\/000001,C-[A-Z]\/\d{4}\/000002,2,0,/);
+
+  const own = await browser.newContext({ viewport: PHONE });
+  const mine = await own.newPage();
+  await ownerSignsIn(mine, r);
+  await mine.goto('/');
+  await expect(mine.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  await mine.goto(numbers);
+  await expect(mine.getByRole('region', { name: /^Bills / })).toContainText('Made1');
+  await mine.goto(url);
+  await link(mine, /^Credit note C-.*000001/).click();
+  await expect(mine.getByRole('region', { name: /^Credit note C-/ })).toContainText('₹147');
   await own.close();
 });
 

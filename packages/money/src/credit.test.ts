@@ -105,6 +105,52 @@ test('the tax given back is the bill’s rate on what is given back, and both ha
   }
 });
 
+test('refunds of named lines are the whole bill too, also when it was rounded down', () => {
+  let roundedDown = 0;
+  for (let i = 0; i < 3_000; i++) {
+    const { total, ...bill } = randomBill();
+    let given: CreditAmounts = { parts: bill.parts.map(() => NOTHING_BACK), roundOff: 0 };
+    let left = total;
+    for (let n = 0; left > 0; n++) {
+      // From one line or several, up to all of each.
+      const wanted = new Map<number, number>();
+      let amount = 0;
+      for (const [at, p] of creditLeft(bill, given).parts.entries()) {
+        const most = Math.min(withTax(p), left - amount);
+        const some = n > 12 || next(3) === 0 ? most : next(most + 1);
+        if (some > 0 && (n > 12 || next(2) === 0)) {
+          wanted.set(at, some);
+          amount += some;
+        }
+      }
+      // Rounded up: these paise are in no line.
+      if (n > 12 && amount === 0) break;
+      const note = creditParts(bill, given, wanted);
+      expect(totalOf(note)).toBe(amount);
+      given = add(given, note);
+      creditLeft(bill, given);
+      left -= amount;
+    }
+    if (left > 0) given = add(given, creditAmount(bill, given, left));
+    if (total === 0) continue;
+    if (bill.roundOff < 0) roundedDown++;
+    expect(given.roundOff).toBe(bill.roundOff);
+    expect(given.parts).toEqual(bill.parts.map((p) => pick(p)));
+  }
+  expect(roundedDown).toBeGreaterThan(100);
+});
+
+test('the last part gives only what the others have no longer', () => {
+  const part = (taxable: number) => ({ taxable, cgst: 0, sgst: 0, vat: 0 });
+  const bill = { parts: [part(600), part(300), part(100)], roundOff: 0 };
+  const none = { parts: bill.parts.map(() => NOTHING_BACK), roundOff: 0 };
+  const from = (amount: number) => creditAmount(bill, none, amount, 2).parts.map((p) => p.taxable);
+  expect(from(90)).toEqual([60, 30, 0]);
+  expect(from(900)).toEqual([600, 300, 0]);
+  expect(from(950)).toEqual([600, 300, 50]);
+  expect(from(1_000)).toEqual([600, 300, 100]);
+});
+
 test('one line made smaller takes nothing from the others', () => {
   const bill = {
     parts: [

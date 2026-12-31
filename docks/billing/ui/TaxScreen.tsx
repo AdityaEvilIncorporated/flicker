@@ -2,7 +2,7 @@ import { callServer, useOnline, useServer, type ScreenProps } from '@flicker/doc
 import { gstRatesOn, readTaxClass } from '@flicker/money';
 import { Button, Field, Select, Toggle, useToast } from '@flicker/ui';
 import { useState } from 'react';
-import type { Business, TaxRules } from '../offline-bodies';
+import type { Business, ServiceCode, TaxRules } from '../offline-bodies';
 import {
   CARD,
   Hint,
@@ -41,6 +41,11 @@ const REGIMES = [
   { value: 'composition', label: 'Composition' },
 ] as const;
 
+const CODES = [
+  { value: '9963', label: 'Up to ₹5 crore (9963)' },
+  { value: '996331', label: 'Above ₹5 crore (996331)' },
+] as const;
+
 const wholePercent = (text: string, least: number, most: number): number | undefined => {
   const n = /^\d{1,3}$/.test(text.trim()) ? Number(text) : -1;
   return n >= least && n <= most ? n : undefined;
@@ -60,6 +65,7 @@ function Settings({
     rules?.regime === 'composition' ? 'composition' : 'regular',
   );
   const [typedTax, setTypedTax] = useState(rules?.typedTaxClass ?? 'gst_5');
+  const [code, setCode] = useState<ServiceCode>(rules?.serviceCode ?? '9963');
   const [limit, setLimit] = useState(String(rules?.discountLimitPercent ?? 10));
   const [round, setRound] = useState(rules?.roundToRupee ?? true);
   // Off until the owner turns it on, and even then staff ask the guest each time.
@@ -116,6 +122,7 @@ function Settings({
             roundToRupee: round,
             discountLimitPercent: limitPercent,
             serviceCharge: offers ? { percent: chargePercent, taxClass: chargeTax } : null,
+            serviceCode: code,
           },
         });
         forgetMine();
@@ -145,13 +152,22 @@ function Settings({
         />
       )}
       {hasGstin && regime === 'regular' ? (
-        <Select
-          label="Tax on items you type in"
-          value={typedTax}
-          options={options([...added, ...inPrice], typedTax)}
-          disabled={off}
-          onChange={change(setTypedTax)}
-        />
+        <>
+          <Select
+            label="Tax on items you type in"
+            value={typedTax}
+            options={options([...added, ...inPrice], typedTax)}
+            disabled={off}
+            onChange={change(setTypedTax)}
+          />
+          <Select
+            label="Sales in a year, for the service code (SAC)"
+            value={code}
+            options={CODES}
+            disabled={off}
+            onChange={change(setCode)}
+          />
+        </>
       ) : (
         <Hint>
           {hasGstin ? 'A composition bill shows no GST.' : 'Without a GSTIN, bills show no GST.'}

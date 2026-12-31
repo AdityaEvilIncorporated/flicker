@@ -11,7 +11,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { Split } from '../offline-bodies';
+import type { ServiceCode, Split } from '../offline-bodies';
 
 // Names and types only. Keys, checks and row rules live in db/migrations.
 
@@ -43,6 +43,7 @@ export const taxRules = pgTable('dk_billing_tax_rules', {
   discountLimitPercent: integer('discount_limit_percent').notNull(),
   serviceChargePercent: integer('service_charge_percent'),
   serviceChargeTaxClass: text('service_charge_tax_class'),
+  serviceCode: text('service_code').$type<ServiceCode>().notNull().default('9963'),
   fromDevice: boolean('from_device').notNull().default(false),
   staffId: uuid('staff_id'),
   createdAt: clock(),

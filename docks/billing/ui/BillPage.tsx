@@ -1,7 +1,19 @@
 import { useDevice, useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
 import { Button, useToast } from '@flicker/ui';
+import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { BillChip, CARD, Header, Hint, Pair, useChange, useWork, Waiting } from './common';
+import {
+  BillChip,
+  CARD,
+  hasChip,
+  Header,
+  Hint,
+  Pair,
+  ROW,
+  useChange,
+  useWork,
+  Waiting,
+} from './common';
 import { useBill } from './data';
 import {
   billHref,
@@ -15,8 +27,9 @@ import {
   shortNumber,
 } from './model';
 import { cameFrom } from './handover';
+import { PrintButton } from './NotePage';
 import { Paper } from './Paper';
-import { KIND, type ShownBill } from './shown';
+import { canTakeChargeOff, KIND, type ShownBill } from './shown';
 
 export function BillPage({ billId, canFinish }: { billId: string; canFinish: boolean }) {
   const { bill, error, reload } = useBill(billId);
@@ -35,7 +48,7 @@ export function BillPage({ billId, canFinish }: { billId: string; canFinish: boo
       <Header
         back={back}
         title={bill.label ?? `Bill ${shortNumber(bill.number)}`}
-        action={<BillChip bill={bill} />}
+        action={hasChip(bill) && <BillChip bill={bill} />}
       />
       {bill.notes.length > 0 && (
         <div className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container">
@@ -53,44 +66,51 @@ export function BillPage({ billId, canFinish }: { billId: string; canFinish: boo
       )}
       <Since bill={bill} />
       <Paper bill={bill} />
-      {bill.refunds.length > 0 && (
-        <section aria-label="Refunds" className={`${CARD} *:p-3`}>
-          {bill.refunds.map((r) => (
-            <Pair
-              key={r.id}
-              name={`Refunded ${dayText(r.at)}, ${clockText(r.at)}: ${r.reason}`}
-              value={exact(-r.amountPaise)}
-            />
-          ))}
-          <Pair strong name="Left" value={rupees(bill.payablePaise - bill.refundedPaise)} />
-        </section>
-      )}
-      {bill.creditNotes && bill.creditNotes.length > 0 && (
-        <section aria-label="Credit notes" className={`${CARD} *:p-3`}>
-          {bill.creditNotes.map((n) => (
-            <Pair
-              key={n.id}
-              name={`Credit note ${n.number}, ${dayText(n.issuedAt)}`}
-              value={exact(-n.totalPaise)}
-            />
-          ))}
-        </section>
-      )}
-      {bill.split && (
-        <section
-          aria-label={`Split between ${bill.split.parts.length}`}
-          className={`${CARD} *:p-3`}
-        >
-          {bill.split.parts.map((p, i) => (
-            <Pair
-              key={i}
-              name={`Person ${i + 1}`}
-              value={<strong>{rupees(p.amountPaise)}</strong>}
-            />
-          ))}
-        </section>
-      )}
-      {canFinish && <Actions bill={bill} reload={reload} />}
+      <div className="flex flex-col gap-3 print:hidden">
+        {bill.refunds.length > 0 && (
+          <section aria-label="Refunds" className={`${CARD} *:p-3`}>
+            {bill.refunds.map((r) => (
+              <Pair
+                key={r.id}
+                name={`Refunded ${dayText(r.at)}, ${clockText(r.at)}: ${r.reason}`}
+                value={exact(-r.amountPaise)}
+              />
+            ))}
+            <Pair strong name="Left" value={rupees(bill.payablePaise - bill.refundedPaise)} />
+          </section>
+        )}
+        {bill.creditNotes && bill.creditNotes.length > 0 && (
+          <section aria-label="Credit notes" className={CARD}>
+            {bill.creditNotes.map((n) => (
+              <a key={n.id} href={`${billHref(billId)}/note/${n.id}`} className={ROW}>
+                <span className="min-w-0 grow">
+                  <span className="block break-words">Credit note {n.number}</span>
+                  <span className="block text-caption text-on-surface-variant">
+                    {dayText(n.issuedAt)}
+                  </span>
+                </span>
+                <span className="shrink-0">{exact(-n.totalPaise)}</span>
+                <ChevronRight aria-hidden className="size-5 shrink-0" />
+              </a>
+            ))}
+          </section>
+        )}
+        {bill.split && (
+          <section
+            aria-label={`Split between ${bill.split.parts.length}`}
+            className={`${CARD} *:p-3`}
+          >
+            {bill.split.parts.map((p, i) => (
+              <Pair
+                key={i}
+                name={`Person ${i + 1}`}
+                value={<strong>{rupees(p.amountPaise)}</strong>}
+              />
+            ))}
+          </section>
+        )}
+        {canFinish && <Actions bill={bill} reload={reload} />}
+      </div>
     </div>
   );
 }
@@ -138,7 +158,6 @@ function Actions({ bill, reload }: { bill: ShownBill; reload: () => void }) {
   if (bill.void !== null || bill.where === 'held' || bill.where === 'refused') return null;
 
   const { billId, unsent, refundedPaise } = bill;
-  const charge = bill.serviceCharge;
   const takeOff = () =>
     run(async () => {
       const done = await change(
@@ -154,20 +173,23 @@ function Actions({ bill, reload }: { bill: ShownBill; reload: () => void }) {
   const connected = online && !unsent;
   const hasNote = (bill.creditNotes ?? []).length > 0;
   const isFinal = refundedPaise > 0 || hasNote || isMonthOver(bill);
-  const why: ReactNode = !connected
-    ? online
-      ? 'Correct, refund and void wait until this bill is sent.'
-      : 'Correct, refund and void need the internet.'
-    : refundedPaise > 0
-      ? 'A bill with a refund cannot be corrected or voided.'
-      : hasNote
-        ? 'A bill with a credit note cannot be corrected or voided. Refund what is too much.'
-        : isMonthOver(bill)
-          ? 'A bill from an earlier month cannot be corrected or voided. Refund it instead.'
-          : undefined;
+  const because =
+    refundedPaise > 0 ? 'has a refund' : hasNote ? 'has a credit note' : 'is from an earlier month';
+  const why: ReactNode = isFinal ? (
+    <>
+      This bill {because}, so it cannot be corrected or voided. Refund what is wrong on it, and make
+      a new bill for what is missing.
+    </>
+  ) : !connected ? (
+    online ? (
+      'Correct, refund and void wait until this bill is sent.'
+    ) : (
+      'Correct, refund and void need the internet.'
+    )
+  ) : undefined;
   return (
     <>
-      {charge !== null && charge.takenOff === null && refundedPaise === 0 && (
+      {canTakeChargeOff(bill) && (
         <Button look="secondary" busy={busy} onClick={() => void takeOff()}>
           Take service charge off
         </Button>
@@ -178,8 +200,8 @@ function Actions({ bill, reload }: { bill: ShownBill; reload: () => void }) {
         </Button>
         {mayIssue && (
           <>
-            {device && (
-              <Button look="secondary" disabled={!connected || isFinal} onClick={go('correct')}>
+            {device && !isFinal && (
+              <Button look="secondary" disabled={!connected} onClick={go('correct')}>
                 Correct
               </Button>
             )}
@@ -190,12 +212,15 @@ function Actions({ bill, reload }: { bill: ShownBill; reload: () => void }) {
             >
               Refund
             </Button>
-            <Button look="secondary" disabled={!connected || isFinal} onClick={go('void')}>
-              Void
-            </Button>
+            {!isFinal && (
+              <Button look="secondary" disabled={!connected} onClick={go('void')}>
+                Void
+              </Button>
+            )}
           </>
         )}
       </div>
+      <PrintButton />
       {mayIssue && why && <Hint>{why}</Hint>}
     </>
   );
