@@ -11,6 +11,7 @@ import {
   ServerDown,
 } from '@flicker/ui';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AtPin } from './AtPin';
 import { useIdleLock } from './base/idle';
 import { PinScreen } from './base/PinScreen';
 import { BOARD_QUIET_MS, useQuietUpdates } from './base/updates';
@@ -144,7 +145,10 @@ function SignedIn({ hash }: { hash: string }) {
     >
       <OfflineWarnings />
       {session.kind === 'pin' ? (
-        <PinScreen choices={session} onSignedIn={reload} onBusy={setTyping} />
+        <>
+          {!session.offline && <AtPin />}
+          <PinScreen choices={session} onSignedIn={reload} onBusy={setTyping} />
+        </>
       ) : session.kind === 'signed_out' ? (
         <Suspense fallback={<Loading />}>
           <EmailSignIn onSignedIn={reload} offerSignup />
