@@ -27,6 +27,8 @@ export interface MenuState {
   readonly fresh: boolean;
   /** QR ordering takes table orders here. Unknown until it answers, and never from a copy. */
   readonly inApp: boolean | undefined;
+  /** A waiter can be called from this table's code. */
+  readonly calls: boolean;
   /** Takeaway orders are sent in the app. Unknown until it answers, and never from a copy. */
   readonly takeawayInApp: boolean | undefined;
   /** 'gone': the code opens nothing. 'failed' and 'down', our server: no answer, so what is shown is the saved copy. */
@@ -59,24 +61,34 @@ const visible = () => document.visibilityState === 'visible';
 
 export const menuAddress = (code: string) => `/api/public/${encodeURIComponent(code)}/docks/menu`;
 
+interface AtTable {
+  readonly inApp: boolean;
+  readonly calls: boolean;
+}
+
 /**
- * Whether QR ordering takes table orders here, so that one meal is never offered twice. A server
- * without QR ordering, or with it off for this restaurant, says 404 or 403. `off`: our team has
+ * Whether QR ordering takes table orders here, so that one meal is never offered twice, and whether
+ * a waiter can be called, which goes on when orders go to WhatsApp. A server without QR ordering, or
+ * with it off for this restaurant, says 404 or 403. `off`: our team has
  * turned off ordering in the app. It is asked by address: no dock imports another.
  */
-async function askInApp(code: string, signal: AbortSignal): Promise<boolean> {
+async function askTable(code: string, signal: AbortSignal): Promise<AtTable> {
   const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/qr/place`, {
     signal,
     cache: 'no-cache',
   });
-  if (res.status === 404 || res.status === 403) return false;
+  if (res.status === 404 || res.status === 403) return { inApp: false, calls: false };
   if (!res.ok) throw new Error(String(res.status));
   const place = (await res.json()) as {
     whatsapp?: boolean;
+    calls?: boolean;
     off?: boolean;
     readOnly?: boolean;
   };
-  return place.whatsapp !== true && place.off !== true && place.readOnly !== true;
+  return {
+    inApp: place.whatsapp !== true && place.off !== true && place.readOnly !== true,
+    calls: place.calls === true,
+  };
 }
 
 /**
@@ -113,6 +125,7 @@ export function usePublicMenu(code: string, atTable: boolean) {
       at: copy?.at ?? 0,
       fresh: false,
       inApp: undefined,
+      calls: false,
       takeawayInApp: undefined,
       problem: undefined,
     };
@@ -138,6 +151,7 @@ export function usePublicMenu(code: string, atTable: boolean) {
           at: 0,
           fresh: false,
           inApp: undefined,
+          calls: false,
           takeawayInApp: undefined,
           problem: 'gone',
         });
@@ -147,13 +161,21 @@ export function usePublicMenu(code: string, atTable: boolean) {
       if (!res.ok) throw new Error(String(res.status));
       const menu = (await res.json()) as PublicMenu;
       if (!Array.isArray(menu.categories)) throw new Error('Not a menu');
-      const inApp = atTable ? await askInApp(code, stop.signal) : undefined;
+      const table = atTable ? await askTable(code, stop.signal) : undefined;
       const takeawayInApp = atTable
         ? undefined
         : menu.orders.takeawayInApp && (await askTakeaway(code, stop.signal));
       const at = Date.now();
       writeCopy(code, { at, menu });
-      setState({ menu, at, fresh: true, inApp, takeawayInApp, problem: undefined });
+      setState({
+        menu,
+        at,
+        fresh: true,
+        inApp: table?.inApp,
+        calls: table?.calls === true,
+        takeawayInApp,
+        problem: undefined,
+      });
     } catch (error) {
       const down = error instanceof Error && /^5\d\d$/.test(error.message);
       setState((was) => ({

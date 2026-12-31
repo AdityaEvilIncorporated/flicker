@@ -170,9 +170,13 @@ describe('places and printed codes', () => {
     expect(pub.body.kind).toBe('room');
     expect(pub.headers.get('cache-control')).toContain('max-age=60');
     // Table orders stay in the app unless the restaurant chose WhatsApp.
-    expect(pub.body.whatsapp).toBe(false);
+    expect(pub.body).toMatchObject({ whatsapp: false, calls: true });
     await shop.setting('tableOrdersOnWhatsapp', true);
-    expect((await world.phone().readPublic(room.code)).body.whatsapp).toBe(true);
+    // A waiter can be called either way.
+    expect((await world.phone().readPublic(room.code)).body).toMatchObject({
+      whatsapp: true,
+      calls: true,
+    });
 
     // Update name/section
     const edited = await shop.owner.ok('PATCH', `/places/${room.placeId}`, {

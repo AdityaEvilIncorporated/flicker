@@ -27,7 +27,7 @@ test('a guest who loads the page again finds the open order, and nobody sends a 
   expect((await add()).status).toBe(201);
   expect((await phone.call('POST', '/cart/send', { orderId })).status).toBe(201);
   const page = () => shop.phone().readPublic(place.code);
-  expect(await page()).toMatchObject({ status: 200, body: { readOnly: false } });
+  expect(await page()).toMatchObject({ status: 200, body: { readOnly: false, calls: true } });
 
   await withClient(world.cluster.url('postgres', 'control'), (c) =>
     c.query(
@@ -36,7 +36,10 @@ test('a guest who loads the page again finds the open order, and nobody sends a 
     ),
   );
   // What the page asks for when it is loaded again.
-  expect(await page()).toMatchObject({ status: 200, body: { readOnly: true, name: 'T4' } });
+  expect(await page()).toMatchObject({
+    status: 200,
+    body: { readOnly: true, calls: false, name: 'T4' },
+  });
   expect((await phone.ok('GET', '/orders')).orders).toMatchObject([{ orderId }]);
   await phone.ok('GET', '/state');
   await phone.ok('GET', '/menu');

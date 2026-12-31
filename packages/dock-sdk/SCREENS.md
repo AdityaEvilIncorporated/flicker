@@ -17,6 +17,8 @@ The apps find a dock's screens by path, so nothing in `apps/` changes. See `dock
   person asked for, or the device never locks.
 - `<DockSlot name="table.card" context={{ tableId }} />` shows what other docks registered in `parts`
   for that name, without an import either way. A part for `home.figures` or `home.needs` is an `<li>`.
+  On a diner's page it is `<DinerSlot>`, and `parts` in `ui/diner.ts`. The page asks the server first
+  whether there is something to show: a diner's phone does not know which docks are on.
 - `parts` for `app.always` are on every page, and those for `app.kitchen-screen` on every page of a
   device marked as a kitchen screen. For what must not wait for its own screen, such as a sound.
 - `locked: { path, load }` is what such a device shows while it is locked. Only one dock can have it. The
