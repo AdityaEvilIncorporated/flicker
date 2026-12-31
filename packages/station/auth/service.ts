@@ -1004,13 +1004,15 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   }
 
   async function endSession(c: Context<StationEnv>): Promise<void> {
-    const session = await resolveSession(c);
-    if (session !== null) {
-      await db.withoutTenant(async (tx) => {
-        await tx.delete(control.authSessions).where(eq(control.authSessions.id, session.sessionId));
-      });
-    }
     try {
+      const session = await resolveSession(c);
+      if (session !== null) {
+        await db.withoutTenant(async (tx) => {
+          await tx
+            .delete(control.authSessions)
+            .where(eq(control.authSessions.id, session.sessionId));
+        });
+      }
       const res = await auth.api.signOut({
         headers: c.req.raw.headers,
         returnHeaders: true,
@@ -1030,6 +1032,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         clearAuthCookies(c);
       }
     } catch {
+      // Whatever the database does, the browser forgets it: this may be a till that others use.
       clearAuthCookies(c);
     }
   }
