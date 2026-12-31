@@ -2,6 +2,7 @@ import { Button, Dialog, useToast } from '@flicker/ui';
 import { X } from 'lucide-react';
 import {
   deviceProblem,
+  DockSlot,
   ServerError,
   useDevice,
   useOnline,
@@ -170,6 +171,9 @@ export function Detail({
         </p>
       )}
       <ToBill orders={[order]} look="order" />
+      {!order.practice && stage !== 'draft' && stage !== 'cancelled' && (
+        <DockSlot name="orders.order" context={{ orderId }} />
+      )}
       {takes && connected && !place && !order.practice && stage !== 'cancelled' && (
         <StatusLink orderId={orderId} />
       )}

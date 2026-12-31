@@ -16,7 +16,9 @@ const { cluster, api } = world;
 async function addRestaurant(url?: URL) {
   const asked = url?.searchParams.get('dock')?.split(',') ?? [];
   const docks = new Set(
-    asked.filter((d) => ['menu', 'orders', 'tables', 'kitchen', 'qr', 'billing'].includes(d)),
+    asked.filter((d) =>
+      ['menu', 'orders', 'tables', 'kitchen', 'qr', 'billing', 'punch-card'].includes(d),
+    ),
   );
   // The floor screens show what each table has ordered.
   if (docks.has('tables') && url?.searchParams.has('only') !== true) docks.add('orders');

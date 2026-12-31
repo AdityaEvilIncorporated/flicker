@@ -6,7 +6,8 @@
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
     "./ui": "./ui/index.ts",
-    "./counter": "./counter/index.ts"
+    "./counter": "./counter/index.ts",
+    "./counter/words": "./counter/words.ts"
   },
   "scripts": {
     "typecheck": "tsc && tsc -p tsconfig.ui.json"

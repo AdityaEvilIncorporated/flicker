@@ -96,6 +96,9 @@ importers:
       '@flicker/dock-orders':
         specifier: workspace:*
         version: link:../../docks/orders
+      '@flicker/dock-punch-card':
+        specifier: workspace:*
+        version: link:../../docks/punch-card
       '@flicker/dock-qr':
         specifier: workspace:*
         version: link:../../docks/qr

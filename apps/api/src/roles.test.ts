@@ -6,6 +6,7 @@ import { kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock } from '@flicker/dock-orders';
 import { printingDock } from '@flicker/dock-printing';
+import { punchCardDock } from '@flicker/dock-punch-card';
 import { qrDock } from '@flicker/dock-qr';
 import { mountDocks } from '@flicker/dock-sdk';
 import { tablesDock } from '@flicker/dock-tables';
@@ -20,7 +21,16 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 vi.setConfig({ testTimeout: 60_000 });
 
 const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
-const docks = [menuDock, ordersDock, billingDock, tablesDock, kitchenDock, printingDock, qrDock];
+const docks = [
+  menuDock,
+  ordersDock,
+  billingDock,
+  tablesDock,
+  kitchenDock,
+  printingDock,
+  qrDock,
+  punchCardDock,
+];
 let world: ReturnType<typeof createTestRestaurants>;
 
 beforeAll(() => {
