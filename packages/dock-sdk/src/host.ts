@@ -9,7 +9,6 @@ import { z } from 'zod';
 import { createDockCalls, oneTransactionAtATime, type CallerIdentity } from './calls';
 import {
   dockManifestSchema,
-  isSetupRoute,
   type BusinessDetails,
   type DockDefinition,
   type DockRouteDeps,
@@ -36,11 +35,7 @@ import {
 export interface MountDocksDeps {
   readonly controlDb: Database;
   readonly dataDb: Database;
-  /** With `preparing`, also for an owner whose request still waits. Without it they are refused. */
-  readonly resolveSession: (
-    c: Context<StationEnv>,
-    access?: { readonly preparing: boolean },
-  ) => Promise<TenantSession | undefined>;
+  readonly resolveSession: (c: Context<StationEnv>) => Promise<TenantSession | undefined>;
   /** The restaurant of a locked kitchen screen. Without it, such screens can read nothing. */
   readonly resolveLockedScreen?: (c: Context<StationEnv>) => Promise<TenantSession>;
   readonly baseCapabilities?: readonly string[];
@@ -66,12 +61,6 @@ async function readBusiness(
     const legal = await newestLegal(tx, session.tenantId);
     return tenant === undefined || legal === null ? null : { name: tenant.name, ...legal };
   });
-}
-
-/** The docks asked for, if this is an owner whose request still waits. */
-function docksAskedFor(c: Context<StationEnv>): readonly string[] | undefined {
-  const principal = getPrincipal(c);
-  return principal?.kind === 'owner' ? principal.preparing : undefined;
 }
 
 async function readOptionalDisableBody(c: Context<StationEnv>): Promise<{ confirm?: boolean }> {
@@ -194,12 +183,10 @@ export function mountDocks(
     deps.baseCapabilities !== undefined ? { baseCapabilities: deps.baseCapabilities } : {};
 
   app.get('/api/docks/switches', async (c) => {
-    const session = await deps.resolveSession(c, { preparing: true });
+    const session = await deps.resolveSession(c);
     if (session === undefined) throw new AppError('UNAUTHORIZED');
-    const preparing = docksAskedFor(c);
     const snapshot = await loadTenantDockStates(deps.controlDb, session, docks, {
       ...resolveOpts,
-      ...(preparing !== undefined ? { preparing } : {}),
     });
     return c.json(snapshot);
   });
@@ -373,11 +360,7 @@ export function mountDocks(
       '*',
       dockGuardMiddleware({
         ...guardOpts,
-        resolveSession: (c) =>
-          deps.resolveSession(c, {
-            preparing: isSetupRoute(dock, c.req.method, c.req.path.slice(root.length) || '/'),
-          }),
-        preparing: docksAskedFor,
+        resolveSession: deps.resolveSession,
         root: () => root,
       }),
     );

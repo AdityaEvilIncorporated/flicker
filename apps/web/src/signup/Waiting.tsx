@@ -1,6 +1,5 @@
 import { Button, TextArea } from '@flicker/ui';
 import { useState } from 'react';
-import { beginSetup } from '../setup/preparing';
 import { detailsOf, draftOf, LegalFields } from '../legal/LegalFields';
 import { call, type Feature, type Restaurant } from './api';
 import { Form, Page, Problem, useAction } from './parts';
@@ -116,15 +115,10 @@ export function Waiting({
         </section>
       )}
       <Legal restaurant={restaurant} onChange={onChange} />
-      <section className="flex flex-col gap-3 border-t border-outline-variant pt-4">
-        <h2 className="text-title">Set up while you wait</h2>
-        <p className="text-on-surface-variant">
-          Add your menu, tables and staff. Guests see nothing until you are approved.
-        </p>
-        <Button block onClick={beginSetup}>
-          Start setting up
-        </Button>
-      </section>
+      <p className="border-t border-outline-variant pt-4 text-on-surface-variant">
+        Once we approve it, you read the agreement and the price here. After your yes you can add
+        your menu, tables and staff.
+      </p>
       <Button look="quiet" onClick={onChange}>
         Check for an answer
       </Button>

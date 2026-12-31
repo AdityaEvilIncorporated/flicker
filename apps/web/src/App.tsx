@@ -97,16 +97,6 @@ function SignedIn({ hash }: { hash: string }) {
     if (ready) setNoBoard(false);
   }, [ready]);
 
-  const toast = useToast();
-  const preparing = session.kind === 'ready' ? session.person.preparing === true : undefined;
-  const wasPreparing = useRef(preparing);
-  useEffect(() => {
-    if (wasPreparing.current === true && preparing === false) {
-      toast('Your restaurant is approved. You can go on here.');
-    }
-    wasPreparing.current = preparing;
-  }, [preparing, toast]);
-
   if (session.kind === 'loading') return <Splash />;
   if (session.kind === 'ready') {
     const staff = session.person.staffId !== undefined;

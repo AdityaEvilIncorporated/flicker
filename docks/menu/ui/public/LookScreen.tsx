@@ -1,4 +1,4 @@
-import { callServer, fileAddress, useServer } from '@flicker/dock-sdk/ui';
+import { callServer, useServer } from '@flicker/dock-sdk/ui';
 import {
   Button,
   cx,
@@ -30,7 +30,7 @@ const DOTS: Record<LookTheme, string> = {
 /** A logo is shown small, so it is sent small. */
 const LOGO_SIDE = 256;
 
-const photo = (id: string) => fileAddress(`${MENU_PATH}/photos/${id}`);
+const photo = (id: string) => `${MENU_PATH}/photos/${id}`;
 
 /** The logo, cover photo and colours of the pages diners see, with a look before saving. */
 export default function LookScreen() {

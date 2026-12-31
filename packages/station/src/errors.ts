@@ -33,10 +33,6 @@ export const ERROR_CATALOG = {
       'Nothing was saved: another window has opened a different restaurant. Open this one again there, then save here',
   },
   STAFF_FULL: { status: 409, message: 'There is no room for more people. Ask us for help' },
-  SETUP_FULL: {
-    status: 409,
-    message: 'Too many changes for now. You can go on once your restaurant is approved',
-  },
   REFERENCE_USED: { status: 409, message: 'This UPI reference is already recorded' },
   OPEN_WORK: { status: 409, message: 'This feature has unfinished work' },
   OPEN_WORK_UNREADABLE: {
