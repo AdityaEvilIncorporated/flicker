@@ -86,7 +86,7 @@ export function Row({ title, text, end }: { title: ReactNode; text?: ReactNode; 
 
 /** A link in words, where the page is a plain list. */
 export const LINK =
-  'inline-flex min-h-touch items-center text-label-lg underline underline-offset-4';
+  'inline-flex min-h-touch min-w-touch items-center justify-end text-label-lg underline underline-offset-4';
 
 export const LINK_BUTTON =
   'inline-flex min-h-touch items-center rounded border border-outline bg-surface-bright px-4 text-label-lg';
