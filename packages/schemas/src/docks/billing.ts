@@ -20,6 +20,8 @@ export const billSummary = z.strictObject({
   outletId: id.nullable(),
   /** Every order that has a line on it. Empty for a typed bill. */
   orderIds: ids,
+  /** The same orders, with what their lines on it come to before discount and tax on top. */
+  orders: z.array(z.strictObject({ orderId: id, linesPaise: amountPaise })).max(500),
   /** As it was made. */
   totalPaise: amountPaise,
   /** The total, less a service charge that was taken off. 0 for a void bill. */
@@ -68,6 +70,6 @@ export type BillingCalls = Callable<typeof billingCalls>;
 /**
  * The record is always the bill. `changed`: it was voided, money was given back or its service charge
  * was taken off. A correction is `changed` for the old bill and `issued` for the new one. One that was
- * billed twice without internet is void from the start and is never `issued`.
+ * billed twice without internet is void from the start: it is `changed` and never `issued`.
  */
 export const billingEvents = ['billing.bill.issued', 'billing.bill.changed'] as const;

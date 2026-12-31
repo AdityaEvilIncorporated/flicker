@@ -37,6 +37,7 @@ test('another dock reads a bill, what came after it, and what it replaces', asyn
       deviceId: till.deviceId,
       outletId: shop.outletId,
       orderIds: [orderId],
+      orders: [{ orderId, linesPaise: 10_000 }],
       totalPaise: first.totalPaise,
       payablePaise: first.totalPaise,
       refundedPaise: 0,
@@ -111,7 +112,7 @@ test('another dock reads a bill, what came after it, and what it replaces', asyn
   );
 });
 
-test('a repeat tells nobody twice, and a bill made twice without internet tells nobody', async () => {
+test('a repeat tells nobody twice, and a bill made twice without internet is told as changed', async () => {
   const shop = await world.restaurant();
   const till = await shop.till('manager');
   const orderId = await shop.order();
@@ -129,7 +130,7 @@ test('a repeat tells nobody twice, and a bill made twice without internet tells 
     'held: already_billed',
   );
   expect(await shop.decide(till, id)).toBe('review: already_billed');
-  expect(await events(shop.tenantId)).toEqual([`issued ${bill.billId}`]);
+  expect(await events(shop.tenantId)).toEqual([`issued ${bill.billId}`, `changed ${id}`]);
 });
 
 test('old bills are read while Billing is off, and never those of another restaurant', async () => {

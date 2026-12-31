@@ -8,6 +8,7 @@ const CLOSED: readonly OrderStage[] = ['served', 'collected', 'cancelled'];
 export function fakeOrders() {
   const orders = new Map<string, OrderView>();
   const closedSittings = new Set<string>();
+  const marked = new Map<string, number>();
 
   const viewed = (lines: OrderLine[], addedWith: string) =>
     lines.map((line) => ({ ...line, cancelled: null, added: { with: addedWith, offline: false } }));
@@ -70,6 +71,15 @@ export function fakeOrders() {
         if (order.lines.every((l) => l.cancelled !== null)) order.stage = 'cancelled';
       }
       return yes({ orderId, lineId });
+    },
+
+    markPaid: ({ orderId, amountPaise }) => {
+      const order = orders.get(orderId);
+      if (!order) return no('not_found');
+      const paid = Math.min(order.totalPaise, (marked.get(orderId) ?? 0) + amountPaise);
+      marked.set(orderId, paid);
+      if (paid >= order.totalPaise) order.markedPaid = true;
+      return yes({ orderId, markedPaid: order.markedPaid });
     },
 
     listOpenOrders: ({ sittingIds }) =>
