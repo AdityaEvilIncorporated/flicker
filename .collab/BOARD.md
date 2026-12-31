@@ -173,3 +173,4 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-114](tasks/T-114.md) | Payment keys reach the server safely | T-100 | Strongest | Done (PR 120) |
 | T-116 | A restore no longer stops when a restaurant is approved | T-071 | Strongest | Done (PR 125) |
 | [T-117](tasks/T-117.md) | Screens for credit notes and business guests | T-096 | Mid, with strongest review | Open |
+| [T-118](tasks/T-118.md) | A served item taken back in the kitchen | T-056, T-051 | Strongest | Open |
