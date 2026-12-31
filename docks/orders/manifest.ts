@@ -40,6 +40,7 @@ export const ordersManifest = {
       'qr.order.question_changed',
       'kitchen.order.items_changed',
       'kitchen.order.ready',
+      'kitchen.order.recalled',
     ],
   },
   settings: {

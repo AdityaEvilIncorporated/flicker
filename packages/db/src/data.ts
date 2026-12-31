@@ -59,6 +59,20 @@ export const devices = pgTable('devices', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const deviceCodes = pgTable('device_codes', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  name: text('name').notNull(),
+  outletId: uuid('outlet_id').notNull(),
+  kitchenScreen: boolean('kitchen_screen').notNull().default(false),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  deviceId: uuid('device_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const staff = pgTable('staff', {
   tenantId: uuid('tenant_id').notNull(),
   id: uuid('id').notNull(),

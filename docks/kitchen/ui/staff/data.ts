@@ -437,13 +437,14 @@ export function useSave(after: () => void) {
     };
     try {
       if (canKeep && (first || !online)) return await keep();
-      await callServer(`${KITCHEN_PATH}${path}`, {
+      const answer = await callServer<{ orderClosed?: boolean }>(`${KITCHEN_PATH}${path}`, {
         method,
         body,
         recordId,
         ...(canKeep ? { timeoutMs: ANSWER_MS } : {}),
       });
       ids.current.delete(key);
+      if (answer.orderClosed) toast('This order is paid and closed. It stays closed.');
       return 'sent';
     } catch (error) {
       if (canKeep && isNoAnswer(error)) return await keep();

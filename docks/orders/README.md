@@ -20,7 +20,9 @@ no order can be taken or changed, and orders already taken stay readable.
 ## Rules
 
 - Stages: draft, waiting, accepted, preparing, ready, served (table) or collected, cancelled. The
-  allowed steps are in `api/rules.ts`. Ready can go back to preparing. Finished is finished
+  allowed steps are in `api/rules.ts`. Ready can go back to preparing. Finished is finished,
+  but for one thing: when the kitchen says that something was not served after all (`kitchen.order.recalled`),
+  an order that is still open goes on. Whoever tapped last is right, by the time of the tap
 - Lines, cancellations, stage steps and paid marks are only ever added. The database refuses to change
   or delete them
 - Cancelling needs a reason, and a manager's approval once the order is accepted. Cancelling the last

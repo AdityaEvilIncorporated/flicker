@@ -544,8 +544,11 @@ describe('api base integration', () => {
         'POST /api/customers/:id/phone',
         // Changes nothing: what is typed must stay out of the address (L-151).
         'POST /api/customers/search',
+        // Only shows a code. The device it adds is logged.
+        'POST /api/device-codes',
         'POST /api/devices',
         'POST /api/devices/:id/remove',
+        'POST /api/devices/join',
         'POST /api/docks/:dockId/disable',
         'POST /api/docks/:dockId/enable',
         'POST /api/export',

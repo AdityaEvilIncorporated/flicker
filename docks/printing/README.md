@@ -1,7 +1,7 @@
 # Printing (`printing`)
 
-Dock number 7. Table prefix `dk_printing_`. Printers, print jobs and how slips look. The server only: the
-screens and the Print Helper come later, and the dock joins the running API with its screens.
+Dock number 7. Table prefix `dk_printing_`. Printers, print jobs and how slips look. The Print Helper
+comes later.
 
 It asks no other dock. Bills and kitchen slips are given to it with the call `print`
 (`packages/schemas/src/docks/printing.ts`). Alone it can set up printers and print a test. When it is
@@ -88,9 +88,20 @@ The device prints by itself with `slips.ts` and saves `printing.bill.printed` or
 before the order is sent if you can. The same record tells of a job taken before the internet went, with
 its `takeId`. `printed_twice`: saved, and staff should look, because the kitchen may cook it twice.
 
+## Screens
+
+`ui/PrintersScreen.tsx` has the printers, the set-up, the test print, what did not print and recent slips.
+`ui/Runner.tsx` is on every page of a device that prints: it takes slips and says what is wrong.
+
+- **How a printer is reached is kept on the device** (`ui/links.ts`), its name and paper on the server. USB and
+  Bluetooth print by themselves from Chrome or Edge. Everything else goes through the print window
+- **A device prints only while somebody is signed in on it.** After the idle lock slips wait, and the lock
+  screen says how many: `GET /api/locked/device/printing/waiting` answers a number and nothing else
+- A printer that says it has no paper is given no slip. Many cheap ones say nothing, and then it is sent
+- Room for 50 printers in use and 500 with the removed ones
+
 ## Not here yet
 
-- **A device takes jobs only while somebody is signed in on it.** After the idle lock, slips wait
 - A printer for one kitchen station. Every kitchen printer of an outlet gets every kitchen slip
 - Slips in Hindi and other scripts, the Print Helper, and trying any of this on a real printer
 

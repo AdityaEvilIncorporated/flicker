@@ -1,14 +1,22 @@
 import { lockSittings } from '@flicker/dock-sdk';
-import { kitchenCalls, ordersCalls, tablesCalls, type Sitting } from '@flicker/schemas';
+import {
+  isOpenOrder,
+  kitchenCalls,
+  ordersCalls,
+  stageAfterRecall,
+  tablesCalls,
+  type Sitting,
+} from '@flicker/schemas';
 import { defineEventConsumer, type EventHandlerContext } from '@flicker/station/events';
 import { tellScreens, tellVisits } from '@flicker/station/live';
 import { openVisits } from '@flicker/station/public';
-import { and, eq } from 'drizzle-orm';
-import { dkQrOrders } from '../db/schema';
+import { and, eq, max } from 'drizzle-orm';
+import { dkQrOrderHistory, dkQrOrders, dkQrSittings } from '../db/schema';
 import { qrManifest } from '../manifest';
 import { MENU_NOTICE } from '../menu-notice';
 import { FINISHED } from './changes/changes';
 import { closeWaitingChanges, findWaitingChange } from './changes/store';
+import { appendHistory, loadOrderLines, tellOrder } from './common';
 import {
   attachUnseated,
   closeTableSittingRecords,
@@ -101,6 +109,60 @@ async function progressed({ tx, session, event }: EventHandlerContext): Promise<
   await tellPhonesOfOrder(tx, session, event.recordId);
 }
 
+/**
+ * A cook took back what was called served. An order that is kept here goes on, as one in Orders does:
+ * not if somebody handed it over after that, and never once it is paid or the party has left.
+ */
+async function recalled(context: EventHandlerContext): Promise<void> {
+  const { tx, session, event, callDock } = context;
+  const orderId = event.recordId;
+  const [order] = await tx
+    .select()
+    .from(dkQrOrders)
+    .where(and(eq(dkQrOrders.tenantId, session.tenantId), eq(dkQrOrders.id, orderId)))
+    .for('update');
+  const handedOver = order?.stage === 'served' || order?.stage === 'collected';
+  if (order?.storage !== 'kept' || !handedOver || !isOpenOrder(order)) return progressed(context);
+  if (order.sittingId !== null) {
+    const [party] = await tx
+      .select({ endedAt: dkQrSittings.endedAt })
+      .from(dkQrSittings)
+      .where(
+        and(eq(dkQrSittings.tenantId, session.tenantId), eq(dkQrSittings.id, order.sittingId)),
+      );
+    if (party !== undefined && party.endedAt !== null) return;
+  }
+  const [last] = await tx
+    .select({ at: max(dkQrOrderHistory.at) })
+    .from(dkQrOrderHistory)
+    .where(
+      and(
+        eq(dkQrOrderHistory.tenantId, session.tenantId),
+        eq(dkQrOrderHistory.orderId, orderId),
+        eq(dkQrOrderHistory.action, 'stage_changed'),
+      ),
+    );
+  if (last?.at != null && last.at > (event.madeAt ?? event.sentAt)) return;
+  const answer = await callDock('kitchen', kitchenCalls).readItemStates({ orderIds: [orderId] });
+  if (!answer.ok) throw new Error(`Kitchen did not say how far it is: ${answer.refusal.reason}`);
+  const states = new Map(answer.value.items.map((i) => [i.lineId, i.state]));
+  const lines = await loadOrderLines(tx, session, orderId);
+  const wanted = lines.filter((l) => l.cancelledAt === null).map((l) => states.get(l.id));
+  const stage = stageAfterRecall(wanted);
+  if (stage === undefined) return;
+  const [updated] = await tx
+    .update(dkQrOrders)
+    .set({ stage, revision: order.revision + 1, updatedAt: new Date() })
+    .where(and(eq(dkQrOrders.tenantId, session.tenantId), eq(dkQrOrders.id, orderId)))
+    .returning();
+  if (updated === undefined) throw new Error('The order that was just read is not there');
+  await appendHistory(tx, session, {
+    ...{ orderId, action: 'stage_changed', actorKind: 'system', actorId: null },
+    ...{ order: updated, lines },
+  });
+  await tellOrder(tx, session, 'qr.order.stage_changed', orderId, event.id);
+}
+
 /** Sold out, back, or another price: every open phone here loads the menu again. */
 async function menuChanged({ tx, session }: EventHandlerContext): Promise<void> {
   tellVisits(session, qrManifest, MENU_NOTICE, await openVisits(tx, session));
@@ -151,6 +213,7 @@ export function createQrEventConsumer({ now = () => new Date() }: { now?: () => 
     'orders.order.marked_paid': maybeFinished,
     'kitchen.order.items_changed': progressed,
     'kitchen.order.ready': progressed,
+    'kitchen.order.recalled': recalled,
     'menu.item.changed': menuChanged,
     'menu.item.sold_out': menuChanged,
     'menu.item.back': menuChanged,

@@ -8,7 +8,8 @@ come by themselves. When it is off, old tickets can be read and nothing changes.
 `kitchenCalls` in `packages/schemas/src/docks`: `takeTicket`, `cancelLines`, `holdCourse`,
 `releaseCourse`, `readItemStates` and `renameOrders`, for a dock that keeps its own orders and whose party
 moved. Events: `kitchen.order.items_changed` whenever something about an
-order changed, and `kitchen.order.ready` when all that is still wanted is ready.
+order changed, `kitchen.order.ready` when all that is still wanted is ready, and `kitchen.order.recalled`
+when a cook takes back what was called served. Only that last one may open an order that is served.
 
 It listens to Orders, so a dock sends a ticket itself only for orders that Orders does not keep. Both at
 once is safe: a line is made once. Mount it with `docks: [kitchenDock], eventConsumers: [kitchenConsumer]`.
@@ -22,8 +23,10 @@ once is safe: a line is made once. Mount it with `docks: [kitchenDock], eventCon
 - **An event only says that an order changed.** The order is read as it is now, so late, repeated and
   swapped events end the same. If Orders does not answer, the event is tried again
 - An order that Orders calls served or collected leaves the board. Lines the kitchen never got are then
-  not made any more. This happens once: what the cook puts back afterwards stays, also when Orders sends
-  another event
+  not made any more. What a cook takes back after somebody handed it over (`handedOverAt`) stays on the
+  board, however late or often that news comes. Handing it over again clears it
+- Taken back once it is paid and closed, the dish is made and the order stays closed. The cook is told
+  (`orderClosed`, and `order_closed` for a tap from offline). For an order that QR ordering keeps, it is not
 - A combo is one item for each part, at that part's own station. For other docks the line is as far as
   its slowest part
 - Station: the one chosen for the item, else for its category, else the main one. The main station is
@@ -74,6 +77,7 @@ beside the dock. They name items by line and part, because an order by QR has no
 | The item is further by now | Saved, nothing changes: cooking never goes back by a late tap |
 | It is a step back, and the item is not where the cook saw it | Held. A manager can accept |
 | The item was cancelled, and the cook made it | Saved, for someone to look at |
+| "Served" is taken back, and somebody handed the order over after that tap | Held, `moved_by_someone` |
 | Its station was removed | A typed ticket is made at the main station. Putting back what was served is held |
 
 A counter order may still have to be paid, and the kitchen does not know the setting for that. On the
@@ -107,7 +111,6 @@ cancelled, held and released. The order goes on whatever it answers.
   server knew the item
 - If an order and its cancellation arrive together, the server never makes a ticket for the item. A board
   that had both by QR stops showing "Stop making these" about 20 seconds after they arrive, seen or not
-- Food put back before Orders' first "served" event arrives is still cleared by that event
 - An owner's or manager's change to a course from a computer without an outlet, in a restaurant with
   several outlets, has no printer to go to: it goes on the "Tell the kitchen" list. So does each order that
   a guest sent by QR, because it has no device and so no outlet. Whoever builds several outlets (D14) has

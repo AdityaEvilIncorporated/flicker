@@ -2,6 +2,7 @@ import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
 import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
 import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
+import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
 import { punchCardDock, punchCardSyncKinds } from '@flicker/dock-punch-card';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
@@ -93,7 +94,16 @@ async function main() {
     ...(backupStatus ? { backupStatus } : {}),
     ...(pay !== undefined ? { pay: { service: pay, allowTestKeys } } : {}),
     // Each feature joins here when its screens are built.
-    docks: [menuDock, ordersDock, tablesDock, kitchenDock, qrDock, billingDock, punchCardDock],
+    docks: [
+      menuDock,
+      ordersDock,
+      tablesDock,
+      kitchenDock,
+      qrDock,
+      billingDock,
+      printingDock,
+      punchCardDock,
+    ],
     eventConsumers: [ordersEventConsumer, tablesConsumer, kitchenConsumer, qrEventConsumer],
     syncKinds: [
       ...menuSyncKinds,
@@ -102,6 +112,7 @@ async function main() {
       ...kitchenSyncKinds,
       ...qrSyncKinds,
       ...billingSyncKinds,
+      ...printingSyncKinds,
       ...punchCardSyncKinds,
     ],
     onError: () => {

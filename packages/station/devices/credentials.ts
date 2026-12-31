@@ -26,7 +26,8 @@ export interface StaffCredential {
   readonly tokenHash: string;
 }
 
-type KeyUse = 'device-cookie' | 'staff-pin' | 'email-code' | 'recovery-code' | 'diner-visit';
+type KeyUse =
+  'device-cookie' | 'device-code' | 'staff-pin' | 'email-code' | 'recovery-code' | 'diner-visit';
 
 /** A separate key for each use, so that one kind of value can never stand in for another. */
 export function deriveKey(secret: string, use: KeyUse): Buffer {

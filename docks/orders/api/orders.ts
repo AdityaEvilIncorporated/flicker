@@ -907,6 +907,23 @@ export async function followKitchen(act: Act, order: Order, stage: OrderStage): 
   await tell(act, now, 'orders.order.stage_changed');
 }
 
+/**
+ * A cook took back what was called served at `act.at`, so the order goes on. Not if somebody handed it
+ * over after that, and never once it is closed: it was paid, or the party has left.
+ */
+export async function followRecall(
+  act: Act,
+  order: Order,
+  stage: OrderStage | undefined,
+): Promise<void> {
+  const { row, handedOverAt } = order;
+  if (stage === undefined || handedOverAt === null || row.closedAt !== null) return;
+  if (handedOverAt > act.at) return;
+  await reach(act, order, stage);
+  const now = await finish(act, order, row.id);
+  await tell(act, now, 'orders.order.stage_changed');
+}
+
 /** Everything still open at this sitting goes with the party. */
 export async function movePlace(act: Act, sittingId: string, place: OrderPlace): Promise<void> {
   const { tx, session } = act;

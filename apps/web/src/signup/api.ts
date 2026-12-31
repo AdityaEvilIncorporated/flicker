@@ -1,3 +1,4 @@
+import { tooManyTries } from '../base/errors';
 import type { LegalDetails } from '@flicker/station/legal/check';
 import { callServer, ServerError, type CallOptions } from '@flicker/dock-sdk/ui';
 
@@ -56,7 +57,6 @@ export const call = <T>(path: string, options: Omit<CallOptions, 'quiet'> = {}) 
 
 const WORDS: Record<string, string> = {
   OFFLINE: 'No connection. Try again.',
-  RATE_LIMITED: 'Too many tries. Wait a while, then try again.',
   VALIDATION_FAILED: 'Something is missing or not right. Check what you entered.',
   CONFLICT: 'You already have a request waiting.',
   CHANGED_MEANWHILE: 'This changed in the meantime. Load the page again.',
@@ -65,7 +65,9 @@ const WORDS: Record<string, string> = {
   SERVICE_UNAVAILABLE: 'Temporarily unavailable. Try again later.',
 };
 export const wordsFor = (error: unknown) =>
-  (error instanceof ServerError && WORDS[error.code]) || 'Something went wrong. Try again.';
+  (error instanceof ServerError &&
+    (error.code === 'RATE_LIMITED' ? tooManyTries(error) : WORDS[error.code])) ||
+  'Something went wrong. Try again.';
 
 export const rupees = (paise: number) =>
   `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;

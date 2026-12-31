@@ -1,6 +1,7 @@
 import { callServer, type DockSwitch } from '@flicker/dock-sdk/ui';
 import { Button } from '@flicker/ui';
 import type { Person } from '../session';
+import { AddDevice } from './AddDevice';
 import { DeviceSetup, Devices } from './Devices';
 import { Features } from './Features';
 import { MyPin } from './MyPin';
@@ -35,6 +36,7 @@ export default function Settings(props: SettingsProps) {
 
   if (page === 'staff' && manages(role)) return <StaffRoles person={person} />;
   if (page === 'devices' && manages(role)) return <Devices away={away} onChanged={onChanged} />;
+  if (page === 'add-device' && owner && away) return <AddDevice />;
   if (page === 'device-setup' && away) return <DeviceSetup onDone={onChanged} />;
   if (page === 'features' && manages(role)) {
     return <Features switches={switches} onChanged={onChanged} />;

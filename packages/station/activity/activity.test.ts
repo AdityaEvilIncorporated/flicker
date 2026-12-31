@@ -57,6 +57,7 @@ describe('what is logged', () => {
   const NOT_LOGGED = new Map([
     ['POST /api/staff-session', 'every sign-in is already kept in staff_sessions'],
     ['POST /api/staff-session/lock', 'the end of a sign-in is kept there too'],
+    ['POST /api/device-codes', 'only shows a code: the device it adds is logged'],
     ['POST /api/staff-session/touch', 'changes nothing but the time last seen'],
   ]);
   const LOGGED = new Map([
@@ -66,6 +67,7 @@ describe('what is logged', () => {
     ['POST /api/staff-session/pin', 'staff.own_pin_changed'],
     ['POST /api/approvals', 'staff.approval_given'],
     ['POST /api/devices', 'device.added'],
+    ['POST /api/devices/join', 'device.added'],
     ['PATCH /api/devices/:id', 'device.changed'],
     ['POST /api/devices/:id/remove', 'device.removed'],
     ['POST /api/docks/:dockId/enable', 'dock.switched'],
