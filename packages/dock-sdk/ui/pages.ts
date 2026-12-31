@@ -52,9 +52,10 @@ export function replacePage(hash: string): void {
 
 /**
  * Shows another page in place of this one and of the pages of `base` before it, such as what follows
- * an order that was picked and sent: the back button does not come back to any of them.
+ * an order that was picked and sent: the back button does not come back to any of them. Wait for it
+ * before showing a failure that belongs to the new page.
  */
-export function replaceSteps(base: string, hash: string): void {
+export async function replaceSteps(base: string, hash: string): Promise<void> {
   const now = numberOf() ?? 0;
   let first = now;
   while (first > 0 && (pages?.[first - 1] === base || pages?.[first - 1]?.startsWith(`${base}/`))) {
@@ -64,16 +65,19 @@ export function replaceSteps(base: string, hash: string): void {
     replacePage(hash);
     return;
   }
-  // Heard before the app hears of the new address, so the page in between is never drawn.
-  const arrive = () => {
-    clearTimeout(late);
-    window.removeEventListener('popstate', arrive);
-    replacePage(hash);
-  };
-  // The browser may have forgotten those pages. Then only this one is replaced.
-  const late = setTimeout(arrive, 1000);
-  window.addEventListener('popstate', arrive);
-  window.history.go(first - now);
+  await new Promise<void>((resolve) => {
+    // Heard before the app hears of the new address, so the page in between is never drawn.
+    const arrive = () => {
+      clearTimeout(late);
+      window.removeEventListener('popstate', arrive);
+      replacePage(hash);
+      resolve();
+    };
+    // The browser may have forgotten those pages. Then only this one is replaced.
+    const late = setTimeout(arrive, 1000);
+    window.addEventListener('popstate', arrive);
+    window.history.go(first - now);
+  });
 }
 
 /** Goes back to a page, through the browser's own history if the person was there. */

@@ -452,7 +452,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
               : 'Saved on this device. It is sent when the internet is back.',
           );
           window.location.hash = orderHref(target.order.orderId);
-        } else showSent(orderId);
+        } else await showSent(orderId);
         if (unpaid) toast(unpaid, { failed: true });
         return;
       }
@@ -470,7 +470,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
         if (target.kind === 'table' && order.place && order.place.placeId !== target.tableId) {
           toast(`They moved. The order went to ${order.place.name}.`);
         }
-        showSent(order.orderId);
+        await showSent(order.orderId);
       }
       if (unpaid) toast(unpaid, { failed: true });
     });
