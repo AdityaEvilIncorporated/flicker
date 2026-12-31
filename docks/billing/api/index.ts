@@ -187,6 +187,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
             roundToRupee: rules.roundToRupee,
             discountLimit: rules.discountLimitPercent,
             serviceCharge: rules.serviceCharge?.percent ?? 0,
+            serviceCode: Number(rules.serviceCode),
           },
         });
         return rules;

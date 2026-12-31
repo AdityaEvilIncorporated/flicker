@@ -78,14 +78,19 @@ function standing(bill: Bill) {
   return { whole, given, positions: parts.map((p) => p.position) };
 }
 
-/** A refund: from the lines that staff named, or from everything in proportion. */
+/**
+ * A refund: from the lines that staff named, or from all of them in proportion. The service charge
+ * comes last, so that it can still be taken off after a small refund.
+ */
 export function creditForRefund(
   bill: Bill,
   amountPaise: number,
   lines: readonly { readonly position: number; readonly amountPaise: number }[] | null,
 ): Credit {
   const { whole, given, positions } = standing(bill);
-  if (lines === null) return { ...creditAmount(whole, given, amountPaise), positions };
+  if (lines === null) {
+    return { ...creditAmount(whole, given, amountPaise, positions.indexOf(0)), positions };
+  }
   const wanted = new Map<number, number>();
   for (const line of lines) {
     const i = positions.indexOf(line.position);

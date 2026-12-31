@@ -71,7 +71,7 @@ export function OfflineNote({
   return (
     <p
       role="status"
-      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container print:hidden"
     >
       <CloudOff aria-hidden className="size-5 shrink-0" />
       <span>
@@ -146,7 +146,7 @@ export function Pair({
   );
 }
 
-/** Two choices side by side. */
+/** Two or three choices side by side. */
 export function Pick<V extends string>({
   label,
   value,
@@ -159,7 +159,11 @@ export function Pick<V extends string>({
   onChange: (value: V) => void;
 }) {
   return (
-    <div role="group" aria-label={label} className="grid grid-cols-2 gap-2">
+    <div
+      role="group"
+      aria-label={label}
+      className={`grid gap-2 ${options.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}
+    >
       {options.map(([key, text]) => (
         <button
           key={key}
@@ -184,6 +188,10 @@ const WHERE = {
   held: ['billDue', 'For a manager'],
   refused: ['overdue', 'Refused'],
 } as const;
+
+/** Whether `BillChip` shows anything. */
+export const hasChip = (bill: ShownBill): boolean =>
+  bill.where !== undefined || bill.void !== null || bill.unsent || bill.notes.length > 0;
 
 /** What staff have to know of a bill at a glance. Nothing for a usual one. */
 export function BillChip({ bill }: { bill: ShownBill }) {

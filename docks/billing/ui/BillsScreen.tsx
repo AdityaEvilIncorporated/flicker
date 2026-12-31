@@ -16,6 +16,7 @@ import {
   type Bill,
 } from './model';
 import { RefundPage, VoidPage } from './GiveBack';
+import { NotePage } from './NotePage';
 import { SplitPage } from './SplitPage';
 import type { ShownBill } from './shown';
 
@@ -43,6 +44,7 @@ export default function BillsScreen({ canChange, canFinish, rest }: ScreenProps)
     if (canFinish && second === 'correct') return <CorrectBill key={first} billId={first} />;
     if (canFinish && second === 'void') return <VoidPage key={first} billId={first} />;
     if (canFinish && second === 'refund') return <RefundPage key={first} billId={first} />;
+    if (second === 'note') return <NotePage key={third} billId={first} noteId={third} />;
     return <BillPage key={first} billId={first} canFinish={canFinish} />;
   };
   // On a wide screen the list stays beside the bill. A step on it gets the whole page.
@@ -52,8 +54,8 @@ export default function BillsScreen({ canChange, canFinish, rest }: ScreenProps)
   }
   if (seesAll && (first === '' || isBill)) {
     return (
-      <div className="lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-6">
-        <div className={`mx-auto w-full max-w-md ${isBill ? 'hidden lg:block' : ''}`}>
+      <div className="print:block lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-6">
+        <div className={`mx-auto w-full max-w-md print:hidden ${isBill ? 'hidden lg:block' : ''}`}>
           <List canChange={canChange} canFinish={canFinish} current={first} />
         </div>
         <div className="mx-auto w-full max-w-md lg:max-w-none">{isBill && page()}</div>

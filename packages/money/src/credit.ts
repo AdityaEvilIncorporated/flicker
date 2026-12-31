@@ -69,38 +69,58 @@ function fromPart(whole: CreditPart, given: CreditPart, amount: number): CreditP
   return { taxable, cgst, sgst, vat };
 }
 
-/** `amount` of what is to be paid, from every part in proportion. All that is left is all of it. */
+/** All that is still to be paid, with the bill's rounding. */
+const payable = ({ parts, roundOff }: CreditAmounts): number =>
+  parts.reduce((sum, p) => sum + withTax(p), 0) + roundOff;
+
+/**
+ * `amount` of what is to be paid, from every part in proportion. All that is left is all of it. The
+ * part with the index `last` gives only what the others have no longer.
+ */
 export function creditAmount(
   bill: CreditAmounts,
   given: CreditAmounts,
   amount: number,
+  last = -1,
 ): CreditAmounts {
   const left = creditLeft(bill, given);
   const weights = left.parts.map(withTax);
   const parts = weights.reduce((sum, w) => sum + w, 0);
-  if (!Number.isSafeInteger(amount) || amount < 0 || amount > parts + left.roundOff) {
+  if (!Number.isSafeInteger(amount) || amount < 0 || amount > payable(left)) {
     throw new RangeError('More than is left');
   }
-  if (amount === parts + left.roundOff) return left;
+  if (amount === payable(left)) return left;
   // A bill that was rounded up has a few paise that belong to no part.
   const taxed = Math.min(amount, parts);
-  const shares = splitByWeights(taxed, weights);
+  const lastWeight = weights[last] ?? 0;
+  const first = Math.min(taxed, parts - lastWeight);
+  const shares =
+    first === 0
+      ? weights.map(() => 0)
+      : splitByWeights(
+          first,
+          weights.map((w, i) => (i === last ? 0 : w)),
+        );
+  if (taxed > first) shares[last] = taxed - first;
   return {
     parts: bill.parts.map((p, i) => fromPart(p, given.parts[i] ?? NOTHING_BACK, shares[i] ?? 0)),
     roundOff: amount - taxed,
   };
 }
 
-/** Amounts, tax included, from the parts with these indexes. */
+/**
+ * Amounts, tax included, from the parts with these indexes. When nothing is left to pay after them, it
+ * is all that is left: a bill that was rounded down has a few paise more in its parts than that.
+ */
 export function creditParts(
   bill: CreditAmounts,
   given: CreditAmounts,
   wanted: ReadonlyMap<number, number>,
 ): CreditAmounts {
-  return {
-    parts: bill.parts.map((p, i) =>
-      fromPart(p, given.parts[i] ?? NOTHING_BACK, wanted.get(i) ?? 0),
-    ),
-    roundOff: 0,
-  };
+  const parts = bill.parts.map((p, i) =>
+    fromPart(p, given.parts[i] ?? NOTHING_BACK, wanted.get(i) ?? 0),
+  );
+  const left = creditLeft(bill, given);
+  const amount = [...wanted.values()].reduce((sum, n) => sum + n, 0);
+  return amount === payable(left) ? left : { parts, roundOff: 0 };
 }
