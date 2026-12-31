@@ -338,6 +338,8 @@ test('a business guest gets a bill with their GSTIN, and a credit note for one d
   await checked(page, 'refund-items');
   await pin(page, MANAGER);
   await expect(page.getByRole('region', { name: 'Refunds' })).toContainText('₹368');
+  const why = page.getByText(/^This bill has a refund, so it cannot be corrected or voided/);
+  await why.scrollIntoViewIfNeeded();
   await checked(page, 'refunded-item');
   await link(page, /^Credit note C-/).click();
   const note = page.getByRole('region', { name: /^Credit note C-/ });
