@@ -22,7 +22,7 @@ export function Ready<T>({
   children: (data: T) => ReactNode;
 }) {
   if (from.data !== undefined) return children(from.data);
-  if (from.error === undefined) return <Loading />;
+  if (from.error === undefined) return <Loading onRetry={from.reload} />;
   return (
     <ErrorState
       title="Could not load this"

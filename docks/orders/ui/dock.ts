@@ -14,6 +14,7 @@ export default defineDockUi({
       roles: ['owner', 'manager', 'cashier', 'waiter'],
       nav: true,
       landsFor: ['cashier'],
+      shape: 'menu',
       load: () => import('./staff/PadScreen'),
     },
     {

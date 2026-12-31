@@ -14,6 +14,7 @@ export default defineDockUi({
       nav: true,
       landsFor: ['kitchen'],
       more: ['cashier', 'waiter'],
+      shape: 'tickets',
       load: () => import('./staff/BoardScreen'),
     },
     {

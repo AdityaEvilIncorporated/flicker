@@ -91,7 +91,7 @@ export function FloorWaiting({
   error: ServerError | undefined;
   reload: () => void;
 }) {
-  if (!error) return <Loading />;
+  if (!error) return <Loading onRetry={() => reload()} />;
   return (
     <ErrorState
       title={error.code === 'OFFLINE' ? 'No connection' : 'Could not load the floor'}

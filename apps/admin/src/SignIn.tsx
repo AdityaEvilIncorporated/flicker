@@ -287,7 +287,7 @@ function Setup({
 export function useSignIn() {
   type State =
     | { at: 'loading' }
-    | { at: 'offline' }
+    | { at: 'failed'; why: 'no_internet' | 'server_down' }
     | { at: 'in' }
     | { at: 'out'; pending: string | undefined; notice: string | undefined };
   const [state, setState] = useState<State>({ at: 'loading' });
@@ -303,7 +303,9 @@ export function useSignIn() {
       (e: unknown) => {
         if (gone) return;
         const out = e instanceof ServerError && e.code === 'UNAUTHORIZED';
-        setState(out ? { at: 'out', pending: undefined, notice: undefined } : { at: 'offline' });
+        if (out) return setState({ at: 'out', pending: undefined, notice: undefined });
+        const lost = e instanceof ServerError && e.code === 'OFFLINE';
+        setState({ at: 'failed', why: lost ? 'no_internet' : 'server_down' });
       },
     );
     return () => {
