@@ -350,6 +350,21 @@ describe('lines are added and never changed', () => {
       }
     });
 
+    test('at a practice table it is never real money in the activity log', async () => {
+      const shop = await world.restaurant(['tables']);
+      const till = await shop.till('manager');
+      await world.fakes().tables.calls.openPractice({ changeId: randomUUID() });
+      const table = { tableId: sampleTables.p1, sittingId: randomUUID() };
+      const order = await till.ok('/orders', orderInput({ table }));
+      const [paid] = await settle(till, ask([order]));
+      expect(paid).toMatchObject({ practice: true, markedPaid: true });
+      const logged = await world.superuser<{ action: string }>(
+        `SELECT action FROM activity_log WHERE record_id = $1 AND action LIKE '%paid'`,
+        [order.orderId],
+      );
+      expect(logged).toEqual([{ action: 'orders.practice_marked_paid' }]);
+    });
+
     test('two tills at once count it once', async () => {
       const shop = await world.restaurant();
       const [one, two] = [await shop.till('manager'), await shop.till('waiter')];

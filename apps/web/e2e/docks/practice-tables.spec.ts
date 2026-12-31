@@ -108,9 +108,10 @@ test('a practice party and its QR order, from the setup list to the free table',
   await go(page, '#/d/qr/orders');
   await waiting.getByRole('button', { name: /^Accept/ }).click();
   await expect(phone.getByText('Waiting for your waiter')).toHaveCount(0);
-  const { orders } = (await call(page, '/api/docks/orders/orders')) as {
+  const all = (await call(page, '/api/docks/orders/orders')) as {
     orders: { orderId: string; practice: boolean; token: string | null; place: { name: string } }[];
   };
+  const { orders } = all;
   expect(orders).toMatchObject([{ practice: true, token: null, place: { name: 'Practice 1' } }]);
   await go(page, '#/d/kitchen/board');
 
@@ -120,8 +121,32 @@ test('a practice party and its QR order, from the setup list to the free table',
   await expect(button(page, 'Put these tables away')).toHaveCount(0);
   await tile(page, 'Practice 2').getByRole('link').click();
   await expect(link(page, 'Show the practice code')).toHaveCount(0);
+
+  // An order there without internet says so itself, and is practice once it has arrived.
+  await button(page, 'Take order').click();
+  await expect(button(page, /Masala dosa/)).toBeVisible();
+  const sent = page.waitForRequest((r) => r.url().endsWith('/api/sync') && r.method() === 'POST');
+  await page.context().setOffline(true);
+  await button(page, /Masala dosa/).click();
+  await button(page, /Review order/).click();
+  await button(page, 'Send order').click();
+  await expect(heading(page, 'Practice order sent')).toBeVisible();
+  await page.context().setOffline(false);
+  expect((await sent).postData()).toContain('\\"practice\\":true');
+
+  // Paid for the whole table at once.
+  await go(page, '#/d/tables/floor/practice');
+  await tile(page, 'Practice 2').getByRole('link').click();
+  await button(page, 'Mark ₹140 as paid').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cash' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Mark as paid' }).click();
+  await expect(button(page, 'Mark ₹140 as paid')).toHaveCount(0);
+  const both = (await call(page, '/api/docks/orders/orders')) as typeof all;
+  expect(both.orders).toHaveLength(2);
+  expect(both.orders.every((o) => o.practice && o.token === null)).toBe(true);
   await link(page, 'Free table').click();
   await button(page, 'Mark free').click();
+  await button(page, 'Free anyway').click();
 
   await signIn(page, MANAGER);
   await go(page, '#/d/tables/floor/practice');
