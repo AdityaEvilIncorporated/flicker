@@ -31,5 +31,14 @@ export {
   type ServiceCharge,
   type ServiceChargeInput,
 } from './full-bill.ts';
+export {
+  creditAmount,
+  creditLeft,
+  creditParts,
+  NOTHING_BACK,
+  withTax,
+  type CreditAmounts,
+  type CreditPart,
+} from './credit.ts';
 export { withoutRounding } from './rounding.ts';
 export { priceForWeight } from './weight.ts';

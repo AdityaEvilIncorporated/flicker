@@ -314,7 +314,7 @@ describe('what a bill keeps', () => {
     await till.change(bill, '/refunds', { amountPaise: 100, reason: 'Cold' });
     await till.change(await till.issue(), '/void', { reason: 'Wrong' });
     const { tables } = world.dock.manifest;
-    expect(tables).toHaveLength(9);
+    expect(tables).toHaveLength(12);
     for (const table of tables) {
       const [row] = await world.superuser<{ n: string }>(
         `SELECT count(*) AS n FROM ${table} WHERE tenant_id = $1`,

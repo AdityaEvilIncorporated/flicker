@@ -11,6 +11,7 @@ import {
   MAX_BILL_LINES,
   type BillLine,
   type BillNumber,
+  type Buyer,
   type Business,
   type Discount,
   type TaxRules,
@@ -316,6 +317,7 @@ export interface BillToSave extends Worked {
   readonly discount: Discount | null;
   readonly discountApprovedBy: string | null;
   readonly agreedAt: string | null;
+  readonly buyer: Buyer | null;
   readonly correctsBillId: string | null;
   /** Made without internet for something that is on this bill already. It is void from the start. */
   readonly duplicate: { readonly of: string; readonly approvedBy: string | null } | null;
@@ -363,6 +365,9 @@ export async function insertBill(act: DeviceAct, given: BillToSave): Promise<voi
     roundOffPaise: bill.roundOff,
     totalPaise: bill.total,
     correctsBillId: given.correctsBillId,
+    buyerName: given.buyer?.name ?? null,
+    buyerAddress: given.buyer?.address ?? null,
+    buyerGstin: given.buyer?.gstin ?? null,
     staffId,
     deviceId,
     madeOffline: act.offline,
@@ -447,13 +452,21 @@ export async function insertBill(act: DeviceAct, given: BillToSave): Promise<voi
 /** Whether this is the bill that was saved with this id. If not, two devices made up the same id. */
 export const isSameBill = (
   { row }: Bill,
-  sent: { readonly number: BillNumber; readonly totalPaise: number; readonly label: string | null },
+  sent: {
+    readonly number: BillNumber;
+    readonly totalPaise: number;
+    readonly label: string | null;
+    readonly buyer: Buyer | null;
+  },
 ): boolean =>
   row.series === sent.number.series &&
   row.financialYear === sent.number.financialYear &&
   row.sequence === sent.number.sequence &&
   row.totalPaise === sent.totalPaise &&
-  row.label === sent.label;
+  row.label === sent.label &&
+  row.buyerGstin === (sent.buyer?.gstin ?? null) &&
+  row.buyerName === (sent.buyer?.name ?? null) &&
+  row.buyerAddress === (sent.buyer?.address ?? null);
 
 /** Makes a bill with internet. `details` are the restaurant's own, null while it is not approved. */
 export async function issueBill(
@@ -486,6 +499,7 @@ export async function issueBill(
   const worked = await prepare(act, orders, asked, null, readOnlySince);
   const { rules, bill } = worked;
   if (!taxTypeFits(rules.regime, details.gstin)) refuse('tax_type_mismatch');
+  if (input.buyer !== null && rules.regime === 'unregistered') refuse('buyer_needs_gst');
   if (bill.total !== input.totalPaise) refuse('total_changed', { totalPaise: bill.total });
   const approvedBy =
     input.discount !== null && isAboveLimit(rules, bill)
@@ -507,6 +521,7 @@ export async function issueBill(
     discount: input.discount,
     discountApprovedBy: approvedBy ?? null,
     agreedAt,
+    buyer: input.buyer,
     correctsBillId: corrects?.billId ?? null,
     duplicate: null,
   });
@@ -515,7 +530,7 @@ export async function issueBill(
   return { bill: saved, repeat: false };
 }
 
-/** The bill stays, with its number. What was on it can be billed again. */
+/** Only in the month of the bill. It stays, with its number. What was on it can be billed again. */
 export async function voidBill(
   act: Act,
   wanted: {
@@ -528,7 +543,7 @@ export async function voidBill(
   approve: Approve,
 ): Promise<{ repeat: boolean }> {
   const { billId, kind, otherBillId, reason } = wanted;
-  const { row, voided, refunds } = await lockBill(act, billId);
+  const { row, voided, refunds, credits } = await lockBill(act, billId);
   // For a correction the request's own id may be used for the new bill, so each void has its own.
   const id = kind === 'void' ? act.changeId : randomUUID();
   if (voided !== null) {
@@ -536,6 +551,10 @@ export async function voidBill(
     refuse('already_void');
   }
   if (refunds.length > 0) refuse('has_refunds');
+  // Its tax is lowered already. What is left can only be refunded.
+  if (credits.length > 0) refuse('has_credit_note');
+  // The month's tax may be paid. After that only a refund lowers it, with a credit note.
+  if (businessDate(act.at).slice(0, 7) !== row.day.slice(0, 7)) refuse('month_over');
   const approvedBy = await approve({
     action: 'bills.void',
     recordId: billId,

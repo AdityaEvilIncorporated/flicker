@@ -23,6 +23,9 @@ export interface Bill {
     gstin: string | null;
     fssai: string;
   };
+  /** On a tax invoice. Not on bills that this device kept from an older app, like the next ones. */
+  serviceCode?: string | null;
+  buyer?: { name: string; address: string; gstin: string } | null;
   day: string;
   issuedAt: string;
   label: string | null;
@@ -62,6 +65,7 @@ export interface Bill {
   } | null;
   refunds: { id: string; amountPaise: number; reason: string; at: string }[];
   refundedPaise: number;
+  creditNotes?: readonly { id: string; number: string; issuedAt: string; totalPaise: number }[];
   people: Readonly<Record<string, string>>;
   numbers: Readonly<Record<string, string>>;
   split: { kind: Split['kind']; parts: readonly { amountPaise: number }[] } | null;
@@ -107,6 +111,8 @@ export const dayText = (iso: string) =>
     year: 'numeric',
     ...INDIA,
   });
+/** Whether the bill's month is over in India. From then on it is refunded, not voided. */
+export const isMonthOver = ({ day }: Pick<Bill, 'day'>) => day.slice(0, 7) !== today().slice(0, 7);
 export const today = () => businessDate(new Date());
 
 /** "₹1,200.50" or "1200.5" as paise. Undefined: not an amount. */

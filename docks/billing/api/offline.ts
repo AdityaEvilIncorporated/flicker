@@ -42,6 +42,7 @@ const actFor = ({ tx, session, record, staffId, log }: SyncContext): DeviceAct =
   session,
   changeId: record.id,
   at: record.madeAt,
+  now: new Date(),
   staffId,
   deviceId: record.deviceId,
   offline: true,
@@ -123,6 +124,7 @@ async function saveOfflineBill(
   const bill = workedOut(body);
   if (bill === undefined) throw new SyncHold('amount_wrong');
   if (!taxTypeFits(rules.regime, business.gstin)) throw new SyncHold('tax_type_mismatch');
+  if (body.buyer !== null && rules.regime === 'unregistered') throw new SyncHold('buyer_needs_gst');
   if (number.sequence > lastSequence(number.series)) throw new SyncHold('no_numbers_left');
   const { serviceCharge } = body;
   if (serviceCharge !== null && Date.parse(serviceCharge.agreedAt) > act.at.getTime() + 600_000) {
@@ -202,6 +204,7 @@ async function saveOfflineBill(
     discount: body.discount,
     discountApprovedBy,
     agreedAt: serviceCharge?.agreedAt ?? null,
+    buyer: body.buyer,
     correctsBillId: null,
     duplicate: first === undefined ? null : { of: first.billId, approvedBy },
   });

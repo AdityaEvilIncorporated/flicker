@@ -10,6 +10,7 @@ import {
   clockText,
   dayText,
   exact,
+  isMonthOver,
   rupees,
   shortNumber,
 } from './model';
@@ -62,6 +63,17 @@ export function BillPage({ billId, canFinish }: { billId: string; canFinish: boo
             />
           ))}
           <Pair strong name="Left" value={rupees(bill.payablePaise - bill.refundedPaise)} />
+        </section>
+      )}
+      {bill.creditNotes && bill.creditNotes.length > 0 && (
+        <section aria-label="Credit notes" className={`${CARD} *:p-3`}>
+          {bill.creditNotes.map((n) => (
+            <Pair
+              key={n.id}
+              name={`Credit note ${n.number}, ${dayText(n.issuedAt)}`}
+              value={exact(-n.totalPaise)}
+            />
+          ))}
         </section>
       )}
       {bill.split && (
@@ -140,13 +152,19 @@ function Actions({ bill, reload }: { bill: ShownBill; reload: () => void }) {
   const mayIssue = can('bills.issue');
   // The server has to have the bill, and the answer comes at once.
   const connected = online && !unsent;
+  const hasNote = (bill.creditNotes ?? []).length > 0;
+  const isFinal = refundedPaise > 0 || hasNote || isMonthOver(bill);
   const why: ReactNode = !connected
     ? online
       ? 'Correct, refund and void wait until this bill is sent.'
       : 'Correct, refund and void need the internet.'
     : refundedPaise > 0
       ? 'A bill with a refund cannot be corrected or voided.'
-      : undefined;
+      : hasNote
+        ? 'A bill with a credit note cannot be corrected or voided.'
+        : isMonthOver(bill)
+          ? 'A bill from an earlier month cannot be corrected or voided. Refund it instead.'
+          : undefined;
   return (
     <>
       {charge !== null && charge.takenOff === null && refundedPaise === 0 && (
@@ -161,11 +179,7 @@ function Actions({ bill, reload }: { bill: ShownBill; reload: () => void }) {
         {mayIssue && (
           <>
             {device && (
-              <Button
-                look="secondary"
-                disabled={!connected || refundedPaise > 0}
-                onClick={go('correct')}
-              >
+              <Button look="secondary" disabled={!connected || isFinal} onClick={go('correct')}>
                 Correct
               </Button>
             )}
@@ -176,11 +190,7 @@ function Actions({ bill, reload }: { bill: ShownBill; reload: () => void }) {
             >
               Refund
             </Button>
-            <Button
-              look="secondary"
-              disabled={!connected || refundedPaise > 0}
-              onClick={go('void')}
-            >
+            <Button look="secondary" disabled={!connected || isFinal} onClick={go('void')}>
               Void
             </Button>
           </>
