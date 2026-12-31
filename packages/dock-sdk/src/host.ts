@@ -38,6 +38,10 @@ export interface MountDocksDeps {
   readonly resolveSession: (c: Context<StationEnv>) => Promise<TenantSession | undefined>;
   /** The restaurant of a locked kitchen screen. Without it, such screens can read nothing. */
   readonly resolveLockedScreen?: (c: Context<StationEnv>) => Promise<TenantSession>;
+  /** Any shared device on which nobody has to be signed in. Without it, none can read anything. */
+  readonly resolveLockedDevice?: (
+    c: Context<StationEnv>,
+  ) => Promise<TenantSession & { readonly outletId: string }>;
   readonly baseCapabilities?: readonly string[];
   /** Without it, the public and diner routes of docks are not there at all. */
   readonly diners?: Pick<DinerService, 'openPlace' | 'openVisit'>;
@@ -395,6 +399,37 @@ export function mountDocks(
         { dataDb, getSession: getDockSession },
       );
       app.route(`/api/locked/docks/${dock.manifest.id}`, lockedApp);
+    }
+    const { resolveLockedDevice } = deps;
+    if (resolveLockedDevice !== undefined && dock.registerDeviceRoutes !== undefined) {
+      const outlets = new WeakMap<Request, string>();
+      const deviceApp = new Hono<StationEnv>();
+      deviceApp.use(
+        '*',
+        dockGuardMiddleware({
+          ...guardOpts,
+          onlyWhenOn: true,
+          orReadOnly: true,
+          async resolveSession(c) {
+            const { tenantId, outletId } = await resolveLockedDevice(c);
+            outlets.set(c.req.raw, outletId);
+            return { tenantId };
+          },
+        }),
+      );
+      dock.registerDeviceRoutes(
+        { get: (path, handler) => void deviceApp.get(path, handler) },
+        {
+          dataDb,
+          getSession: getDockSession,
+          getOutletId(c) {
+            const outletId = outlets.get(c.req.raw);
+            if (outletId === undefined) throw new AppError('DEVICE_REQUIRED');
+            return outletId;
+          },
+        },
+      );
+      app.route(`/api/locked/device/${dock.manifest.id}`, deviceApp);
     }
     if (deps.diners !== undefined) {
       mountDinerRoutes(app, dock, dataDb, callDockFor, deps.diners, guardOpts);

@@ -13,6 +13,7 @@ import {
 import { AppShell, Button, Loading, Sheet } from '@flicker/ui';
 import { LockOpen } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useState } from 'react';
+import { AtPin } from './AtPin';
 import { PinScreen } from './base/PinScreen';
 import { setResume } from './base/resume';
 import type { PinChoices } from './base/sign-in';
@@ -110,6 +111,7 @@ export function LockedScreen({
       }
     >
       <OfflineWarnings />
+      <AtPin />
       <LiveProvider value={feed}>
         <Contain fallback={names}>
           <Suspense fallback={<Loading shape="tickets" />}>

@@ -220,6 +220,10 @@ export interface LockedRouteDeps {
   readonly getSession: (c: Context<StationEnv>) => TenantSession;
 }
 
+export interface DeviceRouteDeps extends LockedRouteDeps {
+  readonly getOutletId: (c: Context<StationEnv>) => string;
+}
+
 export interface DinerRouteDeps extends Omit<DockRouteDeps, 'readBusiness' | 'readOnlySince'> {
   /** The phone asking. Show only what belongs to this visit or its place. */
   readonly getVisit: (c: Context<StationEnv>) => DinerVisit;
@@ -309,6 +313,11 @@ export interface DockDefinition {
    * Anyone who walks past can read it: no customer, no price, and nothing of another dock.
    */
   readonly registerLockedRoutes?: (app: PublicRoutes, deps: LockedRouteDeps) => void;
+  /**
+   * At `/api/locked/device/<id>`, for any shared device while nobody is signed in, such as how many slips
+   * wait. Anyone who walks past can read it: numbers only, and no names.
+   */
+  readonly registerDeviceRoutes?: (app: PublicRoutes, deps: DeviceRouteDeps) => void;
   /** At `/api/visits/:visitId/docks/<id>`, for a phone with an open visit. */
   readonly registerDinerRoutes?: (app: Hono<StationEnv>, deps: DinerRouteDeps) => void;
   readonly openItems: (ctx: DockContext) => Promise<DockOpenItems>;
@@ -345,6 +354,9 @@ export function defineDock(definition: DockDefinition): DockDefinition {
       : {}),
     ...(definition.registerDinerRoutes !== undefined
       ? { registerDinerRoutes: definition.registerDinerRoutes }
+      : {}),
+    ...(definition.registerDeviceRoutes !== undefined
+      ? { registerDeviceRoutes: definition.registerDeviceRoutes }
       : {}),
     ...(definition.registerLockedRoutes !== undefined
       ? { registerLockedRoutes: definition.registerLockedRoutes }

@@ -94,6 +94,7 @@ export function printingWorld() {
       controlDb: world.databases.control,
       dataDb: world.dataDb,
       resolveSession: world.staff.resolveTenantSession,
+      resolveLockedDevice: world.staff.requireLockedDevice,
     });
     mountCustomers(world.app, world);
     mountExport(world.app, world);

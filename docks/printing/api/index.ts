@@ -68,6 +68,8 @@ export { createPrintingSyncKinds, printingSyncKinds } from './offline';
 export type { JobView, Settings } from './store';
 
 const MAX_PRINTERS = 50;
+/** Removed ones stay in the database, so they count here. */
+const MAX_PRINTERS_EVER = 500;
 const OPEN_LISTED = 50;
 const OPEN = ['asking', 'waiting', 'taken', 'failed'] as const;
 
@@ -189,7 +191,8 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       const outlet = await findOutlet(tx, session, wanted);
       if (outlet === undefined) refuse('outlet_needed');
       const count = await checkName(work, outlet.id, input.name);
-      if (count >= MAX_PRINTERS) refuse('too_many_printers');
+      const ever = await tx.$count(t.printers, eq(t.printers.tenantId, tenantId));
+      if (count >= MAX_PRINTERS || ever >= MAX_PRINTERS_EVER) refuse('too_many_printers');
       await tx.insert(t.printers).values({ tenantId, id, outletId: outlet.id, ...input });
       await recordActivity(tx, person, {
         action: 'printing.printer_added',
@@ -478,6 +481,19 @@ export function createPrintingDock({ now = () => new Date() }: { now?: () => Dat
   return defineDock({
     manifest: printingManifest,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
+    /** How many slips wait, and nothing of what is on them. */
+    registerDeviceRoutes: (app, deps) =>
+      app.get('/waiting', async (c) => {
+        const session = deps.getSession(c);
+        const mine = and(
+          eq(t.jobs.tenantId, session.tenantId),
+          eq(t.jobs.outletId, deps.getOutletId(c)),
+          eq(t.jobs.state, 'waiting'),
+          ne(t.jobs.kind, 'test'),
+        );
+        const waiting = await deps.dataDb.withTenant(session, (tx) => tx.$count(t.jobs, mine));
+        return c.json({ waiting });
+      }),
     whenReadOnly: {
       // Slips that were asked for before still come out.
       finishes: [

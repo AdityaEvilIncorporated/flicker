@@ -124,6 +124,11 @@ describe('site settings', () => {
     expect(csp).not.toMatch(/unsafe|https?:|\*/);
   });
 
+  it('lets pages reach a printer, and the payment page not', () => {
+    expect(file('_headers')).toContain('usb=(self), bluetooth=(self)');
+    expect(file('_headers_pay')).toContain('usb=()');
+  });
+
   it('lets the payment page alone load the payment form, and no script in the page', () => {
     const rule = file('_headers_pay').trim();
     expect(rule.split('\n')[0]).toBe('/pay');

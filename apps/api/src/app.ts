@@ -198,6 +198,7 @@ export function createApp(options: AppOptions) {
       resolveLockedScreen: async (c) => ({
         tenantId: (await staff.requireLockedScreen(c)).tenantId,
       }),
+      resolveLockedDevice: staff.requireLockedDevice,
       ...(options.diners !== undefined ? { diners: options.diners } : {}),
       ...(options.baseCapabilities !== undefined
         ? { baseCapabilities: options.baseCapabilities }
