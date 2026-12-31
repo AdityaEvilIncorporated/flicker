@@ -71,8 +71,8 @@
     --ui-outline-variant: #374151;
     --ui-inverse-surface: #f3f4f6;
     --ui-inverse-on-surface: #11181c;
-    --ui-free: #ffffff;
-    --ui-on-free: #11181c;
+    --ui-free: #1c2326;
+    --ui-on-free: #f3f4f6;
     --ui-seated: #1d4ed8;
     --ui-on-seated: #dbeafe;
     --ui-new-order: #854d0e;
@@ -113,8 +113,8 @@
   --ui-outline-variant: #374151;
   --ui-inverse-surface: #f3f4f6;
   --ui-inverse-on-surface: #11181c;
-  --ui-free: #ffffff;
-  --ui-on-free: #11181c;
+  --ui-free: #1c2326;
+  --ui-on-free: #f3f4f6;
   --ui-seated: #1d4ed8;
   --ui-on-seated: #dbeafe;
   --ui-new-order: #854d0e;

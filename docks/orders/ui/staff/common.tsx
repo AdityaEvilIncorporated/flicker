@@ -406,7 +406,7 @@ function GuestAnswers({
   const toast = useToast();
   const { run, busy } = useSave();
   const path = qrOrderPath(orderId);
-  const mayDecide = useFresh<{ mayDecide: boolean }>(path).data?.mayDecide === true;
+  const mayDecide = useFresh<{ mayDecide: boolean }>(path).data?.mayDecide;
 
   const answer = (changeId: string, how: 'confirm' | 'withdraw') =>
     void run(async () => {
@@ -424,7 +424,7 @@ function GuestAnswers({
       onDone();
     });
 
-  return waiting.map((q) => (
+  const dishes = waiting.map((q) => (
     <div key={q.changeId} className="flex flex-col gap-2">
       <AskedDishes asked={q} />
       {mayDecide && (
@@ -448,6 +448,14 @@ function GuestAnswers({
       )}
     </div>
   ));
+  return (
+    <>
+      {dishes}
+      {mayDecide === false && (
+        <p>A manager, or whoever accepts QR orders here, can answer for them.</p>
+      )}
+    </>
+  );
 }
 
 /** Dishes that are not on the order, because its guests have not said yes. */
