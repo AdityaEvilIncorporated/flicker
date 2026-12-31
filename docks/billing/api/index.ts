@@ -14,6 +14,7 @@ import { and, desc, eq, exists, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import * as t from '../db/schema';
 import { billingManifest } from '../manifest';
+import { billingOffer } from './calls';
 import { refundBill, splitBill, takeChargeOff } from './changes';
 import {
   billedInput,
@@ -393,6 +394,7 @@ export function createBillingDock({
 }: { readonly now?: () => Date } = {}): DockDefinition {
   return defineDock({
     manifest: billingManifest,
+    offers: billingOffer,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
     whenReadOnly: {
       finishes: [

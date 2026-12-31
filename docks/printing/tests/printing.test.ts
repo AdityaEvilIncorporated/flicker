@@ -66,6 +66,74 @@ describe('printers and choices', () => {
     expect((await shop.owner.ok('POST', `/printers/${printerId}/archive`)).printers).toEqual([]);
   });
 
+  test('there is room for 50 printers, and for 500 with the removed ones, also at one moment', async () => {
+    const shop = await world.restaurant();
+    const fill = (count: number, gone: boolean) =>
+      world.superuser(
+        `INSERT INTO dk_printing_printers
+           (tenant_id, id, outlet_id, name, paper_mm, reach, purpose, archived_at)
+         SELECT $1, gen_random_uuid(), $2, 'Old ' || $4::boolean::text || n, 80, 'usb', 'both',
+                CASE WHEN $4::boolean THEN now() END
+           FROM generate_series(1, $3::int) n`,
+        [shop.tenantId, shop.outletId, count, gone],
+      );
+    /** Two at one moment, and the reasons of those that were refused. */
+    const two = async () => {
+      const answers = await Promise.all(
+        ['One', 'Two'].map((name) =>
+          shop.owner.call('POST', '/printers', {
+            ...{ name: `${name} ${id()}`, paperMm: 80, reach: 'usb', purpose: 'both' },
+          }),
+        ),
+      );
+      return answers.map((a) => a.body.refusal?.reason ?? 'added').sort();
+    };
+    await fill(49, false);
+    expect(await two()).toEqual(['added', 'too_many_printers']);
+    await world.superuser(
+      `UPDATE dk_printing_printers SET archived_at = now() WHERE tenant_id = $1`,
+      [shop.tenantId],
+    );
+    await fill(449, true);
+    expect(await two()).toEqual(['added', 'too_many_printers']);
+    // Another restaurant has its own room.
+    await (await world.restaurant()).owner.printer();
+  });
+
+  test('a locked device hears how many slips wait at its outlet, and nothing else', async () => {
+    const [shop, other] = [await world.restaurant({ bills: 'always' }), await world.restaurant()];
+    const till = await shop.till();
+    const elsewhere = await other.till();
+    const look = async (at: typeof till, path = 'waiting') => {
+      const res = await at.send('GET', `/api/locked/device/printing/${path}`);
+      return { status: res.status, body: (await res.json()) as object };
+    };
+    await till.sell();
+    await till.sell(ask(bill()));
+    expect((await till.send('POST', '/api/staff-session/lock', {})).status).toBe(200);
+    expect((await till.call('GET', '/jobs')).status).toBe(401);
+    expect(await look(till)).toEqual({ status: 200, body: { waiting: 2 } });
+    expect(await look(elsewhere)).toEqual({ status: 200, body: { waiting: 0 } });
+    for (const path of ['jobs', 'printers', 'settings']) {
+      expect((await look(till, path)).status).toBe(404);
+    }
+    // An owner's own computer is no device of the restaurant.
+    expect((await shop.owner.send('GET', '/api/locked/device/printing/waiting')).status).toBe(401);
+    // Slips of another outlet are not counted here.
+    const second = id();
+    await world.superuser(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Second')`, [
+      shop.tenantId,
+      second,
+    ]);
+    await world.superuser(`UPDATE dk_printing_jobs SET outlet_id = $2 WHERE tenant_id = $1`, [
+      shop.tenantId,
+      second,
+    ]);
+    expect((await look(till)).body).toEqual({ waiting: 0 });
+    await shop.turn('printing', false);
+    expect((await look(till)).status).toBe(403);
+  });
+
   test('bills are asked about and kitchen slips always print, until the restaurant says so', async () => {
     const shop = await world.restaurant();
     await world.superuser(`DELETE FROM dk_printing_settings WHERE tenant_id = $1`, [shop.tenantId]);
