@@ -76,8 +76,12 @@ test('an owner adds five phones in a row, and each opens for staff', async ({ pa
       await expect(other.getByRole('alert')).toContainText('no longer works');
       await shot(other, 'add-5-used');
       await other.context().close();
-      // The app is open there already, so only the part after the # changes.
+      // The app is open there already, so only the part after the # changes. It is the same try.
       await phone.evaluate((to) => window.location.assign(to), address);
+      await button(phone, 'Set up device').click();
+      await expect(phone.getByRole('navigation', { name: 'Main' })).toBeVisible();
+      await phone.goto('about:blank');
+      await phone.goto(address);
       await button(phone, 'Set up device').click();
       await expect(phone.getByRole('alert')).toContainText('already set up');
       await button(phone, 'Not now').click();
@@ -91,7 +95,12 @@ test('an owner adds five phones in a row, and each opens for staff', async ({ pa
   await expect(page.getByRole('list', { name: 'Devices' }).getByRole('button')).toHaveCount(5);
   await shot(page, 'add-6-devices');
   await page.goto('/#/activity');
-  await expect(page.getByText('Device added')).toHaveCount(5);
+  await expect(
+    page
+      .getByRole('list', { name: 'Activity' })
+      .getByRole('listitem')
+      .filter({ hasText: 'Device added' }),
+  ).toHaveCount(5);
 });
 
 test('a name in use is refused, and a code that ended says so', async ({ page }) => {
