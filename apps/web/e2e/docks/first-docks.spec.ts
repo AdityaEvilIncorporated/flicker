@@ -95,6 +95,7 @@ test('table dining, from the scan to the freed table, on five devices', async ({
   await expect(button(waiter, 'Accept the order of T1')).toBeVisible(SOON);
   await expect(ticket(tablet)).toHaveCount(0);
   await button(waiter, 'Accept the order of T1').click();
+  await button(one, /Your orders/).click();
   await expect(one.getByText('Accepted', { exact: true })).toBeVisible(SOON);
 
   // The cook sees it, makes it, and the waiter and the guests are told.
@@ -103,11 +104,11 @@ test('table dining, from the scan to the freed table, on five devices', async ({
   await ticket(tablet)
     .getByRole('button', { name: /^Start: / })
     .click();
-  await expect(one.getByText('Preparing', { exact: true })).toBeVisible(SOON);
+  await expect(one.getByText('Being made', { exact: true }).first()).toBeVisible(SOON);
   await ticket(tablet)
     .getByRole('button', { name: /^Ready: / })
     .click();
-  await expect(two.getByText('Ready', { exact: true })).toBeVisible(SOON);
+  await expect(two.getByText('Ready', { exact: true }).first()).toBeVisible(SOON);
   await accessible(tablet, '30-five-kitchen');
 
   // More, taken by the waiter this time.
@@ -194,19 +195,20 @@ test('each feature switched off during a meal: open first, its buttons go, nothi
   await send(guest);
   await expect(button(waiter, 'Accept the order of T1')).toBeVisible(SOON);
 
-  const bar = waiter.getByRole('navigation', { name: 'Main' });
-  const listed = async (name: string) => {
+  /** The ways into a feature from home, for the waiter. */
+  const waysInto = async (page: string) => {
     await go(waiter, '#/');
     await expect(heading(waiter, WAITER.name)).toBeVisible();
-    return waiter.getByRole('link', { name, exact: true });
+    return waiter.locator(`a[href^="${page.slice(0, page.lastIndexOf('/'))}/"]`);
   };
-  for (const { feature, open, screens, page } of [
-    { feature: 'QR ordering', open: true, screens: ['QR orders'], page: '#/d/qr/orders' },
-    { feature: 'Orders', open: true, screens: ['Orders', 'New order'], page: '#/d/orders/open' },
-    { feature: 'Tables', open: true, screens: ['Floor'], page: '#/d/tables/floor' },
-    { feature: 'Kitchen', open: true, screens: ['Kitchen'], page: '#/d/kitchen/board' },
-    { feature: 'Menu', open: false, screens: ['Sold out'], page: '#/d/menu/sold-out' },
+  for (const { feature, open, page } of [
+    { feature: 'QR Ordering', open: true, page: '#/d/qr/orders' },
+    { feature: 'Orders', open: true, page: '#/d/orders/open' },
+    { feature: 'Tables', open: true, page: '#/d/tables/floor' },
+    { feature: 'Kitchen', open: true, page: '#/d/kitchen/board' },
+    { feature: 'Menu', open: false, page: '#/d/menu/sold-out' },
   ]) {
+    await expect(await waysInto(page), feature).not.toHaveCount(0, SOON);
     await go(owner, '#/settings/features');
     await owner.getByRole('switch', { name: feature, exact: true }).click();
     const sheet = owner.getByRole('dialog');
@@ -214,30 +216,38 @@ test('each feature switched off during a meal: open first, its buttons go, nothi
     // What is open comes first, by name. Menu has nothing open, and says what stops with it.
     if (open) {
       await expect(sheet.getByRole('list', { name: 'Still open' })).toContainText('T1');
-    } else await expect(sheet).toContainText('Also stops: QR ordering');
+    } else await expect(sheet).toContainText('Also stops: QR Ordering');
     await accessible(owner, `32-off-${feature.replace(' ', '-')}`);
     await sheet.getByRole('button', { name: 'Switch off anyway' }).click();
     await expect(sheet).toBeHidden();
+    // A person would not be this quick, and notices of several features would lie on the next sheet.
+    await button(owner, 'Dismiss').click();
 
-    // The waiter's phone is told: the way there and the buttons go, what was there can be read.
-    for (const name of screens) {
-      await expect(bar.getByRole('link', { name, exact: true }), name).toHaveCount(0, SOON);
-    }
+    // The waiter's phone is told: the way there goes, and the address leads home.
+    await expect(await waysInto(page), feature).toHaveCount(0, SOON);
     await go(waiter, page);
+    await expect(heading(waiter, WAITER.name)).toBeVisible();
+    // The owner can still read what was there, and is offered nothing that would be refused.
+    await go(owner, page);
     await expect(
-      waiter.getByRole('status').filter({ hasText: 'switched off' }),
+      owner.getByRole('status').filter({ hasText: 'switched off' }),
       feature,
     ).toBeVisible(SOON);
+    await expect(owner.locator('main')).toContainText(open ? 'T1' : 'Masala dosa');
     await expect(
-      waiter
+      owner
         .locator('main')
-        .getByRole('button', { name: /^(Accept|Take order|New|Mark|Start|Ready|Seat)/ }),
+        .getByRole('button', {
+          name: /^(Accept|Take order|New|Mark|Start|Ready|Seat)/,
+          disabled: false,
+        }),
       feature,
     ).toHaveCount(0);
 
+    await go(owner, '#/settings/features');
     await owner.getByRole('switch', { name: feature, exact: true }).click();
     await expect(owner.getByRole('switch', { name: feature, exact: true })).toBeChecked();
-    for (const name of screens) await expect(await listed(name), name).not.toHaveCount(0, SOON);
+    await expect(await waysInto(page), feature).not.toHaveCount(0, SOON);
   }
 
   // After all of it, the order that waited is still there, and the first one has kept its sum.
@@ -302,6 +312,8 @@ test('a device that goes to another restaurant shows nothing of the first, also 
   for (const word of HIDDEN) expect(first).not.toContain(word);
 
   await page.context().clearCookies();
+  await page.goto('/');
+  await button(page, 'Sign in by email').click();
   await setUp(page, FIVE);
   await signIn(page, WAITER);
   for (const online of [true, false]) {

@@ -33,7 +33,8 @@ const [MENU, QR, ORDERS, TABLES, KITCHEN] = ['menu', 'qr', 'orders', 'tables', '
   (d) => `/api/docks/${d}`,
 ) as [string, string, string, string, string];
 const FIVE = ['orders', 'tables', 'kitchen'];
-const SOON = { timeout: 15_000 };
+// Not too often: a person may ask the server only so many times a minute.
+const SOON = { timeout: 15_000, interval: 250 };
 
 const at = <T>(list: readonly T[], index = 0): T => {
   const one = list[index];
@@ -48,14 +49,6 @@ const phoneAt = (code: string) => {
   return scan(base, code, `203.0.113.${(phones % 250) + 1}`);
 };
 
-/** The same till with another person signed in by PIN. */
-async function handOver(till: Browser, staffId: string, pin: string): Promise<Browser> {
-  const next = browser(base, 'http://localhost:4173', '100.127.0.1');
-  for (const [name, value] of till.jar) next.jar.set(name, value);
-  await next.ok('POST', '/api/staff-session', { staffId, pin });
-  return next;
-}
-
 /** All five docks, and each role at work. */
 async function fullHouse(size: { tables: number; dishes: number }) {
   const shop = await openRestaurant(world, base, FIVE, size);
@@ -67,11 +60,17 @@ async function fullHouse(size: { tables: number; dishes: number }) {
     ...{ id: cashierId, name: 'Kiran', role: 'cashier', pin: '1593' },
   });
   const waiter = await shop.waiter();
+  // One person at a time on a device, so the cook and then the cashier share the second one.
+  const second = await shop.waiter();
+  await second.ok('POST', '/api/staff-session', { staffId: cookId, pin: '7391' });
   return {
     ...shop,
     waiter,
-    cook: await handOver(waiter, cookId, '7391'),
-    cashier: await handOver(waiter, cashierId, '1593'),
+    cook: second,
+    async toCashier() {
+      await second.ok('POST', '/api/staff-session', { staffId: cashierId, pin: '1593' });
+      return second;
+    },
   };
 }
 type House = Awaited<ReturnType<typeof fullHouse>>;
@@ -131,6 +130,7 @@ const accept = (who: Browser, orderId: string) =>
 const typedIn = (items: Restaurant['items'], place: object) => ({
   id: randomUUID(),
   channel: 'dine_in',
+  note: null,
   lines: items.map((i) => dish(i.id)),
   totalPaise: sum(items.map((i) => i.paise)),
   ...place,
@@ -145,7 +145,7 @@ const sittingAt = async (who: Browser, tableId: string): Promise<string | null> 
 describe('one evening of made-up trade', () => {
   test('every order is in the right stage, and each table’s total is the sum of its lines', async () => {
     const house = await fullHouse({ tables: 8, dishes: 6 });
-    const { waiter, cashier, owner, tables, items } = house;
+    const { waiter, owner, tables, items } = house;
     /** What each order should come to, worked out here and not asked for. */
     const expected = new Map<string, { table: number; paise: number; stage: string }>();
     const note = (orderId: string, table: number, dishes: Restaurant['items'], stage: string) =>
@@ -259,13 +259,17 @@ describe('one evening of made-up trade', () => {
       .poll(async () => (await orderOf(waiter, at(firstRound, 7))).place?.name, SOON)
       .toBe(at(tables, 6).name);
     await checkTables();
-    // A parcel in between belongs to no table.
-    const parcelToken = await waiter.ok('POST', `${ORDERS}/tokens/mine`, {});
-    const parcel = typedIn([at(items, 2)], {
-      channel: 'dine_in',
-      token: { day: parcelToken.day, letter: parcelToken.letter, number: parcelToken.next },
+    // An order at the counter in between belongs to no table, and is paid first.
+    const token = await waiter.ok('POST', `${ORDERS}/tokens/mine`, {});
+    const counter = typedIn([at(items, 2)], {
+      token: { day: token.day, letter: token.letter, number: token.next },
     });
-    await waiter.ok('POST', `${ORDERS}/orders`, parcel);
+    await waiter.ok('POST', `${ORDERS}/orders`, counter);
+    expect((await orderOf(waiter, counter.id)).stage).toBe('waiting');
+    await owner.ok('POST', `${ORDERS}/orders/${counter.id}/paid`, {
+      totalPaise: counter.totalPaise,
+    });
+    expect((await orderOf(waiter, counter.id)).stage).toBe('accepted');
 
     // Nobody leaves before it is paid.
     const last = await sittingAt(waiter, at(tables, 4).id);
@@ -279,6 +283,7 @@ describe('one evening of made-up trade', () => {
         await waiter.ok('POST', `${ORDERS}/orders/${orderId}/stage`, { stage: 'served' });
       }
     }
+    const cashier = await house.toCashier();
     for (const [n, table] of tables.entries()) {
       const mine = [...expected].filter(([, e]) => e.table === n);
       if (mine.length === 0) continue;
@@ -300,14 +305,14 @@ describe('one evening of made-up trade', () => {
     );
     await expect
       .poll(async () => (await allOrders(waiter, true)).map((o) => o.orderId), SOON)
-      .toEqual([parcel.id]);
+      .toEqual([counter.id]);
     const closed = await allOrders(owner, false);
     expect(closed.map((o) => o.orderId).sort()).toEqual([...expected.keys()].sort());
     expect(closed.every((o) => o.stage === 'served' && o.markedPaid)).toBe(true);
     expect(sum(closed.map((o) => o.totalPaise))).toBe(
       sum([...expected.values()].map((e) => e.paise)),
     );
-    // Only the parcel is still on the board.
+    // Only the one from the counter is still on the board.
     await expect
       .poll(async () => {
         const { tickets } = await waiter.ok('GET', `${KITCHEN}/board`);
@@ -316,7 +321,7 @@ describe('one evening of made-up trade', () => {
         );
         return [...new Set(open.map((t) => t.orderId))];
       }, SOON)
-      .toEqual([parcel.id]);
+      .toEqual([counter.id]);
     for (const phone of guests) {
       await expect.poll(async () => (await phone.call('GET', '/state')).status, SOON).toBe(401);
     }
@@ -473,7 +478,7 @@ describe('a dock switched off in the middle of service', () => {
     expect((await turn(h, 'menu', 'disable', { confirm: true })).status).toBe(200);
     // Items are typed instead.
     const order = {
-      ...{ id: randomUUID(), channel: 'dine_in', totalPaise: 4_000 },
+      ...{ id: randomUUID(), channel: 'dine_in', note: null, totalPaise: 4_000 },
       table: { tableId: table(h).id, sittingId: await sittingAt(h.waiter, table(h).id) },
       lines: [
         {
@@ -541,9 +546,9 @@ describe('another restaurant that means harm', () => {
     thiefPhone = await phoneAt(at(thief.tables).code);
     orderId = await sendByPhone(phone, [secretDish]);
     await accept(victim.waiter, orderId);
-    await expect
-      .poll(async () => (await itemsOf(victim.waiter, orderId)).length, SOON)
-      .toBeGreaterThan(0);
+    await vi.waitFor(async () => {
+      expect((await itemsOf(victim.waiter, orderId)).length).toBeGreaterThan(0);
+    }, SOON);
     waitingId = await sendByPhone(phone, [secretDish]);
     callId = randomUUID();
     await phone.post('/calls', { id: callId, reason: 'water' });
@@ -573,7 +578,10 @@ describe('another restaurant that means harm', () => {
     const before = await everyRow(victim.tenantId);
     const [mine] = thief.items;
     const myTable = at(thief.tables).id;
-    const mySitting = await sittingAt(thief.waiter, myTable);
+    const mySitting = randomUUID();
+    await thief.waiter.ok('POST', `${TABLES}/sittings`, {
+      ...{ id: mySitting, tableIds: [myTable], guests: 2 },
+    });
     const tableId = at(victim.tables).id;
     const freeTable = at(victim.tables, 1).id;
     const item = [{ itemId, from: 'new' }];
@@ -588,7 +596,6 @@ describe('another restaurant that means harm', () => {
           ...{ targetId: secretDish, soldOut: true, markedAt: new Date().toISOString() },
         },
       ],
-      ['POST', `${MENU}/price`, { channel: 'dine_in', items: [line], agreed: [] }],
       // Orders
       ['GET', `${ORDERS}/orders/${orderId}`],
       ['GET', `${ORDERS}/orders?after=${orderId}`],
@@ -632,6 +639,7 @@ describe('another restaurant that means harm', () => {
       ['POST', `${TABLES}/sittings/${sittingId}/free`, {}],
       ['POST', `${TABLES}/codes`, { tableIds: [tableId] }],
       // Kitchen
+      ['GET', `${KITCHEN}/orders/${orderId}`],
       ['POST', `${KITCHEN}/items/move`, { to: 'ready', items: item }],
       ['POST', `${KITCHEN}/items/more-time`, { itemIds: [itemId], minutes: 5 }],
       ['POST', `${KITCHEN}/items/problem`, { itemIds: [itemId], problem: { note: 'Bad' } }],
@@ -643,7 +651,6 @@ describe('another restaurant that means harm', () => {
       ['GET', `${QR}/orders/${waitingId}/check-prices`],
       ['POST', `${QR}/orders/${waitingId}/accept`, {}],
       ['POST', `${QR}/orders/${waitingId}/reject`, { reason: 'No' }],
-      ['POST', `${QR}/calls/${callId}/take`, {}],
       ['POST', `${QR}/calls/${callId}/done`, {}],
       ['POST', `${QR}/places/codes`, { placeIds: [tableId] }],
     ];
@@ -653,10 +660,19 @@ describe('another restaurant that means harm', () => {
       for (const headers of [{}, { 'x-tenant-id': victim.tenantId }]) {
         const res = await thief.owner.send(method, path, body, headers);
         const text = JSON.stringify(res.body);
-        expect([403, 404, 409], `${method} ${sent} ${res.status} ${text}`).toContain(res.status);
+        expect([404, 409], `${method} ${sent} ${res.status} ${text}`).toContain(res.status);
         saysNothing(text, sent);
       }
     }
+    // Only somebody who signed in with a PIN takes a call.
+    const call = await thief.waiter.send('POST', `${QR}/calls/${callId}/take`, {});
+    expect(call.status).toBe(404);
+    // Asking for a price answers, with the dish as one that is not on the menu.
+    const priced = await thief.owner.ok('POST', `${MENU}/price`, {
+      ...{ channel: 'dine_in', items: [line], agreed: [] },
+    });
+    expect(priced.refusal.problems).toMatchObject([{ problem: 'not_on_menu' }]);
+    saysNothing(JSON.stringify(priced), JSON.stringify(line));
     // These name many at once, and leave out what is not there.
     for (const path of ['/tickets/told', '/tickets/seen']) {
       const res = await thief.owner.send('POST', KITCHEN + path, { ticketIds: [ticketId] });
@@ -677,7 +693,7 @@ describe('another restaurant that means harm', () => {
       ],
       ...[`${ORDERS}/preorders`, TABLES, `${TABLES}/guests`, `${TABLES}/issues`],
       ...[`${KITCHEN}/board`, `${KITCHEN}/done`, `${KITCHEN}/to-tell`, `${KITCHEN}/slips`],
-      ...[`${KITCHEN}/stations`, `${KITCHEN}/routing`, `${KITCHEN}/orders/${orderId}`],
+      ...[`${KITCHEN}/stations`, `${KITCHEN}/routing`],
       ...[`${QR}/orders`, `${QR}/calls`, `${QR}/places`, `${QR}/service`, `${QR}/changes/summary`],
       ...['/api/activity', '/api/sync/records'],
     ]) {
@@ -708,7 +724,7 @@ describe('another restaurant that means harm', () => {
     const own = await download(victim.owner);
     expect(own).toContain(SECRET);
     for (const id of [orderId, sittingId, secretDish, ticketId]) expect(own).toContain(id);
-    for (const who of [thief.waiter, thief.cook, thief.cashier, phone]) {
+    for (const who of [thief.waiter, thief.cook, phone]) {
       expect((await who.send('POST', '/api/export')).status).not.toBe(200);
     }
   });
