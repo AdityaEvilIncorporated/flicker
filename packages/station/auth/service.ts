@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { recordActivity } from '../activity/record';
 import { deriveKey, readDeviceCookie, sameHash } from '../devices/credentials';
 import type { StationEnv } from '../src/app';
-import { AppError, classifyError } from '../src/errors';
+import { AppError, BUSY_SECONDS, classifyError } from '../src/errors';
 import { createLogger, type SafeLogger } from '../src/logger';
 import { parseAllowedOrigins } from '../src/origin';
 import { clientAddress, createRateLimiter, type RateLimitOptions } from '../src/rate-limit';
@@ -29,6 +29,16 @@ import {
 } from './cookies';
 import { type EmailAdapter, EmailNotSentError } from './email';
 import { encodeBase32, matchTotpStep } from './totp';
+
+/**
+ * Better Auth refuses with a status below 500. Anything else, such as no free connection to the
+ * database, says nothing about the person, so the page tries again.
+ */
+function notTheirFault(err: unknown): void {
+  const status = (err as { statusCode?: unknown } | null)?.statusCode;
+  if (typeof status === 'number' && status < 500) return;
+  throw new AppError('SERVICE_UNAVAILABLE', { cause: err, retryAfterSeconds: BUSY_SECONDS });
+}
 
 const MIN_SECRET_LENGTH = 32;
 const DEFAULT_ISSUER = 'Flicker';
@@ -575,7 +585,9 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         headers: c.req.raw.headers,
         query: { disableRefresh: true },
       });
-    } catch {
+    } catch (err) {
+      // Nobody is signed out because the server had no time to look.
+      notTheirFault(err);
       return null;
     }
     if (rawSession === null) return null;
@@ -1122,7 +1134,9 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
           headers: c.req.raw.headers,
           returnHeaders: true,
         });
-      } catch {
+      } catch (err) {
+        // A right code is not called wrong because the server had no time to look.
+        notTheirFault(err);
         logger.warn('auth.otp_verify_failed', { requestId, status: 401 });
         throw new AppError('UNAUTHORIZED');
       }
