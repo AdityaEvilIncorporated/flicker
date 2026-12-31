@@ -91,7 +91,25 @@ export const kitchenCalls = {
 export type KitchenCalls = Callable<typeof kitchenCalls>;
 
 /** The record is the order. Read its item states to see what changed. */
-export const kitchenEvents = ['kitchen.order.items_changed', 'kitchen.order.ready'] as const;
+export const kitchenEvents = [
+  'kitchen.order.items_changed',
+  'kitchen.order.ready',
+  /** Something was not served after all. Whoever keeps the order opens it again. */
+  'kitchen.order.recalled',
+] as const;
+
+/**
+ * How far an order is once something of it was taken back, from the state of each line that is still
+ * wanted. Undefined: all of it is served by now, or nothing is wanted, so there is nothing to open.
+ */
+export function stageAfterRecall(
+  states: readonly (ItemState | undefined)[],
+): 'accepted' | 'preparing' | 'ready' | undefined {
+  if (states.every((s) => s === 'served')) return undefined;
+  if (states.every((s) => s === 'ready' || s === 'served')) return 'ready';
+  const begun = states.some((s) => s === 'preparing' || s === 'ready' || s === 'served');
+  return begun ? 'preparing' : 'accepted';
+}
 
 /** What the cook calls out for an order. */
 export function kitchenLabel({

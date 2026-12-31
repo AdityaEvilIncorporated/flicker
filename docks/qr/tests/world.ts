@@ -365,6 +365,7 @@ export function qrWorld(
       type:
         | `tables.sitting.${'started' | 'moved' | 'merged' | 'ended'}`
         | `orders.order.${'cancelled' | 'stage_changed' | 'marked_paid'}`
+        | `kitchen.order.${'items_changed' | 'recalled'}`
         | 'menu.item.sold_out',
       recordId: string,
       states: Readonly<Record<string, DockState>> = {
@@ -373,6 +374,7 @@ export function qrWorld(
         orders: 'on',
         menu: 'on',
       },
+      sentAt = new Date(),
     ) => {
       const session = { tenantId: place.tenantId };
       const handler = consumer.handlers.get(type);
@@ -381,7 +383,7 @@ export function qrWorld(
         handler({
           tx,
           session,
-          event: { id: randomUUID(), type, recordId, sentAt: new Date() },
+          event: { id: randomUUID(), type, recordId, sentAt },
           mayBegin: true,
           callDock: createDockCalls(docks).from('qr', {
             session,

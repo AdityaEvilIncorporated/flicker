@@ -227,6 +227,47 @@ describe('an order from Orders', () => {
     ]);
   });
 
+  test('taken back by the cook: older news of "Served" clears nothing, a newer one does', async () => {
+    const place = await world.restaurant();
+    const orderId = await takeOrder([priced({ name: 'Idli' })]);
+    await place.hear('orders.order.accepted', orderId);
+    await place.kitchen.move('served', [await place.kitchen.item('Idli')]);
+    const servedAt = world.clock.now;
+    world.wait(1);
+    const { tickets } = await place.kitchen.ok('GET', '/done');
+    const move = randomUUID();
+    for (let i = 0; i < 2; i++) {
+      const back = await place.kitchen.move('ready', tickets[0].items, move);
+      expect(back).toMatchObject({ status: 200, body: { state: 'ready' } });
+      expect(back.body).not.toHaveProperty('orderClosed');
+    }
+    expect((await place.sent(orderId)).filter((e) => e === 'recalled')).toHaveLength(1);
+    // The first news of it, after the cook took it back.
+    world.orders.setStage(orderId, 'served', servedAt);
+    for (let i = 0; i < 2; i++) await place.hear('orders.order.stage_changed', orderId);
+    expect(await place.kitchen.board()).toMatchObject([{ items: [{ state: 'ready' }] }]);
+    // Now a waiter carried it out.
+    world.wait(1);
+    world.orders.setStage(orderId, 'served', world.clock.now);
+    await place.hear('orders.order.stage_changed', orderId);
+    expect(await place.kitchen.board()).toEqual([]);
+    expect((await place.sent(orderId)).filter((e) => e === 'recalled')).toHaveLength(1);
+  });
+
+  test('taken back once it is paid and closed: the cook is told', async () => {
+    const place = await world.restaurant();
+    const orderId = await takeOrder([priced({ name: 'Idli' })]);
+    await place.hear('orders.order.accepted', orderId);
+    const idli = await place.kitchen.item('Idli');
+    await place.kitchen.move('served', [idli]);
+    world.orders.setStage(orderId, 'served', world.clock.now);
+    world.orders.markPaid(orderId);
+    world.wait(1);
+    const back = await place.kitchen.move('ready', [{ ...idli, state: 'served' }]);
+    expect(back.body).toEqual({ state: 'ready', orderClosed: true });
+    expect(await place.kitchen.board()).toHaveLength(1);
+  });
+
   test('has the token as its name when there is no table', async () => {
     const place = await world.restaurant();
     for (const [channel, name] of [

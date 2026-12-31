@@ -62,6 +62,7 @@ export const qrManifest = {
       'orders.order.marked_paid',
       'kitchen.order.items_changed',
       'kitchen.order.ready',
+      'kitchen.order.recalled',
       'menu.item.changed',
       'menu.item.sold_out',
       'menu.item.back',
