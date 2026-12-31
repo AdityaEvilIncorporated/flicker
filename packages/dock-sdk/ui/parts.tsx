@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { DockLiveScope } from './live';
-import { canFinish, slotParts } from './registry';
+import { canFinish, slotParts, type Entry } from './registry';
 import type { DockSwitch, DockUi, PartProps, Role } from './types';
 
 const loaded = new WeakMap<() => unknown, ComponentType<never>>();
@@ -101,5 +101,20 @@ export function DockSlot({
         </Contain>
       );
     },
+  );
+}
+
+/** How a screen stands now, in words, for the home screen. Nothing while its dock does not work. */
+export function ScreenNow({ dock, screen }: Pick<Entry, 'dock' | 'screen'>) {
+  if (!screen.now || !canFinish(dock)) return screen.hint ?? null;
+  const Now = lazyOnce<object>(screen.now);
+  return (
+    <Contain fallback={null}>
+      <Suspense fallback={null}>
+        <DockLiveScope dockId={dock.dockId}>
+          <Now />
+        </DockLiveScope>
+      </Suspense>
+    </Contain>
   );
 }

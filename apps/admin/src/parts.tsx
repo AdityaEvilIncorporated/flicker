@@ -1,6 +1,7 @@
 import {
   Button,
   Chip,
+  cx,
   Dialog,
   ErrorState,
   Loading,
@@ -83,6 +84,10 @@ export function Row({ title, text, end }: { title: ReactNode; text?: ReactNode; 
   );
 }
 
+/** A link in words, where the page is a plain list. */
+export const LINK =
+  'inline-flex min-h-touch items-center text-label-lg underline underline-offset-4';
+
 export const LINK_BUTTON =
   'inline-flex min-h-touch items-center rounded border border-outline bg-surface-bright px-4 text-label-lg';
 
@@ -136,6 +141,8 @@ export type ReasonButtonProps = {
   /** On the button and as the title of the dialog. */
   label: string;
   look?: ButtonProps['look'];
+  /** Shown as underlined words. The dialog's own button keeps its look. */
+  asLink?: boolean;
   /** On the dialog's own button, when shorter. */
   action?: string;
   /** After "At least 5 letters". */
@@ -152,7 +159,7 @@ export type ReasonButtonProps = {
 /** A button that asks why, and sends it. */
 export function ReasonButton(props: ReasonButtonProps) {
   const { label, look = 'secondary', field = 'Reason', children, path, body, done, onDone } = props;
-  const { action = label, hint } = props;
+  const { action = label, hint, asLink = false } = props;
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const { busy, run } = useChange();
@@ -160,9 +167,19 @@ export function ReasonButton(props: ReasonButtonProps) {
   const close = () => setOpen(false);
   return (
     <>
-      <Button look={look} onClick={() => setOpen(true)}>
-        {label}
-      </Button>
+      {asLink ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className={cx(LINK, look === 'danger' && 'text-error')}
+        >
+          {label}
+        </button>
+      ) : (
+        <Button look={look} onClick={() => setOpen(true)}>
+          {label}
+        </Button>
+      )}
       <Dialog
         open={open}
         onClose={close}

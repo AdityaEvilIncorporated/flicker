@@ -21,6 +21,7 @@ export {
   DockSlot,
   DocksProvider,
   lazyOnce,
+  ScreenNow,
   useSignedIn,
   type DockPerson,
   type Docks,

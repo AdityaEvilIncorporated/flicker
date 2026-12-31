@@ -163,6 +163,10 @@ function SignedIn({ hash }: { hash: string }) {
         <ServerDown onCheck={() => void reload()}>
           Staff who are already signed in can go on working. Nothing they save is lost.
         </ServerDown>
+      ) : session.why === 'no_answer' ? (
+        <NoInternet title="No answer yet" onRetry={() => void reload()}>
+          The connection is slow, or our server does not answer. Check the Wi-Fi or mobile data.
+        </NoInternet>
       ) : session.why === 'no_internet' ? (
         <NoInternet onRetry={() => void reload()}>
           This device needs a connection the first time it opens. Check the Wi-Fi or mobile data.

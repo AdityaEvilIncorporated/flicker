@@ -83,13 +83,21 @@ export function ServerDown({
 }
 
 /** The device has no connection, and nothing saved to go on with. */
-export function NoInternet({ onRetry, children }: { onRetry: () => void; children: ReactNode }) {
+export function NoInternet({
+  onRetry,
+  title = 'No internet',
+  children,
+}: {
+  onRetry: () => void;
+  title?: string;
+  children: ReactNode;
+}) {
   useCheckAgain(onRetry);
   return (
     <div role="alert">
       <FullPage
         picture="offline"
-        title="No internet"
+        title={title}
         action={<Button onClick={onRetry}>Try again</Button>}
       >
         {children}

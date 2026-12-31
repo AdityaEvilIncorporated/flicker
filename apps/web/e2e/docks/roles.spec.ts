@@ -66,9 +66,6 @@ test('each role starts on its own work, and has nothing it may not use', async (
     await expect(heading(page, who.name)).toBeVisible();
     await accessible(page, `90-home-${who.role}`);
     if (who.role !== 'waiter' && who.role !== 'kitchen') continue;
-    const more = page.getByText('More', { exact: true });
-    if (await more.isVisible()) await more.click();
-    await accessible(page, `91-more-${who.role}`);
     for (const [address, title] of NOT_FOR[who.role]) {
       await go(page, '#/');
       await expect(heading(page, who.name)).toBeVisible();
