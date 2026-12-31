@@ -9,6 +9,8 @@ export const tableView = z.strictObject({
   seats: z.int().min(1).max(200),
   /** Null when the table is free. */
   sittingId: id.nullable(),
+  /** To try things out: never for real guests, and nothing at it is counted. */
+  practice: z.boolean().optional(),
 });
 export type TableView = z.infer<typeof tableView>;
 
@@ -27,6 +29,8 @@ export const sitting = z.strictObject({
   endedAt: moment.nullable(),
   /** The waiter who last looked after them. */
   handlerStaffId: id.nullable(),
+  /** They sit at practice tables. Their orders are practice too, and never counted. */
+  practice: z.boolean().optional(),
 });
 export type Sitting = z.infer<typeof sitting>;
 
@@ -64,6 +68,8 @@ export const tablesCalls = {
       sitting: sitting.nullable(),
       /** The diner's own table, while nobody is seated there, so that their screen can name it. */
       tableName: z.string().optional(),
+      /** Nobody sits at this table, and it is a practice one. Said to anyone who asks. */
+      practice: z.boolean().optional(),
     }),
     [notFound],
   ),
@@ -81,6 +87,14 @@ export const tablesCalls = {
     { sittingId: id, tableId: id },
     z.strictObject({ sitting }),
     [notFound],
+  ),
+
+  /** The practice tables, made if there are none. They stay until somebody puts them away. */
+  openPractice: change(
+    ['staff'],
+    {},
+    z.strictObject({ tables: z.array(z.strictObject({ tableId: id, name })).min(1) }),
+    [],
   ),
 
   /** Tells the floor about a problem at a table. `table_closed`: that party has left. */

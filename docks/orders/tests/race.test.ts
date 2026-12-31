@@ -35,6 +35,7 @@ const tables = defineDock({
   offers: answerCalls(tablesCalls)({
     listTables: { staff: 'any_role', answer: () => Promise.reject(new Error('Not used')) },
     openSitting: { staff: 'any_role', answer: () => Promise.reject(new Error('Not used')) },
+    openPractice: { staff: 'any_role', answer: () => Promise.reject(new Error('Not used')) },
     reportIssue: { staff: 'any_role', answer: () => Promise.reject(new Error('Not used')) },
     readSitting: {
       staff: 'any_role',

@@ -102,6 +102,7 @@ export const ordersOffer = (now: () => Date) =>
             phone: null,
             note: input.note,
             draft: false,
+            practice: input.practice ?? false,
             lines: input.lines,
           });
           const { order } =
@@ -120,6 +121,7 @@ export const ordersOffer = (now: () => Date) =>
                     remindAt: null,
                     token: null,
                     accepted: true,
+                    practice: input.practice ?? false,
                     begunAt: input.begunAt !== undefined ? new Date(input.begunAt) : null,
                   },
                   { counterPayFirst: false, kitchenAfterPayment: false },

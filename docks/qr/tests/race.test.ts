@@ -74,6 +74,7 @@ const tablesDock = defineDock({
         };
       },
     },
+    openPractice: { staff: 'any_role', answer: () => Promise.reject(new Error('Not used')) },
     reportIssue: { staff: 'any_role', answer: () => Promise.reject(new Error('Not used')) },
     readSitting: {
       staff: 'orders.take',

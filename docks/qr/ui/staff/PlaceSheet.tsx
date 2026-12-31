@@ -198,7 +198,8 @@ export function PlaceSheet({
           {local && me.serve && mayFree && place.sittingId !== null && (
             <Button onClick={() => setStep('free')}>Mark free</Button>
           )}
-          {local && me.manage && mayChange && (
+          {place.practice && <p>This code is only for practice. Do not put it on a table.</p>}
+          {local && !place.practice && me.manage && mayChange && (
             <Button look="secondary" onClick={() => setStep('rename')}>
               Rename
             </Button>

@@ -78,6 +78,19 @@ draws the last floor with this device's own changes on it.
 
 Guests, bill marks, problems, the waitlist, reservations and closing unpaid need the internet.
 
+## Practice tables (T-087)
+
+`Practice 1` and `Practice 2`, for trying things out. The owner's setup list opens them at `floor/practice`.
+
+- `POST /practice` puts them out, `POST /practice/end` takes them away once both are free (`table_occupied`).
+  They cannot be renamed, moved, archived or given a printed code, and take no name of a real table
+- What is practice comes from the table and never from a screen. The database keeps a party's mark equal
+  to its table's, so a party never moves or joins between practice and real tables (`practice_apart`)
+- The waitlist and reservations never offer or seat them. The floor shows them below the real tables
+- `practice` is on the table, the party, `readSitting` and `listTables`. **Leave these out wherever
+  tables, guests or money are counted**
+- `openPractice` puts them out for QR ordering, or answers with the ones there are
+
 ## Asking it from another dock
 
 `tablesCalls` in `packages/schemas/src/docks`. Lock the sitting first (`lockSittings`), then read it.

@@ -1019,6 +1019,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
               },
               note: input.note ?? cart.note ?? null,
               lines: priced.lines.map(pricedToOrderLine),
+              ...(resolved.practice ? { practice: true } : {}),
             });
             if (ordersAnswer.ok) {
               storage = 'orders_dock';
@@ -1029,6 +1030,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
               await sendToKitchen(callDock, {
                 orderId: input.orderId,
                 label: resolved.name,
+                practice: resolved.practice,
                 note: input.note ?? cart.note ?? null,
                 lines: priced.lines,
               });
@@ -1052,6 +1054,7 @@ export function registerCartDinerRoutes(app: Hono<StationEnv>, deps: DinerRouteD
               placeKind: resolved.kind,
               placeName: resolved.name,
               placeOwner: resolved.owner,
+              practice: resolved.practice,
               sittingId: resolved.sittingId,
               sentByVisitId: visit.visitId,
               channel: 'dine_in',

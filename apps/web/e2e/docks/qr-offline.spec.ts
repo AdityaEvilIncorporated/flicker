@@ -90,11 +90,16 @@ async function waitersPhone(
   await post(page, '/api/auth/email-otp/verify', { email: r.email, otp });
   await post(page, '/api/auth/select-tenant', { tenantId: r.tenantId });
   await post(page, '/api/devices', { id: randomUUID(), name: 'Phone', outletId: r.outletId });
+  // Each person's copy is their own, so the owner's answer must not pass for the waiter's.
+  const menuLoaded = () =>
+    page.waitForEvent('requestfinished', (r) => r.url().endsWith('/api/docks/qr/scan'));
+  const owners = menuLoaded();
   await signIn(page, OWNER);
-  const kept = page.waitForResponse((res) => res.url().endsWith('/api/docks/qr/scan') && res.ok());
+  await owners;
+  const waiters = menuLoaded();
   await signIn(page, WAITER);
   await page.evaluate(() => (window.location.hash = '#/'));
-  await kept;
+  await waiters;
   return page;
 }
 
