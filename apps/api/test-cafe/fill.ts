@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { control, data, type Database } from '@flicker/db';
 import type { DockDefinition } from '@flicker/dock-sdk';
 import { createLogger, type StationEnv } from '@flicker/station';
 import { gstinCheckDigit } from '@flicker/station/legal/check';
 import type { AuthService, AuthSessionInfo } from '@flicker/station/auth';
 import { createStaffService } from '@flicker/station/staff';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app';
 import { CAFE, FLOOR, MENU, NAMES, ROLES, STATIONS, type Dish, type Role } from './data';
@@ -34,6 +35,8 @@ export interface Options {
   readonly email: string;
   readonly pins: Readonly<Record<Role, string>>;
   readonly say?: (text: string) => void;
+  /** How long the running server has to pass the orders on, for example to the kitchen. */
+  readonly waitMs?: number;
 }
 
 const hashed = (text: string) => createHash('sha256').update(`test-cafe ${text}`).digest('hex');
@@ -139,6 +142,31 @@ async function price({ databases, docks }: Options, userId: string): Promise<boo
     }
     return missing.length > 0;
   });
+}
+
+/** Waits until the running server has passed on everything that happened here. */
+async function passedOn({ databases, waitMs = 0 }: Options): Promise<void> {
+  const { events, eventDeliveries } = data;
+  const until = Date.now() + waitMs;
+  while (waitMs > 0) {
+    const waiting = await databases.data.withTenant({ tenantId: TENANT }, async (tx) => [
+      ...(await tx
+        .select({ id: events.id })
+        .from(events)
+        .where(and(eq(events.tenantId, TENANT), isNull(events.sortedAt)))
+        .limit(1)),
+      ...(await tx
+        .select({ id: eventDeliveries.id })
+        .from(eventDeliveries)
+        .where(and(eq(eventDeliveries.tenantId, TENANT), eq(eventDeliveries.status, 'pending')))
+        .limit(1)),
+    ]);
+    if (waiting.length === 0) return;
+    if (Date.now() > until) {
+      throw new Error('The server has not passed the orders on yet. No price was set. Try again.');
+    }
+    await sleep(500);
+  }
 }
 
 async function mustAgreeFirst({ databases }: Options): Promise<boolean> {
@@ -593,6 +621,9 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Parcels and bills');
   }
 
+  // From the price until the owner's yes every dock counts as off, and what is still on its way to the
+  // kitchen then would be dropped.
+  await passedOn(options);
   const waitsForYes = await price(options, team);
   return { kept, waitsForYes: waitsForYes && (await mustAgreeFirst(options)) };
 }

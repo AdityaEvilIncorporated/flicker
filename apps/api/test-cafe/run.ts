@@ -45,6 +45,7 @@ try {
     email,
     pins,
     say,
+    waitMs: 90_000,
   });
   for (const what of done.kept) say(`Left as it is: ${what}`);
   say(
