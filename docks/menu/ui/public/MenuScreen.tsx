@@ -1,4 +1,4 @@
-import type { ScreenProps } from '@flicker/dock-sdk/ui';
+import { DinerSlot, type ScreenProps } from '@flicker/dock-sdk/ui';
 import {
   cx,
   Empty,
@@ -49,7 +49,7 @@ export default function MenuScreen({ rest }: ScreenProps) {
 }
 
 function CodeMenu({ code, table }: { code: string; table: string }) {
-  const { menu, at, fresh, inApp, takeawayInApp, problem, reload } = usePublicMenu(
+  const { menu, at, fresh, inApp, calls, takeawayInApp, problem, reload } = usePublicMenu(
     code,
     table !== '',
   );
@@ -89,6 +89,7 @@ function CodeMenu({ code, table }: { code: string; table: string }) {
       menu={menu}
       fresh={fresh}
       inApp={inApp}
+      calls={calls}
       takeawayInApp={takeawayInApp}
       savedAt={problem !== undefined ? at : undefined}
       reload={() => void reload()}
@@ -102,6 +103,7 @@ function Menu({
   menu,
   fresh,
   inApp,
+  calls,
   takeawayInApp,
   savedAt,
   reload,
@@ -112,6 +114,7 @@ function Menu({
   menu: PublicMenu;
   fresh: boolean;
   inApp: boolean | undefined;
+  calls: boolean;
   takeawayInApp: boolean | undefined;
   savedAt: number | undefined;
   reload: () => void;
@@ -159,7 +162,8 @@ function Menu({
       <div>
         <div className="flex items-center gap-3">
           {menu.look.logoId && <LookLogo src={picture(menu.look.logoId)} />}
-          <h1 className="min-w-0 break-words text-headline">{menu.restaurant}</h1>
+          <h1 className="min-w-0 grow break-words text-headline">{menu.restaurant}</h1>
+          {calls && <DinerSlot name="menu.table" context={{ code }} />}
         </div>
         {atTable && <p className="break-words text-title">{tableLabel(table)}</p>}
         {atTable && inApp !== undefined && digits === null && (

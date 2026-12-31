@@ -18,6 +18,8 @@ export * from './live';
 export * from './locked';
 export {
   Contain,
+  DinerDocksProvider,
+  DinerSlot,
   DockSlot,
   DocksProvider,
   lazyOnce,
