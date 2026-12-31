@@ -97,7 +97,7 @@ function begin(
     pickupAt: phone?.pickupAt ?? null,
     remindAt: null,
     customerId: phone?.customerId ?? null,
-    practice: false,
+    practice: body.practice === true,
     lines,
     totalPaise: sum(lines),
     unsent: false,

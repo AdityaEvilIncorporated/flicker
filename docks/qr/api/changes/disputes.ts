@@ -18,6 +18,7 @@ import {
   conflictWithReason,
   DockConflictError,
   loadOrderLines,
+  logged,
   qrId,
   requireActor,
   runWithLockRetry,
@@ -160,7 +161,10 @@ export function registerDisputeStaffRoutes(app: Hono<StationEnv>, deps: DockRout
               reason: closed.lineName,
               order,
             });
-            await recordActivity(tx, actor, { action: 'qr.dispute_closed', recordId: order.id });
+            await recordActivity(tx, actor, {
+              action: logged(order, 'dispute_closed'),
+              recordId: order.id,
+            });
             await orderChanged(tx, session, order.id);
           }),
         );

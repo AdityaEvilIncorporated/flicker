@@ -63,17 +63,36 @@ function staffIdOf(doing: PartyDoing): string | null {
   if (!('principal' in doing)) return doing.staffId;
   return doing.principal.kind === 'staff' ? doing.principal.staffId : null;
 }
-const log = (doing: PartyDoing, activity: Activity) =>
-  'principal' in doing ? recordActivity(doing.tx, doing.principal, activity) : doing.log(activity);
+/** Nobody may take a practice party in the activity log for real guests. */
+function log(
+  doing: PartyDoing,
+  { practice }: Party,
+  what: 'merged' | 'bill_marked' | 'closed_unpaid',
+  about: Omit<Activity, 'action'>,
+) {
+  const activity: Activity = {
+    ...about,
+    action: practice ? `tables.practice_${what}` : `tables.${what}`,
+  };
+  return 'principal' in doing
+    ? recordActivity(doing.tx, doing.principal, activity)
+    : doing.log(activity);
+}
 
 /** Never later than now, whatever the clock of the device said. */
 const when = ({ at }: Doing) =>
   at === undefined ? sql`now()` : sql`least(now(), ${at.toISOString()}::timestamptz)`;
 
-/** Keeps these tables from being archived until this is saved. False if one is not in use. */
-async function holdTables({ tx, session }: Doing, tableIds: readonly string[]): Promise<boolean> {
+/**
+ * Keeps these tables from being archived until this is saved, and says whether they are for practice.
+ * Undefined if one is not in use. Practice tables and real ones are never one party's.
+ */
+async function holdTables(
+  { tx, session }: Doing,
+  tableIds: readonly string[],
+): Promise<{ readonly practice: boolean } | undefined> {
   const held = await tx
-    .select({ id: t.tables.id })
+    .select({ practice: t.tables.practice })
     .from(t.tables)
     .where(
       and(
@@ -84,7 +103,10 @@ async function holdTables({ tx, session }: Doing, tableIds: readonly string[]): 
     )
     .orderBy(asc(t.tables.id))
     .for('share');
-  return held.length === tableIds.length;
+  const [first] = held;
+  if (first === undefined || held.length !== tableIds.length) return undefined;
+  if (held.some((x) => x.practice !== first.practice)) refuse('practice_apart');
+  return first;
 }
 
 /**
@@ -93,7 +115,7 @@ async function holdTables({ tx, session }: Doing, tableIds: readonly string[]): 
  */
 async function takeTables(
   { tx, session }: Doing,
-  sittingId: string,
+  { sittingId, practice }: { readonly sittingId: string; readonly practice: boolean },
   wanted: readonly { readonly tableId: string; readonly position: number }[],
 ): Promise<string[]> {
   if (wanted.length === 0) return [];
@@ -101,7 +123,7 @@ async function takeTables(
   const inOrder = [...wanted].sort((a, b) => (a.tableId < b.tableId ? -1 : 1));
   const got = await tx
     .insert(p)
-    .values(inOrder.map((w) => ({ tenantId, sittingId, ...w })))
+    .values(inOrder.map((w) => ({ tenantId, sittingId, practice, ...w })))
     .onConflictDoNothing()
     .returning({ tableId: p.tableId });
   const mine = new Set(got.map((row) => row.tableId));
@@ -133,6 +155,7 @@ async function start(
     readonly sittingId: string;
     readonly guests: number | null;
     readonly handler: string | null;
+    readonly practice: boolean;
   },
 ): Promise<void> {
   const added = await doing.tx
@@ -142,6 +165,7 @@ async function start(
       id: sitting.sittingId,
       guests: sitting.guests,
       handlerStaffId: sitting.handler,
+      practice: sitting.practice,
       startedAt: when(doing),
     })
     .onConflictDoNothing()
@@ -160,14 +184,15 @@ export async function seat(
   },
 ): Promise<void> {
   const { sittingId, tableIds, guests } = input;
-  if (!(await holdTables(doing, tableIds))) throw new AppError('NOT_FOUND');
+  const held = await holdTables(doing, tableIds);
+  if (held === undefined) throw new AppError('NOT_FOUND');
   const taken = await takeTables(
     doing,
-    sittingId,
+    { sittingId, ...held },
     tableIds.map((tableId, position) => ({ tableId, position })),
   );
   if (taken.length > 0) refuse('table_occupied', { tableIds: taken });
-  await start(doing, { sittingId, guests, handler: handlerOf(doing) });
+  await start(doing, { sittingId, guests, handler: handlerOf(doing), ...held });
 }
 
 /** The party at a table now. */
@@ -201,14 +226,15 @@ export async function open(
   const { tx, session } = doing;
   const { sittingId, tableId, handler, guests = null } = input;
   await lockSittings(tx, session, [sittingId]);
-  if (!(await holdTables(doing, [tableId]))) return undefined;
+  const held = await holdTables(doing, [tableId]);
+  if (held === undefined) return undefined;
   for (let i = 0; i < TRIES; i++) {
     let there = await partyAt(tx, session, tableId);
     if (there === undefined) {
-      const taken = await takeTables(doing, sittingId, [{ tableId, position: 0 }]);
+      const taken = await takeTables(doing, { sittingId, ...held }, [{ tableId, position: 0 }]);
       // Someone else was a moment earlier. Look again.
       if (taken.length > 0) continue;
-      await start(doing, { sittingId, guests, handler });
+      await start(doing, { sittingId, guests, handler, ...held });
       there = sittingId;
     } else {
       await lockSittings(tx, session, [there]);
@@ -258,6 +284,7 @@ export async function seatFromDevice(
     endedAt: sql`now()`,
     endedBy: doing.staffId,
     mergedInto: party.sittingId,
+    practice: party.practice,
   });
   await tell(doing, 'merged', sittingId);
   tellScreens(session, tablesManifest, party.sittingId);
@@ -285,7 +312,11 @@ export async function move(
 
   const leaving = now.filter((id) => !to.includes(id));
   const entering = to.filter((id) => !now.includes(id));
-  if (entering.length > 0 && !(await holdTables(doing, entering))) throw new AppError('NOT_FOUND');
+  if (entering.length > 0) {
+    const held = await holdTables(doing, entering);
+    if (held === undefined) throw new AppError('NOT_FOUND');
+    if (held.practice !== party.practice) refuse('practice_apart');
+  }
   if (leaving.length > 0) {
     const visits = await openVisitsAt(tx, session, leaving);
     if (visits.length > 0) {
@@ -308,7 +339,7 @@ export async function move(
   }
   const taken = await takeTables(
     doing,
-    sittingId,
+    party,
     to
       .map((tableId, position) => ({ tableId, position }))
       .filter((w) => entering.includes(w.tableId)),
@@ -329,6 +360,7 @@ export async function merge(
   const { tenantId } = session;
   const from = await partyHere(tx, session, fromId);
   const into = await partyHere(tx, session, intoId);
+  if (from.practice !== into.practice) refuse('practice_apart');
   const tables = tablesOf(into).length + tablesOf(from).length;
   const merged = into.mergedSittingIds.length + from.mergedSittingIds.length + 1;
   if (tables > MAX_TABLES_OF_A_PARTY || merged > 100) refuse('party_too_large');
@@ -343,7 +375,7 @@ export async function merge(
   await leaveTables(doing, fromId, tablesOf(from));
   const taken = await takeTables(
     doing,
-    intoId,
+    into,
     tablesOf(from).map((tableId, i) => ({ tableId, position: into.tables.length + i })),
   );
   if (taken.length > 0) throw new AppError('SERVICE_UNAVAILABLE');
@@ -368,8 +400,7 @@ export async function merge(
       handlerStaffId: into.handlerStaffId ?? from.handlerStaffId,
     })
     .where(and(eq(s.tenantId, tenantId), eq(s.id, intoId)));
-  await log(doing, {
-    action: 'tables.merged',
+  await log(doing, into, 'merged', {
     recordId: intoId,
     details: { joined: fromId },
   });
@@ -423,8 +454,7 @@ export async function markBill(
       .update(s)
       .set({ bill, billKept: false })
       .where(and(eq(s.tenantId, session.tenantId), eq(s.id, sittingId)));
-    await log(doing, {
-      action: 'tables.bill_marked',
+    await log(doing, party, 'bill_marked', {
       recordId: sittingId,
       details: { was: party.bill, now: bill },
     });
@@ -463,8 +493,7 @@ export async function free(
       unpaidPaise: owed.paise,
       approvedBy,
     };
-    await log(doing, {
-      action: 'tables.closed_unpaid',
+    await log(doing, party, 'closed_unpaid', {
       recordId: sittingId,
       ...(approvedBy !== null ? { approvedBy } : {}),
       ...(owed.paise !== null ? { amountPaise: owed.paise } : {}),

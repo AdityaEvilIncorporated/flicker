@@ -35,6 +35,8 @@ export type Stage =
 export interface Order {
   readonly orderId: string;
   readonly placeName: string;
+  /** Sent to try things out. Never made, charged or counted. */
+  readonly practice?: boolean;
   readonly placeKind: 'table' | 'room' | 'outdoor';
   readonly sittingId: string | null;
   readonly status: 'waiting' | 'accepted' | 'rejected' | 'withdrawn';
@@ -122,6 +124,8 @@ export interface Place {
   readonly sittingId: string | null;
   /** `local` places belong to this dock. The others are the tables of the Tables dock. */
   readonly source: 'local' | 'tables';
+  /** Its code is only to try things out, and is not printed. */
+  readonly practice?: boolean;
 }
 
 export interface Places {

@@ -4,7 +4,7 @@ import { AppError } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { dkQrOrderChanges, dkQrOrders, type QrAskedLine } from '../../db/schema';
-import { actorKindOf, actorStaffIdOf, appendHistory, RetryLockError } from '../common';
+import { actorKindOf, actorStaffIdOf, appendHistory, logged, RetryLockError } from '../common';
 import { lockOrderForStaff } from '../locks';
 import { orderChanged } from '../phones';
 import { isSittingEnded } from '../places';
@@ -134,7 +134,7 @@ export async function askGuests(
     order: await bumpRevision(tx, session, order),
   });
   await recordActivity(tx, caller.principal, {
-    action: 'qr.change_proposed',
+    action: logged(order, 'change_proposed'),
     recordId: orderId,
     amountPaise: totalPaise,
   });

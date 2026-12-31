@@ -16,6 +16,7 @@ import { fakeOrders, fakeQr } from '@flicker/schemas/testing';
 import { mountCustomers } from '@flicker/station/customers';
 import { mountExport } from '@flicker/station/export';
 import { recordActivity } from '@flicker/station/activity';
+import { codesForPlaces } from '@flicker/station/public';
 import type { StaffPrincipal } from '@flicker/station/staff';
 import { createTestRestaurants } from '@flicker/station/testing';
 import { afterAll, beforeAll, expect } from 'vitest';
@@ -136,12 +137,15 @@ export function tablesWorld(more: { readonly ordersDock?: DockDefinition } = {})
     };
     /** A phone that scanned this table's code. */
     const scan = async (tableId: string): Promise<string> => {
-      const { codes } = await owner.ok('POST', '/codes', { tableIds: [tableId] });
+      const session = { tenantId: place.tenantId };
+      const [code] = await world.dataDb.withTenant(session, (tx) =>
+        codesForPlaces(tx, session, [tableId]),
+      );
       const visitId = randomUUID();
       await superuser(
         `INSERT INTO diner_visits (tenant_id, id, code_id, place_id, token_hash, started_at, expires_at)
          VALUES ($1, $2, $3, $4, 'x', now(), now() + interval '12 hours')`,
-        [place.tenantId, visitId, codes[0].codeId, tableId],
+        [place.tenantId, visitId, code?.id, tableId],
       );
       return visitId;
     };

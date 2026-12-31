@@ -9,6 +9,7 @@ export const REASONS: Readonly<Record<string, string>> = {
   others_joined:
     'Others were seated there or joined them meanwhile. Free or move the table from the floor when they leave.',
   party_too_large: 'That is too many tables to join.',
+  practice_apart: 'Practice tables and real tables cannot be mixed.',
   same_table: 'It names the same table twice.',
   table_closed: 'The table had already been freed.',
   table_not_found: 'That table is no longer there.',

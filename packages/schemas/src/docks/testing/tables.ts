@@ -4,6 +4,9 @@ import { makeFake, no, yes } from './fake';
 export const sampleTables = {
   t1: 'b1000000-0000-4000-8000-000000000001',
   t2: 'b1000000-0000-4000-8000-000000000002',
+  /** Only there once somebody opened the practice tables. */
+  p1: 'b1000000-0000-4000-8000-000000000011',
+  p2: 'b1000000-0000-4000-8000-000000000012',
 } as const;
 
 /** A pretend Tables with two free tables, T1 and T2. */
@@ -45,7 +48,26 @@ export function fakeTables() {
       const own = by.visitId === undefined ? undefined : movedVisits.get(by.visitId);
       const there = own ?? table.sittingId;
       const found = there === null ? undefined : current(there);
-      return yes({ sitting: found ? structuredClone(found) : null });
+      if (found) return yes({ sitting: structuredClone(found) });
+      return yes({ sitting: null, ...(table.practice ? { practice: true } : {}) });
+    },
+
+    openPractice: () => {
+      if (!tables.some((t) => t.practice)) {
+        tables.push(
+          ...[sampleTables.p1, sampleTables.p2].map((tableId, i) => ({
+            tableId,
+            name: `Practice ${i + 1}`,
+            section: null,
+            seats: 4,
+            sittingId: null,
+            practice: true,
+          })),
+        );
+      }
+      return yes({
+        tables: tables.filter((t) => t.practice).map(({ tableId, name }) => ({ tableId, name })),
+      });
     },
 
     openSitting: ({ sittingId, tableId }) => {
@@ -61,6 +83,7 @@ export function fakeTables() {
         startedAt: new Date().toISOString(),
         endedAt: null,
         handlerStaffId: null,
+        ...(table.practice ? { practice: true } : {}),
       };
       sittings.set(sittingId, started);
       table.sittingId = sittingId;
@@ -79,6 +102,11 @@ export function fakeTables() {
 
   return {
     ...fake,
+    /** The practice tables are gone. Nobody sits there. */
+    putAwayPractice() {
+      if (tables.some((t) => t.practice && t.sittingId !== null)) throw new Error('Not free');
+      tables.splice(0, tables.length, ...tables.filter((t) => !t.practice));
+    },
     /** `at`: when it was really freed, for a device that says so late. */
     free(sittingId: string, at = new Date()) {
       const sitting = open(sittingId);

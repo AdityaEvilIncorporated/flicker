@@ -1,11 +1,12 @@
 import type { ScreenProps } from '@flicker/dock-sdk/ui';
-import { useServer } from '@flicker/dock-sdk/ui';
+import { useServer, useSignedIn } from '@flicker/dock-sdk/ui';
 import { Button, Empty } from '@flicker/ui';
 import { ChevronRight, QrCode } from 'lucide-react';
 import { useState } from 'react';
 import { Header, Rows, Stale, useMe, useOnline, Waiting } from './common';
 import { PLACES_HREF, QR_PATH, type Place, type Places } from './model';
 import { AddPlace, PlaceSheet } from './PlaceSheet';
+import { PracticeCode } from './PracticeCode';
 import { QrSheet } from './QrSheet';
 
 const GROUPS = [
@@ -14,8 +15,32 @@ const GROUPS = [
   ['outdoor', 'Outdoor'],
 ] as const;
 
-/** `places` is the list, `places/print` the sheet of codes. */
+/** `places` is the list, `places/print` the sheet of codes, `places/practice` the code to try out. */
 export default function PlacesScreen({ canChange, canFinish, rest }: ScreenProps) {
+  const [page = '', tableId] = rest.split('/');
+  if (page === 'practice') return <Practice canChange={canChange} tableId={tableId} />;
+  return <PlaceList canChange={canChange} canFinish={canFinish} printing={page === 'print'} />;
+}
+
+function Practice({ canChange, tableId }: { canChange: boolean; tableId: string | undefined }) {
+  const { can } = useSignedIn();
+  if (can('docks.manage') && canChange) return <PracticeCode tableId={tableId || undefined} />;
+  return (
+    <Empty title="Only for the owner or a manager">
+      They can show a code here to practise an order with.
+    </Empty>
+  );
+}
+
+function PlaceList({
+  canChange,
+  canFinish,
+  printing,
+}: {
+  canChange: boolean;
+  canFinish: boolean;
+  printing: boolean;
+}) {
   const { data, error, reload } = useServer<Places>(`${QR_PATH}/places`, { live: true });
   const me = useMe();
   const online = useOnline();
@@ -24,9 +49,11 @@ export default function PlacesScreen({ canChange, canFinish, rest }: ScreenProps
 
   if (!data) return <Waiting what="the places" error={error} reload={() => reload()} />;
   const mayChange = canChange && online;
-  const { places } = data;
-  if (rest === 'print' && me.manage && canChange) return <QrSheet places={places} />;
-  const chosen: Place | undefined = places.find((p) => p.placeId === open);
+  const places = data.places.filter((p) => !p.practice);
+  // One of Tables is put away there.
+  const practice = data.places.filter((p) => p.practice && p.source === 'local');
+  if (printing && me.manage && canChange) return <QrSheet places={places} />;
+  const chosen: Place | undefined = [...places, ...practice].find((p) => p.placeId === open);
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
@@ -39,11 +66,16 @@ export default function PlacesScreen({ canChange, canFinish, rest }: ScreenProps
             : 'Add the tables, rooms and spots that guests order from.'}
         </Empty>
       )}
-      {GROUPS.map(([kind, title]) => {
-        const group = places.filter((p) => p.kind === kind);
+      {[
+        ...GROUPS.map(([kind, title]) => ({
+          title,
+          group: places.filter((p) => p.kind === kind),
+        })),
+        { title: 'Practice', group: practice },
+      ].map(({ title, group }) => {
         if (group.length === 0) return null;
         return (
-          <section key={kind} className="flex flex-col gap-1">
+          <section key={title} className="flex flex-col gap-1">
             <h3 className="text-label-lg">{title}</h3>
             <Rows label={title}>
               {group.map((place) => (

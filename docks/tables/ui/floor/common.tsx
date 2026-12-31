@@ -14,7 +14,7 @@ import { Button, Chip, cx, ErrorState, Loading, useToast } from '@flicker/ui';
 export { PageHeader as Header } from '@flicker/ui';
 import { CloudOff, QrCode } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { atText, CHIP, FLOOR_PATH, type Floor, type TileState } from './model';
+import { atText, CHIP, FLOOR_PATH, realFloor, type Floor, type TileState } from './model';
 import { withDevice } from './unsent';
 
 export { useOnline };
@@ -35,8 +35,11 @@ export function useNow(everyMs = 30_000): number {
   return now;
 }
 
-/** The floor, with what this device saved since. Works without internet. */
-export function useFloor() {
+/**
+ * The floor, with what this device saved since. Works without internet. The practice tables are left
+ * out unless a screen asks for them.
+ */
+export function useFloor({ practice = false }: { practice?: boolean } = {}) {
   // Asked again when the server says that something on the floor changed, and after a gap.
   // Kept on the device, so that it can be read without internet (T-069).
   const { data, error, loadedAt, reload } = useServer<Floor>(FLOOR_PATH, {
@@ -45,10 +48,11 @@ export function useFloor() {
   });
   const records = useDeviceRecords();
   const open = useOpenRecords();
-  const floor = useMemo(
-    () => (data && records ? withDevice(data, { loadedAt, records, open }) : undefined),
-    [data, loadedAt, records, open],
-  );
+  const floor = useMemo(() => {
+    if (!data || !records) return undefined;
+    const all = withDevice(data, { loadedAt, records, open });
+    return practice ? all : realFloor(all);
+  }, [data, loadedAt, records, open, practice]);
   // Once the server took something that this answer cannot have yet, ask again.
   const sentAt = Math.max(0, ...(records ?? []).map((r) => r.sentAt ?? 0));
   const behind = loadedAt !== undefined && sentAt >= loadedAt;
@@ -173,6 +177,7 @@ export const refusalOf = (error: unknown): Refusal | undefined =>
 const REFUSALS: Record<string, string> = {
   table_occupied: 'Someone else has just taken that table.',
   changed_by_someone: 'Someone else changed this meanwhile. Check it and try again.',
+  practice_apart: 'Practice tables and real tables cannot be mixed.',
   same_table: 'They are already there.',
   joined_another: 'They have joined another table.',
   table_closed: 'That table has already been freed.',

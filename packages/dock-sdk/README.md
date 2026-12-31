@@ -177,7 +177,8 @@ sign-in. A dock opts in with `setup`:
 - `changeLog`: the dock's table that gets a row with every such change. Together with the activity log
   and the messages between docks it is limited until the approval (`apps/api/src/signup/room.ts`)
 - `steps(ctx)`: what the owner's list shows, with what is there now. `afterApproval` keeps a step out
-  until the request is approved, such as a practice order
+  until the request is approved, such as a practice order. `needsOrdering` keeps it out while our team
+  has turned off ordering in the app
 - A text setting asked at setup lists its answers in `setupQuestions[].choices`, in the owner's words
 
 ## Several windows

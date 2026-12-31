@@ -14,6 +14,7 @@ export const qrManifest = {
   ],
   tables: [
     'dk_qr_places',
+    'dk_qr_practice_places',
     'dk_qr_sittings',
     'dk_qr_visit_links',
     'dk_qr_carts',

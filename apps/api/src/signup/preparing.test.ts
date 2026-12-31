@@ -248,7 +248,11 @@ describe('setting up while the request waits', () => {
     expect((await browser.ok('GET', 'docks/tables')).tables).toMatchObject([{ name: 'T1' }]);
     const after = await browser.ok('GET', 'signup/setup');
     expect(after.waiting).toBe(false);
-    expect(after.tasks.at(-1)).toMatchObject({ href: '#/d/orders/pad/practice', done: false });
+    expect(after.tasks.slice(-3)).toMatchObject([
+      { href: '#/d/orders/pad/practice', done: false },
+      { href: '#/d/tables/floor/practice', done: false },
+      { href: '#/d/qr/places/practice', done: false },
+    ]);
     expect((await scan()).status).not.toBe(404);
   });
 

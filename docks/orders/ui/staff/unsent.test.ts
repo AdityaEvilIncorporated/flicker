@@ -484,3 +484,12 @@ test('what is handed over for bills: each party once, oldest first, without what
     { lineId: id(101), linePaise: 5_000, taxClass: 'gst_5' },
   ]);
 });
+
+test('an order at a practice table is practice on the device too', () => {
+  const place = { kind: 'table', placeId: id(50), name: 'Practice 1', sittingId: id(51) };
+  const shown = (more: object) =>
+    withDevice([], here([record(1, 'add', body({ token: null, place, ...more }))]))[0]?.practice;
+  expect(shown({ practice: true })).toBe(true);
+  expect(shown({})).toBe(false);
+  expect(() => body({ practice: true })).toThrow('Only a table is for practice');
+});
