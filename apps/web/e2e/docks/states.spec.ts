@@ -8,12 +8,13 @@ const shot = async (page: Page, name: string) => {
   await accessible(page, `states-${name}`);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
 };
-const FLOOR = /\/api\/docks\/tables\/floor/;
+const FLOOR = /\/api\/docks\/tables(\?|$)/;
 
 test('a slow screen keeps its shape, then says so', async ({ page }) => {
-  await setUp(page, 'menu,orders,tables,kitchen');
+  // From the start, so that this device has no saved copy to show instead.
   let hold = true;
   await page.route(FLOOR, (route) => (hold ? undefined : route.continue()));
+  await setUp(page, 'menu,orders,tables,kitchen');
   await nav(page, 'Floor');
   await page.waitForTimeout(1_000);
   await expect(page.getByText('Still loading.')).toBeHidden();
@@ -27,8 +28,8 @@ test('a slow screen keeps its shape, then says so', async ({ page }) => {
 });
 
 test('a screen that breaks leaves the rest of the app', async ({ page }) => {
+  await page.route(FLOOR, (route) => route.fulfill({ json: {} }));
   await setUp(page, 'menu,orders,tables,kitchen');
-  await page.route(/FloorScreen/, (route) => route.abort());
   await nav(page, 'Floor');
   await expect(heading(page, 'This screen did not open')).toBeVisible();
   await expect(page.getByText(/tell us this code: [0-9A-F]{4}$/)).toBeVisible();
