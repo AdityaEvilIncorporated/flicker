@@ -190,13 +190,22 @@ export function billingWorld() {
     };
     /** With this device's next number, and the total that the preview shows. */
     const input = async (changes: Record<string, unknown> = {}) => {
-      const { number, totalPaise, corrects = null, approvalId = null, id, ...contents } = changes;
+      const {
+        number,
+        totalPaise,
+        corrects = null,
+        approvalId = null,
+        buyer = null,
+        id,
+        ...contents
+      } = changes;
       const what = { lines: contents['orderIds'] === undefined ? [typed()] : [], ...contents };
       return {
         id: id ?? randomUUID(),
         ...what,
         approvalId,
         corrects,
+        buyer,
         number: number ?? (await nextNumber()),
         totalPaise:
           totalPaise ??
@@ -481,6 +490,7 @@ export function offlineBill(
     lines,
     discount: null,
     serviceCharge: null,
+    buyer: null,
     ...rest,
   };
   return {

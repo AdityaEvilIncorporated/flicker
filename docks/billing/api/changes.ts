@@ -2,21 +2,27 @@ import { and, eq } from 'drizzle-orm';
 import { splitByItem, splitByPerson, withoutCharge } from '../calc';
 import * as t from '../db/schema';
 import type { Split } from '../offline-bodies';
+import { creditForCharge, creditForRefund, giveNote, needsNote } from './credit';
 import type { Approve } from './issue';
 import { lockBill, payablePaise, refundedPaise, refuse, type Act, type Bill } from './store';
 
-/** Records that money went back. How it is paid back belongs to Payments. */
+/**
+ * Records that money went back, or that a line got smaller. A tax invoice gets a credit note for it.
+ * How it is paid back belongs to Payments.
+ */
 export async function refundBill(
   act: Act,
   wanted: {
     readonly billId: string;
     readonly amountPaise: number;
     readonly reason: string;
+    /** Of a tax invoice, if only some lines get smaller. */
+    readonly lines: readonly { readonly position: number; readonly amountPaise: number }[] | null;
     readonly approvalId: string | null;
   },
   approve: Approve,
 ): Promise<{ repeat: boolean }> {
-  const { billId, amountPaise, reason, approvalId } = wanted;
+  const { billId, amountPaise, reason, lines, approvalId } = wanted;
   const { tenantId } = act.session;
   const bill = await lockBill(act, billId);
   const [earlier] = await act.tx
@@ -30,12 +36,15 @@ export async function refundBill(
   if (bill.voided !== null) refuse('bill_void');
   const leftPaise = payablePaise(bill) - refundedPaise(bill);
   if (amountPaise > leftPaise) refuse('more_than_bill', { leftPaise });
+  if (lines !== null && !needsNote(bill)) refuse('no_credit_note');
+  const credit = needsNote(bill) ? creditForRefund(bill, amountPaise, lines) : null;
   const approvedBy = await approve({
     action: 'payments.reverse',
     recordId: act.changeId,
     amountPaise,
     approvalId,
   });
+  if (credit !== null) await giveNote(act, bill, credit, { refundId: act.changeId });
   await act.tx.insert(t.refunds).values({
     tenantId,
     id: act.changeId,
@@ -82,6 +91,8 @@ export async function takeChargeOff(act: Act, billId: string): Promise<{ repeat:
   const less = lessWithoutCharge(bill);
   if (less === null) refuse('no_service_charge');
   if (less.amountPaise > payablePaise(bill) - refundedPaise(bill)) refuse('has_refunds');
+  const credit = needsNote(bill) ? creditForCharge(bill, less.roundOffPaise) : null;
+  if (credit !== null) await giveNote(act, bill, credit, { removalId: act.changeId });
   await act.tx.insert(t.chargeRemovals).values({
     tenantId: act.session.tenantId,
     id: act.changeId,

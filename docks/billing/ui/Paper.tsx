@@ -97,7 +97,21 @@ export function Paper({ bill, children }: { bill: Bill; children?: ReactNode }) 
           value={`${dayText(bill.issuedAt)}, ${clockText(bill.issuedAt)}`}
         />
         <Pair name={bill.number} value={bill.label} />
+        {bill.serviceCode && (
+          <p className="text-caption text-on-surface-variant">SAC {bill.serviceCode}</p>
+        )}
       </div>
+      {bill.buyer && (
+        <div className="p-3">
+          <p className="text-caption text-on-surface-variant">Billed to</p>
+          <p className="break-words">{bill.buyer.name}</p>
+          <p className="text-caption break-words text-on-surface-variant">
+            {bill.buyer.address}
+            <br />
+            GSTIN {bill.buyer.gstin}
+          </p>
+        </div>
+      )}
       <Items bill={bill} />
       <Sums bill={bill} />
       {bill.regime === 'composition' && (

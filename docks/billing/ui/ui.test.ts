@@ -55,6 +55,7 @@ const body = (changes: Partial<OfflineBill> = {}): OfflineBill => ({
   lines: [line('Dosa', 2, 14_000), line('Vada', 1, 7_500), line('Coffee', 3, 4_500)],
   discount: null,
   serviceCharge: null,
+  buyer: null,
   totalPaise: 51_500,
   ...changes,
 });

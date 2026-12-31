@@ -73,10 +73,11 @@ describe('with internet', () => {
 
   test('a bill can be split, voided and refunded, with the same PIN as always', async () => {
     const { shop, till, stop } = await setUp();
-    const [first, second] = [await till.issue({ serviceCharge: agreed() }), await till.issue()];
+    const charged = await till.issue({ serviceCharge: agreed() });
+    const [first, second] = [await till.issue(), await till.issue()];
     await stop();
-    const off = await till.ok(`/bills/${first.billId}/service-charge/off`, {});
-    expect(off.payablePaise).toBeLessThan(first.totalPaise);
+    const off = await till.ok(`/bills/${charged.billId}/service-charge/off`, {});
+    expect(off.payablePaise).toBeLessThan(charged.totalPaise);
     const { totalPaise: payablePaise } = second;
     const split = { split: { kind: 'equal', people: 2 }, payablePaise };
     expect((await till.change(second, '/split', split)).split).not.toBeNull();

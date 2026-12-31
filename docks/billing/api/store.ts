@@ -27,6 +27,8 @@ export interface Act {
   /** The request's record id, or the id of the record made without internet. */
   readonly changeId: string;
   readonly at: Date;
+  /** When the server does it. Later than `at` for a record made without internet. */
+  readonly now: Date;
   /** Null for an owner signed in by email. */
   readonly staffId: string | null;
   readonly deviceId: string | null;
@@ -37,7 +39,13 @@ export interface Act {
 /** Others who lock the same thing wait until this transaction ends. `bill:` is also used in SQL. */
 export const lock = (
   { tx, session }: Pick<Act, 'tx' | 'session'>,
-  what: `bill:${string}` | `order:${string}` | `series:${string}` | 'setup' | `device:${string}`,
+  what:
+    | `bill:${string}`
+    | `order:${string}`
+    | `series:${string}`
+    | `credit:${string}`
+    | 'setup'
+    | `device:${string}`,
 ) =>
   tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtextextended(${`billing:${session.tenantId}:${what}`}, 0))`,
@@ -53,6 +61,11 @@ export interface Bill {
   readonly voided: typeof t.voids.$inferSelect | null;
   readonly refunds: readonly (typeof t.refunds.$inferSelect)[];
   readonly chargeOff: typeof t.chargeRemovals.$inferSelect | null;
+  /** One for each refund of a tax invoice, and one for a service charge taken off. Oldest first. */
+  readonly credits: readonly {
+    readonly note: typeof t.creditNotes.$inferSelect;
+    readonly lines: readonly (typeof t.creditLines.$inferSelect)[];
+  }[];
   /** The newest, whether or not it still fits. */
   readonly split: typeof t.splits.$inferSelect | null;
   /** The names of everyone who did something to it. */
@@ -98,6 +111,21 @@ export async function withContents(
     .where(and(eq(t.splits.tenantId, tenantId), inArray(t.splits.billId, ids)))
     .orderBy(t.splits.billId, desc(t.splits.createdAt), desc(t.splits.id));
 
+  const notes = await tx
+    .select()
+    .from(t.creditNotes)
+    .where(and(eq(t.creditNotes.tenantId, tenantId), inArray(t.creditNotes.billId, ids)))
+    .orderBy(asc(t.creditNotes.createdAt), asc(t.creditNotes.id));
+  const noteIds = notes.map((n) => n.id);
+  const creditLines =
+    noteIds.length === 0
+      ? []
+      : await tx
+          .select()
+          .from(t.creditLines)
+          .where(and(eq(t.creditLines.tenantId, tenantId), inArray(t.creditLines.noteId, noteIds)))
+          .orderBy(asc(t.creditLines.position));
+
   const isThere = (id: string | null): id is string => id !== null;
   const staffIds = [
     ...rows.flatMap((r) => [r.staffId, r.discountApprovedBy, r.serviceChargeBy]),
@@ -130,6 +158,7 @@ export async function withContents(
   const numbers = others.map((o) => ({ id: o.id, text: o.number }));
 
   const linesOf = Map.groupBy(lines, (l) => l.billId);
+  const creditLinesOf = Map.groupBy(creditLines, (l) => l.noteId);
   const refundsOf = Map.groupBy(refunds, (r) => r.billId);
   return rows.map((row) => {
     const business = businesses.find((b) => b.id === row.businessId);
@@ -144,6 +173,9 @@ export async function withContents(
       voided,
       refunds,
       chargeOff,
+      credits: notes
+        .filter((n) => n.billId === row.id)
+        .map((note) => ({ note, lines: creditLinesOf.get(note.id) ?? [] })),
       split: splits.find((s) => s.billId === row.id) ?? null,
       people: pick(names, [
         row.staffId,
@@ -188,6 +220,76 @@ export const payablePaise = (bill: Bill): number =>
 
 const iso = (at: Date) => at.toISOString();
 
+/** Services Accounting Code for food and drink served by a restaurant. GST wants it on an invoice. */
+const SERVICE_CODE = '9963';
+
+/** Taxes by rate. The amounts are the saved ones. */
+function taxesOf(
+  parts: readonly {
+    taxClass: string;
+    taxable: number;
+    cgst: number;
+    sgst: number;
+    vat: number;
+  }[],
+  regime: Row['regime'],
+) {
+  return taxRows(
+    parts.map((part) => {
+      const taxClass = readTaxClass(part.taxClass);
+      if (taxClass === null) throw new Error('A saved bill has a tax that cannot be read');
+      return { ...part, taxClass };
+    }),
+    regime,
+  );
+}
+
+/** With what the law wants on it. The rest, such as both names, is on the bill. */
+function toNoteView(
+  { row, lines, refunds }: Bill,
+  { note, lines: parts }: Bill['credits'][number],
+) {
+  const classOf = (position: number) =>
+    (position === 0
+      ? row.serviceChargeTaxClass
+      : lines.find((l) => l.position === position)?.taxClass) ?? '';
+  const { taxes, vatTotals } = taxesOf(
+    parts.map((p) => ({
+      taxClass: classOf(p.position),
+      taxable: p.taxablePaise,
+      cgst: p.cgstPaise,
+      sgst: p.sgstPaise,
+      vat: p.vatPaise,
+    })),
+    row.regime,
+  );
+  return {
+    id: note.id,
+    number: note.number,
+    day: note.day,
+    issuedAt: iso(note.issuedAt),
+    /** Null: for the service charge that was taken off. */
+    refundId: note.refundId,
+    reason: refunds.find((r) => r.id === note.refundId)?.reason ?? 'Service charge taken off',
+    /** Position 0 is the service charge. */
+    lines: parts.map((p) => ({
+      position: p.position,
+      taxablePaise: p.taxablePaise,
+      cgstPaise: p.cgstPaise,
+      sgstPaise: p.sgstPaise,
+      vatPaise: p.vatPaise,
+    })),
+    taxablePaise: note.taxablePaise,
+    cgstPaise: note.cgstPaise,
+    sgstPaise: note.sgstPaise,
+    vatPaise: note.vatPaise,
+    taxes,
+    vatTotals,
+    roundOffPaise: note.roundOffPaise,
+    totalPaise: note.totalPaise,
+  };
+}
+
 /** What screens get. */
 export function toView(bill: Bill) {
   const { row, business, voided, chargeOff, split } = bill;
@@ -210,19 +312,14 @@ export function toView(bill: Bill) {
       vat: 0,
     });
   }
-  const { taxes, vatTotals } = taxRows(
-    taxed.map((part) => {
-      const taxClass = readTaxClass(part.taxClass);
-      if (taxClass === null) throw new Error('A saved bill has a tax that cannot be read');
-      return { ...part, taxClass };
-    }),
-    row.regime,
-  );
+  const { taxes, vatTotals } = taxesOf(taxed, row.regime);
+  const title = billTitle(row.regime, business.gstin);
   const payable = payablePaise(bill);
   return {
     billId: row.id,
     number: row.number,
-    title: billTitle(row.regime, business.gstin),
+    title,
+    serviceCode: title === 'TAX INVOICE' ? SERVICE_CODE : null,
     regime: row.regime,
     business: {
       name: business.name,
@@ -231,6 +328,11 @@ export function toView(bill: Bill) {
       gstin: business.gstin,
       fssai: business.fssai,
     },
+    /** A guest who bills it to their business. */
+    buyer:
+      row.buyerName === null || row.buyerAddress === null || row.buyerGstin === null
+        ? null
+        : { name: row.buyerName, address: row.buyerAddress, gstin: row.buyerGstin },
     day: row.day,
     issuedAt: iso(row.issuedAt),
     madeOffline: row.madeOffline,
@@ -319,6 +421,7 @@ export function toView(bill: Bill) {
       approvedBy: r.approvedBy,
     })),
     refundedPaise: refundedPaise(bill),
+    creditNotes: bill.credits.map((c) => toNoteView(bill, c)),
     people: bill.people,
     numbers: bill.numbers,
     // A split of what the bill was before is of no use to anybody.

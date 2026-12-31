@@ -54,6 +54,15 @@ export function toSlip(bill: Bill): BillSlip {
     regime: view.regime,
     number: view.number,
     issuedAt: view.issuedAt,
+    serviceCode: view.serviceCode,
+    buyer:
+      view.buyer === null
+        ? null
+        : {
+            name: clip(view.buyer.name, MAX_NAME),
+            address: view.buyer.address,
+            gstin: view.buyer.gstin,
+          },
     place: view.label === null ? null : { kind: 'label', name: view.label },
     lines: view.lines.map((l) => {
       const extras = l.choices.map((c) => (c.count > 1 ? `${c.name} x${c.count}` : c.name));
