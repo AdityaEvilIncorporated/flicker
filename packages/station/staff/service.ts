@@ -7,7 +7,11 @@ import { mountStaff } from './routes';
 
 export interface StaffService extends Pick<
   Access,
-  'requireStaff' | 'resolveTenantSession' | 'identifyDevice' | 'requireLockedScreen'
+  | 'requireStaff'
+  | 'resolveTenantSession'
+  | 'identifyDevice'
+  | 'requireLockedScreen'
+  | 'requireLockedDevice'
 > {
   mount(app: Hono<StationEnv>): void;
 }
@@ -25,6 +29,7 @@ export function createStaffService(options: StaffServiceOptions): StaffService {
     resolveTenantSession: access.resolveTenantSession,
     identifyDevice: access.identifyDevice,
     requireLockedScreen: access.requireLockedScreen,
+    requireLockedDevice: access.requireLockedDevice,
     mount(app) {
       mountStaff(app, access);
       mountDevices(app, access);
