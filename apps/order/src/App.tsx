@@ -1,5 +1,4 @@
 import {
-  Contain,
   DockLiveScope,
   findDinerScreen,
   lazyOnce,
@@ -8,7 +7,7 @@ import {
   type DinerUi,
   type ScreenProps,
 } from '@flicker/dock-sdk/ui';
-import { Empty, ErrorState, Loading } from '@flicker/ui';
+import { Boundary, FullPage, Loading } from '@flicker/ui';
 import { Suspense, useSyncExternalStore } from 'react';
 import { dinerUis } from './docks';
 import { useVisitLive } from './visit-live';
@@ -48,24 +47,23 @@ export function App({
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col p-4">
       {ended ? (
-        <Empty title="Visit ended">This visit has ended. Scan the code again.</Empty>
+        <FullPage picture="laid" title="This visit has ended">
+          To order again, scan the code on your table.
+        </FullPage>
       ) : found && Screen ? (
         <LiveProvider value={feed}>
-          <Contain
-            key={`${visitId ?? 'public'}:${hash}`}
-            fallback={
-              <ErrorState title="Could not open this page">Reload to try again.</ErrorState>
-            }
-          >
-            <Suspense fallback={<Loading />}>
+          <Boundary key={`${visitId ?? 'public'}:${hash}`}>
+            <Suspense fallback={<Loading shape="menu" />}>
               <DockLiveScope dockId={found.dockId}>
                 <Screen canChange canFinish rest={found.rest} />
               </DockLiveScope>
             </Suspense>
-          </Contain>
+          </Boundary>
         </LiveProvider>
       ) : (
-        <Empty title="Scan the code">Scan the code at your table or counter to begin.</Empty>
+        <FullPage picture="scan" title="Scan the code on your table">
+          Open your camera and point it at the code. The menu opens here.
+        </FullPage>
       )}
       {SITE_URL && (
         // The room below it is for the bar that some screens keep at the bottom of the phone.

@@ -112,7 +112,7 @@ export function LockedScreen({
       <OfflineWarnings />
       <LiveProvider value={feed}>
         <Contain fallback={names}>
-          <Suspense fallback={<Loading />}>
+          <Suspense fallback={<Loading shape="tickets" />}>
             <DockLiveScope dockId={ui.id}>
               <Board place={choices.place} ask={ask} gone={gone} />
             </DockLiveScope>

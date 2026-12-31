@@ -7,7 +7,16 @@ import {
   ServerError,
   type ScreenProps,
 } from '@flicker/dock-sdk/ui';
-import { Button, Empty, ErrorState, Loading, useLook } from '@flicker/ui';
+import {
+  Button,
+  Empty,
+  ErrorState,
+  Loading,
+  useLook,
+  FullPage,
+  NoInternet,
+  ServerDown,
+} from '@flicker/ui';
 import { useCallback, useEffect, useState } from 'react';
 import {
   askLook,
@@ -38,12 +47,14 @@ type Opened =
       readonly visitId: string;
       readonly look: Look;
     }
-  | { readonly state: 'gone' | 'off' | 'busy' | 'failed' };
+  | { readonly state: ReturnType<typeof problemOf> };
 
-const problemOf = (error: unknown): 'gone' | 'off' | 'busy' | 'failed' => {
+const problemOf = (error: unknown): 'gone' | 'off' | 'busy' | 'down' | 'offline' | 'failed' => {
   if (!(error instanceof ServerError)) return 'failed';
   if (error.status === 404) return 'gone';
   if (error.status === 403) return 'off';
+  if (error.status === 0) return 'offline';
+  if (error.status >= 500) return 'down';
   return error.status === 429 ? 'busy' : 'failed';
 };
 
@@ -136,9 +147,15 @@ function Visit({ code }: { code: string }) {
     };
   }, [visitId, feed, onEnded]);
 
+  const again = () => {
+    setOpened({ state: 'loading' });
+    setAttempt((n) => n + 1);
+  };
+
   if (ended) {
     return (
-      <Empty
+      <FullPage
+        picture="laid"
         title="This visit has ended"
         action={
           <a
@@ -147,40 +164,44 @@ function Visit({ code }: { code: string }) {
                 ? tablePage(code, opened.place.name)
                 : `#/d/menu/view/${encodeURIComponent(code)}`
             }
-            className="inline-flex min-h-touch items-center justify-center rounded border border-outline px-4 text-label-lg"
+            className="inline-flex min-h-touch items-center justify-center rounded bg-primary px-5 text-label-lg text-on-primary"
           >
             See the menu
           </a>
         }
       >
         To order again, scan the code on your table.
-      </Empty>
+      </FullPage>
     );
   }
   switch (opened.state) {
     case 'loading':
-      return <Loading />;
+      return <Loading shape="menu" />;
     case 'gone':
       return <Empty title="This code does not work">Ask your waiter for help.</Empty>;
     case 'off':
       return (
         <Empty title="Ordering from here is not available">Please order with your waiter.</Empty>
       );
+    case 'down':
+      // Not "closed": a guest would think that the restaurant is.
+      return (
+        <ServerDown title="Back in a few minutes" onCheck={again}>
+          Until then, order with your waiter.
+        </ServerDown>
+      );
+    case 'offline':
+      return (
+        <NoInternet onRetry={again}>
+          Check the Wi-Fi or mobile data, or order with your waiter.
+        </NoInternet>
+      );
     case 'busy':
     case 'failed':
       return (
         <ErrorState
           title="Could not open the menu"
-          action={
-            <Button
-              onClick={() => {
-                setOpened({ state: 'loading' });
-                setAttempt((n) => n + 1);
-              }}
-            >
-              Try again
-            </Button>
-          }
+          action={<Button onClick={again}>Try again</Button>}
         >
           {opened.state === 'busy'
             ? 'Too many tries just now. Wait a minute.'
@@ -188,7 +209,7 @@ function Visit({ code }: { code: string }) {
         </ErrorState>
       );
     case 'ready':
-      if (!listening) return <Loading />;
+      if (!listening) return <Loading shape="menu" />;
       return (
         <LiveProvider value={feed}>
           <Ordering

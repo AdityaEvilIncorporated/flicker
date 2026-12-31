@@ -29,8 +29,8 @@ export interface MenuState {
   readonly inApp: boolean | undefined;
   /** Takeaway orders are sent in the app. Unknown until it answers, and never from a copy. */
   readonly takeawayInApp: boolean | undefined;
-  /** 'gone': the code opens nothing. 'failed': no answer, so what is shown is the saved copy. */
-  readonly problem: 'gone' | 'failed' | undefined;
+  /** 'gone': the code opens nothing. 'failed' and 'down', our server: no answer, so what is shown is the saved copy. */
+  readonly problem: 'gone' | 'down' | 'failed' | undefined;
 }
 
 /** Kept under the code, so two restaurants' menus never mix. A phone may refuse storage. */
@@ -154,13 +154,14 @@ export function usePublicMenu(code: string, atTable: boolean) {
       const at = Date.now();
       writeCopy(code, { at, menu });
       setState({ menu, at, fresh: true, inApp, takeawayInApp, problem: undefined });
-    } catch {
+    } catch (error) {
+      const down = error instanceof Error && /^5\d\d$/.test(error.message);
       setState((was) => ({
         ...was,
         fresh: false,
         inApp: undefined,
         takeawayInApp: undefined,
-        problem: 'failed',
+        problem: down ? 'down' : 'failed',
       }));
     } finally {
       clearTimeout(timer);

@@ -47,7 +47,7 @@ export function LinkRow({ href, title, note }: { href: string; title: string; no
 
 /** Loading, no connection and failure, in place of a list that has not arrived. */
 export function Waiting({ error, retry }: { error: ServerError | undefined; retry: () => void }) {
-  if (!error) return <Loading />;
+  if (!error) return <Loading onRetry={retry} />;
   return (
     <ErrorState
       title={isNoAnswer(error) ? 'No connection' : 'Could not load'}
