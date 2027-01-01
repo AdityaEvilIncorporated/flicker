@@ -1,10 +1,10 @@
 # Status
 
-Updated 2 January 2027, 03:00 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
+Updated 2 January 2027, 03:40 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
-**Live:** `v1.3.2` (`2b1fcae6`), since 2 January, 02:44 IST. `main` is the same commit. A full restore of a real backup with it said "The copy is good", so real restaurants may be approved (D-049). Ordering in the app may be on for everyone (D-048).
-**`dev`, not live:** `v1.4.0`, described in `HANDOVER.md`, part 3: guests pay by UPI from the table, restaurants pay their plan by hand, and a more patient smoke test.
-**Open pull requests:** 191, a livelier punch card, for the release after that.
+**Live:** `v1.4.0` (`ddefa29a`), on the server and the four sites since 2 January, 03:36 IST. `main` is the same commit. The smoke test passed on its first run. Autopay is off for cards and UPI, paying by hand is on, and "Take real money" is off. Real restaurants may be approved (D-049).
+**`dev`, not live:** nothing but notes.
+**Open pull requests:** 191, a livelier punch card, for the next release. Its author is adding an easy way to the card from the page at the table. PR 193, Google Wallet, is closed without merging: the owner dropped it.
 **Being built:** follow-ups by WhatsApp that go out by themselves (steps 1701 and, in the control database, 0104).
 **Broken:** nothing that is known. Nothing was tried on a real phone, keyboard or printer.
 
@@ -42,7 +42,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 
 ## What to do first
 
-1. Release `v1.4.0` from the Mac, as in `HANDOVER.md`, parts 3 and 4.
+1. The next release: PR 191 with the rest of the punch card work, and the WhatsApp sending when it is ready.
 2. Check the look of Outlets.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.
