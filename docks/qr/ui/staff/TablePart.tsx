@@ -43,7 +43,7 @@ export default function TablePart({ context }: PartProps) {
   const practice = context['practice'] !== undefined && can('docks.manage') && !orderingOff && (
     <a
       href={`${PLACES_HREF}/practice/${context['tableId'] ?? ''}`}
-      className="flex min-h-touch items-center justify-center rounded border border-outline bg-surface-bright px-3 text-label-lg"
+      className="flex min-h-touch items-center justify-center rounded bg-surface-high px-3 text-label-lg"
     >
       Show the practice code
     </a>

@@ -104,6 +104,11 @@ export const billingOffer = answerCalls(billingCalls)({
       value: { bills: await summaries(tx, session, billIds) },
     }),
   },
+  isMakingBills: {
+    staff: 'any_role',
+    // The base refuses for this dock when it is not on.
+    answer: async () => ({ ok: true, value: { making: true } }),
+  },
   listOrderBills: {
     staff: 'any_role',
     async answer({ tx, session }, { orderId }) {

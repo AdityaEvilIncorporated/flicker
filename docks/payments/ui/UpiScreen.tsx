@@ -9,7 +9,7 @@ const UPI = /^[A-Za-z0-9._-]{2,255}@[A-Za-z][A-Za-z0-9.-]{1,63}$/;
 export default function UpiScreen({ canChange }: ScreenProps) {
   const { data, error, reload } = useServer<{ upiId: string | null }>(`${PAYMENTS_PATH}/settings`);
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       <PageHeader title="UPI code" />
       {data ? (
         <Form key={data.upiId} upiId={data.upiId} canChange={canChange} reload={() => reload()} />

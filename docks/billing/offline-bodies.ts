@@ -1,6 +1,6 @@
 import { canTaxServiceCharge, readTaxClass, TAX_REGIMES } from '@flicker/money';
 import { chosenItem, displayName, recordId, taxClass } from '@flicker/schemas';
-import { cleanNumber, isFssai, isGstin } from '@flicker/station/legal/check';
+import { cleanNumber, isFssai, isGstin, looksLikeGstin } from '@flicker/station/legal/check';
 import { z } from 'zod';
 import { MAX_BILL_LINES, MAX_ORDERS } from './calc';
 
@@ -61,8 +61,8 @@ const business = z.strictObject({
   name: z.string().trim().min(1).max(200),
   legalName: z.string().trim().min(1).max(200),
   address: z.string().trim().min(1).max(400),
-  gstin: z.string().refine(isGstin).nullable(),
-  fssai: z.string().refine(isFssai),
+  gstin: z.string().refine(looksLikeGstin).nullable(),
+  fssai: z.string().refine(isFssai).nullable(),
 });
 export type Business = z.output<typeof business>;
 

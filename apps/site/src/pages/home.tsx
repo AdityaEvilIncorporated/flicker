@@ -3,7 +3,7 @@ import { LinkButton, PlainLink } from '../parts';
 import { signupUrl, type Settings } from '../settings';
 import { FeatureList } from './features';
 
-const HEADING = 'text-[1.75rem] leading-8 font-semibold tracking-tight lg:text-4xl lg:leading-10';
+const HEADING = 'figure text-4xl leading-none lg:text-5xl lg:leading-none';
 
 export function Home(settings: Settings) {
   const signup = signupUrl(settings);
@@ -11,7 +11,7 @@ export function Home(settings: Settings) {
     <div className="flex flex-col gap-14 lg:gap-16 lg:pt-6">
       <div className="flex flex-col gap-9 lg:gap-13">
         <div className="grid gap-4 lg:grid-cols-[1.75fr_1fr] lg:items-end lg:gap-12">
-          <h1 className="text-[2.375rem] leading-[1.08] font-semibold tracking-tight text-balance lg:text-6xl lg:leading-[1.04] ">
+          <h1 className="figure text-[3.25rem] leading-[0.98] text-balance lg:text-[5.5rem] lg:leading-[0.95]">
             Take only the features your restaurant needs.
           </h1>
           <div className="flex flex-col gap-5">

@@ -86,7 +86,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         toasts.map((t) => (
           <div
             key={t.id}
-            className="pointer-events-auto flex w-full max-w-sm items-center gap-2 rounded-md bg-inverse-surface py-1 pr-1 pl-4 text-inverse-on-surface shadow-lg"
+            className="pointer-events-auto flex w-full max-w-sm items-center gap-2 rounded-md bg-inverse-surface py-1 pr-1 pl-4 text-inverse-on-surface"
           >
             {t.failed ? (
               <CircleAlert aria-label="Failed" className="size-5 shrink-0" />

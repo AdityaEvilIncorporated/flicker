@@ -36,7 +36,11 @@ const GROUPS: { title: string; features: Feature[] }[] = [
     title: 'At the counter',
     features: [
       { name: 'Orders', text: 'Counter orders, tokens, parcels and a pickup screen.', ready: true },
-      { name: 'Billing and GST', text: 'GST bills, split bills, discounts and refunds.' },
+      {
+        name: 'Billing and GST',
+        text: 'GST bills, split bills, discounts and refunds.',
+        ready: true,
+      },
       { name: 'Payments', text: 'Cash, card and UPI QR, with change and part payments.' },
       { name: 'Punch card', text: 'A stamp card for guests who come back.' },
       { name: 'Shifts and cash', text: 'Opening and closing the drawer, and handover.' },
@@ -48,10 +52,10 @@ const GROUPS: { title: string; features: Feature[] }[] = [
 /** Set out like a printed menu, with the state where the price would be. */
 export function FeatureList({ under: Heading }: { under: 'h2' | 'h3' }) {
   return (
-    <div className="lg:columns-2 lg:gap-14">
+    <div className="-mx-4 bg-surface-bright px-4 pt-6 sm:mx-0 sm:rounded-lg sm:px-8 sm:pt-8 sm:pb-4 lg:columns-2 lg:gap-14">
       {GROUPS.map(({ title, features }) => (
         <section key={title} className="mb-8 break-inside-avoid">
-          <Heading className="mb-1 text-headline font-semibold">{title}</Heading>
+          <Heading className="mb-1 figure text-3xl">{title}</Heading>
           <ul>
             {features.map(({ name, text, ready }) => (
               <li key={name} className="py-3">

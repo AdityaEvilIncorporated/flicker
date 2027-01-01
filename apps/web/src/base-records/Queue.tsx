@@ -131,7 +131,7 @@ export default function Queue() {
                       view.totalPaise === undefined ? undefined : rupees(view.totalPaise),
                     ]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(', ')}
                   </span>
                   {(record.state === 'stuck' || record.state === 'seen') && (
                     <>

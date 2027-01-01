@@ -34,7 +34,7 @@ const detail = (e: Entry) =>
     e.approvedBy ? `approved by ${e.approvedBy.name ?? 'a manager'}` : undefined,
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 
 /** Pages of the log, newest first. */
 function useLog(group: string) {
@@ -87,8 +87,8 @@ export default function Activity() {
             className={cx(
               'min-h-touch rounded border px-3 text-label-lg',
               group === f.group
-                ? 'border-primary bg-primary text-on-primary'
-                : 'border-outline-variant bg-surface-bright',
+                ? 'border-transparent bg-inverse-surface text-inverse-on-surface'
+                : 'border-transparent bg-surface-high',
             )}
           >
             {f.label}
@@ -109,7 +109,7 @@ export default function Activity() {
                   <span className="shrink-0 text-on-surface-variant">{when(e.at)}</span>
                 </p>
                 <p className="text-on-surface-variant">
-                  {[who(e), e.device?.name, detail(e)].filter(Boolean).join(' · ')}
+                  {[who(e), e.device?.name, detail(e)].filter(Boolean).join(', ')}
                 </p>
               </li>
             ))}

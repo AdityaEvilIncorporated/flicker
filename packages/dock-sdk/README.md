@@ -166,20 +166,13 @@ screen reads it while nobody is signed in, so there is no principal and no `call
 past can read the answer: name each field, and leave out customers and prices. When the dock is off it
 is 403. See `docks/kitchen`.
 
-## Setting up while the request waits
+## The setup list
 
-A new owner can prepare the restaurant before it is approved. The app then sends `X-Preparing: 1` (or
-`?preparing=1` where no header can be sent), and the server finds their waiting restaurant from the
-sign-in. A dock opts in with `setup`:
-
-- `routes`: the staff routes open then, such as `PUT /items/:id`. Every other one refuses. List nothing
-  that sells or that a guest could see
-- `changeLog`: the dock's table that gets a row with every such change. Together with the activity log
-  and the messages between docks it is limited until the approval (`apps/api/src/signup/room.ts`)
-- `steps(ctx)`: what the owner's list shows, with what is there now. `afterApproval` keeps a step out
-  until the request is approved, such as a practice order. `needsOrdering` keeps it out while our team
-  has turned off ordering in the app
-- A text setting asked at setup lists its answers in `setupQuestions[].choices`, in the owner's words
+Once a restaurant is approved, its owner sees what to do before the first guest. A dock adds to it with
+`setup.steps(ctx)`, which says what is there now. `needsOrdering` keeps a step out while our team has
+turned off ordering in the app. A text setting asked at setup lists its answers in
+`setupQuestions[].choices`, in the owner's words. Before the approval nothing opens: an owner can only
+ask (T-120).
 
 ## Several windows
 

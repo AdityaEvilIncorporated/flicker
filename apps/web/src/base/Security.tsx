@@ -428,10 +428,7 @@ function Codes({
         {renewed ? 'Your old codes no longer work.' : 'Step 2 of 2. Two-step sign-in is on.'} If you
         lose your phone, one of these signs you in. They are not shown again.
       </p>
-      <ul
-        aria-label="Recovery codes"
-        className="grid gap-2 rounded-md border border-outline-variant bg-surface-bright p-4 font-mono sm:grid-cols-2"
-      >
+      <ul aria-label="Recovery codes" className="grid gap-2 panel p-4 font-mono sm:grid-cols-2">
         {codes.map((c) => (
           <li key={c}>{c}</li>
         ))}

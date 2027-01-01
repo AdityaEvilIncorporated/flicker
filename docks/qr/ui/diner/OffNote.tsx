@@ -48,7 +48,7 @@ export function OffNote({
   return (
     <div
       role="status"
-      className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex flex-col gap-2 rounded bg-secondary-container p-3 text-on-secondary-container"
     >
       <p className="text-title">
         {inCart ? 'This cart cannot be sent right now' : 'Ordering here is off right now'}

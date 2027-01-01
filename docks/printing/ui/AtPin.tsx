@@ -36,7 +36,7 @@ export default function AtPin() {
   return (
     <p
       role="status"
-      className="mx-auto mb-4 w-full max-w-sm rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="mx-auto mb-4 w-full max-w-sm rounded bg-secondary-container p-3 text-on-secondary-container"
     >
       {slipCount(waiting)} {waiting === 1 ? 'waits' : 'wait'} to be printed. Unlock this screen to
       print.

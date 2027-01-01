@@ -202,8 +202,29 @@ describe('beside bills and orders', () => {
     await (await shop.till('manager')).reverse(paid.payments[0]?.id ?? '');
     await till.pay(big.billId, 40_000);
     expect(await isMarked()).toBe(false);
-    await till.pay(small.billId, 10_000, { method: 'upi' });
+    const rest = await till.pay(small.billId, 10_000, { method: 'upi' });
     expect(await isMarked()).toBe(true);
+    // Each bill undoes only its own part, and the order is paid again once the bill is.
+    await (await shop.till('manager')).reverse(rest.payments[0]?.id ?? '');
+    expect(await isMarked()).toBe(false);
+    await till.pay(small.billId, 10_000);
+    expect(await isMarked()).toBe(true);
+  });
+
+  test('what staff marked as paid themselves stays when a payment is taken back', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    const orderId = randomUUID();
+    await world.orders.calls.takeOrder({
+      ...{ changeId: randomUUID(), orderId, channel: 'parcel', place: null, note: null },
+      lines: [orderLine(50_000)],
+    });
+    world.orders.markPaid(orderId);
+    const orders = [{ orderId, linesPaise: 50_000 }];
+    const paid = await till.pay(shop.bill({ orderIds: [orderId], orders }).billId, 50_000);
+    await (await shop.till('manager')).reverse(paid.payments[0]?.id ?? '');
+    const answer = await world.orders.calls.readOrder({ orderId });
+    expect(answer.ok && answer.value.markedPaid).toBe(true);
   });
 
   test('a bill of nothing is paid at once, and an unpaid one is on the list', async () => {

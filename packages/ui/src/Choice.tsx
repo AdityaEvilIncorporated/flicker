@@ -55,11 +55,11 @@ export function Toggle({ label, hint, checked, onChange, disabled, className }: 
           onChange={(e) => onChange(e.target.checked)}
           aria-labelledby={`${id}-label`}
           aria-describedby={hint ? `${id}-hint` : undefined}
-          className="peer h-7 w-12 cursor-[inherit] appearance-none rounded-full border-2 border-outline bg-surface-high checked:border-primary checked:bg-primary"
+          className="peer h-7 w-12 cursor-[inherit] appearance-none rounded-full bg-outline checked:bg-primary"
         />
         <span
           aria-hidden
-          className="pointer-events-none absolute top-1.5 left-1.5 size-4 rounded-full bg-outline transition-transform peer-checked:translate-x-5 peer-checked:bg-on-primary"
+          className="pointer-events-none absolute top-1 left-1 size-5 rounded-full bg-surface-bright transition-transform peer-checked:translate-x-5"
         />
       </span>
     </label>
@@ -82,7 +82,7 @@ function Words({ id, label, hint }: { id: string; label: ReactNode; hint: ReactN
 }
 
 const BOX =
-  'w-full rounded-md border border-outline bg-surface-bright px-3 text-body-lg text-on-surface';
+  'w-full rounded border border-outline bg-surface-bright px-3 text-body-lg text-on-surface';
 
 export type SelectProps<T extends string> = {
   label: string;

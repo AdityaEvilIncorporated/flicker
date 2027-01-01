@@ -70,8 +70,8 @@ export function TablePicker({
                 className={cx(
                   'flex min-h-touch w-full flex-col items-center rounded-md border p-2',
                   on
-                    ? 'border-primary bg-primary-container text-on-primary-container'
-                    : 'border-outline-variant bg-surface-bright',
+                    ? 'border-transparent bg-inverse-surface text-inverse-on-surface'
+                    : 'border-transparent bg-surface-high',
                 )}
               >
                 <span className="text-label-lg">{table.name}</span>

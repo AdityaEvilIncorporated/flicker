@@ -128,7 +128,7 @@ export function OrderSheet({
               )}
               <p
                 data-testid="message"
-                className="whitespace-pre-wrap break-words rounded-md border border-outline-variant bg-surface-low p-3"
+                className="whitespace-pre-wrap break-words rounded bg-surface-mid p-3"
               >
                 {message}
               </p>

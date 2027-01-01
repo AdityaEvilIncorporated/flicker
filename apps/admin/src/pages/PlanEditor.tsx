@@ -43,6 +43,10 @@ export type PlanEditorProps = {
   setup?: { pricePaise: number; paidPaise: number };
   setupList: SetupListPrice;
   stopped?: string[];
+  /** Shown above the button, for what else is saved with the plan. */
+  more?: ReactNode;
+  /** False while something in `more` is missing. */
+  ready?: boolean;
   /** What the owner asked for at signup. */
   asked?: string[];
   /** On the button. The same words head the last check before saving. */
@@ -167,7 +171,7 @@ export function PlanEditor(props: PlanEditorProps) {
         <Checkbox
           className="grow"
           label={name}
-          hint={hints.join(' · ')}
+          hint={hints.join(', ')}
           checked={choice.chosen}
           disabled={line !== undefined ? !mayRemove : !ready}
           onChange={(chosen) => setChoices((all) => choose(all, dockId, chosen))}
@@ -300,6 +304,7 @@ export function PlanEditor(props: PlanEditorProps) {
             )}
           </div>
         </Panel>
+        {props.more}
       </div>
       <Panel title="What the owner sees">
         <p className="wrap-anywhere">{restaurant} Bundle</p>
@@ -307,7 +312,7 @@ export function PlanEditor(props: PlanEditorProps) {
           The features and the total, never the single prices.
         </p>
         {total}
-        <Button className="mt-4" block disabled={!canSave} onClick={ask}>
+        <Button className="mt-4" block disabled={!canSave || props.ready === false} onClick={ask}>
           {action}
         </Button>
       </Panel>

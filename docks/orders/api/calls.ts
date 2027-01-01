@@ -12,6 +12,7 @@ import {
   confirmPlace,
   findSent,
   markPartPaid,
+  undoMarks,
   type Act,
   type Approve,
 } from './orders';
@@ -167,6 +168,19 @@ export const ordersOffer = (now: () => Date) =>
           const { orderId, amountPaise, method } = input;
           const act = actFor(context, input.changeId, now());
           const { order } = await markPartPaid(act, { orderId, amountPaise, method });
+          return { orderId, markedPaid: toView(order).markedPaid };
+        }),
+    },
+
+    undoPaid: {
+      staff: 'payments.collect',
+      answer: (context, input) =>
+        answered(['not_found', 'id_used'], async () => {
+          const { orderId, markIds } = input;
+          const order = await undoMarks(actFor(context, input.changeId, now()), {
+            orderId,
+            markIds,
+          });
           return { orderId, markedPaid: toView(order).markedPaid };
         }),
     },

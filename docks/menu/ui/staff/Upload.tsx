@@ -249,7 +249,7 @@ function Pick({ busy, onFile }: { busy: boolean; onFile: (file: File) => void })
   const input = useRef<HTMLInputElement>(null);
   const online = useOnline();
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <Header back={hrefTo('')} title="Upload a file" />
       <p>An Excel (.xlsx) or CSV file with one item on each row, and headings on the first row.</p>
       <Button block busy={busy} disabled={!online} onClick={() => input.current?.click()}>
@@ -308,7 +308,7 @@ function Columns({
     <>
       <Header title="Match the columns" />
       <p className="text-on-surface-variant">
-        {file} · {table.length - 1} rows
+        {file}, {table.length - 1} rows
       </p>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="flex flex-col gap-3">
@@ -410,7 +410,7 @@ function Rows({
             >
               <span className="text-caption tabular-nums">{row.line}</span>
               <span className="min-w-0 truncate">
-                {[row.item || 'No name', row.variant].filter(Boolean).join(' · ')}
+                {[row.item || 'No name', row.variant].filter(Boolean).join(', ')}
               </span>
               <span className="hidden truncate lg:block">{row.category}</span>
               <span className="text-right tabular-nums">
@@ -588,7 +588,7 @@ function Changes({
       />
     </li>
   );
-  const named = (l: Line) => [l.item, l.variant].filter(Boolean).join(' · ');
+  const named = (l: Line) => [l.item, l.variant].filter(Boolean).join(', ');
   const prices = (p: PriceSet) =>
     [
       rupees(p.pricePaise),
@@ -651,7 +651,7 @@ function Changes({
                       l.category,
                       l.item,
                       named(l),
-                      `${l.category} · ${prices(l.now)}`,
+                      `${l.category}, ${prices(l.now)}`,
                       `${l.itemId}-${i}`,
                     ),
                   )}
@@ -736,7 +736,7 @@ function Changes({
                         <li key={id} className="px-3">
                           <Checkbox
                             label={named(l)}
-                            hint={`${l.category} · ${prices(l)}`}
+                            hint={`${l.category}, ${prices(l)}`}
                             checked={archive.has(id)}
                             onChange={(on) =>
                               setArchive((now) => {
@@ -797,12 +797,12 @@ function Problems({
   const others = problems.filter((p) => p.problem !== 'no_diet' && p.problem !== 'no_tax');
   const name = (line: number) => {
     const row = rows.find((r) => r.line === line);
-    return [row?.item, row?.variant].filter(Boolean).join(' · ');
+    return [row?.item, row?.variant].filter(Boolean).join(', ');
   };
   const ready = (noDiet.length === 0 || diet !== '') && (noTax.length === 0 || rate !== '');
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <Header title="A few answers needed" />
       {noDiet.length > 0 && (
         <Select
