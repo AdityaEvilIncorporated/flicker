@@ -36,7 +36,11 @@ const GROUPS: { title: string; features: Feature[] }[] = [
     title: 'At the counter',
     features: [
       { name: 'Orders', text: 'Counter orders, tokens, parcels and a pickup screen.', ready: true },
-      { name: 'Billing and GST', text: 'GST bills, split bills, discounts and refunds.' },
+      {
+        name: 'Billing and GST',
+        text: 'GST bills, split bills, discounts and refunds.',
+        ready: true,
+      },
       { name: 'Payments', text: 'Cash, card and UPI QR, with change and part payments.' },
       { name: 'Punch card', text: 'A stamp card for guests who come back.' },
       { name: 'Shifts and cash', text: 'Opening and closing the drawer, and handover.' },
