@@ -306,6 +306,11 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await owner.getByRole('link', { name: /Finish setting up/ }).click();
   await expect(owner.getByText('1 of 7 done')).toBeVisible();
   await check(owner, '10c-setup');
+  // Nobody is there yet, so the first person is the owner.
+  await owner.goto('/#/settings/staff');
+  await owner.getByRole('button', { name: 'Add yourself' }).click();
+  await expect(owner.getByRole('dialog').getByLabel('Role')).toHaveValue('owner');
+  await owner.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 
   // Later, in the settings.
   await owner.goto('/#/settings');
