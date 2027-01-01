@@ -49,7 +49,7 @@ export function Team() {
                 <Row
                   key={m.userId}
                   title={m.name}
-                  text={`${m.email} · ${m.active ? limitWords(m) : 'Left the team'}`}
+                  text={`${m.email}, ${m.active ? limitWords(m) : 'Left the team'}`}
                   end={
                     <span className="flex items-center gap-3">
                       {m.active && !m.twoStep && (
