@@ -9,6 +9,7 @@ import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
 import { reportsDock } from '@flicker/dock-reports';
 import { shiftsDock, shiftsSyncKinds } from '@flicker/dock-shifts';
 import { followUpsConsumer, followUpsDock } from '@flicker/dock-follow-ups';
+import { gamesConsumer, gamesDock } from '@flicker/dock-games';
 import { rewardsConsumer, rewardsDock } from '@flicker/dock-rewards';
 import { staffDock, staffSyncKinds } from '@flicker/dock-staff';
 import { stockConsumer, stockDock, stockSyncKinds } from '@flicker/dock-stock';
@@ -31,6 +32,7 @@ export const docks = [
   staffDock,
   followUpsDock,
   stockDock,
+  gamesDock,
 ];
 export const eventConsumers = [
   ordersEventConsumer,
@@ -41,6 +43,7 @@ export const eventConsumers = [
   rewardsConsumer,
   followUpsConsumer,
   stockConsumer,
+  gamesConsumer,
 ];
 export const syncKinds = [
   ...menuSyncKinds,

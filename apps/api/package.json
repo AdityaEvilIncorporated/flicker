@@ -20,6 +20,7 @@
     "@flicker/dock-tables": "workspace:*",
     "@flicker/dock-reports": "workspace:*",
     "@flicker/dock-follow-ups": "workspace:*",
+    "@flicker/dock-games": "workspace:*",
     "@flicker/dock-rewards": "workspace:*",
     "@flicker/dock-sdk": "workspace:*",
     "@flicker/dock-shifts": "workspace:*",

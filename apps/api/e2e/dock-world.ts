@@ -10,6 +10,7 @@ import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-
 import { paymentsConsumer, paymentsDock, paymentsSyncKinds } from '@flicker/dock-payments';
 import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
 import { createFollowUpsDock, followUpsConsumer } from '@flicker/dock-follow-ups';
+import { gamesConsumer, gamesDock } from '@flicker/dock-games';
 import { rewardsConsumer, rewardsDock } from '@flicker/dock-rewards';
 import { punchCardDock, punchCardSyncKinds } from '@flicker/dock-punch-card';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
@@ -51,6 +52,7 @@ export async function startDockWorld(port: number) {
       'punch-card',
       'rewards',
       'follow-ups',
+      'games',
       'payments',
       'shifts',
       'staff',
@@ -130,6 +132,7 @@ export async function startDockWorld(port: number) {
       punchCardDock,
       rewardsDock,
       createFollowUpsDock({ now: byDay }),
+      gamesDock,
       paymentsDock,
       shiftsDock,
       reportsDock,
@@ -145,6 +148,7 @@ export async function startDockWorld(port: number) {
       rewardsConsumer,
       followUpsConsumer,
       stockConsumer,
+      gamesConsumer,
     ],
     syncKinds: [
       ...menuSyncKinds,

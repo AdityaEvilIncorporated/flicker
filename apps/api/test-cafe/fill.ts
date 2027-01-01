@@ -584,6 +584,45 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Three messages to guests');
   }
 
+  if (has('games')) {
+    const prize = (name: string, costPaise: number) => ({
+      ...{ id: idOf('game prize', name), name, costPaise },
+    });
+    const games: [string, object][] = [
+      [
+        'scratch',
+        {
+          ...{ budgetPaise: 500_000, prizeDays: 30, minSpendPaise: 20_000 },
+          prizes: [
+            { ...prize('A free masala chai', 1_500), chance: 200 },
+            { ...prize('A free gulab jamun', 3_000), chance: 100 },
+            { ...prize('A free thali', 12_000), chance: 10, most: 10 },
+          ],
+        },
+      ],
+      [
+        'streak',
+        {
+          ...{ budgetPaise: 300_000, prizeDays: 30, every: 'week', times: 4 },
+          prize: prize('A free masala dosa', 6_000),
+        },
+      ],
+      [
+        'referral',
+        {
+          ...{ budgetPaise: 300_000, prizeDays: 30, minSpendPaise: 20_000, mostFriends: 10 },
+          guestPrize: prize('A free filter coffee', 2_000),
+          friendPrize: prize('A free lassi', 3_000),
+        },
+      ],
+    ];
+    for (const [kind, rest] of games) {
+      const body = { id: idOf('game terms', kind), gameId: idOf('game', kind), active: true };
+      await save(owner, 'POST', '/api/docks/games/games', { ...body, kind, ...rest });
+    }
+    say('Three games with prizes');
+  }
+
   if (has('payments')) {
     // Made up, and at a bank that does not exist, so that money can reach nobody.
     const upiId = 'test.cafe@example';

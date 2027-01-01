@@ -731,6 +731,10 @@ describe('every route', () => {
     'GET /api/public/:code',
     // One guest's page to answer or to stop messages, without anything about who it is (T-122).
     'GET /api/public/:code/docks/follow-ups/guests/:guest',
+    // A scratch card, one guest's prizes and an invitation, without anything about who it is (T-123).
+    'GET /api/public/:code/docks/games/cards/:card',
+    'GET /api/public/:code/docks/games/guests/:guest',
+    'GET /api/public/:code/docks/games/invites/:invite',
     // The menu behind a printed code, and the photos on it (T-040).
     'GET /api/public/:code/docks/menu',
     // The logo, cover photo and colours, for other features' diner pages (T-078).

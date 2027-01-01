@@ -1,0 +1,26 @@
+/** Plain words for why the server saved nothing. */
+export const REASONS: Readonly<Record<string, string>> = {
+  already_given: 'This prize was handed over already.',
+  already_noted: 'This bill is noted already, so no friend can be added to it.',
+  already_removed: 'This was removed already.',
+  bill_missing: 'This bill is not there.',
+  bill_needed: 'Open the bill and play from there.',
+  bill_not_paid: 'This bill is not paid yet. Take the payment first.',
+  bill_nothing: 'Nothing was paid on this bill.',
+  bill_old: 'This bill is too old. Games are for bills of the last three days.',
+  bill_void: 'This bill was cancelled.',
+  bills_unavailable: 'Bills are not available now. Try again.',
+  enough_friends: 'The guest who invited them has brought as many friends as they can.',
+  game_changed: 'Somebody else changed this game. Open it again.',
+  game_over: 'This game is not running now.',
+  id_used: 'Something changed. Go back and try again.',
+  invite_unknown: 'This invitation is not from this restaurant, or its guest was deleted.',
+  needs_approval: 'This needs a manager’s PIN.',
+  not_new:
+    'This guest has been here before, so the invitation does not count. Note them without it.',
+  other_guest: 'This bill is noted for another guest.',
+  own_invite: 'This is the guest’s own invitation.',
+  prize_ended: 'The last day for this prize is over.',
+  prize_gone: 'The bill of this prize was cancelled, so it does not count.',
+  spend_too_low: 'The bill is too small for this game.',
+};
