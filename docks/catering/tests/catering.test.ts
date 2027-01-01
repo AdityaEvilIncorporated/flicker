@@ -282,20 +282,63 @@ describe('money', () => {
     const why = { id: randomUUID(), reason: 'wrong_amount' };
     expect(await shop.manager.refused(undo(advance.id), why)).toBe('returned_already');
     await shop.manager.ok(undo(refund.id), why);
-
-    // The drawer's sum: in, out, and in again.
-    const first = { savedAt: '2020-01-01T00:00:00.000Z', moveId: null };
-    const answer = await shop.ask.listCash({ after: first, limit: 2 });
-    if (!answer.ok) throw new Error(answer.refusal.reason);
-    const { moves } = answer.value;
-    expect(moves.map((one) => [one.kind, one.amountPaise])).toEqual([
-      ['taken', 2_000_000],
-      ['returned', 1_500_000],
-    ]);
-    const { savedAt = '', moveId = '' } = moves[1] ?? {};
-    const rest = await shop.ask.listCash({ after: { savedAt, moveId }, limit: 10 });
-    expect(rest).toMatchObject({ ok: true, value: { moves: [{ kind: 'taken' }] } });
   });
+
+  test('cash of today is told to Payments for the drawer, and an entry taken back too', async () => {
+    const shop = await world.restaurant();
+    const at = `/events/${(await shop.booked()).id}`;
+    const { otherCash } = world.fakes.payments;
+    const seen = otherCash.length;
+    const moved = () => otherCash.slice(seen);
+    const undo = (id: string) =>
+      shop.manager.ok(`${at}/payments/${id}/undo`, { id: randomUUID(), reason: 'wrong_amount' });
+    // Payments is off, so there is no drawer, also not for the mistake.
+    const early = pay(1_000, { way: 'cash' });
+    await shop.manager.ok(`${at}/payments`, early);
+    await shop.turnOn('payments');
+    await undo(early.id);
+    expect(moved()).toEqual([]);
+
+    const cash = pay(90_000, { way: 'cash' });
+    await shop.manager.ok(`${at}/payments`, cash);
+    await shop.manager.ok(`${at}/payments`, cash);
+    await shop.manager.ok(`${at}/payments`, pay(5_000));
+    const earlier = pay(7_000, { way: 'cash', day: '2027-01-02' });
+    await shop.manager.ok(`${at}/payments`, earlier);
+    await undo(earlier.id);
+    const back = pay(20_000, { kind: 'refund', way: 'cash' });
+    await shop.manager.ok(`${at}/payments`, back);
+    await undo(back.id);
+    await undo(cash.id);
+    expect(moved()).toEqual([90_000, -20_000, 20_000, -90_000]);
+  });
+});
+
+test('under the composition scheme no GST can be quoted or sent', async () => {
+  const shop = await world.restaurant();
+  const { report } = world.fakes.billing;
+  const draft = await shop.added();
+  await shop.turnOn('billing');
+  try {
+    expect(await shop.manager.get('/form')).toMatchObject({ tax: 'unknown' });
+    report.regime = 'regular';
+    const form = await shop.manager.get('/form');
+    expect(form.tax).toBe('regular');
+    expect(form.taxClasses).toContain('gst_5');
+    report.regime = 'composition';
+    expect(await shop.manager.get('/form')).toMatchObject({
+      ...{ tax: 'composition', taxClasses: ['exempt'], taxClass: 'exempt' },
+    });
+    const { id: versionId, seen } = shop.newestOf(draft);
+    const at = `/events/${draft.id}`;
+    expect(await shop.manager.refused(`${at}/send`, { versionId, seen })).toBe('composition');
+    const change = { id: versionId, seen, ...QUOTE };
+    expect(await shop.manager.refused(`${at}/versions`, change)).toBe('composition');
+    const mended = await shop.manager.ok(`${at}/versions`, { ...change, taxClass: 'exempt' });
+    expect((await shop.send(mended)).state).toBe('waiting');
+  } finally {
+    report.regime = null;
+  }
 });
 
 describe('days', () => {

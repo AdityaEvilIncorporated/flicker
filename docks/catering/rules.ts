@@ -12,6 +12,10 @@ export interface QuoteLine {
   readonly unitPaise: number | null;
 }
 export const NO_TAX = 'exempt';
+/** What we know of the restaurant and GST. `unknown`: it has a number, and Billing was told no more. */
+export type Tax = 'no_gstin' | 'composition' | 'regular' | 'unknown';
+export const mayCharge = (tax: Tax): boolean => tax === 'regular' || tax === 'unknown';
+
 export const MOST_PAISE = 100_000_000_000;
 
 /** The GST classes that can be chosen on this day, on top of the prices or inside them. */

@@ -12,11 +12,11 @@ export const cateringManifest = {
     'dk_catering_payments',
   ],
   capabilities: {
-    provides: ['catering.money'],
+    provides: [],
     requires: [],
   },
   requiresDocks: [],
-  usesDocks: ['menu'],
+  usesDocks: ['menu', 'billing', 'payments'],
   events: {
     sends: [],
     consumes: [],

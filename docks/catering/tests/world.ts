@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
-import { createDockCalls, defineDock, mountDocks, oneTransactionAtATime } from '@flicker/dock-sdk';
+import { mountDocks } from '@flicker/dock-sdk';
 import { standInDock } from '@flicker/dock-sdk/testing';
-import { cateringCalls } from '@flicker/schemas';
+import { billingCalls, paymentsCalls } from '@flicker/schemas';
+import { fakeBilling, fakePayments } from '@flicker/schemas/testing';
 import { mountCustomers } from '@flicker/station/customers';
 import { mountExport } from '@flicker/station/export';
 import { createDinerService } from '@flicker/station/public';
@@ -37,23 +38,23 @@ export function cateringWorld() {
   const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
   const clock = { now: NOON };
   const dock = createCateringDock({ now: () => clock.now });
-  const caller = standInDock({ id: 'caller', number: 90, contract: {}, calls: {} });
-  const asker = defineDock({
-    ...caller,
-    manifest: { ...caller.manifest, usesDocks: ['catering'] },
-  });
-  const linked = createDockCalls([dock, asker]);
+  const fakes = { billing: fakeBilling(), payments: fakePayments() };
+  const others = [
+    standInDock({ id: 'billing', number: 4, contract: billingCalls, calls: fakes.billing.calls }),
+    standInDock({
+      ...{ id: 'payments', number: 5 },
+      ...{ contract: paymentsCalls, calls: fakes.payments.calls },
+    }),
+  ];
   let world: ReturnType<typeof createTestRestaurants>;
-  let db: ReturnType<typeof oneTransactionAtATime>;
   beforeAll(() => {
     world = createTestRestaurants(cluster);
-    db = oneTransactionAtATime(world.dataDb);
     const diners = createDinerService({
       databases: world.databases,
       secret: 'unit-test-placeholder-only-value-not-real',
     });
     diners.mount(world.app, { openDocks: async () => ['catering'] });
-    mountDocks(world.app, [dock], {
+    mountDocks(world.app, [dock, ...others], {
       diners,
       controlDb: world.databases.control,
       dataDb: world.dataDb,
@@ -216,7 +217,6 @@ export function cateringWorld() {
     };
     const rows = <T extends object>(table: string) =>
       superuser<T>(`SELECT * FROM dk_catering_${table} WHERE tenant_id = $1`, [tenantId]);
-    const states = { catering: 'on', caller: 'on' } as const;
     return {
       ...{
         ...place,
@@ -236,10 +236,19 @@ export function cateringWorld() {
         expect((await place.owner.send('POST', `/api/customers/${customerId}/delete`)).status).toBe(
           200,
         ),
-      ask: linked.from('caller', {
-        ...{ session: { tenantId }, states, caller: { kind: 'event' }, db },
-      })('catering', cateringCalls),
+      turnOn: (dockId: 'billing' | 'payments') =>
+        setSwitch(tenantId, dockId, { approved: true, enabled: true }),
     };
   }
-  return { cluster, clock, dock, restaurant, superuser, setSwitch, endTrial, get: () => world };
+  return {
+    cluster,
+    clock,
+    dock,
+    fakes,
+    restaurant,
+    superuser,
+    setSwitch,
+    endTrial,
+    get: () => world,
+  };
 }

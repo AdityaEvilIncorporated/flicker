@@ -1,5 +1,6 @@
 import type { TenantSession, Tx } from '@flicker/db';
 import { businessDate } from '@flicker/money';
+import type { PaymentsCalls } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
 import type { Activity } from '@flicker/station/activity';
 import { getCustomers, holdCustomer } from '@flicker/station/customers';
@@ -27,6 +28,8 @@ export interface Act extends Ask {
   /** Null for an owner who signed in by email. */
   readonly staffId: string | null;
   readonly deviceId: string | null;
+  /** In the same transaction, so that the drawer and the event never differ. */
+  readonly payments: PaymentsCalls;
   readonly log: (activity: Omit<Activity, 'approvedBy'>) => Promise<void>;
 }
 export type EventRow = typeof t.events.$inferSelect;

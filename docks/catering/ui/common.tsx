@@ -24,6 +24,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
   id_used: 'Something changed. Go back and try again.',
   more_than_left: 'That is more than is left to pay.',
   more_than_paid: 'That is more than they paid.',
+  composition: 'Under the composition scheme no GST may be charged. Choose No GST.',
   no_gstin: 'GST needs the restaurant’s GST number. The owner can add it in Settings.',
   no_price: 'Give at least one price.',
   not_agreed: 'The customer has not agreed yet.',

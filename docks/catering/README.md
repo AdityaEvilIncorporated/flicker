@@ -2,7 +2,7 @@
 
 Dock number 22. Table prefix `dk_catering_`. An event from a quote to the last payment. Migrations 2200 to 2219.
 
-Works alone: dishes and prices are typed into the quote. With Menu on they are suggested while typing. When the dock is
+Works alone: dishes and prices are typed into the quote. With Menu on they are suggested while typing. Billing and Payments are asked too (see below). When the dock is
 off or read-only nothing new is quoted or agreed. Events, sheets and payments stay readable, and what was begun can be
 finished: notes, payments, an entry taken back, cancelling.
 
@@ -15,9 +15,9 @@ With several outlets an event belongs to the one that made the quote.
 - **A draft can be edited until it is sent. After that every change is a new version**, and no version that was sent is
   ever changed. The database refuses it too
 - Only the newest version that was sent can be agreed to. An older agreement counts until the new one is agreed
-- The sums come from the money package. GST is chosen for each quote, and only by a restaurant that gave a GST
-  number. Catering cannot see whether it is under the composition scheme, where no GST may be charged, so the screen
-  says what to choose and nothing is chosen in advance
+- The sums come from the money package. GST is chosen for each quote, and only by a restaurant that gave a GST number.
+  Billing tells us when it is under the composition scheme (`readRegime`), and then no GST can be quoted or sent. When
+  nobody told Billing, the screen says what to choose, and nothing is chosen in advance
 - **A quote is not a bill or a tax invoice**, and says so. It has no service charge and no discount
 
 Notes for the kitchen are not part of a version. Only staff see them, and they can change on any day.
@@ -36,8 +36,9 @@ Staff send the link themselves through WhatsApp, or copy it. Each look at the cu
 wrong entry is never deleted: it is taken back with a reason and stays in the list. Money given back is an entry too.
 Cancelling needs a reason, which only staff see, and the screen says what the customer has paid.
 
-`cateringCalls.listCash` tells another dock about the cash. **Shifts does not ask it yet**, so a cash advance is missing
-from what the drawer should hold. The screen says so when Cash is chosen. Reports and Accounts do not count it either.
+**Cash is in the drawer.** Catering tells Payments (`recordCash`), and Shifts counts it at the device where it was noted.
+Taken back, it leaves the drawer where it was counted. Cash that moved on an earlier day is not added to the drawer of
+today. Without Payments or Shifts nobody counts it. It is in no sum of sales, and not in Reports or Accounts.
 
 ## Who may what
 

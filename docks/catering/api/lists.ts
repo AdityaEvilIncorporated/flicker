@@ -1,10 +1,9 @@
 import { businessDate } from '@flicker/money';
-import type { CallInput, cateringCalls } from '@flicker/schemas';
-import { and, asc, between, eq, gt, gte, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, between, eq, gte, isNull, sql, type SQL } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { readEvents, type Ask, type Whole } from './store';
 
-const [e, v, p] = [t.events, t.versions, t.payments];
+const [e, v] = [t.events, t.versions];
 
 /** Events with any version that fits. The caller looks at the version that counts. */
 async function eventsWith(ask: Ask, which: SQL | undefined, open: boolean): Promise<Whole[]> {
@@ -65,37 +64,4 @@ export async function eventsAsked(ask: Ask): Promise<Whole[]> {
     rows.map((one) => one.id),
   );
   return found.filter((one) => one.state === 'asked');
-}
-
-export async function listCash(
-  { tx, session }: Pick<Ask, 'tx' | 'session'>,
-  { after, limit }: CallInput<typeof cateringCalls.listCash>,
-) {
-  const since = new Date(after.savedAt).toISOString();
-  // Times are given in whole milliseconds, so they are compared like that too.
-  const saved = sql`date_trunc('milliseconds', ${p.createdAt})`;
-  const undone = sql<string | null>`(SELECT u.kind FROM dk_catering_payments u
-    WHERE u.tenant_id = dk_catering_payments.tenant_id AND u.id = dk_catering_payments.undoes_id)`;
-  const rows = await tx
-    .select({
-      ...{ id: p.id, kind: p.kind, staffId: p.staffId, deviceId: p.deviceId },
-      ...{ amountPaise: p.amountPaise, createdAt: p.createdAt, undone },
-    })
-    .from(p)
-    .where(
-      and(
-        ...[eq(p.tenantId, session.tenantId), eq(p.way, 'cash')],
-        after.moveId === null
-          ? gt(saved, since)
-          : sql`(${saved}, ${p.id}) > (${since}::timestamptz, ${after.moveId}::uuid)`,
-      ),
-    )
-    .orderBy(saved, asc(p.id))
-    .limit(limit);
-  return rows.map(({ id, kind, createdAt, undone: what, ...one }) => ({
-    ...one,
-    moveId: id,
-    kind: kind === 'payment' || what === 'refund' ? ('taken' as const) : ('returned' as const),
-    savedAt: createdAt.toISOString(),
-  }));
 }
