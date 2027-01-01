@@ -76,15 +76,17 @@ export function Items({ data: { source, items, unsold } }: { data: Figures }) {
         </div>
       )}
       {unsold !== null && unsold.length > 0 && (
-        <Part title="On the menu now, not sold on these days">
-          <ul className="columns-2 gap-x-8 sm:columns-3">
-            {unsold.map((name) => (
-              <li key={name} className="break-inside-avoid py-0.5 break-words">
-                {name}
-              </li>
-            ))}
-          </ul>
-        </Part>
+        <div className="max-w-2xl">
+          <Part title="On the menu now, not sold on these days">
+            <ul className="columns-2 gap-x-8 sm:columns-3">
+              {unsold.map((name) => (
+                <li key={name} className="break-inside-avoid py-0.5 break-words">
+                  {name}
+                </li>
+              ))}
+            </ul>
+          </Part>
+        </div>
       )}
     </>
   );

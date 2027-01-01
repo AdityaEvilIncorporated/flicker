@@ -14,7 +14,7 @@ export default function OffersScreen({ canChange, rest }: ScreenProps) {
   const offer = data?.offers.find((o) => o.offerId === first);
   const isNew = first === 'new' && canChange;
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       <NeedsInternet>No internet. Changing an offer needs a connection.</NeedsInternet>
       {isNew && second in KINDS ? (
         <OfferForm key={second} kind={second as Kind} canChange />

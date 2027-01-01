@@ -35,7 +35,7 @@ export default function CardsScreen({ canChange, rest }: ScreenProps) {
       ? { [`${second}Id`]: third }
       : undefined;
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       {thing && canChange ? (
         <StampFor key={third} thing={thing} />
       ) : first === '' || first === 'for' ? (

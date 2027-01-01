@@ -6,9 +6,8 @@ import { deviceProblem, isNoAnswer, ServerError, useOnline } from '../ui/index';
 /** How long to wait for the server before giving up or keeping a change on the device. */
 export const ANSWER_MS = 8_000;
 
-export const CARD =
-  'divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright';
-export const ROW = 'flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left';
+export const CARD = 'panel-rows divide-y divide-outline-variant';
+export const ROW = 'flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left';
 
 /** Why the server saved nothing, from a `409 { refusal }`. */
 export const refusalOf = (
@@ -34,10 +33,7 @@ export const Hint = ({ children }: { children: ReactNode }) => (
 export function Problem({ text }: { text: string | undefined }) {
   return (
     text && (
-      <p
-        role="alert"
-        className="w-full rounded-md border border-error bg-error-container p-3 text-on-error-container"
-      >
+      <p role="alert" className="w-full rounded bg-error-container p-3 text-on-error-container">
         {text}
       </p>
     )
@@ -71,7 +67,7 @@ export function NeedsInternet({ children }: { children: ReactNode }) {
   return (
     <p
       role="status"
-      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex gap-2 rounded bg-secondary-container p-3 text-on-secondary-container"
     >
       <CloudOff aria-hidden className="size-5 shrink-0" />
       <span>{children}</span>

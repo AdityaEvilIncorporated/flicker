@@ -132,7 +132,7 @@ export function CardPage({
       </section>
       {(earned || filled === null) && (
         <Arrive>
-          <p className="text-center text-heading">
+          <p className="text-heading">
             {earned ? `Reward earned: ${earned.words}` : 'Stamp given'}
           </p>
         </Arrive>
@@ -141,7 +141,7 @@ export function CardPage({
       {card.rewards.length > 0 && (
         <section aria-label="Rewards" className={CARD}>
           {card.rewards.map((reward) => (
-            <div key={reward.id} className="flex flex-col gap-2 p-3">
+            <div key={reward.id} className="flex flex-col gap-2 p-4">
               <p className="text-label-lg">{reward.words}</p>
               <p className="text-on-surface-variant">
                 {reward.lastDay === null ? 'Ready to use' : `Until ${dayInWords(reward.lastDay)}`}

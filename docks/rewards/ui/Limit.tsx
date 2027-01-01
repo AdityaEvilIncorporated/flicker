@@ -18,7 +18,7 @@ export function Limit({
   children?: ReactNode;
 }) {
   return (
-    <div className="px-3">
+    <div className="px-4">
       <Toggle label={label} hint={hint} checked={on} disabled={disabled} onChange={onChange} />
       {on && children && <div className="flex flex-col gap-3 pt-1 pb-3">{children}</div>}
     </div>

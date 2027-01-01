@@ -188,7 +188,7 @@ function OpenDrawer({
           {rupees(shift.openingPaise)}.
         </p>
         {sums?.expectedPaise != null && (
-          <div className={`${CARD} *:p-3`}>
+          <div className={`${CARD} *:px-4 *:py-3`}>
             <Pair strong name="Should be in the drawer" paise={sums.expectedPaise} />
             <Pair name="Cash from guests" paise={sums.cashPaise} />
           </div>

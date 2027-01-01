@@ -18,7 +18,7 @@ import { REASONS } from './reasons';
 export default function RulesScreen({ canChange }: ScreenProps) {
   const { data, error, reload } = useServer<{ rules: Rules | null }>(`${PATH}/rules`);
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       <NeedsInternet>No internet. Changing the card needs a connection.</NeedsInternet>
       {data ? (
         <Form key={data.rules?.rulesId} rules={data.rules} canChange={canChange} reload={reload} />
@@ -115,11 +115,7 @@ function Form({
             aria-pressed={form.theme === theme}
             disabled={off}
             onClick={() => set({ theme })}
-            className={`min-h-touch rounded-md border px-2 text-label-lg ${
-              form.theme === theme
-                ? 'border-primary bg-primary-container text-on-primary-container'
-                : 'border-outline bg-surface-bright'
-            }`}
+            className="pick px-2"
           >
             {THEME_NAMES[theme]}
           </button>
@@ -145,7 +141,7 @@ function Form({
         hint="Anyone with the address of a card can read this."
         onChange={(e) => set({ reward: e.target.value })}
       />
-      <div className={`${CARD} *:px-3`}>
+      <div className={`${CARD} *:px-4`}>
         <Toggle
           label="Give stamps"
           hint="Switched off, earned rewards can still be used."

@@ -29,7 +29,7 @@ export default function MineScreen() {
       ) : (
         <>
           <div>
-            <p className="text-headline">
+            <p className={data.heldPaise === 0 ? 'text-title' : 'figure text-display'}>
               {data.heldPaise === 0 ? 'Nothing to hand over' : rupees(data.heldPaise)}
             </p>
             {data.heldPaise !== 0 && (
