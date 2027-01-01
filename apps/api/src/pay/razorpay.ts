@@ -217,7 +217,8 @@ export function createRazorpay(options: RazorpayOptions): PayService {
           // The account may serve other products too. This tells our orders from theirs.
           notes: { app: 'flicker' },
           payment_capture: true,
-          ...(customerId !== undefined ? { customer_id: customerId } : {}),
+          // Their example of an order that announces a charge names the approval alone.
+          ...(customerId !== undefined && notice === undefined ? { customer_id: customerId } : {}),
           ...(approval !== undefined
             ? {
                 method: approval.method,

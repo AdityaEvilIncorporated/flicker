@@ -3,7 +3,7 @@ import { data, type Tx } from '@flicker/db';
 import { and, eq } from 'drizzle-orm';
 import type { Context } from 'hono';
 import type { StationEnv } from '../src/app';
-import { AppError } from '../src/errors';
+import { AppError, classifyError } from '../src/errors';
 import type { Access, ActiveDevice } from './access';
 import { verifyPin } from './pin';
 
@@ -105,7 +105,7 @@ export async function withPin<T>(
     throw new AppError('PIN_INCORRECT');
   }
 
-  return access.dataDb.withTenant({ tenantId }, async (tx) => {
+  const run = access.dataDb.withTenant({ tenantId }, async (tx) => {
     // The check took a moment and held no lock, so look again (L-073).
     const [stillThere] = await tx
       .select({ revokedAt: data.devices.revokedAt })
@@ -121,5 +121,14 @@ export async function withPin<T>(
     }
     await clearTries(tx, tenantId, person.id, device.id);
     return work(tx, person);
+  });
+  return run.catch((err: unknown) => {
+    const { code, retryAfterSeconds } = classifyError(err);
+    // The try is counted already. Without a time to wait no page sends it again by itself, so that
+    // a busy server never uses up the tries of a right PIN.
+    if (code === 'SERVICE_UNAVAILABLE' && retryAfterSeconds !== undefined) {
+      throw new AppError(code, { cause: err });
+    }
+    throw err;
   });
 }

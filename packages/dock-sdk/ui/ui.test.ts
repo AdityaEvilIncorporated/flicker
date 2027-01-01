@@ -11,7 +11,15 @@ import {
   pastEntries,
   slotParts,
 } from './registry';
-import { callServer, mayPass, onServerNews, prepareWhile, saveOnlyIn, ServerError } from './server';
+import {
+  callServer,
+  isNoAnswer,
+  mayPass,
+  onServerNews,
+  prepareWhile,
+  saveOnlyIn,
+  ServerError,
+} from './server';
 import { ROLES, type DockState, type DockSwitch, type DockUi, type Role } from './types';
 
 const Nothing = () => null;
@@ -223,6 +231,45 @@ describe('calling the server', () => {
     await expect(callServer('/api/x')).rejects.toMatchObject({ code: 'CHANGED_MEANWHILE' });
     expect(news).toEqual(['answered']);
     stop();
+  });
+
+  test('a busy server is asked again with the same record id, at most twice more', async () => {
+    vi.useFakeTimers();
+    try {
+      const busy = () =>
+        Response.json(
+          { error: { code: 'SERVICE_UNAVAILABLE' } },
+          { status: 503, headers: { 'Retry-After': '2' } },
+        );
+      const request = vi.fn<typeof fetch>(async () => busy());
+      vi.stubGlobal('fetch', request);
+      const failed = callServer('/api/x', { method: 'POST', body: {} }).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(10_000);
+      const error = await failed;
+      // Whoever can keep it on the device does so now.
+      expect(isNoAnswer(error)).toBe(true);
+      expect(request).toHaveBeenCalledTimes(3);
+      const ids = request.mock.calls.map(
+        ([, init]) => (init?.headers as Record<string, string>)['X-Record-Id'],
+      );
+      expect(new Set(ids).size).toBe(1);
+
+      request.mockImplementationOnce(async () => busy());
+      request.mockImplementationOnce(async () => Response.json({ ok: true }));
+      const saved = callServer('/api/x', { method: 'POST', body: {} });
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(saved).resolves.toEqual({ ok: true });
+
+      // Someone who gives up while it waits is not kept waiting.
+      const stop = new AbortController();
+      const left = callServer('/api/x', { signal: stop.signal }).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(100);
+      stop.abort();
+      expect(await left).not.toBeInstanceOf(ServerError);
+      expect(request).toHaveBeenCalledTimes(6);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('what broke off or may pass is worth another try, a refusal is not', async () => {

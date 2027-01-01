@@ -1,4 +1,4 @@
-import { connectLive, keepConnected } from '@flicker/dock-sdk/ui';
+import { connectLive, fetchPatiently, keepConnected } from '@flicker/dock-sdk/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PublicMenu } from '../../client/public-menu';
 
@@ -73,7 +73,7 @@ interface AtTable {
  * turned off ordering in the app. It is asked by address: no dock imports another.
  */
 async function askTable(code: string, signal: AbortSignal): Promise<AtTable> {
-  const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/qr/place`, {
+  const res = await fetchPatiently(`/api/public/${encodeURIComponent(code)}/docks/qr/place`, {
     signal,
     cache: 'no-cache',
   });
@@ -96,7 +96,7 @@ async function askTable(code: string, signal: AbortSignal): Promise<AtTable> {
  * or with it off, says 404 or 403.
  */
 async function askTakeaway(code: string, signal: AbortSignal): Promise<boolean> {
-  const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/orders/place`, {
+  const res = await fetchPatiently(`/api/public/${encodeURIComponent(code)}/docks/orders/place`, {
     signal,
     cache: 'no-cache',
   });
@@ -109,7 +109,7 @@ async function askTakeaway(code: string, signal: AbortSignal): Promise<boolean> 
 export async function ordersAreOff(code: string): Promise<boolean> {
   try {
     const path = `/api/public/${encodeURIComponent(code)}/docks/orders/place`;
-    const { status } = await fetch(path, { cache: 'no-store' });
+    const { status } = await fetchPatiently(path, { cache: 'no-store' });
     return status === 403 || status === 404;
   } catch {
     return false;
@@ -142,7 +142,10 @@ export function usePublicMenu(code: string, atTable: boolean) {
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), WAIT_MS);
     try {
-      const res = await fetch(menuAddress(code), { signal: stop.signal, cache: 'no-cache' });
+      const res = await fetchPatiently(menuAddress(code), {
+        signal: stop.signal,
+        cache: 'no-cache',
+      });
       // Unknown or replaced code, or the menu is switched off: the copy must go too.
       if (res.status === 404 || res.status === 403) {
         writeCopy(code, undefined);
