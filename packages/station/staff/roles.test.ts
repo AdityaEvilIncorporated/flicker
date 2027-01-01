@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { AppError } from '../src/errors';
 import { assertPinNotEasy } from './pin';
-import { APPROVABLE, can, canManageRole, ROLE_PERMISSIONS, STAFF_ROLES } from './roles';
+import { APPROVABLE, can, canManageRole, roleAt, ROLE_PERMISSIONS, STAFF_ROLES } from './roles';
 
 test('each role has the rights in the spec and no others', () => {
   const rights = (role: (typeof STAFF_ROLES)[number]) => [...ROLE_PERMISSIONS[role]].sort();
@@ -42,7 +42,23 @@ test('each role has the rights in the spec and no others', () => {
     expect(STAFF_ROLES.filter((role) => can(role, right))).toEqual(['owner', 'manager']);
   }
   expect(STAFF_ROLES.filter((role) => can(role, 'subscription.manage'))).toEqual(['owner']);
-  expect(rights('owner')).toHaveLength(rights('manager').length + 1);
+  expect(STAFF_ROLES.filter((role) => can(role, 'outlets.manage'))).toEqual(['owner']);
+  expect(rights('owner')).toHaveLength(rights('manager').length + 2);
+});
+
+test('a manager of one outlet has the rights of a manager, except over what all outlets share', () => {
+  const [all, one] = [ROLE_PERMISSIONS.manager, ROLE_PERMISSIONS.outlet_manager];
+  expect([...all].filter((right) => !one.has(right)).sort()).toEqual([
+    'customers.delete',
+    'docks.manage',
+    'menu.manage',
+  ]);
+  expect([...one].filter((right) => !all.has(right))).toEqual([]);
+  expect(roleAt({ role: 'manager', outletId: 'x' })).toBe('outlet_manager');
+  expect(roleAt({ role: 'manager', outletId: null })).toBe('manager');
+  expect(roleAt({ role: 'cashier', outletId: 'x' })).toBe('cashier');
+  expect(canManageRole('outlet_manager', 'cashier')).toBe(true);
+  expect(canManageRole('outlet_manager', 'manager')).toBe(false);
 });
 
 test('only an owner can make managers and owners', () => {

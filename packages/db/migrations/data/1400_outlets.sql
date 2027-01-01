@@ -2,8 +2,6 @@
 -- its outlet belongs to the first.
 
 ALTER TABLE outlets ADD COLUMN closed_at timestamptz;
-CREATE UNIQUE INDEX outlets_name_in_use ON outlets (tenant_id, lower(btrim(name)))
-  WHERE closed_at IS NULL;
 
 -- Where the work of this transaction happens, set by packages/db like the restaurant. Empty: all outlets.
 CREATE FUNCTION app.outlet_id() RETURNS uuid LANGUAGE sql STABLE
