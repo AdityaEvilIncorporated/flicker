@@ -1,4 +1,4 @@
-import { ordersCalls } from '@flicker/schemas';
+import { billingCalls, ordersCalls, tablesCalls } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
 import { defineSyncKind, SyncHold, type SyncKind } from '@flicker/station/offline/server';
 import { offlineStamp } from '../offline-bodies';
@@ -33,9 +33,13 @@ export function createPunchCardSyncKinds({
           deviceId: record.deviceId,
           log,
         };
-        const orders = callDock('orders', ordersCalls);
+        const others = {
+          orders: callDock('orders', ordersCalls),
+          billing: callDock('billing', billingCalls),
+          tables: callDock('tables', tablesCalls),
+        };
         try {
-          await giveStamp(act, record.id, body, { orders, accepted });
+          await giveStamp(act, record.id, body, { ...others, accepted });
         } catch (err) {
           if (err instanceof Refused) throw new SyncHold(err.refusal.reason);
           // No such card, or its customer was deleted.
