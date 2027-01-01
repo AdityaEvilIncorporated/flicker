@@ -132,7 +132,7 @@ export function CardPage({
       </section>
       {(earned || filled === null) && (
         <Arrive>
-          <p className="text-center text-heading">
+          <p className="text-heading">
             {earned ? `Reward earned: ${earned.words}` : 'Stamp given'}
           </p>
         </Arrive>

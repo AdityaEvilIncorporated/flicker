@@ -92,7 +92,7 @@ function Card({ path }: { path: string }) {
       </section>
       {card.rewards.map((reward, i) => {
         const words = (
-          <div className="panel p-4 text-center">
+          <div className="panel p-4">
             <p className="text-heading">{reward.words}</p>
             <p className="text-on-surface-variant">
               Show this at the counter

@@ -35,7 +35,7 @@ function linesOf(shift: Shift, people: Readonly<Record<string, string>>): Line[]
   const moves = shift.moves.map((m) => ({
     ...{ id: m.id, path: `/moves/${m.id}/undo`, at: m.at, title: m.reason },
     detail: [
-      ...[clockText(m.at), MOVE[m.kind], name(m.staffId)],
+      ...[clockText(m.at), MOVE[m.kind].toLowerCase(), name(m.staffId)],
       ...(m.approvedBy === null ? [] : [`allowed by ${name(m.approvedBy)}`]),
     ].join(', '),
     paise: m.kind === 'added' ? m.amountPaise : -m.amountPaise,

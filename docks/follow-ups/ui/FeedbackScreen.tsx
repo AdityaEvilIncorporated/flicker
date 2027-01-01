@@ -1,6 +1,6 @@
 import { callServer, useOnline, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { CARD, Hint, NeedsInternet, useWork, Waiting } from '@flicker/dock-sdk/counter';
-import { Button, Empty, Select, Table, Tabs } from '@flicker/ui';
+import { Button, Empty, Select, Tabs } from '@flicker/ui';
 import { useState } from 'react';
 import { RATINGS } from './look';
 import { dayOf, GUESTS, KIND_LIST, KIND_NAMES, nameOf, PATH, type Result } from './model';
@@ -135,18 +135,18 @@ function Results() {
         <Waiting error={error} reload={reload} what="the results" />
       ) : (
         <>
-          <Table
-            caption="What came of the messages"
-            columns={[
-              { head: 'Message', cell: (r) => KIND_NAMES[r.kind] },
-              { head: 'Sent', numeric: true, cell: (r) => r.sent },
-              { head: 'Came back', numeric: true, cell: (r) => r.cameBack },
-              { head: 'Answered', numeric: true, cell: (r) => r.answered },
-              { head: 'Stopped', numeric: true, cell: (r) => r.stopped },
-            ]}
-            rows={KIND_LIST.flatMap((kind) => data.results.filter((r) => r.kind === kind))}
-            rowKey={(r) => r.kind}
-          />
+          <ul aria-label="What came of the messages" className={CARD}>
+            {KIND_LIST.flatMap((kind) => data.results.filter((r) => r.kind === kind)).map((r) => (
+              <li key={r.kind} className="px-4 py-3">
+                <p className="text-label-lg">{KIND_NAMES[r.kind]}</p>
+                <p className="text-on-surface-variant">
+                  {r.sent === 0
+                    ? 'None sent'
+                    : `${r.sent} sent, ${r.cameBack} came back, ${r.answered} answered, ${r.stopped} stopped`}
+                </p>
+              </li>
+            ))}
+          </ul>
           <Hint>
             Came back means a visit on a later day, within 30 days. They may have come without the
             message too.
