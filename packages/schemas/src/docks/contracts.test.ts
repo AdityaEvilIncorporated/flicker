@@ -91,6 +91,7 @@ test('who may call what', () => {
     'menu.markSoldOut',
     'orders.cancelLine',
     'orders.markPaid',
+    'orders.undoPaid',
     'orders.listSittingOrders',
     'orders.isTakingOrders',
     'orders.sumOrderDays',
