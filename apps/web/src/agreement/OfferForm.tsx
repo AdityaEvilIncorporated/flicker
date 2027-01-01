@@ -122,7 +122,7 @@ export function OfferForm({
         ) : (
           <>
             <p className="text-caption text-on-surface-variant">Each month</p>
-            <p className="text-headline tabular-nums">{rupees(monthPaise)}</p>
+            <p className="figure text-display">{rupees(monthPaise)}</p>
           </>
         )}
         {trials.length > 0 && (

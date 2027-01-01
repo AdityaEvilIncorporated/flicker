@@ -24,7 +24,7 @@ function Legal({ restaurant, onChange }: { restaurant: Restaurant; onChange: () 
     });
   };
   return (
-    <section className="flex flex-col gap-1">
+    <section className="flex flex-col gap-2">
       <h2 className="text-title">For your bills</h2>
       {draft ? (
         <Form submit="Save" busy={busy} onSubmit={save}>
@@ -32,7 +32,7 @@ function Legal({ restaurant, onChange }: { restaurant: Restaurant; onChange: () 
           <Problem>{error}</Problem>
         </Form>
       ) : (
-        <div className="flex items-start justify-between gap-3">
+        <div className="panel flex items-start justify-between gap-3 p-4">
           {legal ? (
             <div>
               <p>{legal.legalName}</p>
@@ -96,9 +96,7 @@ export function Waiting({
     >
       {asked && (
         <Form submit="Send answer" busy={busy} disabled={!answer.trim()} onSubmit={send}>
-          <p className="rounded-md border border-outline-variant bg-surface-bright p-3">
-            {restaurant.question}
-          </p>
+          <p className="panel p-4 text-body-lg">{restaurant.question}</p>
           <TextArea
             label="Your answer"
             maxLength={1000}
@@ -109,13 +107,13 @@ export function Waiting({
         </Form>
       )}
       {names.length > 0 && (
-        <section className="flex flex-col gap-1">
+        <section className="flex flex-col gap-2">
           <h2 className="text-title">You asked for</h2>
           <p>{names.join(', ')}</p>
         </section>
       )}
       <Legal restaurant={restaurant} onChange={onChange} />
-      <p className="border-t border-outline-variant pt-4 text-on-surface-variant">
+      <p className="text-on-surface-variant">
         Once we approve it, you read the agreement and the price here. After your yes you can add
         your menu, tables and staff.
       </p>
