@@ -38,6 +38,32 @@ self.addEventListener('message', (event) => {
   if (event.data === 'use-new-version') void self.skipWaiting();
 });
 
+let turns = 0;
+/**
+ * Somebody loads the page again while a new version waits: it gets that one. Otherwise an owner,
+ * whose own browser never locks, keeps the old version for as long as a tab is open. It happens
+ * before there is a page, so nothing typed is lost and no record is touched. The empty answer loads
+ * itself again, and by then the new version has taken over. After a few turns the old one opens.
+ */
+async function turnToNewVersion(
+  // Not in every browser. Without it a new version waits, as it does under another tab.
+  request: Request & { readonly isReloadNavigation?: boolean },
+): Promise<Response | undefined> {
+  const next = self.registration.waiting;
+  if (!next || turns >= 5) return undefined;
+  if (turns === 0) {
+    // Another open tab would be left without its files.
+    const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (!request.isReloadNavigation || open.length > 1) return undefined;
+  }
+  turns += 1;
+  next.postMessage('use-new-version');
+  // Not the header `Refresh`: with a `#` in the address that loads nothing.
+  return new Response('<!doctype html><script>location.reload()</script>', {
+    headers: { 'Content-Type': 'text/html' },
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
@@ -47,10 +73,10 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/pay') return;
   const path = request.mode === 'navigate' ? PAGE : url.pathname;
   if (!APP_FILES.includes(path)) return;
+  const saved = async () => (await (await caches.open(CACHE)).match(path)) ?? fetch(request);
   event.respondWith(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.match(path))
-      .then((saved) => saved ?? fetch(request)),
+    request.mode === 'navigate'
+      ? turnToNewVersion(request).then((turn) => turn ?? saved())
+      : saved(),
   );
 });
