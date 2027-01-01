@@ -21,6 +21,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
  */
 vi.setConfig({ testTimeout: 60_000 });
 
+interface Saying {
+  readonly say?: boolean;
+  readonly duePaise?: number;
+  readonly shareIndex?: number;
+}
+
 const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
 const DOCKS = ['menu', 'orders', 'tables', 'qr', 'billing', 'payments'];
 const UPI = 'made-up-cafe@okbank';
@@ -178,7 +184,7 @@ async function restaurant({ upiId = UPI as string | null } = {}) {
       return answer.body.refusal.reason as string;
     };
     /** Goes to the UPI app, and with `say` comes back and says that it is paid. */
-    const pay = async (billId: string, paise: number, { say = true, ...more } = {}) => {
+    const pay = async (billId: string, paise: number, { say = true, ...more }: Saying = {}) => {
       const id = randomUUID();
       await ok('POST', '/claims', wanted(billId, paise, more), id);
       if (say) await ok('POST', `/claims/${id}/said`, {});
