@@ -11,6 +11,7 @@ import { reportsDock } from '@flicker/dock-reports';
 import { shiftsDock } from '@flicker/dock-shifts';
 import { stockDock } from '@flicker/dock-stock';
 import { staffDock } from '@flicker/dock-staff';
+import { stockDock } from '@flicker/dock-stock';
 import { tablesDock } from '@flicker/dock-tables';
 import { Hono } from 'hono';
 import { expect, test } from 'vitest';
@@ -33,6 +34,7 @@ test('every address that a read-only dock still answers is a real one', () => {
     reportsDock,
     stockDock,
     staffDock,
+    stockDock,
   ];
   const counted = docks.map((dock) => {
     const app = new Hono<StationEnv>();
@@ -62,6 +64,7 @@ test('every address that a read-only dock still answers is a real one', () => {
     reports: false,
     stock: true,
     staff: true,
+    stock: true,
     qr: true,
   });
 });

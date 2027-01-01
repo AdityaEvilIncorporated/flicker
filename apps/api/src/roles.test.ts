@@ -8,6 +8,8 @@ import { ordersDock } from '@flicker/dock-orders';
 import { paymentsDock } from '@flicker/dock-payments';
 import { printingDock } from '@flicker/dock-printing';
 import { punchCardDock } from '@flicker/dock-punch-card';
+import { followUpsDock } from '@flicker/dock-follow-ups';
+import { gamesDock } from '@flicker/dock-games';
 import { rewardsDock } from '@flicker/dock-rewards';
 import { qrDock } from '@flicker/dock-qr';
 import { outletsDock } from '@flicker/dock-outlets';
@@ -16,6 +18,7 @@ import { mountDocks } from '@flicker/dock-sdk';
 import { shiftsDock } from '@flicker/dock-shifts';
 import { stockDock } from '@flicker/dock-stock';
 import { staffDock } from '@flicker/dock-staff';
+import { stockDock } from '@flicker/dock-stock';
 import { tablesDock } from '@flicker/dock-tables';
 import { mountActivity } from '@flicker/station/activity';
 import { mountCustomers } from '@flicker/station/customers';
@@ -37,6 +40,7 @@ const docks = [
   printingDock,
   qrDock,
   paymentsDock,
+  punchCardDock,
   shiftsDock,
   outletsDock,
   reportsDock,
@@ -44,6 +48,9 @@ const docks = [
   punchCardDock,
   rewardsDock,
   staffDock,
+  followUpsDock,
+  stockDock,
+  gamesDock,
 ];
 let world: ReturnType<typeof createTestRestaurants>;
 

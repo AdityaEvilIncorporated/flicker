@@ -729,6 +729,12 @@ describe('every route', () => {
     'GET /api/health/faults',
     'GET /api/health/logs',
     'GET /api/public/:code',
+    // One guest's page to answer or to stop messages, without anything about who it is (T-122).
+    'GET /api/public/:code/docks/follow-ups/guests/:guest',
+    // A scratch card, one guest's prizes and an invitation, without anything about who it is (T-123).
+    'GET /api/public/:code/docks/games/cards/:card',
+    'GET /api/public/:code/docks/games/guests/:guest',
+    'GET /api/public/:code/docks/games/invites/:invite',
     // The menu behind a printed code, and the photos on it (T-040).
     'GET /api/public/:code/docks/menu',
     // The logo, cover photo and colours, for other features' diner pages (T-078).
@@ -755,6 +761,9 @@ describe('every route', () => {
   /** Sign-in itself. It answers a diner exactly as it answers a stranger. */
   const isSignIn = (path: string) => /^\/api\/auth(\/|$)/.test(path);
   const DINER = [
+    // What a guest says on their own page, and that they want no more messages (T-122).
+    'POST /api/visits/:visitId/docks/follow-ups/feedback',
+    'POST /api/visits/:visitId/docks/follow-ups/stop',
     'DELETE /api/visits/:visitId/docks/qr/cart/items/:lineId',
     // Token numbers, the one order whose code is held, and a takeaway that staff must accept (T-050).
     'GET /api/visits/:visitId/docks/orders/board',

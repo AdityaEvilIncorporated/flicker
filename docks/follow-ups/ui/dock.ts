@@ -1,0 +1,39 @@
+import { defineDockUi } from '@flicker/dock-sdk/ui';
+
+const COUNTER = ['owner', 'manager', 'cashier'] as const;
+const MANAGERS = ['owner', 'manager'] as const;
+
+/** Kept small: the app reads this at start. Screens are fetched when first opened. */
+export default defineDockUi({
+  id: 'follow-ups',
+  screens: [
+    {
+      path: 'send',
+      title: 'Messages to send',
+      group: 'guests',
+      roles: COUNTER,
+      load: () => import('./SendScreen'),
+    },
+    {
+      path: 'guests',
+      title: 'Who gets messages',
+      group: 'guests',
+      roles: COUNTER,
+      load: () => import('./GuestsScreen'),
+    },
+    {
+      path: 'feedback',
+      title: 'Feedback',
+      group: 'guests',
+      roles: MANAGERS,
+      load: () => import('./FeedbackScreen'),
+    },
+    {
+      path: 'setup',
+      title: 'Messages to guests',
+      group: 'setup',
+      roles: MANAGERS,
+      load: () => import('./SetupScreen'),
+    },
+  ],
+});

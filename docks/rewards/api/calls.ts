@@ -1,5 +1,7 @@
 import { answerCalls } from '@flicker/dock-sdk';
 import { rewardsCalls } from '@flicker/schemas';
+import { and, eq } from 'drizzle-orm';
+import * as t from '../db/schema';
 import { memberOfPick, takePick } from './offers';
 import { spendPoints } from './points';
 import { groupIdOf, lock, lockMember, openUses, Refused, type Act } from './store';
@@ -53,6 +55,20 @@ export const rewardsOffer = (now: () => Date) =>
           if (!(err instanceof Refused)) throw err;
           return no(err.refusal.reason === 'offer_changed' ? 'offer_changed' : 'offer_ended');
         }
+      },
+    },
+    readVisit: {
+      async answer({ tx, session }, { visitId }) {
+        const [v, e, m] = [t.visits, t.visitEnds, t.members];
+        const [found] = await tx
+          .select({ customerId: m.customerId, at: v.visitedAt, ended: e.id })
+          .from(v)
+          .innerJoin(m, and(eq(m.tenantId, v.tenantId), eq(m.id, v.memberId)))
+          .leftJoin(e, and(eq(e.tenantId, v.tenantId), eq(e.visitId, v.id)))
+          .where(and(eq(v.tenantId, session.tenantId), eq(v.id, visitId)));
+        if (found === undefined) return { ok: false, refusal: { reason: 'not_found' } } as const;
+        const { customerId, at, ended } = found;
+        return { ok: true, value: { customerId, at: at.toISOString(), counts: ended === null } };
       },
     },
   });

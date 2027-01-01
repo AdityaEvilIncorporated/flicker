@@ -418,6 +418,35 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Kitchen stations');
   }
 
+  const staffPath = '/api/docks/staff';
+  const firstEntry = idOf('entry', 'waiter');
+  // The days count from the first run, so they are made once.
+  if (has('staff') && (await owner('GET', `${staffPath}/entries/${firstEntry}`)).status === 404) {
+    const today = businessDate(new Date());
+    const dayAfter = (day: string, days: number) =>
+      new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+    const yesterday = dayAfter(today, -1);
+    const shares = [];
+    for (const role of ['waiter', 'kitchen'] as const) {
+      const staffId = idOf('staff', role);
+      const shift = { staffId, day: dayAfter(today, 1), from: 17 * 60, to: 23 * 60 };
+      await save(owner, 'POST', `${staffPath}/roster/shifts`, shift, idOf('shift plan', role));
+      const entry = {
+        ...{ staffId, reason: 'Forgot' },
+        inAt: new Date(`${yesterday}T11:00:00+05:30`).toISOString(),
+        outAt: new Date(`${yesterday}T19:30:00+05:30`).toISOString(),
+      };
+      await save(owner, 'POST', `${staffPath}/entries`, entry, idOf('entry', role));
+      shares.push({ staffId, amountPaise: 30_000 });
+    }
+    const tips = { upiPaise: 40_000, cashPaise: 20_000, way: 'equal', shares, replaces: null };
+    await save(owner, 'POST', `${staffPath}/tips`, { day: yesterday, ...tips }, idOf('tips'));
+    const weekday = new Date(`${dayAfter(today, 1)}T00:00:00Z`).getUTCDay();
+    const week = dayAfter(today, 1 - ((weekday + 6) % 7));
+    await save(owner, 'POST', `${staffPath}/roster/publish`, { week }, idOf('roster'));
+    say('Hours, tips and a roster');
+  }
+
   const stockPath = '/api/docks/stock';
   const stockItem = (name: string) => idOf('stock', name);
   // Made once: an owner who tries it out may have renamed or removed something.
@@ -557,6 +586,67 @@ export async function makeTestCafe(options: Options): Promise<Done> {
       await save(owner, 'POST', `/api/docks/rewards/offers/${idOf('offer', name)}`, body);
     }
     say('Points, and three offers');
+  }
+
+  if (has('follow-ups')) {
+    const at = '/api/docks/follow-ups';
+    await save(owner, 'POST', `${at}/rules`, {
+      ...{ id: idOf('message rules'), way: 'tap', mostMessages: 4 },
+      ...{ fromMinute: 9 * 60, toMinute: 21 * 60, reviewUrl: 'https://example.com/review' },
+    });
+    for (const [kind, words, more] of [
+      ['thank_you', 'Hi {name}, thank you for coming to {restaurant}.', { afterHours: 3 }],
+      [
+        'win_back',
+        'Hi {name}, it has been a while. We would love to see you at {restaurant} again.',
+        { afterDays: 45 },
+      ],
+      ['birthday', 'Happy birthday, {name}! Warm wishes from all of us at {restaurant}.', {}],
+    ] as const) {
+      const body = { id: idOf('message', kind), kind, active: true, words, ...more };
+      await save(owner, 'POST', `${at}/templates`, body);
+    }
+    // No guests: a made-up number may be somebody's, and staff could press Send.
+    say('Three messages to guests');
+  }
+
+  if (has('games')) {
+    const prize = (name: string, costPaise: number) => ({
+      ...{ id: idOf('game prize', name), name, costPaise },
+    });
+    const games: [string, object][] = [
+      [
+        'scratch',
+        {
+          ...{ budgetPaise: 500_000, prizeDays: 30, minSpendPaise: 20_000 },
+          prizes: [
+            { ...prize('A free masala chai', 1_500), chance: 200 },
+            { ...prize('A free gulab jamun', 3_000), chance: 100 },
+            { ...prize('A free thali', 12_000), chance: 10, most: 10 },
+          ],
+        },
+      ],
+      [
+        'streak',
+        {
+          ...{ budgetPaise: 300_000, prizeDays: 30, every: 'week', times: 4 },
+          prize: prize('A free masala dosa', 6_000),
+        },
+      ],
+      [
+        'referral',
+        {
+          ...{ budgetPaise: 300_000, prizeDays: 30, minSpendPaise: 20_000, mostFriends: 10 },
+          guestPrize: prize('A free filter coffee', 2_000),
+          friendPrize: prize('A free lassi', 3_000),
+        },
+      ],
+    ];
+    for (const [kind, rest] of games) {
+      const body = { id: idOf('game terms', kind), gameId: idOf('game', kind), active: true };
+      await save(owner, 'POST', '/api/docks/games/games', { ...body, kind, ...rest });
+    }
+    say('Three games with prizes');
   }
 
   if (has('payments')) {
