@@ -3,7 +3,7 @@ import type { DinerRouteDeps } from '@flicker/dock-sdk';
 import { billingCalls, ordersCalls, qrCalls, recordId, type GuestBill } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { tellScreens } from '@flicker/station/live';
-import type { DinerVisit } from '@flicker/station/public';
+import { confirmVisit, type DinerVisit } from '@flicker/station/public';
 import { desc, eq } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import * as t from '../db/schema';
@@ -117,15 +117,17 @@ export function registerGuestRoutes(
 ): void {
   const within = <T>(c: Context<StationEnv>, work: (ask: Ask) => Promise<T>): Promise<T> => {
     const visit = deps.getVisit(c);
-    return deps.dataDb.withTenant(visit, (tx) =>
-      work({
+    return deps.dataDb.withTenant(visit, async (tx) => {
+      // It may have ended since the request began, as when staff just freed the table.
+      await confirmVisit(tx, visit);
+      return work({
         ...{ tx, visit, session: visit, at: now() },
         changeId: (c.get('recordId') ?? crypto.randomUUID()).toLowerCase(),
         billing: deps.callDock(c, 'billing', billingCalls, tx),
         orders: deps.callDock(c, 'orders', ordersCalls, tx),
         qr: deps.callDock(c, 'qr', qrCalls, tx),
-      }),
-    );
+      });
+    });
   };
 
   const change = async (c: Context<StationEnv>, work: (ask: Ask) => Promise<Group>) => {

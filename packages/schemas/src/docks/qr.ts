@@ -129,7 +129,7 @@ export const qrCalls = {
   /**
    * For a page on a guest's phone: which orders are their party's, whoever took them. It is about the
    * visit that asks and nobody else's, so a dock can only learn of the table that its guest sits at.
-   * The request ends with `VISIT_ENDED` once the party has left.
+   * The request ends with `VISIT_ENDED` once the party has left. Confirm the visit itself first.
    */
   readTable: read(
     ['diner'],

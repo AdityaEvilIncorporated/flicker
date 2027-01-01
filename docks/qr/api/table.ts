@@ -1,7 +1,6 @@
 import type { AnswerContext } from '@flicker/dock-sdk';
 import { ordersCalls, type CallAnswer, type qrCalls } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
-import { confirmVisit } from '@flicker/station/public';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { dkQrOrders } from '../db/schema';
 import { assertVisitSittingOpen } from './cart';
@@ -21,7 +20,6 @@ export async function readTable({
 }: AnswerContext): Promise<CallAnswer<typeof qrCalls.readTable>> {
   if (caller.kind !== 'diner') throw new AppError('FORBIDDEN');
   const { visit } = caller;
-  await confirmVisit(tx, visit);
   const resolved = await resolvePlaceForDiner(tx, visit, callDock);
   await assertVisitSittingOpen(tx, visit, callDock, resolved);
   const placeName = resolved.name;
