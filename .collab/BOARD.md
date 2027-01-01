@@ -2,7 +2,9 @@
 
 Only the orchestrator edits this file. Each task is one branch and one pull request into `dev`.
 
-**The owner approved all 16 stage 0 tasks on 2026-12-28 (D-007).** Screens are still shown to the owner before they are built.
+**The owner approved all 16 stage 0 tasks on 2026-12-28 (D-007).** Since then screens need no approval first (D-035).
+
+On 31 December 2026 nobody is building: "built on its branch" waits for the new lead (`HANDOVER.md`, part 4). The test restaurant (PR 137) and the notes on Razorpay (`claude/project-thread-mq1ie1`) have no task number.
 
 Later features (T-121 to T-134) each take the hundred of their dock's number, up to 19. Order of the last seven: T-128, T-129, T-131, T-133, T-132, T-134, T-130 last, because it touches prices everywhere.
 
@@ -50,6 +52,9 @@ T-032 to T-034 are the staff app's own screens (D-010). T-034 may finish after g
 | T-016 | 0098 |
 | T-112 | 0021 (data) |
 | T-119, T-120 | 0100 to 0102 (control), T-120 also 0332 in Billing |
+| T-121, T-122, T-123 | 1600 to 1619, 1700 to 1719, 1800 to 1819 |
+| T-124, T-125 | 0400 to 0419, 0900 to 0919 |
+| T-126, T-127 | 1300 to 1319, 1200 to 1219 |
 
 | Task | What | Needs | Model | State |
 |---|---|---|---|---|
@@ -155,8 +160,8 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-091](tasks/T-091.md) | Print jobs and rules | T-031, T-048 | Strongest | Done (PR 103) |
 | [T-092](tasks/T-092.md) | Slips from Kitchen and bills from Billing go to the printer | T-090, T-091 | Strongest | Done (PR 113) |
 | [T-093](tasks/T-093.md) | Billing screens | T-090 | Mid, with strongest review | Done (PR 108) |
-| [T-094](tasks/T-094.md) | Punch card screens | T-089 | Mid, with strongest review | Claimed |
-| [T-095](tasks/T-095.md) | Printing screens | T-091 | Mid, with strongest review | Claimed |
+| [T-094](tasks/T-094.md) | Punch card screens | T-089 | Mid, with strongest review | In review (PR 139) |
+| [T-095](tasks/T-095.md) | Printing screens | T-091 | Mid, with strongest review | Done (PR 135) |
 | [T-096](tasks/T-096.md) | Credit notes, and bills for business guests | T-077, T-090 | Strongest | Done (PR 129) |
 | [T-097](tasks/T-097.md) | The site says what is really open | T-021 | Mid, with strongest review | Done (PR 107) |
 | [T-098](tasks/T-098.md) | A setup cost in the price | T-077, T-081 | Strongest | Done (PR 112) |
@@ -164,9 +169,9 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-100](tasks/T-100.md) | Restaurants pay us through Razorpay: the screens | T-099 | Mid, with strongest review | Done (PR 118) |
 | [T-101](tasks/T-101.md) | A look of its own for the site | T-097 | Mid | Done (PR 111) |
 | [T-102](tasks/T-102.md) | Loading, missing and down pages | T-078 | Mid, with strongest review | Done (PR 128) |
-| [T-103](tasks/T-103.md) | Calmer screens inside the apps | T-077, T-078, T-086 | Mid | Claimed |
+| [T-103](tasks/T-103.md) | Calmer screens inside the apps | T-077, T-078, T-086 | Mid | Built on its branch, no pull request |
 | [T-104](tasks/T-104.md) | Limits and mix-ups with several windows | T-077, T-088 | Strongest | Done (PR 114) |
-| [T-105](tasks/T-105.md) | Busy, not broken | T-047 | Mid, with strongest review | Open |
+| [T-105](tasks/T-105.md) | Busy, not broken | T-047 | Mid, with strongest review | Built on its branch, no pull request |
 | T-106 | A way back on every screen, and a calmer sign-up | T-016, T-065 | Strong | Done (PR 122) |
 | [T-109](tasks/T-109.md) | Each role sees and may do only what it needs | T-093 for the bar | Strongest | Done (PR 119) |
 | [T-110](tasks/T-110.md) | The table page, without its traps | T-109, T-093 | Strongest | Done (PR 123) |
@@ -178,12 +183,12 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | T-116 | A restore no longer stops when a restaurant is approved | T-071 | Strongest | Done (PR 125) |
 | [T-117](tasks/T-117.md) | Screens for credit notes and business guests | T-096 | Mid, with strongest review | Done (PR 131) |
 | [T-118](tasks/T-118.md) | A served item taken back in the kitchen | T-056, T-051 | Strongest | Done (PR 133) |
-| T-119 | Contact and other forms that land in the admin | T-015, T-020 | Strongest | Claimed |
-| T-120 | Before approval a restaurant can only ask; the agreement is filled in while approving | T-081, T-082 | Strongest | Open, after T-119 |
+| T-119 | Contact and other forms that land in the admin | T-015, T-020 | Strongest | Done (PR 138) |
+| T-120 | Before approval a restaurant can only ask; the agreement is filled in while approving | T-081, T-082 | Strongest | Built on its branch, no pull request |
 | T-121 | D16 Rewards | T-094 | Strongest | Open |
 | T-122 | D17 Follow-ups | T-121 | Strongest | Open |
 | T-123 | D18 Games | T-121 | Strongest | Open |
-| T-124 | D04 Payments by guests | T-093 | Strongest | Open |
+| T-124 | D04 Payments by guests | T-093 | Strongest | Built on its branch, no pull request |
 | T-125 | D09 Shifts and cash | T-093 | Strongest | Open |
 | T-126 | D13 Reports | T-125 | Strongest | Open |
 | T-127 | D12 Staff | T-007 | Strongest | Open |

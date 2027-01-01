@@ -4,7 +4,7 @@ import { Contact, Demo, Pricing } from './pages/enquiry';
 import { Features } from './pages/features';
 import { Home } from './pages/home';
 import { Privacy, Refunds, Terms } from './pages/legal';
-import { Maintenance, NotFound } from './pages/states';
+import { Maintenance, MessageNotSent, MessageSent, NotFound } from './pages/states';
 import type { Settings } from './settings';
 
 export type Page = {
@@ -82,6 +82,21 @@ export const PAGES: Page[] = [
     title: 'Maintenance',
     description: 'Down for an upgrade.',
     body: Maintenance,
+    hidden: true,
+  }),
+  // Where a form ends. The names are also in apps/api/src/enquiries and infra/edge/worker.mjs.
+  page({
+    path: '/message-sent',
+    title: 'Message sent',
+    description: 'Your message has arrived.',
+    body: MessageSent,
+    hidden: true,
+  }),
+  page({
+    path: '/message-not-sent',
+    title: 'Message not sent',
+    description: 'Your message did not arrive.',
+    body: MessageNotSent,
     hidden: true,
   }),
   // Cloudflare Pages serves 404.html by itself for an address it does not have.
