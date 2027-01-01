@@ -9,7 +9,6 @@ import {
   LookLogo,
   PracticeNote,
 } from '@flicker/ui';
-import { DinerSlot } from '@flicker/dock-sdk/ui';
 import { ArrowLeft, CloudOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { waitingChange } from '../changes';
