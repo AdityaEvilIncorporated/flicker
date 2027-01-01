@@ -90,7 +90,7 @@ export function OnlineRows({
         {shown.map((o) => (
           <Row
             key={o.id}
-            title={`${rupees(o.paise)} · ${
+            title={`${rupees(o.paise)}, ${
               o.status === 'charging'
                 ? 'Being checked'
                 : o.status === 'failed'
@@ -99,14 +99,14 @@ export function OnlineRows({
             }`}
             text={[
               day(o.at),
-              `for ${paidFor(o.setupPaise, o.from, o.to)}`,
+              `For ${paidFor(o.setupPaise, o.from, o.to)}`,
               o.status === 'failed' && reasonText(o.reason),
               o.status === 'failed' && o.kind === 'monthly' && `Try ${o.attempt} of 3`,
               o.reference,
               refundText(o),
             ]
               .filter(Boolean)
-              .join(' · ')}
+              .join('. ')}
             end={
               allowed && mayRefund(o) ? (
                 <Button
