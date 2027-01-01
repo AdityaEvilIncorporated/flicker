@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { closeOffline } from './close-offline';
 import {
   CASHIER,
   lookUp,
@@ -57,7 +58,7 @@ test('go offline, save, close the browser, reopen, reconnect: exactly one of eac
   await save(page, 'offline 1');
   await save(page, 'offline 2');
   await expect(badge(page)).toHaveText('Offline, 2 waiting');
-  await context.close();
+  await closeOffline(context);
 
   // The app itself opens from the device, still without internet.
   page = await openBrowser(true);

@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { closeOffline } from '../close-offline';
 import {
   accessible,
   add,
@@ -135,7 +136,7 @@ test('bills made without internet keep their numbers and arrive once', async () 
   await accessible(page, 'billing-offline-buyer');
 
   // The browser is closed and opened, and still nothing is billed twice.
-  await context.close();
+  await closeOffline(context);
   page = await openBrowser(true);
   await signIn(page, CASHIER);
   // Where a cashier starts. Leaving before it opens would be undone.

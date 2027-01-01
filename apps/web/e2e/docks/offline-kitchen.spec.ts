@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { closeOffline } from '../close-offline';
 import { cameraArgs, filmCodes } from '../camera';
 import type { WithClient } from '../restaurant';
 import {
@@ -321,7 +322,7 @@ test('without internet: orders come by QR, and what the cook taps arrives once',
 
   // Closed and opened again without internet: nothing is lost.
   const passed = await codesOf(cook, 'kitchen.');
-  await cook.context().close();
+  await closeOffline(cook.context());
   cook = await openBrowser('cook', TABLET, { offline: true });
   await signIn(cook, KITCHEN);
   await cook.goto(BOARD);
@@ -333,7 +334,7 @@ test('without internet: orders come by QR, and what the cook taps arrives once',
   // "Ready" goes back to the waiter by QR, and their phone sends it all first.
   const back = join(folder, 'ready.y4m');
   await filmCodes(back, passed);
-  await waiter.context().close();
+  await closeOffline(waiter.context());
   const phone = await openBrowser('waiter', PHONE, { offline: true, args: cameraArgs(back) });
   await signIn(phone, WAITER);
   await scan(phone, [`Ready: ${late}`], '73-waiter-check-ready');

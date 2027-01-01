@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { closeOffline } from '../close-offline';
 import {
   accessible,
   add,
@@ -171,7 +172,7 @@ test('orders taken offline survive a closed browser and arrive once, with their 
   await expect(page.getByRole('list', { name: 'Lines' })).toContainText('Medu vada');
   await expect(button(page, 'Mark ₹75 as paid')).toBeVisible();
   await expect(sync(page)).toHaveText('Offline, 6 waiting');
-  await context.close();
+  await closeOffline(context);
 
   // The app opens from the device. Another person takes over, still without internet.
   page = await openBrowser(true);

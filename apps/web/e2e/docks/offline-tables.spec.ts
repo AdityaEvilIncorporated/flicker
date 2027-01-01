@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { closeOffline } from '../close-offline';
 import { cameraArgs, filmCodes } from '../camera';
 import type { WithClient } from '../restaurant';
 import {
@@ -191,7 +192,7 @@ test('two devices without internet: each shows its own changes, and they arrive 
   await accessible(waiter, '62-offline-floor');
 
   // Closed and opened again, still without internet: nothing is lost.
-  await waiter.context().close();
+  await closeOffline(waiter.context());
   waiter = await openBrowser('waiter', { offline: true });
   await signIn(waiter, WAITER);
   await toFloor(waiter);
