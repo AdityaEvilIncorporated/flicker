@@ -29,6 +29,16 @@ Colours are tokens (`bg-primary`, `text-on-surface-variant`, `border-outline-var
 hex value in a screen. Dark mode follows the device; `data-theme="light"` or `"dark"` on `<html>`
 overrides it. See them all at `/#gallery` in `apps/web`.
 
+## The look
+
+Think of a steel counter with white paper on it. The page is grey, what you read lies on white, and nothing has an outline but a field you type in.
+
+- **One typeface,** Anek, made in Mumbai. `figure` sets its narrow bold cut, for what is read from a distance: a table's name, a token, a total. Not for sentences.
+- **Green does something.** Only the main button, links and a switch that is on are green. What is chosen is black (`pick`), what waits is grey (`secondary`).
+- **Strong colour means somebody is needed:** marigold for a new order, green for ready food, indigo for a bill, red for late. Free, seated and paid stay quiet.
+- `panel` is a sheet of paper. `panel-rows` is a list, which runs from edge to edge on a phone. Put lines between rows (`divide-y divide-outline-variant`), and never a panel in a panel.
+- Corners: 4 px for a tag, 8 px for a control, 12 px for a panel. No shadows, no pills, no capitals for labels.
+
 ## Waiting and failing
 
 - `Loading` shows nothing for 0.3 seconds, then grey shapes, and after 8 seconds a line with "Try again". A dock's screen names its shape in `ui/dock.ts` (`shape`). Left out, it is a list.

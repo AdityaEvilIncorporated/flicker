@@ -53,15 +53,12 @@ function Modal(props: ModalProps & { kind: string; backdropCloses?: boolean }) {
       onClick={(e) => {
         if (backdropCloses && pressedOutside.current && e.target === e.currentTarget) onClose();
       }}
-      className={cx(
-        'max-h-[90dvh] border border-outline-variant bg-surface-bright p-0 text-on-surface shadow-xl',
-        kind,
-      )}
+      className={cx('max-h-[90dvh] bg-surface p-0 text-on-surface', kind)}
     >
       {open && (
         <div className="flex min-h-full flex-col gap-4 p-4">
           <div className="flex items-start justify-between gap-3">
-            <h2 id={titleId} className="min-w-0 break-words pt-3 text-heading">
+            <h2 id={titleId} className="min-w-0 break-words pt-2.5 text-heading">
               {title}
             </h2>
             <button
@@ -83,7 +80,7 @@ function Modal(props: ModalProps & { kind: string; backdropCloses?: boolean }) {
 
 /** A decision that must be taken before going on. */
 export function Dialog(props: ModalProps) {
-  return <Modal {...props} kind="m-auto w-[min(24rem,calc(100vw-2rem))] rounded-md" />;
+  return <Modal {...props} kind="m-auto w-[min(24rem,calc(100vw-2rem))] rounded-lg" />;
 }
 
 /** Secondary actions: from the bottom on a phone, a side panel on a wide screen. */

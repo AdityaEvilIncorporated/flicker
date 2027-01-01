@@ -23,7 +23,7 @@ type Saved = Look & { readonly version: number };
 const NAMES: Record<LookTheme, string> = { plain: 'Plain', warm: 'Warm', dark: 'Dark' };
 /** The dot beside each name: the look's paper and its ink. */
 const DOTS: Record<LookTheme, string> = {
-  plain: 'bg-[#fafafa] ring-[#0f766e]',
+  plain: 'bg-[#eef0ef] ring-[#17603a]',
   warm: 'bg-[#fbf6ee] ring-[#9a3412]',
   dark: 'bg-[#101211] ring-[#e7c36a]',
 };

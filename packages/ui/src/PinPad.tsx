@@ -11,7 +11,7 @@ export type PinPadProps = {
 };
 
 const KEY =
-  'h-14 rounded-md border border-outline-variant bg-surface-bright text-heading disabled:opacity-50';
+  'h-16 rounded bg-surface-bright text-headline active:bg-surface-high disabled:opacity-50';
 
 /** The PIN is shown only as dots. The last digit hands it over and clears it. */
 export function PinPad({ onSubmit, error, disabled = false }: PinPadProps) {
@@ -74,7 +74,7 @@ export function PinPad({ onSubmit, error, disabled = false }: PinPadProps) {
           {error}
         </p>
       )}
-      <div className="grid w-full grid-cols-3 gap-3">
+      <div className="grid w-full grid-cols-3 gap-2">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
           <button
             key={digit}
