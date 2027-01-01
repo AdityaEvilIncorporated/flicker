@@ -119,7 +119,7 @@ export function NewPreorder(props: PageProps) {
               />
             ) : (
               <Button look="quiet" onClick={() => cart.remove(l.line.lineId)}>
-                {l.line.amount.grams} g, Remove
+                Remove {l.line.amount.grams} g
               </Button>
             )}
           </li>
