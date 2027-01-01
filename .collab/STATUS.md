@@ -1,12 +1,12 @@
 # Status
 
-Updated 1 January 2027, 22:15 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
+Updated 1 January 2027, 22:50 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
-**Live:** `v1.3.0` (`6806fdb6`), on the server since 1 January, 22:08 IST, and on all four sites since 22:10. `main` is the same commit. `v1.2.0` came just before it. The smoke test and the script of the test restaurant passed on both. Ordering in the app is off for everyone (D-032).
-**`dev`, not live:** busy staff screens stay below their request limit (PR 179). It goes out as `v1.3.1`, with what the tests on the live site find.
+**Live:** `v1.3.1` (`1bbfd848`), since 1 January, 23:10 IST. `main` is the same commit. The smoke test and the script of the test restaurant passed on it. Ordering in the app may be on for everyone (D-048).
+**`dev`, not live:** a locked till that shows and rings for waiting QR orders and calls (PR 185). It goes into `v1.3.2`.
 **Open pull requests:** none.
 **Being built:** nothing new. The live site is being tested with real accounts, and its faults come first.
-**Broken:** nothing known on `dev` or live. All browser tests passed on `v1.3.0` (base 43, docks 171, platform 3, sign-up 4, live 1, stage 0 2, admin 8). None of it was tried on a real phone, keyboard or printer.
+**Broken:** the restore of a backup refuses good copies, live too. The data comes back complete, and the last check undoes it. The mend is T-139, and until it is live no real restaurant is approved (D-049). Every browser test passes on `v1.3.1`. None of it was tried on a real phone, keyboard or printer.
 
 ## How far each part is
 
@@ -42,7 +42,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 
 ## What to do first
 
-1. Mend what the tests on the live site find, and release it as `v1.3.1`. Ordering in the app waits for that release.
+1. T-139, the last check of a restore, then `v1.3.2` from the Mac, as in `HANDOVER.md`, parts 3 and 4.
 2. Check the look of Outlets.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.
@@ -55,5 +55,5 @@ Resolved on 28 December 2026: **O-2** (screens zip saved on the Mac; stays out o
 |---|---|---|
 | O-5 | Restaurants paying us: the test keys work. Ask Razorpay whether recurring cards, UPI and UPI Autopay are on for the live account, and whether announcing a charge works for cards in test mode. Then live keys and "Take real money" | Online payment |
 | O-8 | Choose what protects the daily requests at Cloudflare (`infra/edge/README.md`). The lead recommends a domain of our own | Printing QR codes |
-| O-10 | Tries on real phones, each role on the live site, and a restore of a backup | Ordering in the app (D-032) |
+| O-10 | Tries on real phones, each role on the live site. And a full restore that passes its own last check (T-139, D-049) | The first real restaurant |
 | O-11 | A trial begins at the approval, not when the owner agrees, so an owner who agrees late loses days. Leave it, or begin it at the yes? | Nothing, a choice |
