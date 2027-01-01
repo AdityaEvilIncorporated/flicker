@@ -335,10 +335,7 @@ test('an order taken on the order pad is in the deliveries, with the way to its 
   await button(page, 'Delivery').click();
   await checked(page, 'pad');
   await button(page, 'Send order').click();
-  await go(page, '#/d/orders/open');
-  await link(page, /Delivery/)
-    .first()
-    .click();
+  await link(page, 'See the order').click();
   await link(page, /Add the address/).click();
   await expect(page.getByText('No address yet.')).toBeVisible();
   await link(page, 'Change details').click();
@@ -351,6 +348,7 @@ test('an order taken on the order pad is in the deliveries, with the way to its 
   await expect(button(page, 'Cancel delivery')).toBeHidden();
   await checked(page, 'from-orders');
   await link(page, 'Open the order').click();
+  await expect(heading(page, /^Delivery /)).toBeVisible();
   await expect(link(page, /To pack/)).toBeVisible();
   await checked(page, 'order-part');
 });
