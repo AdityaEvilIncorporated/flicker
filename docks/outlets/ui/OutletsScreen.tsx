@@ -199,7 +199,10 @@ function NameSheet({
           autoComplete="off"
           value={typed ?? was}
           error={problem}
-          onChange={(e) => setTyped(e.target.value)}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            setProblem(undefined);
+          }}
           {...(hint === undefined ? {} : { hint })}
         />
         <Button type="submit" busy={busy} block>

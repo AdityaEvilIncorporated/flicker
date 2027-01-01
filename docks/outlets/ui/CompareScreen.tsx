@@ -73,7 +73,7 @@ function Figures({ kind, fromDay, toDay }: { kind: PeriodKind; fromDay: string; 
     );
   }
   if (outlets.every((o) => o.salesPaise === 0 && !o.orders && !o.bills)) {
-    return <Hint>Nothing was sold in this {kind}.</Hint>;
+    return <Hint>Nothing was sold {kind === 'day' ? 'on this day' : `in this ${kind}`}.</Hint>;
   }
   const all = together(outlets);
   const rows = [...outlets].sort((a, b) => b.salesPaise - a.salesPaise);

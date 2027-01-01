@@ -165,11 +165,11 @@ test('an owner opens a second outlet, with prices of its own', async ({ page, br
   await page.goto(compare);
   await expect(heading(page, 'Compare outlets')).toBeVisible();
   await expect(chooser(page)).toBeHidden();
+  await expect(page.getByText('Nothing was sold on this day.')).toBeVisible();
   await checked(page, 'compare-empty');
 
   // Billed and paid there, it counts there.
   await signIn(till, CASHIER);
-  await till.goto('/#/d/billing/bills');
   await nav(till, 'Orders');
   await till
     .getByRole('main')
@@ -178,6 +178,7 @@ test('an owner opens a second outlet, with prices of its own', async ({ page, br
     .first()
     .click();
   await button(till, 'Make bill').click();
+  await button(till, 'Make bill for ₹168').click();
   await expect(button(till, /^Take payment/)).toBeVisible();
   await page.reload();
   await expect(page.getByRole('row', { name: /Beach Road.*168.*1/ })).toBeVisible();
@@ -212,12 +213,18 @@ test('a manager of one outlet sees that one, and the others see none of it', asy
   await there.getByLabel('Dine-in').fill('55');
   await button(there, 'Save').click();
   await expect(dish(there, /Filter coffee.*Own price.*55/)).toBeVisible();
-  await there.goto(compare);
-  await expect(heading(there, 'Compare outlets')).toBeVisible();
   await there.goto('/#/settings');
   await expect(heading(there, 'Settings')).toBeVisible();
   await expect(link(there, /^Features/)).toBeHidden();
   await checked(there, 'tied-settings');
+  // There is nothing to compare for who has one.
+  await there.goto(compare);
+  await expect(heading(there, 'Compare outlets')).toBeHidden();
+  await expect(
+    there
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Compare outlets', exact: true }),
+  ).toBeHidden();
 
   // At the other outlet they are not among the names.
   const main = await deviceAt(browser, r, r.outletId, 'Main till');

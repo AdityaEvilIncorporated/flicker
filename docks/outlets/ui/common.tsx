@@ -117,9 +117,13 @@ export function useWork() {
 /** The same id while the same thing is tried again, and a new one for anything else. */
 export function useSend() {
   const ids = useRef(new Map<string, string>());
-  return async <T,>(path: string, body: object, method: 'POST' | 'PATCH' = 'POST'): Promise<T> => {
+  return async <T,>(
+    path: string,
+    body: { readonly id?: string },
+    method: 'POST' | 'PATCH' = 'POST',
+  ): Promise<T> => {
     const what = JSON.stringify([method, path, body]);
-    const recordId = ids.current.get(what) ?? crypto.randomUUID();
+    const recordId = body.id ?? ids.current.get(what) ?? crypto.randomUUID();
     ids.current.set(what, recordId);
     const answer = await callServer<T>(`${OUTLETS_PATH}${path}`, { method, recordId, body });
     ids.current.delete(what);
