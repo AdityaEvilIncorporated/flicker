@@ -78,12 +78,17 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
         !order.place &&
         (order.where === undefined || order.where === 'device') &&
         can('payments.collect') && (
-          <Button busy={busy} onClick={() => void pay(order, amount, due)}>
+          <Button shortcut="p" busy={busy} onClick={() => void pay(order, amount, due)}>
             Mark {rupees(due)} as paid
           </Button>
         )}
-      {order.place && table && <Button onClick={back.go}>Back to {order.place.name}</Button>}
+      {order.place && table && (
+        <Button shortcut="Escape" onClick={back.go}>
+          Back to {order.place.name}
+        </Button>
+      )}
       <Button
+        shortcut="n"
         look={!table && (order.markedPaid || order.place) ? 'primary' : 'secondary'}
         onClick={() => (window.location.hash = fromSetup ? '#/setup' : PAD_HREF)}
       >

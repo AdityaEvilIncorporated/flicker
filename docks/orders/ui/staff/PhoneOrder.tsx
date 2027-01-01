@@ -151,7 +151,13 @@ export function PhoneOrder(props: PageProps) {
       <p className="text-on-surface-variant">Paid at pickup.</p>
       <div className={FOOT}>
         <Problem text={problem} />
-        <Button block busy={busy || looking} disabled={blocked} onClick={() => void confirm()}>
+        <Button
+          block
+          shortcut="Control+Enter"
+          busy={busy || looking}
+          disabled={blocked}
+          onClick={() => void confirm()}
+        >
           Send phone order
         </Button>
       </div>

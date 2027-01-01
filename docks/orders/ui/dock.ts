@@ -7,6 +7,7 @@ export default defineDockUi({
     {
       path: 'pad',
       title: 'New order',
+      shortcut: 'n',
       onlyNew: true,
       roles: ['owner', 'manager', 'cashier', 'waiter'],
       nav: true,
@@ -17,6 +18,7 @@ export default defineDockUi({
     {
       path: 'open',
       title: 'Orders',
+      shortcut: 'o',
       roles: ['owner', 'manager', 'cashier', 'waiter'],
       nav: true,
       load: () => import('./staff/OrdersScreen'),

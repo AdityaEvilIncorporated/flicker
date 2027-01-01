@@ -86,14 +86,17 @@ export function OfflineNote({
 export function Header({
   back,
   title,
+  escape,
   action,
 }: {
   back?: string | (() => void);
+  /** Esc goes back: only where nothing typed is lost. */
+  escape?: boolean;
   title: string;
   action?: ReactNode;
 }) {
   return (
-    <PageHeader back={back} title={title}>
+    <PageHeader back={back} title={title} escape={escape}>
       {action}
     </PageHeader>
   );

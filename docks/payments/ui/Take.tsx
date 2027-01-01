@@ -116,7 +116,13 @@ export function Take({
       onClose={onClose}
       title={`${rupees(duePaise)} to pay`}
       actions={
-        <Button block busy={busy} disabled={!ok} onClick={() => void save()}>
+        <Button
+          block
+          shortcut="Control+Enter"
+          busy={busy}
+          disabled={!ok}
+          onClick={() => void save()}
+        >
           {method === undefined
             ? 'Choose how it is paid'
             : !isAmount
@@ -153,10 +159,9 @@ export function Take({
             <Pick
               label="Cash from the guest"
               value={otherCash === '' && given !== undefined ? String(given) : undefined}
-              options={likelyCash(amount).map((paise): [string, string] => [
-                String(paise),
-                paise === amount ? 'Exact' : rupees(paise),
-              ])}
+              options={likelyCash(amount).map((paise): [string, string, string?] =>
+                paise === amount ? [String(paise), 'Exact', 'e'] : [String(paise), rupees(paise)],
+              )}
               onChange={(paise) => {
                 setGiven(Number(paise));
                 setOtherCash('');

@@ -65,6 +65,8 @@ export interface DockScreen {
   readonly nav?: boolean | 'last';
   /** Only for beginning something, such as a new order: left out of the menu while read-only. */
   readonly onlyNew?: boolean;
+  /** The letter that opens it from the keyboard, of those in the bar. `packages/ui/README.md` lists them. */
+  readonly shortcut?: string;
   /** These roles start here instead of on the home screen. */
   readonly landsFor?: readonly Role[];
   /** These roles come to it only by a link, such as one bill from its table: it is in no menu. */

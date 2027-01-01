@@ -5,7 +5,6 @@ import { LockedBoardView } from './Board';
 const RIGHTS = {
   cook: true,
   takesOrders: false,
-  manages: false,
   marksStock: false,
 };
 

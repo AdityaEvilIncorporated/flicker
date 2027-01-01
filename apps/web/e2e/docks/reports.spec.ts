@@ -56,7 +56,7 @@ async function shop(page: Page) {
 
 async function order(page: Page, choose: () => Promise<void>) {
   await page.goto('/#/d/orders/pad');
-  await expect(heading(page, 'Counter')).toBeVisible();
+  await expect(heading(page, 'New order')).toBeVisible();
   await choose();
   await button(page, /Review order/).click();
   await button(page, 'Send order').click();

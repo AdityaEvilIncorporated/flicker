@@ -60,7 +60,7 @@ interface Listed {
 
 async function takeOrder(page: Page, item: string) {
   await page.goto('/#/d/orders/pad');
-  await expect(heading(page, 'Counter')).toBeVisible();
+  await expect(heading(page, 'New order')).toBeVisible();
   await add(page, item);
   await button(page, /Review order/).click();
   await button(page, 'Send order').click();
@@ -139,7 +139,7 @@ test('bills made without internet keep their numbers and arrive once', async () 
   page = await openBrowser(true);
   await signIn(page, CASHIER);
   // Where a cashier starts. Leaving before it opens would be undone.
-  await expect(heading(page, 'Counter')).toBeVisible();
+  await expect(heading(page, 'New order')).toBeVisible();
   await page.goto(bills);
   await expect(made(page).getByRole('listitem')).toHaveCount(3);
   await expect(made(page).getByText('Not sent')).toHaveCount(2);
@@ -232,7 +232,7 @@ test('no way back, reload or second window makes a second bill', async () => {
   await other.goto('/');
   await signIn(other, CASHIER);
   // Where a cashier starts. Leaving before it opens would be undone.
-  await expect(heading(other, 'Counter')).toBeVisible();
+  await expect(heading(other, 'New order')).toBeVisible();
   await openBills(other);
   await context.setOffline(true);
   await toBill(other).getByRole('button').click();

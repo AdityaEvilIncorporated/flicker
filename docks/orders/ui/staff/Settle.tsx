@@ -124,6 +124,7 @@ export function Settle({ orders, reload }: { orders: readonly ShownOrder[]; relo
       )}
       {owed.length > 0 && (
         <Button
+          shortcut="p"
           look="secondary"
           onClick={() => {
             setProblem(undefined);
@@ -141,6 +142,7 @@ export function Settle({ orders, reload }: { orders: readonly ShownOrder[]; relo
         actions={
           <Button
             block
+            shortcut="Control+Enter"
             busy={busy}
             disabled={method === undefined}
             onClick={() => asked && method && void settle(asked, method)}

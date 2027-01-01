@@ -100,7 +100,7 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
 
   return (
     <section aria-label={`Table ${tableNames(party)}`} className="flex flex-col gap-3">
-      <Header back={FLOOR_HREF} title={`Table ${tableNames(party)}`}>
+      <Header escape back={FLOOR_HREF} title={`Table ${tableNames(party)}`}>
         <StateChip state={party.state} />
       </Header>
       {party.practice && <PracticeNote>Not real guests, and never counted.</PracticeNote>}

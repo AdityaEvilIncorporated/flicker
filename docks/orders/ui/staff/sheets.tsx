@@ -1,4 +1,4 @@
-import { Button, Field, Select, Sheet, TextArea } from '@flicker/ui';
+import { Button, Field, KeyCap, Select, Sheet, TextArea } from '@flicker/ui';
 import { parseRupees, priceForWeight } from '@flicker/money';
 import { Delete, Minus, Plus } from 'lucide-react';
 import { useState } from 'react';
@@ -9,11 +9,14 @@ export function Stepper({
   name,
   onChange,
   min = 0,
+  keys = false,
 }: {
   count: number;
   name: string;
   onChange: (count: number) => void;
   min?: number;
+  /** Plus and minus press it: for the only one in sight. */
+  keys?: boolean;
 }) {
   const key = 'grid size-touch place-items-center rounded bg-surface-high';
   return (
@@ -22,6 +25,7 @@ export function Stepper({
         type="button"
         className={key + ' disabled:opacity-40'}
         aria-label={`One less ${name}`}
+        aria-keyshortcuts={keys ? '-' : undefined}
         disabled={count <= min}
         onClick={() => onChange(count - 1)}
       >
@@ -34,6 +38,7 @@ export function Stepper({
         type="button"
         className={key}
         aria-label={`One more ${name}`}
+        aria-keyshortcuts={keys ? 'Plus' : undefined}
         onClick={() => onChange(count + 1)}
       >
         <Plus aria-hidden className="size-4" />
@@ -49,10 +54,13 @@ const picked = (on: boolean) =>
 /** Size and add-ons, then how many, or how much for what is sold by weight. */
 export function ChooseSheet({
   item,
+  count: first = 1,
   onAdd,
   onClose,
 }: {
   item: MenuItem;
+  /** How many were asked for already. */
+  count?: number;
   onAdd: (line: Omit<CartLine, 'lineId'>) => void;
   onClose: () => void;
 }) {
@@ -60,10 +68,16 @@ export function ChooseSheet({
     () => item.variants.find((v) => !v.soldOut)?.variantId ?? null,
   );
   const [chosen, setChosen] = useState<Record<string, number>>({});
-  const [count, setCount] = useState(1);
+  const [count, setCount] = useState(first);
   const [text, setText] = useState('');
   const byWeight = item.soldBy === 'weight';
   const grams = Number(text);
+  /** One key for each option, in the order they stand. The digits are the weight's, if it has one. */
+  const ids = [
+    ...item.variants.map((v) => v.variantId),
+    ...item.groups.flatMap((g) => g.choices.map((c) => c.choiceId)),
+  ];
+  const keyOf = (id: string) => (byWeight ? 'abcdefghi' : '123456789')[ids.indexOf(id)];
   const inGroup = (g: MenuItem['groups'][number]) =>
     g.choices.reduce((sum, c) => sum + (chosen[c.choiceId] ?? 0), 0);
   const missing = item.groups.find((g) => inGroup(g) < g.min);
@@ -96,6 +110,7 @@ export function ChooseSheet({
       actions={
         <Button
           block
+          shortcut="Enter Control+Enter"
           disabled={missing !== undefined || !sized || (byWeight && !(grams > 0))}
           onClick={() =>
             onAdd({
@@ -117,64 +132,81 @@ export function ChooseSheet({
         </Button>
       }
     >
-      {byWeight && <p className="-mt-3 text-on-surface-variant">{rupees(unit)} per kg</p>}
-      {item.variants.length > 0 && (
-        <div role="group" aria-label="Size" className="flex flex-col gap-2">
-          {item.variants.map((v) => (
-            <button
-              key={v.variantId}
-              type="button"
-              aria-pressed={variantId === v.variantId}
-              disabled={v.soldOut}
-              onClick={() => setVariant(v.variantId)}
-              className={`${OPTION} disabled:opacity-50 ${picked(variantId === v.variantId)}`}
-            >
-              <span className="grow">{v.name}</span>
-              <span>{v.soldOut ? 'Sold out' : rupees(v.unitPaise)}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {item.groups.map((g) => (
-        <div key={g.groupId} role="group" aria-label={g.name} className="flex flex-col gap-2">
-          <p className="text-label">
-            {g.name}
-            <span className="text-on-surface-variant">
-              {g.min > 0 ? `, pick ${g.min === g.max ? g.min : `at least ${g.min}`}` : ''}
-              {g.min === 0 && g.max > 1 ? `, up to ${g.max}` : ''}
-            </span>
-          </p>
-          {g.choices.map((c) => (
-            <button
-              key={c.choiceId}
-              type="button"
-              aria-pressed={Boolean(chosen[c.choiceId])}
-              disabled={c.soldOut}
-              onClick={() => toggle(g, c.choiceId)}
-              className={`${OPTION} disabled:opacity-50 ${picked(Boolean(chosen[c.choiceId]))}`}
-            >
-              <span className="grow">{c.name}</span>
-              <span>{c.soldOut ? 'Sold out' : c.unitPaise ? `+${rupees(c.unitPaise)}` : ''}</span>
-            </button>
-          ))}
-        </div>
-      ))}
-      {byWeight ? (
-        <Weight text={text} price={price} onChange={setText} />
-      ) : (
-        <div className="flex items-center justify-between">
-          <span className="text-label">How many</span>
-          <Stepper
-            count={count}
-            name={item.name}
-            min={1}
-            onChange={(n) => setCount(Math.min(999, n))}
-          />
-        </div>
-      )}
+      {/* The keys start here, not on the button that closes it. */}
+      <div
+        tabIndex={-1}
+        data-autofocus
+        role="group"
+        aria-label={item.name}
+        className="flex flex-col gap-4 outline-none"
+      >
+        {byWeight && <p className="-mt-3 text-on-surface-variant">{rupees(unit)} per kg</p>}
+        {item.variants.length > 0 && (
+          <div role="group" aria-label="Size" className="flex flex-col gap-2">
+            {item.variants.map((v) => (
+              <button
+                key={v.variantId}
+                type="button"
+                aria-pressed={variantId === v.variantId}
+                disabled={v.soldOut}
+                onClick={() => setVariant(v.variantId)}
+                aria-keyshortcuts={keyOf(v.variantId)}
+                className={`${OPTION} disabled:opacity-50 ${picked(variantId === v.variantId)}`}
+              >
+                <OptionKey keys={keyOf(v.variantId)} />
+                <span className="grow">{v.name}</span>
+                <span>{v.soldOut ? 'Sold out' : rupees(v.unitPaise)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {item.groups.map((g) => (
+          <div key={g.groupId} role="group" aria-label={g.name} className="flex flex-col gap-2">
+            <p className="text-label">
+              {g.name}
+              <span className="text-on-surface-variant">
+                {g.min > 0 ? `, pick ${g.min === g.max ? g.min : `at least ${g.min}`}` : ''}
+                {g.min === 0 && g.max > 1 ? `, up to ${g.max}` : ''}
+              </span>
+            </p>
+            {g.choices.map((c) => (
+              <button
+                key={c.choiceId}
+                type="button"
+                aria-pressed={Boolean(chosen[c.choiceId])}
+                disabled={c.soldOut}
+                onClick={() => toggle(g, c.choiceId)}
+                aria-keyshortcuts={keyOf(c.choiceId)}
+                className={`${OPTION} disabled:opacity-50 ${picked(Boolean(chosen[c.choiceId]))}`}
+              >
+                <OptionKey keys={keyOf(c.choiceId)} />
+                <span className="grow">{c.name}</span>
+                <span>{c.soldOut ? 'Sold out' : c.unitPaise ? `+${rupees(c.unitPaise)}` : ''}</span>
+              </button>
+            ))}
+          </div>
+        ))}
+        {byWeight ? (
+          <Weight text={text} price={price} onChange={setText} />
+        ) : (
+          <div className="flex items-center justify-between">
+            <span className="text-label">How many</span>
+            <Stepper
+              count={count}
+              name={item.name}
+              min={1}
+              keys
+              onChange={(n) => setCount(Math.min(999, n))}
+            />
+          </div>
+        )}
+      </div>
     </Sheet>
   );
 }
+
+const OptionKey = ({ keys }: { keys: string | undefined }) =>
+  keys === undefined ? null : <KeyCap keys={keys} />;
 
 const WEIGHTS = [100, 250, 500, 1000];
 
@@ -213,13 +245,20 @@ function Weight({
       </div>
       <div className="grid grid-cols-3 gap-2">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0'].map((d) => (
-          <button key={d} type="button" className={key} onClick={() => press(d)}>
+          <button
+            key={d}
+            type="button"
+            aria-keyshortcuts={d.length === 1 ? d : undefined}
+            className={key}
+            onClick={() => press(d)}
+          >
             {d}
           </button>
         ))}
         <button
           type="button"
           aria-label="Delete a digit"
+          aria-keyshortcuts="Backspace"
           className={key + ' grid place-items-center'}
           onClick={() => onChange(text.slice(0, -1))}
         >

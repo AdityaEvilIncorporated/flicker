@@ -107,6 +107,7 @@ export function Detail({
     <>
       <Header
         back={OPEN_HREF}
+        escape
         title={orderTitle(order)}
         action={
           <span className="flex grow items-center justify-between gap-1 lg:grow-0">
@@ -183,7 +184,12 @@ export function Detail({
       {changes && (
         <div className="flex flex-col gap-2">
           {takes && stage === 'draft' && (
-            <Button busy={busy} disabled={!connected} onClick={() => void sendHeld()}>
+            <Button
+              shortcut="Control+Enter"
+              busy={busy}
+              disabled={!connected}
+              onClick={() => void sendHeld()}
+            >
               Send now
             </Button>
           )}
@@ -195,18 +201,23 @@ export function Detail({
             stage !== 'draft' &&
             stage !== 'cancelled' &&
             can('payments.collect') && (
-              <Button busy={busy} onClick={() => setAsking({ totalPaise: order.totalPaise, due })}>
+              <Button
+                shortcut="p"
+                busy={busy}
+                onClick={() => setAsking({ totalPaise: order.totalPaise, due })}
+              >
                 Mark {rupees(due)} as paid
               </Button>
             )}
           <div className="flex gap-2 *:grow">
             {takes && (stage === 'accepted' || stage === 'preparing') && (
-              <Button look="secondary" busy={busy} onClick={() => toStage('ready')}>
+              <Button shortcut="r" look="secondary" busy={busy} onClick={() => toStage('ready')}>
                 Mark ready
               </Button>
             )}
             {takes && (stage === 'accepted' || stage === 'preparing' || stage === 'ready') && (
               <Button
+                shortcut="s"
                 look="secondary"
                 busy={busy}
                 disabled={unpaidFirst}
@@ -230,6 +241,7 @@ export function Detail({
             {takes && open && canChange && !isSettled(order) && (
               <Button
                 block
+                shortcut="a"
                 look="secondary"
                 onClick={() => (window.location.hash = `${PAD_HREF}/add/${orderId}`)}
               >
@@ -261,6 +273,7 @@ export function Detail({
               Not yet
             </Button>
             <Button
+              shortcut="Control+Enter"
               busy={busy}
               onClick={() => {
                 setAsking(undefined);

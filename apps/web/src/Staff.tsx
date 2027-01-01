@@ -13,7 +13,7 @@ import {
   type DockSwitch,
   type DockUi,
 } from '@flicker/dock-sdk/ui';
-import { AppShell, Button, Loading, type NavItem } from '@flicker/ui';
+import { AppShell, Button, Loading, Shortcuts, type NavItem } from '@flicker/ui';
 import { Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { AgreementGate } from './agreement/AgreementGate';
@@ -127,6 +127,7 @@ export function Staff({
       label: screen.title,
       href,
       wideOnly,
+      shortcut: screen.shortcut,
       current: found.kind === 'screen' && barPlace(trail) === href,
     })),
     {
@@ -234,6 +235,7 @@ export function Staff({
           }}
           status={
             <div className="flex shrink-0 items-center gap-2">
+              <Shortcuts />
               <SyncBadge link={!held} />
               {person.staffId !== undefined && (
                 <Button

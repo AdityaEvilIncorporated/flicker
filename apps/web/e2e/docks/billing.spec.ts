@@ -55,7 +55,7 @@ const pin = async (page: Page, who: typeof MANAGER) => {
 /** Two dosas, a vada and three coffees: ₹490, and ₹515 with tax. */
 async function takeOrder(page: Page) {
   await page.goto('/#/d/orders/pad');
-  await expect(heading(page, 'Counter')).toBeVisible();
+  await expect(heading(page, 'New order')).toBeVisible();
   for (const name of ['Masala dosa', 'Medu vada', 'Filter coffee']) await add(page, name);
   await button(page, 'One more Masala dosa').click();
   for (let i = 0; i < 2; i++) await button(page, 'One more Filter coffee').click();

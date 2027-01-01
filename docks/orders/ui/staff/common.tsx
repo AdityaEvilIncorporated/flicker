@@ -11,7 +11,16 @@ import {
   type CallOptions,
 } from '@flicker/dock-sdk/ui';
 import type { PaidMethod } from '../../offline-bodies';
-import { Button, Chip, ErrorState, Loading, PageHeader, useToast, type Status } from '@flicker/ui';
+import {
+  Button,
+  Chip,
+  ErrorState,
+  KeyCap,
+  Loading,
+  PageHeader,
+  useToast,
+  type Status,
+} from '@flicker/ui';
 import { CloudOff, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -301,14 +310,17 @@ export const sendPaid = (
 export function Header({
   back,
   title,
+  escape,
   action,
 }: {
   back?: string;
+  /** Esc goes back: only where nothing typed is lost. */
+  escape?: boolean;
   title: string;
   action?: ReactNode;
 }) {
   return (
-    <PageHeader back={back} title={title}>
+    <PageHeader back={back} title={title} escape={escape}>
       {action}
     </PageHeader>
   );
@@ -512,22 +524,25 @@ export function Pills<V extends string>({
 }: {
   label: string;
   value: V | undefined;
-  options: readonly (readonly [V, string])[];
+  /** The value, its word and, if it has one, its key. */
+  options: readonly (readonly [V, string, string?])[];
   onChange: (value: V) => void;
   disabled?: boolean;
 }) {
   return (
     <div role="group" aria-label={label} className="-mx-4 flex gap-2 overflow-x-auto px-4 py-0.5">
-      {options.map(([key, text]) => (
+      {options.map(([key, text, shortcut]) => (
         <button
           key={key}
           type="button"
           aria-pressed={value === key}
+          aria-keyshortcuts={shortcut}
           disabled={disabled}
           onClick={() => onChange(key)}
           className="pick grow lg:grow-0 disabled:opacity-50"
         >
           {text}
+          {shortcut && <KeyCap keys={shortcut} />}
         </button>
       ))}
     </div>

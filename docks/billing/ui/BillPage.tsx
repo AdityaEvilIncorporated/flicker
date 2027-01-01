@@ -47,6 +47,7 @@ export function BillPage({ billId, canFinish }: { billId: string; canFinish: boo
     <div className="flex flex-col gap-3">
       <Header
         back={back}
+        escape
         title={bill.label ?? `Bill ${shortNumber(bill.number)}`}
         action={hasChip(bill) && <BillChip bill={bill} />}
       />
@@ -225,7 +226,7 @@ function Actions({ bill, reload }: { bill: ShownBill; reload: () => void }) {
         </Button>
       )}
       <div className="grid grid-cols-2 gap-2">
-        <Button look="secondary" onClick={go('split')}>
+        <Button shortcut="s" look="secondary" onClick={go('split')}>
           Split
         </Button>
         {mayIssue && (
