@@ -4,7 +4,6 @@ import {
   accessible,
   add,
   button,
-  call,
   CASHIER,
   comeBack,
   go,
