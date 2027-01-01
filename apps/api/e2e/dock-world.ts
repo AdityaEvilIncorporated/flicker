@@ -9,6 +9,7 @@ import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
 import { paymentsConsumer, paymentsDock, paymentsSyncKinds } from '@flicker/dock-payments';
 import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
+import { createFollowUpsDock, followUpsConsumer } from '@flicker/dock-follow-ups';
 import { rewardsConsumer, rewardsDock } from '@flicker/dock-rewards';
 import { punchCardDock, punchCardSyncKinds } from '@flicker/dock-punch-card';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
@@ -20,6 +21,15 @@ import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
 import { gstinCheckDigit } from '@flicker/station/legal/check';
 import { startApi } from '../src/start';
+
+/** Nothing may be sent to a guest at night, and the browser tests run at any hour: then it is the next noon. */
+function byDay(): Date {
+  const [now, india, hour] = [Date.now(), 330 * 60_000, 60 * 60_000];
+  const time = (now + india) % (24 * hour);
+  if (time > 9 * hour && time < 20 * hour) return new Date(now);
+  const noon = now - time + 12 * hour;
+  return new Date(noon > now ? noon : noon + 24 * hour);
+}
 
 /** The real server with every dock, on a throwaway Postgres, with its real limits. */
 export async function startDockWorld(port: number) {
@@ -39,6 +49,7 @@ export async function startDockWorld(port: number) {
       'printing',
       'punch-card',
       'rewards',
+      'follow-ups',
       'payments',
       'shifts',
       'staff',
@@ -116,6 +127,7 @@ export async function startDockWorld(port: number) {
       printingDock,
       punchCardDock,
       rewardsDock,
+      createFollowUpsDock({ now: byDay }),
       paymentsDock,
       shiftsDock,
       reportsDock,
@@ -128,6 +140,7 @@ export async function startDockWorld(port: number) {
       qrEventConsumer,
       paymentsConsumer,
       rewardsConsumer,
+      followUpsConsumer,
     ],
     syncKinds: [
       ...menuSyncKinds,

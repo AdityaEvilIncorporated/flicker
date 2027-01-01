@@ -35,6 +35,8 @@ const phone = await showCustomerPhone(tx, principal, id); // checks the right, a
 await nameCustomer(tx, principal, id, name); // only if the record has no name yet
 await holdCustomer(tx, tenantId, id); // before writing free text about them: not deleted meanwhile
 await setMessageConsent(tx, principal, { id: recordId, customerId, agreed: true });
+await stopMessagesFromGuest(tx, tenantId, { id: recordId, customerId }); // the guest, on a page of their own
+await phoneForMessage(tx, tenantId, id); // only for what the server sends by itself; null without a yes
 ```
 
 Each of these checks the person's right. `getCustomers` does not: it shows names, so check `customers.use` on your address.

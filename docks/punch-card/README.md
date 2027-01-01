@@ -91,11 +91,15 @@ arrives once, also when the route had saved it already. Nothing else can be done
   `order_missing`, `bill_missing`, `bill_void`, `missing_record`, `card_not_set`, `id_used`. Some can be accepted later, once the
   order has arrived or been taken
 
+## For other docks
+
+`punch-card.stamp.changed` says that a stamp was given or taken back, with its id only. Whoever wants to know
+whose it was and when asks `punch-card.readStamp`. Follow-ups takes it as a visit.
+
 ## Not here yet
 
 - A bill or an order that is cancelled after its stamp keeps the stamp until somebody takes it back
 - A reward marked as used by mistake cannot be undone
 - A new address for one guest's card, if somebody else got hold of it
-- Events for other docks, such as a follow-up message when a reward was earned (D17)
 
 Run the tests with `node tools/dock-matrix-test/run.mjs punch-card`.

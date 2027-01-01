@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { change, refusal, type Callable } from './call';
+import { change, read, refusal, type Callable } from './call';
 import { amountPaise, id, ids, name } from './common';
+import { guestVisit } from './visits';
 
 /** What Rewards (D16) does for the dock that makes the bill. */
 
@@ -47,5 +48,11 @@ export const rewardsCalls = {
       refusal('offer_ended'),
     ],
   ),
+
+  /** Whose visit it is. For a dock that received an event, which holds only the visit's id. */
+  readVisit: read(['event'], z.strictObject({ visitId: id }), guestVisit, [refusal('not_found')]),
 };
 export type RewardsCalls = Callable<typeof rewardsCalls>;
+
+/** The record is the visit. Sent when a guest is noted for a bill, and when that no longer counts. */
+export const rewardsEvents = ['rewards.visit.changed'] as const;

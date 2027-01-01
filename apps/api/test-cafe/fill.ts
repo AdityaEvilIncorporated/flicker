@@ -530,6 +530,28 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Points, and three offers');
   }
 
+  if (has('follow-ups')) {
+    const at = '/api/docks/follow-ups';
+    await save(owner, 'POST', `${at}/rules`, {
+      ...{ id: idOf('message rules'), way: 'tap', mostMessages: 4 },
+      ...{ fromMinute: 9 * 60, toMinute: 21 * 60, reviewUrl: 'https://example.com/review' },
+    });
+    for (const [kind, words, more] of [
+      ['thank_you', 'Hi {name}, thank you for coming to {restaurant}.', { afterHours: 3 }],
+      [
+        'win_back',
+        'Hi {name}, it has been a while. We would love to see you at {restaurant} again.',
+        { afterDays: 45 },
+      ],
+      ['birthday', 'Happy birthday, {name}! Warm wishes from all of us at {restaurant}.', {}],
+    ] as const) {
+      const body = { id: idOf('message', kind), kind, active: true, words, ...more };
+      await save(owner, 'POST', `${at}/templates`, body);
+    }
+    // No guests: a made-up number may be somebody's, and staff could press Send.
+    say('Three messages to guests');
+  }
+
   if (has('payments')) {
     // Made up, and at a bank that does not exist, so that money can reach nobody.
     const upiId = 'test.cafe@example';

@@ -18,6 +18,7 @@
     "@flicker/dock-qr": "workspace:*",
     "@flicker/dock-tables": "workspace:*",
     "@flicker/dock-reports": "workspace:*",
+    "@flicker/dock-follow-ups": "workspace:*",
     "@flicker/dock-rewards": "workspace:*",
     "@flicker/dock-sdk": "workspace:*",
     "@flicker/dock-shifts": "workspace:*",
