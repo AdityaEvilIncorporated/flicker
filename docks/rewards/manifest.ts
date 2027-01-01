@@ -25,7 +25,7 @@ export const rewardsManifest = {
   requiresDocks: [],
   usesDocks: ['billing', 'payments', 'orders'],
   events: {
-    sends: [],
+    sends: ['rewards.visit.changed'],
     consumes: ['billing.bill.issued', 'billing.bill.changed', 'payments.bill.paid'],
   },
   settings: {},

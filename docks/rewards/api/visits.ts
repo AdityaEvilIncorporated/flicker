@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import { businessDate } from '@flicker/money';
 import type { BillSummary, PaymentsCalls } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
+import { sendEvent } from '@flicker/station/events';
 import { and, eq } from 'drizzle-orm';
 import * as t from '../db/schema';
+import { rewardsManifest } from '../manifest';
 import type { EndVisitInput } from './input';
 import { returnPoints, setEarned, spendPoints } from './points';
 import {
@@ -45,6 +47,14 @@ export async function endUse(act: Act, use: Use): Promise<void> {
   await returnPoints(act, use);
 }
 
+/** Other docks may follow up on it. They ask whose it is. */
+const tellVisit = ({ tx, session }: Act, visitId: string, changeId: string) =>
+  sendEvent(tx, session, rewardsManifest, {
+    type: 'rewards.visit.changed',
+    recordId: visitId,
+    changeId,
+  });
+
 /** A visit that does not count after all. Lock its guest first. Its points go. */
 export async function endVisit(
   act: Act,
@@ -64,6 +74,7 @@ export async function endVisit(
     endedAt: at,
   });
   await setEarned(act, visit, 0);
+  await tellVisit(act, visit.id, id);
 }
 
 const netPaise = (bill: BillSummary): number =>
@@ -146,6 +157,7 @@ async function addVisit(
     .onConflictDoNothing()
     .returning();
   if (added === undefined) refuse('id_used');
+  await tellVisit(act, added.id, added.id);
   return added;
 }
 
