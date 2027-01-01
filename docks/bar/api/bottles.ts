@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { toPage, type PageInput } from '@flicker/dock-sdk';
 import { AppError } from '@flicker/station';
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
 import type { CountBody } from '../offline-bodies';
 import { openMl, pour, type Bottles } from '../rules';
@@ -132,6 +132,13 @@ export async function saveBottles(act: Act, input: BottlesInput) {
   return { drinkId: drink.id };
 }
 
+/** What a later movement does to what was counted: other bottles may have been open than we thought. */
+function follow(was: Bottles, move: Move, bottleMl: number): Bottles {
+  const isPoured = move.ml < 0 && move.ml !== move.closedBottles * bottleMl;
+  const closed = isPoured ? pour(was, bottleMl, 1, -move.ml).closedBottles : move.closedBottles;
+  return { ml: was.ml + move.ml, closedBottles: was.closedBottles + closed };
+}
+
 /**
  * What somebody counted at `act.at`. What should have been there is what is there now without what
  * happened after that moment, so a count that arrives late still says the right thing.
@@ -156,11 +163,7 @@ export async function saveCount(act: Act, { counts }: CountBody) {
     return isSame ? { counted: counts.length } : refuse('id_used');
   }
   const since = await act.tx
-    .select({
-      drinkId: m.drinkId,
-      ml: sql<string>`sum(${m.ml})`,
-      closed: sql<string>`sum(${m.closedBottles})`,
-    })
+    .select()
     .from(m)
     .where(
       and(
@@ -168,18 +171,21 @@ export async function saveCount(act: Act, { counts }: CountBody) {
         ...[gt(m.at, act.at), eq(m.inCount, false)],
       ),
     )
-    .groupBy(m.drinkId);
-  const after = new Map(since.map((one) => [one.drinkId, one]));
+    .orderBy(asc(m.at), asc(m.createdAt));
   const last = await lastCounts(act, ids);
   await act.tx.insert(m).values(
     wanted.map(({ drink, closedBottles, ml }) => {
-      const later = after.get(drink.id);
+      const later = since.filter((one) => one.drinkId === drink.id);
       const previous = last.get(drink.id);
+      const now = later.reduce<Bottles>((was, one) => follow(was, one, drink.bottleMl ?? 1), {
+        ml,
+        closedBottles,
+      });
       return {
         ...{ ...madeBy(act), drinkId: drink.id, kind: 'counted' as const, at: act.at },
         ...{ countedMl: ml, countedClosed: closedBottles },
-        ml: ml - (drink.ml - Number(later?.ml ?? 0)),
-        closedBottles: closedBottles - (drink.closedBottles - Number(later?.closed ?? 0)),
+        // So that what is there now is the count and what happened after it.
+        ...{ ml: now.ml - drink.ml, closedBottles: now.closedBottles - drink.closedBottles },
         inCount: previous !== undefined && act.at < previous.at,
       };
     }),
@@ -222,7 +228,7 @@ export async function readBottles(place: Place, only?: string) {
           .where(
             and(
               ...[eq(m.tenantId, session.tenantId), inArray(m.drinkId, ids)],
-              ...[eq(m.inCount, false), sql`(${c.at} IS NULL OR ${m.at} >= ${c.at})`],
+              ...[eq(m.inCount, false), sql`(c.at IS NULL OR ${m.at} > c.at)`],
             ),
           )
           .groupBy(m.drinkId);

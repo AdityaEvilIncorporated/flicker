@@ -130,9 +130,17 @@ export function barWorld() {
       ...{ name: 'Lager', kind: 'beer', taxBp: 1_250, bottleMl: 650 },
       sizes: [{ id: pint, name: 'Bottle', ml: 650, pricePaise: 32_000 }],
     });
+    const cashier = { staffId: randomUUID(), pin: '8264' };
+    const hired = { id: cashier.staffId, name: 'The cashier', role: 'cashier', pin: cashier.pin };
+    expect((await place.owner.send('POST', '/api/staff', hired)).status).toBe(201);
     const till = async (role: Role) => {
-      const device = await place.till(role, `Phone ${randomUUID().slice(0, 8)}`);
-      return { ...as(device), staffId: place.people[role] };
+      const device = await place.till(
+        role === 'cashier' ? 'waiter' : role,
+        `Phone ${randomUUID().slice(0, 8)}`,
+      );
+      if (role !== 'cashier') return { ...as(device), staffId: place.people[role] as string };
+      expect((await device.send('POST', '/api/staff-session', cashier)).status).toBe(201);
+      return { ...as(device), staffId: cashier.staffId };
     };
     const offline = async (at: Sender) => {
       const { pass } = (await (await at.send('POST', '/api/offline/start', {})).json()) as {

@@ -44,9 +44,8 @@ const cash = (amountPaise: number) => ({ parts: [{ method: 'cash', amountPaise }
 /** A manager's PIN on the device of somebody else. */
 async function approval(shop: Shop, at: Person, about: object) {
   const id = randomUUID();
-  const { managerPin } = shop as unknown as { managerPin?: string };
   const res = await at.call('POST', '/api/approvals', {
-    ...{ id, staffId: shop.people.manager, pin: managerPin ?? shop.pins.manager, ...about },
+    ...{ id, staffId: shop.people.manager, pin: world.get().pins.manager, ...about },
   });
   expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
   return id;
@@ -374,21 +373,21 @@ test('made without internet, rounds and counts arrive once or wait for a manager
   const [send, sendCount] = [await shop.offline(waiter), await shop.offline(manager)];
   const tabId = randomUUID();
   const [id, body] = [randomUUID(), { ...round(shop, tabId, { peg: 2 }), shown: 'Two pegs' }];
-  expect(await send('bar.round', body, ago(5), id)).toBe('saved');
-  expect(await send('bar.round', body, ago(5), id)).toBe('saved');
+  expect(await send('bar.round', body, ago(3), id)).toBe('saved');
+  expect(await send('bar.round', body, ago(3), id)).toBe('saved');
   expect((await waiter.tab(tabId)).lines).toHaveLength(1);
   // Counted before that round was poured, and sent after it.
   const counts = [{ drinkId: rum, closedBottles: 1, openMl: 600 }];
-  expect(await sendCount('bar.count', { counts }, ago(10))).toBe('saved');
+  expect(await sendCount('bar.count', { counts }, ago(4))).toBe('saved');
   expect(await bottle(boss, rum)).toMatchObject({ ml: 1_290, closedBottles: 1 });
   expect(await send('bar.count', { counts }, ago(1))).not.toBe('saved');
 
   const dear = round(shop, tabId, { peg: 1 }, null);
   const lines = dear.lines.map((one) => ({ ...one, unitPaise: 17_000 }));
-  expect(await send('bar.round', { ...dear, lines }, ago(3))).toBe('held: price_changed');
+  expect(await send('bar.round', { ...dear, lines }, ago(2))).toBe('held: price_changed');
   const { billId } = await boss.ok(`/tabs/${tabId}/bill`, { totalPaise: 43_200 });
   await boss.ok(`/bills/${billId}/pay`, cash(43_200));
-  expect(await send('bar.round', round(shop, tabId, { peg: 1 }, null), ago(2))).toBe(
+  expect(await send('bar.round', round(shop, tabId, { peg: 1 }, null), ago(1))).toBe(
     'held: tab_closed',
   );
   await addsUp(shop.tenantId);
