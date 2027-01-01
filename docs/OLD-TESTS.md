@@ -147,7 +147,7 @@ The old app put a PC in the restaurant that went on without internet. Here each 
 | Old test | Now | Where, and why it changed |
 |---|---|---|
 | **shifts-reports** | | |
-| open once, payments and refunds feed the expected cash, close shows the difference | Later | Shifts and cash (D09) |
+| open once, payments and refunds feed the expected cash, close shows the difference | Kept | `docks/shifts/tests/shifts.test.ts` |
 | Shift screen: close shift shows Shift closed | Later | Shifts and cash (D09) |
 | daily sales, payment mix, tax totals and top items over a range | Later | Reports (D13). `golden-day.test.ts` already works out the same sums |
 | top items list variants separately | Later | Reports (D13) |

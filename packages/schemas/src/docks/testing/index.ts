@@ -6,3 +6,4 @@ export * from './kitchen';
 export * from './qr';
 export * from './printing';
 export * from './billing';
+export * from './payments';
