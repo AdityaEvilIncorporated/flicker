@@ -78,6 +78,13 @@ const simpleOrders = defineDock({
     },
     markPaid: { staff: 'payments.collect', answer: () => Promise.reject(new Error('Not used')) },
     undoPaid: { staff: 'payments.collect', answer: () => Promise.reject(new Error('Not used')) },
+    sumOrderDays: { staff: 'reports.view', answer: () => Promise.reject(new Error('Not used')) },
+    sumOrderItems: { staff: 'reports.view', answer: () => Promise.reject(new Error('Not used')) },
+    sumOrderHours: { staff: 'reports.view', answer: () => Promise.reject(new Error('Not used')) },
+    listCancelledItems: {
+      staff: 'reports.view',
+      answer: () => Promise.reject(new Error('Not used')),
+    },
     isTakingOrders: { staff: 'orders.take', answer: () => Promise.reject(new Error('Not used')) },
     listOpenOrders: {
       staff: 'orders.take',

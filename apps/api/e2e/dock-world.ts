@@ -11,6 +11,7 @@ import { paymentsConsumer, paymentsDock, paymentsSyncKinds } from '@flicker/dock
 import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
 import { punchCardDock, punchCardSyncKinds } from '@flicker/dock-punch-card';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
+import { reportsDock } from '@flicker/dock-reports';
 import { shiftsDock, shiftsSyncKinds } from '@flicker/dock-shifts';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
@@ -112,6 +113,7 @@ export async function startDockWorld(port: number) {
       punchCardDock,
       paymentsDock,
       shiftsDock,
+      reportsDock,
     ],
     eventConsumers: [
       ordersEventConsumer,

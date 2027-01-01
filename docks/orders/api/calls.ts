@@ -17,6 +17,7 @@ import {
   type Approve,
 } from './orders';
 import { findOrder, findOrders, Refused, refuse, toView } from './store';
+import { listCancelledItems, sumOrderDays, sumOrderHours, sumOrderItems } from './sums';
 
 /** Asked by someone signed in: lets through who may cancel alone, else spends a manager's approval. */
 export function approveBy(
@@ -213,5 +214,34 @@ export const ordersOffer = (now: () => Date) =>
       staff: 'any_role',
       // The base refuses for this dock when it is not on.
       answer: async () => ({ ok: true, value: { taking: true } }),
+    },
+
+    sumOrderDays: {
+      staff: 'reports.view',
+      answer: async ({ tx, session }, span) => ({
+        ok: true,
+        value: { rows: await sumOrderDays(tx, session, span) },
+      }),
+    },
+    sumOrderItems: {
+      staff: 'reports.view',
+      answer: async ({ tx, session }, span) => ({
+        ok: true,
+        value: { items: await sumOrderItems(tx, session, span) },
+      }),
+    },
+    sumOrderHours: {
+      staff: 'reports.view',
+      answer: async ({ tx, session }, span) => ({
+        ok: true,
+        value: { hours: await sumOrderHours(tx, session, span) },
+      }),
+    },
+    listCancelledItems: {
+      staff: 'reports.view',
+      answer: async ({ tx, session }, wanted) => ({
+        ok: true,
+        value: await listCancelledItems(tx, session, wanted),
+      }),
     },
   });

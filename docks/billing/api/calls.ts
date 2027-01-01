@@ -6,6 +6,14 @@ import { and, asc, eq, exists, inArray, isNull } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { billingManifest } from '../manifest';
 import { payablePaise, refundedPaise, withContents, type Act } from './store';
+import {
+  listBillChanges,
+  sumBillChanges,
+  sumBillDays,
+  sumBillHours,
+  sumBillItems,
+  sumTaxes,
+} from './sums';
 
 /** Far more than anybody corrects one bill. It only keeps a wrong link from going round for ever. */
 const MAX_CORRECTIONS = 100;
@@ -138,6 +146,48 @@ export const billingOffer = answerCalls(billingCalls)({
       );
       return { ok: true, value: { bills } };
     },
+  },
+  sumBillDays: {
+    staff: 'reports.view',
+    answer: async ({ tx, session }, span) => ({
+      ok: true,
+      value: { rows: await sumBillDays(tx, session, span) },
+    }),
+  },
+  sumTaxes: {
+    staff: 'reports.view',
+    answer: async ({ tx, session }, span) => ({
+      ok: true,
+      value: { rows: await sumTaxes(tx, session, span) },
+    }),
+  },
+  sumBillItems: {
+    staff: 'reports.view',
+    answer: async ({ tx, session }, span) => ({
+      ok: true,
+      value: { items: await sumBillItems(tx, session, span) },
+    }),
+  },
+  sumBillHours: {
+    staff: 'reports.view',
+    answer: async ({ tx, session }, span) => ({
+      ok: true,
+      value: { hours: await sumBillHours(tx, session, span) },
+    }),
+  },
+  sumBillChanges: {
+    staff: 'reports.view',
+    answer: async ({ tx, session }, span) => ({
+      ok: true,
+      value: { rows: await sumBillChanges(tx, session, span) },
+    }),
+  },
+  listBillChanges: {
+    staff: 'reports.view',
+    answer: async ({ tx, session }, wanted) => ({
+      ok: true,
+      value: await listBillChanges(tx, session, wanted),
+    }),
   },
 });
 
