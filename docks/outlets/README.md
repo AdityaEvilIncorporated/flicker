@@ -46,7 +46,8 @@ Rules to keep when adding to these:
 
 ## Rules
 
-- **Closing** needs nothing open there and no device left, because a device that is offline may still hold
+- **Closing** needs nothing open there (what the whole restaurant shares, such as prepaid meals, does not
+  count: `openAtEveryOutlet`) and no device left, because a device that is offline may still hold
   orders. It looks again after closing, in case a guest ordered in between. Nothing is deleted, and it can
   open again. The last open outlet cannot be closed
 - **An own price** counts at that outlet only, in Menu, Orders, QR ordering and Billing, which all ask Menu.

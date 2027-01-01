@@ -397,6 +397,7 @@ export function mountDocks(
         for (const other of docks) {
           const { id, name } = other.manifest;
           if (id === dock.manifest.id || states[id] === 'unapproved') continue;
+          if (other.openAtEveryOutlet === true) continue;
           const found = await readOpenItems(other, {
             session,
             dataDb: deps.dataDb,
