@@ -12,24 +12,20 @@ If the lease is held by somebody else and its time has not passed, you help: tak
 
 ## 2. What is live
 
-- `v1.1.0` (`c18c688`) on the server and all four sites, since 31 December, 05:25 IST. `main` is at the same commit. The smoke test passed.
+- `v1.3.0` (`6806fdb6`) on the server since 1 January, 22:08 IST, and on all four sites since 22:10. `main` is at the same commit. The backup, the 18 database steps and the smoke test went well. `v1.2.0` (`5a15cb62`) was live for a few minutes before it.
 - Ordering in the app is off for everyone and stays off until D-032 is met.
 - The pilot's owner agreed to the newest terms and price.
-- A made-up test restaurant is on the real server too, made by the script of PR 137. Its first orders have no kitchen tickets; the cause is repaired on `dev`, and the script runs again after the release.
+- A made-up test restaurant is on the real server too, made by the script of PR 137. The script passed again on `v1.2.0` and `v1.3.0`.
 
-## 3. Merged into `dev`, not live
+## 3. The releases
 
-Pull requests 120, 124, 126 to 167 and 169. Up to 138: payment values reach the server safely, practice orders, a waiter call for WhatsApp tables, credit notes and bills for business guests, loading and error pages, several phones in a row, "Served" taken back, printing screens, the forms of the public site, and the deploy workflow. After that: the test restaurant, a busy server, asking only before approval, the agreement form, the new look, and the docks Payments, Shifts, Stock, Staff, Reports, Punch card, Rewards, Follow-ups, Games, Delivery, Accounts, Meal plans, Bar and Catering. Prepaid credit in Rewards can only be sold by the test restaurant.
+`v1.2.0`: pull requests 120, 124, 126 to 167 and 169. What still counts from it:
 
-For the release that brings them (`v1.2.0`):
-
-- It needs no `server.sh setup`. In `infra/server` only the names of the live payment keys are new. So the owner runs `server.sh setup` once before those keys are sent to the server.
-- The server goes first, the four sites straight after. The edge Worker goes out together with the public site, otherwise the new forms do not arrive.
+- In `infra/server` the names of the live payment keys are new. The owner runs `server.sh setup` once before those keys are sent to the server.
 - The features page says that Billing is ready (PR 155), but sign-up offers only what is "Live" in the real admin's price list. The sites go out even if Billing is not "Live" there (D-046). Games, Bar, Meal plans and Catering stay "Coming soon" there (D-040, D-044).
-- There are new database steps: control 0100 and 0101, data 0021, and in the docks billing 0330 to 0332 and 0340, orders 0242, 0244 and 0260, tables 0521, kitchen 0604, QR 0855, payments 0400, 0401 and 0410 to 0413, punch card 1520, and the first ones of shifts 0900 and 0901, stock 1000, accounts 1100, staff 1200, rewards 1600 and 1601, follow-ups 1700, games 1800, delivery 1900, bar 2000, meal plans 2100 and catering 2200. Try them on a restored backup first.
 - The deploy workflow (PR 136) has never run, and the GitHub secrets it needs were not made yet. Without it: `edge.mjs production <tag>` from the Mac, see `docs/LAUNCH.md`, "Later releases".
 
-For the release after it (`v1.3.0`): pull requests 168 and 170 to 176. What is new for a restaurant:
+`v1.3.0`, live: pull requests 168 and 170 to 177. What is new for a restaurant:
 
 - **Several outlets** with one menu, each with its own tables, bills, drawer and staff. With one outlet nothing looks different. Keep "Outlets" on "Coming soon" in the admin's price list at first (see below).
 - **Simpler screens.** Guests add a dish with one tap and can search a long menu. Home shows the day's work only, and what is set once is in Settings. "Floor" is called Tables, "Order places" QR codes, and "Bookings" Reservations. Tell the pilot before their staff look for the old names.
@@ -43,13 +39,14 @@ For the release itself:
 - **Going back to `v1.2.0` is safe only while no restaurant has records at a second outlet.** With one, `v1.2.0` loses nothing, but it saves the second outlet's new records as the first one's, for good, shows both together, charges the shared prices, and gives a manager of one outlet the rights of a full manager. So leave "Outlets" on "Coming soon" until `v1.3.0` has run well for some days. Once a real restaurant has a second outlet, mend forward and do not go back. After any way back, the next release must contain these 18 steps, or the runner refuses it.
 - The server goes first, the four sites straight after.
 
+`v1.3.1`, not released yet: pull request 179. While changes keep coming, a staff screen loads at most every 2 seconds and the kitchen's board every second, so that a busy till stays below its 300 requests a minute. No new database steps and no change in `infra/`. **Ordering in the app stays off until this is live.** What the tests on the live site find goes in too.
+
 ## 4. Open work, in this order
 
-1. `v1.2.0` is commit `5a15cb6248ab9520c07ec85e9be35c3748ce1a36`. Every browser test passed on it. `pnpm pages` passes on it. On the Mac, move `main` forward to it without force, tag it, and put it live. Later commits of `dev` are for `v1.3.0`.
-2. `v1.3.0`, once `v1.2.0` is live and its smoke test passed. Its commit is the merge of the pull request "Ready for v1.3.0" into `dev`. That is `6806fdb63a9757115462a313a09490b556604b13`, and `pnpm pages` passes on it. On the Mac: move `main` forward to it without force, tag it `v1.3.0`, then the steps of `docs/LAUNCH.md`, "Later releases", with `v1.3.0` in place of `v1.2.0`.
-3. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
-4. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
-5. T-107 and T-076. Nothing is built for either.
+1. `v1.3.1`: mend what the tests on the live site find, and run every browser test. The lead names the commit. On the Mac: move `main` forward to it without force, tag it, then the steps of `docs/LAUNCH.md`, "Later releases".
+2. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
+3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
+4. T-107 and T-076. Nothing is built for either.
 
 Bar, prize games and prepaid meals stay "coming soon" for real restaurants until a CA or lawyer has looked at them (D-040).
 
