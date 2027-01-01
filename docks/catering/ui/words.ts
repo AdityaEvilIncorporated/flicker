@@ -6,8 +6,8 @@ const format = (options: Intl.DateTimeFormatOptions) =>
 const DAY = format({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const SHORT = format({ day: 'numeric', month: 'short' });
 const MONTH = format({ month: 'long', year: 'numeric' });
-/** `Wed, 20 Jan 2027`. */
-export const dayText = (day: string) => DAY.format(utc(day));
+/** `Wed 20 Jan 2027`. The browser's own commas would run into the time that follows. */
+export const dayText = (day: string) => DAY.format(utc(day)).replaceAll(',', '');
 /** `20 Jan`. */
 export const shortDay = (day: string) => SHORT.format(utc(day));
 /** `January 2027`. */

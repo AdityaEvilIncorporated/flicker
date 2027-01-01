@@ -65,7 +65,7 @@ export default function RenewScreen({ canChange }: ScreenProps) {
           <h2 className="text-title">{title}</h2>
           <ul className={LIST}>
             {list.map((one) => (
-              <li key={one.guestId} className="flex items-center gap-2 pr-2">
+              <li key={one.guestId} className="flex items-center gap-2 pr-4">
                 <a href={guestHref(one.guestId)} className={`${LINE} min-w-0`}>
                   <Words name={nameFor(one)} under={<Standing {...one} />} />
                 </a>

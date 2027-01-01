@@ -21,7 +21,7 @@ export const mealPlansManifest = {
     requires: [],
   },
   requiresDocks: [],
-  usesDocks: [],
+  usesDocks: ['payments'],
   events: {
     sends: [],
     consumes: [],
