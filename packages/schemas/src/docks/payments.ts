@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { read, refusal, type Callable } from './call';
+import { read, readWhenOn, refusal, type Callable } from './call';
 import { amountPaise, id, ids, moment } from './common';
 
 /** What Payments (D04) tells other docks about money from guests. */
@@ -38,6 +38,17 @@ export const paymentsCalls = {
       methods: z.array(paidBy),
     }),
     [refusal('not_found')],
+  ),
+
+  /**
+   * Whether payments are recorded here now. `not_available` when Payments is off or not there, although
+   * it still reads old ones. For a dock that waits until a bill is paid.
+   */
+  isTakingPayments: readWhenOn(
+    ['staff', 'event'],
+    z.strictObject({}),
+    z.strictObject({ taking: z.literal(true) }),
+    [],
   ),
 
   /**

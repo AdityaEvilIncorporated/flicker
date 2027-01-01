@@ -28,6 +28,11 @@ export const paymentsOffer = answerCalls(paymentsCalls)({
       };
     },
   },
+  isTakingPayments: {
+    staff: 'any_role',
+    // The base refuses for this dock when it is not on.
+    answer: async () => ({ ok: true, value: { taking: true } }),
+  },
   sumMoves: {
     staff: 'payments.record',
     answer: async ({ tx, session }, { from, to, deviceIds, staffIds }) => ({
