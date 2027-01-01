@@ -190,26 +190,32 @@ function DayCell({
     <button
       type="button"
       aria-pressed={isChosen}
-      aria-label={`${dayText(day)}${isToday ? ', today' : ''}${count}`}
       onClick={onPick}
       className={`flex min-h-touch w-full flex-col items-stretch rounded px-1 py-1 text-left lg:min-h-20 lg:px-2 ${look}`}
     >
-      <span
-        className={`text-center lg:text-left ${isToday ? 'text-label-lg underline underline-offset-4' : ''}`}
-      >
-        {Number(day.slice(8))}
+      <span className="sr-only">
+        {dayText(day)}
+        {isToday ? ', today' : ''}
+        {count}
       </span>
-      {open.length > 0 && (
-        <span className="figure text-center text-caption lg:hidden">{open.length}</span>
-      )}
-      {open.slice(0, 2).map((one) => (
-        <span key={one.id} className="hidden truncate text-caption lg:block">
-          {titleOf(one)}
+      <span aria-hidden className="flex flex-col">
+        <span
+          className={`text-center lg:text-left ${isToday ? 'text-label-lg underline underline-offset-4' : ''}`}
+        >
+          {Number(day.slice(8))}
         </span>
-      ))}
-      {open.length > 2 && (
-        <span className="hidden text-caption lg:block">and {open.length - 2} more</span>
-      )}
+        {open.length > 0 && (
+          <span className="figure text-center text-caption lg:hidden">{open.length}</span>
+        )}
+        {open.slice(0, 2).map((one) => (
+          <span key={one.id} className="hidden truncate text-caption lg:block">
+            {titleOf(one)}
+          </span>
+        ))}
+        {open.length > 2 && (
+          <span className="hidden text-caption lg:block">and {open.length - 2} more</span>
+        )}
+      </span>
     </button>
   );
 }

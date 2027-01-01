@@ -238,7 +238,8 @@ function Shown({
         <div className="footbar">
           {canChange && (
             <Button
-              look="secondary"
+              // Whoever asked for a change waits for another quote, not for the same link.
+              look={event.state === 'asked' && !isDraft ? 'primary' : 'secondary'}
               disabled={!online}
               onClick={() => (window.location.hash = editHref(event.id))}
             >
@@ -247,7 +248,7 @@ function Shown({
           )}
           {mayQuote && (isDraft ? canChange : canFinish) && (
             <Button
-              look={isDraft || !mayPay ? 'primary' : 'secondary'}
+              look={isDraft || (!mayPay && event.state !== 'asked') ? 'primary' : 'secondary'}
               busy={busy}
               disabled={!online}
               onClick={() => void send()}
