@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 /** The same mark for the browser tab, where the page's colours do not reach. */
 export const MARK_ICON = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="2" y="7" width="28" height="5" rx="1.5" fill="#0f766e"/><path d="M16 12V24M8 27.5C12 26.5 14.5 25.5 16 23C17.5 25.5 20 26.5 24 27.5" fill="none" stroke="#0f766e" stroke-width="3.4" stroke-linecap="round"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="2" y="7" width="28" height="5" rx="1.5" fill="#17603a"/><path d="M16 12V24M8 27.5C12 26.5 14.5 25.5 16 23C17.5 25.5 20 26.5 24 27.5" fill="none" stroke="#17603a" stroke-width="3.4" stroke-linecap="round"/></svg>',
 )}`;
 
 function Chair({ className }: { className?: string }) {
@@ -46,7 +46,7 @@ function Screen({
 }
 
 function Dish({ name, price, egg = false }: { name: string; price: string; egg?: boolean }) {
-  const colour = egg ? 'border-secondary text-secondary' : 'border-on-ready text-on-ready';
+  const colour = egg ? 'border-secondary text-secondary' : 'border-primary text-primary';
   return (
     <div className="flex items-center gap-1.5 border-t border-outline-variant py-2">
       <span className={cx('grid size-3 shrink-0 place-items-center border', colour)}>
@@ -56,9 +56,7 @@ function Dish({ name, price, egg = false }: { name: string; price: string; egg?:
         <span className="block font-semibold">{name}</span>
         {price}
       </span>
-      <span className="rounded-sm border border-outline px-2 py-0.5 font-semibold text-primary">
-        Add
-      </span>
+      <span className="rounded-sm bg-surface-high px-2 py-0.5 font-semibold text-primary">Add</span>
     </div>
   );
 }
@@ -91,21 +89,15 @@ function KitchenScreen() {
     <Screen title="Kitchen" className="hidden h-67 w-100 lg:flex">
       <div className="flex items-start gap-2 pt-2">
         {TICKETS.map(({ table, time, items, next, late }) => (
-          <div
-            key={table}
-            className={cx(
-              'flex-1 rounded-sm border bg-surface-bright p-2.5',
-              late ? 'border-error' : 'border-outline-variant',
-            )}
-          >
+          <div key={table} className={cx('flex-1 rounded-sm bg-surface-bright p-2.5')}>
             <p className="flex items-baseline justify-between">
-              <span className="text-body-lg font-bold">{table}</span>
+              <span className="figure text-heading">{table}</span>
               <span className={late ? 'font-semibold text-error' : 'text-on-surface-variant'}>
                 {time}
               </span>
             </p>
             {items.map((item) => (
-              <p key={item} className="mt-1.5 border-t border-outline-variant pt-1.5 font-semibold">
+              <p key={item} className="mt-1.5 border-t border-outline pt-1.5 font-semibold">
                 {item}
               </p>
             ))}
@@ -122,11 +114,11 @@ function KitchenScreen() {
 const FLOOR = [
   { table: 'T1', state: 'Bill due', note: '₹640', look: 'bg-bill-due text-on-bill-due' },
   { table: 'T2', state: 'Seated', note: '4 guests', look: 'bg-seated text-on-seated' },
-  { table: 'T3', state: 'Free', note: '4 seats', look: 'border border-outline' },
+  { table: 'T3', state: 'Free', note: '4 seats', look: 'bg-surface-bright' },
   { table: 'T4', state: 'New', note: '₹325', look: 'bg-new-order text-on-new-order' },
   { table: 'T5', state: 'Ready', note: '2 dishes', look: 'bg-ready text-on-ready' },
-  { table: 'T6', state: 'Free', note: '2 seats', look: 'border border-outline' },
-  { table: 'T7', state: 'Free', note: '4 seats', look: 'border border-outline' },
+  { table: 'T6', state: 'Free', note: '2 seats', look: 'bg-surface-bright' },
+  { table: 'T7', state: 'Free', note: '4 seats', look: 'bg-surface-bright' },
   { table: 'T8', state: 'Seated', note: '2 guests', look: 'bg-seated text-on-seated' },
 ];
 
@@ -138,7 +130,7 @@ function FloorScreen() {
         {FLOOR.map(({ table, state, note, look }) => (
           <div key={table} className={cx('h-14 rounded-sm p-1.5', look)}>
             <p className="flex items-baseline justify-between font-semibold">
-              <span className="text-label">{table}</span>
+              <span className="figure text-title leading-5">{table}</span>
               <span className="text-[0.5625rem]">{state}</span>
             </p>
             <p className="pt-1 text-[0.625rem]">{note}</p>
@@ -160,7 +152,7 @@ function Said({
 }) {
   return (
     <li className={className}>
-      <span className="block text-body-lg font-semibold">{title}</span>
+      <span className="block text-title">{title}</span>
       <span className="block text-body text-on-surface-variant lg:text-label-lg lg:font-normal">
         {children}
       </span>

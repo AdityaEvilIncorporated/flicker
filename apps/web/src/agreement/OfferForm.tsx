@@ -1,7 +1,7 @@
 import { callServer, ServerError } from '@flicker/dock-sdk/ui';
 import { Button, Checkbox } from '@flicker/ui';
 import { Fragment, useState } from 'react';
-import { rupees } from '../base-records/words';
+import { rupees } from '../rupees';
 import { errorText } from '../base/errors';
 import { Failure, LIST } from '../base/parts';
 import {
@@ -16,6 +16,7 @@ import {
   type Offer,
 } from './data';
 import { FeatureList } from './FeatureList';
+import { Parties } from './Parties';
 
 /** The features, the total and the texts, and the one tick that says yes to all of it. */
 export function OfferForm({
@@ -67,6 +68,8 @@ export function OfferForm({
           agreed: true,
           seen: offer.seen,
           seenSetup: offer.seenSetup,
+          seenDeal: offer.seenDeal,
+          ...(offer.seenLegal !== null ? { seenLegal: offer.seenLegal } : {}),
           terms: versions.terms,
           privacy: versions.privacy,
           refunds: versions.refunds,
@@ -119,7 +122,7 @@ export function OfferForm({
         ) : (
           <>
             <p className="text-caption text-on-surface-variant">Each month</p>
-            <p className="text-headline tabular-nums">{rupees(monthPaise)}</p>
+            <p className="figure text-display">{rupees(monthPaise)}</p>
           </>
         )}
         {trials.length > 0 && (
@@ -129,6 +132,17 @@ export function OfferForm({
           </p>
         )}
       </div>
+      {offer.legal && (was === null || newPrice) && (
+        <div className="flex flex-col gap-2">
+          <Parties legal={offer.legal} deal={offer.deal} />
+          <p className="text-on-surface-variant">
+            Something not right?{' '}
+            <a className="underline" href="#/settings/legal">
+              Change your details
+            </a>
+          </p>
+        </div>
+      )}
       {missing === 'legal' ? (
         <p>
           Your agreement needs your legal name and address first.{' '}
@@ -142,8 +156,8 @@ export function OfferForm({
         <Checkbox
           label={
             <>
-              I agree to these features and {setupPaise > 0 ? 'these prices' : 'this price'}, and to
-              the{' '}
+              I agree to {offer.deal?.notes ? 'what is written above, ' : ''}these features and{' '}
+              {setupPaise > 0 ? 'these prices' : 'this price'}, and to the{' '}
               {texts.map(({ page, name }, i) => (
                 <Fragment key={page}>
                   {i > 0 && (i === texts.length - 1 ? ' and ' : ', ')}

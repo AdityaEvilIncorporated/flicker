@@ -58,33 +58,6 @@ import { registerMenuCodeRoutes, registerMenuPublicRoutes } from './public';
 import { markSoldOut } from './sold-out';
 import { changeOnce, current, loadMenu, refuse, Refused, type Item } from './store';
 
-/** Everything about the menu itself. Not prices for an order, sold-out marks or the public code. */
-const SETUP_ROUTES = [
-  'GET /',
-  'GET /archive',
-  'GET /photos/:id',
-  'GET /look',
-  'PUT /look',
-  'POST /photos',
-  'POST /categories',
-  'PUT /categories/:id',
-  'POST /categories/:id/archive',
-  'PUT /category-order',
-  'POST /taxes',
-  'PUT /taxes/:id',
-  'POST /taxes/:id/archive',
-  'POST /items',
-  'PUT /items/:id',
-  'POST /items/:id/archive',
-  'POST /items/:id/restore',
-  'POST /timed-menus',
-  'PUT /timed-menus/:id',
-  'POST /timed-menus/:id/archive',
-  'POST /import',
-  'POST /import/preview',
-  'POST /import/read',
-];
-
 /** Enough for 1,000 rows with add-ons. */
 export const MAX_IMPORT_BYTES = 1024 * 1024;
 /** A photo that was sent but never saved on an item is removed after a day. */
@@ -607,8 +580,6 @@ export function createMenuDock(options: { readonly now?: () => Date } = {}) {
     },
     registerPublicRoutes: (app, deps) => registerMenuPublicRoutes(app, deps, now),
     setup: {
-      changeLog: 'dk_menu_changes',
-      routes: SETUP_ROUTES,
       async steps({ tx, session }) {
         const inUse = and(eq(t.items.tenantId, session.tenantId), isNull(t.items.archivedAt));
         const items = await tx.$count(t.items, inUse);

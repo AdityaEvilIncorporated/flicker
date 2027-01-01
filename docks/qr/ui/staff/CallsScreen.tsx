@@ -45,7 +45,7 @@ export default function CallsScreen({ canFinish }: ScreenProps) {
     );
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <Header title={open.length === 0 ? 'Table calls' : `Table calls (${open.length})`} />
       <Stale error={error} />
       {data.calls.length === 0 && data.overdueOrders.length === 0 && data.disputes.length === 0 && (
@@ -55,7 +55,7 @@ export default function CallsScreen({ canFinish }: ScreenProps) {
         <a
           key={order.orderId}
           href={`${ORDERS_HREF}/${order.orderId}`}
-          className="flex min-h-touch flex-col rounded-md border border-error bg-surface-bright p-3"
+          className="flex min-h-touch flex-col rounded bg-error-container text-on-error-container p-3"
         >
           <span className="text-title">{order.placeName}</span>
           <span>Order not answered for {waited(order.sentAt, now)}. Open it.</span>
@@ -99,10 +99,7 @@ export default function CallsScreen({ canFinish }: ScreenProps) {
           </li>
         ))}
         {taken.map((call) => (
-          <li
-            key={call.callId}
-            className="flex flex-wrap items-center gap-3 rounded-md border border-outline-variant bg-surface-bright p-3"
-          >
+          <li key={call.callId} className="flex flex-wrap items-center gap-3 panel p-3">
             <span className="min-w-0 grow">
               <span className="block text-label-lg">
                 {call.placeName}: {CALL_REASONS[call.reason]}

@@ -1,6 +1,6 @@
 import type { Block } from '@flicker/schemas';
 import type { LegalDetails } from '@flicker/station/legal/check';
-import { rupees } from '../base-records/words';
+import { rupees } from '../rupees';
 
 export const AGREEMENT_PATH = '/api/agreement';
 export const AGREEMENT_HASH = '#/settings/agreement';
@@ -14,6 +14,12 @@ export type TextPage = (typeof TEXTS)[number]['page'];
 /** Which version of each text. Null: none was published. */
 export type Versions = Readonly<Record<TextPage, number | null>>;
 
+/** What our team wrote for this restaurant while approving it. */
+export interface Deal {
+  /** Who agrees for the restaurant. */
+  readonly signatory: string;
+  readonly notes: string | null;
+}
 export interface AgreedFeature {
   readonly dock: string;
   readonly name: string;
@@ -39,9 +45,13 @@ export interface Offer extends Terms {
   /** Sent back with the yes, so that it is to what was on the screen. */
   readonly seen: string;
   readonly seenSetup: string | null;
+  readonly seenDeal: string | null;
+  readonly seenLegal: string | null;
   /** The part of the setup cost that is paid already. */
   readonly setupPaidPaise: number;
-  readonly hasLegal: boolean;
+  /** Null: nobody has given them yet. */
+  readonly legal: LegalDetails | null;
+  readonly deal: Deal | null;
   /** Whether the features or the price are new. If not, only a text is. */
   readonly newPrice: boolean;
   /** What changed in the texts since the last yes, in the words of our team. */
@@ -54,6 +64,7 @@ export interface Entry extends Terms {
   readonly acceptedAt: string;
   readonly acceptedEmail: string;
   readonly legal: LegalDetails;
+  readonly deal: Deal | null;
 }
 export interface Agreement {
   /** Null: nothing waits for a yes. */
@@ -120,5 +131,9 @@ export const dayAndTime = (at: string) =>
   })}`;
 
 /** Why the owner cannot agree yet, in words, or undefined when they can. */
-export const notReady = ({ hasLegal, versions }: Offer): 'legal' | 'texts' | undefined =>
-  !hasLegal ? 'legal' : versions.terms === null || versions.privacy === null ? 'texts' : undefined;
+export const notReady = ({ legal, versions }: Offer): 'legal' | 'texts' | undefined =>
+  legal === null
+    ? 'legal'
+    : versions.terms === null || versions.privacy === null
+      ? 'texts'
+      : undefined;

@@ -3,7 +3,7 @@
 > From `docs/PLAN.md` section 7, word for word. Change the plan and this file together.
 
 ### Owner journey
-Public site → sign up and verify → business type → pick features (live price) → request → set up while waiting (menu upload, tables, QR sheet, printer, staff) → approval → pay or trial → practice order and bill (kept out of reports) → live. Also: manage plan, help, export, cancel, deletion request.
+Public site → sign up and verify → business type → pick features (live price) → request → approval, with an agreement our team fills in → the owner reads and agrees at sign-in → setup (menu upload, tables, QR sheet, printer, staff) → pay or trial → practice order and bill (kept out of reports) → live. Also: manage plan, help, export, cancel, deletion request.
 
 ### Pricing
 - Each restaurant has its own price sheet, pre-filled from defaults, every line editable, ₹0 allowed. Changing defaults never changes it. Changes are dated; past bills never change.

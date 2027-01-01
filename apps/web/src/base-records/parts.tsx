@@ -77,8 +77,7 @@ export function ViewLines({ view }: { view: QrView }) {
   );
 }
 
-export const CARD = 'rounded-md border border-outline-variant bg-surface-bright p-4';
-export const WARNING =
-  'rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container';
+export const CARD = 'panel p-4';
+export const WARNING = 'rounded bg-secondary-container p-3 text-on-secondary-container';
 export const BUTTON_LINK =
-  'inline-flex min-h-touch items-center justify-center gap-2 rounded border border-outline bg-surface-bright px-4 py-2 text-label-lg';
+  'inline-flex min-h-touch items-center justify-center gap-2 rounded bg-surface-high px-4 py-2 text-label-lg';

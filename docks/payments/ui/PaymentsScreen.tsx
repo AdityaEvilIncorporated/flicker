@@ -29,7 +29,7 @@ const net = (rows: readonly Row[]) =>
 export default function PaymentsScreen() {
   const [day, setDay] = useState(today);
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       <PageHeader title="Payments" />
       <Unsettled show="open" title="Not paid" />
       <Unsettled show="over" title="Paid too much" />
@@ -60,7 +60,7 @@ function Day({ day }: { day: string }) {
   const who = [...Map.groupBy(rows, (r) => r.staffId)];
   return (
     <>
-      <section aria-label="By way of paying" className={`${CARD} *:p-3`}>
+      <section aria-label="By way of paying" className={`${CARD} *:px-4 *:py-3`}>
         {METHODS.map(([method, name]) => (
           <Pair key={method} name={name} paise={net(rows.filter((r) => r.method === method))} />
         ))}
@@ -73,7 +73,7 @@ function Day({ day }: { day: string }) {
           </h2>
           <ul className={CARD}>
             {who.map(([staffId, all]) => (
-              <li key={staffId} className="p-3">
+              <li key={staffId} className="px-4 py-3">
                 <Pair name={staffId === null ? 'Owner' : people[staffId]} paise={net(all)} />
                 <p className="text-caption text-on-surface-variant">
                   {METHODS.map(([method, name]) => ({
@@ -82,7 +82,7 @@ function Day({ day }: { day: string }) {
                   }))
                     .filter((m) => m.paise !== 0)
                     .map((m) => `${m.name} ${rupees(m.paise)}`)
-                    .join(' · ')}
+                    .join(', ')}
                 </p>
               </li>
             ))}
@@ -133,8 +133,8 @@ function Taken({ day }: { day: string }) {
                   {p.label ?? (p.number === null ? 'Bill not here yet' : shortNumber(p.number))}
                 </span>
                 <span className="block text-caption text-on-surface-variant">
-                  {clockText(p.at)} · {METHOD[p.method]} · {people[p.staffId]}
-                  {p.reversed && ` · Taken back: ${p.reversed.reason}`}
+                  {clockText(p.at)}, {METHOD[p.method]}, {people[p.staffId]}
+                  {p.reversed && `. Taken back: ${p.reversed.reason}`}
                 </span>
               </span>
               <span className={`text-label-lg ${p.reversed ? 'font-normal line-through' : ''}`}>
@@ -186,7 +186,7 @@ function Unsettled({ show, title }: { show: 'open' | 'over'; title: string }) {
                   {b.label ?? shortNumber(b.number)}
                 </span>
                 <span className="block text-caption text-on-surface-variant">
-                  {shortNumber(b.number)} ·{' '}
+                  {shortNumber(b.number)},{' '}
                   {b.issuedAt.slice(0, 10) === today()
                     ? ''
                     : `${b.issuedAt.slice(8, 10)}/${b.issuedAt.slice(5, 7)}, `}

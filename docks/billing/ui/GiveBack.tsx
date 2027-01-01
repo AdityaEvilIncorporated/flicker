@@ -127,7 +127,7 @@ export function VoidPage({ billId }: { billId: string }) {
   return (
     <>
       <Header back={billHref(billId)} title="Void bill" />
-      <div className="rounded-md border border-error bg-error-container p-3 text-on-error-container">
+      <div className="rounded bg-error-container p-3 text-on-error-container">
         <p className="text-title">
           Void {shortNumber(bill.number)} ({rupees(totalPaise)})
         </p>

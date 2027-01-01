@@ -7,6 +7,7 @@ import { menuDock } from '@flicker/dock-menu';
 import { ordersDock } from '@flicker/dock-orders';
 import { paymentsDock } from '@flicker/dock-payments';
 import { printingDock } from '@flicker/dock-printing';
+import { punchCardDock } from '@flicker/dock-punch-card';
 import { qrDock } from '@flicker/dock-qr';
 import { mountDocks } from '@flicker/dock-sdk';
 import { shiftsDock } from '@flicker/dock-shifts';
@@ -31,6 +32,7 @@ const docks = [
   printingDock,
   qrDock,
   paymentsDock,
+  punchCardDock,
   shiftsDock,
 ];
 let world: ReturnType<typeof createTestRestaurants>;

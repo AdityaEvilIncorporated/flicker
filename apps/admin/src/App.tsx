@@ -157,7 +157,7 @@ function PanelBody({
   const page = pageFor(route, me, drafts);
   const title = page?.title ?? 'Not found';
   useEffect(() => {
-    document.title = `${title} · Admin`;
+    document.title = `${title}, Admin`;
   }, [title]);
 
   const boss = me.level === 'superadmin';

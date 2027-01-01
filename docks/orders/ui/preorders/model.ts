@@ -34,7 +34,7 @@ export function whenText(pickupAt: string | null, now = new Date()): string {
       : day.format(at) === day.format(tomorrow)
         ? 'Tomorrow'
         : dayName.format(at);
-  return `${named} · ${time.format(at)}`;
+  return `${named}, ${time.format(at)}`;
 }
 
 /** Today's and what is overdue, apart from later days. */

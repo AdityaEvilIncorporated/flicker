@@ -504,3 +504,39 @@ test('says which lines came together, without internet or not, and from which ou
     { with: more, offline: true },
   ]);
 });
+
+describe('paid on a bill', () => {
+  test('a mark is undone with its payment, and the others stay', async () => {
+    const shop = await world.restaurant();
+    const { deviceId } = await shop.till();
+    const orders = shop.ask(staff(shop, 'waiter', deviceId));
+    const input = parcel();
+    const { orderId } = input;
+    await orders.takeOrder(input);
+    const [line] = input.lines;
+    const total = line?.linePaise ?? 0;
+    const mark = async (amountPaise: number) => {
+      const changeId = randomUUID();
+      const answer = await orders.markPaid({ changeId, orderId, amountPaise, method: 'cash' });
+      return { markId: changeId, paid: answer.ok && answer.value.markedPaid };
+    };
+    const undo = (...markIds: string[]) =>
+      orders.undoPaid({ changeId: randomUUID(), orderId, markIds });
+    const part = await mark(total - 1);
+    const rest = await mark(1);
+    expect([part.paid, rest.paid]).toEqual([false, true]);
+
+    const undone = { ok: true, value: { orderId, markedPaid: false } };
+    expect(await undo(part.markId)).toEqual(undone);
+    // A repeat, and a mark that never was, change nothing.
+    expect(await undo(part.markId, randomUUID())).toEqual(undone);
+    expect((await mark(total)).paid).toBe(true);
+
+    const kitchen = shop.ask(staff(shop, 'kitchen'));
+    const ask = { changeId: randomUUID(), orderId, markIds: [rest.markId] };
+    expect(await kitchen.undoPaid(ask)).toEqual(no('not_allowed'));
+    const other = await world.restaurant();
+    expect(await other.ask(staff(other, 'waiter')).undoPaid(ask)).toEqual(no('not_found'));
+    expect(await orders.readOrder({ orderId })).toMatchObject({ value: { markedPaid: true } });
+  });
+});

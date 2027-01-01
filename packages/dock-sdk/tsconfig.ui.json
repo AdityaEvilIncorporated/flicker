@@ -1,6 +1,6 @@
 {
   "extends": "@flicker/config/tsconfig.web.json",
   "compilerOptions": { "types": [] },
-  "include": ["ui"],
+  "include": ["ui", "counter"],
   "exclude": ["ui/*.test.ts"]
 }

@@ -70,7 +70,7 @@ export default function Review() {
                 <h2 className="text-title">{view.title}</h2>
                 <p className="text-on-surface-variant">
                   {when(record.madeAt)}
-                  {who && ` · ${who}`} · only on this device
+                  {who && `, ${who}`}, only on this device
                 </p>
               </div>
               <Chip status="overdue" label="Not sent" />
@@ -111,7 +111,7 @@ export default function Review() {
                     <h2 className="text-title">{view.title}</h2>
                     <p className="text-on-surface-variant">
                       {when(record.madeAt)}
-                      {who && ` · ${who}`}
+                      {who && `, ${who}`}
                     </p>
                   </div>
                   <Chip status="overdue" label={record.status === 'held' ? 'Held' : 'To check'} />

@@ -1,8 +1,25 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { businessDate } from '@flicker/money';
-import type { OrdersCalls } from '@flicker/schemas';
+import type {
+  BillingCalls,
+  BillSummary,
+  OrdersCalls,
+  OrderView,
+  TablesCalls,
+} from '@flicker/schemas';
 import { AppError } from '@flicker/station';
-import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import {
+  and,
+  arrayOverlaps,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import * as t from '../db/schema';
 import type { StampInput } from '../offline-bodies';
 import { addDays } from './days';
@@ -11,6 +28,7 @@ import {
   countStamps,
   findRewards,
   isOpen,
+  isUnused,
   lastTreats,
   lockCard,
   looseStamps,
@@ -24,18 +42,57 @@ import {
 
 const NOT_ACCEPTED = ['draft', 'waiting'];
 
-/** What a stamp is for: one order, or everything that a party at a table orders in one visit. */
-interface Meal {
+/** What a stamp is for, and what else it stands for, so that none of it gives a second one. */
+interface Thing {
+  readonly billId: string | null;
+  readonly orderId: string | null;
   readonly sittingId: string | null;
   readonly orderIds: readonly string[];
-  readonly spentPaise: number;
+  /** Null when staff typed no amount. */
+  readonly spentPaise: number | null;
+  /** The stamps for the same thing. */
+  readonly same: SQL | undefined;
+}
+
+export interface Others {
+  readonly orders: OrdersCalls;
+  readonly billing: BillingCalls;
+  readonly tables: TablesCalls;
+}
+
+const s = t.stamps;
+/** Given for one of these orders, alone or with others. */
+const forOrders = (ids: readonly string[]): SQL | undefined =>
+  ids.length === 0
+    ? undefined
+    : or(inArray(s.orderId, [...ids]), arrayOverlaps(s.orderIds, [...ids]));
+
+function thingOfBill(bill: BillSummary): Thing {
+  if (bill.isVoid) refuse('bill_void');
+  return {
+    billId: bill.billId,
+    orderId: null,
+    sittingId: null,
+    orderIds: bill.orderIds,
+    spentPaise: bill.payablePaise - bill.refundedPaise,
+    // One given for a bill that this one corrects counts, and one given before there was a bill. Two
+    // bills of one meal are two bills.
+    same: or(
+      inArray(s.billId, [bill.billId, ...bill.replaces]),
+      and(isNull(s.billId), forOrders(bill.orderIds)),
+    ),
+  };
 }
 
 /**
- * The meal of this order, if the order may give a stamp. Practice orders never do. Until the billing
- * dock is there, a party's visit stands for its bill.
+ * The bill of this order, or while it has none its meal: one order, or everything that a party at a
+ * table orders in one visit, also from before it joined another. Practice orders never give a stamp.
  */
-async function readMeal(orders: OrdersCalls, orderId: string): Promise<Meal> {
+async function thingOfOrder(
+  { tx, session }: Act,
+  { orders, billing, tables }: Others,
+  orderId: string,
+): Promise<Thing> {
   const answer = await orders.readOrder({ orderId });
   if (!answer.ok) {
     refuse(answer.refusal.reason === 'not_found' ? 'order_missing' : 'orders_unavailable');
@@ -44,35 +101,83 @@ async function readMeal(orders: OrdersCalls, orderId: string): Promise<Meal> {
   if (practice === true) refuse('practice_order');
   if (stage === 'cancelled') refuse('order_cancelled');
   if (NOT_ACCEPTED.includes(stage)) refuse('order_not_accepted');
-  if (place === null) return { sittingId: null, orderIds: [orderId], spentPaise: totalPaise };
-  const { sittingId } = place;
-  const all = await orders.listSittingOrders({ sittingId });
-  if (!all.ok) refuse('orders_unavailable');
-  const counts = all.value.orders.filter(
-    (o) => o.practice !== true && o.stage !== 'cancelled' && !NOT_ACCEPTED.includes(o.stage),
-  );
+
+  const billed = await billing.listOrderBills({ orderId });
+  if (!billed.ok && billed.refusal.reason !== 'not_available') refuse('bills_unavailable');
+  const things = billed.ok ? billed.value.bills.map(thingOfBill) : [];
+  for (const thing of things) {
+    if ((await stampsFor({ tx, session }, thing)).counting === undefined) return thing;
+  }
+  const [first] = things;
+  if (first !== undefined) return first;
+
+  const sittingIds: string[] = [];
+  let [orderIds, spentPaise] = [[orderId], totalPaise];
+  if (place !== null) {
+    sittingIds.push(place.sittingId);
+    if (place.kind === 'table') {
+      const by = { kind: 'sitting', sittingId: place.sittingId } as const;
+      const party = await tables.readSitting({ by });
+      const now = party.ok ? party.value.sitting : null;
+      if (now) sittingIds.push(now.sittingId, ...now.mergedSittingIds);
+    }
+    const all: OrderView[] = [];
+    for (const sittingId of new Set(sittingIds)) {
+      const found = await orders.listSittingOrders({ sittingId });
+      if (!found.ok) refuse('orders_unavailable');
+      all.push(...found.value.orders);
+    }
+    orderIds = [...new Set(all.map((o) => o.orderId))];
+    spentPaise = all
+      .filter(
+        (o) => o.practice !== true && o.stage !== 'cancelled' && !NOT_ACCEPTED.includes(o.stage),
+      )
+      .reduce((sum, o) => sum + o.totalPaise, 0);
+  }
   return {
-    sittingId,
-    orderIds: all.value.orders.map((o) => o.orderId),
-    spentPaise: counts.reduce((sum, o) => sum + o.totalPaise, 0),
+    billId: null,
+    orderId,
+    sittingId: place?.sittingId ?? null,
+    orderIds,
+    spentPaise,
+    same: or(
+      forOrders(orderIds),
+      sittingIds.length === 0 ? undefined : inArray(s.sittingId, sittingIds),
+    ),
   };
 }
 
+const markOf = (tenantId: string, reference: string): string =>
+  createHash('sha256').update(`${tenantId} ${reference}`).digest('hex').slice(0, 8);
+
+async function stampsFor({ tx, session }: Pick<Act, 'tx' | 'session'>, { same }: Thing) {
+  const rows = await tx
+    .select({ billId: s.billId, orderId: s.orderId, turn: s.turn, takenBack: t.takenBack.id })
+    .from(s)
+    .leftJoin(t.takenBack, and(eq(t.takenBack.tenantId, s.tenantId), eq(t.takenBack.stampId, s.id)))
+    .where(and(eq(s.tenantId, session.tenantId), same));
+  return { rows, counting: rows.find((r) => r.takenBack === null) };
+}
+
 /**
- * One stamp, for one meal at a table, one other order, or one bill number. `accepted` is a manager who has seen what does not fit in a
- * record made without internet. Nobody can accept a second stamp for the same thing, or one for a
- * practice order.
+ * One stamp, for one bill, one meal, one other order, or one typed number. `accepted` is a manager who
+ * has seen what does not fit in a record made without internet. Nobody can accept a second stamp for
+ * the same thing, or one for a practice order.
  */
 export async function giveStamp(
   act: Act,
   stampId: string,
   input: StampInput,
-  { orders, accepted }: { readonly orders: OrdersCalls; readonly accepted: boolean },
+  { accepted, ...others }: Others & { readonly accepted: boolean },
 ): Promise<{ cardId: string; repeat: boolean; earned: string[] }> {
   const { tx, session, at, staffId, deviceId } = act;
   const { tenantId } = session;
-  const { orderId, reference } = input;
-  const s = t.stamps;
+  const { billId, orderId, reference } = input;
+  // One at a time in a restaurant. A bill, its orders and a meal can stand for the same thing, and no
+  // index sees that.
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`punch-card:${tenantId}:stamps`}, 0))`,
+  );
   const card = await lockCard(act, input.card);
 
   const [earlier] = await tx
@@ -80,11 +185,16 @@ export async function giveStamp(
     .from(s)
     .where(and(eq(s.tenantId, tenantId), eq(s.id, stampId)));
   if (earlier !== undefined) {
+    // An order's stamp may have been saved for its bill.
+    const forOrder =
+      orderId !== null && (earlier.orderId === orderId || earlier.orderIds.includes(orderId));
     const same =
       earlier.cardId === card.id &&
-      earlier.orderId === orderId &&
-      earlier.reference === reference &&
-      (orderId !== null || earlier.spentPaise === input.spentPaise);
+      (orderId !== null
+        ? forOrder
+        : earlier.billId === billId &&
+          earlier.reference === reference &&
+          (reference === null || earlier.spentPaise === input.spentPaise));
     if (!same) refuse('id_used');
     return { cardId: card.id, repeat: true, earned: [] };
   }
@@ -92,51 +202,51 @@ export async function giveStamp(
   const rules = await newestRules(tx, session);
   if (rules === undefined) refuse('card_not_set');
   if (!rules.active && !accepted) refuse('card_off');
-  const meal = orderId === null ? undefined : await readMeal(orders, orderId);
-  const spentPaise = meal?.spentPaise ?? input.spentPaise;
-  if (meal === undefined && !accepted) {
-    // With Orders on, a typed number could bring a second stamp for an order that gave one.
-    const taking = await orders.isTakingOrders({});
-    if (taking.ok) refuse('order_needed');
-    if (taking.refusal.reason !== 'not_available') refuse('orders_unavailable');
+
+  const day = businessDate(at);
+  let thing: Thing;
+  if (billId !== null) {
+    const answer = await others.billing.readBill({ billId });
+    if (!answer.ok) {
+      refuse(answer.refusal.reason === 'not_found' ? 'bill_missing' : 'bills_unavailable');
+    }
+    thing = thingOfBill(answer.value);
+  } else if (orderId !== null) {
+    thing = await thingOfOrder(act, others, orderId);
+  } else {
+    if (!accepted) {
+      // With Orders or Billing on, a typed number could bring a second stamp for what gave one.
+      const taking = await others.orders.isTakingOrders({});
+      if (taking.ok) refuse('order_needed');
+      if (taking.refusal.reason !== 'not_available') refuse('orders_unavailable');
+      const making = await others.billing.isMakingBills({});
+      if (making.ok) refuse('bill_needed');
+      if (making.refusal.reason !== 'not_available') refuse('bills_unavailable');
+    }
+    thing = {
+      billId: null,
+      orderId: null,
+      sittingId: null,
+      orderIds: [],
+      spentPaise: input.spentPaise,
+      same: and(eq(s.day, day), eq(s.referenceMark, markOf(tenantId, reference ?? ''))),
+    };
   }
+  const { spentPaise } = thing;
   if (rules.minSpendPaise !== null && !accepted) {
     const { minSpendPaise } = rules;
     if (spentPaise === null) refuse('spend_needed', { minSpendPaise });
     if (spentPaise < minSpendPaise) refuse('spend_too_low', { minSpendPaise });
   }
 
-  const day = businessDate(at);
-  // At a table also by the orders, because a party that joined another has a new sitting.
-  const sameThing =
-    meal === undefined
-      ? and(eq(s.day, day), eq(s.reference, reference ?? ''))
-      : or(
-          inArray(s.orderId, [...meal.orderIds]),
-          meal.sittingId === null ? undefined : eq(s.sittingId, meal.sittingId),
-        );
-  const readBefore = async () => {
-    const rows = await tx
-      .select({ orderId: s.orderId, turn: s.turn, takenBack: t.takenBack.id })
-      .from(s)
-      .leftJoin(
-        t.takenBack,
-        and(eq(t.takenBack.tenantId, s.tenantId), eq(t.takenBack.stampId, s.id)),
-      )
-      .where(and(eq(s.tenantId, tenantId), sameThing));
-    return { rows, counting: rows.find((r) => r.takenBack === null) };
-  };
-  const refuseSecond = (counting: { readonly orderId: string | null } | undefined): never =>
-    refuse(
-      counting === undefined || counting.orderId === orderId
-        ? 'already_stamped'
-        : 'meal_already_stamped',
-    );
-  // One that was taken back leaves room for the next. The turns before may have gaps, because deleting
-  // a customer empties the bill numbers of theirs. Of two at the same moment, both get the same turn
-  // here, and the database lets one of them in.
-  const { rows: before, counting } = await readBefore();
-  if (counting !== undefined) refuseSecond(counting);
+  // One that was taken back leaves room for the next.
+  const { rows: before, counting } = await stampsFor(act, thing);
+  if (counting !== undefined) {
+    const own =
+      counting.orderId === thing.orderId &&
+      (counting.billId === thing.billId || counting.billId === null);
+    refuse(own ? 'already_stamped' : 'meal_already_stamped');
+  }
   const added = await tx
     .insert(s)
     .values({
@@ -144,11 +254,14 @@ export async function giveStamp(
       id: stampId,
       cardId: card.id,
       customerId: card.customerId,
-      orderId,
+      billId: thing.billId,
+      orderId: thing.orderId,
+      orderIds: [...thing.orderIds],
       reference,
+      referenceMark: reference === null ? null : markOf(tenantId, reference),
       spentPaise,
       day,
-      sittingId: meal?.sittingId ?? null,
+      sittingId: thing.sittingId,
       turn: Math.max(0, ...before.map((r) => r.turn)) + 1,
       madeOffline: act.offline,
       staffId,
@@ -157,18 +270,15 @@ export async function giveStamp(
     })
     .onConflictDoNothing()
     .returning({ id: s.id });
-  if (added.length === 0) {
-    const [sameId] = await tx
-      .select({ id: s.id })
-      .from(s)
-      .where(and(eq(s.tenantId, tenantId), eq(s.id, stampId)));
-    if (sameId !== undefined) refuse('id_used');
-    refuseSecond((await readBefore()).counting);
-  }
+  if (added.length === 0) refuse('id_used');
   await act.log({
     action: 'stamps.given',
     recordId: stampId,
-    details: { card: card.id, ...(orderId !== null ? { order: orderId } : {}) },
+    details: {
+      card: card.id,
+      ...(thing.billId !== null ? { bill: thing.billId } : {}),
+      ...(orderId !== null ? { order: orderId } : {}),
+    },
   });
   return { cardId: card.id, repeat: false, earned: await fillCard(act, card, rules) };
 }
@@ -202,6 +312,21 @@ async function fillCard(act: Act, card: Card, rules: Rules): Promise<string[]> {
     onCard -= stampsNeeded;
   }
   return earned;
+}
+
+/**
+ * The reward of a card that is full already: the restaurant asks for fewer stamps now, or stamps came
+ * back to it. Otherwise the guest would get it only with the next stamp.
+ */
+export async function claimReward(
+  act: Act,
+  cardId: string,
+): Promise<{ cardId: string; repeat: boolean }> {
+  const card = await lockCard(act, { cardId });
+  const rules = await newestRules(act.tx, act.session);
+  if (rules === undefined) refuse('card_not_set');
+  const earned = await fillCard(act, card, rules);
+  return { cardId, repeat: earned.length === 0 };
 }
 
 export async function giveBirthdayTreat(
@@ -387,6 +512,24 @@ export async function takeBack(
     return { cardId: card.id, repeat: false };
   }
   await add({ id, stampId: recordId, stampsBack: 0 });
+  // The reward it filled has expired unused: that one goes, with all its stamps, and nothing else does.
+  const today = businessDate(at);
+  const [expired] = await findRewards(
+    tx,
+    session,
+    at,
+    and(
+      eq(t.rewards.cardId, card.id),
+      lt(t.rewards.lastDay, today),
+      sql`${recordId}::uuid = ANY(${t.rewards.stampIds})`,
+      isUnused,
+    ),
+    1,
+  );
+  if (expired !== undefined) {
+    await add({ id: randomUUID(), rewardId: expired.id, stampsBack: 0 });
+    return { cardId: card.id, repeat: false };
+  }
   const onCard = (await countStamps(tx, session, [card.id])).get(card.id) ?? 0;
   if (onCard < 0) {
     const mine = and(eq(t.rewards.cardId, card.id), eq(t.rewards.kind, 'full_card'), isOpen(at));

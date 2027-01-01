@@ -1,6 +1,5 @@
 import { Button, TextArea } from '@flicker/ui';
 import { useState } from 'react';
-import { beginSetup } from '../setup/preparing';
 import { detailsOf, draftOf, LegalFields } from '../legal/LegalFields';
 import { call, type Feature, type Restaurant } from './api';
 import { Form, Page, Problem, useAction } from './parts';
@@ -25,7 +24,7 @@ function Legal({ restaurant, onChange }: { restaurant: Restaurant; onChange: () 
     });
   };
   return (
-    <section className="flex flex-col gap-1">
+    <section className="flex flex-col gap-2">
       <h2 className="text-title">For your bills</h2>
       {draft ? (
         <Form submit="Save" busy={busy} onSubmit={save}>
@@ -33,16 +32,16 @@ function Legal({ restaurant, onChange }: { restaurant: Restaurant; onChange: () 
           <Problem>{error}</Problem>
         </Form>
       ) : (
-        <div className="flex items-start justify-between gap-3">
+        <div className="panel flex items-start justify-between gap-3 p-4">
           {legal ? (
             <div>
               <p>{legal.legalName}</p>
               <p>{legal.address}</p>
-              <p>{legal.gstin ? `GSTIN ${legal.gstin}` : 'Not registered for GST'}</p>
-              <p>FSSAI {legal.fssai}</p>
+              <p>{legal.gstin ? `GSTIN ${legal.gstin}` : 'No GST number'}</p>
+              {legal.fssai && <p>FSSAI {legal.fssai}</p>}
             </div>
           ) : (
-            <p>We need your legal name, address, GSTIN and FSSAI number.</p>
+            <p>We need your legal name and address.</p>
           )}
           <button
             type="button"
@@ -97,9 +96,7 @@ export function Waiting({
     >
       {asked && (
         <Form submit="Send answer" busy={busy} disabled={!answer.trim()} onSubmit={send}>
-          <p className="rounded-md border border-outline-variant bg-surface-bright p-3">
-            {restaurant.question}
-          </p>
+          <p className="panel p-4 text-body-lg">{restaurant.question}</p>
           <TextArea
             label="Your answer"
             maxLength={1000}
@@ -110,21 +107,16 @@ export function Waiting({
         </Form>
       )}
       {names.length > 0 && (
-        <section className="flex flex-col gap-1">
+        <section className="flex flex-col gap-2">
           <h2 className="text-title">You asked for</h2>
           <p>{names.join(', ')}</p>
         </section>
       )}
       <Legal restaurant={restaurant} onChange={onChange} />
-      <section className="flex flex-col gap-3 border-t border-outline-variant pt-4">
-        <h2 className="text-title">Set up while you wait</h2>
-        <p className="text-on-surface-variant">
-          Add your menu, tables and staff. Guests see nothing until you are approved.
-        </p>
-        <Button block onClick={beginSetup}>
-          Start setting up
-        </Button>
-      </section>
+      <p className="text-on-surface-variant">
+        Once we approve it, you read the agreement and the price here. After your yes you can add
+        your menu, tables and staff.
+      </p>
       <Button look="quiet" onClick={onChange}>
         Check for an answer
       </Button>

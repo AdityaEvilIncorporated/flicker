@@ -82,13 +82,20 @@ describe('public site pages', () => {
     expect(render('/')).not.toMatch(/sign.?up/i);
   });
 
-  it('marks as ready only what version one has', () => {
+  it('marks as ready only what is live', () => {
     for (const path of ['/', '/features']) {
       const rows = render(path).split('<li class="py-3">').slice(1);
       const ready = rows
         .filter((row) => !row.includes('Being built'))
         .map((row) => /font-semibold[^>]*>([^<]+)/.exec(row)?.[1]);
-      expect(ready, path).toEqual(['Menu', 'QR ordering', 'Tables', 'Kitchen screen', 'Orders']);
+      expect(ready, path).toEqual([
+        'Menu',
+        'QR ordering',
+        'Tables',
+        'Kitchen screen',
+        'Orders',
+        'Billing and GST',
+      ]);
       expect(rows).toHaveLength(11);
     }
   });
@@ -102,7 +109,7 @@ describe('public site pages', () => {
 
   it('takes the name and addresses from the build settings', () => {
     const html = render('/contact', set);
-    expect(html).toContain('Contact · Example Name');
+    expect(html).toContain('Contact, Example Name');
     expect(html).toContain('mailto:hello@example.test');
     expect(html).toContain('href="https://app.example.test"');
     expect(html).toContain('https://site.example.test/contact');
