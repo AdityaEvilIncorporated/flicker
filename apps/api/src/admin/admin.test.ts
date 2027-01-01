@@ -492,6 +492,7 @@ describe('the limits of an admin', () => {
         ['features/menu/start', because],
         [`restaurants/${id}/ordering/stop`, because],
         [`restaurants/${id}/ordering/start`, because],
+        [`restaurants/${id}/messages`, { ...because, limit: 10 }],
         ['ordering/stop', because],
         ['ordering/start', because],
         [`restaurants/${id}/suspend`, because],

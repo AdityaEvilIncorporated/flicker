@@ -11,6 +11,7 @@ import {
 } from '@flicker/dock-sdk/counter';
 import { Button, Empty, Field, PageHeader, Select, TextArea, Toggle, useToast } from '@flicker/ui';
 import { useState } from 'react';
+import { AUTOMATIC_FOOTER, AUTOMATIC_TEXTS, automaticMessage, STOP_BUTTON } from '../automatic';
 import { FIRST_DAYS, FIRST_HOURS, FIRST_WORDS, wholeMessage } from '../rules';
 import {
   KIND_LIST,
@@ -21,13 +22,15 @@ import {
   type Kind,
   type Rules,
   type Template,
+  type WhatsAppView,
 } from './model';
+import { NumberSection } from './NumberSection';
 import { REASONS } from './reasons';
 
 /** The messages and the rules, or one message: what follows `setup/` says which. */
 export default function SetupScreen({ canChange, rest }: ScreenProps) {
   const templates = useServer<{ templates: Template[] }>(`${PATH}/templates`, { live: true });
-  const rules = useServer<{ rules: Rules; connected: boolean }>(`${PATH}/rules`);
+  const rules = useServer<{ rules: Rules; whatsApp: WhatsAppView }>(`${PATH}/rules`);
   const [first = ''] = rest.split('/');
   const kind = KIND_LIST.find((k) => k === first);
   const found = templates.data?.templates;
@@ -41,6 +44,7 @@ export default function SetupScreen({ canChange, rest }: ScreenProps) {
           key={kind}
           kind={kind}
           template={found.find((t) => t.kind === kind)}
+          automatic={rules.data?.rules.way === 'automatic'}
           canChange={canChange}
           onSaved={templates.reload}
         />
@@ -70,11 +74,20 @@ export default function SetupScreen({ canChange, rest }: ScreenProps) {
             })}
           </ul>
           {rules.data ? (
-            <RulesForm
-              rules={rules.data.rules}
-              connected={rules.data.connected}
-              canChange={canChange}
-            />
+            <>
+              <NumberSection
+                whatsApp={rules.data.whatsApp}
+                isOwner={isOwner}
+                onChange={rules.reload}
+              />
+              <RulesForm
+                key={rules.data.rules.way}
+                rules={rules.data.rules}
+                whatsApp={rules.data.whatsApp}
+                canChange={canChange}
+                onSaved={rules.reload}
+              />
+            </>
           ) : (
             <Waiting error={rules.error} reload={rules.reload} what="the rules" />
           )}
@@ -98,11 +111,14 @@ function whenText(kind: Kind, template: Template | undefined): string {
 function MessageForm({
   kind,
   template,
+  automatic,
   canChange,
   onSaved,
 }: {
   kind: Kind;
   template: Template | undefined;
+  /** The server sends, and WhatsApp approved the words. */
+  automatic: boolean;
   canChange: boolean;
   onSaved: () => void;
 }) {
@@ -148,7 +164,7 @@ function MessageForm({
     <>
       <PageHeader back={SETUP} title={KIND_NAMES[kind]} />
       <Toggle
-        label="Suggest this message"
+        label={automatic ? 'Send this message' : 'Suggest this message'}
         checked={form.active}
         disabled={off}
         onChange={(active) => set({ active })}
@@ -177,6 +193,7 @@ function MessageForm({
           onChange={(e) => set({ days: e.target.value })}
         />
       )}
+      {!automatic && (
       <TextArea
         label="Message"
         hint="{name} and {restaurant} are filled in for each guest."
@@ -186,18 +203,25 @@ function MessageForm({
         disabled={off}
         onChange={(e) => set({ words: e.target.value })}
       />
+      )}
       <section aria-labelledby="example" className="flex flex-col gap-1">
         <h2 id="example" className="text-label-lg">
           How it looks
         </h2>
         <p className="panel p-4 break-words whitespace-pre-line">
-          {wholeMessage(form.words, {
-            name: 'Meera',
-            restaurant: 'your restaurant',
-            page: '(link)',
-          })}
+          {automatic
+            ? `${automaticMessage(kind, 'Meera', 'your restaurant')}\n\n${AUTOMATIC_FOOTER}`
+            : wholeMessage(form.words, {
+                name: 'Meera',
+                restaurant: 'your restaurant',
+                page: '(link)',
+              })}
         </p>
-        <Hint>The last line is in every message, so that a guest can always stop.</Hint>
+        <Hint>
+          {automatic
+            ? `With two buttons: ${AUTOMATIC_TEXTS[kind].button}, and ${STOP_BUTTON}. WhatsApp approved these words, so they cannot be changed here.`
+            : 'The last line is in every message, so that a guest can always stop.'}
+        </Hint>
       </section>
       <Problem text={problem} />
       <Button busy={busy} disabled={off || !ok} onClick={save}>
@@ -225,12 +249,14 @@ function isReviewLink(text: string): boolean {
 
 function RulesForm({
   rules,
-  connected,
+  whatsApp: { possible, limit, sent, number },
   canChange,
+  onSaved,
 }: {
   rules: Rules;
-  connected: boolean;
+  whatsApp: WhatsAppView;
   canChange: boolean;
+  onSaved: () => void;
 }) {
   const online = useOnline();
   const toast = useToast();
@@ -243,13 +269,17 @@ function RulesForm({
     from: String(rules.fromMinute),
     to: String(rules.toMinute),
     review: rules.reviewUrl ?? '',
+    aMonth: rules.mostAMonth === null ? '' : String(rules.mostAMonth),
   });
+  const connected = possible && limit > 0 && number !== null;
+  const automatic = form.way === 'automatic';
   const set = (changes: Partial<typeof form>) => {
     setForm({ ...form, ...changes });
     setId(crypto.randomUUID());
   };
   const review = form.review.trim();
   const reviewOk = review === '' || isReviewLink(review);
+  const aMonth = form.aMonth.trim() === '' ? null : wholeNumber(form.aMonth, 1, limit);
   const hoursOk = Number(form.from) < Number(form.to);
   const off = !canChange || !online || busy;
   const save = () =>
@@ -261,10 +291,13 @@ function RulesForm({
           ...{ id, way: form.way, mostMessages: Number(form.most) },
           ...{ fromMinute: Number(form.from), toMinute: Number(form.to) },
           reviewUrl: review === '' ? null : review,
+          // Kept as it was while it cannot be typed.
+          mostAMonth: automatic ? (aMonth ?? null) : rules.mostAMonth,
         },
       });
       toast('Saved');
       setId(crypto.randomUUID());
+      onSaved();
     }, setProblem);
   return (
     <>
@@ -305,19 +338,30 @@ function RulesForm({
         error={reviewOk ? undefined : 'Paste the whole address, beginning with https.'}
         onChange={(e) => set({ review: e.target.value })}
       />
-      <Toggle
-        label="Send by itself"
-        hint={
-          connected
-            ? 'WhatsApp charges for each message. Switched off, staff press Send.'
-            : 'Not possible yet: WhatsApp has to be connected first. Until then staff press Send.'
-        }
-        checked={form.way === 'automatic'}
-        disabled={off || (!connected && form.way === 'tap')}
-        onChange={(on) => set({ way: on ? 'automatic' : 'tap' })}
-      />
+      {(connected || automatic) && (
+        <Toggle
+          label="Send by itself"
+          hint="WhatsApp charges you for each message. Switched off, staff press Send."
+          checked={automatic}
+          disabled={off}
+          onChange={(on) => set({ way: on ? 'automatic' : 'tap' })}
+        />
+      )}
+      {automatic && limit > 0 && (
+        <Field
+          label="Most messages in a month"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={6}
+          value={form.aMonth}
+          disabled={off}
+          hint={`Left empty, up to ${limit}. Sent this month: ${sent}.`}
+          error={aMonth === undefined ? `Type a number from 1 to ${limit}.` : undefined}
+          onChange={(e) => set({ aMonth: e.target.value })}
+        />
+      )}
       <Problem text={problem} />
-      <Button busy={busy} disabled={off || !reviewOk || !hoursOk} onClick={save}>
+      <Button busy={busy} disabled={off || !reviewOk || !hoursOk || (automatic && aMonth === undefined)} onClick={save}>
         Save rules
       </Button>
     </>

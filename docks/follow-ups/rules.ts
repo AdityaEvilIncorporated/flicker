@@ -9,6 +9,7 @@ export const FIRST_RULES = {
   fromMinute: 9 * 60,
   toMinute: 21 * 60,
   reviewUrl: null,
+  mostAMonth: null,
 } as const;
 
 /** What the screen suggests. Nothing is switched on before a manager does it. */

@@ -46,7 +46,10 @@ export type SafeLogEvent =
   | 'pay.step_failed'
   | 'pay.mail_failed'
   | 'pay.not_counted'
-  | 'pay.refund_failed';
+  | 'pay.refund_failed'
+  | 'whatsapp.look_failed'
+  | 'whatsapp.paused'
+  | 'whatsapp.stop_unmatched';
 
 export type SafeHttpMethod =
   'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' | 'OTHER';

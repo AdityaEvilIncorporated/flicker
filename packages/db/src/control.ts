@@ -24,6 +24,8 @@ export const tenants = pgTable('tenants', {
   createdBy: uuid('created_by'),
   /** Since when diners cannot order in the app here. */
   orderingStoppedAt: timestamp('ordering_stopped_at', { withTimezone: true }),
+  /** The most WhatsApp messages the server may send for it in a month. 0: none. */
+  whatsappLimit: integer('whatsapp_limit').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -443,4 +445,37 @@ export const tenantTextNotices = pgTable('tenant_text_notices', {
   page: text('page').$type<SitePage>().notNull(),
   number: integer('number').notNull(),
   toldAt: timestamp('told_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A restaurant's own WhatsApp number. The token and the PIN are encrypted by the server. */
+export const whatsappAccounts = pgTable('whatsapp_accounts', {
+  tenantId: uuid('tenant_id').notNull(),
+  businessId: text('business_id').notNull(),
+  numberId: text('number_id').notNull(),
+  phone: text('phone').notNull(),
+  name: text('name'),
+  token: text('token').notNull(),
+  pin: text('pin').notNull(),
+  status: text('status').$type<'starting' | 'ready' | 'failed'>().notNull().default('starting'),
+  problem: text('problem'),
+  texts: jsonb('texts')
+    .$type<
+      Partial<
+        Record<'birthday' | 'thank_you' | 'win_back', 'waiting' | 'approved' | 'refused'>
+      >
+    >()
+    .notNull()
+    .default({}),
+  checkAt: timestamp('check_at', { withTimezone: true }).notNull().defaultNow(),
+  pausedUntil: timestamp('paused_until', { withTimezone: true }),
+  pausedFor: text('paused_for'),
+  connectedAt: timestamp('connected_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const whatsappCounts = pgTable('whatsapp_counts', {
+  tenantId: uuid('tenant_id').notNull(),
+  /** The first day of it. */
+  month: date('month').notNull(),
+  sent: integer('sent').notNull(),
 });

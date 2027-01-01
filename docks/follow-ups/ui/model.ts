@@ -1,8 +1,9 @@
+import type { WhatsAppView } from '../api/index';
 import type { Result } from '../api/results';
 import type { GuestView, Rules } from '../api/store';
 import type { Kind, MessageState } from '../db/schema';
 
-export type { GuestView, Kind, MessageState, Result, Rules };
+export type { GuestView, Kind, MessageState, Result, Rules, WhatsAppView };
 
 export const PATH = '/api/docks/follow-ups';
 export const SEND = '#/d/follow-ups/send';

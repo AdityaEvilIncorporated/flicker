@@ -1,6 +1,7 @@
 import { Button, Chip, Empty, Tabs, useToast } from '@flicker/ui';
 import { useEffect, useState } from 'react';
 import { useChange, useLoad, wordsFor } from '../api';
+import { MessageLimit } from '../MessageLimit';
 import { OrderingSwitch } from '../OrderingSwitch';
 import {
   BackLink,
@@ -229,6 +230,15 @@ function Overview({ r, me, onChange }: { r: RestaurantPage; me: Me; onChange: ()
           )}
         </Panel>
       )}
+      {(r.status === 'active' || r.status === 'suspended') && (
+        <MessageLimit
+          key={r.messages.limit}
+          id={r.id}
+          messages={r.messages}
+          boss={boss}
+          onDone={onChange}
+        />
+      )}
       <Panel title="Legal details">
         <LegalFacts legal={r.legal} />
       </Panel>
@@ -363,7 +373,11 @@ type PlanDetails = {
   totalPaise?: { from: number; to: number };
   setupPaise?: { from: number; to: number };
 };
-function priceWords({ details }: Entry): string {
+function priceWords({ action, details }: Entry): string {
+  if (action === 'messages.limit_changed') {
+    const { from, to } = details as { from: number; to: number };
+    return `${from} to ${to} a month`;
+  }
   const paid = details as { paise?: number; setupPaise?: number; from?: string; to?: string };
   if (paid.paise !== undefined) {
     const what = paidFor(paid.setupPaise ?? 0, paid.from, paid.to);

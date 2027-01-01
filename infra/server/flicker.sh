@@ -26,6 +26,8 @@ TUNNEL=http://127.0.0.1:20241/ready
 API_NAMES='FLICKER_AUTH_SECRET FLICKER_AUTH_BASE_URL FLICKER_ALLOWED_ORIGINS BREVO_API_KEY BREVO_SENDER_EMAIL BREVO_SENDER_NAME'
 # All or none: without them restaurants cannot pay online, and everything else works.
 PAY_NAMES='RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET'
+# All or none as well: without them no restaurant can connect a WhatsApp number.
+WHATSAPP_NAMES='WHATSAPP_APP_ID WHATSAPP_SETUP_ID WHATSAPP_APP_SECRET WHATSAPP_VERIFY_TOKEN WHATSAPP_TOKEN_KEY WHATSAPP_LINKS'
 BACKUP_NAMES='FLICKER_BACKUP_BUCKET FLICKER_BACKUP_PUBLIC_KEY'
 
 die() {
@@ -101,13 +103,13 @@ save_settings() {
     [ -n "$line" ] || continue
     # The name is checked first, and an unknown one never shown: it could be part of a secret.
     name=${line%%=*}
-    [[ "$line" == *=* && " $API_NAMES $PAY_NAMES $BACKUP_NAMES TUNNEL_TOKEN " == *" $name "* ]] ||
+    [[ "$line" == *=* && " $API_NAMES $PAY_NAMES $WHATSAPP_NAMES $BACKUP_NAMES TUNNEL_TOKEN " == *" $name "* ]] ||
       die 'A line is not NAME=value with a name this server knows'
     value=${line#*=}
     allowed "$name" "$value" || die "The value of $name is empty or has a character that is not allowed"
     [[ "$seen" != *" $name "* ]] || die "$name was given twice"
     seen+="$name "
-    if [[ " $API_NAMES $PAY_NAMES " == *" $name "* ]]; then
+    if [[ " $API_NAMES $PAY_NAMES $WHATSAPP_NAMES " == *" $name "* ]]; then
       # In quotes, so that a space belongs to the value.
       api+="$name=\"$value\""$'\n'
     elif [[ " $BACKUP_NAMES " == *" $name "* ]]; then
@@ -124,6 +126,9 @@ save_settings() {
     done
     if [[ "$seen" == *' RAZORPAY_'* ]]; then
       for name in $PAY_NAMES; do [[ "$seen" == *" $name "* ]] || die "$name is missing"; done
+    fi
+    if [[ "$seen" == *' WHATSAPP_'* ]]; then
+      for name in $WHATSAPP_NAMES; do [[ "$seen" == *" $name "* ]] || die "$name is missing"; done
     fi
   fi
   if [ -n "$backup" ]; then

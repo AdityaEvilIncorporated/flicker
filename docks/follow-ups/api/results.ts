@@ -38,7 +38,7 @@ export async function resultsOf(
              SELECT 1 FROM dk_follow_ups_stops s
               WHERE s.tenant_id = m.tenant_id AND s.message_id = m.id))::int AS stopped
       FROM dk_follow_ups_messages m
-     WHERE m.tenant_id = ${session.tenantId} AND m.state = 'sent'
+     WHERE m.tenant_id = ${session.tenantId} AND (m.state = 'sent' AND m.undelivered_at IS NULL OR m.delivered_at IS NOT NULL)
        AND m.begun_at > ${at.toISOString()}::timestamptz - make_interval(days => ${days}::int)
      GROUP BY m.kind`);
   const found = new Map(rows.map((r) => [r.kind, r]));

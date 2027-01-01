@@ -1,5 +1,6 @@
 import { control, openDatabase, type Database } from '@flicker/db';
-import type { DockDefinition } from '@flicker/dock-sdk';
+import { createFollowUpsDock } from '@flicker/dock-follow-ups';
+import { loadTenantDockStates, type DockDefinition } from '@flicker/dock-sdk';
 import type { SafeLogger } from '@flicker/station';
 import { createAuthService, type EmailAdapter } from '@flicker/station/auth';
 import type { EventConsumer } from '@flicker/station/events';
@@ -20,6 +21,7 @@ import { createFaultWatch } from './health';
 import { createApiOffline } from './offline';
 import { createPayDesk, createPayJob, type PayService } from './pay';
 import { createDockTicker, type DockTickerOptions } from './ticker';
+import { createSeal, createWhatsAppDesk, createWhatsAppJob, type MetaService } from './whatsapp';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -71,6 +73,14 @@ export interface StartOptions extends Pick<
     readonly everyMs?: number;
     readonly now?: () => number;
   };
+  /** WhatsApp, for messages that go out without staff. Left out, no restaurant can connect a number. */
+  readonly whatsApp?: {
+    readonly meta: MetaService;
+    /** Encrypts what gives access to the restaurants' accounts. */
+    readonly key: string;
+    readonly everyMs?: number;
+    readonly now?: () => Date;
+  };
   /** The server cannot listen any more. */
   readonly onError?: () => void;
 }
@@ -85,7 +95,7 @@ export interface RunningApi {
 
 /** The whole server: databases, sign-in, docks, the web server and message delivery. */
 export async function startApi(options: StartOptions): Promise<RunningApi> {
-  const { urls, docks = [] } = options;
+  const { urls, whatsApp } = options;
   const faults = createFaultWatch(options.logger);
   const { logger } = faults;
   const live = createLiveHub(options.live);
@@ -107,6 +117,46 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       ...(urls.admin !== undefined ? { admin: open(urls.admin, 2) } : {}),
       signup: open(urls.auth, 2),
     };
+    const given = options.docks ?? [];
+    const numbers =
+      whatsApp !== undefined
+        ? createWhatsAppDesk({
+            // Of its own, so that a slow answer from Meta never holds up the other jobs.
+            jobs: open(urls.jobs, 2),
+            dataDb: databases.data,
+            meta: whatsApp.meta,
+            seal: createSeal(whatsApp.key),
+            async isOn(tenantId) {
+              const found = await loadTenantDockStates(databases.control, { tenantId }, given, {
+                ...(options.baseCapabilities !== undefined
+                  ? { baseCapabilities: options.baseCapabilities }
+                  : {}),
+              });
+              return found.states['follow-ups'] === 'on';
+            },
+            logger,
+            ...(whatsApp.now !== undefined ? { now: whatsApp.now } : {}),
+          })
+        : undefined;
+    const numbersJob =
+      numbers !== undefined
+        ? createWhatsAppJob({
+            desk: numbers,
+            logger,
+            ...(whatsApp?.everyMs !== undefined ? { everyMs: whatsApp.everyMs } : {}),
+          })
+        : undefined;
+    const docks =
+      numbers === undefined
+        ? given
+        : given.map((dock) =>
+            dock.manifest.id === 'follow-ups'
+              ? createFollowUpsDock({
+                  whatsApp: numbers,
+                  ...(whatsApp?.now !== undefined ? { now: whatsApp.now } : {}),
+                })
+              : dock,
+          );
     const auth = createAuthService({
       authDatabaseUrl: urls.auth,
       dataDb: databases.data,
@@ -229,6 +279,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
       diners,
       offline,
       ...(desk !== undefined ? { pay: desk } : {}),
+      ...(numbers !== undefined ? { whatsApp: numbers } : {}),
       docks,
       mail: options.emailAdapter,
       ...(options.name !== undefined ? { name: options.name } : {}),
@@ -265,6 +316,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
     ticker?.start();
     dues?.start();
     payJob?.start();
+    numbersJob?.start();
 
     const finish = async (): Promise<boolean> => {
       // Their answers never end by themselves, so the server would wait for them.
@@ -288,6 +340,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
         ticker?.stop(),
         dues?.stop(),
         payJob?.stop(),
+        numbersJob?.stop(),
       ]).then(() => true);
       const inTime = await Promise.race([finished, tooLate]);
       clearTimeout(timer);

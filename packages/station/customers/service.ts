@@ -128,6 +128,15 @@ async function findByPhone(
   return row;
 }
 
+/** Whose number it is here. Nobody, if it was never saved or they were deleted. */
+export async function findCustomerByPhone(
+  tx: Tx,
+  tenantId: string,
+  phone: string,
+): Promise<string | undefined> {
+  return (await findByPhone(tx, tenantId, phone))?.id;
+}
+
 /**
  * Customers by id, in no particular order, deleted ones included. Ids this restaurant does not
  * have are left out.

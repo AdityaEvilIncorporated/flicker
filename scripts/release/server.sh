@@ -71,6 +71,7 @@ optional() {
 # Prints the settings. Only ever goes into a pipe, never to the screen or a file.
 settings() {
   local base auth key sender tunnel backup pay_id pay_key pay_hook
+  local wa_app wa_setup wa_secret wa_verify wa_key
   [ -n "${SITE_NAME:-}" ] || { echo 'SITE_NAME is not set' >&2; return 1; }
   # One at a time, so that a missing one stops here and nothing is sent.
   base=$(sh scripts/secret.sh get flicker/web-address) || return 1
@@ -93,6 +94,19 @@ settings() {
     echo 'flicker/razorpay-live-id in the vault is not a live key, so nothing was sent.' >&2
     return 1
   }
+  # All five or none. They are made and saved as docs/WHATSAPP.md says.
+  wa_app=$(optional flicker/whatsapp-app-id) || return 1
+  wa_setup=$(optional flicker/whatsapp-setup-id) || return 1
+  wa_secret=$(optional flicker/whatsapp-app-secret) || return 1
+  wa_verify=$(optional flicker/whatsapp-verify) || return 1
+  wa_key=$(optional flicker/whatsapp-token-key) || return 1
+  if [ -z "$wa_app$wa_setup$wa_secret$wa_verify$wa_key" ]; then
+    echo 'No WhatsApp values in the vault, so restaurants cannot connect a number.' >&2
+  elif [ -z "$wa_app" ] || [ -z "$wa_setup" ] || [ -z "$wa_secret" ] || [ -z "$wa_verify" ] ||
+    [ -z "$wa_key" ]; then
+    echo 'Only some of the five WhatsApp values are in the vault, so nothing was sent.' >&2
+    return 1
+  fi
   # The four addresses are made from it, so a wrong one must stop here.
   [[ "$base" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || {
     echo 'flicker/web-address in the vault must be only the name, such as example.com: small letters, no https:// and no slash' >&2
@@ -108,6 +122,14 @@ settings() {
     echo "RAZORPAY_KEY_ID=$pay_id"
     echo "RAZORPAY_KEY_SECRET=$pay_key"
     echo "RAZORPAY_WEBHOOK_SECRET=$pay_hook"
+  fi
+  if [ -n "$wa_app" ]; then
+    echo "WHATSAPP_APP_ID=$wa_app"
+    echo "WHATSAPP_SETUP_ID=$wa_setup"
+    echo "WHATSAPP_APP_SECRET=$wa_secret"
+    echo "WHATSAPP_VERIFY_TOKEN=$wa_verify"
+    echo "WHATSAPP_TOKEN_KEY=$wa_key"
+    echo "WHATSAPP_LINKS=https://order.$base"
   fi
   echo "TUNNEL_TOKEN=$tunnel"
   echo "FLICKER_BACKUP_BUCKET=$FLICKER_PROJECT-backup"

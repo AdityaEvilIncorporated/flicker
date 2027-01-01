@@ -20,6 +20,7 @@ export const rules = pgTable('dk_follow_ups_rules', {
   fromMinute: integer('from_minute').notNull(),
   toMinute: integer('to_minute').notNull(),
   reviewUrl: text('review_url'),
+  mostAMonth: integer('most_a_month'),
   staffId: uuid('staff_id'),
   createdAt,
 });
@@ -68,6 +69,23 @@ export const messages = pgTable('dk_follow_ups_messages', {
   ...by,
   begunAt: at('begun_at').notNull(),
   decidedAt: at('decided_at'),
+  deliveredAt: at('delivered_at'),
+  readAt: at('read_at'),
+  undeliveredAt: at('undelivered_at'),
+  undeliveredFor: text('undelivered_for'),
+  createdAt,
+});
+
+export const replies = pgTable('dk_follow_ups_replies', {
+  ...ids,
+  providerId: text('provider_id').notNull(),
+  customerId: uuid('customer_id'),
+  phone: text('phone'),
+  messageId: uuid('message_id'),
+  kind: text('kind').$type<'text' | 'button' | 'other'>().notNull(),
+  body: text('body'),
+  isStop: boolean('is_stop').notNull(),
+  receivedAt: at('received_at').notNull(),
   createdAt,
 });
 

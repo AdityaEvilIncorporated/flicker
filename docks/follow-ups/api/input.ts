@@ -34,6 +34,8 @@ export const rulesInput = z
     fromMinute: z.int().min(480).max(1260),
     toMinute: z.int().min(480).max(1260),
     reviewUrl: reviewUrl.nullable(),
+    /** Of those the server sends by itself. Left out or null: only the platform's limit. */
+    mostAMonth: z.int().min(1).max(100_000).nullable().default(null),
   })
   .refine((r) => r.fromMinute < r.toMinute, 'The end is after the beginning');
 export type RulesInput = z.output<typeof rulesInput>;
@@ -69,6 +71,7 @@ export const agreeInput = z.strictObject({
   /** The place, from an owner signed in by email. */
   outletId: id.optional(),
 });
+export const disconnectInput = z.strictObject({ id });
 export const stopByStaffInput = z.strictObject({ id });
 
 /** Saved one by one, so a wrong one does not hold up the others. */
