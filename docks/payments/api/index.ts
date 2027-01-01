@@ -1,5 +1,6 @@
+import type { TenantSession, Tx } from '@flicker/db';
 import { defineDock, toPage, type DockDefinition, type DockRouteDeps } from '@flicker/dock-sdk';
-import { billingCalls, ordersCalls, recordId } from '@flicker/schemas';
+import { billingCalls, ordersCalls, qrCalls, recordId } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { tellScreens } from '@flicker/station/live';
@@ -18,8 +19,12 @@ import { paymentsManifest } from '../manifest';
 import { paymentsOffer } from './calls';
 import { isOpen } from './cash';
 import { giveBack, reversePayment, takePayment, type Approve, type Done } from './changes';
+import { answerClaim, claimsOf, confirmClaim, forStaff, listSaid } from './claims';
+import { readUpiId, registerGuestRoutes } from './guests';
 import {
+  answerInput,
   billsInput,
+  confirmInput,
   dayInput,
   listInput,
   newPayment,
@@ -36,11 +41,14 @@ import {
   toPaymentView,
   viewOf,
   type Act,
+  type Group,
+  type Money,
 } from './store';
 import { sumMoves } from './sums';
 
 export { paymentsConsumer } from './events';
 export { paymentsSyncKinds } from './offline';
+export type { GuestTable } from './guests';
 export type { BillMoney, PaymentView } from './store';
 
 /** Turning the dock off names this many bills and counts the rest. */
@@ -93,6 +101,11 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   /** Where the restaurant's money goes is the owner's alone. */
   const isOwner = requirePermission('subscription.manage');
 
+  const whole = async (tx: Tx, session: TenantSession, group: Group, money: Money) => ({
+    ...(await viewOf(tx, session, group, money)),
+    claims: forStaff(await claimsOf(tx, session, group.id), now()),
+  });
+
   async function change(
     c: Ctx,
     work: (act: Act, principal: Principal) => Promise<Done>,
@@ -113,6 +126,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
           offline: false,
           billing: deps.callDock(c, 'billing', billingCalls, tx),
           orders: deps.callDock(c, 'orders', ordersCalls, tx),
+          qr: deps.callDock(c, 'qr', qrCalls, tx),
           log: (activity, approvedBy) =>
             recordActivity(tx, principal, {
               ...activity,
@@ -120,7 +134,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
             }),
         };
         const { group, money, repeat } = await work(act, principal);
-        return { bill: await viewOf(tx, session, group, money), repeat };
+        return { bill: await whole(tx, session, group, money), repeat };
       });
       if (repeat) c.header('X-Idempotent-Replay', 'true');
       else if (bill.billId !== null) tellScreens(session, paymentsManifest, bill.billId);
@@ -144,6 +158,24 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     );
   });
 
+  /** Guests who said on their phone that they paid by UPI, and wait for somebody to look. */
+  app.get('/claims', mayCollect, async (c) => {
+    const session = deps.getSession(c);
+    return c.json({ claims: await deps.dataDb.withTenant(session, (tx) => listSaid(tx, session)) });
+  });
+
+  app.post('/claims/:id/confirm', mayCollect, async (c) => {
+    const claimId = param(c, 'id');
+    const input = await readJson(c, confirmInput);
+    return change(c, (act) => confirmClaim(act, { claimId, ...input }));
+  });
+
+  app.post('/claims/:id/answer', mayCollect, async (c) => {
+    const claimId = param(c, 'id');
+    const input = await readJson(c, answerInput);
+    return change(c, (act) => answerClaim(act, { claimId, ...input }));
+  });
+
   app.post('/bills/:id/returns', mayRecord, async (c) => {
     const billId = param(c, 'id');
     const input = await readJson(c, returnInput);
@@ -159,7 +191,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         const billing = deps.callDock(c, 'billing', billingCalls, tx);
         const group = await groupOf({ billing }, billId);
         if (group.bill === undefined) throw new AppError('NOT_FOUND');
-        return viewOf(tx, session, group, await moneyOf(tx, session, group.id));
+        return whole(tx, session, group, await moneyOf(tx, session, group.id));
       });
       return c.json({ bill });
     } catch (err) {
@@ -303,17 +335,10 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     });
   });
 
-  const newestSettings = (c: Ctx) =>
-    deps.dataDb.withTenant(deps.getSession(c), async (tx) => {
-      const s = t.settings;
-      const [found] = await tx
-        .select()
-        .from(s)
-        .where(eq(s.tenantId, deps.getSession(c).tenantId))
-        .orderBy(desc(s.createdAt), desc(s.id))
-        .limit(1);
-      return { upiId: found?.upiId ?? null };
-    });
+  const newestSettings = (c: Ctx) => {
+    const session = deps.getSession(c);
+    return deps.dataDb.withTenant(session, async (tx) => ({ upiId: await readUpiId(tx, session) }));
+  };
 
   app.get('/settings', mayCollect, async (c) => c.json(await newestSettings(c)));
 
@@ -354,10 +379,20 @@ export function createPaymentsDock({
   return defineDock({
     manifest: paymentsManifest,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
+    registerDinerRoutes: (app, deps) => registerGuestRoutes(app, deps, now),
     offers: paymentsOffer,
     whenReadOnly: {
       // Money for a bill that is there. A new bill is Billing's to refuse.
-      finishes: ['POST /payments', 'POST /payments/:id/reverse', 'POST /bills/:id/returns'],
+      finishes: [
+        'POST /payments',
+        'POST /payments/:id/reverse',
+        'POST /bills/:id/returns',
+        'POST /claims/:id/confirm',
+        'POST /claims/:id/answer',
+        // A guest who was paying when it became read-only.
+        'POST /claims/:id/said',
+        'POST /claims/:id/stop',
+      ],
     },
     async openItems({ session, dataDb }) {
       const b = t.bills;

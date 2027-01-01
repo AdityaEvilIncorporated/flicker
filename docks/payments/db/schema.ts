@@ -109,3 +109,22 @@ export const settings = pgTable('dk_payments_settings', {
   staffId: uuid('staff_id'),
   createdAt: createdAt(),
 });
+
+export type Outcome = 'confirmed' | 'counted' | 'not_arrived' | 'stopped';
+
+export const claims = pgTable('dk_payments_claims', {
+  ...key(),
+  billId: uuid('bill_id').notNull(),
+  groupId: uuid('group_id').notNull(),
+  visitId: uuid('visit_id').notNull(),
+  placeName: text('place_name').notNull(),
+  amountPaise: paise('amount_paise').notNull(),
+  shareIndex: integer('share_index'),
+  startedAt: time('started_at').notNull(),
+  saidAt: time('said_at'),
+  closedAt: time('closed_at'),
+  outcome: text('outcome').$type<Outcome>(),
+  paymentId: uuid('payment_id'),
+  staffId: uuid('staff_id'),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
+});

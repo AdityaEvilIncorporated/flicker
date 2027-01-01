@@ -34,7 +34,7 @@ export const qrManifest = {
     requires: [],
   },
   requiresDocks: ['menu'],
-  usesDocks: ['tables', 'orders', 'kitchen'],
+  usesDocks: ['tables', 'orders', 'kitchen', 'payments'],
   events: {
     sends: [
       'qr.order.sent',

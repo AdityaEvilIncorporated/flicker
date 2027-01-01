@@ -8,6 +8,7 @@ import {
   linesOf,
   MAX_LINES,
   moment,
+  name,
   note,
   orderLine,
   orderStage,
@@ -122,6 +123,34 @@ export const qrCalls = {
       waitingOrders: z.array(waitingOrder),
       keptOrders: z.array(keptOrder),
     }),
+    [],
+  ),
+
+  /**
+   * For a page on a guest's phone: which orders are their party's, whoever took them. It is about the
+   * visit that asks and nobody else's, so a dock can only learn of the table that its guest sits at.
+   * The request ends with `VISIT_ENDED` once the party has left.
+   */
+  readTable: read(
+    ['diner'],
+    z.strictObject({}),
+    z.strictObject({
+      /** What staff call the place. */
+      placeName: name,
+      /** Empty for a code that is only to try things out. */
+      orderIds: ids,
+    }),
+    [],
+  ),
+
+  /**
+   * The phones that show these orders, to tell them to look again. It may name one too many, so
+   * send them nothing but that.
+   */
+  listPhones: read(
+    ['staff', 'diner', 'event'],
+    z.strictObject({ orderIds: ids }),
+    z.strictObject({ visitIds: z.array(id) }),
     [],
   ),
 

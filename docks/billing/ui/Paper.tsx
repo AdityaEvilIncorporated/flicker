@@ -2,7 +2,7 @@ import { COMPOSITION_NOTE } from '@flicker/money';
 import type { ReactNode } from 'react';
 import { Pair } from './common';
 import { clockText, dayText, exact, lineText, rupees, type Bill } from './model';
-import { taxLines } from './taxes';
+import { taxLines } from '../tax-lines';
 
 const BLOCK = 'flex flex-col gap-1 px-4 py-3';
 
