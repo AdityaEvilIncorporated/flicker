@@ -17,8 +17,7 @@ import {
 
 /** Messages to guests in a real browser on the real server: the counter, the guest and the owner. */
 
-// In India, as the server's day is: elsewhere a visit of today can look like one of tomorrow.
-test.use({ actionTimeout: 10_000, timezoneId: 'Asia/Kolkata' });
+test.use({ actionTimeout: 10_000 });
 
 const DINER = 'http://127.0.0.1:4174';
 const PHONE = { width: 360, height: 780 };
