@@ -120,24 +120,43 @@ export const owedOn = (bill: BillSummary | undefined): number =>
 export const duePaise = (bill: BillSummary | undefined, { paidPaise }: Money): number =>
   Math.max(0, owedOn(bill) - paidPaise);
 
+/** What Orders was told about a bill: how much of each order is paid, and the marks that say so. */
+type Settled = Pick<typeof t.bills.$inferSelect, 'settled' | 'marks'>;
+
 /** Marks the bill's orders as paid, each for what it has on the bill and never twice for the same. */
 async function settleOrders(
   { orders }: Work,
   bill: BillSummary,
-  settled: Readonly<Record<string, number>>,
+  { settled, marks }: Settled,
   methods: readonly PaymentRow['method'][],
-) {
+): Promise<Settled> {
   const [method = null] = new Set(methods).size === 1 ? methods : [];
-  const now = { ...settled };
+  const now = { settled: { ...settled }, marks: { ...marks } };
   for (const { orderId, linesPaise } of bill.orders) {
     const amountPaise = linesPaise - (settled[orderId] ?? 0);
     if (amountPaise <= 0) continue;
     const changeId = crypto.randomUUID();
     const answer = await orders.markPaid({ changeId, orderId, amountPaise, method });
     // Without Orders, or after a restore that lost the order, the bill is paid all the same.
-    if (answer.ok) now[orderId] = linesPaise;
+    if (!answer.ok) continue;
+    now.settled[orderId] = linesPaise;
+    now.marks[orderId] = [...(now.marks[orderId] ?? []), changeId];
   }
   return now;
+}
+
+/** The bill is not paid any more, so its orders are not either. What staff marked themselves stays. */
+async function unsettleOrders({ orders }: Work, { settled, marks }: Settled): Promise<Settled> {
+  const undone = new Set<string>();
+  for (const [orderId, markIds] of Object.entries(marks)) {
+    const changeId = crypto.randomUUID();
+    const answer = await orders.undoPaid({ changeId, orderId, markIds: [...markIds] });
+    // While Orders is off its marks stay, and are undone when the bill is looked at the next time.
+    if (answer.ok || answer.refusal.reason === 'not_found') undone.add(orderId);
+  }
+  const left = <V>(of: Readonly<Record<string, V>>) =>
+    Object.fromEntries(Object.entries(of).filter(([orderId]) => !undone.has(orderId)));
+  return { settled: left(settled), marks: left(marks) };
 }
 
 /**
@@ -154,14 +173,17 @@ export async function refresh(work: Work, group: Group): Promise<Money> {
   const [before] = await tx.select().from(t.bills).where(here);
   const owed = owedOn(bill);
   const isPaid = !bill.isVoid && money.paidPaise >= owed;
-  const settled = isPaid
+  const told = { settled: before?.settled ?? {}, marks: before?.marks ?? {} };
+  const { settled, marks } = isPaid
     ? await settleOrders(
         work,
         bill,
-        before?.settled ?? {},
+        told,
         money.payments.filter((p) => p.reversal === null).map((p) => p.method),
       )
-    : (before?.settled ?? {});
+    : bill.isVoid
+      ? told
+      : await unsettleOrders(work, told);
   const now = {
     billId: bill.billId,
     number: bill.number,
@@ -173,6 +195,7 @@ export async function refresh(work: Work, group: Group): Promise<Money> {
     owedPaise: owed,
     paidPaise: money.paidPaise,
     settled,
+    marks,
     updatedAt: new Date(),
   };
   await tx

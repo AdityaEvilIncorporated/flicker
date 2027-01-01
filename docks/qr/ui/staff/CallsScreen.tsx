@@ -55,7 +55,7 @@ export default function CallsScreen({ canFinish }: ScreenProps) {
         <a
           key={order.orderId}
           href={`${ORDERS_HREF}/${order.orderId}`}
-          className="flex min-h-touch flex-col rounded-md border border-error bg-surface-bright p-3"
+          className="flex min-h-touch flex-col rounded bg-error-container text-on-error-container p-3"
         >
           <span className="text-title">{order.placeName}</span>
           <span>Order not answered for {waited(order.sentAt, now)}. Open it.</span>

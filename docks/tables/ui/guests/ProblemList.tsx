@@ -28,7 +28,7 @@ export function ProblemList({
             <span className="block text-caption text-on-surface-variant">
               {since(p.reportedAt, now)} ago
               {p.reportedByName !== null && `, ${p.reportedByName}`}
-              {!p.here && ', They have left'}
+              {!p.here && '. They have left'}
             </span>
           </span>
           {mayClose && (

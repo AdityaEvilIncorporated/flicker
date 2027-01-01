@@ -3,7 +3,6 @@ import { Button, Field, Select, Toggle } from '@flicker/ui';
 import { useRef, useState } from 'react';
 import type { SetupStep } from '../signup/api';
 import { Problem, useAction } from '../signup/parts';
-import { isPreparing } from './preparing';
 
 type Value = boolean | string | number;
 
@@ -12,8 +11,8 @@ const saveAnswers = (dockId: string, answers: Record<string, Value>) =>
     method: 'PATCH',
     body: answers,
     signInStep: true,
-    // The sign-up page shows its own sign-in. While preparing, the app must hear of an answer.
-    quiet: !isPreparing(),
+    // The sign-up page shows its own sign-in.
+    quiet: true,
   });
 
 function Question({
@@ -98,11 +97,7 @@ export function Questions({ steps, onDone }: { steps: readonly SetupStep[]; onDo
   return (
     <>
       {steps.map((step) => (
-        <section
-          key={step.dockId}
-          aria-label={step.name}
-          className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-bright p-3"
-        >
+        <section key={step.dockId} aria-label={step.name} className="flex flex-col gap-4 panel p-4">
           <h2 className="text-title">{step.name}</h2>
           {step.questions.map((question) => (
             <Question

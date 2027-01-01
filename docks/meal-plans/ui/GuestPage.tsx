@@ -2,7 +2,6 @@ import { callServer, useOnline, useServer, useSignedIn } from '@flicker/dock-sdk
 import {
   copyText,
   dayInWords,
-  dinerAddress,
   Hint,
   ManagerYes,
   NeedsInternet,
@@ -37,6 +36,7 @@ import {
 import {
   BACK_NAMES,
   END_NAMES,
+  guestPage,
   GUESTS,
   isOpen,
   momentText,
@@ -434,7 +434,7 @@ function CodeSheet({ guestId, onClose }: { guestId: string; onClose: () => void 
         `${PATH}/guests/${guestId}/link`,
         { method: 'POST', body: {} },
       );
-      setLink(`${dinerAddress(window.location)}/#/d/meal-plans/mine/${place}/${guest}`);
+      setLink(guestPage(place, guest));
     }, setProblem);
     // Once: the sheet is opened anew each time.
     // eslint-disable-next-line react-hooks/exhaustive-deps

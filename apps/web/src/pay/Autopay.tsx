@@ -1,7 +1,7 @@
 import { callServer } from '@flicker/dock-sdk/ui';
 import { Button, Dialog, useToast } from '@flicker/ui';
 import { useState } from 'react';
-import { rupees } from '../base-records/words';
+import { rupees } from '../rupees';
 import { Failure, LIST, useSend } from '../base/parts';
 import { dayText } from '../setup/data';
 import { accountText, PAY_HASH, type Pay } from './data';

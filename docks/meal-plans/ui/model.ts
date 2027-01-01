@@ -1,3 +1,4 @@
+import { dinerAddress } from '@flicker/dock-sdk/counter/words';
 import type { GuestView, Pass } from '../api/store';
 import type { BackReason, EndReason, Paid, Time } from '../rules';
 
@@ -16,6 +17,10 @@ export const PATH = '/api/docks/meal-plans';
 export const GUESTS = '#/d/meal-plans/guests';
 export const PLANS = '#/d/meal-plans/plans';
 export const guestHref = (guestId: string) => `${GUESTS}/${guestId}`;
+
+/** What the guest keeps: their page in the diner app. */
+export const guestPage = (place: string, guest: string): string =>
+  `${dinerAddress(window.location)}/#/d/meal-plans/mine/${place}/${guest}`;
 
 /** The guest's code in a scanned address, or undefined when it is another kind of code. */
 export const readCode = (text: string): string | undefined =>

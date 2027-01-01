@@ -34,7 +34,7 @@ export type Legal = {
   legalName: string;
   address: string;
   gstin: string | null;
-  fssai: string;
+  fssai: string | null;
 } | null;
 
 export type RequestRow = {
@@ -274,6 +274,8 @@ export type AgreementsPage = {
     monthPaise: number;
     afterTrialsPaise: number;
     setupPaise: number;
+    signatory: string | null;
+    notes: string | null;
     versions: { terms: number; privacy: number; refunds: number | null };
   }[];
   signup: { at: string; email: string; terms: string | null; privacy: string | null } | null;

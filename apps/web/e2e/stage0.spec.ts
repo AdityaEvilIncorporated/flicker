@@ -161,6 +161,8 @@ test('public site works on a slow phone with zero JS, strict CSP, WCAG 2.2 AA, a
       const start = Date.now();
       const res = await page.goto(`${url}${path}`, { waitUntil: 'load' });
       const loadMs = Date.now() - start;
+      // Fonts can arrive after `load`. Each page waits for its own, or the next one is charged for them.
+      await page.evaluate(async () => void (await document.fonts.ready));
       expect(res?.status(), path).toBe(200);
       expect(await page.locator('script').count(), `${path} scripts`).toBe(0);
       expect(bytesTransferred, `${path} bytes`).toBeLessThan(100 * 1024);

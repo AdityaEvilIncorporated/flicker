@@ -1,10 +1,4 @@
-import {
-  callServer,
-  useOnline,
-  useServer,
-  useSignedIn,
-  type ScreenProps,
-} from '@flicker/dock-sdk/ui';
+import { callServer, useOnline, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
 import {
   dayInWords,
   Hint,
@@ -16,7 +10,16 @@ import {
 } from '@flicker/dock-sdk/counter';
 import { Button, Empty, Loading, Sheet } from '@flicker/ui';
 import { useEffect, useState } from 'react';
-import { guestHref, isOpen, momentText, nameOf, PATH, REASONS, type Pass } from './model';
+import {
+  guestHref,
+  guestPage,
+  isOpen,
+  momentText,
+  nameOf,
+  PATH,
+  REASONS,
+  type Pass,
+} from './model';
 import { LINE, LIST, PAGE, Words } from './parts';
 import { mealsText, untilText } from './words';
 
@@ -115,51 +118,60 @@ function Standing({ pass, hasPhone, agreed }: Ending) {
 
 /** Opens WhatsApp with the words in it. A person presses Send there. */
 function RemindSheet({ ending, onClose }: { ending: Ending; onClose: () => void }) {
-  const { pass, customerId, name } = ending;
-  const { restaurant } = useSignedIn();
+  const { pass, customerId, guestId, name } = ending;
   const { run } = useWork(REASONS);
   const [id] = useState(() => crypto.randomUUID());
-  const [phone, setPhone] = useState<string>();
+  const [to, setTo] = useState<{ phone: string; restaurant: string; page: string }>();
   const [problem, setProblem] = useState<string>();
   useEffect(() => {
     void run(async () => {
-      const answer = await callServer<{ phone: string | null }>(
-        `/api/customers/${customerId}/phone`,
-        { method: 'POST', body: {} },
+      const [{ phone }, { place, guest }] = await Promise.all([
+        callServer<{ phone: string | null }>(`/api/customers/${customerId}/phone`, {
+          ...{ method: 'POST', body: {} },
+        }),
+        callServer<{ place: string; guest: string }>(`${PATH}/guests/${guestId}/link`, {
+          ...{ method: 'POST', body: {} },
+        }),
+      ]);
+      if (phone === null) return setProblem('There is no number any more.');
+      const { restaurant } = await callServer<{ restaurant: { name: string } }>(
+        `/api/public/${place}`,
       );
-      if (answer.phone === null) setProblem('There is no number any more.');
-      else setPhone(answer.phone);
+      setTo({ phone, restaurant: restaurant.name, page: guestPage(place, guest) });
     }, setProblem);
     // Once: the sheet is opened anew each time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customerId]);
+  }, [customerId, guestId]);
   const standing = isOpen(pass)
     ? `has ${mealsText(pass.left)} left, until ${dayInWords(pass.lastDay)}`
     : 'has ended';
-  const text = `Hello${name === null ? '' : ` ${name}`}, your meal plan “${pass.name}” at ${restaurant} ${standing}. Would you like another one? Just tell us at the counter.`;
+  const text =
+    to &&
+    `Hello${name === null ? '' : ` ${name}`}, your meal plan “${pass.name}” at ${to.restaurant} ${standing}. Would you like another one? Just tell us at the counter. Your plan: ${to.page}`;
   return (
     <Sheet open onClose={onClose} title={`Remind ${nameFor(ending)}`}>
-      <p className="break-words">{text}</p>
       <Problem text={problem} />
-      {phone === undefined ? (
-        !problem && <Loading />
-      ) : (
-        <a
-          href={whatsAppLink(phone, text)}
-          target="_blank"
-          rel="noreferrer"
-          onClick={() =>
-            // That it was opened is only a note. WhatsApp opens whether it is saved or not.
-            void callServer(`${PATH}/passes/${pass.id}/reminded`, {
-              ...{ method: 'POST', body: { id } },
-            }).catch(() => undefined)
-          }
-          className="flex min-h-touch items-center justify-center rounded bg-primary px-4 text-label-lg text-on-primary"
-        >
-          Open WhatsApp
-        </a>
+      {!text && !problem && <Loading />}
+      {text && (
+        <>
+          <p className="break-words">{text}</p>
+          <a
+            href={whatsAppLink(to.phone, text)}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() =>
+              // That it was opened is only a note. WhatsApp opens whether it is saved or not.
+              void callServer(`${PATH}/passes/${pass.id}/reminded`, {
+                ...{ method: 'POST', body: { id } },
+              }).catch(() => undefined)
+            }
+            className="flex min-h-touch items-center justify-center rounded bg-primary px-4 text-label-lg text-on-primary"
+          >
+            Open WhatsApp
+          </a>
+          <Hint>You press Send there yourself.</Hint>
+        </>
       )}
-      <Hint>You press Send there yourself.</Hint>
     </Sheet>
   );
 }

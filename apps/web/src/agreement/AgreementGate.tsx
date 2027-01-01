@@ -21,7 +21,7 @@ export function AgreementGate({
   onAgreed,
   children,
 }: {
-  /** Not for staff, in Settings, or while the request still waits. */
+  /** Not for staff or in Settings. */
   active: boolean;
   /** Only Home gives way to what can be put off, so that no work is interrupted. */
   home: boolean;
@@ -64,7 +64,8 @@ function Ask({
   const offer = data?.offer;
   const next = useAfterYes(offer);
   const mustAgree = data?.mustAgree === true;
-  const key = offer && JSON.stringify([offer.seen, offer.seenSetup, offer.versions]);
+  const key =
+    offer && JSON.stringify([offer.seen, offer.seenSetup, offer.seenDeal, offer.versions]);
   const shown = key != null && (mustAgree || (home && !later.has(key)));
   useEffect(() => {
     onCover(shown);

@@ -463,6 +463,28 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     });
   }
 
+  if (has('meal-plans')) {
+    const path = '/api/docks/meal-plans';
+    const plan = { id: idOf('meal plan'), name: 'Monthly lunch', meals: 26, times: ['lunch'] };
+    const pricePaise = 234_000;
+    // Made once: an owner who tries it out may have changed it, or ended the plan of the sample guest.
+    const { plans } = (await owner('GET', `${path}/plans`)).body as { plans: { id: string }[] };
+    if (!plans.some((one) => one.id === plan.id)) {
+      const terms = { ...plan, days: 35, pricePaise, active: true };
+      await save(owner, 'POST', `${path}/plans`, terms);
+      // Without a number, because a made-up one may be a real person's.
+      const customerId = idOf('meal plan customer');
+      await save(owner, 'POST', '/api/customers', { id: customerId, name: 'Sample guest' });
+      const guestId = idOf('meal plan guest');
+      await save(owner, 'POST', `${path}/guests`, { id: guestId, customerId });
+      await save(owner, 'POST', `${path}/passes`, {
+        ...{ id: idOf('sold meal plan'), guestId, planId: plan.id, pricePaise, paidHow: 'cash' },
+        firstDay: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10),
+      });
+    }
+    say('A meal plan, and a guest who has one');
+  }
+
   if (has('payments')) {
     // Made up, and at a bank that does not exist, so that money can reach nobody.
     const upiId = 'test.cafe@example';
@@ -583,6 +605,11 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Guests at two tables, one party waiting');
 
     await signIn('cashier');
+    const shiftId = idOf('shift');
+    let drawerPaise = 200_000;
+    if (has('shifts')) {
+      await save(desk, 'POST', '/api/docks/shifts/shifts', { openingPaise: drawerPaise }, shiftId);
+    }
     await save(desk, 'POST', '/api/docks/tables/guests', {
       id: idOf('booking'),
       name: 'Booked Guest',
@@ -629,6 +656,7 @@ export async function makeTestCafe(options: Options): Promise<Done> {
           ...{ tenderedPaise: null, reference: null, shareIndex: null },
         };
         await save(desk, 'POST', '/api/docks/payments/payments', payment, idOf('payment', id));
+        if (payment.method === 'cash') drawerPaise += totalPaise;
       }
     }
     const onBill = has('billing') && has('payments');
@@ -643,6 +671,15 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     }
     for (const to of ['preparing', 'ready', 'collected']) await stage('sweets', to);
     say('Parcels and bills');
+    if (has('shifts')) {
+      const milk = { kind: 'paid', amountPaise: 12_000, reason: 'Milk', approvalId: null };
+      const shift = `/api/docks/shifts/shifts/${shiftId}`;
+      await save(desk, 'POST', `${shift}/moves`, milk, idOf('shift', 'milk'));
+      // Ten rupees short, so that there is something to explain.
+      const counted = { countedPaise: drawerPaise - milk.amountPaise - 1_000, salesPaise: null };
+      await save(desk, 'POST', `${shift}/close`, counted, idOf('shift', 'close'));
+      say('A closed shift');
+    }
   }
 
   // From the price until the owner's yes every dock counts as off, and what is still on its way to the

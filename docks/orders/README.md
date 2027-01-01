@@ -28,7 +28,8 @@ no order can be taken or changed, and orders already taken stay readable.
 - Cancelling needs a reason, and a manager's approval once the order is accepted. Cancelling the last
   line cancels the order
 - Paid is a label that staff set, not a payment. It holds while the marks reach the total, so an added
-  line makes a paid order unpaid. There is no undo
+  line makes a paid order unpaid. Staff cannot undo it. Payments does for its own marks (`undoPaid`), when
+  a payment is taken back
 - Pay first is for the counter and parcels. The order waits until it is paid, or with the setting
   `kitchenAfterPayment` off, goes to the kitchen at once. Either way it is not handed over unpaid.
   Table and phone orders are paid later

@@ -11,6 +11,7 @@ import { printingDock } from '@flicker/dock-printing';
 import { punchCardDock } from '@flicker/dock-punch-card';
 import { qrDock } from '@flicker/dock-qr';
 import { mountDocks } from '@flicker/dock-sdk';
+import { shiftsDock } from '@flicker/dock-shifts';
 import { tablesDock } from '@flicker/dock-tables';
 import { mountActivity } from '@flicker/station/activity';
 import { mountCustomers } from '@flicker/station/customers';
@@ -34,6 +35,7 @@ const docks = [
   paymentsDock,
   punchCardDock,
   mealPlansDock,
+  shiftsDock,
 ];
 let world: ReturnType<typeof createTestRestaurants>;
 
@@ -123,6 +125,7 @@ const WAITER = [
   'GET qr/places',
   'GET qr/scan',
   'GET qr/service',
+  'GET shifts/mine',
   'GET tables',
   'GET tables/guests',
   'GET tables/sittings/:id',

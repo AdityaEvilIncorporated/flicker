@@ -1,4 +1,6 @@
 import { callServer } from '@flicker/dock-sdk/ui';
+import { flags } from './flags';
+import { isCode } from './sign-in';
 
 interface Restaurant {
   readonly status: string;
@@ -15,6 +17,23 @@ export async function hasNoRestaurantYet(active: number): Promise<boolean> {
     await callServer<{ restaurant: Restaurant | null }>('/api/signup', { quiet: true });
     return true;
   } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether this browser is signed in by an owner whose request was not opened as a restaurant yet.
+ * Asks only where a request was seen before, so that a plain visit puts no question.
+ */
+export async function hasRequest(): Promise<boolean> {
+  if (!flags.requested()) return false;
+  try {
+    const { restaurant } = await callServer<{ restaurant: Restaurant | null }>('/api/signup', {
+      quiet: true,
+    });
+    return restaurant !== null;
+  } catch (error) {
+    if (isCode(error, 'UNAUTHORIZED')) flags.setRequested(false);
     return false;
   }
 }
