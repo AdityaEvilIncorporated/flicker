@@ -13,7 +13,9 @@ finished: notes, payments, an entry taken back, cancelling.
 - **A draft can be edited until it is sent. After that every change is a new version**, and no version that was sent is
   ever changed. The database refuses it too
 - Only the newest version that was sent can be agreed to. An older agreement counts until the new one is agreed
-- The sums come from the money package. GST is chosen for each quote, and only by a restaurant that gave a GST number
+- The sums come from the money package. GST is chosen for each quote, and only by a restaurant that gave a GST
+  number. Catering cannot see whether it is under the composition scheme, where no GST may be charged, so the screen
+  says what to choose and nothing is chosen in advance
 - **A quote is not a bill or a tax invoice**, and says so. It has no service charge and no discount
 
 Notes for the kitchen are not part of a version. Only staff see them, and they can change on any day.

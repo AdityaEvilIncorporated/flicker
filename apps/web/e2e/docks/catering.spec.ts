@@ -271,3 +271,56 @@ test('no internet says so, and a read-only restaurant finishes what it began', a
   await expect(button(page, 'Change quote')).toBeHidden();
   await expect(button(page, 'Cancel this event')).toBeEnabled();
 });
+
+test('a restaurant with a GST number quotes with GST, and the customer sees the same sums', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize(PHONE);
+  // With Billing the made-up restaurant has a GST number.
+  await setUp(page, 'catering,billing');
+  await signIn(page, MANAGER);
+  await page.goto(EVENTS);
+  await button(page, 'New quote').click();
+  await page.getByLabel('Guest’s phone number or name').fill('9000012345');
+  await button(page, 'Add a new guest').click();
+  await page.getByLabel('Name', { exact: true }).fill('Meera Mehta');
+  await button(page, 'Add guest').click();
+  await page.getByLabel('What is it?').fill('Lunch');
+  await page.getByLabel('Day', { exact: true }).fill(DAY);
+  await page.getByLabel('Food is served at').fill('13:00');
+  await page.getByLabel('Place').fill('Lotus Hall');
+  await page.getByLabel('Guests', { exact: true }).fill('7');
+  await page.getByLabel('Dish or service').fill('Full veg meal');
+  await page.getByLabel('Price for a guest').fill('333.33');
+  await page.getByLabel('Last day to agree').fill(inDays(7));
+
+  // Nobody chose the tax yet, and under the composition scheme none may be charged.
+  await expect(button(page, /^Save quote/)).toBeDisabled();
+  await expect(page.getByText(/^Under the composition scheme, choose No GST/)).toBeVisible();
+  const gst = page.getByLabel('GST', { exact: true });
+  // 2,333.31 in all. Each half of the tax is rounded on its own, and the total to a rupee.
+  await gst.selectOption({ label: 'GST 18% on top' });
+  await expect(page.getByText('₹420.00')).toBeVisible();
+  await expect(page.getByText('−₹0.31')).toBeVisible();
+  await expect(button(page, 'Save quote, ₹2,753')).toBeVisible();
+  await gst.selectOption({ label: 'GST 5% inside the prices' });
+  await expect(page.getByText('₹111.12')).toBeVisible();
+  await expect(button(page, 'Save quote, ₹2,333')).toBeVisible();
+  await gst.selectOption({ label: 'GST 5% on top' });
+  await checked(page, 'gst-editor');
+  await button(page, 'Save quote, ₹2,450').click();
+  await expect(region(page, 'Quote')).toContainText('₹116.66');
+  await button(page, 'Send quote, ₹2,450').click();
+  const address = await addressOf(page);
+
+  const phone = await (await browser.newContext({ viewport: PHONE })).newPage();
+  await phone.goto(`${DINER}/${address.slice(address.indexOf('#'))}`);
+  await expect(region(phone, 'Quote')).toContainText('GST 5%₹116.66');
+  await expect(region(phone, 'Quote')).toContainText('This is a quote, not a bill.');
+  await checked(phone, 'gst-customer');
+  await phone.getByLabel('Your name').fill('Meera Mehta');
+  await button(phone, 'Agree to ₹2,450').click();
+  await expect(region(phone, 'Payments')).toContainText('₹2,450');
+});

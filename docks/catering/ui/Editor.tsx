@@ -3,7 +3,7 @@ import { leaveTo, useOnline, useServer } from '@flicker/dock-sdk/ui';
 import { Button, Field, PageHeader, Select, TextArea } from '@flicker/ui';
 import { X } from 'lucide-react';
 import { useId, useState } from 'react';
-import { NO_TAX, totalsOf, type QuoteLine } from '../rules';
+import { totalsOf, type QuoteLine } from '../rules';
 import { Hint, NeedsInternet, NOTE, PAGE, Pick, post, Problem, useWork, Waiting } from './common';
 import {
   eventHref,
@@ -272,8 +272,11 @@ function Fields({
         ) : (
           <Hint>No GST is added, because the restaurant has given no GST number.</Hint>
         )}
-        {taxClass !== NO_TAX && taxClass !== '' && (
-          <Hint>Ask your accountant which rate fits catering outside the restaurant.</Hint>
+        {form.taxClasses.length > 1 && (
+          <Hint>
+            Under the composition scheme, choose No GST. Otherwise ask your accountant which rate
+            fits catering outside the restaurant.
+          </Hint>
         )}
         <Field
           label="Last day to agree"

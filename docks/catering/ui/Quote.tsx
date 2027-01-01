@@ -5,7 +5,8 @@ import type { VersionView } from './model';
 import { dayText, guestsText } from './words';
 
 const exact = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2 });
-const withPaise = (paise: number) => `₹${exact.format(paise / 100)}`;
+const withPaise = (paise: number) =>
+  `${paise < 0 ? '−' : ''}₹${exact.format(Math.abs(paise) / 100)}`;
 
 /** A name and a sum, as on a bill. */
 export function Pair({
