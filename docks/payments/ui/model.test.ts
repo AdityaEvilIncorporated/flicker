@@ -36,7 +36,8 @@ test('amounts are read as people type them, and nothing else is an amount', () =
 
 test('the notes offered are never less than the sum', () => {
   expect(likelyCash(51_500)).toEqual([51_500, 55_000, 60_000, 100_000]);
-  expect(likelyCash(50_000)).toEqual([50_000]);
+  // Three notes of 200 are 600.
+  expect(likelyCash(50_000)).toEqual([50_000, 60_000]);
 });
 
 test('the UPI code names whom to pay, the exact sum and the bill', () => {
