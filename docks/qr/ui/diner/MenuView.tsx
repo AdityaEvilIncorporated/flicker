@@ -1,7 +1,8 @@
-import type { ChosenItem, MenuItem } from '@flicker/schemas';
-import { cx, DietMark, DIETS, Empty, type Diet } from '@flicker/ui';
+import { cx, DietMark, DIETS, Empty, FindDish, findsDish, type Diet } from '@flicker/ui';
 import { useState } from 'react';
-import { priceText, taxWord, type Cart, type DinerMenu } from './data';
+import type { Change } from './CartView';
+import { taxWord, type Cart, type DinerMenu } from './data';
+import { Dish } from './Dish';
 import { ItemSheet } from './ItemSheet';
 
 const CHIP =
@@ -11,26 +12,28 @@ export function MenuView({
   menu,
   cart,
   canAdd,
-  add,
+  change,
 }: {
   menu: DinerMenu;
   cart: Cart;
   canAdd: boolean;
-  add: (item: ChosenItem) => Promise<string | undefined>;
+  change: Change;
 }) {
   const [diets, setDiets] = useState<readonly Diet[]>([]);
   const [openId, setOpen] = useState<string>();
+  const [text, setText] = useState('');
 
   const all = menu.categories.flatMap((c) => c.items);
   const present = (Object.keys(DIETS) as Diet[]).filter((d) => all.some((i) => i.diet === d));
   // A diet picked before the menu changed must not hide everything with no way back.
   const chosen = diets.filter((d) => present.includes(d));
   const categories = menu.categories.flatMap((category) => {
-    const items = category.items.filter((i) => chosen.length === 0 || chosen.includes(i.diet));
+    const items = category.items.filter(
+      (i) => (chosen.length === 0 || chosen.includes(i.diet)) && findsDish(i, text),
+    );
     return items.length === 0 ? [] : [{ ...category, items }];
   });
   const open = all.find((i) => i.itemId === openId);
-  const inCart = (item: MenuItem) => cart.items.filter((i) => i.itemId === item.itemId).length;
 
   if (all.length === 0) {
     return <Empty title="Nothing is on just now">The menu changes through the day.</Empty>;
@@ -38,6 +41,7 @@ export function MenuView({
 
   return (
     <>
+      <FindDish dishes={all.length} text={text} found={categories.length > 0} onText={setText} />
       {(present.length > 1 || categories.length > 1) && (
         <div className="sticky top-0 z-10 -mx-4 flex flex-col gap-1 bg-surface px-4 py-2">
           {present.length > 1 && (
@@ -104,47 +108,13 @@ export function MenuView({
                 key={item.itemId}
                 className="[contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
               >
-                <button
-                  type="button"
-                  onClick={() => setOpen(item.itemId)}
-                  className={cx(
-                    'flex w-full items-center gap-3 px-4 py-3 text-left -outline-offset-2',
-                    item.soldOut && 'text-on-surface-variant',
-                  )}
-                >
-                  <span className="min-w-0 grow">
-                    <span className="flex items-start gap-2">
-                      <span className="pt-1">
-                        <DietMark diet={item.diet} />
-                      </span>
-                      <span className="break-words text-body-lg font-semibold">{item.name}</span>
-                    </span>
-                    {item.description && (
-                      <span className="line-clamp-2 break-words text-on-surface-variant">
-                        {item.description}
-                      </span>
-                    )}
-                    <span className="block text-label-lg">{priceText(item)}</span>
-                  </span>
-                  <span
-                    className={cx(
-                      'shrink-0 rounded px-3 py-2 text-label-lg',
-                      inCart(item) > 0
-                        ? 'bg-primary-container text-on-primary-container'
-                        : item.soldOut || !canAdd
-                          ? 'pr-0'
-                          : 'bg-surface-high text-primary',
-                    )}
-                  >
-                    {item.soldOut
-                      ? 'Sold out'
-                      : inCart(item) > 0
-                        ? 'In cart'
-                        : canAdd
-                          ? 'Add'
-                          : 'View'}
-                  </span>
-                </button>
+                <Dish
+                  item={item}
+                  lines={cart.items.filter((i) => i.itemId === item.itemId)}
+                  canAdd={canAdd}
+                  change={change}
+                  onOpen={() => setOpen(item.itemId)}
+                />
               </li>
             ))}
           </ul>
@@ -156,7 +126,7 @@ export function MenuView({
           key={open.itemId}
           item={open}
           canAdd={canAdd && !open.soldOut}
-          add={add}
+          add={(item) => change('/cart/items', 'POST', { item })}
           onClose={() => setOpen(undefined)}
         />
       )}

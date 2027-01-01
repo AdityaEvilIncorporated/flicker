@@ -124,7 +124,7 @@ const FLOOR = [
 
 function FloorScreen() {
   return (
-    <Screen title="Floor" className="h-80 w-41 lg:w-45">
+    <Screen title="Tables" className="h-80 w-41 lg:w-45">
       <p className="mb-2.5 text-on-surface-variant">Main hall</p>
       <div className="grid grid-cols-2 gap-1.5">
         {FLOOR.map(({ table, state, note, look }) => (
@@ -199,7 +199,7 @@ export function TableOfScreens() {
             T4 is on the board.
           </Said>
           <Said title="The waiter sees it" className="w-41 lg:absolute lg:right-24 lg:w-52">
-            T4 turns yellow on the floor.
+            T4 turns yellow in Tables.
           </Said>
         </ul>
         <Chair className="hidden -scale-x-100 lg:-mt-4 lg:block" />

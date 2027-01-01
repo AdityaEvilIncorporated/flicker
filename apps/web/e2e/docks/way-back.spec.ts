@@ -52,7 +52,7 @@ test('from a table to its order and back again', async ({ page }) => {
   const card = page.getByRole('region', { name: 'Table T1' });
 
   // The floor is in the bar of a phone.
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
   const tile = page.getByRole('button', { name: /T1/ });
   await expect(tile).toBeVisible();
   await shot(page, '02-floor');
@@ -136,7 +136,7 @@ test('the arrow stays in the app after a switch, a lock and a reload', async ({ 
   };
 
   await signIn(page, OWNER);
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
   await at('#/d/tables/floor');
   // A waiter starts on the floor, without having seen Home.
   await signIn(page, WAITER);
@@ -148,12 +148,12 @@ test('the arrow stays in the app after a switch, a lock and a reload', async ({ 
   await home('Ravi');
 
   // Locked, on a page some way into the app.
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
   await nav(page, 'Orders');
   await nav(page, 'Settings');
   await button(page, 'Lock screen').click();
   await signIn(page, OWNER);
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
   await at('#/d/tables/floor');
   await home('Meera');
 

@@ -270,12 +270,7 @@ export function Ordering({
       )}
 
       {page === 'menu' && (
-        <MenuView
-          menu={menu.data}
-          cart={theCart}
-          canAdd={!paused && !off}
-          add={(item) => change('/cart/items', 'POST', { item })}
-        />
+        <MenuView menu={menu.data} cart={theCart} canAdd={!paused && !off} change={change} />
       )}
       {page === 'cart' && (
         <CartView

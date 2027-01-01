@@ -95,7 +95,8 @@ export function Home({
   const bar = navEntries(entries).filter((e) => e.dock.state !== 'stopped');
   const inBar = new Set(bar.filter((e) => !e.wideOnly).map((e) => e.href));
   const barOnly = new Set(bar.filter((e) => e.wideOnly).map((e) => e.href));
-  const listed = entries.filter((e) => !inBar.has(e.href));
+  // What is set once is in Settings, out of the way of the day's work.
+  const listed = entries.filter((e) => !inBar.has(e.href) && e.screen.group !== 'setup');
   const of = (group: Entry['screen']['group']) => listed.filter((e) => e.screen.group === group);
   const withCustomers = customers && !notOpen;
   return (
@@ -130,7 +131,9 @@ export function Home({
           <List title="Guests" entries={of('guests')} barOnly={barOnly}>
             {withCustomers && <Row href={CUSTOMERS_HASH} title="Customers" />}
           </List>
-          <List title="Set up" entries={of('setup')} barOnly={barOnly} />
+          <List title="Money" entries={of('money')} barOnly={barOnly} />
+          <List title="Team" entries={of('team')} barOnly={barOnly} />
+          <List title="Stock" entries={of('stock')} barOnly={barOnly} />
           {listed.length === 0 && !withCustomers && (
             <p className="text-on-surface-variant">Your screens are in the menu bar.</p>
           )}

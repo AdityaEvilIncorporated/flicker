@@ -6,7 +6,7 @@ export default defineDockUi({
   screens: [
     {
       path: 'floor',
-      title: 'Floor',
+      title: 'Tables',
       roles: ['owner', 'manager', 'waiter', 'cashier'],
       nav: true,
       landsFor: ['waiter'],

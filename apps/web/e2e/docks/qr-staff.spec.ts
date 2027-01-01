@@ -137,14 +137,13 @@ async function phone(browser: Browser, address: string) {
   const context = await browser.newContext({ viewport: { width: 360, height: 740 } });
   const page = await context.newPage();
   await page.goto(address);
-  await expect(page.getByRole('button', { name: /Masala dosa/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Veg Masala dosa/ })).toBeVisible();
   return page;
 }
 
 async function orderFrom(diner: Page, dishes: string[]) {
   for (const dish of dishes) {
-    await diner.getByRole('button', { name: new RegExp(dish) }).click();
-    await button(diner, /Add to the cart/).click();
+    await button(diner, `Add ${dish}`).click();
   }
   await button(diner, /in the cart/).click();
   await button(diner, 'Send to your waiter').click();
@@ -429,7 +428,7 @@ test('places, orders, calls and settings, without Tables', async ({ page, browse
   await page.reload();
   await signIn(page, OWNER);
   await go(page, '#/d/qr/places');
-  await expect(heading(page, 'Order places')).toBeVisible();
+  await expect(heading(page, 'QR codes')).toBeVisible();
   await expect(button(page, 'Add place')).toBeHidden();
   await accessible(page, '21-switched-off');
   await diner.context().close();

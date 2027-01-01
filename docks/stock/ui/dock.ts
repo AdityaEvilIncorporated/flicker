@@ -11,6 +11,7 @@ export default defineDockUi({
     {
       path: 'list',
       title: 'Stock',
+      group: 'stock',
       now: () => import('./low-now'),
       roles: COUNTERS,
       load: () => import('./StockScreen'),
@@ -18,6 +19,7 @@ export default defineDockUi({
     {
       path: 'purchases',
       title: 'Purchases',
+      group: 'stock',
       roles: MANAGERS,
       load: () => import('./PurchasesScreen'),
     },

@@ -189,9 +189,9 @@ test('three phones at one table order together', async ({ page, browser }) => {
 
   // Filters, then a dish added by keyboard alone.
   await first.getByRole('button', { name: 'Egg', exact: true }).click();
-  await expect(first.getByRole('button', { name: /Masala dosa/ })).toBeHidden();
+  await expect(first.getByRole('button', { name: /^Veg Masala dosa/ })).toBeHidden();
   await first.getByRole('button', { name: 'Egg', exact: true }).click();
-  await first.getByRole('button', { name: /Masala dosa/ }).focus();
+  await first.getByRole('button', { name: /^Veg Masala dosa/ }).focus();
   await first.keyboard.press('Enter');
   const sheet = first.getByRole('dialog', { name: 'Masala dosa' });
   await expect(sheet).toBeVisible();
@@ -203,8 +203,7 @@ test('three phones at one table order together', async ({ page, browser }) => {
 
   // The others see it without doing anything.
   await expect(button(second, /1 dish in the cart/)).toBeVisible({ timeout: 4000 });
-  await second.getByRole('button', { name: /Filter coffee/ }).click();
-  await button(second, /Add to the cart/).click();
+  await button(second, 'Add Filter coffee').click();
   for (const each of [first, second, third]) {
     await expect(button(each, /2 dishes in the cart/)).toBeVisible({ timeout: 4000 });
     await privacyLink(each);
@@ -250,8 +249,7 @@ test('three phones at one table order together', async ({ page, browser }) => {
 
   // A second order, not accepted.
   await button(third, 'Add more').click();
-  await third.getByRole('button', { name: /Filter coffee/ }).click();
-  await button(third, /Add to the cart/).click();
+  await button(third, 'Add Filter coffee').click();
   await button(third, /1 dish in the cart/).click();
   await button(third, 'Send to your waiter').click();
   await expect.poll(async () => (await waiting(page)).length).toBe(1);
@@ -278,10 +276,8 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await button(second, 'Close').click();
 
   // Soft-cancelled line edited out by staff renders as Cancelled with a struck-through price.
-  await third.getByRole('button', { name: /Masala dosa/ }).click();
-  await button(third, /Add to the cart/).click();
-  await third.getByRole('button', { name: /Filter coffee/ }).click();
-  await button(third, /Add to the cart/).click();
+  await button(third, 'Add Masala dosa').click();
+  await button(third, 'Add Filter coffee').click();
   await button(third, /2 dishes in the cart/).click();
   await button(third, 'Send to your waiter').click();
   await expect.poll(async () => (await waiting(page)).length).toBe(1);
@@ -372,7 +368,7 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await seeOrders.click();
   await expect(second.getByText('Food is taking about 20 minutes just now.')).toBeVisible();
   await second.goBack();
-  await second.getByRole('button', { name: /Masala dosa/ }).click();
+  await second.getByRole('button', { name: /^Veg Masala dosa/ }).click();
   await expect(button(second, /Add to the cart/)).toBeHidden();
   await button(second, 'Close').click();
   await accessible(second, '09-paused');
@@ -382,9 +378,8 @@ test('three phones at one table order together', async ({ page, browser }) => {
   // No internet: the cart goes on, and can be shown as a code.
   await first.context().setOffline(true);
   await expect(first.getByText(/Weak internet/)).toBeVisible();
-  await first.getByRole('button', { name: /Filter coffee/ }).click();
-  await button(first, 'More quantity').click();
-  await button(first, /Add to the cart/).click();
+  await button(first, 'Add Filter coffee').click();
+  await button(first, 'More Filter coffee').click();
   await button(first, /1 dish in the cart/).click();
   await expect(first.getByText('₹90', { exact: true }).first()).toBeVisible();
   await accessible(first, '10-offline-cart');
@@ -396,6 +391,7 @@ test('three phones at one table order together', async ({ page, browser }) => {
   await first.context().setOffline(false);
   await expect(button(second, /1 dish in the cart/)).toBeVisible({ timeout: 20_000 });
   await button(first, 'Send from here instead').click();
+  await button(first, 'Less Filter coffee').click();
   await button(first, 'Remove Filter coffee').click();
   await expect(button(second, /in the cart/)).toBeHidden({ timeout: 6000 });
 
@@ -423,8 +419,7 @@ test('a menu upload does not use up what a phone may ask', async ({ page, browse
     section: null,
   })) as { code: { code: string } };
   const diner = await phone(browser, `${DINER}/#/d/qr/view/${made.code.code}`);
-  await diner.getByRole('button', { name: /Masala dosa/ }).click();
-  await button(diner, /Add to the cart/).click();
+  await button(diner, 'Add Masala dosa').click();
   await expect(button(diner, /1 dish in the cart/)).toBeVisible();
 
   const asked: string[] = [];
@@ -453,7 +448,7 @@ test('a menu upload does not use up what a phone may ask', async ({ page, browse
     ...{ id: randomUUID(), revision: plan.revision, archive: [] },
     ...upload,
   });
-  await expect(diner.getByRole('button', { name: /Dish 199/ })).toBeVisible({ timeout: 20_000 });
+  await expect(diner.getByRole('button', { name: /^Veg Dish 199/ })).toBeVisible({ timeout: 20_000 });
   // Until the last event is through, and one load after it.
   await expect
     .poll(
@@ -512,13 +507,10 @@ test('an older answer that arrives late does not replace a newer cart', async ({
     await route.fulfill({ response: old });
     answered();
   });
-  const add = async (dish: RegExp) => {
-    await diner.getByRole('button', { name: dish }).click();
-    await button(diner, /Add to the cart/).click();
-  };
-  await add(/Masala dosa/);
+  const add = (dish: string) => button(diner, `Add ${dish}`).click();
+  await add('Masala dosa');
   await expect.poll(() => held, { timeout: 10_000 }).toBe(true);
-  await add(/Egg dosa/);
+  await add('Egg dosa');
   await expect(button(diner, /2 dishes in the cart/)).toBeVisible();
   release();
   await late;
@@ -530,6 +522,61 @@ test('an older answer that arrives late does not replace a newer cart', async ({
     timeout: 2000,
   });
   await diner.context().close();
+});
+
+test('a dish without choices is added and counted on the menu itself', async ({
+  page,
+  browser,
+}) => {
+  await setUp(page);
+  // Enough of them that the menu can be searched.
+  const more = Array.from({ length: 14 }, (_, i) => `Plate ${i + 1}`);
+  await addMenu(
+    page,
+    ['Dosa'],
+    ['Masala dosa', ...more].map((name) => ({ section: 0, name, diet: 'veg', paise: 14_000 })),
+  );
+  const placeId = randomUUID();
+  const made = (await staff(page, 'POST', '/api/docks/qr/places', {
+    id: placeId,
+    kind: 'table',
+    name: 'T1',
+    section: null,
+  })) as { code: { code: string } };
+  const address = `${DINER}/#/d/qr/view/${made.code.code}`;
+  const one = await phone(browser, address);
+  const two = await phone(browser, address);
+
+  // Six quick taps while the first answer is still on its way: all of them count.
+  await one.route('**/cart/items**', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await route.continue();
+  });
+  await button(one, 'Add Masala dosa').click();
+  for (let i = 0; i < 5; i++) await button(one, 'More Masala dosa').click();
+  await expect(button(one, '1 dish in the cart, ₹840')).toBeVisible({ timeout: 10_000 });
+  await accessible(one, '14-counted');
+
+  // The friend sees the same number and takes one off. It stays one line of the cart.
+  await expect(button(two, '1 dish in the cart, ₹840')).toBeVisible({ timeout: 4000 });
+  await button(two, 'Less Masala dosa').click();
+  await expect(button(one, '1 dish in the cart, ₹700')).toBeVisible({ timeout: 4000 });
+  for (let i = 0; i < 5; i++) await button(one, 'Less Masala dosa').click();
+  await expect(button(one, 'Add Masala dosa')).toBeFocused();
+  await expect(button(two, /in the cart/)).toBeHidden({ timeout: 10_000 });
+
+  // With a note it is a line of its own, and the menu only says how many there are.
+  await button(two, /^Veg Masala dosa/).click();
+  await two.getByLabel('Note for the kitchen').fill('Crisp');
+  await button(two, /Add to the cart/).click();
+  await expect(button(two, /^Veg Masala dosa.*1 in cart/)).toBeVisible();
+
+  await two.getByRole('searchbox', { name: 'Find a dish' }).fill('plate 12');
+  await expect(two.getByRole('button', { name: /^Veg / })).toHaveCount(1);
+  await two.getByRole('searchbox', { name: 'Find a dish' }).fill('pizza');
+  await expect(two.getByText('Nothing on the menu matches that.')).toBeVisible();
+  await accessible(two, '15-nothing-found');
+  for (const each of [one, two]) await each.context().close();
 });
 
 test('a code that opens nothing says so', async ({ page }) => {

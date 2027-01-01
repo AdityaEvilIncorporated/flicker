@@ -139,16 +139,13 @@ test('an order goes from a phone without internet to a waiter without internet, 
   open.push(phone);
   const diner = await phone.newPage();
   await diner.goto(`${DINER}/#/d/qr/view/${made.code.code}`);
-  const add = async (dish: RegExp) => {
-    await diner.getByRole('button', { name: dish }).click();
-    await button(diner, /Add to the cart/).click();
-  };
+  const add = (dish: string) => button(diner, `Add ${dish}`).click();
   // One dish with internet, the others without.
-  await add(/Masala dosa/);
+  await add('Masala dosa');
   await expect(button(diner, /1 dish in the cart/)).toBeVisible();
   await phone.setOffline(true);
   await expect(diner.getByText(/Weak internet/)).toBeVisible();
-  await add(/Filter coffee/);
+  await add('Filter coffee');
   await diner.getByRole('button', { name: /Lassi/ }).click();
   await diner.getByRole('radio', { name: /Large/ }).check();
   await diner.getByRole('radio', { name: 'Salted' }).check();
@@ -225,8 +222,7 @@ for (const how of ['changed', 'taken out'] as const) {
     };
     const guest = await scan();
     const friend = await scan();
-    await guest.getByRole('button', { name: /Masala dosa/ }).click();
-    await button(guest, /Add to the cart/).click();
+    await button(guest, 'Add Masala dosa').click();
     await button(guest, /1 dish in the cart/).click();
     await expect(button(friend, /1 dish in the cart/)).toBeVisible();
 

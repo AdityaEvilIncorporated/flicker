@@ -1,5 +1,5 @@
 import { Button, Field, Sheet } from '@flicker/ui';
-import { MessageCircle, Trash2 } from 'lucide-react';
+import { MessageCircle } from 'lucide-react';
 import { useState } from 'react';
 import type { PublicMenu } from '../../client/public-menu';
 import { Stepper } from './common';
@@ -93,15 +93,8 @@ export function OrderSheet({
                           ? () => onQuantity(line, line.quantity + step)
                           : undefined
                       }
+                      remove={line.quantity > step ? undefined : () => onQuantity(line, 0)}
                     />
-                    <button
-                      type="button"
-                      aria-label={`Remove ${label}`}
-                      onClick={() => onQuantity(line, 0)}
-                      className="grid size-touch place-items-center rounded"
-                    >
-                      <Trash2 aria-hidden className="size-5" />
-                    </button>
                   </div>
                 </li>
               );

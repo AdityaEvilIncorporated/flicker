@@ -130,13 +130,12 @@ async function phone(browser: Browser, address: string) {
       asked.push(`${r.method()} ${path.replace(/[0-9a-f-]{36}/g, ':id')}`);
   });
   await page.goto(address);
-  await expect(button(page, /Masala dosa/)).toBeVisible();
+  await expect(button(page, /^Veg Masala dosa/)).toBeVisible();
   return { page, asked };
 }
 
 const add = async (diner: Page, name: string) => {
-  await button(diner, new RegExp(name)).click();
-  await button(diner, /Add to the cart/).click();
+  await button(diner, `Add ${name}`).click();
 };
 const SOON = { timeout: 8000 };
 // A button that is not there says so at once, not when the whole test runs out.

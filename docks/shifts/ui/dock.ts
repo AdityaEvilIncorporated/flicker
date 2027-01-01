@@ -7,12 +7,14 @@ export default defineDockUi({
     {
       path: 'shift',
       title: 'Shift and cash',
+      group: 'money',
       roles: ['owner', 'manager', 'cashier'],
       load: () => import('./ShiftScreen'),
     },
     {
       path: 'mine',
       title: 'Cash on you',
+      group: 'money',
       now: () => import('./now'),
       roles: ['waiter'],
       load: () => import('./MineScreen'),
@@ -20,6 +22,7 @@ export default defineDockUi({
     {
       path: 'events',
       title: 'Event totals',
+      group: 'money',
       roles: ['owner', 'manager'],
       load: () => import('./EventsScreen'),
     },

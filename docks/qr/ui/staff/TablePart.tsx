@@ -7,7 +7,7 @@ function wordsFor(order: Order): string {
   if (waitingChange(order)) return 'Change waits for their OK';
   if (order.disputes.length > 0) return 'They did not order something';
   if (order.status === 'waiting') return 'QR order waiting';
-  return over(order) ? 'QR order: not paid' : 'QR order: add dishes';
+  return over(order) ? 'QR order: not paid' : 'Change the QR order';
 }
 
 const over = (order: Order) =>

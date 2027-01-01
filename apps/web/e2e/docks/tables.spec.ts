@@ -140,7 +140,7 @@ async function seat(page: Page, table: string, guests: string) {
 test('a floor is set up, and each role does with it what it may', async ({ page }) => {
   test.setTimeout(240_000);
   await setUp(page);
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
   await expect(heading(page, 'No tables yet')).toBeVisible();
   await accessible(page, '01-empty');
 
@@ -210,7 +210,7 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
   // The waiter starts on the floor.
   await signIn(page, WAITER);
   await expect(button(page, 'All (12)')).toBeVisible();
-  await expect(link(page, 'Floor')).toHaveAttribute('aria-current', 'page');
+  await expect(link(page, 'Tables')).toHaveAttribute('aria-current', 'page');
   await tile(page, 'T4').click();
   await button(page, '3').click();
   await accessible(page, '10-seat');
@@ -332,7 +332,7 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
   await expect(button(page, 'Mark bill due')).toBeEnabled();
 
   await signIn(page, CASHIER);
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
   await expect(tile(page, 'T3')).toBeDisabled();
   await tile(page, 'T7').click();
   await expect(heading(page, 'Table T7')).toBeVisible();
@@ -341,11 +341,11 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
 
   await signIn(page, KITCHEN);
   await expect(
-    page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Floor' }),
+    page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Tables' }),
   ).toBeHidden();
 
   await signIn(page, MANAGER);
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
   await expect(tile(page, 'T3')).toBeEnabled();
 
   // Forty tables on a slow phone.
@@ -385,7 +385,7 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
 
   // Switched off: the floor can be read and nothing changed.
   await signIn(page, OWNER);
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
   await post(page, '/api/docks/tables/disable', { confirm: true });
   await expect(page.getByRole('status').filter({ hasText: 'switched off' })).toBeVisible();
   await expect(tile(page, 'T3')).toBeDisabled();
@@ -395,7 +395,7 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
 test('a floor that cannot load says so and can be tried again', async ({ page }) => {
   await setUp(page);
   await page.route('**/api/docks/tables', (route) => route.abort());
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
   await expect(heading(page, 'No connection')).toBeVisible();
   await accessible(page, '30-error');
   await page.unroute('**/api/docks/tables');
@@ -438,7 +438,7 @@ async function fourTables(page: Page) {
     sections: [{ id: hall, name: 'Hall' }],
     tables: ['T1', 'T2'].map((name) => ({ id: randomUUID(), name, sectionId: hall, seats: 4 })),
   });
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
 }
 
 test('three sections with one letter get names that go on', async ({ page }) => {

@@ -137,10 +137,10 @@ test('each role keeps the waitlist, the reservations and the problems', async ({
   await expect(heading(page, 'Waitlist (2)')).toBeVisible();
 
   // Reservations are not for waiters. Today's is checked in, tomorrow's is only listed.
-  await expect(link(page, 'Bookings')).toHaveCount(0);
+  await expect(link(page, 'Reservations')).toHaveCount(0);
   await signIn(page, MANAGER);
   await page.goto('/#/d/tables/waitlist');
-  await link(page, 'Bookings').click();
+  await link(page, 'Reservations').click();
   await expect(heading(page, 'No reservations')).toBeVisible();
   await link(page, 'New').click();
   await page.getByLabel('Name').fill('Kavita');

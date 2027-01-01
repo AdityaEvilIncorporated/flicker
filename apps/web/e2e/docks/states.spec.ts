@@ -15,7 +15,7 @@ test('a slow screen keeps its shape, then says so', async ({ page }) => {
   let hold = true;
   await page.route(FLOOR, (route) => (hold ? undefined : route.continue()));
   await setUp(page, 'menu,orders,tables,kitchen');
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
   await page.waitForTimeout(1_000);
   await expect(page.getByText('Still loading.')).toBeHidden();
   await shot(page, 'floor-loading');
@@ -30,7 +30,7 @@ test('a slow screen keeps its shape, then says so', async ({ page }) => {
 test('a screen that breaks leaves the rest of the app', async ({ page }) => {
   await page.route(FLOOR, (route) => route.fulfill({ json: {} }));
   await setUp(page, 'menu,orders,tables,kitchen');
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
   await expect(heading(page, 'This screen did not open')).toBeVisible();
   await expect(page.getByText(/tell us this code: [0-9A-F]{4}$/)).toBeVisible();
   await shot(page, 'broken');

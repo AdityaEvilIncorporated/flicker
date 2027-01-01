@@ -21,6 +21,8 @@ export { Opening } from './Opening';
 export { PIN_LENGTH } from './pin';
 export { PinPad, type PinPadProps } from './PinPad';
 export { QrDisplay, type QrDisplayProps } from './QrDisplay';
+export { FindDish, findsDish } from './FindDish';
+export { QuickAdd } from './QuickAdd';
 export { Stepper } from './Stepper';
 export { Empty, ErrorState, Locked, OfflineBanner, OrderingOff, PracticeNote } from './states';
 export { Table, type Column, type TableProps } from './Table';

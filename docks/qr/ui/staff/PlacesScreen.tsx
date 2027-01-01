@@ -57,7 +57,7 @@ function PlaceList({
 
   return (
     <div className="column flex flex-col gap-3">
-      <Header title="Order places" />
+      <Header title="QR codes" />
       <Stale error={error} />
       {places.length === 0 && (
         <Empty title="No places yet">
