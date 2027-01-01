@@ -21,7 +21,8 @@ export interface UseServerOptions {
   readonly live?: boolean | DockLiveOptions;
   /**
    * Changes that come one after another reload at most once in this time: the first at once, and one
-   * more after the last. For a screen many people have open, about records that change in bulk.
+   * more after the last. Left out, `LIVE_EVERY_MS`. Longer for a screen many people have open, about
+   * records that change in bulk.
    */
   readonly liveEveryMs?: number;
   /**
@@ -30,6 +31,13 @@ export interface UseServerOptions {
    */
   readonly keep?: boolean;
 }
+
+/**
+ * A busy restaurant changes something many times a second, and each screen makes several requests for
+ * it. Without a pause one till would use up what it may ask in a minute, and the next thing its
+ * person does would be refused.
+ */
+const LIVE_EVERY_MS = 2_000;
 
 /** A slow connection: show what was kept, and go on asking. */
 const PATIENCE_MS = 2_500;
@@ -57,7 +65,7 @@ export function useServer<T>(path: string, options?: UseServerOptions): Loaded<T
   const liveOptions: DockLiveOptions =
     typeof options?.live === 'object' ? options.live : { enabled: options?.live ?? false };
   const live = liveOptions.enabled ?? true;
-  const everyMs = options?.liveEveryMs ?? 0;
+  const everyMs = options?.liveEveryMs ?? LIVE_EVERY_MS;
   const lastLive = useRef(-Infinity);
   const later = useRef<ReturnType<typeof setTimeout>>(undefined);
   const retries = useRef(live);

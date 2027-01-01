@@ -100,7 +100,9 @@ const timed = (who: Asked['who'], browser: Pick<Browser, 'send'>) =>
     });
     return res;
   };
-/** As a screen does: one load at a time, and one more if something changed meanwhile. */
+/** As `LIVE_EVERY_MS` of the screens. */
+const PAUSE_MS = 2_000;
+/** As a screen does: the first change at once, then one load for all that follow in a moment. */
 function screen(load: () => Promise<unknown>) {
   let busy = false;
   let again = false;
@@ -112,7 +114,7 @@ function screen(load: () => Promise<unknown>) {
     busy = true;
     do {
       again = false;
-      await load();
+      await Promise.all([load(), wait(PAUSE_MS)]);
     } while (again);
     busy = false;
   };
