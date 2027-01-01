@@ -191,7 +191,7 @@ function Week({ week, canChange }: { week: string; canChange: boolean }) {
                 <th
                   key={one}
                   scope="col"
-                  className={`px-1 py-3 text-label ${one === data.today ? '' : 'text-on-surface-variant'}`}
+                  className={`px-1 py-3 text-center text-label ${one === data.today ? '' : 'text-on-surface-variant'}`}
                 >
                   {dayOnly(one).weekday} {dayOnly(one).date}
                   {one === data.today && <span className="sr-only"> (today)</span>}
@@ -205,7 +205,7 @@ function Week({ week, canChange }: { week: string; canChange: boolean }) {
                 <th scope="row" className="px-4 py-2 font-normal">
                   <span className="block text-label-lg break-words">{person.name}</span>
                   <span className="block text-caption text-on-surface-variant">
-                    {lengthText(hoursOf(person))}
+                    {hoursOf(person) > 0 && lengthText(hoursOf(person))}
                   </span>
                 </th>
                 {days.map((one) => (

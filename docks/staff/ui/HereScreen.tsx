@@ -91,7 +91,7 @@ function Now({ canChange }: { canChange: boolean }) {
       <Top day={today()} canChange={canChange} />
       {data ? <Lists {...data} /> : <Waiting error={error} reload={() => reload()} />}
       <ul className={LIST}>
-        <Link href={`${HERE_HREF}/hours`}>Hours by month</Link>
+        <Link href={`${HERE_HREF}/hours`}>Hours</Link>
         {canChange && (
           <Link href={`${HERE_HREF}/file`}>Add entries from a fingerprint machine</Link>
         )}

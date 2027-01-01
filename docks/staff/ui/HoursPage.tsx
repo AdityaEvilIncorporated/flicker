@@ -24,7 +24,7 @@ export function HoursPage() {
   );
   return (
     <div className={PAGE}>
-      <PageHeader title="Hours by month" back={HERE_HREF} />
+      <PageHeader title="Hours" back={HERE_HREF} />
       <input
         type="month"
         aria-label="Month"

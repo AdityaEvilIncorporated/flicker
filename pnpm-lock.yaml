@@ -111,6 +111,9 @@ importers:
       '@flicker/dock-tables':
         specifier: workspace:*
         version: link:../../docks/tables
+      '@flicker/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@flicker/schemas':
         specifier: workspace:*
         version: link:../../packages/schemas
