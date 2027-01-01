@@ -12,10 +12,10 @@ If the lease is held by somebody else and its time has not passed, you help: tak
 
 ## 2. What is live
 
-- `v1.3.0` (`6806fdb6`) on the server since 1 January, 22:08 IST, and on all four sites since 22:10. `main` is at the same commit. The backup, the 18 database steps and the smoke test went well. `v1.2.0` (`5a15cb62`) was live for a few minutes before it.
+- `v1.3.1` (`1bbfd848`), on the server and the four sites since 1 January, 23:10 IST. `main` is at the same commit. The backup, the two database steps and the smoke test went well. `v1.2.0` and `v1.3.0` (`6806fdb6`) were live the same evening before it.
 - Ordering in the app may be on for everyone (D-048). Every restaurant on the server is a test one. The switch is in the admin, for everyone and for each restaurant.
 - The pilot's owner agreed to the newest terms and price.
-- A made-up test restaurant is on the real server too, made by the script of PR 137. The script passed again on `v1.2.0` and `v1.3.0`.
+- A made-up test restaurant is on the real server too, made by the script of PR 137. The script passed again on every release since.
 
 ## 3. The releases
 
@@ -39,7 +39,7 @@ For the release itself:
 - **Going back to `v1.2.0` is safe only while no restaurant has records at a second outlet.** With one, `v1.2.0` loses nothing, but it saves the second outlet's new records as the first one's, for good, shows both together, charges the shared prices, and gives a manager of one outlet the rights of a full manager. So leave "Outlets" on "Coming soon" until `v1.3.0` has run well for some days. Once a real restaurant has a second outlet, mend forward and do not go back. After any way back, the next release must contain these 18 steps, or the runner refuses it.
 - The server goes first, the four sites straight after.
 
-`v1.3.1`, not live yet: pull requests 178 to 183.
+`v1.3.1`, live: pull requests 178 to 183.
 
 - **Busy screens.** While changes keep coming, a staff screen loads at most every 2 seconds and the kitchen's board every second, so that a busy till stays below its 300 requests a minute.
 - **Delivery tells the rider what the bill comes to**, with tax and discount. Until then it told the order's sum before tax. A delivery that was billed before the release keeps the old sum until its order or bill changes.
@@ -55,11 +55,10 @@ For the release itself:
 
 ## 4. Open work, in this order
 
-1. `v1.3.1`. Its commit is the merge of pull request 183 into `dev`. On the Mac: `pnpm pages` on it, try the two database steps on a restored backup, move `main` forward to it without force, tag it, then the steps of `docs/LAUNCH.md`, "Later releases".
-2. `v1.3.2`: the mended last check of a restore first (T-139), then a full restore as a test. No real restaurant is approved before both (D-049). PR 185, a locked till that rings for waiting QR orders, goes along.
-3. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
-4. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
-5. T-107 and T-076. Nothing is built for either.
+1. `v1.3.2`: the mended last check of a restore first (T-139), then a full restore as a test. No real restaurant is approved before both (D-049). PR 185, a locked till that rings for waiting QR orders, goes along. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
+2. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
+3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
+4. T-107 and T-076. Nothing is built for either.
 
 Bar, prize games and prepaid meals stay "coming soon" for real restaurants until a CA or lawyer has looked at them (D-040).
 

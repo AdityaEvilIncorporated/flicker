@@ -6,7 +6,7 @@ Only the orchestrator edits this file. Each task is one branch and one pull requ
 
 The test restaurant (PR 137) and the repairs from the tries with Razorpay's test keys (PR 140) had no task number. Both are merged.
 
-What is live since 1 January 2027: `v1.3.0`, with everything up to PR 177. `v1.3.1` comes next, with the faults that the tests on the live site find.
+What is live since 1 January 2027: `v1.3.1`, with everything up to PR 183. `v1.3.2` comes next, with T-139 first.
 
 Later features (T-121 to T-134) each take the hundred of their dock's number, up to 19. Order of the last seven: T-128, T-129, T-131, T-133, T-132, T-134, T-130 last, because it touches prices everywhere.
 

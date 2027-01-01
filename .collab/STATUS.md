@@ -2,8 +2,8 @@
 
 Updated 1 January 2027, 22:50 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
-**Live:** `v1.3.0` (`6806fdb6`), on the server since 1 January, 22:08 IST, and on all four sites since 22:10. `main` is the same commit. `v1.2.0` came just before it. The smoke test and the script of the test restaurant passed on both. Ordering in the app may be on for everyone (D-048).
-**`dev`, not live:** `v1.3.1`, described in `HANDOVER.md`, part 3: busy screens, the rider's sum, prices for each restaurant, and smaller faults that the tests on the live site found.
+**Live:** `v1.3.1` (`1bbfd848`), since 1 January, 23:10 IST. `main` is the same commit. The smoke test and the script of the test restaurant passed on it. Ordering in the app may be on for everyone (D-048).
+**`dev`, not live:** a locked till that shows and rings for waiting QR orders and calls (PR 185). It goes into `v1.3.2`.
 **Open pull requests:** none.
 **Being built:** nothing new. The live site is being tested with real accounts, and its faults come first.
 **Broken:** the restore of a backup refuses good copies, live too. The data comes back complete, and the last check undoes it. The mend is T-139, and until it is live no real restaurant is approved (D-049). Every browser test passes on `v1.3.1`. None of it was tried on a real phone, keyboard or printer.
@@ -42,7 +42,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 
 ## What to do first
 
-1. Release `v1.3.1` from the Mac, as in `HANDOVER.md`, parts 3 and 4. Then T-139 and `v1.3.2`.
+1. T-139, the last check of a restore, then `v1.3.2` from the Mac, as in `HANDOVER.md`, parts 3 and 4.
 2. Check the look of Outlets.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.
