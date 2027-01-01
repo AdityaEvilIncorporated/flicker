@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { read, refusal, type Callable } from './call';
-import { amountPaise, id, ids, moment } from './common';
+import { read, readWhenOn, refusal, type Callable } from './call';
+import { amountPaise, id, ids, moment, name } from './common';
 
 /** What Payments (D04) tells other docks about money from guests. */
 
@@ -42,7 +42,7 @@ export const paymentsCalls = {
 
   /**
    * Money that moved in a time, by who had it, where and how. For a cash drawer give its devices.
-   * What is in the drawer is `takenPaise - reversedPaise - returnedPaise` of cash.
+   * What came into it is `takenPaise - reversedPaise - returnedPaise` of cash.
    */
   sumMoves: read(
     ['staff', 'event'],
@@ -61,7 +61,67 @@ export const paymentsCalls = {
     [],
   ),
 
-  /** The same by day in India, for reports. */
+  /**
+   * Cash that moved, each time once, in the order in which the server heard of it, so a payment from a
+   * device without internet comes late. For a dock that keeps account of where the cash is. Go on with
+   * `savedAt` and `moveId` of the last one. Ask again a few minutes back too: what was being saved at
+   * the same moment may turn up behind it.
+   */
+  listCash: read(
+    ['staff', 'event'],
+    z.strictObject({
+      after: z.strictObject({ savedAt: moment, moveId: id.nullable() }),
+      limit: z.int().min(1).max(500),
+    }),
+    z.strictObject({
+      moves: z.array(
+        z.strictObject({
+          /** Of the payment, of its reversal, or of the money given back. */
+          moveId: id,
+          kind: z.enum(['taken', 'reversed', 'returned']),
+          /** The payment that was taken back. Null otherwise. */
+          paymentId: id.nullable(),
+          /** Who took it, took it back or gave it back. Null for an owner without a device. */
+          staffId: id.nullable(),
+          deviceId: id.nullable(),
+          amountPaise,
+          at: moment,
+          savedAt: moment,
+        }),
+      ),
+    }),
+    [],
+  ),
+
+  /** Bills on which something is still to pay, the newest first. */
+  listUnpaid: read(
+    ['staff', 'event'],
+    z.strictObject({ limit: z.int().min(1).max(50) }),
+    z.strictObject({
+      bills: z.array(
+        z.strictObject({
+          billId: id,
+          number: z.string().min(1).max(30),
+          label: name.nullable(),
+          issuedAt: moment,
+          duePaise: amountPaise,
+        }),
+      ),
+      total: z.int().min(0),
+      totalPaise: amountPaise,
+    }),
+    [],
+  ),
+
+  /** Whether payments are recorded here now. `not_available` when Payments is off or not there. */
+  isTakingPayments: readWhenOn(
+    ['staff', 'event'],
+    z.strictObject({}),
+    z.strictObject({ taking: z.literal(true) }),
+    [],
+  ),
+
+  /** What moved by day in India and by way of paying, for reports. */
   sumDays: read(
     ['staff', 'event'],
     z.strictObject({ fromDay: z.iso.date(), toDay: z.iso.date() }),
