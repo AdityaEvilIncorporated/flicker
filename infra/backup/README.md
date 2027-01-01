@@ -52,6 +52,8 @@ After every run of `flicker-backup`, failed ones too, `infra/server/note-backup.
 
 It ends with "The copy is good" only if every row, right, row rule, key and setting is as it was, and a change goes through in every table that the app may change. Anything else is listed as a problem.
 
+Two things only look like a problem, and the check knows both. Postgres can write a rule with other brackets after a restore, so rules are compared by what they mean. And some tables refuse a change that changes nothing, such as an expense that can only be taken back: that counts as tried when a trigger of that table refuses it with `insufficient_privilege`. `apps/api/test-cafe/restore.test.ts` restores a made-up restaurant with every feature. It fails when a new feature refuses in another way, or has a table without a row in it.
+
 Customers deleted after the backup are deleted again, and the activity log gets a new entry for each. The command says how many, and until when deletions are known. From before the first row is loaded until this is done, none of Flicker's logins can sign in, only the superuser. A restore that breaks off leaves it so. Here, throw the test server away and start again. On the real server, `flicker restore` puts the old databases back. If the list is missing, cannot be read or is older than the backup, nothing is restored. Get the folder from the bucket again. If one file there is damaged, take it out of your copy: every newer list repeats what it held.
 
 No database role needs a password: on the server, Postgres asks Linux who is calling. Everybody who signs in by email signs in again: sign-ins and codes are left out, so that one which has ended does not come back. The list is `LEFT_OUT` in `src/backup.ts`.
