@@ -71,7 +71,7 @@ test('an owner opens a second outlet, with prices of its own', async ({ page, br
 
   // With one outlet there is nothing to choose, here or for the people.
   await page.goto('/#/d/orders/pad');
-  await expect(heading(page, 'Counter')).toBeVisible();
+  await expect(heading(page, 'New order')).toBeVisible();
   await expect(chooser(page)).toBeHidden();
   await page.goto('/#/settings/staff');
   await button(page, /^Add/).first().click();
@@ -143,7 +143,7 @@ test('an owner opens a second outlet, with prices of its own', async ({ page, br
   const till = await deviceAt(browser, r, beach, 'Beach till');
   await signIn(till, WAITER);
   await till.goto('/#/d/orders/pad');
-  await expect(heading(till, 'Counter')).toBeVisible();
+  await expect(heading(till, 'New order')).toBeVisible();
   await expect(chooser(till)).toBeHidden();
   await expect(till.getByRole('main')).not.toContainText('Medu vada');
   await button(till, 'Add Masala dosa').click();
