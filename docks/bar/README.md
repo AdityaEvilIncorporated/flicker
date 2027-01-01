@@ -35,8 +35,8 @@ is "Coming soon" and on in the test restaurant only.
 
 - Each drink can say what one bottle holds, and each size how much it takes. A size as big as the bottle
   goes out closed; a smaller one comes from the open bottle, and the next is opened when that is empty
-- A count is the truth of its moment. Something older that arrives later changes the difference it found,
-  and something newer is taken off again
+- A count is the truth of its moment. Records that arrive late from a device are put before or after it by the
+  time they were made
 - Who pours does not count: bottles are for the owner and managers
 - Put a drink either here or in Stock, not in both
 
