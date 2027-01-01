@@ -2,6 +2,7 @@ import { callServer } from '@flicker/dock-sdk/ui';
 
 interface Restaurant {
   readonly status: string;
+  readonly state: string;
 }
 
 /**
@@ -14,6 +15,18 @@ export async function hasNoRestaurantYet(active: number): Promise<boolean> {
   try {
     await callServer<{ restaurant: Restaurant | null }>('/api/signup', { quiet: true });
     return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether this browser's owner has asked and our team has not decided yet. */
+export async function isWaiting(): Promise<boolean> {
+  try {
+    const { restaurant } = await callServer<{ restaurant: Restaurant | null }>('/api/signup', {
+      quiet: true,
+    });
+    return restaurant?.state === 'new' || restaurant?.state === 'question';
   } catch {
     return false;
   }
