@@ -8,12 +8,14 @@ END $$;
 
 -- One row for each restaurant. Whoever changes anything here locks it first, so they take turns.
 CREATE TABLE dk_shifts_accounts (
-  tenant_id uuid NOT NULL PRIMARY KEY,
+  tenant_id uuid NOT NULL,
+  -- The same as tenant_id, so there is one for each restaurant.
   id uuid NOT NULL,
   -- Cash that moved before this is nobody's concern here. Set when the first shift is opened.
   counting_since timestamptz NOT NULL,
   -- How far the cash in Payments has been read, by when it was saved there.
-  read_until timestamptz NOT NULL
+  read_until timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, id)
 );
 SELECT app.protect('dk_shifts_accounts');
 GRANT SELECT, INSERT, UPDATE ON dk_shifts_accounts TO flicker_app;

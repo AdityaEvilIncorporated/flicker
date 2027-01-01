@@ -35,15 +35,15 @@ look at. Handovers, taking back and events need the server.
 
 | Address | Right | |
 |---|---|---|
-| `GET /now` | `shift.manage` | the drawer of this device, who holds cash, other open drawers |
-| `POST /shifts` | `shift.manage`, on a device | `openingPaise` |
-| `POST /shifts/:id/moves` | `shift.manage` | `kind` (`paid`, `added`, `safe`), `amountPaise`, `reason`, `approvalId` |
-| `POST /shifts/:id/handovers` | `shift.manage` | `staffId`, `heldPaise`, `countedPaise`, `reason` |
-| `POST /moves/:id/undo`, `POST /handovers/:id/undo` | `shift.manage` and a yes | `approvalId` |
-| `GET /shifts/:id/checks` | `shift.manage` | what is still open |
-| `POST /shifts/:id/close` | `shift.manage` | `countedPaise`, `salesPaise` |
-| `POST /shifts/:id/reason` | `shift.manage` | `reason`, once |
-| `GET /shifts`, `GET /shifts/:id` | `shift.manage` | `show=unexplained`, `after`, `limit` |
+| `GET /now` | `shifts.manage` | the drawer of this device, who holds cash, other open drawers |
+| `POST /shifts` | `shifts.manage`, on a device | `openingPaise` |
+| `POST /shifts/:id/moves` | `shifts.manage` | `kind` (`paid`, `added`, `safe`), `amountPaise`, `reason`, `approvalId` |
+| `POST /shifts/:id/handovers` | `shifts.manage` | `staffId`, `heldPaise`, `countedPaise`, `reason` |
+| `POST /moves/:id/undo`, `POST /handovers/:id/undo` | `shifts.manage` and a yes | `approvalId` |
+| `GET /shifts/:id/checks` | `shifts.manage` | what is still open |
+| `POST /shifts/:id/close` | `shifts.manage` | `countedPaise`, `salesPaise` |
+| `POST /shifts/:id/reason` | `shifts.manage` | `reason`, once |
+| `GET /shifts`, `GET /shifts/:id` | `shifts.manage` | `show=unexplained`, `after`, `limit` |
 | `GET /mine` | `payments.collect` | the cash on the person who asks |
 | `GET /events`, `GET /events/:id`, `POST /events`, `POST /events/:id/remove` | `reports.view` | sums of a span of time |
 

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { TenantSession, Tx } from '@flicker/db';
 import type { CallAnswer, paymentsCalls } from '@flicker/schemas';
 import { and, desc, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
@@ -166,8 +165,8 @@ export async function startAccount({ tx, session }: Work, from: Date): Promise<v
   const fresh = { countingSince: from, readUntil: sql`clock_timestamp()` };
   await tx
     .insert(t.accounts)
-    .values({ tenantId: session.tenantId, id: randomUUID(), ...fresh })
-    .onConflictDoUpdate({ target: t.accounts.tenantId, set: fresh });
+    .values({ tenantId: session.tenantId, id: session.tenantId, ...fresh })
+    .onConflictDoUpdate({ target: [t.accounts.tenantId, t.accounts.id], set: fresh });
 }
 
 /** A shift that was opened without internet gets what its counter took before the server knew of it. */
