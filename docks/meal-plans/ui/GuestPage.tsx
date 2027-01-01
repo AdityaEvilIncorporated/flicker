@@ -82,9 +82,10 @@ export function GuestPage({
   /** The id of a meal that got no answer, so that trying again is the same meal. */
   const pending = useRef<Partial<Record<Time, string>>>({});
   const close = () => setOpen(undefined);
-  const done = (words: string) => {
+  const done = (words?: string) => {
     close();
-    toast(words);
+    // A message covers the buttons for the next meal, so only what the page does not show by itself.
+    if (words !== undefined) toast(words);
     reload();
   };
   if (!data) {
@@ -112,7 +113,7 @@ export function GuestPage({
       async () => {
         await callServer(`${PATH}/meals`, { method: 'POST', body: { id, guestId, time } });
         pending.current = {};
-        done(`${timesText([time])} used`);
+        done();
       },
       (words, failure) => {
         if (refusalOf(failure)?.reason === 'had_already') setOpen({ what: 'again', time, id });
@@ -127,7 +128,7 @@ export function GuestPage({
       await callServer(`${PATH}/passes/${pass.id}/${what}`, {
         ...{ method: 'POST', body: { id: crypto.randomUUID() } },
       });
-      done(what === 'pause' ? 'Plan paused' : 'Plan goes on');
+      done();
     }, setProblem);
   };
 
@@ -280,7 +281,7 @@ const earlierText = (pass: Pass): string => {
 
 interface SheetProps {
   readonly onClose: () => void;
-  readonly onDone: (words: string) => void;
+  readonly onDone: (words?: string) => void;
 }
 
 function AgainSheet({
@@ -299,7 +300,7 @@ function AgainSheet({
       await callServer(`${PATH}/meals`, {
         ...{ method: 'POST', recordId: id, body: { id, guestId, time, approvalId } },
       });
-      onDone(`One more ${time} used`);
+      onDone();
     }, setProblem);
   return (
     <Sheet open onClose={onClose} title={`They had ${time} today`}>
