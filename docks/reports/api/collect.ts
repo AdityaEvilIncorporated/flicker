@@ -11,6 +11,7 @@ import type {
 } from '@flicker/schemas';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
+  DRAWER_DAYS,
   addBills,
   CHANGE_KINDS,
   toTaxes,
@@ -43,8 +44,6 @@ export interface Sources {
   readonly qr: QrCalls;
 }
 
-/** More days than this, and the drawers are left out: Shifts lists them one by one. */
-const DRAWER_DAYS = 92;
 const lengthOf = ({ fromDay, toDay }: Span) =>
   (Date.parse(toDay) - Date.parse(fromDay)) / 86_400_000 + 1;
 
@@ -115,6 +114,7 @@ export async function readSummary(from: Sources, span: Span): Promise<Summary> {
     orders: await ordersOf(from, span),
     paid: await paidOf(from, span),
     drawers: await drawersOf(from, span),
+    drawersLeftOut: lengthOf(span) > DRAWER_DAYS && from.isOn('shifts'),
     missing: await findMissing(from.tx, from.session, span, from.now),
   };
 }

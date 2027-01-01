@@ -1,4 +1,4 @@
-import { paymentsCalls } from '@flicker/schemas';
+import { barCalls, paymentsCalls } from '@flicker/schemas';
 import {
   defineSyncKind,
   SyncHold,
@@ -20,6 +20,7 @@ function actOf(context: SyncContext): Act {
     isManager: false,
     offline: true,
     payments: callDock('payments', paymentsCalls),
+    bar: callDock('bar', barCalls),
     async approve({ action }) {
       const who = await allowedBy(action);
       if (who === undefined) throw new SyncHold('approval_missing');
