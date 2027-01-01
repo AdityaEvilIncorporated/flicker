@@ -10,7 +10,7 @@ export function LegalAsk() {
       <LinkRow
         href="#/settings/legal"
         title="Add your legal details"
-        note="Name, address, GSTIN and FSSAI number"
+        note="Name and address, GST and FSSAI numbers"
       />
     </ul>
   );

@@ -1,4 +1,5 @@
 import { Chip, Empty, useToast } from '@flicker/ui';
+import { useState } from 'react';
 import { useChange, useLoad, wordsFor } from '../api';
 import {
   BackLink,
@@ -15,6 +16,7 @@ import type { SentLine } from '../plan';
 import { goTo } from '../route';
 import type { Me, RequestPage, RequestRow } from '../types';
 import { dayAndTime, featureName } from '../words';
+import { AgreementForm, agreementOf, startAgreement, type AgreementDraft } from './AgreementForm';
 import { PlanEditor } from './PlanEditor';
 
 function RequestChip({ state, answered }: Pick<RequestRow, 'state' | 'answered'>) {
@@ -74,17 +76,21 @@ export function Request({ id, me }: { id: string; me: Me }) {
   const page = useLoad<RequestPage>(`requests/${id}`);
   const { busy, run } = useChange();
   const toast = useToast();
+  const [typed, setTyped] = useState<AgreementDraft>();
   return (
     <div className="flex flex-col gap-4">
       <BackLink to="requests">Requests</BackLink>
       <Ready from={page}>
         {(request) => {
           const open = request.state === 'new' || request.state === 'question';
+          const draft = typed ?? startAgreement(request);
+          const agreement = agreementOf(draft);
           const approve = (lines: SentLine[], _: unknown, pricePaise: number) =>
             run(`requests/${id}/approve`, {
               lines,
               seen: request.seen,
               setup: { pricePaise, seen: null },
+              agreement,
             }).then(
               () => {
                 toast(`${request.name} is approved`);
@@ -154,6 +160,8 @@ export function Request({ id, me }: { id: string; me: Me }) {
                   setupList={request.setupList}
                   asked={request.dockIds}
                   action="Approve"
+                  ready={agreement !== undefined}
+                  more={<AgreementForm draft={draft} onChange={setTyped} />}
                   busy={busy}
                   onSave={approve}
                 />
