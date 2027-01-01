@@ -136,7 +136,7 @@ function SignedIn({ hash }: { hash: string }) {
       <OfflineWarnings />
       {session.kind === 'pin' ? (
         <>
-          {!session.offline && <AtPin />}
+          {!session.offline && <AtPin onBoard={false} />}
           <PinScreen choices={session} onSignedIn={reload} onBusy={setTyping} />
         </>
       ) : session.kind === 'signed_out' ? (

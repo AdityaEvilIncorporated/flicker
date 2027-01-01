@@ -112,7 +112,12 @@ export interface DockUi {
    * A line above the names on any locked device, from the dock's device routes. Nobody is signed in, so
    * only `callServer` with `/api/locked/device/<id>` works in it.
    */
-  readonly atPin?: Lazy<object>;
+  readonly atPin?: Lazy<AtPinProps>;
+}
+
+export interface AtPinProps {
+  /** The line stands above the board of a locked kitchen screen, not above the names. */
+  readonly onBoard: boolean;
 }
 
 /** What a dock puts in the diner app: the default export of `docks/<id>/ui/diner.ts`. */

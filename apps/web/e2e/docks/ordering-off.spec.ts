@@ -63,6 +63,13 @@ test('table orders stop on open phones, orders already sent go on', async ({ pag
   await signIn(page, WAITER);
   await go(page, '#/d/qr/orders');
   await expect(button(page, 'Accept the order of T4')).toBeVisible();
+  // The till locks itself after a while. The table still waits.
+  await call(page, '/api/staff-session/lock', {});
+  await page.reload();
+  await expect(page.getByRole('status').getByText('1 QR order waiting')).toBeVisible();
+  await accessible(page, 'locked-order-waits');
+  await signIn(page, WAITER);
+  await go(page, '#/d/qr/orders');
 
   await turn(false, tenantId);
 

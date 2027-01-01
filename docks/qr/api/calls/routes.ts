@@ -1,5 +1,10 @@
 import type { TenantSession, Tx } from '@flicker/db';
-import type { DinerRouteDeps, DockRouteDeps } from '@flicker/dock-sdk';
+import type {
+  DeviceRouteDeps,
+  DinerRouteDeps,
+  DockRouteDeps,
+  PublicRoutes,
+} from '@flicker/dock-sdk';
 import { callReason, recordId, tablesCalls, type CallReason } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
@@ -274,6 +279,32 @@ export function registerCallDinerRoutes(
       );
       return ctx.json({ cancelled: true });
     });
+  });
+}
+
+/** For a locked till: how many orders and calls nobody has answered. Passers-by may read it. */
+export function registerWaitingDeviceRoute(
+  app: PublicRoutes,
+  deps: DeviceRouteDeps,
+  now: () => Date,
+): void {
+  app.get('/waiting', async (ctx) => {
+    const session = deps.getSession(ctx);
+    // Left from another day, it must not ring all night.
+    const since = new Date(now().getTime() - VISIT_HOURS * 3_600_000);
+    const o = dkQrOrders;
+    const c = dkQrCalls;
+    const waiting = await deps.dataDb.withTenant(session, async (tx) => ({
+      orders: await tx.$count(
+        o,
+        and(eq(o.tenantId, session.tenantId), eq(o.status, 'waiting'), gt(o.sentAt, since)),
+      ),
+      calls: await tx.$count(
+        c,
+        and(isOpenCall(session), isNull(c.takenByStaffId), gt(c.openedAt, since)),
+      ),
+    }));
+    return ctx.json(waiting);
   });
 }
 

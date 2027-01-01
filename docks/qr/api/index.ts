@@ -5,7 +5,13 @@ import { readSettings } from '@flicker/station/settings';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { dkQrCalls, dkQrOrders, dkQrPlaces, dkQrPracticePlaces, dkQrSittings } from '../db/schema';
 import { qrManifest } from '../manifest';
-import { onTick, qrOffers, registerCallDinerRoutes, registerCallStaffRoutes } from './calls';
+import {
+  onTick,
+  qrOffers,
+  registerCallDinerRoutes,
+  registerCallStaffRoutes,
+  registerWaitingDeviceRoute,
+} from './calls';
 import {
   registerChangeDinerRoutes,
   registerChangeStaffRoutes,
@@ -57,6 +63,9 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
     },
     registerPublicRoutes(app, deps) {
       registerPlacePublicRoutes(app, deps);
+    },
+    registerDeviceRoutes(app, deps) {
+      registerWaitingDeviceRoute(app, deps, now);
     },
     registerDinerRoutes(app, deps) {
       registerCartDinerRoutes(app, deps);
