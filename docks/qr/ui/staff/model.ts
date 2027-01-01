@@ -240,3 +240,9 @@ export function failureText(error: unknown): string {
   if (error.code === 'FORBIDDEN') return 'You are not allowed to do this.';
   return error.message;
 }
+
+/** What waits, in the same words on the home screen and on a locked one. */
+export const needWords = {
+  orders: (count: number) => (count === 1 ? '1 QR order waiting' : `${count} QR orders waiting`),
+  calls: (count: number) => (count === 1 ? '1 table is calling' : `${count} calls from tables`),
+};

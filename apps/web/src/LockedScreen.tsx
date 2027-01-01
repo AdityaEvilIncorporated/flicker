@@ -111,7 +111,7 @@ export function LockedScreen({
       }
     >
       <OfflineWarnings />
-      <AtPin />
+      <AtPin onBoard />
       <LiveProvider value={feed}>
         <Contain fallback={names}>
           <Suspense fallback={<Loading shape="tickets" />}>

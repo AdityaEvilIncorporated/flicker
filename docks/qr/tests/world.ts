@@ -137,6 +137,7 @@ export function qrWorld(
       },
     });
     mountDocks(world.app, docks, {
+      resolveLockedDevice: world.staff.requireLockedDevice,
       controlDb: world.databases.control,
       dataDb: world.dataDb,
       resolveSession: world.staff.resolveTenantSession,
