@@ -147,16 +147,16 @@ async function settleOrders(
 
 /** The bill is not paid any more, so its orders are not either. What staff marked themselves stays. */
 async function unsettleOrders({ orders }: Work, { settled, marks }: Settled): Promise<Settled> {
-  const now = { settled: { ...settled }, marks: { ...marks } };
+  const undone = new Set<string>();
   for (const [orderId, markIds] of Object.entries(marks)) {
     const changeId = crypto.randomUUID();
     const answer = await orders.undoPaid({ changeId, orderId, markIds: [...markIds] });
     // While Orders is off its marks stay, and are undone when the bill is looked at the next time.
-    if (!answer.ok && answer.refusal.reason !== 'not_found') continue;
-    delete now.settled[orderId];
-    delete now.marks[orderId];
+    if (answer.ok || answer.refusal.reason === 'not_found') undone.add(orderId);
   }
-  return now;
+  const left = <V>(of: Readonly<Record<string, V>>) =>
+    Object.fromEntries(Object.entries(of).filter(([orderId]) => !undone.has(orderId)));
+  return { settled: left(settled), marks: left(marks) };
 }
 
 /**
