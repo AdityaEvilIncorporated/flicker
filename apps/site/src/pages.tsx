@@ -35,7 +35,7 @@ export const PAGES: Page[] = [
   page({
     path: '/features',
     title: 'Features',
-    description: 'Menu, orders, tables and kitchen are ready. What comes later is marked.',
+    description: 'Menu, orders, tables, kitchen and billing are ready. What comes later is marked.',
     body: Features,
     wide: true,
   }),

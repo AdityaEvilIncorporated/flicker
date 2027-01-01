@@ -82,13 +82,20 @@ describe('public site pages', () => {
     expect(render('/')).not.toMatch(/sign.?up/i);
   });
 
-  it('marks as ready only what version one has', () => {
+  it('marks as ready only what is live', () => {
     for (const path of ['/', '/features']) {
       const rows = render(path).split('<li class="py-3">').slice(1);
       const ready = rows
         .filter((row) => !row.includes('Being built'))
         .map((row) => /font-semibold[^>]*>([^<]+)/.exec(row)?.[1]);
-      expect(ready, path).toEqual(['Menu', 'QR ordering', 'Tables', 'Kitchen screen', 'Orders']);
+      expect(ready, path).toEqual([
+        'Menu',
+        'QR ordering',
+        'Tables',
+        'Kitchen screen',
+        'Orders',
+        'Billing and GST',
+      ]);
       expect(rows).toHaveLength(11);
     }
   });
