@@ -477,32 +477,24 @@ export async function makeTestCafe(options: Options): Promise<Done> {
       await save(owner, 'POST', `${stockPath}/recipes/${dish}`, { parts }, idOf('recipe'));
     }
     say('Stock, a purchase and a recipe');
-  const staffPath = '/api/docks/staff';
-  const firstEntry = idOf('entry', 'waiter');
-  // The days count from the first run, so they are made once.
-  if (has('staff') && (await owner('GET', `${staffPath}/entries/${firstEntry}`)).status === 404) {
-    const today = businessDate(new Date());
-    const dayAfter = (day: string, days: number) =>
-      new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-    const yesterday = dayAfter(today, -1);
-    const shares = [];
-    for (const role of ['waiter', 'kitchen'] as const) {
-      const staffId = idOf('staff', role);
-      const shift = { staffId, day: dayAfter(today, 1), from: 17 * 60, to: 23 * 60 };
-      await save(owner, 'POST', `${staffPath}/roster/shifts`, shift, idOf('shift plan', role));
-      const entry = {
-        ...{ staffId, reason: 'Forgot' },
-        inAt: new Date(`${yesterday}T11:00:00+05:30`).toISOString(),
-        outAt: new Date(`${yesterday}T19:30:00+05:30`).toISOString(),
-      };
-      await save(owner, 'POST', `${staffPath}/entries`, entry, idOf('entry', role));
-      shares.push({ staffId, amountPaise: 30_000 });
-    const tips = { upiPaise: 40_000, cashPaise: 20_000, way: 'equal', shares, replaces: null };
-    await save(owner, 'POST', `${staffPath}/tips`, { day: yesterday, ...tips }, idOf('tips'));
-    const weekday = new Date(`${dayAfter(today, 1)}T00:00:00Z`).getUTCDay();
-    const week = dayAfter(today, 1 - ((weekday + 6) % 7));
-    await save(owner, 'POST', `${staffPath}/roster/publish`, { week }, idOf('roster'));
-    say('Hours, tips and a roster');
+  }
+
+  const office = idOf('customer', 'office');
+  // Made once too: a payment since would make the same sum look like a second one.
+  if (
+    has('accounts') &&
+    (await owner('GET', `/api/docks/accounts/customers/${office}`)).status === 404
+  ) {
+    const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const rent = { day, kind: 'rent', amountPaise: 4_500_000, paidBy: 'bank' };
+    const expense = { ...rent, note: 'Shop rent', photoId: null };
+    await save(owner, 'POST', '/api/docks/accounts/expenses', expense, idOf('expense', 'rent'));
+    await save(owner, 'POST', '/api/customers', { id: office, name: 'Sample Office' });
+    const account = `/api/docks/accounts/customers/${office}`;
+    await save(owner, 'POST', account, { limitPaise: 500_000 }, idOf('limit', 'office'));
+    const owed = { amountPaise: 120_000, note: 'Lunches of last month' };
+    await save(owner, 'POST', `${account}/owed`, owed, idOf('owed', 'office'));
+    say('An expense, and a customer who pays later');
   }
 
   const tableId = (name: string) => idOf('table', name);
