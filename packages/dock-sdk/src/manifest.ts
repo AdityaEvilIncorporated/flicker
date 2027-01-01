@@ -250,20 +250,11 @@ export interface DockSetupStep {
   readonly done: boolean;
   /** The dock's own screen, with whatever follows it: `items` or `pad/practice`. */
   readonly screen: string;
-  /** Left out of the list until the restaurant is approved. */
-  readonly afterApproval?: boolean;
   /** Left out while our team has turned off ordering in the app: it could not be done. */
   readonly needsOrdering?: boolean;
 }
 
 export interface DockSetup {
-  /**
-   * The routes an owner may also use while their request waits, such as `POST /items` or
-   * `PUT /items/:id`. Nothing here may sell, or show a guest anything. Every other route refuses them.
-   */
-  readonly routes: readonly string[];
-  /** The dock's table that gets a row with each of these changes. It is limited until approval. */
-  readonly changeLog?: string;
   readonly steps: (context: {
     readonly tx: Tx;
     readonly session: TenantSession;
@@ -303,10 +294,6 @@ function isListed(routes: readonly string[], method: string, path: string): bool
     );
   });
 }
-
-/** True when the dock lists this address in `setup.routes`. */
-export const isSetupRoute = (dock: DockDefinition, method: string, path: string): boolean =>
-  isListed(dock.setup?.routes ?? [], method, path);
 
 /** True when the dock lists this address in `whenReadOnly.finishes`. */
 export const isFinishingRoute = (dock: DockDefinition, method: string, path: string): boolean =>
@@ -356,9 +343,6 @@ export interface DockDefinition {
 /** Validates a dock manifest and returns a frozen dock definition. */
 export function defineDock(definition: DockDefinition): DockDefinition {
   const manifest = dockManifestSchema.parse(definition.manifest);
-  for (const route of definition.setup?.routes ?? []) {
-    if (!ROUTE_RE.test(route)) throw new Error(`Not a setup route: ${route}`);
-  }
   const { finishes = [], publicPages = [] } = definition.whenReadOnly ?? {};
   for (const route of [...finishes, ...publicPages]) {
     if (!ROUTE_RE.test(route)) throw new Error(`Not a route: ${route}`);

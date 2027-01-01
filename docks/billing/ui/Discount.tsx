@@ -17,6 +17,8 @@ export interface Allowed {
   readonly paise: number;
   readonly approvalId?: string;
   readonly here?: DeviceApproval;
+  /** An offer that staff chose in Rewards. It needs no manager, and only the server can confirm it. */
+  readonly offer?: { readonly pickId: string; readonly subtotalPaise: number };
 }
 
 const REASONS = ['Food was late', 'Regular guest', 'Dish was not good', 'Staff meal'];
@@ -113,7 +115,7 @@ export function DiscountPage({
       />
       {field}
       {bill && (
-        <div className={`${CARD} *:p-3`}>
+        <div className={`${CARD} *:px-4 *:py-3`}>
           <Pair name="Discount" value={exact(-paise)} />
           <Pair name="New total" value={<strong>{rupees(bill.totalPaise)}</strong>} />
         </div>

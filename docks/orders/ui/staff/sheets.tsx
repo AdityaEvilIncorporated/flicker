@@ -15,7 +15,7 @@ export function Stepper({
   onChange: (count: number) => void;
   min?: number;
 }) {
-  const key = 'grid size-touch place-items-center rounded-md border border-outline';
+  const key = 'grid size-touch place-items-center rounded bg-surface-high';
   return (
     <span className="flex shrink-0 items-center gap-1">
       <button
@@ -27,7 +27,7 @@ export function Stepper({
       >
         <Minus aria-hidden className="size-4" />
       </button>
-      <span className="w-8 text-center text-label-lg" aria-label={`${count} of ${name}`}>
+      <span className="w-8 text-center text-title" aria-label={`${count} of ${name}`}>
         {count}
       </span>
       <button
@@ -42,9 +42,9 @@ export function Stepper({
   );
 }
 
-const OPTION = 'flex min-h-touch items-center gap-3 rounded-md border px-3 text-left';
+const OPTION = 'flex min-h-touch items-center gap-3 rounded px-3 text-left';
 const picked = (on: boolean) =>
-  on ? 'border-primary bg-primary-container text-on-primary-container' : 'border-outline-variant';
+  on ? 'bg-inverse-surface text-inverse-on-surface' : 'bg-surface-high';
 
 /** Size and add-ons, then how many, or how much for what is sold by weight. */
 export function ChooseSheet({
@@ -140,8 +140,8 @@ export function ChooseSheet({
           <p className="text-label">
             {g.name}
             <span className="text-on-surface-variant">
-              {g.min > 0 ? ` · pick ${g.min === g.max ? g.min : `at least ${g.min}`}` : ''}
-              {g.min === 0 && g.max > 1 ? ` · up to ${g.max}` : ''}
+              {g.min > 0 ? `, pick ${g.min === g.max ? g.min : `at least ${g.min}`}` : ''}
+              {g.min === 0 && g.max > 1 ? `, up to ${g.max}` : ''}
             </span>
           </p>
           {g.choices.map((c) => (
@@ -192,13 +192,10 @@ function Weight({
     const next = `${text}${digits}`.replace(/^0+/, '');
     if (Number(next) <= 1_000_000) onChange(next);
   };
-  const key = 'h-12 rounded-md border border-outline-variant bg-surface-bright text-heading';
+  const key = 'h-14 rounded bg-surface-bright text-heading active:bg-surface-high';
   return (
     <>
-      <p
-        role="status"
-        className="flex justify-between rounded-md border border-outline-variant p-3 text-heading"
-      >
+      <p role="status" className="flex justify-between rounded bg-surface-bright p-3 text-heading">
         <span>{grams > 0 ? `${grams} g` : '0 g'}</span>
         <span className="text-primary">{rupees(price)}</span>
       </p>

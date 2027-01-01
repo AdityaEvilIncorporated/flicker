@@ -104,7 +104,7 @@ function List({
 
   return (
     <div className="flex flex-col gap-3">
-      <Header back={FLOOR_HREF} title={`Reservations · ${isToday ? 'Today' : dayText(data.day)}`}>
+      <Header back={FLOOR_HREF} title={`Reservations ${isToday ? 'today' : dayText(data.day)}`}>
         {mayChange && (
           <a
             href={`${BOOKINGS_HREF}/${data.day}/new`}
@@ -130,7 +130,7 @@ function List({
         />
         <a
           href={WAITLIST_HREF}
-          className="flex min-h-touch items-center rounded border border-outline bg-surface-bright px-3 text-label-lg"
+          className="flex min-h-touch items-center rounded bg-surface-high px-3 text-label-lg"
         >
           Waitlist ({data.waiting.length})
         </a>
@@ -151,10 +151,7 @@ function List({
           const due = canCheckIn(booking.bookedFor ?? '', now);
           const bookedDay = dayOf(Date.parse(booking.bookedFor ?? ''));
           return (
-            <li
-              key={booking.guestId}
-              className="flex flex-col gap-2 rounded-md border border-outline-variant bg-surface-bright p-3"
-            >
+            <li key={booking.guestId} className="flex flex-col gap-2 panel p-3">
               <button
                 type="button"
                 aria-expanded={shown}
@@ -164,12 +161,12 @@ function List({
                 <span className="min-w-0">
                   <span className="block text-title">
                     {bookedDay !== data.day && `${dayText(bookedDay)} `}
-                    {clock(booking.bookedFor ?? '')} · {guestName(booking)} ({booking.guests})
+                    {clock(booking.bookedFor ?? '')}, {guestName(booking)} ({booking.guests})
                   </span>
                   <span className="block text-on-surface-variant">
                     {[names === '' ? '' : `Table ${names}`, booking.note ?? '']
                       .filter(Boolean)
-                      .join(' · ') || guestsText(booking.guests)}
+                      .join(', ') || guestsText(booking.guests)}
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-1 text-label">

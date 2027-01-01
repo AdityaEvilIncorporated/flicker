@@ -122,6 +122,10 @@ and refund.
   for the owner and managers, with a CSV file. A refund can be for some items: `ui/refund.ts`
 - **Print or save as PDF** opens the browser's own print window with only the bill or the note on it, also
   without internet. It does not use Printing
+- **Offers come through a slot.** A new bill has the slot `billing.offers`, where Rewards shows what fits. What
+  staff choose becomes the bill's discount, without a PIN, and the server asks Rewards to confirm it
+  (`rewards.useOffer`) while it saves the bill. If the bill changes, the offer comes off and the page says
+  so. A bill with an offer is never saved on the device
 - **Open orders come through slots.** The bills screen has the slot `billing.to-bill`. Orders fills it, and
   has the slot `orders.to-bill` around its orders there, on an order and on a table. Billing fills that one
   with the buttons and links. The context is `look` and `parties`, a list of `PartyToBill` as JSON

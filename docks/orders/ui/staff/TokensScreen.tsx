@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useSignedIn, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, Empty } from '@flicker/ui';
 import { CARD, Header, OfflineNote, Refresh, ROW, StageChip, useSteps, Waiting } from './common';
@@ -24,14 +25,22 @@ export default function TokensScreen({ canFinish }: ScreenProps) {
         (ORDER_OF[a.stage] ?? 9) - (ORDER_OF[b.stage] ?? 9) ||
         a.createdAt.localeCompare(b.createdAt),
     );
-  const numbers = (ready: boolean) =>
-    tokens
-      ?.filter((o) => (ready ? o.stage === 'ready' : ORDER_OF[o.stage] === 1))
-      .map((o) => o.token)
-      .join(', ') || 'None';
+  const numbers = (ready: boolean) => {
+    const these = tokens?.filter((o) => (ready ? o.stage === 'ready' : ORDER_OF[o.stage] === 1));
+    if (!these?.length) return 'None';
+    // A token is never broken over two lines at its hyphen.
+    return these.map((o, i) => (
+      <Fragment key={o.orderId}>
+        <span className="whitespace-nowrap">
+          {o.token}
+          {i < these.length - 1 && ','}
+        </span>{' '}
+      </Fragment>
+    ));
+  };
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <OfflineNote since={loadedAt}>
         No internet. What other devices did since is not here.
       </OfflineNote>
@@ -43,13 +52,15 @@ export default function TokensScreen({ canFinish }: ScreenProps) {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2">
-            {[
-              ['Ready to collect', numbers(true)],
-              ['Being made', numbers(false)],
-            ].map(([label, value]) => (
-              <div key={label} className={`${CARD} p-3`}>
+            {(
+              [
+                ['Ready to collect', numbers(true)],
+                ['Being made', numbers(false)],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label} className="panel px-4 py-3">
                 <p className="text-label">{label}</p>
-                <p className="mt-1 text-heading">{value}</p>
+                <p className="figure mt-1 text-display">{value}</p>
               </div>
             ))}
           </div>
@@ -57,13 +68,13 @@ export default function TokensScreen({ canFinish }: ScreenProps) {
             {tokens.map((o) => (
               <li key={o.orderId} className={ROW}>
                 <a href={orderHref(o.orderId)} className="min-w-0 grow">
-                  <span className="block text-title">{o.token}</span>
+                  <span className="figure block text-headline">{o.token}</span>
                   <span className="block truncate text-on-surface-variant">
                     {o.lines
                       .filter((l) => !l.cancelled)
                       .map((l) => `${amountText(l.amount)} ${l.name}`)
-                      .join(', ')}{' '}
-                    · {rupees(o.totalPaise)}
+                      .join(', ')}
+                    {`, ${rupees(o.totalPaise)}`}
                   </span>
                 </a>
                 {canFinish && o.stage === 'ready' && !(o.payFirst && !o.markedPaid) ? (

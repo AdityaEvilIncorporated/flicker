@@ -14,10 +14,14 @@
     "@flicker/dock-menu": "workspace:*",
     "@flicker/dock-orders": "workspace:*",
     "@flicker/dock-payments": "workspace:*",
+    "@flicker/dock-punch-card": "workspace:*",
     "@flicker/dock-qr": "workspace:*",
-    "@flicker/dock-sdk": "workspace:*",
-    "@flicker/dock-staff": "workspace:*",
     "@flicker/dock-tables": "workspace:*",
+    "@flicker/dock-reports": "workspace:*",
+    "@flicker/dock-rewards": "workspace:*",
+    "@flicker/dock-sdk": "workspace:*",
+    "@flicker/dock-shifts": "workspace:*",
+    "@flicker/dock-staff": "workspace:*",
     "@flicker/money": "workspace:*",
     "@flicker/schemas": "workspace:*",
     "@flicker/station": "workspace:*",
@@ -29,7 +33,6 @@
   },
   "devDependencies": {
     "@flicker/config": "workspace:*",
-    "@flicker/dock-billing": "workspace:*",
     "@flicker/dock-hello": "workspace:*",
     "@flicker/dock-printing": "workspace:*"
   }

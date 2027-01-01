@@ -1,11 +1,13 @@
 import {
   callServer,
+  DockSlot,
   isNoAnswer,
   useDevice,
   useOnline,
   useSignedIn,
   type DockDevice,
 } from '@flicker/dock-sdk/ui';
+import type { PickedOffer } from '@flicker/schemas';
 import { Button, Empty, Field, Loading, Sheet, Stepper, useToast } from '@flicker/ui';
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -429,11 +431,16 @@ function Draft({
       ? undefined
       : fromRecord({ id: billId, madeAt: openedAt, body: bodyWith(discount, charge) });
 
-  const discount = allowed?.discount ?? null;
+  const plain = show(null, agreedAt);
+  const offer = allowed?.offer;
+  /** It was chosen for another sum, and may be worth something else now. */
+  const isOldOffer = offer !== undefined && offer.subtotalPaise !== plain?.subtotalPaise;
+  const discount = isOldOffer ? null : (allowed?.discount ?? null);
   const bill = show(discount, agreedAt);
   const withCharge = show(discount, openedAt);
   // The yes was for one amount. If that changed, it is asked for again.
-  const needsPin = bill !== undefined && discount !== null && needsManager(bill);
+  const needsPin =
+    bill !== undefined && discount !== null && offer === undefined && needsManager(bill);
   const hasPin =
     allowed?.paise === bill?.discount?.amountPaise &&
     (allowed?.approvalId !== undefined || allowed?.here !== undefined);
@@ -461,6 +468,7 @@ function Draft({
               })),
             label,
             discount,
+            ...(offer && discount ? { offer: { pickId: offer.pickId } } : {}),
             serviceCharge: agreedAt === undefined ? null : { agreedAt },
             buyer,
             number: number.current,
@@ -521,6 +529,14 @@ function Draft({
         }
         const onlyHere = needsPin && allowed?.approvalId === undefined;
         let here = !old && (!device.online() || start.unsent || onlyHere);
+        // A device cannot know whether an offer is still there, so it never saves one by itself.
+        if (here && offer && discount) {
+          return setProblem(
+            device.online()
+              ? 'The order is still being sent. Try again in a moment, or remove the offer.'
+              : 'An offer needs the internet. Connect, or remove the offer to save the bill here.',
+          );
+        }
         if (!here) {
           try {
             const made = await send(bill.totalPaise);
@@ -529,7 +545,9 @@ function Draft({
             if (!isNoAnswer(error)) throw error;
             setTried(true);
             maybeSaved.current = true;
-            if (old || (needsPin && allowed?.here === undefined)) throw error;
+            if (old || (offer && discount) || (needsPin && allowed?.here === undefined)) {
+              throw error;
+            }
             here = true;
           }
         }
@@ -557,6 +575,7 @@ function Draft({
         if (reason === 'needs_approval' || isLate) {
           setAllowed((now) => now && { discount: now.discount, paise: now.paise });
         }
+        if (reason?.startsWith('offer_')) setAllowed(undefined);
         if (reason === 'wrong_series' || reason === 'wrong_year' || reason === 'no_numbers_left') {
           number.current = undefined;
           void refresh().catch(() => undefined);
@@ -599,7 +618,7 @@ function Draft({
     return (
       <>
         <Header back={() => setPage('bill')} title={`Correct ${shortNumber(old.number)}`} />
-        <div className="rounded-md border border-error bg-error-container p-3 text-on-error-container">
+        <div className="rounded bg-error-container p-3 text-on-error-container">
           <p className="text-title">
             Void {shortNumber(old.number)} ({rupees(old.totalPaise)})
           </p>
@@ -647,11 +666,33 @@ function Draft({
           <Sums bill={bill} totalName={old ? 'New total' : 'Total'} />
         </div>
       )}
+      {plain && (
+        <DockSlot
+          name="billing.offers"
+          context={{
+            subtotalPaise: String(plain.subtotalPaise),
+            orderIds: orderIds.join(','),
+            correctsBillId: old?.billId ?? '',
+            // The part stays, with the guest who was chosen in it.
+            hide: discount !== null || tried ? 'yes' : 'no',
+          }}
+          onPick={(picked) => {
+            const { pickId, name, type, value, subtotalPaise } = picked as PickedOffer;
+            const given = { type, value, reason: name };
+            setAllowed({
+              discount: given,
+              paise: show(given, agreedAt)?.discount?.amountPaise ?? 0,
+              offer: { pickId, subtotalPaise },
+            });
+            setProblem(undefined);
+          }}
+        />
+      )}
       {bill && (
         <div className="grid grid-cols-2 gap-2">
-          {allowed ? (
+          {discount !== null ? (
             <Button look="secondary" disabled={tried} onClick={() => setAllowed(undefined)}>
-              Remove discount
+              {offer ? 'Remove offer' : 'Remove discount'}
             </Button>
           ) : (
             <Button look="secondary" disabled={tried} onClick={() => setPage('discount')}>
@@ -682,6 +723,7 @@ function Draft({
       )}
       <div className={`${FOOT} mt-auto`}>
         <Problem text={problem} />
+        {isOldOffer && <Problem text="The bill changed, so the offer came off. Choose it again." />}
         {agreed !== undefined && agreedAt === undefined && (
           <Problem
             text={
@@ -714,7 +756,7 @@ function Draft({
       <Sheet open={asking} onClose={() => setAsking(false)} title="Did the guest agree?">
         <p>A service charge is the guest’s choice. Ask first.</p>
         {withCharge?.serviceCharge && (
-          <div className={`${CARD} *:p-3`}>
+          <div className={`${CARD} *:px-4 *:py-3`}>
             <Pair
               name={`Service charge ${withCharge.serviceCharge.percent}%`}
               value={exact(withCharge.serviceCharge.amountPaise)}
@@ -792,7 +834,7 @@ function TypedLines({
         </ul>
       )}
       <form
-        className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-bright p-3"
+        className="flex flex-col gap-3 panel p-3"
         onSubmit={(e) => {
           e.preventDefault();
           if (!canAdd) return;

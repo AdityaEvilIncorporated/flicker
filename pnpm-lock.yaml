@@ -99,12 +99,24 @@ importers:
       '@flicker/dock-payments':
         specifier: workspace:*
         version: link:../../docks/payments
+      '@flicker/dock-punch-card':
+        specifier: workspace:*
+        version: link:../../docks/punch-card
       '@flicker/dock-qr':
         specifier: workspace:*
         version: link:../../docks/qr
+      '@flicker/dock-reports':
+        specifier: workspace:*
+        version: link:../../docks/reports
+      '@flicker/dock-rewards':
+        specifier: workspace:*
+        version: link:../../docks/rewards
       '@flicker/dock-sdk':
         specifier: workspace:*
         version: link:../../packages/dock-sdk
+      '@flicker/dock-shifts':
+        specifier: workspace:*
+        version: link:../../docks/shifts
       '@flicker/dock-staff':
         specifier: workspace:*
         version: link:../../docks/staff
@@ -599,12 +611,18 @@ importers:
       '@flicker/station':
         specifier: workspace:*
         version: link:../../packages/station
+      '@flicker/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
       hono:
         specifier: 5.0.6
         version: 5.0.6
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -612,9 +630,15 @@ importers:
       '@flicker/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
       fflate:
         specifier: 0.8.4
         version: 0.8.4
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
@@ -661,6 +685,147 @@ importers:
       fflate:
         specifier: 0.8.4
         version: 0.8.4
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
+
+  docks/reports:
+    dependencies:
+      '@flicker/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@flicker/dock-sdk':
+        specifier: workspace:*
+        version: link:../../packages/dock-sdk
+      '@flicker/money':
+        specifier: workspace:*
+        version: link:../../packages/money
+      '@flicker/schemas':
+        specifier: workspace:*
+        version: link:../../packages/schemas
+      '@flicker/station':
+        specifier: workspace:*
+        version: link:../../packages/station
+      '@flicker/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      hono:
+        specifier: 5.0.6
+        version: 5.0.6
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@flicker/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
+
+  docks/rewards:
+    dependencies:
+      '@flicker/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@flicker/dock-sdk':
+        specifier: workspace:*
+        version: link:../../packages/dock-sdk
+      '@flicker/money':
+        specifier: workspace:*
+        version: link:../../packages/money
+      '@flicker/schemas':
+        specifier: workspace:*
+        version: link:../../packages/schemas
+      '@flicker/station':
+        specifier: workspace:*
+        version: link:../../packages/station
+      '@flicker/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      hono:
+        specifier: 5.0.6
+        version: 5.0.6
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@flicker/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
+
+  docks/shifts:
+    dependencies:
+      '@flicker/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@flicker/dock-sdk':
+        specifier: workspace:*
+        version: link:../../packages/dock-sdk
+      '@flicker/money':
+        specifier: workspace:*
+        version: link:../../packages/money
+      '@flicker/schemas':
+        specifier: workspace:*
+        version: link:../../packages/schemas
+      '@flicker/station':
+        specifier: workspace:*
+        version: link:../../packages/station
+      '@flicker/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      hono:
+        specifier: 5.0.6
+        version: 5.0.6
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@flicker/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -849,12 +1014,18 @@ importers:
       '@flicker/station':
         specifier: workspace:*
         version: link:../station
+      '@flicker/ui':
+        specifier: workspace:*
+        version: link:../ui
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
       hono:
         specifier: 5.0.6
         version: 5.0.6
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
       zod:
         specifier: 4.6.7
         version: 4.6.7

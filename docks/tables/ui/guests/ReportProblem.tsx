@@ -32,13 +32,13 @@ export function ReportProblem({
         if (saved !== undefined) window.location.hash = back;
       }}
     >
-      <Header back={back} title={`Problem · ${tableNames(party)}`} />
+      <Header back={back} title={`Problem at ${tableNames(party)}`} />
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-label">What is wrong?</legend>
         {KINDS.map((k) => (
           <label
             key={k.value}
-            className="flex min-h-touch items-center gap-3 rounded-md border border-outline-variant bg-surface-bright p-3 has-checked:border-primary has-checked:bg-primary-container has-checked:text-on-primary-container"
+            className="flex min-h-touch items-center gap-3 panel p-3 has-checked:border-primary has-checked:bg-primary-container has-checked:text-on-primary-container"
           >
             <input
               type="radio"

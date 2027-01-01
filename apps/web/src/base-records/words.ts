@@ -1,8 +1,9 @@
 /** Plain words for the codes that records, refusals and the activity log carry. */
 
 import { reasonText } from '@flicker/dock-sdk/ui';
+import { rupees } from '../rupees';
 
-export { reasonText };
+export { reasonText, rupees };
 
 const KINDS: Record<string, string> = {
   'billing.bill.issue': 'New bill',
@@ -61,6 +62,8 @@ const ACTIONS: Record<string, string> = {
   'export.started': 'Data downloaded',
   'legal.change_asked': 'Legal details change asked',
   'legal.changed': 'Legal details changed',
+  'offers.added': 'Offer added',
+  'offers.changed': 'Offer changed',
   'orders.cancel_accepted': 'Accepted order cancelled',
   'orders.practice_cancelled': 'Practice order cancelled',
   'orders.practice_line_cancelled': 'Practice order line cancelled',
@@ -71,6 +74,9 @@ const ACTIONS: Record<string, string> = {
   'payments.taken': 'Payment taken',
   'payments.undone': 'Payment taken back',
   'payments.upi_changed': 'UPI ID changed',
+  'points.guest_noted': 'Bill added to a guest’s points',
+  'points.guest_removed': 'Bill removed from a guest’s points',
+  'points.rules_changed': 'Points rules changed',
   'platform.approved': 'Restaurant approved',
   'platform.data_viewed': 'Data viewed by support',
   'platform.more_days': 'More days to pay given',
@@ -101,6 +107,16 @@ const ACTIONS: Record<string, string> = {
   'sign_in.recovery_codes_renewed': 'New recovery codes made',
   'sign_in.two_step_off': 'Two-step sign-in turned off',
   'sign_in.two_step_on': 'Two-step sign-in turned on',
+  'reports.downloaded': 'Report downloaded as Excel',
+  'shifts.cash_moved': 'Petty cash or cash to the safe',
+  'shifts.closed': 'Shift closed',
+  'shifts.event_added': 'Event added to totals',
+  'shifts.event_removed': 'Event removed from totals',
+  'shifts.handed_over': 'Cash handed over',
+  'shifts.handover_undone': 'Handover taken back',
+  'shifts.move_undone': 'Petty cash taken back',
+  'shifts.opened': 'Shift opened',
+  'shifts.reason_given': 'Cash difference explained',
   'staff.added': 'Staff added',
   'tables.practice_bill_marked': 'Practice bill marked',
   'tables.practice_closed_unpaid': 'Practice table closed unpaid',
@@ -169,12 +185,6 @@ export function plainLines(body: unknown): { text: string }[] {
     return found.filter(Boolean).map((text) => ({ text }));
   });
 }
-
-export const rupees = (paise: number): string =>
-  `₹${(paise / 100).toLocaleString('en-IN', {
-    minimumFractionDigits: paise % 100 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  })}`;
 
 const IST = 'Asia/Kolkata';
 const dayOf = (at: Date) => at.toLocaleDateString('en-CA', { timeZone: IST });

@@ -16,8 +16,7 @@ interface Routing {
   categories: (Entry & { items: Entry[] })[];
 }
 
-const CARD =
-  'divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright';
+const CARD = 'panel-rows divide-y divide-outline-variant';
 
 /** How each station hears of its orders, and what it makes. */
 export default function StationsScreen({ canChange }: ScreenProps) {
@@ -52,7 +51,7 @@ export default function StationsScreen({ canChange }: ScreenProps) {
   const others = found.filter((s) => !s.main);
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3 wrap-anywhere">
+    <div className="column flex flex-col gap-3 wrap-anywhere">
       <Header back={BOARD} title="Kitchen stations" />
       <ConnectionNote looking error={stations.error} />
       <SlipWarning stations={found} slips={stations.data?.slips} />
@@ -63,12 +62,12 @@ export default function StationsScreen({ canChange }: ScreenProps) {
               type="button"
               disabled={locked}
               onClick={() => setEditing(s)}
-              className="flex min-h-16 w-full items-center gap-3 px-3 py-2 text-left"
+              className="flex min-h-16 w-full items-center gap-3 px-4 py-2 text-left"
             >
               <span className="min-w-0 grow">
                 <span className="block text-title">{s.name}</span>
                 <span className="block text-on-surface-variant">
-                  {outputs(s)} · late after {s.targetMinutes} min
+                  {outputs(s)}, late after {s.targetMinutes} min
                 </span>
               </span>
               <ChevronRight aria-hidden className="size-5 shrink-0 text-on-surface-variant" />
@@ -92,7 +91,7 @@ export default function StationsScreen({ canChange }: ScreenProps) {
           ) : (
             <ul className={CARD}>
               {routing.data.categories.map((c) => (
-                <li key={c.id} className="flex flex-col gap-2 p-3">
+                <li key={c.id} className="flex flex-col gap-2 px-4 py-3">
                   <Select
                     label={c.name}
                     value={c.stationId === main.id ? '' : (c.stationId ?? '')}

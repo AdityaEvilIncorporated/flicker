@@ -16,6 +16,7 @@ import type { z } from 'zod';
 import * as t from '../db/schema';
 import { paymentsManifest } from '../manifest';
 import { paymentsOffer } from './calls';
+import { isOpen } from './cash';
 import { giveBack, reversePayment, takePayment, type Approve, type Done } from './changes';
 import {
   billsInput,
@@ -82,8 +83,7 @@ const approveBy =
 const dayStart = (day: string) => new Date(`${day}T00:00:00+05:30`);
 const nextDay = (day: string) => new Date(dayStart(day).getTime() + 86_400_000);
 
-/** Something is still to pay, or guests get something back. */
-const isOpen = sql`NOT ${t.bills.isVoid} AND ${t.bills.paidPaise} < ${t.bills.owedPaise}`;
+/** Guests get something back. */
 const isOver = sql`${t.bills.paidPaise} > ${t.bills.owedPaise}`;
 
 function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {

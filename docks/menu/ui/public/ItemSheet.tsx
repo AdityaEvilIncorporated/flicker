@@ -216,7 +216,7 @@ export function ItemSheet({
       })}
 
       {ordering && (
-        <div className="sticky bottom-0 flex flex-col gap-2 border-t border-outline-variant bg-surface-bright pt-3">
+        <div className="sticky bottom-0 flex flex-col gap-2 bg-surface pt-3">
           <div className="flex items-center justify-between gap-3">
             <span>{weighed ? 'Weight' : 'How many'}</span>
             <Stepper
@@ -245,7 +245,7 @@ export function ItemSheet({
                   ? `${choiceGone.name} is sold out`
                   : missing
                     ? `Choose ${missing.name}`
-                    : `Add to order · ${money(total)}${away ? ' takeaway' : ''}`}
+                    : `Add to order, ${money(total)}${away ? ' takeaway' : ''}`}
           </Button>
         </div>
       )}

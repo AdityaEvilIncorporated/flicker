@@ -109,12 +109,12 @@ export const CHIP: Record<TileState, Status> = {
 
 /** The tile's own colour, so a waiter reads the floor from across the room. */
 export const TILE: Record<TileState, string> = {
-  free: 'bg-free text-on-free border-outline',
+  free: 'bg-free text-on-free border-free',
   seated: 'bg-seated text-on-seated border-seated',
   new_order: 'bg-new-order text-on-new-order border-new-order',
   ready: 'bg-ready text-on-ready border-ready',
   bill_due: 'bg-bill-due text-on-bill-due border-bill-due',
-  paid: 'bg-paid text-on-paid border-outline-variant',
+  paid: 'bg-paid text-on-paid border-paid',
   overdue: 'bg-overdue text-on-overdue border-overdue',
 };
 

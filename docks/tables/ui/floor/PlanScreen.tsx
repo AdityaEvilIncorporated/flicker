@@ -88,16 +88,13 @@ function Setup({ locked, reload }: { locked: boolean; reload: () => void }) {
     });
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <Header back={FLOOR_HREF} title="Set up your tables" />
       <p className="text-on-surface-variant">
         Each part of the room has its own tables. Names and seats can be changed afterwards.
       </p>
       {zones.map((z, i) => (
-        <fieldset
-          key={z.key}
-          className="flex flex-col gap-2 rounded-md border border-outline-variant bg-surface-bright p-3"
-        >
+        <fieldset key={z.key} className="flex flex-col gap-2 panel p-3">
           <legend className="sr-only">{z.name}</legend>
           <div className="grid grid-cols-[1fr_5rem] gap-2">
             <Field

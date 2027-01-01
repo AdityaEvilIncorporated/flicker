@@ -156,7 +156,7 @@ test('an order goes from a phone without internet to a waiter without internet, 
   await button(diner, /3 dishes in the cart/).click();
   await diner.getByLabel('Note for your waiter').fill('We share everything');
   await button(diner, 'Show a QR to your waiter').click();
-  await expect(diner.getByText('T4 · 3 dishes · ₹275')).toBeVisible();
+  await expect(diner.getByText('T4, 3 dishes, ₹275')).toBeVisible();
   await accessible(diner, '60-offline-code');
   const film = join(folder, 'film.y4m');
   await filmSquares(film, await codesOn(diner));

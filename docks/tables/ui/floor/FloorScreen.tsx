@@ -119,7 +119,7 @@ export default function FloorScreen({ canChange, canFinish, rest }: ScreenProps)
             <a
               key={href}
               href={href}
-              className="flex min-h-touch flex-1 items-center justify-center gap-2 rounded border border-outline bg-surface-bright px-3 text-label-lg"
+              className="flex min-h-touch flex-1 items-center justify-center gap-2 rounded bg-surface-high px-3 text-label-lg"
             >
               <Icon aria-hidden className="size-5" />
               {text}

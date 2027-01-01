@@ -146,6 +146,7 @@ describe('a card', () => {
         active: true,
         stamps: 1,
         stampsNeeded: 2,
+        theme: 'plain',
         reward: 'A free filter coffee',
         minSpendPaise: null,
         rewards: [

@@ -5,9 +5,8 @@ import { rupees } from './model';
 
 /** How long to wait for the server before a payment is kept on the device instead. */
 export const ANSWER_MS = 8_000;
-export const CARD =
-  'divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright';
-export const ROW = 'flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left';
+export const CARD = 'panel-rows divide-y divide-outline-variant';
+export const ROW = 'flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left';
 
 const REFUSALS: Readonly<Record<string, string>> = {
   bill_missing: 'This bill has not arrived yet. Try again in a moment.',
@@ -42,10 +41,7 @@ export const Hint = ({ children }: { children: ReactNode }) => (
 
 export const Problem = ({ text }: { text: string | undefined }) =>
   text && (
-    <p
-      role="alert"
-      className="w-full rounded-md border border-error bg-error-container p-3 text-on-error-container"
-    >
+    <p role="alert" className="w-full rounded bg-error-container p-3 text-on-error-container">
       {text}
     </p>
   );
@@ -102,11 +98,7 @@ export function Pick<V extends string>({
           type="button"
           aria-pressed={value === key}
           onClick={() => onChange(key)}
-          className={`min-h-touch rounded-md border px-3 text-label-lg ${
-            value === key
-              ? 'border-primary bg-primary-container text-on-primary-container'
-              : 'border-outline bg-surface-bright'
-          }`}
+          className="pick"
         >
           {text}
         </button>

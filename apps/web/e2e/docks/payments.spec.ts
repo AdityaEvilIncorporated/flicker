@@ -98,7 +98,7 @@ test('a cashier takes a split bill in cash and by UPI, and a manager takes one p
   await checked(page, 'cash');
   await button(page, 'Take ₹73.50').click();
   await expect(taken(page)).toContainText('Cash ₹73.50');
-  await expect(taken(page)).toContainText('Kiran · Person 1');
+  await expect(taken(page)).toContainText('Kiran, Person 1');
 
   await button(page, 'Take payment, ₹73.50').click();
   await expect(button(page, 'Person 1, ₹73.50')).toBeHidden();
@@ -112,10 +112,13 @@ test('a cashier takes a split bill in cash and by UPI, and a manager takes one p
   await checked(page, 'paid');
   const bill = page.url();
   // The order on the bill is paid with it, without anybody marking it.
-  const orders = (await call(page, '/api/docks/orders/orders?limit=5')) as {
-    orders: { markedPaid: boolean }[];
+  const marked = async () => {
+    const { orders } = (await call(page, '/api/docks/orders/orders?limit=5')) as {
+      orders: { markedPaid: boolean }[];
+    };
+    return orders.map((o) => o.markedPaid);
   };
-  expect(orders.orders.map((o) => o.markedPaid)).toEqual([true]);
+  expect(await marked()).toEqual([true]);
 
   await button(page, 'Take back UPI ₹73.50').click();
   await page.getByLabel('Reason').selectOption('The money did not come');
@@ -124,6 +127,7 @@ test('a cashier takes a split bill in cash and by UPI, and a manager takes one p
   await expect(page.getByRole('alert')).toBeVisible();
   await pin(page, MANAGER);
   await expect(taken(page)).toContainText('Taken back: The money did not come');
+  expect(await marked()).toEqual([false]);
   await button(page, 'Take payment, ₹73.50').click();
   await button(page, 'Card').click();
   await page.getByLabel(/^Last 4 digits/).fill('4242');
