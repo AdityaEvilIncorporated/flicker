@@ -46,11 +46,11 @@ const shiftsSince = (
     .orderBy(desc(s.openedAt));
 };
 
-async function place(
-  { tx, session }: Work,
-  moves: readonly CashMove[],
-  countingSince: Date,
-): Promise<void> {
+/**
+ * Cash from before the counting began is copied too, and then is nobody's: a counter that was open
+ * without internet at that time may still claim it.
+ */
+async function place({ tx, session }: Work, moves: readonly CashMove[]): Promise<void> {
   const { tenantId } = session;
   const c = t.cash;
   const known = new Set(
@@ -69,7 +69,7 @@ async function place(
         )
     ).map((row) => row.id),
   );
-  const fresh = moves.filter((m) => !known.has(m.moveId) && new Date(m.at) >= countingSince);
+  const fresh = moves.filter((m) => !known.has(m.moveId));
   const moved = fresh.filter((m) => m.kind !== 'reversed');
   if (moved.length > 0) {
     const devices = [...new Set(moved.flatMap((m) => m.deviceId ?? []))];
@@ -146,7 +146,7 @@ export async function catchUp(
     const { moves } = answer.value;
     const last = moves.at(-1);
     if (last === undefined) break;
-    await place(work, moves, countingSince);
+    await place(work, moves);
     after = { savedAt: last.savedAt, moveId: last.moveId };
     if (last.savedAt > newest) newest = last.savedAt;
     if (moves.length < AT_ONCE) break;
@@ -160,13 +160,28 @@ export async function catchUp(
   return { countingSince, knowsSales };
 }
 
-/** From now on cash is counted, and what moved before is left alone. */
+/**
+ * Cash is counted from this moment, and what moved before is left alone. A shift that was opened without
+ * internet is heard of later, so what was saved since then is read as well.
+ */
 export async function startAccount({ tx, session }: Work, from: Date): Promise<void> {
-  const fresh = { countingSince: from, readUntil: sql`clock_timestamp()` };
+  const fresh = {
+    countingSince: from,
+    readUntil: sql`least(${from.toISOString()}::timestamptz, clock_timestamp())`,
+  };
   await tx
     .insert(t.accounts)
     .values({ tenantId: session.tenantId, id: session.tenantId, ...fresh })
     .onConflictDoUpdate({ target: [t.accounts.tenantId, t.accounts.id], set: fresh });
+}
+
+/** Reads again what was saved since then. What is known already stays where it is. */
+export async function readAgain({ tx, session }: Work, from: Date): Promise<void> {
+  const a = t.accounts;
+  await tx
+    .update(a)
+    .set({ readUntil: sql`least(${a.readUntil}, ${from.toISOString()}::timestamptz)` })
+    .where(eq(a.tenantId, session.tenantId));
 }
 
 /** A shift that was opened without internet gets what its counter took before the server knew of it. */
