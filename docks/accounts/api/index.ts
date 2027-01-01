@@ -324,6 +324,11 @@ export function createAccountsConsumer(now: () => Date = () => new Date()): Even
       );
       tellScreens(session, accountsManifest, event.recordId);
     },
+    // Nothing is kept of it: a bill that is open on a screen has nothing left for an account.
+    'payments.bill.paid': ({ session, event }) => {
+      tellScreens(session, accountsManifest, event.recordId);
+      return Promise.resolve();
+    },
   });
 }
 export const accountsConsumer = createAccountsConsumer();

@@ -19,7 +19,7 @@ export const accountsManifest = {
   usesDocks: ['billing', 'payments', 'shifts', 'stock'],
   events: {
     sends: [],
-    consumes: ['billing.bill.changed'],
+    consumes: ['billing.bill.changed', 'payments.bill.paid'],
   },
   settings: {},
   setupQuestions: [],
