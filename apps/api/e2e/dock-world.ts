@@ -5,12 +5,14 @@ import { startCluster, withClient } from '@flicker/db/testing';
 import { accountsConsumer, accountsDock } from '@flicker/dock-accounts';
 import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
 import { helloDock } from '@flicker/dock-hello';
+import { deliveryConsumer, deliveryDock, deliverySyncKinds } from '@flicker/dock-delivery';
 import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
 import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
 import { paymentsConsumer, paymentsDock, paymentsSyncKinds } from '@flicker/dock-payments';
 import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
 import { createFollowUpsDock, followUpsConsumer } from '@flicker/dock-follow-ups';
+import { gamesConsumer, gamesDock } from '@flicker/dock-games';
 import { rewardsConsumer, rewardsDock } from '@flicker/dock-rewards';
 import { punchCardDock, punchCardSyncKinds } from '@flicker/dock-punch-card';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
@@ -52,10 +54,12 @@ export async function startDockWorld(port: number) {
       'punch-card',
       'rewards',
       'follow-ups',
+      'games',
       'payments',
       'shifts',
       'staff',
       'stock',
+      'delivery',
       'accounts',
     ].map((dock) =>
       fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
@@ -132,11 +136,13 @@ export async function startDockWorld(port: number) {
       punchCardDock,
       rewardsDock,
       createFollowUpsDock({ now: byDay }),
+      gamesDock,
       paymentsDock,
       shiftsDock,
       reportsDock,
       staffDock,
       stockDock,
+      deliveryDock,
       accountsDock,
     ],
     eventConsumers: [
@@ -148,6 +154,8 @@ export async function startDockWorld(port: number) {
       rewardsConsumer,
       followUpsConsumer,
       stockConsumer,
+      gamesConsumer,
+      deliveryConsumer,
       accountsConsumer,
     ],
     syncKinds: [
@@ -163,6 +171,7 @@ export async function startDockWorld(port: number) {
       ...shiftsSyncKinds,
       ...staffSyncKinds,
       ...stockSyncKinds,
+      ...deliverySyncKinds,
     ],
   });
   return {

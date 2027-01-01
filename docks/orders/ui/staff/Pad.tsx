@@ -1,4 +1,4 @@
-import { useOnline } from '@flicker/dock-sdk/ui';
+import { useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
 import { Button, Empty, Sheet } from '@flicker/ui';
 import { NotebookPen, PauseCircle, Phone, Search, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -465,12 +465,15 @@ const WAYS = [
   ['dine_in', 'Eat here'],
   ['parcel', 'Parcel'],
 ] as const;
+/** Only while there is somebody to send it with: Delivery is on. */
+const SENT = [...WAYS, ['delivery', 'Delivery']] as const;
 
 function CartPage(props: PageProps) {
   const { base, target, cart, lines } = props;
   const { busy, sendOrder, problem } = useSend(props);
   const [holding, setHolding] = useState(false);
   const online = useOnline();
+  const { isOn } = useSignedIn();
   const blocked = lines.length === 0 || lines.some((l) => l.paise === undefined);
 
   if (lines.length === 0) {
@@ -506,8 +509,8 @@ function CartPage(props: PageProps) {
       {(target.kind === 'counter' || target.kind === 'practice') && (
         <Pills
           label="Where it is eaten"
-          value={cart.cart.channel === 'parcel' ? 'parcel' : 'dine_in'}
-          options={WAYS}
+          value={cart.cart.channel}
+          options={target.kind === 'counter' && isOn('delivery') ? SENT : WAYS}
           onChange={cart.setChannel}
         />
       )}
