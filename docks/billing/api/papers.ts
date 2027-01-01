@@ -79,7 +79,10 @@ export async function readTaxPapers(
     ...{ number: found.number, day: found.day, buyerName: found.buyerName, gstin: found.gstin },
     ...{ serviceCode: found.serviceCode, totalPaise: found.totalPaise },
     roundOffPaise: found.roundOffPaise,
-    rows: (rowsOf.get(found.id) ?? []).map(({ id: _, ...row }) => row),
+    rows: (rowsOf.get(found.id) ?? []).map((row) => ({
+      ...{ taxClass: row.taxClass, taxablePaise: row.taxablePaise },
+      ...{ cgstPaise: row.cgstPaise, sgstPaise: row.sgstPaise, vatPaise: row.vatPaise },
+    })),
   });
   const made = await tx.execute<Found>(sql`
     SELECT ${PAPER} FROM (${bills}) c WHERE buyer_gstin IS NOT NULL ORDER BY c.day, c.number`);
