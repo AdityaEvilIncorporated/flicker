@@ -6,6 +6,8 @@ import { rupees } from '../rupees';
 export { reasonText, rupees };
 
 const KINDS: Record<string, string> = {
+  'bar.count': 'Bottles counted',
+  'bar.round': 'Drinks poured',
   'billing.bill.issue': 'New bill',
   'billing.bill.split': 'Bill split',
   'billing.charge.off': 'Service charge taken off',
@@ -35,6 +37,19 @@ const KINDS: Record<string, string> = {
 export const kindLabel = (kind: string): string => KINDS[kind] ?? 'Saved record';
 
 const ACTIONS: Record<string, string> = {
+  'bar.bill_made': 'Bar bill made',
+  'bar.bill_paid': 'Bar bill paid',
+  'bar.bill_void': 'Bar bill voided',
+  'bar.bottles_received': 'Bottles received',
+  'bar.counted': 'Bottles counted',
+  'bar.drink_archived': 'Drink taken off the bar list',
+  'bar.drink_removed': 'Drink taken off a tab',
+  'bar.drink_saved': 'Drink saved',
+  'bar.dry_day_added': 'Dry day added',
+  'bar.dry_day_removed': 'Dry day removed',
+  'bar.rules_saved': 'Bar rules changed',
+  'bar.spilled': 'Breakage or spill noted',
+  'bar.tab_opened': 'Bar tab opened',
   'attendance.added': 'Hours added by hand',
   'attendance.file_added': 'Hours added from a file',
   'attendance.fixed': 'Hours corrected',

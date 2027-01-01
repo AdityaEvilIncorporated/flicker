@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
 import { accountsConsumer, accountsDock } from '@flicker/dock-accounts';
+import { barDock, barSyncKinds } from '@flicker/dock-bar';
 import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
 import { helloDock } from '@flicker/dock-hello';
 import { deliveryConsumer, deliveryDock, deliverySyncKinds } from '@flicker/dock-delivery';
@@ -59,6 +60,7 @@ export async function startDockWorld(port: number) {
       'games',
       'payments',
       'shifts',
+      'bar',
       'staff',
       'stock',
       'delivery',
@@ -92,7 +94,7 @@ export async function startDockWorld(port: number) {
         );
       }
       // Bills need the legal details of the restaurant. Made up; the last letter of the GSTIN fits.
-      if (docks.includes('billing')) {
+      if (docks.includes('billing') || docks.includes('bar')) {
         const start = '08ABCDE1234F1Z';
         await c.query(
           `INSERT INTO tenant_legal (tenant_id, id, legal_name, address, gstin, fssai)
@@ -142,6 +144,7 @@ export async function startDockWorld(port: number) {
       gamesDock,
       paymentsDock,
       shiftsDock,
+      barDock,
       reportsDock,
       staffDock,
       stockDock,
@@ -172,6 +175,7 @@ export async function startDockWorld(port: number) {
       ...punchCardSyncKinds,
       ...paymentsSyncKinds,
       ...shiftsSyncKinds,
+      ...barSyncKinds,
       ...staffSyncKinds,
       ...stockSyncKinds,
       ...deliverySyncKinds,

@@ -1,5 +1,6 @@
 import type { StationEnv } from '@flicker/station';
 import { accountsDock } from '@flicker/dock-accounts';
+import { barDock } from '@flicker/dock-bar';
 import { billingDock } from '@flicker/dock-billing';
 import { deliveryDock } from '@flicker/dock-delivery';
 import { kitchenDock } from '@flicker/dock-kitchen';
@@ -32,6 +33,7 @@ test('every address that a read-only dock still answers is a real one', () => {
     paymentsDock,
     mealPlansDock,
     shiftsDock,
+    barDock,
     reportsDock,
     staffDock,
     stockDock,
@@ -63,6 +65,7 @@ test('every address that a read-only dock still answers is a real one', () => {
     payments: true,
     'meal-plans': true,
     shifts: true,
+    bar: true,
     reports: false,
     staff: true,
     stock: true,

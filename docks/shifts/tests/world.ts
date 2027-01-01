@@ -4,6 +4,7 @@ import { testDatabases, withClient } from '@flicker/db/testing';
 import { createDockCalls, defineDock, mountDocks, oneTransactionAtATime } from '@flicker/dock-sdk';
 import { standInDock } from '@flicker/dock-sdk/testing';
 import {
+  barCalls,
   billingCalls,
   ordersCalls,
   paymentsCalls,
@@ -11,7 +12,13 @@ import {
   tablesCalls,
   type OrderLine,
 } from '@flicker/schemas';
-import { fakeBilling, fakeOrders, fakePayments, fakeTables } from '@flicker/schemas/testing';
+import {
+  fakeBar,
+  fakeBilling,
+  fakeOrders,
+  fakePayments,
+  fakeTables,
+} from '@flicker/schemas/testing';
 import { mountExport } from '@flicker/station/export';
 import { createOfflineService } from '@flicker/station/offline/server';
 import { createTestRestaurants } from '@flicker/station/testing';
@@ -21,7 +28,7 @@ import { createShiftsDock, shiftsSyncKinds, type ShiftView } from '../api/index'
 /** Noon in India. */
 export const NOON = new Date('2026-12-28T06:30:00Z');
 export type Role = 'owner' | 'manager' | 'waiter' | 'cashier' | 'kitchen';
-const OTHERS = ['payments', 'billing', 'tables', 'orders'] as const;
+const OTHERS = ['payments', 'billing', 'tables', 'orders', 'bar'] as const;
 
 /** Restaurants with Shifts on, on the real routes and database, beside pretend other docks. */
 export function shiftsWorld() {
@@ -30,7 +37,7 @@ export function shiftsWorld() {
   const dock = createShiftsDock({ now: () => clock.now });
   const fakes = {
     ...{ payments: fakePayments(), billing: fakeBilling() },
-    ...{ tables: fakeTables(), orders: fakeOrders() },
+    ...{ tables: fakeTables(), orders: fakeOrders(), bar: fakeBar() },
   };
   const docks = [
     dock,
@@ -42,13 +49,22 @@ export function shiftsWorld() {
     }),
     standInDock({ id: 'billing', number: 3, contract: billingCalls, calls: fakes.billing.calls }),
     standInDock({ id: 'tables', number: 5, contract: tablesCalls, calls: fakes.tables.calls }),
+    standInDock({ id: 'bar', number: 20, contract: barCalls, calls: fakes.bar.calls }),
     standInDock({ id: 'orders', number: 2, contract: ordersCalls, calls: fakes.orders.calls }),
   ];
   const caller = standInDock({ id: 'caller', number: 90, contract: {}, calls: {} });
   const asker = defineDock({ ...caller, manifest: { ...caller.manifest, usesDocks: ['shifts'] } });
   const linked = createDockCalls([...docks, asker]);
   const ON: Readonly<Record<string, 'on'>> = {
-    ...{ caller: 'on', shifts: 'on', payments: 'on', billing: 'on', tables: 'on', orders: 'on' },
+    ...{
+      caller: 'on',
+      shifts: 'on',
+      payments: 'on',
+      billing: 'on',
+      tables: 'on',
+      orders: 'on',
+      bar: 'on',
+    },
   };
 
   let world: ReturnType<typeof createTestRestaurants>;
@@ -141,6 +157,7 @@ export function shiftsWorld() {
     const { tenantId } = place;
     // The pretend docks know one restaurant at a time.
     fakes.payments.moves.length = 0;
+    fakes.bar.moves.length = 0;
     for (const id of ['shifts', ...OTHERS]) {
       await setSwitch(tenantId, id, { approved: true, enabled: true });
     }
@@ -167,7 +184,16 @@ export function shiftsWorld() {
       const takes = (amountPaise: number, at = clock.now, moveId = randomUUID()) =>
         fakes.payments.move({ moveId, staffId, deviceId, amountPaise, at: at.toISOString() })
           .moveId;
-      return { ...as(device), deviceId, staffId, takes };
+      /** Cash for alcohol that this person takes here, or gives back. */
+      const bar = (
+        amountPaise: number,
+        { at = clock.now, kind = 'taken' as 'taken' | 'returned', savedAt = new Date() } = {},
+      ) =>
+        fakes.bar.moves.push({
+          ...{ moveId: randomUUID(), staffId, deviceId, amountPaise, kind },
+          ...{ at: at.toISOString(), savedAt: savedAt.toISOString() },
+        });
+      return { ...as(device), deviceId, staffId, takes, bar };
     };
     const approve = async (at: Sender, recordId: string, amountPaise: number) => {
       const id = randomUUID();

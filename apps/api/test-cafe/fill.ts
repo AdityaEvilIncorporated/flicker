@@ -10,7 +10,18 @@ import { createStaffService } from '@flicker/station/staff';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app';
-import { CAFE, FLOOR, MENU, NAMES, ROLES, STATIONS, type Dish, type Role } from './data';
+import {
+  CAFE,
+  DRINKS,
+  FLOOR,
+  MENU,
+  NAMES,
+  ROLES,
+  STATIONS,
+  TABS,
+  type Dish,
+  type Role,
+} from './data';
 
 /**
  * Makes one test restaurant, or adds to it what is new. Everything goes through the server's own
@@ -697,6 +708,31 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     }
     say('Deliveries of a made-up app, and its payout');
   }
+  const sizeId = (drink: string, size: string) => idOf('drink', drink, size);
+  if (has('bar')) {
+    // Made up, like the tax on the drinks. Open all day, so that it can be tried at any hour.
+    const allDay = { from: 5 * 60, to: 5 * 60 - 1 };
+    await save(
+      owner,
+      'POST',
+      '/api/docks/bar/rules',
+      { legalAge: 25, hours: Array(7).fill(allDay), taxInside: false, licence: 'TEST-000' },
+      idOf('bar rules'),
+    );
+    for (const { name, sizes, bottles, ...drink } of DRINKS) {
+      const id = idOf('drink', name);
+      const body = {
+        name,
+        ...drink,
+        sizes: sizes.map((s) => ({ id: sizeId(name, s.name), ...s })),
+      };
+      await save(owner, 'POST', `/api/docks/bar/drinks/${id}`, body, idOf('drink saved', name));
+      if (bottles === 0) continue;
+      const received = { kind: 'received', drinkId: id, bottles };
+      await save(owner, 'POST', '/api/docks/bar/bottles', received, idOf('bottles', name));
+    }
+    say('Bar');
+  }
 
   if (has('orders') && has('menu') && has('tables')) await sampleDay();
 
@@ -810,6 +846,21 @@ export async function makeTestCafe(options: Options): Promise<Done> {
       guests: 3,
     });
     say('Guests at two tables, one party waiting');
+
+    if (has('bar')) {
+      for (const [tableName, drinks] of Object.entries(TABS)) {
+        const lines = drinks.map(([drink, size, count]) => ({
+          ...{ id: idOf('bar line', tableName, drink), sizeId: sizeId(drink, size), count },
+          unitPaise:
+            DRINKS.find((d) => d.name === drink)?.sizes.find((s) => s.name === size)?.pricePaise ??
+            0,
+        }));
+        const opens = { label: null, tableName, ageConfirmed: true };
+        const round = { tabId: idOf('bar tab', tableName), opens, lines };
+        await save(desk, 'POST', '/api/docks/bar/rounds', round, idOf('bar round', tableName));
+      }
+      say('Two bar tabs');
+    }
 
     await signIn('cashier');
     const shiftId = idOf('shift');

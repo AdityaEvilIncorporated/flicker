@@ -56,6 +56,8 @@ test('makes one restaurant with every feature, and waits for its owner to agree'
   expect(await count('data', 'dk_billing_bills')).toBe(3);
   expect(await count('data', 'dk_payments_payments')).toBe(2);
   expect(await count('data', 'dk_shifts_shifts')).toBe(1);
+  expect(await count('data', 'dk_bar_tabs')).toBe(2);
+  expect(await count('data', 'dk_bar_drinks')).toBe(5);
   expect(await count('data', 'dk_staff_entries')).toBe(2);
   expect(await count('data', 'dk_stock_items')).toBe(4);
   expect(await count('data', 'dk_delivery_deliveries')).toBe(3);
@@ -89,6 +91,8 @@ test('run again once the owner agreed, it adds nothing twice', async () => {
   expect(await count('data', 'dk_punch_card_rules')).toBe(1);
   expect(await count('data', 'dk_meal_plans_passes')).toBe(1);
   expect(await count('data', 'dk_shifts_shifts')).toBe(1);
+  expect(await count('data', 'dk_bar_tabs')).toBe(2);
+  expect(await count('data', 'dk_bar_drinks')).toBe(5);
   expect(await count('data', 'dk_staff_entries')).toBe(2);
   expect(await count('data', 'dk_stock_purchases')).toBe(1);
   expect(await count('data', 'dk_delivery_deliveries')).toBe(3);

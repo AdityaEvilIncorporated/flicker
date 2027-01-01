@@ -10,6 +10,7 @@
   "dependencies": {
     "@flicker/db": "workspace:*",
     "@flicker/dock-accounts": "workspace:*",
+    "@flicker/dock-bar": "workspace:*",
     "@flicker/dock-billing": "workspace:*",
     "@flicker/dock-delivery": "workspace:*",
     "@flicker/dock-kitchen": "workspace:*",
