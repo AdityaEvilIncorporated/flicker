@@ -62,7 +62,7 @@ export default function MineScreen({ canChange, canFinish, rest }: ScreenProps) 
   if (!isStaff || data?.person === false) {
     return (
       <div className={PAGE}>
-        <PageHeader title="Check in and shifts" />
+        <PageHeader title="My shifts" />
         <Empty title="You are signed in by email">
           To check in yourself, sign in with your PIN on a device that is set up for staff.
         </Empty>
@@ -73,7 +73,7 @@ export default function MineScreen({ canChange, canFinish, rest }: ScreenProps) 
   if (!data && !isNoAnswer(error)) {
     return (
       <div className={PAGE}>
-        <PageHeader title="Check in and shifts" />
+        <PageHeader title="My shifts" />
         <Waiting error={error} reload={() => reload()} />
       </div>
     );
@@ -83,7 +83,7 @@ export default function MineScreen({ canChange, canFinish, rest }: ScreenProps) 
   const next = shifts.find((one) => one.day === today());
   return (
     <div className={PAGE}>
-      <PageHeader title="Check in and shifts" />
+      <PageHeader title="My shifts" />
       <OfflineNote since={loadedAt}>You can still check in and out.</OfflineNote>
       <section aria-label="Now" className="panel flex flex-col gap-4 p-4">
         <div>

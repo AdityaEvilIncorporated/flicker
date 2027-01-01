@@ -24,6 +24,7 @@ import {
   spanText,
   STAFF_PATH,
   today,
+  weekText,
   type Person,
   type Span,
 } from './model';
@@ -50,10 +51,9 @@ interface Cell {
 
 const isSame = (a: Span | null, b: Span | null) => a?.from === b?.from && a?.to === b?.to;
 const isDraft = (one: Shift) => !isSame(one.hours, one.published);
-const weekText = (week: string) => `${dateText(week)} to ${dateText(addDays(week, 6))}`;
 const dayOnly = (day: string) => {
-  const [weekday = '', rest = ''] = dateText(day).split(/,? (.*)/s);
-  return { weekday, date: rest.split(' ')[0] ?? '' };
+  const [weekday = '', date = ''] = dateText(day).split(' ');
+  return { weekday, date };
 };
 
 /** Who works when, a week at a time. Staff see it once it is published. */
@@ -162,11 +162,10 @@ function Week({ week, canChange }: { week: string; canChange: boolean }) {
               key={one}
               type="button"
               aria-pressed={one === day}
-              aria-label={dateText(one)}
               onClick={() => setDay(one)}
               className="pick h-14 flex-col gap-0 px-0 leading-tight"
             >
-              <span className="text-caption">{dayOnly(one).weekday}</span>
+              <span className="text-caption">{dayOnly(one).weekday}</span>{' '}
               <span className="text-title">{dayOnly(one).date}</span>
             </button>
           ))}

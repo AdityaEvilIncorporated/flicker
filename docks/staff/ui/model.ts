@@ -2,7 +2,7 @@
 import type { DeviceRecord } from '@flicker/dock-sdk/ui';
 import { businessDate, formatPaise } from '@flicker/money';
 import { checkBody } from '../offline-bodies';
-import { LONGEST_STAY_MS, momentOf } from '../rules';
+import { addDays, LONGEST_STAY_MS, momentOf } from '../rules';
 
 export const STAFF_PATH = '/api/docks/staff';
 export const MINE_HREF = '#/d/staff/mine';
@@ -54,9 +54,19 @@ export const today = () => businessDate(new Date());
 export const clockText = (at: string | Date) =>
   new Date(at).toLocaleTimeString('en-IN', { ...inIndia, hour: 'numeric', minute: '2-digit' });
 export const dateText = (day: string) =>
-  new Date(`${day}T00:00:00Z`).toLocaleDateString('en-IN', {
-    ...{ timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' },
-  });
+  new Date(`${day}T00:00:00Z`)
+    .toLocaleDateString('en-IN', {
+      ...{ timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' },
+    })
+    .replace(',', '');
+/** 4 to 10 Jan, or 28 Dec to 3 Jan. */
+export function weekText(week: string): string {
+  const [, from = '', fromMonth = ''] = dateText(week).split(' ');
+  const [, to = '', toMonth = ''] = dateText(addDays(week, 6)).split(' ');
+  return fromMonth === toMonth
+    ? `${from} to ${to} ${toMonth}`
+    : `${from} ${fromMonth} to ${to} ${toMonth}`;
+}
 export const dayText = (day: string) => (day === today() ? 'Today' : dateText(day));
 /** The time, and the day too unless it was today. */
 export function whenText(at: string): string {

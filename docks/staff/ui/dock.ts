@@ -13,7 +13,7 @@ export default defineDockUi({
   screens: [
     {
       path: 'mine',
-      title: 'Check in and shifts',
+      title: 'My shifts',
       now: () => import('./mine-now'),
       roles: EVERYONE,
       load: () => import('./MineScreen'),
@@ -29,7 +29,7 @@ export default defineDockUi({
     { path: 'tips', title: 'Tips', roles: MANAGERS, load: () => import('./TipsScreen') },
     {
       path: 'check-in',
-      title: 'Where staff check in',
+      title: 'Check-in devices',
       group: 'setup',
       roles: MANAGERS,
       load: () => import('./PointsScreen'),

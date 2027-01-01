@@ -61,7 +61,7 @@ export function FilePage({ canChange }: { canChange: boolean }) {
 
   return (
     <div className={PAGE}>
-      <PageHeader title="From a fingerprint machine" back={HERE_HREF} />
+      <PageHeader title="Fingerprint file" back={HERE_HREF} />
       {sum ? (
         <div role="status" className="flex flex-col gap-1">
           <p className="text-headline">{many(sum.added)} added</p>

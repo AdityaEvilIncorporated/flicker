@@ -28,7 +28,7 @@ function Choose({ canChange }: { canChange: boolean }) {
   const { run, busy } = useWork();
   return (
     <div className={PAGE}>
-      <PageHeader title="Where staff check in" />
+      <PageHeader title="Check-in devices" />
       <Hint>
         Choose the devices that stay in the restaurant. While locked they show a code that changes
         every 30 seconds. Staff scan it with their own phone, or enter their PIN there.
