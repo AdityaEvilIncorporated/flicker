@@ -43,15 +43,33 @@ restaurant's name and no name, number or visit. The guest can say how it was, on
 **The review link is shown to everybody alike**, before and after an answer, whatever it is. Showing it only to happy
 guests is against Google's rules. Do not change this.
 
+The guest can also add the birthday there, day and month, while none is known. The page says only whether it is missing.
+
 ## By itself
 
-`api/sender.ts` has the adapter for WhatsApp's Cloud API and `sendDue`, which sends what is due. Both are tested with
-a stand-in and **nothing starts them**. `isConnected` says no, so the rules refuse `automatic`. Before it can run:
+One WhatsApp number writes for every restaurant (`apps/api/src/whatsapp`; the owner's steps are in
+`docs/WHATSAPP.md`). It is never tried on the real service. Off until the server has a number, a superadmin gives the
+restaurant a monthly limit, and a manager switches "Send by itself" on.
 
-- The owner needs a Meta business account, an approved sender and approved templates, and pays for each message
-- To build: where a restaurant's account is kept, and the webhook for delivery and for a STOP that is typed as an
-  answer. Until then staff switch messages off for whoever answers STOP
-- Check the adapter against Meta's documentation of that day. It was written without an account to try it on
+- **The guest starts.** A button in the slot `guest.messages` (menu, order status, punch card, QR orders) opens WhatsApp
+  with a text that holds the restaurant's code. Pressing Send there is the yes, for that restaurant only. Only these
+  guests get messages by themselves. Staff can still write to others who agreed
+- **The number is a setting.** Links lead to `/chat/open`, which forwards to the number of that day
+- **Isolation.** The number is shared, the data is not. `desk.ts` finds whose a message is among the chats that this
+  guest opened, and keeps it only there. The control database holds a keyed hash of the guest, never the number. If two restaurants could be
+  meant, nobody gets it and the guest is asked
+- **Stop.** The button in a message ends that restaurant and offers to end all. A typed STOP ends all. A start that
+  is told late never undoes a stop
+- **Never twice.** A message is saved as begun before it leaves. If the server stops in between it counts as lost and is not
+  tried again. When WhatsApp refuses for a reason of ours (no money, a text not approved), it waits and goes later
+- The words are fixed (`automatic.ts`), as WhatsApp approves them. New words need a new name there
+
+What guests write is in `dk_follow_ups_replies`, one row for each message, emptied after 180 days and when the guest is
+deleted. All outlets share it, as they share guests.
+
+**Next**: a page that shows these replies and lets staff answer within 24 hours (`MetaService.answer`). Then a chatbot:
+its place is the end of `take` in `desk.ts`, where the restaurant is known and the reply is kept. It may read only what
+that restaurant's public pages show, and must always offer a person.
 
 ## Routes, under `/api/docks/follow-ups`
 
@@ -67,12 +85,13 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`. St
 | `POST /visits` | "Here today" |
 | `GET /stopped`, `POST /upload` | At most 100 rows at a time, safe to send again |
 | `GET /rules`, `/templates`, and `POST` | Each change is a new row |
+| `GET /chat`, `/chat/open` under `/api/public/<place>` | Whether the button shows, and the way to WhatsApp |
 | `GET /feedback`, `POST /feedback/:id/seen`, `GET /results` | |
 
 ## Not here yet
 
 - Sales from guests who came back. Results count visits, not money
-- Whether a guest opened a message: WhatsApp tells only the automatic way
+- Gifts with a message, and an offer to many guests
 - Messages in several languages. A restaurant can write its own words in any of them
 - A new address for one guest's page, if somebody else got hold of it
 

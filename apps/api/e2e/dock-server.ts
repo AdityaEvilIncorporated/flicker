@@ -100,6 +100,16 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
     api.live.publish(id, { kind: 'switches' });
     return true;
   },
+  /** Lets messages go out by themselves for a restaurant, as a superadmin does. */
+  '/messages': async (url) => {
+    await withClient(cluster.url('postgres', 'control'), (c) =>
+      c.query(`UPDATE tenants SET whatsapp_limit = $2 WHERE id = $1`, [
+        url.searchParams.get('id'),
+        Number(url.searchParams.get('limit')),
+      ]),
+    );
+    return true;
+  },
   // As the admin panel's switch does it, for one restaurant or, without an id, for all.
   '/ordering': async (url) => {
     const id = url.searchParams.get('id') ?? undefined;
