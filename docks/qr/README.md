@@ -189,6 +189,9 @@ All fifteen tables carry `tenant_id uuid NOT NULL`, `PRIMARY KEY (tenant_id, id)
 ## Contracts and events
 
 - Answers `qrCalls.listOpen` (open calls, all waiting orders and open kept orders).
+- `readTable` (only for a guest's phone) says which orders are its party's, and `listPhones` which phones
+  show an order. With Payments on, `GET /state` says `paying`, and the guest's page has the place
+  `table.pay` for their bill (`view`: `short` on the menu and the cart, `whole` beside the orders).
 - `qrEventConsumer` goes to the server beside the dock.
 - Not here yet: following the kitchen's progress for kept orders. Staff move their stage by hand. Only when
   the cook takes back a wrong "Served" does a kept order that is served open again, as in Orders.

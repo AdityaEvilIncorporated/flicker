@@ -106,6 +106,11 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   await expect(waits).toBeVisible();
   await expect(first.getByText(/is paid\. Thank you|has received/)).toHaveCount(0);
 
+  // A till that locked itself says so too, without who or how much.
+  await button(page, 'Switch').click();
+  await expect(page.getByText('1 guest says they paid by UPI')).toBeVisible(LIVE);
+  await signIn(page, OWNER);
+
   // At the till it is on the home screen, with the table and the sum. One tap, and both phones know.
   await page.goto('/#/');
   await expect(page.getByText('Table 4 says ₹100 is paid by UPI')).toBeVisible(LIVE);

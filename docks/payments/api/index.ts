@@ -4,6 +4,7 @@ import { billingCalls, ordersCalls, qrCalls, recordId } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { tellScreens } from '@flicker/station/live';
+import { VISIT_HOURS } from '@flicker/station/public';
 import {
   can,
   getPrincipal,
@@ -19,7 +20,7 @@ import { paymentsManifest } from '../manifest';
 import { paymentsOffer } from './calls';
 import { isOpen } from './cash';
 import { giveBack, reversePayment, takePayment, type Approve, type Done } from './changes';
-import { answerClaim, claimsOf, confirmClaim, forStaff, listSaid } from './claims';
+import { answerClaim, claimsOf, confirmClaim, countSaid, forStaff, listSaid } from './claims';
 import { readUpiId, registerGuestRoutes } from './guests';
 import {
   answerInput,
@@ -379,6 +380,15 @@ export function createPaymentsDock({
   return defineDock({
     manifest: paymentsManifest,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
+    registerDeviceRoutes: (app, deps) => {
+      app.get('/waiting', async (c) => {
+        const session = deps.getSession(c);
+        // Left from another day, it must not ring all night.
+        const since = new Date(now().getTime() - VISIT_HOURS * 3_600_000);
+        const said = await deps.dataDb.withTenant(session, (tx) => countSaid(tx, session, since));
+        return c.json({ said });
+      });
+    },
     registerDinerRoutes: (app, deps) => registerGuestRoutes(app, deps, now),
     offers: paymentsOffer,
     whenReadOnly: {

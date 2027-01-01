@@ -1,5 +1,5 @@
 import type { TenantSession, Tx } from '@flicker/db';
-import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { takePayment, type Done } from './changes';
 import { duePaise, lockGroupOf, moneyOf, refuse, tellTable, type Act, type Money } from './store';
@@ -65,6 +65,10 @@ export async function listSaid(tx: Tx, { tenantId }: TenantSession) {
     saidAt: claim.saidAt?.toISOString() ?? null,
   }));
 }
+
+/** How many of them. For a locked till, so never who or how much. */
+export const countSaid = (tx: Tx, { tenantId }: TenantSession, since: Date) =>
+  tx.$count(c, and(eq(c.tenantId, tenantId), isNull(c.closedAt), gt(c.saidAt, since)));
 
 /** The claim, with the money of its bill locked. */
 export async function lockClaim(

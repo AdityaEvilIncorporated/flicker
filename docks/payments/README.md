@@ -24,6 +24,23 @@ taken, and what was paid stays readable.
 - Practice orders have no bill, so no payment
 - What a customer pays later is no payment. It is in `dk_payments_accounts`, settles the bill and is in no sum of money. When the bill becomes less it goes down first, and only real money is given back
 
+## Guests pay from the table
+
+With QR ordering on, a guest sees the bills of their own party on their phone, and pays by UPI straight to
+the restaurant. No payment company is in between, so nothing here can see the money.
+
+- QR ordering says which orders are the party's (`qr.readTable`), Billing gives the bills with those orders
+  (`readGuestBills`). A bill typed without an order, and an order that QR ordering keeps itself, have no
+  way to a table, so the guest does not see them
+- `dk_payments_claims` is what guests say. It is in no sum and pays nothing. Staff record the payment with
+  one tap (`confirm`), by the same rules as any other. The guest's page says `received` only after that,
+  and no more once the payment was taken back
+- Going to the UPI app holds the amount for 5 minutes, so that two phones do not pay the same. Saying
+  "I have paid" holds it until staff answer, and is always kept, because money may have moved
+- Is a claim more than what is still to pay, staff are asked first: it is counted already, or it came as
+  well. Then there is money to give back
+- Without a UPI ID the guest sees the bill and is asked to pay the waiter
+
 ## Without internet
 
 A payment is saved on the device with the id that it has on the server, so it counts once. Money that was
@@ -41,7 +58,14 @@ really taken is always kept. What does not fit is for staff to look at: `bill_mi
 | `GET /bills?show=open` or `over` | `payments.record` | not paid, or paid too much |
 | `GET /day?day=` | `payments.record` | sums by way of paying and person |
 | `GET /payments?day=` | `payments.record` | each payment, newest first, with `after` and `limit` |
+| `GET /claims` | `payments.collect` | guests who said they paid and wait for somebody to look |
+| `POST /claims/:id/confirm` | `payments.collect`, on a device | the money came. Records the payment. `more`: on top of what was to pay |
+| `POST /claims/:id/answer` | `payments.collect` | `not_arrived` or `counted`. Records no money |
 | `GET /settings`, `POST /settings` | `payments.collect`, the owner | the UPI ID |
+
+For a guest's phone, under `/api/visits/:visitId/docks/payments`: `GET /table`, `POST /claims` (goes to the
+UPI app), `POST /claims/:id/said`, `POST /claims/:id/stop`. For a locked till: `GET /waiting` under
+`/api/locked/device/payments`, a number only.
 
 ## For other docks
 

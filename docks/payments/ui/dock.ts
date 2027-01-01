@@ -19,6 +19,7 @@ export default defineDockUi({
       load: () => import('./UpiScreen'),
     },
   ],
+  atPin: () => import('./AtPin'),
   parts: [
     {
       slot: 'billing.pay',

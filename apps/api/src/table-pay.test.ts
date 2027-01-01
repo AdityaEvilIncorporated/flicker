@@ -40,6 +40,7 @@ beforeAll(() => {
   mountDocks(world.app, [menu, ordersDock, tablesDock, qrDock, billingDock, payments], {
     controlDb: world.databases.control,
     dataDb: world.dataDb,
+    resolveLockedDevice: world.staff.requireLockedDevice,
     resolveSession: world.staff.resolveTenantSession,
     diners,
   });
@@ -98,7 +99,7 @@ async function restaurant({ upiId = UPI as string | null } = {}) {
       }[];
     const money = async (billId: string): Promise<BillMoney & { claims: { id: string }[] }> =>
       (await ok('GET', `/payments/bills/${billId}`)).bill;
-    return { ask, ok, refused, claims, money };
+    return { ask, ok, refused, claims, money, send: device.send };
   };
   const [till, waiter] = [await staffAt('manager', 'Till'), await staffAt('waiter', 'Phone')];
   const owner = async (path: string, body: object) => {
@@ -481,6 +482,24 @@ describe('a guest says they paid', () => {
     expect((await shop.confirm(two, id)).status).toBe(409);
     expect(await shop.till.money(billId)).toMatchObject({ paidPaise: 12_000 });
     expect(await shop.till.claims()).toMatchObject([{ id: two }]);
+  });
+
+  test('a locked till hears how many wait for a look, and nothing else', async () => {
+    const [shop, other] = [await restaurant(), await restaurant()];
+    const { billId, phones } = await shop.billed();
+    const look = async ({ till }: typeof shop) => {
+      const res = await till.send('GET', '/api/locked/device/payments/waiting');
+      return [res.status, await res.json()];
+    };
+    await phones[0].pay(billId, 24_000, { say: false });
+    expect((await shop.till.send('POST', '/api/staff-session/lock', {})).status).toBe(200);
+    expect(await look(shop)).toEqual([200, { said: 0 }]);
+    const claimId = await phones[0].pay(billId, 24_000);
+    expect(await look(shop)).toEqual([200, { said: 1 }]);
+    expect(await look(other)).toEqual([200, { said: 0 }]);
+    expect((await shop.till.ask('GET', '/payments/claims')).status).toBe(401);
+    await shop.waiter.ok('POST', `/payments/claims/${claimId}/confirm`, { more: false });
+    expect(await look(shop)).toEqual([200, { said: 0 }]);
   });
 
   test('only the phones of that table are told', async () => {
