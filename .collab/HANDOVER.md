@@ -31,9 +31,9 @@ For the release that brings them (`v1.2.0`):
 
 ## 4. Open work, in this order
 
-1. Every browser test and `pnpm pages` on one commit of `dev`. Move `main` forward without force, tag `v1.2.0` on the Mac, and put it live.
-2. PR 168 Outlets. The review has begun and found one fault in credit note numbers. Every table that came meanwhile needs its outlet.
-3. Smaller things left from reviews. They are written on the pull requests named: cash of Meal plans (164) and Catering (167) goes to the drawer with `recordCash`, and Catering asks Billing about the composition scheme (167).
+1. `v1.2.0` is commit `5a15cb6248ab9520c07ec85e9be35c3748ce1a36`. Every browser test passed on it. Run `pnpm pages` on the Mac, move `main` forward to it without force, tag it, and put it live. Later commits of `dev` are for the next release.
+2. PR 168 Outlets. Reviewed. The first load of the app has to fit its limit again, then it merges.
+3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
 4. T-107 and T-076. Nothing is built for either.
 
 Bar, prize games and prepaid meals stay "coming soon" for real restaurants until a CA or lawyer has looked at them (D-040).
