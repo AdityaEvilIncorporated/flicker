@@ -1,4 +1,6 @@
 import { defineSyncKind, SyncHold, type SyncKind } from '@flicker/station/offline/server';
+import { tellScreens } from '@flicker/station/live';
+import { deliveryManifest } from '../manifest';
 import { addBody, endBody } from '../offline-bodies';
 import { addDelivery, endRun } from './deliveries';
 import { Refused, type Act } from './store';
@@ -15,6 +17,7 @@ async function saveOnce(
       ...{ tx, session, staffId, log, offline: true },
       ...{ changeId: record.id, at: record.madeAt, deviceId: record.deviceId },
     });
+    tellScreens(session, deliveryManifest, record.id);
     return undefined;
   } catch (err) {
     if (err instanceof Refused) throw new SyncHold(err.refusal.reason);
