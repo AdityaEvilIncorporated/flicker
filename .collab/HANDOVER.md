@@ -31,7 +31,7 @@ For the release that brings them (`v1.2.0`):
 
 For the release after it (`v1.3.0`): pull requests 168 and 170 to 176. What is new for a restaurant:
 
-- **Several outlets** with one menu, each with its own tables, bills, drawer and staff. With one outlet nothing looks different. "Outlets" stays "Coming soon" in the admin's price list until somebody sets it "Live".
+- **Several outlets** with one menu, each with its own tables, bills, drawer and staff. With one outlet nothing looks different. Keep "Outlets" on "Coming soon" in the admin's price list at first (see below).
 - **Simpler screens.** Guests add a dish with one tap and can search a long menu. Home shows the day's work only, and what is set once is in Settings. "Floor" is called Tables, "Order places" QR codes, and "Bookings" Reservations. Tell the pilot before their staff look for the old names.
 - **Keyboard shortcuts** at a computer, from a table to a paid bill. `?` lists them.
 - Cash of Meal plans and Catering counts in the drawer, and a restaurant under the composition scheme gets Catering quotes without GST.
@@ -39,7 +39,8 @@ For the release after it (`v1.3.0`): pull requests 168 and 170 to 176. What is n
 For the release itself:
 
 - `infra/` is unchanged, so no `server.sh setup`.
-- There are 18 new database steps, all for restaurant data: 1400 to 1412, 1901, 1902, 2001, 2002 and 2201. Some have lower numbers than steps of `v1.2.0`. That is fine: the runner applies what is missing. They were tried on a database that `v1.2.0` had filled with its test restaurant: every row stayed the same, the result equals a new database, and both `v1.2.0` and the new version work on it. So `server.sh rollback` is safe afterwards. Not tried on a real backup.
+- There are 18 new database steps, all for restaurant data: 1400 to 1412, 1901, 1902, 2001, 2002 and 2201. Some have lower numbers than steps of `v1.2.0`. That is fine: the runner applies what is missing. They were tried on a database that `v1.2.0` had filled with its test restaurant: every row stayed the same, the result equals a new database, and both `v1.2.0` and the new version work on it. Not tried on a real backup.
+- **Going back to `v1.2.0` is safe only while no restaurant has records at a second outlet.** With one, `v1.2.0` loses nothing, but it saves the second outlet's new records as the first one's, for good, shows both together, charges the shared prices, and gives a manager of one outlet the rights of a full manager. So leave "Outlets" on "Coming soon" until `v1.3.0` has run well for some days. Once a real restaurant has a second outlet, mend forward and do not go back. After any way back, the next release must contain these 18 steps, or the runner refuses it.
 - The server goes first, the four sites straight after.
 
 ## 4. Open work, in this order
