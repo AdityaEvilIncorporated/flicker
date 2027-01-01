@@ -17,6 +17,8 @@ taken, and what was paid stays readable.
   the new one. A refund, a void or a charge taken off can leave money to give back
 - Taking a payment back needs `payments.reverse`: a manager alone, anyone else with a manager's PIN for
   exactly that payment. What was given back to the guest cannot be taken back again
+- Once a bill is not paid any more, its orders are not either, so their table is not freed. What staff
+  marked in Orders themselves stays. A void bill changes nothing about its orders
 - Nothing here sees a bank account. For UPI the screen shows a code with the exact sum, and staff say that
   the money came. Of a card only the last four digits are kept, and only if staff type them
 - Practice orders have no bill, so no payment

@@ -34,6 +34,7 @@ export const bills = pgTable('dk_payments_bills', {
   owedPaise: paise('owed_paise').notNull(),
   paidPaise: paise('paid_paise').notNull(),
   settled: jsonb('settled').$type<Readonly<Record<string, number>>>().notNull().default({}),
+  marks: jsonb('marks').$type<Readonly<Record<string, readonly string[]>>>().notNull().default({}),
   updatedAt: time('updated_at').notNull().defaultNow(),
 });
 
