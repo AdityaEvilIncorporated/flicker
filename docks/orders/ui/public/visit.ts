@@ -14,6 +14,8 @@ const RETRY_MS = 15_000;
 export interface VisitState {
   readonly visitId: string | undefined;
   readonly restaurant: string;
+  /** What has pages for guests here. */
+  readonly docks: readonly string[];
   /** 'gone': the code opens nothing. 'off': switched off. 'failed': trying again. */
   readonly problem: 'gone' | 'off' | 'failed' | undefined;
   readonly feed: LiveFeed;
@@ -27,6 +29,7 @@ export function useVisit(code: string): VisitState {
   const [opened, setOpened] = useState<{
     visitId?: string;
     restaurant: string;
+    docks?: readonly string[];
     problem?: VisitState['problem'];
   }>({ restaurant: '' });
 
@@ -36,17 +39,17 @@ export function useVisit(code: string): VisitState {
     void (async () => {
       try {
         const signal = stop.signal;
-        const { restaurant } = await callServer<{ restaurant: string }>(
-          `/api/public/${encodeURIComponent(code)}/docks/orders/place`,
-          { signal, quiet: true },
-        );
+        const { restaurant, docks = [] } = await callServer<{
+          restaurant: string;
+          docks?: readonly string[];
+        }>(`/api/public/${encodeURIComponent(code)}/docks/orders/place`, { signal, quiet: true });
         const { visitId } = await callServer<{ visitId: string }>('/api/visits', {
           method: 'POST',
           body: { code },
           signal,
           quiet: true,
         });
-        setOpened({ visitId, restaurant });
+        setOpened({ visitId, restaurant, docks });
       } catch (error) {
         if (stop.signal.aborted) return;
         const status = error instanceof ServerError ? error.status : 0;
@@ -80,6 +83,7 @@ export function useVisit(code: string): VisitState {
   return {
     visitId,
     restaurant: opened.restaurant,
+    docks: opened.docks ?? [],
     problem: opened.problem,
     feed,
     renew: () => setAttempt((n) => n + 1),

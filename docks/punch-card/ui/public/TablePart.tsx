@@ -26,13 +26,10 @@ function Ask({ code }: { code: string }) {
   useEffect(() => {
     const stop = new AbortController();
     const options = { signal: stop.signal, quiet: true };
-    const place = `/api/public/${encodeURIComponent(code)}`;
+    const path = `/api/public/${encodeURIComponent(code)}/docks/punch-card/here`;
     void (async () => {
       try {
-        // Most restaurants have no punch card, and a page must not ask for what is not there.
-        const { docks } = await callServer<{ docks: readonly string[] }>(place, options);
-        if (!docks.includes('punch-card')) return;
-        setHere(await callServer<Here>(`${place}/docks/punch-card/here`, options));
+        setHere(await callServer<Here>(path, options));
       } catch {
         // The menu is what they came for.
       }

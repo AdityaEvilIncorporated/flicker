@@ -51,6 +51,8 @@ export interface PublicItem extends PublicPrices {
 
 export interface PublicMenu {
   readonly restaurant: string;
+  /** What else has pages for guests here. Missing in a copy from before. */
+  readonly docks?: readonly string[];
   readonly look: Look;
   /** Digits with the country code, or null while WhatsApp ordering is off. */
   readonly whatsapp: string | null;

@@ -72,6 +72,7 @@ export function registerOrdersPublicRoutes(app: PublicRoutes, deps: PublicRouteD
     return c.json({
       restaurant: restaurantName,
       app: !takeawayOrdersOnWhatsapp && !deps.isOrderingStopped(c),
+      docks: deps.guestDocks(c),
     });
   });
 }

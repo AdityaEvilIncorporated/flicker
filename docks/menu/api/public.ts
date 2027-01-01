@@ -100,9 +100,10 @@ export function registerMenuPublicRoutes(
   app.get('/', async (c) => {
     const session = deps.getSession(c);
     const { restaurantName } = deps.getPlace(c);
-    return c.json(
-      await deps.dataDb.withTenant(session, (tx) => publicMenu(tx, session, restaurantName, now())),
+    const menu = await deps.dataDb.withTenant(session, (tx) =>
+      publicMenu(tx, session, restaurantName, now()),
     );
+    return c.json({ ...menu, docks: deps.guestDocks(c) });
   });
 
   /** The look alone, for the pages of other features that show this restaurant. */
