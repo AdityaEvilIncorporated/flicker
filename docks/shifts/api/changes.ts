@@ -44,10 +44,9 @@ export async function openShift(act: Act, { openingPaise }: OpenBody): Promise<D
   const { tenantId } = session;
   // A drawer stands at a counter, so it belongs to a shared device.
   if (staffId === null || deviceId === null) throw new AppError('DEVICE_REQUIRED');
-  let account = await lockAccount(act);
-  if (account === undefined) {
+  if ((await lockAccount(act)) === undefined) {
     await startAccount(act, at);
-    account = await lockAccount(act);
+    await lockAccount(act);
   }
   const earlier = await findShift(tx, session, changeId);
   if (earlier !== undefined) {
