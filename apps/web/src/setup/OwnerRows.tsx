@@ -1,7 +1,7 @@
 import { useServer } from '@flicker/dock-sdk/ui';
 import { LinkRow, LIST } from '../base/parts';
 import { usePageHead } from '@flicker/ui';
-import { rupees } from '../base-records/words';
+import { rupees } from '../rupees';
 import { dayText, PLAN_PATH, SETUP_PATH, type Plan, type SetupList } from './data';
 
 /** On the owner's Home: what is due, what is left to set up, and a trial that runs or has ended. */
@@ -45,11 +45,11 @@ export function OwnerRows() {
       {todo && (
         <a
           href="#/setup"
-          className="flex min-h-16 items-center justify-between gap-4 rounded-md border border-primary bg-surface-bright px-4 py-3"
+          className="flex min-h-16 items-center justify-between gap-4 rounded-lg bg-primary px-4 py-3 text-on-primary"
         >
           <span>
             <span className="block text-title">Finish setting up</span>
-            <span className="block text-on-surface-variant">
+            <span className="block">
               Next: {todo.title.charAt(0).toLowerCase() + todo.title.slice(1)}
             </span>
           </span>

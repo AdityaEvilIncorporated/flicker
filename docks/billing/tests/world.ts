@@ -40,7 +40,7 @@ export const LEGAL = {
   legalName: 'Made Up Foods Private Limited',
   address: '1 Test Road, Jaipur 302001',
   gstin: GSTIN as string | null,
-  fssai: '12345678901234',
+  fssai: '12345678901234' as string | null,
 };
 /** Registered for GST, 5% on what staff type, whole rupees, discounts up to 10% without a PIN. */
 export const RULES = {

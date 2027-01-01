@@ -1,5 +1,6 @@
 import { answerCalls } from '@flicker/dock-sdk';
 import { billingCalls, paymentsCalls } from '@flicker/schemas';
+import { listCash, listUnpaid } from './cash';
 import { groupOf, moneyOf, owedOn, Refused } from './store';
 import { sumDays, sumMoves } from './sums';
 
@@ -45,6 +46,21 @@ export const paymentsOffer = answerCalls(paymentsCalls)({
           staffIds,
         }),
       },
+    }),
+  },
+  listCash: {
+    // Shifts tells a waiter how much cash they have on them, and nothing about others.
+    staff: 'payments.collect',
+    answer: async ({ tx, session }, input) => ({
+      ok: true,
+      value: { moves: await listCash(tx, session, input) },
+    }),
+  },
+  listUnpaid: {
+    staff: 'payments.record',
+    answer: async ({ tx, session }, { limit }) => ({
+      ok: true,
+      value: await listUnpaid(tx, session, limit),
     }),
   },
   sumDays: {

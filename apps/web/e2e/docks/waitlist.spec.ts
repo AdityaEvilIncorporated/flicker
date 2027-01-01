@@ -152,8 +152,8 @@ test('each role keeps the waitlist, the reservations and the problems', async ({
   await page.getByLabel('Note (optional)').fill('Window side');
   await accessible(page, '04-new-reservation');
   await button(page, 'Save reservation').click();
-  await expect(heading(page, 'Reservations · Today')).toBeVisible();
-  await expect(page.getByText('Table T1 · Window side')).toBeVisible();
+  await expect(heading(page, 'Reservations today')).toBeVisible();
+  await expect(page.getByText('Table T1, Window side')).toBeVisible();
   await accessible(page, '05-reservations');
   await button(page, 'Check in & seat').click();
   await accessible(page, '06-seat-picker');
@@ -220,7 +220,7 @@ test('each role keeps the waitlist, the reservations and the problems', async ({
   await accessible(page, '12-error');
   await page.unroute('**/api/docks/tables/guests*');
   await button(page, 'Try again').click();
-  await expect(heading(page, 'Reservations · Today')).toBeVisible();
+  await expect(heading(page, 'Reservations today')).toBeVisible();
 
   // Switched off: the past can be read and nothing changed.
   await signIn(page, OWNER);

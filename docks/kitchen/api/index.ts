@@ -584,15 +584,6 @@ export function createKitchenDock({ now = () => new Date() }: { now?: () => Date
       ],
     },
     setup: {
-      changeLog: 'dk_kitchen_changes',
-      routes: [
-        'GET /stations',
-        'GET /routing',
-        'POST /stations',
-        'PATCH /stations/:id',
-        'POST /stations/:id/archive',
-        'PUT /routing',
-      ],
       async steps({ tx, session, states }) {
         const stations = (await loadStations(tx, session)).length;
         const list: DockSetupStep[] = [
@@ -618,7 +609,6 @@ export function createKitchenDock({ now = () => new Date() }: { now?: () => Date
           title: 'Send a practice ticket',
           detail: made === undefined ? 'It is never counted' : 'Sent',
           done: made !== undefined,
-          afterApproval: true,
         });
         return list;
       },

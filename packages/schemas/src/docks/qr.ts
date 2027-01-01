@@ -12,6 +12,7 @@ import {
   orderLine,
   orderStage,
 } from './common';
+import { changeList, changesAfter, changesLimit, daySpan } from './sums';
 
 export const callReason = z.enum(['water', 'order_help', 'bill', 'clean', 'other']);
 export type CallReason = z.infer<typeof callReason>;
@@ -121,6 +122,14 @@ export const qrCalls = {
       waitingOrders: z.array(waitingOrder),
       keptOrders: z.array(keptOrder),
     }),
+    [],
+  ),
+
+  /** What staff recorded as "Confirmed at table" instead of the guest saying yes on their phone. */
+  listConfirmedAtTable: read(
+    ['staff', 'event'],
+    z.strictObject({ span: daySpan, after: changesAfter, limit: changesLimit }),
+    changeList,
     [],
   ),
 };

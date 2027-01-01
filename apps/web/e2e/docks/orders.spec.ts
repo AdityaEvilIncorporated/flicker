@@ -301,7 +301,7 @@ test('nothing picked is lost, sent twice or changed unseen', async ({ page }) =>
   await page.unroute(SEND);
   expect(names(await listed(page))).toEqual([['Medu vada']]);
   await button(page, 'New order').click();
-  await expect(button(page, /1 item · ₹140/)).toBeVisible();
+  await expect(button(page, /1 item, ₹140/)).toBeVisible();
 
   // The answer is lost, then more is picked: it is added to what was saved, not thrown away.
   await button(page, /Review order/).click();

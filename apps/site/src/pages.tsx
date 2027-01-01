@@ -21,7 +21,7 @@ export type Page = {
 const page = (p: Omit<Page, 'file' | 'title'> & { title: string; file?: string }): Page => ({
   ...p,
   file: p.file ?? `${p.path.slice(1) || 'index'}.html`,
-  title: (name) => (p.path === '/' ? `${name}: ${p.title}` : `${p.title} · ${name}`),
+  title: (name) => (p.path === '/' ? `${name}: ${p.title}` : `${p.title}, ${name}`),
 });
 
 export const PAGES: Page[] = [
@@ -35,7 +35,7 @@ export const PAGES: Page[] = [
   page({
     path: '/features',
     title: 'Features',
-    description: 'Menu, orders, tables and kitchen are ready. What comes later is marked.',
+    description: 'Menu, orders, tables, kitchen and billing are ready. What comes later is marked.',
     body: Features,
     wide: true,
   }),

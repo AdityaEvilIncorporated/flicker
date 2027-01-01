@@ -14,7 +14,7 @@ const ALREADY_ON =
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="flex min-h-dvh items-center justify-center p-4">
-      <div className="flex w-full max-w-sm flex-col gap-4 rounded-md border border-outline-variant bg-surface-bright p-5">
+      <div className="flex w-full max-w-sm flex-col gap-4 panel p-6">
         <h1 className="text-heading">{title}</h1>
         {children}
       </div>

@@ -75,7 +75,7 @@ export function Alerts() {
     <div role="status" className="hidden has-[li]:block">
       <ul
         aria-label="Alerts"
-        className="divide-y divide-outline-variant rounded-md border border-primary bg-primary-container text-on-primary-container"
+        className="divide-y divide-outline-variant rounded-lg bg-primary-container text-on-primary-container"
       >
         <NeedsPart />
       </ul>

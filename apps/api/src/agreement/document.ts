@@ -13,6 +13,7 @@ export interface AgreementDocument {
   readonly afterTrialsPaise: number;
   readonly setupPaise: number;
   readonly legal: LegalDetails;
+  readonly deal: { readonly signatory: string; readonly notes: string | null } | null;
   /** In the order they are printed. */
   readonly texts: readonly {
     readonly page: SitePage;
@@ -45,7 +46,7 @@ const time = (at: Date) =>
 
 /** One agreement as plain text, which every phone opens and every email shows. */
 export function agreementText(a: AgreementDocument): string {
-  const { legal } = a;
+  const { legal, deal } = a;
   const seller = a.texts.find((t) => t.page === 'business');
   const parts = [
     `${a.product}: agreement with ${a.restaurant}`,
@@ -55,7 +56,8 @@ export function agreementText(a: AgreementDocument): string {
       legal.legalName,
       legal.address,
       `GSTIN: ${legal.gstin ?? 'Not registered'}`,
-      `FSSAI number: ${legal.fssai}`,
+      `FSSAI number: ${legal.fssai ?? 'Not given'}`,
+      ...(deal ? [`Agreed for the restaurant by: ${deal.signatory}`] : []),
     ].join('\n'),
     ...(seller ? [`${a.product.toUpperCase()}\n${seller.body.trim()}`] : []),
     [
@@ -81,6 +83,7 @@ export function agreementText(a: AgreementDocument): string {
           ]
         : []),
     ].join('\n'),
+    ...(deal?.notes ? [`FOR THIS RESTAURANT ONLY\n${deal.notes}`] : []),
     ...a.texts
       .filter((t) => t.page !== 'business')
       .map((t) => `${TITLES[t.page].toUpperCase()}, VERSION ${t.number}\n\n${t.body.trim()}`),

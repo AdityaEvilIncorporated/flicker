@@ -99,7 +99,7 @@ export function SplitPage({ billId }: { billId: string }) {
         ]}
         onChange={setKind}
       />
-      <div className={`${CARD} flex items-center justify-between p-3`}>
+      <div className={`${CARD} flex items-center justify-between px-4 py-2`}>
         <span className="text-label-lg">People</span>
         <Stepper
           label="people"
@@ -132,8 +132,8 @@ export function SplitPage({ billId }: { billId: string }) {
                         onClick={() => tap(l.position, who)}
                         className={`size-touch rounded-md border text-label-lg ${
                           on
-                            ? 'border-primary bg-primary-container text-on-primary-container'
-                            : 'border-outline bg-surface-bright'
+                            ? 'border-transparent bg-inverse-surface text-inverse-on-surface'
+                            : 'border-transparent bg-surface-high'
                         }`}
                       >
                         {who + 1}
@@ -147,7 +147,7 @@ export function SplitPage({ billId }: { billId: string }) {
         </>
       )}
       {parts ? (
-        <section aria-label="Who pays what" className={`${CARD} *:p-3`}>
+        <section aria-label="Who pays what" className={`${CARD} *:px-4 *:py-3`}>
           {parts.map((paise, i) => (
             <Pair key={i} name={`Person ${i + 1}`} value={<strong>{rupees(paise)}</strong>} />
           ))}

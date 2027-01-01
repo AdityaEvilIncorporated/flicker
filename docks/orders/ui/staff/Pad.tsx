@@ -295,7 +295,7 @@ function Items(props: PageProps) {
               placeholder="Find an item"
               value={find.text}
               onChange={(e) => find.setText(e.target.value)}
-              className="h-touch w-full rounded-md border border-outline bg-surface-bright pr-3 pl-10 text-body-lg"
+              className="h-touch w-full rounded border border-outline bg-surface-bright pr-3 pl-10 text-body-lg"
             />
           </div>
           <Categories categories={categories} value={find.category} onChange={find.setCategory} />
@@ -306,19 +306,22 @@ function Items(props: PageProps) {
           ) : find.found.length === 0 ? (
             <p className="py-4 text-center text-on-surface-variant">No item has that name.</p>
           ) : (
-            <ul aria-label="Items" className={CARD}>
+            <ul
+              aria-label="Items"
+              className="panel-rows divide-y divide-outline-variant lg:grid lg:grid-cols-2 lg:gap-x-8 lg:px-4"
+            >
               {find.found.map((item) => {
                 const inCart = lines.filter((l) => l.line.menu?.itemId === item.itemId);
                 const [first] = inCart;
                 const plain = !needsChoice(item) && item.soldBy === 'piece' && inCart.length === 1;
                 const station = kitchen.get(item.itemId);
                 return (
-                  <li key={item.itemId} className={ROW}>
+                  <li key={item.itemId} className={`${ROW} lg:px-0`}>
                     <span className="min-w-0 grow">
-                      <span className="block text-body-lg">{item.name}</span>
+                      <span className="block text-label-lg">{item.name}</span>
                       <span className="block text-on-surface-variant">
                         {priceTag(item)}
-                        {station ? ` · ${station}` : ''}
+                        {station ? `, ${station}` : ''}
                       </span>
                     </span>
                     {item.soldOut ? (
@@ -335,7 +338,7 @@ function Items(props: PageProps) {
                         aria-label={`Add ${item.name}`}
                         onClick={() => pick(item)}
                       >
-                        {inCart.length > 0 ? `Add · ${pieces(inCart.map((l) => l.line))}` : 'Add'}
+                        {inCart.length > 0 ? `Add, ${pieces(inCart.map((l) => l.line))}` : 'Add'}
                       </Button>
                     )}
                   </li>
@@ -367,7 +370,7 @@ function Items(props: PageProps) {
             onClick={() => (window.location.hash = `${base}/cart`)}
           >
             <span>
-              {itemsText(pieces(cart.cart.lines))} · {rupees(total)}
+              {itemsText(pieces(cart.cart.lines))}, {rupees(total)}
             </span>
             <span>Review order</span>
           </Button>
@@ -377,8 +380,7 @@ function Items(props: PageProps) {
   );
 }
 
-const LINK =
-  'flex min-h-touch items-center gap-1 rounded-md border border-outline-variant bg-surface-bright px-3 text-label-lg';
+const LINK = 'flex min-h-touch items-center gap-1 rounded bg-surface-high px-4 text-label-lg';
 
 /** The lines of the cart, each with its count and note. */
 export function Lines({ lines, cart }: Pick<PageProps, 'lines' | 'cart'>) {
@@ -387,7 +389,7 @@ export function Lines({ lines, cart }: Pick<PageProps, 'lines' | 'cart'>) {
     <>
       <ul aria-label="Order" className={CARD}>
         {lines.map((l) => (
-          <li key={l.line.lineId} className="flex flex-col gap-1 p-3">
+          <li key={l.line.lineId} className="flex flex-col gap-1 px-4 py-3">
             <div className="flex items-start justify-between gap-3">
               <span className="text-body-lg">
                 {l.name}
@@ -450,11 +452,11 @@ export function Lines({ lines, cart }: Pick<PageProps, 'lines' | 'cart'>) {
 
 export function Total({ lines }: { lines: Priced[] }) {
   return (
-    <p className="flex justify-between rounded-md border border-outline-variant bg-surface-low p-3 text-title">
+    <p className="flex items-baseline justify-between text-title">
       <span>
         Total <span className="text-body text-on-surface-variant">{taxWords(lines)}</span>
       </span>
-      <span>{rupees(totalOf(lines))}</span>
+      <span className="figure text-display">{rupees(totalOf(lines))}</span>
     </p>
   );
 }
@@ -601,7 +603,10 @@ function Quick(props: PageProps) {
       {find.found.length === 0 ? (
         <Empty title="No plain items">Items with sizes or add-ons are on the order pad.</Empty>
       ) : (
-        <ul aria-label="Items" className="grid grid-cols-2 gap-2">
+        <ul
+          aria-label="Items"
+          className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 lg:gap-3"
+        >
           {find.found.map((item) => {
             const n = pieces(cart.cart.lines.filter((l) => l.menu?.itemId === item.itemId));
             return (
@@ -617,13 +622,15 @@ function Quick(props: PageProps) {
                       menu: { itemId: item.itemId, variantId: null, choices: [] },
                     })
                   }
-                  className={`flex min-h-24 w-full flex-col justify-between gap-2 rounded-md border p-3 text-left disabled:opacity-50 ${n ? 'border-primary bg-primary-container text-on-primary-container' : 'border-outline-variant bg-surface-bright'}`}
+                  className={`flex min-h-24 w-full flex-col justify-between gap-2 rounded-lg p-3 text-left disabled:opacity-50 ${n ? 'bg-inverse-surface text-inverse-on-surface' : 'bg-surface-bright'}`}
                 >
                   <span className="flex w-full justify-between gap-2 text-label-lg">
                     {item.name}
                     {n > 0 && <span>×{n}</span>}
                   </span>
-                  <span className="text-title">{item.soldOut ? 'Sold out' : priceTag(item)}</span>
+                  <span className="figure text-heading">
+                    {item.soldOut ? 'Sold out' : priceTag(item)}
+                  </span>
                 </button>
               </li>
             );

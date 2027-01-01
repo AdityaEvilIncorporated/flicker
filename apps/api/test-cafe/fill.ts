@@ -620,6 +620,11 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Guests at two tables, one party waiting');
 
     await signIn('cashier');
+    const shiftId = idOf('shift');
+    let drawerPaise = 200_000;
+    if (has('shifts')) {
+      await save(desk, 'POST', '/api/docks/shifts/shifts', { openingPaise: drawerPaise }, shiftId);
+    }
     await save(desk, 'POST', '/api/docks/tables/guests', {
       id: idOf('booking'),
       name: 'Booked Guest',
@@ -666,6 +671,7 @@ export async function makeTestCafe(options: Options): Promise<Done> {
           ...{ tenderedPaise: null, reference: null, shareIndex: null },
         };
         await save(desk, 'POST', '/api/docks/payments/payments', payment, idOf('payment', id));
+        if (payment.method === 'cash') drawerPaise += totalPaise;
       }
     }
     const onBill = has('billing') && has('payments');
@@ -680,6 +686,15 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     }
     for (const to of ['preparing', 'ready', 'collected']) await stage('sweets', to);
     say('Parcels and bills');
+    if (has('shifts')) {
+      const milk = { kind: 'paid', amountPaise: 12_000, reason: 'Milk', approvalId: null };
+      const shift = `/api/docks/shifts/shifts/${shiftId}`;
+      await save(desk, 'POST', `${shift}/moves`, milk, idOf('shift', 'milk'));
+      // Ten rupees short, so that there is something to explain.
+      const counted = { countedPaise: drawerPaise - milk.amountPaise - 1_000, salesPaise: null };
+      await save(desk, 'POST', `${shift}/close`, counted, idOf('shift', 'close'));
+      say('A closed shift');
+    }
   }
 
   // From the price until the owner's yes every dock counts as off, and what is still on its way to the

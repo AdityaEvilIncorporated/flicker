@@ -4,7 +4,15 @@ import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { createTestRestaurants } from '../activity/testing';
 import { mountExport } from '../export';
-import { cleanNumber, gstinCheckDigit, isFssai, isGstin, mountLegal, saveLegal } from './index';
+import {
+  cleanNumber,
+  gstinCheckDigit,
+  isFssai,
+  isGstin,
+  looksLikeGstin,
+  mountLegal,
+  saveLegal,
+} from './index';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -47,9 +55,16 @@ describe('the form of the numbers', () => {
     expect(['00', '39', '96'].map(inState)).toEqual([false, false, false]);
   });
 
+  test('of a restaurant’s own GSTIN only the length counts', () => {
+    expect(looksLikeGstin('27ABCDE1234F1Z1')).toBe(true);
+    for (const bad of ['', '27ABCDE1234F1Z', '27ABCDE1234F1Z11', '27ABCDE1234F1-1']) {
+      expect(looksLikeGstin(bad)).toBe(false);
+    }
+  });
+
   test('an FSSAI number has 14 digits', () => {
     expect(isFssai('10000000000001')).toBe(true);
-    for (const bad of ['1000000000001', '100000000000011', '00000000000000', '1000000000000A']) {
+    for (const bad of ['1000000000001', '100000000000011', '1000000000000A']) {
       expect(isFssai(bad)).toBe(false);
     }
     expect(cleanNumber(' 100-0000 0000\u00A0001 ')).toBe('10000000000001');
@@ -155,17 +170,27 @@ describe('the restaurant’s own details', () => {
       { address: '--' },
       { address: 'a\u0000b' },
       { address: `${'a\n'.repeat(199)}a` },
-      { gstin: '27ABCDE1234F1Z1' },
-      { gstin: '' },
+      { gstin: '27ABCDE1234F1Z' },
       { gstin: undefined },
       { fssai: '123' },
-      { fssai: null },
+      { fssai: undefined },
       { tenantId: randomUUID() },
     ]) {
       const res = await put(owner, { ...details, ...wrong });
       expect([wrong, res.status]).toEqual([wrong, 400]);
     }
     expect(await versions(tenantId)).toEqual([]);
+  });
+
+  test('may leave both numbers empty', async () => {
+    const { owner, tenantId } = await world.restaurant();
+    for (const none of [null, '', ' - ']) {
+      expect((await put(owner, { ...details, gstin: none, fssai: none })).status).toBe(200);
+    }
+    const saved = await versions(tenantId);
+    expect(saved).toHaveLength(1);
+    const res = await owner.send('GET', '/api/legal');
+    expect(await res.json()).toMatchObject({ legal: { gstin: null, fssai: null } });
   });
 
   test('are only for the owner, also by PIN', async () => {

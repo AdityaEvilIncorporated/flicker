@@ -206,7 +206,7 @@ export function CustomerFormSheet(props: Props) {
             label="Remove name"
             checked={removeName}
             disabled={busy}
-            className="rounded-md border border-outline-variant bg-surface-low px-3"
+            className="rounded bg-surface-mid px-3"
             onChange={(checked) => {
               resetRequestId();
               setRemoveName(checked);
@@ -248,7 +248,7 @@ export function CustomerFormSheet(props: Props) {
             label="Remove phone number"
             checked={removePhone}
             disabled={busy}
-            className="rounded-md border border-outline-variant bg-surface-low px-3"
+            className="rounded bg-surface-mid px-3"
             onChange={(checked) => {
               resetRequestId();
               setRemovePhone(checked);
@@ -264,7 +264,7 @@ export function CustomerFormSheet(props: Props) {
           </p>
         ) : (
           messagesWereAgreed && (
-            <p className="rounded-md border border-secondary bg-secondary-container px-3 py-2 text-caption text-on-secondary-container">
+            <p className="rounded bg-secondary-container px-3 py-2 text-caption text-on-secondary-container">
               Changing or removing the phone number turns off message consent automatically.
             </p>
           )
@@ -273,7 +273,7 @@ export function CustomerFormSheet(props: Props) {
         {formError && (
           <p
             role="alert"
-            className="flex items-start gap-2 rounded-md border border-error bg-error-container px-3 py-2 text-label text-on-error-container"
+            className="flex items-start gap-2 rounded bg-error-container px-3 py-2 text-label text-on-error-container"
           >
             <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
             <span>{formError}</span>

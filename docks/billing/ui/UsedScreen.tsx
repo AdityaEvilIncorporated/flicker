@@ -10,7 +10,7 @@ export default function UsedScreen() {
   const [months] = useState(() => lastMonths(today()));
   const [month, setMonth] = useState(months[0]?.value ?? '');
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <OfflineNote>No internet. This list needs a connection.</OfflineNote>
       <Select label="Month" value={month} options={months} onChange={setMonth} />
       <Month key={month} month={month} />
