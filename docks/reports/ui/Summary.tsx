@@ -1,19 +1,20 @@
 import { Empty } from '@flicker/ui';
 import {
   CHANNEL,
+  DRAWER_DAYS,
   keptPaise,
   METHOD,
   type BillSums,
   type Drawers,
   type Summary as Figures,
 } from '../figures';
-import { Bars, Line, Money, Part } from './common';
+import { Bars, Hint, Line, Money, Part } from './common';
 import { countDays, plural, rupees, toBars, today, wholeRupees } from './model';
 
 /** One page with the whole day, or all the days together. */
 export function Summary({ data }: { data: Figures }) {
-  const { bills, orders, paid, drawers } = data;
-  if (!bills && !orders && !paid && !drawers) {
+  const { bills, orders, paid, drawers, drawersLeftOut } = data;
+  if (!bills && !orders && !paid && !drawers && !drawersLeftOut) {
     return (
       <Empty title="Nothing to report on yet">
         Reports add up what Orders, Billing, Payments and Shifts save. None of them is on.
@@ -44,6 +45,13 @@ export function Summary({ data }: { data: Figures }) {
         </Part>
       )}
       {drawers && <CashDrawers drawers={drawers} />}
+      {drawersLeftOut && (
+        <Part title="Cash drawers">
+          <Hint>
+            Added up for at most {DRAWER_DAYS} days at once. Choose fewer days to see them.
+          </Hint>
+        </Part>
+      )}
     </>
   );
   return (
