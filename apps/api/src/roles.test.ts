@@ -5,6 +5,7 @@ import { accountsDock } from '@flicker/dock-accounts';
 import { barDock } from '@flicker/dock-bar';
 import { billingDock } from '@flicker/dock-billing';
 import { deliveryDock } from '@flicker/dock-delivery';
+import { cateringDock } from '@flicker/dock-catering';
 import { kitchenDock } from '@flicker/dock-kitchen';
 import { mealPlansDock } from '@flicker/dock-meal-plans';
 import { menuDock } from '@flicker/dock-menu';
@@ -51,6 +52,7 @@ const docks = [
   staffDock,
   followUpsDock,
   stockDock,
+  cateringDock,
   gamesDock,
   deliveryDock,
   accountsDock,
@@ -86,6 +88,8 @@ const BOTH = [
   'GET delivery/open',
   'POST delivery/deliveries/:id/packed',
   'POST delivery/lines/:id/tick',
+  'GET catering/sheets',
+  'GET catering/sheets/:id',
   'GET kitchen/board',
   'GET kitchen/done',
   'GET kitchen/orders/:id',

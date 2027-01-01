@@ -35,6 +35,7 @@ async function addRestaurant(url?: URL) {
         'staff',
         'follow-ups',
         'stock',
+        'catering',
         'games',
         'delivery',
         'accounts',

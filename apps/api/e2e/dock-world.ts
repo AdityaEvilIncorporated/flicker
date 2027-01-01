@@ -5,6 +5,7 @@ import { startCluster, withClient } from '@flicker/db/testing';
 import { accountsConsumer, accountsDock } from '@flicker/dock-accounts';
 import { barDock, barSyncKinds } from '@flicker/dock-bar';
 import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
+import { cateringDock } from '@flicker/dock-catering';
 import { helloDock } from '@flicker/dock-hello';
 import { deliveryConsumer, deliveryDock, deliverySyncKinds } from '@flicker/dock-delivery';
 import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
@@ -65,6 +66,7 @@ export async function startDockWorld(port: number) {
       'stock',
       'delivery',
       'accounts',
+      'catering',
     ].map((dock) =>
       fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
     ),
@@ -150,6 +152,7 @@ export async function startDockWorld(port: number) {
       stockDock,
       deliveryDock,
       accountsDock,
+      cateringDock,
     ],
     eventConsumers: [
       ordersEventConsumer,

@@ -630,6 +630,31 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Three messages to guests');
   }
 
+  const eventId = idOf('catering event');
+  const catering = '/api/docks/catering';
+  if (has('catering') && (await owner('GET', `${catering}/events/${eventId}`)).status === 404) {
+    // Without a phone number: a made-up one may be somebody's.
+    const customerId = idOf('catering customer');
+    await save(owner, 'POST', '/api/customers', { id: customerId, name: 'Sample customer' });
+    const inDays = (days: number) =>
+      new Date(Date.now() + 330 * 60_000 + days * 86_400_000).toISOString().slice(0, 10);
+    const versionId = idOf('catering quote');
+    await save(owner, 'POST', `${catering}/events`, {
+      ...{ id: eventId, versionId, customerId, title: 'Sample wedding lunch' },
+      ...{ place: 'Sample Hall, Test Road', day: inDays(21), minute: 13 * 60, guests: 80 },
+      lines: [
+        { name: 'Full veg meal', note: null, count: null, unitPaise: 45_000 },
+        { name: 'Paneer tikka', note: 'No onion for 10', count: null, unitPaise: null },
+        { name: 'Live dosa counter', note: null, count: 2, unitPaise: 350_000 },
+      ],
+      ...{ terms: 'Half in advance. The rest on the day.', validUntil: inDays(7) },
+      taxClass: 'gst_5',
+    });
+    const seen = { number: 1, revision: 1 };
+    await save(owner, 'POST', `${catering}/events/${eventId}/send`, { versionId, seen });
+    say('A catering quote that waits for its customer');
+  }
+
   if (has('games')) {
     const prize = (name: string, costPaise: number) => ({
       ...{ id: idOf('game prize', name), name, costPaise },
