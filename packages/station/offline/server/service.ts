@@ -101,6 +101,7 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
     passes,
     kinds,
     now,
+    dockStates: options.dockStates,
     ...(options.callsFor !== undefined ? { callsFor: options.callsFor } : {}),
     ...(options.orderingStoppedAt !== undefined
       ? { orderingStoppedAt: options.orderingStoppedAt }

@@ -113,9 +113,7 @@ export default function PayPart({ context }: PartProps) {
           ))}
         </ul>
       )}
-      {accountPaise > 0 && !isVoid && (
-        <Hint>{rupees(accountPaise)} is on a customer’s account, to pay later.</Hint>
-      )}
+      {accountPaise > 0 && !isVoid && <Hint>{rupees(accountPaise)} needs no payment now.</Hint>}
       {duePaise === 0 && overPaise === 0 && accountPaise === 0 && !isVoid && (
         <p>
           <Chip status="paid" label="Paid" />

@@ -43,6 +43,7 @@ export interface ReceiveOptions {
   readonly kinds: ReadonlyMap<string, SyncKind>;
   readonly callsFor?: CallsFor;
   readonly orderingStoppedAt?: (session: TenantSession) => Date | null;
+  readonly dockStates: (session: TenantSession) => Promise<DockUses>;
   readonly now: () => number;
 }
 type Outcome = { readonly status: StoredStatus; readonly reason: string | null };
@@ -146,6 +147,7 @@ export function createReceiver({
   kinds,
   callsFor,
   orderingStoppedAt = () => null,
+  dockStates,
   now,
 }: ReceiveOptions) {
   /** Tries of records that were too slow. In memory: after a restart they get their tries again. */
@@ -455,7 +457,8 @@ export function createReceiver({
         .from(d)
         .where(and(eq(d.tenantId, tenantId), eq(d.id, claims.deviceId))),
     );
-    return { ...session, ...maker };
+    if (maker === undefined || maker.outletId === (session.outletId ?? null)) return session;
+    return { ...session, outletId: maker.outletId };
   }
 
   const isUnsettled = (row: { status: StoredStatus; reason: string | null }) =>
@@ -490,11 +493,13 @@ export function createReceiver({
       // A manager who approved one thing did not sign in to make records.
       const claims = read?.approves === undefined ? read : undefined;
       const place = await madeAtOutlet(session, deviceId, claims);
+      // The calls to other docks go by the switches that were read for this very session.
+      const uses = place === session ? docks : await dockStates(place);
       const run = (decide: (tx: Tx) => Promise<Outcome>) =>
         store(place, deviceId, record, claims, decide);
       const key = `${session.tenantId}/${record.id}`;
       try {
-        const result = await run((tx) => check(tx, place, deviceId, record, claims, docks));
+        const result = await run((tx) => check(tx, place, deviceId, record, claims, uses));
         slowTries.delete(key);
         return { ...result, id: sent.id };
       } catch (err) {

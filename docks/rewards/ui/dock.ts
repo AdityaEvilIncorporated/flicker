@@ -32,6 +32,7 @@ export default defineDockUi({
     },
   ],
   parts: [
+    { slot: 'billing.pay', roles: COUNTER, load: () => import('./BillCredit') },
     { slot: 'billing.offers', roles: COUNTER, load: () => import('./BillOffer') },
     { slot: 'billing.bill', roles: COUNTER, load: () => import('./BillGuest') },
   ],

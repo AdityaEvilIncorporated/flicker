@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { data, type TenantSession, type Tx } from '@flicker/db';
-import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { recordActivity } from '../activity/record';
 import { AppError } from '../src/errors';
 import type { Principal } from '../staff/access';
@@ -29,6 +29,9 @@ const inUse = (session: TenantSession, placeIds: readonly string[]) =>
 /**
  * The code in use at each of these places, made now where there is none, in the order asked. The
  * dock that owns the places must have checked that they exist and are not archived.
+ *
+ * The restaurant's own id stands for the restaurant as a whole. At an outlet after the first that is
+ * the outlet, so that its pages open there and the two never share a code.
  */
 export async function codesForPlaces(
   tx: Tx,
@@ -36,7 +39,12 @@ export async function codesForPlaces(
   placeIds: readonly string[],
 ): Promise<PlaceCode[]> {
   if (placeIds.length === 0) return [];
-  const wanted = placeIds.map((id) => id.toLowerCase());
+  let whole = session.tenantId;
+  if (placeIds.includes(whole)) {
+    const { rows } = await tx.execute<{ id: string }>(sql`SELECT app.outlet_key() AS id`);
+    whole = rows[0]?.id ?? whole;
+  }
+  const wanted = placeIds.map((id) => (id === session.tenantId ? whole : id.toLowerCase()));
   const found = await tx.select(placeCode).from(c).where(inUse(session, wanted));
   const known = new Set(found.map((row) => row.placeId));
   // Sorted, so that two people opening the same sheet do not wait for each other for ever.

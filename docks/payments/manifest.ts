@@ -10,6 +10,7 @@ export const paymentsManifest = {
     'dk_payments_reversals',
     'dk_payments_returns',
     'dk_payments_accounts',
+    'dk_payments_other_cash',
     'dk_payments_bills',
     'dk_payments_settings',
   ],

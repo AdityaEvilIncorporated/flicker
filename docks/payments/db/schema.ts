@@ -92,6 +92,16 @@ export const accounts = pgTable('dk_payments_accounts', {
   createdAt: createdAt(),
 });
 
+export const otherCash = pgTable('dk_payments_other_cash', {
+  ...key(),
+  amountPaise: paise('amount_paise').notNull(),
+  staffId: uuid('staff_id'),
+  deviceId: uuid('device_id'),
+  at: time('at').notNull(),
+  createdAt: createdAt(),
+  outletId: uuid('outlet_id'),
+});
+
 export const settings = pgTable('dk_payments_settings', {
   ...key(),
   upiId: text('upi_id'),

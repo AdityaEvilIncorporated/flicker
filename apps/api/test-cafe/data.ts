@@ -93,3 +93,45 @@ export const STATIONS = [
   { name: 'Tandoor', minutes: 12, categories: ['Breads'] },
   { name: 'Drinks counter', minutes: 5, categories: ['Drinks'] },
 ] as const;
+
+/** For the bar. The names, prices and the tax are made up. */
+export const DRINKS = [
+  {
+    ...{ name: 'House whisky', kind: 'spirit', taxBp: 2000, bottleMl: 750, bottles: 6 },
+    sizes: [
+      { name: 'Peg', ml: 30, pricePaise: 18_000 },
+      { name: 'Large', ml: 60, pricePaise: 34_000 },
+    ],
+  },
+  {
+    ...{ name: 'Dark rum', kind: 'spirit', taxBp: 2000, bottleMl: 750, bottles: 4 },
+    sizes: [
+      { name: 'Peg', ml: 30, pricePaise: 14_000 },
+      { name: 'Large', ml: 60, pricePaise: 26_000 },
+    ],
+  },
+  {
+    ...{ name: 'House lager', kind: 'beer', taxBp: 2000, bottleMl: 650, bottles: 24 },
+    sizes: [{ name: 'Bottle', ml: 650, pricePaise: 32_000 }],
+  },
+  {
+    ...{ name: 'Red wine', kind: 'wine', taxBp: 2000, bottleMl: 750, bottles: 3 },
+    sizes: [
+      { name: 'Glass', ml: 150, pricePaise: 45_000 },
+      { name: 'Bottle', ml: 750, pricePaise: 200_000 },
+    ],
+  },
+  {
+    ...{ name: 'Mojito', kind: 'other', taxBp: 2000, bottleMl: null, bottles: 0 },
+    sizes: [{ name: 'Glass', ml: null, pricePaise: 38_000 }],
+  },
+] as const;
+type Poured = readonly [drink: string, size: string, count: number];
+/** What is on the tabs that are open, by table. */
+export const TABS: Readonly<Record<string, readonly Poured[]>> = {
+  T4: [
+    ['House lager', 'Bottle', 2],
+    ['House whisky', 'Peg', 3],
+  ],
+  T1: [['Red wine', 'Glass', 2]],
+};

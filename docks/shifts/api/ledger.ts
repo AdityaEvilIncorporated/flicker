@@ -6,12 +6,19 @@ import { inDrawer } from '../offline-bodies';
 import { lockAccount, type Shift, type Work } from './store';
 
 /**
- * Where the cash of guests is. Each time it moved is copied from Payments once and put in one place: the
+ * Where the cash of guests is. Each time it moved is copied from Payments or Bar once and put in one place: the
  * drawer of the counter where it was taken, if a shift was open there, or else the person who took it.
  */
 
 type Answer = CallAnswer<(typeof paymentsCalls)['listCash']>;
 type CashMove = Extract<Answer, { ok: true }>['value']['moves'][number];
+type Pages =
+  | { readonly ok: false }
+  | { readonly ok: true; readonly value: { readonly moves: readonly CashMove[] } };
+interface CashPage {
+  readonly after: { savedAt: string; moveId: string | null };
+  readonly limit: number;
+}
 
 const AT_ONCE = 500;
 /** What was being saved when we last looked can turn up this much behind. No change takes as long. */
@@ -130,34 +137,53 @@ async function place({ tx, session }: Work, moves: readonly CashMove[]): Promise
 export async function catchUp(
   work: Work,
 ): Promise<{ readonly countingSince: Date; readonly knowsSales: boolean } | undefined> {
-  const { tx, session, payments } = work;
+  const { tx, session, payments, bar } = work;
   const account = await lockAccount(work);
   if (account === undefined) return undefined;
-  const { countingSince, readUntil } = account;
-  const knowsSales = (await payments.isTakingPayments({})).ok;
-  // Dates are exact enough to look back by minutes.
-  const back = new Date(Date.parse(readUntil) - LOOK_BACK_MS).toISOString();
-  let after: { savedAt: string; moveId: string | null } = { savedAt: back, moveId: null };
-  let newest = readUntil;
-  for (;;) {
-    const answer = await payments.listCash({ after, limit: AT_ONCE });
-    // Payments is not there. What came in before is still in the account.
-    if (!answer.ok) break;
-    const { moves } = answer.value;
-    const last = moves.at(-1);
-    if (last === undefined) break;
-    await place(work, moves);
-    after = { savedAt: last.savedAt, moveId: last.moveId };
-    if (last.savedAt > newest) newest = last.savedAt;
-    if (moves.length < AT_ONCE) break;
-  }
-  if (newest !== readUntil) {
+  const { countingSince } = account;
+  const [inPayments, inBar] = [await payments.isTakingPayments({}), await bar.isTakingPayments({})];
+  const readUntil = await readCash(work, account.readUntil, (page) => payments.listCash(page));
+  const barReadUntil = await readCash(work, account.barReadUntil, async (page) => {
+    const answer = await bar.listCash(page);
+    if (!answer.ok) return answer;
+    // The bar takes nothing back as if it never was: it gives money back.
+    const moves = answer.value.moves.map((move) => ({ ...move, paymentId: null }));
+    return { ok: true, value: { moves } };
+  });
+  if (readUntil !== account.readUntil || barReadUntil !== account.barReadUntil) {
     await tx
       .update(t.accounts)
-      .set({ readUntil: sql`${newest}::timestamptz` })
+      .set({
+        readUntil: sql`${readUntil}::timestamptz`,
+        barReadUntil: sql`${barReadUntil}::timestamptz`,
+      })
       .where(eq(t.accounts.tenantId, session.tenantId));
   }
-  return { countingSince, knowsSales };
+  return { countingSince, knowsSales: inPayments.ok || inBar.ok };
+}
+
+/** Copies what one dock saved since its mark, and gives the new mark. */
+async function readCash(
+  work: Work,
+  readUntil: string,
+  listCash: (page: CashPage) => Promise<Pages>,
+): Promise<string> {
+  // Dates are exact enough to look back by minutes.
+  const back = new Date(Date.parse(readUntil) - LOOK_BACK_MS).toISOString();
+  let after: CashPage['after'] = { savedAt: back, moveId: null };
+  let newest = readUntil;
+  for (;;) {
+    const answer = await listCash({ after, limit: AT_ONCE });
+    // That dock is not there. What came in before is still in the account.
+    if (!answer.ok) return newest;
+    const { moves } = answer.value;
+    const last = moves.at(-1);
+    if (last === undefined) return newest;
+    await place(work, moves);
+    after = { savedAt: last.savedAt, moveId: last.moveId };
+    if (Date.parse(last.savedAt) > Date.parse(newest)) newest = last.savedAt;
+    if (moves.length < AT_ONCE) return newest;
+  }
 }
 
 /**
@@ -165,10 +191,8 @@ export async function catchUp(
  * internet is heard of later, so what was saved since then is read as well.
  */
 export async function startAccount({ tx, session }: Work, from: Date): Promise<void> {
-  const fresh = {
-    countingSince: from,
-    readUntil: sql`least(${from.toISOString()}::timestamptz, clock_timestamp())`,
-  };
+  const mark = sql`least(${from.toISOString()}::timestamptz, clock_timestamp())`;
+  const fresh = { countingSince: from, readUntil: mark, barReadUntil: mark };
   await tx
     .insert(t.accounts)
     .values({ tenantId: session.tenantId, id: sql`app.outlet_key()`, ...fresh })
@@ -180,7 +204,10 @@ export async function readAgain({ tx, session }: Work, from: Date): Promise<void
   const a = t.accounts;
   await tx
     .update(a)
-    .set({ readUntil: sql`least(${a.readUntil}, ${from.toISOString()}::timestamptz)` })
+    .set({
+      readUntil: sql`least(${a.readUntil}, ${from.toISOString()}::timestamptz)`,
+      barReadUntil: sql`least(coalesce(${a.barReadUntil}, ${a.countingSince}), ${from.toISOString()}::timestamptz)`,
+    })
     .where(eq(a.tenantId, session.tenantId));
 }
 

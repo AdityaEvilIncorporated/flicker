@@ -161,7 +161,7 @@ test('a cashier puts a bill on an account, above the limit with a PIN, and the c
   await checked(page, 'put');
   await button(page, 'Sample Office pays later').click();
   await expect(account(page)).toContainText('pays ₹147 later');
-  await expect(payment(page)).toContainText('₹147 is on a customer’s account');
+  await expect(payment(page)).toContainText('₹147 needs no payment now');
   await expect(payment(page).getByText('Paid', { exact: true })).toBeHidden();
   await expect(button(page, /^Take payment/)).toBeHidden();
   await expect(button(page, /^Take off/)).toBeHidden();

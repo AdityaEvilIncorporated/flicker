@@ -78,7 +78,8 @@ const SHARED = new Set([
   ...['accounts_customers', 'accounts_entries'].map((t) => `dk_${t}`),
 ]);
 const sharedOr = (table: string) =>
-  SHARED.has(table) || /^dk_(follow_ups|games|punch_card|rewards|menu|hello)_/.test(table);
+  SHARED.has(table) ||
+  /^dk_(follow_ups|games|punch_card|rewards|meal_plans|menu|hello)_/.test(table);
 
 interface Table {
   readonly table: string;

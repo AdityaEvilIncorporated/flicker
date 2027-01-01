@@ -2,9 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { accountsDock } from '@flicker/dock-accounts';
+import { barDock } from '@flicker/dock-bar';
 import { billingDock } from '@flicker/dock-billing';
 import { deliveryDock } from '@flicker/dock-delivery';
+import { cateringDock } from '@flicker/dock-catering';
 import { kitchenDock } from '@flicker/dock-kitchen';
+import { mealPlansDock } from '@flicker/dock-meal-plans';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock } from '@flicker/dock-orders';
 import { paymentsDock } from '@flicker/dock-payments';
@@ -42,13 +45,16 @@ const docks = [
   qrDock,
   paymentsDock,
   punchCardDock,
+  mealPlansDock,
   shiftsDock,
   outletsDock,
+  barDock,
   reportsDock,
   stockDock,
   rewardsDock,
   staffDock,
   followUpsDock,
+  cateringDock,
   gamesDock,
   accountsDock,
   deliveryDock,
@@ -84,6 +90,8 @@ const BOTH = [
   'GET delivery/open',
   'POST delivery/deliveries/:id/packed',
   'POST delivery/lines/:id/tick',
+  'GET catering/sheets',
+  'GET catering/sheets/:id',
   'GET kitchen/board',
   'GET kitchen/done',
   'GET kitchen/orders/:id',
@@ -136,6 +144,7 @@ const BOTH = [
 const WAITER = [
   'GET delivery/runs',
   'POST delivery/runs/end',
+  'GET bar/now',
   'GET billing/billed',
   'GET billing/bills/:id',
   'GET billing/tax',
@@ -154,6 +163,10 @@ const WAITER = [
   'GET tables',
   'GET tables/guests',
   'GET tables/sittings/:id',
+  'POST bar/lines/:id/remove',
+  'POST bar/rounds',
+  'POST bar/tabs/:id/close',
+  'POST bar/tabs/:id/name',
   'POST billing/bills/:id/print',
   'POST billing/bills/:id/split',
   'POST orders/links',
