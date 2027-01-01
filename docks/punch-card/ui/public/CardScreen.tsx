@@ -2,7 +2,9 @@ import { useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { dayInWords, rupees } from '@flicker/dock-sdk/counter/words';
 import { Button, Empty, ErrorState, Loading, QrDisplay } from '@flicker/ui';
 import { useEffect, useState } from 'react';
-import { Arrive, Dots, themeClass, type Theme } from '../look';
+import { Arrive, isCalm, Stamps, themeClass, type Theme } from '../look';
+import { newsOf, type News, type Seen } from '../news';
+import { Won } from './Won';
 
 interface Answer {
   readonly restaurant: string;
@@ -24,46 +26,77 @@ export default function CardScreen({ rest }: ScreenProps) {
   return <Card key={path} path={path} />;
 }
 
-/** What this phone saw last, to show what is new since. */
-function useNews(path: string, now: Answer['card'] | undefined) {
-  const [before] = useState<{ stamps: number; rewards: number } | undefined>(() => {
-    try {
-      return JSON.parse(window.localStorage.getItem(`flicker.card ${path}`) ?? 'null') ?? undefined;
-    } catch {
-      return undefined;
-    }
-  });
+/** At the counter the guest holds this page while staff stamp, so it looks often, but not for long. */
+const LOOK_MS = 5_000;
+const LOOK_FOR_MS = 3 * 60_000;
+
+const keyOf = (path: string) => `flicker.card ${path}`;
+function seenBefore(path: string): Seen | undefined {
+  try {
+    const kept = window.localStorage.getItem(keyOf(path));
+    return kept === null ? undefined : ((JSON.parse(kept) as Seen | null) ?? undefined);
+  } catch {
+    return undefined;
+  }
+}
+
+interface Scene extends Seen, News {
+  /** The filled card is still turning over. */
+  readonly playing: boolean;
+}
+
+/** What is new on the card since this phone last saw it, also while the page is open. */
+function useScene(path: string, card: Answer['card'] | undefined) {
+  const [before] = useState(() => seenBefore(path));
+  const [scene, setScene] = useState<Scene>();
+  const stamps = card?.stamps;
+  const rewards = card?.rewards.length;
+  if (
+    card !== undefined &&
+    stamps !== undefined &&
+    rewards !== undefined &&
+    (scene?.stamps !== stamps || scene.rewards !== rewards)
+  ) {
+    const now = { stamps, rewards };
+    const news = newsOf(scene ?? before, now, card.stampsNeeded);
+    setScene({ ...now, ...news, playing: news.filledFrom !== undefined && !isCalm() });
+  }
   useEffect(() => {
-    if (!now) return;
+    if (stamps === undefined) return;
     try {
-      const seen = { stamps: now.stamps, rewards: now.rewards.length };
-      window.localStorage.setItem(`flicker.card ${path}`, JSON.stringify(seen));
+      window.localStorage.setItem(keyOf(path), JSON.stringify({ stamps, rewards }));
     } catch {
-      // Without it nothing moves.
+      // Without it, all stamps land each time.
     }
-  }, [path, now]);
-  return {
-    stamp: before !== undefined && now !== undefined && now.stamps > before.stamps,
-    reward: before !== undefined && now !== undefined && now.rewards.length > before.rewards,
-  };
+  }, [path, stamps, rewards]);
+  return { scene, rest: () => setScene((s) => s && { ...s, playing: false }) };
 }
 
 function Card({ path }: { path: string }) {
   const { data, error, reload } = useServer<Answer>(path);
-  const news = useNews(path, data?.card);
+  const { scene, rest } = useScene(path, data?.card);
   useEffect(() => {
     if (data) document.title = data.restaurant;
   }, [data]);
-  // Back from another app, or the phone was locked: there may be a stamp more.
   useEffect(() => {
+    let since = Date.now();
     const look = () => document.visibilityState === 'visible' && reload({ background: true });
-    document.addEventListener('visibilitychange', look);
-    return () => document.removeEventListener('visibilitychange', look);
+    // Back from another app, or the phone was locked: there may be a stamp more.
+    const back = () => {
+      since = Date.now();
+      look();
+    };
+    const often = setInterval(() => Date.now() - since < LOOK_FOR_MS && look(), LOOK_MS);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      clearInterval(often);
+      document.removeEventListener('visibilitychange', back);
+    };
   }, [reload]);
 
   if (error?.status === 404)
     return <Empty title="This card is not here">Ask at the counter.</Empty>;
-  if (!data) {
+  if (!data || !scene) {
     return error ? (
       <ErrorState
         title="Could not load your card"
@@ -77,35 +110,65 @@ function Card({ path }: { path: string }) {
   }
   const { restaurant, card } = data;
   const left = Math.max(card.stampsNeeded - card.stamps, 0);
+  const { from, won, filledFrom, playing } = scene;
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-md flex-col gap-4 overflow-x-clip">
       <h1 className="break-words text-title">{restaurant}</h1>
+      {card.rewards.map((reward, i) => {
+        const until = (
+          <p>
+            Show this at the counter
+            {reward.lastDay === null ? '' : ` by ${dayInWords(reward.lastDay)}`}
+          </p>
+        );
+        if (i > 0 || !won)
+          return (
+            <div key={i} className="panel p-4">
+              <p className="text-heading">{reward.words}</p>
+              <div className="text-on-surface-variant">{until}</div>
+            </div>
+          );
+        const words = (
+          <>
+            <p>You have earned</p>
+            <p className="figure break-words text-display">{reward.words}</p>
+            {until}
+          </>
+        );
+        return filledFrom === undefined ? (
+          <Arrive key="won">
+            <div className={`${themeClass(card.theme)} flex flex-col gap-2 py-5`}>{words}</div>
+          </Arrive>
+        ) : (
+          <Won
+            key="won"
+            from={filledFrom}
+            needed={card.stampsNeeded}
+            name={restaurant}
+            theme={card.theme}
+            playing={playing}
+            onDone={rest}
+          >
+            {words}
+          </Won>
+        );
+      })}
       <section
         aria-label="Your card"
-        className={`${themeClass(card.theme)} flex flex-col gap-4 py-5`}
+        className={`${themeClass(card.theme)} flex flex-col gap-4 py-5 ${playing ? 'invisible' : ''}`}
       >
         <p className="text-heading">
           {card.stamps} of {card.stampsNeeded} stamps
         </p>
-        <Dots stamps={card.stamps} needed={card.stampsNeeded} landed={news.stamp} />
+        <Stamps
+          stamps={card.stamps}
+          needed={card.stampsNeeded}
+          from={playing ? card.stamps : from}
+          name={restaurant}
+          playful
+        />
         <p>{left === 0 ? 'Card full' : `${left} more: ${card.reward}`}</p>
       </section>
-      {card.rewards.map((reward, i) => {
-        const words = (
-          <div className="panel p-4">
-            <p className="text-heading">{reward.words}</p>
-            <p className="text-on-surface-variant">
-              Show this at the counter
-              {reward.lastDay === null ? '' : ` by ${dayInWords(reward.lastDay)}`}
-            </p>
-          </div>
-        );
-        return i === 0 && news.reward ? (
-          <Arrive key={i}>{words}</Arrive>
-        ) : (
-          <div key={i}>{words}</div>
-        );
-      })}
       <p className="text-on-surface-variant">
         {!card.active
           ? 'No new stamps are given now.'

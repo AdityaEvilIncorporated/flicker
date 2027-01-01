@@ -59,8 +59,12 @@ counter that the card belongs to the person, by their name or the last digits of
   `billing.bill` and `orders.order` (`ui/StampLink.tsx`)
 - `ui/RulesScreen.tsx`: the card, its look (`theme`) and the birthday treat
 - `ui/public/CardScreen.tsx`: the guest's own page in the diner app. It is never kept on the way
-- A new stamp and a new reward move for about a second. A tap ends it, and nothing moves for those who ask
-  their phone for less motion
+- New stamps land one after the other, in about a second. A filled card then turns over and has the reward
+  on its back. A tap ends it, and nothing moves for those who ask their phone for less motion. `ui/news.ts`
+  decides what is new, from what the phone saw last
+- The guest's page looks for news every 5 seconds for the first 3 minutes, so that the stamp lands on
+  their phone while they stand at the counter
+- The stamp has the restaurant's first letter on the guest's phone, and a tick in the staff app
 
 ## Routes, under `/api/docks/punch-card`
 
