@@ -77,3 +77,17 @@ test('a part of a split bill is open again once its payment is taken back', () =
   const undone = payments.map((p) => (p.id === 'a' ? { ...p, reversed: gone } : p));
   expect(openShares([25_000, 25_000], undone)).toEqual([{ index: 0, paise: 25_000 }]);
 });
+
+test('what is on an account is settled, and is never given back as money', () => {
+  const bill = (paidPaise: number, accountPaise: number): BillMoney => ({
+    ...server([paid('one', 20_000)]),
+    ...{ paidPaise, accountPaise },
+  });
+  expect(shownMoney('bill', 50_000, bill(50_000, 30_000), [])).toMatchObject({
+    ...{ duePaise: 0, overPaise: 0, accountPaise: 30_000 },
+  });
+  // The bill is 40,000 now, and the account was not lowered yet.
+  expect(shownMoney('bill', 40_000, bill(50_000, 30_000), [])).toMatchObject({ overPaise: 0 });
+  expect(shownMoney('bill', 15_000, bill(50_000, 30_000), [])).toMatchObject({ overPaise: 5_000 });
+  expect(shownMoney('bill', 50_000, undefined, [])).toMatchObject({ accountPaise: 0 });
+});

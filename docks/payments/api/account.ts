@@ -1,5 +1,7 @@
 import type { CallInput, paymentsCalls } from '@flicker/schemas';
+import { tellScreens } from '@flicker/station/live';
 import * as t from '../db/schema';
+import { paymentsManifest } from '../manifest';
 import { bringTogether, duePaise, lockGroupOf, moneyOf, owedOn, refresh, type Work } from './store';
 
 /** What a customer pays later. Another dock knows who they are and asks for these changes. */
@@ -15,6 +17,7 @@ async function add(work: Work, at: Date, billId: string, amountPaise: number) {
     ...{ billId: group.bill?.billId ?? billId, groupId: group.id },
   });
   const money = await refresh(work, group);
+  tellScreens(work.session, paymentsManifest, group.bill?.billId ?? billId);
   return {
     ok: true,
     value: { billId: group.bill?.billId ?? billId, duePaise: duePaise(group.bill, money) },

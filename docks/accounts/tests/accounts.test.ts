@@ -62,9 +62,9 @@ describe('expenses', () => {
     const shop = await world.restaurant();
     const jpeg = () => new Blob([testJpeg], { type: 'image/jpeg' });
     const id = randomUUID();
-    for (const _ of [1, 2]) {
+    for (const time of ['first', 'again']) {
       const res = await shop.boss.call('POST', '/photos', jpeg(), id);
-      expect(res).toEqual({ status: 200, body: { id } });
+      expect(res, time).toEqual({ status: 200, body: { id } });
     }
     await shop.boss.ok('/expenses', expense({ photoId: id }));
     const shown = await shop.owner.send('GET', `/api/docks/accounts/photos/${id}`);
@@ -117,9 +117,9 @@ describe('the month', () => {
       ...{ purchaseId: randomUUID(), day: DAY, supplier: 'Sharma Stores' },
       ...{ billNumber: null, totalPaise: 30_000 },
     });
-    for (const _ of [1, 2]) {
+    for (const time of ['first', 'again']) {
       // Read live, so asking twice counts nothing twice.
-      expect(await boss.get(month)).toEqual({
+      expect(await boss.get(month), time).toEqual({
         month: MONTH,
         income: { bills: 2, salesPaise: 100_000, refundsPaise: 10_000, taxPaise: 4_500 },
         expenses: [{ kind: 'rent', paise: 20_000 }],
@@ -163,9 +163,9 @@ describe('customers who pay later', () => {
     expect((await till.get('/room')).customers).toEqual([
       { customerId, name: 'Meera', roomPaise: 60_000 },
     ]);
-    for (const _ of [1, 2]) {
+    for (const time of ['first', 'again']) {
       const { bill } = await till.ok(`/bills/${billId}/charge`, charge(customerId, 50_000), id);
-      expect(bill).toMatchObject({
+      expect(bill, time).toMatchObject({
         duePaise: 0,
         on: [{ customerId, name: 'Meera', paise: 50_000 }],
       });
@@ -268,9 +268,9 @@ describe('customers who pay later', () => {
     const customerId = await shop.customer();
     const billId = shop.bill(50_000);
     await shop.boss.ok(`/bills/${billId}/charge`, charge(customerId, 50_000));
-    for (const _ of [1, 2]) {
+    for (const time of ['first', 'again']) {
       const { bill } = await shop.boss.ok(`/bills/${billId}/take-off`, { customerId });
-      expect(bill).toMatchObject({ duePaise: 50_000, on: [] });
+      expect(bill, time).toMatchObject({ duePaise: 50_000, on: [] });
     }
     await shop.boss.ok(`/bills/${billId}/charge`, charge(customerId, 50_000));
     await shop.boss.ok(`/customers/${customerId}/paid`, paid(50_000, 50_000));

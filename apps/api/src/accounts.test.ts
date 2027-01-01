@@ -179,7 +179,9 @@ test('petty cash from Shifts counts once, and not when it is taken back there', 
   const moveId = randomUUID();
   const milk = { kind: 'paid', amountPaise: 12_000, reason: 'Milk', approvalId: null };
   await shop.ask('shifts/shifts', { openingPaise: 50_000 }, shiftId);
-  for (const _ of [1, 2]) await shop.ask(`shifts/shifts/${shiftId}/moves`, milk, moveId);
+  const move = () => shop.ask(`shifts/shifts/${shiftId}/moves`, milk, moveId);
+  await move();
+  await move();
   const spent = async () => (await shop.ask(`accounts/month?month=${month}`)).pettyPaise;
   expect(await spent()).toBe(12_000);
   expect((await shop.ask(`accounts/expenses?month=${month}`)).petty).toHaveLength(1);

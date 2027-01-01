@@ -12,7 +12,6 @@ const CLOSED: readonly OrderStage[] = ['served', 'collected', 'cancelled'];
 export function fakeOrders() {
   const orders = new Map<string, OrderView>();
   const closedSittings = new Set<string>();
-  const marked = new Map<string, number>();
   /** What it adds up for reports, whatever was asked. */
   const report = {
     days: [] as Days['rows'],

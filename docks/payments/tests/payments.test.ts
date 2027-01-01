@@ -511,9 +511,9 @@ test('what a customer pays later settles a bill without being money, and goes fi
   const till = await shop.till('cashier');
   const { billId } = shop.bill();
   const ask = shop.askAs({
-    staffId: shop.people.cashier,
+    staffId: shop.people.manager,
     deviceId: till.deviceId,
-    role: 'cashier',
+    role: 'manager',
   });
   const put = (amountPaise: number, duePaise: number, changeId = randomUUID()) =>
     ask.putOnAccount({ changeId, billId, amountPaise, duePaise });
