@@ -162,3 +162,22 @@ export const findInput = z.union([
   z.strictObject({ code: memberCode }),
   z.strictObject({ customerId: id }),
 ]);
+
+// Prepaid credit
+
+const method = z.enum(['cash', 'upi', 'card']);
+export type CreditMethod = z.output<typeof method>;
+
+export const sellInput = z.strictObject({ id, customerId: id, amountPaise: paise, method });
+export const useCreditInput = z.strictObject({
+  id,
+  amountPaise: paise,
+  /** The bill, with what the screen says is to pay. Null only where Payments is off. */
+  bill: z.strictObject({ billId: id, duePaise: z.int().min(0) }).nullable(),
+});
+export type UseCreditInput = z.output<typeof useCreditInput>;
+export const payOutInput = z.strictObject({
+  ...{ id, amountPaise: paise, method },
+  approvalId: id.nullable().default(null),
+});
+export const undoInput = z.strictObject({ id, approvalId: id.nullable().default(null) });

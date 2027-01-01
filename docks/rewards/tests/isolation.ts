@@ -86,6 +86,14 @@ export const isolationCases: IsolationCases = {
     }),
     change: {},
   },
+  dk_rewards_credit: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      ...{ member_id: randomUUID(), why: 'sold', amount_paise: 50_000, method: 'cash' },
+      moved_at: AT,
+    }),
+    change: {},
+  },
   dk_rewards_use_ends: {
     row: (tenantId) => ({ ...ids(tenantId), use_id: randomUUID(), ended_at: AT }),
     change: {},

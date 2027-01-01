@@ -12,10 +12,18 @@ import { reportsDock } from '@flicker/dock-reports';
 import { shiftsDock, shiftsSyncKinds } from '@flicker/dock-shifts';
 import { followUpsConsumer, followUpsDock } from '@flicker/dock-follow-ups';
 import { gamesConsumer, gamesDock } from '@flicker/dock-games';
-import { rewardsConsumer, rewardsDock } from '@flicker/dock-rewards';
+import { createRewardsDock, rewardsConsumer } from '@flicker/dock-rewards';
 import { staffDock, staffSyncKinds } from '@flicker/dock-staff';
 import { stockConsumer, stockDock, stockSyncKinds } from '@flicker/dock-stock';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
+
+/**
+ * Restaurants that may sell prepaid credit, by id with commas between. A CA or a lawyer has to look at
+ * it before it is for everybody (`specs/money.md`), so nobody may unless the server says so.
+ */
+const creditFor = new Set(
+  (process.env['FLICKER_PREPAID_CREDIT_FOR'] ?? '').split(',').map((id) => id.trim().toLowerCase()),
+);
 
 /** What the real server runs. Each feature joins here when its screens are built. */
 export const docks = [
@@ -30,7 +38,7 @@ export const docks = [
   punchCardDock,
   shiftsDock,
   reportsDock,
-  rewardsDock,
+  createRewardsDock({ mayHaveCredit: (tenantId) => creditFor.has(tenantId) }),
   staffDock,
   followUpsDock,
   stockDock,
