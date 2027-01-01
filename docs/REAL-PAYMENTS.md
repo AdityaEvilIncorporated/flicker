@@ -46,11 +46,12 @@ Without the webhook payments still count: the server also asks Razorpay by itsel
 Needs the release with database step 0103, which switches autopay off.
 
 1. Admin, Ways to pay: "Autopay by card" and "Autopay by UPI" are **off**, "Single payments" is on. Then the owner switches on "Take real money".
-2. Take a made-up restaurant that owes something small. A lower price needs no new yes from its owner: set it to Rs 10 under Features.
+2. Take a made-up restaurant that pays nothing yet. Under Features and prices set one feature to Paid at Rs 10, and agree to it as its owner. Do not lower the price of one that owes more already: a month costs what the price was on the day it began, so the old amount stays due.
 3. Sign in as its owner. Settings, Your plan: it says what is due. Press "Pay", and pay by UPI. Expected: "₹10 paid", and a receipt by email.
 4. Admin, Ways to pay: "Last message from it" shows a time just now. If not, the webhook is wrong: look at it at Razorpay. The payment counts all the same.
 5. Admin, the restaurant, Billing: press "Refund" and give a reason. Expected: "₹10 sent back" within minutes, an email to the owner, and the month is due again. The bank can take some working days.
 6. Once more: open the form and close it. Expected: "Not paid" and "Try again".
+7. Set the feature back to Free on the day of step 2. A day later that month stays due.
 
 Now every restaurant can pay by hand. If anything is wrong, switch "Take real money" off: nobody can start a payment then.
 
