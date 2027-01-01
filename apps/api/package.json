@@ -20,8 +20,11 @@
     "@flicker/dock-tables": "workspace:*",
     "@flicker/dock-outlets": "workspace:*",
     "@flicker/dock-reports": "workspace:*",
+    "@flicker/dock-rewards": "workspace:*",
     "@flicker/dock-sdk": "workspace:*",
     "@flicker/dock-shifts": "workspace:*",
+    "@flicker/dock-staff": "workspace:*",
+    "@flicker/money": "workspace:*",
     "@flicker/schemas": "workspace:*",
     "@flicker/station": "workspace:*",
     "@hono/node-server": "2.2.0",
@@ -32,7 +35,6 @@
   },
   "devDependencies": {
     "@flicker/config": "workspace:*",
-    "@flicker/dock-billing": "workspace:*",
     "@flicker/dock-hello": "workspace:*",
     "@flicker/dock-printing": "workspace:*"
   }

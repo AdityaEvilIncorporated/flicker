@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { control, data, type Database } from '@flicker/db';
 import type { DockDefinition } from '@flicker/dock-sdk';
+import { businessDate } from '@flicker/money';
 import { createLogger, type StationEnv } from '@flicker/station';
 import { gstinCheckDigit } from '@flicker/station/legal/check';
 import type { AuthService, AuthSessionInfo } from '@flicker/station/auth';
@@ -447,6 +448,32 @@ export async function makeTestCafe(options: Options): Promise<Done> {
       await save(owner, 'POST', `${stockPath}/recipes/${dish}`, { parts }, idOf('recipe'));
     }
     say('Stock, a purchase and a recipe');
+  const staffPath = '/api/docks/staff';
+  const firstEntry = idOf('entry', 'waiter');
+  // The days count from the first run, so they are made once.
+  if (has('staff') && (await owner('GET', `${staffPath}/entries/${firstEntry}`)).status === 404) {
+    const today = businessDate(new Date());
+    const dayAfter = (day: string, days: number) =>
+      new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+    const yesterday = dayAfter(today, -1);
+    const shares = [];
+    for (const role of ['waiter', 'kitchen'] as const) {
+      const staffId = idOf('staff', role);
+      const shift = { staffId, day: dayAfter(today, 1), from: 17 * 60, to: 23 * 60 };
+      await save(owner, 'POST', `${staffPath}/roster/shifts`, shift, idOf('shift plan', role));
+      const entry = {
+        ...{ staffId, reason: 'Forgot' },
+        inAt: new Date(`${yesterday}T11:00:00+05:30`).toISOString(),
+        outAt: new Date(`${yesterday}T19:30:00+05:30`).toISOString(),
+      };
+      await save(owner, 'POST', `${staffPath}/entries`, entry, idOf('entry', role));
+      shares.push({ staffId, amountPaise: 30_000 });
+    const tips = { upiPaise: 40_000, cashPaise: 20_000, way: 'equal', shares, replaces: null };
+    await save(owner, 'POST', `${staffPath}/tips`, { day: yesterday, ...tips }, idOf('tips'));
+    const weekday = new Date(`${dayAfter(today, 1)}T00:00:00Z`).getUTCDay();
+    const week = dayAfter(today, 1 - ((weekday + 6) % 7));
+    await save(owner, 'POST', `${staffPath}/roster/publish`, { week }, idOf('roster'));
+    say('Hours, tips and a roster');
   }
 
   const tableId = (name: string) => idOf('table', name);
@@ -493,6 +520,43 @@ export async function makeTestCafe(options: Options): Promise<Done> {
       stampsNeeded: 6,
       reward: 'A masala chai',
     });
+  }
+
+  if (has('rewards')) {
+    await save(owner, 'POST', '/api/docks/rewards/points', {
+      ...{ id: idOf('points rules'), active: true, earnPaise: 1_000, pointPaise: 50 },
+      ends: { kind: 'months', months: 12 },
+      levels: [{ name: 'Gold', fromPoints: 1_000, percent: 150 }],
+    });
+    const offers: [string, object][] = [
+      [
+        'Quiet afternoon',
+        {
+          kind: 'happy_hour',
+          discount: { type: 'percent', value: 15 },
+          hours: { days: [0, 1, 2, 3, 4], fromMinute: 15 * 60, toMinute: 18 * 60 },
+        },
+      ],
+      [
+        'Welcome coupon',
+        {
+          kind: 'coupon',
+          code: 'NAMASTE50',
+          discount: { type: 'amount', value: 5_000 },
+          minSpendPaise: 30_000,
+          guestLimit: 1,
+        },
+      ],
+      [
+        'Tenth visit',
+        { kind: 'automatic', discount: { type: 'percent', value: 20 }, everyVisits: 10 },
+      ],
+    ];
+    for (const [name, terms] of offers) {
+      const body = { id: idOf('offer terms', name), active: true, name, ...terms };
+      await save(owner, 'POST', `/api/docks/rewards/offers/${idOf('offer', name)}`, body);
+    }
+    say('Points, and three offers');
   }
 
   if (has('payments')) {

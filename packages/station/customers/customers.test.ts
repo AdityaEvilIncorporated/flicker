@@ -168,6 +168,37 @@ describe('one record per customer', () => {
     // Neither a name nor a number would be left.
     expect((await call(owner, 'PATCH', `/${two}`, { name: null, phone: null })).status).toBe(400);
   });
+
+  test('a deletion or a new number waits for a booking that is being saved, and neither fails', async () => {
+    const { owner } = await world.restaurant();
+    for (const [method, path, body] of [
+      ['POST', '/delete', undefined],
+      ['PATCH', '', { phone: newPhone() }],
+    ] as const) {
+      const { id } = (await add(owner, { name: 'Test', phone: newPhone() })).body;
+      const status = await withClient(cluster.url('postgres', 'data'), async (c) => {
+        await c.query(`SET statement_timeout = '10s'`);
+        await c.query('BEGIN');
+        // What saving a row about them takes first, and then what `holdCustomer` takes.
+        await c.query('SELECT 1 FROM customers WHERE id = $1 FOR KEY SHARE', [id]);
+        const change = owner.send(method, `/api/customers/${id}${path}`, body);
+        await vi.waitFor(
+          async () =>
+            expect(
+              await superuser(
+                `SELECT 1 FROM pg_stat_activity
+                  WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+              ),
+            ).toHaveLength(1),
+          { timeout: 5000 },
+        );
+        await c.query('SELECT 1 FROM customers WHERE id = $1 FOR SHARE', [id]);
+        await c.query('COMMIT');
+        return (await change).status;
+      });
+      expect(status, `${method} ${path}`).toBe(200);
+    }
+  });
 });
 
 test('search finds part of a name, only a whole number, and every page', async () => {

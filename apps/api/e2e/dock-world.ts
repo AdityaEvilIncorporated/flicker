@@ -9,12 +9,14 @@ import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
 import { paymentsConsumer, paymentsDock, paymentsSyncKinds } from '@flicker/dock-payments';
 import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
+import { rewardsConsumer, rewardsDock } from '@flicker/dock-rewards';
 import { punchCardDock, punchCardSyncKinds } from '@flicker/dock-punch-card';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
 import { outletsDock } from '@flicker/dock-outlets';
 import { reportsDock } from '@flicker/dock-reports';
 import { shiftsDock, shiftsSyncKinds } from '@flicker/dock-shifts';
 import { stockConsumer, stockDock, stockSyncKinds } from '@flicker/dock-stock';
+import { staffDock, staffSyncKinds } from '@flicker/dock-staff';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
@@ -38,9 +40,11 @@ export async function startDockWorld(port: number) {
       'billing',
       'printing',
       'punch-card',
+      'rewards',
       'payments',
       'shifts',
       'stock',
+      'staff',
     ].map((dock) =>
       fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
     ),
@@ -114,11 +118,13 @@ export async function startDockWorld(port: number) {
       billingDock,
       printingDock,
       punchCardDock,
+      rewardsDock,
       paymentsDock,
       shiftsDock,
       outletsDock,
       reportsDock,
       stockDock,
+      staffDock,
     ],
     eventConsumers: [
       ordersEventConsumer,
@@ -127,6 +133,7 @@ export async function startDockWorld(port: number) {
       qrEventConsumer,
       paymentsConsumer,
       stockConsumer,
+      rewardsConsumer,
     ],
     syncKinds: [
       ...menuSyncKinds,
@@ -140,6 +147,7 @@ export async function startDockWorld(port: number) {
       ...paymentsSyncKinds,
       ...shiftsSyncKinds,
       ...stockSyncKinds,
+      ...staffSyncKinds,
     ],
   });
   return {

@@ -239,6 +239,7 @@ export interface LockedRouteDeps {
 
 export interface DeviceRouteDeps extends LockedRouteDeps {
   readonly getOutletId: (c: Context<StationEnv>) => string;
+  readonly getDeviceId: (c: Context<StationEnv>) => string;
 }
 
 export interface DinerRouteDeps extends Omit<

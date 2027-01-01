@@ -37,6 +37,11 @@ export interface PartProps {
   readonly context: Readonly<Record<string, string>>;
   /** False while its dock is read-only: a part still shows what is open, and begins nothing. */
   readonly canChange: boolean;
+  /**
+   * Hands something to the page that holds the part, such as an offer for its bill. Missing where the
+   * page takes nothing. What is handed over is checked by the page and its server, not by the part.
+   */
+  readonly onPick?: (picked: unknown) => void;
 }
 
 type Lazy<Props> = () => Promise<{ default: ComponentType<Props> }>;

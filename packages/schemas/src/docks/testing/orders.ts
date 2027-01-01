@@ -12,7 +12,9 @@ const CLOSED: readonly OrderStage[] = ['served', 'collected', 'cancelled'];
 export function fakeOrders() {
   const orders = new Map<string, OrderView>();
   const closedSittings = new Set<string>();
-  const marked = new Map<string, number>();
+  const marks = new Map<string, { orderId: string; paise: number }>();
+  const paidOf = (orderId: string) =>
+    [...marks.values()].reduce((sum, m) => sum + (m.orderId === orderId ? m.paise : 0), 0);
   /** What it adds up for reports, whatever was asked. */
   const report = {
     days: [] as Days['rows'],
@@ -20,9 +22,6 @@ export function fakeOrders() {
     hours: [] as HourCount[],
     cancelled: [] as ChangeEntry[],
   };
-  const marks = new Map<string, { orderId: string; paise: number }>();
-  const paidOf = (orderId: string) =>
-    [...marks.values()].reduce((sum, m) => sum + (m.orderId === orderId ? m.paise : 0), 0);
 
   const viewed = (lines: OrderLine[], addedWith: string) =>
     lines.map((line) => ({ ...line, cancelled: null, added: { with: addedWith, offline: false } }));
