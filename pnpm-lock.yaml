@@ -87,6 +87,9 @@ importers:
       '@flicker/dock-billing':
         specifier: workspace:*
         version: link:../../docks/billing
+      '@flicker/dock-follow-ups':
+        specifier: workspace:*
+        version: link:../../docks/follow-ups
       '@flicker/dock-kitchen':
         specifier: workspace:*
         version: link:../../docks/kitchen

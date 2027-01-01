@@ -17,6 +17,7 @@
     "@flicker/dock-punch-card": "workspace:*",
     "@flicker/dock-qr": "workspace:*",
     "@flicker/dock-tables": "workspace:*",
+    "@flicker/dock-follow-ups": "workspace:*",
     "@flicker/dock-rewards": "workspace:*",
     "@flicker/dock-sdk": "workspace:*",
     "@flicker/schemas": "workspace:*",

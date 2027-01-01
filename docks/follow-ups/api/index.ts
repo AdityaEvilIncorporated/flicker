@@ -51,6 +51,7 @@ import {
 } from './store';
 
 export { createFollowUpsConsumer, followUpsConsumer } from './events';
+export type { WhatsAppMessage } from './sender';
 export {
   createWhatsApp,
   sendDue,

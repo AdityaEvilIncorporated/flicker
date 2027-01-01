@@ -206,12 +206,11 @@ export function followUpsWorld() {
         `/guests/${guestId}/link`,
         {},
       );
-      const origin = new URL('http://localhost').origin;
       const page = () =>
         world.app.request(`/api/public/${link.place}/docks/follow-ups/guests/${link.guest}`);
       const post = async (path: string, body: object, recordId: string = randomUUID()) => {
         const headers = {
-          ...{ origin: world.origin ?? origin, 'content-type': 'application/json' },
+          ...{ origin: 'https://app.flicker.example.com', 'content-type': 'application/json' },
           'x-record-id': recordId,
         };
         const begun = await world.app.request('/api/visits', {
