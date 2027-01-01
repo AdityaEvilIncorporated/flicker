@@ -118,13 +118,13 @@ export function Billing({
                     text={[
                       `Paid ${day(p.paidOn)}`,
                       paidFor(p.setupPaise, p.from, p.to) &&
-                        `for ${paidFor(p.setupPaise, p.from, p.to)}`,
+                        `For ${paidFor(p.setupPaise, p.from, p.to)}`,
                       p.note,
                       p.by === null && isOnline(p) ? 'Paid online' : `By ${p.by ?? 'someone'}`,
                       refundText(orders.find((o) => o.id === p.id)),
                     ]
                       .filter(Boolean)
-                      .join(', ')}
+                      .join('. ')}
                     end={
                       <span className="flex items-center gap-3">
                         {p.replaced ? (

@@ -14,9 +14,9 @@ const link = (to: string, about: string, words: string) => (
 
 function Figure({ name, value, to }: { name: string; value: ReactNode; to: string }) {
   return (
-    <a href={`#/${to}`} className="block panel px-4 py-3">
+    <a href={`#/${to}`} className="flex items-baseline justify-between gap-3 px-4 py-3 sm:block">
       <span className="block text-on-surface-variant">{name}</span>
-      <span className="block figure text-headline">{value}</span>
+      <span className="figure text-heading sm:block sm:text-headline">{value}</span>
     </a>
   );
 }
@@ -148,7 +148,7 @@ export function Home({ me }: { me: Me }) {
               </h2>
               {todo.length > 0 && <Lines>{todo}</Lines>}
             </section>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="panel-rows divide-y divide-outline-variant sm:grid sm:grid-cols-3 sm:divide-y-0">
               <Figure name="Active restaurants" value={home.activeRestaurants} to="restaurants" />
               <Figure name="Plans a month" value={rupees(home.totalPaise)} to="restaurants" />
               <Figure

@@ -241,7 +241,7 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await expect(boss.getByText('Front till')).toBeHidden();
   await boss.getByRole('tab', { name: 'History' }).click();
   await expect(boss.getByText('Owner asked for help with a till')).toBeVisible();
-  await expect(boss.getByText('₹450 to ₹480 a month, Setup ₹5,000 to ₹4,500')).toBeVisible();
+  await expect(boss.getByText('₹450 to ₹480 a month. Setup ₹5,000 to ₹4,500')).toBeVisible();
   await check(boss, 'history');
 
   // A payment, recorded and then corrected. Nothing is changed or lost.
@@ -411,7 +411,7 @@ test('an admin without rights only looks and recommends; a superadmin decides', 
   await dialog(boss).getByLabel('Reason').fill('Orders arrive twice');
   await check(boss, 'ordering-why');
   await dialog(boss).getByRole('button', { name: 'Turn off' }).click();
-  await expect(boss.getByText('Orders arrive twice, By Test Superadmin')).toBeVisible();
+  await expect(boss.getByText('Orders arrive twice. By Test Superadmin')).toBeVisible();
   await check(boss, 'ordering-off');
   await boss.goto('/#/');
   await boss.reload();
