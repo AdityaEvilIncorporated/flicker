@@ -6,6 +6,7 @@ export const STAFF_ROLES = ['owner', 'manager', 'cashier', 'waiter', 'kitchen'] 
 // customers.use: find and add customers and record their yes or no to messages, without seeing a
 // number. Also reservations and pre-orders, which are lists of customers. customers.phone: see a
 // number, and correct a name or number. waitlist.keep: only who waits at the door now.
+// meals.correct: a second meal at one time of day, a meal taken back, or a meal plan ended early.
 // orders.past: finished orders, which together are the day's sales.
 const KITCHEN = ['kitchen.tickets', 'kitchen.status', 'stock.mark'] as const;
 const WAITER = [
@@ -38,6 +39,7 @@ export const APPROVABLE = [
   'tables.close_unpaid',
   'cash.adjust',
   'stamps.take_back',
+  'meals.correct',
 ] as const;
 export type ApprovalAction = (typeof APPROVABLE)[number];
 
