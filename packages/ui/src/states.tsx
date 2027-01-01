@@ -44,7 +44,7 @@ export function OfflineBanner({ queued = 0, onRetry }: { queued?: number; onRetr
   return (
     <div
       role="alert"
-      className="flex flex-col gap-3 rounded-md border border-secondary bg-secondary-container p-4 text-on-secondary-container"
+      className="flex flex-col gap-3 rounded bg-secondary-container p-4 text-on-secondary-container"
     >
       <div className="flex gap-2">
         <CloudOff aria-hidden className="size-5 shrink-0" />
@@ -72,7 +72,7 @@ export function OrderingOff({ listed = false }: { listed?: boolean }) {
   return (
     <div
       role="status"
-      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex gap-2 rounded bg-secondary-container p-3 text-on-secondary-container"
     >
       <CirclePause aria-hidden className="mt-0.5 size-5 shrink-0" />
       <div>
@@ -92,7 +92,7 @@ export function OrderingOff({ listed = false }: { listed?: boolean }) {
 /** Above anything done only to try things out. Says what does not happen. */
 export function PracticeNote({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-md border border-dashed border-outline p-3">
+    <p className="rounded border border-dashed border-outline p-3">
       <strong className="text-label-lg">Practice.</strong> {children}
     </p>
   );

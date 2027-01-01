@@ -58,7 +58,7 @@ export function PageHeader({
   if (inShell) {
     if (Children.toArray(children).length === 0) return null;
     return (
-      <div className="flex min-h-touch flex-wrap items-center justify-end gap-2 print:hidden">
+      <div className="flex min-h-touch flex-wrap items-center gap-2 lg:justify-end print:hidden">
         {children}
       </div>
     );
@@ -66,7 +66,7 @@ export function PageHeader({
   return (
     <div className="flex min-h-touch flex-wrap items-center gap-2 print:hidden">
       {back !== undefined && <BackArrow to={back} />}
-      <h2 className="min-w-0 grow truncate text-title">{title}</h2>
+      <h2 className="min-w-0 grow truncate text-heading">{title}</h2>
       {children}
     </div>
   );
@@ -127,13 +127,15 @@ export function AppShell({
   const [head, setHead] = useState<PageHead>();
   const back = wayBack?.(head);
   return (
-    <div className={cx('flex min-h-dvh flex-col', nav.length > 0 && 'lg:pl-60 print:pl-0')}>
-      <header className="sticky top-0 z-10 flex print:hidden min-h-14 items-center justify-between gap-3 border-b border-outline-variant bg-surface px-4 py-2">
+    <div className={cx('flex min-h-dvh flex-col', nav.length > 0 && 'lg:pl-56 print:pl-0')}>
+      <header className="sticky top-0 z-10 flex print:hidden min-h-14 items-center justify-between gap-3 bg-surface px-4 py-2 lg:px-8 lg:pt-5">
         <div className="flex min-w-0 items-center">
           {back !== undefined && <BackArrow to={back} onLeave={onLeave} />}
           {mark && <Mark className="mr-2 size-7 text-primary" />}
           <div className="min-w-0">
-            <h1 className="line-clamp-2 text-title wrap-anywhere">{head?.title ?? title}</h1>
+            <h1 className="line-clamp-2 text-heading break-words max-[25rem]:text-title lg:text-headline">
+              {head?.title ?? title}
+            </h1>
             {subtitle && (
               <p className="truncate text-caption text-on-surface-variant">{subtitle}</p>
             )}
@@ -143,8 +145,8 @@ export function AppShell({
       </header>
       <main
         className={cx(
-          'mx-auto w-full max-w-5xl grow p-4 lg:p-6',
-          nav.length > 0 && 'pb-24 lg:pb-6',
+          'mx-auto w-full max-w-6xl grow px-4 pt-2 pb-6 lg:mx-0 lg:px-8 lg:pt-3',
+          nav.length > 0 && 'pb-24 lg:pb-8',
         )}
       >
         <HeadContext.Provider value={wayBack ? setHead : null}>
@@ -164,8 +166,9 @@ export function AppShell({
       {nav.length > 0 && (
         <nav
           aria-label="Main"
-          className="fixed inset-x-0 bottom-0 z-10 flex print:hidden border-t border-outline-variant bg-surface-bright pb-[env(safe-area-inset-bottom)] lg:inset-y-0 lg:right-auto lg:w-60 lg:flex-col lg:gap-1 lg:border-t-0 lg:border-r lg:p-3"
+          className="fixed inset-x-0 bottom-0 z-10 flex print:hidden border-t border-outline-variant bg-surface-bright pb-[env(safe-area-inset-bottom)] lg:inset-y-0 lg:right-auto lg:w-56 lg:flex-col lg:gap-0.5 lg:overflow-y-auto lg:border-0 lg:bg-surface lg:p-3 lg:pt-6"
         >
+          <Mark className="mb-5 ml-3 hidden size-8 text-primary lg:block" />
           {nav.map((item) => (
             <a
               key={item.href}
@@ -174,16 +177,16 @@ export function AppShell({
               aria-current={item.current ? 'page' : undefined}
               className={cx(
                 item.wideOnly ? 'hidden lg:flex' : 'flex',
-                'relative min-h-14 flex-1 flex-col items-center justify-center rounded text-center text-label -outline-offset-2',
+                'relative min-h-14 flex-1 flex-col items-center justify-center text-center text-label -outline-offset-2 lg:rounded',
                 'lg:min-h-touch lg:flex-none lg:flex-row lg:justify-start lg:px-3 lg:text-left lg:text-label-lg',
-                item.current ? 'text-primary' : 'text-on-surface-variant',
+                item.current ? 'text-on-surface lg:bg-surface-bright' : 'text-on-surface-variant',
               )}
             >
               {/* A bar as well as the colour marks the current page. */}
               {item.current && (
                 <span
                   aria-hidden
-                  className="absolute inset-x-6 top-0 h-1 rounded-b-full bg-primary lg:inset-x-auto lg:inset-y-3 lg:left-0 lg:h-auto lg:w-1 lg:rounded-full"
+                  className="absolute inset-x-3 top-0 h-1 bg-primary lg:inset-x-auto lg:inset-y-3 lg:left-0 lg:h-auto lg:w-1"
                 />
               )}
               {item.label}

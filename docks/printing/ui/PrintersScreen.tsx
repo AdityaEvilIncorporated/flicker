@@ -97,7 +97,7 @@ function List({
                     <a
                       href={`${PRINTERS}/edit/${p.id}`}
                       aria-label={`Change ${p.name}`}
-                      className="flex min-h-touch items-center px-2 text-label-lg text-primary"
+                      className="flex min-h-touch shrink-0 items-center px-2 text-label-lg text-primary"
                     >
                       Change
                     </a>

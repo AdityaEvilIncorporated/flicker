@@ -53,7 +53,8 @@ export function SyncBadge({ link = false }: { link?: boolean }) {
   const shown = badge(status);
   const check = status.waiting + status.stuck === 0 && status.attention > 0;
   return (
-    <div role="status" aria-label="Sync">
+    // A long state takes two lines on a phone, so that the title beside it keeps its words whole.
+    <div role="status" aria-label="Sync" className="max-sm:max-w-28 max-sm:**:whitespace-normal">
       {shown &&
         (link ? (
           <a
