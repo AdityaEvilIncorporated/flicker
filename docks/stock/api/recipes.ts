@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { channel, type MenuCalls } from '@flicker/schemas';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import * as t from '../db/schema';
-import { costOf } from '../rules';
 import { itemsOf, lastPrices, lockStock, refuse, type Act, type Place } from './store';
 
 const r = t.recipes;
@@ -54,30 +53,19 @@ export async function partsOf({ tx, session }: Place, recipeIds?: readonly strin
     .orderBy(asc(q.position));
 }
 
-/** The menu with what each dish uses, and what that costs going by the last purchases. */
+/** The menu with what each dish uses, and what was paid last for each item. */
 export async function listRecipes(place: Place, menu: Menu) {
   const dishes = await dishesOf(menu);
-  if (dishes === undefined) return { menuIsOn: false, dishes: [] };
+  if (dishes === undefined) return { menuIsOn: false, dishes: [], paid: [] };
   const parts = Map.groupBy(await partsOf(place), (one) => one.recipeId);
   const prices = await lastPrices(place);
   return {
     menuIsOn: true,
-    dishes: [...dishes.values()].map((dish) => {
-      const mine = parts.get(dish.id) ?? [];
-      const costs = mine.map(({ itemId, amount }) => {
-        const paid = prices.get(itemId);
-        return paid && costOf(amount, paid);
-      });
-      return {
-        ...dish,
-        parts: mine.map(({ itemId, amount }) => ({ itemId, amount })),
-        // Half a cost would only mislead.
-        costPaise:
-          costs.length === 0 || costs.includes(undefined)
-            ? null
-            : costs.reduce<number>((sum, one) => sum + (one ?? 0), 0),
-      };
-    }),
+    dishes: [...dishes.values()].map((dish) => ({
+      ...dish,
+      parts: (parts.get(dish.id) ?? []).map(({ itemId, amount }) => ({ itemId, amount })),
+    })),
+    paid: [...prices].map(([itemId, one]) => ({ itemId, ...one })),
   };
 }
 

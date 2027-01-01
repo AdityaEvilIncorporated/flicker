@@ -68,3 +68,17 @@ export const usedBy = (
   sold: { unit: 'piece'; count: number } | { unit: 'gram'; grams: number },
 ): number =>
   sold.unit === 'piece' ? perOne * sold.count : Math.round((perOne * sold.grams) / 1_000);
+
+/** What one dish uses, in money. Null until each part was bought once: half a cost only misleads. */
+export function recipeCost(
+  parts: readonly { itemId: string; amount: number }[],
+  paid: ReadonlyMap<string, { amount: number; pricePaise: number }>,
+): number | null {
+  let sum = 0;
+  for (const { itemId, amount } of parts) {
+    const last = paid.get(itemId);
+    if (last === undefined) return null;
+    sum += costOf(amount, last);
+  }
+  return parts.length === 0 ? null : sum;
+}

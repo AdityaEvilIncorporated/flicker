@@ -6,6 +6,7 @@ import { sample, sampleMenu } from '@flicker/schemas/testing';
 import { unzipSync } from 'fflate';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import * as schema from '../db/schema';
+import { recipeCost } from '../rules';
 import { DAY, G, KG, line, NOON, stockWorld } from './world';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -293,6 +294,9 @@ describe('recipes', () => {
     await shop.hear(orderId);
     await shop.hear(orderId);
     expect(await shop.left()).toEqual([9_550 * G, 9_700 * G]);
+    const { used, moves } = await shop.boss.get(`/items/${shop.batter}`);
+    expect(used).toEqual({ today: 450 * G, week: 450 * G });
+    expect(moves).toHaveLength(1);
     // The recipe changes, and what comes back is what was taken.
     await shop.recipe(sample.dosa, [[shop.batter, 200 * G]]);
     await cancel(orderId, two.lineId);
@@ -372,15 +376,15 @@ describe('recipes', () => {
   test('low stock never stops a sale, and the cost goes by the last purchase', async () => {
     const shop = await kitchen();
     await shop.recipe(sample.dosa, [[shop.batter, 6 * KG]]);
-    const dosa = async () => {
-      const { dishes } = (await shop.boss.get('/recipes')) as {
-        dishes: { id: string; costPaise: number | null; pricePaise: number }[];
-      };
-      return dishes.find((one) => one.id === sample.dosa);
-    };
-    expect(await dosa()).toMatchObject({ costPaise: null, pricePaise: 12_000 });
     await shop.boss.ok('/purchases', bill([[shop.batter, 1 * KG, 1_000]]));
-    expect((await dosa())?.costPaise).toBe(6_000);
+    const { dishes, paid } = (await shop.boss.get('/recipes')) as {
+      dishes: { id: string; parts: { itemId: string; amount: number }[]; pricePaise: number }[];
+      paid: { itemId: string; amount: number; pricePaise: number }[];
+    };
+    const dosa = dishes.find((one) => one.id === sample.dosa);
+    expect(dosa).toMatchObject({ pricePaise: 12_000 });
+    const prices = new Map(paid.map((one) => [one.itemId, one]));
+    expect(recipeCost(dosa?.parts ?? [], prices)).toBe(6_000);
     await shop.hear(await order([line(), line()]));
     expect((await shop.left())[0]).toBe(-1 * KG);
     const { items } = await shop.boss.get('/items');
@@ -394,7 +398,7 @@ describe('recipes', () => {
   test('without Menu there is nothing to choose from, and the rest goes on', async () => {
     const shop = await kitchen();
     menu.setSwitch('off');
-    expect(await shop.boss.get('/recipes')).toEqual({ menuIsOn: false, dishes: [] });
+    expect(await shop.boss.get('/recipes')).toEqual({ menuIsOn: false, dishes: [], paid: [] });
     expect(await shop.boss.refused(`/recipes/${sample.dosa}`, { parts: [] })).toBe('dish_gone');
     await shop.boss.ok('/counts', { counts: [{ itemId: shop.batter, amount: 1 }] });
   });
