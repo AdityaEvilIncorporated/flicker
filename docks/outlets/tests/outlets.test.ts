@@ -37,7 +37,7 @@ describe('the outlets', () => {
     const log = await withClient(world.cluster.url('postgres', 'data'), async (c) =>
       (
         await c.query<{ action: string }>(
-          `SELECT action FROM activity_log WHERE tenant_id = $1 AND action LIKE 'outlets.%' ORDER BY created_at, action`,
+          `SELECT action FROM activity_log WHERE tenant_id = $1 AND action LIKE 'outlets.%' ORDER BY at, action`,
           [tenantId],
         )
       ).rows.map((r) => r.action),
