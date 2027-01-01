@@ -9,6 +9,7 @@ import { paymentsDock } from '@flicker/dock-payments';
 import { printingDock } from '@flicker/dock-printing';
 import { qrDock } from '@flicker/dock-qr';
 import { mountDocks } from '@flicker/dock-sdk';
+import { stockDock } from '@flicker/dock-stock';
 import { tablesDock } from '@flicker/dock-tables';
 import { mountActivity } from '@flicker/station/activity';
 import { mountCustomers } from '@flicker/station/customers';
@@ -30,6 +31,7 @@ const docks = [
   printingDock,
   qrDock,
   paymentsDock,
+  stockDock,
 ];
 let world: ReturnType<typeof createTestRestaurants>;
 
@@ -158,7 +160,15 @@ const WAITER = [
   'PUT tables/sittings/:id/guests',
 ];
 /** Tickets. */
-const COOK = ['POST kitchen/items/more-time', 'POST kitchen/tickets/seen'];
+const COOK = [
+  'GET stock/items',
+  'GET stock/items/:id',
+  'GET stock/wasted',
+  'POST kitchen/items/more-time',
+  'POST kitchen/tickets/seen',
+  'POST stock/counts',
+  'POST stock/wasted',
+];
 
 test('what a waiter and a cook may ask the server, address by address', async () => {
   const place = await world.restaurant();

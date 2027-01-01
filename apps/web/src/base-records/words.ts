@@ -25,11 +25,21 @@ const KINDS: Record<string, string> = {
   'tables.sitting.move': 'Party moved',
   'tables.sitting.merge': 'Tables joined',
   'tables.sitting.free': 'Table freed',
+  'stock.count': 'Stock count',
+  'stock.waste': 'Wastage',
 };
 
 export const kindLabel = (kind: string): string => KINDS[kind] ?? 'Saved record';
 
 const ACTIONS: Record<string, string> = {
+  'stock.counted': 'Stock counted',
+  'stock.item_archived': 'Stock item taken off the list',
+  'stock.item_changed': 'Stock item changed',
+  'stock.items_added': 'Stock items added',
+  'stock.purchase_added': 'Purchase added',
+  'stock.purchase_taken_back': 'Purchase taken back',
+  'stock.recipe_saved': 'Recipe saved',
+  'stock.wasted': 'Wastage recorded',
   'bills.issue': 'Bill made',
   'bills.service_charge_added': 'Service charge added',
   'bills.service_charge_removed': 'Service charge taken off',
