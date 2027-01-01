@@ -16,7 +16,8 @@ export interface Saved {
 const same = (row: object | undefined, wanted: object): boolean =>
   row !== undefined &&
   Object.entries(wanted).every(
-    ([key, value]) => JSON.stringify((row as Record<string, unknown>)[key]) === JSON.stringify(value),
+    ([key, value]) =>
+      JSON.stringify((row as Record<string, unknown>)[key]) === JSON.stringify(value),
   );
 
 export async function setPlan(act: Act, { id, ...terms }: PlanInput): Promise<void> {

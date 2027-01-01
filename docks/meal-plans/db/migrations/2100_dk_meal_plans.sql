@@ -9,18 +9,14 @@ BEGIN
     USING ERRCODE = 'insufficient_privilege';
 END $$;
 
-CREATE FUNCTION dk_meal_plans_times(times text[]) RETURNS boolean LANGUAGE sql IMMUTABLE
-  SET search_path = '' AS $$
-  SELECT times <@ ARRAY['breakfast', 'lunch', 'dinner'] AND cardinality(times) BETWEEN 1 AND 3
-$$;
-
 -- What is on offer. A sold plan has its own copy, so a change here touches nobody who paid.
 CREATE TABLE dk_meal_plans_plans (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
   name text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 60),
   meals integer NOT NULL CHECK (meals BETWEEN 1 AND 400),
-  times text[] NOT NULL CHECK (dk_meal_plans_times(times)),
+  times text[] NOT NULL CHECK (
+    times <@ ARRAY['breakfast', 'lunch', 'dinner'] AND cardinality(times) BETWEEN 1 AND 3),
   -- Good for so many days, the first included.
   days integer NOT NULL CHECK (days BETWEEN 1 AND 366),
   price_paise bigint NOT NULL CHECK (price_paise BETWEEN 100 AND 100000000),
@@ -64,7 +60,8 @@ CREATE TABLE dk_meal_plans_passes (
   plan_id uuid NOT NULL,
   name text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 60),
   meals integer NOT NULL CHECK (meals BETWEEN 1 AND 400),
-  times text[] NOT NULL CHECK (dk_meal_plans_times(times)),
+  times text[] NOT NULL CHECK (
+    times <@ ARRAY['breakfast', 'lunch', 'dinner'] AND cardinality(times) BETWEEN 1 AND 3),
   days integer NOT NULL CHECK (days BETWEEN 1 AND 366),
   price_paise bigint NOT NULL CHECK (price_paise BETWEEN 100 AND 100000000),
   paid_how text NOT NULL CHECK (paid_how IN ('cash', 'upi', 'card', 'bank')),

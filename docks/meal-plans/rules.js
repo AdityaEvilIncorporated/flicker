@@ -12,39 +12,39 @@ export const LATELY_DAYS = 7;
 export const AHEAD_DAYS = 60;
 /** Days in India, as `YYYY-MM-DD`. Texts of this form sort by time. */
 export function addDays(day, days) {
-    const at = new Date(`${day}T00:00:00Z`);
-    at.setUTCDate(at.getUTCDate() + days);
-    return at.toISOString().slice(0, 10);
+  const at = new Date(`${day}T00:00:00Z`);
+  at.setUTCDate(at.getUTCDate() + days);
+  return at.toISOString().slice(0, 10);
 }
 export function stateOf(pass, today) {
-    if (pass.ended)
-        return 'ended';
-    if (pass.left <= 0)
-        return 'used_up';
-    if (pass.paused)
-        return 'paused';
-    if (pass.lastDay < today)
-        return 'over';
-    return pass.firstDay > today ? 'waiting' : 'running';
+  if (pass.ended) return 'ended';
+  if (pass.left <= 0) return 'used_up';
+  if (pass.paused) return 'paused';
+  if (pass.lastDay < today) return 'over';
+  return pass.firstDay > today ? 'waiting' : 'running';
 }
 /** Why no meal can be had now, the most helpful first. */
 const WHY = ['wrong_time', 'paused', 'waiting', 'used_up', 'over', 'ended'];
 /** The plan a meal comes from: of those that fit, the one that ends first. Or why there is none. */
 export function choosePass(passes, time, today) {
-    const states = passes.map((pass) => {
-        const state = stateOf(pass, today);
-        return { pass, state: state === 'running' && !pass.times.includes(time) ? 'wrong_time' : state };
-    });
-    const [first] = states
-        .filter((one) => one.state === 'running')
-        .map((one) => one.pass)
-        .sort((a, b) => a.lastDay.localeCompare(b.lastDay) || a.firstDay.localeCompare(b.firstDay));
-    return first ?? WHY.find((why) => states.some((one) => one.state === why)) ?? 'no_plan';
+  const states = passes.map((pass) => {
+    const state = stateOf(pass, today);
+    return {
+      pass,
+      state: state === 'running' && !pass.times.includes(time) ? 'wrong_time' : state,
+    };
+  });
+  const [first] = states
+    .filter((one) => one.state === 'running')
+    .map((one) => one.pass)
+    .sort((a, b) => a.lastDay.localeCompare(b.lastDay) || a.firstDay.localeCompare(b.firstDay));
+  return first ?? WHY.find((why) => states.some((one) => one.state === why)) ?? 'no_plan';
 }
 /** What the meals that are left cost, in whole rupees. Only a proposal: people decide. */
-export const worthLeft = (pass) => Math.floor((pass.pricePaise * Math.max(pass.left, 0)) / pass.meals / 100) * 100;
+export const worthLeft = (pass) =>
+  Math.floor((pass.pricePaise * Math.max(pass.left, 0)) / pass.meals / 100) * 100;
 /** The meal that is likely being served at this hour in India. */
 export function timeNow(now) {
-    const hour = new Date(now.getTime() + 330 * 60_000).getUTCHours();
-    return hour < 11 ? 'breakfast' : hour < 17 ? 'lunch' : 'dinner';
+  const hour = new Date(now.getTime() + 330 * 60_000).getUTCHours();
+  return hour < 11 ? 'breakfast' : hour < 17 ? 'lunch' : 'dinner';
 }

@@ -55,7 +55,10 @@ export function choosePass<P extends Counted & { readonly times: readonly Time[]
 ): P | WhyNot {
   const states = passes.map((pass) => {
     const state = stateOf(pass, today);
-    return { pass, state: state === 'running' && !pass.times.includes(time) ? 'wrong_time' : state };
+    return {
+      pass,
+      state: state === 'running' && !pass.times.includes(time) ? 'wrong_time' : state,
+    };
   });
   const [first] = states
     .filter((one) => one.state === 'running')

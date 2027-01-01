@@ -67,7 +67,7 @@ export type { GuestView, Pass } from './store';
 const OPEN_LISTED = 50;
 /** More than this nobody reminds in a day. */
 const SOON_LISTED = 200;
-const CORRECT = 'meals.correct';
+const CORRECT = 'meals.correct' as const;
 
 type Ctx = Context<StationEnv>;
 
@@ -105,9 +105,11 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       if (can(principal.role, CORRECT)) return undefined;
       if (approvalId === null || principal.kind !== 'staff') refuse('needs_approval');
       const wanted = {
-        ...{ approvalId, action: CORRECT, recordId: about },
+        approvalId,
+        action: CORRECT,
+        recordId: about,
         ...(amountPaise === undefined ? {} : { amountPaise }),
-      } as const;
+      };
       try {
         return (await useApproval(place.tx, principal, wanted, place.at)).approvedBy;
       } catch (err) {

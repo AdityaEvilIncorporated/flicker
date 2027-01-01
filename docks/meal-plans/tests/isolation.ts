@@ -5,7 +5,13 @@ import { newPublicCode } from '@flicker/station/public';
 const ids = (tenantId: string) => ({ tenant_id: tenantId, id: randomUUID() });
 const DAY = '2026-12-28';
 const AT = '2026-12-28T06:30:00Z';
-const TERMS = { name: 'Monthly lunch', meals: 30, times: ['lunch'], days: 40, price_paise: 300_000 };
+const TERMS = {
+  name: 'Monthly lunch',
+  meals: 30,
+  times: ['lunch'],
+  days: 40,
+  price_paise: 300_000,
+};
 
 /** One entry per table. `pnpm check` runs these and fails when a table has none. */
 export const isolationCases: IsolationCases = {
