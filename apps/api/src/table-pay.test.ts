@@ -404,6 +404,54 @@ describe('a guest says they paid', () => {
     expect((await phones[0].bill()).claims).toMatchObject([{ state: 'received' }]);
   });
 
+  test('a part that staff wrote down already is asked about, though it still fits', async () => {
+    const shop = await restaurant();
+    const { billId, phones } = await shop.billed();
+    const byHand = async (amountPaise: number, duePaise: number, method = 'upi') => {
+      const id = randomUUID();
+      await shop.till.ok(
+        'POST',
+        '/payments/payments',
+        {
+          ...{ billId, method, amountPaise, duePaise, more: false },
+          ...{ tenderedPaise: null, reference: null, shareIndex: null },
+        },
+        id,
+      );
+      return id;
+    };
+    const asked = async () =>
+      (await shop.till.money(billId)).claims.map((c) => (c as { maybeTaken?: boolean }).maybeTaken);
+
+    // One from before the guest began, and one in cash, are other money.
+    await byHand(5_000, 24_000);
+    clock.now = new Date(clock.now.getTime() + 60_000);
+    const first = await phones[0].pay(billId, 5_000, { duePaise: 19_000 });
+    await byHand(5_000, 19_000, 'cash');
+    expect(await asked()).toEqual([false]);
+    // This one may be the guest's, and is not once it was taken back.
+    const mistake = await byHand(5_000, 14_000);
+    expect(await asked()).toEqual([true]);
+    expect((await shop.confirm(first)).body.refusal.reason).toBe('claim_maybe_taken');
+    expect(await shop.till.money(billId)).toMatchObject({ paidPaise: 15_000 });
+    await shop.till.ok('POST', `/payments/payments/${mistake}/reverse`, {
+      reason: 'Mistake',
+      approvalId: null,
+    });
+    expect((await shop.confirm(first)).status).toBe(200);
+    expect(await shop.till.money(billId)).toMatchObject({ paidPaise: 15_000, duePaise: 9_000 });
+
+    // A friend pays as much. The payment of the first guest is not theirs, so nobody is asked.
+    const second = await phones[1].pay(billId, 5_000, { duePaise: 9_000 });
+    expect((await shop.confirm(second)).status).toBe(200);
+    // And when it did come as well, it is recorded.
+    const third = await phones[0].pay(billId, 2_000, { duePaise: 4_000 });
+    await byHand(2_000, 4_000);
+    expect((await shop.confirm(third)).body.refusal.reason).toBe('claim_maybe_taken');
+    expect((await shop.confirm(third, randomUUID(), true)).status).toBe(200);
+    expect(await shop.till.money(billId)).toMatchObject({ duePaise: 0, overPaise: 0 });
+  });
+
   test('parts: of a split bill, or any amount, and never more than is to pay', async () => {
     const shop = await restaurant();
     const { billId, phones } = await shop.billed();

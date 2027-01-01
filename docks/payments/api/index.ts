@@ -104,7 +104,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   const whole = async (tx: Tx, session: TenantSession, group: Group, money: Money) => ({
     ...(await viewOf(tx, session, group, money)),
-    claims: forStaff(await claimsOf(tx, session, group.id), now()),
+    claims: forStaff(await claimsOf(tx, session, group.id), money, now()),
   });
 
   async function change(

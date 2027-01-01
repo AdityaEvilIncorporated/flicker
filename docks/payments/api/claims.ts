@@ -34,8 +34,26 @@ export const isReceived = (claim: Claim, { payments }: Money): boolean =>
   (claim.outcome === 'confirmed' &&
     payments.find((p) => p.id === claim.paymentId)?.reversal === null);
 
+/**
+ * A UPI payment of the same sum that staff wrote down themselves since this guest began. It may be the
+ * same money. Either of its two times counts: one made without internet has the clock of its device.
+ */
+export const isMaybeTaken = (
+  claim: Claim,
+  { payments }: Money,
+  claims: readonly Claim[],
+): boolean =>
+  payments.some(
+    (p) =>
+      p.method === 'upi' &&
+      p.amountPaise === claim.amountPaise &&
+      p.reversal === null &&
+      (p.takenAt >= claim.startedAt || p.createdAt >= claim.startedAt) &&
+      !claims.some((other) => other.paymentId === p.id),
+  );
+
 /** What a bill's page shows to staff: who is paying, and who waits for a look at the bank. */
-export const forStaff = (claims: readonly Claim[], at: Date) =>
+export const forStaff = (claims: readonly Claim[], money: Money, at: Date) =>
   claims
     .filter((claim) => isHolding(claim, at))
     .map((claim) => ({
@@ -44,6 +62,7 @@ export const forStaff = (claims: readonly Claim[], at: Date) =>
       amountPaise: claim.amountPaise,
       shareIndex: claim.shareIndex,
       saidAt: claim.saidAt?.toISOString() ?? null,
+      maybeTaken: isMaybeTaken(claim, money, claims),
     }));
 
 /** Everybody who said that they paid and has no answer, the one who waits longest first. */
@@ -119,6 +138,10 @@ export async function confirmClaim(
   // Probably the same money, which somebody took down already. Only a second look says that it is not.
   if (bill !== undefined && !bill.isVoid && amountPaise > due && !more) {
     refuse('claim_over', { duePaise: due });
+  }
+  // On a part the same money fits in twice, and the bill would be paid with half of it.
+  if (!more && isMaybeTaken(claim, before, await claimsOf(tx, session, group.id))) {
+    refuse('claim_maybe_taken');
   }
   const done = await takePayment(act, {
     ...{ billId: bill?.billId ?? claim.billId, method: 'upi', amountPaise, shareIndex },

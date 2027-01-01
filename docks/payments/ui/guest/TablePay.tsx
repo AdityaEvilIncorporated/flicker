@@ -132,7 +132,7 @@ function Bill({
           <div className="flex flex-col gap-1 px-4 py-3">
             {paidPaise > 0 && duePaise > 0 && <Row name="Paid" value={rupees(paidPaise)} />}
             {duePaise > 0 && <Row strong name="Still to pay" value={rupees(duePaise)} />}
-            {duePaise === 0 && <Note icon={CircleCheck}>This bill is paid. Thank you!</Note>}
+            {duePaise === 0 && <Note icon={CircleCheck}>Nothing to pay now. Thank you!</Note>}
           </div>
         )}
       </div>

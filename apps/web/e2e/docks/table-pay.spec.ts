@@ -134,15 +134,34 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   await button(page, 'It did not come').click();
   await expect(second.getByText(/The restaurant has not got ₹194 yet/)).toBeVisible(LIVE);
 
+  // They pay a part, which the waiter has written down by hand. One tap is not enough then.
+  await button(second, 'Another amount').click();
+  await second.getByLabel('Amount').fill('40');
+  await button(second, 'Pay ₹40 by UPI').click();
+  await button(second, 'I have paid ₹40').click();
+  await expect(page.getByText('Table 4 says ₹40 is paid by UPI')).toBeVisible(LIVE);
+  await post(page, '/api/docks/payments/payments', {
+    ...{ billId: billPage.split('/').at(-1), method: 'upi', amountPaise: 4_000 },
+    ...{ duePaise: 19_400, more: false, tenderedPaise: null, reference: null, shareIndex: null },
+  });
+  await page.goto('/#/');
+  await button(page, 'It came, ₹40 from Table 4').click();
+  await expect(button(page, 'It came, ₹40 from Table 4')).toBeHidden();
+  await page.getByText('Table 4 says ₹40 is paid by UPI').click();
+  await expect(page.getByText(/A UPI payment of ₹40 is written down already/)).toBeVisible();
+  await accessible(page, 'table-pay-maybe-taken');
+  await button(page, 'Yes, it is counted').click();
+  await expect(second.getByText('The restaurant has received ₹40.')).toBeVisible(LIVE);
+
   // Then they do pay, the waiter confirms it on the bill, and the bill is paid.
-  await button(second, 'Pay ₹194 by UPI').click();
-  await expect(page.getByText('Table 4 is paying ₹194 by UPI now')).toBeVisible(LIVE);
-  await button(second, 'I have paid ₹194').click();
-  await expect(page.getByText('Table 4 says ₹194 is paid by UPI')).toBeVisible(LIVE);
-  await button(page, '₹194 came').click();
+  await button(second, 'Pay ₹154 by UPI').click();
+  await expect(page.getByText('Table 4 is paying ₹154 by UPI now')).toBeVisible(LIVE);
+  await button(second, 'I have paid ₹154').click();
+  await expect(page.getByText('Table 4 says ₹154 is paid by UPI')).toBeVisible(LIVE);
+  await button(page, '₹154 came').click();
   await expect(page.getByText('Paid', { exact: true })).toBeVisible();
   for (const each of [first, second]) {
-    await expect(each.getByText('This bill is paid. Thank you!')).toBeVisible(LIVE);
+    await expect(each.getByText('Nothing to pay now. Thank you!')).toBeVisible(LIVE);
     await expect(button(each, /by UPI$/)).toHaveCount(0);
   }
   await accessible(second, 'table-pay-paid');

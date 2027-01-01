@@ -13,6 +13,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
   bill_void: 'This bill is void, so nothing is to pay on it.',
   claim_answered: 'Somebody has just answered this.',
   claim_over: 'That is more than what is to pay.',
+  claim_maybe_taken: 'A UPI payment of the same amount is written down already.',
   due_changed: 'What is to pay has changed. Look at the new amount.',
   given_back: 'Part of this was given back to the guest, so it cannot be taken back.',
   id_used: 'This was already saved.',

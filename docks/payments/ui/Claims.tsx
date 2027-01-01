@@ -11,7 +11,7 @@ interface Said extends Claim {
 
 /**
  * Records what staff saw in the restaurant's own UPI app. It counts once, however often it is tapped.
- * `over`: the bill needs less than that, so this is asked again.
+ * `over`: it may be written down already, so staff are asked on the bill.
  */
 function useAnswer(onDone: () => void) {
   const toast = useToast();
@@ -34,7 +34,10 @@ function useAnswer(onDone: () => void) {
       },
       (error) => {
         const reason = refusalOf(error);
-        if (reason === 'claim_over') return setOver(claim.id);
+        if (reason === 'claim_over' || reason === 'claim_maybe_taken') {
+          setOver(claim.id);
+          return onDone();
+        }
         setProblem(problemText(error));
         if (reason === 'claim_answered') onDone();
       },
@@ -70,7 +73,8 @@ export function BillClaims({
     <ul aria-label="Paid from the table" className="flex flex-col gap-3">
       {claims.map((claim) => {
         const sum = rupees(claim.amountPaise);
-        const isOver = isVoid || over === claim.id || claim.amountPaise > duePaise;
+        const isMore = claim.amountPaise > duePaise;
+        const isOver = isVoid || isMore || claim.maybeTaken === true || over === claim.id;
         return (
           <li
             key={claim.id}
@@ -85,9 +89,11 @@ export function BillClaims({
               </span>
               {isVoid
                 ? 'This bill is void. If the money came, send it back from your UPI app.'
-                : isOver
+                : isMore
                   ? `Only ${rupees(duePaise)} is still to pay. Was this money taken down already?`
-                  : 'Look in your UPI app or listen to the speaker. This page cannot see the money.'}
+                  : isOver
+                    ? `A UPI payment of ${sum} is written down already. Is it the same money?`
+                    : 'Look in your UPI app or listen to the speaker. This page cannot see the money.'}
             </p>
             {mayAnswer && (
               <div className="grid grid-cols-2 gap-2">

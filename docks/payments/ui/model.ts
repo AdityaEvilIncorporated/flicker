@@ -33,6 +33,8 @@ export interface Claim {
   readonly amountPaise: number;
   /** Null while they are in their UPI app. */
   readonly saidAt: string | null;
+  /** On a bill: staff wrote down a UPI payment of the same sum since. It may be the same money. */
+  readonly maybeTaken?: boolean;
 }
 export interface BillMoney {
   billId: string | null;

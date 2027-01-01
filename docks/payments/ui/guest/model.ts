@@ -47,7 +47,7 @@ export function shortWords({ bills }: GuestTable): string | undefined {
   const mine = claims.find((claim) => claim.mine && claim.state === 'paying');
   if (mine) return `Did you pay ${rupees(mine.amountPaise)}?`;
   const due = bills.reduce((sum, bill) => sum + bill.duePaise, 0);
-  if (due === 0) return 'Your bill is paid';
+  if (due === 0) return 'Your bill, nothing to pay now';
   const said = claims.filter((claim) => claim.state === 'said');
   if (said.length > 0 && bills.every((bill) => bill.openPaise === 0)) {
     return `Your waiter checks that ${rupees(said.reduce((sum, c) => sum + c.amountPaise, 0))} came`;
