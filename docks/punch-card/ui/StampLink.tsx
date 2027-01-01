@@ -13,7 +13,7 @@ export default function StampLink({ context, canChange }: PartProps) {
   return (
     <a
       href={`${CARDS}/for/${what}`}
-      className="flex min-h-touch items-center justify-center gap-2 rounded-md border border-outline bg-surface-bright px-4 text-label-lg"
+      className="flex min-h-touch items-center justify-center gap-2 rounded bg-surface-high px-4 text-label-lg"
     >
       <Stamp aria-hidden className="size-5" />
       Stamp punch card

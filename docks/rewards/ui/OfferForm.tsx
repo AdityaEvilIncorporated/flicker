@@ -210,11 +210,7 @@ export function OfferForm({
                         : [...form.week, i].sort((a, b) => a - b),
                     })
                   }
-                  className={`min-h-touch rounded-md border text-label ${
-                    on
-                      ? 'border-primary bg-primary-container text-on-primary-container'
-                      : 'border-outline bg-surface-bright'
-                  }`}
+                  className="pick px-0"
                 >
                   {day}
                 </button>
@@ -243,7 +239,7 @@ export function OfferForm({
       )}
       <div className={CARD}>
         {offer && (
-          <div className="px-3">
+          <div className="px-4">
             <Toggle
               label="Switched on"
               checked={form.active}

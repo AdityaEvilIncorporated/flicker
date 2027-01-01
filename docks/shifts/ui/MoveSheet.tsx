@@ -112,11 +112,7 @@ export function MoveSheet({
               type="button"
               aria-pressed={kind === value}
               onClick={() => setKind(value)}
-              className={`min-h-touch rounded-md border px-2 text-label-lg ${
-                kind === value
-                  ? 'border-primary bg-primary-container text-on-primary-container'
-                  : 'border-outline bg-surface-bright'
-              }`}
+              className="pick px-2"
             >
               {name}
             </button>

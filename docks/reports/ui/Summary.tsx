@@ -50,7 +50,7 @@ export function Summary({ data }: { data: Figures }) {
     <>
       {(bills || orders) && (
         <p className="flex flex-wrap items-baseline gap-x-2">
-          <span className="text-display tabular-nums">
+          <span className="figure text-display tabular-nums">
             {rupees(bills ? bills.all.totalPaise : ordered)}
           </span>
           <span className="text-on-surface-variant">
@@ -61,8 +61,8 @@ export function Summary({ data }: { data: Figures }) {
         </p>
       )}
       {/* Many days make a long list, so it has a column of its own. */}
-      <div className="grid items-start gap-x-12 gap-y-6 lg:grid-cols-2 print:grid-cols-2">
-        <div className="flex flex-col gap-6">
+      <div className="grid items-start gap-4 lg:grid-cols-2 print:grid-cols-2">
+        <div className="flex flex-col gap-4">
           {bills && <Billed sums={bills.all} />}
           {paid && (
             <Part title="Paid by">
@@ -76,7 +76,7 @@ export function Summary({ data }: { data: Figures }) {
           )}
           {hasBars && others}
         </div>
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-4">
           {hasBars ? (
             <Part title={`${word} ${by === 'day' ? 'each day' : 'each month'}`}>
               <Bars label={`${word} by ${by}`} bars={bars} show={wholeRupees} />

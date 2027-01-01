@@ -40,7 +40,7 @@ const find = (body: { card: string } | { guest: string } | { customerId: string 
 export default function PrizesScreen({ canChange, canFinish, rest }: ScreenProps) {
   const [first = '', second = ''] = rest.split('/');
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       {first === 'for' && second !== '' ? (
         <BillPage key={second} bill={{ billId: second }} canChange={canChange} />
       ) : first === 'card' && second !== '' ? (

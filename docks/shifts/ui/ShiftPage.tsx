@@ -42,13 +42,11 @@ export function ShiftPage({ shiftId, canFinish }: { shiftId: string; canFinish: 
       {isClosed && (
         <div
           role="status"
-          className={`rounded-md border p-4 ${
-            differs
-              ? 'border-error bg-error-container text-on-error-container'
-              : 'border-outline-variant bg-surface-bright'
+          className={`rounded p-4 ${
+            differs ? 'bg-error-container text-on-error-container' : 'bg-surface-bright'
           }`}
         >
-          <p className="flex items-center gap-2 text-headline">
+          <p className="flex items-center figure gap-2 text-headline">
             {differs && <CircleAlert aria-hidden className="size-6 shrink-0" />}
             {differenceText(differencePaise)}
           </p>
@@ -63,13 +61,13 @@ export function ShiftPage({ shiftId, canFinish }: { shiftId: string; canFinish: 
       {differs && reason === null && canFinish && (
         <ReasonForm shiftId={shiftId} isShort={differencePaise < 0} onSaved={() => reload()} />
       )}
-      <div className={`${CARD} *:p-3`}>
+      <div className={`${CARD} *:px-4 *:py-3`}>
         <Pair name="Opened with" paise={shift.openingPaise} />
         {sums && <Sums sums={sums} salesPaise={shift.salesPaise} />}
         {shift.countedPaise !== null && <Pair strong name="Counted" paise={shift.countedPaise} />}
       </div>
       {shift.latePaise !== 0 && (
-        <p className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container">
+        <p className="rounded bg-secondary-container p-3 text-on-secondary-container">
           After the count, {rupees(Math.abs(shift.latePaise))}{' '}
           {shift.latePaise > 0
             ? 'more cash of this shift arrived from a device'

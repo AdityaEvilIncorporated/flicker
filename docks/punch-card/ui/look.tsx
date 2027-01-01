@@ -12,7 +12,7 @@ export const THEME_NAMES: Record<Theme, string> = {
   night: 'Night',
 };
 const CARD: Record<Theme, string> = {
-  plain: 'border border-outline-variant bg-surface-bright text-on-surface',
+  plain: 'bg-surface-bright text-on-surface',
   leaf: 'bg-primary text-on-primary',
   spice: 'bg-secondary-container text-on-secondary-container',
   night: 'bg-inverse-surface text-inverse-on-surface',
