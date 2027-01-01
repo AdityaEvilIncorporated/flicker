@@ -6,6 +6,14 @@
   font-weight: 400 700;
   font-display: swap;
 }
+/* Fetched only when a name has such a letter. */
+@font-face {
+  font-family: 'Anek';
+  src: url('./fonts/anek-accents.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+A1-A8, U+AA-AF, U+B1-B6, U+B8-D6, U+D8-FF;
+}
 @font-face {
   font-family: 'Anek Narrow';
   src: url('./fonts/anek-narrow.woff2') format('woff2');
