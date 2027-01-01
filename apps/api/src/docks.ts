@@ -18,12 +18,11 @@ import { stockConsumer, stockDock, stockSyncKinds } from '@flicker/dock-stock';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 
 /**
- * Restaurants that may sell prepaid credit, by id with commas between. A CA or a lawyer has to look at
- * it before it is for everybody (`specs/money.md`), so nobody may unless the server says so.
+ * Only the test restaurant may sell prepaid credit (`TENANT` in `test-cafe/fill.ts`). A CA or a lawyer has
+ * to look at it before it is for everybody (`specs/money.md`).
  */
-const creditFor = new Set(
-  (process.env['FLICKER_PREPAID_CREDIT_FOR'] ?? '').split(',').map((id) => id.trim().toLowerCase()),
-);
+const TEST_RESTAURANT = 'e4d62d75-eb81-4214-8f98-8a4f40471101';
+export const mayHaveCredit = (tenantId: string) => tenantId === TEST_RESTAURANT;
 
 /** What the real server runs. Each feature joins here when its screens are built. */
 export const docks = [
@@ -38,7 +37,7 @@ export const docks = [
   punchCardDock,
   shiftsDock,
   reportsDock,
-  createRewardsDock({ mayHaveCredit: (tenantId) => creditFor.has(tenantId) }),
+  createRewardsDock({ mayHaveCredit }),
   staffDock,
   followUpsDock,
   stockDock,

@@ -79,6 +79,8 @@ export function GuestPage({ memberId, canChange }: { memberId: string; canChange
         </h2>
         {!visits.data ? (
           <Waiting error={visits.error} reload={visits.reload} what="the bills" />
+        ) : visits.data.visits.length === 0 ? (
+          <Hint>No bills yet.</Hint>
         ) : (
           <ul className={CARD}>
             {visits.data.visits.map((visit) => (
