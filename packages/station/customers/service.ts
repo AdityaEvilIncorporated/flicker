@@ -90,9 +90,18 @@ async function toCustomer(tx: Tx, tenantId: string, row: CustomerRow): Promise<C
   return customer;
 }
 
-/** The customer, kept as they are until this transaction ends. Deleted ones are not found. */
-async function lockCustomer(tx: Tx, tenantId: string, id: string): Promise<CustomerRow> {
-  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id)).for('no key update');
+/**
+ * The customer, kept as they are until this transaction ends. Deleted ones are not found. To change or empty the number, take `update` at once: the
+ * number is in a unique index, so Postgres wants that lock in the end. Asking for it only then is a
+ * deadlock with a dock that is saving a row about them.
+ */
+async function lockCustomer(
+  tx: Tx,
+  tenantId: string,
+  id: string,
+  strength: 'no key update' | 'update' = 'no key update',
+): Promise<CustomerRow> {
+  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id)).for(strength);
   if (row === undefined || row.deletedAt !== null) throw new AppError('NOT_FOUND');
   return row;
 }
@@ -308,7 +317,8 @@ export async function changeCustomer(
   const { tenantId } = actor;
   await confirmActor(tx, actor, 'customers.phone');
   if (change.phone != null) await lockPhone(tx, tenantId, change.phone);
-  const before = await lockCustomer(tx, tenantId, id);
+  const strength = change.phone !== undefined ? 'update' : 'no key update';
+  const before = await lockCustomer(tx, tenantId, id, strength);
   const name = change.name !== undefined ? change.name : before.name;
   const phone = change.phone !== undefined ? change.phone : before.phone;
   if (name === null && phone === null) throw new AppError('VALIDATION_FAILED');
@@ -447,7 +457,7 @@ export async function phoneForMessage(
 export async function deleteCustomer(tx: Tx, actor: Principal, id: string): Promise<void> {
   const { tenantId } = actor;
   await confirmActor(tx, actor, 'customers.delete');
-  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id)).for('no key update');
+  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id)).for('update'); // Like `lockCustomer`.
   if (row === undefined) throw new AppError('NOT_FOUND');
   if (row.deletedAt !== null) return;
   const at = new Date();
