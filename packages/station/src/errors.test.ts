@@ -30,6 +30,18 @@ describe('classifyError', () => {
     expect(extractPgCode(cycle)).toBeUndefined();
   });
 
+  test('a full queue for the database is busy, however it is wrapped, and says when to try again', () => {
+    const busy = {
+      ...{ code: 'SERVICE_UNAVAILABLE', status: 503 },
+      ...{ message: 'Service temporarily unavailable', retryAfterSeconds: 2 },
+    };
+    const full = new Error('timeout exceeded when trying to connect');
+    expect(classifyError(full)).toEqual(busy);
+    expect(classifyError(new Error(MARKER, { cause: full }))).toEqual(busy);
+    expect(classifyError({ code: '53300' })).toEqual({ ...busy, pgCode: '53300' });
+    expect(classifyError(new Error('Nothing was saved'))).toMatchObject({ status: 500 });
+  });
+
   test('maps known SQLSTATE codes without leaking messages or details', () => {
     const wrapped = (code: string) =>
       Object.assign(new Error(`${MARKER} ${SAMPLE_PHONE}`), {

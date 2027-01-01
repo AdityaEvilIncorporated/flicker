@@ -12,12 +12,15 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { commitVersion, refuseUnsaved } from './pack.mjs';
+import { releaseProblem, serverProblem } from './released.mjs';
 
 /**
  * Builds the four sites and the Worker, and puts them on Cloudflare.
  *   node scripts/release/edge.mjs build        makes the folders only, in tmp/release/edge
  *   node scripts/release/edge.mjs preview      made-up data, on the test addresses
- *   node scripts/release/edge.mjs production   the real addresses. The owner runs this
+ *   node scripts/release/edge.mjs production   the real addresses. Asks for "go live"
+ *   node scripts/release/edge.mjs production v1.2.0   the same without asking, for a tag on main that
+ *                                              the server already runs
  * Needs CLOUDFLARE_ACCOUNT_ID, so that a login to another account is never used by mistake, and
  * FLICKER_LINK_PREVIEW or FLICKER_LINK_PRODUCTION: the id of the private link (VPC service).
  * FLICKER_STORE_PREVIEW or FLICKER_STORE_PRODUCTION: the id of the KV store where the public site
@@ -157,7 +160,7 @@ export function assembleEdge(target, linkId, stores) {
 }
 
 async function confirmProduction(version, account) {
-  if (!process.stdin.isTTY) throw new Error('Production is only deployed by the owner, by hand');
+  if (!process.stdin.isTTY) throw new Error('Name a released tag, or run this by hand');
   const ask = createInterface({ input: process.stdin, output: process.stdout });
   const answer = await ask.question(
     `This changes the real addresses to ${version},\nin the Cloudflare account ${account}.\nType "go live" to continue: `,
@@ -166,9 +169,10 @@ async function confirmProduction(version, account) {
   if (answer.trim() !== 'go live') throw new Error('Nothing was deployed');
 }
 
-async function main(target) {
+async function main(target, tag) {
   if (target !== 'build' && !(target in TARGETS))
     throw new Error('Use build, preview or production');
+  if (tag !== undefined && target !== 'production') throw new Error('Only production takes a tag');
   const linkName = target === 'build' ? undefined : TARGETS[target].link;
   const linkId = linkName ? process.env[linkName] : '00000000-0000-0000-0000-000000000000';
   if (!/^[0-9a-f-]{32,36}$/.test(linkId ?? '')) throw new Error(`${linkName} is not set`);
@@ -192,7 +196,11 @@ async function main(target) {
   }
   if (target !== 'build') refuseUnsaved();
   const version = commitVersion();
-  if (target === 'production') await confirmProduction(version, account);
+  if (target === 'production' && tag === undefined) await confirmProduction(version, account);
+  if (tag !== undefined) {
+    const problem = releaseProblem(tag) ?? (await serverProblem(process.env.SITE_APP_URL, version));
+    if (problem) throw new Error(`${problem}. Nothing was deployed`);
+  }
 
   run('pnpm', ['-r', '--filter', './apps/*', 'build']);
   assembleEdge(target === 'build' ? 'preview' : target, linkId, stores);
@@ -214,7 +222,7 @@ async function main(target) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  main(process.argv[2]).catch((e) => {
+  main(process.argv[2], process.argv[3]).catch((e) => {
     console.error(e.message);
     process.exitCode = 1;
   });

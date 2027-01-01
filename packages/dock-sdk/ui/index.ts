@@ -29,6 +29,7 @@ export {
 } from './parts';
 export * from './pages';
 export * from './registry';
+export { fetchPatiently } from './patient';
 export * from './server';
 export * from './types';
 export {
