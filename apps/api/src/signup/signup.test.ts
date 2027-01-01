@@ -292,13 +292,18 @@ describe('signing up', () => {
         .filter((f: { available: boolean }) => f.available)
         .map((f: { dockId: string }) => f.dockId);
     };
-    expect(await offered()).toEqual(['menu', 'qr']);
+    const all = await offered();
+    expect(all).toEqual(expect.arrayContaining(['menu', 'qr', 'billing', 'delivery', 'rewards']));
+    // Those wait, for a CA or for more time.
+    for (const id of ['bar', 'games', 'meal-plans', 'catering', 'outlets']) {
+      expect(all).not.toContain(id);
+    }
     try {
       await release({ pricePaise: null, floorPaise: null, release: 'live' });
-      expect(await offered()).toEqual(['menu', 'qr']);
+      expect(await offered()).toEqual(all);
       await owner({ dockIds: ['qr'] });
       await release({ pricePaise: 100_00, floorPaise: 100_00, release: 'beta' });
-      expect(await offered()).toEqual(['menu']);
+      expect(await offered()).toEqual(all.filter((id: string) => id !== 'qr'));
     } finally {
       await release({ pricePaise: 100_00, floorPaise: 100_00, release: 'live' });
     }
@@ -306,12 +311,7 @@ describe('signing up', () => {
 
   test('refuses what is not on offer, an unknown kind and no agreement', async () => {
     const browser = await enter(address());
-    await browser.refused(
-      'POST',
-      'signup/request',
-      ask({ dockIds: ['orders'] }),
-      'VALIDATION_FAILED',
-    );
+    await browser.refused('POST', 'signup/request', ask({ dockIds: ['bar'] }), 'VALIDATION_FAILED');
     await browser.refused('POST', 'signup/request', ask({ dockIds: [] }), 'VALIDATION_FAILED');
     await browser.refused(
       'POST',

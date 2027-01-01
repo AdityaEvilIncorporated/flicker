@@ -1,5 +1,14 @@
 import { control, data, type Database, type Tx } from '@flicker/db';
-import { featuresNeededBy, NAMED, recordId, NOT_STORABLE, storable, typed } from '@flicker/schemas';
+import {
+  FEATURES,
+  featuresNeededBy,
+  firstRelease,
+  NAMED,
+  recordId,
+  NOT_STORABLE,
+  storable,
+  typed,
+} from '@flicker/schemas';
 import {
   AppError,
   checkDatabases,
@@ -208,9 +217,20 @@ async function readSetupList(tx: Tx) {
   return listed;
 }
 
+/** Every feature, also those nobody has set anything for. */
 async function readList(tx: Tx): Promise<Map<string, ListPrice>> {
-  const rows = await tx.select().from(priceList);
-  return new Map(rows.map((r) => [r.dockId, r]));
+  const rows = new Map((await tx.select().from(priceList)).map((r) => [r.dockId, r]));
+  return new Map(
+    FEATURES.map(({ dockId: id }) => [
+      id,
+      rows.get(id) ?? {
+        dockId: id,
+        pricePaise: null,
+        floorPaise: null,
+        release: firstRelease(id),
+      },
+    ]),
+  );
 }
 
 async function stoppedDocks(tx: Tx): Promise<string[]> {
@@ -1395,7 +1415,8 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
       c,
       z
         .strictObject({
-          pricePaise: paise.nullable(),
+          // 0 would pass for a price that nobody gave.
+          pricePaise: paise.min(1).nullable(),
           floorPaise: paise.nullable(),
           release: z.enum(['soon', 'beta', 'live']),
         })

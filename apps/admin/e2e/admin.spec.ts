@@ -164,7 +164,7 @@ let boss: Page;
 let cafe: { id: string };
 
 test('superadmin: prices, a request, the restaurant page and the team', async ({ browser }) => {
-  cafe = await signUp('Test Cafe', 'menu,qr,kitchen');
+  cafe = await signUp('Test Cafe', 'menu,qr,bar');
   await signUp('Second Kitchen', 'menu');
   const { email } = await helper<{ email: string }>('superadmin?name=Test%20Superadmin');
   boss = await signIn(browser, email, true);
@@ -183,6 +183,7 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await check(boss, 'price-setup');
   await dialog(boss).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(boss.getByText('₹5,000 once, lowest ₹2,000')).toBeVisible();
+  await expect(boss.getByText('Waits until a CA or a lawyer has looked at it')).toHaveCount(4);
   await check(boss, 'prices');
   await boss.getByRole('button', { name: 'Change Menu', exact: true }).click();
   await dialog(boss).getByLabel('Lowest price').fill('501');
@@ -195,7 +196,7 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await check(boss, 'requests');
   await boss.getByRole('link', { name: 'Open Test Cafe' }).click();
   // What is not released yet cannot be given.
-  await expect(boss.getByRole('checkbox', { name: 'Kitchen' })).toBeDisabled();
+  await expect(boss.getByRole('checkbox', { name: 'Bar' })).toBeDisabled();
   await expect(boss.getByText('₹900', { exact: true })).toBeVisible();
   await expect(boss.getByLabel('Setup, once')).toHaveValue('5000');
   await why(boss, 'Ask a question', 'How many tables do you have?', 'Question');

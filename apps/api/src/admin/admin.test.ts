@@ -389,7 +389,7 @@ describe('requests', () => {
     const { id } = await request();
     const path = `admin/requests/${id}/approve`;
     const lines = (...l: object[]) => ({ lines: l, seen: null });
-    await boss.browser.refused('POST', path, lines(paid('kitchen', 1)), 'VALIDATION_FAILED');
+    await boss.browser.refused('POST', path, lines(paid('bar', 1)), 'VALIDATION_FAILED');
     await boss.browser.refused('POST', path, lines(paid('qr', 40_000)), 'VALIDATION_FAILED');
     await boss.browser.refused('POST', path, lines(), 'VALIDATION_FAILED');
     await clerk.browser.refused('POST', path, lines(paid('orders', 60_000)), 'FORBIDDEN');
@@ -543,6 +543,27 @@ describe('the limits of an admin', () => {
 });
 
 describe('prices', () => {
+  test('a finished feature is live by itself, and one that waits can be let go', async () => {
+    const releases = async () => {
+      const { list } = await boss.browser.ok('GET', 'admin/prices');
+      return Object.fromEntries(
+        list.map((l: { dockId: string; release: string }) => [l.dockId, l.release]),
+      );
+    };
+    const now = await releases();
+    expect(Object.keys(now)).toHaveLength(22);
+    expect(now).toMatchObject({ billing: 'live', delivery: 'live', rewards: 'live' });
+    const waits = ['outlets', 'games', 'bar', 'meal-plans', 'catering'];
+    for (const id of waits) expect([id, now[id]]).toEqual([id, 'soon']);
+    const bar = (release: string) =>
+      boss.browser.ok('POST', 'admin/prices/bar', { pricePaise: null, floorPaise: null, release });
+    await bar('live');
+    expect(await releases()).toMatchObject({ bar: 'live', games: 'soon' });
+    await bar('soon');
+    const { id } = await request();
+    await approve(boss, id, [paid('kitchen', 20_000)]);
+  });
+
   test('a feature is released without a price, and each restaurant gets its own', async () => {
     const bare = (release: string) =>
       boss.browser.ok('POST', 'admin/prices/menu', { pricePaise: null, floorPaise: null, release });
@@ -553,6 +574,13 @@ describe('prices', () => {
       'POST',
       'admin/prices/menu',
       { pricePaise: 50_000, floorPaise: null, release: 'live' },
+      'VALIDATION_FAILED',
+    );
+    // Nor is nothing a price to start from.
+    await boss.browser.refused(
+      'POST',
+      'admin/prices/menu',
+      { pricePaise: 0, floorPaise: 0, release: 'live' },
       'VALIDATION_FAILED',
     );
     await bare('live');

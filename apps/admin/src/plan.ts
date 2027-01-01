@@ -26,7 +26,7 @@ export function mayAdd(me: Me, listed: ListPrice | undefined): boolean {
   return listed.release === 'live' || isSuperadmin(me);
 }
 
-/** Empty without a starting price: then it has to be typed in. */
+/** Empty when there is none yet: then it has to be typed in. */
 export const startPrice = (paise: number | null | undefined): string =>
   paise == null ? '' : plainRupees(paise);
 

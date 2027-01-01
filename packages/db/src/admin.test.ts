@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type pg from 'pg';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { makeSuperadmin } from './superadmin';
@@ -330,4 +331,32 @@ describe('superadmins', () => {
     ).rejects.toThrow('A restaurant owner uses this address');
     await expect(makeSuperadmin(url, { email: 'nobody', name: 'X' })).rejects.toThrow();
   });
+});
+
+test('0102 opens the finished features, drops a price of 0 and keeps what was decided', async () => {
+  const file = new URL('../migrations/control/0102_price_per_restaurant.sql', import.meta.url);
+  const text = readFileSync(file, 'utf8');
+  const changes = text.slice(text.indexOf('UPDATE price_list'));
+  // As the role that runs the migrations, so that row rules would show.
+  const rows = await withClient(db.url('flicker_owner', 'control'), async (c) => {
+    await c.query('BEGIN');
+    await c.query(`DELETE FROM price_list`);
+    await c.query(`INSERT INTO price_list (dock_id, price_paise, floor_paise, release) VALUES
+      ('menu', 50000, 30000, 'beta'), ('billing', 0, 0, 'beta'), ('tables', 0, 0, 'soon'),
+      ('bar', 0, 0, 'beta'), ('qr', 40000, 0, 'live')`);
+    await c.query(changes);
+    const found = await c.query(
+      `SELECT dock_id AS id, price_paise::int AS price, floor_paise::int AS floor, release
+         FROM price_list ORDER BY dock_id`,
+    );
+    await c.query('ROLLBACK');
+    return found.rows;
+  });
+  expect(rows).toEqual([
+    { id: 'bar', price: null, floor: null, release: 'beta' },
+    { id: 'billing', price: null, floor: null, release: 'live' },
+    { id: 'menu', price: 50000, floor: 30000, release: 'live' },
+    { id: 'qr', price: 40000, floor: 0, release: 'live' },
+    { id: 'tables', price: null, floor: null, release: 'soon' },
+  ]);
 });

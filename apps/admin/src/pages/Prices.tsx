@@ -1,4 +1,4 @@
-import { FEATURES } from '@flicker/schemas';
+import { FEATURES, whyItWaits } from '@flicker/schemas';
 import { Button, Chip, Dialog, Field, Select, useToast } from '@flicker/ui';
 import { useState } from 'react';
 import { useChange, useLoad, wordsFor } from '../api';
@@ -43,7 +43,11 @@ export function Prices({ me }: { me: Me }) {
                     text={
                       listed?.pricePaise != null && listed.floorPaise !== null
                         ? `Starts at ${rupees(listed.pricePaise)} a month, lowest ${rupees(listed.floorPaise)}`
-                        : undefined
+                        : listed?.release === 'soon'
+                          ? whyItWaits(f.dockId)
+                          : f.dockId === 'rewards'
+                            ? 'Prepaid credit in it waits until a CA or a lawyer has looked at it'
+                            : undefined
                     }
                     end={
                       <span className="flex items-center gap-1">
@@ -185,6 +189,7 @@ function Edit({ dockId, listed, stopped, onClose, onSaved }: EditProps) {
       {!isSetup && (
         <>
           <Select label="Release" value={release} options={RELEASES} onChange={setRelease} />
+          {whyItWaits(dockId) && <p className="text-on-surface-variant">{whyItWaits(dockId)}.</p>}
           <div className="border-t border-outline-variant pt-3">
             <ReasonButton
               label={stopped ? 'Start again' : 'Stop for everyone'}

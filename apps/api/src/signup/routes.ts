@@ -1,6 +1,14 @@
 import { control, data, type Database, type Tx } from '@flicker/db';
 import type { DockDefinition, TenantSwitches } from '@flicker/dock-sdk';
-import { FEATURES, featuresNeededBy, NAMED, recordId, SAID, typed } from '@flicker/schemas';
+import {
+  FEATURES,
+  featuresNeededBy,
+  firstRelease,
+  NAMED,
+  recordId,
+  SAID,
+  typed,
+} from '@flicker/schemas';
 import {
   AppError,
   classifyError,
@@ -85,10 +93,12 @@ const counted = (n: number, one: string, more: string) => `${n} ${n === 1 ? one 
 /** Features a restaurant can ask for. What they cost is set for each restaurant, at the approval. */
 async function onOffer(tx: Tx): Promise<Set<string>> {
   const rows = await tx
-    .select({ dockId: priceList.dockId })
-    .from(priceList)
-    .where(eq(priceList.release, 'live'));
-  return new Set(rows.map((r) => r.dockId));
+    .select({ dockId: priceList.dockId, release: priceList.release })
+    .from(priceList);
+  const said = new Map(rows.map((r) => [r.dockId, r.release]));
+  return new Set(
+    FEATURES.map((f) => f.dockId).filter((id) => (said.get(id) ?? firstRelease(id)) === 'live'),
+  );
 }
 
 /** Newest published version numbers for terms and privacy, reading only the granted columns. */

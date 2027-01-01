@@ -4,6 +4,7 @@ import { displayName, recordId } from './base';
 export * from './base';
 export * from './customers';
 export { FEATURES, featuresNeededBy, type Feature } from './features';
+export { firstRelease, whyItWaits, type Release } from './releases';
 
 export const tenantStatus = z.enum(['pending', 'active', 'suspended', 'closed']);
 export type TenantStatus = z.infer<typeof tenantStatus>;

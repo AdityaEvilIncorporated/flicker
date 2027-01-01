@@ -274,17 +274,6 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
     );
     return { id };
   },
-  // Live features without a starting price, as a superadmin sets them.
-  '/sale': async (url) => {
-    for (const id of (url.searchParams.get('docks') ?? '').split(',')) {
-      await control(
-        `INSERT INTO price_list (dock_id, price_paise, floor_paise, release)
-         VALUES ($1, NULL, NULL, 'live') ON CONFLICT (dock_id) DO NOTHING`,
-        [id],
-      );
-    }
-    return true;
-  },
   // Somebody pays an order on the payment service's form.
   '/pay': async (url) => {
     const order = url.searchParams.get('order') ?? '';

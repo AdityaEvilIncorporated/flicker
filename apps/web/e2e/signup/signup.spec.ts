@@ -93,7 +93,6 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   browser,
 }) => {
   test.setTimeout(120_000);
-  await helper('sale?docks=menu,qr,tables');
   await helper('legal');
   const email = `owner-${Date.now()}@example.com`;
   const owner = await open(browser, WEB);

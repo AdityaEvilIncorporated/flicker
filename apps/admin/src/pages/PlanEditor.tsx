@@ -1,4 +1,4 @@
-import { FEATURES, featuresNeededBy } from '@flicker/schemas';
+import { FEATURES, featuresNeededBy, whyItWaits } from '@flicker/schemas';
 import { Button, Checkbox, Dialog, Field, Select } from '@flicker/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLoad, wordsFor } from '../api';
@@ -149,9 +149,9 @@ export function PlanEditor(props: PlanEditorProps) {
     const hints = [
       ...(listed?.pricePaise != null ? [`Starts at ${rupees(listed.pricePaise)}`] : []),
       ...(asked.includes(dockId) ? ['Asked for'] : []),
-      ...(line === undefined && !ready ? ['Not released yet'] : []),
+      ...(line === undefined && !ready ? [whyItWaits(dockId) ?? 'Coming soon'] : []),
       ...(listed?.release === 'beta' ? ['Beta'] : []),
-      ...(needs ? ['Needs Menu'] : []),
+      ...(needs ? [`Needs ${needs.map(featureName).join(', ')}`] : []),
       ...(line?.trialEndsAt != null
         ? [
             new Date(line.trialEndsAt) > new Date()
