@@ -68,12 +68,18 @@ export const newBill = z
     /** For a discount above the limit: `discounts.give`, this bill's id and the discount. */
     approvalId,
     /**
+     * What staff chose from Rewards. The discount is then exactly what it says, and needs no manager:
+     * the restaurant set it. Rewards confirms it while the bill is saved.
+     */
+    offer: z.strictObject({ pickId: id }).nullable().default(null),
+    /**
      * Voids another bill and puts this one in its place. The approval is for `bills.void`, the old
      * bill's id and its total.
      */
     corrects: z.strictObject({ billId: id, reason, approvalId }).nullable().default(null),
   })
-  .refine(somethingToBill, 'Nothing to bill');
+  .refine(somethingToBill, 'Nothing to bill')
+  .refine((b) => b.offer === null || b.discount !== null, 'An offer takes something off');
 export type NewBill = z.output<typeof newBill>;
 
 export const voidInput = z.strictObject({ reason, approvalId });

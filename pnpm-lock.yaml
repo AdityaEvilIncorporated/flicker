@@ -105,6 +105,9 @@ importers:
       '@flicker/dock-qr':
         specifier: workspace:*
         version: link:../../docks/qr
+      '@flicker/dock-rewards':
+        specifier: workspace:*
+        version: link:../../docks/rewards
       '@flicker/dock-sdk':
         specifier: workspace:*
         version: link:../../packages/dock-sdk
