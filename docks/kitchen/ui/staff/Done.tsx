@@ -35,11 +35,7 @@ export default function Done({ canFinish }: { canFinish: boolean }) {
             const served = ticket.items.filter((i) => i.state === 'served');
             const name = ticketName(ticket);
             return (
-              <li
-                key={ticket.ticketId}
-                aria-label={name}
-                className="flex flex-col gap-2 rounded-lg border border-outline-variant bg-surface-bright p-3"
-              >
+              <li key={ticket.ticketId} aria-label={name} className="flex flex-col gap-2 panel p-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <h3 className="text-heading">
                     {ticket.label}{' '}

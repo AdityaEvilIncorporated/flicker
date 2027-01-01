@@ -31,7 +31,7 @@ export function OldNote({ error }: { error: ServerError | undefined }) {
   return (
     <p
       role="status"
-      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex gap-2 rounded bg-secondary-container p-3 text-on-secondary-container"
     >
       <CloudOff aria-hidden className="size-5 shrink-0" />
       {online
@@ -52,7 +52,7 @@ export function CallButton({ customerId }: { customerId: string }) {
     return (
       <a
         href={`tel:${phone}`}
-        className="flex min-h-touch items-center justify-center gap-2 rounded border border-outline bg-surface-bright px-4 text-label-lg"
+        className="flex min-h-touch items-center justify-center gap-2 rounded bg-surface-high px-4 text-label-lg"
       >
         <Phone aria-hidden className="size-5" />
         {phone}

@@ -60,7 +60,7 @@ export function TimedMenus({ menu, canChange }: PageProps) {
                 <span className="min-w-0 grow">
                   <span className="block text-label-lg">{t.name}</span>
                   <span className="block text-caption text-on-surface-variant">
-                    {clock(t.fromMinute)} to {clock(t.toMinute)} ·{' '}
+                    {clock(t.fromMinute)} to {clock(t.toMinute)},{' '}
                     {t.itemIds.length === 1 ? '1 item' : `${t.itemIds.length} items`}
                   </span>
                 </span>

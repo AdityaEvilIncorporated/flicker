@@ -88,10 +88,10 @@ async function pinSignIn(page: Page, name: Name, pin: string = PINS[name]) {
     .click();
   await typePin(page, pin);
 }
-/** The app's own header, not the name above the PIN pad. */
+/** The app's own header, not the name above the PIN pad. An owner reads the restaurant's name there. */
 const signedInAs = (page: Page, name: Name | 'Owner') =>
   expect(
-    page.getByRole('heading', { level: 1, name: name === 'Owner' ? 'Home' : name, exact: true }),
+    page.getByRole('heading', { level: 1, name: name === 'Owner' ? 'Cafe' : name, exact: true }),
   ).toBeVisible();
 
 async function settings(page: Page, entry?: string | RegExp) {

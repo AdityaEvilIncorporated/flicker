@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 /** The same mark for the browser tab, where the page's colours do not reach. */
 export const MARK_ICON = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="2" y="7" width="28" height="5" rx="1.5" fill="#0f766e"/><path d="M16 12V24M8 27.5C12 26.5 14.5 25.5 16 23C17.5 25.5 20 26.5 24 27.5" fill="none" stroke="#0f766e" stroke-width="3.4" stroke-linecap="round"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="2" y="7" width="28" height="5" rx="1.5" fill="#17603a"/><path d="M16 12V24M8 27.5C12 26.5 14.5 25.5 16 23C17.5 25.5 20 26.5 24 27.5" fill="none" stroke="#17603a" stroke-width="3.4" stroke-linecap="round"/></svg>',
 )}`;
 
 function Chair({ className }: { className?: string }) {

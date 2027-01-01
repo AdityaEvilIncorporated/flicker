@@ -168,6 +168,8 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await signUp('Second Kitchen', 'menu');
   const { email } = await helper<{ email: string }>('superadmin?name=Test%20Superadmin');
   boss = await signIn(browser, email, true);
+  // The last good backup of this server is 30 hours old.
+  await expect(boss.getByText('No good backup for a day')).toBeVisible();
   await check(boss, 'home');
 
   await boss.goto('/#/prices');
@@ -417,7 +419,7 @@ test('an admin without rights only looks and recommends; a superadmin decides', 
   await boss.getByRole('button', { name: 'Turn off for everyone' }).click();
   await dialog(boss).getByLabel('Reason').fill('A fault everywhere');
   await dialog(boss).getByRole('button', { name: 'Turn off' }).click();
-  await expect(boss.getByText('Ordering in the app is off for everyone')).toBeVisible();
+  await expect(boss.getByText('Ordering in the app is off', { exact: true }).first()).toBeVisible();
   await check(boss, 'home-ordering-off');
   await looker.goto('/#/');
   await looker.reload();
@@ -431,7 +433,7 @@ test('an admin without rights only looks and recommends; a superadmin decides', 
   await boss.getByRole('button', { name: 'Turn on for everyone' }).click();
   await dialog(boss).getByLabel('Reason').fill('The fault is mended');
   await dialog(boss).getByRole('button', { name: 'Turn on' }).click();
-  await expect(boss.getByText('Ordering in the app is off for everyone')).toBeHidden();
+  await expect(boss.getByText('Ordering in the app is on', { exact: true }).first()).toBeVisible();
   await expect(boss.getByText('Ordering in the app is off for Test Cafe')).toBeVisible();
   await boss.goto(`/#/restaurants/${cafe.id}`);
   await boss.getByRole('button', { name: 'Turn on again' }).click();

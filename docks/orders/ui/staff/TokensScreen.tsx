@@ -31,7 +31,7 @@ export default function TokensScreen({ canFinish }: ScreenProps) {
       .join(', ') || 'None';
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <OfflineNote since={loadedAt}>
         No internet. What other devices did since is not here.
       </OfflineNote>
@@ -47,9 +47,9 @@ export default function TokensScreen({ canFinish }: ScreenProps) {
               ['Ready to collect', numbers(true)],
               ['Being made', numbers(false)],
             ].map(([label, value]) => (
-              <div key={label} className={`${CARD} p-3`}>
+              <div key={label} className="panel px-4 py-3">
                 <p className="text-label">{label}</p>
-                <p className="mt-1 text-heading">{value}</p>
+                <p className="figure mt-1 text-display">{value}</p>
               </div>
             ))}
           </div>
@@ -57,13 +57,13 @@ export default function TokensScreen({ canFinish }: ScreenProps) {
             {tokens.map((o) => (
               <li key={o.orderId} className={ROW}>
                 <a href={orderHref(o.orderId)} className="min-w-0 grow">
-                  <span className="block text-title">{o.token}</span>
+                  <span className="figure block text-headline">{o.token}</span>
                   <span className="block truncate text-on-surface-variant">
                     {o.lines
                       .filter((l) => !l.cancelled)
                       .map((l) => `${amountText(l.amount)} ${l.name}`)
-                      .join(', ')}{' '}
-                    · {rupees(o.totalPaise)}
+                      .join(', ')}
+                    {`, ${rupees(o.totalPaise)}`}
                   </span>
                 </a>
                 {canFinish && o.stage === 'ready' && !(o.payFirst && !o.markedPaid) ? (

@@ -1,7 +1,7 @@
 import { Button, Dialog, Select, TextArea, useToast } from '@flicker/ui';
 import { useState } from 'react';
 import { useChange, useLoad, wordsFor } from '../api';
-import { LINK_BUTTON, Panel, Row, Rows } from '../parts';
+import { LINK, Panel, Row, Rows } from '../parts';
 import type { OnlineOrder, OnlinePayments, RestaurantPay } from '../types';
 import { day, paidFor, rupees } from '../words';
 
@@ -199,20 +199,20 @@ export function Refund(props: {
 }
 
 /** On Home, only when there are any. */
-export function PaymentsThatNeedYou() {
+export function usePaymentRows() {
   const { data } = useLoad<OnlinePayments>('pay');
-  if (data === undefined) return null;
+  if (data === undefined) return [];
   const { failed, ended, paidTwice, failedRefunds } = data;
   const open = (r: { restaurantId: string; restaurant: string }, words: string) => (
     <a
-      className={LINK_BUTTON}
+      className={LINK}
       href={`#/restaurants/${r.restaurantId}/billing`}
       aria-label={`${words}: ${r.restaurant}`}
     >
       {words}
     </a>
   );
-  const rows = [
+  return [
     ...paidTwice.map((p) => (
       <Row
         key={`twice ${p.id}`}
@@ -246,10 +246,4 @@ export function PaymentsThatNeedYou() {
       />
     )),
   ];
-  if (rows.length === 0) return null;
-  return (
-    <Panel title="Payments that need you">
-      <Rows>{rows}</Rows>
-    </Panel>
-  );
 }

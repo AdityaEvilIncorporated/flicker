@@ -107,11 +107,11 @@ export function CartView({
   const gone = cart.items.some((item) => item.price === null);
   return (
     <div className="flex flex-col gap-4">
-      <p className="flex gap-2 rounded-md border border-primary-container bg-primary-container p-3 text-on-primary-container">
+      <p className="flex gap-2 text-on-surface-variant">
         <Users aria-hidden className="size-5 shrink-0" />
         Everyone at your table can see and change this cart before it is sent.
       </p>
-      <ul className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright">
+      <ul className="panel-rows divide-y divide-outline-variant">
         {cart.items.map((item) => (
           <Line
             key={item.lineId}
@@ -124,11 +124,11 @@ export function CartView({
           />
         ))}
       </ul>
-      <p className="flex items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright p-3 text-title">
+      <p className="flex items-center justify-between gap-3 panel px-4 py-3 text-title">
         <span>
           Total, {taxWord(cart.items.flatMap((i) => (i.price ? [i.price.taxClass] : [])))}
         </span>
-        <span>{money(cart.totalPaise)}</span>
+        <span className="figure text-headline">{money(cart.totalPaise)}</span>
       </p>
       {!off && (
         <Field
@@ -196,7 +196,7 @@ function Line({
   const extras = price?.choices.map((c) => (c.count > 1 ? `${c.count} × ${c.name}` : c.name));
 
   return (
-    <li className="flex flex-col gap-2 p-3">
+    <li className="flex flex-col gap-2 px-4 py-3">
       <div className="flex justify-between gap-3">
         <span className="min-w-0 break-words text-body-lg font-semibold">{name}</span>
         {price && <span className="shrink-0 text-label-lg">{money(price.linePaise)}</span>}
@@ -225,7 +225,7 @@ function Line({
             disabled={disabled}
             onClick={remove}
             aria-label={`Remove ${name}`}
-            className="grid size-touch shrink-0 place-items-center rounded-full"
+            className="grid size-touch shrink-0 place-items-center rounded"
           >
             <Trash2 aria-hidden className="size-4" />
           </button>

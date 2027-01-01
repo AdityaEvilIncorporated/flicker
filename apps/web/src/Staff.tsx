@@ -14,7 +14,7 @@ import {
   type DockUi,
 } from '@flicker/dock-sdk/ui';
 import { AppShell, Button, Loading, type NavItem } from '@flicker/ui';
-import { House, Settings as Gear, Users } from 'lucide-react';
+import { Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { AgreementGate } from './agreement/AgreementGate';
 import { useHeld } from './base/hold';
@@ -129,14 +129,12 @@ export function Staff({
     {
       label: preparing ? 'Set up' : 'Home',
       href: '#/',
-      icon: <House aria-hidden className="size-5" />,
       current: !records && found.kind === 'none' && !settings,
     },
     ...navEntries(preparing ? [] : entries).map(({ screen, href, wideOnly }) => ({
       label: screen.title,
       href,
       wideOnly,
-      icon: <screen.icon aria-hidden className="size-5" />,
       current: found.kind === 'screen' && barPlace(trail) === href,
     })),
     ...(preparing
@@ -145,7 +143,6 @@ export function Staff({
           {
             label: 'Settings',
             href: '#/settings',
-            icon: <Gear aria-hidden className="size-5" />,
             current: settings !== null || records !== undefined,
           },
         ]),
@@ -255,9 +252,9 @@ export function Staff({
               <SyncBadge link={!held} />
               {person.staffId !== undefined && (
                 <Button
-                  look="secondary"
+                  look="quiet"
                   icon={<Users aria-hidden className="size-5" />}
-                  className="gap-0 px-3 sm:gap-2 sm:px-4"
+                  className="gap-0 px-3 text-on-surface! sm:gap-2"
                   onClick={startSwitching}
                 >
                   <span className="sr-only sm:not-sr-only">Switch</span>

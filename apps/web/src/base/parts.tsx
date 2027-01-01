@@ -5,8 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { errorText } from './errors';
 import { isNoAnswer } from './sign-in';
 
-export const LIST =
-  'divide-y divide-outline-variant overflow-hidden rounded-md border border-outline-variant bg-surface-bright';
+export const LIST = 'panel-rows divide-y divide-outline-variant';
 export const ROW =
   'flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left -outline-offset-2 hover:bg-surface-container';
 
@@ -22,7 +21,7 @@ export function Page({
   children: ReactNode;
 }) {
   usePageHead({ title, back });
-  return <div className="mx-auto flex max-w-2xl flex-col gap-4">{children}</div>;
+  return <div className="mx-auto flex w-full max-w-2xl flex-col lg:mx-0 gap-4">{children}</div>;
 }
 
 export function RowText({ title, note }: { title: ReactNode; note?: ReactNode }) {
@@ -61,7 +60,7 @@ export function Waiting({ error, retry }: { error: ServerError | undefined; retr
 export function Failure({ children }: { children: string | undefined }) {
   if (!children) return null;
   return (
-    <p role="alert" className="rounded-md border border-error bg-error-container p-3">
+    <p role="alert" className="rounded bg-error-container p-3">
       {children}
     </p>
   );

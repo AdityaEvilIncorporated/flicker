@@ -90,7 +90,7 @@ export default function PayPart({ context }: PartProps) {
                         p.reference !== null && p.method === 'card' && `Card ${p.reference}`,
                       ]
                         .filter(Boolean)
-                        .join(' · ')}
+                        .join(', ')}
                 </span>
               </span>
               {p.unsent && <Chip status="queued" label="Not sent" />}
@@ -138,7 +138,7 @@ export default function PayPart({ context }: PartProps) {
         </Hint>
       )}
       {overPaise > 0 && (
-        <div className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container">
+        <div className="flex flex-col gap-2 rounded bg-secondary-container p-3 text-on-secondary-container">
           <p>The guest paid {rupees(overPaise)} too much.</p>
           {can('payments.record') && canFinish('payments') && device && !unsent && online && (
             <Button look="secondary" onClick={() => setGiving(true)}>

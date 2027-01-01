@@ -80,7 +80,7 @@ export function OfflineNote({ loadedAt }: { loadedAt: number | undefined }) {
   return online ? null : (
     <p
       role="status"
-      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex gap-2 rounded bg-secondary-container p-3 text-on-secondary-container"
     >
       <CloudOff aria-hidden className="size-5 shrink-0" />
       <span>
@@ -237,7 +237,7 @@ export function Stale({ onShow }: { onShow: () => void }) {
   return (
     <div
       role="alert"
-      className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex flex-col gap-2 rounded bg-secondary-container p-3 text-on-secondary-container"
     >
       <p>Someone else changed this while it was open. What you typed here is not saved.</p>
       <Button look="secondary" onClick={onShow}>
@@ -264,9 +264,8 @@ export function Header({
   );
 }
 
-export const CARD =
-  'divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright';
-export const ROW = 'flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left';
+export const CARD = 'panel-rows divide-y divide-outline-variant';
+export const ROW = 'flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left';
 
 /** A line that opens something, with what it holds now on the right. */
 export function OpenRow({

@@ -18,6 +18,7 @@ export function OrderingSwitch({
   if (off) {
     return (
       <ReasonButton
+        asLink={everyone}
         label={everyone ? 'Turn on for everyone' : 'Turn on again'}
         action="Turn on"
         path={`${path}/start`}
@@ -34,6 +35,7 @@ export function OrderingSwitch({
   }
   return (
     <ReasonButton
+      asLink={everyone}
       label={everyone ? 'Turn off for everyone' : 'Turn off ordering in the app'}
       action="Turn off"
       look="danger"

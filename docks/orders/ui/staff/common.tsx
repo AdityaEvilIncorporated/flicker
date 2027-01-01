@@ -83,7 +83,7 @@ export function OfflineNote({
   return useOnline() ? null : (
     <p
       role="status"
-      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex gap-2 rounded bg-secondary-container p-3 text-on-secondary-container"
     >
       <CloudOff aria-hidden className="size-5 shrink-0" />
       <span>
@@ -368,7 +368,7 @@ export function Reason({ id, children }: { id?: string; children: ReactNode }) {
 export function Notes({ order }: { order: ShownOrder }) {
   if (order.notes.length === 0) return null;
   return (
-    <div className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container">
+    <div className="rounded bg-secondary-container p-3 text-on-secondary-container">
       {order.where === 'held' && <p>A manager has to decide before this order counts.</p>}
       {order.notes.map((note) => (
         <p key={note}>{note}</p>
@@ -407,7 +407,7 @@ function GuestAnswers({
   const toast = useToast();
   const { run, busy } = useSave();
   const path = qrOrderPath(orderId);
-  const mayDecide = useFresh<{ mayDecide: boolean }>(path).data?.mayDecide === true;
+  const mayDecide = useFresh<{ mayDecide: boolean }>(path).data?.mayDecide;
 
   const answer = (changeId: string, how: 'confirm' | 'withdraw') =>
     void run(async () => {
@@ -425,7 +425,7 @@ function GuestAnswers({
       onDone();
     });
 
-  return waiting.map((q) => (
+  const dishes = waiting.map((q) => (
     <div key={q.changeId} className="flex flex-col gap-2">
       <AskedDishes asked={q} />
       {mayDecide && (
@@ -449,6 +449,14 @@ function GuestAnswers({
       )}
     </div>
   ));
+  return (
+    <>
+      {dishes}
+      {mayDecide === false && (
+        <p>A manager, or whoever accepts QR orders here, can answer for them.</p>
+      )}
+    </>
+  );
 }
 
 /** Dishes that are not on the order, because its guests have not said yes. */
@@ -469,7 +477,7 @@ export function ForGuests({
   return (
     <section
       aria-label="Waiting for the guests"
-      className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex flex-col gap-2 rounded bg-secondary-container p-3 text-on-secondary-container"
     >
       {waiting.length > 0 ? (
         <>
@@ -489,12 +497,10 @@ export function ForGuests({
   );
 }
 
-export const CARD =
-  'divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright';
-export const ROW = 'flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left';
+export const CARD = 'panel-rows divide-y divide-outline-variant';
+export const ROW = 'flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left';
 /** Stays in reach above the bottom bar while the list scrolls. */
-export const FOOT =
-  'sticky bottom-16 z-[5] -mx-4 flex flex-wrap gap-2 border-t border-outline-variant bg-surface px-4 py-3 lg:bottom-0';
+export const FOOT = 'footbar';
 
 /** A choice among a few, shown side by side. */
 export function Pills<V extends string>({
@@ -511,7 +517,7 @@ export function Pills<V extends string>({
   disabled?: boolean;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex gap-2 overflow-x-auto p-0.5">
+    <div role="group" aria-label={label} className="-mx-4 flex gap-2 overflow-x-auto px-4 py-0.5">
       {options.map(([key, text]) => (
         <button
           key={key}
@@ -519,12 +525,7 @@ export function Pills<V extends string>({
           aria-pressed={value === key}
           disabled={disabled}
           onClick={() => onChange(key)}
-          className={
-            'min-h-touch shrink-0 grow rounded-md border px-4 text-label-lg disabled:opacity-50 ' +
-            (value === key
-              ? 'border-primary bg-primary text-on-primary'
-              : 'border-outline-variant bg-surface-bright')
-          }
+          className="pick grow lg:grow-0 disabled:opacity-50"
         >
           {text}
         </button>
@@ -537,10 +538,7 @@ export function Pills<V extends string>({
 export function Problem({ text }: { text: string | undefined }) {
   return (
     text && (
-      <p
-        role="alert"
-        className="w-full rounded-md border border-error bg-error-container p-3 text-on-error-container"
-      >
+      <p role="alert" className="w-full rounded bg-error-container p-3 text-on-error-container">
         {text}
       </p>
     )
