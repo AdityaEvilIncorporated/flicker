@@ -245,6 +245,26 @@ describe('customers who pay later', () => {
     ]);
   });
 
+  test('only cash is told to Payments, once, and goes out again when it is taken back', async () => {
+    const { boss, customer } = await world.restaurant();
+    const customerId = await customer();
+    const at = `/customers/${customerId}`;
+    const before = fakes.payments.otherCash.length;
+    const told = () => fakes.payments.otherCash.slice(before);
+    const owedId = randomUUID();
+    await boss.ok(`${at}/owed`, { amountPaise: 30_000, note: 'From the notebook' }, owedId);
+    await boss.ok(`${at}/paid`, paid(5_000, 30_000));
+    expect(told()).toEqual([]);
+    const [id, undoId] = [randomUUID(), randomUUID()];
+    const cash = paid(10_000, 25_000, { paidBy: 'cash' });
+    await boss.ok(`${at}/paid`, cash, id);
+    await boss.ok(`${at}/paid`, cash, id);
+    expect(told()).toEqual([10_000]);
+    await boss.ok(`/entries/${id}/take-back`, { reason: 'Wrong sum' }, undoId);
+    await boss.ok(`/entries/${id}/take-back`, { reason: 'Wrong sum' }, undoId);
+    expect(told()).toEqual([10_000, -10_000]);
+  });
+
   test('a bill that became less is owed less, once, also when the news comes twice', async () => {
     const shop = await world.restaurant();
     const customerId = await shop.customer();

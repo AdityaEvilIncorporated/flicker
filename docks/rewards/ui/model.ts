@@ -1,8 +1,9 @@
 import type { ShownOffer, ShownPick, Choices } from '../api/offers';
+import type { CreditEntry } from '../api/credit';
 import type { MemberView, ShownRules } from '../api/store';
 import type { EndReason } from '../db/schema';
 
-export type { Choices, ShownOffer, ShownPick, MemberView, ShownRules };
+export type { Choices, CreditEntry, ShownOffer, ShownPick, MemberView, ShownRules };
 
 export const PATH = '/api/docks/rewards';
 export const GUESTS = '#/d/rewards/guests';
@@ -24,6 +25,14 @@ export interface OnBill {
   readonly guest: MemberView | null;
   readonly earned: number;
   readonly hasOffer: boolean;
+  /** Null where nobody knows what is open on the bill. */
+  readonly credit: { readonly paidPaise: number; readonly duePaise: number } | null;
+}
+export interface Ready {
+  readonly toUse: boolean;
+  readonly toNote: boolean;
+  readonly toSell: boolean;
+  readonly hasCredit: boolean;
 }
 
 /** The guest's code in a scanned address, or undefined when it is another kind of code. */

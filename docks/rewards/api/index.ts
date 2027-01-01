@@ -16,6 +16,7 @@ import {
   getPrincipal,
   requirePermission,
   useApproval,
+  type ApprovalAction,
   type Principal,
 } from '@flicker/station/staff';
 import { and, desc, eq, sql } from 'drizzle-orm';
@@ -25,13 +26,27 @@ import * as t from '../db/schema';
 import { rewardsManifest } from '../manifest';
 import { rewardsOffer } from './calls';
 import {
+  CREDIT_ACTION,
+  creditOnBill,
+  holders,
+  listCredit,
+  payOutCredit,
+  sellCredit,
+  undoCredit,
+  spendCredit,
+} from './credit';
+import {
   choicesInput,
   endVisitInput,
   findInput,
   id as idText,
   offerInput,
+  payOutInput,
   pickInput,
   pointRulesInput,
+  sellInput,
+  undoInput,
+  useCreditInput,
   visitInput,
   type PointRulesInput,
 } from './input';
@@ -90,13 +105,15 @@ function principalOf(c: Ctx): Principal {
 
 /** Lets through who may take back alone, else spends a manager's PIN given for this one record. */
 const approveBy =
-  (principal: Principal, act: Act) =>
-  async (approvalId: string | null, about: string): Promise<string | undefined> => {
-    const action = 'stamps.take_back';
+  (principal: Principal, act: Act, action: ApprovalAction) =>
+  async (
+    approvalId: string | null,
+    about: { readonly recordId: string; readonly amountPaise?: number },
+  ): Promise<string | undefined> => {
     if (can(principal.role, action)) return undefined;
     if (approvalId === null || principal.kind !== 'staff') refuse('needs_approval', { action });
     try {
-      const wanted = { approvalId, action, recordId: about } as const;
+      const wanted = { approvalId, action, ...about };
       return (await useApproval(act.tx, principal, wanted, act.at)).approvedBy;
     } catch (err) {
       if (err instanceof AppError && err.code === 'APPROVAL_REQUIRED') {
@@ -129,7 +146,11 @@ async function setRules(act: PersonAct, input: PointRulesInput): Promise<{ repea
   return { repeat: false };
 }
 
-function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {
+function registerRoutes(
+  app: Hono<StationEnv>,
+  deps: DockRouteDeps,
+  { now, mayHaveCredit }: Required<RewardsOptions>,
+): void {
   /** Cashiers, managers and owners: whoever keeps customer records. */
   const mayServe = requirePermission('customers.use');
   const mayManage = requirePermission('docks.manage');
@@ -211,6 +232,9 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         /** Switched off, earned points can still be used. */
         toUse: rules !== undefined || offers.length > 0,
         toNote: rules?.active === true || offers.some((o) => o.terms.everyVisits !== null),
+        /** Credit can be sold, and somebody has some. */
+        toSell: mayHaveCredit(session.tenantId),
+        hasCredit: (await holders({ tx, session }, 1)).total > 0,
       };
     });
     return c.json(ready);
@@ -424,6 +448,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         guest: visit === undefined ? null : await viewOf(act, visit.memberId),
         earned: sum?.points ?? 0,
         hasOffer: use !== undefined,
+        credit: await creditOnBill(act, others, billId),
       };
     });
     return done instanceof Response ? done : c.json(done);
@@ -450,6 +475,59 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     });
   });
 
+  // Prepaid credit
+
+  app.get('/guests/:id/credit', mayServe, async (c) => {
+    const memberId = idParam(c);
+    const session = deps.getSession(c);
+    const page = pageOf(c);
+    return c.json(
+      await deps.dataDb.withTenant(session, (tx) => listCredit({ tx, session }, memberId, page)),
+    );
+  });
+
+  type Changed = Awaited<ReturnType<typeof sellCredit>>;
+  const creditChange = (
+    c: Ctx,
+    work: (
+      act: PersonAct,
+      others: ReturnType<typeof othersOf>,
+      approve: ReturnType<typeof approveBy>,
+    ) => Promise<Changed>,
+  ) =>
+    change(c, async (act, principal) => {
+      const approve = approveBy(principal, act, CREDIT_ACTION);
+      const { memberId, repeat } = await work(act, othersOf(c, act.tx), approve);
+      return { repeat, record: memberId, body: { guest: await viewOf(act, memberId) } };
+    });
+
+  app.post('/credit', mayServe, async (c) => {
+    const { customerId, ...wanted } = await readJson(c, sellInput);
+    return creditChange(c, async (act, others) => {
+      if (!mayHaveCredit(act.session.tenantId)) refuse('credit_not_here');
+      return sellCredit(act, others, customerId, wanted, MOST_CREDIT_PAISE);
+    });
+  });
+  app.post('/guests/:id/credit/use', mayServe, async (c) => {
+    const memberId = idParam(c);
+    const input = await readJson(c, useCreditInput);
+    return creditChange(c, (act, others) => spendCredit(act, others, memberId, input));
+  });
+  app.post('/guests/:id/credit/pay-out', mayServe, async (c) => {
+    const memberId = idParam(c);
+    const input = await readJson(c, payOutInput);
+    return creditChange(c, (act, others, approve) =>
+      payOutCredit(act, others, memberId, input, approve),
+    );
+  });
+  app.post('/credit/:id/undo', mayServe, async (c) => {
+    const rowId = idParam(c);
+    const input = await readJson(c, undoInput);
+    return creditChange(c, (act, others, approve) =>
+      undoCredit(act, others, rowId, input, approve),
+    );
+  });
+
   app.post('/visits/:id/remove', mayServe, async (c) => {
     const visitId = idParam(c);
     const input = await readJson(c, endVisitInput);
@@ -458,25 +536,55 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         act,
         visitId,
         input,
-        approveBy(principal, act),
+        approveBy(principal, act, 'stamps.take_back'),
       );
       return { repeat, record: memberId, body: { guest: await viewOf(act, memberId) } };
     });
   });
 }
 
+/** One guest can have this much at once: Rs 20,000. */
+const MOST_CREDIT_PAISE = 2_000_000;
+/** Turning the dock off names this many guests and counts the rest. */
+const HOLDERS_LISTED = 50;
+
 export interface RewardsOptions {
   readonly now?: () => Date;
+  /**
+   * Which restaurants may sell prepaid credit. Nobody, unless the server says so: a lawyer or a CA has
+   * to look at it first (`specs/money.md`). What was sold can always be used and paid out.
+   */
+  readonly mayHaveCredit?: (tenantId: string) => boolean;
 }
 
-export function createRewardsDock({ now = () => new Date() }: RewardsOptions = {}) {
+export function createRewardsDock({
+  now = () => new Date(),
+  mayHaveCredit = () => false,
+}: RewardsOptions = {}) {
   return defineDock({
     manifest: rewardsManifest,
     offers: rewardsOffer(now),
-    registerRoutes: (app, deps) => registerRoutes(app, deps, now),
+    registerRoutes: (app, deps) => registerRoutes(app, deps, { now, mayHaveCredit }),
     registerPublicRoutes: (app, deps) => registerRewardsPublicRoutes(app, deps, now),
-    /** Nothing here is unfinished work: points wait for as long as the restaurant said. */
-    openItems: async () => [],
+    whenReadOnly: {
+      // It is the guests' money already.
+      finishes: [
+        'POST /guests/:id/credit/use',
+        'POST /guests/:id/credit/pay-out',
+        'POST /credit/:id/undo',
+      ],
+    },
+    /** Points wait for as long as the restaurant said. Money that guests paid ahead is owed to them. */
+    async openItems({ session, dataDb }) {
+      return dataDb.withTenant(session, async (tx) => {
+        const { rows, total } = await holders({ tx, session }, HOLDERS_LISTED);
+        const items = rows.map(({ memberId, paise }) => ({
+          ...{ kind: 'credit', id: memberId },
+          label: `A guest has Rs ${(paise / 100).toLocaleString('en-IN')} of prepaid credit`,
+        }));
+        return { items, total };
+      });
+    },
   });
 }
 

@@ -147,14 +147,16 @@ export function stockWorld() {
     const session = { tenantId };
     const states = { stock: 'on', menu: 'on', orders: 'on', caller: 'on' } as const;
     /** Orders says that something happened to an order. */
-    const hear = (orderId: string, { eventId = randomUUID() as string, mayBegin = true } = {}) =>
+    const hear = (
+      orderId: string,
+      { type = 'orders.order.accepted', changeId = randomUUID() as string, mayBegin = true } = {},
+    ) =>
       db.withTenant(session, async (tx) => {
-        const type = 'orders.order.accepted';
         const handler = consumer.handlers.get(type);
         if (handler === undefined) throw new Error('Nobody listens');
         await handler({
           ...{ tx, session, mayBegin },
-          event: { id: eventId, type, recordId: orderId, sentAt: clock.now },
+          event: { id: randomUUID(), type, recordId: orderId, changeId, sentAt: clock.now },
           callDock: linked.from('stock', { session, states, caller: { kind: 'event' }, tx }),
         });
       });

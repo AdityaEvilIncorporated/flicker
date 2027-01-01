@@ -21,6 +21,9 @@ interface PaidBill {
 export function fakePayments() {
   const paid = new Set<string>();
   const moves: CashMove[] = [];
+  /** Cash that is for no bill. Below 0 when it went out. */
+  const otherCash: number[] = [];
+  const otherCashIds = new Set<string>();
   const open: ListOf<'listUnpaid'>['bills'] = [];
   const sums: ListOf<'sumMoves'>['rows'] = [];
   /** By day, for reports. */
@@ -56,6 +59,12 @@ export function fakePayments() {
       bill.onAccountPaise -= amountPaise;
       return yes({ billId, duePaise: due(bill) });
     },
+    recordCash: ({ changeId, amountPaise, way, undoes }) => {
+      if (undoes !== undefined && !otherCashIds.has(undoes)) return yes({});
+      otherCashIds.add(changeId);
+      otherCash.push(way === 'in' ? amountPaise : -amountPaise);
+      return yes({});
+    },
     sumMoves: () => yes({ rows: structuredClone(sums) }),
     sumDays: ({ fromDay, toDay }) =>
       yes({ rows: structuredClone(days.filter((d) => d.day >= fromDay && d.day <= toDay)) }),
@@ -76,6 +85,7 @@ export function fakePayments() {
     ...fake,
     paid,
     moves,
+    otherCash,
     open,
     sums,
     days,

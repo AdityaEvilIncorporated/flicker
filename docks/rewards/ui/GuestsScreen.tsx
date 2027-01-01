@@ -17,8 +17,9 @@ import {
 import { PageHeader } from '@flicker/ui';
 import { useState } from 'react';
 import { FindGuest, type Person } from './Choose';
+import { SellCredit } from './Credit';
 import { GuestPage } from './GuestPage';
-import { guestHref, nameOf, PATH, RULES, type MemberView } from './model';
+import { guestHref, GUESTS, nameOf, PATH, RULES, type MemberView, type Ready } from './model';
 import { REASONS } from './reasons';
 import { TypedBill } from './TypedBill';
 import { pointsText } from './words';
@@ -32,7 +33,9 @@ export default function GuestsScreen({ canChange, rest }: ScreenProps) {
         <GuestFor key={second} billId={second} />
       ) : first === 'new' && canChange ? (
         <TypedBill customerId={second} />
-      ) : first === '' || first === 'for' || first === 'new' ? (
+      ) : first === 'credit' && second !== '' && canChange ? (
+        <SellCredit key={second} customerId={second} />
+      ) : ['', 'for', 'new', 'credit'].includes(first) ? (
         <Start canChange={canChange} />
       ) : (
         <GuestPage key={first} memberId={first} canChange={canChange} />
@@ -78,7 +81,9 @@ function Start({ canChange }: { canChange: boolean }) {
     { live: true },
   );
   const { data: rules } = useServer<{ rules: object | null }>(`${PATH}/points`);
+  const { data: ready } = useServer<Ready>(`${PATH}/ready`);
   const byBill = isOn('billing');
+  const toSell = ready?.toSell === true;
 
   const open = ({ customerId }: Person) =>
     void run(async () => {
@@ -88,7 +93,8 @@ function Start({ canChange }: { canChange: boolean }) {
         body: { customerId },
       });
       if (guest !== null) window.location.hash = guestHref(guest.memberId);
-      else if (canChange && !byBill) window.location.hash = `#/d/rewards/guests/new/${customerId}`;
+      else if (canChange && !byBill) window.location.hash = `${GUESTS}/new/${customerId}`;
+      else if (canChange && toSell) window.location.hash = `${GUESTS}/credit/${customerId}`;
       else setProblem('They have no points yet. Open their bill and add them from there.');
     }, setProblem);
 
@@ -111,7 +117,7 @@ function Start({ canChange }: { canChange: boolean }) {
         </div>
       )}
       <Problem text={problem} />
-      <FindGuest busy={busy} mayAdd={canChange && !byBill} onGuest={open} />
+      <FindGuest busy={busy} mayAdd={canChange && (!byBill || toSell)} onGuest={open} />
       {!data ? (
         <Waiting error={error} reload={reload} what="the guests" />
       ) : data.guests.length === 0 ? (

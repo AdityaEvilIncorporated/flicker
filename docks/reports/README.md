@@ -26,6 +26,8 @@ go in, and the sheet says so if there were more. Text stays text, whatever it st
 PDF is the browser's own "Save as PDF" in its print window. The server makes none: a PDF with Hindi in it
 needs fonts and a layout engine there, for the same page.
 
+Money of the bar is not in these reports. It is outside GST and in no bill of Billing; see Bar bills.
+
 ## Addresses, under `/api/docks/reports`
 
 All need `reports.view` and take `fromDay` and `toDay`, such as `2026-12-28`.
