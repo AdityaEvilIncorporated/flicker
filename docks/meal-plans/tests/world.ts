@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { mountDocks } from '@flicker/dock-sdk';
+import { standInDock } from '@flicker/dock-sdk/testing';
+import { paymentsCalls } from '@flicker/schemas';
+import { fakePayments } from '@flicker/schemas/testing';
 import { mountCustomers } from '@flicker/station/customers';
 import { mountExport } from '@flicker/station/export';
 import { createDinerService } from '@flicker/station/public';
@@ -23,6 +26,12 @@ export function mealPlansWorld() {
   const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
   const clock = { now: LUNCH };
   const dock = createMealPlansDock({ now: () => clock.now });
+  /** A pretend Payments, off until a test turns it on. */
+  const payments = fakePayments();
+  const besides = standInDock({
+    ...{ id: 'payments', number: 4, contract: paymentsCalls },
+    calls: payments.calls,
+  });
   const switches = new Map<string, boolean>();
   let world: ReturnType<typeof createTestRestaurants>;
   beforeAll(() => {
@@ -34,7 +43,7 @@ export function mealPlansWorld() {
     diners.mount(world.app, {
       openDocks: async ({ tenantId }) => (switches.get(tenantId) ? ['meal-plans'] : []),
     });
-    mountDocks(world.app, [dock], {
+    mountDocks(world.app, [dock, besides], {
       diners,
       controlDb: world.databases.control,
       dataDb: world.dataDb,
@@ -45,6 +54,7 @@ export function mealPlansWorld() {
   });
   beforeEach(() => {
     clock.now = LUNCH;
+    payments.otherCash.length = 0;
   });
   afterAll(async () => {
     await world.close();
@@ -62,7 +72,7 @@ export function mealPlansWorld() {
     dockId: string,
     flags: { approved: boolean; enabled: boolean },
   ) => {
-    switches.set(tenantId, flags.approved && flags.enabled);
+    if (dockId === 'meal-plans') switches.set(tenantId, flags.approved && flags.enabled);
     await control(
       `INSERT INTO tenant_docks (tenant_id, dock_id, approved, enabled) VALUES ($1, $2, $3, $4)
        ON CONFLICT (tenant_id, dock_id) DO UPDATE SET approved = $3, enabled = $4`,
@@ -182,6 +192,7 @@ export function mealPlansWorld() {
   return {
     cluster,
     clock,
+    otherCash: payments.otherCash,
     later,
     dock,
     restaurant,

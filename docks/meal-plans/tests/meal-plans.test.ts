@@ -315,6 +315,30 @@ describe('an early end', () => {
     await shop.owner.ok(path, end(0, null));
   });
 
+  test('cash goes in and out of the drawer, once, and nothing else does', async () => {
+    const shop = await world.restaurant();
+    const payments = (enabled: boolean) =>
+      world.setSwitch(shop.tenantId, 'payments', { approved: true, enabled });
+    // Without Payments nobody counts a drawer, and the sale goes on.
+    await shop.sold({}, undefined, { paidHow: 'cash' });
+    expect(world.otherCash).toEqual([]);
+    await payments(true);
+    const { guestId, planId } = await shop.sold();
+    expect(world.otherCash).toEqual([]);
+    const sale = shop.sale(guestId, { id: planId, pricePaise: 300_000 }, { paidHow: 'cash' });
+    const till = await shop.till();
+    await till.ok('/passes', sale);
+    await till.ok('/passes', sale);
+    expect(world.otherCash).toEqual([300_000]);
+    const end = { reason: 'guest_asked', refundPaise: 120_000, refundHow: 'cash' };
+    const path = `/passes/${sale.id}/end`;
+    expect(await till.refused(path, end)).toBe('needs_approval');
+    const approvalId = await shop.approve(till, sale.id, 120_000);
+    await till.ok(path, { ...end, approvalId });
+    await till.ok(path, { ...end, approvalId });
+    expect(world.otherCash).toEqual([300_000, -120_000]);
+  });
+
   test('at the same moment as a meal: both are kept, or the meal is refused', async () => {
     const shop = await world.restaurant();
     const { guestId, passId } = await shop.sold();
