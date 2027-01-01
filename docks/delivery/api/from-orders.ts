@@ -32,7 +32,7 @@ export async function followOrder(
   order: OrderView,
   mayBegin = true,
   /** Asked once it is this one's turn, or a bill made meanwhile would be forgotten again. */
-  billed: () => Promise<number | null> = () => Promise.resolve(null),
+  billed: () => Promise<Billed> = () => Promise.resolve(NOT_BILLED),
 ): Promise<void> {
   if (order.channel !== 'delivery' || order.practice === true) return;
   // Nobody has said yes to it yet.
@@ -48,7 +48,7 @@ export async function followOrder(
     totalPaise: order.totalPaise,
     orderPaid: order.markedPaid && order.totalPaise > 0,
     orderLabel: order.token,
-    billPaise: await billed(),
+    ...(await billed()),
   };
   const before = await findDelivery(act, id);
   if (before === undefined) {
@@ -101,20 +101,29 @@ export async function followOrder(
   tellScreens(session, deliveryManifest, id);
 }
 
+/** What the bills come to, and what the lines on them came to before discount and tax on top. */
+type Billed = Pick<typeof t.deliveries.$inferSelect, 'billPaise' | 'billedLinesPaise'>;
+const NOT_BILLED: Billed = { billPaise: null, billedLinesPaise: null };
+
 /**
- * What the bills of this order come to. Null without a bill, and for a bill together with other
+ * What the bills of this order come to. Nothing without a bill, and for a bill together with other
  * orders, because nobody can say which part of it is paid at this door.
  */
 async function billedFor(
   callDock: EventHandlerContext['callDock'],
   orderId: string,
-): Promise<number | null> {
+): Promise<Billed> {
   const answer = await callDock('billing', billingCalls).listOrderBills({ orderId });
   // Billing is not there, or has never been on.
-  if (!answer.ok || answer.value.bills.length === 0) return null;
+  if (!answer.ok || answer.value.bills.length === 0) return NOT_BILLED;
   const { bills } = answer.value;
-  if (bills.some((bill) => bill.orderIds.length !== 1)) return null;
-  return bills.reduce((sum, bill) => sum + bill.payablePaise - bill.refundedPaise, 0);
+  if (bills.some((bill) => bill.orderIds.length !== 1)) return NOT_BILLED;
+  return {
+    billPaise: bills.reduce((sum, bill) => sum + bill.payablePaise - bill.refundedPaise, 0),
+    billedLinesPaise: bills
+      .flatMap((bill) => bill.orders)
+      .reduce((sum, order) => sum + order.linesPaise, 0),
+  };
 }
 
 /** A bill was made, voided or given back, so the sum to collect may be another one. */
@@ -127,11 +136,16 @@ async function followBill(context: EventHandlerContext): Promise<void> {
     const delivery = await findDelivery({ tx, session }, orderId);
     // Not in the log yet, or never: it asks for its bill when it comes.
     if (delivery === undefined) continue;
-    const billPaise = await billedFor(callDock, orderId);
-    if (billPaise === delivery.billPaise) continue;
+    const billed = await billedFor(callDock, orderId);
+    if (
+      billed.billPaise === delivery.billPaise &&
+      billed.billedLinesPaise === delivery.billedLinesPaise
+    ) {
+      continue;
+    }
     await tx
       .update(t.deliveries)
-      .set({ billPaise })
+      .set(billed)
       .where(and(eq(t.deliveries.tenantId, session.tenantId), eq(t.deliveries.id, orderId)));
     tellScreens(session, deliveryManifest, orderId);
   }

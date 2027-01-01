@@ -390,47 +390,73 @@ describe('with Orders', () => {
     expect((await rider.get('/runs')).runs).toMatchObject([{ id, collectPaise: 0 }]);
   });
 
+  /** A bill of the order, whose lines on it come to `lines`. */
+  const billOf = (id: string, totalPaise: number, lines: number, change: object = {}) => ({
+    billId: randomUUID(),
+    ...{ orderIds: [id], orders: [{ orderId: id, linesPaise: lines }] },
+    ...{ totalPaise, payablePaise: totalPaise, ...change },
+  });
+
   test('what to collect is what the bill comes to, until somebody types a sum', async () => {
     const { boss, order, hear, rider } = await shop();
     const id = await order([dosa(), dosa()]);
     const collect = async () => {
-      const { collectPaise, hasBill } = await boss.get(`/deliveries/${id}`);
-      return [collectPaise, hasBill];
+      const { collectPaise, taxMayFollow } = await boss.get(`/deliveries/${id}`);
+      return [collectPaise, taxMayFollow];
     };
-    expect(await collect()).toEqual([28_000, false]);
-    const billId = randomUUID();
+    expect(await collect()).toEqual([28_000, true]);
+    const first = billOf(id, 29_400, 28_000);
     const bill = (change: object, type = 'billing.bill.changed') => {
-      billing.setBill({ billId, orderIds: [id], ...change });
-      return hear(billId, { type });
+      billing.setBill({ ...first, ...change });
+      return hear(first.billId, { type });
     };
-    await bill({ totalPaise: 29_400, payablePaise: 29_400 }, 'billing.bill.issued');
-    expect(await collect()).toEqual([29_400, true]);
+    await bill({}, 'billing.bill.issued');
+    expect(await collect()).toEqual([29_400, false]);
     // News of the order does not bring the sum without tax back.
     await hear(id);
-    expect(await collect()).toEqual([29_400, true]);
+    expect(await collect()).toEqual([29_400, false]);
     await pack(boss, id);
     await boss.ok(`/deliveries/${id}/steps`, { step: 'sent', riderStaffId: rider.staffId });
     expect((await rider.get('/runs')).runs).toMatchObject([{ id, collectPaise: 29_400 }]);
     await bill({ refundedPaise: 10_000 });
-    expect(await collect()).toEqual([19_400, true]);
+    expect(await collect()).toEqual([19_400, false]);
     // Together with another order, nobody can say what is paid at this door.
-    await bill({ refundedPaise: 0, orderIds: [id, randomUUID()] });
-    expect(await collect()).toEqual([28_000, false]);
-    await bill({ isVoid: true, orderIds: [id] });
-    expect(await collect()).toEqual([28_000, false]);
+    await bill({ orderIds: [id, randomUUID()] });
+    expect(await collect()).toEqual([28_000, true]);
+    await bill({ isVoid: true });
+    expect(await collect()).toEqual([28_000, true]);
     await bill({ isVoid: false });
     await boss.ok(`/deliveries/${id}`, { collectPaise: 15_000 });
     await bill({ refundedPaise: 100 });
-    expect(await collect()).toEqual([15_000, true]);
+    expect(await collect()).toEqual([15_000, false]);
+  });
+
+  test('dishes added after the bill are collected too, and a second bill brings their tax', async () => {
+    const { boss, order, hear } = await shop();
+    const id = await order([dosa(), dosa()]);
+    const collect = async () => {
+      const { collectPaise, taxMayFollow } = await boss.get(`/deliveries/${id}`);
+      return [collectPaise, taxMayFollow];
+    };
+    const issue = (bill: { billId: string }) => {
+      billing.setBill(bill);
+      return hear(bill.billId, { type: 'billing.bill.issued' });
+    };
+    await issue(billOf(id, 29_400, 28_000));
+    await orders.calls.addLines({ changeId: randomUUID(), orderId: id, lines: [dosa()] });
+    await hear(id);
+    expect(await collect()).toEqual([43_400, true]);
+    await issue(billOf(id, 14_700, 14_000));
+    expect(await collect()).toEqual([44_100, false]);
   });
 
   test('a bill that was there before the order was heard of counts too', async () => {
     const { boss, order, hear } = await shop();
     const id = randomUUID();
-    const billId = randomUUID();
-    billing.setBill({ billId, orderIds: [id], totalPaise: 14_700, payablePaise: 14_700 });
+    const bill = billOf(id, 14_700, 14_000);
+    billing.setBill(bill);
     // Its order is not in the log, so nothing happens.
-    await hear(billId, { type: 'billing.bill.issued' });
+    await hear(bill.billId, { type: 'billing.bill.issued' });
     await order([dosa()], 'delivery', id);
     expect((await boss.get(`/deliveries/${id}`)).collectPaise).toBe(14_700);
   });
