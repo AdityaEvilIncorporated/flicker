@@ -14,7 +14,7 @@
     "typecheck": "pnpm -r --no-sort --workspace-concurrency=3 typecheck",
     "test": "vitest run",
     "build": "pnpm -r build",
-    "pages": "node scripts/release/edge.mjs build && node --test scripts/release/e2e/pages-check.test.mjs",
+    "pages": "node scripts/release/edge.mjs build && node --test scripts/release/e2e/pages-check.test.mjs scripts/release/e2e/start.test.mjs",
     "secrets": "node tools/check/secrets.mjs",
     "typecheck:coverage": "node tools/check/coverage.mjs",
     "docks:lint": "node tools/manifest-lint/lint.mjs",

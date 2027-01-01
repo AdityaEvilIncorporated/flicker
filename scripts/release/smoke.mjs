@@ -49,6 +49,14 @@ for (const site of sites) {
     }
     if (!/<title>[^<]+<\/title>/.test(await r.text())) return 'has no title';
   });
+  await check(`${site} missing file`, async () => {
+    // A browser that gets a page for a script, and may keep it, shows an empty page from then on.
+    const r = await get(new URL(`/assets/gone-${Date.now()}.js`, site));
+    if (r.status !== 404) return `answered ${r.status} instead of 404`;
+    if (/max-age=[1-9]|immutable/.test(r.headers.get('cache-control') ?? '')) {
+      return 'may be kept by the browser';
+    }
+  });
   await check(`${site} server`, async () => {
     const r = await get(new URL('/api/health', site));
     if (r.status !== 200 || !(await r.json()).ok) return `answered ${r.status}`;

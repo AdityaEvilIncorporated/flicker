@@ -14,11 +14,15 @@ const PAGE = '/';
 self.addEventListener('install', (event) => {
   // All or nothing: a half-saved app would open as a blank page. `reload` skips the HTTP cache.
   event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) =>
-        cache.addAll(APP_FILES.map((path) => new Request(path, { cache: 'reload' }))),
-      ),
+    (async () => {
+      const cache = await caches.open(CACHE);
+      await cache.addAll(APP_FILES.map((path) => new Request(path, { cache: 'reload' })));
+      // While a release spreads, a file that is not there yet can be answered with the first page.
+      for (const path of APP_FILES) {
+        const type = (await cache.match(path))?.headers.get('Content-Type') ?? '';
+        if (path !== PAGE && type.startsWith('text/html')) throw new Error(`${path} is a page`);
+      }
+    })(),
   );
 });
 
