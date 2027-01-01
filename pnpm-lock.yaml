@@ -84,6 +84,9 @@ importers:
       '@flicker/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@flicker/dock-bar':
+        specifier: workspace:*
+        version: link:../../docks/bar
       '@flicker/dock-billing':
         specifier: workspace:*
         version: link:../../docks/billing

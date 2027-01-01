@@ -1,3 +1,4 @@
+import { ANSWER_MS, Hint, refusalOf } from '@flicker/dock-sdk/counter';
 import {
   callServer,
   deviceProblem,
@@ -11,9 +12,8 @@ import { Button, ErrorState, Field, Loading, useToast } from '@flicker/ui';
 import { CloudOff } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BAR_PATH, whenText } from './model';
+export { Hint, refusalOf };
 
-/** How long to wait for the server before something is kept on the device instead. */
-const ANSWER_MS = 8_000;
 export const PAGE = 'column flex flex-col gap-5';
 export const LIST = 'panel-rows divide-y divide-outline-variant';
 export const ROW = 'flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left';
@@ -47,23 +47,14 @@ const REFUSALS: Readonly<Record<string, string>> = {
   wrong_sum: 'This is not what the bill comes to.',
 };
 
-export const refusalOf = (error: unknown): string | undefined =>
-  error instanceof ServerError
-    ? (error.body as { refusal?: { reason: string } } | undefined)?.refusal?.reason
-    : undefined;
-
 export function problemText(error: unknown): string {
-  const reason = refusalOf(error);
+  const reason = refusalOf(error)?.reason;
   if (reason !== undefined) return REFUSALS[reason] ?? 'That could not be saved.';
   if (isNoAnswer(error)) {
     return 'No answer from the server. It may or may not have saved. Trying again is safe.';
   }
   return error instanceof ServerError ? error.message : deviceProblem(error);
 }
-
-export const Hint = ({ children }: { children: ReactNode }) => (
-  <p className="text-on-surface-variant">{children}</p>
-);
 
 export const Problem = ({ text }: { text: string | undefined }) =>
   text && (

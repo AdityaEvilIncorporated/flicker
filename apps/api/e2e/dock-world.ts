@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
+import { barDock, barSyncKinds } from '@flicker/dock-bar';
 import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
 import { helloDock } from '@flicker/dock-hello';
 import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
@@ -37,6 +38,7 @@ export async function startDockWorld(port: number) {
       'punch-card',
       'payments',
       'shifts',
+      'bar',
     ].map((dock) =>
       fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
     ),
@@ -66,7 +68,7 @@ export async function startDockWorld(port: number) {
         );
       }
       // Bills need the legal details of the restaurant. Made up; the last letter of the GSTIN fits.
-      if (docks.includes('billing')) {
+      if (docks.includes('billing') || docks.includes('bar')) {
         const start = '08ABCDE1234F1Z';
         await c.query(
           `INSERT INTO tenant_legal (tenant_id, id, legal_name, address, gstin, fssai)
@@ -112,6 +114,7 @@ export async function startDockWorld(port: number) {
       punchCardDock,
       paymentsDock,
       shiftsDock,
+      barDock,
     ],
     eventConsumers: [
       ordersEventConsumer,
@@ -131,6 +134,7 @@ export async function startDockWorld(port: number) {
       ...punchCardSyncKinds,
       ...paymentsSyncKinds,
       ...shiftsSyncKinds,
+      ...barSyncKinds,
     ],
   });
   return {

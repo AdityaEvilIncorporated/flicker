@@ -1,13 +1,8 @@
-import { callServer, ServerError, useServer, useSignedIn } from '@flicker/dock-sdk/ui';
-import { Button, PIN_LENGTH, PinPad, Select, Sheet } from '@flicker/ui';
+import { ManagerYes } from '@flicker/dock-sdk/counter';
+import { useSignedIn } from '@flicker/dock-sdk/ui';
+import { Button, Sheet } from '@flicker/ui';
 import { useState } from 'react';
-import { Hint, post, Problem, problemText, useRecordId, useWork, Waiting, Why } from './common';
-
-interface Person {
-  readonly id: string;
-  readonly name: string;
-  readonly role: string;
-}
+import { Hint, post, Problem, problemText, useRecordId, useWork, Why } from './common';
 
 /**
  * Takes something back with a reason. Who may not do it alone hands the device to a manager, whose PIN
@@ -46,25 +41,14 @@ export function TakeBack({
   const { run, busy } = useWork();
   const alone = can(action);
 
-  const send = (manager?: { staffId: string; pin: string }) =>
+  const send = (approvalId: string | null) =>
     run(
       async () => {
         setProblem(undefined);
-        let approvalId = null;
-        if (manager) {
-          const about = { action, recordId, amountPaise };
-          const body = { id: crypto.randomUUID(), ...manager, ...about };
-          ({ id: approvalId } = await callServer<{ id: string }>('/api/approvals', {
-            ...{ method: 'POST', body },
-          }));
-        }
         await post(path, changeId({ path, reason }), { reason, approvalId });
         onDone();
       },
-      (error) => {
-        const isPin = error instanceof ServerError && error.code.startsWith('PIN');
-        setProblem(isPin ? error.message : problemText(error));
-      },
+      (error) => setProblem(problemText(error)),
     );
   const close = () => {
     setAsksManager(false);
@@ -86,7 +70,7 @@ export function TakeBack({
                 look="danger"
                 busy={busy}
                 disabled={reason === undefined}
-                onClick={() => (alone ? void send() : setAsksManager(true))}
+                onClick={() => (alone ? void send(null) : setAsksManager(true))}
               >
                 {alone ? button : 'Ask a manager'}
               </Button>
@@ -94,7 +78,14 @@ export function TakeBack({
           })}
     >
       {asksManager ? (
-        <ManagerPin problem={problem} busy={busy} onPin={(manager) => void send(manager)} />
+        <>
+          <Problem text={problem} />
+          <ManagerYes
+            {...{ action, recordId, amountPaise }}
+            disabled={busy}
+            onYes={(approvalId) => void send(approvalId)}
+          />
+        </>
       ) : (
         <>
           <Hint>{note}</Hint>
@@ -103,36 +94,5 @@ export function TakeBack({
         </>
       )}
     </Sheet>
-  );
-}
-
-function ManagerPin({
-  problem,
-  busy,
-  onPin,
-}: {
-  problem: string | undefined;
-  busy: boolean;
-  onPin: (manager: { staffId: string; pin: string }) => void;
-}) {
-  const { data, error, reload } = useServer<{ staff: readonly Person[] }>('/api/device');
-  const [chosen, setChosen] = useState('');
-  if (!data) return <Waiting error={error} reload={() => reload()} />;
-  const managers = data.staff.filter((one) => one.role === 'owner' || one.role === 'manager');
-  const staffId = managers.some((one) => one.id === chosen) ? chosen : managers[0]?.id;
-  if (staffId === undefined) {
-    return <Hint>No manager has a PIN. The owner can add one in Staff.</Hint>;
-  }
-  return (
-    <>
-      <Select
-        label="Manager"
-        value={staffId}
-        options={managers.map((one) => ({ value: one.id, label: one.name }))}
-        onChange={setChosen}
-      />
-      <p className="text-center text-label">Manager’s {PIN_LENGTH}-digit PIN</p>
-      <PinPad disabled={busy} error={problem} onSubmit={(pin) => onPin({ staffId, pin })} />
-    </>
   );
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
+import { barDock } from '@flicker/dock-bar';
 import { billingDock } from '@flicker/dock-billing';
 import { kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
@@ -34,6 +35,7 @@ const docks = [
   paymentsDock,
   punchCardDock,
   shiftsDock,
+  barDock,
 ];
 let world: ReturnType<typeof createTestRestaurants>;
 
@@ -109,6 +111,7 @@ const BOTH = [
 ];
 /** Tables, orders, calls and collecting. */
 const WAITER = [
+  'GET bar/now',
   'GET billing/billed',
   'GET billing/bills/:id',
   'GET billing/tax',
@@ -127,6 +130,10 @@ const WAITER = [
   'GET tables',
   'GET tables/guests',
   'GET tables/sittings/:id',
+  'POST bar/lines/:id/remove',
+  'POST bar/rounds',
+  'POST bar/tabs/:id/close',
+  'POST bar/tabs/:id/name',
   'POST billing/bills/:id/print',
   'POST billing/bills/:id/split',
   'POST orders/links',
