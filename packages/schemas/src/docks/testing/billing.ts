@@ -8,6 +8,8 @@ type RowsOf<K extends 'sumBillDays' | 'sumTaxes'> = Extract<
   { ok: true }
 >['value']['rows'];
 
+type Papers = Extract<CallAnswer<(typeof billingCalls)['readTaxPapers']>, { ok: true }>['value'];
+
 /** A pretend Billing. A test puts the bills in. */
 export function fakeBilling() {
   const bills = new Map<string, BillSummary>();
@@ -15,6 +17,7 @@ export function fakeBilling() {
   const report = {
     days: [] as RowsOf<'sumBillDays'>,
     taxes: [] as RowsOf<'sumTaxes'>,
+    papers: undefined as Papers | undefined,
     items: [] as SoldItem[],
     hours: [] as HourCount[],
     changes: [] as (ChangeEntry & { kind: BillChange })[],
@@ -23,6 +26,8 @@ export function fakeBilling() {
     sumBillDays: ({ fromDay, toDay }) =>
       yes({ rows: report.days.filter((d) => d.day >= fromDay && d.day <= toDay) }),
     sumTaxes: () => yes({ rows: report.taxes }),
+    readTaxPapers: () =>
+      yes(report.papers ?? { bills: [], notes: [], days: [], rows: [], refunds: [], numbers: [] }),
     sumBillItems: () => yes({ items: report.items }),
     sumBillHours: () => yes({ hours: report.hours }),
     sumBillChanges: () =>

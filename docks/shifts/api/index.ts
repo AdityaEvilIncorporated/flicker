@@ -1,5 +1,6 @@
 import { defineDock, toPage, type DockDefinition, type DockRouteDeps } from '@flicker/dock-sdk';
 import {
+  barCalls,
   billingCalls,
   ordersCalls,
   paymentsCalls,
@@ -115,6 +116,11 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   const paymentsFor = (c: Ctx, tx: Tx): PaymentsCalls =>
     deps.callDock(c, 'payments', paymentsCalls, tx);
+  /** Who knows guests' cash. */
+  const moneyFor = (c: Ctx, tx: Tx): Pick<Work, 'payments' | 'bar'> => ({
+    payments: paymentsFor(c, tx),
+    bar: deps.callDock(c, 'bar', barCalls, tx),
+  });
 
   /** Everyone who may see a shift at all, with what this person may see of it. */
   const seesSums = (principal: Principal) => can(principal.role, 'reports.view');
@@ -128,7 +134,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         const at = now();
         const done = await work({
           ...{ tx, session, changeId, at },
-          payments: paymentsFor(c, tx),
+          ...moneyFor(c, tx),
           staffId: staffOf(principal),
           deviceId: deviceOf(principal),
           isManager: can(principal.role, 'cash.adjust'),
@@ -194,7 +200,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   ): Promise<T> => {
     const session = deps.getSession(c);
     return deps.dataDb.withTenant(session, async (tx) => {
-      const work = { tx, session, payments: paymentsFor(c, tx) };
+      const work = { tx, session, ...moneyFor(c, tx) };
       return read(work, await catchUp(work));
     });
   };
@@ -204,7 +210,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     const principal = principalOf(c);
     const deviceId = deviceOf(principal);
     const answer = await withAccount(c, async (work, account) => {
-      const { tx, session, payments } = work;
+      const { tx, session, payments, bar } = work;
       const s = t.shifts;
       const shift = deviceId === null ? undefined : await openShiftAt(tx, session, deviceId);
       const last = deviceId === null ? undefined : await lastClosed(tx, session, deviceId);
@@ -216,7 +222,9 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       const others = open.filter((one) => one.id !== shift?.id);
       const held = account ? await holders(tx, session, account.countingSince) : [];
       const settings = await readSettings(tx, session, shiftsManifest);
-      const knowsSales = account?.knowsSales ?? (await payments.isTakingPayments({})).ok;
+      const knowsSales =
+        account?.knowsSales ??
+        ((await payments.isTakingPayments({})).ok || (await bar.isTakingPayments({})).ok);
       const people = await namesOf(tx, session, [
         ...others.map((one) => one.openedBy),
         ...held.map((one) => one.staffId),

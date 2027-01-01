@@ -17,6 +17,7 @@ export const accounts = pgTable('dk_shifts_accounts', {
   id: uuid('id').notNull(),
   countingSince: time('counting_since').notNull(),
   readUntil: time('read_until').notNull(),
+  barReadUntil: time('bar_read_until'),
 });
 
 export const shifts = pgTable('dk_shifts_shifts', {

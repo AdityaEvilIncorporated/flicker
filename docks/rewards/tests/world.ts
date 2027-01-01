@@ -35,7 +35,9 @@ export function rewardsWorld() {
   const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
   const clock = { now: NOON };
   const now = () => clock.now;
-  const dock = createRewardsDock({ now });
+  /** Who may sell prepaid credit. */
+  const sellers = new Set<string>();
+  const dock = createRewardsDock({ now, mayHaveCredit: (tenantId) => sellers.has(tenantId) });
   const consumer = createRewardsConsumer({ now });
   let [orders, billing, payments] = [fakeOrders(), fakeBilling(), fakePayments()];
   /** Always the pretend dock of the test that runs now. */
@@ -209,10 +211,14 @@ export function rewardsWorld() {
       expect(res.status).toBe(200);
     };
     /** A manager's PIN on this person's screen, for this record. */
-    const approve = async (at: Pick<Person, 'send'>, recordId: string): Promise<string> => {
+    const approve = async (
+      at: Pick<Person, 'send'>,
+      recordId: string,
+      about: object = { action: 'stamps.take_back' },
+    ): Promise<string> => {
       const id = randomUUID();
       const res = await at.send('POST', '/api/approvals', {
-        ...{ id, recordId, action: 'stamps.take_back' },
+        ...{ id, recordId, ...about },
         ...{ staffId: place.people.manager, pin: world.pins.manager },
       });
       expect(res.status).toBe(201);
@@ -236,6 +242,10 @@ export function rewardsWorld() {
     ): string => {
       const { billId } = billing.setBill({ billId: randomUUID(), totalPaise, ...changes });
       if (paid) payments.paid.add(billId);
+      const paidPaise = paid ? totalPaise : 0;
+      payments.bills.set(billId, {
+        ...{ number: 'A/2627/1', isVoid: false, totalPaise, paidPaise, onAccountPaise: 0 },
+      });
       return billId;
     };
     const changeBill = async (billId: string, changes: Partial<BillSummary>) => {
@@ -305,7 +315,7 @@ export function rewardsWorld() {
   }
 
   return {
-    ...{ cluster, clock, dock, restaurant, superuser, setSwitch },
+    ...{ cluster, clock, dock, sellers, restaurant, superuser, setSwitch },
     get: () => world,
     billing: () => billing,
     payments: () => payments,
