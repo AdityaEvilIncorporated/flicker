@@ -8,14 +8,18 @@ import type { Table } from './model';
 export function FindTable({
   tables,
   onPick,
+  maySeat,
 }: {
   tables: readonly Table[];
   onPick: (table: Table) => void;
+  /** Else a free table cannot be opened. */
+  maySeat: boolean;
 }) {
   const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
   const found = findTables(tables, text);
   const [first] = found;
+  const opens = first && (maySeat || first.sittingId !== null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -47,7 +51,7 @@ export function FindTable({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key !== 'Enter' || e.repeat || !first) return;
+            if (e.key !== 'Enter' || e.repeat || !opens) return;
             e.preventDefault();
             setText('');
             // So that the next key is for the table.
@@ -59,9 +63,11 @@ export function FindTable({
       </div>
       <p aria-live="polite" className="text-on-surface-variant">
         {text.trim() !== '' &&
-          (first
-            ? `Enter opens ${first.name}${found.length > 1 ? `, of ${found.length}` : ''}`
-            : 'No table has that name.')}
+          (first && !opens
+            ? `${first.name} is free`
+            : first
+              ? `Enter opens ${first.name}`
+              : 'No table has that name.')}
       </p>
     </div>
   );

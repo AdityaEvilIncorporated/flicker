@@ -57,12 +57,9 @@ function inReach(): ParentNode {
   return open.find((d) => d.contains(document.activeElement)) ?? open.at(-1) ?? document;
 }
 
-/** The page's own controls first, so that they may use a key of the menu. */
-export function shortcutsOn(scope: ParentNode): HTMLElement[] {
-  const all = [...scope.querySelectorAll<HTMLElement>('[aria-keyshortcuts]')].filter(isShown);
-  const inPage = (el: Element) => (el.closest('main, dialog') ? 0 : 1);
-  return all.sort((a, b) => inPage(a) - inPage(b));
-}
+/** Every control in reach that has a key. */
+export const shortcutsOn = (scope: ParentNode): HTMLElement[] =>
+  [...scope.querySelectorAll<HTMLElement>('[aria-keyshortcuts]')].filter(isShown);
 
 /** Enter already means something to these. */
 const hasOwnEnter = (at: Element | null) =>

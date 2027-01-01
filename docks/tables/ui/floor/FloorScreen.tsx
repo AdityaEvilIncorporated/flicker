@@ -229,6 +229,7 @@ function Tables({
     <>
       <FindTable
         tables={all.tables}
+        maySeat={onFree !== undefined}
         onPick={({ id, sittingId }) => {
           if (sittingId !== null) window.location.hash = tableHref(sittingId);
           else onFree?.(id);

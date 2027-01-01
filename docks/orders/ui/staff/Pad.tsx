@@ -447,7 +447,7 @@ function Items(props: PageProps) {
                     ) : (
                       <Button
                         look="secondary"
-                        aria-label={`Add ${item.name}`}
+                        aria-label={`Add ${find.count > 1 && inCart.length === 0 ? `${find.count} ` : ''}${item.name}`}
                         onClick={() => pick(item, find.count)}
                       >
                         {inCart.length > 0
@@ -501,9 +501,9 @@ function Items(props: PageProps) {
   );
 }
 
-/** What Enter adds. The mark runs past the text, as the row has no padding on a wide screen. */
+/** What Enter adds: a black bar before it. */
 const MARKED =
-  'data-marked:bg-surface-high lg:data-marked:rounded lg:data-marked:shadow-[0_0_0_0.5rem_var(--ui-surface-high)]';
+  "relative data-marked:before:absolute data-marked:before:inset-y-2 data-marked:before:left-1 data-marked:before:w-1 data-marked:before:bg-on-surface data-marked:before:content-[''] lg:data-marked:before:-left-3";
 
 const LINK = 'flex min-h-touch items-center gap-1 rounded bg-surface-high px-4 text-label-lg';
 

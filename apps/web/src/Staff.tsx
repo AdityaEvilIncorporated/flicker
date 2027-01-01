@@ -13,7 +13,7 @@ import {
   type DockSwitch,
   type DockUi,
 } from '@flicker/dock-sdk/ui';
-import { AppShell, Button, Loading, Shortcuts, type NavItem } from '@flicker/ui';
+import { AppShell, Button, Loading, type NavItem } from '@flicker/ui';
 import { Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { AgreementGate } from './agreement/AgreementGate';
@@ -34,6 +34,7 @@ import { barPlace, follow, savedTrail, saveTrail, wayBack } from './way-back';
 const CustomersPage = lazy(() => import('./customers/CustomersPage'));
 const Settings = lazy(() => import('./base/Settings'));
 const SetupPage = lazy(() => import('./setup/SetupPage'));
+const Shortcuts = lazy(() => import('./Shortcuts'));
 const RecordsPages = lazy(() => import('./base-records/RecordsPages'));
 
 /** Everything after sign-in. Mounted afresh for each person. */
@@ -235,7 +236,9 @@ export function Staff({
           }}
           status={
             <div className="flex shrink-0 items-center gap-2">
-              <Shortcuts />
+              <Suspense>
+                <Shortcuts />
+              </Suspense>
               <SyncBadge link={!held} />
               {person.staffId !== undefined && (
                 <Button
