@@ -1,7 +1,7 @@
 import { Button, Chip, Empty, Field } from '@flicker/ui';
 import { ChevronRight, Plus, Search } from 'lucide-react';
 import { useState } from 'react';
-import { CARD, Header, NotSent, ROW } from './common';
+import { Header, NotSent, ROW } from './common';
 import { basePaise, hrefTo, isCombo, nameKey, outNow, rupees, taxLabel, type Item } from './model';
 import type { PageProps } from './page';
 

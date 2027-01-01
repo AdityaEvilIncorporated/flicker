@@ -10,7 +10,7 @@ import {
   useServer,
   useSignedIn,
 } from '@flicker/dock-sdk/ui';
-import { Button, Chip, cx, ErrorState, Loading, useToast } from '@flicker/ui';
+import { Button, Chip, ErrorState, Loading, useToast } from '@flicker/ui';
 export { PageHeader as Header } from '@flicker/ui';
 import { CloudOff, QrCode } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
