@@ -90,6 +90,12 @@ export function workAt(outletId: string | undefined): void {
 const outletHeader = (): Record<string, string> =>
   chosenOutlet === undefined ? {} : { 'X-Outlet': chosenOutlet };
 
+/** The address of a picture or file of this outlet, for an `<img>` or a link. */
+export const fileAddress = (path: string): string =>
+  chosenOutlet === undefined
+    ? path
+    : `${path}${path.includes('?') ? '&' : '?'}outlet=${chosenOutlet}`;
+
 /** For the few saves that do not go through `callServer`. */
 export const restaurantHeader = (): Record<string, string> => ({
   ...(shownRestaurant === undefined ? {} : { 'X-Restaurant': shownRestaurant }),

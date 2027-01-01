@@ -15,6 +15,7 @@ export default defineDockUi({
     },
     {
       path: 'rules',
+      allOutlets: true,
       title: 'Punch card rules',
       group: 'setup',
       roles: ['owner', 'manager'],

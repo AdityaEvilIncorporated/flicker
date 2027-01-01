@@ -49,11 +49,12 @@ export default function PadScreen({ canChange, rest }: ScreenProps) {
   const [page = '', pageId = ''] = parts.slice(aimed ? 2 : practice ? 1 : 0);
   const { person, can, isOn } = useSignedIn();
   const device = useDevice();
-  const [menuOn, tablesOn] = [isOn('menu'), isOn('tables')];
+  const [menuOn, tablesOn, sends] = [isOn('menu'), isOn('tables'), isOn('delivery')];
   useKeepReady(
     canChange
       ? [
           ...(menuOn ? [menuPath('dine_in'), menuPath('parcel')] : []),
+          ...(menuOn && sends ? [menuPath('delivery')] : []),
           ...(tablesOn ? [FLOOR_PATH] : []),
           OPEN_PATH,
         ]

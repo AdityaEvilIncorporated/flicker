@@ -417,7 +417,9 @@ export function createAccess(options: StaffServiceOptions) {
     c: Context<StationEnv>,
     tenantId: string,
   ): Promise<{ outletId?: string }> {
-    const asked = c.req.header(OUTLET_HEADER);
+    // A picture or a link cannot send a header.
+    const asked =
+      c.req.header(OUTLET_HEADER) ?? (c.req.method === 'GET' ? c.req.query('outlet') : undefined);
     if (asked === undefined) return {};
     const id = recordId.safeParse(asked);
     const o = data.outlets;

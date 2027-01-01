@@ -5,6 +5,7 @@ import { startCluster, withClient } from '@flicker/db/testing';
 import { accountsConsumer, accountsDock } from '@flicker/dock-accounts';
 import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
 import { helloDock } from '@flicker/dock-hello';
+import { deliveryConsumer, deliveryDock, deliverySyncKinds } from '@flicker/dock-delivery';
 import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
 import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
@@ -20,7 +21,6 @@ import { reportsDock } from '@flicker/dock-reports';
 import { shiftsDock, shiftsSyncKinds } from '@flicker/dock-shifts';
 import { stockConsumer, stockDock, stockSyncKinds } from '@flicker/dock-stock';
 import { staffDock, staffSyncKinds } from '@flicker/dock-staff';
-import { stockConsumer, stockDock, stockSyncKinds } from '@flicker/dock-stock';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
@@ -60,8 +60,8 @@ export async function startDockWorld(port: number) {
       'shifts',
       'stock',
       'staff',
-      'stock',
       'accounts',
+      'delivery',
     ].map((dock) =>
       fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
     ),
@@ -144,8 +144,8 @@ export async function startDockWorld(port: number) {
       reportsDock,
       stockDock,
       staffDock,
-      stockDock,
       accountsDock,
+      deliveryDock,
     ],
     eventConsumers: [
       ordersEventConsumer,
@@ -158,6 +158,7 @@ export async function startDockWorld(port: number) {
       followUpsConsumer,
       gamesConsumer,
       accountsConsumer,
+      deliveryConsumer,
     ],
     syncKinds: [
       ...menuSyncKinds,
@@ -172,7 +173,7 @@ export async function startDockWorld(port: number) {
       ...shiftsSyncKinds,
       ...stockSyncKinds,
       ...staffSyncKinds,
-      ...stockSyncKinds,
+      ...deliverySyncKinds,
     ],
   });
   return {
