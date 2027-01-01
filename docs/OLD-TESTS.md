@@ -149,9 +149,9 @@ The old app put a PC in the restaurant that went on without internet. Here each 
 | **shifts-reports** | | |
 | open once, payments and refunds feed the expected cash, close shows the difference | Kept | `docks/shifts/tests/shifts.test.ts` |
 | Shift screen: close shift shows Shift closed | Later | Shifts and cash (D09) |
-| daily sales, payment mix, tax totals and top items over a range | Later | Reports (D13). `golden-day.test.ts` already works out the same sums |
-| top items list variants separately | Later | Reports (D13) |
-| waiter is refused; manager is allowed | Later | Reports (D13) |
+| daily sales, payment mix, tax totals and top items over a range | Kept | `docks/billing/tests/sums.test.ts` adds up the golden day, `docks/reports/tests/reports.test.ts` the rest |
+| top items list variants separately | Kept | `apps/web/e2e/docks/reports.spec.ts` |
+| waiter is refused; manager is allowed | Kept | `docks/reports/tests/reports.test.ts` |
 | **hub** | | |
 | connect gives the DEMO snapshot; a second hub is refused; cloud turns view-only | Dropped | No PC in the restaurant |
 | hub verifies PINs offline of the cloud | Changed | `packages/station/offline`. Each device checks PINs itself |

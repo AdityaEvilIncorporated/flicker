@@ -20,7 +20,7 @@ export const punchCardManifest = {
   requiresDocks: [],
   usesDocks: ['orders', 'billing', 'tables'],
   events: {
-    sends: [],
+    sends: ['punch-card.stamp.changed'],
     consumes: [],
   },
   settings: {},

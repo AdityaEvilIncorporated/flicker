@@ -5,8 +5,10 @@ export {
   getCustomers,
   holdCustomer,
   nameCustomer,
+  phoneForMessage,
   setMessageConsent,
   showCustomerPhone,
+  stopMessagesFromGuest,
   type Customer,
   type CustomerRef,
 } from './service';
