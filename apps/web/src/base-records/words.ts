@@ -28,6 +28,8 @@ const KINDS: Record<string, string> = {
   'tables.sitting.free': 'Table freed',
   'stock.count': 'Stock count',
   'stock.waste': 'Wastage',
+  'delivery.add': 'Delivery',
+  'delivery.end': 'End of a run',
 };
 
 export const kindLabel = (kind: string): string => KINDS[kind] ?? 'Saved record';
@@ -49,6 +51,16 @@ const ACTIONS: Record<string, string> = {
   'stock.purchase_taken_back': 'Purchase taken back',
   'stock.recipe_saved': 'Recipe saved',
   'stock.wasted': 'Wastage recorded',
+  'delivery.added': 'Delivery added',
+  'delivery.changed': 'Delivery changed',
+  'delivery.sent': 'Delivery sent out',
+  'delivery.delivered': 'Delivered',
+  'delivery.came_back': 'Delivery came back',
+  'delivery.cancelled': 'Delivery cancelled',
+  'delivery.reopened': 'Delivery on its way again',
+  'delivery.cash_handed_in': 'Rider’s cash handed in',
+  'delivery.payout_added': 'App payout added',
+  'delivery.payout_removed': 'App payout removed',
   'bills.issue': 'Bill made',
   'bills.service_charge_added': 'Service charge added',
   'bills.service_charge_removed': 'Service charge taken off',

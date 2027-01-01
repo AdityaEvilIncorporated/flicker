@@ -629,6 +629,35 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     await save(owner, 'POST', '/api/docks/payments/settings', { upiId }, idOf('UPI ID'));
   }
 
+  if (has('delivery')) {
+    const path = '/api/docks/delivery';
+    const first = idOf('delivery', 'SAMPLE101');
+    // Made once: an owner who tries it out may have cancelled or changed something. Without any
+    // customer, because a made-up number may be a real person's.
+    if ((await owner('GET', `${path}/deliveries/${first}`)).status === 404) {
+      for (const [number, name, totalPaise] of [
+        ['SAMPLE101', 'Masala dosa', 24_000],
+        ['SAMPLE102', 'Filter coffee', 8_000],
+        ['SAMPLE103', 'Paneer tikka', 32_000],
+      ] as const) {
+        const delivery = {
+          ...{ app: { name: 'Sample App', number }, customer: null, address: null },
+          ...{ lines: [{ name, count: 2 }], totalPaise, collectPaise: 0 },
+        };
+        await save(owner, 'POST', `${path}/deliveries`, delivery, idOf('delivery', number));
+      }
+      const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+      // One is missing and one has another sum, so that there is something to see.
+      const lines = [
+        { number: 'SAMPLE101', valuePaise: 24_000, paidPaise: 18_000 },
+        { number: 'SAMPLE102', valuePaise: 7_000, paidPaise: 5_250 },
+      ];
+      const payout = { app: 'Sample App', fromDay: day, toDay: day, lines };
+      await save(owner, 'POST', `${path}/payouts`, payout, idOf('payout'));
+    }
+    say('Deliveries of a made-up app, and its payout');
+  }
+
   if (has('orders') && has('menu') && has('tables')) await sampleDay();
 
   /** A few guests, orders in every state, and bills. From a till, by the people who would do it. */

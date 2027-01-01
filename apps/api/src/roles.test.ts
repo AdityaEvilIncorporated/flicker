@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { billingDock } from '@flicker/dock-billing';
+import { deliveryDock } from '@flicker/dock-delivery';
 import { kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock } from '@flicker/dock-orders';
@@ -46,6 +47,7 @@ const docks = [
   followUpsDock,
   stockDock,
   gamesDock,
+  deliveryDock,
 ];
 let world: ReturnType<typeof createTestRestaurants>;
 
@@ -74,6 +76,10 @@ afterAll(() => world.close());
 // A new address that a waiter or a cook can use must be added here, so somebody has to decide it.
 /** Neither needs a right that only one of them has. */
 const BOTH = [
+  'GET delivery/deliveries/:id',
+  'GET delivery/open',
+  'POST delivery/deliveries/:id/packed',
+  'POST delivery/lines/:id/tick',
   'GET kitchen/board',
   'GET kitchen/done',
   'GET kitchen/orders/:id',
@@ -124,6 +130,8 @@ const BOTH = [
 ];
 /** Tables, orders, calls and collecting. */
 const WAITER = [
+  'GET delivery/runs',
+  'POST delivery/runs/end',
   'GET billing/billed',
   'GET billing/bills/:id',
   'GET billing/tax',
