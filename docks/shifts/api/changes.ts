@@ -9,6 +9,7 @@ import {
   claimForShift,
   drawerSums,
   holders,
+  readAgain,
   shouldBe,
   startAccount,
   sweep,
@@ -44,7 +45,8 @@ export async function openShift(act: Act, { openingPaise }: OpenBody): Promise<D
   const { tenantId } = session;
   // A drawer stands at a counter, so it belongs to a shared device.
   if (staffId === null || deviceId === null) throw new AppError('DEVICE_REQUIRED');
-  if ((await lockAccount(act)) === undefined) {
+  const account = await lockAccount(act);
+  if (account === undefined) {
     await startAccount(act, at);
     await lockAccount(act);
   }
@@ -70,7 +72,12 @@ export async function openShift(act: Act, { openingPaise }: OpenBody): Promise<D
     at.getTime() - last.closedAt.getTime() > BREAK_MS
   ) {
     await startAccount(act, at);
-  } else await catchUp(act);
+  } else if (account !== undefined && at < account.countingSince) {
+    // Another counter's later shift was heard of first. The counting began with this one.
+    const isSamePeriod = account.countingSince.getTime() - at.getTime() <= BREAK_MS;
+    await (isSamePeriod ? startAccount(act, at) : readAgain(act, at));
+  }
+  await catchUp(act);
   await tx.insert(s).values({
     ...{ tenantId, id: changeId, deviceId, deviceName: device.name, outletId: device.outletId },
     ...{ openedBy: staffId, openedAt: at, openingPaise, madeOffline: offline },

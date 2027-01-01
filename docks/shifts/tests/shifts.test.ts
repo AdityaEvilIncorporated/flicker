@@ -341,6 +341,25 @@ describe('without Payments', () => {
 });
 
 describe('without internet', () => {
+  const HOURS_2 = 7_200_000;
+  /** The device began to work without internet at that time. */
+  async function passFrom<T>(then: Date, work: () => Promise<T>): Promise<T> {
+    vi.useFakeTimers({ toFake: ['Date'], now: then });
+    try {
+      return await work();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+  const savedThen = (
+    move: { deviceId: string; staffId: string; at: string },
+    amountPaise: number,
+  ) =>
+    payments.move({
+      ...{ ...move, moveId: randomUUID(), amountPaise },
+      savedAt: move.at.replace('Z', '000Z'),
+    });
+
   test('a whole shift arrives once, with what its counter took before the server knew of it', async () => {
     const shop = await world.restaurant();
     const till = await shop.till();
@@ -367,6 +386,56 @@ describe('without internet', () => {
       sums: { cashPaise: 2_000, paidPaise: 1_500 },
     });
     expect((await till.get('/now')).holders).toEqual([]);
+  });
+
+  test('a first shift heard of late finds the cash that others took since', async () => {
+    const shop = await world.restaurant();
+    const [till, phone] = [await shop.till(), await shop.till('waiter')];
+    const start = new Date(Date.now() - HOURS_2);
+    const save = await passFrom(start, () => shop.offline(till));
+    // Saved by the server as it was taken, long before it hears of the shift.
+    const at = new Date(start.getTime() + 600_000);
+    const taken = { deviceId: phone.deviceId, staffId: phone.staffId, at: at.toISOString() };
+    savedThen(taken, 30_000);
+    const shiftId = randomUUID();
+    expect(await save('shifts.shift.open', { openingPaise: 10_000 }, shiftId, start)).toBe('saved');
+    expect((await phone.get('/mine')).heldPaise).toBe(30_000);
+  });
+
+  test('a counter that opened first and is heard of second keeps its first cash', async () => {
+    const shop = await world.restaurant();
+    const [a, b, phone] = [await shop.till(), await shop.till(), await shop.till('waiter')];
+    const start = new Date(Date.now() - HOURS_2);
+    const at = new Date(start.getTime() + 600_000).toISOString();
+    const save = await passFrom(start, () => shop.offline(b));
+    savedThen({ deviceId: b.deviceId, staffId: b.staffId, at }, 20_000);
+    savedThen({ deviceId: phone.deviceId, staffId: phone.staffId, at }, 7_000);
+    world.clock.now = new Date();
+    const { id: other } = await a.open(0);
+    expect((await a.get('/now')).holders).toEqual([]);
+    const shiftId = randomUUID();
+    expect(await save('shifts.shift.open', { openingPaise: 10_000 }, shiftId, start)).toBe('saved');
+    // This one was waiting on the counter too, and comes after its shift.
+    b.takes(50_000, new Date(at));
+    expect((await shop.money.read(shiftId)).sums).toMatchObject({ cashPaise: 70_000 });
+    expect((await shop.money.read(other)).sums).toMatchObject({ cashPaise: 0 });
+    expect((await a.get('/now')).holders).toEqual([{ staffId: phone.staffId, heldPaise: 7_000 }]);
+  });
+
+  test('a counter’s shift from before a long break still finds its own cash', async () => {
+    const shop = await world.restaurant();
+    const [a, b] = [await shop.till(), await shop.till()];
+    const start = new Date(Date.now() - 9 * 86_400_000);
+    const save = await passFrom(start, () => shop.offline(b));
+    const at = new Date(start.getTime() + 600_000).toISOString();
+    savedThen({ deviceId: b.deviceId, staffId: b.staffId, at }, 20_000);
+    savedThen({ deviceId: a.deviceId, staffId: a.staffId, at }, 7_000);
+    world.clock.now = new Date();
+    await a.open(0);
+    const shiftId = randomUUID();
+    expect(await save('shifts.shift.open', { openingPaise: 0 }, shiftId, start)).toBe('saved');
+    expect((await shop.money.read(shiftId)).sums).toMatchObject({ cashPaise: 20_000 });
+    expect((await a.get('/now')).holders).toEqual([]);
   });
 
   test('what does not fit waits for a manager, and a difference is shown to staff', async () => {
