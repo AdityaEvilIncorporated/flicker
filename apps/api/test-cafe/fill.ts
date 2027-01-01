@@ -417,6 +417,38 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Kitchen stations');
   }
 
+  const stockPath = '/api/docks/stock';
+  const stockItem = (name: string) => idOf('stock', name);
+  // Made once: an owner who tries it out may have renamed or removed something.
+  if (
+    has('stock') &&
+    (await owner('GET', `${stockPath}/items/${stockItem('Paneer')}`)).status === 404
+  ) {
+    const KG = 1_000_000;
+    for (const [name, unit, low, amount] of [
+      ['Paneer', 'kg', 2 * KG, null],
+      ['Basmati rice', 'kg', 10 * KG, 25 * KG],
+      ['Milk', 'l', 5 * KG, 4 * KG],
+      ['Eggs', 'piece', 30_000, 60_000],
+    ] as const) {
+      await save(
+        ...([owner, 'POST', `${stockPath}/items`, { name, unit, low, amount }] as const),
+        stockItem(name),
+      );
+    }
+    const bought = { itemId: stockItem('Paneer'), amount: 5 * KG, pricePaise: 170_000 };
+    const purchase = { supplier: 'Sample Dairy', billNumber: 'SD-204', lines: [bought] };
+    const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    await save(owner, 'POST', `${stockPath}/purchases`, { ...purchase, day }, idOf('purchase'));
+    if (has('menu')) {
+      // Before the orders below, which use it.
+      const parts = [{ itemId: stockItem('Paneer'), amount: 200_000 }];
+      const dish = idOf('dish', 'Paneer tikka', 'Full');
+      await save(owner, 'POST', `${stockPath}/recipes/${dish}`, { parts }, idOf('recipe'));
+    }
+    say('Stock, a purchase and a recipe');
+  }
+
   const tableId = (name: string) => idOf('table', name);
   if (has('tables')) {
     const sections = Object.entries(FLOOR);

@@ -7,6 +7,7 @@ import {
   call,
   CASHIER,
   comeBack,
+  go,
   heading,
   KITCHEN,
   link,
@@ -68,7 +69,7 @@ test('a manager starts a list, buys, and takes a wrong purchase back', async ({ 
   await expect(row(page, 'Items', 'Ghee')).toContainText('3.8 kg');
   await expect(row(page, 'Items', 'Ghee')).toContainText('Low, the mark is 5 kg');
 
-  await page.goto('/');
+  await go(page, '#/');
   await expect(link(page, 'Ghee is low')).toBeVisible();
   await expect(link(page, /^Stock/)).toContainText('1 low');
   await link(page, /^Purchases/).click();
@@ -155,7 +156,7 @@ test('a cook counts and records wastage, also without internet, and sees no pric
   });
 
   await signIn(page, KITCHEN);
-  await page.goto('/');
+  await go(page, '#/');
   await expect(link(page, /^Purchases/)).toBeHidden();
   await expect(link(page, /^Recipes/)).toBeHidden();
   await page.goto(LIST);
@@ -211,7 +212,7 @@ test('a cook counts and records wastage, also without internet, and sees no pric
 
   for (const who of [WAITER, CASHIER]) {
     await signIn(page, who);
-    await page.goto('/');
+    await go(page, '#/');
     await expect(link(page, /^Stock/)).toBeHidden();
     await page.goto(LIST);
     await expect(heading(page, 'Stock')).toBeHidden();
@@ -263,6 +264,9 @@ test('a recipe takes out what an order uses, and a file fills the list', async (
   await button(page, /Review order/).click();
   await button(page, 'Send order').click();
   await expect(heading(page, 'Order taken')).toBeVisible();
+  // At the counter an order counts once it is paid.
+  await button(page, 'Mark ₹280 as paid').click();
+  await expect(page.getByText('Marked as paid')).toBeVisible();
   await page.goto(LIST);
   await expect(row(page, 'Items', 'Dosa batter')).toContainText('9.7 kg', { timeout: 20_000 });
   await expect(row(page, 'Items', 'Potato')).toContainText('7.8 kg');
