@@ -8,6 +8,8 @@
 #                                     has the values. Before that it refuses every message.
 # None of them takes money.
 set -eu
+# With an old session the vault tool would ask for the master password, where nobody sees it.
+export BW_NOINTERACTION=true
 mode=${1:-test}
 case $mode in
   test) item=flicker/razorpay-test-secret-2 ;;
@@ -26,6 +28,7 @@ if [ "$mode" = webhook ]; then
   saved "$item" || { echo 'Run it with live first' >&2; exit 1; }
   trap 'pbcopy </dev/null' EXIT
   printf %s "$value" | pbcopy
+  echo 'At Razorpay add a new webhook. Leave the one that is there as it is.'
   printf 'The webhook secret is on the clipboard. Paste it at Razorpay, save the webhook, then press Enter here. '
   read -r _
   echo 'The clipboard is emptied.'
@@ -51,6 +54,7 @@ esac
 if saved "$item"; then
   echo "already saved: $item"
 else
+  [ "$mode" = test ] || echo 'At Razorpay press "Generate secret". Never "Rotate" or "Revoke": another product takes payments with the other one. A new secret is shown only once.'
   printf 'Copy the secret in Razorpay now, then come back here and press Enter. '
   read -r _
   # Whatever happens next, the secret does not stay on the clipboard.
@@ -61,7 +65,7 @@ else
   esac
   # Through stdin, so that it is in no argument list. This only reads.
   status=$(printf 'user = "%s:%s"\n' "$id" "$key" |
-    curl -s -o /dev/null -w '%{http_code}' -m 20 -K - 'https://api.razorpay.com/v1/orders?count=1') || true
+    curl -q -s -o /dev/null -w '%{http_code}' -m 20 -K - 'https://api.razorpay.com/v1/orders?count=1') || true
   if [ "$status" != 200 ]; then
     echo "Razorpay did not accept it (answer $status), so nothing was saved." >&2
     exit 1
