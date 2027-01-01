@@ -15,7 +15,7 @@ export function Tax({ data, period }: { data: TaxPage; period: string }) {
   return (
     <>
       {taxes && <Rates taxes={taxes} />}
-      <Part title="Changed or taken off">
+      <Part bare title="Changed or taken off">
         <div className="max-w-2xl">
           <Table
             caption="Changed or taken off"
@@ -65,7 +65,7 @@ function Rates({ taxes }: { taxes: Taxes }) {
   });
   const hasVat = rates.some((r) => r.kind === 'vat');
   return (
-    <Part title="Tax collected">
+    <Part bare title="Tax collected">
       <div className="flex max-w-2xl flex-col gap-3">
         {rates.length > 0 && (
           <>
@@ -84,14 +84,14 @@ function Rates({ taxes }: { taxes: Taxes }) {
                 ...(hasVat ? [amount('VAT', (r) => r.vatPaise)] : []),
               ]}
             />
-            <dl className="px-2 sm:px-3">
+            <dl className="panel px-3 py-2 sm:px-4">
               <Money name="GST together" paise={all.cgstPaise + all.sgstPaise} />
               {hasVat && <Money name="VAT together" paise={all.vatPaise} />}
             </dl>
           </>
         )}
         {withoutGst.length > 0 && (
-          <dl className="px-2 sm:px-3">
+          <dl className="panel px-3 py-2 sm:px-4">
             {withoutGst.map(({ regime, taxablePaise }) => (
               <Money key={regime} name={REGIME[regime]} paise={taxablePaise} />
             ))}

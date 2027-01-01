@@ -44,7 +44,11 @@ export function Hours({ data }: { data: Figures }) {
           />
         )}
       </div>
-      <Bars label={`${one}s by hour`} bars={bars} show={(many) => plural(many, one)} />
+      {bars.length > 0 && (
+        <div className="panel p-4 print:p-0">
+          <Bars label={`${one}s by hour`} bars={bars} show={(many) => plural(many, one)} />
+        </div>
+      )}
     </div>
   );
 }

@@ -48,7 +48,7 @@ export function GuestPage({ memberId, canChange }: { memberId: string; canChange
       <PageHeader back={GUESTS} title={nameOf(guest)} />
       <NeedsInternet>No internet. The points may have changed.</NeedsInternet>
       <section aria-label="Points" className="flex flex-col gap-1">
-        <p className="text-display">{pointsText(guest.points)}</p>
+        <p className="figure text-display">{pointsText(guest.points)}</p>
         {guest.points < 0 ? (
           <Hint>They used points of a bill that was refunded. The next bills make up for it.</Hint>
         ) : (

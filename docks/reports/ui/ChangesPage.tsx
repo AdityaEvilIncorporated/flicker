@@ -35,7 +35,7 @@ export function ChangesPage({ kind, span }: { kind: ChangeKind; span: Span }) {
           {plural(data.total, 'time')}, {rupees(data.totalPaise)} together. The newest first.
         </Hint>
       )}
-      <ul className="divide-y divide-outline-variant border-y border-outline-variant">
+      <ul className="panel-rows divide-y divide-outline-variant">
         {pages.flatMap(({ changes, people }) =>
           changes.map((change) => <Change key={change.id} change={change} people={people} />),
         )}
@@ -61,7 +61,7 @@ function Change({ change, people }: { change: ChangeEntry; people: Changes['peop
   const allowed =
     approvedBy === null || approvedBy === staffId ? '' : `, allowed by ${name(approvedBy)}`;
   return (
-    <li className="flex items-baseline justify-between gap-4 py-3">
+    <li className="flex items-baseline justify-between gap-4 px-4 py-3">
       <div className="min-w-0 break-words">
         <p className="text-label-lg">{[title, about].filter(Boolean).join(', ')}</p>
         {reason !== null && <p>{reason}</p>}

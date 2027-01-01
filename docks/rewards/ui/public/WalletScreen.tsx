@@ -51,7 +51,7 @@ export default function WalletScreen({ rest }: ScreenProps) {
     <div className="mx-auto flex w-full max-w-md flex-col gap-6">
       <h1 className="break-words text-title">{data.restaurant}</h1>
       <section aria-label="Your points" className="flex flex-col gap-1">
-        <p className="text-display">{pointsText(points)}</p>
+        <p className="figure text-display">{pointsText(points)}</p>
         {points > 0 && <p>Worth {rupees(points * data.pointPaise)} off your next bill.</p>}
         {ending && (
           <p className="text-on-surface-variant">
@@ -82,11 +82,11 @@ export default function WalletScreen({ rest }: ScreenProps) {
           <h2 id="offers" className="text-title">
             Offers now
           </h2>
-          <ul className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright">
+          <ul className="panel-rows divide-y divide-outline-variant">
             {offers.map((offer, i) => {
               const when = whenText(offer);
               return (
-                <li key={i} className="flex flex-col px-3 py-3">
+                <li key={i} className="flex flex-col px-4 py-3">
                   <span className="break-words text-label-lg">{offer.name}</span>
                   <span>{offText(offer)}</span>
                   {(when !== undefined || offer.lastDay !== null) && (

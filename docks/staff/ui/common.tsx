@@ -13,7 +13,7 @@ import { STAFF_PATH, whenText } from './model';
 
 /** How long to wait for the server before something is kept on the device instead. */
 const ANSWER_MS = 8_000;
-export const PAGE = 'mx-auto flex w-full max-w-[34rem] flex-col gap-5 lg:mx-0';
+export const PAGE = 'column flex flex-col gap-5';
 export const LIST = 'panel-rows divide-y divide-outline-variant';
 export const ROW = 'flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left';
 export const SECOND =

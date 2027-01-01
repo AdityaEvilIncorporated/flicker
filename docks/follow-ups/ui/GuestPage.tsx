@@ -93,7 +93,7 @@ export function GuestPage({
       <PageHeader back={GUESTS} title={nameOf(guest)} />
       <NeedsInternet>No internet. Changes need a connection.</NeedsInternet>
       {sheet === undefined && <Problem text={problem} />}
-      <section aria-label="Messages" className="flex flex-col gap-2">
+      <section aria-label="Messages" className="flex flex-col gap-3">
         <p className="text-title">
           {guest.messages === 'yes'
             ? 'Gets messages'
