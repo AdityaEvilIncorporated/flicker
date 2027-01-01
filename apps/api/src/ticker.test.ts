@@ -25,11 +25,15 @@ test('looks at every restaurant, tells its screens, and one failure stops nobody
     '00000000-0000-4000-8000-000000000001',
     '00000000-0000-4000-8000-000000000002',
   ];
+  const outlets = ['00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-00000000000b'];
   const told: string[] = [];
+  const turns: (string | undefined)[] = [];
   const at = new Date('2027-01-05T06:00:00Z');
   const ticker = createDockTicker({
     dataDb: {
-      withTenant: (_session: unknown, work: (tx: unknown) => Promise<unknown>) => work({}),
+      // Both have two outlets.
+      withTenant: (_session: unknown, work: (tx: unknown) => Promise<unknown>) =>
+        work({ select: () => ({ from: async () => outlets.map((id) => ({ id })) }) }),
     } as unknown as Database,
     docks: [
       defineDock({
@@ -39,6 +43,7 @@ test('looks at every restaurant, tells its screens, and one failure stops nobody
         async onTick({ session, now }) {
           expect(now).toEqual(at);
           if (session.tenantId === first) throw new Error('broken');
+          turns.push(session.outletId);
           tellScreens(session, manifest, session.tenantId);
         },
       }),
@@ -53,5 +58,6 @@ test('looks at every restaurant, tells its screens, and one failure stops nobody
     now: () => at,
   });
   await ticker.runOnce();
-  expect(told).toEqual([second]);
+  expect(told).toEqual([second, second]);
+  expect(turns).toEqual(outlets);
 });

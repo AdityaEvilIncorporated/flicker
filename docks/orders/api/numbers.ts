@@ -17,8 +17,14 @@ const lock = (tx: Tx, { tenantId }: TenantSession, what: string) =>
     sql`SELECT pg_advisory_xact_lock(hashtextextended(${`orders:${tenantId}:${what}`}, 0))`,
   );
 
+/** Without a device, each outlet has a letter of its own. */
 const usedBy = (deviceId: string | null) =>
-  deviceId === null ? isNull(t.letters.deviceId) : eq(t.letters.deviceId, deviceId);
+  deviceId === null
+    ? and(
+        isNull(t.letters.deviceId),
+        sql`${t.letters.outletId} IS NOT DISTINCT FROM app.own_outlet()`,
+      )
+    : eq(t.letters.deviceId, deviceId);
 
 /** The letter a device's tokens begin with. It gets one the first time, and keeps it. */
 export async function letterOf(
@@ -60,7 +66,10 @@ export async function letterOf(
     for (const d of devices) taken.add(d.series);
     for (let n = 0; letter === undefined || taken.has(letter); n++) letter = billSeries(n);
   }
-  await tx.insert(t.letters).values({ tenantId, deviceId, letter });
+  await tx.insert(t.letters).values({
+    ...{ tenantId, deviceId, letter },
+    ...(deviceId === null ? { outletId: sql`app.own_outlet()` } : {}),
+  });
   return letter;
 }
 

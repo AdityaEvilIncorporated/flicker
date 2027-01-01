@@ -10,6 +10,13 @@ export const isolationCases: IsolationCases = {
     row: (tenantId) => ({ ...ids(tenantId), name: `Rice ${randomUUID()}`, unit: 'kg' }),
     change: { low: 5_000_000 },
   },
+  dk_stock_amounts: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      ...{ item_id: randomUUID(), outlet_id: randomUUID(), amount: 2_000 },
+    }),
+    change: { amount: 3_000 },
+  },
   dk_stock_moves: {
     row: (tenantId) => ({
       ...ids(tenantId),

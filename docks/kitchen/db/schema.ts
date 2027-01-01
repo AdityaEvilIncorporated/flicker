@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import type { ItemState } from '@flicker/schemas';
 import { boolean, date, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
@@ -41,6 +42,7 @@ export const orders = pgTable('dk_kitchen_orders', {
   recalledAt: moment('recalled_at'),
   createdAt,
   updatedAt,
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const tickets = pgTable('dk_kitchen_tickets', {
@@ -61,6 +63,7 @@ export const tickets = pgTable('dk_kitchen_tickets', {
   toldBy: uuid('told_by'),
   slipProblem: text('slip_problem').$type<'names' | 'no_slip'>(),
   doneAt: moment('done_at'),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const items = pgTable('dk_kitchen_items', {
@@ -90,6 +93,7 @@ export const items = pgTable('dk_kitchen_items', {
   cancelledFrom: text('cancelled_from').$type<OpenState>(),
   problemAt: moment('problem_at'),
   problemNote: text('problem_note'),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const stoppedLines = pgTable('dk_kitchen_stopped_lines', {
@@ -106,6 +110,7 @@ export const slips = pgTable('dk_kitchen_slips', {
   createdAt: moment('created_at').notNull(),
   printedAt: moment('printed_at'),
   handedAt: moment('handed_at'),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const changes = pgTable('dk_kitchen_changes', {

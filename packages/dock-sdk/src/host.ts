@@ -11,6 +11,7 @@ import {
   dockManifestSchema,
   type BusinessDetails,
   type DockDefinition,
+  type DockOpenWork,
   type DockRouteDeps,
 } from './manifest';
 import {
@@ -23,6 +24,7 @@ import {
   getReadOnlySince,
   isOrderingStopped,
   loadTenantDockStates,
+  readOpenItems,
   readSwitchRows,
   requestDisableDock,
   resolveAllDockStates,
@@ -35,7 +37,10 @@ import {
 export interface MountDocksDeps {
   readonly controlDb: Database;
   readonly dataDb: Database;
-  readonly resolveSession: (c: Context<StationEnv>) => Promise<TenantSession | undefined>;
+  readonly resolveSession: (
+    c: Context<StationEnv>,
+    access?: { readonly acrossOutlets?: boolean },
+  ) => Promise<TenantSession | undefined>;
   /** The restaurant of a locked kitchen screen. Without it, such screens can read nothing. */
   readonly resolveLockedScreen?: (c: Context<StationEnv>) => Promise<TenantSession>;
   /** Any shared device on which nobody has to be signed in. Without it, none can read anything. */
@@ -130,7 +135,10 @@ function mountDinerRoutes(
         ...guardOpts,
         onlyWhenOn: true,
         root: (c) => `/api/public/${c.req.param('code') ?? ''}/docks/${id}`,
-        resolveSession: async (c) => ({ tenantId: getPublicPlace(c).tenantId }),
+        resolveSession: async (c) => {
+          const { tenantId, outletId } = getPublicPlace(c);
+          return { tenantId, outletId };
+        },
       }),
     );
     dock.registerPublicRoutes(
@@ -152,7 +160,10 @@ function mountDinerRoutes(
       '*',
       dockGuardMiddleware({
         ...guardOpts,
-        resolveSession: async (c) => ({ tenantId: getVisit(c).tenantId }),
+        resolveSession: async (c) => {
+          const { tenantId, outletId } = getVisit(c);
+          return { tenantId, outletId };
+        },
         root: (c) => `/api/visits/${c.req.param('visitId') ?? ''}/docks/${id}`,
       }),
     );
@@ -364,7 +375,8 @@ export function mountDocks(
       '*',
       dockGuardMiddleware({
         ...guardOpts,
-        resolveSession: deps.resolveSession,
+        resolveSession: (c) =>
+          deps.resolveSession(c, { acrossOutlets: dock.acrossOutlets === true }),
         root: () => root,
       }),
     );
@@ -378,6 +390,23 @@ export function mountDocks(
         if (principal === undefined) throw new AppError('UNAUTHORIZED');
         return { kind: 'staff', principal };
       }),
+      readOpenWork: async (c, outletId) => {
+        const states = getAllDockStates(c);
+        const session = { tenantId: getDockSession(c).tenantId, outletId };
+        const open: DockOpenWork[] = [];
+        for (const other of docks) {
+          const { id, name } = other.manifest;
+          if (id === dock.manifest.id || states[id] === 'unapproved') continue;
+          const found = await readOpenItems(other, {
+            session,
+            dataDb: deps.dataDb,
+            controlDb: deps.controlDb,
+          });
+          if (found?.total === 0) continue;
+          open.push({ dockId: id, name, items: found?.items ?? [], total: found?.total ?? null });
+        }
+        return open;
+      },
       readBusiness: (c) => readBusiness(deps.controlDb, getDockSession(c)),
       readOnlySince: getReadOnlySince,
     });
@@ -418,7 +447,7 @@ export function mountDocks(
           async resolveSession(c) {
             const { tenantId, id, outletId } = await resolveLockedDevice(c);
             asking.set(c.req.raw, { id, outletId });
-            return { tenantId };
+            return { tenantId, outletId };
           },
         }),
       );

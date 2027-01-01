@@ -18,9 +18,13 @@ export const outlets = pgTable('outlets', {
   tenantId: uuid('tenant_id').notNull(),
   id: uuid('id').notNull(),
   name: text('name').notNull(),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Left out of an insert, the database fills in the outlet of the transaction. Null: the first. */
+const outletId = uuid('outlet_id').default(sql`app.outlet_id()`);
 
 export const events = pgTable('events', {
   tenantId: uuid('tenant_id').notNull(),
@@ -32,6 +36,7 @@ export const events = pgTable('events', {
     .notNull()
     .default(sql`clock_timestamp()`),
   sortedAt: timestamp('sorted_at', { withTimezone: true }),
+  outletId,
 });
 
 export const eventDeliveries = pgTable('event_deliveries', {
@@ -82,6 +87,8 @@ export const staff = pgTable('staff', {
   active: boolean('active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Works only there. Null: at every outlet. */
+  outletId: uuid('outlet_id'),
 });
 
 export const staffSessions = pgTable('staff_sessions', {
@@ -134,6 +141,7 @@ export const syncRecords = pgTable('sync_records', {
   body: text('body'),
   decidedBy: uuid('decided_by'),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
+  outletId,
 });
 
 export type ActivityDetails = Readonly<
@@ -155,6 +163,7 @@ export const activityLog = pgTable('activity_log', {
   recordId: uuid('record_id'),
   amountPaise: bigint('amount_paise', { mode: 'number' }),
   details: jsonb('details').$type<ActivityDetails>().notNull().default({}),
+  outletId,
 });
 
 export const customers = pgTable('customers', {
@@ -201,6 +210,7 @@ export const publicCodes = pgTable('public_codes', {
   code: text('code').notNull(),
   retiredAt: timestamp('retired_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  outletId,
 });
 
 export const dinerVisits = pgTable('diner_visits', {

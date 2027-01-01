@@ -24,6 +24,8 @@ and tips stay readable.
   they are
 - A day's tips are shared to the last paisa. The server works them out again and refuses a split that
   was made from old hours. A new split keeps the old one
+- With several outlets, hours, rosters, tips and check-in devices belong to one. Somebody who works at all of
+  them checks out wherever they are, and never has two stays at a time, whichever outlets they are at
 
 ## Without internet
 

@@ -344,6 +344,34 @@ describe('what Shifts asks', () => {
     ]);
   });
 
+  test('cash that is no bill is undone in the drawer of the outlet that counted it', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    const there = await shop.openOutlet();
+    const role = 'manager' as const;
+    const here = shop.askAs({
+      ...{ staffId: shop.people.manager, deviceId: till.deviceId, role, outletId: shop.outletId },
+    });
+    const second = shop.askAs({
+      ...{ staffId: there.manager.staffId, deviceId: there.manager.id, role },
+      outletId: there.outletId,
+    });
+    const both = { amountPaise: 700 };
+    const ids = { here: randomUUID(), there: randomUUID() };
+    await here.recordCash({ ...both, changeId: ids.here, way: 'in' });
+    await second.recordCash({ ...both, changeId: ids.there, way: 'in' });
+    await second.recordCash({ ...both, changeId: randomUUID(), way: 'out', undoes: ids.here });
+    await here.recordCash({ ...both, changeId: randomUUID(), way: 'out', undoes: ids.there });
+    const after = { savedAt: new Date(Date.now() - 600_000).toISOString(), moveId: null };
+    for (const [ask, id] of [[here, ids.here] as const, [second, ids.there] as const]) {
+      const answer = await ask.listCash({ after, limit: 10 });
+      expect(answer.ok && answer.value.moves).toMatchObject([
+        { kind: 'taken', moveId: id },
+        { kind: 'reversed', paymentId: id },
+      ]);
+    }
+  });
+
   test('the bills that are not paid, and whether payments are recorded at all', async () => {
     const shop = await world.restaurant();
     const till = await shop.till();

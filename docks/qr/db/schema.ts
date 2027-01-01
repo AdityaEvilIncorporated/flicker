@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
@@ -98,6 +99,7 @@ export const dkQrPlaces = pgTable('dk_qr_places', {
   practice: boolean('practice').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 /** Every place that was given a practice code, of this dock or of Tables. */
@@ -119,6 +121,7 @@ export const dkQrSittings = pgTable('dk_qr_sittings', {
   endedByStaffId: uuid('ended_by_staff_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const dkQrCarts = pgTable('dk_qr_carts', {
@@ -196,6 +199,7 @@ export const dkQrOrders = pgTable('dk_qr_orders', {
   reminders: integer('reminders').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const dkQrOrderLines = pgTable('dk_qr_order_lines', {
@@ -273,6 +277,7 @@ export const dkQrCalls = pgTable('dk_qr_calls', {
   closedAs: text('closed_as').$type<QrCallClosedAs>(),
   closedByStaffId: uuid('closed_by_staff_id'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const dkQrService = pgTable('dk_qr_service', {
@@ -282,6 +287,7 @@ export const dkQrService = pgTable('dk_qr_service', {
   waitMinutes: integer('wait_minutes'),
   updatedByStaffId: uuid('updated_by_staff_id'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const dkQrOrderChanges = pgTable('dk_qr_order_changes', {
@@ -302,6 +308,7 @@ export const dkQrOrderChanges = pgTable('dk_qr_order_changes', {
   decidedByKind: text('decided_by_kind').$type<QrHistoryActorKind>(),
   decidedById: uuid('decided_by_id'),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const dkQrDisputes = pgTable('dk_qr_disputes', {
@@ -314,6 +321,7 @@ export const dkQrDisputes = pgTable('dk_qr_disputes', {
   openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
   closedAt: timestamp('closed_at', { withTimezone: true }),
   closedByStaffId: uuid('closed_by_staff_id'),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const qrSchemaTables = [

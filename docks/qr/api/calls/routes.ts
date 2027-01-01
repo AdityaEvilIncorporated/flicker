@@ -13,7 +13,7 @@ import {
   type DinerVisit,
 } from '@flicker/station/public';
 import { can, requirePermission, type Principal } from '@flicker/station/staff';
-import { and, asc, eq, gt, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { dkQrCalls, dkQrOrders, dkQrService } from '../../db/schema';
@@ -80,7 +80,7 @@ function ringsFor(call: CallRow, actor: Principal, now: Date): boolean {
   if (staffId !== null && staffId === call.handlerStaffId) return true;
   const level = alertLevelAt(call, now);
   if (level >= 1 && actor.role === 'waiter') return true;
-  return level >= 2 && can(actor.role, 'docks.manage');
+  return level >= 2 && can(actor.role, 'tables.manage');
 }
 
 /** The calls a phone's party can see. One that left its table sees only its own unseated calls. */
@@ -296,7 +296,7 @@ export function registerCallStaffRoutes(
       const calls = await loadOpenCalls(tx, session);
       const { approverMode } = await readQrSettings(tx, session);
       const mayDecide =
-        can(actor.role, 'docks.manage') || (await mayApproveOrder(tx, actor, approverMode));
+        can(actor.role, 'tables.manage') || (await mayApproveOrder(tx, actor, approverMode));
       const o = dkQrOrders;
       const overdue = await tx
         .select()
@@ -421,7 +421,7 @@ export function registerCallStaffRoutes(
     const session = deps.getSession(ctx);
     const actor = requireActor(ctx);
     // The counter and the manager, not each waiter.
-    if (!can(actor.role, 'bills.issue') && !can(actor.role, 'docks.manage')) {
+    if (!can(actor.role, 'bills.issue') && !can(actor.role, 'tables.manage')) {
       throw new AppError('FORBIDDEN');
     }
     const input = await readJson(ctx, serviceBody);
@@ -429,12 +429,12 @@ export function registerCallStaffRoutes(
     const service = await deps.dataDb.withTenant(session, async (tx) => {
       const mine = and(
         eq(dkQrService.tenantId, session.tenantId),
-        eq(dkQrService.id, session.tenantId),
+        sql`${dkQrService.id} = app.outlet_key()`,
       );
       // The row is made and locked first, so two who change it together take turns.
       await tx
         .insert(dkQrService)
-        .values({ tenantId: session.tenantId, id: session.tenantId })
+        .values({ tenantId: session.tenantId, id: sql`app.outlet_key()` })
         .onConflictDoNothing();
       const [before] = await tx.select().from(dkQrService).where(mine).for('update');
       if (before === undefined) throw new AppError('DATABASE_ERROR');

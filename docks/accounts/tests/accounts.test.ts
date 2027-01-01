@@ -414,3 +414,28 @@ describe('the records', () => {
     expect(drift).toEqual([]);
   });
 });
+
+test('each outlet has its own expenses, and customers have one account', async () => {
+  const shop = await world.restaurant();
+  const there = await shop.second();
+  const photoId = randomUUID();
+  const jpeg = new Blob([testJpeg], { type: 'image/jpeg' });
+  expect((await shop.boss.call('POST', '/photos', jpeg, photoId)).status).toBe(200);
+  const first = (await shop.boss.ok('/expenses', expense({ photoId }))).id;
+  const { manager } = there;
+  const own = (await manager.ok('/expenses', expense({ amountPaise: 700 }))).id;
+
+  const list = await manager.get(expenses);
+  expect(list.expenses.map((e: { id: string }) => e.id)).toEqual([own]);
+  expect((await manager.get(month)).spentPaise).toBe(700);
+  expect(await manager.refused(`/expenses/${first}/take-back`, { reason: 'Mischief' })).toBe(
+    'not_found',
+  );
+  expect((await manager.send('GET', `/api/docks/accounts/photos/${photoId}`)).status).toBe(404);
+  // One GST registration covers all outlets, so its file is not theirs.
+  expect((await manager.call('GET', '/files?month=2026-12')).status).toBe(403);
+
+  const customer = await shop.customer();
+  await shop.boss.ok(`/customers/${customer}/owed`, { amountPaise: 500, note: 'Lunch' });
+  expect((await manager.get(`/customers/${customer}`)).account.owesPaise).toBe(500);
+});

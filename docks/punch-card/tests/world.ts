@@ -311,6 +311,8 @@ export function punchCardWorld() {
     /** What a phone without a sign-in gets. */
     const open = (placeCode: string, cardCode: string) =>
       world.app.request(`/api/public/${placeCode}/docks/punch-card/cards/${cardCode}`);
+    /** The manager who works only at a second outlet. */
+    const openSecond = async () => as((await place.openOutlet()).manager);
     return {
       ...place,
       people: { ...place.people, cashier: cashier.id },
@@ -319,6 +321,7 @@ export function punchCardWorld() {
       setRules,
       till,
       newCard,
+      openSecond,
       customerOf,
       deleteCustomer,
       approve,

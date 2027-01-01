@@ -538,7 +538,7 @@ function docksThatNeed(
     .map((d) => ({ dockId: d.dockId, name: d.name }));
 }
 
-async function readOpenItems(
+export async function readOpenItems(
   dock: DockDefinition,
   ctx: DockContext,
 ): Promise<{ items: readonly DockOpenItem[]; total: number } | undefined> {

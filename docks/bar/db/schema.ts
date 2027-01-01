@@ -25,6 +25,7 @@ const createdAt = () =>
 
 export const rules = pgTable('dk_bar_rules', {
   ...key(),
+  outletId: uuid('outlet_id'),
   legalAge: integer('legal_age').notNull(),
   hours: jsonb('hours').$type<Hours>().notNull(),
   taxInside: boolean('tax_inside').notNull(),
@@ -36,6 +37,7 @@ export const rules = pgTable('dk_bar_rules', {
 
 export const dryDays = pgTable('dk_bar_dry_days', {
   ...key(),
+  outletId: uuid('outlet_id'),
   day: date('day').notNull(),
   name: text('name').notNull(),
   createdAt: createdAt(),
@@ -44,6 +46,7 @@ export const dryDays = pgTable('dk_bar_dry_days', {
 
 export const drinks = pgTable('dk_bar_drinks', {
   ...key(),
+  outletId: uuid('outlet_id'),
   name: text('name').notNull(),
   kind: text('kind').$type<DrinkKind>().notNull(),
   taxBp: integer('tax_bp').notNull(),
@@ -56,6 +59,7 @@ export const drinks = pgTable('dk_bar_drinks', {
 
 export const sizes = pgTable('dk_bar_sizes', {
   ...key(),
+  outletId: uuid('outlet_id'),
   drinkId: uuid('drink_id').notNull(),
   position: integer('position').notNull(),
   name: text('name').notNull(),
@@ -67,6 +71,7 @@ export const sizes = pgTable('dk_bar_sizes', {
 
 export const tabs = pgTable('dk_bar_tabs', {
   ...key(),
+  outletId: uuid('outlet_id'),
   label: text('label'),
   tableName: text('table_name'),
   ageCheckedAt: time('age_checked_at').notNull(),
@@ -80,6 +85,7 @@ export const tabs = pgTable('dk_bar_tabs', {
 
 export const lines = pgTable('dk_bar_lines', {
   ...key(),
+  outletId: uuid('outlet_id'),
   tabId: uuid('tab_id').notNull(),
   roundId: uuid('round_id').notNull(),
   position: integer('position').notNull(),
@@ -110,6 +116,7 @@ export interface Seller {
 }
 export const bills = pgTable('dk_bar_bills', {
   ...key(),
+  outletId: uuid('outlet_id'),
   tabId: uuid('tab_id').notNull(),
   series: text('series').notNull(),
   financialYear: text('financial_year').notNull(),
@@ -139,6 +146,7 @@ export const bills = pgTable('dk_bar_bills', {
 
 export const payments = pgTable('dk_bar_payments', {
   ...key(),
+  outletId: uuid('outlet_id'),
   billId: uuid('bill_id').notNull(),
   changeId: uuid('change_id').notNull(),
   kind: text('kind').$type<'taken' | 'given_back'>().notNull(),
@@ -153,6 +161,7 @@ export const payments = pgTable('dk_bar_payments', {
 export type MoveKind = 'received' | 'sold' | 'put_back' | 'spilled' | 'counted';
 export const moves = pgTable('dk_bar_moves', {
   ...key(),
+  outletId: uuid('outlet_id'),
   drinkId: uuid('drink_id').notNull(),
   changeId: uuid('change_id').notNull(),
   kind: text('kind').$type<MoveKind>().notNull(),

@@ -11,13 +11,7 @@ import {
   type SyncResult,
 } from '../wire';
 import { OfflineError } from './errors';
-import {
-  createHandoffs,
-  type Handoff,
-  type HandoffRecord,
-  type SealedRecord,
-  type TakeIn,
-} from './handoff';
+import type { Handoff, HandoffRecord, SealedRecord, TakeIn } from './handoff';
 import { importStoreKey, isSameSeal, pinCheck, seal, unseal } from './seal';
 import {
   ask,
@@ -985,14 +979,19 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
 
   // --- handing records to another device --------------------------------------------------------
 
-  const handoffs = createHandoffs({ store, device, readyFor, sameDevice, sealFor, write, timeOn });
+  // Fetched when it is used, so that it is not in the first load. The service worker keeps it for when
+  // there is no internet.
+  const handoffs = async () =>
+    (await import('./handoff')).createHandoffs({
+      ...{ store, device, readyFor, sameDevice, sealFor, write, timeOn },
+    });
 
   /** Adds records from another device to this one. The same rules as `save`, for all or none. */
   async function takeIn(
     tenantId: string,
     records: readonly TakeIn[],
   ): Promise<{ added: readonly string[] }> {
-    const added = await handoffs.takeIn(tenantId, records);
+    const added = await (await handoffs()).takeIn(tenantId, records);
     // On the disk from here on, as in `save`.
     lastTouch = clock();
     await updateStatus(true);
@@ -1269,8 +1268,8 @@ export function createOfflineClient(options: OfflineClientOptions = {}) {
     /** The server's time, as this device knows it. */
     time: async () => timeOn(await device()),
     /** For `@flicker/station/qr`, which turns this into codes and back. */
-    handOver: handoffs.handOver,
-    openHandoff: handoffs.open,
+    handOver: async (ids: readonly string[]) => (await handoffs()).handOver(ids),
+    openHandoff: async (sealed: Uint8Array) => (await handoffs()).open(sealed),
     takeIn,
     /** The restaurant that this browser belongs to now. Pass it to `save` if time goes by between. */
     restaurant: async () => (await device()).tenantId,

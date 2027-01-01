@@ -16,6 +16,7 @@ export const menuManifest = {
     'dk_menu_combo_parts',
     'dk_menu_timed_menus',
     'dk_menu_timed_items',
+    'dk_menu_outlet_items',
     'dk_menu_sold_out_marks',
     'dk_menu_changes',
     'dk_menu_look',

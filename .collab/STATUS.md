@@ -4,7 +4,7 @@ Updated 1 January 2027, 16:30 IST, by Claude (cloud lead). How to go on is in `H
 
 **Live:** `v1.1.0` (`c18c688`), on the server and all four sites since 31 December. `main` is the same commit. Ordering in the app is off for everyone (D-032).
 **`dev`, not live:** everything in `HANDOVER.md`, part 3: the new look and thirteen more docks among it. `v1.2.0` is commit `5a15cb62` and waits for the Mac. PR 170 to 173 came after it.
-**Open pull requests:** 168 Outlets, in review, for the release after `v1.2.0`.
+**Open pull requests:** only the simpler screens and hotkeys being built now, for the release after `v1.2.0`.
 **Being built:** simpler screens, and hotkeys for taking orders. Both are for the release after `v1.2.0`.
 **Broken:** nothing known on `dev` or live. Every pull request passed GitHub's check. Which browser tests ran on the joined version is written on PR 169.
 
@@ -35,7 +35,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 | D10 Stock | 95% | Use by add-ons, photos of purchase bills |
 | D19 Delivery | 95% | A real app's payout file, a real phone |
 | D11 Accounts | 95% | The owner's CA tries the GSTR-1 and Tally files |
-| D14 Outlets | 85% | The end of its review, and the tables that came meanwhile (PR 168) |
+| D14 Outlets | 95% | Its look checked against the new design |
 | D20 Bar | 90% | A CA and a lawyer, before it opens to real restaurants (D-040) |
 | D21 Meal plans | 95% | A CA, before it opens to real restaurants (D-040) |
 | D22 Catering | 95% | The accountant, before it opens to real restaurants (D-044) |
@@ -43,7 +43,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 ## What to do first
 
 1. Release `v1.2.0` from the Mac, as in `HANDOVER.md`, part 3.
-2. Merge Outlets (PR 168).
+2. Check the look of Outlets, merged with PR 168.
 3. Simpler screens and hotkeys, then the next release.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.

@@ -142,6 +142,8 @@ export function cateringWorld() {
       return as(device);
     };
     const manager = await till('manager');
+    /** The manager who works only there. */
+    const openSecond = async () => as((await place.openOutlet()).manager);
     let phones = 0;
     /** All names and numbers are made up. */
     const customer = async (name = 'Meera') => {
@@ -167,8 +169,8 @@ export function cateringWorld() {
       return manager.ok(`/events/${event.id}/send`, { versionId, seen });
     };
     /** The customer's phone without a sign-in, on the address they were sent. */
-    const phoneOf = async (event: EventView) => {
-      const res = await manager.call('POST', `/events/${event.id}/link`, {});
+    const phoneOf = async (event: EventView, by = manager) => {
+      const res = await by.call('POST', `/events/${event.id}/link`, {});
       expect(res.status).toBe(200);
       const link = res.body as { place: string; event: string; phone: string; title: string };
       const page = async () => {
@@ -216,7 +218,20 @@ export function cateringWorld() {
     const rows = <T extends object>(table: string) =>
       superuser<T>(`SELECT * FROM dk_catering_${table} WHERE tenant_id = $1`, [tenantId]);
     return {
-      ...{ ...place, owner, manager, till, customer, added, newestOf, send, phoneOf, booked, rows },
+      ...{
+        ...place,
+        owner,
+        manager,
+        till,
+        customer,
+        added,
+        newestOf,
+        send,
+        openSecond,
+        phoneOf,
+        booked,
+        rows,
+      },
       forget: async (customerId: string) =>
         expect((await place.owner.send('POST', `/api/customers/${customerId}/delete`)).status).toBe(
           200,

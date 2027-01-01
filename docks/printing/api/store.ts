@@ -90,7 +90,7 @@ export async function findPrinter(
   return printer;
 }
 
-/** The named outlet, or the only one there is. */
+/** The named outlet, or the one where this happens, or the only one there is. */
 export async function findOutlet(
   tx: Tx,
   { tenantId }: TenantSession,
@@ -101,7 +101,12 @@ export async function findOutlet(
     .select({ id: outlets.id, name: outlets.name })
     .from(outlets)
     .where(
-      and(eq(outlets.tenantId, tenantId), outletId === null ? undefined : eq(outlets.id, outletId)),
+      and(
+        eq(outlets.tenantId, tenantId),
+        outletId === null
+          ? sql`${outlets.id} = coalesce(app.outlet_id(), ${outlets.id})`
+          : eq(outlets.id, outletId),
+      ),
     )
     .limit(2);
   return found.length === 1 ? found[0] : undefined;

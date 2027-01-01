@@ -1,5 +1,6 @@
 import { control, data, type Database, type TenantSession, type Tx } from '@flicker/db';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { recordId } from '@flicker/schemas';
+import { and, asc, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import type { Context, MiddlewareHandler } from 'hono';
 import type { AuthService, AuthSessionInfo } from '../auth/service';
 import {
@@ -12,7 +13,7 @@ import {
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { rememberBriefly } from '../src/recent';
-import { can, type Permission, type StaffRole } from './roles';
+import { can, roleAt, type Permission, type WorkingRole } from './roles';
 
 export interface StaffServiceOptions {
   readonly databases: { readonly control: Database; readonly data: Database };
@@ -40,6 +41,7 @@ export interface ActiveDevice {
 export interface LockedScreen {
   readonly tenantId: string;
   readonly deviceId: string;
+  readonly outletId: string;
   /** The last sign-in on it. A new one makes this a different screen. */
   readonly sessionId: string;
 }
@@ -48,7 +50,7 @@ export interface LockedScreen {
 export interface StaffPrincipal {
   readonly kind: 'staff';
   readonly tenantId: string;
-  readonly role: StaffRole;
+  readonly role: WorkingRole;
   readonly staffId: string;
   readonly name: string;
   readonly sessionId: string;
@@ -60,6 +62,8 @@ export interface OwnerPrincipal {
   readonly tenantId: string;
   readonly role: 'owner';
   readonly userId: string;
+  /** The outlet they chose to work at. Left out: all of them. */
+  readonly outletId?: string;
 }
 export type Principal = StaffPrincipal | OwnerPrincipal;
 
@@ -86,6 +90,39 @@ function requireShown(c: Context<StationEnv>, tenantId: string): void {
     throw new AppError('OTHER_RESTAURANT');
   }
 }
+
+/** The outlet that an owner on their own browser chose. On a shared device it says nothing. */
+export const OUTLET_HEADER = 'X-Outlet';
+
+/** Where somebody works: at the outlet of their device, or wherever the owner chose. */
+export const sessionOf = (principal: Principal): TenantSession => ({
+  tenantId: principal.tenantId,
+  outletId: principal.kind === 'staff' ? principal.device.outletId : principal.outletId,
+});
+
+/** Somebody who belongs to one outlet works on its devices only. */
+export const worksAt = (
+  person: { readonly outletId: string | null },
+  device: { readonly outletId: string },
+): boolean => person.outletId === null || person.outletId === device.outletId;
+
+/** The outlet of everything that names none. */
+export async function firstOutletOf(
+  tx: Tx,
+  tenantId: string,
+  { open = false }: { readonly open?: boolean } = {},
+): Promise<string | undefined> {
+  const o = data.outlets;
+  const [found] = await tx
+    .select({ id: o.id })
+    .from(o)
+    .where(and(eq(o.tenantId, tenantId), open ? isNull(o.closedAt) : undefined))
+    .orderBy(asc(o.createdAt), asc(o.id))
+    .limit(1);
+  return found?.id;
+}
+
+const READS = new Set(['GET', 'HEAD']);
 
 const principals = new WeakMap<Request, Principal>();
 
@@ -124,14 +161,14 @@ export async function confirmActor(
   tx: Tx,
   actor: Principal,
   permission: Permission,
-): Promise<StaffRole> {
+): Promise<WorkingRole> {
   const { tenantId } = actor;
   await lockTenant(tx, tenantId, 'staff');
   // Email owners are not in the staff table; their sign-in was just checked in the other database.
   if (actor.kind === 'owner') return actor.role;
   const s = data.staffSessions;
   const [found] = await tx
-    .select({ role: data.staff.role })
+    .select({ role: data.staff.role, outletId: data.staff.outletId })
     .from(s)
     .innerJoin(
       data.staff,
@@ -147,8 +184,9 @@ export async function confirmActor(
     )
     .where(and(eq(s.tenantId, tenantId), eq(s.id, actor.sessionId), isNull(s.endedAt)));
   if (found === undefined) throw new AppError('PIN_REQUIRED');
-  if (!can(found.role, permission)) throw new AppError('FORBIDDEN');
-  return found.role;
+  const role = roleAt(found);
+  if (!can(role, permission)) throw new AppError('FORBIDDEN');
+  return role;
 }
 
 export type Access = ReturnType<typeof createAccess>;
@@ -252,11 +290,11 @@ export function createAccess(options: StaffServiceOptions) {
 
   /** The last sign-in on this device, if that person still works here. It may have ended. */
   async function lastSignInOf(device: ActiveDevice): Promise<LockedScreen | undefined> {
-    const { tenantId, id: deviceId } = device;
+    const { tenantId, id: deviceId, outletId } = device;
     const s = data.staffSessions;
     const [last] = await dataDb.withTenant({ tenantId }, (tx) =>
       tx
-        .select({ sessionId: s.id, active: data.staff.active })
+        .select({ sessionId: s.id, active: data.staff.active, outletId: data.staff.outletId })
         .from(s)
         .innerJoin(
           data.staff,
@@ -266,7 +304,9 @@ export function createAccess(options: StaffServiceOptions) {
         .orderBy(desc(s.lastSeenAt), desc(s.createdAt))
         .limit(1),
     );
-    return last?.active ? { tenantId, deviceId, sessionId: last.sessionId } : undefined;
+    return last?.active === true && worksAt(last, device)
+      ? { tenantId, deviceId, outletId, sessionId: last.sessionId }
+      : undefined;
   }
 
   /**
@@ -312,9 +352,15 @@ export function createAccess(options: StaffServiceOptions) {
       eq(data.devices.tenantId, s.tenantId),
       eq(data.devices.id, s.deviceId),
       isNull(data.devices.revokedAt),
+      or(isNull(data.staff.outletId), eq(data.staff.outletId, data.devices.outletId)),
       sql`${s.lastSeenAt} + make_interval(mins => ${data.devices.idleLockMinutes}) > ${at.toISOString()}::timestamptz`,
     );
-    const person = { id: data.staff.id, name: data.staff.name, role: data.staff.role };
+    const person = {
+      id: data.staff.id,
+      name: data.staff.name,
+      role: data.staff.role,
+      outletId: data.staff.outletId,
+    };
     const [found] = await dataDb.withTenant({ tenantId }, (tx) =>
       activity
         ? tx
@@ -335,7 +381,7 @@ export function createAccess(options: StaffServiceOptions) {
     return {
       kind: 'staff',
       tenantId,
-      role: found.role,
+      role: roleAt(found),
       staffId: found.id,
       name: found.name,
       sessionId: credential.sessionId,
@@ -366,6 +412,31 @@ export function createAccess(options: StaffServiceOptions) {
     return undefined;
   }
 
+  /** An owner sees all outlets anyway, so what the screen asks for can only leave some out. */
+  async function findChosenOutlet(
+    c: Context<StationEnv>,
+    tenantId: string,
+  ): Promise<{ outletId?: string }> {
+    // A picture or a link cannot send a header.
+    const asked =
+      c.req.header(OUTLET_HEADER) ?? (c.req.method === 'GET' ? c.req.query('outlet') : undefined);
+    if (asked === undefined) return {};
+    const id = recordId.safeParse(asked);
+    const o = data.outlets;
+    const [found] = id.success
+      ? await dataDb.withTenant({ tenantId }, (tx) =>
+          tx
+            .select({ id: o.id, closedAt: o.closedAt })
+            .from(o)
+            .where(and(eq(o.tenantId, tenantId), eq(o.id, id.data))),
+        )
+      : [];
+    if (found === undefined) throw new AppError('NOT_FOUND');
+    // What a closed outlet had stays readable, and nothing is added to it.
+    if (found.closedAt !== null && !READS.has(c.req.method)) throw new AppError('CONFLICT');
+    return { outletId: found.id };
+  }
+
   /**
    * On a shared device only a PIN counts. Otherwise an owner's email sign-in, forgotten on the
    * till, would give everyone the owner's rights once the device locks.
@@ -390,6 +461,7 @@ export function createAccess(options: StaffServiceOptions) {
         tenantId: owner.activeTenantId,
         role: 'owner',
         userId: owner.userId,
+        ...(await findChosenOutlet(c, owner.activeTenantId)),
       };
     }
     principals.set(c.req.raw, principal);
@@ -410,9 +482,26 @@ export function createAccess(options: StaffServiceOptions) {
     };
   }
 
-  /** For the dock kit: the restaurant of whoever is signed in. */
-  async function resolveTenantSession(c: Context<StationEnv>): Promise<TenantSession> {
-    return { tenantId: (await resolvePrincipal(c)).tenantId };
+  /** The first that is open, or the very first. */
+  async function findOwnersOutlet(tenantId: string): Promise<string | undefined> {
+    return dataDb.withTenant(
+      { tenantId },
+      async (tx) =>
+        (await firstOutletOf(tx, tenantId, { open: true })) ?? (await firstOutletOf(tx, tenantId)),
+    );
+  }
+
+  /**
+   * For the dock kit: the restaurant of whoever is signed in, and the outlet where they work. An owner
+   * who chose none is at the first, unless this is a page about all of them (`acrossOutlets`).
+   */
+  async function resolveTenantSession(
+    c: Context<StationEnv>,
+    access?: { readonly acrossOutlets?: boolean },
+  ): Promise<TenantSession> {
+    const session = sessionOf(await resolvePrincipal(c));
+    if (session.outletId !== undefined || access?.acrossOutlets === true) return session;
+    return { ...session, outletId: await findOwnersOutlet(session.tenantId) };
   }
 
   return {

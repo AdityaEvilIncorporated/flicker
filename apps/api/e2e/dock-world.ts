@@ -19,10 +19,11 @@ import { gamesConsumer, gamesDock } from '@flicker/dock-games';
 import { createRewardsDock, rewardsConsumer } from '@flicker/dock-rewards';
 import { punchCardDock, punchCardSyncKinds } from '@flicker/dock-punch-card';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
+import { outletsDock } from '@flicker/dock-outlets';
 import { reportsDock } from '@flicker/dock-reports';
 import { shiftsDock, shiftsSyncKinds } from '@flicker/dock-shifts';
-import { staffDock, staffSyncKinds } from '@flicker/dock-staff';
 import { stockConsumer, stockDock, stockSyncKinds } from '@flicker/dock-stock';
+import { staffDock, staffSyncKinds } from '@flicker/dock-staff';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
@@ -62,10 +63,10 @@ export async function startDockWorld(port: number) {
       'payments',
       'shifts',
       'bar',
-      'staff',
       'stock',
-      'delivery',
+      'staff',
       'accounts',
+      'delivery',
       'catering',
     ].map((dock) =>
       fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
@@ -146,12 +147,13 @@ export async function startDockWorld(port: number) {
       gamesDock,
       paymentsDock,
       shiftsDock,
+      outletsDock,
       barDock,
       reportsDock,
-      staffDock,
       stockDock,
-      deliveryDock,
+      staffDock,
       accountsDock,
+      deliveryDock,
       cateringDock,
     ],
     eventConsumers: [
@@ -160,12 +162,12 @@ export async function startDockWorld(port: number) {
       kitchenConsumer,
       qrEventConsumer,
       paymentsConsumer,
+      stockConsumer,
       rewardsConsumer,
       followUpsConsumer,
-      stockConsumer,
       gamesConsumer,
-      deliveryConsumer,
       accountsConsumer,
+      deliveryConsumer,
     ],
     syncKinds: [
       ...menuSyncKinds,
@@ -179,8 +181,8 @@ export async function startDockWorld(port: number) {
       ...paymentsSyncKinds,
       ...shiftsSyncKinds,
       ...barSyncKinds,
-      ...staffSyncKinds,
       ...stockSyncKinds,
+      ...staffSyncKinds,
       ...deliverySyncKinds,
     ],
   });

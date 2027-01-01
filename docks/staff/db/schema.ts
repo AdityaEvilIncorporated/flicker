@@ -36,6 +36,7 @@ export type ChangeKind = 'in' | 'out' | 'added' | 'fixed' | 'removed' | 'file';
 export type How = 'code' | 'printed' | 'counter';
 export const changes = pgTable('dk_staff_changes', {
   ...key(),
+  outletId: uuid('outlet_id'),
   entryId: uuid('entry_id').notNull(),
   kind: text('kind').$type<ChangeKind>().notNull(),
   inAt: time('in_at').notNull(),
@@ -63,6 +64,7 @@ export const points = pgTable('dk_staff_points', {
 
 export const shifts = pgTable('dk_staff_shifts', {
   ...key(),
+  outletId: uuid('outlet_id'),
   staffId: uuid('staff_id').notNull(),
   day: date('day').notNull(),
   fromMinute: integer('from_minute'),
@@ -74,6 +76,7 @@ export const shifts = pgTable('dk_staff_shifts', {
 
 export const tips = pgTable('dk_staff_tips', {
   ...key(),
+  outletId: uuid('outlet_id'),
   day: date('day').notNull(),
   upiPaise: paise('upi_paise').notNull(),
   cashPaise: paise('cash_paise').notNull(),
@@ -85,6 +88,7 @@ export const tips = pgTable('dk_staff_tips', {
 
 export const tipShares = pgTable('dk_staff_tip_shares', {
   ...key(),
+  outletId: uuid('outlet_id'),
   tipId: uuid('tip_id').notNull(),
   staffId: uuid('staff_id').notNull(),
   minutes: integer('minutes').notNull(),

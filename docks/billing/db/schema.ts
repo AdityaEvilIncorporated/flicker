@@ -97,6 +97,7 @@ export const bills = pgTable('dk_billing_bills', {
   madeOffline: boolean('made_offline').notNull().default(false),
   issuedAt: time('issued_at').notNull(),
   createdAt: now(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const lines = pgTable('dk_billing_lines', {
@@ -135,6 +136,7 @@ export const voids = pgTable('dk_billing_voids', {
   approvedBy: uuid('approved_by'),
   voidedAt: time('voided_at').notNull(),
   createdAt: now(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const refunds = pgTable('dk_billing_refunds', {
@@ -147,6 +149,7 @@ export const refunds = pgTable('dk_billing_refunds', {
   approvedBy: uuid('approved_by'),
   refundedAt: time('refunded_at').notNull(),
   createdAt: now(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const chargeRemovals = pgTable('dk_billing_charge_removals', {
@@ -161,11 +164,14 @@ export const chargeRemovals = pgTable('dk_billing_charge_removals', {
   deviceId: uuid('device_id'),
   removedAt: time('removed_at').notNull(),
   createdAt: now(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const creditSeries = pgTable('dk_billing_credit_series', {
   ...key(),
   deviceId: uuid('device_id'),
+  /** Only on one without a device. Empty means the first outlet. */
+  outletId: uuid('outlet_id'),
   series: text('series').notNull(),
   madeIn: text('made_in')
     .notNull()
@@ -191,6 +197,7 @@ export const creditNotes = pgTable('dk_billing_credit_notes', {
   totalPaise: paise('total_paise').notNull(),
   issuedAt: time('issued_at').notNull(),
   createdAt: now(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const creditLines = pgTable('dk_billing_credit_lines', {
@@ -221,4 +228,5 @@ export const splits = pgTable('dk_billing_splits', {
   deviceId: uuid('device_id'),
   splitAt: time('split_at').notNull(),
   createdAt: clock(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });

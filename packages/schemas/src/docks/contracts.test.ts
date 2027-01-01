@@ -89,6 +89,11 @@ test('who may call what', () => {
   // A diner's phone never leads to these, and an event has nobody to be responsible for them.
   expect(mayNotCall('diner')).toEqual([
     'menu.markSoldOut',
+    'menu.readOutletMenu',
+    'menu.setOutletPrice',
+    'menu.setLeftOut',
+    'menu.readOwnPrices',
+    'menu.pushPrice',
     'orders.cancelLine',
     'orders.markPaid',
     'orders.undoPaid',
@@ -112,6 +117,11 @@ test('who may call what', () => {
   ]);
   expect(mayNotCall('event')).toEqual([
     'menu.markSoldOut',
+    'menu.readOutletMenu',
+    'menu.setOutletPrice',
+    'menu.setLeftOut',
+    'menu.readOwnPrices',
+    'menu.pushPrice',
     'orders.cancelLine',
     'orders.listSittingOrders',
     'orders.isTakingOrders',

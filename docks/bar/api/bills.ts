@@ -18,20 +18,34 @@ const LONGEST = 16;
 const HOUR_MS = 3_600_000;
 const CODE_LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
-/** After a restore nobody knows which numbers are on paper, so the hour names a new series. */
-function codedSeries(at: Date, later: number): string {
+/**
+ * After a restore nobody knows which numbers are on paper, so the hour names a new series. Each outlet
+ * after the first has its number in its series, because nobody there sees the numbers of the others.
+ */
+function codedSeries(outlet: string, at: Date, later: number): string {
   let rest = (Math.floor(at.getTime() / HOUR_MS) + later) % CODE_LETTERS.length ** 3;
   let code = '';
   for (let n = 0; n < 3; n++) {
     code = `${CODE_LETTERS[rest % CODE_LETTERS.length]}${code}`;
     rest = Math.floor(rest / CODE_LETTERS.length);
   }
-  return `B-${code}`;
+  return `B${outlet}-${code}`;
 }
-/** `BAR/2627/000001`, never longer than 16. */
+/** Empty for the first outlet, then 2, 3 and so on. Outlets are never deleted, so it stays the same. */
+async function numberOfOutlet({ tx, session }: Act): Promise<string> {
+  const { rows } = await tx.execute<{ before: number }>(sql`
+    SELECT count(*)::int AS before FROM outlets o
+      JOIN outlets here ON here.tenant_id = o.tenant_id AND here.id = app.outlet_id()
+     WHERE o.tenant_id = ${session.tenantId} AND (o.created_at, o.id) < (here.created_at, here.id)`);
+  const before = rows[0]?.before ?? 0;
+  return before === 0 ? '' : String(before + 1);
+}
+/** `BAR/2627/000001`, or `BAR2/2627/000001` at the second outlet, never longer than 16. */
 const digitsOf = (series: string) => Math.min(6, LONGEST - series.length - 6);
 
-async function nextNumber({ tx, session, at }: Act) {
+async function nextNumber(act: Act) {
+  const { tx, session, at } = act;
+  const outlet = await numberOfOutlet(act);
   const mine = eq(i.tenantId, session.tenantId);
   const year = financialYear(at);
   const [newest] = await tx
@@ -55,13 +69,13 @@ async function nextNumber({ tx, session, at }: Act) {
   const isUsed = async (series: string) =>
     (await tx.$count(i, and(mine, eq(i.series, series)))) > 0;
 
-  let series = mayBeForgotten ? undefined : (newest?.series ?? FIRST_SERIES);
+  let series = mayBeForgotten ? undefined : (newest?.series ?? `${FIRST_SERIES}${outlet}`);
   let last = series === undefined ? 0 : await lastOf(series);
   if (series !== undefined && last >= 10 ** digitsOf(series) - 1) series = undefined;
   if (series === undefined) {
     last = 0;
-    series = codedSeries(at, 0);
-    for (let n = 1; await isUsed(series); n++) series = codedSeries(at, n);
+    series = codedSeries(outlet, at, 0);
+    for (let n = 1; await isUsed(series); n++) series = codedSeries(outlet, at, n);
   }
   const sequence = last + 1;
   const count = String(sequence).padStart(digitsOf(series), '0');

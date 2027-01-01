@@ -26,7 +26,7 @@ export async function publicMenu(
   restaurant: string,
   now: Date,
 ): Promise<PublicMenu> {
-  const menu = await loadMenu(tx, session);
+  const menu = await loadMenu(tx, session, { here: true });
   const settings = await readSettings(tx, session, menuManifest);
   const look = await shownLook(tx, session);
   const byItem = (categories: readonly MenuCategory[]) =>
@@ -154,17 +154,24 @@ export function registerMenuPublicRoutes(
 const replaceBody = z.strictObject({ codeId: z.uuid() });
 
 /**
- * The code to print for the menu alone. Its place is the restaurant itself, which needs no table or
- * counter, so this works with every other feature off.
+ * The code to print for the menu alone. Its place is the restaurant itself, or an outlet
+ * after the first, which needs no table or counter, so this works with every other feature off.
  */
 export function registerMenuCodeRoutes(app: Hono<StationEnv>, deps: DockRouteDeps): void {
-  const mayManage = requirePermission('menu.manage');
+  const mayManage = requirePermission('tables.manage');
+  /** The place of the first outlet's code is the restaurant, as before there were more. */
+  const placeHere = async (tx: Tx): Promise<string> => {
+    const { rows } = await tx.execute<{ id: string }>(sql`SELECT app.outlet_key() AS id`);
+    const id = rows[0]?.id;
+    if (id === undefined) throw new Error('The database did not say where this is');
+    return id;
+  };
 
   /** Makes the code the first time, and answers the same one from then on. */
   app.post('/public-code', mayManage, async (c) => {
     const session = deps.getSession(c);
-    const [code] = await deps.dataDb.withTenant(session, (tx) =>
-      codesForPlaces(tx, session, [session.tenantId]),
+    const [code] = await deps.dataDb.withTenant(session, async (tx) =>
+      codesForPlaces(tx, session, [await placeHere(tx)]),
     );
     return c.json({ id: code?.id, code: code?.code });
   });
@@ -175,8 +182,8 @@ export function registerMenuCodeRoutes(app: Hono<StationEnv>, deps: DockRouteDep
     const principal = getPrincipal(c);
     if (principal === undefined) throw new AppError('UNAUTHORIZED');
     const { codeId } = await readJson(c, replaceBody);
-    const code = await deps.dataDb.withTenant(session, (tx) =>
-      replaceCode(tx, principal, { placeId: session.tenantId, codeId }),
+    const code = await deps.dataDb.withTenant(session, async (tx) =>
+      replaceCode(tx, principal, { placeId: await placeHere(tx), codeId }),
     );
     return c.json({ id: code.id, code: code.code });
   });

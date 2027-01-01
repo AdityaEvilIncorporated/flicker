@@ -117,17 +117,6 @@ export const billingCalls = {
   ),
 
   /**
-   * Whether bills are made here now. `not_available` when Billing is off or not there, although it
-   * still reads old bills. For a dock that asks for a bill, and otherwise lets staff type.
-   */
-  isMakingBills: readWhenOn(
-    ['staff'],
-    z.strictObject({}),
-    z.strictObject({ making: z.literal(true) }),
-    [],
-  ),
-
-  /**
    * Bills by the day they were made, for reports. A void bill does not count on any day. What was
    * given back counts on the day it was given back, and does not change the day of its bill.
    */
@@ -258,6 +247,17 @@ export const billingCalls = {
       limit: changesLimit,
     }),
     changeList,
+    [],
+  ),
+
+  /**
+   * Whether bills are made here now. `not_available` when Billing is off or not there, although it
+   * still reads old bills. For a dock that asks for a bill, and otherwise lets staff type.
+   */
+  isMakingBills: readWhenOn(
+    ['staff'],
+    z.strictObject({}),
+    z.strictObject({ making: z.literal(true) }),
     [],
   ),
 };
