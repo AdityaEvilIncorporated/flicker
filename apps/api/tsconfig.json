@@ -1,4 +1,4 @@
 {
   "extends": "@flicker/config/tsconfig.node.json",
-  "include": ["src", "e2e"]
+  "include": ["src", "e2e", "test-cafe"]
 }
