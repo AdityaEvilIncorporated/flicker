@@ -48,10 +48,10 @@ const GROUPS: { title: string; features: Feature[] }[] = [
 /** Set out like a printed menu, with the state where the price would be. */
 export function FeatureList({ under: Heading }: { under: 'h2' | 'h3' }) {
   return (
-    <div className="lg:columns-2 lg:gap-14">
+    <div className="-mx-4 bg-surface-bright px-4 pt-6 sm:mx-0 sm:rounded-lg sm:px-8 sm:pt-8 sm:pb-4 lg:columns-2 lg:gap-14">
       {GROUPS.map(({ title, features }) => (
         <section key={title} className="mb-8 break-inside-avoid">
-          <Heading className="mb-1 text-headline font-semibold">{title}</Heading>
+          <Heading className="mb-1 figure text-3xl">{title}</Heading>
           <ul>
             {features.map(({ name, text, ready }) => (
               <li key={name} className="py-3">
