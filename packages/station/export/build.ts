@@ -57,6 +57,7 @@ export const CONTROL_LEFT_OUT: Readonly<Record<string, string>> = {
   tenant_members: 'Which people may sign in by email. The app has no right to read it.',
   tenant_payments: 'Our own record of the payments we received.',
   tenant_text_notices: 'Which emails about new terms were sent.',
+  tenant_trial_notices: 'Which emails about the end of a trial were sent.',
   tenant_setup_prices: 'Who set it. The setup cost itself is in the agreement.',
   tenant_deals:
     'What our team wrote into the agreement. It is in the copy under Settings, Your agreement.',

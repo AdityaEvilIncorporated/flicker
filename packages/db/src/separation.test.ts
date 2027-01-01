@@ -104,6 +104,7 @@ const CONTROL_EXCEPTIONS = {
     'public.tenant_payments.jobs_adds',
     'public.tenant_prices.tenant_reads',
     'public.tenant_text_notices.jobs_rows',
+    'public.tenant_trial_notices.jobs_rows',
     'public.enquiries.site_adds',
     'public.enquiries.admin_enquiries',
   ],

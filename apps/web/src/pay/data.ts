@@ -56,6 +56,20 @@ export interface Pay {
   readonly payments: readonly PaidRow[];
 }
 
+/** How a new autopay can be approved here. */
+export const autopayWays = ({ ways }: Pick<Pay, 'ways'>) =>
+  (['card', 'upi'] as const).filter((way) => ways[way]);
+
+/**
+ * Autopay takes all that is to be paid now by itself, so the owner has nothing to do. A setup cost
+ * alone is due now, and autopay comes only with the next month.
+ */
+export const isCovered = ({ now, next, autopay }: Pay) =>
+  autopay !== null &&
+  !autopay.paused &&
+  next !== null &&
+  (now === null || (now.period !== null && next.paise >= now.paise));
+
 /** Online payment. `none`: this server has no payment service, so all is as before. */
 export function usePay() {
   const { data, error, reload } = useServer<Pay>(PAY_PATH);

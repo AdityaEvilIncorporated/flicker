@@ -3,14 +3,22 @@ import { Button } from '@flicker/ui';
 import { LIST, Page, Waiting } from '../base/parts';
 import { rupees } from '../rupees';
 import { Autopay } from '../pay/Autopay';
-import { daysText, PAY_HASH, reasonText, usePay, type Pay } from '../pay/data';
+import {
+  autopayWays,
+  daysText,
+  isCovered,
+  PAY_HASH,
+  reasonText,
+  usePay,
+  type Pay,
+} from '../pay/data';
 import { PaymentList } from '../pay/PayPages';
 import { dayText, PLAN_PATH, type Plan } from './data';
 
 /** What the restaurant has, whether that is a trial, until when, and what comes next. */
 export function PlanPage() {
   const { data, error, reload } = useServer<Plan>(PLAN_PATH);
-  const { pay, reload: reloadPay } = usePay();
+  const { pay, none, reload: reloadPay } = usePay();
   if (!data) {
     return (
       <Page title="Your plan">
@@ -46,7 +54,7 @@ export function PlanPage() {
   ];
   return (
     <Page title="Your plan">
-      {(pay?.failed || (due !== null && due.payBy !== null)) && (
+      {(pay?.failed || (due !== null && (due.payBy !== null || !(pay && isCovered(pay))))) && (
         <div
           role="status"
           className="rounded bg-secondary-container p-4 text-on-secondary-container"
@@ -54,15 +62,23 @@ export function PlanPage() {
           <p className="text-title">
             {pay?.failed
               ? `${rupees(pay.failed.paise)} could not be taken`
-              : due && `${rupees(due.paise)} was due on ${dayText(due.from)}`}
+              : due &&
+                (due.payBy === null
+                  ? `${rupees(due.paise)} is due`
+                  : `${rupees(due.paise)} was due on ${dayText(due.from)}`)}
           </p>
           {pay?.failed && <p>{failedText(pay.failed)}</p>}
-          {due !== null && due.payBy !== null && (
+          {due !== null && (
             <p>
               {due.readOnly
                 ? 'Your paid features are read-only until paid. You can see and download everything and finish what is open.'
-                : `Pay by ${dayText(due.payBy)}. After that your paid features are read-only until paid.`}
+                : due.payBy === null
+                  ? `From ${dayText(due.from)}. You have at least 7 days to pay.`
+                  : `Pay by ${dayText(due.payBy)}. After that your paid features are read-only until paid.`}
             </p>
+          )}
+          {due !== null && (none || (pay && !canPay(pay))) && (
+            <p>You cannot pay online yet. We will write to you about how to pay.</p>
           )}
         </div>
       )}
@@ -97,7 +113,7 @@ export function PlanPage() {
           Tell us if you want to keep it.
         </p>
       )}
-      {due?.payBy == null && (
+      {due === null && (
         <p className="text-on-surface-variant">Nothing is charged before you agree to it.</p>
       )}
     </Page>
@@ -107,14 +123,17 @@ export function PlanPage() {
 const failedText = ({ reason, tries }: NonNullable<Pay['failed']>) =>
   `${reasonText(reason)} ${tries.length > 0 ? `We try again on ${daysText(tries)}.` : 'We do not try again by ourselves.'}`;
 
-/** The one main action of the page, when there is something to pay or a way to pay to choose. */
-function PayNow({ pay: { now, ways, failed, autopay, charging } }: { pay: Pay }) {
+const canPay = (pay: Pay) => pay.ways.once || autopayWays(pay).length > 0;
+
+/** What the owner can do about a payment: pay it, choose autopay, or nothing when autopay does it. */
+function PayNow({ pay }: { pay: Pay }) {
+  const { now, ways, failed, autopay, charging } = pay;
   const go = (to: string) => () => void (window.location.hash = to);
   if (charging) return <p>Your payment is being checked. Please do not pay again.</p>;
   if (failed) {
     return (
       <div className="flex flex-wrap gap-3">
-        {now && ways.once && <Button onClick={go(PAY_HASH)}>Pay now</Button>}
+        {now && ways.once && <Button onClick={go(PAY_HASH)}>Pay {rupees(now.paise)}</Button>}
         {ways.card && (
           <Button look="secondary" onClick={go(`${PAY_HASH}/card`)}>
             Use another card
@@ -123,19 +142,27 @@ function PayNow({ pay: { now, ways, failed, autopay, charging } }: { pay: Pay })
       </div>
     );
   }
-  if (autopay !== null && !autopay.tooLow && !autopay.paused) return null;
-  if (now && (ways.once || ways.card || ways.upi)) {
-    return (
-      <Button block onClick={go(PAY_HASH)}>
-        Pay {rupees(now.paise)}
-      </Button>
-    );
-  }
-  return autopay === null && (ways.card || ways.upi) ? (
-    <Button block look="secondary" onClick={go(PAY_HASH)}>
-      Set up autopay
-    </Button>
-  ) : null;
+  const covered = isCovered(pay);
+  const offer = autopay === null && autopayWays(pay).length > 0;
+  if (!offer && !(now && ways.once)) return null;
+  return (
+    <div className="flex flex-col gap-3">
+      {now && ways.once && (
+        <Button block look={covered ? 'secondary' : 'primary'} onClick={go(PAY_HASH)}>
+          {covered ? `Pay ${rupees(now.paise)} yourself now` : `Pay ${rupees(now.paise)}`}
+        </Button>
+      )}
+      {offer && (
+        <Button
+          block
+          look={now && !ways.once ? 'primary' : 'secondary'}
+          onClick={go(`${PAY_HASH}/autopay`)}
+        >
+          Turn on autopay
+        </Button>
+      )}
+    </div>
+  );
 }
 
 const setupText = (paise: number, paidPaise: number) => {
