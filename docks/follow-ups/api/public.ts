@@ -11,7 +11,7 @@ import { followUpsManifest } from '../manifest';
 import { startText } from '../automatic';
 import { RESULT_DAYS } from '../rules';
 import type { WhatsAppFor } from './index';
-import { feedbackInput, guestCode, stopInput } from './input';
+import { ownBirthdayInput, feedbackInput, guestCode, stopInput } from './input';
 import {
   findGuest,
   lastMessage,
@@ -87,6 +87,8 @@ export function registerFollowUpsPublicRoutes(
       const { reviewUrl } = await newestRules(act);
       return {
         gettingMessages: person.messages.agreed,
+        // Only whether it is missing, so that a stranger with the address learns no day.
+        mayAddBirthday: person.messages.agreed && guest.birthday === null,
         answeredToday: (await answersOn(act, guest, businessDate(now()))) !== undefined,
         reviewUrl,
       };
@@ -137,6 +139,28 @@ export function registerFollowUpsDinerRoutes(
         .returning({ id: t.feedback.id });
       if (added.length === 0) throw new AppError('CONFLICT');
       tellScreens(session, followUpsManifest, input.id);
+    });
+    return c.json({ ok: true });
+  });
+
+  /** Only while none is known. A wrong one is changed by the staff. */
+  app.post('/birthday', async (c) => {
+    const input = await readJson(c, ownBirthdayInput);
+    const session = deps.getSession(c);
+    const visit = deps.getVisit(c);
+    await deps.dataDb.withTenant(session, async (tx) => {
+      await confirmVisit(tx, visit);
+      const act = actOf(tx, session);
+      const guest = await lockGuest(act, { code: input.guest });
+      if (guest === undefined) throw new AppError('NOT_FOUND');
+      if (guest.birthday === input.birthday) return;
+      if (guest.birthday !== null) throw new AppError('CONFLICT');
+      const g = t.guests;
+      await tx
+        .update(g)
+        .set({ birthday: input.birthday })
+        .where(and(eq(g.tenantId, session.tenantId), eq(g.id, guest.id)));
+      tellScreens(session, followUpsManifest, guest.id);
     });
     return c.json({ ok: true });
   });

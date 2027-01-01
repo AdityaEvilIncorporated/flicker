@@ -168,6 +168,45 @@ esac
     expect(stderr).toContain('could not be read');
   });
 
+  const WHATSAPP = {
+    'flicker/whatsapp-business-id': '200000001',
+    'flicker/whatsapp-number-id': '100000001',
+    'flicker/whatsapp-token': 'made-up',
+    'flicker/whatsapp-app-secret': 'made-up',
+    'flicker/whatsapp-verify': 'made-up',
+    'flicker/whatsapp-guest-key': 'c'.repeat(64),
+  };
+
+  it('sends the WhatsApp values when they are there, with the address for the links', () => {
+    fill({ ...ALL, ...base });
+    const without = send();
+    expect(without.status).toBe(0);
+    expect(without.stdout).not.toContain('WHATSAPP');
+    fill({ ...ALL, ...base, ...WHATSAPP });
+    const { status, stdout } = send();
+    expect(status).toBe(0);
+    const lines = stdout.trim().split('\n');
+    expect(lines.filter((line) => line.startsWith('WHATSAPP_')).sort()).toEqual([
+      'WHATSAPP_APP_SECRET=made-up',
+      'WHATSAPP_BUSINESS_ID=200000001',
+      `WHATSAPP_GUEST_KEY=${'c'.repeat(64)}`,
+      'WHATSAPP_LINKS=https://order.example.com',
+      'WHATSAPP_NUMBER_ID=100000001',
+      'WHATSAPP_TOKEN=made-up',
+      'WHATSAPP_VERIFY_TOKEN=made-up',
+    ]);
+    const check = `${take('infra/server/flicker.sh', 'allowed')}\nallowed "\${1%%=*}" "\${1#*=}"`;
+    expect(lines.filter((line) => bash(check, [line]).status !== 0)).toEqual([]);
+  });
+
+  it.each(Object.keys(WHATSAPP))('sends nothing when only %s is missing', (name) => {
+    const all = { ...ALL, ...base, ...WHATSAPP };
+    fill(Object.fromEntries(Object.entries(all).filter(([key]) => key !== name)));
+    const { status, stdout } = send();
+    expect(status).not.toBe(0);
+    expect(stdout).toBe('');
+  });
+
   it.each(Object.keys(PAY))('sends nothing when only %s is missing', (name) => {
     const all = { ...ALL, ...base, ...PAY };
     fill(Object.fromEntries(Object.entries(all).filter(([key]) => key !== name)));

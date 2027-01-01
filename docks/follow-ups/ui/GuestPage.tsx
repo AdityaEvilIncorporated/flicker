@@ -19,6 +19,7 @@ import {
   DAYS,
   GUESTS,
   KIND_NAMES,
+  isDay,
   MONTHS,
   nameOf,
   PATH,
@@ -219,9 +220,7 @@ function BirthdaySheet({
 }) {
   const [month, setMonth] = useState(birthday?.slice(0, 2) ?? '01');
   const [day, setDay] = useState(birthday?.slice(3) ?? '01');
-  // The year 2000 has a 29 February.
-  const isDay =
-    new Date(Date.UTC(2000, Number(month) - 1, Number(day))).getUTCDate() === Number(day);
+  const ok = isDay(month, day);
   return (
     <Sheet open onClose={onClose} title="Birthday">
       <div className="flex flex-col gap-4">
@@ -229,7 +228,7 @@ function BirthdaySheet({
           <Select label="Day" value={day} options={DAYS} onChange={setDay} />
           <Select label="Month" value={month} options={MONTHS} onChange={setMonth} />
         </div>
-        <Problem text={isDay ? problem : 'There is no such day.'} />
+        <Problem text={ok ? problem : 'There is no such day.'} />
         <div className="flex gap-2">
           {birthday !== null && (
             <Button look="secondary" disabled={busy} onClick={() => onSave(null)}>
@@ -239,7 +238,7 @@ function BirthdaySheet({
           <Button
             className="grow"
             busy={busy}
-            disabled={!isDay}
+            disabled={!ok}
             onClick={() => onSave(`${month}-${day}`)}
           >
             Save birthday

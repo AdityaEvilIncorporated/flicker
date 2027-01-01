@@ -62,7 +62,7 @@ export {
   type Reply,
   type Report,
 } from './heard';
-export { startCodeIn } from '../automatic';
+export { startCodeIn, startText } from '../automatic';
 export {
   sendDue,
   type AutomaticAnswer,

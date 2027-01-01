@@ -8,6 +8,7 @@ import {
   LookLogo,
   PracticeNote,
 } from '@flicker/ui';
+import { DinerSlot } from '@flicker/dock-sdk/ui';
 import { ArrowLeft, CloudOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { waitingChange } from '../changes';
@@ -312,6 +313,7 @@ export function Ordering({
           onCall={() => setCalling(true)}
         />
       )}
+      {page === 'orders' && <DinerSlot name="guest.messages" context={{ code }} />}
       {calling && <CallSheet calls={open} change={change} onClose={() => setCalling(false)} />}
 
       {page === 'menu' && theCart.items.length > 0 && (

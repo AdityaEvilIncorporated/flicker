@@ -8,7 +8,7 @@ GRANT UPDATE (whatsapp_limit) ON tenants TO flicker_admin;
 CREATE TRIGGER whatsapp_superadmin_only BEFORE UPDATE ON tenants
   FOR EACH ROW WHEN (NEW.whatsapp_limit IS DISTINCT FROM OLD.whatsapp_limit)
   EXECUTE FUNCTION app.superadmin_only();
-GRANT SELECT (name, whatsapp_limit) ON tenants TO flicker_jobs;
+GRANT SELECT (whatsapp_limit) ON tenants TO flicker_jobs;
 
 -- How our number is at WhatsApp. One row. The token is a setting of the server.
 CREATE TABLE whatsapp_number (
@@ -51,7 +51,6 @@ CREATE TABLE whatsapp_chats (
   -- When the guest last chose this restaurant, and when it last wrote to them by itself.
   opened_at timestamptz NOT NULL,
   written_at timestamptz,
-  created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, guest)
 );
 CREATE INDEX whatsapp_chats_guest ON whatsapp_chats (guest);

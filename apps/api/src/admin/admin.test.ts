@@ -624,6 +624,25 @@ describe('prices', () => {
     }
   });
 
+  test('only a superadmin lets messages go out for a restaurant, up to a limit', async () => {
+    const shop = await request();
+    await approve(clerk, shop.id, [paid('menu', 50_000)]);
+    const path = `admin/restaurants/${shop.id}/messages`;
+    const body = { limit: 300, reason: 'Asked for it' };
+    for (const who of [clerk, seller]) await who.browser.refused('POST', path, body, 'FORBIDDEN');
+    for (const wrong of [{ ...body, limit: -1 }, { ...body, limit: 100_001 }, { limit: 300 }]) {
+      await boss.browser.refused('POST', path, wrong, 'VALIDATION_FAILED');
+    }
+    await boss.browser.ok('POST', path, body);
+    await boss.browser.refused('POST', path, body, 'CHANGED_MEANWHILE');
+    expect(await boss.browser.ok('GET', `admin/restaurants/${shop.id}`)).toMatchObject({
+      messages: { limit: 300, sent: 0, phone: null, problem: null },
+    });
+    expect(await sql('SELECT whatsapp_limit FROM tenants WHERE id = $1', [shop.id])).toEqual([
+      { whatsapp_limit: 300 },
+    ]);
+  });
+
   test('a changed default price never changes an existing restaurant', async () => {
     const { id } = await request();
     await approve(clerk, id, [paid('menu', 50_000)]);

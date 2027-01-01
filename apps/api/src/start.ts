@@ -125,6 +125,7 @@ export async function startApi(options: StartOptions): Promise<RunningApi> {
         ? createWhatsAppDesk({
             // Of its own, so that a slow answer from Meta never holds up the other jobs.
             jobs: open(urls.jobs, 2),
+            control: databases.control,
             dataDb: databases.data,
             meta: whatsApp.meta,
             guestKey: whatsApp.guestKey,

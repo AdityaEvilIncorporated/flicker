@@ -49,6 +49,8 @@ export interface WhatsAppDesk {
 export interface DeskOptions {
   /** `flicker_jobs` on the control database. */
   readonly jobs: Database;
+  /** `flicker_app` on the same one, for the name of a restaurant. */
+  readonly control: Database;
   readonly dataDb: Database;
   readonly meta: MetaService;
   /** Hides the numbers of guests in the control database. 64 hex letters. */
@@ -67,7 +69,7 @@ const WORDS = {
   notHere: 'This restaurant does not send messages here now.',
   oldCode: 'This code does not work any more. Please scan the one at the restaurant again.',
   started: (restaurant: string, link: string) =>
-    `You will get messages from ${restaurant} here, such as a thank-you or a birthday wish. To end them, answer STOP.\n\nTell ${restaurant} how it was: ${link}`,
+    `You will get messages from ${restaurant} here, such as a thank-you or a birthday wish. To end them, answer STOP.\n\nYour page, to add your birthday or say how it was: ${link}`,
   stoppedOne: (restaurant: string) => `You will get no more messages from ${restaurant} here.`,
   stoppedAll:
     'You will get no more messages here, from any restaurant. To hear from one again, scan its code.',
@@ -97,6 +99,7 @@ interface Chat {
  */
 export function createWhatsAppDesk({
   jobs,
+  control: controlDb,
   dataDb,
   meta,
   guestKey,
@@ -179,7 +182,7 @@ export function createWhatsAppDesk({
   // One restaurant
 
   const nameOf = (tenantId: string) =>
-    inOne(tenantId, async (tx) => {
+    controlDb.withTenant({ tenantId }, async (tx) => {
       const [row] = await tx
         .select({ name: tenants.name, status: tenants.status, limit: tenants.whatsappLimit })
         .from(tenants)

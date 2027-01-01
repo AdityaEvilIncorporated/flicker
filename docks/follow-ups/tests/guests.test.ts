@@ -113,7 +113,7 @@ describe('the page of a guest', () => {
       const page = (await before.json()) as object;
       expect(page).toEqual({
         ...{ restaurant: expect.any(String), mayAnswer: true, gettingMessages: true },
-        ...{ answeredToday: false, reviewUrl: REVIEW },
+        ...{ answeredToday: false, reviewUrl: REVIEW, mayAddBirthday: false },
       });
       expect((await phone.post('/feedback', { rating })).status).toBe(200);
       expect(await (await phone.page()).json()).toEqual({ ...page, answeredToday: true });
@@ -141,6 +141,27 @@ describe('the page of a guest', () => {
     expect((await shop.manager.ok('GET', '/feedback')).unseen).toBe(0);
     world.clock.now = new Date(NOON.getTime() + DAY);
     expect((await phone.post('/feedback', { rating: 5 })).status).toBe(200);
+  });
+
+  test('a guest adds the birthday once, and a stranger with the address learns no day', async () => {
+    const shop = await world.restaurant();
+    const guest = await shop.newGuest();
+    const phone = await shop.phoneOf(guest);
+    const page = async () => (await (await phone.page()).json()) as { mayAddBirthday: boolean };
+    expect((await page()).mayAddBirthday).toBe(true);
+    for (const birthday of ['02-30', '1990-05-14', '']) {
+      expect((await phone.post('/birthday', { birthday })).status).toBe(400);
+    }
+    expect((await phone.post('/birthday', { birthday: '05-14' })).status).toBe(200);
+    expect((await phone.post('/birthday', { birthday: '05-14' })).status).toBe(200);
+    expect((await phone.post('/birthday', { birthday: '05-15' })).status).toBe(409);
+    expect((await page()).mayAddBirthday).toBe(false);
+    expect(JSON.stringify(await page())).not.toContain('05-14');
+    expect(await shop.rows('guests')).toMatchObject([{ birthday: '05-14' }]);
+    const other = await world.restaurant();
+    const theirs = await other.phoneOf(await other.newGuest());
+    const back = await theirs.post('/birthday', { guest: phone.link.guest, birthday: '01-01' });
+    expect(back.status).toBe(404);
   });
 
   test('a guest stops messages themselves, and staff see it', async () => {

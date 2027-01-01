@@ -58,4 +58,12 @@ export const isolationCases: IsolationCases = {
     }),
     change: {},
   },
+  dk_follow_ups_replies: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      ...{ customer_id: randomUUID(), provider_id: `wamid.${randomUUID()}`, kind: 'text' },
+      ...{ body: 'Made up', is_stop: false, received_at: AT },
+    }),
+    change: { body: null },
+  },
 };

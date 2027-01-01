@@ -68,3 +68,6 @@ export const DAYS = Array.from({ length: 31 }, (_, i) => ({
 /** `05-14` as `14 May`. */
 export const birthdayText = (birthday: string): string =>
   `${Number(birthday.slice(3))} ${MONTHS[Number(birthday.slice(0, 2)) - 1]?.label ?? ''}`;
+/** The year 2000 has a 29 February. */
+export const isDay = (month: string, day: string) =>
+  new Date(Date.UTC(2000, Number(month) - 1, Number(day))).getUTCDate() === Number(day);

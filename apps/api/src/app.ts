@@ -252,6 +252,12 @@ export function createApp(options: AppOptions) {
   // Register feature routes here (one line per task).
   mountSitePages(app, options.databases.control);
   mountMessageLinks(app);
+  if (options.whatsApp !== undefined) {
+    mountWhatsApp(app, {
+      desk: options.whatsApp,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    });
+  }
   mountEnquiries(app, {
     controlDb: options.databases.control,
     ...(options.now !== undefined ? { now: options.now } : {}),
@@ -347,12 +353,6 @@ export function createApp(options: AppOptions) {
     mountExport(app, { databases, staff });
     mountLegal(app, { databases, staff });
     if (options.pay !== undefined) mountPay(app, { desk: options.pay, staff });
-    if (options.whatsApp !== undefined) {
-      mountWhatsApp(app, {
-        desk: options.whatsApp,
-        ...(options.now !== undefined ? { now: options.now } : {}),
-      });
-    }
     if (databases.signup !== undefined) {
       mountPlan(app, {
         databases: { control: databases.control, signup: databases.signup },

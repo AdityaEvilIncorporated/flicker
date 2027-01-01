@@ -1,4 +1,4 @@
-import { LiveProvider, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
+import { DinerSlot, LiveProvider, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { formatPaise } from '@flicker/money';
 import { Button, cx, Empty, ErrorState, Loading } from '@flicker/ui';
 import { CircleCheck } from 'lucide-react';
@@ -68,6 +68,7 @@ function Status({ code, order }: { code: string; order: string }) {
         restaurant={visit.restaurant}
         renew={visit.renew}
       />
+      <DinerSlot name="guest.messages" context={{ code }} />
     </LiveProvider>
   );
 }

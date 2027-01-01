@@ -101,3 +101,4 @@ export const feedbackInput = z.strictObject({
   comment: typed(1000, SAID, true).optional(),
 });
 export const stopInput = z.strictObject({ id, guest: guestCode });
+export const ownBirthdayInput = z.strictObject({ id, guest: guestCode, birthday });

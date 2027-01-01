@@ -29,6 +29,8 @@ const CONTROL_EXCEPTIONS = {
     'public.setup_list',
     'public.pay_settings',
     'public.pay_heard',
+    // How our own number is at WhatsApp, without anything of a restaurant.
+    'public.whatsapp_number',
     'public.site_versions',
     // Messages from the public site. Tested in apps/api/src/enquiries.
     'public.enquiries',
@@ -88,6 +90,9 @@ const CONTROL_EXCEPTIONS = {
     'public.tenant_dues.admin_dues',
     'public.tenant_planned_removals.admin_removals',
     'public.tenant_planned_removals.auth_plan_reads',
+    // Which restaurants a guest wrote to, by a keyed hash. Tested in apps/api/src/whatsapp.
+    'public.whatsapp_chats.jobs_find',
+    'public.whatsapp_counts.admin_reads',
     'public.tenant_prices.jobs_reads',
     'public.tenant_prices.jobs_removes',
     'public.tenant_payments.jobs_reads',
