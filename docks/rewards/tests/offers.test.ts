@@ -10,6 +10,24 @@ const percent = (value: number) => ({ discount: { type: 'percent', value } });
 const amount = (value: number) => ({ discount: { type: 'amount', value } });
 const names = (choices: { offers: { name: string }[] }) => choices.offers.map((o) => o.name);
 
+/** An accepted order of Rs 100 that was begun then. */
+const order = async (begunAt: string): Promise<string> => {
+  const orderId = randomUUID();
+  await world.orders().calls.takeOrder({
+    ...{ changeId: randomUUID(), orderId, channel: 'parcel', place: null, note: null },
+    lines: [
+      {
+        ...{ lineId: randomUUID(), itemId: null, categoryId: null, name: 'Thali' },
+        ...{ variantName: null, choices: [], parts: [], amount: { unit: 'piece', count: 1 } },
+        ...{ unitPaise: 10_000, linePaise: 10_000, taxClass: null, note: null },
+        ...{ course: null, hold: false },
+      },
+    ],
+    begunAt,
+  });
+  return orderId;
+};
+
 describe('an offer', () => {
   test('is shown when it fits the bill, the best one in front, and comes off it', async () => {
     const shop = await world.restaurant();
@@ -27,7 +45,7 @@ describe('an offer', () => {
     expect(await till.ok('GET', `/bills/${billId}`)).toMatchObject({
       ...{ guest: null, hasOffer: true },
     });
-    expect((await till.ok('GET', '/offers')).offers).toMatchObject([
+    expect((await shop.owner.ok('GET', '/offers')).offers).toMatchObject([
       { name: 'Rs 75 off', used: 0 },
       { name: 'Ten percent off', used: 1 },
     ]);
@@ -87,6 +105,26 @@ describe('a coupon', () => {
     ).toBe('code_taken');
   });
 
+  test('is not told to a cashier, and its id alone takes nothing off', async () => {
+    const shop = await world.restaurant();
+    const offerId = await shop.offer({ ...percent(50), kind: 'coupon', code: 'SECRET50' });
+    const till = await shop.till();
+    expect((await till.call('GET', '/offers')).status).toBe(403);
+    const pick = { id: randomUUID(), subtotalPaise: 10_000, what: { offerId } };
+    for (const person of [till, shop.owner]) {
+      expect((await person.call('POST', '/picks', pick)).status).toBe(404);
+    }
+    const wrong = { ...pick, id: randomUUID(), what: { code: 'SECRET' } };
+    const seen = [
+      await till.call('POST', '/choices', { subtotalPaise: 10_000 }),
+      await till.call('GET', '/ready'),
+      await till.call('GET', '/points'),
+      await till.call('POST', '/picks', wrong),
+    ];
+    expect(JSON.stringify(seen.map((r) => r.body))).not.toContain('SECRET50');
+    expect((await till.pick(10_000, { code: 'secret50' })).amountPaise).toBe(5_000);
+  });
+
   test('with a limit cannot be used more often, also from two tills at once', async () => {
     const shop = await world.restaurant();
     await shop.offer({ ...percent(15), kind: 'coupon', code: 'FIRST2', totalLimit: 2 });
@@ -136,22 +174,6 @@ describe('a happy hour', () => {
   test('goes by when the food was ordered, not by when the bill is made', async () => {
     const shop = await world.restaurant();
     await shop.offer(happy);
-    const order = async (begunAt: string) => {
-      const orderId = randomUUID();
-      await world.orders().calls.takeOrder({
-        ...{ changeId: randomUUID(), orderId, channel: 'parcel', place: null, note: null },
-        lines: [
-          {
-            ...{ lineId: randomUUID(), itemId: null, categoryId: null, name: 'Thali' },
-            ...{ variantName: null, choices: [], parts: [], amount: { unit: 'piece', count: 1 } },
-            ...{ unitPaise: 10_000, linePaise: 10_000, taxClass: null, note: null },
-            ...{ course: null, hold: false },
-          },
-        ],
-        begunAt,
-      });
-      return orderId;
-    };
     const [inTime, late] = [
       await order('2026-12-28T12:20:00.000Z'),
       await order('2026-12-28T12:40:00.000Z'),
@@ -159,6 +181,45 @@ describe('a happy hour', () => {
     at('2026-12-28T13:30:00Z');
     expect(names(await shop.owner.choices(10_000, { orderIds: [inTime] }))).toEqual(['Happy hour']);
     expect(names(await shop.owner.choices(20_000, { orderIds: [inTime, late] }))).toEqual([]);
+  });
+});
+
+describe('a choice made in the happy hour', () => {
+  const hours = { days: [0, 1, 2, 3, 4], fromMinute: 900, toMinute: 1080 };
+  const happy = { ...percent(20), kind: 'happy_hour', name: 'Happy hour', hours };
+  const orderIdsOf = (...orderIds: string[]) => ({ orderIds });
+
+  test('goes only on the orders that it was made for', async () => {
+    const shop = await world.restaurant();
+    const offerId = await shop.offer(happy);
+    const early = await order('2026-12-28T12:10:00.000Z');
+    const late = await order('2026-12-28T12:45:00.000Z');
+    // 5.50 pm.
+    at('2026-12-28T12:20:00Z');
+    const typed = await shop.owner.pick(10_000, { offerId });
+    const forEarly = await shop.owner.pick(10_000, { offerId }, orderIdsOf(early));
+    // 7 pm.
+    at('2026-12-28T13:30:00Z');
+    const putOn = (pick: typeof typed, ...orderIds: string[]) =>
+      shop.putOn(pick, randomUUID(), [], { orderIds });
+    expect(await putOn(typed, late)).toBe('offer_changed');
+    expect(await putOn(forEarly, late)).toBe('offer_changed');
+    expect(await putOn(forEarly, early, late)).toBe('offer_changed');
+    expect(await putOn(forEarly)).toBe('offer_changed');
+    expect(await putOn(forEarly, early)).toBe('ok');
+    expect(await shop.owner.cannotPick(10_000, { offerId }, orderIdsOf(late))).toBe('not_in_hours');
+  });
+
+  test('the same orders in another order are the same', async () => {
+    const shop = await world.restaurant();
+    const offerId = await shop.offer(happy);
+    const ids = [
+      await order('2026-12-28T12:10:00.000Z'),
+      await order('2026-12-28T12:15:00.000Z'),
+    ].sort();
+    at('2026-12-28T12:20:00Z');
+    const pick = await shop.owner.pick(20_000, { offerId }, { orderIds: ids.toReversed() });
+    expect(await shop.putOn(pick, randomUUID(), [], { orderIds: ids })).toBe('ok');
   });
 });
 

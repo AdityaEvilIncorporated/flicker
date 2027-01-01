@@ -17,7 +17,8 @@ and the guest's page is closed.
   days; a coupon also a limit in all and for each guest
 - **Happy hour** goes by when the orders on the bill were begun, all of them. Without orders, by the
   moment it is chosen. Hours and days are India's
-- A coupon is never listed for staff or guests. Its code is kept in capitals without spaces
+- A coupon is never listed at the counter or for guests, and its id is not enough to use it. Only
+  managers and the owner see codes. A code is kept in capitals without spaces
 - A change adds a new set of terms. The kind and the code stay
 - An offer needs no manager's PIN: the owner allowed it when they set it up
 
@@ -29,7 +30,7 @@ and the guest's page is closed.
 2. Billing sends `offer: { pickId }` with the bill and calls `rewards.useOffer` in the transaction that saves
    it. Rewards checks everything again, so a made-up discount is refused, and a limit holds when two tills
    take the last one together. If the bill is not saved, nothing is used
-3. A choice counts for two hours and for exactly the sum it was made for
+3. A choice counts for two hours, and for exactly the sum and the orders it was made for
 4. A bill that is void, corrected or fully refunded gives the offer and the points back. A correction can
    use them again at once. After a refund of a part they stay used
 
@@ -63,7 +64,7 @@ bits. It shows points, level and open offers: no name, number, bills, ids or cou
 ## Routes, under `/api/docks/rewards`
 
 The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`. Everything needs `customers.use`
-(cashier, manager, owner). Setting points and offers needs `docks.manage`.
+(cashier, manager, owner). Setting points, and seeing or setting offers, needs `docks.manage`.
 
 | Route | |
 |---|---|
@@ -80,6 +81,8 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`. Ev
 
 - Prepaid credit (D16.04). It is a way to pay, so it also changes Payments
 - More than one offer on a bill
+- Points stay when the payment that brought them is taken back, until the bill is voided or refunded
+- The activity log has the discount of a bill, but not that it was paid with a guest's points
 - Without Billing, an offer for nobody in particular is not counted towards its limit
 - A new address for one guest's page, if somebody else got hold of it
 

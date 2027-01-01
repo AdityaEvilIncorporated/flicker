@@ -29,9 +29,13 @@ describe('who may do what', () => {
       expect((await manager.call('POST', path, body)).status).toBe(200);
     }
     const visit = { id: randomUUID(), customerId: await shop.newGuest(), billId: shop.bill(100) };
+    for (const person of [cashier, waiter]) {
+      expect((await person.call('GET', '/offers')).status).toBe(403);
+    }
+    expect((await manager.call('GET', '/offers')).status).toBe(200);
     for (const [method, path, body] of [
       ['GET', '/guests', undefined],
-      ['GET', '/offers', undefined],
+      ['GET', '/points', undefined],
       ['POST', '/choices', { subtotalPaise: 100 }],
       ['POST', '/visits', visit],
     ] as const) {

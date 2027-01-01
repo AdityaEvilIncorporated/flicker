@@ -10,7 +10,10 @@ export const rewardsOffer = (now: () => Date) =>
   answerCalls(rewardsCalls)({
     useOffer: {
       staff: 'bills.issue',
-      async answer({ tx, session, caller }, { pickId, billId, replaces, subtotalPaise, discount }) {
+      async answer(
+        { tx, session, caller },
+        { pickId, billId, replaces, orderIds, subtotalPaise, discount },
+      ) {
         const person = caller.kind === 'staff' ? caller.principal : undefined;
         const act: Act = {
           tx,
@@ -30,7 +33,7 @@ export const rewardsOffer = (now: () => Date) =>
           // Deleted since it was chosen.
           if (member === undefined) return no('offer_ended');
           for (const use of await openUses(act, { groupIds: [groupId] })) await endUse(act, use);
-          const pick = await takePick(act, pickId, member, subtotalPaise, groupId);
+          const pick = await takePick(act, pickId, member, { subtotalPaise, orderIds }, groupId);
           if (pick.discountKind !== discount.type || pick.discountValue !== discount.value) {
             return no('offer_changed');
           }

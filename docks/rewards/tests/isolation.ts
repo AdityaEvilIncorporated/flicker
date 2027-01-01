@@ -73,7 +73,7 @@ export const isolationCases: IsolationCases = {
     row: (tenantId) => ({
       ...ids(tenantId),
       ...{ offer_id: randomUUID(), terms_id: randomUUID(), name: 'Lunch offer' },
-      ...{ subtotal_paise: 50_000, discount_kind: 'percent', discount_value: 10 },
+      ...{ subtotal_paise: 50_000, order_ids: [], discount_kind: 'percent', discount_value: 10 },
       ...{ amount_paise: 5000, picked_at: AT },
     }),
     change: {},

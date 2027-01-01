@@ -236,6 +236,9 @@ CREATE TABLE dk_rewards_picks (
   name text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 60),
   -- What the food came to, and what Billing takes off it.
   subtotal_paise bigint NOT NULL CHECK (subtotal_paise >= 1),
+  -- The orders it was chosen for, in order of their ids. It goes on no other ones: a happy hour was
+  -- looked at for these. Empty for a bill that is typed in.
+  order_ids uuid[] NOT NULL CHECK (array_position(order_ids, NULL) IS NULL),
   discount_kind text NOT NULL CHECK (discount_kind IN ('percent', 'amount')),
   discount_value bigint NOT NULL CHECK (discount_value >= 1),
   amount_paise bigint NOT NULL CHECK (amount_paise >= 0 AND amount_paise <= subtotal_paise),

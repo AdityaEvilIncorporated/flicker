@@ -264,6 +264,12 @@ export async function choicesFor(act: Act, bill: Bill) {
 }
 export type Choices = Awaited<ReturnType<typeof choicesFor>>;
 
+/** The same orders are the same list, whatever order they came in. */
+const listOf = (orderIds: readonly string[]): string[] =>
+  [...new Set(orderIds.map((orderId) => orderId.toLowerCase()))].sort();
+const isSameList = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((one, i) => one === b[i]);
+
 type PickRow = typeof t.picks.$inferSelect;
 export const shownPick = (p: PickRow) => ({
   pickId: p.id,
@@ -284,17 +290,27 @@ export async function makePick(
   const { tx, session, at, staffId, deviceId } = act;
   const { tenantId } = session;
   const { id, customerId, subtotalPaise, what } = input;
+  const orderIds = listOf(input.orderIds);
   const [earlier] = await tx
     .select()
     .from(t.picks)
     .where(and(eq(t.picks.tenantId, tenantId), eq(t.picks.id, id)));
   if (earlier !== undefined) {
-    if (earlier.subtotalPaise !== subtotalPaise) refuse('id_used');
+    if (earlier.subtotalPaise !== subtotalPaise || !isSameList(earlier.orderIds, orderIds)) {
+      refuse('id_used');
+    }
     return { pick: earlier, repeat: true };
   }
   const member = customerId === null ? null : await joinAndLock(act, customerId);
   const bill: Bill = { at, subtotalPaise, member, ...about };
-  const values = { tenantId, id, memberId: member?.id ?? null, subtotalPaise, pickedAt: at };
+  const values = {
+    tenantId,
+    id,
+    memberId: member?.id ?? null,
+    subtotalPaise,
+    orderIds,
+    pickedAt: at,
+  };
   const by = { staffId, deviceId };
 
   if ('points' in what) {
@@ -322,7 +338,8 @@ export async function makePick(
   }
 
   const offer = (await listOffers(act)).find((o) =>
-    'code' in what ? o.code === what.code : o.terms.offerId === what.offerId,
+    // A coupon only by its code: its id is no secret.
+    'code' in what ? o.code === what.code : o.kind !== 'coupon' && o.terms.offerId === what.offerId,
   );
   if (offer === undefined) {
     if ('code' in what) refuse('code_unknown');
@@ -358,7 +375,10 @@ export async function takePick(
   act: Act,
   pickId: string,
   member: Member | null,
-  subtotalPaise: number,
+  {
+    subtotalPaise,
+    orderIds,
+  }: { readonly subtotalPaise: number; readonly orderIds: readonly string[] },
   groupId: string | null,
 ): Promise<PickRow> {
   const { tx, session, at } = act;
@@ -372,12 +392,13 @@ export async function takePick(
   if (pick.subtotalPaise !== subtotalPaise || pick.memberId !== (member?.id ?? null)) {
     refuse('offer_changed');
   }
+  if (!isSameList(pick.orderIds, listOf(orderIds))) refuse('offer_changed');
   // Points are counted by whoever takes them off.
   if (pick.offerId === null) return pick;
   await lock(act, `offer:${pick.offerId}`);
   const offer = (await listOffers(act)).find((o) => o.terms.offerId === pick.offerId);
   if (offer === undefined || offer.terms.id !== pick.termsId) refuse('offer_changed');
-  // Its hours were looked at when it was chosen, a moment ago.
+  // Its hours were looked at for these same orders when it was chosen.
   const bill: Bill = { at, subtotalPaise, member, orderedAt: [], groupId };
   const { usedOf, visits } = await counts(act, bill);
   const no = whyNot(offer, bill, usedOf(pick.offerId), visits);

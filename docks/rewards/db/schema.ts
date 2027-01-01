@@ -137,6 +137,7 @@ export const picks = pgTable('dk_rewards_picks', {
   points: integer('points'),
   name: text('name').notNull(),
   subtotalPaise: paise('subtotal_paise').notNull(),
+  orderIds: uuid('order_ids').array().notNull(),
   discountKind: text('discount_kind').$type<DiscountKind>().notNull(),
   discountValue: paise('discount_value').notNull(),
   amountPaise: paise('amount_paise').notNull(),

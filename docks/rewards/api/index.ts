@@ -225,8 +225,8 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     });
   });
 
-  /** All of them: there can be 200 at most. */
-  app.get('/offers', mayServe, async (c) => {
+  /** All of them, there can be 200 at most. Only for managers: a code takes money off without a PIN. */
+  app.get('/offers', mayManage, async (c) => {
     const session = deps.getSession(c);
     const offers = await deps.dataDb.withTenant(session, async (tx) => {
       const used = await countUses({ tx, session });
@@ -437,7 +437,13 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         'billId' in input
           ? await noteBill(act, others, input)
           : await noteTyped(act, others, input, (member) =>
-              takePick(act, input.pickId ?? '', member, input.subtotalPaise, null),
+              takePick(
+                act,
+                input.pickId ?? '',
+                member,
+                { subtotalPaise: input.subtotalPaise, orderIds: [] },
+                null,
+              ),
             );
       const { memberId, visitId, repeat } = done;
       return { repeat, record: memberId, body: { visitId, guest: await viewOf(act, memberId) } };

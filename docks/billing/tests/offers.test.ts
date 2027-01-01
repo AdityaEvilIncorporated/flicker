@@ -32,6 +32,13 @@ describe('an offer from Rewards', () => {
     });
   });
 
+  test('is confirmed for the orders that are on the bill', async () => {
+    const { shop, till } = await shopWith();
+    const orderIds = [await shop.order()];
+    await till.issue({ orderIds, ...choose() });
+    expect(world.rewards().asked).toMatchObject([{ input: { orderIds } }]);
+  });
+
   test('a cashier cannot pass their own discount off as one', async () => {
     const { till } = await shopWith();
     const made = choose(10);
