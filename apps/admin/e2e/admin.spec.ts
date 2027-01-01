@@ -168,6 +168,8 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await signUp('Second Kitchen', 'menu');
   const { email } = await helper<{ email: string }>('superadmin?name=Test%20Superadmin');
   boss = await signIn(browser, email, true);
+  // The last good backup of this server is 30 hours old.
+  await expect(boss.getByText('No good backup for a day')).toBeVisible();
   await check(boss, 'home');
 
   await boss.goto('/#/prices');

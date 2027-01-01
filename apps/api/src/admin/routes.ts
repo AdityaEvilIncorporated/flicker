@@ -458,6 +458,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
 
   app.get('/api/admin/me', async (c) => c.json(await read(c, 'any', async (_, member) => member)));
 
+  const { backupStatus } = options;
   app.get('/api/admin/home', async (c) =>
     c.json(
       await read(c, 'any', async (tx) => {
@@ -519,6 +520,7 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
             restaurants: await stoppedRestaurants(tx),
           },
           faultsOk: faults?.report().ok ?? true,
+          backupsOk: backupStatus === undefined || !(await readBackups(backupStatus, now())).old,
         };
       }),
     ),
@@ -530,7 +532,6 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
       { control: databases.control, data: databases.data },
       c.get('logger'),
     );
-    const { backupStatus } = options;
     return c.json({
       databases: checks.checks,
       report: faults?.report() ?? null,

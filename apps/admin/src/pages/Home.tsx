@@ -47,6 +47,16 @@ export function Home({ me }: { me: Me }) {
                   end={link('health', 'fault list', 'Open health')}
                 />,
               ]),
+          ...(home.backupsOk
+            ? []
+            : [
+                <Row
+                  key="backups"
+                  title="No good backup for a day"
+                  text="Someone should look at why"
+                  end={link('health', 'backups', 'Open health')}
+                />,
+              ]),
           ...home.stopped.map((dockId) => (
             <Row
               key={dockId}
@@ -141,7 +151,11 @@ export function Home({ me }: { me: Me }) {
             <div className="grid gap-x-6 sm:grid-cols-3">
               <Figure name="Active restaurants" value={home.activeRestaurants} to="restaurants" />
               <Figure name="Plans a month" value={rupees(home.totalPaise)} to="restaurants" />
-              <Figure name="Server" value={home.faultsOk ? 'Working' : 'Look now'} to="health" />
+              <Figure
+                name="Server and backups"
+                value={home.faultsOk && home.backupsOk ? 'Working' : 'Look now'}
+                to="health"
+              />
             </div>
             {(boss || mayApprove) && (
               <Lines>
