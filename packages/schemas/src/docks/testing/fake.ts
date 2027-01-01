@@ -1,4 +1,5 @@
 import type { CallAnswer, Callable, CallInput, DockCall, DockCallSet } from '../call';
+import type { ChangeEntry, ChangeList } from '../sums';
 
 /** What a pretend dock does for each call. Throwing means the test itself is wrong. */
 export type Behaviour<S extends DockCallSet> = {
@@ -78,4 +79,18 @@ export function no<const R extends string, D extends object>(
 ): { ok: false; refusal: { reason: R } & D };
 export function no(reason: string, details: object = {}) {
   return { ok: false, refusal: { reason, ...details } };
+}
+
+/** What a list of changes answers, from all there are, the newest first. */
+export function pageOfChanges(
+  all: readonly ChangeEntry[],
+  after: string | null,
+  limit: number,
+): ChangeList {
+  const start = after === null ? 0 : all.findIndex((c) => c.id === after) + 1;
+  return {
+    changes: structuredClone(all.slice(start, start + limit)),
+    total: all.length,
+    totalPaise: all.reduce((sum, c) => sum + c.amountPaise, 0),
+  };
 }

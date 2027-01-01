@@ -13,6 +13,7 @@ import {
   orderLineView,
   orderStage,
 } from './common';
+import { changeList, changesAfter, changesLimit, daySpan, hourCount, soldItem } from './sums';
 
 /**
  * Where the food goes. A `table` belongs to Tables; a `spot` is a room, outdoor place or table that
@@ -201,6 +202,40 @@ export const ordersCalls = {
     ['staff'],
     z.strictObject({}),
     z.strictObject({ taking: z.literal(true) }),
+    [],
+  ),
+
+  /**
+   * Orders by the day they were placed, for reports: accepted ones, without practice and without what
+   * was cancelled. Amounts are as ordered, before discount and before tax that comes on top.
+   */
+  sumOrderDays: read(
+    ['staff', 'event'],
+    daySpan,
+    z.strictObject({
+      rows: z.array(
+        z.strictObject({ day: z.iso.date(), channel, orders: z.int().min(1), amountPaise }),
+      ),
+    }),
+    [],
+  ),
+  sumOrderItems: read(
+    ['staff', 'event'],
+    daySpan,
+    z.strictObject({ items: z.array(soldItem) }),
+    [],
+  ),
+  sumOrderHours: read(
+    ['staff', 'event'],
+    daySpan,
+    z.strictObject({ hours: z.array(hourCount) }),
+    [],
+  ),
+  /** Dishes cancelled on these days after staff had taken the order. */
+  listCancelledItems: read(
+    ['staff', 'event'],
+    z.strictObject({ span: daySpan, after: changesAfter, limit: changesLimit }),
+    changeList,
     [],
   ),
 };

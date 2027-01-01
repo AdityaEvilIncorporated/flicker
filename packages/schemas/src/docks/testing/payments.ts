@@ -2,7 +2,7 @@ import type { CallAnswer } from '../call';
 import { paymentsCalls } from '../payments';
 import { makeFake, no, yes } from './fake';
 
-type ListOf<K extends 'listCash' | 'listUnpaid' | 'sumMoves'> = Extract<
+type ListOf<K extends 'listCash' | 'listUnpaid' | 'sumMoves' | 'sumDays'> = Extract<
   CallAnswer<(typeof paymentsCalls)[K]>,
   { ok: true }
 >['value'];
@@ -13,11 +13,14 @@ export function fakePayments() {
   const moves: CashMove[] = [];
   const open: ListOf<'listUnpaid'>['bills'] = [];
   const sums: ListOf<'sumMoves'>['rows'] = [];
+  /** By day, for reports. */
+  const days: ListOf<'sumDays'>['rows'] = [];
   let count = 0;
   const fake = makeFake(paymentsCalls, {
     readPaid: () => no('not_found'),
     sumMoves: () => yes({ rows: structuredClone(sums) }),
-    sumDays: () => yes({ rows: [] }),
+    sumDays: ({ fromDay, toDay }) =>
+      yes({ rows: structuredClone(days.filter((d) => d.day >= fromDay && d.day <= toDay)) }),
     isTakingPayments: () => yes({ taking: true }),
     listCash: ({ after, limit }) => {
       const place = (m: Pick<CashMove, 'savedAt' | 'moveId'>) => `${m.savedAt} ${m.moveId}`;
@@ -36,6 +39,7 @@ export function fakePayments() {
     moves,
     open,
     sums,
+    days,
     /** Cash that the server hears of now, whenever it moved. */
     move(move: Partial<CashMove> & Pick<CashMove, 'moveId' | 'amountPaise' | 'at'>): CashMove {
       count += 1;

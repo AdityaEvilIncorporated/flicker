@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { read, refusal, type Callable } from './call';
-import { amountPaise, id, ids, moment, name } from './common';
+import { amountPaise, id, ids, moment, name, taxClass } from './common';
+import { changeList, changesAfter, changesLimit, daySpan, hourCount, soldItem } from './sums';
 
 /**
  * What Billing (D03) tells other docks about a bill: Payments, the punch card, rewards and games. A
@@ -43,6 +44,28 @@ export const billSummary = z.strictObject({
 });
 export type BillSummary = z.infer<typeof billSummary>;
 
+/** What can be done to a bill, as reports show it. */
+export const billChange = z.enum([
+  'discount',
+  'void',
+  /** Replaced by a bill with what was wrong put right. */
+  'correction',
+  /** Billed twice without internet. */
+  'duplicate',
+  'refund',
+  /** Added by staff after the guest agreed. */
+  'service_charge',
+  'service_charge_off',
+]);
+export type BillChange = z.infer<typeof billChange>;
+
+const taxed = {
+  taxablePaise: amountPaise,
+  cgstPaise: amountPaise,
+  sgstPaise: amountPaise,
+  vatPaise: amountPaise,
+};
+
 export const billingCalls = {
   /** One bill, also a void one and also while Billing is off. */
   readBill: read(['staff', 'event'], z.strictObject({ billId: id }), billSummary, [
@@ -62,6 +85,86 @@ export const billingCalls = {
     ['staff', 'event'],
     z.strictObject({ orderId: id }),
     z.strictObject({ bills: z.array(billSummary) }),
+    [],
+  ),
+
+  /**
+   * Bills by the day they were made, for reports. A void bill does not count on any day. What was
+   * given back counts on the day it was given back, and does not change the day of its bill.
+   */
+  sumBillDays: read(
+    ['staff', 'event'],
+    daySpan,
+    z.strictObject({
+      rows: z.array(
+        z.strictObject({
+          day: z.iso.date(),
+          bills: z.int().min(0),
+          ...taxed,
+          roundOffPaise: z.int(),
+          /** The five before together. */
+          totalPaise: amountPaise,
+          /** Already taken off in `taxablePaise`. */
+          discountPaise: amountPaise,
+          /** Already in `taxablePaise`. */
+          serviceChargePaise: amountPaise,
+          refundedPaise: amountPaise,
+          /** Service charge taken off later, with its tax. */
+          chargeOffPaise: amountPaise,
+        }),
+      ),
+    }),
+    [],
+  ),
+
+  /**
+   * Tax by tax class and kind of registration. `credited` is what credit notes of these days took off
+   * again, whenever the bill was made.
+   */
+  sumTaxes: read(
+    ['staff', 'event'],
+    daySpan,
+    z.strictObject({
+      rows: z.array(
+        z.strictObject({
+          regime: z.enum(['regular', 'composition', 'unregistered']),
+          taxClass,
+          billed: z.strictObject(taxed),
+          credited: z.strictObject(taxed),
+        }),
+      ),
+    }),
+    [],
+  ),
+
+  /** What was on the bills that count, after discount and before tax. */
+  sumBillItems: read(['staff', 'event'], daySpan, z.strictObject({ items: z.array(soldItem) }), []),
+
+  sumBillHours: read(
+    ['staff', 'event'],
+    daySpan,
+    z.strictObject({ hours: z.array(hourCount) }),
+    [],
+  ),
+
+  /** How often each was done, and for how much. A kind that did not happen is left out. */
+  sumBillChanges: read(
+    ['staff', 'event'],
+    daySpan,
+    z.strictObject({
+      rows: z.array(z.strictObject({ kind: billChange, count: z.int().min(1), amountPaise })),
+    }),
+    [],
+  ),
+  listBillChanges: read(
+    ['staff', 'event'],
+    z.strictObject({
+      span: daySpan,
+      kind: billChange,
+      after: changesAfter,
+      limit: changesLimit,
+    }),
+    changeList,
     [],
   ),
 };
