@@ -63,16 +63,18 @@ export function createTestRestaurants(
   }
   type Browser = ReturnType<typeof browser>;
 
-  async function restaurant() {
-    const tenantId = randomUUID();
+  /** A new one, or people and devices for one that something else filled. */
+  async function restaurant(filled?: { readonly tenantId: string; readonly outletId: string }) {
+    const { tenantId, outletId } = filled ?? { tenantId: randomUUID(), outletId: randomUUID() };
     const userId = randomUUID();
-    const outletId = randomUUID();
-    await withClient(cluster.url('postgres', 'control'), (c) =>
-      c.query(`INSERT INTO tenants (id, name, status) VALUES ($1, 'Cafe', 'active')`, [tenantId]),
-    );
-    await dataDb.withTenant({ tenantId }, async (tx) => {
-      await tx.insert(data.outlets).values({ tenantId, id: outletId, name: 'Main' });
-    });
+    if (filled === undefined) {
+      await withClient(cluster.url('postgres', 'control'), (c) =>
+        c.query(`INSERT INTO tenants (id, name, status) VALUES ($1, 'Cafe', 'active')`, [tenantId]),
+      );
+      await dataDb.withTenant({ tenantId }, async (tx) => {
+        await tx.insert(data.outlets).values({ tenantId, id: outletId, name: 'Main' });
+      });
+    }
     const byEmail = (key: string = randomUUID(), atOutlet?: string): Browser => {
       sessions.set(key, {
         sessionId: key,
