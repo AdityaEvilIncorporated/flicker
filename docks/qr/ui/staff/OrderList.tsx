@@ -93,7 +93,7 @@ export function Disputes({ disputes }: { disputes: readonly OpenDispute[] }) {
     <a
       key={d.disputeId}
       href={`${ORDERS_HREF}/${d.orderId}`}
-      className="flex min-h-touch items-center gap-2 rounded-md border border-error bg-surface-bright px-3 py-2"
+      className="flex min-h-touch items-center gap-2 rounded bg-error-container text-on-error-container px-3 py-2"
     >
       <span className="min-w-0 grow break-words">
         <span className="block text-label-lg">{d.placeName}</span>
@@ -184,9 +184,9 @@ export function OrderList({ canChange, canFinish }: { canChange: boolean; canFin
       {openCalls.length > 0 && (
         <a
           href={CALLS_HREF}
-          className="flex min-h-touch items-center gap-2 rounded-md border border-error bg-surface-bright px-3"
+          className="flex min-h-touch items-center gap-2 rounded bg-error-container text-on-error-container px-3"
         >
-          <BellRing aria-hidden className="size-5 text-error" />
+          <BellRing aria-hidden className="size-5" />
           <span className="grow text-label-lg">
             {openCalls.length === 1
               ? '1 table is calling'

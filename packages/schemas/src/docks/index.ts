@@ -19,11 +19,18 @@ export {
   type TicketLine,
 } from './common';
 export type { CallAnswer, CallInput, Callable, Caller, DockCall, DockCallSet } from './call';
+export * from './sums';
 export * from './menu';
 export * from './orders';
 export * from './payments';
+export * from './shifts';
+export * from './staff';
+export * from './stock';
 export * from './tables';
 export * from './kitchen';
 export * from './qr';
 export * from './printing';
 export * from './billing';
+export * from './rewards';
+export * from './punch-card';
+export * from './visits';

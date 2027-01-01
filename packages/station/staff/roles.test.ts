@@ -9,6 +9,7 @@ test('each role has the rights in the spec and no others', () => {
     'deliveries.pack',
     'kitchen.status',
     'kitchen.tickets',
+    'stock.count',
     'stock.mark',
   ]);
   expect(rights('waiter')).toEqual([
@@ -37,6 +38,7 @@ test('each role has the rights in the spec and no others', () => {
   ]);
   for (const right of [
     'menu.manage',
+    'stock.manage',
     'tables.manage',
     'staff.manage',
     'reports.view',

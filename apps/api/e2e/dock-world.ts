@@ -10,12 +10,29 @@ import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
 import { paymentsConsumer, paymentsDock, paymentsSyncKinds } from '@flicker/dock-payments';
 import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
+import { createFollowUpsDock, followUpsConsumer } from '@flicker/dock-follow-ups';
+import { gamesConsumer, gamesDock } from '@flicker/dock-games';
+import { rewardsConsumer, rewardsDock } from '@flicker/dock-rewards';
+import { punchCardDock, punchCardSyncKinds } from '@flicker/dock-punch-card';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
+import { reportsDock } from '@flicker/dock-reports';
+import { shiftsDock, shiftsSyncKinds } from '@flicker/dock-shifts';
+import { staffDock, staffSyncKinds } from '@flicker/dock-staff';
+import { stockConsumer, stockDock, stockSyncKinds } from '@flicker/dock-stock';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
 import { gstinCheckDigit } from '@flicker/station/legal/check';
 import { startApi } from '../src/start';
+
+/** Nothing may be sent to a guest at night, and the browser tests run at any hour: then it is the next noon. */
+function byDay(): Date {
+  const [now, india, hour] = [Date.now(), 330 * 60_000, 60 * 60_000];
+  const time = (now + india) % (24 * hour);
+  if (time > 9 * hour && time < 20 * hour) return new Date(now);
+  const noon = now - time + 12 * hour;
+  return new Date(noon > now ? noon : noon + 24 * hour);
+}
 
 /** The real server with every dock, on a throwaway Postgres, with its real limits. */
 export async function startDockWorld(port: number) {
@@ -33,7 +50,14 @@ export async function startDockWorld(port: number) {
       'qr',
       'billing',
       'printing',
+      'punch-card',
+      'rewards',
+      'follow-ups',
+      'games',
       'payments',
+      'shifts',
+      'staff',
+      'stock',
       'delivery',
     ].map((dock) =>
       fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
@@ -107,7 +131,15 @@ export async function startDockWorld(port: number) {
       qrDock,
       billingDock,
       printingDock,
+      punchCardDock,
+      rewardsDock,
+      createFollowUpsDock({ now: byDay }),
+      gamesDock,
       paymentsDock,
+      shiftsDock,
+      reportsDock,
+      staffDock,
+      stockDock,
       deliveryDock,
     ],
     eventConsumers: [
@@ -116,6 +148,10 @@ export async function startDockWorld(port: number) {
       kitchenConsumer,
       qrEventConsumer,
       paymentsConsumer,
+      rewardsConsumer,
+      followUpsConsumer,
+      stockConsumer,
+      gamesConsumer,
       deliveryConsumer,
     ],
     syncKinds: [
@@ -126,7 +162,11 @@ export async function startDockWorld(port: number) {
       ...qrSyncKinds,
       ...billingSyncKinds,
       ...printingSyncKinds,
+      ...punchCardSyncKinds,
       ...paymentsSyncKinds,
+      ...shiftsSyncKinds,
+      ...staffSyncKinds,
+      ...stockSyncKinds,
       ...deliverySyncKinds,
     ],
   });

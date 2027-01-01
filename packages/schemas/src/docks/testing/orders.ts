@@ -1,6 +1,10 @@
 import { isOpenOrder, MAX_LINES, type OrderLine, type OrderStage } from '../common';
 import { ordersCalls, type OrderView } from '../orders';
-import { makeFake, no, yes } from './fake';
+import type { CallAnswer } from '../call';
+import type { ChangeEntry, HourCount, SoldItem } from '../sums';
+import { makeFake, no, pageOfChanges, yes } from './fake';
+
+type Days = Extract<CallAnswer<(typeof ordersCalls)['sumOrderDays']>, { ok: true }>['value'];
 
 const CLOSED: readonly OrderStage[] = ['served', 'collected', 'cancelled'];
 
@@ -8,7 +12,16 @@ const CLOSED: readonly OrderStage[] = ['served', 'collected', 'cancelled'];
 export function fakeOrders() {
   const orders = new Map<string, OrderView>();
   const closedSittings = new Set<string>();
-  const marked = new Map<string, number>();
+  const marks = new Map<string, { orderId: string; paise: number }>();
+  const paidOf = (orderId: string) =>
+    [...marks.values()].reduce((sum, m) => sum + (m.orderId === orderId ? m.paise : 0), 0);
+  /** What it adds up for reports, whatever was asked. */
+  const report = {
+    days: [] as Days['rows'],
+    items: [] as SoldItem[],
+    hours: [] as HourCount[],
+    cancelled: [] as ChangeEntry[],
+  };
 
   const viewed = (lines: OrderLine[], addedWith: string) =>
     lines.map((line) => ({ ...line, cancelled: null, added: { with: addedWith, offline: false } }));
@@ -73,12 +86,21 @@ export function fakeOrders() {
       return yes({ orderId, lineId });
     },
 
-    markPaid: ({ orderId, amountPaise }) => {
+    markPaid: ({ changeId, orderId, amountPaise }) => {
       const order = orders.get(orderId);
       if (!order) return no('not_found');
-      const paid = Math.min(order.totalPaise, (marked.get(orderId) ?? 0) + amountPaise);
-      marked.set(orderId, paid);
-      if (paid >= order.totalPaise) order.markedPaid = true;
+      const left = order.markedPaid ? 0 : order.totalPaise - paidOf(orderId);
+      if (left > 0) marks.set(changeId, { orderId, paise: Math.min(left, amountPaise) });
+      if (paidOf(orderId) >= order.totalPaise) order.markedPaid = true;
+      return yes({ orderId, markedPaid: order.markedPaid });
+    },
+
+    undoPaid: ({ orderId, markIds }) => {
+      const order = orders.get(orderId);
+      if (!order) return no('not_found');
+      const undone = markIds.filter((id) => marks.get(id)?.orderId === orderId);
+      for (const id of undone) marks.delete(id);
+      if (undone.length > 0) order.markedPaid = paidOf(orderId) >= order.totalPaise;
       return yes({ orderId, markedPaid: order.markedPaid });
     },
 
@@ -104,10 +126,15 @@ export function fakeOrders() {
     },
 
     isTakingOrders: () => yes({ taking: true }),
+    sumOrderDays: () => yes({ rows: report.days }),
+    sumOrderItems: () => yes({ items: report.items }),
+    sumOrderHours: () => yes({ hours: report.hours }),
+    listCancelledItems: ({ after, limit }) => yes(pageOfChanges(report.cancelled, after, limit)),
   });
 
   return {
     ...fake,
+    report,
     markPractice(orderId: string) {
       const order = orders.get(orderId);
       if (!order) throw new Error('No such order');

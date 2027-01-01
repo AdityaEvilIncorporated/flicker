@@ -6,11 +6,10 @@ import {
   ErrorState,
   Loading,
   ToastProvider,
-  useToast,
   NoInternet,
   ServerDown,
 } from '@flicker/ui';
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { AtPin } from './AtPin';
 import { useIdleLock } from './base/idle';
 import { PinScreen } from './base/PinScreen';
@@ -97,16 +96,6 @@ function SignedIn({ hash }: { hash: string }) {
   useEffect(() => {
     if (ready) setNoBoard(false);
   }, [ready]);
-
-  const toast = useToast();
-  const preparing = session.kind === 'ready' ? session.person.preparing === true : undefined;
-  const wasPreparing = useRef(preparing);
-  useEffect(() => {
-    if (wasPreparing.current === true && preparing === false) {
-      toast('Your restaurant is approved. You can go on here.');
-    }
-    wasPreparing.current = preparing;
-  }, [preparing, toast]);
 
   if (session.kind === 'loading') return <Splash />;
   if (session.kind === 'ready') {

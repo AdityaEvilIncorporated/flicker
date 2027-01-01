@@ -18,6 +18,9 @@ import {
 } from './cookies';
 import type { DinerVisit } from './visits';
 
+/** The Cache-Control of a public page about one person. No one keeps a copy. */
+export const PERSONAL = 'private, no-store';
+
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -244,7 +247,10 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     await next();
     if (c.res.status !== 200) return;
     c.res.headers.delete('set-cookie');
-    c.res.headers.set('Cache-Control', `public, max-age=${PUBLIC_CACHE_SECONDS}`);
+    // A page about one person, such as a punch card, says so itself and is never kept.
+    if (c.res.headers.get('Cache-Control') !== PERSONAL) {
+      c.res.headers.set('Cache-Control', `public, max-age=${PUBLIC_CACHE_SECONDS}`);
+    }
   };
 
   /** The visit behind this cookie, or undefined once it has ended. */

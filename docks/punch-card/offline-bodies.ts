@@ -35,20 +35,23 @@ export const MAX_PAISE = 1_000_000_000;
 
 const stampFields = {
   card: cardRef,
-  /** The order it is for. Its own total counts then. */
+  /** The bill it is for, with Billing. What is to be paid counts then. */
+  billId: id.nullable().default(null),
+  /** The order it is for, before it has a bill or without Billing. Its own total counts then. */
   orderId: id.nullable().default(null),
   /** Without Orders: the bill's number, and what was spent if the restaurant asks for a minimum. */
   reference: reference.nullable().default(null),
   spentPaise: z.int().min(0).max(MAX_PAISE).nullable().default(null),
 };
 const oneThing = (stamp: {
+  billId: string | null;
   orderId: string | null;
   reference: string | null;
   spentPaise: number | null;
 }) =>
-  (stamp.orderId === null) !== (stamp.reference === null) &&
-  (stamp.orderId === null || stamp.spentPaise === null);
-const ONE_THING = 'Either an order, or a bill number with its amount';
+  [stamp.billId, stamp.orderId, stamp.reference].filter((v) => v !== null).length === 1 &&
+  (stamp.reference !== null || stamp.spentPaise === null);
+const ONE_THING = 'A bill, an order, or a typed bill number with its amount';
 
 /** The record's own id is the stamp's. */
 export const offlineStamp = z.strictObject(stampFields).refine(oneThing, ONE_THING);

@@ -37,7 +37,7 @@ test('a save is refused in plain words while another window has a different rest
   await expect.poll(async () => (otp = await helper(`otp?email=${first.email}`))).toBeTruthy();
   await page.getByLabel('6-digit code').fill(otp ?? '');
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('button', { name: 'Start setting up' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'We have your request' })).toBeVisible();
   await helper(`decide?id=${first.id}&approve=true`);
   const second = await helper<{ id: string }>(`another?id=${first.id}`);
   await open(page, first.id);

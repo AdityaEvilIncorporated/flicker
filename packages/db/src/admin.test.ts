@@ -55,6 +55,11 @@ beforeAll(() =>
         [id, boss],
       );
       await c.query(
+        `INSERT INTO tenant_deals (tenant_id, id, signatory, set_by)
+         VALUES ($1, $2, 'Asha', $3)`,
+        [id, randomUUID(), boss],
+      );
+      await c.query(
         `INSERT INTO tenant_setup_prices (tenant_id, id, price_paise, set_by)
          VALUES ($1, gen_random_uuid(), 100, $2)`,
         [id, boss],
@@ -110,6 +115,7 @@ describe('what each team member sees', () => {
       ['tenant_prices', 'tenant_id'],
       ['tenant_setup_prices', 'tenant_id'],
       ['tenant_setup_starts', 'tenant_id'],
+      ['tenant_deals', 'tenant_id'],
       ['signup_requests', 'tenant_id'],
       ['admin_log', 'restaurant_id'],
     ] as const) {
@@ -146,6 +152,7 @@ describe('what each team member sees', () => {
     for (const table of [
       'tenant_setup_prices',
       'tenant_setup_starts',
+      'tenant_deals',
       'setup_list',
       'signup_requests',
       'admin_members',
@@ -261,6 +268,8 @@ describe('what each team member may change', () => {
       'DELETE FROM tenant_setup_prices',
       'UPDATE tenant_setup_prices SET price_paise = 1',
       'DELETE FROM tenant_setup_starts',
+      'DELETE FROM tenant_deals',
+      `UPDATE tenant_deals SET notes = 'x'`,
       'UPDATE tenant_setup_starts SET started_at = now()',
       'DELETE FROM admin_members',
     ]) {

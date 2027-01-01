@@ -8,7 +8,7 @@ import {
   type OrderView,
   type QrCalls,
 } from '@flicker/schemas';
-import { and, asc, eq, inArray, max, type SQL } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, isNull, max, type SQL } from 'drizzle-orm';
 import * as t from '../db/schema';
 import type { PaidMethod } from '../offline-bodies';
 import { FINISHED, formatNumber, isPaid, paidPaise } from './rules';
@@ -99,9 +99,22 @@ export async function withContents(
     .where(and(eq(t.lines.tenantId, tenantId), inArray(t.lines.orderId, ids)))
     .orderBy(asc(t.lines.position));
   const marks = await tx
-    .select()
+    .select(getTableColumns(t.paidMarks))
     .from(t.paidMarks)
-    .where(and(eq(t.paidMarks.tenantId, tenantId), inArray(t.paidMarks.orderId, ids)))
+    .leftJoin(
+      t.undoneMarks,
+      and(
+        eq(t.undoneMarks.tenantId, t.paidMarks.tenantId),
+        eq(t.undoneMarks.markId, t.paidMarks.id),
+      ),
+    )
+    .where(
+      and(
+        eq(t.paidMarks.tenantId, tenantId),
+        inArray(t.paidMarks.orderId, ids),
+        isNull(t.undoneMarks.id),
+      ),
+    )
     .orderBy(asc(t.paidMarks.createdAt), asc(t.paidMarks.id));
 
   const over = rows.filter((r) => r.stage === 'served' || r.stage === 'collected');

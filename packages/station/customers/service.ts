@@ -90,9 +90,18 @@ async function toCustomer(tx: Tx, tenantId: string, row: CustomerRow): Promise<C
   return customer;
 }
 
-/** The customer, kept as they are until this transaction ends. Deleted ones are not found. */
-async function lockCustomer(tx: Tx, tenantId: string, id: string): Promise<CustomerRow> {
-  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id)).for('no key update');
+/**
+ * The customer, kept as they are until this transaction ends. Deleted ones are not found. To change or empty the number, take `update` at once: the
+ * number is in a unique index, so Postgres wants that lock in the end. Asking for it only then is a
+ * deadlock with a dock that is saving a row about them.
+ */
+async function lockCustomer(
+  tx: Tx,
+  tenantId: string,
+  id: string,
+  strength: 'no key update' | 'update' = 'no key update',
+): Promise<CustomerRow> {
+  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id)).for(strength);
   if (row === undefined || row.deletedAt !== null) throw new AppError('NOT_FOUND');
   return row;
 }
@@ -308,7 +317,8 @@ export async function changeCustomer(
   const { tenantId } = actor;
   await confirmActor(tx, actor, 'customers.phone');
   if (change.phone != null) await lockPhone(tx, tenantId, change.phone);
-  const before = await lockCustomer(tx, tenantId, id);
+  const strength = change.phone !== undefined ? 'update' : 'no key update';
+  const before = await lockCustomer(tx, tenantId, id, strength);
   const name = change.name !== undefined ? change.name : before.name;
   const phone = change.phone !== undefined ? change.phone : before.phone;
   if (name === null && phone === null) throw new AppError('VALIDATION_FAILED');
@@ -423,11 +433,49 @@ export async function setMessageConsent(
   return toCustomer(tx, tenantId, row);
 }
 
+/**
+ * A guest stops messages by themselves, on a page that only they have the address of. Nobody is signed
+ * in, so there is no entry in the activity log: the answer itself is kept, with its time.
+ */
+export async function stopMessagesFromGuest(
+  tx: Tx,
+  tenantId: string,
+  answer: { readonly id: string; readonly customerId: string },
+): Promise<{ readonly stopped: boolean }> {
+  const row = await lockCustomer(tx, tenantId, answer.customerId);
+  const { messages } = await toCustomer(tx, tenantId, row);
+  // The last answer was no already.
+  if (messages.since !== null && !messages.agreed) return { stopped: false };
+  const { id, customerId } = answer;
+  const saved = await tx
+    .insert(consents)
+    .values({ tenantId, id, customerId, agreed: false, outletId: null })
+    .onConflictDoNothing()
+    .returning({ id: consents.id });
+  // An id that was used for another answer would otherwise leave the yes in place.
+  if (saved.length === 0) throw new AppError('CONFLICT');
+  return { stopped: true };
+}
+
+/**
+ * The number for a message that the server sends by itself, where nobody is signed in. Null unless
+ * they have agreed and not stopped since. Never show it to anyone: people use `showCustomerPhone`.
+ */
+export async function phoneForMessage(
+  tx: Tx,
+  tenantId: string,
+  id: string,
+): Promise<string | null> {
+  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id));
+  if (row === undefined || row.deletedAt !== null) return null;
+  return (await toCustomer(tx, tenantId, row)).messages.agreed ? row.phone : null;
+}
+
 /** Removes the name and the number for good. The id stays, so bills are not touched. */
 export async function deleteCustomer(tx: Tx, actor: Principal, id: string): Promise<void> {
   const { tenantId } = actor;
   await confirmActor(tx, actor, 'customers.delete');
-  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id)).for('no key update');
+  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id)).for('update'); // Like `lockCustomer`.
   if (row === undefined) throw new AppError('NOT_FOUND');
   if (row.deletedAt !== null) return;
   const at = new Date();

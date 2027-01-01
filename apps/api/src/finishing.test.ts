@@ -7,6 +7,10 @@ import { ordersDock } from '@flicker/dock-orders';
 import { paymentsDock } from '@flicker/dock-payments';
 import { printingDock } from '@flicker/dock-printing';
 import { qrDock } from '@flicker/dock-qr';
+import { reportsDock } from '@flicker/dock-reports';
+import { shiftsDock } from '@flicker/dock-shifts';
+import { staffDock } from '@flicker/dock-staff';
+import { stockDock } from '@flicker/dock-stock';
 import { tablesDock } from '@flicker/dock-tables';
 import { Hono } from 'hono';
 import { expect, test } from 'vitest';
@@ -24,6 +28,10 @@ test('every address that a read-only dock still answers is a real one', () => {
     printingDock,
     qrDock,
     paymentsDock,
+    shiftsDock,
+    reportsDock,
+    staffDock,
+    stockDock,
     deliveryDock,
   ];
   const counted = docks.map((dock) => {
@@ -49,6 +57,10 @@ test('every address that a read-only dock still answers is a real one', () => {
     kitchen: true,
     printing: true,
     payments: true,
+    shifts: true,
+    reports: false,
+    staff: true,
+    stock: true,
     delivery: true,
     qr: true,
   });

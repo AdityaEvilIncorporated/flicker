@@ -878,6 +878,31 @@ export async function markPartPaid(
 }
 
 /**
+ * The bill is open again. Payments keeps who took the payment back and why. An order that was handed
+ * over is listed again, also when its party left, because somebody has to be paid for it.
+ */
+export async function undoMarks(
+  act: Act,
+  { orderId, markIds }: { orderId: string; markIds: readonly string[] },
+): Promise<Order> {
+  const { tx, session, at } = act;
+  const order = await lockOrder(tx, session, orderId);
+  const counted = order.marks.filter((m) => markIds.includes(m.id));
+  if (counted.length === 0) return order;
+  await tx.insert(t.undoneMarks).values(
+    counted.map((m) => ({
+      tenantId: session.tenantId,
+      id: crypto.randomUUID(),
+      orderId,
+      markId: m.id,
+      ...by(act),
+      undoneAt: at,
+    })),
+  );
+  return finish(act, order, orderId, { reopens: true });
+}
+
+/**
  * One payment for several orders of a table: all are marked, or none. Each keeps its own mark, entry
  * and rules, so one that somebody else marked meanwhile is not counted again.
  */

@@ -1,7 +1,7 @@
 import type { BusinessDetails } from '@flicker/dock-sdk';
 import { lockSittings } from '@flicker/dock-sdk';
 import { businessDate, type FullBill } from '@flicker/money';
-import type { OrderLineView, OrdersCalls, OrderView } from '@flicker/schemas';
+import type { OrderLineView, OrdersCalls, OrderView, RewardsCalls } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
 import { and, desc, eq, inArray, isNotNull, isNull, max } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -16,7 +16,7 @@ import {
   type Discount,
   type TaxRules,
 } from '../offline-bodies';
-import { tellOthers } from './calls';
+import { correctedBefore, tellOthers } from './calls';
 import type { NewBill, PreviewInput } from './input';
 import { claimNumber, copyBusiness, newestRules, taxTypeFits } from './setup';
 import { findBill, lock, lockBill, refuse, type Act, type Bill } from './store';
@@ -471,10 +471,36 @@ export const isSameBill = (
   row.buyerName === (sent.buyer?.name ?? null) &&
   row.buyerAddress === (sent.buyer?.address ?? null);
 
+/** Puts what staff chose from Rewards on the bill, in this transaction. Gives the name it goes by. */
+async function confirmOffer(
+  act: DeviceAct,
+  rewards: RewardsCalls,
+  { id: billId, offer, discount, orderIds, corrects }: NewBill,
+  subtotalPaise: number,
+): Promise<Discount | null> {
+  if (offer === null || discount === null) return discount;
+  const replaces =
+    corrects === null
+      ? []
+      : [corrects.billId, ...(await correctedBefore(act.tx, act.session, corrects.billId))];
+  const answer = await rewards.useOffer({
+    changeId: billId,
+    pickId: offer.pickId,
+    billId,
+    replaces,
+    orderIds,
+    subtotalPaise,
+    discount: { type: discount.type, value: discount.value },
+  });
+  if (answer.ok) return { ...discount, reason: answer.value.name };
+  const { reason } = answer.refusal;
+  return refuse(reason === 'offer_changed' || reason === 'offer_ended' ? reason : 'offer_off');
+}
+
 /** Makes a bill with internet. `details` are the restaurant's own, null while it is not approved. */
 export async function issueBill(
   act: DeviceAct,
-  orders: OrdersCalls,
+  { orders, rewards }: { readonly orders: OrdersCalls; readonly rewards: RewardsCalls },
   input: NewBill,
   details: BusinessDetails | null,
   approve: Approve,
@@ -504,8 +530,9 @@ export async function issueBill(
   if (!taxTypeFits(rules.regime, details.gstin)) refuse('tax_type_mismatch');
   if (input.buyer !== null && rules.regime === 'unregistered') refuse('buyer_needs_gst');
   if (bill.total !== input.totalPaise) refuse('total_changed', { totalPaise: bill.total });
+  const discount = await confirmOffer(act, rewards, input, bill.subtotal);
   const approvedBy =
-    input.discount !== null && isAboveLimit(rules, bill)
+    input.offer === null && discount !== null && isAboveLimit(rules, bill)
       ? await approve({
           action: 'discounts.give',
           recordId: input.id,
@@ -521,7 +548,7 @@ export async function issueBill(
     number: input.number,
     business,
     label: input.label,
-    discount: input.discount,
+    discount,
     discountApprovedBy: approvedBy ?? null,
     agreedAt,
     buyer: input.buyer,

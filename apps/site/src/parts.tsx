@@ -2,8 +2,8 @@ import { cx } from '@flicker/ui';
 import type { ReactNode } from 'react';
 
 const LINK_LOOKS = {
-  primary: 'bg-primary text-on-primary border-primary',
-  secondary: 'bg-surface-bright text-on-surface border-outline',
+  primary: 'bg-primary text-on-primary',
+  secondary: 'bg-surface-high text-on-surface',
 };
 
 /** A link that looks like a `Button`, because going to a page is not an action. */
@@ -22,7 +22,7 @@ export function LinkButton({
     <a
       href={href}
       className={cx(
-        'inline-flex min-h-touch items-center justify-center gap-2 rounded border px-5 py-2 text-label-lg',
+        'inline-flex min-h-touch items-center justify-center gap-2 rounded px-5 py-2 text-label-lg',
         LINK_LOOKS[look],
         className,
       )}
@@ -47,9 +47,7 @@ export function PlainLink({ href, children }: { href: string; children: ReactNod
 export function PageTitle({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col gap-3">
-      <h1 className="text-[2rem] leading-9 font-semibold tracking-tight lg:text-4xl lg:leading-10">
-        {title}
-      </h1>
+      <h1 className="figure text-[2.75rem] leading-none lg:text-6xl lg:leading-none">{title}</h1>
       {children && (
         <p className="text-[1.0625rem] leading-6.5 text-on-surface-variant">{children}</p>
       )}
@@ -57,9 +55,7 @@ export function PageTitle({ title, children }: { title: string; children?: React
   );
 }
 
-/** Things to read one after the other, with a line between them and no boxes. */
+/** Things to read one after the other, on one sheet. */
 export function Rows({ children }: { children: ReactNode }) {
-  return (
-    <ul className="divide-y divide-outline-variant border-y border-outline-variant">{children}</ul>
-  );
+  return <ul className="panel-rows divide-y divide-outline-variant *:px-4">{children}</ul>;
 }

@@ -3,11 +3,13 @@ import { isOpenOrder, qrCalls } from '@flicker/schemas';
 import { and, asc, count, eq, inArray, isNull, or } from 'drizzle-orm';
 import { dkQrOrderLines, dkQrOrders } from '../../db/schema';
 import { askGuests, readQuestions } from '../changes/asked';
+import { listConfirmedAtTable } from '../changes/confirmed';
 import { callsOf, loadOpenCalls } from './store';
 
 export const qrOffers = answerCalls(qrCalls)({
   readQuestions: { staff: 'any_role', answer: readQuestions },
   askGuests: { staff: 'orders.take', answer: askGuests },
+  listConfirmedAtTable: { staff: 'reports.view', answer: listConfirmedAtTable },
 
   listOpen: {
     staff: 'orders.take',

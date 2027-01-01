@@ -1,7 +1,7 @@
 import { callServer, ServerError } from '@flicker/dock-sdk/ui';
 import { Button, cx, Empty, ErrorState, Field } from '@flicker/ui';
 import { useEffect, useState, type ReactNode } from 'react';
-import { rupees } from '../base-records/words';
+import { rupees } from '../rupees';
 import { errorText } from '../base/errors';
 import { Failure, LinkRow, LIST, Page, Waiting } from '../base/parts';
 import { dayText } from '../setup/data';
