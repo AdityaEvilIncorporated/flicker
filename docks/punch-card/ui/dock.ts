@@ -1,5 +1,4 @@
 import { defineDockUi } from '@flicker/dock-sdk/ui';
-import { Stamp, Ticket } from 'lucide-react';
 
 const COUNTER = ['owner', 'manager', 'cashier'] as const;
 
@@ -10,16 +9,14 @@ export default defineDockUi({
     {
       path: 'cards',
       title: 'Punch cards',
-      hint: 'Stamp a card, give a reward',
-      icon: Stamp,
+      group: 'guests',
       roles: COUNTER,
       load: () => import('./CardsScreen'),
     },
     {
       path: 'rules',
       title: 'Punch card rules',
-      hint: 'Stamps, reward and birthday',
-      icon: Ticket,
+      group: 'setup',
       roles: ['owner', 'manager'],
       load: () => import('./RulesScreen'),
     },

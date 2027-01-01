@@ -454,6 +454,15 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     );
   }
 
+  if (has('punch-card')) {
+    await save(owner, 'POST', '/api/docks/punch-card/rules', {
+      id: idOf('punch card rules'),
+      active: true,
+      stampsNeeded: 6,
+      reward: 'A masala chai',
+    });
+  }
+
   if (has('orders') && has('menu') && has('tables')) await sampleDay();
 
   /** A few guests, orders in every state, and bills. From a till, by the people who would do it. */
