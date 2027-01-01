@@ -166,8 +166,9 @@ export type Release = 'soon' | 'beta' | 'live';
 
 export const priceList = pgTable('price_list', {
   dockId: text('dock_id').notNull(),
-  pricePaise: bigint('price_paise', { mode: 'number' }).notNull(),
-  floorPaise: bigint('floor_paise', { mode: 'number' }).notNull(),
+  /** Where the approval form starts. Null: every restaurant's price is typed in. */
+  pricePaise: bigint('price_paise', { mode: 'number' }),
+  floorPaise: bigint('floor_paise', { mode: 'number' }),
   release: text('release').$type<Release>().notNull().default('soon'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

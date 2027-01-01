@@ -82,13 +82,13 @@ interface SetupTask {
 }
 const counted = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 
-/** Features that are on sale, with what each costs a month. */
-async function onSale(tx: Tx): Promise<Map<string, number>> {
+/** Features a restaurant can ask for. What they cost is set for each restaurant, at the approval. */
+async function onOffer(tx: Tx): Promise<Set<string>> {
   const rows = await tx
-    .select({ dockId: priceList.dockId, pricePaise: priceList.pricePaise })
+    .select({ dockId: priceList.dockId })
     .from(priceList)
     .where(eq(priceList.release, 'live'));
-  return new Map(rows.map((r) => [r.dockId, r.pricePaise]));
+  return new Set(rows.map((r) => r.dockId));
 }
 
 /** Newest published version numbers for terms and privacy, reading only the granted columns. */
@@ -169,7 +169,7 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
         email: user?.email ?? '',
         row,
         details: row === undefined ? null : await newestLegal(tx, row.id),
-        sale: await onSale(tx),
+        offer: await onOffer(tx),
         count: counted?.count ?? 0,
         legal: await latestLegalVersions(tx),
       };
@@ -203,8 +203,9 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
         dockId: f.dockId,
         name: f.name,
         needs: f.needs ?? [],
-        /** Null: not on sale yet. */
-        pricePaise: found.sale.get(f.dockId) ?? null,
+        available: found.offer.has(f.dockId),
+        /** For a page opened before T-138: without it, that page would call every feature free. */
+        pricePaise: null,
       })),
     });
   });
@@ -292,14 +293,14 @@ export function mountSignup(app: Hono<StationEnv>, options: SignupOptions): void
         throw new AppError('CHANGED_MEANWHILE');
       }
 
-      const sale = await onSale(tx);
+      const offer = await onOffer(tx);
       const wanted = new Set(body.dockIds);
       for (const dockId of body.dockIds) {
         for (const needed of featuresNeededBy(dockId)) wanted.add(needed);
       }
-      if ([...wanted].some((dockId) => !sale.has(dockId))) throw new AppError('VALIDATION_FAILED');
-      // Nothing on sale yet is no reason to turn someone away.
-      if (wanted.size === 0 && sale.size > 0) throw new AppError('VALIDATION_FAILED');
+      if ([...wanted].some((dockId) => !offer.has(dockId))) throw new AppError('VALIDATION_FAILED');
+      // Nothing on offer yet is no reason to turn someone away.
+      if (wanted.size === 0 && offer.size > 0) throw new AppError('VALIDATION_FAILED');
 
       const [user] = await tx
         .select({ email: authUsers.email })

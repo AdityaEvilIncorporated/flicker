@@ -274,12 +274,12 @@ const answers: Record<string, (url: URL) => Promise<unknown>> = {
     );
     return { id };
   },
-  // Features on sale, as a superadmin sets them.
+  // Live features without a starting price, as a superadmin sets them.
   '/sale': async (url) => {
     for (const id of (url.searchParams.get('docks') ?? '').split(',')) {
       await control(
         `INSERT INTO price_list (dock_id, price_paise, floor_paise, release)
-         VALUES ($1, 49900, 39900, 'live') ON CONFLICT (dock_id) DO NOTHING`,
+         VALUES ($1, NULL, NULL, 'live') ON CONFLICT (dock_id) DO NOTHING`,
         [id],
       );
     }

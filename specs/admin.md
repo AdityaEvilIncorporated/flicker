@@ -102,5 +102,5 @@ A01 home · A02 requests (price each feature: Paid, Trial, Free) · A03 restaura
 
 ## Where screens and plan differ (follow the plan)
 - `b2_module_picker` and `b12_owner_bundle` mention 18% GST. AnatomLabs has no GSTIN, so subscription bills add no GST until it is registered.
-- `b2_module_picker` shows fixed prices per feature. Prices come from the price list, never from the page.
+- `b2_module_picker` shows fixed prices per feature. Sign-up shows none: each restaurant gets its own price while its request is approved (D-047).
 - `b13_admin_bundles` shows made-up restaurant counts. Show real numbers or none.

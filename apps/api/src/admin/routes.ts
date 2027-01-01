@@ -1395,11 +1395,15 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
       c,
       z
         .strictObject({
-          pricePaise: paise,
-          floorPaise: paise,
+          pricePaise: paise.nullable(),
+          floorPaise: paise.nullable(),
           release: z.enum(['soon', 'beta', 'live']),
         })
-        .refine((p) => p.floorPaise <= p.pricePaise),
+        .refine((p) =>
+          p.pricePaise === null || p.floorPaise === null
+            ? p.pricePaise === p.floorPaise
+            : p.floorPaise <= p.pricePaise,
+        ),
     );
     return change(c, 'superadmin', async (tx) => {
       const was = (await readList(tx)).get(dock);

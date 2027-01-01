@@ -543,6 +543,58 @@ describe('the limits of an admin', () => {
 });
 
 describe('prices', () => {
+  test('a feature is released without a price, and each restaurant gets its own', async () => {
+    const bare = (release: string) =>
+      boss.browser.ok('POST', 'admin/prices/menu', { pricePaise: null, floorPaise: null, release });
+    const old = await request();
+    await approve(clerk, old.id, [paid('menu', 50_000)]);
+    const before = await sql('SELECT * FROM tenant_prices WHERE tenant_id = $1', [old.id]);
+    await boss.browser.refused(
+      'POST',
+      'admin/prices/menu',
+      { pricePaise: 50_000, floorPaise: null, release: 'live' },
+      'VALIDATION_FAILED',
+    );
+    await bare('live');
+    try {
+      const [a, b] = [await request(), await request()];
+      const path = `admin/requests/${a.id}/approve`;
+      const body = (line: object) => ({ lines: [line], seen: null });
+      // No price, or nothing where Free was not chosen.
+      for (const line of [
+        { dockId: 'menu', kind: 'paid' },
+        { dockId: 'menu', kind: 'trial', days: 14 },
+        paid('menu', 0),
+        { dockId: 'menu', kind: 'trial', days: 14, pricePaise: 0 },
+      ]) {
+        await boss.browser.refused('POST', path, body(line), 'VALIDATION_FAILED');
+      }
+      // Without a lowest price there is no limit to keep, so only a superadmin decides.
+      for (const who of [clerk, seller]) {
+        await who.browser.refused('POST', path, body(paid('menu', 50_000)), 'PRICE_NOT_ALLOWED');
+      }
+      await approve(boss, a.id, [paid('menu', 35_000)]);
+      await approve(boss, b.id, [paid('menu', 72_500)]);
+      for (const [id, nowPaise] of [
+        [a.id, 35_000],
+        [b.id, 72_500],
+      ]) {
+        expect(await boss.browser.ok('GET', `admin/restaurants/${id}`)).toMatchObject({ nowPaise });
+      }
+      // One that was approved before keeps its price, and its admin can still add to it.
+      expect(await sql('SELECT * FROM tenant_prices WHERE tenant_id = $1', [old.id])).toEqual(
+        before,
+      );
+      const { seen } = await clerk.browser.ok('GET', `admin/restaurants/${old.id}`);
+      await clerk.browser.ok('POST', `admin/restaurants/${old.id}/plan`, {
+        lines: [paid('menu', 50_000), paid('qr', 40_000)],
+        seen,
+      });
+    } finally {
+      await priceOf('menu', 50_000, 30_000);
+    }
+  });
+
   test('a changed default price never changes an existing restaurant', async () => {
     const { id } = await request();
     await approve(clerk, id, [paid('menu', 50_000)]);

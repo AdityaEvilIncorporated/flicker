@@ -134,7 +134,7 @@ async function setPrice(page: Page, feature: string, price: string, floor: strin
   await dialog(page).getByLabel('Price a month').fill(price);
   await dialog(page).getByLabel('Lowest price').fill(floor);
   await dialog(page).getByLabel('Release').selectOption(how);
-  await dialog(page).getByRole('button', { name: 'Save price' }).click();
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog(page)).toBeHidden();
 }
 async function why(page: Page, button: string, words: string, field = 'Reason') {
@@ -175,16 +175,18 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await boss.goto('/#/prices');
   await setPrice(boss, 'Menu', '500', '300', 'live');
   await setPrice(boss, 'QR ordering', '400', '200', 'live');
+  // Live without a price: each restaurant's own is typed in at its approval.
+  await setPrice(boss, 'Printing', '', '', 'live');
   await boss.getByRole('button', { name: 'Change Setup', exact: true }).click();
   await dialog(boss).getByLabel('Price, once').fill('5000');
   await dialog(boss).getByLabel('Lowest price').fill('2000');
   await check(boss, 'price-setup');
-  await dialog(boss).getByRole('button', { name: 'Save price' }).click();
+  await dialog(boss).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(boss.getByText('₹5,000 once, lowest ₹2,000')).toBeVisible();
   await check(boss, 'prices');
   await boss.getByRole('button', { name: 'Change Menu', exact: true }).click();
   await dialog(boss).getByLabel('Lowest price').fill('501');
-  await expect(dialog(boss).getByRole('button', { name: 'Save price' })).toBeDisabled();
+  await expect(dialog(boss).getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await check(boss, 'price');
   await boss.keyboard.press('Escape');
 

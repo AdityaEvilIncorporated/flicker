@@ -12,8 +12,8 @@ export interface Feature {
   readonly dockId: string;
   readonly name: string;
   readonly needs: readonly string[];
-  /** A month. Null: not on sale yet. */
-  readonly pricePaise: number | null;
+  /** Can be asked for now. Its price is set for each restaurant, at the approval. */
+  readonly available: boolean;
 }
 export interface Restaurant {
   readonly id: string;

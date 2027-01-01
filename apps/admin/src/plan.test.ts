@@ -36,6 +36,26 @@ test('a request opens with what was asked for, at the set prices, and with what 
   });
 });
 
+test('without a starting price it is typed in, and free is chosen on purpose', () => {
+  const none = { pricePaise: null, floorPaise: null, release: 'live' as const };
+  const bare = { lines: [], list: [{ dockId: 'menu', ...none }], asked: ['menu'] };
+  const start = startChoices(boss, bare);
+  const menu = start['menu'];
+  if (menu === undefined) throw new Error('No Menu');
+  expect(menu).toMatchObject({ chosen: true, price: '' });
+  expect(checkChoices(boss, start, bare)).toMatchObject({ lines: [], missing: ['menu'] });
+  const typed = (me: Me, price: string) =>
+    checkChoices(me, { ...start, menu: { ...menu, price } }, bare);
+  expect(typed(boss, '0').errors['menu']).toBe('Choose Free to give it for nothing');
+  expect(typed(boss, '350')).toMatchObject({ errors: {}, missing: [], nowPaise: 35_000 });
+  for (const price of ['', '350']) {
+    expect(typed(clerk, price).errors['menu']).toBe('Only a superadmin sets this price');
+  }
+  // What a restaurant has already stays as it is.
+  const had = { ...bare, lines: [{ dockId: 'menu', kind: 'paid' as const, pricePaise: 0 }] };
+  expect(checkChoices(boss, startChoices(boss, had), had)).toMatchObject({ errors: {} });
+});
+
 test('QR ordering and Menu go together', () => {
   const known = { lines: [], list, asked: ['qr'] };
   const both = startChoices(clerk, known);
@@ -79,7 +99,7 @@ test('the setup cost keeps the same limits as the server', () => {
   expect(error(boss, 'five', none, listed)).toBe('Enter a price in rupees');
   expect(error(clerk, '1999', none, listed)).toBe('Not below ₹2000');
   expect(error(clerk, '2000', none, listed)).toBeUndefined();
-  expect(error(clerk, '100', none, null)).toBe('No list price yet');
+  expect(error(clerk, '100', none, null)).toBe('Only a superadmin sets this price');
   expect(error(clerk, '0', none, null)).toBeUndefined();
   // Once paid it is never raised, and never less than what was paid.
   const paid = { pricePaise: 500_000, paidPaise: 300_000 };

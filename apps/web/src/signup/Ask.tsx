@@ -3,7 +3,7 @@ import { Checkbox, cx, Field, TableDrawing } from '@flicker/ui';
 import { Circle, CircleCheckBig } from 'lucide-react';
 import { useState } from 'react';
 import { detailsOf, draftOf, LegalFields } from '../legal/LegalFields';
-import { call, rupees, wordsFor, type Feature, type Kind, type Signup } from './api';
+import { call, wordsFor, type Feature, type Kind, type Signup } from './api';
 import { Form, Page, Problem, useAction } from './parts';
 import { go, goBack, keep, kept, type AskStep } from './steps';
 
@@ -69,20 +69,17 @@ export function Ask({
   const [tried, setTried] = useState(false);
   const { busy, error, run } = useAction();
 
-  const saleIds = new Set(features.filter((f) => f.pricePaise !== null).map((f) => f.dockId));
-  const sale = features.filter(
-    (f) => f.pricePaise !== null && f.needs.every((id) => saleIds.has(id)),
-  );
-  const availableIds = new Set(sale.map((f) => f.dockId));
+  const openIds = new Set(features.filter((f) => f.available).map((f) => f.dockId));
+  const offer = features.filter((f) => f.available && f.needs.every((id) => openIds.has(id)));
+  const availableIds = new Set(offer.map((f) => f.dockId));
   const wanted = withNeeded(picked, features);
-  const chosen = sale.filter((f) => wanted.has(f.dockId));
-  const total = chosen.reduce((sum, f) => sum + (f.pricePaise ?? 0), 0);
+  const chosen = offer.filter((f) => wanted.has(f.dockId));
   const nameOf = (dockId: string) => features.find((f) => f.dockId === dockId)?.name ?? dockId;
 
   const choose = (next: Kind) => {
     change({
       kind: next.id,
-      picked: sale.filter((f) => next.docks.includes(f.dockId)).map((f) => f.dockId),
+      picked: offer.filter((f) => next.docks.includes(f.dockId)).map((f) => f.dockId),
     });
   };
   const toggle = (feature: Feature, on: boolean) => {
@@ -100,7 +97,7 @@ export function Ask({
   const filled = [form.restaurantName, form.city, form.contactName].every((text) => text.trim());
   const step = !kind
     ? 'kind'
-    : at !== 'kind' && sale.length > 0 && chosen.length === 0
+    : at !== 'kind' && offer.length > 0 && chosen.length === 0
       ? 'features'
       : at === 'legal' && !filled
         ? 'details'
@@ -186,9 +183,9 @@ export function Ask({
       <Page
         beside={beside}
         step="Step 3 of 5"
-        title={sale.length > 0 ? 'Tick what you want' : 'There is nothing to tick yet'}
+        title={offer.length > 0 ? 'Tick what you want' : 'There is nothing to tick yet'}
         lead={
-          sale.length === 0
+          offer.length === 0
             ? 'We have not opened any features for sign-up today. Send your request now, and we choose them with you before we approve it.'
             : chosen.length > 0
               ? 'We ticked these for your kind of place. Change what you like.'
@@ -197,16 +194,16 @@ export function Ask({
         onBack={() => goBack('kind')}
       >
         <Form
-          submit={sale.length > 0 ? 'Continue' : 'Continue without features'}
+          submit={offer.length > 0 ? 'Continue' : 'Continue without features'}
           busy={false}
-          disabled={sale.length > 0 && chosen.length === 0}
+          disabled={offer.length > 0 && chosen.length === 0}
           onSubmit={() => go('details')}
         >
-          {sale.length === 0 ? (
+          {offer.length === 0 ? (
             <TableDrawing of="closed" className="mx-auto my-6 w-72" />
           ) : (
             <ul className="panel-rows divide-y divide-outline-variant">
-              {sale.map((f) => (
+              {offer.map((f) => (
                 <li key={f.dockId} className="px-4 py-1">
                   <Checkbox
                     label={f.name}
@@ -222,22 +219,16 @@ export function Ask({
               ))}
             </ul>
           )}
-          {sale.length > 0 && soon.length > 0 && (
+          {offer.length > 0 && soon.length > 0 && (
             <p className="text-caption text-on-surface-variant">
               More features come later. You can add them then.
             </p>
           )}
-          {sale.length > 0 && (
-            <div aria-live="polite">
-              <p className="flex items-baseline justify-between gap-3">
-                <span className="text-title">Each month</span>
-                <span className="figure text-display">{total === 0 ? 'Free' : rupees(total)}</span>
-              </p>
-              <p className="text-caption text-on-surface-variant">
-                From our price list. We confirm it when we approve, and nothing is charged before
-                you agree.
-              </p>
-            </div>
+          {offer.length > 0 && (
+            <p className="text-on-surface-variant">
+              We set a price for your restaurant when we approve it. You see it first, and nothing
+              is charged before you agree.
+            </p>
           )}
         </Form>
       </Page>

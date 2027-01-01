@@ -12,8 +12,9 @@ export type Me = {
 export type Release = 'soon' | 'beta' | 'live';
 export type ListPrice = {
   dockId: string;
-  pricePaise: number;
-  floorPaise: number;
+  /** Both null: no starting price. */
+  pricePaise: number | null;
+  floorPaise: number | null;
   release: Release;
 };
 export type SetupListPrice = { pricePaise: number; floorPaise: number } | null;

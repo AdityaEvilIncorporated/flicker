@@ -4,12 +4,13 @@ import { useState } from 'react';
 import { useChange, useLoad, wordsFor } from '../api';
 import { Panel, Ready, ReasonButton, Row, Rows } from '../parts';
 import type { ListPrice, Me, Release, SetupListPrice } from '../types';
-import { plainRupees, readPrice, rupees } from '../words';
+import { startPrice } from '../plan';
+import { readPrice, rupees } from '../words';
 
 const RELEASES: { value: Release; label: string }[] = [
   { value: 'soon', label: 'Coming soon' },
   { value: 'beta', label: 'Beta, for chosen pilots' },
-  { value: 'live', label: 'Live, sold to everyone' },
+  { value: 'live', label: 'Live, can be asked for at sign-up' },
 ];
 
 function ReleaseChip({ release, stopped }: { release: Release; stopped: boolean }) {
@@ -28,7 +29,8 @@ export function Prices({ me }: { me: Me }) {
       {({ list, setup, stopped }) => (
         <div className="flex flex-col gap-4">
           <p className="text-on-surface-variant">
-            For new restaurants. A change here never changes a restaurant that has its price.
+            Live features can be asked for at sign-up. Each restaurant gets its own price when you
+            approve it. A price here only fills in that form, and never changes a restaurant.
           </p>
           <Panel>
             <Rows>
@@ -39,9 +41,9 @@ export function Prices({ me }: { me: Me }) {
                     key={f.dockId}
                     title={f.name}
                     text={
-                      listed
-                        ? `${rupees(listed.pricePaise)} a month, lowest ${rupees(listed.floorPaise)}`
-                        : 'No price yet'
+                      listed?.pricePaise != null && listed.floorPaise !== null
+                        ? `Starts at ${rupees(listed.pricePaise)} a month, lowest ${rupees(listed.floorPaise)}`
+                        : undefined
                     }
                     end={
                       <span className="flex items-center gap-1">
@@ -71,8 +73,8 @@ export function Prices({ me }: { me: Me }) {
                 title="Setup"
                 text={
                   setup
-                    ? `${rupees(setup.pricePaise)} once, lowest ${rupees(setup.floorPaise)}`
-                    : 'No price yet'
+                    ? `Starts at ${rupees(setup.pricePaise)} once, lowest ${rupees(setup.floorPaise)}`
+                    : undefined
                 }
                 end={
                   boss && (
@@ -119,8 +121,8 @@ type EditProps = {
 };
 
 function Edit({ dockId, listed, stopped, onClose, onSaved }: EditProps) {
-  const [price, setPrice] = useState(listed ? plainRupees(listed.pricePaise) : '');
-  const [floor, setFloor] = useState(listed ? plainRupees(listed.floorPaise) : '');
+  const [price, setPrice] = useState(startPrice(listed?.pricePaise));
+  const [floor, setFloor] = useState(startPrice(listed?.floorPaise));
   const [release, setRelease] = useState<Release>(
     listed && 'release' in listed ? listed.release : 'soon',
   );
@@ -130,7 +132,9 @@ function Edit({ dockId, listed, stopped, onClose, onSaved }: EditProps) {
   const name = isSetup ? 'Setup' : (FEATURES.find((f) => f.dockId === dockId)?.name ?? dockId);
   const pricePaise = readPrice(price);
   const floorPaise = readPrice(floor);
-  const right = pricePaise !== null && floorPaise !== null && floorPaise <= pricePaise;
+  // A feature needs no starting price, so its release can be set by itself.
+  const none = !isSetup && price.trim() === '' && floor.trim() === '';
+  const right = none || (pricePaise !== null && floorPaise !== null && floorPaise <= pricePaise);
   return (
     <Dialog
       open
@@ -154,12 +158,12 @@ function Edit({ dockId, listed, stopped, onClose, onSaved }: EditProps) {
             )
           }
         >
-          Save price
+          Save
         </Button>
       }
     >
       <Field
-        label={isSetup ? 'Price, once' : 'Price a month'}
+        label={isSetup ? 'Starting price, once' : 'Starting price a month (optional)'}
         prefix="₹"
         inputMode="decimal"
         data-autofocus
