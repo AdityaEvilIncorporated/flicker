@@ -282,8 +282,10 @@ test('the file of a fingerprint machine is added once', async ({ page }) => {
   await page.getByLabel('EMP 7 is').selectOption({ label: 'Kiran' });
   await page.getByLabel('Cleaner is').selectOption({ label: 'Leave out' });
   await checked(page, 'file');
+  const names = page.waitForResponse((r) => r.url().endsWith('/file-names'));
   await button(page, 'Add 2 entries').click();
   await expect(page.getByText('2 entries added')).toBeVisible();
+  await (await names).finished();
   await choose(text);
   // Remembered from before.
   await expect(page.getByLabel('EMP 7 is')).toHaveValue(/.+/);
