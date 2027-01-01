@@ -30,12 +30,23 @@ export const isOpen = (one: { readonly stage: Stage; readonly riderStaffId: stri
   one.stage === 'packed' ||
   (one.stage === 'sent' && one.riderStaffId !== null);
 
-/** What the guest still has to pay at the door. What somebody typed wins over the order's total. */
-export const toCollect = (one: {
+type Sums = {
   readonly totalPaise: number;
-  readonly collectPaise: number | null;
-  readonly orderPaid: boolean;
-}) => (one.orderPaid ? 0 : (one.collectPaise ?? one.totalPaise));
+  readonly billPaise: number | null;
+  readonly billedLinesPaise: number | null;
+};
+
+/** What the order has that is on no bill yet: all of it, or dishes that came after the bill. */
+export const unbilledPaise = (one: Sums) =>
+  Math.max(0, one.totalPaise - (one.billedLinesPaise ?? 0));
+
+/**
+ * What the guest still has to pay at the door. What somebody typed wins. Otherwise it is what the
+ * bills come to and what is on no bill yet, which may still get tax on top.
+ */
+export const toCollect = (
+  one: Sums & { readonly collectPaise: number | null; readonly orderPaid: boolean },
+) => (one.orderPaid ? 0 : (one.collectPaise ?? (one.billPaise ?? 0) + unbilledPaise(one)));
 
 /** One order number is one text, however it was typed: `# 12ab 7` is `12AB7`. */
 export const cleanNumber = (typed: string) =>

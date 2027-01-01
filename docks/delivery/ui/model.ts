@@ -44,6 +44,8 @@ export interface Delivery {
   readonly totalPaise?: number;
   readonly collectPaise?: number;
   readonly orderPaid?: boolean;
+  /** Something in it is on no bill yet, so what to collect may still get tax on top. */
+  readonly taxMayFollow?: boolean;
 }
 export interface Deliveries {
   readonly deliveries: readonly Delivery[];
