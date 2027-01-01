@@ -117,11 +117,7 @@ export function ItemList({ menu, canChange }: PageProps) {
                     </span>
                     {item.held && <Chip status="overdue" label="Check" />}
                     {item.unsent && <NotSent />}
-                    {outNow(item, menu.items) ? (
-                      <Chip status="overdue" label="Sold out" />
-                    ) : (
-                      <Chip status="ready" label="In stock" />
-                    )}
+                    {outNow(item, menu.items) && <Chip status="overdue" label="Sold out" />}
                   </a>
                 </li>
               ))}

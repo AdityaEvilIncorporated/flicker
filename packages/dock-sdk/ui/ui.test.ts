@@ -30,13 +30,12 @@ const ui = (id: string, landsFor: DockUi['screens'][number]['landsFor'] = []): D
     {
       path: 'board',
       title: id,
-      icon: Nothing,
       roles: ['owner', 'kitchen'],
       nav: true,
       landsFor,
       load,
     },
-    { path: 'setup', title: `${id} setup`, icon: Nothing, roles: ['owner'], load },
+    { path: 'setup', title: `${id} setup`, roles: ['owner'], load },
   ],
   parts: [{ slot: 'table.card', roles: ['owner', 'waiter'], load }],
 });

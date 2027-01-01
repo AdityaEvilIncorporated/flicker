@@ -20,8 +20,6 @@ export interface DockSwitch {
   readonly missingDocks: readonly string[];
 }
 
-export type Icon = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
-
 export interface ScreenProps {
   /** False while the dock is off, stopped or read-only: show the records, begin nothing new. */
   readonly canChange: boolean;
@@ -47,9 +45,12 @@ export interface DockScreen {
   /** Lowercase words and dashes, without slashes. Unique in the dock. */
   readonly path: string;
   readonly title: string;
-  /** Second line of the entry on the home screen. */
+  /** The heading it stands under on the home screen: "Guests" or "Set up", else "Today". */
+  readonly group?: 'guests' | 'setup';
+  /** Two or three words beside the title on the home screen, where the title alone is not enough. */
   readonly hint?: string;
-  readonly icon: Icon;
+  /** Instead of `hint`: how it stands now, such as "None today". Shows text, or nothing. */
+  readonly now?: Lazy<object>;
   /** Who sees the entry. It only hides: the dock's routes check rights with `requirePermission`. */
   readonly roles: readonly Role[];
   /**
@@ -61,8 +62,6 @@ export interface DockScreen {
   readonly onlyNew?: boolean;
   /** These roles start here instead of on the home screen. */
   readonly landsFor?: readonly Role[];
-  /** These roles rarely need it, so the home screen has it under "More". It hides nothing. */
-  readonly more?: readonly Role[];
   /** These roles come to it only by a link, such as one bill from its table: it is in no menu. */
   readonly byLink?: readonly Role[];
   /** What is seen while it loads. A list, when left out. Kept by the pages inside a pad. */

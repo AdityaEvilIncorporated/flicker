@@ -15,7 +15,6 @@ import { Mark } from './drawings';
 export type NavItem = {
   label: string;
   href: string;
-  icon: ReactNode;
   current?: boolean;
   wideOnly?: boolean;
 };
@@ -175,21 +174,18 @@ export function AppShell({
               aria-current={item.current ? 'page' : undefined}
               className={cx(
                 item.wideOnly ? 'hidden lg:flex' : 'flex',
-                'relative min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded text-caption -outline-offset-2',
-                'lg:min-h-touch lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-label-lg',
-                item.current
-                  ? 'text-primary lg:bg-primary-container lg:text-on-primary-container'
-                  : 'text-on-surface-variant',
+                'relative min-h-14 flex-1 flex-col items-center justify-center rounded text-center text-label -outline-offset-2',
+                'lg:min-h-touch lg:flex-none lg:flex-row lg:justify-start lg:px-3 lg:text-left lg:text-label-lg',
+                item.current ? 'text-primary' : 'text-on-surface-variant',
               )}
             >
-              {/* A bar as well as the colour marks the current page on a phone. */}
+              {/* A bar as well as the colour marks the current page. */}
               {item.current && (
                 <span
                   aria-hidden
-                  className="absolute inset-x-6 top-0 h-1 rounded-b-full bg-primary lg:hidden"
+                  className="absolute inset-x-6 top-0 h-1 rounded-b-full bg-primary lg:inset-x-auto lg:inset-y-3 lg:left-0 lg:h-auto lg:w-1 lg:rounded-full"
                 />
               )}
-              {item.icon}
               {item.label}
             </a>
           ))}
