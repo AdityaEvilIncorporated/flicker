@@ -1,6 +1,6 @@
 import { callServer, useOnline, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { CARD, Hint, NeedsInternet, useWork, Waiting } from '@flicker/dock-sdk/counter';
-import { Button, Empty, Select, Table, Tabs } from '@flicker/ui';
+import { Button, Empty, Select, Tabs } from '@flicker/ui';
 import { useState } from 'react';
 import { RATINGS } from './look';
 import { dayOf, GUESTS, KIND_LIST, KIND_NAMES, nameOf, PATH, type Result } from './model';
@@ -9,7 +9,7 @@ import { REASONS } from './reasons';
 /** What guests said in private, and what came of the messages. */
 export default function FeedbackScreen({ canChange }: ScreenProps) {
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       <NeedsInternet>No internet. What you see may be old.</NeedsInternet>
       <Tabs
         label="Feedback and results"
@@ -63,10 +63,10 @@ function Feedback({ canChange }: { canChange: boolean }) {
         {RATINGS.map((words, i) => ({ words, n: data.ratings[i] ?? 0 }))
           .reverse()
           .map(({ words, n }) => (
-            <div key={words} className="relative flex justify-between px-3 py-2">
+            <div key={words} className="relative flex justify-between px-4 py-2">
               <span
                 aria-hidden
-                className="absolute inset-y-1 left-0 rounded-r-sm bg-primary-container"
+                className="absolute inset-y-1 left-0 rounded-r-sm bg-surface-high"
                 style={{ width: `${(n / all) * 100}%` }}
               />
               <dt className="relative">{words}</dt>
@@ -76,7 +76,7 @@ function Feedback({ canChange }: { canChange: boolean }) {
       </dl>
       <ul aria-label="Feedback" className={CARD}>
         {data.feedback.map((one) => (
-          <li key={one.id} className="flex flex-col gap-1 px-3 py-3">
+          <li key={one.id} className="flex flex-col gap-1 px-4 py-3">
             <span className="flex items-baseline justify-between gap-3">
               <span className="text-label-lg">{RATINGS[one.rating - 1]}</span>
               <span className="shrink-0 text-on-surface-variant">{dayOf(one.at)}</span>
@@ -135,18 +135,18 @@ function Results() {
         <Waiting error={error} reload={reload} what="the results" />
       ) : (
         <>
-          <Table
-            caption="What came of the messages"
-            columns={[
-              { head: 'Message', cell: (r) => KIND_NAMES[r.kind] },
-              { head: 'Sent', numeric: true, cell: (r) => r.sent },
-              { head: 'Came back', numeric: true, cell: (r) => r.cameBack },
-              { head: 'Answered', numeric: true, cell: (r) => r.answered },
-              { head: 'Stopped', numeric: true, cell: (r) => r.stopped },
-            ]}
-            rows={KIND_LIST.flatMap((kind) => data.results.filter((r) => r.kind === kind))}
-            rowKey={(r) => r.kind}
-          />
+          <ul aria-label="What came of the messages" className={CARD}>
+            {KIND_LIST.flatMap((kind) => data.results.filter((r) => r.kind === kind)).map((r) => (
+              <li key={r.kind} className="px-4 py-3">
+                <p className="text-label-lg">{KIND_NAMES[r.kind]}</p>
+                <p className="text-on-surface-variant">
+                  {r.sent === 0
+                    ? 'None sent'
+                    : `${r.sent} sent, ${r.cameBack} came back, ${r.answered} answered, ${r.stopped} stopped`}
+                </p>
+              </li>
+            ))}
+          </ul>
           <Hint>
             Came back means a visit on a later day, within 30 days. They may have come without the
             message too.

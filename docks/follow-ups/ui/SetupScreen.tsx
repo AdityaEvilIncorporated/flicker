@@ -32,7 +32,7 @@ export default function SetupScreen({ canChange, rest }: ScreenProps) {
   const kind = KIND_LIST.find((k) => k === first);
   const found = templates.data?.templates;
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       <NeedsInternet>No internet. Changing this needs a connection.</NeedsInternet>
       {!found ? (
         <Waiting error={templates.error} reload={templates.reload} what="the messages" />
@@ -190,7 +190,7 @@ function MessageForm({
         <h2 id="example" className="text-label-lg">
           How it looks
         </h2>
-        <p className="rounded-md border border-outline-variant bg-surface-bright p-3 break-words whitespace-pre-line">
+        <p className="panel p-4 break-words whitespace-pre-line">
           {wholeMessage(form.words, {
             name: 'Meera',
             restaurant: 'your restaurant',

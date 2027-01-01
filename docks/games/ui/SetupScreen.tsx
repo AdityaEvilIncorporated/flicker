@@ -49,7 +49,7 @@ export default function SetupScreen({ canChange, rest }: ScreenProps) {
   const kind = KIND_LIST.find((k) => k === rest.split('/')[0]);
   const game = (k: Kind) => data?.games.find((g) => g.kind === k);
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       <NeedsInternet>No internet. Changing a game needs a connection.</NeedsInternet>
       {!data ? (
         <Waiting error={error} reload={reload} what="the games" />

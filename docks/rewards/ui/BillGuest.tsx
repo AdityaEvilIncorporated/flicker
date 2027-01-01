@@ -13,7 +13,7 @@ export default function BillGuest({ context, canChange }: PartProps) {
   return (
     <a
       href={guest ? guestHref(guest.memberId) : `${GUESTS}/for/${billId}`}
-      className="flex min-h-touch items-center justify-center rounded-md border border-outline bg-surface-bright px-4 text-center text-label-lg"
+      className="flex min-h-touch items-center justify-center rounded bg-surface-high px-4 text-center text-label-lg"
     >
       {!guest
         ? 'Add to a guest’s points'

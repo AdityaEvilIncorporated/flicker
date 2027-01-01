@@ -1,5 +1,5 @@
 import { isNoAnswer, useServer, type Loaded, type ServerError } from '@flicker/dock-sdk/ui';
-import { Button, ErrorState, Loading } from '@flicker/ui';
+import { Button, cx, ErrorState, Loading } from '@flicker/ui';
 import type { ReactNode } from 'react';
 import type { Missing } from '../figures';
 import { exact, plural, whenText, type Bar } from './model';
@@ -14,13 +14,19 @@ export function Part({
   title,
   children,
   hint,
+  bare = false,
 }: {
   title: string;
   children: ReactNode;
   hint?: string | undefined;
+  /** What is in it brings its own sheet, as a table does. */
+  bare?: boolean;
 }) {
   return (
-    <section aria-label={title} className="flex break-inside-avoid flex-col gap-2">
+    <section
+      aria-label={title}
+      className={cx('flex break-inside-avoid flex-col gap-2', !bare && 'panel p-4 print:p-0')}
+    >
       <h2 className="text-title">{title}</h2>
       {hint !== undefined && <Hint>{hint}</Hint>}
       {children}
@@ -83,7 +89,7 @@ export function Bars({
           <span className="whitespace-nowrap text-on-surface-variant">{name}</span>
           <span
             aria-hidden
-            className="h-3 rounded-r-sm bg-primary [print-color-adjust:exact]"
+            className="h-3 rounded-r-sm bg-on-surface [print-color-adjust:exact]"
             style={{ width: `${(Math.max(0, value) / top) * 100}%` }}
           />
           <span className="text-right tabular-nums">{show(value)}</span>
@@ -99,7 +105,7 @@ export function NotComplete({ missing: { devices, held } }: { missing: Missing }
   return (
     <div
       role="status"
-      className="flex flex-col gap-1 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex flex-col gap-1 rounded bg-secondary-container p-3 text-on-secondary-container"
     >
       <p className="text-label-lg">These figures may not be complete</p>
       {devices.map(({ name, lastSeenAt }) => (
