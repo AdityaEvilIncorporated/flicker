@@ -454,6 +454,12 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     );
   }
 
+  if (has('payments')) {
+    // Made up, and at a bank that does not exist, so that money can reach nobody.
+    const upiId = 'test.cafe@example';
+    await save(owner, 'POST', '/api/docks/payments/settings', { upiId }, idOf('UPI ID'));
+  }
+
   if (has('orders') && has('menu') && has('tables')) await sampleDay();
 
   /** A few guests, orders in every state, and bills. From a till, by the people who would do it. */
@@ -606,9 +612,18 @@ export async function makeTestCafe(options: Options): Promise<Done> {
           },
           totalPaise,
         });
+        // The party is still at its table. With its bill paid, an order is too.
+        if (!has('payments') || id === party.id) continue;
+        const payment = {
+          ...{ billId: idOf('bill', id), method: id === sweets.id ? 'upi' : 'cash' },
+          ...{ amountPaise: totalPaise, duePaise: totalPaise, more: false },
+          ...{ tenderedPaise: null, reference: null, shareIndex: null },
+        };
+        await save(desk, 'POST', '/api/docks/payments/payments', payment, idOf('payment', id));
       }
     }
-    for (const paid of [parcel, sweets]) {
+    const onBill = has('billing') && has('payments');
+    for (const paid of onBill ? [] : [parcel, sweets]) {
       await save(
         desk,
         'POST',

@@ -448,8 +448,8 @@ export async function insertBill(act: DeviceAct, given: BillToSave): Promise<voi
       details: { percent: serviceCharge.percent },
     });
   }
-  // One that was billed twice counts for nobody.
-  if (given.duplicate === null) await tellOthers(act, 'issued', billId);
+  // One that was billed twice counts for nobody, but a guest may have paid on it.
+  await tellOthers(act, given.duplicate === null ? 'issued' : 'changed', billId);
 }
 
 /** Whether this is the bill that was saved with this id. If not, two devices made up the same id. */

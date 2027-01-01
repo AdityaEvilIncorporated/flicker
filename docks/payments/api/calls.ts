@@ -1,0 +1,52 @@
+import { answerCalls } from '@flicker/dock-sdk';
+import { billingCalls, paymentsCalls } from '@flicker/schemas';
+import { groupOf, moneyOf, owedOn, Refused } from './store';
+import { sumDays, sumMoves } from './sums';
+
+/** What other docks may ask. */
+export const paymentsOffer = answerCalls(paymentsCalls)({
+  readPaid: {
+    staff: 'any_role',
+    async answer({ tx, session, callDock }, { billId }) {
+      const billing = callDock('billing', billingCalls);
+      const group = await groupOf({ billing }, billId).catch((err: unknown) => {
+        if (err instanceof Refused) return undefined;
+        throw err;
+      });
+      if (group?.bill === undefined) return { ok: false, refusal: { reason: 'not_found' } };
+      const { paidPaise, payments } = await moneyOf(tx, session, group.id);
+      const owedPaise = owedOn(group.bill);
+      const counted = payments.filter((p) => p.reversal === null);
+      return {
+        ok: true,
+        value: {
+          owedPaise,
+          paidPaise,
+          isPaid: !group.bill.isVoid && paidPaise >= owedPaise,
+          methods: [...new Set(counted.map((p) => p.method))],
+        },
+      };
+    },
+  },
+  sumMoves: {
+    staff: 'payments.record',
+    answer: async ({ tx, session }, { from, to, deviceIds, staffIds }) => ({
+      ok: true,
+      value: {
+        rows: await sumMoves(tx, session, {
+          from: new Date(from),
+          to: new Date(to),
+          deviceIds,
+          staffIds,
+        }),
+      },
+    }),
+  },
+  sumDays: {
+    staff: 'reports.view',
+    answer: async ({ tx, session }, days) => ({
+      ok: true,
+      value: { rows: await sumDays(tx, session, days) },
+    }),
+  },
+});
