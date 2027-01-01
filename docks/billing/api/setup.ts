@@ -28,7 +28,7 @@ const sameBusiness = (a: BusinessDetails, b: BusinessDetails) =>
   a.gstin === b.gstin &&
   a.fssai === b.fssai;
 
-export async function newestBusiness({ tx, session }: Where): Promise<Business | undefined> {
+async function newestBusiness({ tx, session }: Where): Promise<Business | undefined> {
   const [row] = await tx
     .select()
     .from(t.businesses)

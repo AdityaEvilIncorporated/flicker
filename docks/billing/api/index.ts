@@ -1,10 +1,4 @@
-import {
-  defineDock,
-  toPage,
-  type DockDefinition,
-  type DockRouteDeps,
-  type DockSetupStep,
-} from '@flicker/dock-sdk';
+import { defineDock, toPage, type DockDefinition, type DockRouteDeps } from '@flicker/dock-sdk';
 import {
   ordersCalls,
   printingCalls,
@@ -42,16 +36,7 @@ import {
 } from './input';
 import { billedOf, issueBill, preview, voidBill, type Approve, type DeviceAct } from './issue';
 import { printAgain, printChanged, printNew, type Asked } from './print';
-import {
-  copyBusiness,
-  findRules,
-  newestBusiness,
-  newestRules,
-  numbersFor,
-  sameRules,
-  saveRules,
-  taxTypeFits,
-} from './setup';
+import { copyBusiness, findRules, newestRules, numbersFor, sameRules, saveRules } from './setup';
 import {
   findBill,
   lock,
@@ -432,28 +417,6 @@ export function createBillingDock({
         'POST /bills/:id/split',
         'POST /bills/:id/print',
       ],
-    },
-    setup: {
-      // Without it the first bill is refused, in front of the guest.
-      async steps(where): Promise<DockSetupStep[]> {
-        const rules = await newestRules(where.tx, where.session);
-        const business = await newestBusiness(where);
-        const fits =
-          rules !== undefined &&
-          (business === undefined || taxTypeFits(rules.regime, business.gstin));
-        return [
-          {
-            screen: 'tax',
-            title: 'Bills and tax',
-            detail: fits
-              ? 'Saved'
-              : rules === undefined
-                ? 'Save it once, or no bill can be made'
-                : 'Your GSTIN changed. Save it again, or no bill can be made',
-            done: fits,
-          },
-        ];
-      },
     },
     // Nothing stays open here: a bill is finished when it is made. Payments knows what is unpaid.
     async openItems() {
