@@ -1,12 +1,12 @@
 # Status
 
-Updated 1 January 2027, 16:30 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
+Updated 1 January 2027, 18:30 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
 **Live:** `v1.1.0` (`c18c688`), on the server and all four sites since 31 December. `main` is the same commit. Ordering in the app is off for everyone (D-032).
-**`dev`, not live:** everything in `HANDOVER.md`, part 3: the new look and thirteen more docks among it. `v1.2.0` is commit `5a15cb62` and waits for the Mac. PR 170 to 173 came after it.
-**Open pull requests:** none. Outlets (168), simpler screens (174) and keyboard shortcuts (175) are for the release after `v1.2.0`.
-**Being built:** simpler screens, and hotkeys for taking orders. Both are for the release after `v1.2.0`.
-**Broken:** nothing known on `dev` or live. Every pull request passed GitHub's check. Which browser tests ran on the joined version is written on PR 169.
+**`dev`, not live:** everything in `HANDOVER.md`, part 3: the new look and thirteen more docks among it. `v1.2.0` is commit `5a15cb62` and waits for the Mac. What came after it is ready as `v1.3.0`.
+**Open pull requests:** none.
+**Being built:** the last look at the screens of Outlets. It is for the release after `v1.3.0`.
+**Broken:** nothing known on `dev` or live. All browser tests passed on `v1.3.0` (base 43, docks 171, platform 3, sign-up 4, live 1, stage 0 2, admin 8). None of it was tried on a real phone, keyboard or printer.
 
 ## How far each part is
 
@@ -42,9 +42,9 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 
 ## What to do first
 
-1. Release `v1.2.0` from the Mac, as in `HANDOVER.md`, part 3.
-2. Check the look of Outlets, merged with PR 168.
-3. The next release.
+1. Release `v1.2.0` from the Mac, as in `HANDOVER.md`, parts 3 and 4.
+2. Then `v1.3.0`, the same way.
+3. Check the look of Outlets.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.
 

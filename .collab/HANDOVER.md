@@ -29,12 +29,26 @@ For the release that brings them (`v1.2.0`):
 - There are new database steps: control 0100 and 0101, data 0021, and in the docks billing 0330 to 0332 and 0340, orders 0242, 0244 and 0260, tables 0521, kitchen 0604, QR 0855, payments 0400, 0401 and 0410 to 0413, punch card 1520, and the first ones of shifts 0900 and 0901, stock 1000, accounts 1100, staff 1200, rewards 1600 and 1601, follow-ups 1700, games 1800, delivery 1900, bar 2000, meal plans 2100 and catering 2200. Try them on a restored backup first.
 - The deploy workflow (PR 136) has never run, and the GitHub secrets it needs were not made yet. Without it: `edge.mjs production <tag>` from the Mac, see `docs/LAUNCH.md`, "Later releases".
 
+For the release after it (`v1.3.0`): pull requests 168 and 170 to 176. What is new for a restaurant:
+
+- **Several outlets** with one menu, each with its own tables, bills, drawer and staff. With one outlet nothing looks different. "Outlets" stays "Coming soon" in the admin's price list until somebody sets it "Live".
+- **Simpler screens.** Guests add a dish with one tap and can search a long menu. Home shows the day's work only, and what is set once is in Settings. "Floor" is called Tables, "Order places" QR codes, and "Bookings" Reservations. Tell the pilot before their staff look for the old names.
+- **Keyboard shortcuts** at a computer, from a table to a paid bill. `?` lists them.
+- Cash of Meal plans and Catering counts in the drawer, and a restaurant under the composition scheme gets Catering quotes without GST.
+
+For the release itself:
+
+- `infra/` is unchanged, so no `server.sh setup`.
+- There are 18 new database steps, all for restaurant data: 1400 to 1412, 1901, 1902, 2001, 2002 and 2201. Some have lower numbers than steps of `v1.2.0`. That is fine: the runner applies what is missing. They were tried on a database that `v1.2.0` had filled with its test restaurant: every row stayed the same, the result equals a new database, and both `v1.2.0` and the new version work on it. So `server.sh rollback` is safe afterwards. Not tried on a real backup.
+- The server goes first, the four sites straight after.
+
 ## 4. Open work, in this order
 
-1. `v1.2.0` is commit `5a15cb6248ab9520c07ec85e9be35c3748ce1a36`. Every browser test passed on it. Run `pnpm pages` on the Mac, move `main` forward to it without force, tag it, and put it live. Later commits of `dev` are for the next release.
-2. PR 168 Outlets is merged, for the release after `v1.2.0`. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared.
-3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
-4. T-107 and T-076. Nothing is built for either.
+1. `v1.2.0` is commit `5a15cb6248ab9520c07ec85e9be35c3748ce1a36`. Every browser test passed on it. Run `pnpm pages` on the Mac, move `main` forward to it without force, tag it, and put it live. Later commits of `dev` are for `v1.3.0`.
+2. `v1.3.0`, once `v1.2.0` is live and its smoke test passed. Its commit is the merge of the pull request "Ready for v1.3.0" into `dev`. On the Mac: `pnpm pages` on that commit, move `main` forward to it without force, tag it `v1.3.0`, then the steps of `docs/LAUNCH.md`, "Later releases", with `v1.3.0` in place of `v1.2.0`. Try the database steps on a restored backup first.
+3. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
+4. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
+5. T-107 and T-076. Nothing is built for either.
 
 Bar, prize games and prepaid meals stay "coming soon" for real restaurants until a CA or lawyer has looked at them (D-040).
 
