@@ -183,7 +183,8 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await check(boss, 'price-setup');
   await dialog(boss).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(boss.getByText('₹5,000 once, lowest ₹2,000')).toBeVisible();
-  await expect(boss.getByText('Waits until a CA or a lawyer has looked at it')).toHaveCount(4);
+  const waits = boss.getByText('Waits until a CA or a lawyer has looked at it', { exact: true });
+  await expect(waits).toHaveCount(4);
   await check(boss, 'prices');
   await boss.getByRole('button', { name: 'Change Menu', exact: true }).click();
   await dialog(boss).getByLabel('Lowest price').fill('501');
