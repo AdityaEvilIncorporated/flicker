@@ -48,10 +48,9 @@ export function useWork() {
   return { run, busy };
 }
 
-export const CARD =
-  'divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright';
+export const CARD = 'panel-rows divide-y divide-outline-variant';
 export const Page = ({ children }: { children: ReactNode }) => (
-  <div className="mx-auto flex w-full max-w-md flex-col gap-4 wrap-anywhere">{children}</div>
+  <div className="column flex flex-col gap-4 wrap-anywhere">{children}</div>
 );
 export const Hint = ({ children }: { children: ReactNode }) => (
   <p className="text-on-surface-variant">{children}</p>
@@ -62,7 +61,7 @@ export function OfflineNote() {
   return (
     <p
       role="status"
-      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex gap-2 rounded bg-secondary-container p-3 text-on-secondary-container"
     >
       <CloudOff aria-hidden className="size-5 shrink-0" />
       No internet. Slips print once it is back.
@@ -112,11 +111,7 @@ export function Pick<V extends string>({
             aria-pressed={value === key}
             disabled={disabled}
             onClick={() => onChange(key)}
-            className={`min-h-touch flex-1 rounded-md border px-3 text-label-lg disabled:opacity-60 ${
-              value === key
-                ? 'border-primary bg-primary-container text-on-primary-container'
-                : 'border-outline bg-surface-bright'
-            }`}
+            className="pick flex-1 disabled:opacity-60"
           >
             {text}
           </button>

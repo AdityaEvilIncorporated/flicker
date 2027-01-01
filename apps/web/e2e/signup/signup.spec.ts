@@ -297,7 +297,7 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await expect(owner.getByText('Add your legal details')).toBeHidden();
   await check(owner, '10-home');
 
-  await owner.getByRole('link', { name: /You are on a trial/ }).click();
+  await owner.getByRole('link', { name: 'Your plan' }).click();
   await expect(owner.getByText(/^Trial until/)).toBeVisible();
   await expect(owner.getByText('₹1,597 a month')).toBeVisible();
   await check(owner, '10b-plan');
@@ -425,7 +425,7 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await check(owner, '22-new-terms');
   await owner.getByRole('checkbox', { name: /I agree/ }).check();
   await owner.getByRole('button', { name: 'Agree', exact: true }).click();
-  await expect(owner.getByRole('link', { name: /You are on a trial/ })).toBeVisible();
+  await expect(owner.getByRole('link', { name: 'Your plan' })).toBeVisible();
 
   // A restaurant from before these were asked works on, and its owner is asked on Home.
   await owner.route('**/api/legal', (route) => route.fulfill({ json: { legal: null } }));

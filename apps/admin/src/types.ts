@@ -140,6 +140,8 @@ export type HomePage = {
   /** Not paid. `readOnlyFrom` is null until the owner was told. */
   unpaid: { restaurantId: string; name: string; dueFrom: string; readOnlyFrom: string | null }[];
   faultsOk: boolean;
+  /** False when the last good backup is more than a day old. */
+  backupsOk: boolean;
 };
 
 export type MemberRow = Me & {

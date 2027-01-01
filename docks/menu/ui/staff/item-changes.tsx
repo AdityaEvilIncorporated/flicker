@@ -66,7 +66,7 @@ export function HeldChanges({ item, menu }: { item: Item; menu: Menu }) {
   return (
     <section
       aria-label="Changes that wait"
-      className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+      className="flex flex-col gap-2 rounded bg-secondary-container p-3 text-on-secondary-container"
     >
       <p>Two people changed this, one of them without internet. This is not on the menu yet:</p>
       <ul className="list-disc pl-5">
@@ -76,7 +76,7 @@ export function HeldChanges({ item, menu }: { item: Item; menu: Menu }) {
       </ul>
       <a
         href="#/records/review"
-        className="flex min-h-touch items-center justify-center rounded border border-outline bg-surface-bright px-3 text-label-lg text-on-surface"
+        className="flex min-h-touch items-center justify-center rounded bg-surface-high px-3 text-label-lg text-on-surface"
       >
         Decide
       </a>

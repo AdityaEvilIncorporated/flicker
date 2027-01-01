@@ -168,6 +168,8 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await signUp('Second Kitchen', 'menu');
   const { email } = await helper<{ email: string }>('superadmin?name=Test%20Superadmin');
   boss = await signIn(browser, email, true);
+  // The last good backup of this server is 30 hours old.
+  await expect(boss.getByText('No good backup for a day')).toBeVisible();
   await check(boss, 'home');
 
   await boss.goto('/#/prices');
@@ -239,7 +241,7 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await expect(boss.getByText('Front till')).toBeHidden();
   await boss.getByRole('tab', { name: 'History' }).click();
   await expect(boss.getByText('Owner asked for help with a till')).toBeVisible();
-  await expect(boss.getByText('₹450 to ₹480 a month · Setup ₹5,000 to ₹4,500')).toBeVisible();
+  await expect(boss.getByText('₹450 to ₹480 a month. Setup ₹5,000 to ₹4,500')).toBeVisible();
   await check(boss, 'history');
 
   // A payment, recorded and then corrected. Nothing is changed or lost.
@@ -252,14 +254,14 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await check(boss, 'payment');
   await dialog(boss).getByRole('button', { name: 'Save payment' }).click();
   await expect(dialog(boss)).toBeHidden();
-  await expect(boss.getByText('₹400 · 412345678901')).toBeVisible();
+  await expect(boss.getByText('₹400, 412345678901')).toBeVisible();
   await boss.getByRole('button', { name: 'Correct 412345678901' }).click();
   await dialog(boss).getByLabel('Amount').fill('480');
   await dialog(boss).getByLabel('Why').fill('Typed the wrong amount');
   await dialog(boss).getByRole('button', { name: 'Save payment' }).click();
   await expect(dialog(boss)).toBeHidden();
   await expect(boss.getByText('Replaced', { exact: true })).toBeVisible();
-  await expect(boss.getByText('₹480 · 412345678901')).toBeVisible();
+  await expect(boss.getByText('₹480, 412345678901')).toBeVisible();
   await expect(boss.getByText('Nothing paid yet')).toBeHidden();
   await check(boss, 'billing');
 
@@ -348,7 +350,7 @@ test('an admin with rights approves at set prices and no more', async ({ browser
   await dialog(clerk).getByLabel('UPI reference').fill('MADEUP0002');
   await dialog(clerk).getByRole('button', { name: 'Save payment' }).click();
   await expect(dialog(clerk)).toBeHidden();
-  await expect(clerk.getByText('₹480 · MADEUP0002')).toBeVisible();
+  await expect(clerk.getByText('₹480, MADEUP0002')).toBeVisible();
   await expect(clerk.getByRole('link', { name: 'Team' })).toBeHidden();
   await expect(clerk.getByText('Legal pages and business details')).toBeHidden();
   await clerk.goto('/#/site/privacy');
@@ -389,7 +391,7 @@ test('an admin without rights only looks and recommends; a superadmin decides', 
   await why(looker, 'Recommend to suspend', 'No answer to three calls');
   // They see what was paid, and cannot add to it.
   await looker.getByRole('tab', { name: 'Billing' }).click();
-  await expect(looker.getByText('₹480 · MADEUP0002')).toBeVisible();
+  await expect(looker.getByText('₹480, MADEUP0002')).toBeVisible();
   await expect(looker.getByRole('button', { name: 'Record payment' })).toHaveCount(0);
   await expect(looker.getByRole('button', { name: /^Correct/ })).toHaveCount(0);
   await check(looker, 'billing-looker');
@@ -409,7 +411,7 @@ test('an admin without rights only looks and recommends; a superadmin decides', 
   await dialog(boss).getByLabel('Reason').fill('Orders arrive twice');
   await check(boss, 'ordering-why');
   await dialog(boss).getByRole('button', { name: 'Turn off' }).click();
-  await expect(boss.getByText('Orders arrive twice · By Test Superadmin')).toBeVisible();
+  await expect(boss.getByText('Orders arrive twice. By Test Superadmin')).toBeVisible();
   await check(boss, 'ordering-off');
   await boss.goto('/#/');
   await boss.reload();
@@ -417,7 +419,7 @@ test('an admin without rights only looks and recommends; a superadmin decides', 
   await boss.getByRole('button', { name: 'Turn off for everyone' }).click();
   await dialog(boss).getByLabel('Reason').fill('A fault everywhere');
   await dialog(boss).getByRole('button', { name: 'Turn off' }).click();
-  await expect(boss.getByText('Ordering in the app is off for everyone')).toBeVisible();
+  await expect(boss.getByText('Ordering in the app is off', { exact: true }).first()).toBeVisible();
   await check(boss, 'home-ordering-off');
   await looker.goto('/#/');
   await looker.reload();
@@ -431,7 +433,7 @@ test('an admin without rights only looks and recommends; a superadmin decides', 
   await boss.getByRole('button', { name: 'Turn on for everyone' }).click();
   await dialog(boss).getByLabel('Reason').fill('The fault is mended');
   await dialog(boss).getByRole('button', { name: 'Turn on' }).click();
-  await expect(boss.getByText('Ordering in the app is off for everyone')).toBeHidden();
+  await expect(boss.getByText('Ordering in the app is on', { exact: true }).first()).toBeVisible();
   await expect(boss.getByText('Ordering in the app is off for Test Cafe')).toBeVisible();
   await boss.goto(`/#/restaurants/${cafe.id}`);
   await boss.getByRole('button', { name: 'Turn on again' }).click();

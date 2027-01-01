@@ -13,7 +13,6 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@fontsource-variable/instrument-sans": "6.0.0",
     "lucide-react": "1.96.0",
     "uqr": "0.1.3"
   },

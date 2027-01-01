@@ -1,5 +1,4 @@
 import { defineDockUi } from '@flicker/dock-sdk/ui';
-import { Printer } from 'lucide-react';
 
 const EVERYONE = ['owner', 'manager', 'cashier', 'waiter', 'kitchen'] as const;
 const run = () => import('./Runner');
@@ -11,10 +10,8 @@ export default defineDockUi({
     {
       path: 'printers',
       title: 'Printers',
-      hint: 'Set up, test, and what did not print',
-      icon: Printer,
+      group: 'setup',
       roles: EVERYONE,
-      more: EVERYONE,
       load: () => import('./PrintersScreen'),
     },
   ],

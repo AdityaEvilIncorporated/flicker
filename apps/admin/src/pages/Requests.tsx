@@ -49,7 +49,7 @@ export function Requests() {
                     dayAndTime(r.createdAt),
                   ]
                     .filter(Boolean)
-                    .join(' · ')}
+                    .join(', ')}
                   end={
                     <span className="flex items-center gap-3">
                       <RequestChip state={r.state} answered={r.answered} />

@@ -23,7 +23,7 @@ import {
   useToast,
   type Status,
 } from '@flicker/ui';
-import { House, LayoutGrid, Plus, Settings } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
 const ORDERS = [
@@ -66,18 +66,15 @@ export default function Gallery() {
         {
           label: 'Home',
           href: '#gallery',
-          icon: <House aria-hidden className="size-5" />,
           current: true,
         },
         {
           label: 'Tables',
           href: '#gallery/tables',
-          icon: <LayoutGrid aria-hidden className="size-5" />,
         },
         {
           label: 'Settings',
           href: '#gallery/settings',
-          icon: <Settings aria-hidden className="size-5" />,
         },
       ]}
     >

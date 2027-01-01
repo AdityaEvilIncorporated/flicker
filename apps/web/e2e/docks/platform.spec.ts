@@ -37,7 +37,7 @@ test.afterEach(async () => {
   await turn(true);
 });
 
-const notes = (page: Page) => page.getByRole('link', { name: /Short notes/ });
+const notes = (page: Page) => page.getByRole('navigation').getByRole('link', { name: 'Notes' });
 
 test('a stopped dock says so to staff, and shows its records', async ({ page }) => {
   await setUp(page, 'hello');

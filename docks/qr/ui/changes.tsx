@@ -64,12 +64,9 @@ export function ChangeLines({ order, change }: { order: OrderNow; change: Change
   const next = new Set(change.lines.map((l) => l.lineId));
   const gone = change.kind === 'add' ? [] : [...now.values()].filter((l) => !next.has(l.lineId));
   return (
-    <ul
-      aria-label="The change"
-      className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright"
-    >
+    <ul aria-label="The change" className="panel-rows divide-y divide-outline-variant">
       {gone.map((line) => (
-        <li key={line.lineId} className="flex justify-between gap-3 p-3">
+        <li key={line.lineId} className="flex justify-between gap-3 px-4 py-3">
           <span className="min-w-0 break-words">
             <del>{text(line)}</del>
             <span className="block text-caption">Taken off</span>
@@ -92,7 +89,7 @@ export function ChangeLines({ order, change }: { order: OrderNow; change: Change
           line.note ?? '',
         ].filter((t) => t !== '');
         return (
-          <li key={line.lineId} className="flex justify-between gap-3 p-3">
+          <li key={line.lineId} className="flex justify-between gap-3 px-4 py-3">
             <span className="min-w-0 break-words">
               {old !== undefined && text(old) !== text(line) && (
                 <del className="block text-on-surface-variant">{text(old)}</del>
@@ -112,7 +109,7 @@ export function ChangeLines({ order, change }: { order: OrderNow; change: Change
         );
       })}
       {change.kind === 'edit' && order.note !== undefined && change.note !== order.note && (
-        <li className="p-3">Note: {change.note ?? 'taken off'}</li>
+        <li className="px-4 py-3">Note: {change.note ?? 'taken off'}</li>
       )}
     </ul>
   );

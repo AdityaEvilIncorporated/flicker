@@ -202,18 +202,18 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
   await expect(diner.getByRole('dialog')).toContainText('₹140');
   await expect(diner.getByRole('dialog')).toContainText('Takeaway ₹150');
   await accessible(diner, '03-item');
-  await button(diner, 'Add to order · ₹175 takeaway').click();
+  await button(diner, 'Add to order, ₹175 takeaway').click();
   await button(diner, /Filter coffee/).click();
   // Each size shows what it costs to eat here, and takeaway beside it where that differs.
   await expect(diner.getByRole('dialog')).toContainText(/Small₹45Large₹65Takeaway ₹75/);
   await diner.getByLabel(/^Large/).check();
   await button(diner, 'More quantity').click();
   await accessible(diner, '03b-sizes');
-  await button(diner, 'Add to order · ₹150 takeaway').click();
+  await button(diner, 'Add to order, ₹150 takeaway').click();
   await button(diner, /Chai/).click();
-  await button(diner, 'Add to order · ₹20').click();
+  await button(diner, 'Add to order, ₹20').click();
 
-  await button(diner, 'View order · ₹345').click();
+  await button(diner, 'View order, ₹345').click();
   await diner.getByLabel('Your name (optional)').fill('Anu');
   await diner.getByLabel('Pickup time (optional)').fill('21:15');
   await accessible(diner, '04-order');
@@ -256,8 +256,8 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
   await seated.goto(`${address}/t/Patio`);
   await expect(seated.getByText('Table Patio')).toBeVisible();
   await button(seated, /^Veg Masala dosa/).click();
-  await button(seated, 'Add to order · ₹140').click();
-  await button(seated, 'View order · ₹140').click();
+  await button(seated, 'Add to order, ₹140').click();
+  await button(seated, 'View order, ₹140').click();
   await expect(seated.getByLabel('Pickup time (optional)')).toBeHidden();
   await accessible(seated, '09-table-order');
   const order = await seated.getByRole('link', { name: 'Open WhatsApp' }).getAttribute('href');
@@ -365,8 +365,8 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   await expect(second.diner).toHaveURL(`${DINER}/#/d/menu/view/${code}/t/T7`);
   await expect(second.diner.getByText('Table T7')).toBeVisible();
   await button(second.diner, /^Veg Masala dosa/).click();
-  await button(second.diner, 'Add to order · ₹140').click();
-  await button(second.diner, 'View order · ₹140').click();
+  await button(second.diner, 'Add to order, ₹140').click();
+  await button(second.diner, 'View order, ₹140').click();
   const link = await second.diner.getByRole('link', { name: 'Open WhatsApp' }).getAttribute('href');
   expect(new URL(link ?? '').searchParams.get('text')).toContain('Order for table T7 at Cafe');
   await accessible(second.diner, '13-qr-code-to-whatsapp');
@@ -380,11 +380,11 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   await accessible(second.diner, '13c-waiter-called');
   const heard = await page.evaluate(async () => (await fetch('/api/docks/qr/calls')).json());
   expect(heard.calls).toMatchObject([{ placeName: 'T7', reason: 'water' }]);
-  await button(second.diner, 'View order · ₹140').click();
+  await button(second.diner, 'View order, ₹140').click();
   // The order is opened again after the choice has changed: it is asked again, and not offered.
   await second.diner.getByRole('button', { name: 'Close' }).click();
   await second.diner.route('**/docks/qr/place', (r) => r.fulfill({ json: { whatsapp: false } }));
-  await button(second.diner, 'View order · ₹140').click();
+  await button(second.diner, 'View order, ₹140').click();
   await expect(second.diner.getByText(/scan the ordering code at your table/)).toBeVisible();
   await expect(second.diner.getByRole('dialog')).toHaveCount(0);
   // Loaded again, the call is still there and can be taken back.
@@ -478,7 +478,7 @@ test('what a manager changes reaches a diner who has the menu open', async ({ pa
   await expect(dish(/^Veg Masala dosa/)).toContainText('₹140');
   await dish(/^Egg Egg dosa/).click();
   await button(diner, /^Add to order/).click();
-  await expect(button(diner, 'View order · ₹120')).toBeVisible();
+  await expect(button(diner, 'View order, ₹120')).toBeVisible();
 
   // Another price, typed on the item page.
   await page.goto('/#/d/menu/items');

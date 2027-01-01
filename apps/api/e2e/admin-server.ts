@@ -165,6 +165,8 @@ const noon = () => new Date(`${indiaToday()}T12:00:00+05:30`).getTime() + (Date.
 const payNow = () =>
   (process.env['RAZORPAY_KEY_ID'] === undefined ? noon() : Math.max(noon(), Date.now())) + later;
 const bank = new Bank(payNow);
+// A new refund is due at the database's own time, which after noon is later than the clock above.
+await control(`ALTER TABLE pay_refunds ALTER COLUMN check_at SET DEFAULT '-infinity'`, []);
 
 /** scripts/try-pay.sh gives these, to try Razorpay's own test mode. Real keys are refused. */
 const keyId = process.env['RAZORPAY_KEY_ID'];

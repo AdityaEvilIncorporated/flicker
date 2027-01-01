@@ -18,7 +18,7 @@ export const punchCardManifest = {
     requires: [],
   },
   requiresDocks: [],
-  usesDocks: ['orders'],
+  usesDocks: ['orders', 'billing', 'tables'],
   events: {
     sends: [],
     consumes: [],

@@ -8,8 +8,8 @@ import {
   type DockState,
 } from '@flicker/dock-sdk';
 import { standInDock } from '@flicker/dock-sdk/testing';
-import { ordersCalls } from '@flicker/schemas';
-import { fakeOrders } from '@flicker/schemas/testing';
+import { billingCalls, ordersCalls, tablesCalls, type DockCallSet } from '@flicker/schemas';
+import { fakeBilling, fakeOrders, fakeTables } from '@flicker/schemas/testing';
 import { mountCustomers } from '@flicker/station/customers';
 import { mountExport } from '@flicker/station/export';
 import { createOfflineService } from '@flicker/station/offline/server';
@@ -34,15 +34,30 @@ export function punchCardWorld() {
   const clock: { now: Date | undefined } = { now: undefined };
   const now = () => clock.now ?? new Date();
   const dock = createPunchCardDock({ now });
-  let orders = fakeOrders();
+  let [orders, billing, tables] = [fakeOrders(), fakeBilling(), fakeTables()];
   /** Always the pretend dock of the test that runs now. */
-  const calls = Object.fromEntries(
-    Object.keys(ordersCalls).map((name) => [
-      name,
-      (input: never) => (orders.calls as Record<string, (i: never) => unknown>)[name]?.(input),
-    ]),
-  ) as unknown as ReturnType<typeof fakeOrders>['calls'];
-  const docks = [dock, standInDock({ id: 'orders', number: 2, contract: ordersCalls, calls })];
+  const ofNow = <C extends object>(contract: DockCallSet, calls: () => C) =>
+    Object.fromEntries(
+      Object.keys(contract).map((name) => [
+        name,
+        (input: never) => (calls() as Record<string, (i: never) => unknown>)[name]?.(input),
+      ]),
+    ) as unknown as C;
+  const docks = [
+    dock,
+    standInDock({
+      ...{ id: 'orders', number: 2, contract: ordersCalls },
+      calls: ofNow(ordersCalls, () => orders.calls),
+    }),
+    standInDock({
+      ...{ id: 'billing', number: 3, contract: billingCalls },
+      calls: ofNow(billingCalls, () => billing.calls),
+    }),
+    standInDock({
+      ...{ id: 'tables', number: 5, contract: tablesCalls },
+      calls: ofNow(tablesCalls, () => tables.calls),
+    }),
+  ];
   const linked = createDockCalls(docks);
   const switches = new Map<string, Record<string, boolean>>();
 
@@ -89,7 +104,7 @@ export function punchCardWorld() {
     }).mount(world.app);
   });
   beforeEach(() => {
-    orders = fakeOrders();
+    [orders, billing, tables] = [fakeOrders(), fakeBilling(), fakeTables()];
     clock.now = undefined;
   });
   afterAll(async () => {
@@ -172,13 +187,22 @@ export function punchCardWorld() {
   async function restaurant({
     rules = {},
     orders: withOrders = false,
-  }: { rules?: Partial<typeof RULES> | null; orders?: boolean } = {}) {
+    billing: withBilling = false,
+    tables: withTables = false,
+  }: {
+    rules?: Partial<typeof RULES> | null;
+    orders?: boolean;
+    billing?: boolean;
+    tables?: boolean;
+  } = {}) {
     const place = await world.restaurant();
     const { tenantId } = place;
     const turn = (dockId: string, enabled: boolean) =>
       setSwitch(tenantId, dockId, { approved: true, enabled });
     await turn('punch-card', true);
     if (withOrders) await turn('orders', true);
+    if (withBilling) await turn('billing', true);
+    if (withTables) await turn('tables', true);
     const owner = as(place.owner);
     const setRules = (changes: object = {}) =>
       owner.ok('POST', '/rules', { id: randomUUID(), ...RULES, ...changes });
@@ -315,5 +339,7 @@ export function punchCardWorld() {
     setSwitch,
     get: () => world,
     orders: () => orders,
+    billing: () => billing,
+    tables: () => tables,
   };
 }

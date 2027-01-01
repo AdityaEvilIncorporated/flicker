@@ -1,6 +1,7 @@
 import {
   Button,
   Chip,
+  cx,
   Dialog,
   ErrorState,
   Loading,
@@ -43,7 +44,7 @@ export function Panel({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-md border border-outline-variant bg-surface-bright p-4">
+    <section className="panel p-4">
       {title && (
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-title">{title}</h2>
@@ -74,7 +75,7 @@ export function Rows({ children }: { children: ReactNode }) {
 export function Row({ title, text, end }: { title: ReactNode; text?: ReactNode; end?: ReactNode }) {
   return (
     <li className="flex min-h-touch flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1 basis-40">
         <p className="text-label-lg wrap-anywhere">{title}</p>
         {text && <p className="text-caption wrap-anywhere text-on-surface-variant">{text}</p>}
       </div>
@@ -83,8 +84,12 @@ export function Row({ title, text, end }: { title: ReactNode; text?: ReactNode; 
   );
 }
 
+/** A link in words, where the page is a plain list. */
+export const LINK =
+  'inline-flex min-h-touch min-w-touch items-center justify-end text-label-lg underline underline-offset-4';
+
 export const LINK_BUTTON =
-  'inline-flex min-h-touch items-center rounded border border-outline bg-surface-bright px-4 text-label-lg';
+  'inline-flex min-h-touch items-center rounded bg-surface-high px-4 text-label-lg';
 
 export function Facts({ items }: { items: [string, ReactNode][] }) {
   return (
@@ -136,6 +141,8 @@ export type ReasonButtonProps = {
   /** On the button and as the title of the dialog. */
   label: string;
   look?: ButtonProps['look'];
+  /** Shown as underlined words. The dialog's own button keeps its look. */
+  asLink?: boolean;
   /** On the dialog's own button, when shorter. */
   action?: string;
   /** After "At least 5 letters". */
@@ -152,7 +159,7 @@ export type ReasonButtonProps = {
 /** A button that asks why, and sends it. */
 export function ReasonButton(props: ReasonButtonProps) {
   const { label, look = 'secondary', field = 'Reason', children, path, body, done, onDone } = props;
-  const { action = label, hint } = props;
+  const { action = label, hint, asLink = false } = props;
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const { busy, run } = useChange();
@@ -160,9 +167,19 @@ export function ReasonButton(props: ReasonButtonProps) {
   const close = () => setOpen(false);
   return (
     <>
-      <Button look={look} onClick={() => setOpen(true)}>
-        {label}
-      </Button>
+      {asLink ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className={cx(LINK, look === 'danger' && 'text-error')}
+        >
+          {label}
+        </button>
+      ) : (
+        <Button look={look} onClick={() => setOpen(true)}>
+          {label}
+        </Button>
+      )}
       <Dialog
         open={open}
         onClose={close}

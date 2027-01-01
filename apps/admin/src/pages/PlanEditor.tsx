@@ -171,7 +171,7 @@ export function PlanEditor(props: PlanEditorProps) {
         <Checkbox
           className="grow"
           label={name}
-          hint={hints.join(' · ')}
+          hint={hints.join(', ')}
           checked={choice.chosen}
           disabled={line !== undefined ? !mayRemove : !ready}
           onChange={(chosen) => setChoices((all) => choose(all, dockId, chosen))}

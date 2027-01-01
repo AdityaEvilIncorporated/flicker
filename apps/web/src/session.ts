@@ -43,7 +43,10 @@ export type Session =
   | { readonly kind: 'signed_out' }
   | { readonly kind: 'removed' }
   | PinChoices
-  | { readonly kind: 'failed'; readonly why: 'no_internet' | 'server_down' | 'refused' }
+  | {
+      readonly kind: 'failed';
+      readonly why: 'no_internet' | 'no_answer' | 'server_down' | 'refused';
+    }
   | {
       readonly kind: 'ready';
       readonly person: Person;
@@ -103,6 +106,10 @@ async function removed(): Promise<Session> {
 /** An answer from something on the way, such as the sign-in page of a Wi-Fi, is no internet either. */
 function failed(error: unknown): Session {
   if (!isNoAnswer(error)) return { kind: 'failed', why: 'refused' };
+  // Our own time limit ran out: a slow connection as much as a server that does not answer.
+  if (isCode(error, 'OFFLINE') && error instanceof ServerError && error.status === 504) {
+    return { kind: 'failed', why: 'no_answer' };
+  }
   const down = error instanceof ServerError && error.status >= 500;
   return { kind: 'failed', why: down ? 'server_down' : 'no_internet' };
 }

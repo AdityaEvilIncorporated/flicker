@@ -961,6 +961,7 @@ test('health shows the fault list, without what anybody typed', async () => {
   expect(health.report).toMatchObject({ ok: true, faults: [] });
   // This server has no backups to tell of.
   expect(health.backups).toBeNull();
+  expect((await helper.browser.ok('GET', 'admin/home')).backupsOk).toBe(true);
 });
 
 describe('the setup cost', () => {
