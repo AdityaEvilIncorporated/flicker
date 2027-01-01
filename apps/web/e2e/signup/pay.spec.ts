@@ -154,11 +154,32 @@ test('an owner pays once, then by autopay, and a charge that fails', async ({ br
     await button('Pay now').click();
   };
 
+  // Agreed late in the evening: due, and no email went out yet. And a server that takes no payments.
+  await owner.route('**/api/plan', async (route) => {
+    const response = await route.fetch();
+    const plan = (await response.json()) as { due: object };
+    return route.fulfill({ response, json: { ...plan, due: { ...plan.due, payBy: null } } });
+  });
+  await owner.goto('/#/');
+  await owner.reload();
+  await owner.getByRole('link', { name: /Payment due.*₹499 for your plan/ }).click();
+  await expect(owner.getByText('₹499 is due')).toBeVisible();
+  await expect(button('Pay ₹499')).toBeVisible();
+  await owner.route('**/api/pay', (route) => route.fulfill({ status: 404, json: {} }));
+  await owner.reload();
+  await expect(owner.getByText(/^You cannot pay online yet/)).toBeVisible();
+  await expect(button(/^Pay/)).toHaveCount(0);
+  await check(owner, 'pay-0-not-online');
+  await owner.unroute('**/api/pay');
+  await owner.unroute('**/api/plan');
+  await owner.reload();
+
   // Once, first closed and then paid.
+  await expect(button('Turn on autopay')).toHaveCount(0);
+  await check(owner, 'pay-0-plan');
   await button('Pay ₹499').click();
-  await expect(owner.getByRole('heading', { name: 'How to pay' })).toBeVisible();
-  await check(owner, 'pay-1-how');
-  await owner.getByRole('radio', { name: 'Pay each month yourself' }).check();
+  await expect(owner.getByText('Only this payment is taken.')).toBeVisible();
+  await check(owner, 'pay-1-once');
   await button('Pay ₹499').click();
   await expect(owner.locator('[data-order]')).toBeVisible();
   await check(owner, 'pay-2-form-page');
@@ -166,7 +187,6 @@ test('an owner pays once, then by autopay, and a charge that fails', async ({ br
   await expect(owner.getByRole('heading', { name: 'Not paid' })).toBeVisible();
   await check(owner, 'pay-3-not-paid');
   await button('Try again').click();
-  await owner.getByRole('radio', { name: 'Pay each month yourself' }).check();
   await button('Pay ₹499').click();
   // The service is slow to say so: the page waits, and says not to pay again.
   await button('Pay now').click();
@@ -175,7 +195,6 @@ test('an owner pays once, then by autopay, and a charge that fails', async ({ br
   await owner.goBack();
   await expect(owner.locator('[data-order]')).toHaveCount(0);
   await owner.goto('/#/settings/plan/pay');
-  await owner.getByRole('radio', { name: 'Pay each month yourself' }).check();
   await button('Pay ₹499').click();
   await payInForm();
   await expect(owner.getByRole('heading', { name: '₹499 paid' })).toBeVisible();
@@ -201,12 +220,19 @@ test('an owner pays once, then by autopay, and a charge that fails', async ({ br
     await expect(admin.getByText(/₹499 sent back/).first()).toBeVisible({ timeout: 2_000 });
   }).toPass();
 
+  // Autopay is off on a new server. The team switches it on.
+  await admin.goto('/#/ways');
+  await admin.getByRole('switch', { name: 'Autopay by card' }).click();
+  await expect(admin.getByRole('switch', { name: 'Autopay by card' })).toBeChecked();
+  await admin.goto(`/#/restaurants/${r.tenantId}/billing`);
+
   // Autopay by card, with the phone number that signup did not have.
   await owner.goto('/#/settings/plan');
   await owner.reload();
   await expect(owner.getByRole('link', { name: /₹499, Sent back/ })).toBeVisible();
-  await button('Pay ₹499').click();
-  await button('Continue').click();
+  await expect(button('Pay ₹499')).toBeVisible();
+  await check(owner, 'pay-7b-plan-both');
+  await button('Turn on autopay').click();
   await owner.getByLabel('Mobile number').fill('12');
   await button('Approve and pay ₹499').click();
   await expect(owner.getByText('Check the mobile number.')).toBeVisible();

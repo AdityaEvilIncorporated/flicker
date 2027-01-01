@@ -1,4 +1,4 @@
-import { billingCalls, ordersCalls } from '@flicker/schemas';
+import { billingCalls, ordersCalls, qrCalls } from '@flicker/schemas';
 import { defineSyncKind, SyncHold } from '@flicker/station/offline/server';
 import { offlinePayment } from '../offline-bodies';
 import { takePayment } from './changes';
@@ -25,6 +25,7 @@ export const paymentsSyncKinds = [
             offline: true,
             billing: callDock('billing', billingCalls),
             orders: callDock('orders', ordersCalls),
+            qr: callDock('qr', qrCalls),
             // The base adds who approved it.
             log: (activity) => log(activity),
           },

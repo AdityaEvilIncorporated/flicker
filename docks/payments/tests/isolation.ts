@@ -49,6 +49,14 @@ export const isolationCases: IsolationCases = {
     row: (tenantId) => ({ ...ids(tenantId), amount_paise: 100, at: AT.at }),
     change: {},
   },
+  dk_payments_claims: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      ...{ bill_id: randomUUID(), group_id: randomUUID(), visit_id: randomUUID() },
+      ...{ place_name: 'Table 1', amount_paise: 100, started_at: AT.at },
+    }),
+    change: { said_at: AT.at },
+  },
   dk_payments_settings: {
     row: (tenantId) => ({ ...ids(tenantId), upi_id: 'cafe@okbank' }),
     change: {},

@@ -45,7 +45,7 @@ export const paymentsCalls = {
    * it still reads old ones. For a dock that waits until a bill is paid.
    */
   isTakingPayments: readWhenOn(
-    ['staff', 'event'],
+    ['staff', 'diner', 'event'],
     z.strictObject({}),
     z.strictObject({ taking: z.literal(true) }),
     [],

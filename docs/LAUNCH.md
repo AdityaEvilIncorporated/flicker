@@ -147,6 +147,8 @@ The owner runs these, outside meal hours. Each asks for the words "go live".
 11. Restore a backup on the Mac that was made after step 6: one from before anybody signed in has nothing to try and is refused. Do it as `infra/backup/README.md` says. It needs the bucket's folder `deleted` next to the backup, so that deleted customers stay deleted. Without it, the restore stops. No real restaurant before this has worked once.
 12. UptimeRobot, every 5 minutes: `/api/health` on the staff app (is it up), `/api/health/faults` there too (503 when several things went wrong lately, so someone should look), `/api/health/backups` there as a third one named "Backups" (503 when backups, or the lists of deleted customers, failed several times in a row; `infra/backup/README.md` says what to do), `/api/health/logs` as a fourth one named "Logs" (503 when the logs run out of room; see below), and the site's first page. Add its `/privacy`, `/terms` and `/refunds` too: each visit refreshes the copy the site shows while the server is down. Its help page says the free plan allows business use (read on 29 December 2026).
 
+**Restaurants paying us.** Live keys, the webhook, the first real payment and autopay: `docs/REAL-PAYMENTS.md`.
+
 ## Later releases
 
 A version is a tag on `main`. Outside meal hours, on the Mac:

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { read, readWhenOn, refusal, type Callable } from './call';
-import { amountPaise, id, ids, moment, name, taxClass } from './common';
+import { amount, amountPaise, id, ids, moment, name, taxClass } from './common';
 import { changeList, changesAfter, changesLimit, daySpan, hourCount, soldItem } from './sums';
 
 /**
@@ -44,6 +44,41 @@ export const billSummary = z.strictObject({
 });
 export type BillSummary = z.infer<typeof billSummary>;
 
+/** A bill as its guests may read it on their own phone. Whom it is billed to is not on it. */
+export const guestBill = z.strictObject({
+  billId: id,
+  number: z.string().min(1).max(30),
+  /** The restaurant, as it is on the bill. */
+  seller: z.string().min(1).max(200),
+  issuedAt: moment,
+  lines: z
+    .array(
+      z.strictObject({
+        name: z.string().min(1).max(200),
+        variantName: z.string().max(200).nullable(),
+        choices: z.array(z.strictObject({ name: z.string(), count: z.int().min(1) })),
+        amount,
+        linePaise: amountPaise,
+      }),
+    )
+    .max(500),
+  subtotalPaise: amountPaise,
+  discountPaise: amountPaise,
+  /** Only if staff added it after the guest agreed. */
+  serviceChargePaise: amountPaise,
+  /** The service charge with its tax, if it was taken off again. */
+  chargeOffPaise: amountPaise,
+  /** `included`: the prices have it in them already, so it is not added. */
+  taxes: z.array(
+    z.strictObject({ name: z.string().min(1).max(40), paise: amountPaise, included: z.boolean() }),
+  ),
+  roundOffPaise: z.int(),
+  /** What the rows before come to, without `included` taxes: what they pay. */
+  payablePaise: amountPaise,
+  refundedPaise: amountPaise,
+});
+export type GuestBill = z.infer<typeof guestBill>;
+
 /** What can be done to a bill, as reports show it. */
 export const billChange = z.enum([
   'discount',
@@ -85,9 +120,20 @@ const businessPaper = {
 
 export const billingCalls = {
   /** One bill, also a void one and also while Billing is off. */
-  readBill: read(['staff', 'event'], z.strictObject({ billId: id }), billSummary, [
+  readBill: read(['staff', 'diner', 'event'], z.strictObject({ billId: id }), billSummary, [
     refusal('not_found'),
   ]),
+
+  /**
+   * The bills that count with a line of any of these orders, the oldest first, for the guests who had
+   * them. The dock that asks first makes sure that the orders are those of the guest's own table.
+   */
+  readGuestBills: read(
+    ['diner'],
+    z.strictObject({ orderIds: ids.min(1) }),
+    z.strictObject({ bills: z.array(guestBill) }),
+    [],
+  ),
 
   /**
    * How the restaurant is registered for GST, as Billing was told, also while it is off. Null when

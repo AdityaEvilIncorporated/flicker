@@ -17,7 +17,7 @@ import {
   type News,
   type ShownBill,
 } from './shown';
-import { taxLines } from './taxes';
+import { taxLines } from '../tax-lines';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const AT = '2026-12-28T06:30:00.000Z';

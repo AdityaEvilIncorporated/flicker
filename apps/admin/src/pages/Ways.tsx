@@ -50,13 +50,14 @@ export function Ways() {
               <Panel title="Ways to pay">
                 <Toggle
                   label="Autopay by card"
+                  hint="Only after one real monthly charge has gone through as a test"
                   disabled={busy}
                   checked={settings.cardAutopay}
                   onChange={(cardAutopay) => void save({ cardAutopay })}
                 />
                 <Toggle
                   label="Autopay by UPI"
-                  hint="Only after the payment service has allowed it for our account"
+                  hint="Only after autopay by card works"
                   disabled={busy}
                   checked={settings.upiAutopay}
                   onChange={(upiAutopay) => void save({ upiAutopay })}
