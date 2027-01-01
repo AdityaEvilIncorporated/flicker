@@ -3,15 +3,18 @@
 # on the Mac. It waits, so that these commands are not still on the clipboard when it reads it.
 # Nothing secret is ever shown, and nothing at Razorpay is changed.
 #   sh scripts/save-pay-key.sh        the test secret, for docs/TRY-PAYMENTS.md
-#   sh scripts/save-pay-key.sh live   the real values, for docs/REAL-PAYMENTS.md. Takes no money.
+#   sh scripts/save-pay-key.sh live   the real key and secret, for docs/REAL-PAYMENTS.md
+#   sh scripts/save-pay-key.sh webhook   puts the webhook secret on the clipboard, once the server
+#                                     has the values. Before that it refuses every message.
+# None of them takes money.
 set -eu
 mode=${1:-test}
 case $mode in
   test) item=flicker/razorpay-test-secret-2 ;;
   live) item=flicker/razorpay-live-secret ;;
-  *) echo 'Use: save-pay-key.sh, or save-pay-key.sh live' >&2; exit 2 ;;
+  webhook) item=flicker/razorpay-live-webhook ;;
+  *) echo 'Use: save-pay-key.sh, with nothing, live or webhook after it' >&2; exit 2 ;;
 esac
-id_item=flicker/razorpay-$mode-id
 # Code 4: the vault was read and has no such item. Any other failure stops here.
 saved() {
   code=0
@@ -19,6 +22,16 @@ saved() {
   [ "$code" = 0 ] || [ "$code" = 4 ] || { echo 'The vault did not answer. Run flicker-unlock first.' >&2; exit 1; }
   [ "$code" = 0 ]
 }
+if [ "$mode" = webhook ]; then
+  saved "$item" || { echo 'Run it with live first' >&2; exit 1; }
+  trap 'pbcopy </dev/null' EXIT
+  printf %s "$value" | pbcopy
+  printf 'The webhook secret is on the clipboard. Paste it at Razorpay, save the webhook, then press Enter here. '
+  read -r _
+  echo 'The clipboard is emptied.'
+  exit 0
+fi
+id_item=flicker/razorpay-$mode-id
 new_id=no
 if saved "$id_item"; then
   id=$value
@@ -58,11 +71,6 @@ else
   echo 'Razorpay accepts it.'
 fi
 [ "$mode" = live ] || exit 0
+# Made now, because the server takes all three values together.
 saved flicker/razorpay-live-webhook || sh scripts/secret.sh new flicker/razorpay-live-webhook
-saved flicker/razorpay-live-webhook
-printf %s "$value" | pbcopy
-trap 'pbcopy </dev/null' EXIT
-echo 'The webhook secret is on the clipboard now. Paste it at Razorpay into "Secret" of the new webhook.'
-printf 'Press Enter here once the webhook is made. That empties the clipboard. '
-read -r _
-echo 'All three values are saved. No money can be taken yet.'
+echo 'All three values are in the vault. No money can be taken yet.'
