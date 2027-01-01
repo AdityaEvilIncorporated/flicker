@@ -12,10 +12,10 @@ If the lease is held by somebody else and its time has not passed, you help: tak
 
 ## 2. What is live
 
-- `v1.3.2` (`2b1fcae6`), on the server and the four sites since 2 January, 02:44 IST. `main` is at the same commit. A full restore of a real backup with it said "The copy is good" (T-139), so real restaurants may be approved.
+- `v1.4.0` (`ddefa29a`), on the server and the four sites since 2 January, 03:36 IST. `main` is at the same commit. It replaced `v1.3.2` (`2b1fcae6`), whose full restore of a real backup said "The copy is good" (T-139), so real restaurants may be approved.
 - Ordering in the app may be on for everyone (D-048). Every restaurant on the server is a test one. The switch is in the admin, for everyone and for each restaurant.
 - The pilot's owner agreed to the newest terms and price.
-- A made-up test restaurant is on the real server too, made by the script of PR 137. The script passed again on every release since.
+- A made-up test restaurant is on the real server too, made by the script of PR 137. The script passed again on every release up to `v1.3.2`.
 
 ## 3. The releases
 
@@ -62,18 +62,18 @@ For the release itself:
 
 For the release itself: no database step, `infra/server` is unchanged, so no `server.sh setup`. The server goes first, the four sites straight after. The smoke test now also asks each site for a file that is not there. Going back to `v1.3.1` is safe.
 
-`v1.4.0`, not live yet: pull requests 189, 190 and 192.
+`v1.4.0`, live: pull requests 189, 190 and 192.
 
 - **Guests pay by UPI from the table** (T-140). They see their own party's bill on their phone and pay straight to the restaurant. Nothing here can see that money, so a bill is paid only once staff tap that it came. It needs the restaurant's UPI ID under Payments.
 - **Restaurants pay their plan by hand.** "Your plan" shows what is due and a "Pay" button. Autopay is a choice of its own and off for everybody until one real monthly charge has worked. Three days before a trial ends the owner gets an email.
-- `docs/REAL-PAYMENTS.md` has the steps for real payments. Each of them is the owner's. Leave "Take real money" off until this release is live.
+- `docs/REAL-PAYMENTS.md` has the steps for real payments. Each of them is the owner's. "Take real money" is off until the owner turns it on.
 - The smoke test asks for up to a minute before it says that a missing file is answered wrongly.
 
-For the release itself: two new database steps, 0103 in the control database and 1413 for restaurant data. Both are safe while `v1.3.2` runs, and going back to it is safe too. `infra/` is unchanged, so no `server.sh setup` for the release; part A of `docs/REAL-PAYMENTS.md` has one of its own. The server goes first, the four sites straight after.
+Its two database steps, 0103 in the control database and 1413 for restaurant data, were tried on a restored backup first. By its author going back to `v1.3.2` is safe; nobody has tried it. `infra/` is unchanged, so there was no `server.sh setup`; part A of `docs/REAL-PAYMENTS.md` has one of its own.
 
 ## 4. Open work, in this order
 
-1. `v1.4.0`. On the Mac, as for every release: `pnpm pages`, try the two database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
+1. The next release: PR 191 with the rest of the punch card work, and the WhatsApp sending (steps 1701 and 0104) when it is ready. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
 2. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
 3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
 4. T-107 and T-076. Nothing is built for either.

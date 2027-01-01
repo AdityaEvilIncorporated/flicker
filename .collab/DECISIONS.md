@@ -52,6 +52,7 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-047 | 2027-01-01 | What a restaurant pays differs from restaurant to restaurant. Its prices are set while its request is being approved. | Owner |
 | D-048 | 2027-01-01 | Ordering in the app may be on for everyone now, before the tries on real phones (changes D-032). Every restaurant on the live server is a test one, the pilot too, so a release needs no gap between meal hours until a real one starts. | Owner |
 | D-049 | 2027-01-01 | The restore of a backup refuses good copies since the new docks: its last check trips over how Postgres writes two rules again, and over five tables that refuse a change on purpose. The data itself comes back complete. `v1.3.1` goes out all the same, because `v1.3.0` has the same fault and only made-up data is on the server. The mend (T-139) comes first in `v1.3.2`. No real restaurant is approved before that is live and a full restore has passed. | Coordinator |
+| D-050 | 2027-01-02 | No punch card in Google Wallet or Apple Wallet: the owner dropped it. PR 193 is closed without merging and its branch is kept. Guests get an easy way to the card from the page at their table instead. | The owner |
 
 ## Waiting for the owner
 
