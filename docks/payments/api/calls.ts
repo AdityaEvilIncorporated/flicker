@@ -1,5 +1,6 @@
 import { answerCalls, type AnswerContext } from '@flicker/dock-sdk';
 import { billingCalls, ordersCalls, paymentsCalls } from '@flicker/schemas';
+import * as t from '../db/schema';
 import { putOnAccount, readAccount, takeOffAccount } from './account';
 import { listCash, listUnpaid } from './cash';
 import { groupOf, moneyOf, owedOn, Refused, type Work } from './store';
@@ -57,6 +58,19 @@ export const paymentsOffer = answerCalls(paymentsCalls)({
     staff: 'any_role',
     // The base refuses for this dock when it is not on.
     answer: async () => ({ ok: true, value: { taking: true } }),
+  },
+  recordCash: {
+    staff: 'payments.record',
+    async answer({ tx, session, caller }, { changeId, amountPaise, way }) {
+      const person = caller.kind === 'staff' ? caller.principal : undefined;
+      await tx.insert(t.otherCash).values({
+        ...{ tenantId: session.tenantId, id: changeId, at: new Date() },
+        amountPaise: way === 'in' ? amountPaise : -amountPaise,
+        staffId: person?.kind === 'staff' ? person.staffId : null,
+        deviceId: person?.kind === 'staff' ? person.device.id : null,
+      });
+      return { ok: true, value: {} };
+    },
   },
   sumMoves: {
     staff: 'payments.record',

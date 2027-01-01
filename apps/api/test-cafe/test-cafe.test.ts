@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { discoverDockMigrationDirs, makeSuperadmin, openDatabase } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { docks } from '../src/docks';
+import { docks, mayHaveCredit } from '../src/docks';
 import { makeTestCafe, TENANT, type Options } from './fill';
 
 // A whole restaurant is made, next to everything else that runs.
@@ -66,6 +67,7 @@ test('makes one restaurant with every feature, and waits for its owner to agree'
   // Paying the bill marks its order.
   expect(await count('data', 'dk_orders_paid_marks')).toBe(2);
   expect(await count('data', 'dk_punch_card_rules')).toBe(1);
+  expect(await count('data', 'dk_rewards_credit')).toBe(1);
   expect(await count('data', 'dk_meal_plans_passes')).toBe(1);
 
   // Nobody agrees for the owner, not even by running it again.
@@ -89,6 +91,7 @@ test('run again once the owner agreed, it adds nothing twice', async () => {
   expect(await count('data', 'dk_billing_bills')).toBe(3);
   expect(await count('data', 'dk_payments_payments')).toBe(2);
   expect(await count('data', 'dk_punch_card_rules')).toBe(1);
+  expect(await count('data', 'dk_rewards_credit')).toBe(1);
   expect(await count('data', 'dk_meal_plans_passes')).toBe(1);
   expect(await count('data', 'dk_shifts_shifts')).toBe(1);
   expect(await count('data', 'dk_bar_tabs')).toBe(2);
@@ -100,6 +103,11 @@ test('run again once the owner agreed, it adds nothing twice', async () => {
   expect(await count('data', 'dk_accounts_expenses')).toBe(1);
   expect(await count('data', 'dk_accounts_entries')).toBe(1);
   expect(await count('data', 'devices')).toBe(1);
+});
+
+test('nobody else may sell prepaid credit', () => {
+  expect(mayHaveCredit(TENANT)).toBe(true);
+  expect(mayHaveCredit(randomUUID())).toBe(false);
 });
 
 test('never takes the address of somebody else', async () => {

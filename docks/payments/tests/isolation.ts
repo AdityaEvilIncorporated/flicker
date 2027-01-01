@@ -45,6 +45,10 @@ export const isolationCases: IsolationCases = {
     }),
     change: { group_id: randomUUID() },
   },
+  dk_payments_other_cash: {
+    row: (tenantId) => ({ ...ids(tenantId), amount_paise: 100, at: AT.at }),
+    change: {},
+  },
   dk_payments_settings: {
     row: (tenantId) => ({ ...ids(tenantId), upi_id: 'cafe@okbank' }),
     change: {},

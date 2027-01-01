@@ -1,7 +1,7 @@
 # Rewards (`rewards`)
 
 Dock number 16. Table prefix `dk_rewards_`. Points and levels, offers that apply by themselves, coupons and
-happy hours. Migrations 1600 to 1619.
+happy hours, and credit that a guest paid ahead. Migrations 1600 to 1619.
 
 Works alone: staff type the number and the amount of a bill, and see what to take off. With Billing on, an
 offer goes on the bill itself and points belong to a bill. With Payments on, points come when the bill is
@@ -52,6 +52,22 @@ It needs the internet: a device never saves a bill with an offer by itself.
 - Removing a bill from a guest needs `stamps.take_back`: a manager, or their PIN for that visit. If an offer
   is on the bill, correct the bill instead
 
+## Prepaid credit
+
+- **Only the test restaurant can sell it.** A CA or a lawyer has to look at it first (`specs/money.md`).
+  `mayHaveCredit` in `apps/api/src/docks.ts` decides, and elsewhere nothing of it shows
+- What was sold can always be used, paid out and undone, also when the dock is read-only
+- What a guest has is the sum of `credit`, never below zero, and at most Rs 20,000
+- **On a bill it is no payment**: the money came when it was sold. Payments puts it on the bill with
+  `putOnAccount`, so the bill is settled and no sum counts the money twice
+- Cash that comes in or goes out for credit is told to Payments (`recordCash`), so that Shifts counts it in the
+  drawer. Without Payments nobody is told
+- A bill that is void, refunded or corrected to less gives its credit back to the credit first, never as money
+- Paying out and undoing need `payments.reverse`: a manager, or their PIN for that entry
+- Without Payments no bill knows what is open, so staff type how much is used
+- Never without internet. Somebody who was deleted can still be paid out
+- Turning the dock off names the guests who still have credit, without their names
+
 ## Who it belongs to
 
 One member for each customer in the base's list, which has the name and number. They join with the first bill
@@ -75,6 +91,9 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`. Ev
 | `POST /guests/:id/link` | The two codes for the guest's address |
 | `POST /choices`, `POST /picks` | What fits a bill, and the one that was chosen |
 | `GET /bills/:id` | Who is noted on a bill, and what it brought |
+| `POST /credit` | A guest pays ahead |
+| `GET /guests/:id/credit`, `POST /guests/:id/credit/use`, `/guests/:id/credit/pay-out` | What came and went, paying with it, and money back |
+| `POST /credit/:id/undo` | A mistake |
 | `POST /visits`, `POST /visits/:id/remove` | `billId`, or without Billing `reference` with `subtotalPaise` |
 
 ## For other docks
@@ -84,7 +103,9 @@ was and when asks `rewards.readVisit`. Follow-ups takes it as a visit.
 
 ## Not here yet
 
-- Prepaid credit (D16.04). It is a way to pay, so it also changes Payments
+- Credit cannot have an end, or a bonus on top such as 1,100 for 1,000
+- Two docks can settle parts of one bill, Accounts and this one. If the bill then becomes less, whoever hears
+  of it first takes off its part first
 - More than one offer on a bill
 - Points stay when the payment that brought them is taken back, until the bill is voided or refunded
 - The activity log has the discount of a bill, but not that it was paid with a guest's points

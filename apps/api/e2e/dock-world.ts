@@ -15,7 +15,7 @@ import { paymentsConsumer, paymentsDock, paymentsSyncKinds } from '@flicker/dock
 import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
 import { createFollowUpsDock, followUpsConsumer } from '@flicker/dock-follow-ups';
 import { gamesConsumer, gamesDock } from '@flicker/dock-games';
-import { rewardsConsumer, rewardsDock } from '@flicker/dock-rewards';
+import { createRewardsDock, rewardsConsumer } from '@flicker/dock-rewards';
 import { punchCardDock, punchCardSyncKinds } from '@flicker/dock-punch-card';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
 import { reportsDock } from '@flicker/dock-reports';
@@ -139,7 +139,7 @@ export async function startDockWorld(port: number) {
       printingDock,
       punchCardDock,
       mealPlansDock,
-      rewardsDock,
+      createRewardsDock({ mayHaveCredit: () => true }),
       createFollowUpsDock({ now: byDay }),
       gamesDock,
       paymentsDock,

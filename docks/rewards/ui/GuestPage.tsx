@@ -15,6 +15,7 @@ import {
 } from '@flicker/dock-sdk/counter';
 import { Button, Loading, PageHeader, QrDisplay, Select, Sheet, useToast } from '@flicker/ui';
 import { useEffect, useState } from 'react';
+import { GuestCredit } from './Credit';
 import { GUESTS, nameOf, PATH, timeText, type MemberView, type Visit } from './model';
 import { REASONS } from './reasons';
 import { pointsText } from './words';
@@ -71,12 +72,15 @@ export function GuestPage({ memberId, canChange }: { memberId: string; canChange
           Show their page to the guest
         </Button>
       )}
+      <GuestCredit guest={guest} canChange={canChange} reload={reload} />
       <section aria-labelledby="visits" className="flex flex-col gap-2">
         <h2 id="visits" className="text-title">
           Bills
         </h2>
         {!visits.data ? (
           <Waiting error={visits.error} reload={visits.reload} what="the bills" />
+        ) : visits.data.visits.length === 0 ? (
+          <Hint>No bills yet.</Hint>
         ) : (
           <ul className={CARD}>
             {visits.data.visits.map((visit) => (

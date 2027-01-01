@@ -589,6 +589,23 @@ export async function makeTestCafe(options: Options): Promise<Done> {
       await save(owner, 'POST', `/api/docks/rewards/offers/${idOf('offer', name)}`, body);
     }
     say('Points, and three offers');
+
+    const guest = idOf('customer', 'credit');
+    const sold = {
+      id: idOf('credit', 'sold'),
+      customerId: guest,
+      amountPaise: 100_000,
+      method: 'upi',
+    };
+    if (
+      (await owner('GET', '/api/docks/rewards/ready')).body['toSell'] === true &&
+      (await owner('GET', `/api/customers/${guest}`)).status === 404
+    ) {
+      // Without a number, because a made-up one may be a real person's.
+      await save(owner, 'POST', '/api/customers', { id: guest, name: 'Sample Guest' });
+      await save(owner, 'POST', '/api/docks/rewards/credit', sold);
+      say('A guest who paid ahead');
+    }
   }
 
   if (has('follow-ups')) {
