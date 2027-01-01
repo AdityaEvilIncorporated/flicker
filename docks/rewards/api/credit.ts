@@ -69,17 +69,23 @@ async function isRepeat(
   return isSame || refuse('id_used');
 }
 
-/** So that Shifts counts it in the drawer. Without Payments nobody counts one. */
+/**
+ * So that Shifts counts it in the drawer. Without Payments nobody counts one. What is undone names its
+ * row, and leaves the drawer where that was counted.
+ */
 async function tellDrawer(
   payments: PaymentsCalls,
-  method: CreditMethod | null,
-  amountPaise: number,
+  {
+    id,
+    method,
+    amountPaise,
+    undoes,
+  }: { id: string; method: CreditMethod | null; amountPaise: number; undoes?: string },
 ): Promise<void> {
   if (method !== 'cash') return;
   const told = await payments.recordCash({
-    changeId: crypto.randomUUID(),
-    amountPaise: Math.abs(amountPaise),
-    way: amountPaise > 0 ? 'in' : 'out',
+    ...{ changeId: id, amountPaise: Math.abs(amountPaise), way: amountPaise > 0 ? 'in' : 'out' },
+    ...(undoes !== undefined && { undoes }),
   });
   if (!told.ok && told.refusal.reason !== 'not_available') {
     throw new Error(`Payments did not record cash: ${told.refusal.reason}`);
@@ -102,7 +108,7 @@ export async function sellCredit(
     refuse('too_much_credit');
   }
   await addRow(act, { id, ...row });
-  await tellDrawer(payments, method, amountPaise);
+  await tellDrawer(payments, { id, method, amountPaise });
   await act.log({
     ...{ action: 'credit.sold', recordId: id, amountPaise },
     details: { guest: memberId, method },
@@ -196,7 +202,7 @@ export async function payOutCredit(
   await hasEnough(act, memberId, amountPaise);
   const approvedBy = await approve(approvalId, { recordId: id, amountPaise });
   await addRow(act, { id, ...row, approvedBy: approvedBy ?? null });
-  await tellDrawer(payments, method, -amountPaise);
+  await tellDrawer(payments, { id, method, amountPaise: -amountPaise });
   await act.log(
     {
       ...{ action: 'credit.paid_out', recordId: id, amountPaise },
@@ -257,7 +263,7 @@ export async function undoCredit(
     ...{ id, memberId, why: 'undone', amountPaise, undoesId: rowId },
     ...{ billId, groupId, billNumber, approvedBy: approvedBy ?? null },
   });
-  await tellDrawer(payments, method, amountPaise);
+  await tellDrawer(payments, { id, method, amountPaise, undoes: rowId });
   await act.log({ action: 'credit.undone', ...about, details: { guest: memberId } }, approvedBy);
   return { memberId, repeat: false };
 }

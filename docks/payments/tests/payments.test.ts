@@ -308,6 +308,14 @@ describe('what Shifts asks', () => {
       shop.askAs(who).recordCash({ changeId: randomUUID(), amountPaise, way });
     expect((await other(9_000, 'in')).ok).toBe(true);
     expect((await other(4_000, 'out')).ok).toBe(true);
+    // Typed wrongly, and undone at another device. What was never recorded is not undone either.
+    const [wrongId, undoId] = [randomUUID(), randomUUID()];
+    const office = { ...who, deviceId: manager.deviceId };
+    const undo = (undoes: string, changeId: string = randomUUID()) =>
+      shop.askAs(office).recordCash({ changeId, amountPaise: 700, way: 'out', undoes });
+    await shop.askAs(who).recordCash({ changeId: wrongId, amountPaise: 700, way: 'in' });
+    expect((await undo(wrongId, undoId)).ok).toBe(true);
+    expect((await undo(randomUUID())).ok).toBe(true);
     const seen = [];
     let after: { savedAt: string; moveId: string | null } = {
       ...{ savedAt: new Date(Date.now() - 600_000).toISOString(), moveId: null },
@@ -323,6 +331,8 @@ describe('what Shifts asks', () => {
     expect(seen.splice(4)).toMatchObject([
       { kind: 'taken', amountPaise: 9_000, paymentId: null, staffId: shop.people.manager },
       { kind: 'returned', amountPaise: 4_000, paymentId: null },
+      { kind: 'taken', amountPaise: 700, moveId: wrongId, paymentId: null },
+      { kind: 'reversed', amountPaise: 700, moveId: undoId, paymentId: wrongId },
     ]);
     const sums = await shop.ask.sumDays({ fromDay: DAY, toDay: DAY });
     expect(JSON.stringify(sums)).not.toContain('9000');
