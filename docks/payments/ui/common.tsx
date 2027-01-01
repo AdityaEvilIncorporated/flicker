@@ -11,6 +11,8 @@ export const ROW = 'flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left'
 const REFUSALS: Readonly<Record<string, string>> = {
   bill_missing: 'This bill has not arrived yet. Try again in a moment.',
   bill_void: 'This bill is void, so nothing is to pay on it.',
+  claim_answered: 'Somebody has just answered this.',
+  claim_over: 'That is more than what is to pay.',
   due_changed: 'What is to pay has changed. Look at the new amount.',
   given_back: 'Part of this was given back to the guest, so it cannot be taken back.',
   id_used: 'This was already saved.',

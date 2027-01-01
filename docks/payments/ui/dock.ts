@@ -25,5 +25,10 @@ export default defineDockUi({
       roles: ['owner', 'manager', 'cashier', 'waiter'],
       load: () => import('./PayPart'),
     },
+    {
+      slot: 'home.needs',
+      roles: ['owner', 'manager', 'cashier', 'waiter'],
+      load: () => import('./Claims'),
+    },
   ],
 });

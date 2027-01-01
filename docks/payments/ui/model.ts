@@ -25,6 +25,15 @@ export interface Payment {
   at: string;
   reversed: { at: string; reason: string; staffId: string | null } | null;
 }
+/** A guest paid by UPI from their own phone, or says so. No money is recorded by it. */
+export interface Claim {
+  readonly id: string;
+  /** Where they sit. */
+  readonly placeName: string;
+  readonly amountPaise: number;
+  /** Null while they are in their UPI app. */
+  readonly saidAt: string | null;
+}
 export interface BillMoney {
   billId: string | null;
   owedPaise: number;
@@ -34,6 +43,8 @@ export interface BillMoney {
   payments: Payment[];
   returns: { id: string; method: Method; amountPaise: number; staffId: string; at: string }[];
   people: Record<string, string>;
+  /** Missing in a copy from before there was any. */
+  claims?: Claim[];
 }
 
 export const rupees = (paise: number) => formatPaise(paise).replace(/\.00$/, '');

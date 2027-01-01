@@ -275,7 +275,7 @@ describe('what a guest sees', () => {
     );
 
     await shop.confirm(await phone.pay(table.billId, 24_000));
-    await shop.till.ok('POST', `/tables/sittings/${table.sittingId}/free`, {});
+    await shop.till.ok('POST', `/tables/sittings/${table.sittingId}/free`, { unservedOk: true });
     const gone = await phone.ask('GET', '/table');
     expect([gone.status, gone.body.bills]).toEqual([expect.any(Number), undefined]);
     expect(gone.status).toBeGreaterThanOrEqual(400);
