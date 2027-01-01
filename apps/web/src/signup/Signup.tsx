@@ -1,6 +1,7 @@
 import { ServerError } from '@flicker/dock-sdk/ui';
 import { Button, ErrorState, Loading } from '@flicker/ui';
 import { useCallback, useEffect, useState } from 'react';
+import { flags } from '../base/flags';
 import { Account } from './Account';
 import { call, wordsFor, type Signup as State } from './api';
 import { Approved } from './Approved';
@@ -26,10 +27,12 @@ export default function Signup({ hash }: { hash: string }) {
     call<State>('signup').then(
       (state) => {
         setLost(undefined);
+        flags.setRequested(state.restaurant !== null);
         setLoaded({ kind: 'ready', state });
       },
       (e: unknown) => {
         if (e instanceof ServerError && e.code === 'UNAUTHORIZED') {
+          flags.setRequested(false);
           setLoaded({ kind: 'signed_out' });
           return;
         }

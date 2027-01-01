@@ -23,7 +23,7 @@ import {
   timed,
   type PinChoices,
 } from './base/sign-in';
-import { isWaiting } from './base/signup';
+import { hasRequest } from './base/signup';
 import { offline } from './offline/client';
 
 export interface Person {
@@ -270,8 +270,8 @@ export function useSession() {
       const mine = ++asked.current;
       asking.current += 1;
       const next = await load(background).finally(() => (asking.current -= 1));
-      // Signed in, but with a request that waits: there is only that to see, and no code to ask for.
-      if (next.kind === 'signed_out' && !background && (await isWaiting())) {
+      // Signed in, but the restaurant is not open yet: show the request, and ask for no code.
+      if (next.kind === 'signed_out' && !background && (await hasRequest())) {
         if (mine === asked.current && !isHeld()) window.location.replace('#signup');
         return;
       }

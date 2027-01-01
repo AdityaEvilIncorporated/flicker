@@ -226,6 +226,8 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   const dialog = admin.getByRole('dialog');
   if (await dialog.isVisible()) await dialog.getByRole('button', { name: /^Approve/ }).click();
 
+  // Also from the plain address, and without another code.
+  await owner.goto('/#/');
   await owner.reload();
   await expect(owner.getByRole('heading', { name: 'Approved' })).toBeVisible();
   await check(owner, '8-approved');
