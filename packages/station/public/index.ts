@@ -23,6 +23,7 @@ export {
   getPublicPlace,
   getVisit,
   isDinerPath,
+  PERSONAL,
   PUBLIC_CACHE_SECONDS,
   VISIT_HOURS,
   type DinerLimits,

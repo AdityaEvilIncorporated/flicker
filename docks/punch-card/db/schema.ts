@@ -27,6 +27,10 @@ const ids = { tenantId: uuid('tenant_id').notNull(), id: uuid('id').notNull() };
 const by = { staffId: uuid('staff_id'), deviceId: uuid('device_id') };
 const createdAt = at('created_at').notNull().defaultNow();
 
+/** How the guest's card looks. */
+export const THEMES = ['plain', 'leaf', 'spice', 'night'] as const;
+export type Theme = (typeof THEMES)[number];
+
 export const rules = pgTable('dk_punch_card_rules', {
   ...ids,
   active: boolean('active').notNull(),
@@ -36,6 +40,7 @@ export const rules = pgTable('dk_punch_card_rules', {
   rewardDays: integer('reward_days'),
   birthdayReward: text('birthday_reward'),
   birthdayDays: integer('birthday_days'),
+  theme: text('theme').$type<Theme>().notNull().default('plain'),
   staffId: uuid('staff_id'),
   createdAt,
 });
@@ -55,6 +60,9 @@ export const stamps = pgTable('dk_punch_card_stamps', {
   customerId: uuid('customer_id').notNull(),
   orderId: uuid('order_id'),
   sittingId: uuid('sitting_id'),
+  billId: uuid('bill_id'),
+  orderIds: uuid('order_ids').array().notNull().default([]),
+  referenceMark: text('reference_mark'),
   reference: text('reference'),
   spentPaise: paise('spent_paise'),
   day: date('day').notNull(),

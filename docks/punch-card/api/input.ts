@@ -1,6 +1,6 @@
 import { displayName, NAMED, phoneNumber, typed } from '@flicker/schemas';
 import { z } from 'zod';
-import { REASONS } from '../db/schema';
+import { REASONS, THEMES } from '../db/schema';
 import { cardCode, id, MAX_PAISE } from '../offline-bodies';
 
 const words = typed(120, NAMED);
@@ -24,6 +24,7 @@ export const rulesInput = z.strictObject({
     .strictObject({ reward: words, days: z.int().min(1).max(31) })
     .nullable()
     .default(null),
+  theme: z.enum(THEMES).default('plain'),
 });
 export type RulesInput = z.output<typeof rulesInput>;
 
@@ -54,6 +55,8 @@ export const findInput = z.union([
   z.strictObject({ customerId: id }),
 ]);
 export const birthdayInput = z.strictObject({ birthday: birthday.nullable() });
+/** Nothing to say: the card and the rules decide. */
+export const claimInput = z.strictObject({});
 export const treatInput = z.strictObject({ id });
 /** Staff looked at who is there, and say that the card is theirs. */
 export const useInput = z.strictObject({ id, personConfirmed: z.literal(true) });
