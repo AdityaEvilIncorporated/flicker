@@ -729,6 +729,10 @@ describe('every route', () => {
     'GET /api/health/faults',
     'GET /api/health/logs',
     'GET /api/public/:code',
+    // One event's quote, and what its customer answers (T-134).
+    'GET /api/public/:code/docks/catering/events/:event',
+    'POST /api/visits/:visitId/docks/catering/agree',
+    'POST /api/visits/:visitId/docks/catering/change',
     // One guest's page to answer or to stop messages, without anything about who it is (T-122).
     'GET /api/public/:code/docks/follow-ups/guests/:guest',
     // A scratch card, one guest's prizes and an invitation, without anything about who it is (T-123).
