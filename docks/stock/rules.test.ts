@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { amountText, costOf, isLow, readAmount, sameKind, usedBy } from './rules';
+import { amountText, costOf, isLow, readAmount, recipeCost, sameKind, usedBy } from './rules';
 
 test('amounts are read exactly, or not at all', () => {
   expect(readAmount('17.5', 'kg')).toBe(17_500_000);
@@ -32,4 +32,12 @@ test('a line uses its recipe for each piece, or for its weight', () => {
   expect(costOf(150_000, { amount: 25_000_000, pricePaise: 150_000 })).toBe(900);
   expect(sameKind('kg', 'g')).toBe(true);
   expect(sameKind('kg', 'l')).toBe(false);
+});
+
+test('a recipe has a cost once all of it was bought', () => {
+  const paid = new Map([['rice', { amount: 1_000_000, pricePaise: 6_000 }]]);
+  const rice = { itemId: 'rice', amount: 500_000 };
+  expect(recipeCost([rice], paid)).toBe(3_000);
+  expect(recipeCost([rice, { itemId: 'ghee', amount: 1 }], paid)).toBeNull();
+  expect(recipeCost([], paid)).toBeNull();
 });

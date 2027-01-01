@@ -9,12 +9,25 @@ import {
   type PageInput,
 } from '@flicker/dock-sdk';
 import { MAX_FILE_BYTES, MenuFileError, readMenuFile } from '@flicker/menu-import';
+import { businessDate } from '@flicker/money';
 import { menuCalls, recordId, stockCalls } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { tellScreens } from '@flicker/station/live';
 import { can, getPrincipal, requirePermission, type Principal } from '@flicker/station/staff';
-import { and, asc, between, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  between,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  notInArray,
+  sql,
+} from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
 import * as t from '../db/schema';
@@ -72,11 +85,16 @@ function changeIdOf(c: Ctx): string {
   return id.toLowerCase();
 }
 
-/** One item and everything that happened to it, the newest first. Without any price. */
-async function readItem(place: Place, id: string, { after, limit }: PageInput) {
+/**
+ * One item, what people did to it, the newest first, and what orders used of it. Without any price.
+ */
+async function readItem(place: Place, id: string, { after, limit }: PageInput, now: Date) {
   const { tx, session } = place;
   const m = t.moves;
-  const mine = and(eq(m.tenantId, session.tenantId), eq(m.itemId, id));
+  const ofItem = and(eq(m.tenantId, session.tenantId), eq(m.itemId, id));
+  const byOrders = inArray(m.kind, ['used', 'put_back']);
+  // Hundreds of orders a day would hide everything that a person did.
+  const mine = and(ofItem, notInArray(m.kind, ['used', 'put_back']));
   const item = await itemsOf(place, [id]).then(
     (found) => found.get(id),
     (err: unknown) => {
@@ -101,12 +119,22 @@ async function readItem(place: Place, id: string, { after, limit }: PageInput) {
     .orderBy(desc(m.at), desc(m.id))
     .limit(limit + 1);
   const { rows, next } = toPage(found, limit);
+  const midnight = new Date(`${businessDate(now)}T00:00:00+05:30`);
+  const week = new Date(midnight.getTime() - 6 * 86_400_000);
+  const [used] = await tx
+    .select({
+      today: sql<string>`coalesce(-sum(${m.amount}) FILTER (WHERE ${gte(m.at, midnight)}), 0)`,
+      week: sql<string>`coalesce(-sum(${m.amount}), 0)`,
+    })
+    .from(m)
+    .where(and(ofItem, byOrders, gte(m.at, week)));
   const names = await namesOf(
     place,
     rows.map((one) => one.byStaffId),
   );
   return {
     item: itemView(item, (await lastCounts(place, [id])).get(id)),
+    used: { today: Number(used?.today ?? 0), week: Number(used?.week ?? 0) },
     moves: rows.map((one) => ({
       ...{ id: one.id, kind: one.kind, amount: one.amount, counted: one.counted },
       ...{ reason: one.reason, inCount: one.inCount, purchaseId: one.purchaseId },
@@ -183,7 +211,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   app.get('/items', mayCount, (c) => read(c, listItems));
   app.get('/items/:id', mayCount, (c) => {
     const [id, page] = [param(c, 'id'), query(c, pageInput)];
-    return read(c, (place) => readItem(place, id, page));
+    return read(c, (place) => readItem(place, id, page, now()));
   });
   app.post('/items', mayManage, async (c) => {
     const input = await readJson(c, itemInput);
