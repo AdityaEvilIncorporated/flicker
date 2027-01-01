@@ -285,3 +285,60 @@ test('without internet a bill with an offer is not saved on the device', async (
   await makeBill(page, 'Make bill for ₹210');
   await context.setOffline(false);
 });
+
+test('a guest pays ahead, pays a bill with it, and a mistake is undone', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize(PHONE);
+  await setUp(page, 'orders,billing,payments,rewards');
+  await post(page, '/api/docks/billing/tax', TAX);
+  await signIn(page, CASHIER);
+  await page.goto(guests);
+  await addGuest(page, 'Meera');
+  await page.getByLabel('The guest pays now').fill('500');
+  await checked(page, 'credit-sell');
+  await button(page, 'I have the ₹500').click();
+  await expect(heading(page, 'Meera')).toBeVisible();
+  const credit = page.getByRole('region', { name: /^Prepaid credit/ });
+  await expect(credit).toContainText('₹500');
+  await checked(page, 'credit-guest');
+
+  // A bill of nobody: first whose credit it is.
+  await newBill(page, '400');
+  await makeBill(page, 'Make bill for ₹420');
+  await button(page, 'Pay with prepaid credit').click();
+  await guest(page, 'Meera');
+  await page.getByRole('button', { name: /^Meera/ }).click();
+  await expect(page.getByText('Meera has ₹500. ₹80 is left after this.')).toBeVisible();
+  await checked(page, 'credit-pay');
+  await button(page, 'Use ₹420').click();
+  await expect(page.getByText('₹420 was paid with prepaid credit.')).toBeVisible();
+  await expect(button(page, /^Take payment/)).toHaveCount(0);
+  await checked(page, 'credit-paid');
+
+  // It was the wrong guest. A manager allows it, and the bill is open again.
+  const billPage = page.url();
+  await page.goto(guests);
+  await link(page, /^Meera/).click();
+  await button(page, 'Undo used ₹420').click();
+  await expect(page.getByText(/is to pay again on bill/)).toBeVisible();
+  await checked(page, 'credit-undo');
+  await page.getByLabel('Manager', { exact: true }).selectOption({ label: MANAGER.name });
+  for (const digit of MANAGER.pin) await button(page, digit).click();
+  await expect(credit.getByText('Undone ₹420')).toBeVisible();
+  await expect(credit).toContainText('₹500');
+  await page.goto(billPage);
+  await expect(button(page, /^Take payment, ₹420/)).toBeVisible();
+
+  // The guest wants the rest back.
+  await signIn(page, MANAGER);
+  await page.goto(guests);
+  await link(page, /^Meera/).click();
+  await button(page, 'Pay out').click();
+  await page.getByLabel('The guest gets').fill('600');
+  await expect(page.getByText('They have ₹500.')).toBeVisible();
+  await page.getByLabel('The guest gets').fill('500');
+  await checked(page, 'credit-out');
+  await button(page, 'Pay out ₹500').click();
+  await expect(credit.getByText('Paid out ₹500')).toBeVisible();
+  await expect(button(page, 'Pay out')).toHaveCount(0);
+});
