@@ -30,13 +30,13 @@ import { createTestEmailAdapter } from '@flicker/station/auth';
 import { gstinCheckDigit } from '@flicker/station/legal/check';
 import { startApi } from '../src/start';
 
-/** Nothing may be sent to a guest at night, and the browser tests run at any hour: then it is the next noon. */
+/** Nothing may be sent to a guest at night, and the browser tests run at any hour: then it is noon. */
 function byDay(): Date {
   const [now, india, hour] = [Date.now(), 330 * 60_000, 60 * 60_000];
   const time = (now + india) % (24 * hour);
   if (time > 9 * hour && time < 20 * hour) return new Date(now);
-  const noon = now - time + 12 * hour;
-  return new Date(noon > now ? noon : noon + 24 * hour);
+  // Of the same day, as the browser has the real clock and both must mean the same by "today".
+  return new Date(now - time + 12 * hour);
 }
 
 /** The real server with every dock, on a throwaway Postgres, with its real limits. */
