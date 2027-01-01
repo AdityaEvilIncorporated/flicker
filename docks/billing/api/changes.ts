@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { splitByItem, splitByPerson, withoutCharge } from '../calc';
 import * as t from '../db/schema';
 import type { Split } from '../offline-bodies';
+import { tellOthers } from './calls';
 import { creditForCharge, creditForRefund, giveNote, needsNote } from './credit';
 import type { Approve } from './issue';
 import { lockBill, payablePaise, refundedPaise, refuse, type Act, type Bill } from './store';
@@ -65,6 +66,7 @@ export async function refundBill(
     },
     approvedBy,
   );
+  await tellOthers(act, 'changed', billId);
   return { repeat: false };
 }
 
@@ -107,6 +109,7 @@ export async function takeChargeOff(act: Act, billId: string): Promise<{ repeat:
     recordId: billId,
     amountPaise: less.amountPaise,
   });
+  await tellOthers(act, 'changed', billId);
   return { repeat: false };
 }
 

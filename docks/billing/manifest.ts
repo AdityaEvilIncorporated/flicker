@@ -26,7 +26,7 @@ export const billingManifest = {
   requiresDocks: [],
   usesDocks: ['orders', 'printing'],
   events: {
-    sends: [],
+    sends: ['billing.bill.issued', 'billing.bill.changed'],
     consumes: [],
   },
   settings: {},

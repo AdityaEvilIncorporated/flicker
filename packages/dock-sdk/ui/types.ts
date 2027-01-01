@@ -89,6 +89,11 @@ export interface DockUi {
    * `path` is the screen that opens once someone has entered their PIN.
    */
   readonly locked?: { readonly path: string; readonly load: Lazy<LockedProps> };
+  /**
+   * A line above the names on any locked device, from the dock's device routes. Nobody is signed in, so
+   * only `callServer` with `/api/locked/device/<id>` works in it.
+   */
+  readonly atPin?: Lazy<object>;
 }
 
 /** What a dock puts in the diner app: the default export of `docks/<id>/ui/diner.ts`. */

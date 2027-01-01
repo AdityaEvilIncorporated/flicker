@@ -90,6 +90,22 @@ describe('the way to the server', () => {
     expect(text).not.toContain('10.0.0.5');
   });
 
+  it('shows a page, never code, when a form of the public site is not taken', async () => {
+    const form = { method: 'POST', body: 'name=A' };
+    const sent = await send('/api/enquiries', form, () => {
+      return new Response(null, { status: 303, headers: { Location: '/message-sent' } });
+    });
+    expect(sent.response.headers.get('location')).toBe('/message-sent');
+    const refused = await send('/api/enquiries', form, () => new Response('{}', { status: 429 }));
+    const down = await send('/api/enquiries', form, () => {
+      throw new Error('down');
+    });
+    for (const { response } of [refused, down]) {
+      expect(response.status).toBe(303);
+      expect(response.headers.get('location')).toBe('/message-not-sent');
+    }
+  });
+
   it('reaches nothing outside /api/', async () => {
     const { response, seen } = await send('/other', {}, () => new Response('ok'));
     expect(response.status).toBe(404);
@@ -106,6 +122,11 @@ describe('site settings', () => {
     const csp = /Content-Security-Policy: (.*)/.exec(file('_headers'))[1];
     expect(csp).toContain("default-src 'self'");
     expect(csp).not.toMatch(/unsafe|https?:|\*/);
+  });
+
+  it('lets pages reach a printer, and the payment page not', () => {
+    expect(file('_headers')).toContain('usb=(self), bluetooth=(self)');
+    expect(file('_headers_pay')).toContain('usb=()');
   });
 
   it('lets the payment page alone load the payment form, and no script in the page', () => {

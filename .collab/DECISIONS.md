@@ -43,6 +43,7 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-038 | 2026-12-31 | Before approval a restaurant can only ask for things. It adds no menu or anything else. The admin fills in the agreement while approving, and the owner accepts everything at sign-in (T-120). Replaces the setup while waiting of T-065. | Owner |
 | D-039 | 2026-12-31 | GSTIN and FSSAI numbers are optional, with friendly hints and light checks only. A bill that needs a GSTIN by law still asks for it. | Owner, the last sentence is the lead's |
 | D-040 | 2026-12-31 | All 22 features are built now, with one made-up test restaurant that has every one of them. Bar, prize games and prepaid meals stay "coming soon" for real restaurants until a CA or lawyer has looked at them (`specs/money.md`). | Owner, the last sentence is the lead's |
+| D-041 | 2026-12-31 | A new Claude takes over the lead and goes on from here. The old lead stopped, saved everything and gave the lease back. | Owner |
 
 ## Waiting for the owner
 

@@ -1,0 +1,144 @@
+import { answerCalls } from '@flicker/dock-sdk';
+import { billingCalls, type BillSummary } from '@flicker/schemas';
+import { data, type TenantSession, type Tx } from '@flicker/db';
+import { sendEvent } from '@flicker/station/events';
+import { and, asc, eq, exists, inArray, isNull } from 'drizzle-orm';
+import * as t from '../db/schema';
+import { billingManifest } from '../manifest';
+import { payablePaise, refundedPaise, withContents, type Act } from './store';
+
+/** Far more than anybody corrects one bill. It only keeps a wrong link from going round for ever. */
+const MAX_CORRECTIONS = 100;
+
+/** In the order of `ids`. One that is not there is left out. */
+async function summaries(
+  tx: Tx,
+  session: TenantSession,
+  ids: readonly string[],
+): Promise<BillSummary[]> {
+  if (ids.length === 0) return [];
+  const { tenantId } = session;
+  const rows = await tx
+    .select()
+    .from(t.bills)
+    .where(and(eq(t.bills.tenantId, tenantId), inArray(t.bills.id, [...ids])));
+  const found = await withContents(tx, session, rows);
+  const d = data.devices;
+  const devices =
+    rows.length === 0
+      ? []
+      : await tx
+          .select({ id: d.id, outletId: d.outletId })
+          .from(d)
+          .where(
+            and(eq(d.tenantId, tenantId), inArray(d.id, [...new Set(rows.map((r) => r.deviceId))])),
+          );
+  const all: BillSummary[] = [];
+  for (const id of ids) {
+    const bill = found.find((b) => b.row.id === id);
+    if (bill === undefined) continue;
+    const { row, voided, split } = bill;
+    const replaces: string[] = [];
+    let before = row.correctsBillId;
+    while (before !== null && replaces.length < MAX_CORRECTIONS) {
+      replaces.push(before);
+      const [older] = await tx
+        .select({ corrects: t.bills.correctsBillId })
+        .from(t.bills)
+        .where(and(eq(t.bills.tenantId, tenantId), eq(t.bills.id, before)));
+      before = older?.corrects ?? null;
+    }
+    const payable = payablePaise(bill);
+    all.push({
+      billId: row.id,
+      number: row.number,
+      label: row.label,
+      issuedAt: row.issuedAt.toISOString(),
+      day: row.day,
+      deviceId: row.deviceId,
+      outletId: devices.find((one) => one.id === row.deviceId)?.outletId ?? null,
+      orderIds: [...new Set(bill.lines.flatMap((l) => l.orderId ?? []))],
+      totalPaise: row.totalPaise,
+      payablePaise: payable,
+      refundedPaise: refundedPaise(bill),
+      discountPaise: row.discountPaise,
+      isVoid: voided !== null,
+      replaces,
+      shares:
+        split?.payablePaise === payable
+          ? split.parts.map((part, index) => ({ index, payablePaise: part.amountPaise }))
+          : [],
+      replacedBy: voided?.otherBillId ?? null,
+    });
+  }
+  return all;
+}
+
+/** What other docks may ask. */
+export const billingOffer = answerCalls(billingCalls)({
+  readBill: {
+    staff: 'any_role',
+    async answer({ tx, session }, { billId }) {
+      const [bill] = await summaries(tx, session, [billId]);
+      if (bill === undefined) return { ok: false, refusal: { reason: 'not_found' } };
+      return { ok: true, value: bill };
+    },
+  },
+  readBills: {
+    staff: 'any_role',
+    answer: async ({ tx, session }, { billIds }) => ({
+      ok: true,
+      value: { bills: await summaries(tx, session, billIds) },
+    }),
+  },
+  listOrderBills: {
+    staff: 'any_role',
+    async answer({ tx, session }, { orderId }) {
+      const { tenantId } = session;
+      const rows = await tx
+        .select({ id: t.bills.id })
+        .from(t.bills)
+        .leftJoin(
+          t.voids,
+          and(eq(t.voids.tenantId, t.bills.tenantId), eq(t.voids.billId, t.bills.id)),
+        )
+        .where(
+          and(
+            eq(t.bills.tenantId, tenantId),
+            isNull(t.voids.id),
+            exists(
+              tx
+                .select({ id: t.lines.id })
+                .from(t.lines)
+                .where(
+                  and(
+                    eq(t.lines.tenantId, tenantId),
+                    eq(t.lines.orderId, orderId),
+                    eq(t.lines.billId, t.bills.id),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .orderBy(asc(t.bills.issuedAt), asc(t.bills.id));
+      const bills = await summaries(
+        tx,
+        session,
+        rows.map((r) => r.id),
+      );
+      return { ok: true, value: { bills } };
+    },
+  },
+});
+
+/** Tells whoever listens, in the transaction of the change and after it. */
+export const tellOthers = (
+  { tx, session, changeId }: Pick<Act, 'tx' | 'session' | 'changeId'>,
+  what: 'issued' | 'changed',
+  billId: string,
+) =>
+  sendEvent(tx, session, billingManifest, {
+    type: `billing.bill.${what}`,
+    recordId: billId,
+    changeId,
+  });
