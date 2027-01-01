@@ -8,13 +8,15 @@ import { NOON, orderLine, shiftsWorld } from './world';
 
 vi.setConfig({ testTimeout: 30_000 });
 const world = shiftsWorld();
-const { payments } = world.fakes;
+const { payments, bar } = world.fakes;
 const DAY = '2026-12-28';
 const after = (minutes: number) => new Date(NOON.getTime() + minutes * 60_000);
 
 beforeEach(() => {
   world.clock.now = NOON;
   payments.setSwitch('on');
+  // Most restaurants have no bar.
+  bar.setSwitch('not_approved');
 });
 
 const paid = (amountPaise: number, approvalId: string | null = null) => ({
@@ -339,6 +341,125 @@ describe('without Payments', () => {
     });
   });
 });
+
+describe('with a bar', () => {
+  beforeEach(() => bar.setSwitch('on'));
+
+  test('cash for drinks and for food is in one drawer, each read up to its own mark', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    const { id } = await till.open(100_000);
+    world.clock.now = after(5);
+    till.takes(10_000);
+    till.bar(50_000);
+    // Reads both, and sets both marks.
+    expect((await shop.money.read(id)).sums).toMatchObject({ cashPaise: 60_000 });
+    // Saved by Payments long after this, so behind the mark that a shared one would have.
+    till.takes(1_000);
+    must(payments.moves.at(-1)).savedAt = new Date(Date.now() + 3_600_000).toISOString();
+    expect((await shop.money.read(id)).sums).toMatchObject({ cashPaise: 61_000 });
+    till.bar(2_000, { savedAt: new Date(Date.now() + 60_000) });
+    expect(await till.close(id, 163_000)).toMatchObject({ differencePaise: 0, salesPaise: null });
+    // Nothing of it is counted twice when it is read again.
+    expect(await till.read(id)).toMatchObject({ latePaise: 0 });
+  });
+
+  test('a void bill that was paid in cash leaves the drawer of whoever gives it back', async () => {
+    const shop = await world.restaurant();
+    const [till, other] = [await shop.till(), await shop.till('manager')];
+    const [first, second] = [await till.open(0), await other.open(80_000)];
+    world.clock.now = after(5);
+    till.bar(50_000);
+    other.bar(50_000, { kind: 'returned' });
+    world.clock.now = after(6);
+    expect(await till.close(first.id, 50_000)).toMatchObject({ differencePaise: 0 });
+    expect(await other.close(second.id, 30_000)).toMatchObject({ differencePaise: 0 });
+  });
+
+  test('a waiter brings cash for drinks as any other', async () => {
+    const shop = await world.restaurant();
+    const [till, phone] = [await shop.till(), await shop.till('waiter')];
+    await till.open(0);
+    phone.bar(7_000);
+    phone.takes(3_000);
+    expect((await phone.get('/mine')).heldPaise).toBe(10_000);
+    expect((await till.get('/now')).holders).toEqual([
+      { staffId: phone.staffId, heldPaise: 10_000 },
+    ]);
+  });
+
+  test('works without Payments, and without the bar', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    await shop.turn('payments', false);
+    payments.setSwitch('off');
+    expect((await till.get('/now')).knowsSales).toBe(true);
+    const { id } = await till.open(0);
+    world.clock.now = after(1);
+    till.bar(9_000);
+    expect(await till.close(id, 9_000, 99)).toMatchObject({ salesPaise: null, differencePaise: 0 });
+
+    // Off in the middle of a shift: what came in stays in the drawer, and Payments goes on.
+    await shop.turn('payments', true);
+    payments.setSwitch('on');
+    const next = await till.open(0);
+    world.clock.now = after(2);
+    till.bar(4_000);
+    expect((await shop.money.read(next.id)).sums).toMatchObject({ cashPaise: 4_000 });
+    await shop.turn('bar', false);
+    bar.setSwitch('not_approved');
+    till.takes(500);
+    expect(await till.close(next.id, 4_500)).toMatchObject({ differencePaise: 0 });
+  });
+
+  test('a shift that was opened without internet finds the cash its bar took meanwhile', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    await till.close((await till.open(0)).id, 0);
+    const save = await shop.offline(till);
+    const start = new Date(Date.now() - 60_000);
+    till.bar(2_000, { at: new Date(start.getTime() + 10_000) });
+    expect((await till.get('/now')).holders).toHaveLength(1);
+    const shiftId = randomUUID();
+    expect(await save('shifts.shift.open', { openingPaise: 10_000 }, shiftId, start)).toBe('saved');
+    expect((await shop.money.read(shiftId)).sums).toMatchObject({ cashPaise: 2_000 });
+    expect((await till.get('/now')).holders).toEqual([]);
+  });
+
+  test('a first shift heard of late reads the bar again from its start', async () => {
+    const shop = await world.restaurant();
+    const [a, b] = [await shop.till(), await shop.till()];
+    const start = new Date(Date.now() - 7_200_000);
+    vi.useFakeTimers({ toFake: ['Date'], now: start });
+    const save = await shop.offline(b).finally(() => vi.useRealTimers());
+    const at = new Date(start.getTime() + 600_000);
+    b.bar(20_000, { at, savedAt: at });
+    world.clock.now = new Date();
+    await a.open(0);
+    expect((await a.get('/now')).holders).toEqual([]);
+    const shiftId = randomUUID();
+    expect(await save('shifts.shift.open', { openingPaise: 0 }, shiftId, start)).toBe('saved');
+    expect((await shop.money.read(shiftId)).sums).toMatchObject({ cashPaise: 20_000 });
+  });
+
+  test('a restaurant that had shifts before its bar reads it from the start of counting', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    const { id } = await till.open(0);
+    await world.superuser(
+      'UPDATE dk_shifts_accounts SET bar_read_until = NULL WHERE tenant_id = $1',
+      [shop.tenantId],
+    );
+    world.clock.now = after(1);
+    till.bar(3_000);
+    expect((await shop.money.read(id)).sums).toMatchObject({ cashPaise: 3_000 });
+  });
+});
+
+const must = <T>(value: T | undefined): T => {
+  if (value === undefined) throw new Error('missing');
+  return value;
+};
 
 describe('without internet', () => {
   const HOURS_2 = 7_200_000;

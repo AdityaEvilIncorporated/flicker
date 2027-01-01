@@ -313,7 +313,10 @@ export async function removeVisit(
   act: PersonAct,
   visitId: string,
   { id, reason, approvalId }: EndVisitInput,
-  approve: (approvalId: string | null, recordId: string) => Promise<string | undefined>,
+  approve: (
+    approvalId: string | null,
+    about: { readonly recordId: string },
+  ) => Promise<string | undefined>,
 ): Promise<{ memberId: string; repeat: boolean }> {
   const { tx, session } = act;
   const found = await earlierVisit(act, visitId);
@@ -333,7 +336,7 @@ export async function removeVisit(
   const uses = await openUses(act, { visitId });
   // The bill says that something was taken off. Correct the bill, and this follows.
   if (uses.some((u) => u.billId !== null)) refuse('offer_on_bill');
-  const approvedBy = await approve(approvalId, visitId);
+  const approvedBy = await approve(approvalId, { recordId: visitId });
   for (const use of uses) await endUse(act, use);
   await endVisit(act, found, reason, { id, approvedBy });
   await act.log(

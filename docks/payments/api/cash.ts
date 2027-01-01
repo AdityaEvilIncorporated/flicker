@@ -25,7 +25,7 @@ export async function listCash(
     readonly limit: number;
   },
 ) {
-  const { payments: p, reversals: v, returns: r } = t;
+  const { payments: p, reversals: v, returns: r, otherCash: o } = t;
   // To the microsecond: a JavaScript date would skip rows.
   const from = sql`(${after.savedAt}::timestamptz, ${after.moveId ?? '00000000-0000-0000-0000-000000000000'}::uuid)`;
   const { rows } = await tx.execute<CashRow>(sql`
@@ -50,6 +50,13 @@ export async function listCash(
            FROM ${r}
           WHERE ${r.tenantId} = ${tenantId} AND ${r.method} = 'cash' AND (${r.createdAt}, ${r.id}) > ${from}
           ORDER BY ${r.createdAt}, ${r.id} LIMIT ${limit})
+        UNION ALL
+        (SELECT ${o.id}, CASE WHEN ${o.undoesId} IS NOT NULL THEN 'reversed'
+                              WHEN ${o.amountPaise} > 0 THEN 'taken' ELSE 'returned' END, ${o.undoesId},
+                ${o.staffId}, ${o.deviceId}, abs(${o.amountPaise}), ${o.at}, ${o.createdAt}
+           FROM ${o}
+          WHERE ${o.tenantId} = ${tenantId} AND (${o.createdAt}, ${o.id}) > ${from}
+          ORDER BY ${o.createdAt}, ${o.id} LIMIT ${limit})
       ) AS moves
      ORDER BY moves.saved_at, move_id
      LIMIT ${limit}`);
@@ -63,6 +70,15 @@ export async function listCash(
     at: new Date(row.at).toISOString(),
     savedAt: row.saved_at,
   }));
+}
+
+export async function hasOtherCash(
+  tx: Tx,
+  { tenantId }: TenantSession,
+  id: string,
+): Promise<boolean> {
+  const o = t.otherCash;
+  return (await tx.$count(o, and(eq(o.tenantId, tenantId), eq(o.id, id)))) > 0;
 }
 
 /** Something is still to pay. */

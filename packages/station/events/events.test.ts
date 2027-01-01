@@ -136,6 +136,17 @@ describe('sending', () => {
     expect(await effects()).toHaveLength(2);
   });
 
+  test('the receiver hears which change it was', async () => {
+    const [record, change] = [randomUUID(), randomUUID()];
+    const heard: unknown[] = [];
+    const handler: EventHandler = async ({ event }) => void heard.push(event);
+    dispatcher({ consumers: [onlyKitchen(handler)] }).start();
+    await send('orders.order.created', record, change);
+    await eventually(async () =>
+      expect(heard).toMatchObject([{ recordId: record, changeId: change, madeAt: null }]),
+    );
+  });
+
   test('only declared events and ids are accepted', async () => {
     tenantId = randomUUID();
     const ids = { recordId: randomUUID(), changeId: randomUUID() };

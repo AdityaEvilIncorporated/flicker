@@ -227,6 +227,28 @@ export async function countVisits(
   return new Map(rows.map((r) => [r.id, r.count]));
 }
 
+// Prepaid credit
+
+/** What each of these guests has paid ahead and not used. */
+export async function creditOf(
+  { tx, session }: Ask,
+  memberIds: readonly string[],
+): Promise<Map<string, number>> {
+  const found = new Map<string, number>(memberIds.map((id) => [id, 0]));
+  if (memberIds.length === 0) return found;
+  const k = t.credit;
+  const rows = await tx
+    .select({
+      memberId: k.memberId,
+      paise: sql<number>`sum(${k.amountPaise})::float8`.mapWith(Number),
+    })
+    .from(k)
+    .where(and(eq(k.tenantId, session.tenantId), inArray(k.memberId, [...memberIds])))
+    .groupBy(k.memberId);
+  for (const row of rows) found.set(row.memberId, row.paise);
+  return found;
+}
+
 // How staff see a guest
 
 export interface MemberView {
@@ -242,6 +264,8 @@ export interface MemberView {
   /** The name of their level, or null for the one everybody starts at. */
   readonly level: string | null;
   readonly visits: number;
+  /** Money that they paid ahead. */
+  readonly creditPaise: number;
 }
 
 /** The points that are gone first, with the day. */
@@ -265,6 +289,7 @@ export async function viewMembers(
   const lots = await openLots(act, ids, at);
   const earned = await earnedInYear(act, ids, at);
   const visits = await countVisits(act, ids);
+  const credit = await creditOf(act, ids);
   const people = new Map<string, CustomerRef>(
     (
       await getCustomers(
@@ -288,6 +313,7 @@ export async function viewMembers(
       ending: endingFirst(open),
       level: levelOf(rules?.levels ?? [], earned.get(m.id) ?? 0)?.name ?? null,
       visits: visits.get(m.id) ?? 0,
+      creditPaise: credit.get(m.id) ?? 0,
     };
   });
 }

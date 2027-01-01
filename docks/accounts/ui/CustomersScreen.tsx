@@ -475,8 +475,8 @@ function Paid({ account: { customerId, owesPaise }, onClose, done }: FormProps) 
         />
         {paidBy === 'cash' && (
           <Hint>
-            If it goes into a drawer with an open shift, add it there too, as cash put in. Otherwise
-            the count will be over.
+            If Payments and Shifts are on, the drawer counts it by itself. Do not add it there
+            again.
           </Hint>
         )}
         <Field

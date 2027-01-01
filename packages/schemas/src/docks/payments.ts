@@ -98,6 +98,22 @@ export const paymentsCalls = {
   ),
 
   /**
+   * Cash that went in or out of a drawer for something that is no bill, such as prepaid credit. The dock
+   * that asks keeps account of what it was for. It is only in `listCash`, so that the drawer is right:
+   * it is no payment, and in none of the sums. `undoes` is the `changeId` of cash that was recorded by
+   * mistake: all of it leaves the drawer where it was counted. Without it, it moves at the device of
+   * whoever asks. Nothing happens if that cash was never recorded, as when Payments was off.
+   */
+  recordCash: finishing(
+    change(
+      ['staff'],
+      { amountPaise: amountPaise.min(1), way: z.enum(['in', 'out']), undoes: id.optional() },
+      z.strictObject({}),
+      [],
+    ),
+  ),
+
+  /**
    * Money that moved in a time, by who had it, where and how. For a cash drawer give its devices.
    * What came into it is `takenPaise - reversedPaise - returnedPaise` of cash.
    */
@@ -133,7 +149,7 @@ export const paymentsCalls = {
     z.strictObject({
       moves: z.array(
         z.strictObject({
-          /** Of the payment, of its reversal, or of the money given back. */
+          /** Of the payment, of its reversal, of the money given back, or of other cash. */
           moveId: id,
           kind: z.enum(['taken', 'reversed', 'returned']),
           /** The payment that was taken back. Null otherwise. */
