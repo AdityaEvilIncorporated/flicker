@@ -5,7 +5,7 @@ import { getCarriedCustomers, getCustomers } from '@flicker/station/customers';
 import { can, type Principal } from '@flicker/station/staff';
 import { and, asc, eq, gte, inArray, isNotNull, or, sql, desc } from 'drizzle-orm';
 import * as t from '../db/schema';
-import { isOpen, toCollect } from '../rules';
+import { isOpen, toCollect, unbilledPaise } from '../rules';
 import { heldBy } from './cash';
 import {
   findDelivery,
@@ -66,6 +66,11 @@ async function views(place: Place, principal: Principal, rows: readonly Delivery
           : { id: customer.id, name: customer.name, hasPhone: customer.hasPhone },
       ...{ address: row.address, totalPaise: row.totalPaise, orderPaid: row.orderPaid },
       collectPaise: toCollect(row),
+      taxMayFollow:
+        row.orderId !== null &&
+        row.collectPaise === null &&
+        !row.orderPaid &&
+        unbilledPaise(row) > 0,
     };
   });
 }

@@ -123,6 +123,12 @@ export function DeliveryPage({
               {data.collectPaise === 0 ? 'Nothing' : rupees(data.collectPaise ?? 0)}
             </Sum>
           </dl>
+          {data.taxMayFollow === true && (
+            <Hint>
+              Some dishes are not on a bill yet, so tax may be added. Once billed, this is what the
+              bill comes to.
+            </Hint>
+          )}
           <div className="flex flex-wrap gap-4">
             {canChange && stage !== 'cancelled' && (
               <a

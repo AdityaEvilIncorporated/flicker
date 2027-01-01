@@ -55,8 +55,15 @@ test('nobody waits for an app’s rider', () => {
 });
 
 test('an order that was paid has nothing to collect', () => {
-  const one = { totalPaise: 500, collectPaise: null, orderPaid: false };
+  const none = { billPaise: null, billedLinesPaise: null };
+  const one = { totalPaise: 500, ...none, collectPaise: null, orderPaid: false };
   expect(toCollect(one)).toBe(500);
+  const billed = { ...one, billPaise: 525, billedLinesPaise: 500 };
+  expect(toCollect(billed)).toBe(525);
+  expect(toCollect({ ...billed, collectPaise: 530 })).toBe(530);
+  // Dishes that came after the bill, and one that was cancelled after it.
+  expect(toCollect({ ...billed, totalPaise: 700 })).toBe(725);
+  expect(toCollect({ ...billed, totalPaise: 400 })).toBe(525);
   expect(toCollect({ ...one, collectPaise: 0 })).toBe(0);
   expect(toCollect({ ...one, collectPaise: 525, orderPaid: true })).toBe(0);
 });
