@@ -153,7 +153,11 @@ export async function withContents(
           reason === null || cancelledAt === null
             ? null
             : { at: cancelledAt.toISOString(), reason },
-        added: { with: line.addedWith, offline: line.madeOffline },
+        added: {
+          with: line.addedWith,
+          offline: line.madeOffline,
+          at: line.addedAt.toISOString(),
+        },
       },
     }));
     const lines = all.map((l) => l.view);

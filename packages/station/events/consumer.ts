@@ -15,6 +15,8 @@ export interface DockEvent {
   readonly id: string;
   readonly type: string;
   readonly recordId: string;
+  /** The change that caused it, as the sending dock named it. */
+  readonly changeId?: string;
   readonly sentAt: Date;
   /** Set when it came of a record saved without internet: when that was made, before it arrived. */
   readonly madeAt?: Date | null;

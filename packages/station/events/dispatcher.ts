@@ -209,6 +209,7 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
           type: events.type,
           recordId: events.recordId,
           outletId: events.outletId,
+          changeId: events.changeId,
           sentAt: events.sentAt,
           madeAt: data.syncRecords.madeAt,
         },
