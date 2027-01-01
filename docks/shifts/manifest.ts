@@ -18,7 +18,7 @@ export const shiftsManifest = {
     requires: [],
   },
   requiresDocks: [],
-  usesDocks: ['payments', 'billing', 'orders', 'tables'],
+  usesDocks: ['payments', 'billing', 'orders', 'tables', 'bar'],
   events: {
     sends: [],
     consumes: [],
@@ -36,7 +36,7 @@ export const shiftsManifest = {
     qrSupported: false,
   },
   behaviour: {
-    alone: 'Staff count the drawer and type the cash sales. With Payments, those are known.',
+    alone: 'Staff count the drawer and type the cash sales. With Payments or Bar, those are known.',
     whenOff: 'No shift can be opened or changed. Old ones stay readable.',
   },
 } as const satisfies DockManifest;

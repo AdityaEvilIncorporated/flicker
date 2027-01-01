@@ -25,6 +25,12 @@ Payments it knows each cash payment. When it is off, closed shifts stay readable
 - Counting begins with the first shift, and again after seven days without one. Cash from before is not
   held against anybody
 
+- Cash for alcohol is in the same drawer. Bar keeps it apart from Payments, so each is read up to a mark of
+  its own. A void bar bill that was paid in cash leaves the drawer of whoever gives the money back
+- With only one of Payments and Bar on, the cash sales are not typed: cash that the other would know has to go
+  in with "Cash in or out"
+- Event totals add up Payments only. Bar money is not in them
+
 ## Without internet
 
 Opening, cash in or out, and closing are saved on the device with the id they have on the server, so they

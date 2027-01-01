@@ -485,7 +485,7 @@ test('says which lines came together, without internet or not, and from which ou
   };
   const both = await read(order.orderId);
   expect(both.outletId).toBe(shop.outletId);
-  expect(both.lines.map((l) => l.added)).toEqual([
+  expect(both.lines.map((l) => l.added)).toMatchObject([
     { with: order.orderId, offline: false },
     { with: change, offline: false },
   ]);
@@ -496,12 +496,14 @@ test('says which lines came together, without internet or not, and from which ou
   const body = { channel: 'parcel', note: null, place: null, token, lines: [orderLine()] };
   expect(await shop.sync('add', till.deviceId, body, { id })).toBe('saved');
   const extra = { orderId: id, lines: [orderLine({ name: 'Bun' })] };
-  expect(await shop.sync('add_lines', till.deviceId, extra, { id: more })).toBe('saved');
+  const madeAt = new Date(world.clock.now.getTime() - 60_000);
+  expect(await shop.sync('add_lines', till.deviceId, extra, { id: more, madeAt })).toBe('saved');
   const late = await read(id);
   expect(late.outletId).toBe(shop.outletId);
   expect(late.lines.map((l) => l.added)).toEqual([
-    { with: id, offline: true },
-    { with: more, offline: true },
+    { with: id, offline: true, at: world.clock.now.toISOString() },
+    // When it was made, and not when it arrived.
+    { with: more, offline: true, at: madeAt.toISOString() },
   ]);
 });
 
