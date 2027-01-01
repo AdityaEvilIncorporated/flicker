@@ -323,4 +323,18 @@ test('a restaurant with a GST number quotes with GST, and the customer sees the 
   await phone.getByLabel('Your name').fill('Meera Mehta');
   await button(phone, 'Agree to ₹2,450').click();
   await expect(region(phone, 'Payments')).toContainText('₹2,450');
+
+  // Once Billing knows about the composition scheme, there is nothing to choose.
+  await page.keyboard.press('Escape');
+  const event = page.url();
+  await signIn(page, OWNER);
+  await post(page, '/api/docks/billing/tax', {
+    ...{ regime: 'composition', typedTaxClass: 'gst_5', roundToRupee: true },
+    ...{ discountLimitPercent: 10, serviceCharge: null },
+  });
+  await page.goto(event);
+  await button(page, 'Change quote').click();
+  await expect(page.getByText(/restaurant is under the composition scheme/)).toBeVisible();
+  await expect(page.getByLabel('GST', { exact: true })).toBeHidden();
+  await expect(button(page, 'Save quote, ₹2,333')).toBeVisible();
 });

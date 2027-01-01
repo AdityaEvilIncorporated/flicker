@@ -89,6 +89,17 @@ export const billingCalls = {
     refusal('not_found'),
   ]),
 
+  /**
+   * How the restaurant is registered for GST, as Billing was told, also while it is off. Null when
+   * nobody said it yet. Under the composition scheme no GST may be charged.
+   */
+  readRegime: read(
+    ['staff', 'event'],
+    z.strictObject({}),
+    z.strictObject({ regime: regime.nullable() }),
+    [],
+  ),
+
   /** Up to 50 bills at once, in the order asked. One that is not there is left out. */
   readBills: read(
     ['staff', 'event'],
