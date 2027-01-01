@@ -1,6 +1,6 @@
 import type { SitePage } from '@flicker/schemas';
 import { AppShell, Button, ErrorState, NoInternet, ServerDown, type NavItem } from '@flicker/ui';
-import { House, Inbox, LogOut, Store, Tag, Users } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLoad, whenSignedOut, wordsFor } from './api';
 import { Health } from './pages/Health';
@@ -161,17 +161,12 @@ function PanelBody({
   }, [title]);
 
   const boss = me.level === 'superadmin';
-  const icon = 'size-5';
   const nav: NavItem[] = [
-    { label: 'Home', href: '#/', icon: <House aria-hidden className={icon} /> },
-    ...(boss || me.mayApprove
-      ? [{ label: 'Requests', href: '#/requests', icon: <Inbox aria-hidden className={icon} /> }]
-      : []),
-    { label: 'Restaurants', href: '#/restaurants', icon: <Store aria-hidden className={icon} /> },
-    { label: 'Prices', href: '#/prices', icon: <Tag aria-hidden className={icon} /> },
-    ...(boss
-      ? [{ label: 'Team', href: '#/team', icon: <Users aria-hidden className={icon} /> }]
-      : []),
+    { label: 'Home', href: '#/' },
+    ...(boss || me.mayApprove ? [{ label: 'Requests', href: '#/requests' }] : []),
+    { label: 'Restaurants', href: '#/restaurants' },
+    { label: 'Prices', href: '#/prices' },
+    ...(boss ? [{ label: 'Team', href: '#/team' }] : []),
   ].map((item) => ({ ...item, current: page !== undefined && item.href === `#/${page.under}` }));
 
   return (

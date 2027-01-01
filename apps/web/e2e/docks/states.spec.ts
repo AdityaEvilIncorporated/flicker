@@ -61,3 +61,13 @@ test('without an answer from the server the app says so, and opens by itself', a
   await button(page, 'Try again').click();
   await expect(heading(page, 'Sign in to your restaurant')).toBeVisible();
 });
+
+test('with a connection too slow for an answer the app does not blame the server', async ({
+  page,
+}) => {
+  await page.route('**/api/**', () => undefined);
+  await page.goto('/');
+  await expect(heading(page, 'No answer yet')).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByText(/Check the Wi-Fi/)).toBeVisible();
+  await shot(page, 'no-answer');
+});

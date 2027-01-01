@@ -1,5 +1,4 @@
 import { defineDockUi } from '@flicker/dock-sdk/ui';
-import { Ban, QrCode, UtensilsCrossed } from 'lucide-react';
 
 /** Kept small: the app reads this at start. Screens are fetched when first opened. */
 export default defineDockUi({
@@ -8,8 +7,7 @@ export default defineDockUi({
     {
       path: 'items',
       title: 'Menu',
-      hint: 'Items, prices and hours',
-      icon: UtensilsCrossed,
+      group: 'setup',
       roles: ['owner', 'manager'],
       nav: 'last',
       load: () => import('./staff/ItemsScreen'),
@@ -17,8 +15,6 @@ export default defineDockUi({
     {
       path: 'sold-out',
       title: 'Sold out',
-      hint: 'Mark what has run out',
-      icon: Ban,
       roles: ['owner', 'manager', 'waiter', 'kitchen'],
       nav: 'last',
       load: () => import('./staff/SoldOutScreen'),
@@ -26,10 +22,9 @@ export default defineDockUi({
     {
       path: 'public',
       title: 'Public menu',
-      hint: 'Printed code and WhatsApp orders',
-      icon: QrCode,
+      group: 'setup',
+      hint: 'Code and WhatsApp',
       roles: ['owner', 'manager'],
-      more: ['owner', 'manager'],
       load: () => import('./public/StaffScreen'),
     },
   ],
