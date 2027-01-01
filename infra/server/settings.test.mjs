@@ -151,6 +151,17 @@ esac
     expect(lines.filter((line) => bash(check, [line]).status !== 0)).toEqual([]);
   });
 
+  it('says at the end whether the payment keys went with them, and never prints one', () => {
+    const last = `${release.join('\n')}\n${take('scripts/release/server.sh', 'about_payments')}`;
+    const say = () => bash(`set -euo pipefail\n${last}\nabout_payments "$(settings)"`, [], env);
+    fill({ ...ALL, ...base });
+    expect(say().stderr).toContain('ATTENTION: WITHOUT the Razorpay keys');
+    fill({ ...ALL, ...base, ...PAY });
+    const { stdout, stderr } = say();
+    expect(stdout.trim()).toBe('With the Razorpay keys.');
+    expect(stderr).toBe('');
+  });
+
   it.each(['rzp_test_madeup123', 'made-up'])('sends nothing with %s as the live key', (id) => {
     fill({ ...ALL, ...base, ...PAY, 'flicker/razorpay-live-id': id });
     const { status, stdout, stderr } = send();

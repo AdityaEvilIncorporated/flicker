@@ -6,7 +6,7 @@ Only the orchestrator edits this file. Each task is one branch and one pull requ
 
 The test restaurant (PR 137) and the repairs from the tries with Razorpay's test keys (PR 140) had no task number. Both are merged.
 
-What is live since 1 January 2027: `v1.3.2` since 2 January, with everything up to PR 188. `v1.4.0` comes next, with PR 189, 190 and 192.
+What is live since 1 January 2027: `v1.4.0` since 2 January, 03:36 IST, with everything up to PR 192, except PR 191.
 
 Later features (T-121 to T-134) each take the hundred of their dock's number, up to 19. Order of the last seven: T-128, T-129, T-131, T-133, T-132, T-134, T-130 last, because it touches prices everywhere.
 
@@ -206,4 +206,4 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-137](tasks/T-137.md) | Keyboard shortcuts for taking orders | T-093, T-135 | Strong | Done (PR 175) |
 | [T-138](tasks/T-138.md) | Prices for each restaurant, set at the approval | T-120 | Strongest | Done (PR 182) |
 | T-139 | The last check of a restore takes good copies and still refuses damaged ones | T-130 | Strongest | Done (PR 187), live in `v1.3.2`. A real backup passed the full restore |
-| T-140 | Guests pay by UPI from the table, straight to the restaurant | T-124 | Strongest | Done (PR 189), in `v1.4.0`. To be tried with real UPI apps |
+| T-140 | Guests pay by UPI from the table, straight to the restaurant | T-124 | Strongest | Done (PR 189), live in `v1.4.0`. To be tried with real UPI apps |
