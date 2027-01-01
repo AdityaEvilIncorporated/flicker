@@ -11,14 +11,7 @@ import {
   pastEntries,
   slotParts,
 } from './registry';
-import {
-  callServer,
-  isNoAnswer,
-  mayPass,
-  onServerNews,
-  saveOnlyIn,
-  ServerError,
-} from './server';
+import { callServer, isNoAnswer, mayPass, onServerNews, saveOnlyIn, ServerError } from './server';
 import { ROLES, type DockState, type DockSwitch, type DockUi, type Role } from './types';
 
 const Nothing = () => null;
