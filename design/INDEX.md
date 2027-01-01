@@ -20,7 +20,7 @@ The screens are already designed in Google Stitch and are added by the owner to 
 
 ## Look
 
-Colours, type, spacing, corners and motion are in `tabula_by_anatomlabs_design_system.md` in the same zip. In short: Instrument Sans, deep teal for main actions, amber for urgent ones, touch targets of at least 48 px, borders instead of shadows, tabular figures, every status shown as icon and word. It refers to a `components/` folder that is not in the export.
+Colours, type, spacing, corners and motion are in `tabula_by_anatomlabs_design_system.md` in the same zip. Since 1 January 2027 our own look in `packages/ui/README.md` replaces its font, colours and borders (T-135). What stays: touch targets of at least 48 px, no shadows, tabular figures, every status shown as icon and word. It refers to a `components/` folder that is not in the export.
 
 ## By dock
 
