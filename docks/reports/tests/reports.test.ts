@@ -193,6 +193,16 @@ describe('the figures', () => {
     expect(all.drawers).toEqual({
       ...{ closed: 2, differencePaise: -100, unexplained: 1, notCompared: 1, pettyPaise: 6_000 },
     });
+    expect(all.drawersLeftOut).toBe(false);
+    // Too many days for the drawers, and it says so. Not when Shifts is off.
+    const long = '/summary?fromDay=2026-09-27&toDay=2026-12-28';
+    expect(await shop.read(long)).toMatchObject({ drawers: null, drawersLeftOut: true });
+    const longest = '/summary?fromDay=2026-09-28&toDay=2026-12-28';
+    expect(await shop.read(longest)).toMatchObject({
+      ...{ drawers: { closed: 2 }, drawersLeftOut: false },
+    });
+    await turn(shop.tenantId, 'shifts', { approved: true, enabled: false });
+    expect(await shop.read(long)).toMatchObject({ drawersLeftOut: false });
   });
 
   test('without bills, items come from the orders. Dishes nobody bought are named', async () => {

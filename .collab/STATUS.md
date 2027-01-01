@@ -1,12 +1,12 @@
 # Status
 
-Updated 31 December 2026, 23:00 IST, by Claude (cloud lead), for the handover to a new Claude. Everything is saved and nobody is building. How to go on is in `HANDOVER.md`.
+Updated 1 January 2027, 16:30 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
-**Live:** `v1.1.0` (`c18c688`), on the server and all four sites since about 05:25 IST. `main` is the same commit. The pilot's owner has agreed to the newest terms and price. Ordering in the app is off for everyone (D-032).
-**`dev`, not live:** practice orders, credit notes and bills for business guests, a waiter call for WhatsApp tables, loading and error pages, several phones in a row, the wrong "Served" taken back, printing screens, the public site's forms in the admin, and a deploy workflow that has never run.
-**Open pull requests:** 139 punch card screens, 137 test restaurant. Neither is reviewed.
-**Built, without a pull request:** T-103 calmer screens, T-105 busy server, T-120 ask first and the agreement form, T-124 payments by guests, and two small commits from the tries with Razorpay's test keys.
-**Broken:** nothing known on `dev` or live, but the browser tests have not run on `dev` as a whole since today's merges. On branches: 3 sign-up browser tests on T-103, types and build on T-120, 2 test files on T-124. The databases are not tested on a Mac.
+**Live:** `v1.1.0` (`c18c688`), on the server and all four sites since 31 December. `main` is the same commit. Ordering in the app is off for everyone (D-032).
+**`dev`, not live:** everything in `HANDOVER.md`, part 3: the new look and thirteen more docks among it. It is being prepared as `v1.2.0`.
+**Open pull requests:** 168 Outlets, in review, for the release after `v1.2.0`.
+**Being built:** simpler screens, and hotkeys for taking orders. Both are for the release after `v1.2.0`.
+**Broken:** nothing known on `dev` or live. Every pull request passed GitHub's check. Which browser tests ran on the joined version is written on PR 169.
 
 ## How far each part is
 
@@ -14,7 +14,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 
 | Part | Done | What is missing |
 |---|---|---|
-| Base, sign-up, admin (stage 0) | 95% | On branches: busy server (T-105), asking only before approval (T-120), calmer screens (T-103). Not begun: closing an account (T-076), disk use (T-107) |
+| Base, sign-up, admin (stage 0) | 97% | Not begun: closing an account (T-076), disk use (T-107) |
 | Public site | 100% | |
 | Restaurants paying us | 90% | Autopay: Razorpay refused the announcement of a monthly charge in test mode. Then live keys and a real try (O-5) |
 | D01 Menu | 100% | |
@@ -24,19 +24,27 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 | D08 QR ordering | 95% | Tries on real phones before it opens (O-10) |
 | D03 Billing | 95% | The owner's CA on number gaps and credit notes |
 | D07 Printing | 95% | A try on a real printer |
-| D15 Punch card | 90% | The review of its screens (PR 139) |
-| D16 Rewards, D17 Follow-ups, D18 Games | 0% | T-121 to T-123, no task files yet |
-| D04 Payments by guests | 75% | Two tests, `dev`, a review (T-124). A gateway that confirms UPI by itself comes later |
-| D09 Shifts, D12 Staff, D13 Reports | 0% | T-125 to T-127, no task files yet |
-| D10 Stock, D11 Accounts, D14 Outlets, D19 Delivery, D20 Bar, D21 Meal plans, D22 Catering | 0% | Task files are written (T-128 to T-134) |
+| D15 Punch card | 100% | |
+| D16 Rewards | 95% | Prepaid credit is built, and only the test restaurant can sell it until a CA or lawyer has looked |
+| D17 Follow-ups | 80% | Sending by itself needs the owner's WhatsApp business account and a price per message. Until then staff send by hand |
+| D18 Games | 95% | A CA or lawyer, before it opens to real restaurants (D-040) |
+| D04 Payments by guests | 90% | A gateway that confirms UPI by itself |
+| D09 Shifts and cash | 100% | |
+| D12 Staff | 95% | A try of the check-in code with a real phone |
+| D13 Reports | 100% | |
+| D10 Stock | 95% | Use by add-ons, photos of purchase bills |
+| D19 Delivery | 95% | A real app's payout file, a real phone |
+| D11 Accounts | 95% | The owner's CA tries the GSTR-1 and Tally files |
+| D14 Outlets | 85% | The end of its review, and the tables that came meanwhile (PR 168) |
+| D20 Bar | 90% | A CA and a lawyer, before it opens to real restaurants (D-040) |
+| D21 Meal plans | 90% | Its cash in the drawer, and a CA (D-040) |
+| D22 Catering | 90% | Its cash in the drawer, and a CA (D-044) |
 
 ## What to do first
 
-1. T-103: fix the three tests, run all browser tests, review, merge.
-2. Review and merge PR 139 and PR 137.
-3. T-105, T-120 and T-124, each with its pull request. Then every check on one commit, `v1.2.0`, live.
-
-The whole order is in `HANDOVER.md`, part 4.
+1. Release `v1.2.0` from the Mac, as in `HANDOVER.md`, part 3.
+2. Finish the review of Outlets (PR 168) and merge it.
+3. Cash of Meal plans and Catering in the drawer.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.
 

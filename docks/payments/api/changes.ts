@@ -9,7 +9,7 @@ import {
   indiaDay,
   lockGroupOf,
   moneyOf,
-  owedOn,
+  overPaise,
   refresh,
   refuse,
   type Act,
@@ -140,7 +140,7 @@ export async function reversePayment(
   }
   const { amountPaise } = payment;
   // Part of it went back to the guest already, so it did come in.
-  if (amountPaise > before.paidPaise) refuse('given_back');
+  if (amountPaise > before.moneyPaise) refuse('given_back');
   const approvedBy = await approve({
     action: 'payments.reverse',
     recordId: paymentId,
@@ -194,8 +194,8 @@ export async function giveBack(
     return { group, money: before, repeat: true };
   }
   if (group.bill === undefined) refuse('bill_missing');
-  const over = before.paidPaise - owedOn(group.bill);
-  if (amountPaise > over) refuse('more_than_over', { overPaise: Math.max(0, over) });
+  const over = overPaise(group.bill, before);
+  if (amountPaise > over) refuse('more_than_over', { overPaise: over });
   await tx.insert(t.returns).values({
     tenantId,
     id: changeId,

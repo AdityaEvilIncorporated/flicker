@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { read, readWhenOn, refusal, type Callable } from './call';
+import { change, finishing, read, readWhenOn, refusal, type Callable } from './call';
 import { amountPaise, id, ids, moment, name } from './common';
 
 /** What Payments (D04) tells other docks about money from guests. */
@@ -25,7 +25,7 @@ const sums = {
 };
 
 export const paymentsCalls = {
-  /** How far a bill is paid, with everything paid on the bills it corrects. */
+  /** How far a bill is paid, with everything paid on the bills it corrects, and what is on an account. */
   readPaid: read(
     ['staff', 'event'],
     z.strictObject({ billId: id }),
@@ -41,6 +41,52 @@ export const paymentsCalls = {
   ),
 
   /**
+   * How far a bill is settled, and how much of that is on a customer's account and not paid yet. Ask
+   * with any bill of a correction: the answer is about the one that counts.
+   */
+  readAccount: read(
+    ['staff', 'event'],
+    z.strictObject({ billId: id }),
+    z.strictObject({
+      billId: id,
+      number: z.string().min(1).max(30),
+      isVoid: z.boolean(),
+      duePaise: amountPaise,
+      onAccountPaise: amountPaise,
+      /** Settled for more than the bill comes to now, after a refund or a void. */
+      overPaise: amountPaise,
+    }),
+    [refusal('not_found')],
+  ),
+
+  /**
+   * A customer pays this part of a bill later, and another dock keeps account of it. Nothing is to pay
+   * now, so the bill counts as paid. No money moved: it is in none of the sums here.
+   */
+  putOnAccount: change(
+    ['staff'],
+    { billId: id, amountPaise: amountPaise.min(1), duePaise: amountPaise },
+    z.strictObject({ billId: id, duePaise: amountPaise }),
+    [
+      refusal('not_found'),
+      refusal('bill_void'),
+      /** `duePaise` is not what is to pay now. */
+      refusal('due_changed', { duePaise: amountPaise }),
+      refusal('more_than_due'),
+    ],
+  ),
+
+  /** Takes some of it off again: a mistake, or the bill is less now. */
+  takeOffAccount: finishing(
+    change(
+      ['staff', 'event'],
+      { billId: id, amountPaise: amountPaise.min(1) },
+      z.strictObject({ billId: id, duePaise: amountPaise }),
+      [refusal('not_found'), refusal('more_than_on_account')],
+    ),
+  ),
+
+  /**
    * Whether payments are recorded here now. `not_available` when Payments is off or not there, although
    * it still reads old ones. For a dock that waits until a bill is paid.
    */
@@ -49,6 +95,22 @@ export const paymentsCalls = {
     z.strictObject({}),
     z.strictObject({ taking: z.literal(true) }),
     [],
+  ),
+
+  /**
+   * Cash that went in or out of a drawer for something that is no bill, such as prepaid credit. The dock
+   * that asks keeps account of what it was for. It is only in `listCash`, so that the drawer is right:
+   * it is no payment, and in none of the sums. `undoes` is the `changeId` of cash that was recorded by
+   * mistake: all of it leaves the drawer where it was counted. Without it, it moves at the device of
+   * whoever asks. Nothing happens if that cash was never recorded, as when Payments was off.
+   */
+  recordCash: finishing(
+    change(
+      ['staff'],
+      { amountPaise: amountPaise.min(1), way: z.enum(['in', 'out']), undoes: id.optional() },
+      z.strictObject({}),
+      [],
+    ),
   ),
 
   /**
@@ -87,7 +149,7 @@ export const paymentsCalls = {
     z.strictObject({
       moves: z.array(
         z.strictObject({
-          /** Of the payment, of its reversal, or of the money given back. */
+          /** Of the payment, of its reversal, of the money given back, or of other cash. */
           moveId: id,
           kind: z.enum(['taken', 'reversed', 'returned']),
           /** The payment that was taken back. Null otherwise. */

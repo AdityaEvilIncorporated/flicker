@@ -7,6 +7,7 @@ import { offText, pointsText, whenText, type OfferWords } from '../words';
 interface Answer {
   readonly restaurant: string;
   readonly points: number;
+  readonly creditPaise: number;
   readonly pointPaise: number;
   readonly earning: { readonly earnPaise: number } | null;
   readonly ending: { readonly points: number; readonly lastDay: string } | null;
@@ -45,7 +46,7 @@ export default function WalletScreen({ rest }: ScreenProps) {
       <Loading />
     );
   }
-  const { points, ending, level, nextLevel, earning, offers } = data;
+  const { points, creditPaise, ending, level, nextLevel, earning, offers } = data;
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-6">
       <h1 className="break-words text-title">{data.restaurant}</h1>
@@ -70,6 +71,12 @@ export default function WalletScreen({ rest }: ScreenProps) {
           </p>
         )}
       </section>
+      {creditPaise > 0 && (
+        <section aria-label="Your prepaid credit" className="flex flex-col gap-1">
+          <p className="text-title">{rupees(creditPaise)} of prepaid credit</p>
+          <p className="text-on-surface-variant">Say that you want to pay with it.</p>
+        </section>
+      )}
       {offers.length > 0 && (
         <section aria-labelledby="offers" className="flex flex-col gap-2">
           <h2 id="offers" className="text-title">

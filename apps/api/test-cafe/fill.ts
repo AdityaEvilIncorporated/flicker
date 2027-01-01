@@ -10,7 +10,18 @@ import { createStaffService } from '@flicker/station/staff';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app';
-import { CAFE, FLOOR, MENU, NAMES, ROLES, STATIONS, type Dish, type Role } from './data';
+import {
+  CAFE,
+  DRINKS,
+  FLOOR,
+  MENU,
+  NAMES,
+  ROLES,
+  STATIONS,
+  TABS,
+  type Dish,
+  type Role,
+} from './data';
 
 /**
  * Makes one test restaurant, or adds to it what is new. Everything goes through the server's own
@@ -479,6 +490,24 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Stock, a purchase and a recipe');
   }
 
+  const office = idOf('customer', 'office');
+  // Made once too: a payment since would make the same sum look like a second one.
+  if (
+    has('accounts') &&
+    (await owner('GET', `/api/docks/accounts/customers/${office}`)).status === 404
+  ) {
+    const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const rent = { day, kind: 'rent', amountPaise: 4_500_000, paidBy: 'bank' };
+    const expense = { ...rent, note: 'Shop rent', photoId: null };
+    await save(owner, 'POST', '/api/docks/accounts/expenses', expense, idOf('expense', 'rent'));
+    await save(owner, 'POST', '/api/customers', { id: office, name: 'Sample Office' });
+    const account = `/api/docks/accounts/customers/${office}`;
+    await save(owner, 'POST', account, { limitPaise: 500_000 }, idOf('limit', 'office'));
+    const owed = { amountPaise: 120_000, note: 'Lunches of last month' };
+    await save(owner, 'POST', `${account}/owed`, owed, idOf('owed', 'office'));
+    say('An expense, and a customer who pays later');
+  }
+
   const tableId = (name: string) => idOf('table', name);
   if (has('tables')) {
     const sections = Object.entries(FLOOR);
@@ -560,6 +589,23 @@ export async function makeTestCafe(options: Options): Promise<Done> {
       await save(owner, 'POST', `/api/docks/rewards/offers/${idOf('offer', name)}`, body);
     }
     say('Points, and three offers');
+
+    const guest = idOf('customer', 'credit');
+    const sold = {
+      id: idOf('credit', 'sold'),
+      customerId: guest,
+      amountPaise: 100_000,
+      method: 'upi',
+    };
+    if (
+      (await owner('GET', '/api/docks/rewards/ready')).body['toSell'] === true &&
+      (await owner('GET', `/api/customers/${guest}`)).status === 404
+    ) {
+      // Without a number, because a made-up one may be a real person's.
+      await save(owner, 'POST', '/api/customers', { id: guest, name: 'Sample Guest' });
+      await save(owner, 'POST', '/api/docks/rewards/credit', sold);
+      say('A guest who paid ahead');
+    }
   }
 
   if (has('follow-ups')) {
@@ -582,6 +628,31 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     }
     // No guests: a made-up number may be somebody's, and staff could press Send.
     say('Three messages to guests');
+  }
+
+  const eventId = idOf('catering event');
+  const catering = '/api/docks/catering';
+  if (has('catering') && (await owner('GET', `${catering}/events/${eventId}`)).status === 404) {
+    // Without a phone number: a made-up one may be somebody's.
+    const customerId = idOf('catering customer');
+    await save(owner, 'POST', '/api/customers', { id: customerId, name: 'Sample customer' });
+    const inDays = (days: number) =>
+      new Date(Date.now() + 330 * 60_000 + days * 86_400_000).toISOString().slice(0, 10);
+    const versionId = idOf('catering quote');
+    await save(owner, 'POST', `${catering}/events`, {
+      ...{ id: eventId, versionId, customerId, title: 'Sample wedding lunch' },
+      ...{ place: 'Sample Hall, Test Road', day: inDays(21), minute: 13 * 60, guests: 80 },
+      lines: [
+        { name: 'Full veg meal', note: null, count: null, unitPaise: 45_000 },
+        { name: 'Paneer tikka', note: 'No onion for 10', count: null, unitPaise: null },
+        { name: 'Live dosa counter', note: null, count: 2, unitPaise: 350_000 },
+      ],
+      ...{ terms: 'Half in advance. The rest on the day.', validUntil: inDays(7) },
+      taxClass: 'gst_5',
+    });
+    const seen = { number: 1, revision: 1 };
+    await save(owner, 'POST', `${catering}/events/${eventId}/send`, { versionId, seen });
+    say('A catering quote that waits for its customer');
   }
 
   if (has('games')) {
@@ -623,10 +694,86 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Three games with prizes');
   }
 
+  if (has('meal-plans')) {
+    const path = '/api/docks/meal-plans';
+    const plan = { id: idOf('meal plan'), name: 'Monthly lunch', meals: 26, times: ['lunch'] };
+    const pricePaise = 234_000;
+    // Made once: an owner who tries it out may have changed it, or ended the plan of the sample guest.
+    const { plans } = (await owner('GET', `${path}/plans`)).body as { plans: { id: string }[] };
+    if (!plans.some((one) => one.id === plan.id)) {
+      const terms = { ...plan, days: 35, pricePaise, active: true };
+      await save(owner, 'POST', `${path}/plans`, terms);
+      // Without a number, because a made-up one may be a real person's.
+      const customerId = idOf('meal plan customer');
+      await save(owner, 'POST', '/api/customers', { id: customerId, name: 'Sample guest' });
+      const guestId = idOf('meal plan guest');
+      await save(owner, 'POST', `${path}/guests`, { id: guestId, customerId });
+      await save(owner, 'POST', `${path}/passes`, {
+        ...{ id: idOf('sold meal plan'), guestId, planId: plan.id, pricePaise, paidHow: 'cash' },
+        firstDay: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10),
+      });
+    }
+    say('A meal plan, and a guest who has one');
+  }
+
   if (has('payments')) {
     // Made up, and at a bank that does not exist, so that money can reach nobody.
     const upiId = 'test.cafe@example';
     await save(owner, 'POST', '/api/docks/payments/settings', { upiId }, idOf('UPI ID'));
+  }
+
+  if (has('delivery')) {
+    const path = '/api/docks/delivery';
+    const first = idOf('delivery', 'SAMPLE101');
+    // Made once: an owner who tries it out may have cancelled or changed something. Without any
+    // customer, because a made-up number may be a real person's.
+    if ((await owner('GET', `${path}/deliveries/${first}`)).status === 404) {
+      for (const [number, name, totalPaise] of [
+        ['SAMPLE101', 'Masala dosa', 24_000],
+        ['SAMPLE102', 'Filter coffee', 8_000],
+        ['SAMPLE103', 'Paneer tikka', 32_000],
+      ] as const) {
+        const delivery = {
+          ...{ app: { name: 'Sample App', number }, customer: null, address: null },
+          ...{ lines: [{ name, count: 2 }], totalPaise, collectPaise: 0 },
+        };
+        await save(owner, 'POST', `${path}/deliveries`, delivery, idOf('delivery', number));
+      }
+      const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+      // One is missing and one has another sum, so that there is something to see.
+      const lines = [
+        { number: 'SAMPLE101', valuePaise: 24_000, paidPaise: 18_000 },
+        { number: 'SAMPLE102', valuePaise: 7_000, paidPaise: 5_250 },
+      ];
+      const payout = { app: 'Sample App', fromDay: day, toDay: day, lines };
+      await save(owner, 'POST', `${path}/payouts`, payout, idOf('payout'));
+    }
+    say('Deliveries of a made-up app, and its payout');
+  }
+  const sizeId = (drink: string, size: string) => idOf('drink', drink, size);
+  if (has('bar')) {
+    // Made up, like the tax on the drinks. Open all day, so that it can be tried at any hour.
+    const allDay = { from: 5 * 60, to: 5 * 60 - 1 };
+    await save(
+      owner,
+      'POST',
+      '/api/docks/bar/rules',
+      { legalAge: 25, hours: Array(7).fill(allDay), taxInside: false, licence: 'TEST-000' },
+      idOf('bar rules'),
+    );
+    for (const { name, sizes, bottles, ...drink } of DRINKS) {
+      const id = idOf('drink', name);
+      const body = {
+        name,
+        ...drink,
+        sizes: sizes.map((s) => ({ id: sizeId(name, s.name), ...s })),
+      };
+      await save(owner, 'POST', `/api/docks/bar/drinks/${id}`, body, idOf('drink saved', name));
+      if (bottles === 0) continue;
+      const received = { kind: 'received', drinkId: id, bottles };
+      await save(owner, 'POST', '/api/docks/bar/bottles', received, idOf('bottles', name));
+    }
+    say('Bar');
   }
 
   if (has('orders') && has('menu') && has('tables')) await sampleDay();
@@ -741,6 +888,21 @@ export async function makeTestCafe(options: Options): Promise<Done> {
       guests: 3,
     });
     say('Guests at two tables, one party waiting');
+
+    if (has('bar')) {
+      for (const [tableName, drinks] of Object.entries(TABS)) {
+        const lines = drinks.map(([drink, size, count]) => ({
+          ...{ id: idOf('bar line', tableName, drink), sizeId: sizeId(drink, size), count },
+          unitPaise:
+            DRINKS.find((d) => d.name === drink)?.sizes.find((s) => s.name === size)?.pricePaise ??
+            0,
+        }));
+        const opens = { label: null, tableName, ageConfirmed: true };
+        const round = { tabId: idOf('bar tab', tableName), opens, lines };
+        await save(desk, 'POST', '/api/docks/bar/rounds', round, idOf('bar round', tableName));
+      }
+      say('Two bar tabs');
+    }
 
     await signIn('cashier');
     const shiftId = idOf('shift');

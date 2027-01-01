@@ -11,7 +11,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check --log-level warn .",
     "lint": "node tools/check/lint.mjs",
-    "typecheck": "pnpm -r --parallel typecheck",
+    "typecheck": "pnpm -r --no-sort --workspace-concurrency=3 typecheck",
     "test": "vitest run",
     "build": "pnpm -r build",
     "pages": "node scripts/release/edge.mjs build && node --test scripts/release/e2e/pages-check.test.mjs",

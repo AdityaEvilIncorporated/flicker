@@ -8,6 +8,7 @@ import { fakeBilling, fakeOrders } from '@flicker/schemas/testing';
 import { mountExport } from '@flicker/station/export';
 import { createOfflineService } from '@flicker/station/offline/server';
 import { createTestRestaurants } from '@flicker/station/testing';
+import type { StaffPrincipal } from '@flicker/station/staff';
 import { afterAll, beforeAll, expect } from 'vitest';
 import {
   createPaymentsDock,
@@ -202,6 +203,18 @@ export function paymentsWorld() {
       ask: linked.from('caller', {
         ...{ session: { tenantId }, states: ON, caller: { kind: 'event' }, db },
       })('payments', paymentsCalls),
+      /** As another dock asks while somebody uses it. */
+      askAs: (who: { staffId: string; deviceId: string; role: StaffPrincipal['role'] }) =>
+        linked.from('caller', {
+          ...{ session: { tenantId }, states: ON, db },
+          caller: {
+            kind: 'staff',
+            principal: {
+              ...{ kind: 'staff', tenantId, staffId: who.staffId, role: who.role },
+              device: { id: who.deviceId },
+            } as StaffPrincipal,
+          },
+        })('payments', paymentsCalls),
       turn: (dockId: string, enabled: boolean) =>
         setSwitch(tenantId, dockId, { approved: true, enabled }),
     };

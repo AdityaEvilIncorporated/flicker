@@ -6,7 +6,15 @@ import { PERSONAL } from '@flicker/station/public';
 import { levelOf } from '../rules';
 import { memberCode } from './input';
 import { listOffers, shownOffer } from './offers';
-import { earnedInYear, endingFirst, findMember, newestRules, openLots, pointsIn } from './store';
+import {
+  creditOf,
+  earnedInYear,
+  endingFirst,
+  findMember,
+  newestRules,
+  openLots,
+  pointsIn,
+} from './store';
 
 /**
  * A guest's points, for whoever has the address. That may be a stranger, so it says nothing about the
@@ -37,6 +45,7 @@ export function registerRewardsPublicRoutes(
       const next = levels.find((l) => l.fromPoints > earned);
       return {
         points: Math.max(pointsIn(lots), 0),
+        creditPaise: (await creditOf(act, [member.id])).get(member.id) ?? 0,
         earning: rules?.active === true ? { earnPaise: rules.earnPaise } : null,
         pointPaise: rules?.pointPaise ?? 0,
         ending: endingFirst(lots),

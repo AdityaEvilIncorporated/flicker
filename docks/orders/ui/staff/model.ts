@@ -292,7 +292,8 @@ export const IN_KITCHEN: ReadonlySet<Stage> = new Set(['accepted', 'preparing', 
 export function orderTitle(o: Order): string {
   if (o.place) return o.place.name;
   if (o.practice) return 'Practice order';
-  const kind = o.kind === 'phone' ? 'Phone' : o.kind === 'counter' ? 'Counter' : 'Parcel';
+  const other = o.channel === 'delivery' ? 'Delivery' : 'Parcel';
+  const kind = o.kind === 'phone' ? 'Phone' : o.kind === 'counter' ? 'Counter' : other;
   return o.token ? `${kind} ${o.token}` : `${kind}, held`;
 }
 

@@ -1,9 +1,9 @@
 import { data, type TenantSession, type Tx } from '@flicker/db';
 import { businessDate } from '@flicker/money';
-import type { PaymentsCalls } from '@flicker/schemas';
+import type { BarCalls, PaymentsCalls } from '@flicker/schemas';
 import type { recordActivity } from '@flicker/station/activity';
 import type { ApprovalAction } from '@flicker/station/staff';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import * as t from '../db/schema';
 
 /** Why nothing was saved. Throwing undoes the transaction. */
@@ -22,11 +22,12 @@ export function refuse(reason: string, details: Readonly<Record<string, unknown>
 
 type Activity = Parameters<typeof recordActivity>[2];
 
-/** What reading the cash of Payments takes. */
+/** What reading the cash of guests takes. */
 export interface Work {
   readonly tx: Tx;
   readonly session: TenantSession;
   readonly payments: PaymentsCalls;
+  readonly bar: BarCalls;
 }
 
 /** Who does something, when and with which id. Everything goes through its `tx`. */
@@ -55,14 +56,18 @@ export interface Act extends Work {
 
 export const indiaDay = (at: Date): string => businessDate(at);
 
+/** To the microsecond, as Postgres keeps it. */
+const exactly = (time: SQL) =>
+  sql<string>`to_char(${time} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
 /** Whoever changes the cash of a restaurant takes turns. Undefined before the first shift. */
 export async function lockAccount({ tx, session }: Pick<Work, 'tx' | 'session'>) {
   const a = t.accounts;
   const [found] = await tx
     .select({
       countingSince: a.countingSince,
-      // To the microsecond, as Postgres keeps it.
-      readUntil: sql<string>`to_char(${a.readUntil} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      readUntil: exactly(sql`${a.readUntil}`),
+      barReadUntil: exactly(sql`coalesce(${a.barReadUntil}, ${a.countingSince})`),
     })
     .from(a)
     .where(eq(a.tenantId, session.tenantId))
