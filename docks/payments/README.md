@@ -45,7 +45,9 @@ really taken is always kept. What does not fit is for staff to look at: `bill_mi
 
 ## For other docks
 
-- `recordCash` is cash for something that is no bill. It is in `listCash` only, so that Shifts counts it
+- `recordCash` is cash for something that is no bill. It is in `listCash` only, so that Shifts counts it.
+  Undone at another outlet, it leaves the drawer of the outlet that counted it.
+  A mistake names what it undoes, and then leaves the drawer where that was counted
 - `readAccount`, `putOnAccount` and `takeOffAccount` are for docks that know who settles a bill without paying
   now: Accounts (they pay later) and Rewards (they paid ahead)
 - `payments.records` (`packages/schemas/src/docks/payments.ts`): `readPaid`, `isTakingPayments`,

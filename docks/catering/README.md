@@ -6,6 +6,8 @@ Works alone: dishes and prices are typed into the quote. With Menu on they are s
 off or read-only nothing new is quoted or agreed. Events, sheets and payments stay readable, and what was begun can be
 finished: notes, payments, an entry taken back, cancelling.
 
+With several outlets an event belongs to the one that made the quote.
+
 ## The quote
 
 - Lines with a price for each guest, a price for a number of things, or no price ("Included"). A date, a place, guests,

@@ -1,6 +1,6 @@
 # Handover
 
-Written 31 December 2026, 23:00 IST, by the lead that is leaving (Claude), for the new Claude that takes over. This repository has the code and its state. What it cannot hold is under "Not in the repo". Nobody is building anything now.
+Written 31 December 2026 by the lead that left, and brought up to date on 1 January 2027 by the cloud lead. This repository has the code and its state. What it cannot hold is under "Not in the repo".
 
 ## 1. Take the lead
 
@@ -15,40 +15,26 @@ If the lease is held by somebody else and its time has not passed, you help: tak
 - `v1.1.0` (`c18c688`) on the server and all four sites, since 31 December, 05:25 IST. `main` is at the same commit. The smoke test passed.
 - Ordering in the app is off for everyone and stays off until D-032 is met.
 - The pilot's owner agreed to the newest terms and price.
-- A made-up test restaurant is on the real server too, made by the script of PR 137. Its first orders have no kitchen tickets; the newer commit of that pull request repairs the cause and was tried on a local copy only.
+- A made-up test restaurant is on the real server too, made by the script of PR 137. Its first orders have no kitchen tickets; the cause is repaired on `dev`, and the script runs again after the release.
 
 ## 3. Merged into `dev`, not live
 
-Pull requests 120, 124 and 126 to 138, except 137: payment values reach the server safely, practice orders, a waiter call for WhatsApp tables, credit notes and bills for business guests with their screens, loading and error pages, several phones in a row, "Served" taken back, printing screens, the forms of the public site that land in the admin, and the deploy workflow.
+Pull requests 120, 124, 126 to 167 and 169. Up to 138: payment values reach the server safely, practice orders, a waiter call for WhatsApp tables, credit notes and bills for business guests, loading and error pages, several phones in a row, "Served" taken back, printing screens, the forms of the public site, and the deploy workflow. After that: the test restaurant, a busy server, asking only before approval, the agreement form, the new look, and the docks Payments, Shifts, Stock, Staff, Reports, Punch card, Rewards, Follow-ups, Games, Delivery, Accounts, Meal plans, Bar and Catering. Prepaid credit in Rewards can only be sold by the test restaurant.
 
 For the release that brings them (`v1.2.0`):
 
 - `infra/server/flicker.sh` changed, so `server.sh setup` must run once before `server.sh install`.
 - The server goes first, the four sites straight after. The edge Worker goes out together with the public site, otherwise the new forms do not arrive.
-- There are new database steps: control 0100, data 0021, orders 0242, billing 0330 and 0331, tables 0521, kitchen 0604, QR 0855. Try them on a restored backup first.
+- **Before the public site goes out, look in the real admin's price list whether Billing is set to "Live".** The features page says that it is ready (PR 155), but sign-up offers only what is "Live" there. Games, Bar, Meal plans and Catering stay "Coming soon" there (D-040, D-044).
+- There are new database steps: control 0100 and 0101, data 0021, and in the docks billing 0330 to 0332 and 0340, orders 0242, 0244 and 0260, tables 0521, kitchen 0604, QR 0855, payments 0400, 0401 and 0410 to 0413, punch card 1520, and the first ones of shifts 0900 and 0901, stock 1000, accounts 1100, staff 1200, rewards 1600 and 1601, follow-ups 1700, games 1800, delivery 1900, bar 2000, meal plans 2100 and catering 2200. Try them on a restored backup first.
 - The deploy workflow (PR 136) has never run, and the GitHub secrets it needs were not made yet. Without it: `edge.mjs production <tag>` from the Mac, see `docs/LAUNCH.md`, "Later releases".
-- `dev` as it is now had a full `pnpm check` only up to PR 132 and 133. The later ones passed GitHub's check one by one. The browser tests have not run on `dev` as a whole.
 
 ## 4. Open work, in this order
 
-"Next" and "Broken" are in full in each task file, on its own branch. All branches are pushed.
-
-| Order | Branch | State | Next step |
-|---|---|---|---|
-| 1 | `task/T-103` calmer screens | Built, no pull request, not reviewed. 3 sign-up browser tests fail, probably on old words | Fix the three, run all browser tests, review, merge. It goes first because it changes `ui/dock.ts` of every dock |
-| 2 | `task/T-094` punch card screens, PR 139 | Built and tested by its author, not reviewed | Merge `dev`, adapt to T-103, run `punch-card.spec.ts` again, review `docks/punch-card/api/stamps.ts` with care |
-| 3 | `claude/test-cafe` test restaurant, PR 137 | Built, GitHub's check passed, not reviewed. Conflicts with `dev` in `apps/api/src/server.ts` (imports) | Resolve, review `apps/api/test-cafe` and `scripts/release/test-cafe.mjs`. New docks are then listed in `apps/api/src/docks.ts` |
-| 4 | `task/T-105` busy server | Built and reviewed. The two changes after the review were not looked at again | Merge `dev`, `pnpm check`, the load test, a review of the two changes, pull request |
-| 5 | `task/T-120` ask first, the agreement form | Built, no pull request. Types and build failed in its last full check, probably because `pnpm install` was missing. Its browser tests never ran | As in its task file. It takes back T-065 on purpose (D-038) |
-| 6 | `task/T-124` payments by guests | Built, no pull request. 2 test files fail, the cause of both is known | As in its task file |
-| 7 | `claude/project-thread-mq1ie1` Razorpay's test keys | Two small commits: the test clock, and what the tries showed. No pull request | Review and merge. Autopay stays off: Razorpay refused the announcement of a monthly charge, see `docs/TRY-PAYMENTS.md` on that branch |
-
-Then:
-
-1. `pnpm check`, `pnpm pages` and every browser test on one commit of `dev`. Move `main` forward without force, tag `v1.2.0`, and put it live.
-2. T-107 and T-076. Nothing is built for either.
-3. T-121, T-122, T-123 (ideas are at the end of `T-094.md`), and T-125, T-126, T-127. No task files yet.
-4. T-128, T-129, T-131, T-133, T-132, T-134, and T-130 last. Their task files are written.
+1. Every browser test and `pnpm pages` on one commit of `dev`. Move `main` forward without force, tag `v1.2.0` on the Mac, and put it live.
+2. PR 168 Outlets. The review has begun and found one fault in credit note numbers. Every table that came meanwhile needs its outlet.
+3. Smaller things left from reviews. They are written on the pull requests named: cash of Meal plans (164) and Catering (167) goes to the drawer with `recordCash`, and Catering asks Billing about the composition scheme (167).
+4. T-107 and T-076. Nothing is built for either.
 
 Bar, prize games and prepaid meals stay "coming soon" for real restaurants until a CA or lawyer has looked at them (D-040).
 

@@ -51,7 +51,8 @@ export async function listCash(
           WHERE ${r.tenantId} = ${tenantId} AND ${r.method} = 'cash' AND (${r.createdAt}, ${r.id}) > ${from}
           ORDER BY ${r.createdAt}, ${r.id} LIMIT ${limit})
         UNION ALL
-        (SELECT ${o.id}, CASE WHEN ${o.amountPaise} > 0 THEN 'taken' ELSE 'returned' END, NULL,
+        (SELECT ${o.id}, CASE WHEN ${o.undoesId} IS NOT NULL THEN 'reversed'
+                              WHEN ${o.amountPaise} > 0 THEN 'taken' ELSE 'returned' END, ${o.undoesId},
                 ${o.staffId}, ${o.deviceId}, abs(${o.amountPaise}), ${o.at}, ${o.createdAt}
            FROM ${o}
           WHERE ${o.tenantId} = ${tenantId} AND (${o.createdAt}, ${o.id}) > ${from}
@@ -69,6 +70,27 @@ export async function listCash(
     at: new Date(row.at).toISOString(),
     savedAt: row.saved_at,
   }));
+}
+
+/**
+ * What was typed wrongly may be undone at another outlet, because they share what a customer owes and
+ * has. It leaves the drawer of the outlet where it was counted, so it is saved there. What was never
+ * recorded is not undone either.
+ */
+export async function undoOtherCash(
+  tx: Tx,
+  { tenantId, outletId }: TenantSession,
+  undo: typeof t.otherCash.$inferInsert & { readonly undoesId: string },
+): Promise<void> {
+  const o = t.otherCash;
+  const at = (id: string) => tx.execute(sql`SELECT set_config('app.outlet_id', ${id}, true)`);
+  await at('');
+  const [counted] = await tx
+    .select({ outletId: o.outletId })
+    .from(o)
+    .where(and(eq(o.tenantId, tenantId), eq(o.id, undo.undoesId)));
+  if (counted !== undefined) await tx.insert(o).values({ ...undo, outletId: counted.outletId });
+  await at(outletId ?? '');
 }
 
 /** Something is still to pay. */

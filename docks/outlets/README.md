@@ -25,11 +25,24 @@ This is in the base and works without this dock.
 
 ## What all outlets share
 
-The menu, customers and what they owe, rewards, punch cards, games, follow-ups, stock items and recipes,
-and the GST registration. People too, unless "Works at" names an outlet.
+The menu, customers and what they owe, rewards, prepaid credit, punch cards, meal plans, games, follow-ups,
+stock items and recipes, and the GST registration. People too, unless "Works at" names an outlet.
 
 A typed paper bill number counts once for the whole restaurant in rewards, punch cards and games. Two
 outlets that write their own paper bills with the same numbers on one day will meet that.
+
+## What each outlet has for itself
+
+Tables, orders, bills with their numbers, payments and drawers, shifts, hours, tips, expenses, purchases,
+deliveries, events of Catering and the whole Bar with its drinks, because a licence is for one address.
+
+Rules to keep when adding to these:
+
+- A number or an "is it there already" that the database keeps unique for the whole restaurant must not be
+  looked for at one outlet only. Give each outlet its own series, as Bar and credit notes have
+- A record made without internet belongs to the outlet of the device that made it, whoever brings it
+- A link for a guest goes by the code of the outlet that gives it (`codesForPlaces`). What is shared opens
+  from every outlet's link
 
 ## Rules
 

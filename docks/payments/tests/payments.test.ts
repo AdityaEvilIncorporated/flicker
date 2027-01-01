@@ -308,6 +308,14 @@ describe('what Shifts asks', () => {
       shop.askAs(who).recordCash({ changeId: randomUUID(), amountPaise, way });
     expect((await other(9_000, 'in')).ok).toBe(true);
     expect((await other(4_000, 'out')).ok).toBe(true);
+    // Typed wrongly, and undone at another device. What was never recorded is not undone either.
+    const [wrongId, undoId] = [randomUUID(), randomUUID()];
+    const office = { ...who, deviceId: manager.deviceId };
+    const undo = (undoes: string, changeId: string = randomUUID()) =>
+      shop.askAs(office).recordCash({ changeId, amountPaise: 700, way: 'out', undoes });
+    await shop.askAs(who).recordCash({ changeId: wrongId, amountPaise: 700, way: 'in' });
+    expect((await undo(wrongId, undoId)).ok).toBe(true);
+    expect((await undo(randomUUID())).ok).toBe(true);
     const seen = [];
     let after: { savedAt: string; moveId: string | null } = {
       ...{ savedAt: new Date(Date.now() - 600_000).toISOString(), moveId: null },
@@ -323,6 +331,8 @@ describe('what Shifts asks', () => {
     expect(seen.splice(4)).toMatchObject([
       { kind: 'taken', amountPaise: 9_000, paymentId: null, staffId: shop.people.manager },
       { kind: 'returned', amountPaise: 4_000, paymentId: null },
+      { kind: 'taken', amountPaise: 700, moveId: wrongId, paymentId: null },
+      { kind: 'reversed', amountPaise: 700, moveId: undoId, paymentId: wrongId },
     ]);
     const sums = await shop.ask.sumDays({ fromDay: DAY, toDay: DAY });
     expect(JSON.stringify(sums)).not.toContain('9000');
@@ -332,6 +342,34 @@ describe('what Shifts asks', () => {
       { kind: 'returned', amountPaise: 5_000 },
       { kind: 'reversed', amountPaise: 50_000, paymentId, deviceId: manager.deviceId },
     ]);
+  });
+
+  test('cash that is no bill is undone in the drawer of the outlet that counted it', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    const there = await shop.openOutlet();
+    const role = 'manager' as const;
+    const here = shop.askAs({
+      ...{ staffId: shop.people.manager, deviceId: till.deviceId, role, outletId: shop.outletId },
+    });
+    const second = shop.askAs({
+      ...{ staffId: there.manager.staffId, deviceId: there.manager.id, role },
+      outletId: there.outletId,
+    });
+    const both = { amountPaise: 700 };
+    const ids = { here: randomUUID(), there: randomUUID() };
+    await here.recordCash({ ...both, changeId: ids.here, way: 'in' });
+    await second.recordCash({ ...both, changeId: ids.there, way: 'in' });
+    await second.recordCash({ ...both, changeId: randomUUID(), way: 'out', undoes: ids.here });
+    await here.recordCash({ ...both, changeId: randomUUID(), way: 'out', undoes: ids.there });
+    const after = { savedAt: new Date(Date.now() - 600_000).toISOString(), moveId: null };
+    for (const [ask, id] of [[here, ids.here] as const, [second, ids.there] as const]) {
+      const answer = await ask.listCash({ after, limit: 10 });
+      expect(answer.ok && answer.value.moves).toMatchObject([
+        { kind: 'taken', moveId: id },
+        { kind: 'reversed', paymentId: id },
+      ]);
+    }
   });
 
   test('the bills that are not paid, and whether payments are recorded at all', async () => {
