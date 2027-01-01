@@ -205,3 +205,4 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-136](tasks/T-136.md) | Simpler screens for guests and staff | T-135 | Strongest | Done (PR 174) |
 | [T-137](tasks/T-137.md) | Keyboard shortcuts for taking orders | T-093, T-135 | Strong | Done (PR 175) |
 | [T-138](tasks/T-138.md) | Prices for each restaurant, set at the approval | T-120 | Strongest | Done (PR 182) |
+| T-139 | The last check of a restore takes good copies and still refuses damaged ones | T-130 | Strongest | In progress, by the Mac. Before any real restaurant (D-049) |

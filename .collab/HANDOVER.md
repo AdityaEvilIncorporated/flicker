@@ -56,9 +56,10 @@ For the release itself:
 ## 4. Open work, in this order
 
 1. `v1.3.1`. Its commit is the merge of pull request 183 into `dev`. On the Mac: `pnpm pages` on it, try the two database steps on a restored backup, move `main` forward to it without force, tag it, then the steps of `docs/LAUNCH.md`, "Later releases".
-2. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
-3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
-4. T-107 and T-076. Nothing is built for either.
+2. `v1.3.2`: the mended last check of a restore first (T-139), then a full restore as a test. No real restaurant is approved before both (D-049). PR 185, a locked till that rings for waiting QR orders, goes along.
+3. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
+4. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
+5. T-107 and T-076. Nothing is built for either.
 
 Bar, prize games and prepaid meals stay "coming soon" for real restaurants until a CA or lawyer has looked at them (D-040).
 
