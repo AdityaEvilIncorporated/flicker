@@ -3,9 +3,9 @@
 Updated 2 January 2027, 03:00 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
 **Live:** `v1.3.2` (`2b1fcae6`), since 2 January, 02:44 IST. `main` is the same commit. A full restore of a real backup with it said "The copy is good", so real restaurants may be approved (D-049). Ordering in the app may be on for everyone (D-048).
-**`dev`, not live:** the smoke test waits up to a minute for Cloudflare after a deploy.
-**Open pull requests:** 189, guests pay by UPI from the table (T-140). Its author makes two changes.
-**Being built:** restaurants pay their subscription. Both go into the next release, and nothing else does.
+**`dev`, not live:** `v1.4.0`, described in `HANDOVER.md`, part 3: guests pay by UPI from the table, restaurants pay their plan by hand, and a more patient smoke test.
+**Open pull requests:** 191, a livelier punch card, for the release after that.
+**Being built:** follow-ups by WhatsApp that go out by themselves (steps 1701 and, in the control database, 0104).
 **Broken:** nothing that is known. Nothing was tried on a real phone, keyboard or printer.
 
 ## How far each part is
@@ -42,7 +42,7 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 
 ## What to do first
 
-1. Review and merge 189 and the payment of subscriptions, run every browser test, and name one commit for the next release.
+1. Release `v1.4.0` from the Mac, as in `HANDOVER.md`, parts 3 and 4.
 2. Check the look of Outlets.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.
