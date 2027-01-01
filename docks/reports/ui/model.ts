@@ -75,6 +75,9 @@ export function spanText({ fromDay, toDay }: Span): string {
   });
   return `${first} to ${last}`;
 }
+/** Short, to stand beside a field. */
+export const shortSpanText = (span: Span) =>
+  spanText(span).replace(/[A-Z][a-z]{3,}/g, (month) => month.slice(0, 3));
 export const whenText = (at: string) =>
   new Date(at).toLocaleString('en-IN', {
     ...{ timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' },
@@ -85,8 +88,13 @@ export const timeText = (at: number) =>
     ...{ timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' },
   });
 
-export const rupees = (paise: number) =>
+/** For a column, where the points stand under each other. */
+export const exact = (paise: number) =>
   paise < 0 ? `−${formatPaise(-paise)}` : formatPaise(paise);
+/** For a sentence. */
+export const rupees = (paise: number) => exact(paise).replace(/\.00$/, '');
+/** Beside a bar, which is no longer for some paise. */
+export const wholeRupees = (paise: number) => rupees(Math.round(paise / 100) * 100);
 export const plural = (many: number, one: string, more = `${one}s`) =>
   `${many.toLocaleString('en-IN')} ${many === 1 ? one : more}`;
 

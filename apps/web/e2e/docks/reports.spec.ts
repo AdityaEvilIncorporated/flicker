@@ -24,6 +24,11 @@ test.use({ actionTimeout: 10_000 });
 
 const PHONE = { width: 360, height: 780 };
 const COMPUTER = { width: 1366, height: 768 };
+/** With the margins that browsers leave. */
+const A4 = {
+  format: 'A4',
+  margin: { top: '10mm', bottom: '10mm', left: '10mm', right: '10mm' },
+};
 const reports = '/#/d/reports/reports';
 
 async function checked(page: Page, name: string) {
@@ -77,7 +82,7 @@ test('a manager reads the day, goes into a discount, and takes it along', async 
   await order(page, () => add(page, 'Masala dosa'));
   await button(page, 'Make bill for ₹147').click();
   await takeCash(page, '₹147');
-  // 60 + 90 less ten percent is 135, with 5% GST 141.75, and the bill is in whole rupees.
+  // 60 + 90 less ten percent is 135. CGST and SGST are 3.38 each, and the bill is in whole rupees.
   await order(page, async () => {
     for (const size of [/^Small/, /^Large/]) {
       await add(page, 'Lassi');
@@ -88,6 +93,7 @@ test('a manager reads the day, goes into a discount, and takes it along', async 
   });
   await button(page, 'Discount').click();
   await page.getByLabel('Percent', { exact: true }).fill('10');
+  await button(page, 'Add discount').click();
   await button(page, 'Make bill for ₹142').click();
   await takeCash(page, '₹142');
   await button(page, 'Refund').click();
@@ -108,17 +114,17 @@ test('a manager reads the day, goes into a discount, and takes it along', async 
   await expect(page.getByText('billed on 2 bills')).toBeVisible();
   const bills = region(page, 'Bills');
   for (const line of [
-    'Sales before tax₹275',
-    'GST₹13.75',
-    'Rounding₹0.25',
-    'Total billed₹289',
-    'Given back on credit notes−₹42',
-    'Left after that₹247',
+    'Sales before tax₹275.00',
+    'GST₹13.76',
+    'Rounding₹0.24',
+    'Total billed₹289.00',
+    'Refunds, on credit notes−₹42.00',
+    'Left after that₹247.00',
   ]) {
     await expect(bills).toContainText(line);
   }
   await expect(bills).toContainText('Discounts of ₹15 are already off.');
-  await expect(region(page, 'Orders')).toContainText('Eat here, 2 orders₹290');
+  await expect(region(page, 'Orders')).toContainText('Eat here, 2 orders₹290.00');
   await expect(region(page, 'Cash drawers')).toContainText('Shifts closed1');
   await expect(page.getByText('These figures may not be complete')).toBeHidden();
   await checked(page, 'summary');
@@ -132,7 +138,7 @@ test('a manager reads the day, goes into a discount, and takes it along', async 
   await expect(heading(page, /^Reports, \d/)).toBeVisible();
   await expect(button(page, 'Download Excel')).toBeHidden();
   await expect(page.getByRole('tablist')).toBeHidden();
-  const paper = await page.pdf({ format: 'A4', path: 'test-results/orders/reports-summary.pdf' });
+  const paper = await page.pdf({ ...A4, path: 'test-results/orders/reports-summary.pdf' });
   expect(paper.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
   await page.emulateMedia({ media: null });
 
@@ -170,7 +176,8 @@ test('a manager reads the day, goes into a discount, and takes it along', async 
   await expect(page).toHaveURL(/tax\/2026-12-02_2026-12-03$/);
   await expect(page.getByText('No bills on these days')).toBeVisible();
 
-  await page.goto('/#/settings/activity');
+  await page.setViewportSize(PHONE);
+  await page.goto('/#/activity');
   await expect(page.getByText('Report downloaded as Excel').first()).toBeVisible();
 });
 
@@ -277,7 +284,8 @@ test('a busy month fits, and says what may be missing', async ({ page, context }
   await expect(region(page, 'Cash drawers')).toContainText('₹430 short');
   await checked(page, 'month');
   await page.emulateMedia({ media: 'print' });
-  await page.pdf({ format: 'A4', path: 'test-results/orders/reports-month.pdf' });
+  const paper = await page.pdf({ ...A4, path: 'test-results/orders/reports-month.pdf' });
+  expect(paper.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
   await page.emulateMedia({ media: null });
   await tab(page, 'Items');
   await expect(page.getByRole('row')).toHaveCount(51);

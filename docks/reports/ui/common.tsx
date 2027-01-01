@@ -2,7 +2,7 @@ import { isNoAnswer, useServer, type Loaded, type ServerError } from '@flicker/d
 import { Button, ErrorState, Loading } from '@flicker/ui';
 import type { ReactNode } from 'react';
 import type { Missing } from '../figures';
-import { plural, rupees, whenText, type Bar } from './model';
+import { exact, plural, whenText, type Bar } from './model';
 
 export const LINK = 'text-primary underline underline-offset-4';
 
@@ -40,7 +40,7 @@ export const Line = ({
   isSum?: boolean;
 }) => (
   <div
-    className={`flex min-h-8 items-baseline justify-between gap-4 py-1 ${
+    className={`flex min-h-8 items-baseline justify-between gap-4 py-1 print:min-h-0 ${
       isSum ? 'border-t border-on-surface text-label-lg' : ''
     }`}
   >
@@ -58,7 +58,7 @@ export const Money = ({
   isSum?: boolean;
 }) => (
   <Line name={name} isSum={isSum}>
-    {rupees(paise)}
+    {exact(paise)}
   </Line>
 );
 

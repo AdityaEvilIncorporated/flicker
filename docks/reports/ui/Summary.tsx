@@ -8,7 +8,7 @@ import {
   type Summary as Figures,
 } from '../figures';
 import { Bars, Line, Money, Part } from './common';
-import { countDays, plural, rupees, toBars, today } from './model';
+import { countDays, plural, rupees, toBars, today, wholeRupees } from './model';
 
 /** One page with the whole day, or all the days together. */
 export function Summary({ data }: { data: Figures }) {
@@ -27,6 +27,25 @@ export function Summary({ data }: { data: Figures }) {
     : (orders?.days ?? []).map((d) => ({ day: d.day, paise: d.amountPaise }));
   const { by, bars } = toBars(data, days, today());
   const word = bills ? 'Billed' : 'Ordered';
+  const hasBars = countDays(data) > 1 && bars.some((b) => b.value > 0);
+  const others = (
+    <>
+      {orders && orders.channels.length > 0 && (
+        <Part title="Orders" hint={bills ? 'As ordered, before discount and tax.' : undefined}>
+          <dl>
+            {orders.channels.map(({ channel, orders: many, amountPaise }) => (
+              <Money
+                key={channel}
+                name={`${CHANNEL[channel]}, ${plural(many, 'order')}`}
+                paise={amountPaise}
+              />
+            ))}
+          </dl>
+        </Part>
+      )}
+      {drawers && <CashDrawers drawers={drawers} />}
+    </>
+  );
   return (
     <>
       {(bills || orders) && (
@@ -41,6 +60,7 @@ export function Summary({ data }: { data: Figures }) {
           </span>
         </p>
       )}
+      {/* Many days make a long list, so it has a column of its own. */}
       <div className="grid items-start gap-x-12 gap-y-6 lg:grid-cols-2 print:grid-cols-2">
         <div className="flex flex-col gap-6">
           {bills && <Billed sums={bills.all} />}
@@ -54,27 +74,16 @@ export function Summary({ data }: { data: Figures }) {
               </dl>
             </Part>
           )}
+          {hasBars && others}
         </div>
         <div className="flex flex-col gap-6">
-          {countDays(data) > 1 && bars.some((b) => b.value > 0) && (
+          {hasBars ? (
             <Part title={`${word} ${by === 'day' ? 'each day' : 'each month'}`}>
-              <Bars label={`${word} by ${by}`} bars={bars} show={rupees} />
+              <Bars label={`${word} by ${by}`} bars={bars} show={wholeRupees} />
             </Part>
+          ) : (
+            others
           )}
-          {orders && orders.channels.length > 0 && (
-            <Part title="Orders" hint={bills ? 'As ordered, before discount and tax.' : undefined}>
-              <dl>
-                {orders.channels.map(({ channel, orders: many, amountPaise }) => (
-                  <Money
-                    key={channel}
-                    name={`${CHANNEL[channel]}, ${plural(many, 'order')}`}
-                    paise={amountPaise}
-                  />
-                ))}
-              </dl>
-            </Part>
-          )}
-          {drawers && <CashDrawers drawers={drawers} />}
         </div>
       </div>
     </>
@@ -96,7 +105,7 @@ function Billed({ sums }: { sums: BillSums }) {
         {sums.vatPaise !== 0 && <Money name="VAT" paise={sums.vatPaise} />}
         {sums.roundOffPaise !== 0 && <Money name="Rounding" paise={sums.roundOffPaise} />}
         <Money isSum name="Total billed" paise={sums.totalPaise} />
-        {refundedPaise > 0 && <Money name="Given back on credit notes" paise={-refundedPaise} />}
+        {refundedPaise > 0 && <Money name="Refunds, on credit notes" paise={-refundedPaise} />}
         {chargeOffPaise > 0 && <Money name="Service charge taken off" paise={-chargeOffPaise} />}
         {refundedPaise + chargeOffPaise > 0 && (
           <Money isSum name="Left after that" paise={keptPaise(sums)} />

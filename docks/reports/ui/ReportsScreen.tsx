@@ -1,5 +1,5 @@
 import { replacePage, useOnline, type ScreenProps } from '@flicker/dock-sdk/ui';
-import { Button, Field, PageHeader, Select, Tabs, useToast } from '@flicker/ui';
+import { Button, cx, Field, PageHeader, Select, Tabs, useToast } from '@flicker/ui';
 import { useState, type ReactNode } from 'react';
 import {
   CHANGE,
@@ -24,6 +24,7 @@ import {
   readPeriod,
   REPORTS_PATH,
   spanProblem,
+  shortSpanText,
   spanText,
   timeText,
   today,
@@ -44,16 +45,27 @@ export default function ReportsScreen({ canChange, rest }: ScreenProps) {
   const title = kind === undefined ? 'Reports' : CHANGE[kind];
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
-      <PageHeader title={title} back={kind && pageHref('tax', period)}>
-        {kind === undefined && <TakeAlong span={span} canChange={canChange} />}
-      </PageHeader>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 print:[zoom:0.8]">
+      <PageHeader title={title} back={kind && pageHref('tax', period)} />
       <h1 className="hidden text-headline print:block">
         {title}, {spanText(span)}
       </h1>
-      <Period key={period} preset={preset} span={span} page={page} kind={kind} />
+      <div className="flex flex-wrap items-end justify-between gap-3 print:hidden">
+        <Period key={period} preset={preset} span={span} page={page} kind={kind} />
+        {kind === undefined && (
+          <div className="hidden lg:block">
+            <TakeAlong span={span} canChange={canChange} />
+          </div>
+        )}
+      </div>
       {kind === undefined ? (
-        <Pages page={page} period={period} span={span} />
+        <>
+          <Pages page={page} period={period} span={span} />
+          {/* Below the figures on a phone, which they would push off the screen. */}
+          <div className="lg:hidden print:hidden">
+            <TakeAlong span={span} canChange={canChange} />
+          </div>
+        </>
       ) : (
         <ChangesPage key={`${kind} ${period}`} kind={kind} span={span} />
       )}
@@ -76,7 +88,7 @@ function TakeAlong({ span, canChange }: { span: Span; canChange: boolean }) {
     }
   };
   return (
-    <>
+    <div className="flex gap-2">
       {canChange && online && (
         <Button look="secondary" busy={busy} onClick={() => void download()}>
           Download Excel
@@ -85,7 +97,7 @@ function TakeAlong({ span, canChange }: { span: Span; canChange: boolean }) {
       <Button look="secondary" onClick={() => window.print()}>
         Print or PDF
       </Button>
-    </>
+    </div>
   );
 }
 
@@ -105,13 +117,13 @@ function Period({
   const problem = spanProblem(days);
   const show = (period: string) => replacePage(pageHref(page, period, kind));
   return (
-    <div className="flex flex-wrap items-end gap-3 print:hidden">
+    <div className={cx('flex items-end gap-3', isOther && 'flex-wrap')}>
       <Select
         label="Days"
         value={isOther ? 'other' : preset}
         options={OPTIONS}
         onChange={(value) => (value === 'other' ? setIsOther(true) : show(value))}
-        className="w-44"
+        className="w-40 shrink-0"
       />
       {isOther ? (
         <form
@@ -149,7 +161,9 @@ function Period({
           )}
         </form>
       ) : (
-        <p className="flex min-h-touch items-center text-on-surface-variant">{spanText(span)}</p>
+        <p className="flex min-h-touch items-center text-on-surface-variant">
+          {shortSpanText(span)}
+        </p>
       )}
     </div>
   );

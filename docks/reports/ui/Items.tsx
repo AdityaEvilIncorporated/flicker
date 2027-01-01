@@ -2,7 +2,7 @@ import { Button, Empty, Select, Table } from '@flicker/ui';
 import { useState } from 'react';
 import type { Items as Figures } from '../figures';
 import { Hint, Part } from './common';
-import { plural, rupees, soldText, sortItems, type Order } from './model';
+import { exact, plural, soldText, sortItems, type Order } from './model';
 
 const FIRST = 50;
 const ORDERS = [
@@ -64,7 +64,7 @@ export function Items({ data: { source, items, unsold } }: { data: Figures }) {
               {
                 head: 'Sales',
                 numeric: true,
-                cell: (i) => <span className="tabular-nums">{rupees(i.amountPaise)}</span>,
+                cell: (i) => <span className="tabular-nums">{exact(i.amountPaise)}</span>,
               },
             ]}
           />

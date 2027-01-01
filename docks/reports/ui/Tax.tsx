@@ -1,7 +1,7 @@
 import { Empty, Table } from '@flicker/ui';
 import { CHANGE, rateName, REGIME, type TaxPage, type Taxes, type TaxRate } from '../figures';
 import { Hint, LINK, Money, Part } from './common';
-import { pageHref, rupees } from './model';
+import { exact, pageHref, rupees } from './model';
 
 export function Tax({ data, period }: { data: TaxPage; period: string }) {
   const { taxes, changes } = data;
@@ -43,7 +43,7 @@ export function Tax({ data, period }: { data: TaxPage; period: string }) {
               {
                 head: 'Amount',
                 numeric: true,
-                cell: (c) => <span className="tabular-nums">{rupees(c.amountPaise)}</span>,
+                cell: (c) => <span className="tabular-nums">{exact(c.amountPaise)}</span>,
               },
             ]}
           />
@@ -61,7 +61,7 @@ function Rates({ taxes }: { taxes: Taxes }) {
   }
   const amount = (head: string, of: (rate: TaxRate) => number) => ({
     ...{ head, numeric: true },
-    cell: (r: TaxRate) => <span className="tabular-nums">{rupees(of(r))}</span>,
+    cell: (r: TaxRate) => <span className="tabular-nums">{exact(of(r))}</span>,
   });
   const hasVat = rates.some((r) => r.kind === 'vat');
   return (
@@ -98,7 +98,9 @@ function Rates({ taxes }: { taxes: Taxes }) {
           </dl>
         )}
         {off > 0 && (
-          <Hint>Credit notes of these days took off {rupees(off)} of tax. It is not in here.</Hint>
+          <Hint>
+            Credit notes of these days took off {rupees(off)} of tax. It is already left out above.
+          </Hint>
         )}
       </div>
     </Part>

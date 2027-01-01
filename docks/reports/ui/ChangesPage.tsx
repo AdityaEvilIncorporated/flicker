@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { ChangeEntry } from '@flicker/schemas';
 import type { Changes, ChangeKind, Span } from '../figures';
 import { Hint, Waiting } from './common';
-import { plural, query, REPORTS_PATH, rupees, whenText } from './model';
+import { exact, plural, query, REPORTS_PATH, rupees, whenText } from './model';
 
 /** Every change of one kind, with who made it and why. */
 export function ChangesPage({ kind, span }: { kind: ChangeKind; span: Span }) {
@@ -30,9 +30,11 @@ export function ChangesPage({ kind, span }: { kind: ChangeKind; span: Span }) {
   if (data.total === 0) return <Empty title="None on these days" />;
   return (
     <div className="flex max-w-2xl flex-col gap-3">
-      <Hint>
-        {plural(data.total, 'time')}, {rupees(data.totalPaise)} together. The newest first.
-      </Hint>
+      {data.total > 1 && (
+        <Hint>
+          {plural(data.total, 'time')}, {rupees(data.totalPaise)} together. The newest first.
+        </Hint>
+      )}
       <ul className="divide-y divide-outline-variant border-y border-outline-variant">
         {pages.flatMap(({ changes, people }) =>
           changes.map((change) => <Change key={change.id} change={change} people={people} />),
@@ -68,7 +70,7 @@ function Change({ change, people }: { change: ChangeEntry; people: Changes['peop
           {allowed}
         </p>
       </div>
-      <span className="shrink-0 tabular-nums">{rupees(amountPaise)}</span>
+      <span className="shrink-0 tabular-nums">{exact(amountPaise)}</span>
     </li>
   );
 }

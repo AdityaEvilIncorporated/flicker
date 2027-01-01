@@ -5,6 +5,7 @@ import {
   rupees,
   soldText,
   sortItems,
+  shortSpanText,
   spanProblem,
   spanText,
   toBars,
@@ -38,6 +39,7 @@ test('days are said once', () => {
   expect(said('2027-01-01', NOW)).toBe('1 to 3 January 2027');
   expect(said('2026-11-30', '2026-12-02')).toBe('30 November to 2 December 2026');
   expect(said('2026-12-28', NOW)).toBe('28 December 2026 to 3 January 2027');
+  expect(shortSpanText({ fromDay: '2026-05-28', toDay: NOW })).toBe('28 May 2026 to 3 Jan 2027');
 });
 
 test('a day without sales has a bar too, and months take over from days', () => {
