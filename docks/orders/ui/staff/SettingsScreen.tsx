@@ -27,7 +27,7 @@ export default function SettingsScreen({ canChange }: ScreenProps) {
     });
 
   const choose = (key: string, label: string, yes: string, no: string) => (
-    <div className="flex flex-col gap-2 p-3">
+    <div className="flex flex-col gap-2 p-4">
       <p>{label}</p>
       <Pills
         label={label}
@@ -52,11 +52,11 @@ export default function SettingsScreen({ canChange }: ScreenProps) {
           {choose('counterPayFirst', 'Counter orders', 'Pay first', 'Pay later')}
           {value('counterPayFirst') &&
             choose('kitchenAfterPayment', 'Kitchen starts', 'After payment', 'At once')}
-          <p className="flex justify-between p-3">
+          <p className="flex justify-between px-4 py-3">
             <span>Table and phone orders</span>
             <span className="text-on-surface-variant">Pay later</span>
           </p>
-          <p className="flex justify-between p-3">
+          <p className="flex justify-between px-4 py-3">
             <span>Token numbers</span>
             <span className="text-on-surface-variant">Start again each day</span>
           </p>
@@ -92,7 +92,7 @@ function Letter() {
   }
   if (none) {
     return (
-      <p className="p-3 text-on-surface-variant">
+      <p className="px-4 py-3 text-on-surface-variant">
         Token letters belong to shared devices. Open this on the counter device to set its letter.
       </p>
     );
@@ -102,7 +102,7 @@ function Letter() {
   const fits = /^[A-HJ-NP-Z]{1,3}$/.test(wanted);
   return (
     <form
-      className="flex flex-col gap-2 p-3"
+      className="flex flex-col gap-2 p-4"
       onSubmit={(e) => {
         e.preventDefault();
         void run(async () => {
