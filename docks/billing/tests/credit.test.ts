@@ -167,6 +167,22 @@ describe('a refund of a tax invoice', () => {
     expect(await last(shop.bills)).toBe('C-0/2728/000001');
   });
 
+  test('an owner without a device refunds at two outlets, and no number is given out twice', async () => {
+    const shop = await world.restaurant();
+    const there = await shop.openSecond();
+    const here = await (await shop.till('manager')).issue();
+    const second = await there.manager.issue();
+    const last = async (by: typeof shop.bills, bill: BillView) =>
+      (await by.change(bill, '/refunds', { amountPaise: 1_000, reason: 'Cold' })).creditNotes.at(-1)
+        ?.number;
+    expect(await last(shop.bills, here)).toBe('C-0/2627/000001');
+    const first = await last(there.bills, second);
+    expect(first).toMatch(/^C-0[0-9A-Z]{3}\/2627\/0001$/);
+    // Each goes on with its own.
+    expect(await last(shop.bills, here)).toBe('C-0/2627/000002');
+    expect(await last(there.bills, second)).toBe(first?.replace(/1$/, '2'));
+  });
+
   test('without GST registration, and in the composition scheme, there is no credit note', async () => {
     const open = [
       await world.restaurant(NONE),

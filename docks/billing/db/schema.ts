@@ -170,6 +170,8 @@ export const chargeRemovals = pgTable('dk_billing_charge_removals', {
 export const creditSeries = pgTable('dk_billing_credit_series', {
   ...key(),
   deviceId: uuid('device_id'),
+  /** Only on one without a device. Empty means the first outlet. */
+  outletId: uuid('outlet_id'),
   series: text('series').notNull(),
   madeIn: text('made_in')
     .notNull()

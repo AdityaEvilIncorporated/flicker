@@ -440,6 +440,24 @@ export function createReceiver({
     });
   }
 
+  /** What a device made belongs to its outlet, also when another device brings it. */
+  async function madeAtOutlet(
+    session: TenantSession,
+    senderId: string,
+    claims: PassClaims | undefined,
+  ): Promise<TenantSession> {
+    if (claims === undefined || claims.deviceId === senderId) return session;
+    const { tenantId } = session;
+    const d = data.devices;
+    const [maker] = await dataDb.withTenant({ tenantId }, (tx) =>
+      tx
+        .select({ outletId: d.outletId })
+        .from(d)
+        .where(and(eq(d.tenantId, tenantId), eq(d.id, claims.deviceId))),
+    );
+    return { ...session, ...maker };
+  }
+
   const isUnsettled = (row: { status: StoredStatus; reason: string | null }) =>
     row.status === 'held' && MAY_BE_SETTLED_BY_A_COPY.includes(row.reason);
   const finish = (outcome: Outcome) => ({
@@ -471,11 +489,12 @@ export function createReceiver({
       }
       // A manager who approved one thing did not sign in to make records.
       const claims = read?.approves === undefined ? read : undefined;
+      const place = await madeAtOutlet(session, deviceId, claims);
       const run = (decide: (tx: Tx) => Promise<Outcome>) =>
-        store(session, deviceId, record, claims, decide);
+        store(place, deviceId, record, claims, decide);
       const key = `${session.tenantId}/${record.id}`;
       try {
-        const result = await run((tx) => check(tx, session, deviceId, record, claims, docks));
+        const result = await run((tx) => check(tx, place, deviceId, record, claims, docks));
         slowTries.delete(key);
         return { ...result, id: sent.id };
       } catch (err) {
