@@ -1,4 +1,4 @@
-import { ordersCalls, type OrderLineView, type OrderView } from '@flicker/schemas';
+import { billingCalls, ordersCalls, type OrderLineView, type OrderView } from '@flicker/schemas';
 import { businessDate } from '@flicker/money';
 import { defineEventConsumer, type EventHandlerContext } from '@flicker/station/events';
 import { tellScreens } from '@flicker/station/live';
@@ -31,6 +31,8 @@ export async function followOrder(
   act: Omit<Act, 'log'>,
   order: OrderView,
   mayBegin = true,
+  /** Asked once it is this one's turn, or a bill made meanwhile would be forgotten again. */
+  billed: () => Promise<number | null> = () => Promise.resolve(null),
 ): Promise<void> {
   if (order.channel !== 'delivery' || order.practice === true) return;
   // Nobody has said yes to it yet.
@@ -46,6 +48,7 @@ export async function followOrder(
     totalPaise: order.totalPaise,
     orderPaid: order.markedPaid && order.totalPaise > 0,
     orderLabel: order.token,
+    billPaise: await billed(),
   };
   const before = await findDelivery(act, id);
   if (before === undefined) {
@@ -98,6 +101,42 @@ export async function followOrder(
   tellScreens(session, deliveryManifest, id);
 }
 
+/**
+ * What the bills of this order come to. Null without a bill, and for a bill together with other
+ * orders, because nobody can say which part of it is paid at this door.
+ */
+async function billedFor(
+  callDock: EventHandlerContext['callDock'],
+  orderId: string,
+): Promise<number | null> {
+  const answer = await callDock('billing', billingCalls).listOrderBills({ orderId });
+  // Billing is not there, or has never been on.
+  if (!answer.ok || answer.value.bills.length === 0) return null;
+  const { bills } = answer.value;
+  if (bills.some((bill) => bill.orderIds.length !== 1)) return null;
+  return bills.reduce((sum, bill) => sum + bill.payablePaise - bill.refundedPaise, 0);
+}
+
+/** A bill was made, voided or given back, so the sum to collect may be another one. */
+async function followBill(context: EventHandlerContext): Promise<void> {
+  const { tx, session, event, callDock } = context;
+  const answer = await callDock('billing', billingCalls).readBill({ billId: event.recordId });
+  if (!answer.ok) throw new Error(`Billing did not show the bill: ${answer.refusal.reason}`);
+  await lockDeliveries({ tx, session });
+  for (const orderId of answer.value.orderIds) {
+    const delivery = await findDelivery({ tx, session }, orderId);
+    // Not in the log yet, or never: it asks for its bill when it comes.
+    if (delivery === undefined) continue;
+    const billPaise = await billedFor(callDock, orderId);
+    if (billPaise === delivery.billPaise) continue;
+    await tx
+      .update(t.deliveries)
+      .set({ billPaise })
+      .where(and(eq(t.deliveries.tenantId, session.tenantId), eq(t.deliveries.id, orderId)));
+    tellScreens(session, deliveryManifest, orderId);
+  }
+}
+
 export function createDeliveryConsumer(now: () => Date = () => new Date()) {
   const follow = async ({
     tx,
@@ -116,6 +155,7 @@ export function createDeliveryConsumer(now: () => Date = () => new Date()) {
       },
       answer.value,
       mayBegin,
+      () => billedFor(callDock, event.recordId),
     );
   };
   return defineEventConsumer(deliveryManifest, {
@@ -124,6 +164,8 @@ export function createDeliveryConsumer(now: () => Date = () => new Date()) {
     'orders.order.line_cancelled': follow,
     'orders.order.cancelled': follow,
     'orders.order.marked_paid': follow,
+    'billing.bill.issued': followBill,
+    'billing.bill.changed': followBill,
   });
 }
 

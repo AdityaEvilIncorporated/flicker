@@ -123,6 +123,12 @@ export function DeliveryPage({
               {data.collectPaise === 0 ? 'Nothing' : rupees(data.collectPaise ?? 0)}
             </Sum>
           </dl>
+          {data.orderId !== null &&
+            data.hasBill === false &&
+            data.collectPaise !== 0 &&
+            data.collectPaise === data.totalPaise && (
+              <Hint>Before any added tax. Once the bill is made, this is what it comes to.</Hint>
+            )}
           <div className="flex flex-wrap gap-4">
             {canChange && stage !== 'cancelled' && (
               <a

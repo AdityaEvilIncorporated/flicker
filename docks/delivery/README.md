@@ -8,6 +8,7 @@ Works alone: orders are typed in. With Orders, every delivery order taken there 
 
 - A delivery that comes from Orders has the id of its order, so it cannot be there twice. A typed one has the app's name and order number, and the same number of the same app is refused, whatever the capitals, spaces or `#`
 - The stage follows from the steps, which are only ever added (`rules.ts`). A wrong tap is not erased: a `reopened` step puts the delivery back on its way, and its cash does not count
+- **What to collect is what the bill comes to**, with its tax and discount, once Billing has made one for this order alone. Before that it is the order's total, which has no added tax in it, and the page says so. What somebody typed wins over both
 - Packing needs a tick for every line. A cancelled line in Orders leaves the list
 - **A rider is any active staff member who may carry** (`deliveries.carry`: waiter, cashier, managers). There is no role of its own
 - "My runs" shows what was given to the person who is signed in, with address and number, until the run ends. What they ended stays for the day without name, address or number. Giving a run is in the activity log, so the owner sees who got a customer's number

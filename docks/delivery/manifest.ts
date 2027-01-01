@@ -19,7 +19,7 @@ export const deliveryManifest = {
     requires: [],
   },
   requiresDocks: [],
-  usesDocks: ['orders'],
+  usesDocks: ['orders', 'billing'],
   events: {
     sends: [],
     consumes: [
@@ -28,6 +28,8 @@ export const deliveryManifest = {
       'orders.order.line_cancelled',
       'orders.order.cancelled',
       'orders.order.marked_paid',
+      'billing.bill.issued',
+      'billing.bill.changed',
     ],
   },
   settings: {},

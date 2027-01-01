@@ -8,7 +8,7 @@ import { DAY, deliveryWorld, line, NOON } from './world';
 
 vi.setConfig({ testTimeout: 30_000 });
 const world = deliveryWorld();
-const { clock, orders } = world;
+const { billing, clock, orders } = world;
 const later = (minutes: number) =>
   void (clock.now = new Date(clock.now.getTime() + minutes * 60_000));
 
@@ -388,6 +388,51 @@ describe('with Orders', () => {
     await hear(id);
     await boss.ok(`/deliveries/${id}/steps`, send);
     expect((await rider.get('/runs')).runs).toMatchObject([{ id, collectPaise: 0 }]);
+  });
+
+  test('what to collect is what the bill comes to, until somebody types a sum', async () => {
+    const { boss, order, hear, rider } = await shop();
+    const id = await order([dosa(), dosa()]);
+    const collect = async () => {
+      const { collectPaise, hasBill } = await boss.get(`/deliveries/${id}`);
+      return [collectPaise, hasBill];
+    };
+    expect(await collect()).toEqual([28_000, false]);
+    const billId = randomUUID();
+    const bill = (change: object, type = 'billing.bill.changed') => {
+      billing.setBill({ billId, orderIds: [id], ...change });
+      return hear(billId, { type });
+    };
+    await bill({ totalPaise: 29_400, payablePaise: 29_400 }, 'billing.bill.issued');
+    expect(await collect()).toEqual([29_400, true]);
+    // News of the order does not bring the sum without tax back.
+    await hear(id);
+    expect(await collect()).toEqual([29_400, true]);
+    await pack(boss, id);
+    await boss.ok(`/deliveries/${id}/steps`, { step: 'sent', riderStaffId: rider.staffId });
+    expect((await rider.get('/runs')).runs).toMatchObject([{ id, collectPaise: 29_400 }]);
+    await bill({ refundedPaise: 10_000 });
+    expect(await collect()).toEqual([19_400, true]);
+    // Together with another order, nobody can say what is paid at this door.
+    await bill({ refundedPaise: 0, orderIds: [id, randomUUID()] });
+    expect(await collect()).toEqual([28_000, false]);
+    await bill({ isVoid: true, orderIds: [id] });
+    expect(await collect()).toEqual([28_000, false]);
+    await bill({ isVoid: false });
+    await boss.ok(`/deliveries/${id}`, { collectPaise: 15_000 });
+    await bill({ refundedPaise: 100 });
+    expect(await collect()).toEqual([15_000, true]);
+  });
+
+  test('a bill that was there before the order was heard of counts too', async () => {
+    const { boss, order, hear } = await shop();
+    const id = randomUUID();
+    const billId = randomUUID();
+    billing.setBill({ billId, orderIds: [id], totalPaise: 14_700, payablePaise: 14_700 });
+    // Its order is not in the log, so nothing happens.
+    await hear(billId, { type: 'billing.bill.issued' });
+    await order([dosa()], 'delivery', id);
+    expect((await boss.get(`/deliveries/${id}`)).collectPaise).toBe(14_700);
   });
 
   test('one cancelled there is cancelled here, and not the other way round', async () => {

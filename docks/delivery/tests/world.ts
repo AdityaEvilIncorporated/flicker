@@ -3,8 +3,8 @@ import { discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { createDockCalls, mountDocks, oneTransactionAtATime } from '@flicker/dock-sdk';
 import { standInDock } from '@flicker/dock-sdk/testing';
-import { ordersCalls, type Channel, type OrderLine } from '@flicker/schemas';
-import { fakeOrders, sample } from '@flicker/schemas/testing';
+import { billingCalls, ordersCalls, type Channel, type OrderLine } from '@flicker/schemas';
+import { fakeBilling, fakeOrders, sample } from '@flicker/schemas/testing';
 import { mountCustomers } from '@flicker/station/customers';
 import { mountExport } from '@flicker/station/export';
 import { createOfflineService } from '@flicker/station/offline/server';
@@ -25,8 +25,10 @@ export function deliveryWorld() {
   const dock = createDeliveryDock({ now });
   const consumer = createDeliveryConsumer(now);
   const orders = fakeOrders();
+  const billing = fakeBilling();
   const others = [
     standInDock({ id: 'orders', number: 2, contract: ordersCalls, calls: orders.calls }),
+    standInDock({ id: 'billing', number: 3, contract: billingCalls, calls: billing.calls }),
   ];
   const linked = createDockCalls([dock, ...others]);
 
@@ -105,7 +107,7 @@ export function deliveryWorld() {
   async function restaurant() {
     const place = await world.restaurant();
     const { tenantId } = place;
-    for (const id of ['delivery', 'orders']) {
+    for (const id of ['delivery', 'orders', 'billing']) {
       await setSwitch(tenantId, id, { approved: true, enabled: true });
     }
     const till = async (role: Role) => {
@@ -135,22 +137,31 @@ export function deliveryWorld() {
       };
     };
     const session = { tenantId };
-    const states = { delivery: 'on', orders: 'on' } as const;
+    const states = { delivery: 'on', orders: 'on', billing: 'on' } as const;
     /** Orders says that something happened to an order. */
-    const hear = (orderId: string, { eventId = randomUUID() as string, mayBegin = true } = {}) =>
+    const hear = (
+      recordId: string,
+      {
+        eventId = randomUUID() as string,
+        mayBegin = true,
+        type = 'orders.order.accepted' as string,
+      } = {},
+    ) =>
       db.withTenant(session, async (tx) => {
-        const type = 'orders.order.accepted';
         const handler = consumer.handlers.get(type);
         if (handler === undefined) throw new Error('Nobody listens');
         await handler({
           ...{ tx, session, mayBegin },
-          event: { id: eventId, type, recordId: orderId, sentAt: clock.now },
+          event: { id: eventId, type, recordId, sentAt: clock.now },
           callDock: linked.from('delivery', { session, states, caller: { kind: 'event' }, tx }),
         });
       });
     /** An order that somebody took in Orders. */
-    const order = async (lines: OrderLine[], channel: Channel = 'delivery') => {
-      const orderId = randomUUID();
+    const order = async (
+      lines: OrderLine[],
+      channel: Channel = 'delivery',
+      orderId: string = randomUUID(),
+    ) => {
       await orders.calls.takeOrder({
         ...{ changeId: randomUUID(), orderId, channel, place: null, note: null, lines },
       });
@@ -168,7 +179,17 @@ export function deliveryWorld() {
     };
     return { ...place, second, boss: as(place.owner), till, cook, offline, hear, order };
   }
-  return { cluster, clock, dock, orders, restaurant, superuser, setSwitch, get: () => world };
+  return {
+    cluster,
+    clock,
+    dock,
+    orders,
+    billing,
+    restaurant,
+    superuser,
+    setSwitch,
+    get: () => world,
+  };
 }
 
 /** A line of an order, as Menu priced it. */

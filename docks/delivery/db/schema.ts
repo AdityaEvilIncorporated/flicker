@@ -32,6 +32,7 @@ export const deliveries = pgTable('dk_delivery_deliveries', {
   address: text('address'),
   totalPaise: paise('total_paise').notNull(),
   collectPaise: paise('collect_paise'),
+  billPaise: paise('bill_paise'),
   orderPaid: boolean('order_paid').notNull().default(false),
   stage: text('stage').$type<Stage>().notNull().default('new'),
   riderStaffId: uuid('rider_staff_id'),

@@ -66,6 +66,7 @@ async function views(place: Place, principal: Principal, rows: readonly Delivery
           : { id: customer.id, name: customer.name, hasPhone: customer.hasPhone },
       ...{ address: row.address, totalPaise: row.totalPaise, orderPaid: row.orderPaid },
       collectPaise: toCollect(row),
+      hasBill: row.billPaise !== null,
     };
   });
 }

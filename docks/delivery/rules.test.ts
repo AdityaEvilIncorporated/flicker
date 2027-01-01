@@ -55,8 +55,10 @@ test('nobody waits for an app’s rider', () => {
 });
 
 test('an order that was paid has nothing to collect', () => {
-  const one = { totalPaise: 500, collectPaise: null, orderPaid: false };
+  const one = { totalPaise: 500, billPaise: null, collectPaise: null, orderPaid: false };
   expect(toCollect(one)).toBe(500);
+  expect(toCollect({ ...one, billPaise: 525 })).toBe(525);
+  expect(toCollect({ ...one, billPaise: 525, collectPaise: 530 })).toBe(530);
   expect(toCollect({ ...one, collectPaise: 0 })).toBe(0);
   expect(toCollect({ ...one, collectPaise: 525, orderPaid: true })).toBe(0);
 });

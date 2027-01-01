@@ -154,7 +154,11 @@ export function PlanEditor(props: PlanEditorProps) {
       ...(asked.includes(dockId) ? ['Asked for'] : []),
       ...(line === undefined && !ready ? ['Not released yet'] : []),
       ...(listed?.release === 'beta' ? ['Beta'] : []),
-      ...(needs ? ['Needs Menu'] : []),
+      ...(needs
+        ? [
+            `Needs ${needs.map((id) => FEATURES.find((f) => f.dockId === id)?.name ?? id).join(', ')}`,
+          ]
+        : []),
       ...(line?.trialEndsAt != null
         ? [
             new Date(line.trialEndsAt) > new Date()
