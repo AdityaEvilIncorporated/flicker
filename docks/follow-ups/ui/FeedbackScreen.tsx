@@ -95,7 +95,7 @@ function Feedback({ canChange }: { canChange: boolean }) {
                 <Button
                   look="quiet"
                   disabled={busy || !online}
-                  aria-label={`Mark the answer of ${nameOf(one)} as read`}
+                  aria-label={`Mark as read: ${nameOf(one)}`}
                   onClick={() => seen(one.id)}
                 >
                   Mark as read
@@ -130,7 +130,7 @@ function Results() {
   });
   return (
     <div className="flex flex-col gap-4 pt-4">
-      <Select label="Messages of the" value={days} options={TIMES} onChange={setDays} />
+      <Select label="Time" value={days} options={TIMES} onChange={setDays} />
       {!data ? (
         <Waiting error={error} reload={reload} what="the results" />
       ) : (

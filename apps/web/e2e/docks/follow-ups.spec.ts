@@ -117,7 +117,7 @@ test('a guest agrees, is thanked, answers in private and stops', async ({ page, 
   await addGuest(page, 'Dev', NUMBER);
   await expect(page.getByText('Not asked about messages yet')).toBeVisible();
   await button(page, 'Here today').click();
-  await expect(page.getByText('Visit noted')).toBeVisible();
+  await expect(button(page, 'Here today')).toBeHidden();
   // Nobody is written to before they agreed.
   await page.goto(send);
   await expect(page.getByText('Nobody to write to now')).toBeVisible();
@@ -200,8 +200,8 @@ test('a guest agrees, is thanked, answers in private and stops', async ({ page, 
   await page.goto('/#/d/follow-ups/feedback');
   await expect(page.getByText('The dal was cold.')).toBeVisible();
   await checked(page, 'feedback');
-  await button(page, 'Mark the answer of Dev as read').click();
-  await expect(button(page, 'Mark the answer of Dev as read')).toBeHidden();
+  await button(page, 'Mark as read: Dev').click();
+  await expect(button(page, 'Mark as read: Dev')).toBeHidden();
   await page.getByRole('tab', { name: 'Results' }).click();
   await expect(page.getByRole('row', { name: /^Thank you 1 0 1 1/ })).toBeVisible();
   await checked(page, 'results');

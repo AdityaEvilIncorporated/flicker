@@ -3,7 +3,7 @@ import { discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { followUpsConsumer, followUpsDock } from '@flicker/dock-follow-ups';
 import { punchCardDock } from '@flicker/dock-punch-card';
-import { rewardsDock } from '@flicker/dock-rewards';
+import { rewardsConsumer, rewardsDock } from '@flicker/dock-rewards';
 import { mountDocks } from '@flicker/dock-sdk';
 import { createLogger } from '@flicker/station';
 import { mountCustomers } from '@flicker/station/customers';
@@ -37,7 +37,7 @@ beforeAll(() => {
       jobs: { withoutTenant: async () => tenants.map((id) => ({ id })) } as never,
     },
     docks,
-    consumers: [followUpsConsumer],
+    consumers: [rewardsConsumer, followUpsConsumer],
     live: {
       ...{ publish: nobody, publishVisit: nobody, publishPublic: nobody },
       recheckVisits: nobody as never,
@@ -95,7 +95,10 @@ test('a visit noted in Rewards counts, and no more once it is removed', async ()
   const visit = { id, customerId, reference: 'B-1', subtotalPaise: 50_000 };
   await ok('POST', '/api/docks/rewards/visits', visit);
   await lastVisit(true);
-  await ok('POST', `/api/docks/rewards/visits/${id}/remove`, { id: randomUUID() });
+  await ok('POST', `/api/docks/rewards/visits/${id}/remove`, {
+    id: randomUUID(),
+    reason: 'wrong_guest',
+  });
   await lastVisit(false);
 });
 

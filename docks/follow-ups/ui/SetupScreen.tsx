@@ -190,7 +190,7 @@ function MessageForm({
         <h2 id="example" className="text-label-lg">
           How it looks
         </h2>
-        <p className="rounded-md bg-surface-container p-3 break-words whitespace-pre-line">
+        <p className="rounded-md border border-outline-variant bg-surface-bright p-3 break-words whitespace-pre-line">
           {wholeMessage(form.words, {
             name: 'Meera',
             restaurant: 'your restaurant',

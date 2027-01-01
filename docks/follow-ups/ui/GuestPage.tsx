@@ -58,7 +58,6 @@ export function GuestPage({
   const { data, error, reload } = useServer<Answer>(`${PATH}/guests/${guestId}`, { live: true });
   const online = useOnline();
   const onDevice = useDevice() !== undefined;
-  const toast = useToast();
   const { run, busy } = useWork(REASONS);
   const [problem, setProblem] = useState<string>();
   const [sheet, setSheet] = useState<'birthday' | 'page' | 'agree'>();
@@ -73,20 +72,19 @@ export function GuestPage({
   }
   const { guest, messages } = data;
   const off = !online || busy || guest.deleted;
-  const save = (path: string, body: object, done: string) =>
+  const save = (path: string, body: object) =>
     void run(async () => {
       setProblem(undefined);
       await callServer(path, { method: 'POST', body });
       setSheet(undefined);
       setVisitId(crypto.randomUUID());
-      toast(done);
       reload();
     }, setProblem);
   // A stop is never refused: with the dock off it goes to the restaurant's own record of the guest.
   const stop = () =>
     canFinish
-      ? save(`${PATH}/guests/${guestId}/stop`, { id: crypto.randomUUID() }, 'Messages stopped')
-      : save(`/api/customers/${guest.customerId}/consent`, { agreed: false }, 'Messages stopped');
+      ? save(`${PATH}/guests/${guestId}/stop`, { id: crypto.randomUUID() })
+      : save(`/api/customers/${guest.customerId}/consent`, { agreed: false });
   const today = new Date().toDateString();
   const wasHere =
     guest.lastVisitAt !== null && new Date(guest.lastVisitAt).toDateString() === today;
@@ -127,11 +125,7 @@ export function GuestPage({
                 look="quiet"
                 disabled={off}
                 onClick={() =>
-                  save(
-                    `${PATH}/visits`,
-                    { id: visitId, customerId: guest.customerId },
-                    'Visit noted',
-                  )
+                  save(`${PATH}/visits`, { id: visitId, customerId: guest.customerId })
                 }
               >
                 Here today
@@ -189,13 +183,7 @@ export function GuestPage({
             <Problem text={problem} />
             <Button
               busy={busy}
-              onClick={() =>
-                save(
-                  `${PATH}/guests/${guestId}/agree`,
-                  { id: crypto.randomUUID() },
-                  'They get messages now',
-                )
-              }
+              onClick={() => save(`${PATH}/guests/${guestId}/agree`, { id: crypto.randomUUID() })}
             >
               They said yes
             </Button>
@@ -208,9 +196,7 @@ export function GuestPage({
           busy={busy}
           problem={problem}
           onClose={() => setSheet(undefined)}
-          onSave={(birthday) =>
-            save(`${PATH}/guests/${guestId}/birthday`, { birthday }, 'Birthday saved')
-          }
+          onSave={(birthday) => save(`${PATH}/guests/${guestId}/birthday`, { birthday })}
         />
       )}
       {sheet === 'page' && <PageSheet guestId={guestId} onClose={() => setSheet(undefined)} />}

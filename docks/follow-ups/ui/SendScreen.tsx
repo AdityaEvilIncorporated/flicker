@@ -266,7 +266,7 @@ function SendSheet({ message, onClose }: { message: DueMessage; onClose: () => v
           </>
         ) : (
           <>
-            <p className="rounded-md bg-surface-container p-3 break-words whitespace-pre-line">
+            <p className="rounded-md border border-outline-variant bg-surface-bright p-3 break-words whitespace-pre-line">
               {opened.text}
             </p>
             <a
