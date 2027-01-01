@@ -75,8 +75,8 @@ export function Ledger({
       </h2>
       <ul className={CARD}>
         {lines.map((line) => (
-          <li key={line.id} className={`${ROW} flex-wrap`}>
-            <span className="min-w-0 grow basis-40">
+          <li key={line.id} className={`${ROW} items-start`}>
+            <span className="min-w-0 grow">
               <span
                 className={`block break-words text-label-lg ${line.isUndone ? 'line-through' : ''}`}
               >
@@ -88,20 +88,22 @@ export function Ledger({
               </span>
             </span>
             {line.unsent && <Chip status="queued" label="Not sent" />}
-            <span className={`tabular-nums ${line.isUndone ? 'line-through' : 'text-label-lg'}`}>
-              {line.paise > 0 && '+'}
-              {rupees(line.paise)}
+            <span className="flex shrink-0 flex-col items-end">
+              <span className={`tabular-nums ${line.isUndone ? 'line-through' : 'text-label-lg'}`}>
+                {line.paise > 0 && '+'}
+                {rupees(line.paise)}
+              </span>
+              {canUndo && !line.isUndone && !line.unsent && (
+                <button
+                  type="button"
+                  className="min-h-touch text-label text-primary underline underline-offset-4 print:hidden"
+                  aria-label={`Take back ${line.title}, ${rupees(line.amountPaise)}`}
+                  onClick={() => setUndoing(line)}
+                >
+                  Take back
+                </button>
+              )}
             </span>
-            {canUndo && !line.isUndone && !line.unsent && (
-              <Button
-                look="quiet"
-                className="print:hidden"
-                aria-label={`Take back ${line.title}, ${rupees(line.amountPaise)}`}
-                onClick={() => setUndoing(line)}
-              >
-                Take back
-              </Button>
-            )}
           </li>
         ))}
       </ul>

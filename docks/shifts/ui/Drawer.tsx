@@ -88,7 +88,10 @@ export function Drawer({ canChange, canFinish }: { canChange: boolean; canFinish
         <Hint>No shift is open at this counter.</Hint>
       )}
       <Others rows={data?.others ?? []} people={people} />
-      <a href={`${SHIFT_HREF}/past`} className={`${ROW} text-label-lg text-primary underline`}>
+      <a
+        href={`${SHIFT_HREF}/past`}
+        className="flex min-h-touch items-center self-start text-label-lg text-primary underline underline-offset-4"
+      >
         Closed shifts
       </a>
     </>
@@ -137,7 +140,7 @@ function OpenForm({
       </h2>
       {last?.countedPaise != null && (
         <Hint>
-          {rupees(last.countedPaise)} was in this drawer when it was closed,{' '}
+          {rupees(last.countedPaise)} was in this drawer when it closed,{' '}
           {whenText(last.closedAt ?? last.openedAt)}.
         </Hint>
       )}

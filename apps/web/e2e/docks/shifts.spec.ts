@@ -65,13 +65,17 @@ async function billDosa(page: Page) {
   await expect(button(page, 'Take payment, ₹147')).toBeVisible();
 }
 
-async function sellDosa(page: Page) {
-  await billDosa(page);
+async function takeCash(page: Page) {
   await button(page, 'Take payment, ₹147').click();
   await button(page, 'Cash').click();
   await button(page, 'Exact').click();
   await button(page, 'Take ₹147').click();
   await expect(button(page, /^Take payment/)).toBeHidden();
+}
+
+async function sellDosa(page: Page) {
+  await billDosa(page);
+  await takeCash(page);
 }
 
 async function openDrawer(page: Page, rupees: string) {
@@ -117,7 +121,9 @@ test('a drawer is opened, used by two devices, closed without seeing the sum, an
   await sellDosa(page);
   // A waiter takes cash on another device: it is theirs until they bring it.
   await signIn(phone, WAITER);
-  await sellDosa(phone);
+  await billDosa(page);
+  await phone.goto(page.url());
+  await takeCash(phone);
   await phone.goto('/#/d/shifts/mine');
   await expect(phone.getByText('₹147', { exact: true })).toBeVisible();
   await checked(phone, 'mine');
@@ -154,7 +160,6 @@ test('a drawer is opened, used by two devices, closed without seeing the sum, an
   // What the drawer should hold is not for the one who counts it.
   await expect(page.getByText('Should be in the drawer')).toBeHidden();
   await checked(page, 'open');
-  await phone.reload();
   await expect(phone.getByText('Nothing to hand over')).toBeVisible();
   await expect(phone.getByText('to Kiran, ₹147 was expected')).toBeVisible();
 
@@ -184,7 +189,7 @@ test('a drawer is opened, used by two devices, closed without seeing the sum, an
   await checked(page, 'past');
   await page.goto(drawer);
   await expect(link(page, /Say why/)).toBeHidden();
-  await expect(page.getByText(/₹1,700 was in this drawer when it was closed/)).toBeVisible();
+  await expect(page.getByText(/₹1,700 was in this drawer when it closed/)).toBeVisible();
   await other.close();
 });
 
