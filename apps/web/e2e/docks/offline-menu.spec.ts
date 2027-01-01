@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { closeOffline } from '../close-offline';
 import { cameraArgs, filmCodes } from '../camera';
 import type { WithClient } from '../restaurant';
 import {
@@ -124,7 +125,7 @@ test('two managers change a price without internet, and one of them decides', as
   await expect(sync(other)).toHaveText('Offline, 2 waiting');
 
   // Closed and opened again, still without internet: nothing is lost.
-  await other.context().close();
+  await closeOffline(other.context());
   const second = await openBrowser('second', { offline: true });
   await signIn(second, MANAGER);
   await toItems(second);
@@ -241,6 +242,44 @@ test('the later sold-out mark counts, in whatever order the devices send them', 
   await first.goto('/#/records/activity');
   await expect(first.getByText(/sold out/i).first()).toBeVisible();
   await accessible(first, '75-history');
+});
+
+test('changes sent just as the browser closes arrive once', async () => {
+  test.setTimeout(180_000);
+  const { first, other } = await twoDevices();
+  await toItems(other);
+  await other.context().setOffline(true);
+  await setPrice(other, 'Masala dosa', '160');
+  await row(other, 'Masala dosa').click();
+  await other.getByLabel('Description').fill('Crisp, with potato');
+  await button(other, 'Save item').click();
+  await expect(sync(other)).toHaveText('Offline, 2 waiting');
+
+  // The server takes them, and the browser is gone before it hears that.
+  let taken = () => {};
+  const took = new Promise<void>((resolve) => (taken = resolve));
+  await other.context().route('**/api/sync', async (route) => {
+    await route.fetch();
+    taken();
+  });
+  await other.context().setOffline(false);
+  await took;
+  await other.context().close();
+  // Somebody else changes the price meanwhile. What is sent again must not undo that.
+  await setPrice(first, 'Masala dosa', '170');
+  await sent(first);
+
+  const second = await openBrowser('second', { offline: true });
+  await signIn(second, MANAGER);
+  await toItems(second);
+  await expect(sync(second)).toHaveText('Offline, 2 waiting');
+  await second.context().setOffline(false);
+  await sent(second);
+  expect(await itemOf(first, 'Masala dosa')).toMatchObject({
+    description: 'Crisp, with potato',
+    prices: { pricePaise: 17000 },
+  });
+  expect(await openReasons(first)).toEqual([]);
 });
 
 test('an answer that is lost on the way does not save a menu change twice', async () => {
