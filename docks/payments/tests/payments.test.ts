@@ -202,8 +202,29 @@ describe('beside bills and orders', () => {
     await (await shop.till('manager')).reverse(paid.payments[0]?.id ?? '');
     await till.pay(big.billId, 40_000);
     expect(await isMarked()).toBe(false);
-    await till.pay(small.billId, 10_000, { method: 'upi' });
+    const rest = await till.pay(small.billId, 10_000, { method: 'upi' });
     expect(await isMarked()).toBe(true);
+    // Each bill undoes only its own part, and the order is paid again once the bill is.
+    await (await shop.till('manager')).reverse(rest.payments[0]?.id ?? '');
+    expect(await isMarked()).toBe(false);
+    await till.pay(small.billId, 10_000);
+    expect(await isMarked()).toBe(true);
+  });
+
+  test('what staff marked as paid themselves stays when a payment is taken back', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    const orderId = randomUUID();
+    await world.orders.calls.takeOrder({
+      ...{ changeId: randomUUID(), orderId, channel: 'parcel', place: null, note: null },
+      lines: [orderLine(50_000)],
+    });
+    world.orders.markPaid(orderId);
+    const orders = [{ orderId, linesPaise: 50_000 }];
+    const paid = await till.pay(shop.bill({ orderIds: [orderId], orders }).billId, 50_000);
+    await (await shop.till('manager')).reverse(paid.payments[0]?.id ?? '');
+    const answer = await world.orders.calls.readOrder({ orderId });
+    expect(answer.ok && answer.value.markedPaid).toBe(true);
   });
 
   test('a bill of nothing is paid at once, and an unpaid one is on the list', async () => {
@@ -266,6 +287,51 @@ describe('beside bills and orders', () => {
         ],
       },
     });
+  });
+});
+
+describe('what Shifts asks', () => {
+  test('cash once for each time it moved, in the order in which it was saved', async () => {
+    const shop = await world.restaurant();
+    const [till, manager] = [await shop.till(), await shop.till('manager')];
+    const first = await till.pay(shop.bill().billId, 50_000);
+    await till.pay(shop.bill().billId, 50_000, { method: 'upi' });
+    const { billId } = shop.bill({ totalPaise: 20_000 });
+    await till.pay(billId, 20_000);
+    shop.bill({ billId, payablePaise: 15_000 });
+    await till.ok(`/bills/${billId}/returns`, { method: 'cash', amountPaise: 5_000 });
+    const paymentId = first.payments[0]?.id ?? '';
+    await manager.reverse(paymentId);
+    const seen = [];
+    let after: { savedAt: string; moveId: string | null } = {
+      ...{ savedAt: new Date(Date.now() - 600_000).toISOString(), moveId: null },
+    };
+    for (;;) {
+      const answer = await shop.ask.listCash({ after, limit: 1 });
+      const [move] = answer.ok ? answer.value.moves : [];
+      if (move === undefined) break;
+      seen.push(move);
+      after = { savedAt: move.savedAt, moveId: move.moveId };
+    }
+    const at = NOON.toISOString();
+    expect(seen).toMatchObject([
+      { kind: 'taken', moveId: paymentId, amountPaise: 50_000, deviceId: till.deviceId, at },
+      { kind: 'taken', amountPaise: 20_000, paymentId: null },
+      { kind: 'returned', amountPaise: 5_000 },
+      { kind: 'reversed', amountPaise: 50_000, paymentId, deviceId: manager.deviceId },
+    ]);
+  });
+
+  test('the bills that are not paid, and whether payments are recorded at all', async () => {
+    const shop = await world.restaurant();
+    const till = await shop.till();
+    const [one, two] = [shop.bill({ label: 'T4' }), shop.bill()];
+    await till.pay(one.billId, 10_000, { duePaise: 50_000 });
+    await shop.billEvent('issued', two.billId);
+    expect(await shop.ask.listUnpaid({ limit: 1 })).toMatchObject({
+      value: { total: 2, totalPaise: 90_000, bills: [{ duePaise: expect.any(Number) }] },
+    });
+    expect((await shop.ask.isTakingPayments({})).ok).toBe(true);
   });
 });
 

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { control, data, type Database } from '@flicker/db';
 import type { DockDefinition } from '@flicker/dock-sdk';
+import { businessDate } from '@flicker/money';
 import { createLogger, type StationEnv } from '@flicker/station';
 import { gstinCheckDigit } from '@flicker/station/legal/check';
 import type { AuthService, AuthSessionInfo } from '@flicker/station/auth';
@@ -417,6 +418,67 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Kitchen stations');
   }
 
+  const staffPath = '/api/docks/staff';
+  const firstEntry = idOf('entry', 'waiter');
+  // The days count from the first run, so they are made once.
+  if (has('staff') && (await owner('GET', `${staffPath}/entries/${firstEntry}`)).status === 404) {
+    const today = businessDate(new Date());
+    const dayAfter = (day: string, days: number) =>
+      new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+    const yesterday = dayAfter(today, -1);
+    const shares = [];
+    for (const role of ['waiter', 'kitchen'] as const) {
+      const staffId = idOf('staff', role);
+      const shift = { staffId, day: dayAfter(today, 1), from: 17 * 60, to: 23 * 60 };
+      await save(owner, 'POST', `${staffPath}/roster/shifts`, shift, idOf('shift plan', role));
+      const entry = {
+        ...{ staffId, reason: 'Forgot' },
+        inAt: new Date(`${yesterday}T11:00:00+05:30`).toISOString(),
+        outAt: new Date(`${yesterday}T19:30:00+05:30`).toISOString(),
+      };
+      await save(owner, 'POST', `${staffPath}/entries`, entry, idOf('entry', role));
+      shares.push({ staffId, amountPaise: 30_000 });
+    }
+    const tips = { upiPaise: 40_000, cashPaise: 20_000, way: 'equal', shares, replaces: null };
+    await save(owner, 'POST', `${staffPath}/tips`, { day: yesterday, ...tips }, idOf('tips'));
+    const weekday = new Date(`${dayAfter(today, 1)}T00:00:00Z`).getUTCDay();
+    const week = dayAfter(today, 1 - ((weekday + 6) % 7));
+    await save(owner, 'POST', `${staffPath}/roster/publish`, { week }, idOf('roster'));
+    say('Hours, tips and a roster');
+  }
+
+  const stockPath = '/api/docks/stock';
+  const stockItem = (name: string) => idOf('stock', name);
+  // Made once: an owner who tries it out may have renamed or removed something.
+  if (
+    has('stock') &&
+    (await owner('GET', `${stockPath}/items/${stockItem('Paneer')}`)).status === 404
+  ) {
+    const KG = 1_000_000;
+    for (const [name, unit, low, amount] of [
+      ['Paneer', 'kg', 2 * KG, null],
+      ['Basmati rice', 'kg', 10 * KG, 25 * KG],
+      ['Milk', 'l', 5 * KG, 4 * KG],
+      ['Eggs', 'piece', 30_000, 60_000],
+    ] as const) {
+      await save(
+        ...([owner, 'POST', `${stockPath}/items`, { name, unit, low, amount }] as const),
+        stockItem(name),
+      );
+    }
+    const bought = { itemId: stockItem('Paneer'), amount: 5 * KG, pricePaise: 170_000 };
+    const purchase = { supplier: 'Sample Dairy', billNumber: 'SD-204', lines: [bought] };
+    const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    await save(owner, 'POST', `${stockPath}/purchases`, { ...purchase, day }, idOf('purchase'));
+    if (has('menu')) {
+      // Before the orders below, which use it.
+      const parts = [{ itemId: stockItem('Paneer'), amount: 200_000 }];
+      const dish = idOf('dish', 'Paneer tikka', 'Full');
+      await save(owner, 'POST', `${stockPath}/recipes/${dish}`, { parts }, idOf('recipe'));
+    }
+    say('Stock, a purchase and a recipe');
+  }
+
   const tableId = (name: string) => idOf('table', name);
   if (has('tables')) {
     const sections = Object.entries(FLOOR);
@@ -498,6 +560,28 @@ export async function makeTestCafe(options: Options): Promise<Done> {
       await save(owner, 'POST', `/api/docks/rewards/offers/${idOf('offer', name)}`, body);
     }
     say('Points, and three offers');
+  }
+
+  if (has('follow-ups')) {
+    const at = '/api/docks/follow-ups';
+    await save(owner, 'POST', `${at}/rules`, {
+      ...{ id: idOf('message rules'), way: 'tap', mostMessages: 4 },
+      ...{ fromMinute: 9 * 60, toMinute: 21 * 60, reviewUrl: 'https://example.com/review' },
+    });
+    for (const [kind, words, more] of [
+      ['thank_you', 'Hi {name}, thank you for coming to {restaurant}.', { afterHours: 3 }],
+      [
+        'win_back',
+        'Hi {name}, it has been a while. We would love to see you at {restaurant} again.',
+        { afterDays: 45 },
+      ],
+      ['birthday', 'Happy birthday, {name}! Warm wishes from all of us at {restaurant}.', {}],
+    ] as const) {
+      const body = { id: idOf('message', kind), kind, active: true, words, ...more };
+      await save(owner, 'POST', `${at}/templates`, body);
+    }
+    // No guests: a made-up number may be somebody's, and staff could press Send.
+    say('Three messages to guests');
   }
 
   if (has('games')) {
@@ -659,6 +743,11 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Guests at two tables, one party waiting');
 
     await signIn('cashier');
+    const shiftId = idOf('shift');
+    let drawerPaise = 200_000;
+    if (has('shifts')) {
+      await save(desk, 'POST', '/api/docks/shifts/shifts', { openingPaise: drawerPaise }, shiftId);
+    }
     await save(desk, 'POST', '/api/docks/tables/guests', {
       id: idOf('booking'),
       name: 'Booked Guest',
@@ -705,6 +794,7 @@ export async function makeTestCafe(options: Options): Promise<Done> {
           ...{ tenderedPaise: null, reference: null, shareIndex: null },
         };
         await save(desk, 'POST', '/api/docks/payments/payments', payment, idOf('payment', id));
+        if (payment.method === 'cash') drawerPaise += totalPaise;
       }
     }
     const onBill = has('billing') && has('payments');
@@ -719,6 +809,15 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     }
     for (const to of ['preparing', 'ready', 'collected']) await stage('sweets', to);
     say('Parcels and bills');
+    if (has('shifts')) {
+      const milk = { kind: 'paid', amountPaise: 12_000, reason: 'Milk', approvalId: null };
+      const shift = `/api/docks/shifts/shifts/${shiftId}`;
+      await save(desk, 'POST', `${shift}/moves`, milk, idOf('shift', 'milk'));
+      // Ten rupees short, so that there is something to explain.
+      const counted = { countedPaise: drawerPaise - milk.amountPaise - 1_000, salesPaise: null };
+      await save(desk, 'POST', `${shift}/close`, counted, idOf('shift', 'close'));
+      say('A closed shift');
+    }
   }
 
   // From the price until the owner's yes every dock counts as off, and what is still on its way to the

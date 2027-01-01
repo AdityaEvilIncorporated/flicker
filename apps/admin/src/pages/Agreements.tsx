@@ -66,7 +66,11 @@ export function Agreements({ id }: { id: string }) {
                         <span className="block">{e.features.map(featureText).join(', ')}</span>
                         <span className="block">
                           {dayAndTime(e.acceptedAt)}, {e.acceptedEmail}
+                          {e.signatory && ` (${e.signatory})`}
                         </span>
+                        {e.notes && (
+                          <span className="block whitespace-pre-line wrap-anywhere">{e.notes}</span>
+                        )}
                         <span className="block">
                           Terms v{e.versions.terms}, privacy v{e.versions.privacy}
                           {e.versions.refunds !== null && `, refunds v${e.versions.refunds}`}

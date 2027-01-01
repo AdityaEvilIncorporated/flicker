@@ -1,9 +1,17 @@
-export { cleanNumber, gstinCheckDigit, isFssai, isGstin, type LegalDetails } from './check';
+export {
+  cleanNumber,
+  gstinCheckDigit,
+  isFssai,
+  isGstin,
+  looksLikeGstin,
+  type LegalDetails,
+} from './check';
 export {
   changedFields,
   legalBody,
   logLegal,
   newestLegal,
+  newestLegalRow,
   readLegalDetails,
   saveLegal,
 } from './details';

@@ -1,4 +1,4 @@
-import { callServer, fileAddress, useServer } from '@flicker/dock-sdk/ui';
+import { callServer, useServer } from '@flicker/dock-sdk/ui';
 import {
   Button,
   cx,
@@ -30,13 +30,13 @@ const DOTS: Record<LookTheme, string> = {
 /** A logo is shown small, so it is sent small. */
 const LOGO_SIDE = 256;
 
-const photo = (id: string) => fileAddress(`${MENU_PATH}/photos/${id}`);
+const photo = (id: string) => `${MENU_PATH}/photos/${id}`;
 
 /** The logo, cover photo and colours of the pages diners see, with a look before saving. */
 export default function LookScreen() {
   const { data, error, reload } = useServer<Saved>(`${MENU_PATH}/look`);
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       <div className="flex min-h-touch items-center gap-2">
         <a
           href="#/d/menu/public"
@@ -130,7 +130,7 @@ function Editor({ saved, reload }: { saved: Saved; reload: () => void }) {
         data-look={theme}
         aria-label="Preview"
         role="group"
-        className="overflow-hidden rounded-md border border-outline-variant bg-surface text-on-surface"
+        className="overflow-hidden rounded-md bg-surface ring-1 ring-outline-variant text-on-surface"
       >
         {coverId && <LookCover small src={photo(coverId)} />}
         <div className="flex flex-col gap-2 p-3">
@@ -139,7 +139,7 @@ function Editor({ saved, reload }: { saved: Saved; reload: () => void }) {
             <p className="min-w-0 break-words text-title">{menu?.restaurant ?? 'Your menu'}</p>
           </div>
           {items.length > 0 && (
-            <ul className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright">
+            <ul className="panel-rows divide-y divide-outline-variant">
               {items.map((item) => (
                 <li key={item.id} className="flex justify-between gap-3 px-3 py-2">
                   <span className="min-w-0 break-words font-semibold">{item.name}</span>
@@ -159,10 +159,8 @@ function Editor({ saved, reload }: { saved: Saved; reload: () => void }) {
             aria-pressed={theme === t}
             onClick={() => setTheme(t)}
             className={cx(
-              'flex min-h-touch items-center justify-center gap-2 rounded border text-label-lg',
-              theme === t
-                ? 'border-primary bg-primary-container text-on-primary-container'
-                : 'border-outline-variant bg-surface-bright',
+              'flex min-h-touch items-center justify-center gap-2 rounded text-label-lg',
+              theme === t ? 'bg-inverse-surface text-inverse-on-surface' : 'bg-surface-high',
             )}
           >
             <span aria-hidden className={cx('size-3 rounded-full ring-4 ring-inset', DOTS[t])} />
@@ -171,7 +169,7 @@ function Editor({ saved, reload }: { saved: Saved; reload: () => void }) {
         ))}
       </div>
 
-      <div className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright">
+      <div className="panel-rows divide-y divide-outline-variant">
         <Picture label="Cover photo" id={coverId} set={setCover} sending={setSending} />
         <Picture label="Logo" id={logoId} set={setLogo} sending={setSending} longest={LOGO_SIDE} />
         <Toggle

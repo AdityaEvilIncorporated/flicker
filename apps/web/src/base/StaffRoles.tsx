@@ -47,8 +47,8 @@ export function StaffRoles({ person }: { person: Person }) {
                   className={cx(
                     'min-h-touch rounded-md border px-3 text-label-lg',
                     filter === r
-                      ? 'border-primary bg-primary text-on-primary'
-                      : 'border-outline-variant bg-surface-bright',
+                      ? 'border-transparent bg-inverse-surface text-inverse-on-surface'
+                      : 'border-transparent bg-surface-high',
                   )}
                 >
                   {r ? ROLE_NAMES[r] : 'All'}

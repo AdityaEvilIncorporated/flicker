@@ -73,6 +73,15 @@ export const isolationCases: IsolationCases = {
     }),
     change: {},
   },
+  dk_orders_undone_marks: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      order_id: randomUUID(),
+      mark_id: randomUUID(),
+      undone_at: NOON,
+    }),
+    change: {},
+  },
   dk_orders_ended_sittings: {
     row: (tenantId) => ids(tenantId),
     change: {},

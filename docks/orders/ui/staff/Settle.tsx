@@ -151,7 +151,7 @@ export function Settle({ orders, reload }: { orders: readonly ShownOrder[]; relo
       >
         <ul aria-label="Not paid" className={CARD}>
           {asked?.map((o) => (
-            <li key={o.orderId} className="flex justify-between gap-3 p-3">
+            <li key={o.orderId} className="flex justify-between gap-3 px-4 py-3">
               <span>
                 {itemsText(o.items)}
                 {o.duePaise !== o.totalPaise && ', the rest'}

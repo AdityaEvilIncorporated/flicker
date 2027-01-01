@@ -138,7 +138,7 @@ export function PhoneOrder(props: PageProps) {
         </Empty>
       ) : (
         <>
-          <div className={`${CARD} flex items-center justify-between px-3 py-2`}>
+          <div className={`${CARD} flex items-center justify-between px-4 py-2`}>
             <span>{itemsText(pieces(cart.cart.lines))} at parcel prices</span>
             <a href={base} className="flex min-h-touch items-center text-primary">
               Edit items

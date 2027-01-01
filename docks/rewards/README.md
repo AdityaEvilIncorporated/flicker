@@ -77,6 +77,11 @@ The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`. Ev
 | `GET /bills/:id` | Who is noted on a bill, and what it brought |
 | `POST /visits`, `POST /visits/:id/remove` | `billId`, or without Billing `reference` with `subtotalPaise` |
 
+## For other docks
+
+`rewards.visit.changed` says that a visit was noted or removed, with its id only. Whoever wants to know whose it
+was and when asks `rewards.readVisit`. Follow-ups takes it as a visit.
+
 ## Not here yet
 
 - Prepaid credit (D16.04). It is a way to pay, so it also changes Payments
