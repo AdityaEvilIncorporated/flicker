@@ -1,6 +1,7 @@
 import {
   CHANGE,
   CHANNEL,
+  DRAWER_DAYS,
   keptPaise,
   METHOD,
   rateName,
@@ -84,6 +85,9 @@ function summarySheet(summary: Summary): Sheet {
     );
   }
   const notes = [`From ${fromDay} to ${toDay}, days in India, in rupees`, ...missingNotes(summary)];
+  if (summary.drawersLeftOut) {
+    notes.push(`Cash drawers are left out: they are added up for at most ${DRAWER_DAYS} days.`);
+  }
   return { name: 'Summary', head: ['What', 'Amount'], rows, notes };
 }
 

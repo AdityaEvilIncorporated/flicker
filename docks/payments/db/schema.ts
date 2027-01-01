@@ -82,6 +82,15 @@ export const returns = pgTable('dk_payments_returns', {
   createdAt: createdAt(),
 });
 
+export const accounts = pgTable('dk_payments_accounts', {
+  ...key(),
+  billId: uuid('bill_id').notNull(),
+  groupId: uuid('group_id').notNull(),
+  amountPaise: paise('amount_paise').notNull(),
+  at: time('at').notNull(),
+  createdAt: createdAt(),
+});
+
 export const settings = pgTable('dk_payments_settings', {
   ...key(),
   upiId: text('upi_id'),

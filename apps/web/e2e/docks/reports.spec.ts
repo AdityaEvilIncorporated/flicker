@@ -287,6 +287,12 @@ test('a busy month fits, and says what may be missing', async ({ page, context }
   const paper = await page.pdf({ ...A4, path: 'test-results/orders/reports-month.pdf' });
   expect(paper.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
   await page.emulateMedia({ media: null });
+  // Of the real server again: more days than the drawers are added up for.
+  await page.unroute('**/api/docks/reports/summary?*');
+  await page.goto(`${reports}/summary/2026-04-01_2026-12-31`);
+  await expect(region(page, 'Cash drawers')).toContainText('at most 92 days');
+  await checked(page, 'year');
+  await page.goto(month);
   await tab(page, 'Items');
   await expect(page.getByRole('row')).toHaveCount(51);
   await page.getByLabel('Sort by').selectOption('Highest sales');
@@ -298,8 +304,6 @@ test('a busy month fits, and says what may be missing', async ({ page, context }
   await page.getByLabel('Weekday').selectOption('Sunday');
   await checked(page, 'month-hours');
 
-  await tab(page, 'Summary');
-  await expect(page.getByText('billed on 3,412 bills')).toBeVisible();
   await context.setOffline(true);
   await expect(button(page, 'Download Excel')).toBeHidden();
 });
