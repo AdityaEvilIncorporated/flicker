@@ -299,7 +299,8 @@ export async function giveReason(
   const { tx, session, staffId, at } = act;
   await lockAccount(act);
   const shift = await shiftAgain(act, shiftId);
-  if (!act.isManager && ![shift.openedBy, shift.closedBy].includes(staffId)) refuse('other_counter');
+  if (!act.isManager && ![shift.openedBy, shift.closedBy].includes(staffId))
+    refuse('other_counter');
   if (shift.reason !== null) {
     if (shift.reason !== reason) refuse('reason_given');
     return { shift, repeat: true };

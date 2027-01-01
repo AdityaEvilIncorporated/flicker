@@ -14,13 +14,14 @@ const move = { kind: z.enum(MOVE_KINDS), amountPaise: paise, reason };
 export const moveBody = z.strictObject({ shiftId: id, ...move });
 export const moveInput = z.strictObject({ ...move, approvalId: id.nullable() });
 const close = {
-    countedPaise: counted,
-    /** Typed by whoever closes, and only where Payments does not know it. */
-    salesPaise: counted.nullable(),
+  countedPaise: counted,
+  /** Typed by whoever closes, and only where Payments does not know it. */
+  salesPaise: counted.nullable(),
 };
 export const closeInput = z.strictObject(close);
 export const closeBody = z.strictObject({ shiftId: id, ...close });
 /** A manager has to allow it, unless one does it: cash that leaves without a receipt, or a lot. */
-export const needsManager = ({ kind, amountPaise }, limitRupees) => kind === 'safe' || (kind === 'paid' && amountPaise > limitRupees * 100);
+export const needsManager = ({ kind, amountPaise }, limitRupees) =>
+  kind === 'safe' || (kind === 'paid' && amountPaise > limitRupees * 100);
 /** What a move does to the drawer. */
-export const inDrawer = ({ kind, amountPaise }) => kind === 'added' ? amountPaise : -amountPaise;
+export const inDrawer = ({ kind, amountPaise }) => (kind === 'added' ? amountPaise : -amountPaise);

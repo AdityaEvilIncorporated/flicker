@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { TenantSession, Tx } from '@flicker/db';
 import type { CallAnswer, paymentsCalls } from '@flicker/schemas';
 import { and, desc, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
@@ -165,7 +166,7 @@ export async function startAccount({ tx, session }: Work, from: Date): Promise<v
   const fresh = { countingSince: from, readUntil: sql`clock_timestamp()` };
   await tx
     .insert(t.accounts)
-    .values({ tenantId: session.tenantId, ...fresh })
+    .values({ tenantId: session.tenantId, id: randomUUID(), ...fresh })
     .onConflictDoUpdate({ target: t.accounts.tenantId, set: fresh });
 }
 
@@ -232,12 +233,7 @@ export async function sweep(
     .update(c)
     .set({ handoverId })
     .where(
-      and(
-        eq(c.tenantId, session.tenantId),
-        eq(c.staffId, staffId),
-        held,
-        gte(c.at, countingSince),
-      ),
+      and(eq(c.tenantId, session.tenantId), eq(c.staffId, staffId), held, gte(c.at, countingSince)),
     );
 }
 export async function unsweep({ tx, session }: Work, handoverId: string): Promise<void> {

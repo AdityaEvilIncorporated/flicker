@@ -492,7 +492,11 @@ export function createShiftsDock({
           .limit(OPEN_LISTED);
         const [all] = await tx.select({ total: count() }).from(s).where(mine);
         return {
-          items: rows.map((r) => ({ kind: 'shift', id: r.id, label: `${r.name} has an open shift` })),
+          items: rows.map((r) => ({
+            kind: 'shift',
+            id: r.id,
+            label: `${r.name} has an open shift`,
+          })),
           total: all?.total ?? 0,
         };
       });

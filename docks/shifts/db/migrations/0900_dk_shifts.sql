@@ -9,6 +9,7 @@ END $$;
 -- One row for each restaurant. Whoever changes anything here locks it first, so they take turns.
 CREATE TABLE dk_shifts_accounts (
   tenant_id uuid NOT NULL PRIMARY KEY,
+  id uuid NOT NULL,
   -- Cash that moved before this is nobody's concern here. Set when the first shift is opened.
   counting_since timestamptz NOT NULL,
   -- How far the cash in Payments has been read, by when it was saved there.

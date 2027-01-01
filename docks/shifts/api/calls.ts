@@ -48,11 +48,7 @@ export const shiftsOffer = answerCalls(shiftsCalls)({
         .from(m)
         .innerJoin(s, and(eq(s.tenantId, m.tenantId), eq(s.id, m.shiftId)))
         .where(
-          and(
-            eq(m.tenantId, session.tenantId),
-            between(m.day, fromDay, toDay),
-            isNull(m.undoneAt),
-          ),
+          and(eq(m.tenantId, session.tenantId), between(m.day, fromDay, toDay), isNull(m.undoneAt)),
         )
         .orderBy(asc(m.at), asc(m.id));
       const moves = rows.map(({ move, closedAt }) => ({

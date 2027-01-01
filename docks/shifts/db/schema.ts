@@ -14,6 +14,7 @@ const createdAt = () =>
 
 export const accounts = pgTable('dk_shifts_accounts', {
   tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
   countingSince: time('counting_since').notNull(),
   readUntil: time('read_until').notNull(),
 });

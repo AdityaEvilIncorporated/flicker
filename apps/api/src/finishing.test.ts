@@ -24,7 +24,7 @@ test('every address that a read-only dock still answers is a real one', () => {
     printingDock,
     qrDock,
     paymentsDock,
-  shiftsDock,
+    shiftsDock,
   ];
   const counted = docks.map((dock) => {
     const app = new Hono<StationEnv>();

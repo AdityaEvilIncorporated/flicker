@@ -34,7 +34,8 @@ export async function findUnpaid(docks: {
   }
   if (openBills.length > 0) {
     const read = await docks.billing.readBills({ billIds: openBills.map((b) => b.billId) });
-    for (const bill of read.ok ? read.value.bills : []) bill.orderIds.forEach((o) => onBills.add(o));
+    for (const bill of read.ok ? read.value.bills : [])
+      bill.orderIds.forEach((o) => onBills.add(o));
   }
   const floor = await docks.tables.listTables({});
   const seated = floor.ok

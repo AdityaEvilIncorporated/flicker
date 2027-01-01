@@ -47,7 +47,10 @@ export interface Act extends Work {
     readonly amountPaise: number;
     readonly approvalId: string | null;
   }) => Promise<string | null>;
-  readonly log: (activity: Omit<Activity, 'approvedBy'>, approvedBy: string | null) => Promise<void>;
+  readonly log: (
+    activity: Omit<Activity, 'approvedBy'>,
+    approvedBy: string | null,
+  ) => Promise<void>;
 }
 
 export const indiaDay = (at: Date): string => businessDate(at);
