@@ -3,6 +3,7 @@ import { discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { billingDock } from '@flicker/dock-billing';
 import { kitchenDock } from '@flicker/dock-kitchen';
+import { mealPlansDock } from '@flicker/dock-meal-plans';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock } from '@flicker/dock-orders';
 import { paymentsDock } from '@flicker/dock-payments';
@@ -32,6 +33,7 @@ const docks = [
   qrDock,
   paymentsDock,
   punchCardDock,
+  mealPlansDock,
 ];
 let world: ReturnType<typeof createTestRestaurants>;
 

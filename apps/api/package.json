@@ -11,6 +11,7 @@
     "@flicker/db": "workspace:*",
     "@flicker/dock-billing": "workspace:*",
     "@flicker/dock-kitchen": "workspace:*",
+    "@flicker/dock-meal-plans": "workspace:*",
     "@flicker/dock-menu": "workspace:*",
     "@flicker/dock-orders": "workspace:*",
     "@flicker/dock-payments": "workspace:*",

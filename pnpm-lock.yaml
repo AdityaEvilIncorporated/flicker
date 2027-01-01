@@ -90,6 +90,9 @@ importers:
       '@flicker/dock-kitchen':
         specifier: workspace:*
         version: link:../../docks/kitchen
+      '@flicker/dock-meal-plans':
+        specifier: workspace:*
+        version: link:../../docks/meal-plans
       '@flicker/dock-menu':
         specifier: workspace:*
         version: link:../../docks/menu
