@@ -175,6 +175,7 @@ done once for each bill is not done again for a corrected one. It never says who
 The events are `billing.bill.issued` and `billing.bill.changed` (void, refund, service charge taken off),
 sent in the transaction of the change. A bill made without internet is told when it arrives, and one that
 was billed twice never. On a bill that counts, the page has the slot `billing.bill` with its `billId`.
+- `readTaxPapers` gives Accounts what the files for an accountant are made from: bills and credit notes with a GSTIN one by one, the others added up by day, and which numbers were used
 
 ## Without internet
 

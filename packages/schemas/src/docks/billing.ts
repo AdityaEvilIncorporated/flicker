@@ -66,6 +66,23 @@ const taxed = {
   vatPaise: amountPaise,
 };
 
+/** Of one tax class, with the service charge, which is on a bill like a dish. */
+const ofClass = z.strictObject({ taxClass, ...taxed });
+/** What the law wants to know of a bill or credit note for somebody with a GSTIN. */
+const regime = z.enum(['regular', 'composition', 'unregistered']);
+const businessPaper = {
+  regime,
+  number: z.string().min(1).max(30),
+  day: z.iso.date(),
+  buyerName: z.string().min(1).max(200),
+  gstin: z.string().length(15),
+  serviceCode: z.string().min(1).max(8),
+  /** What `rows` come to, with the rounding. */
+  totalPaise: amountPaise,
+  roundOffPaise: z.int(),
+  rows: z.array(ofClass),
+};
+
 export const billingCalls = {
   /** One bill, also a void one and also while Billing is off. */
   readBill: read(['staff', 'event'], z.strictObject({ billId: id }), billSummary, [
@@ -142,6 +159,60 @@ export const billingCalls = {
           taxClass,
           billed: z.strictObject(taxed),
           credited: z.strictObject(taxed),
+        }),
+      ),
+    }),
+    [],
+  ),
+
+  /**
+   * All that the files for an accountant are made from. Bills for somebody with a GSTIN are there one by
+   * one, everybody else's added up by day. A void bill is only counted, in `numbers`.
+   */
+  readTaxPapers: read(
+    ['staff', 'event'],
+    z.strictObject({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }),
+    z.strictObject({
+      bills: z.array(z.strictObject({ billId: id, ...businessPaper })),
+      notes: z.array(
+        z.strictObject({ noteId: id, ...businessPaper, billNumber: z.string().min(1).max(30) }),
+      ),
+      /** Everybody else. */
+      days: z.array(
+        z.strictObject({
+          day: z.iso.date(),
+          bills: z.int().min(0),
+          totalPaise: amountPaise,
+          roundOffPaise: z.int(),
+          notes: z.int().min(0),
+          creditedPaise: amountPaise,
+          creditedRoundOffPaise: z.int(),
+          /** How many of these were made under the regular scheme, which alone files GSTR-1. */
+          regularBills: z.int().min(0),
+          regularNotes: z.int().min(0),
+        }),
+      ),
+      rows: z.array(
+        z.strictObject({
+          day: z.iso.date(),
+          regime: z.enum(['regular', 'composition', 'unregistered']),
+          serviceCode: z.string().min(1).max(8),
+          taxClass,
+          billed: z.strictObject(taxed),
+          credited: z.strictObject(taxed),
+        }),
+      ),
+      /** Given back without a credit note, by a restaurant without a GSTIN. */
+      refunds: z.array(z.strictObject({ day: z.iso.date(), amountPaise })),
+      numbers: z.array(
+        z.strictObject({
+          kind: z.enum(['bill', 'credit_note']),
+          first: z.string().min(1).max(30),
+          last: z.string().min(1).max(30),
+          issued: z.int().min(0),
+          voided: z.int().min(0),
+          /** Between them, and never on a bill. */
+          missing: z.int().min(0),
         }),
       ),
     }),

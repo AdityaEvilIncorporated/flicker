@@ -61,7 +61,7 @@ const SHOWS = [
 const fits: Record<Exclude<Show, 'finished'>, (o: Order) => boolean> = {
   all: () => true,
   tables: (o) => o.place !== null,
-  away: (o) => o.kind === 'phone' || o.kind === 'parcel',
+  away: (o) => o.kind === 'phone' || o.kind === 'parcel' || o.kind === 'delivery',
   held: (o) => o.stage === 'draft',
 };
 

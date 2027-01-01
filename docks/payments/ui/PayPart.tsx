@@ -63,7 +63,7 @@ export default function PayPart({ context }: PartProps) {
   if (!records || (!data && !error && !billUnsent && online)) return null;
   const owed = Number(context['owedPaise'] ?? 0);
   const shown = shownMoney(billId, owed, data?.bill, records);
-  const { payments, duePaise, overPaise } = shown;
+  const { payments, duePaise, overPaise, accountPaise } = shown;
   const people = data?.bill.people ?? {};
   const isVoid = context['isVoid'] === 'yes';
   if (isVoid && overPaise === 0) return null;
@@ -113,7 +113,10 @@ export default function PayPart({ context }: PartProps) {
           ))}
         </ul>
       )}
-      {duePaise === 0 && overPaise === 0 && !isVoid && (
+      {accountPaise > 0 && !isVoid && (
+        <Hint>{rupees(accountPaise)} is on a customer’s account, to pay later.</Hint>
+      )}
+      {duePaise === 0 && overPaise === 0 && accountPaise === 0 && !isVoid && (
         <p>
           <Chip status="paid" label="Paid" />
         </p>
