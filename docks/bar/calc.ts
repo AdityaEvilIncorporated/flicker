@@ -46,7 +46,7 @@ export function billOf(poured: readonly Poured[]) {
     // Whether the restaurant is registered for GST changes nothing here.
     ...{ discount: null, regime: 'unregistered', serviceCharge: null, round: true },
   });
-  const taxes: TaxRow[] = bill.vatTotals.map(({ rate, taxable, vat }) => ({
+  const taxes: readonly TaxRow[] = bill.vatTotals.map(({ rate, taxable, vat }) => ({
     ...{ percent: rate, taxablePaise: taxable, taxPaise: vat },
   }));
   return {

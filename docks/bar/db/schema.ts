@@ -119,8 +119,8 @@ export const bills = pgTable('dk_bar_bills', {
     .notNull()
     .default(sql`app.this_database()`),
   seller: jsonb('seller').$type<Seller>().notNull(),
-  lines: jsonb('lines').$type<BilledLine[]>().notNull(),
-  taxes: jsonb('taxes').$type<TaxRow[]>().notNull(),
+  lines: jsonb('lines').$type<readonly BilledLine[]>().notNull(),
+  taxes: jsonb('taxes').$type<readonly TaxRow[]>().notNull(),
   subtotalPaise: whole('subtotal_paise').notNull(),
   taxablePaise: whole('taxable_paise').notNull(),
   taxPaise: whole('tax_paise').notNull(),
