@@ -114,7 +114,7 @@ export default function PayPart({ context }: PartProps) {
         </ul>
       )}
       {accountPaise > 0 && !isVoid && (
-        <Hint>{rupees(accountPaise)} is on a customer’s account, to pay later.</Hint>
+        <Hint>{rupees(accountPaise)} is on a customer’s account.</Hint>
       )}
       {duePaise === 0 && overPaise === 0 && accountPaise === 0 && !isVoid && (
         <p>

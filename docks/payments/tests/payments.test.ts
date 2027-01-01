@@ -302,6 +302,12 @@ describe('what Shifts asks', () => {
     await till.ok(`/bills/${billId}/returns`, { method: 'cash', amountPaise: 5_000 });
     const paymentId = first.payments[0]?.id ?? '';
     await manager.reverse(paymentId);
+    // For something that is no bill: only the drawer hears of it.
+    const who = { staffId: shop.people.manager, deviceId: till.deviceId, role: 'manager' as const };
+    const other = (amountPaise: number, way: 'in' | 'out') =>
+      shop.askAs(who).recordCash({ changeId: randomUUID(), amountPaise, way });
+    expect((await other(9_000, 'in')).ok).toBe(true);
+    expect((await other(4_000, 'out')).ok).toBe(true);
     const seen = [];
     let after: { savedAt: string; moveId: string | null } = {
       ...{ savedAt: new Date(Date.now() - 600_000).toISOString(), moveId: null },
@@ -314,6 +320,12 @@ describe('what Shifts asks', () => {
       after = { savedAt: move.savedAt, moveId: move.moveId };
     }
     const at = NOON.toISOString();
+    expect(seen.splice(4)).toMatchObject([
+      { kind: 'taken', amountPaise: 9_000, paymentId: null, staffId: shop.people.manager },
+      { kind: 'returned', amountPaise: 4_000, paymentId: null },
+    ]);
+    const sums = await shop.ask.sumDays({ fromDay: DAY, toDay: DAY });
+    expect(JSON.stringify(sums)).not.toContain('9000');
     expect(seen).toMatchObject([
       { kind: 'taken', moveId: paymentId, amountPaise: 50_000, deviceId: till.deviceId, at },
       { kind: 'taken', amountPaise: 20_000, paymentId: null },
