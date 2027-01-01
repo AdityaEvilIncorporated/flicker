@@ -24,6 +24,7 @@ export * from './menu';
 export * from './orders';
 export * from './payments';
 export * from './shifts';
+export * from './stock';
 export * from './tables';
 export * from './kitchen';
 export * from './qr';

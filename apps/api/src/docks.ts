@@ -7,6 +7,7 @@ import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
 import { reportsDock } from '@flicker/dock-reports';
 import { shiftsDock, shiftsSyncKinds } from '@flicker/dock-shifts';
+import { stockConsumer, stockDock, stockSyncKinds } from '@flicker/dock-stock';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 
 /** What the real server runs. Each feature joins here when its screens are built. */
@@ -21,6 +22,7 @@ export const docks = [
   paymentsDock,
   shiftsDock,
   reportsDock,
+  stockDock,
 ];
 export const eventConsumers = [
   ordersEventConsumer,
@@ -28,6 +30,7 @@ export const eventConsumers = [
   kitchenConsumer,
   qrEventConsumer,
   paymentsConsumer,
+  stockConsumer,
 ];
 export const syncKinds = [
   ...menuSyncKinds,
@@ -39,4 +42,5 @@ export const syncKinds = [
   ...printingSyncKinds,
   ...paymentsSyncKinds,
   ...shiftsSyncKinds,
+  ...stockSyncKinds,
 ];
