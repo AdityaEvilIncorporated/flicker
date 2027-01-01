@@ -3,11 +3,11 @@ import { classifyError, type SafeLogger } from '@flicker/station';
 import type { EmailAdapter } from '@flicker/station/auth';
 import { recordActivity, type Activity } from '@flicker/station/activity';
 import type { LiveHub } from '@flicker/station/live';
-import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, lte, sql } from 'drizzle-orm';
 import { addDays, dayInIndia } from '../admin/billing';
 import { GRACE_DAYS, lastDayBefore, lockDues, readAccount } from './account';
 import { newTexts, type NewText } from '../agreement/texts';
-import { noticeText, textsNotice, type Notice } from './notices';
+import { noticeText, textsNotice, trialNotice, type Notice } from './notices';
 
 const {
   tenants,
@@ -17,6 +17,8 @@ const {
   signupRequests,
   tenantAgreements,
   tenantTextNotices,
+  tenantTrialNotices,
+  tenantPrices,
   payOrders,
 } = control;
 
@@ -26,6 +28,8 @@ const FIRST_HOUR = 9;
 const LAST_HOUR = 21;
 /** This many days before the last day to pay. */
 const REMIND_DAYS = 2;
+/** An owner hears this long before a trial ends. */
+const TRIAL_NOTICE_MS = 3 * 24 * 60 * 60_000;
 
 export interface DuesJobOptions {
   /** The control database as `flicker_jobs`. */
@@ -289,6 +293,68 @@ export function createDuesJob(options: DuesJobOptions): DuesJob {
     });
   }
 
+  /** An email before trials end, one for all that end on the same day. */
+  async function tellOfTrials(tenantId: string): Promise<void> {
+    if (!isDaytime()) return;
+    const session = { tenantId };
+    const found = await jobs.withTenant(session, async (tx) => {
+      const d = tenantDocks;
+      const ending = await tx
+        .select({ dockId: d.dockId, endsAt: d.trialEndsAt })
+        .from(d)
+        .where(
+          and(
+            eq(d.tenantId, tenantId),
+            eq(d.approved, true),
+            gt(d.trialEndsAt, new Date(now())),
+            lte(d.trialEndsAt, new Date(now() + TRIAL_NOTICE_MS)),
+          ),
+        )
+        .orderBy(asc(d.trialEndsAt));
+      if (ending.length === 0) return undefined;
+      const n = tenantTrialNotices;
+      const told = await tx.select().from(n).where(eq(n.tenantId, tenantId));
+      // A feature that has a price since then goes on, or waits for the owner's yes to it.
+      const p = tenantPrices;
+      const prices = await tx
+        .select({ dockId: p.dockId, kind: p.kind })
+        .from(p)
+        .where(eq(p.tenantId, tenantId))
+        .orderBy(asc(p.createdAt), asc(p.id));
+      const newest = new Map(prices.map((row) => [row.dockId, row.kind]));
+      const untold = ending.flatMap(({ dockId, endsAt }) =>
+        endsAt !== null &&
+        newest.get(dockId) === 'trial' &&
+        !told.some((t) => t.dockId === dockId && t.endsAt.getTime() === endsAt.getTime())
+          ? [{ dockId, endsAt }]
+          : [],
+      );
+      const [asked] = await tx
+        .select({ email: signupRequests.contactEmail })
+        .from(signupRequests)
+        .where(eq(signupRequests.tenantId, tenantId));
+      return { untold, email: asked?.email };
+    });
+    if (found?.email === undefined) return;
+    const { untold, email } = found;
+    for (const day of new Set(untold.map((t) => dayInIndia(t.endsAt)))) {
+      try {
+        await mail.send({ to: email, ...trialNotice(day, options.name) });
+      } catch {
+        logger.error('dues.notice_failed', {});
+        return;
+      }
+      await jobs.withTenant(session, async (tx) => {
+        for (const { dockId, endsAt } of untold.filter((t) => dayInIndia(t.endsAt) === day)) {
+          // By hand, because this role may not fill the other column (F-004).
+          await tx.execute(sql`
+            INSERT INTO tenant_trial_notices (tenant_id, dock_id, ends_at)
+            VALUES (${tenantId}, ${dockId}, ${endsAt.toISOString()}) ON CONFLICT DO NOTHING`);
+        }
+      });
+    }
+  }
+
   async function look(): Promise<void> {
     let ids: readonly string[];
     try {
@@ -304,6 +370,7 @@ export function createDuesJob(options: DuesJobOptions): DuesJob {
       if (stopping) return;
       try {
         await lookAt(id);
+        await tellOfTrials(id);
         await tellOfTexts(id);
       } catch (err) {
         // One restaurant's trouble must not keep the others from being told.

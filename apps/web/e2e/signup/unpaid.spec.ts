@@ -114,7 +114,7 @@ test('a payment that is due, read-only, and working again', async ({ browser }) 
   await owner.goto('/#/');
   await expect(async () => {
     await owner.reload();
-    await expect(link(owner, /Payment due/)).toBeVisible({ timeout: 2_000 });
+    await expect(link(owner, /Payment due.*Pay by/)).toBeVisible({ timeout: 2_000 });
   }).toPass();
   await expect(owner.getByText('Read-only')).toHaveCount(0);
   await check(owner, '1-owner-home-due');

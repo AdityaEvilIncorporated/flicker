@@ -32,7 +32,7 @@ Expected after about a minute: two addresses, two sign-in addresses, and "Ready"
 
 1. Owner site, Settings, Your plan: pay once, close the form once, pay with a failing test payment, then pay with a good one.
 2. Team site, the restaurant's Billing: send the payment back.
-3. Owner site: autopay by card, then turn it off. Autopay by UPI if the account has it.
+3. Team site, Ways to pay: switch on "Autopay by card". Then on the owner site: autopay by card, and turn it off. Autopay by UPI if the account has it.
 4. At Razorpay (test mode), look only: the orders carry the note `app: flicker`.
 
 Only Razorpay's own test cards and test UPI addresses, never a real card.
@@ -62,12 +62,12 @@ With Razorpay's real form and test keys, twice, with the server's own code. No r
 | The same charge without announcing it, sent by hand | Worked: the recurring payment was captured within 7 minutes |
 | UPI, once or as autopay | Not offered by the form. UPI seems to be off for this account |
 
-So the approval is good, and only the announcement fails. Razorpay's page on testing card autopay says that test mode sends no announcement and does not register approvals with the banks. That probably explains it, but it is a guess.
+So the approval is good, and only the announcement fails. [Razorpay's page on testing card autopay](https://razorpay.com/docs/payments/recurring-payments/cards/test-cards.md) says that test mode never asks the banks' mandate systems, so it sends no announcement. That most likely explains the refusal. Only a real charge can prove it: `docs/REAL-PAYMENTS.md`, part C.
 
 ### What to try next
 
-1. The owner asks Razorpay's support: does `notification.token_id` work for cards in test mode? Are recurring card payments, UPI and UPI Autopay switched on for the live account?
-2. Keep autopay off for restaurants until they answer. Paying once is ready to go on.
+1. Nothing to ask of Razorpay: on 1 January 2027 cards, UPI, card autopay and UPI Autopay were all "Activated" for the live account. The test form showed no UPI all the same, and UPI Autopay cannot be tried in test mode at all.
+2. Autopay by card is off on every server until a superadmin switches it on under Ways to pay. To try it here, do that first.
 3. **Do not drop the announcement for real charges** to get round this: the customer must be told a day before.
-4. If support says that test mode cannot do it, leave `notification` out for test keys only (`createOrder` in `apps/api/src/pay/razorpay.ts`), and try the whole month again.
+4. To try the whole month in test mode, leave `notification` out for test keys only (`createOrder` in `apps/api/src/pay/razorpay.ts`).
 5. Run the refund once more, to see it go out by itself.

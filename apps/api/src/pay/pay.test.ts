@@ -129,6 +129,8 @@ async function member(level: 'superadmin' | 'admin', mayRecord = false) {
   return { id, browser };
 }
 let boss: Awaited<ReturnType<typeof member>>;
+/** The ways to pay on a new server. */
+let fresh: object;
 
 const setPrice = (id: string, since: string, paise: number, time = '10:00') =>
   inThePast(
@@ -299,6 +301,7 @@ beforeAll(async () => {
   });
   jobs = openDatabase(cluster.url('flicker_jobs', 'control'));
   boss = await member('superadmin');
+  fresh = (await boss.browser.ok('GET', 'admin/pay')).settings;
   await settings();
 }, 60_000);
 afterAll(async () => {
@@ -704,7 +707,34 @@ describe('the monthly charge', () => {
     await live(r, 10);
     expect(bank.charges).toHaveLength(1);
     expect(await r.entries()).toHaveLength(1);
-    expect((await r.view()).now).toMatchObject({ paise: PRICE });
+    // So the owner pays it, and is not told that autopay will.
+    expect(await r.view()).toMatchObject({ now: { paise: PRICE }, next: null });
+  });
+
+  test('leaves a setup cost above its limit to the owner, who can pay it with autopay on', async () => {
+    const r = await restaurant(today, { setup: 5_000_00 });
+    await r.approve();
+    bank.charges = [];
+    await inThePast(
+      `INSERT INTO tenant_setup_prices (tenant_id, id, price_paise, set_by, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [r.id, randomUUID(), 9_000_00, boss.id, `${today}T10:40:00+05:30`],
+    );
+    await inThePast(
+      `INSERT INTO tenant_agreements (tenant_id, id, accepted_by, accepted_email, price_id, features,
+         month_paise, after_trials_paise, terms_version, privacy_version, legal_id, created_at, setup_id)
+       SELECT $1, gen_random_uuid(), gen_random_uuid(), 'owner@example.com', p.id, '[]', 0, 0, 1, 1,
+              gen_random_uuid(), $2,
+              (SELECT s.id FROM tenant_setup_prices s WHERE s.tenant_id = $1
+                ORDER BY s.created_at DESC LIMIT 1)
+         FROM tenant_prices p WHERE p.tenant_id = $1 LIMIT 1`,
+      [r.id, `${today}T10:50:00+05:30`],
+    );
+    expect((await r.view()).now).toMatchObject({ period: null, paise: 4_000_00 });
+    expect((await r.payOnce()).answer).toMatchObject({ status: 'paid', counted: true });
+    expect((await r.view()).now).toBeNull();
+    await live(r, 33);
+    expect(bank.charges.map((c) => c.amountPaise)).toEqual([PRICE]);
   });
 
   test('is not taken when the bank has ended the approval, and the owner is told', async () => {
@@ -735,6 +765,19 @@ describe('the monthly charge', () => {
     expect((await high.view()).autopay).toMatchObject({ tooLow: true, maxPaise: 700_00 });
     await live(high, 40);
     expect(bank.charges).toEqual([]);
+  });
+
+  test('can be tried within days: a month recorded by hand is made shorter after the approval', async () => {
+    const r = await restaurant(today);
+    await r.byHand(today, addDays(today, 29));
+    await r.approve();
+    // One rupee confirmed the card and went back.
+    expect((await r.orders())[0]).toMatchObject({ amount_paise: '100', counted: false });
+    const [entry] = await r.entries();
+    await r.byHand(today, addDays(today, 2), { corrects: entry?.id, note: 'Autopay test' });
+    await live(r, 5);
+    expect(bank.charges.map((c) => c.amountPaise)).toEqual([PRICE]);
+    expect((await r.entries()).at(-1)).toMatchObject({ paise: PRICE, from: addDays(today, 3) });
   });
 
   test('a notice that the service refuses is a failed try, and nothing is charged for it', async () => {
@@ -882,6 +925,15 @@ describe('who may do what', () => {
     const helper = await member('admin', true);
     const all = { cardAutopay: true, upiAutopay: true, oneTime: true, realCharges: true };
     await helper.browser.refused('POST', 'admin/pay/settings', all, 'FORBIDDEN');
+  });
+
+  test('a new server offers paying by hand, and no autopay', () => {
+    expect(fresh).toEqual({
+      cardAutopay: false,
+      upiAutopay: false,
+      oneTime: true,
+      realCharges: false,
+    });
   });
 
   test('a way to pay that is switched off is refused', async () => {
