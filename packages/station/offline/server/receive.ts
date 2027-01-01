@@ -5,7 +5,7 @@ import { recordActivity } from '../../activity/record';
 import type { CallDock } from '../../events/consumer';
 import { AppError, extractPgCode } from '../../src/errors';
 import { confirmActor, type StaffPrincipal } from '../../staff/access';
-import { can, type ApprovalAction, type Permission } from '../../staff/roles';
+import { can, roleAt, type ApprovalAction, type Permission } from '../../staff/roles';
 import type { StoredStatus, SyncRecord, SyncResult } from '../wire';
 import {
   checkReason,
@@ -43,6 +43,7 @@ export interface ReceiveOptions {
   readonly kinds: ReadonlyMap<string, SyncKind>;
   readonly callsFor?: CallsFor;
   readonly orderingStoppedAt?: (session: TenantSession) => Date | null;
+  readonly dockStates: (session: TenantSession) => Promise<DockUses>;
   readonly now: () => number;
 }
 type Outcome = { readonly status: StoredStatus; readonly reason: string | null };
@@ -80,7 +81,7 @@ const makerOf = (
 ): StaffPrincipal => ({
   kind: 'staff',
   tenantId: person.tenantId,
-  role: person.role,
+  role: roleAt(person),
   staffId: person.id,
   name: person.name,
   sessionId: NO_SIGN_IN,
@@ -146,6 +147,7 @@ export function createReceiver({
   kinds,
   callsFor,
   orderingStoppedAt = () => null,
+  dockStates,
   now,
 }: ReceiveOptions) {
   /** Tries of records that were too slow. In memory: after a restart they get their tries again. */
@@ -336,13 +338,13 @@ export function createReceiver({
 
     const kind = kinds.get(record.kind);
     if (kind === undefined) return held('kind_unknown');
-    if (!mayAny(person.role, kind.permission)) return held('not_allowed');
+    if (!mayAny(roleAt(person), kind.permission)) return held('not_allowed');
     const parsed = parseBody(kind, record.body);
     if (parsed === undefined) return held('invalid');
 
     /** The person themselves, or the manager whose PIN came with the record. */
     const allows: Allows = async (inner, wanted) => {
-      if (can(person.role, wanted)) return person.id;
+      if (can(roleAt(person), wanted)) return person.id;
       const approval =
         record.approvalPass !== undefined ? passes.read(record.approvalPass) : undefined;
       // Later than the record when the PIN was entered on the device that took it in by QR.
@@ -361,7 +363,7 @@ export function createReceiver({
         return undefined;
       }
       const approver = (await findPerson(inner, approval)).person;
-      return approver !== undefined && can(approver.role, wanted) ? approver.id : undefined;
+      return approver !== undefined && can(roleAt(approver), wanted) ? approver.id : undefined;
     };
     const action = kind.approval?.(parsed.body);
     const approvedBy = action !== undefined ? await allows(tx, action) : undefined;
@@ -440,6 +442,25 @@ export function createReceiver({
     });
   }
 
+  /** What a device made belongs to its outlet, also when another device brings it. */
+  async function madeAtOutlet(
+    session: TenantSession,
+    senderId: string,
+    claims: PassClaims | undefined,
+  ): Promise<TenantSession> {
+    if (claims === undefined || claims.deviceId === senderId) return session;
+    const { tenantId } = session;
+    const d = data.devices;
+    const [maker] = await dataDb.withTenant({ tenantId }, (tx) =>
+      tx
+        .select({ outletId: d.outletId })
+        .from(d)
+        .where(and(eq(d.tenantId, tenantId), eq(d.id, claims.deviceId))),
+    );
+    if (maker === undefined || maker.outletId === (session.outletId ?? null)) return session;
+    return { ...session, outletId: maker.outletId };
+  }
+
   const isUnsettled = (row: { status: StoredStatus; reason: string | null }) =>
     row.status === 'held' && MAY_BE_SETTLED_BY_A_COPY.includes(row.reason);
   const finish = (outcome: Outcome) => ({
@@ -471,11 +492,14 @@ export function createReceiver({
       }
       // A manager who approved one thing did not sign in to make records.
       const claims = read?.approves === undefined ? read : undefined;
+      const place = await madeAtOutlet(session, deviceId, claims);
+      // The calls to other docks go by the switches that were read for this very session.
+      const uses = place === session ? docks : await dockStates(place);
       const run = (decide: (tx: Tx) => Promise<Outcome>) =>
-        store(session, deviceId, record, claims, decide);
+        store(place, deviceId, record, claims, decide);
       const key = `${session.tenantId}/${record.id}`;
       try {
-        const result = await run((tx) => check(tx, session, deviceId, record, claims, docks));
+        const result = await run((tx) => check(tx, place, deviceId, record, claims, uses));
         slowTries.delete(key);
         return { ...result, id: sent.id };
       } catch (err) {

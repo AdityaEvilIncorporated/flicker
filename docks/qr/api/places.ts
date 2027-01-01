@@ -1128,7 +1128,8 @@ export function registerPlacePublicRoutes(app: PublicRoutes, deps: PublicRouteDe
     // Not paid for: only a guest with an order here may go on.
     const readOnly = deps.isReadOnly(c);
     // The menu's own code is for the whole restaurant, so nobody would know which table calls.
-    const calls = !readOnly && openPlace.placeId !== session.tenantId;
+    const calls =
+      !readOnly && openPlace.placeId !== session.tenantId && openPlace.placeId !== session.outletId;
     const { local, whatsapp } = await deps.dataDb.withTenant(session, async (tx) => ({
       local: await findLocalPlace(tx, session, openPlace.placeId),
       whatsapp: (await readSettings(tx, session, qrManifest)).tableOrdersOnWhatsapp,
@@ -1238,7 +1239,7 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
     });
   });
 
-  app.post('/places', requirePermission('docks.manage'), async (c) => {
+  app.post('/places', requirePermission('tables.manage'), async (c) => {
     const actor = requireActor(c);
     const session = deps.getSession(c);
     const input = await readJson(c, createPlaceBody);
@@ -1317,7 +1318,7 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
     );
   });
 
-  app.patch('/places/:placeId', requirePermission('docks.manage'), async (c) => {
+  app.patch('/places/:placeId', requirePermission('tables.manage'), async (c) => {
     const actor = requireActor(c);
     const session = deps.getSession(c);
     const placeId = recordId.safeParse(c.req.param('placeId'));
@@ -1350,7 +1351,7 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
     return c.json({ place: serializeLocalPlace(updated) });
   });
 
-  app.post('/places/codes', requirePermission('docks.manage'), async (c) => {
+  app.post('/places/codes', requirePermission('tables.manage'), async (c) => {
     const session = deps.getSession(c);
     const input = await readJson(c, codesBody);
     const tablesAnswer = await deps.callDock(c, 'tables', tablesCalls).listTables({});
@@ -1385,7 +1386,7 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
    * The code to practise an order with: of the first practice table where Tables is on, else of a
    * place of our own. `tableId` asks for that practice table's. The same one each time, until somebody puts it away.
    */
-  app.post('/practice', requirePermission('docks.manage'), async (c) => {
+  app.post('/practice', requirePermission('tables.manage'), async (c) => {
     const session = deps.getSession(c);
     const changeId = c.get('recordId') ?? randomUUID();
     const { tableId } = await readJson(c, practiceBody);
@@ -1406,7 +1407,7 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
     return c.json(answer);
   });
 
-  app.post('/places/:placeId/code/replace', requirePermission('docks.manage'), async (c) => {
+  app.post('/places/:placeId/code/replace', requirePermission('tables.manage'), async (c) => {
     const actor = requireActor(c);
     const session = deps.getSession(c);
     const placeId = recordId.safeParse(c.req.param('placeId'));
@@ -1449,7 +1450,7 @@ export function registerPlaceRoutes(app: Hono<StationEnv>, deps: DockRouteDeps):
     }
   });
 
-  app.post('/places/:placeId/archive', requirePermission('docks.manage'), async (c) => {
+  app.post('/places/:placeId/archive', requirePermission('tables.manage'), async (c) => {
     const actor = requireActor(c);
     const session = deps.getSession(c);
     const placeId = recordId.safeParse(c.req.param('placeId'));

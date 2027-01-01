@@ -1,4 +1,4 @@
-import { useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
+import { useServer, type ScreenProps, useSignedIn } from '@flicker/dock-sdk/ui';
 import { PageHeader } from '@flicker/ui';
 import type { ReactNode } from 'react';
 import { EXPENSE, type MonthFigures } from '../figures';
@@ -42,6 +42,7 @@ const Row = ({
 );
 
 function Month({ month }: { month: string }) {
+  const { can } = useSignedIn();
   const { data, error, reload } = useServer<MonthFigures>(`${ACCOUNTS_PATH}/month?month=${month}`, {
     ...{ live: true, liveEveryMs: 5_000 },
   });
@@ -59,9 +60,11 @@ function Month({ month }: { month: string }) {
             <a href={expensesHref(month)} className={SECOND}>
               Expenses
             </a>
-            <a href={filesHref(month)} className={SECOND}>
-              Files for the accountant
-            </a>
+            {can('docks.manage') && (
+              <a href={filesHref(month)} className={SECOND}>
+                Files for the accountant
+              </a>
+            )}
           </div>
         </>
       )}

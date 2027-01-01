@@ -6,6 +6,7 @@ export default defineDockUi({
   screens: [
     {
       path: 'reports',
+      acrossOutlets: true,
       title: 'Reports',
       nav: 'last',
       roles: ['owner', 'manager'],

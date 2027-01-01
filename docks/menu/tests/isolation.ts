@@ -95,6 +95,15 @@ export const isolationCases: IsolationCases = {
     }),
     change: {},
   },
+  dk_menu_outlet_items: {
+    row: (tenantId) => ({
+      ...ids(tenantId),
+      outlet_id: randomUUID(),
+      target_id: randomUUID(),
+      price_paise: 9_900,
+    }),
+    change: { left_out: true },
+  },
   dk_menu_sold_out_marks: {
     row: (tenantId) => ({
       ...ids(tenantId),

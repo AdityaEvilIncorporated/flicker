@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { data, type TenantSession, type Tx } from '@flicker/db';
 import type { recordActivity } from '@flicker/station/activity';
-import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gt, inArray, isNull, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
 
 /** Why nothing was saved. Throwing undoes the transaction. */
@@ -43,6 +43,15 @@ export const lockStock = ({ tx, session }: Place) =>
   );
 
 export type Item = typeof t.items.$inferSelect;
+
+/** What there is at this outlet. What the first has is on the item, and the others have rows of their own. */
+const others = sql`SELECT sum(a.amount) FROM dk_stock_amounts a
+  WHERE a.tenant_id = ${t.items.tenantId} AND a.item_id = ${t.items.id}`;
+export const itemFields = {
+  ...getTableColumns(t.items),
+  amount: sql<number>`((CASE WHEN app.own_outlet() IS NULL THEN ${t.items.amount} ELSE 0 END)
+    + coalesce((${others}), 0))::float8`.mapWith(Number),
+};
 export type Move = typeof t.moves.$inferSelect;
 
 /** These items, archived ones too. Refuses ids of nothing here. */
@@ -56,7 +65,7 @@ export async function itemsOf(
     wanted.length === 0
       ? []
       : await tx
-          .select()
+          .select(itemFields)
           .from(i)
           .where(and(eq(i.tenantId, session.tenantId), inArray(i.id, wanted)));
   if (found.length !== wanted.length) refuse('not_found');

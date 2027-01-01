@@ -157,7 +157,16 @@ export function deliveryWorld() {
       await hear(orderId);
       return orderId;
     };
-    return { ...place, boss: as(place.owner), till, cook, offline, hear, order };
+    /** Another outlet: its owner there, and a manager who belongs to it. */
+    const second = async () => {
+      const { outletId, owner: there, manager } = await place.openOutlet();
+      return {
+        outletId,
+        boss: as(there),
+        manager: { ...as(manager), staffId: manager.staffId, deviceId: manager.id },
+      };
+    };
+    return { ...place, second, boss: as(place.owner), till, cook, offline, hear, order };
   }
   return { cluster, clock, dock, orders, restaurant, superuser, setSwitch, get: () => world };
 }

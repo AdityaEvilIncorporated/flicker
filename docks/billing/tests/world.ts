@@ -403,8 +403,13 @@ export function billingWorld() {
           ORDER BY at, id`,
         [tenantId],
       );
+    const openSecond = async () => {
+      const { outletId, owner: there, manager } = await place.openOutlet();
+      return { outletId, bills: as(there), manager: as(manager) };
+    };
     return {
       ...place,
+      openSecond,
       pins,
       bills: owner,
       setRules,

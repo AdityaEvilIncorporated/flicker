@@ -53,6 +53,14 @@ export async function registerDevice(
     await recordActivity(tx, actor, { action: 'device.set_up_again', recordId: earlier.id });
     return earlier;
   }
+  // Held, so that the outlet cannot be closed at the same moment. One that does not exist is refused below.
+  const o = data.outlets;
+  const [closed] = await tx
+    .select({ closedAt: o.closedAt })
+    .from(o)
+    .where(and(eq(o.tenantId, tenantId), eq(o.id, wanted.outletId)))
+    .for('share');
+  if (closed !== undefined && closed.closedAt !== null) throw new AppError('CONFLICT');
   // Without an owner PIN nobody could manage this device.
   if (!(await hasActiveOwner(tx, tenantId))) throw new AppError('OWNER_PIN_REQUIRED');
   const [total] = await tx.select({ n: count() }).from(d).where(eq(d.tenantId, tenantId));

@@ -12,6 +12,8 @@ export interface NewEvent<Type extends string = string> {
    * Each edit needs its own: with the record's id, the second edit would look like a repeat.
    */
   readonly changeId: string;
+  /** It concerns every outlet, not only the one where it was done. */
+  readonly everywhere?: boolean;
 }
 
 /**
@@ -34,6 +36,7 @@ export async function sendEvent<const M extends EventManifest>(
       type: event.type,
       recordId: recordId.parse(event.recordId),
       changeId: recordId.parse(event.changeId),
+      ...(event.everywhere === true ? { outletId: null } : {}),
     })
     .onConflictDoNothing({
       target: [data.events.tenantId, data.events.type, data.events.recordId, data.events.changeId],
@@ -51,6 +54,7 @@ export async function sendEvents<const M extends EventManifest>(
     readonly type: M['events']['sends'][number];
     readonly recordIds: readonly string[];
     readonly changeId: string;
+    readonly everywhere?: boolean;
   },
 ): Promise<void> {
   const { type, changeId } = event;
@@ -66,6 +70,7 @@ export async function sendEvents<const M extends EventManifest>(
         type,
         recordId: recordId.parse(id),
         changeId: recordId.parse(changeId),
+        ...(event.everywhere === true ? { outletId: null } : {}),
       })),
     )
     .onConflictDoNothing({

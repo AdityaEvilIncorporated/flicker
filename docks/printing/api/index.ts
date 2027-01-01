@@ -120,6 +120,7 @@ function viewTaken({ job, printer, until }: Taken, { footer, logoId }: Settings)
 
 function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {
   const mayManage = requirePermission('docks.manage');
+  const maySetUpPrinters = requirePermission('devices.manage');
 
   const read = <T>(c: Ctx, work: (work: Work) => Promise<T>): Promise<T> => {
     const session = deps.getSession(c);
@@ -175,7 +176,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   app.get('/printers', async (c) => c.json(await read(c, listPrinters)));
 
-  app.post('/printers', mayManage, async (c) => {
+  app.post('/printers', maySetUpPrinters, async (c) => {
     const { outletId: named, ...input } = await readJson(c, newPrinterInput);
     const [id, person] = [newId(c), principalOf(c)];
     return save(c, async (work) => {
@@ -204,7 +205,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     });
   });
 
-  app.patch('/printers/:id', mayManage, async (c) => {
+  app.patch('/printers/:id', maySetUpPrinters, async (c) => {
     const [id, input, person] = [idParam(c), await readJson(c, printerInput), principalOf(c)];
     return save(c, async (work) => {
       const { tx, session } = work;
@@ -227,7 +228,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   });
 
   /** What waits for this printer alone can come out of any other from now on. */
-  app.post('/printers/:id/archive', mayManage, async (c) => {
+  app.post('/printers/:id/archive', maySetUpPrinters, async (c) => {
     const [id, person] = [idParam(c), principalOf(c)];
     return save(c, async (work) => {
       const { tx, session, now: archivedAt } = work;

@@ -17,7 +17,7 @@ export async function readMenu(
   now: Date,
   photoUrl = staffPhotoUrl,
 ): Promise<Answer<'readMenu'>> {
-  const menu = await loadMenu(tx, session);
+  const menu = await loadMenu(tx, session, { here: true });
   return { ok: true, value: { channel, categories: menuNow(menu, channel, now, photoUrl) } };
 }
 
@@ -29,7 +29,7 @@ export async function priceItems(
   now: Date,
 ): Promise<Answer<'priceItems'>> {
   const itemIds = [...new Set(items.map((i) => i.itemId))];
-  const find = lookUp(await loadMenu(tx, session, { itemIds }), now);
+  const find = lookUp(await loadMenu(tx, session, { itemIds, here: true }), now);
   const before = new Map(agreed.map((a) => [a.lineId, a]));
 
   const lines = [];

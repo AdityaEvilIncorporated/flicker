@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import type { issueKind } from '@flicker/schemas';
 import {
   bigint,
@@ -31,6 +32,7 @@ export const sections = pgTable('dk_tables_sections', {
   name: text('name').notNull(),
   position: integer('position').notNull().default(0),
   ...history,
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const tables = pgTable('dk_tables_tables', {
@@ -45,6 +47,7 @@ export const tables = pgTable('dk_tables_tables', {
   /** To try things out. Never with real guests: the keys see to it. */
   practice: boolean('practice').notNull().default(false),
   ...history,
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const sittings = pgTable('dk_tables_sittings', {
@@ -62,6 +65,7 @@ export const sittings = pgTable('dk_tables_sittings', {
   unpaidNote: text('unpaid_note'),
   unpaidPaise: bigint('unpaid_paise', { mode: 'number' }),
   approvedBy: uuid('approved_by'),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const places = pgTable('dk_tables_places', {
@@ -100,6 +104,7 @@ export const issues = pgTable('dk_tables_issues', {
   reportedAt: at('reported_at').notNull().defaultNow(),
   closedBy: uuid('closed_by'),
   closedAt: at('closed_at'),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const changes = pgTable('dk_tables_changes', {
@@ -124,4 +129,5 @@ export const guests = pgTable('dk_tables_guests', {
   endedAt: at('ended_at'),
   endedBy: uuid('ended_by'),
   createdAt: at('created_at').notNull().defaultNow(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });

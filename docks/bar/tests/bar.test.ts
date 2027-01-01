@@ -406,6 +406,35 @@ test('each role sees what it needs', async () => {
   expect((await cashier.call('POST', `/drinks/${randomUUID()}`, {})).status).toBe(403);
 });
 
+test('each outlet has its own bar, and no bill number is given out twice', async () => {
+  const shop = await world.restaurant();
+  const there = await shop.openSecond();
+  expect(await there.manager.get('/now')).toMatchObject({ rules: null, drinks: [], tabs: [] });
+  await there.boss.ok('/rules', { ...RULES, licence: 'FL-3/2000' });
+  // Its manager sets its prices and counts its bottles, also of a drink with the same name.
+  const second = { ...shop, rum: randomUUID(), peg: randomUUID(), boss: there.boss };
+  await there.manager.ok(`/drinks/${second.rum}`, {
+    ...{ ...shop.rumInput, sizes: [{ id: second.peg, name: 'Peg', ml: 30, pricePaise: 18_000 }] },
+  });
+  await there.manager.ok('/bottles', received(second.rum, 2));
+  expect(await bottle(shop.boss, shop.rum)).toMatchObject({ closedBottles: 0 });
+  const numbers = [];
+  for (const at of [shop, second, shop, second]) {
+    const { billId } = await billed(at);
+    expect(
+      (await (at === shop ? there.boss : shop.boss).call('GET', `/bills/${billId}`)).status,
+    ).toBe(404);
+    numbers.push((await at.boss.get(`/bills/${billId}`)).number);
+  }
+  expect(numbers).toEqual([
+    'BAR/2627/000001',
+    'BAR2/2627/000001',
+    'BAR/2627/000002',
+    'BAR2/2627/000002',
+  ]);
+  await addsUp(shop.tenantId);
+});
+
 test('two restaurants never meet', async () => {
   const [ours, theirs] = [await world.restaurant(), await world.restaurant()];
   const { billId, tabId } = await billed(theirs);

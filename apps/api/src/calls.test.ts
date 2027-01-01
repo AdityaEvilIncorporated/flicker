@@ -617,6 +617,27 @@ describe('calls from records made without internet, on the running server', () =
     expect(await other.lists()).toEqual({ notes: [], filed: yes([]) });
   });
 
+  test('a record brought by a device of another outlet asks as usual, and stays with its own', async () => {
+    const { tenantId, owner, tills } = await withTills('waiter', 'manager');
+    const second = randomUUID();
+    await superuser('data', `INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Lake')`, [
+      ...[tenantId, second],
+    ]);
+    await superuser('data', `UPDATE devices SET outlet_id = $2 WHERE tenant_id = $1 AND id = $3`, [
+      ...[tenantId, second, tills.waiter.deviceId],
+    ]);
+    const note = tills.waiter.make();
+    expect(await tills.manager.send(byQr(note))).toEqual([saved(note.id)]);
+    expect(await tills.waiter.send(note)).toEqual([saved(note.id)]);
+    expect(await owner.lists()).toEqual({ notes: [note.id], filed: yes([note.id]) });
+    const { rows } = await superuser(
+      'data',
+      `SELECT outlet_id FROM sync_records WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    expect(rows).toEqual([{ outlet_id: second }]);
+  });
+
   test.each([
     ['off', () => setKeep(true, false)],
     ['stopped', () => setKeep(true, true, true)],

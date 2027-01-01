@@ -71,7 +71,7 @@ export function PracticeTables({
           {mayManage ? undefined : 'The owner or a manager can put them out.'}
         </Empty>
       )}
-      {tables.length > 0 && isOn('qr') && !orderingOff && can('docks.manage') && (
+      {tables.length > 0 && isOn('qr') && !orderingOff && can('tables.manage') && (
         <a
           href={QR_CODE_HREF}
           className="flex min-h-touch items-center justify-center rounded bg-surface-high px-3 text-label-lg"

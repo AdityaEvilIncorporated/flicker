@@ -11,13 +11,14 @@ import { paymentsConsumer, paymentsDock, paymentsSyncKinds } from '@flicker/dock
 import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
 import { punchCardDock, punchCardSyncKinds } from '@flicker/dock-punch-card';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
+import { outletsDock } from '@flicker/dock-outlets';
 import { reportsDock } from '@flicker/dock-reports';
 import { shiftsDock, shiftsSyncKinds } from '@flicker/dock-shifts';
-import { followUpsConsumer, followUpsDock } from '@flicker/dock-follow-ups';
-import { gamesConsumer, gamesDock } from '@flicker/dock-games';
+import { stockConsumer, stockDock, stockSyncKinds } from '@flicker/dock-stock';
 import { createRewardsDock, rewardsConsumer } from '@flicker/dock-rewards';
 import { staffDock, staffSyncKinds } from '@flicker/dock-staff';
-import { stockConsumer, stockDock, stockSyncKinds } from '@flicker/dock-stock';
+import { followUpsConsumer, followUpsDock } from '@flicker/dock-follow-ups';
+import { gamesConsumer, gamesDock } from '@flicker/dock-games';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 
 /**
@@ -40,16 +41,17 @@ export const docks = [
   punchCardDock,
   mealPlansDock,
   shiftsDock,
-  barDock,
+  outletsDock,
   reportsDock,
-  createRewardsDock({ mayHaveCredit }),
+  stockDock,
   staffDock,
   followUpsDock,
-  stockDock,
+  barDock,
+  createRewardsDock({ mayHaveCredit }),
   cateringDock,
   gamesDock,
-  deliveryDock,
   accountsDock,
+  deliveryDock,
 ];
 export const eventConsumers = [
   ordersEventConsumer,
@@ -57,12 +59,12 @@ export const eventConsumers = [
   kitchenConsumer,
   qrEventConsumer,
   paymentsConsumer,
+  stockConsumer,
   rewardsConsumer,
   followUpsConsumer,
-  stockConsumer,
   gamesConsumer,
-  deliveryConsumer,
   accountsConsumer,
+  deliveryConsumer,
 ];
 export const syncKinds = [
   ...menuSyncKinds,
@@ -76,7 +78,7 @@ export const syncKinds = [
   ...punchCardSyncKinds,
   ...shiftsSyncKinds,
   ...barSyncKinds,
-  ...staffSyncKinds,
   ...stockSyncKinds,
+  ...staffSyncKinds,
   ...deliverySyncKinds,
 ];

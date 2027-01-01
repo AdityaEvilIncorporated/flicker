@@ -80,8 +80,8 @@ const mayWork: MiddlewareHandler<StationEnv> = async (c, next) => {
 function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {
   /** Cashiers, managers and owners: whoever keeps the list of customers. */
   const maySee = requirePermission('customers.use');
-  /** Whoever sets the prices. */
-  const mayQuote = requirePermission('menu.manage');
+  /** Whoever sets the prices, also those of one outlet. */
+  const mayQuote = requirePermission('outlets.prices');
   const mayTakeMoney = requirePermission('payments.record');
   const mayGiveBack = requirePermission('payments.reverse');
 

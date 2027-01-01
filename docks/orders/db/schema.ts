@@ -24,6 +24,8 @@ export const letters = pgTable('dk_orders_letters', {
   tenantId: uuid('tenant_id').notNull(),
   id: uuid('id').notNull().defaultRandom(),
   deviceId: uuid('device_id'),
+  /** Only without a device. Null: the first outlet. */
+  outletId: uuid('outlet_id'),
   letter: text('letter').notNull(),
   chosenAt: time('chosen_at')
     .notNull()
@@ -64,6 +66,7 @@ export const orders = pgTable('dk_orders_orders', {
   replaces: uuid('replaces').array(),
   createdAt: time('created_at').notNull().defaultNow(),
   updatedAt: time('updated_at').notNull().defaultNow(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const lines = pgTable('dk_orders_lines', {

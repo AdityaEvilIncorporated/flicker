@@ -4,7 +4,7 @@ import { businessDate } from '@flicker/money';
 import { and, asc, eq, gte, isNotNull, lte, or, sql } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { addDays, overlaps, type Hours } from '../rules';
-import { lockStaff, mustKnow, people, refuse, type Act } from './store';
+import { atAllOutlets, lockStaff, mustKnow, peopleHere, refuse, type Act } from './store';
 
 type Shift = typeof t.shifts.$inferSelect;
 const s = t.shifts;
@@ -42,7 +42,7 @@ function notPast(act: Act, day: string): void {
 
 async function checkFree(act: Act, staffId: string, hours: Hours, except?: string): Promise<void> {
   const around = { fromDay: addDays(hours.day, -1), toDay: addDays(hours.day, 1), staffId };
-  for (const other of await shiftsOf(act.tx, act.session, around)) {
+  for (const other of await atAllOutlets(act, () => shiftsOf(act.tx, act.session, around))) {
     const theirs = planned(other);
     if (other.id !== except && theirs && overlaps(theirs, hours)) refuse('shifts_overlap');
   }
@@ -98,7 +98,7 @@ export async function copyWeek(act: Act, monday: string): Promise<number> {
       .filter(planned)
       .map((one) => `${one.staffId} ${one.day}`),
   );
-  const working = new Set((await people(tx, session)).filter((p) => p.active).map((p) => p.id));
+  const working = new Set((await peopleHere(tx, session)).filter((p) => p.active).map((p) => p.id));
   let copied = 0;
   for (const one of await shiftsOf(tx, session, week(addDays(monday, -7)))) {
     const day = addDays(one.day, 7);
@@ -107,7 +107,9 @@ export async function copyWeek(act: Act, monday: string): Promise<number> {
     if (taken.has(`${one.staffId} ${day}`)) continue;
     // One that runs past midnight can meet what is planned for the next morning.
     const around = { fromDay: addDays(day, -1), toDay: addDays(day, 1), staffId: one.staffId };
-    const near = (await shiftsOf(tx, session, around)).flatMap((other) => planned(other) ?? []);
+    const near = (await atAllOutlets(act, () => shiftsOf(tx, session, around))).flatMap(
+      (other) => planned(other) ?? [],
+    );
     if (near.some((other) => overlaps(other, { ...hours, day }))) continue;
     await tx.insert(s).values({
       ...{ tenantId: session.tenantId, id: randomUUID(), staffId: one.staffId, day },

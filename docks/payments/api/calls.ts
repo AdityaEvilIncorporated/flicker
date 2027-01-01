@@ -2,7 +2,7 @@ import { answerCalls, type AnswerContext } from '@flicker/dock-sdk';
 import { billingCalls, ordersCalls, paymentsCalls } from '@flicker/schemas';
 import * as t from '../db/schema';
 import { putOnAccount, readAccount, takeOffAccount } from './account';
-import { hasOtherCash, listCash, listUnpaid } from './cash';
+import { listCash, listUnpaid, undoOtherCash } from './cash';
 import { groupOf, moneyOf, owedOn, Refused, type Work } from './store';
 import { sumDays, sumMoves } from './sums';
 
@@ -37,6 +37,11 @@ export const paymentsOffer = answerCalls(paymentsCalls)({
       };
     },
   },
+  isTakingPayments: {
+    staff: 'any_role',
+    // The base refuses for this dock when it is not on.
+    answer: async () => ({ ok: true, value: { taking: true } }),
+  },
   readAccount: {
     staff: 'payments.collect',
     async answer({ tx, session, callDock }, { billId }) {
@@ -54,25 +59,18 @@ export const paymentsOffer = answerCalls(paymentsCalls)({
     staff: 'payments.record',
     answer: (context, input) => takeOffAccount(workOf(context, input.changeId), new Date(), input),
   },
-  isTakingPayments: {
-    staff: 'any_role',
-    // The base refuses for this dock when it is not on.
-    answer: async () => ({ ok: true, value: { taking: true } }),
-  },
   recordCash: {
     staff: 'payments.record',
     async answer({ tx, session, caller }, { changeId, amountPaise, way, undoes }) {
-      if (undoes !== undefined && !(await hasOtherCash(tx, session, undoes))) {
-        return { ok: true, value: {} };
-      }
       const person = caller.kind === 'staff' ? caller.principal : undefined;
-      await tx.insert(t.otherCash).values({
+      const row = {
         ...{ tenantId: session.tenantId, id: changeId, at: new Date() },
         amountPaise: way === 'in' ? amountPaise : -amountPaise,
         staffId: person?.kind === 'staff' ? person.staffId : null,
         deviceId: person?.kind === 'staff' ? person.device.id : null,
-        undoesId: undoes ?? null,
-      });
+      };
+      if (undoes === undefined) await tx.insert(t.otherCash).values(row);
+      else await undoOtherCash(tx, session, { ...row, undoesId: undoes });
       return { ok: true, value: {} };
     },
   },

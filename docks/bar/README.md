@@ -9,12 +9,16 @@ tabs, bills and bottles stay readable and nothing is sold.
 **Not for real restaurants yet.** A CA and a lawyer have to check the tax and the rules first. Until then it
 is "Coming soon" and on in the test restaurant only.
 
+With several outlets each has its own bar: drinks, bottles, hours, dry days, tabs and bills. The owner types
+the rules for each. A manager of one outlet sets its drinks and counts its bottles.
+
 ## Money
 
 - Alcohol is outside GST, so none of it goes through Billing or Payments. The owner or a manager types the
   state tax of each drink. It is on top of the price or inside it, for the whole bar
 - Bills have a series of their own, `BAR/2627/000001`, without gaps, and say "Bill for alcohol" and that
-  they are not a GST invoice. After a restore the series is `B-XYZ`
+  they are not a GST invoice. The second
+  outlet has `BAR2`. After a restore the series is `B-XYZ`, or `B2-XYZ`
 - A bill is paid once and in full, by cash, UPI or card, also shared between them
 - A bill is never deleted. It can be made void in the month it was made in, with a reason and by a manager or
   with a manager's PIN. Its tab opens again

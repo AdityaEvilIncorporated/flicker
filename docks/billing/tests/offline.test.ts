@@ -68,6 +68,23 @@ describe('bills made without internet', () => {
     expect(await send('bill.issue', early)).toBe('saved');
   });
 
+  test('belong to the outlet that made them, also when a device of another one brings them first', async () => {
+    const { shop, till, numbers, send } = await setUp();
+    const there = await shop.openSecond();
+    const { pass } = (await (await till.send('POST', '/api/offline/start', {})).json()) as {
+      pass: string;
+    };
+    const id = randomUUID();
+    const record = { id, madeAt: new Date().toISOString(), pass };
+    const body = offlineBill(numbers);
+    expect(await (await shop.offline(there.manager))('bill.issue', body, record)).toBe('saved');
+    expect((await there.manager.call('GET', `/bills/${id}`)).status).toBe(404);
+    expect((await till.read(id)).number).toBe(printed(numbers, 1));
+    // The one that made it sends it too, and hears that it is there.
+    expect(await send('bill.issue', body, record)).toBe('saved');
+    expect(await count(shop)).toBe(1);
+  });
+
   test('a wrong amount, a taken number or other details are held, and no manager can force them', async () => {
     const { shop, till, numbers, send } = await setUp();
     const manager = await shop.till('manager');

@@ -67,11 +67,12 @@ export async function saveTips(act: Act, input: TipsInput): Promise<boolean> {
     return true;
   }
   if (day > businessDate(at)) refuse('in_future');
+  const worked = await workedOn(tx, session, day);
   await mustKnow(
     act,
     shares.map((one) => one.staffId),
+    worked.keys(),
   );
-  const worked = await workedOn(tx, session, day);
   const minutes = shares.map((one) => worked.get(one.staffId)?.minutes ?? 0);
   const parts = shareTips(upiPaise + cashPaise, way, minutes);
   if (parts === undefined) refuse('no_hours');

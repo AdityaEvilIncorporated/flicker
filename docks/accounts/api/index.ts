@@ -100,6 +100,8 @@ const approveBy =
 
 function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {
   const mayManage = requirePermission('accounts.manage');
+  /** One GST registration covers all outlets, so a manager of one has no such file. */
+  const mayFile = requirePermission('docks.manage');
   /** Whoever takes the money for a bill may also put it on an account, up to the limit. */
   const mayCharge = requirePermission('payments.record');
 
@@ -112,6 +114,11 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   });
   const withSources = <T>(c: Ctx, work: (from: Sources) => Promise<T>): Promise<T> =>
     deps.dataDb.withTenant(deps.getSession(c), (tx) => work(sourcesOf(c, tx)));
+  /** For the accountant: always the whole restaurant, whichever outlet was chosen. */
+  const ofAllOutlets = <T>(c: Ctx, work: (from: Sources) => Promise<T>): Promise<T> => {
+    const session = { tenantId: deps.getSession(c).tenantId };
+    return deps.dataDb.withTenant(session, (tx) => work({ ...sourcesOf(c, tx), session }));
+  };
   async function orRefusal(c: Ctx, work: () => Promise<Response>): Promise<Response> {
     try {
       return await work();
@@ -252,16 +259,17 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     return papers.bills.length + papers.days.length > 0 ? 'not_registered' : 'no_bills';
   };
 
-  app.get('/files', mayManage, async (c) => {
+  app.get('/files', mayFile, async (c) => {
     const month = monthOf(c);
     const gstin = await gstinOf(c);
-    return read(c, async (from): Promise<FilesPage> => {
+    const page = await ofAllOutlets(c, async (from): Promise<FilesPage> => {
       const papers = await papersOf(from, month);
       if (papers === undefined) return { month, gst: 'no_billing', sums: null };
       const gst = gstOf(papers, gstin);
       const sums = sumGst(papers);
       return { month, gst, sums: gst === 'ready' ? sums : null };
     });
+    return c.json(page);
   });
   const fileHeaders = (type: string, name: string) => ({
     ...{ 'Content-Type': type, 'Cache-Control': 'no-store' },
@@ -274,11 +282,11 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       ...{ action: 'accounts.downloaded', recordId: changeIdOf(c), details },
     });
 
-  app.post('/files/gst', mayManage, async (c) => {
+  app.post('/files/gst', mayFile, async (c) => {
     const { month } = await readJson(c, monthInput);
     const gstin = await gstinOf(c);
     return orRefusal(c, async () => {
-      const file = await withSources(c, async (from) => {
+      const file = await ofAllOutlets(c, async (from) => {
         const papers = (await papersOf(from, month)) ?? refuse('no_billing');
         const gst = gstOf(papers, gstin);
         if (gstin === null || gst !== 'ready') refuse(gst);
@@ -289,10 +297,10 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       return c.body(JSON.stringify(file), 200, fileHeaders('application/json', name));
     });
   });
-  app.post('/files/tally', mayManage, async (c) => {
+  app.post('/files/tally', mayFile, async (c) => {
     const { month, part } = await readJson(c, tallyInput);
     const span = spanOf(month);
-    const file = await withSources(c, async (from) => {
+    const file = await ofAllOutlets(c, async (from) => {
       const none = { bills: [], notes: [], days: [], rows: [], refunds: [], numbers: [] };
       const papers = (await papersOf(from, month)) ?? none;
       const { petty } = await spentElsewhere(from, span);
@@ -337,6 +345,7 @@ export function createAccountsDock({
 }: { readonly now?: () => Date } = {}): DockDefinition {
   return defineDock({
     manifest: accountsManifest,
+    acrossOutlets: true,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
     // A mistake can be put right, and somebody who owes something can pay it. Nothing new comes in.
     whenReadOnly: {

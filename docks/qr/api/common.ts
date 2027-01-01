@@ -127,11 +127,11 @@ export async function mayApproveOrder(
     case 'any_waiter':
       return can(actor.role, 'orders.take');
     case 'reception_or_manager':
-      return can(actor.role, 'bills.issue') || can(actor.role, 'docks.manage');
+      return can(actor.role, 'bills.issue') || can(actor.role, 'tables.manage');
     case 'manager_only':
-      return can(actor.role, 'docks.manage');
+      return can(actor.role, 'tables.manage');
     case 'super_waiters': {
-      if (can(actor.role, 'docks.manage')) return true;
+      if (can(actor.role, 'tables.manage')) return true;
       if (actor.kind !== 'staff' || !can(actor.role, 'orders.take')) return false;
       const [row] = await tx
         .select({ id: dkQrSuperWaiters.id })

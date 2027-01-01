@@ -34,7 +34,7 @@ export function createTestRestaurants(
   });
   staff.mount(app);
 
-  function browser(emailSession?: string) {
+  function browser(emailSession?: string, atOutlet?: string) {
     const jar = new Map<string, string>();
     /** Give the same `recordId` twice to send something again, as a device does. */
     const send = async (method: string, path: string, body?: unknown, recordId?: string) => {
@@ -48,6 +48,7 @@ export function createTestRestaurants(
             ? { 'content-type': body instanceof Blob ? body.type : 'application/json' }
             : {}),
           ...(emailSession !== undefined ? { 'x-email-session': emailSession } : {}),
+          ...(atOutlet !== undefined ? { 'x-outlet': atOutlet } : {}),
         },
         ...(body !== undefined ? { body: body instanceof Blob ? body : JSON.stringify(body) } : {}),
       });
@@ -62,17 +63,19 @@ export function createTestRestaurants(
   }
   type Browser = ReturnType<typeof browser>;
 
-  async function restaurant() {
-    const tenantId = randomUUID();
+  /** A new one, or people and devices for one that something else filled. */
+  async function restaurant(filled?: { readonly tenantId: string; readonly outletId: string }) {
+    const { tenantId, outletId } = filled ?? { tenantId: randomUUID(), outletId: randomUUID() };
     const userId = randomUUID();
-    const outletId = randomUUID();
-    await withClient(cluster.url('postgres', 'control'), (c) =>
-      c.query(`INSERT INTO tenants (id, name, status) VALUES ($1, 'Cafe', 'active')`, [tenantId]),
-    );
-    await dataDb.withTenant({ tenantId }, async (tx) => {
-      await tx.insert(data.outlets).values({ tenantId, id: outletId, name: 'Main' });
-    });
-    const byEmail = (key: string = randomUUID()): Browser => {
+    if (filled === undefined) {
+      await withClient(cluster.url('postgres', 'control'), (c) =>
+        c.query(`INSERT INTO tenants (id, name, status) VALUES ($1, 'Cafe', 'active')`, [tenantId]),
+      );
+      await dataDb.withTenant({ tenantId }, async (tx) => {
+        await tx.insert(data.outlets).values({ tenantId, id: outletId, name: 'Main' });
+      });
+    }
+    const byEmail = (key: string = randomUUID(), atOutlet?: string): Browser => {
       sessions.set(key, {
         sessionId: key,
         userId,
@@ -83,7 +86,7 @@ export function createTestRestaurants(
         createdAt: new Date(),
         sharedDevice: false,
       });
-      return browser(key);
+      return browser(key, atOutlet);
     };
     /** The header `x-email-session` with this signs in as the owner. */
     const ownerKey = randomUUID();
@@ -113,7 +116,28 @@ export function createTestRestaurants(
       );
       return { ...device, id };
     };
-    return { tenantId, userId, outletId, people, owner, ownerKey, byEmail, till };
+    /** One more outlet, with the owner at work in it and a manager who belongs to it alone. */
+    const openOutlet = async (name = 'Second') => {
+      const id = randomUUID();
+      await dataDb.withTenant({ tenantId }, async (tx) => {
+        await tx.insert(data.outlets).values({ tenantId, id, name });
+      });
+      const staffId = randomUUID();
+      const person = { id: staffId, name: `The manager of ${name}`, role: 'manager', pin: '4826' };
+      await must(owner.send('POST', '/api/staff', { ...person, outletId: id }));
+      const device = byEmail();
+      const deviceId = randomUUID();
+      await must(
+        device.send('POST', '/api/devices', { id: deviceId, name: `Till ${name}`, outletId: id }),
+      );
+      await must(device.send('POST', '/api/staff-session', { staffId, pin: '4826' }));
+      return {
+        outletId: id,
+        owner: byEmail(randomUUID(), id),
+        manager: { ...device, id: deviceId, staffId },
+      };
+    };
+    return { tenantId, userId, outletId, people, owner, ownerKey, byEmail, till, openOutlet };
   }
 
   return {

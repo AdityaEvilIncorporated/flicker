@@ -1169,7 +1169,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
     }
   });
 
-  app.get('/super-waiters', requirePermission('docks.manage'), async (c) => {
+  app.get('/super-waiters', requirePermission('tables.manage'), async (c) => {
     const session = deps.getSession(c);
     const rows = await deps.dataDb.withTenant(session, (tx) =>
       tx
@@ -1191,7 +1191,7 @@ export function registerOrderStaffRoutes(app: Hono<StationEnv>, deps: DockRouteD
     });
   });
 
-  app.put('/super-waiters/:staffId', requirePermission('docks.manage'), async (c) => {
+  app.put('/super-waiters/:staffId', requirePermission('tables.manage'), async (c) => {
     const actor = requireActor(c);
     const session = deps.getSession(c);
     const staffId = recordId.safeParse(c.req.param('staffId'));

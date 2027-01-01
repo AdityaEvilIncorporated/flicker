@@ -32,7 +32,7 @@ For the release that brings them (`v1.2.0`):
 ## 4. Open work, in this order
 
 1. `v1.2.0` is commit `5a15cb6248ab9520c07ec85e9be35c3748ce1a36`. Every browser test passed on it. Run `pnpm pages` on the Mac, move `main` forward to it without force, tag it, and put it live. Later commits of `dev` are for the next release.
-2. PR 168 Outlets. Reviewed. The first load of the app has to fit its limit again, then it merges.
+2. PR 168 Outlets is merged, for the release after `v1.2.0`. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared.
 3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
 4. T-107 and T-076. Nothing is built for either.
 

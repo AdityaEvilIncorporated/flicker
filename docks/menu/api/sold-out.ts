@@ -1,5 +1,5 @@
 import type { TenantSession, Tx } from '@flicker/db';
-import { and, eq, isNull, lte, or } from 'drizzle-orm';
+import { and, eq, isNull, lte, or, sql } from 'drizzle-orm';
 import { sendEvent } from '@flicker/station/events';
 import { tellPublic, tellScreens } from '@flicker/station/live';
 import * as t from '../db/schema';
@@ -58,17 +58,34 @@ export async function markSoldOut(
   // A device with a fast clock would otherwise block every later mark.
   const markedAt = mark.markedAt > now ? now : mark.markedAt;
   const { table, itemId } = target;
-  const updated = await tx
-    .update(table)
-    .set({ soldOut, soldOutAt: markedAt, soldOutBy: staffId })
-    .where(
-      and(
-        eq(table.tenantId, tenantId),
-        eq(table.id, targetId),
-        or(isNull(table.soldOutAt), lte(table.soldOutAt, markedAt)),
-      ),
-    )
-    .returning({ id: table.id });
+  const stamp = { soldOut, soldOutAt: markedAt, soldOutBy: staffId };
+  const { rows } = await tx.execute<{ id: string | null }>(sql`SELECT app.own_outlet() AS id`);
+  const outletId = rows[0]?.id ?? null;
+  const o = t.outletItems;
+  const atAnother = (id: string) =>
+    tx
+      .insert(o)
+      .values({ tenantId, outletId: id, targetId, ...stamp })
+      .onConflictDoUpdate({
+        target: [o.tenantId, o.outletId, o.targetId],
+        set: { ...stamp, updatedAt: sql`now()` },
+        setWhere: sql`${o.soldOutAt} IS NULL OR ${o.soldOutAt} <= ${markedAt.toISOString()}::timestamptz`,
+      })
+      .returning({ id: o.id });
+  const atFirst = () =>
+    tx
+      .update(table)
+      .set(stamp)
+      .where(
+        and(
+          eq(table.tenantId, tenantId),
+          eq(table.id, targetId),
+          or(isNull(table.soldOutAt), lte(table.soldOutAt, markedAt)),
+        ),
+      )
+      .returning({ id: table.id });
+  // What is out at one outlet is not out at another. The dish itself says it for the first.
+  const updated = await (outletId === null ? atFirst() : atAnother(outletId));
   const applied = updated.length > 0;
   await tx
     .insert(t.soldOutMarks)

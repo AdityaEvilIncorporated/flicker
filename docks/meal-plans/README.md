@@ -9,6 +9,9 @@ Dock number 21. Table prefix `dk_meal_plans_`. Regular guests pay for meals ahea
 Works alone. It needs the internet: nothing is kept on a device, so that no meal
 can be used twice.
 
+With several outlets, plans and the meals left are the same at all of them. Only somebody who works at all of
+them changes what is for sale.
+
 ## Rules
 
 - **A plan** has a name, a number of meals, times of day, days and a price. A sold plan keeps the terms it was

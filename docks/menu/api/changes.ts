@@ -49,7 +49,13 @@ export interface LogDetails {
 export const tellAll =
   (tx: Tx, session: TenantSession, changeId: string): Change['tell'] =>
   async (type, ids) => {
-    await sendEvents(tx, session, menuManifest, { type, recordIds: ids, changeId });
+    await sendEvents(tx, session, menuManifest, {
+      type,
+      recordIds: ids,
+      changeId,
+      // One menu serves all outlets.
+      everywhere: true,
+    });
     for (const id of ids) tellScreens(session, menuManifest, id);
     // Once, however many items an upload changed: the page loads the whole menu again anyway, and
     // finds out by itself what is on it. Strangers do not need to know which records those were.

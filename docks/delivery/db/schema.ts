@@ -23,6 +23,7 @@ const createdAt = () =>
 
 export const deliveries = pgTable('dk_delivery_deliveries', {
   ...key(),
+  outletId: uuid('outlet_id'),
   orderId: uuid('order_id'),
   orderLabel: text('order_label'),
   app: text('app'),
@@ -44,6 +45,7 @@ export const deliveries = pgTable('dk_delivery_deliveries', {
 
 export const lines = pgTable('dk_delivery_lines', {
   ...key(),
+  outletId: uuid('outlet_id'),
   deliveryId: uuid('delivery_id').notNull(),
   position: integer('position').notNull(),
   name: text('name').notNull(),
@@ -57,6 +59,7 @@ export const lines = pgTable('dk_delivery_lines', {
 
 export const steps = pgTable('dk_delivery_steps', {
   ...key(),
+  outletId: uuid('outlet_id'),
   deliveryId: uuid('delivery_id').notNull(),
   step: text('step').$type<Step>().notNull(),
   riderStaffId: uuid('rider_staff_id'),
@@ -72,6 +75,7 @@ export const steps = pgTable('dk_delivery_steps', {
 
 export const handovers = pgTable('dk_delivery_handovers', {
   ...key(),
+  outletId: uuid('outlet_id'),
   fromStaffId: uuid('from_staff_id').notNull(),
   expectedPaise: paise('expected_paise').notNull(),
   countedPaise: paise('counted_paise').notNull(),
@@ -84,11 +88,13 @@ export const handovers = pgTable('dk_delivery_handovers', {
 
 export const handed = pgTable('dk_delivery_handed', {
   ...key(),
+  outletId: uuid('outlet_id'),
   handoverId: uuid('handover_id').notNull(),
 });
 
 export const payouts = pgTable('dk_delivery_payouts', {
   ...key(),
+  outletId: uuid('outlet_id'),
   app: text('app').notNull(),
   fromDay: date('from_day').notNull(),
   toDay: date('to_day').notNull(),
@@ -100,6 +106,7 @@ export const payouts = pgTable('dk_delivery_payouts', {
 
 export const payoutLines = pgTable('dk_delivery_payout_lines', {
   ...key(),
+  outletId: uuid('outlet_id'),
   payoutId: uuid('payout_id').notNull(),
   position: integer('position').notNull(),
   appNumber: text('app_number').notNull(),
