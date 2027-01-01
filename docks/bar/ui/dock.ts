@@ -18,12 +18,14 @@ export default defineDockUi({
     {
       path: 'bills',
       title: 'Bar bills',
+      group: 'money',
       roles: [...MANAGERS, 'cashier'],
       load: () => import('./BillsScreen'),
     },
     {
       path: 'bottles',
       title: 'Bottles',
+      group: 'stock',
       roles: MANAGERS,
       load: () => import('./BottlesScreen'),
     },

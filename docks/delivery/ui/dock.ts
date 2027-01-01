@@ -24,12 +24,14 @@ export default defineDockUi({
     {
       path: 'cash',
       title: 'Riders’ cash',
+      group: 'money',
       roles: COUNTER,
       load: () => import('./CashScreen'),
     },
     {
       path: 'payouts',
       title: 'App payouts',
+      group: 'money',
       roles: MANAGERS,
       load: () => import('./PayoutsScreen'),
     },
