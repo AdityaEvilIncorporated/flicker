@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { data, type TenantSession, type Tx } from '@flicker/db';
-import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { recordActivity } from '../activity/record';
 import { AppError } from '../src/errors';
 import type { Principal } from '../staff/access';
@@ -29,6 +29,9 @@ const inUse = (session: TenantSession, placeIds: readonly string[]) =>
 /**
  * The code in use at each of these places, made now where there is none, in the order asked. The
  * dock that owns the places must have checked that they exist and are not archived.
+ *
+ * The restaurant's own id stands for the restaurant as a whole. At an outlet after the first that is
+ * the outlet, so that its pages open there and the two never share a code.
  */
 export async function codesForPlaces(
   tx: Tx,
@@ -36,7 +39,12 @@ export async function codesForPlaces(
   placeIds: readonly string[],
 ): Promise<PlaceCode[]> {
   if (placeIds.length === 0) return [];
-  const wanted = placeIds.map((id) => id.toLowerCase());
+  let whole = session.tenantId;
+  if (placeIds.includes(whole)) {
+    const { rows } = await tx.execute<{ id: string }>(sql`SELECT app.outlet_key() AS id`);
+    whole = rows[0]?.id ?? whole;
+  }
+  const wanted = placeIds.map((id) => (id === session.tenantId ? whole : id.toLowerCase()));
   const found = await tx.select(placeCode).from(c).where(inUse(session, wanted));
   const known = new Set(found.map((row) => row.placeId));
   // Sorted, so that two people opening the same sheet do not wait for each other for ever.
@@ -88,14 +96,16 @@ export async function findCode(
   return row;
 }
 
-/** How many places have a code in use. The code of the public menu, on the restaurant, is no place. */
+/** How many places have a code in use. The code of the public menu, on the restaurant or an outlet, is none. */
 export async function countCodes(
   tx: Tx,
   { tenantId }: TenantSession,
   /** Places whose code is not for guests. */
   except: readonly string[] = [],
 ): Promise<number> {
-  const counted = notInArray(c.placeId, [tenantId, ...except]);
+  const o = data.outlets;
+  const outlets = tx.select({ id: o.id }).from(o).where(eq(o.tenantId, tenantId));
+  const counted = and(notInArray(c.placeId, [tenantId, ...except]), notInArray(c.placeId, outlets));
   return tx.$count(c, and(eq(c.tenantId, tenantId), counted, isNull(c.retiredAt)));
 }
 

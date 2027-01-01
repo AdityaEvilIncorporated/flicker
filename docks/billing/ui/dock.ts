@@ -7,6 +7,7 @@ export default defineDockUi({
     {
       path: 'bills',
       title: 'Bills',
+      group: 'money',
       shortcut: 'b',
       roles: ['owner', 'manager', 'cashier', 'waiter'],
       nav: 'last',
@@ -15,6 +16,7 @@ export default defineDockUi({
     },
     {
       path: 'tax',
+      allOutlets: true,
       title: 'Bills and tax',
       group: 'setup',
       roles: ['owner', 'manager'],

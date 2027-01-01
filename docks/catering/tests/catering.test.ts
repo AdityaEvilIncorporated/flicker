@@ -428,6 +428,30 @@ test('who may do what', async () => {
   }
 });
 
+test('an event belongs to the outlet that cooks for it, and its page opens there', async () => {
+  const shop = await world.restaurant();
+  const there = await shop.openSecond();
+  const ours = await shop.added();
+  const theirs = await there.ok('/events', {
+    ...{ id: randomUUID(), versionId: randomUUID(), customerId: await shop.customer('Anil') },
+    ...{ ...QUOTE, title: 'Office lunch' },
+  });
+  const listed = async (by: typeof there) =>
+    (await by.get('/events?month=2027-01')).events.map((e: { id: string }) => e.id);
+  expect(await listed(there)).toEqual([theirs.id]);
+  expect(await listed(shop.manager)).toEqual([ours.id]);
+  expect((await there.call('GET', `/events/${ours.id}`)).status).toBe(404);
+  const [draft] = theirs.versions;
+  await there.ok(`/events/${theirs.id}/send`, {
+    versionId: draft?.id,
+    seen: { number: draft?.number, revision: draft?.revision },
+  });
+  await shop.send(ours);
+  for (const phone of [await shop.phoneOf(theirs, there), await shop.phoneOf(ours)]) {
+    expect((await phone.page()).status).toBe(200);
+  }
+});
+
 test('a deleted customer leaves no name, place or words, and the money stays', async () => {
   const shop = await world.restaurant();
   const event = await shop.booked();

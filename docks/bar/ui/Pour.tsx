@@ -116,7 +116,7 @@ export function PourPage({
       {now.drinks.length === 0 ? (
         <Empty
           title="No drinks yet"
-          {...(can('menu.manage')
+          {...(can('outlets.prices')
             ? { action: <Button onClick={() => leaveTo(DRINKS_HREF)}>Add drinks</Button> }
             : {})}
         >

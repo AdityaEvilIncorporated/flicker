@@ -236,7 +236,7 @@ function Editor({ floor, locked, reload }: { floor: Floor; locked: boolean; relo
       </p>
       {stale && (
         <div role="alert" className="flex flex-col gap-2 rounded-md bg-secondary-container p-3">
-          <p>Someone else changed the floor. Your new order is not saved.</p>
+          <p>Someone else changed the tables. Your new order is not saved.</p>
           <Button look="secondary" onClick={() => setDraft(undefined)}>
             Show the new floor
           </Button>

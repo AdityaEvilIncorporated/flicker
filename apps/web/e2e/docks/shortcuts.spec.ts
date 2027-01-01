@@ -119,7 +119,7 @@ test('a table is seated, served, billed and paid by keyboard alone', async ({ pa
 
   // The cashier starts on the order pad. A cashier seats nobody, so a free table only says so.
   await signIn(page, CASHIER);
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
   await expect(page.getByLabel('Find a table')).toBeVisible();
   await keys(page, '2');
   await expect(page.getByText('T2 is free')).toBeVisible();

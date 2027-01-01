@@ -11,10 +11,16 @@ interface Member {
   name: string;
   role: Role;
   active: boolean;
+  /** The one outlet they work at. Null: at all of them. */
+  outletId?: string | null;
+}
+interface Outlet {
+  id: string;
+  name: string;
 }
 
 export function StaffRoles({ person }: { person: Person }) {
-  const { data, error, reload } = useServer<{ staff: Member[] }>('/api/staff');
+  const { data, error, reload } = useServer<{ staff: Member[]; outlets?: Outlet[] }>('/api/staff');
   const [filter, setFilter] = useState<Role>();
   // A member to change, or `new` with the id it will be saved under, so a double tap adds one.
   const [open, setOpen] = useState<Member | { id: string; new: true }>();
@@ -22,6 +28,11 @@ export function StaffRoles({ person }: { person: Person }) {
   const shown = staff?.filter((m) => !filter || m.role === filter);
   const roles = ROLES.filter((r) => staff?.some((m) => m.role === r));
   const shownRoles = filter && !roles.includes(filter) ? [...roles, filter] : roles;
+  const outlets = data?.outlets ?? [];
+  const noteOf = (m: Member) => {
+    const at = outlets.find((o) => o.id === m.outletId);
+    return at ? `${ROLE_NAMES[m.role]} at ${at.name}` : ROLE_NAMES[m.role];
+  };
   const empty = staff !== undefined && staff.length === 0;
 
   return (
@@ -71,7 +82,7 @@ export function StaffRoles({ person }: { person: Person }) {
             ))}
           <ul aria-label="Staff" className={cx(LIST, shown.length === 0 && 'hidden')}>
             {shown.map((m) => {
-              const text = <RowText title={m.name} note={ROLE_NAMES[m.role]} />;
+              const text = <RowText title={m.name} note={noteOf(m)} />;
               const status = !m.active && <Chip status="offline" label="Paused" />;
               return (
                 <li key={m.id}>
@@ -102,6 +113,7 @@ export function StaffRoles({ person }: { person: Person }) {
             key={open.id}
             member={open}
             actor={person.role}
+            outlets={outlets}
             onSaved={() => {
               setOpen(undefined);
               reload();
@@ -116,16 +128,19 @@ export function StaffRoles({ person }: { person: Person }) {
 function MemberForm({
   member,
   actor,
+  outlets,
   onSaved,
 }: {
   member: Member | { id: string; new: true };
   actor: Role;
+  outlets: readonly Outlet[];
   onSaved: () => void;
 }) {
   const existing = 'new' in member ? undefined : member;
   const allowed = ROLES.filter((r) => canManageRole(actor, r));
   const [name, setName] = useState(existing?.name ?? '');
   const [role, setRole] = useState<Role>(existing?.role ?? 'waiter');
+  const [outletId, setOutletId] = useState(existing?.outletId ?? '');
   const [pin, setPin] = useState('');
   const [active, setActive] = useState(existing?.active ?? true);
   const { busy, error, send } = useSend();
@@ -133,16 +148,19 @@ function MemberForm({
 
   const save = (event: FormEvent) => {
     event.preventDefault();
+    // An owner is at every outlet. Somebody at a closed one stays there until another is chosen.
+    const at = role === 'owner' ? null : outletId || null;
+    const where = outlets.length > 0 || at !== (existing?.outletId ?? null) ? { outletId: at } : {};
     void send(async () => {
       if (existing) {
         await callServer(`/api/staff/${existing.id}`, {
           method: 'PATCH',
-          body: { name, role, active, ...(pin ? { pin } : {}) },
+          body: { name, role, active, ...where, ...(pin ? { pin } : {}) },
         });
       } else {
         await callServer('/api/staff', {
           method: 'POST',
-          body: { id: member.id, name, role, pin },
+          body: { id: member.id, name, role, pin, ...where },
         });
       }
       toast('Saved');
@@ -166,6 +184,20 @@ function MemberForm({
         options={allowed.map((r) => ({ value: r, label: ROLE_NAMES[r] }))}
         onChange={setRole}
       />
+      {outlets.length > 0 && role !== 'owner' && (
+        <Select
+          label="Works at"
+          value={outletId}
+          options={[
+            { value: '', label: 'All outlets' },
+            ...outlets.map((o) => ({ value: o.id, label: o.name })),
+            ...(outletId !== '' && !outlets.some((o) => o.id === outletId)
+              ? [{ value: outletId, label: 'An outlet that is closed' }]
+              : []),
+          ]}
+          onChange={setOutletId}
+        />
+      )}
       <Field
         label={existing ? 'New PIN (leave empty to keep)' : '4-digit PIN'}
         type="password"

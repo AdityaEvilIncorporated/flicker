@@ -129,6 +129,19 @@ export const timedItems = pgTable('dk_menu_timed_items', {
   itemId: uuid('item_id').notNull(),
 });
 
+/** What is different at one outlet. `targetId` is a dish, a size or an add-on. */
+export const outletItems = pgTable('dk_menu_outlet_items', {
+  ...linkIds,
+  outletId: uuid('outlet_id').notNull(),
+  targetId: uuid('target_id').notNull(),
+  pricePaise: integer('price_paise'),
+  parcelPaise: integer('parcel_paise'),
+  deliveryPaise: integer('delivery_paise'),
+  leftOut: boolean('left_out').notNull().default(false),
+  ...soldOut,
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const soldOutMarks = pgTable('dk_menu_sold_out_marks', {
   ...ids,
   itemId: uuid('item_id').notNull(),

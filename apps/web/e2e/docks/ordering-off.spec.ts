@@ -32,9 +32,8 @@ const STAFF_OFF = 'Diners cannot order in the app';
 const turn = (on: boolean, id: string) => lookUp(`/ordering?on=${on}&id=${id}`);
 
 async function choose(phone: Page, dish: string) {
-  await button(phone, new RegExp(dish)).click();
-  await button(phone, /Add to the cart/).click();
-  await expect(phone.getByRole('dialog')).toBeHidden();
+  await button(phone, `Add ${dish}`).click();
+  await expect(button(phone, `More ${dish}`)).toBeVisible();
 }
 
 test('table orders stop on open phones, orders already sent go on', async ({ page, browser }) => {
@@ -117,7 +116,7 @@ test('table orders stop on open phones, orders already sent go on', async ({ pag
   // The cart is emptied first, so that the dishes cannot be sent from here as well later.
   await button(choosing, 'Order on WhatsApp').click();
   await expect(choosing).toHaveURL(/menu\/view\/.+\/t\/T5$/);
-  await button(choosing, /Masala dosa/).click();
+  await button(choosing, /^Veg Masala dosa/).click();
   await button(choosing, /^Add to order/).click();
   await button(choosing, /^View order/).click();
   await expect(choosing.getByRole('link', { name: 'Open WhatsApp' })).toHaveAttribute('href', /T5/);

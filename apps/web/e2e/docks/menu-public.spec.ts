@@ -210,8 +210,7 @@ test('a diner reads the menu and writes an order for WhatsApp', async ({ page, b
   await button(diner, 'More quantity').click();
   await accessible(diner, '03b-sizes');
   await button(diner, 'Add to order, ₹150 takeaway').click();
-  await button(diner, /Chai/).click();
-  await button(diner, 'Add to order, ₹20').click();
+  await button(diner, /^Add Tea/).click();
 
   await button(diner, 'View order, ₹345').click();
   await diner.getByLabel('Your name (optional)').fill('Anu');
@@ -332,7 +331,7 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   await expect(page.getByLabel('Table numbers')).toHaveCount(0);
   await expect(page.getByText('Diners can call a waiter from their table code')).toBeVisible();
   await page.getByRole('link', { name: /^Codes for tables/ }).click();
-  await expect(page.getByRole('heading', { name: 'Order places' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'QR codes' })).toBeVisible();
   await expect(button(page, 'Print QR codes')).toBeVisible();
   await page.goto('/#/d/menu/public');
 
@@ -434,7 +433,7 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   await expect(fourth.diner.getByRole('heading', { name: 'Dosa', exact: true })).toBeVisible();
   expect(fourth.diner.url()).toBe(printed);
   // Sold out is said on the phone at once, and taken back too.
-  const dish = button(fourth.diner, /Masala dosa/);
+  const dish = button(fourth.diner, /^Veg Masala dosa/);
   await page.goto('/#/d/menu/sold-out');
   await page.getByRole('button', { name: 'Mark out: Masala dosa' }).click();
   await expect(dish).toContainText('Sold out', { timeout: 15_000 });
@@ -442,8 +441,7 @@ test('with QR ordering on, a table has WhatsApp or the app, never both', async (
   await expect(dish).not.toContainText('Sold out', { timeout: 15_000 });
   await page.goto('/#/d/menu/public');
   // A meal begun in the app stays there when the choice changes.
-  await button(fourth.diner, /Masala dosa/).click();
-  await button(fourth.diner, /^Add to the cart/).click();
+  await button(fourth.diner, 'Add Masala dosa').click();
   await expect(button(fourth.diner, /1 dish in the cart/)).toBeVisible();
   await choice.selectOption('whatsapp');
   await expect(choice).toHaveValue('whatsapp');

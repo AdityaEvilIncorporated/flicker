@@ -52,7 +52,7 @@ function List({
   if (entries.length === 0 && !children) return null;
   const wide = Boolean(children) || entries.some((e) => !barOnly?.has(e.href));
   return (
-    <section className={cx(!wide && 'lg:hidden')}>
+    <section className={cx('lg:mb-6 lg:break-inside-avoid', !wide && 'lg:hidden')}>
       <h2 className="pb-2 text-title">{title}</h2>
       <ul className="panel-rows divide-y divide-outline-variant">
         {entries.map(({ dock, screen, href }) => (
@@ -95,7 +95,8 @@ export function Home({
   const bar = navEntries(entries).filter((e) => e.dock.state !== 'stopped');
   const inBar = new Set(bar.filter((e) => !e.wideOnly).map((e) => e.href));
   const barOnly = new Set(bar.filter((e) => e.wideOnly).map((e) => e.href));
-  const listed = entries.filter((e) => !inBar.has(e.href));
+  // What is set once is in Settings, out of the way of the day's work.
+  const listed = entries.filter((e) => !inBar.has(e.href) && e.screen.group !== 'setup');
   const of = (group: Entry['screen']['group']) => listed.filter((e) => e.screen.group === group);
   const withCustomers = customers && !notOpen;
   return (
@@ -125,12 +126,14 @@ export function Home({
         </Contain>
       )}
       {entries.length > 0 || withCustomers ? (
-        <div className="flex flex-col gap-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
+        <div className="flex flex-col gap-6 lg:-mb-6 lg:block lg:columns-2 lg:gap-8">
           <List title="Today" entries={of(undefined)} barOnly={barOnly} />
           <List title="Guests" entries={of('guests')} barOnly={barOnly}>
             {withCustomers && <Row href={CUSTOMERS_HASH} title="Customers" />}
           </List>
-          <List title="Set up" entries={of('setup')} barOnly={barOnly} />
+          <List title="Money" entries={of('money')} barOnly={barOnly} />
+          <List title="Team" entries={of('team')} barOnly={barOnly} />
+          <List title="Stock" entries={of('stock')} barOnly={barOnly} />
           {listed.length === 0 && !withCustomers && (
             <p className="text-on-surface-variant">Your screens are in the menu bar.</p>
           )}

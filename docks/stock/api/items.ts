@@ -12,6 +12,7 @@ import {
   refuse,
   type Act,
   type Item,
+  itemFields,
   type Place,
 } from './store';
 
@@ -24,7 +25,7 @@ export interface ItemInput {
 
 export const activeItems = ({ tx, session }: Place): Promise<Item[]> =>
   tx
-    .select()
+    .select(itemFields)
     .from(i)
     .where(and(eq(i.tenantId, session.tenantId), isNull(i.archivedAt)))
     .orderBy(asc(sql`lower(${i.name})`), asc(i.id));

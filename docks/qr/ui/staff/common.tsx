@@ -34,11 +34,11 @@ export function useMe() {
   return {
     loaded: data !== undefined,
     kind: data?.kind,
-    manage: has('docks.manage'),
+    manage: has('tables.manage'),
     answerCalls: has('calls.answer'),
     serve: has('tables.serve'),
     /** The counter and the manager pause orders, not each waiter. */
-    pause: has('docks.manage') || has('bills.issue'),
+    pause: has('tables.manage') || has('bills.issue'),
     collect: has('payments.collect'),
   };
 }

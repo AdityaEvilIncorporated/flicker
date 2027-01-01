@@ -208,6 +208,7 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
           id: events.id,
           type: events.type,
           recordId: events.recordId,
+          outletId: events.outletId,
           changeId: events.changeId,
           sentAt: events.sentAt,
           madeAt: data.syncRecords.madeAt,
@@ -307,7 +308,10 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
         await tx.execute(
           sql`SELECT set_config('statement_timeout', ${String(queryTimeoutMs)}, true)`,
         );
-        const status = await handle(tx, session, current.dockId, current.event);
+        // It goes on at the outlet where it was sent.
+        const { outletId, ...event } = current.event;
+        await tx.execute(sql`SELECT set_config('app.outlet_id', ${outletId ?? ''}, true)`);
+        const status = await handle(tx, session, current.dockId, event);
         await tx
           .update(deliveries)
           .set({ status, finishedAt: sql`now()` })

@@ -23,6 +23,8 @@ export { Opening } from './Opening';
 export { PIN_LENGTH } from './pin';
 export { PinPad, type PinPadProps } from './PinPad';
 export { QrDisplay, type QrDisplayProps } from './QrDisplay';
+export { FindDish, findsDish } from './FindDish';
+export { QuickAdd } from './QuickAdd';
 export { Shortcuts } from './Shortcuts';
 export { Stepper } from './Stepper';
 export { Empty, ErrorState, Locked, OfflineBanner, OrderingOff, PracticeNote } from './states';

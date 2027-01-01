@@ -159,11 +159,13 @@ export function ItemPage({
   items,
   canChange,
   manages,
+  lists,
 }: {
   id: string;
   items: readonly Item[];
   canChange: boolean;
   manages: boolean;
+  lists: boolean;
 }) {
   const { data, error, reload } = useServer<Story>(`${ITEMS_PATH}/${id}`, {
     ...{ live: true, liveEveryMs: 3_000 },
@@ -180,7 +182,7 @@ export function ItemPage({
     );
   }
   const { unit } = item;
-  if (editing && canChange && manages && !item.isArchived) {
+  if (editing && canChange && lists && !item.isArchived) {
     return <EditItem item={item} onDone={() => setEditing(false)} />;
   }
   return (
@@ -211,7 +213,7 @@ export function ItemPage({
             <a href={`${LIST_HREF}/waste/${id}`} className={SECOND}>
               Record wastage
             </a>
-            {manages && (
+            {lists && (
               <Button look="secondary" onClick={() => setEditing(true)}>
                 Change item
               </Button>

@@ -206,7 +206,16 @@ export function accountsWorld() {
       });
     const owes = async (customerId: string): Promise<number> =>
       (await boss.get(`/customers/${customerId}`)).account.owesPaise;
-    return { ...place, boss, till, approve, customer, bill, hear, owes };
+    /** Another outlet: its owner there, and a manager who belongs to it. */
+    const second = async () => {
+      const { outletId, owner: there, manager } = await place.openOutlet();
+      return {
+        outletId,
+        boss: as(there),
+        manager: { ...as(manager), staffId: manager.staffId, deviceId: manager.id },
+      };
+    };
+    return { ...place, second, boss, till, approve, customer, bill, hear, owes };
   }
   return { cluster, clock, dock, fakes, petty, purchases, restaurant, setSwitch, get: () => world };
 }

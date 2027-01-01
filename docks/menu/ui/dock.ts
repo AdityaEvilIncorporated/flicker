@@ -6,8 +6,8 @@ export default defineDockUi({
   screens: [
     {
       path: 'items',
+      allOutlets: true,
       title: 'Menu',
-      group: 'setup',
       roles: ['owner', 'manager'],
       nav: 'last',
       load: () => import('./staff/ItemsScreen'),
@@ -21,6 +21,7 @@ export default defineDockUi({
     },
     {
       path: 'public',
+      allOutlets: 'partly',
       title: 'Public menu',
       group: 'setup',
       hint: 'Code and WhatsApp',

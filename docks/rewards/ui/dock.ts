@@ -16,6 +16,7 @@ export default defineDockUi({
     },
     {
       path: 'offers',
+      allOutlets: true,
       title: 'Offers',
       group: 'setup',
       roles: MANAGERS,
@@ -23,6 +24,7 @@ export default defineDockUi({
     },
     {
       path: 'rules',
+      allOutlets: true,
       title: 'Points rules',
       group: 'setup',
       roles: MANAGERS,

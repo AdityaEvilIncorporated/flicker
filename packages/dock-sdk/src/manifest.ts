@@ -163,6 +163,15 @@ export interface DockContext {
 export type DockState =
   'stopped' | 'unapproved' | 'off' | 'missing_dependency' | 'read_only' | 'on';
 
+/** What one dock has open, as it says itself before it is turned off. */
+export interface DockOpenWork {
+  readonly dockId: string;
+  readonly name: string;
+  readonly items: readonly DockOpenItem[];
+  /** Null when the dock failed to say. */
+  readonly total: number | null;
+}
+
 /** Dependencies passed to a dock's route registrar when mounted by the host. */
 export interface DockRouteDeps {
   /** Refuses a transaction inside another one, which would hold two connections (L-067). */
@@ -179,6 +188,14 @@ export interface DockRouteDeps {
     contract: S,
     tx?: Tx,
   ) => Callable<S>;
+  /**
+   * What every feature still has open at one outlet, also features that are off. It reads for itself,
+   * so ask it outside a transaction.
+   */
+  readonly readOpenWork: (
+    c: Context<StationEnv>,
+    outletId: string,
+  ) => Promise<readonly DockOpenWork[]>;
   /**
    * Whose food it is, as a bill must say it: the name guests know, and the legal details. Null until
    * the restaurant is approved and its owner has given them. They are in the other database, so ask
@@ -225,7 +242,10 @@ export interface DeviceRouteDeps extends LockedRouteDeps {
   readonly getDeviceId: (c: Context<StationEnv>) => string;
 }
 
-export interface DinerRouteDeps extends Omit<DockRouteDeps, 'readBusiness' | 'readOnlySince'> {
+export interface DinerRouteDeps extends Omit<
+  DockRouteDeps,
+  'readOpenWork' | 'readBusiness' | 'readOnlySince'
+> {
   /** The phone asking. Show only what belongs to this visit or its place. */
   readonly getVisit: (c: Context<StationEnv>) => DinerVisit;
   /**
@@ -323,6 +343,12 @@ export interface DockDefinition {
   readonly registerDinerRoutes?: (app: Hono<StationEnv>, deps: DinerRouteDeps) => void;
   readonly openItems: (ctx: DockContext) => Promise<DockOpenItems>;
   /**
+   * For a dock that only looks at what others hold, such as reports: an owner who chose no outlet sees
+   * all of them together. Elsewhere such an owner is at the first outlet, so that whatever they add
+   * belongs to one.
+   */
+  readonly acrossOutlets?: boolean;
+  /**
    * Routes that take more than 64 KB, such as `/import`. Anyone can send that much before the server
    * knows who they are, so keep it as small as the route allows.
    */
@@ -363,6 +389,7 @@ export function defineDock(definition: DockDefinition): DockDefinition {
       ? { registerLockedRoutes: definition.registerLockedRoutes }
       : {}),
     openItems: definition.openItems,
+    ...(definition.acrossOutlets !== undefined ? { acrossOutlets: definition.acrossOutlets } : {}),
     ...(definition.largerBodies !== undefined ? { largerBodies: definition.largerBodies } : {}),
     ...(definition.offers !== undefined ? { offers: definition.offers } : {}),
     ...(definition.onTick !== undefined ? { onTick: definition.onTick } : {}),

@@ -23,6 +23,7 @@ export default defineDockUi({
     },
     {
       path: 'feedback',
+      allOutlets: true,
       title: 'Feedback',
       group: 'guests',
       roles: MANAGERS,
@@ -30,6 +31,7 @@ export default defineDockUi({
     },
     {
       path: 'setup',
+      allOutlets: true,
       title: 'Messages to guests',
       group: 'setup',
       roles: MANAGERS,

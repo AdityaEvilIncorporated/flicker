@@ -37,6 +37,7 @@ export default defineDockUi({
     },
     {
       path: 'settings',
+      allOutlets: true,
       title: 'Order settings',
       group: 'setup',
       roles: ['owner', 'manager'],

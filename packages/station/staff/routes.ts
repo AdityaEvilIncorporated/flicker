@@ -14,7 +14,7 @@ import { readJson } from '../src/record-id';
 import { confirmActor, type Access, type ActiveDevice, type Principal } from './access';
 import { clearTries, withPin } from './attempts';
 import { assertPinNotEasy, hashPin, pinSchema } from './pin';
-import { canManageRole, ROLE_PERMISSIONS, STAFF_ROLES } from './roles';
+import { canManageRole, ROLE_PERMISSIONS, roleAt, STAFF_ROLES, type WorkingRole } from './roles';
 
 /**
  * With those who left, who stay for ever because old records name them. Far more than a restaurant
@@ -26,9 +26,22 @@ type StaffRow = typeof data.staff.$inferSelect;
 
 const staffName = z.string().trim().min(1).max(60).refine(storable, NOT_STORABLE);
 const role = z.enum(STAFF_ROLES);
-const createBody = z.strictObject({ id: recordId, name: staffName, role, pin: pinSchema });
+const createBody = z.strictObject({
+  id: recordId,
+  name: staffName,
+  role,
+  pin: pinSchema,
+  /** The only outlet they work at. Left out or null: every outlet. */
+  outletId: recordId.nullish(),
+});
 const changeBody = z
-  .strictObject({ name: staffName, role, active: z.boolean(), pin: pinSchema })
+  .strictObject({
+    name: staffName,
+    role,
+    active: z.boolean(),
+    pin: pinSchema,
+    outletId: recordId.nullable(),
+  })
   .partial()
   .refine((body) => Object.keys(body).length > 0);
 const pinBody = z.strictObject({ staffId: recordId, pin: pinSchema });
@@ -39,7 +52,23 @@ const view = (row: StaffRow) => ({
   name: row.name,
   role: row.role,
   active: row.active,
+  outletId: row.outletId,
 });
+
+/** Who belongs to one outlet looks after its people only. Null: after everybody. */
+const ownOutlet = (actor: Principal, role: WorkingRole): string | null =>
+  role === 'outlet_manager' && actor.kind === 'staff' ? actor.device.outletId : null;
+
+/** Held, so that it cannot be closed at the same moment. */
+async function requireOpenOutlet(tx: Tx, tenantId: string, id: string): Promise<void> {
+  const o = data.outlets;
+  const [found] = await tx
+    .select({ id: o.id })
+    .from(o)
+    .where(and(eq(o.tenantId, tenantId), eq(o.id, id), isNull(o.closedAt)))
+    .for('share');
+  if (found === undefined) throw new AppError('NOT_FOUND');
+}
 
 /** Ends every open sign-in of this person, apart from the one named. */
 async function endSessions(
@@ -69,15 +98,34 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
     c.get('logger').info(event, { requestId: c.get('requestId') });
 
   app.get('/api/staff', access.requireStaff('staff.manage'), async (c) => {
-    const { tenantId } = await access.resolvePrincipal(c);
+    const actor = await access.resolvePrincipal(c);
+    const { tenantId } = actor;
+    const own = ownOutlet(actor, actor.role);
     const rows = await dataDb.withTenant({ tenantId }, (tx) =>
       tx
         .select()
         .from(data.staff)
-        .where(eq(data.staff.tenantId, tenantId))
+        .where(
+          and(
+            eq(data.staff.tenantId, tenantId),
+            own === null ? undefined : eq(data.staff.outletId, own),
+          ),
+        )
         .orderBy(asc(data.staff.name), asc(data.staff.id)),
     );
-    return c.json({ staff: rows.map(view) });
+    // Where somebody can be said to work. Nothing to say with one outlet, or for a manager of one.
+    const o = data.outlets;
+    const outlets =
+      own !== null
+        ? []
+        : await dataDb.withTenant({ tenantId }, (tx) =>
+            tx
+              .select({ id: o.id, name: o.name })
+              .from(o)
+              .where(and(eq(o.tenantId, tenantId), isNull(o.closedAt)))
+              .orderBy(asc(o.createdAt), asc(o.id)),
+          );
+    return c.json({ staff: rows.map(view), ...(outlets.length > 1 ? { outlets } : {}) });
   });
 
   app.post('/api/staff', access.requireStaff('staff.manage'), async (c) => {
@@ -90,11 +138,17 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
     const { record, replay } = await dataDb.withTenant({ tenantId }, async (tx) => {
       const actorRole = await confirmActor(tx, actor, 'staff.manage');
       if (!canManageRole(actorRole, body.role)) throw new AppError('FORBIDDEN');
+      const outletId = ownOutlet(actor, actorRole) ?? body.outletId ?? null;
+      if (outletId !== null) {
+        // An owner is never kept to one outlet.
+        if (body.role === 'owner') throw new AppError('VALIDATION_FAILED');
+        await requireOpenOutlet(tx, tenantId, outletId);
+      }
       const added = await insertIdempotent({
         insert: () =>
           tx
             .insert(data.staff)
-            .values({ tenantId, id: body.id, name: body.name, role: body.role, pinHash })
+            .values({ tenantId, id: body.id, name: body.name, role: body.role, pinHash, outletId })
             .onConflictDoNothing()
             .returning(),
         find: async () => {
@@ -113,7 +167,7 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
         await recordActivity(tx, actor, {
           action: 'staff.added',
           recordId: body.id,
-          details: { role: body.role },
+          details: { role: body.role, ...(outletId !== null ? { outlet: outletId } : {}) },
         });
       }
       return added;
@@ -140,10 +194,22 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
       const [person] = await tx.select().from(data.staff).where(isPerson).for('update');
       if (person === undefined) throw new AppError('NOT_FOUND');
       if (!canManageRole(actorRole, person.role)) throw new AppError('FORBIDDEN');
+      const own = ownOutlet(actor, actorRole);
+      if (own !== null && person.outletId !== own) throw new AppError('NOT_FOUND');
       if (body.role !== undefined && !canManageRole(actorRole, body.role)) {
         throw new AppError('FORBIDDEN');
       }
-      const next = { role: body.role ?? person.role, active: body.active ?? person.active };
+      const next = {
+        role: body.role ?? person.role,
+        active: body.active ?? person.active,
+        outletId: body.outletId === undefined ? person.outletId : body.outletId,
+      };
+      const moved = next.outletId !== person.outletId;
+      if (moved && own !== null) throw new AppError('FORBIDDEN');
+      if (next.outletId !== null && next.role === 'owner') {
+        throw new AppError('VALIDATION_FAILED');
+      }
+      if (moved && next.outletId !== null) await requireOpenOutlet(tx, tenantId, next.outletId);
       const stopsBeingOwner =
         person.role === 'owner' && person.active && (next.role !== 'owner' || !next.active);
       if (stopsBeingOwner && !(await hasActiveOwner(tx, tenantId, staffId))) {
@@ -161,7 +227,8 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
         .returning();
       if (changed === undefined) throw new AppError('NOT_FOUND');
       if (pinHash !== undefined) await clearTries(tx, tenantId, staffId);
-      if (pinHash !== undefined || !changed.active) await endSessions(tx, tenantId, staffId, at);
+      if (pinHash !== undefined || !changed.active || moved)
+        await endSessions(tx, tenantId, staffId, at);
       await recordActivity(tx, actor, {
         action: 'staff.changed',
         recordId: staffId,
@@ -170,6 +237,7 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
           ...(pinHash !== undefined ? { pinChanged: true } : {}),
           ...(changed.role !== person.role ? { roleFrom: person.role, roleTo: changed.role } : {}),
           ...(changed.active !== person.active ? { active: changed.active } : {}),
+          ...(moved ? { outlet: changed.outletId ?? 'all' } : {}),
         },
       });
       return changed;
@@ -248,14 +316,39 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
     setStaffCookie(c, sessionId, token);
     renewDeviceCookie(c);
     log(c, 'staff.signed_in');
-    return c.json(sessionView(person, device), 201);
+    return c.json(sessionView({ ...person, role: roleAt(person) }, device), 201);
   });
 
   // Asking who is signed in is something screens do by themselves, so it is not activity.
   app.get('/api/staff-session', access.requireStaff(undefined, { activity: false }), async (c) => {
     const principal = await access.resolvePrincipal(c);
-    // The restaurant too, so a screen can tell one owner's two restaurants apart.
-    return c.json({ ...principalView(principal), restaurantId: principal.tenantId });
+    const { tenantId } = principal;
+    // To choose from, for an owner who is at no device. With one outlet there is nothing to choose.
+    const o = data.outlets;
+    const outlets =
+      principal.kind === 'staff'
+        ? []
+        : await dataDb.withTenant({ tenantId }, (tx) =>
+            tx
+              .select({ id: o.id, name: o.name, closedAt: o.closedAt })
+              .from(o)
+              .where(eq(o.tenantId, tenantId))
+              .orderBy(asc(o.createdAt), asc(o.id)),
+          );
+    return c.json({
+      ...principalView(principal),
+      // The restaurant too, so a screen can tell one owner's two restaurants apart.
+      restaurantId: tenantId,
+      ...(outlets.length > 1
+        ? {
+            outlets: outlets.map(({ id, name, closedAt }) => ({
+              id,
+              name,
+              closed: closedAt !== null,
+            })),
+          }
+        : {}),
+    });
   });
 
   /** Sent at most once a minute while someone is touching the screen without saving anything. */
@@ -316,11 +409,18 @@ export async function hasActiveOwner(tx: Tx, tenantId: string, except?: string):
   return rows.length > 0;
 }
 
-function sessionView(person: Pick<StaffRow, 'id' | 'name' | 'role'>, device: ActiveDevice) {
+function sessionView(
+  person: { readonly id: string; readonly name: string; readonly role: WorkingRole },
+  device: ActiveDevice,
+) {
+  const { id, name, role } = person;
   return {
     kind: 'staff' as const,
-    staff: { id: person.id, name: person.name, role: person.role },
-    permissions: [...ROLE_PERMISSIONS[person.role]].sort(),
+    // Screens know the five roles. What somebody may do is in `permissions`.
+    staff: { id, name, role: role === 'outlet_manager' ? ('manager' as const) : role },
+    permissions: [...ROLE_PERMISSIONS[role]].sort(),
+    // Set for somebody who belongs to this device's outlet only.
+    ...(role === 'outlet_manager' ? { outletId: device.outletId } : {}),
     idleLockMinutes: device.idleLockMinutes,
     kitchenScreen: device.kitchenScreen,
   };

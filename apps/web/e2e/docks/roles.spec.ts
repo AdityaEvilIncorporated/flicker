@@ -36,7 +36,7 @@ const NOT_FOR = {
   kitchen: [
     ['#/customers', 'Customers'],
     ['#/d/orders/open', 'Orders'],
-    ['#/d/tables/floor', 'Floor'],
+    ['#/d/tables/floor', 'Tables'],
     ['#/d/qr/orders', 'QR orders'],
   ],
 } as const;
@@ -52,11 +52,11 @@ test('each role starts on its own work, and has nothing it may not use', async (
   await post(page, '/api/docks/tables/tables', { id: randomUUID(), sections: [], tables });
 
   for (const [who, start, inBar] of [
-    [WAITER, '#/d/tables/floor', ['Home', 'Floor', 'New order', 'Orders', 'Settings']],
-    [CASHIER, '#/d/orders/pad', ['Home', 'New order', 'Orders', 'Floor', 'Settings']],
+    [WAITER, '#/d/tables/floor', ['Home', 'Tables', 'New order', 'Orders', 'Settings']],
+    [CASHIER, '#/d/orders/pad', ['Home', 'New order', 'Orders', 'Tables', 'Settings']],
     [KITCHEN, '#/d/kitchen/board', ['Home', 'Kitchen', 'Sold out', 'Settings']],
-    [MANAGER, undefined, ['Home', 'New order', 'Orders', 'Floor', 'Settings']],
-    [OWNER, undefined, ['Home', 'New order', 'Orders', 'Floor', 'Settings']],
+    [MANAGER, undefined, ['Home', 'New order', 'Orders', 'Tables', 'Settings']],
+    [OWNER, undefined, ['Home', 'New order', 'Orders', 'Tables', 'Settings']],
   ] as const) {
     await page.evaluate(() => history.replaceState(null, '', '/'));
     await signIn(page, who);
@@ -71,6 +71,14 @@ test('each role starts on its own work, and has nothing it may not use', async (
         await expect(page.locator('main').getByRole('link', { name: row })).toBeVisible();
       await expect(page.getByRole('link', { name: 'Table problems None open' })).toBeVisible();
     }
+    // What is set once is in Settings, and only for who may set it.
+    await expect(page.locator('main').getByText('Kitchen stations')).toHaveCount(0);
+    await go(page, '#/settings');
+    await expect(heading(page, 'You and this device')).toBeVisible();
+    await expect(page.locator('main').getByRole('link', { name: 'Kitchen stations' })).toHaveCount(
+      who.role === 'owner' || who.role === 'manager' ? 1 : 0,
+    );
+    await accessible(page, `91-settings-${who.role}`);
     if (who.role !== 'waiter' && who.role !== 'kitchen') continue;
     for (const [address, title] of NOT_FOR[who.role]) {
       await go(page, '#/');

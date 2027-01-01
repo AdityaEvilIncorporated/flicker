@@ -46,8 +46,7 @@ test('dishes added in Orders wait for the guests, with and without internet', as
     await browser.newContext({ viewport: { width: 360, height: 740 } })
   ).newPage();
   await diner.goto(`${DINER}/#/d/qr/view/${codes[0]?.code}`);
-  await button(diner, /Masala dosa/).click();
-  await button(diner, /Add to the cart/).click();
+  await button(diner, 'Add Masala dosa').click();
   await button(diner, /in the cart/).click();
   await button(diner, 'Send to your waiter').click();
   await expect(diner.getByText('Waiting for your waiter')).toBeVisible();

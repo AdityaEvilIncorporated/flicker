@@ -50,8 +50,11 @@ export interface DockScreen {
   /** Lowercase words and dashes, without slashes. Unique in the dock. */
   readonly path: string;
   readonly title: string;
-  /** The heading it stands under on the home screen: "Guests" or "Set up", else "Today". */
-  readonly group?: 'guests' | 'setup';
+  /**
+   * The heading it stands under on the home screen, else "Today". `setup` is not on the home screen:
+   * what is set once stands in Settings.
+   */
+  readonly group?: 'guests' | 'money' | 'team' | 'stock' | 'setup';
   /** Two or three words beside the title on the home screen, where the title alone is not enough. */
   readonly hint?: string;
   /** Instead of `hint`: how it stands now, such as "None today". Shows text, or nothing. */
@@ -63,6 +66,16 @@ export interface DockScreen {
    * room, and always in the sidebar of a wide screen.
    */
   readonly nav?: boolean | 'last';
+  /**
+   * It changes what all outlets share, so a manager who belongs to one does not see it.
+   * `partly`: some of it is of one outlet, such as its code, so an owner still chooses one.
+   */
+  readonly allOutlets?: boolean | 'partly';
+  /**
+   * An owner can see all outlets here together, and not only the one they chose. `itself`: its pages
+   * say which outlet they are about, so the app asks nothing.
+   */
+  readonly acrossOutlets?: boolean | 'itself';
   /** Only for beginning something, such as a new order: left out of the menu while read-only. */
   readonly onlyNew?: boolean;
   /** The letter that opens it from the keyboard, of those in the bar. `packages/ui/README.md` lists them. */

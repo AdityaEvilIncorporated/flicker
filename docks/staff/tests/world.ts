@@ -148,7 +148,17 @@ export function staffWorld() {
         return reason === undefined ? status : `${status}: ${reason}`;
       };
     };
+    /** Another outlet: its owner there, and a manager who belongs to it. */
+    const second = async () => {
+      const { outletId, owner: there, manager } = await place.openOutlet();
+      return {
+        outletId,
+        boss: as(there),
+        manager: { ...as(manager), staffId: manager.staffId, deviceId: manager.id },
+      };
+    };
     return {
+      second,
       ...{ ...place, boss: owner, hire, till, counter, codeOn, offline },
       ask: linked.from('caller', {
         ...{ session: { tenantId }, states: ON, caller: { kind: 'event' }, db },

@@ -15,12 +15,14 @@ const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 
 export const photos = pgTable('dk_accounts_photos', {
   ...key(),
+  outletId: uuid('outlet_id'),
   jpeg: bytea('jpeg').notNull(),
   createdAt: createdAt(),
 });
 
 export const expenses = pgTable('dk_accounts_expenses', {
   ...key(),
+  outletId: uuid('outlet_id'),
   day: date('day').notNull(),
   kind: text('kind').$type<ExpenseKind>().notNull(),
   amountPaise: paise('amount_paise').notNull(),

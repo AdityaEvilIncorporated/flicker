@@ -77,9 +77,30 @@ export function saveOnlyIn(restaurantId: string | undefined): void {
   shownRestaurant = restaurantId;
 }
 
+let chosenOutlet: string | undefined;
+
+/**
+ * The app says here which outlet an owner chose to look at, on a browser that is no shared device.
+ * Everything a screen asks or saves is then about that outlet. None: the first one, or all of them
+ * where a screen shows them together.
+ */
+export function workAt(outletId: string | undefined): void {
+  chosenOutlet = outletId;
+}
+const outletHeader = (): Record<string, string> =>
+  chosenOutlet === undefined ? {} : { 'X-Outlet': chosenOutlet };
+
+/** The address of a picture or file of this outlet, for an `<img>` or a link. */
+export const fileAddress = (path: string): string =>
+  chosenOutlet === undefined
+    ? path
+    : `${path}${path.includes('?') ? '&' : '?'}outlet=${chosenOutlet}`;
+
 /** For the few saves that do not go through `callServer`. */
-export const restaurantHeader = (): Record<string, string> =>
-  shownRestaurant === undefined ? {} : { 'X-Restaurant': shownRestaurant };
+export const restaurantHeader = (): Record<string, string> => ({
+  ...(shownRestaurant === undefined ? {} : { 'X-Restaurant': shownRestaurant }),
+  ...outletHeader(),
+});
 
 export const callsAreHeld = () => isSomeoneElse();
 
@@ -109,6 +130,8 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
   const stops = limits.filter((s) => s !== undefined);
   const headers: Record<string, string> = {};
   if (background) headers['X-Background'] = '1';
+  // The app's own check of who is signed in is about no outlet.
+  if (!quiet) Object.assign(headers, outletHeader());
   if (method !== 'GET') {
     Object.assign(headers, restaurantHeader());
     const inBody = (body as { id?: unknown } | null | undefined)?.id;

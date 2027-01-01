@@ -120,7 +120,13 @@ async function nextNumber(act: Act) {
   await lock(act, `credit:${deviceId ?? 'owner'}`);
   const mine = and(
     eq(t.creditSeries.tenantId, tenantId),
-    deviceId === null ? isNull(t.creditSeries.deviceId) : eq(t.creditSeries.deviceId, deviceId),
+    // Without a device, each outlet has a series of its own.
+    deviceId === null
+      ? and(
+          isNull(t.creditSeries.deviceId),
+          sql`${t.creditSeries.outletId} IS NOT DISTINCT FROM app.own_outlet()`,
+        )
+      : eq(t.creditSeries.deviceId, deviceId),
   );
   const [newest] = await tx
     .select({
@@ -160,7 +166,10 @@ async function nextNumber(act: Act) {
   const isFirst = newest === undefined && !(await wasRestored(act));
   let series = isFirst ? `C-${letters}` : `C-${letters}${codeFor(now, 0)}`;
   for (let n = 1; await isTaken(series); n++) series = `C-${letters}${codeFor(now, n)}`;
-  await tx.insert(t.creditSeries).values({ tenantId, id: randomUUID(), deviceId, series });
+  await tx.insert(t.creditSeries).values({
+    ...{ tenantId, id: randomUUID(), deviceId, series },
+    ...(deviceId === null ? { outletId: sql`app.own_outlet()` } : {}),
+  });
   return { series, financialYear: year, sequence: 1 };
 }
 

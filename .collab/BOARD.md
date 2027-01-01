@@ -194,9 +194,11 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | T-127 | D12 Staff | T-007 | Strongest | Done (PR 152) |
 | [T-128](tasks/T-128.md) | D10 Stock and recipes | T-031, T-048 | Strongest | Done (PR 156, PR 163) |
 | [T-129](tasks/T-129.md) | D11 Accounts | T-090, T-096 | Strongest | Done (PR 158, PR 169) |
-| [T-130](tasks/T-130.md) | D14 Several outlets | T-038, T-126 for the comparison | Strongest | In review (PR 168) |
+| [T-130](tasks/T-130.md) | D14 Several outlets | T-038, T-126 for the comparison | Strongest | Done (PR 168) |
 | [T-131](tasks/T-131.md) | D19 Delivery | T-048 | Strongest | Done (PR 159) |
 | [T-132](tasks/T-132.md) | D20 Bar | T-090 | Strongest | Done (PR 162) |
-| [T-133](tasks/T-133.md) | D21 Meal plans | T-036, T-089 | Strongest | Done (PR 164). Its cash in the drawer is left |
-| [T-134](tasks/T-134.md) | D22 Catering | T-036 | Strongest | Done (PR 167). Its cash in the drawer is left |
-| [T-135](tasks/T-135.md) | The new look | T-103 | Strongest | Done (PR 147, 150, 151, 154, 155) |
+| [T-133](tasks/T-133.md) | D21 Meal plans | T-036, T-089 | Strongest | Done (PR 164, PR 172) |
+| [T-134](tasks/T-134.md) | D22 Catering | T-036 | Strongest | Done (PR 167, PR 171) |
+| [T-135](tasks/T-135.md) | The new look | T-103 | Strongest | Done (PR 147, 150, 151, 154, 155, 170, 173). Outlets is looked at once it is merged |
+| [T-136](tasks/T-136.md) | Simpler screens for guests and staff | T-135 | Strongest | Done (PR 174) |
+| [T-137](tasks/T-137.md) | Keyboard shortcuts for taking orders | T-093, T-135 | Strong | Done (PR 175) |

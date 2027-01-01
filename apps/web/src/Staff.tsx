@@ -3,6 +3,7 @@ import {
   DockSlot,
   DocksProvider,
   findScreen,
+  forOneOutlet,
   landing,
   leaveTo,
   leaveWish,
@@ -28,7 +29,8 @@ import { DockPage } from './DockPage';
 import { Home } from './Home';
 import { deviceFor } from './offline/dock-device';
 import { OfflineWarnings, SyncBadge } from './offline/SyncBadge';
-import type { Person } from './session';
+import { OutletChoice, useOutlet } from './outlet';
+import type { Outlet, Person } from './session';
 import { barPlace, follow, savedTrail, saveTrail, wayBack } from './way-back';
 
 const CustomersPage = lazy(() => import('./customers/CustomersPage'));
@@ -39,9 +41,10 @@ const RecordsPages = lazy(() => import('./base-records/RecordsPages'));
 
 /** Everything after sign-in. Mounted afresh for each person. */
 export function Staff({
-  uis,
+  uis: allUis,
   person,
   switches,
+  outlets,
   orderingOff,
   kitchenScreen,
   hash,
@@ -51,6 +54,7 @@ export function Staff({
   uis: readonly DockUi[];
   person: Person;
   switches: readonly DockSwitch[];
+  outlets?: readonly Outlet[] | undefined;
   orderingOff: boolean;
   kitchenScreen: boolean;
   hash: string;
@@ -58,6 +62,8 @@ export function Staff({
   lock: () => void;
 }) {
   const { role, permissions } = person;
+  const ofOne = person.outletId !== undefined;
+  const uis = useMemo(() => (ofOne ? forOneOutlet(allUis) : allUis), [ofOne, allUis]);
   const held = useHeld();
   const [trail, setTrail] = useState(() => savedTrail(hash));
   const [pressed, setPressed] = useState<string>();
@@ -84,6 +90,20 @@ export function Staff({
     customerRoute === null ? /^#\/settings(?:\/([a-z-]*)(?:\/([a-z0-9/-]*))?)?$/.exec(hash) : null;
   const ownDevice = role === 'owner' && person.staffId === undefined;
   const setup = ownDevice && !settings && /^#\/setup(\/|$)/.test(hash);
+  // Settings, customers and what all outlets share are about no outlet.
+  const screen = found.kind === 'screen' ? found.entry.screen : undefined;
+  const away = customerRoute !== null || records !== undefined || settings !== null || setup;
+  const place = useOutlet(
+    person.id.split('/')[0] ?? '',
+    outlets,
+    screen?.allOutlets === true ||
+      screen?.acrossOutlets === 'itself' ||
+      (screen === undefined && away)
+      ? 'none'
+      : screen?.acrossOutlets === true
+        ? 'across'
+        : 'one',
+  );
   // The names to choose from while someone else takes over the device.
   const [switching, setSwitching] = useState<PinChoices>();
   const startSwitching = () =>
@@ -156,7 +176,9 @@ export function Staff({
                 : person.name;
 
   // What a dock does on every page, such as the sound of a new ticket.
-  const always = <DockSlot name={kitchenScreen ? 'app.kitchen-screen' : 'app.always'} />;
+  const always = (
+    <DockSlot key={place.drawnFor} name={kitchenScreen ? 'app.kitchen-screen' : 'app.always'} />
+  );
 
   const page =
     customerRoute !== null ? (
@@ -176,6 +198,7 @@ export function Staff({
         <Settings
           person={person}
           switches={switches}
+          setup={entries.filter((e) => e.screen.group === 'setup')}
           page={settings[1] ?? ''}
           rest={settings[2] ?? ''}
           onChanged={reload}
@@ -184,13 +207,21 @@ export function Staff({
         />
       </Suspense>
     ) : found.kind === 'screen' ? (
-      <DockPage entry={found.entry} rest={found.rest} switches={switches} role={role} />
+      <DockPage
+        key={place.drawnFor}
+        entry={found.entry}
+        rest={found.rest}
+        switches={switches}
+        role={role}
+        closed={place.chosen?.closed === true}
+      />
     ) : setup ? (
       <Suspense fallback={<Loading />}>
         <SetupPage page={hash.slice('#/setup/'.length)} />
       </Suspense>
     ) : (
       <Home
+        key={place.drawnFor}
         entries={entries}
         past={past}
         role={role}
@@ -236,6 +267,9 @@ export function Staff({
           }}
           status={
             <div className="flex shrink-0 items-center gap-2">
+              {outlets !== undefined && place.shows !== 'none' && (
+                <OutletChoice outlets={outlets} place={place} />
+              )}
               <Suspense>
                 <Shortcuts />
               </Suspense>

@@ -2,7 +2,7 @@ import type { TenantSession, Tx } from '@flicker/db';
 import { sendEvent } from '@flicker/station/events';
 import { tellScreens, tellVisits } from '@flicker/station/live';
 import { openVisitsAt } from '@flicker/station/public';
-import { and, asc, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { dkQrCalls, dkQrService, dkQrVisitLinks, type QrCallClosedAs } from '../../db/schema';
 import { qrManifest } from '../../manifest';
 import { TAKEN_HOLDS_MS } from './levels';
@@ -175,6 +175,8 @@ export async function readService(
   const [row] = await tx
     .select({ paused: dkQrService.paused, waitMinutes: dkQrService.waitMinutes })
     .from(dkQrService)
-    .where(and(eq(dkQrService.tenantId, session.tenantId), eq(dkQrService.id, session.tenantId)));
+    .where(
+      and(eq(dkQrService.tenantId, session.tenantId), sql`${dkQrService.id} = app.outlet_key()`),
+    );
   return row ?? { paused: false, waitMinutes: null };
 }

@@ -128,8 +128,10 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   const maySell = requirePermission('orders.take');
   const mayBill = requirePermission('bills.issue');
   const mayTakeMoney = requirePermission('payments.record');
-  /** The list of drinks and what is in the bottles: who pours must not count their own bottles. */
-  const mayManage = requirePermission('menu.manage');
+  /** What is in the bottles: who pours must not count their own. */
+  const mayCount = requirePermission('stock.manage');
+  /** Each outlet has its own list of drinks. */
+  const mayPrice = requirePermission('outlets.prices');
   const mayReport = requirePermission('reports.view');
   /** Age, hours and dry days. A manager who could change them could sell outside them. */
   const onlyOwner = requirePermission('subscription.manage');
@@ -227,27 +229,27 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     return read(c, (place) => readMonth(place, month));
   });
 
-  app.post('/drinks/:id', mayManage, async (c) => {
+  app.post('/drinks/:id', mayPrice, async (c) => {
     const id = param(c, 'id');
     const input = await readJson(c, drinkInput);
     return change(c, (act) => saveDrink(act, id, input));
   });
-  app.post('/drinks/:id/archive', mayManage, (c) => {
+  app.post('/drinks/:id/archive', mayPrice, (c) => {
     const id = param(c, 'id');
     return change(c, (act) => archiveDrink(act, id));
   });
-  app.get('/bottles', mayManage, (c) =>
+  app.get('/bottles', mayCount, (c) =>
     read(c, async (place) => ({ bottles: await readBottles(place) })),
   );
-  app.get('/bottles/:id', mayManage, (c) => {
+  app.get('/bottles/:id', mayCount, (c) => {
     const [id, page] = [param(c, 'id'), query(c, pageInput)];
     return read(c, (place) => readBottle(place, id, page));
   });
-  app.post('/bottles', mayManage, async (c) => {
+  app.post('/bottles', mayCount, async (c) => {
     const input = await readJson(c, bottlesInput);
     return change(c, (act) => saveBottles(act, input));
   });
-  app.post('/counts', mayManage, async (c) => {
+  app.post('/counts', mayCount, async (c) => {
     const input = await readJson(c, countBody);
     return change(c, (act) => saveCount(act, input));
   });

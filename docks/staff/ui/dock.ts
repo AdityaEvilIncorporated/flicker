@@ -14,6 +14,7 @@ export default defineDockUi({
     {
       path: 'mine',
       title: 'My shifts',
+      group: 'team',
       now: () => import('./mine-now'),
       roles: EVERYONE,
       load: () => import('./MineScreen'),
@@ -21,12 +22,25 @@ export default defineDockUi({
     {
       path: 'here',
       title: 'Who is here',
+      group: 'team',
       now: () => import('./here-now'),
       roles: MANAGERS,
       load: () => import('./HereScreen'),
     },
-    { path: 'roster', title: 'Roster', roles: MANAGERS, load: () => import('./RosterScreen') },
-    { path: 'tips', title: 'Tips', roles: MANAGERS, load: () => import('./TipsScreen') },
+    {
+      path: 'roster',
+      title: 'Roster',
+      group: 'team',
+      roles: MANAGERS,
+      load: () => import('./RosterScreen'),
+    },
+    {
+      path: 'tips',
+      title: 'Tips',
+      group: 'team',
+      roles: MANAGERS,
+      load: () => import('./TipsScreen'),
+    },
     {
       path: 'check-in',
       title: 'Check-in devices',

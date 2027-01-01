@@ -55,8 +55,7 @@ async function addTables(page: Page, ...names: string[]): Promise<string> {
 }
 
 const inCart = async (diner: Page, name: string) => {
-  await button(diner, new RegExp(name)).click();
-  await button(diner, /Add to the cart/).click();
+  await button(diner, `Add ${name}`).click();
 };
 const send = async (diner: Page) => {
   await button(diner, /in the cart/).click();
@@ -112,7 +111,7 @@ test('table dining, from the scan to the freed table, on five devices', async ({
   await accessible(tablet, '30-five-kitchen');
 
   // More, taken by the waiter this time.
-  await nav(waiter, 'Floor');
+  await nav(waiter, 'Tables');
   await button(waiter, /T1/).or(link(waiter, /T1/)).first().click();
   const card = waiter.getByRole('region', { name: 'Table T1' });
   await expect(card).toContainText('₹185', SOON);
@@ -268,7 +267,7 @@ test('a device that goes to another restaurant shows nothing of the first, also 
   await addTables(page, 'Hidden corner');
   await signIn(page, WAITER);
   // Everything it keeps for working offline: the floor, an order, the board, the menu.
-  await nav(page, 'Floor');
+  await nav(page, 'Tables');
   await button(page, /Hidden corner/).click();
   await button(page, /^Seat/).click();
   await button(page, 'Take order').click();

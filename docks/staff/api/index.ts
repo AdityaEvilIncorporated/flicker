@@ -1,4 +1,4 @@
-import { data } from '@flicker/db';
+import { data, type TenantSession } from '@flicker/db';
 import { defineDock, type DockDefinition, type DockRouteDeps } from '@flicker/dock-sdk';
 import { businessDate } from '@flicker/money';
 import { recordId } from '@flicker/schemas';
@@ -51,7 +51,7 @@ import {
   publishWeek,
   shiftsOf,
 } from './roster';
-import { people, Refused, refuse, type Act } from './store';
+import { people, peopleHere, Refused, refuse, type Act } from './store';
 import { saveTips, tipsOf, workedOn } from './tips';
 import { entryView, mine, whoIsHere } from './views';
 
@@ -81,6 +81,10 @@ function changeIdOf(c: Ctx): string {
   if (id === undefined) throw new AppError('RECORD_ID_REQUIRED');
   return id.toLowerCase();
 }
+
+/** A device at the outlet of this session. At none: any device. */
+const isHere = ({ outletId }: TenantSession) =>
+  outletId === undefined ? undefined : eq(data.devices.outletId, outletId);
 
 function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {
   const mayManage = requirePermission('staff.manage');
@@ -116,15 +120,17 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   };
 
   // For everyone on the staff, about themselves only.
-  app.get('/mine', (c) => {
+  app.get('/mine', async (c) => {
     const who = principalOf(c);
     // An owner signed in by email is nobody on the staff list.
     if (who.kind !== 'staff') return c.json({ person: false });
     const { staffId, device } = who;
-    return read(c, async ({ tx, session, at }) => ({
-      person: true,
-      ...(await mine(tx, session, { staffId, deviceId: device.id }, at)),
-    }));
+    // Their own hours and shifts, at every outlet.
+    const session = { tenantId: deps.getSession(c).tenantId };
+    const own = await deps.dataDb.withTenant(session, (tx) =>
+      mine(tx, session, { staffId, deviceId: device.id }, now()),
+    );
+    return c.json({ person: true, ...own });
   });
   app.post('/checks', async (c) => {
     const body = await readJson(c, checkBody);
@@ -133,7 +139,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   app.get('/here', mayManage, (c) => read(c, ({ tx, session, at }) => whoIsHere(tx, session, at)));
   app.get('/people', mayManage, (c) =>
-    read(c, async ({ tx, session }) => ({ people: await people(tx, session) })),
+    read(c, async ({ tx, session }) => ({ people: await peopleHere(tx, session) })),
   );
   app.get('/days', mayManage, (c) => {
     const { day } = query(c, dayQuery);
@@ -214,7 +220,10 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         .select({ fileName: f.fileName, staffId: f.staffId })
         .from(f)
         .where(eq(f.tenantId, session.tenantId));
-      return { names, people: await people(tx, session) };
+      const known = await peopleHere(tx, session);
+      // A name that stands for somebody of another outlet is not theirs to see.
+      const ids = new Set(known.map((one) => one.id));
+      return { names: names.filter((one) => ids.has(one.staffId)), people: known };
     }),
   );
   app.post('/file', mayManage, async (c) => {
@@ -231,7 +240,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         hours ? { from: hours.from, to: hours.to } : null;
       return {
         today: businessDate(at),
-        people: (await people(tx, session)).filter((p) => p.active || named.has(p.id)),
+        people: (await peopleHere(tx, session, named)).filter((p) => p.active || named.has(p.id)),
         shifts: shifts.map((one) => ({
           ...{ id: one.id, staffId: one.staffId, day: one.day },
           ...{ hours: plain(planned(one)), published: plain(published(one)) },
@@ -271,6 +280,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     return read(c, async ({ tx, session }) => {
       const tip = await tipsOf(tx, session, day);
       const worked = await workedOn(tx, session, day);
+      const there = new Set([...worked.keys(), ...(tip?.shares ?? []).map((x) => x.staffId)]);
       return {
         tip: tip
           ? {
@@ -278,10 +288,8 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
               shares: tip.shares.map(({ staffId, amountPaise }) => ({ staffId, amountPaise })),
             }
           : null,
-        people: (await people(tx, session))
-          .filter(
-            (p) => p.active || worked.has(p.id) || tip?.shares.some((x) => x.staffId === p.id),
-          )
+        people: (await peopleHere(tx, session, there))
+          .filter((p) => p.active || there.has(p.id))
           .map(({ id, name }) => ({ id, name, ...(worked.get(id) ?? { minutes: null, open: 0 }) })),
       };
     });
@@ -302,7 +310,9 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         .select({ id: devices.id, name: devices.name, isOn: p.isOn })
         .from(devices)
         .leftJoin(p, and(eq(p.tenantId, devices.tenantId), eq(p.id, devices.id)))
-        .where(and(eq(devices.tenantId, session.tenantId), isNull(devices.revokedAt)))
+        .where(
+          and(eq(devices.tenantId, session.tenantId), isNull(devices.revokedAt), isHere(session)),
+        )
         .orderBy(asc(devices.name), asc(devices.id));
       const { printedCode } = await readSettings(tx, session, staffManifest);
       const points = rows.map(({ id, name, isOn }) => ({ id, name, isOn: isOn === true }));
@@ -322,6 +332,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
             eq(devices.tenantId, session.tenantId),
             eq(devices.id, id),
             isNull(devices.revokedAt),
+            isHere(session),
           ),
         );
       if (device === undefined) refuse('not_found');
@@ -346,7 +357,12 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       const outlets = await tx
         .select({ id: o.id, name: o.name })
         .from(o)
-        .where(eq(o.tenantId, session.tenantId))
+        .where(
+          and(
+            ...[eq(o.tenantId, session.tenantId), isNull(o.closedAt)],
+            session.outletId === undefined ? undefined : eq(o.id, session.outletId),
+          ),
+        )
         .orderBy(asc(o.createdAt), asc(o.id));
       const key = await keyOf(tx, session);
       return {

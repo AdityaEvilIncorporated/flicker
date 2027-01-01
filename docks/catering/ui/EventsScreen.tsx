@@ -23,7 +23,7 @@ import { dayText, guestsText, minuteText, monthText, otherMonth, shortDay, weeks
 export default function EventsScreen({ rest, canChange, canFinish }: ScreenProps) {
   const { can } = useSignedIn();
   const [first = '', second = ''] = rest.split('/');
-  const mayQuote = can('menu.manage');
+  const mayQuote = can('outlets.prices');
   if (first === '' || first === 'month') {
     const month = /^20\d\d-(0[1-9]|1[0-2])$/.test(second)
       ? second

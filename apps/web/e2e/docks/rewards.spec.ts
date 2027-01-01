@@ -253,9 +253,14 @@ test('without Billing the bill is typed, and a waiter sees no points', async ({ 
   await page.goto('/#/');
   await expect(button(page, 'Switch')).toBeVisible();
   await expect(page.getByRole('link', { name: /^Points|^Offers/ })).toHaveCount(0);
+  await page.goto('/#/settings');
+  await expect(page.getByRole('link', { name: 'Change my PIN' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Points|^Offers/ })).toHaveCount(0);
   await signIn(page, OWNER);
-  await page.goto('/#/');
+  await page.goto('/#/settings');
   await expect(page.getByRole('link', { name: /^Offers/ })).toBeVisible();
+  await page.goto('/#/');
+  await expect(page.getByRole('link', { name: /^Points/ })).toBeVisible();
   await checked(page, 'home');
 });
 

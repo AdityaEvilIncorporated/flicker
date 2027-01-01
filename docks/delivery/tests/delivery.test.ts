@@ -609,3 +609,33 @@ describe('the records', () => {
     expect(drift).toEqual([]);
   });
 });
+
+test('each outlet has its own deliveries, cash and payouts', async () => {
+  const place = await shop();
+  const there = await place.second();
+  const { manager } = there;
+  const app = { name: 'Sample App', number: 'BOTH1' };
+  const theirs = (await place.boss.ok('/deliveries', appOrder({ app }))).id;
+  const run = await onTheWay(place.boss, place.rider.staffId);
+  await place.boss.ok(`/deliveries/${run}/steps`, { step: 'delivered', cashPaise: 1_000 });
+  const payout = {
+    ...{ app: 'Sample App', fromDay: DAY, toDay: DAY },
+    lines: [{ number: 'BOTH1', valuePaise: 100, paidPaise: 90 }],
+  };
+  const paid = (await place.boss.ok('/payouts', payout)).id;
+
+  expect((await manager.get('/open')).deliveries).toEqual([]);
+  expect((await manager.get('/deliveries')).total).toBe(0);
+  expect((await manager.get('/cash')).holders).toEqual([]);
+  expect((await manager.get('/payouts')).payouts).toEqual([]);
+  expect((await manager.call('GET', `/deliveries/${theirs}`)).status).toBe(404);
+  expect((await manager.call('GET', `/payouts/${paid}`)).status).toBe(404);
+  const cancel = { step: 'cancelled', reason: 'customer' };
+  expect((await manager.call('POST', `/deliveries/${theirs}/steps`, cancel)).status).not.toBe(200);
+  expect(await stageOf(place.boss, theirs)).toBe('new');
+
+  // The same app may send the same number to both.
+  await manager.ok('/deliveries', appOrder({ app }));
+  expect((await manager.get('/deliveries')).total).toBe(1);
+  expect((await place.boss.get('/deliveries')).total).toBe(2);
+});

@@ -4,6 +4,7 @@ import {
   type LineProblem,
   type MenuCategory,
   type MenuItem,
+  type OutletPrices,
 } from '../menu';
 import type { PricedLine } from '../common';
 import { makeFake, no, yes } from './fake';
@@ -22,6 +23,7 @@ export const sample = {
   extras: 'a4000000-0000-4000-8000-000000000001',
   cheese: 'a5000000-0000-4000-8000-000000000001',
   chutney: 'a5000000-0000-4000-8000-000000000002',
+  outlet: 'a6000000-0000-4000-8000-000000000001',
 } as const;
 
 /** A piece with extras, one with variants, one sold by weight, and a combo. */
@@ -110,6 +112,25 @@ export function sampleMenu(): MenuCategory[] {
 /** A pretend Menu with the same prices for dine-in, parcel and delivery, and no timed menus. */
 export function fakeMenu(categories: MenuCategory[] = sampleMenu()) {
   const marks = new Map<string, number>();
+  /** What the one pretend outlet has different. */
+  const own = new Map<string, OutletPrices>();
+  const leftOut = new Set<string>();
+  const same = (paise: number): OutletPrices => ({
+    pricePaise: paise,
+    parcelPaise: null,
+    deliveryPaise: null,
+  });
+  const pricedParts = (item: MenuItem) =>
+    item.unitPaise === null
+      ? item.variants.map((v) => ({ targetId: v.variantId, size: v.name, of: v }))
+      : [{ targetId: item.itemId, size: null, of: item }];
+  const findPriced = (targetId: string) => {
+    for (const item of categories.flatMap((c) => c.items)) {
+      const part = pricedParts(item).find((p) => p.targetId === targetId);
+      if (part !== undefined) return { item, ...part };
+    }
+    return undefined;
+  };
 
   const find = (itemId: string) => {
     for (const category of categories) {
@@ -232,6 +253,65 @@ export function fakeMenu(categories: MenuCategory[] = sampleMenu()) {
         }
       }
       return no('not_found');
+    },
+
+    readOutletMenu: () =>
+      yes({
+        categories: categories.map(({ categoryId, name, items }) => ({
+          categoryId,
+          name,
+          items: items.map((item) => ({
+            itemId: item.itemId,
+            name: item.name,
+            diet: item.diet,
+            soldBy: item.soldBy,
+            channels: ['dine_in', 'parcel', 'delivery'],
+            leftOut: leftOut.has(item.itemId),
+            prices: pricedParts(item).map(({ targetId, size, of }) => ({
+              targetId,
+              size,
+              shared: same(of.unitPaise ?? 0),
+              own: own.get(targetId) ?? null,
+            })),
+          })),
+        })),
+      }),
+
+    setOutletPrice: ({ targetId, prices }) => {
+      if (findPriced(targetId) === undefined) return no('not_found');
+      if (prices === null) own.delete(targetId);
+      else own.set(targetId, prices);
+      return yes({ targetId, prices });
+    },
+
+    setLeftOut: ({ itemId, leftOut: out }) => {
+      if (find(itemId) === undefined) return no('not_found');
+      if (out) leftOut.add(itemId);
+      else leftOut.delete(itemId);
+      return yes({ itemId, leftOut: out });
+    },
+
+    readOwnPrices: ({ targetId }) => {
+      const found = findPriced(targetId);
+      if (found === undefined) return no('not_found');
+      const there = own.get(targetId);
+      return yes({
+        itemId: found.item.itemId,
+        name: found.item.name,
+        size: found.size,
+        soldBy: found.item.soldBy,
+        shared: same(found.of.unitPaise ?? 0),
+        outlets: there === undefined ? [] : [{ outletId: sample.outlet, own: there }],
+      });
+    },
+
+    pushPrice: ({ targetId, was, prices, replace }) => {
+      const found = findPriced(targetId);
+      if (found === undefined) return no('not_found');
+      if (found.of.unitPaise !== was.pricePaise) return no('changed_by_someone');
+      found.of.unitPaise = prices.pricePaise;
+      if (replace.length > 0) own.delete(targetId);
+      return yes({ targetId, prices, replaced: replace.map((r) => r.outletId) });
     },
   });
 

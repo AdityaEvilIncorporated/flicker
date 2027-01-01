@@ -29,9 +29,10 @@ import { TestPage, useTest } from './TestPage';
 export default function PrintersScreen({ canChange, canFinish, rest }: ScreenProps) {
   const printers = useServer<{ printers: Printer[] }>(`${PRINTING_PATH}/printers`, { live: true });
   const { can } = useSignedIn();
-  const mayManage = can('docks.manage');
+  const mayManage = can('devices.manage');
+  const mayChoose = can('docks.manage');
   const [page = '', id = '', more = ''] = rest.split('/');
-  if (page === 'what-prints' && mayManage) return <ChoicesPage canChange={canChange} />;
+  if (page === 'what-prints' && mayChoose) return <ChoicesPage canChange={canChange} />;
   if (page === 'recent') return <RecentPage canChange={canChange} />;
   const list = printers.data?.printers;
   if (!list) {
@@ -48,17 +49,27 @@ export default function PrintersScreen({ canChange, canFinish, rest }: ScreenPro
     return <PrinterForm key={id} printer={chosen} canChange={canChange} />;
   }
   if (page === 'test' && chosen) return <TestPage key={more} printer={chosen} jobId={more} />;
-  return <List printers={list} mayManage={mayManage} canChange={canChange} canFinish={canFinish} />;
+  return (
+    <List
+      printers={list}
+      mayManage={mayManage}
+      mayChoose={mayChoose}
+      canChange={canChange}
+      canFinish={canFinish}
+    />
+  );
 }
 
 function List({
   printers,
   mayManage,
+  mayChoose,
   canChange,
   canFinish,
 }: {
   printers: readonly Printer[];
   mayManage: boolean;
+  mayChoose: boolean;
   canChange: boolean;
   canFinish: boolean;
 }) {
@@ -156,7 +167,7 @@ function List({
         </Button>
       )}
       <ul className={CARD}>
-        {mayManage && <Way href={`${PRINTERS}/what-prints`}>What prints</Way>}
+        {mayChoose && <Way href={`${PRINTERS}/what-prints`}>What prints</Way>}
         <Way href={`${PRINTERS}/recent`}>Recent slips</Way>
       </ul>
     </Page>

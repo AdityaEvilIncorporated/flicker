@@ -24,7 +24,7 @@ export default function PlacesScreen({ canChange, canFinish, rest }: ScreenProps
 
 function Practice({ canChange, tableId }: { canChange: boolean; tableId: string | undefined }) {
   const { can } = useSignedIn();
-  if (can('docks.manage') && canChange) return <PracticeCode tableId={tableId || undefined} />;
+  if (can('tables.manage') && canChange) return <PracticeCode tableId={tableId || undefined} />;
   return (
     <Empty title="Only for the owner or a manager">
       They can show a code here to practise an order with.
@@ -57,7 +57,7 @@ function PlaceList({
 
   return (
     <div className="column flex flex-col gap-3">
-      <Header title="Order places" />
+      <Header title="QR codes" />
       <Stale error={error} />
       {places.length === 0 && (
         <Empty title="No places yet">

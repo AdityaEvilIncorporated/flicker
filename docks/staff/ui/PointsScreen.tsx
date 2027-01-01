@@ -1,4 +1,4 @@
-import { callServer, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
+import { callServer, useServer, type ScreenProps, useSignedIn } from '@flicker/dock-sdk/ui';
 import { Button, Empty, PageHeader, QrDisplay, Toggle } from '@flicker/ui';
 import { Printer } from 'lucide-react';
 import { Hint, LIST, PAGE, post, SECOND, useWork, Waiting } from './common';
@@ -22,6 +22,7 @@ export default function PointsScreen({ canChange, rest }: ScreenProps) {
 }
 
 function Choose({ canChange }: { canChange: boolean }) {
+  const { can } = useSignedIn();
   const { data, error, reload } = useServer<Points>(`${STAFF_PATH}/points`, {
     live: { settings: true },
   });
@@ -64,7 +65,7 @@ function Choose({ canChange }: { canChange: boolean }) {
               label="Also take a printed code"
               hint="For a day without a screen. It works all day, so somebody could send a photo of it."
               checked={data.printedCode}
-              disabled={!canChange || busy}
+              disabled={!canChange || busy || !can('docks.manage')}
               onChange={(printedCode) =>
                 void run(async () => {
                   await callServer('/api/settings/staff', {

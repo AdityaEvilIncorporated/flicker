@@ -130,6 +130,10 @@ export function barWorld() {
       ...{ name: 'Lager', kind: 'beer', taxBp: 1_250, bottleMl: 650 },
       sizes: [{ id: pint, name: 'Bottle', ml: 650, pricePaise: 32_000 }],
     });
+    const openSecond = async () => {
+      const there = await place.openOutlet();
+      return { boss: as(there.owner), manager: as(there.manager) };
+    };
     const cashier = { staffId: randomUUID(), pin: '8264' };
     const hired = { id: cashier.staffId, name: 'The cashier', role: 'cashier', pin: cashier.pin };
     expect((await place.owner.send('POST', '/api/staff', hired)).status).toBe(201);
@@ -159,7 +163,7 @@ export function barWorld() {
     const session = { tenantId };
     const states = { bar: 'on', caller: 'on' } as const;
     return {
-      ...{ ...place, boss, till, offline },
+      ...{ ...place, boss, till, offline, openSecond },
       ...{ rum, peg, large, lager, pint, rumInput },
       ask: linked.from('caller', { session, states, caller: { kind: 'event' }, db })(
         'bar',

@@ -202,9 +202,10 @@ export function createApp(options: AppOptions) {
       controlDb: options.databases.control,
       dataDb: options.databases.data,
       resolveSession: staff.resolveTenantSession,
-      resolveLockedScreen: async (c) => ({
-        tenantId: (await staff.requireLockedScreen(c)).tenantId,
-      }),
+      resolveLockedScreen: async (c) => {
+        const { tenantId, outletId } = await staff.requireLockedScreen(c);
+        return { tenantId, outletId };
+      },
       resolveLockedDevice: staff.requireLockedDevice,
       ...(options.diners !== undefined ? { diners: options.diners } : {}),
       ...(options.baseCapabilities !== undefined
