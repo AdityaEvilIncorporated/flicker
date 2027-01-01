@@ -293,7 +293,7 @@ export function orderTitle(o: Order): string {
   if (o.place) return o.place.name;
   if (o.practice) return 'Practice order';
   const kind = o.kind === 'phone' ? 'Phone' : o.kind === 'counter' ? 'Counter' : 'Parcel';
-  return o.token ? `${kind} · ${o.token}` : `${kind} · held`;
+  return o.token ? `${kind} ${o.token}` : `${kind}, held`;
 }
 
 export const clockText = (iso: string) =>

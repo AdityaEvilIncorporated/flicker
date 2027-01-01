@@ -20,7 +20,7 @@ function targets(menu: Menu): Target[] {
   return menu.items.flatMap((item) => {
     const inner = (id: string, name: string, soldOut: boolean, soldOutAt: string | null) => ({
       id,
-      name: `${item.name} · ${name}`,
+      name: `${item.name}, ${name}`,
       soldOut,
       soldOutAt,
       inner: true,
@@ -86,7 +86,7 @@ export default function SoldOutScreen({ canChange }: ScreenProps) {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <OfflineNote loadedAt={loadedAt} />
       <PageHeader title="Sold out">
         {count > 0 && <Chip status="overdue" label={`${count} sold out`} />}
@@ -105,7 +105,7 @@ export default function SoldOutScreen({ canChange }: ScreenProps) {
           {out.length > 0 && (
             <ul aria-label="Sold out now" className={CARD}>
               {out.map((t) => (
-                <li key={t.id} className="flex min-h-14 items-center gap-3 px-3 py-2">
+                <li key={t.id} className="flex min-h-14 items-center gap-3 px-4 py-2">
                   <span className="min-w-0 grow">
                     <span className="block text-label-lg">{t.name}</span>
                     {t.because && (
@@ -137,7 +137,7 @@ export default function SoldOutScreen({ canChange }: ScreenProps) {
               <h3 className="text-label text-on-surface-variant">Available</h3>
               <ul aria-label="Available" className={CARD}>
                 {available.slice(0, shown).map((t) => (
-                  <li key={t.id} className="flex min-h-14 items-center gap-3 px-3 py-2">
+                  <li key={t.id} className="flex min-h-14 items-center gap-3 px-4 py-2">
                     <span className="grow">{t.name}</span>
                     <Button
                       look="secondary"

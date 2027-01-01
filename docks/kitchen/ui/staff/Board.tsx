@@ -5,7 +5,7 @@ import {
   type LockedProps,
   type ScreenProps,
 } from '@flicker/dock-sdk/ui';
-import { Button, cx, Empty } from '@flicker/ui';
+import { Button, Empty } from '@flicker/ui';
 import { Bell, BellOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { STATION, useAwake, useRing, useSound } from './alert';
@@ -176,18 +176,7 @@ function BoardView({
     station === '' && !lateOnly ? stations.filter((s) => !s.screen && s.openTickets) : [];
 
   const chip = (label: string, on: boolean, onClick: () => void) => (
-    <button
-      key={label}
-      type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      className={cx(
-        'min-h-touch shrink-0 rounded-md border px-4 text-title',
-        on
-          ? 'border-primary bg-primary-container text-on-primary-container'
-          : 'border-outline-variant bg-surface-bright',
-      )}
-    >
+    <button key={label} type="button" aria-pressed={on} onClick={onClick} className="pick">
       {label}
     </button>
   );

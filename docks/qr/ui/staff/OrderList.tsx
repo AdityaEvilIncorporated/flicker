@@ -135,10 +135,7 @@ export function OrderList({ canChange, canFinish }: { canChange: boolean; canFin
 
   // Also without internet, when the orders themselves cannot load: that is when it is needed.
   const scan = canChange && me.kind !== 'owner' && (
-    <a
-      href={SCAN_HREF}
-      className="flex min-h-touch items-center gap-2 rounded-md border border-outline-variant bg-surface-bright px-3"
-    >
+    <a href={SCAN_HREF} className="flex min-h-touch items-center gap-2 panel px-3">
       <ScanLine aria-hidden className="size-5" />
       <span className="grow text-label-lg">Scan a guest’s code</span>
       <ChevronRight aria-hidden className="size-5" />
@@ -146,7 +143,7 @@ export function OrderList({ canChange, canFinish }: { canChange: boolean; canFin
   );
   if (!waiting.data || !kept.data) {
     return (
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+      <div className="column flex flex-col gap-3">
         {orderingOff && <OrderingOff />}
         <Waiting what="the orders" error={waiting.error ?? kept.error} reload={() => reload()} />
         {scan}
@@ -178,7 +175,7 @@ export function OrderList({ canChange, canFinish }: { canChange: boolean; canFin
     );
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <Header title="QR orders" />
       <Stale error={waiting.error ?? kept.error} />
       {orderingOff && <OrderingOff listed={orders.length + accepted.length > 0} />}

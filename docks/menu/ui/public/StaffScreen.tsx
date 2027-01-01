@@ -45,10 +45,10 @@ export default function PublicMenuScreen({ canChange, rest }: ScreenProps) {
   if (rest === 'look') return <LookScreen />;
   return (
     // Paper is white, in dark mode too.
-    <div className="mx-auto flex w-full max-w-md flex-col gap-6 print:text-black">
+    <div className="column flex flex-col gap-6 print:text-black">
       <a
         href="#/d/menu/public/look"
-        className="flex min-h-touch items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright px-3 py-2 print:hidden"
+        className="flex min-h-touch items-center justify-between gap-3 panel-rows px-4 py-2 print:hidden"
       >
         <span>
           <span className="block text-label-lg">Menu look</span>
@@ -228,7 +228,7 @@ function TableCodesLink() {
   return (
     <a
       href="#/d/qr/places"
-      className="flex min-h-touch items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright px-3 py-2 print:hidden"
+      className="flex min-h-touch items-center justify-between gap-3 panel-rows px-4 py-2 print:hidden"
     >
       <span>
         <span className="block text-label-lg">Codes for tables</span>

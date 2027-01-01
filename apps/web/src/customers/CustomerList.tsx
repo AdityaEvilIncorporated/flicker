@@ -192,13 +192,10 @@ export function CustomerList({ canSeePhone, online }: CustomerListProps) {
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-3xl flex-col lg:mx-0 gap-4">
       {offline && <OfflineBanner onRetry={() => void load(queryInput || activeQuery)} />}
 
-      <section
-        aria-label="Search and add customers"
-        className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-bright p-4"
-      >
+      <section aria-label="Search and add customers" className="flex flex-col gap-3 panel p-4">
         <form
           onSubmit={handleSearchSubmit}
           className="flex flex-col gap-2 sm:flex-row sm:items-end"
@@ -298,10 +295,7 @@ export function CustomerList({ canSeePhone, online }: CustomerListProps) {
             </p>
           </div>
 
-          <ul
-            aria-label="Customers"
-            className="divide-y divide-outline-variant overflow-hidden rounded-md border border-outline-variant bg-surface-bright"
-          >
+          <ul aria-label="Customers" className="panel-rows divide-y divide-outline-variant">
             {customers.map((customer) => {
               const displayName = customerDisplayName(customer.name);
               const revealed = revealedPhones.get(customer.id);
@@ -376,7 +370,7 @@ export function CustomerList({ canSeePhone, online }: CustomerListProps) {
                     ) : (
                       <span className="inline-flex items-center gap-1.5 text-caption text-on-surface-variant">
                         <Lock aria-hidden className="size-4 shrink-0" />
-                        Phone saved · restricted
+                        Phone saved, restricted
                       </span>
                     )}
                   </div>

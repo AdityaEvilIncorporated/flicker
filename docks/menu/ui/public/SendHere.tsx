@@ -202,15 +202,12 @@ export function SendHere({
         and number in its customer list.
       </p>
       {problem && (
-        <p
-          role="alert"
-          className="rounded-md border border-error bg-error-container p-3 text-on-error-container"
-        >
+        <p role="alert" className="rounded bg-error-container p-3 text-on-error-container">
           {problem}
         </p>
       )}
       {first !== undefined && (
-        <div role="alert" className="rounded-md border border-outline-variant bg-surface-low p-3">
+        <div role="alert" className="rounded bg-surface-mid p-3">
           <p>
             The restaurant already has the order you sent before, so this one was not sent. To
             change that order, call or ask at the counter.

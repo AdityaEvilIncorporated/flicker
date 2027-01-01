@@ -25,10 +25,10 @@ function Row({
   children?: ReactNode;
 }) {
   return (
-    <li className={cx('border-b border-outline-variant', !wide && 'lg:hidden')}>
+    <li className={cx(!wide && 'lg:hidden')}>
       <a
         href={href}
-        className="flex min-h-14 items-center justify-between gap-4 py-3 hover:text-primary"
+        className="flex min-h-14 items-center justify-between gap-4 px-4 py-3 hover:bg-surface-low"
       >
         <span className="text-label-lg">{title}</span>
         <span className="text-right text-on-surface-variant">{children}</span>
@@ -53,10 +53,8 @@ function List({
   const wide = Boolean(children) || entries.some((e) => !barOnly?.has(e.href));
   return (
     <section className={cx(!wide && 'lg:hidden')}>
-      <h2 className="border-b border-outline-variant pb-2 text-label-lg text-on-surface-variant">
-        {title}
-      </h2>
-      <ul>
+      <h2 className="pb-2 text-title">{title}</h2>
+      <ul className="panel-rows divide-y divide-outline-variant">
         {entries.map(({ dock, screen, href }) => (
           <Row key={href} href={href} title={screen.title} wide={!barOnly?.has(href)}>
             {dock.state === 'stopped' ? (
@@ -93,18 +91,19 @@ export function Home({
   /** Nothing works, which is so until the owner has agreed to the price. */
   notOpen: boolean;
 }) {
-  const bar = navEntries(entries);
+  // The bar cannot say that a screen is stopped, so that one is listed here too.
+  const bar = navEntries(entries).filter((e) => e.dock.state !== 'stopped');
   const inBar = new Set(bar.filter((e) => !e.wideOnly).map((e) => e.href));
   const barOnly = new Set(bar.filter((e) => e.wideOnly).map((e) => e.href));
   const listed = entries.filter((e) => !inBar.has(e.href));
   const of = (group: Entry['screen']['group']) => listed.filter((e) => e.screen.group === group);
   const withCustomers = customers && !notOpen;
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 lg:mx-0 lg:max-w-4xl">
       {/* Both stay out of sight until a dock puts an item in them. */}
       <ul
         aria-label="Figures"
-        className="hidden flex-wrap justify-between gap-4 rounded-md border border-outline-variant bg-surface-bright p-4 has-[li]:flex"
+        className="hidden flex-wrap justify-between gap-4 panel p-4 has-[li]:flex"
       >
         <DockSlot name="home.figures" />
       </ul>
@@ -112,7 +111,7 @@ export function Home({
         <h2 id="to-look-at" className="mb-2 text-title">
           To look at
         </h2>
-        <ul className="divide-y divide-outline-variant overflow-hidden rounded-md border border-outline-variant bg-surface-bright">
+        <ul className="panel-rows divide-y divide-outline-variant">
           <DockSlot name="home.needs" />
         </ul>
       </section>
@@ -126,7 +125,7 @@ export function Home({
         </Contain>
       )}
       {entries.length > 0 || withCustomers ? (
-        <>
+        <div className="flex flex-col gap-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
           <List title="Today" entries={of(undefined)} barOnly={barOnly} />
           <List title="Guests" entries={of('guests')} barOnly={barOnly}>
             {withCustomers && <Row href={CUSTOMERS_HASH} title="Customers" />}
@@ -135,7 +134,7 @@ export function Home({
           {listed.length === 0 && !withCustomers && (
             <p className="text-on-surface-variant">Your screens are in the menu bar.</p>
           )}
-        </>
+        </div>
       ) : (
         <Empty title="Nothing here yet">
           {notOpen && !ownDevice
