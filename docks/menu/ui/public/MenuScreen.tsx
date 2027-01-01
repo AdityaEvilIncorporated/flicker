@@ -33,7 +33,7 @@ import { readAddress, tableLabel } from './table';
 type Diet = PublicItem['diet'];
 
 const CHIP =
-  'inline-flex min-h-touch shrink-0 items-center gap-2 rounded-full border px-4 text-label-lg whitespace-nowrap';
+  'inline-flex min-h-touch shrink-0 items-center gap-2 rounded px-3 text-label-lg whitespace-nowrap';
 
 const clock = new Intl.DateTimeFormat('en-IN', {
   hour: 'numeric',
@@ -191,7 +191,7 @@ function Menu({
       )}
 
       {(present.length > 1 || categories.length > 1) && (
-        <div className="sticky top-0 z-10 -mx-4 flex flex-col gap-2 border-b border-outline-variant bg-surface px-4 py-2">
+        <div className="sticky top-0 z-10 -mx-4 flex flex-col gap-1 bg-surface px-4 py-2">
           {present.length > 1 && (
             <div role="group" aria-label="Diet" className="flex gap-2 overflow-x-auto p-0.5">
               {present.map((diet) => {
@@ -206,9 +206,7 @@ function Menu({
                     }
                     className={cx(
                       CHIP,
-                      on
-                        ? 'border-transparent bg-inverse-surface text-inverse-on-surface'
-                        : 'border-transparent bg-surface-high',
+                      on ? 'bg-inverse-surface text-inverse-on-surface' : 'bg-surface-high',
                     )}
                   >
                     <DietMark diet={diet} silent />
@@ -219,7 +217,7 @@ function Menu({
             </div>
           )}
           {categories.length > 1 && (
-            <nav aria-label="Sections" className="flex gap-2 overflow-x-auto p-0.5">
+            <nav aria-label="Sections" className="-mx-3 flex overflow-x-auto p-0.5">
               {categories.map((c) => (
                 <button
                   key={c.id}
@@ -227,7 +225,7 @@ function Menu({
                   onClick={() =>
                     document.getElementById(`category-${c.id}`)?.scrollIntoView({ block: 'start' })
                   }
-                  className={cx(CHIP, 'border-outline-variant bg-surface-bright')}
+                  className={CHIP}
                 >
                   {c.name}
                 </button>
@@ -248,7 +246,7 @@ function Menu({
           aria-label={category.name}
           className="flex scroll-mt-32 flex-col gap-2"
         >
-          <h2 className="break-words text-title">{category.name}</h2>
+          <h2 className="break-words text-heading">{category.name}</h2>
           <ul className="panel-rows divide-y divide-outline-variant">
             {category.items.map((item) => (
               // Rows off the screen are not drawn until scrolled to, so a long menu opens quickly.
@@ -260,7 +258,7 @@ function Menu({
                   type="button"
                   onClick={() => setOpen(item.id)}
                   className={cx(
-                    'flex w-full gap-3 px-3 py-3 text-left -outline-offset-2',
+                    'flex w-full gap-3 px-4 py-3 text-left -outline-offset-2',
                     item.soldOut && 'text-on-surface-variant',
                   )}
                 >
@@ -305,7 +303,7 @@ function Menu({
       )}
 
       {lines.length > 0 && orders && (
-        <div className="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-lg border-t border-outline-variant bg-surface p-4">
+        <div className="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-lg bg-surface p-4">
           <Button
             block
             onClick={() => {

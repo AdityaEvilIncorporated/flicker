@@ -187,7 +187,7 @@ export function ItemSheet({
             maxLength={300}
             onChange={(e) => setNote(e.target.value)}
           />
-          <div className="sticky bottom-0 flex flex-col gap-2 border-t border-outline-variant bg-surface-bright pt-3">
+          <div className="sticky bottom-0 flex flex-col gap-2 bg-surface pt-3">
             {problem && (
               <p role="alert" className="text-error">
                 {problem}

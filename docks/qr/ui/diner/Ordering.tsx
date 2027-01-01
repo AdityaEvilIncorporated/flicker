@@ -183,7 +183,11 @@ export function Ordering({
         )}
         {page === 'menu' && look.logoId && <LookLogo src={menuPhoto(code, look.logoId)} />}
         <div className="min-w-0 grow">
-          <h1 ref={heading} tabIndex={-1} className="break-words text-title">
+          <h1
+            ref={heading}
+            tabIndex={-1}
+            className={cx('break-words', page === 'menu' ? 'text-headline' : 'text-heading')}
+          >
             {title}
           </h1>
           {(name || page !== 'menu') && (
@@ -212,7 +216,10 @@ export function Ordering({
       )}
 
       {notice && (
-        <div role="alert" className="flex items-center gap-2 rounded-md border border-error p-3">
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded bg-error-container p-3 text-on-error-container"
+        >
           <span className="min-w-0 grow break-words">{notice}</span>
           <Button look="quiet" onClick={clearNotice}>
             OK
@@ -245,10 +252,10 @@ export function Ordering({
           type="button"
           onClick={() => go('orders')}
           className={cx(
-            'flex min-h-touch items-center justify-between gap-3 rounded-md border px-3 py-2 text-left',
+            'flex min-h-touch items-center justify-between gap-3 rounded px-4 py-2 text-left',
             asked
-              ? 'border-secondary bg-secondary-container text-on-secondary-container'
-              : 'border-primary bg-primary-container text-on-primary-container',
+              ? 'bg-secondary-container text-on-secondary-container'
+              : 'bg-primary-container text-on-primary-container',
           )}
         >
           <span aria-live="polite">
@@ -313,7 +320,7 @@ export function Ordering({
       {calling && <CallSheet calls={open} change={change} onClose={() => setCalling(false)} />}
 
       {page === 'menu' && theCart.items.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-lg border-t border-outline-variant bg-surface p-4">
+        <div className="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-lg bg-surface p-4">
           <Button block onClick={() => go('cart')}>
             {theCart.items.length === 1 ? '1 dish' : `${theCart.items.length} dishes`} in the cart,{' '}
             {money(theCart.totalPaise)}

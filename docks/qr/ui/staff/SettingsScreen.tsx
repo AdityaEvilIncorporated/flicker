@@ -217,7 +217,10 @@ function Managed({
     <div className="column flex flex-col gap-3">
       <Header title="QR ordering" />
       <Stale error={error ?? settings.error} />
-      <a href="#/d/menu/public" className="flex min-h-touch items-center gap-3 panel-rows px-4 py-2">
+      <a
+        href="#/d/menu/public"
+        className="flex min-h-touch items-center gap-3 panel-rows px-4 py-2"
+      >
         <span className="min-w-0 grow">
           <span className="block text-label-lg">Table orders go to</span>
           <span className="block">{wantsWhatsapp && hasNumber ? 'WhatsApp' : 'The app'}</span>

@@ -75,7 +75,7 @@ function Tokens({
 
   return (
     <>
-      <header className="flex items-center justify-between gap-4 border-b border-outline-variant px-6 py-4">
+      <header className="flex items-center justify-between gap-4 px-6 py-4">
         <h1 className="min-w-0 truncate text-headline">{restaurant}</h1>
         <p className="flex items-center gap-3 text-headline">
           {error && (
@@ -117,9 +117,9 @@ function Column({
   return (
     <section
       aria-label={title}
-      className={`flex min-h-0 flex-col gap-4 rounded-lg border p-4 ${big ? 'border-on-surface border-2' : 'border-outline-variant'}`}
+      className={`flex min-h-0 flex-col gap-4 rounded-lg p-6 ${big ? 'bg-primary text-on-primary' : 'bg-surface-low'}`}
     >
-      <h2 className="flex items-center gap-3 text-headline uppercase">
+      <h2 className="flex items-center gap-3 text-headline">
         {icon}
         {title}
       </h2>
@@ -128,7 +128,7 @@ function Column({
         {(big ? [...(tokens ?? [])].reverse() : (tokens ?? [])).map((token) => (
           <li
             key={token}
-            className={`rounded-md bg-surface-low px-6 py-3 font-bold leading-tight tabular-nums ${big ? 'text-[clamp(2.5rem,6vw,6rem)]' : 'text-[clamp(1.75rem,3vw,3rem)]'}`}
+            className={`figure pr-8 leading-tight ${big ? 'text-[clamp(3rem,9vw,9rem)]' : 'text-[clamp(2rem,4vw,4rem)]'}`}
           >
             {token}
           </li>

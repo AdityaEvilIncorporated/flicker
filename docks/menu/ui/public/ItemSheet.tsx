@@ -216,7 +216,7 @@ export function ItemSheet({
       })}
 
       {ordering && (
-        <div className="sticky bottom-0 flex flex-col gap-2 border-t border-outline-variant bg-surface-bright pt-3">
+        <div className="sticky bottom-0 flex flex-col gap-2 bg-surface pt-3">
           <div className="flex items-center justify-between gap-3">
             <span>{weighed ? 'Weight' : 'How many'}</span>
             <Stepper
