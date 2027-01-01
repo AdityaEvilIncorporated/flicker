@@ -16,7 +16,7 @@ import { createTestRestaurants } from '@flicker/station/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 /**
- * Guests pay their bill by UPI from their own phones (T-139), with the real Tables, Orders, QR
+ * Guests pay their bill by UPI from their own phones (T-140), with the real Tables, Orders, QR
  * ordering, Billing and Payments. What a guest says never pays a bill.
  */
 vi.setConfig({ testTimeout: 60_000 });

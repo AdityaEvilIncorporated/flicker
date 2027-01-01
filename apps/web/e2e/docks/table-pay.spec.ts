@@ -14,7 +14,7 @@ import {
 } from './till';
 
 /**
- * Two guests at a table pay by UPI from their own phones, and staff say that the money came (T-139).
+ * Two guests at a table pay by UPI from their own phones, and staff say that the money came (T-140).
  * No UPI app is here, so the test looks at the link that would open it.
  */
 
@@ -107,8 +107,10 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   await expect(first.getByText(/is paid\. Thank you|has received/)).toHaveCount(0);
 
   // A till that locked itself says so too, without who or how much.
-  await button(page, 'Switch').click();
+  await call(page, '/api/staff-session/lock', {});
+  await page.reload();
   await expect(page.getByText('1 guest says they paid by UPI')).toBeVisible(LIVE);
+  await accessible(page, 'table-pay-locked-till');
   await signIn(page, OWNER);
 
   // At the till it is on the home screen, with the table and the sum. One tap, and both phones know.
