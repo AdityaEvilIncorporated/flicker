@@ -5,6 +5,7 @@ export * from './idempotency';
 export * from './limits';
 export * from './logger';
 export * from './origin';
+export { cleanJpeg, MAX_PHOTO_BYTES } from './photo';
 export * from './rate-limit';
 export * from './recent';
 export * from './record-id';

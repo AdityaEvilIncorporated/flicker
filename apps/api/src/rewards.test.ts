@@ -4,7 +4,7 @@ import { testDatabases, withClient } from '@flicker/db/testing';
 import { billingDock } from '@flicker/dock-billing';
 import { ordersDock, ordersEventConsumer } from '@flicker/dock-orders';
 import { paymentsConsumer, paymentsDock } from '@flicker/dock-payments';
-import { rewardsConsumer, rewardsDock } from '@flicker/dock-rewards';
+import { createRewardsDock, rewardsConsumer } from '@flicker/dock-rewards';
 import { mountDocks } from '@flicker/dock-sdk';
 import { createLogger } from '@flicker/station';
 import { mountCustomers } from '@flicker/station/customers';
@@ -16,6 +16,7 @@ import { createApiEvents } from './events';
 vi.setConfig({ testTimeout: 60_000 });
 
 const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
+const rewardsDock = createRewardsDock({ mayHaveCredit: () => true });
 const docks = [ordersDock, billingDock, paymentsDock, rewardsDock];
 let world: ReturnType<typeof createTestRestaurants>;
 const tenants: string[] = [];
@@ -200,4 +201,45 @@ test('an offer that Rewards refuses leaves no bill and no gap in the numbers', a
   const after = await shop.billInput(100);
   expect(after.number.sequence).toBe(input.number.sequence);
   await shop.ok('POST', '/api/docks/billing/bills', after);
+});
+
+test('credit pays a bill, goes back when the bill is less, and can be undone by hand', async () => {
+  const shop = await restaurant();
+  const first = await shop.bill(100);
+  await shop.note(first.billId);
+  const { customerId, memberId } = await shop.guest();
+  const credit = async () => (await shop.guest()).creditPaise;
+  await shop.ok('POST', '/api/docks/rewards/credit', {
+    ...{ id: randomUUID(), customerId, amountPaise: 100_000, method: 'cash' },
+  });
+  const pay = async (billId: string, amountPaise: number, duePaise: number) => {
+    const id = randomUUID();
+    const body = { id, amountPaise, bill: { billId, duePaise } };
+    await shop.ok('POST', `/api/docks/rewards/guests/${memberId}/credit/use`, body);
+    return id;
+  };
+  const money = async (billId: string) =>
+    (await shop.ok('GET', `/api/docks/payments/bills/${billId}`)).bill;
+
+  const second = await shop.bill(500);
+  await shop.note(second.billId);
+  await pay(second.billId, 30_000, 50_000);
+  await shop.pay(second.billId, 20_000);
+  expect(await money(second.billId)).toMatchObject({ duePaise: 0, accountPaise: 30_000 });
+  // It counts as paid, so it brings points.
+  await shop.points(50);
+
+  // Corrected to less than the cash that came: all the credit goes back, and the rest as money.
+  const corrects = { billId: second.billId, reason: 'One dish too many', approvalId: null };
+  const third = await shop.bill(150, { corrects });
+  await vi.waitFor(async () => expect(await credit()).toBe(100_000), { timeout: 15_000 });
+  expect(await money(third.billId)).toMatchObject({ accountPaise: 0, overPaise: 5_000 });
+
+  const used = await pay(first.billId, 10_000, 10_000);
+  await shop.points(25);
+  await shop.ok('POST', `/api/docks/rewards/credit/${used}/undo`, { id: randomUUID() });
+  expect(await credit()).toBe(100_000);
+  expect(await money(first.billId)).toMatchObject({ duePaise: 10_000, accountPaise: 0 });
+  const day = await shop.ok('GET', `/api/docks/payments/payments`);
+  expect(day.total).toBe(1);
 });

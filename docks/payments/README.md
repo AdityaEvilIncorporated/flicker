@@ -22,6 +22,7 @@ taken, and what was paid stays readable.
 - Nothing here sees a bank account. For UPI the screen shows a code with the exact sum, and staff say that
   the money came. Of a card only the last four digits are kept, and only if staff type them
 - Practice orders have no bill, so no payment
+- What a customer pays later is no payment. It is in `dk_payments_accounts`, settles the bill and is in no sum of money. When the bill becomes less it goes down first, and only real money is given back
 
 ## Without internet
 
@@ -44,6 +45,9 @@ really taken is always kept. What does not fit is for staff to look at: `bill_mi
 
 ## For other docks
 
+- `recordCash` is cash for something that is no bill. It is in `listCash` only, so that Shifts counts it
+- `readAccount`, `putOnAccount` and `takeOffAccount` are for docks that know who settles a bill without paying
+  now: Accounts (they pay later) and Rewards (they paid ahead)
 - `payments.records` (`packages/schemas/src/docks/payments.ts`): `readPaid`, `isTakingPayments`,
   `listUnpaid`, `sumMoves` for any span of time, `sumDays` for reports, and `listCash` for Shifts, which
   keeps account of where the cash is

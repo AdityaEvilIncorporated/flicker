@@ -302,6 +302,12 @@ describe('what Shifts asks', () => {
     await till.ok(`/bills/${billId}/returns`, { method: 'cash', amountPaise: 5_000 });
     const paymentId = first.payments[0]?.id ?? '';
     await manager.reverse(paymentId);
+    // For something that is no bill: only the drawer hears of it.
+    const who = { staffId: shop.people.manager, deviceId: till.deviceId, role: 'manager' as const };
+    const other = (amountPaise: number, way: 'in' | 'out') =>
+      shop.askAs(who).recordCash({ changeId: randomUUID(), amountPaise, way });
+    expect((await other(9_000, 'in')).ok).toBe(true);
+    expect((await other(4_000, 'out')).ok).toBe(true);
     const seen = [];
     let after: { savedAt: string; moveId: string | null } = {
       ...{ savedAt: new Date(Date.now() - 600_000).toISOString(), moveId: null },
@@ -314,6 +320,12 @@ describe('what Shifts asks', () => {
       after = { savedAt: move.savedAt, moveId: move.moveId };
     }
     const at = NOON.toISOString();
+    expect(seen.splice(4)).toMatchObject([
+      { kind: 'taken', amountPaise: 9_000, paymentId: null, staffId: shop.people.manager },
+      { kind: 'returned', amountPaise: 4_000, paymentId: null },
+    ]);
+    const sums = await shop.ask.sumDays({ fromDay: DAY, toDay: DAY });
+    expect(JSON.stringify(sums)).not.toContain('9000');
     expect(seen).toMatchObject([
       { kind: 'taken', moveId: paymentId, amountPaise: 50_000, deviceId: till.deviceId, at },
       { kind: 'taken', amountPaise: 20_000, paymentId: null },
@@ -505,4 +517,56 @@ describe('the dock itself', () => {
     );
     expect(drift).toEqual([]);
   });
+});
+
+test('what a customer pays later settles a bill without being money, and goes first when the bill is less', async () => {
+  const shop = await world.restaurant();
+  const till = await shop.till('cashier');
+  const { billId } = shop.bill();
+  const ask = shop.askAs({
+    staffId: shop.people.manager,
+    deviceId: till.deviceId,
+    role: 'manager',
+  });
+  const put = (amountPaise: number, duePaise: number, changeId = randomUUID()) =>
+    ask.putOnAccount({ changeId, billId, amountPaise, duePaise });
+  const no = (reason: string, more = {}) => ({ ok: false, refusal: { reason, ...more } });
+
+  await till.pay(billId, 20_000, { duePaise: 50_000 });
+  expect(await put(30_000, 50_000)).toEqual(no('due_changed', { duePaise: 30_000 }));
+  expect(await put(30_001, 30_000)).toEqual(no('more_than_due'));
+  expect(await shop.events()).toEqual([]);
+  const id = randomUUID();
+  const done = { ok: true, value: { billId, duePaise: 0 } };
+  expect(await put(30_000, 30_000, id)).toEqual(done);
+  // Sent again, it counts once.
+  expect(await put(30_000, 30_000, id)).toEqual(done);
+  expect(await shop.events()).toEqual([billId]);
+  expect(await till.read(billId)).toMatchObject({
+    ...{ duePaise: 0, paidPaise: 50_000, accountPaise: 30_000, overPaise: 0 },
+  });
+  const day = await shop.ask.sumDays({ fromDay: DAY, toDay: DAY });
+  expect(day).toMatchObject({ value: { rows: [{ method: 'cash', takenPaise: 20_000 }] } });
+
+  // 35 of the 50 rupees are refunded: 30 were never paid, so only 5 go back.
+  shop.bill({ billId, refundedPaise: 35_000 });
+  expect(await shop.ask.readAccount({ billId })).toMatchObject({
+    value: { onAccountPaise: 30_000, overPaise: 35_000, duePaise: 0 },
+  });
+  const back = { method: 'cash', amountPaise: 6_000 };
+  expect(await till.refused(`/bills/${billId}/returns`, back)).toEqual({
+    ...{ reason: 'more_than_over', overPaise: 5_000 },
+  });
+  const off = (amountPaise: number) =>
+    shop.ask.takeOffAccount({ changeId: randomUUID(), billId, amountPaise });
+  expect(await off(30_001)).toEqual(no('more_than_on_account'));
+  expect(await off(30_000)).toEqual(done);
+  expect(await till.ok(`/bills/${billId}/returns`, { ...back, amountPaise: 5_000 })).toMatchObject({
+    ...{ paidPaise: 15_000, accountPaise: 0, overPaise: 0 },
+  });
+
+  shop.bill({ billId, isVoid: true, payablePaise: 0 });
+  expect(await put(1_000, 0)).toEqual(no('bill_void'));
+  const other = await world.restaurant();
+  expect(await other.ask.readAccount({ billId: randomUUID() })).toEqual(no('not_found'));
 });

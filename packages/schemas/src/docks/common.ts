@@ -141,9 +141,10 @@ export const orderLineView = z
     cancelled: z.strictObject({ at: moment, reason: name }).nullable(),
     /**
      * The change that added it, under the id its sender made: the order's own id for its first lines.
-     * `offline` when a device made that change without internet.
+     * `offline` when a device made that change without internet. `at` is when it was made, which may
+     * be long before it arrived.
      */
-    added: z.strictObject({ with: id, offline: z.boolean() }).optional(),
+    added: z.strictObject({ with: id, offline: z.boolean(), at: moment.optional() }).optional(),
   })
   .refine(addsUp, addsUpMessage)
   .refine(fromMenuOrTyped, fromMenuMessage)

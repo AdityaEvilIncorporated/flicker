@@ -18,6 +18,7 @@ export type PointsEnd = 'never' | 'months' | 'date';
 export type OfferKind = 'automatic' | 'coupon' | 'happy_hour';
 export type DiscountKind = 'percent' | 'amount';
 export type MoveWhy = 'earned' | 'taken_back' | 'used' | 'returned' | 'settled';
+export type CreditWhy = 'sold' | 'used' | 'returned' | 'paid_out' | 'undone';
 export interface Level {
   readonly name: string;
   readonly fromPoints: number;
@@ -163,5 +164,21 @@ export const useEnds = pgTable('dk_rewards_use_ends', {
   ...ids,
   useId: uuid('use_id').notNull(),
   endedAt: at('ended_at').notNull(),
+  createdAt,
+});
+
+export const credit = pgTable('dk_rewards_credit', {
+  ...ids,
+  memberId: uuid('member_id').notNull(),
+  why: text('why').$type<CreditWhy>().notNull(),
+  amountPaise: paise('amount_paise').notNull(),
+  method: text('method').$type<'cash' | 'upi' | 'card'>(),
+  billId: uuid('bill_id'),
+  groupId: uuid('group_id'),
+  billNumber: text('bill_number'),
+  undoesId: uuid('undoes_id'),
+  ...by,
+  approvedBy: uuid('approved_by'),
+  movedAt: at('moved_at').notNull(),
   createdAt,
 });

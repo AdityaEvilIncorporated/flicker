@@ -1,4 +1,4 @@
-import { callServer, replacePage, useOnline } from '@flicker/dock-sdk/ui';
+import { callServer, replacePage, useOnline, useServer } from '@flicker/dock-sdk/ui';
 import {
   ANSWER_MS,
   CARD,
@@ -12,12 +12,13 @@ import {
 import { Button, Field, PageHeader } from '@flicker/ui';
 import { useState } from 'react';
 import { Choose } from './Choose';
-import { guestHref, PATH, type MemberView, type ShownPick } from './model';
+import { guestHref, GUESTS, PATH, type MemberView, type Ready, type ShownPick } from './model';
 import { REASONS } from './reasons';
 
 /** Only where Billing is off: the bill is made elsewhere, and staff type its number and amount. */
 export function TypedBill({ customerId }: { customerId: string }) {
   const online = useOnline();
+  const { data: ready } = useServer<Ready>(`${PATH}/ready`);
   const { run, busy } = useWork(REASONS);
   const [id, setId] = useState(() => crypto.randomUUID());
   const [reference, setReference] = useState('');
@@ -106,6 +107,14 @@ export function TypedBill({ customerId }: { customerId: string }) {
       <Button busy={busy} disabled={!online || !isAmount || reference.trim() === ''} onClick={save}>
         Save the bill
       </Button>
+      {ready?.toSell && (
+        <Button
+          look="quiet"
+          onClick={() => (window.location.hash = `${GUESTS}/credit/${customerId}`)}
+        >
+          Only add prepaid credit
+        </Button>
+      )}
     </>
   );
 }

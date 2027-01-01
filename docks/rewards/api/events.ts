@@ -2,6 +2,7 @@ import { billingCalls, paymentsCalls } from '@flicker/schemas';
 import { defineEventConsumer, type EventHandlerContext } from '@flicker/station/events';
 import { tellScreens } from '@flicker/station/live';
 import { rewardsManifest } from '../manifest';
+import { followCredit } from './credit';
 import { lookAgain } from './visits';
 
 /** A bill was made, paid, or changed, so the points of its guest may change too. */
@@ -15,7 +16,9 @@ export function createRewardsConsumer({
       payments: callDock('payments', paymentsCalls),
     };
     const done = await lookAgain(act, others, event.recordId, mayBegin);
-    if (done !== undefined) tellScreens(session, rewardsManifest, done.memberId);
+    const changed = new Set(await followCredit(act, others, event.recordId));
+    if (done !== undefined) changed.add(done.memberId);
+    for (const memberId of changed) tellScreens(session, rewardsManifest, memberId);
   }
   return defineEventConsumer(rewardsManifest, {
     'billing.bill.issued': handle,

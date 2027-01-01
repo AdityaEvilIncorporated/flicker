@@ -17,6 +17,7 @@ export const rewardsManifest = {
     'dk_rewards_picks',
     'dk_rewards_uses',
     'dk_rewards_use_ends',
+    'dk_rewards_credit',
   ],
   capabilities: {
     provides: ['rewards.records'],
