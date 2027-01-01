@@ -172,10 +172,7 @@ export function createApp(options: AppOptions) {
     const { staff } = options;
     if (staff === undefined) throw new Error('staff is required when docks are mounted');
     // Screens ask for the switches by themselves, so that does not keep a device unlocked.
-    app.get(
-      '/api/docks/switches',
-      staff.requireStaff(undefined, { activity: false, preparing: true }),
-    );
+    app.get('/api/docks/switches', staff.requireStaff(undefined, { activity: false }));
     const dockIds = options.docks.map((d) => d.manifest.id);
     for (const change of ['enable', 'disable']) {
       app.post(
@@ -268,10 +265,9 @@ export function createApp(options: AppOptions) {
         auth,
         staff,
         docks,
-        switches: ({ tenantId, preparing }) =>
+        switches: ({ tenantId }) =>
           loadTenantDockStates(databases.control, { tenantId }, docks, {
             ...(baseCapabilities !== undefined ? { baseCapabilities } : {}),
-            ...(preparing !== undefined ? { preparing } : {}),
           }),
         ...(options.now !== undefined ? { now: options.now } : {}),
       });
@@ -321,11 +317,9 @@ export function createApp(options: AppOptions) {
       staff,
       manifests: docks.map((d) => d.manifest),
       async approvedDocks(principal) {
-        const preparing = principal.kind === 'owner' ? principal.preparing : undefined;
         const session = { tenantId: principal.tenantId };
         const found = await loadTenantDockStates(databases.control, session, docks, {
           ...(baseCapabilities !== undefined ? { baseCapabilities } : {}),
-          ...(preparing !== undefined ? { preparing } : {}),
         });
         return new Set(found.docks.filter((d) => d.approved).map((d) => d.dockId));
       },

@@ -5,8 +5,7 @@ import { fetchPatiently } from './patient';
 export class ServerError extends Error {
   constructor(
     /**
-     * A code of the server, `OFFLINE`, or `FAILED` when the answer was not understood. `ANSWERED`
-     * while an owner prepares: their request no longer waits, and nothing was saved.
+     * A code of the server, `OFFLINE`, or `FAILED` when the answer was not understood.
      */
     readonly code: string,
     readonly status: number,
@@ -68,16 +67,6 @@ export function holdCallsWhile(check: () => boolean): void {
   isSomeoneElse = check;
 }
 
-let isPreparing = () => false;
-
-/**
- * The app says here while an owner sets up a restaurant whose request still waits. Every call then
- * says so, and the server opens the setup routes, and nothing else, for that restaurant.
- */
-export function prepareWhile(check: () => boolean): void {
-  isPreparing = check;
-}
-
 let shownRestaurant: string | undefined;
 
 /**
@@ -107,16 +96,10 @@ export const restaurantHeader = (): Record<string, string> => ({
   ...outletHeader(),
 });
 
-/** The address of a picture or file of the restaurant, for an `<img>` or a link. */
-export const fileAddress = (path: string): string => {
-  if (!isPreparing()) return path;
-  return `${path}${path.includes('?') ? '&' : '?'}preparing=1`;
-};
-
 export const callsAreHeld = () => isSomeoneElse();
 
-/** Nobody is signed in any more, a dock turned out to be off, or the request no longer waits. */
-export type ServerNews = 'signed_out' | 'switches' | 'answered';
+/** Nobody is signed in any more or a dock turned out to be off. */
+export type ServerNews = 'signed_out' | 'switches';
 
 const listeners = new Set<(news: ServerNews) => void>();
 
@@ -141,7 +124,6 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
   const stops = limits.filter((s) => s !== undefined);
   const headers: Record<string, string> = {};
   if (background) headers['X-Background'] = '1';
-  if (isPreparing()) headers['X-Preparing'] = '1';
   // The app's own check of who is signed in is about no outlet.
   if (!quiet) Object.assign(headers, outletHeader());
   if (method !== 'GET') {
@@ -178,11 +160,6 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
   if (!quiet && SIGNED_OUT.has(code)) tell('signed_out');
   const state = res.headers.get('X-Dock-State');
   if (!quiet && res.status === 403 && state !== null && state !== 'on') tell('switches');
-  // Said by the server for anything an owner prepares once their request was answered.
-  if (headers['X-Preparing'] !== undefined && code === 'CHANGED_MEANWHILE') {
-    if (!quiet) tell('answered');
-    throw new ServerError('ANSWERED', res.status, 'Your request was answered. Try again.', answer);
-  }
   const wait = Number(res.headers.get('Retry-After') ?? undefined);
   throw new ServerError(
     code,

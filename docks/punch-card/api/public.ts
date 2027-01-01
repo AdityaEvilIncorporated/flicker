@@ -1,5 +1,6 @@
 import type { PublicRouteDeps, PublicRoutes } from '@flicker/dock-sdk';
 import { AppError } from '@flicker/station';
+import { PERSONAL } from '@flicker/station/public';
 import { getCustomers } from '@flicker/station/customers';
 import { and, eq } from 'drizzle-orm';
 import * as t from '../db/schema';
@@ -34,11 +35,13 @@ export function registerPunchCardPublicRoutes(
         stamps: Math.max(count, 0),
         stampsNeeded: rules.stampsNeeded,
         reward: rules.reward,
+        theme: rules.theme,
         minSpendPaise: rules.minSpendPaise,
         rewards: rewards.map(({ words, lastDay }) => ({ words, lastDay })),
       };
     });
     if (card === undefined) throw new AppError('NOT_FOUND');
+    c.header('Cache-Control', PERSONAL);
     return c.json({ restaurant: deps.getPlace(c).restaurantName, card });
   });
 }

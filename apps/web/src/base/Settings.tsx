@@ -90,7 +90,7 @@ export default function Settings(props: SettingsProps) {
           <LinkRow
             href="#/settings/legal"
             title="Legal details"
-            note="Name, address, GSTIN and FSSAI number"
+            note="Name and address, GST and FSSAI numbers"
           />
         )}
         {owner && <LinkRow href="#/settings/security" title="Security" />}

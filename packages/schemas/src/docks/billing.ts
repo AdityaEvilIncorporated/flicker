@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { read, refusal, type Callable } from './call';
+import { read, readWhenOn, refusal, type Callable } from './call';
 import { amountPaise, id, ids, moment, name, taxClass } from './common';
 import { changeList, changesAfter, changesLimit, daySpan, hourCount, soldItem } from './sums';
 
@@ -165,6 +165,17 @@ export const billingCalls = {
       limit: changesLimit,
     }),
     changeList,
+    [],
+  ),
+
+  /**
+   * Whether bills are made here now. `not_available` when Billing is off or not there, although it
+   * still reads old bills. For a dock that asks for a bill, and otherwise lets staff type.
+   */
+  isMakingBills: readWhenOn(
+    ['staff'],
+    z.strictObject({}),
+    z.strictObject({ making: z.literal(true) }),
     [],
   ),
 };

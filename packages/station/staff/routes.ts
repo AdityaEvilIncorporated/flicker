@@ -97,7 +97,7 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
   const log = (c: Context<StationEnv>, event: 'staff.changed' | 'staff.signed_in') =>
     c.get('logger').info(event, { requestId: c.get('requestId') });
 
-  app.get('/api/staff', access.requireStaff('staff.manage', { preparing: true }), async (c) => {
+  app.get('/api/staff', access.requireStaff('staff.manage'), async (c) => {
     const actor = await access.resolvePrincipal(c);
     const { tenantId } = actor;
     const own = ownOutlet(actor, actor.role);
@@ -128,7 +128,7 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
     return c.json({ staff: rows.map(view), ...(outlets.length > 1 ? { outlets } : {}) });
   });
 
-  app.post('/api/staff', access.requireStaff('staff.manage', { preparing: true }), async (c) => {
+  app.post('/api/staff', access.requireStaff('staff.manage'), async (c) => {
     const actor = await access.resolvePrincipal(c);
     const { tenantId } = actor;
     const body = await readJson(c, createBody);
@@ -177,80 +177,74 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
     return c.json(view(record), replay ? 200 : 201);
   });
 
-  app.patch(
-    '/api/staff/:id',
-    access.requireStaff('staff.manage', { preparing: true }),
-    async (c) => {
-      const actor = await access.resolvePrincipal(c);
-      const { tenantId } = actor;
-      const staffId = recordId.parse(c.req.param('id')).toLowerCase();
-      const body = await readJson(c, changeBody);
-      if (body.pin !== undefined) assertPinNotEasy(body.pin);
-      const pinHash =
-        body.pin !== undefined ? await hashPin(access.pinKey, staffId, body.pin) : undefined;
-      const at = new Date(access.now());
+  app.patch('/api/staff/:id', access.requireStaff('staff.manage'), async (c) => {
+    const actor = await access.resolvePrincipal(c);
+    const { tenantId } = actor;
+    const staffId = recordId.parse(c.req.param('id')).toLowerCase();
+    const body = await readJson(c, changeBody);
+    if (body.pin !== undefined) assertPinNotEasy(body.pin);
+    const pinHash =
+      body.pin !== undefined ? await hashPin(access.pinKey, staffId, body.pin) : undefined;
+    const at = new Date(access.now());
 
-      const saved = await dataDb.withTenant({ tenantId }, async (tx) => {
-        // One change at a time, so two owners cannot remove each other and leave none.
-        const actorRole = await confirmActor(tx, actor, 'staff.manage');
-        const isPerson = and(eq(data.staff.tenantId, tenantId), eq(data.staff.id, staffId));
-        const [person] = await tx.select().from(data.staff).where(isPerson).for('update');
-        if (person === undefined) throw new AppError('NOT_FOUND');
-        if (!canManageRole(actorRole, person.role)) throw new AppError('FORBIDDEN');
-        const own = ownOutlet(actor, actorRole);
-        if (own !== null && person.outletId !== own) throw new AppError('NOT_FOUND');
-        if (body.role !== undefined && !canManageRole(actorRole, body.role)) {
-          throw new AppError('FORBIDDEN');
-        }
-        const next = {
-          role: body.role ?? person.role,
-          active: body.active ?? person.active,
-          outletId: body.outletId === undefined ? person.outletId : body.outletId,
-        };
-        const moved = next.outletId !== person.outletId;
-        if (moved && own !== null) throw new AppError('FORBIDDEN');
-        if (next.outletId !== null && next.role === 'owner') {
-          throw new AppError('VALIDATION_FAILED');
-        }
-        if (moved && next.outletId !== null) await requireOpenOutlet(tx, tenantId, next.outletId);
-        const stopsBeingOwner =
-          person.role === 'owner' && person.active && (next.role !== 'owner' || !next.active);
-        if (stopsBeingOwner && !(await hasActiveOwner(tx, tenantId, staffId))) {
-          throw new AppError('LAST_OWNER');
-        }
-        const [changed] = await tx
-          .update(data.staff)
-          .set({
-            ...next,
-            ...(body.name !== undefined ? { name: body.name } : {}),
-            ...(pinHash !== undefined ? { pinHash } : {}),
-            updatedAt: at,
-          })
-          .where(isPerson)
-          .returning();
-        if (changed === undefined) throw new AppError('NOT_FOUND');
-        if (pinHash !== undefined) await clearTries(tx, tenantId, staffId);
-        if (pinHash !== undefined || !changed.active || moved)
-          await endSessions(tx, tenantId, staffId, at);
-        await recordActivity(tx, actor, {
-          action: 'staff.changed',
-          recordId: staffId,
-          details: {
-            ...(changed.name !== person.name ? { nameChanged: true } : {}),
-            ...(pinHash !== undefined ? { pinChanged: true } : {}),
-            ...(changed.role !== person.role
-              ? { roleFrom: person.role, roleTo: changed.role }
-              : {}),
-            ...(changed.active !== person.active ? { active: changed.active } : {}),
-            ...(moved ? { outlet: changed.outletId ?? 'all' } : {}),
-          },
-        });
-        return changed;
+    const saved = await dataDb.withTenant({ tenantId }, async (tx) => {
+      // One change at a time, so two owners cannot remove each other and leave none.
+      const actorRole = await confirmActor(tx, actor, 'staff.manage');
+      const isPerson = and(eq(data.staff.tenantId, tenantId), eq(data.staff.id, staffId));
+      const [person] = await tx.select().from(data.staff).where(isPerson).for('update');
+      if (person === undefined) throw new AppError('NOT_FOUND');
+      if (!canManageRole(actorRole, person.role)) throw new AppError('FORBIDDEN');
+      const own = ownOutlet(actor, actorRole);
+      if (own !== null && person.outletId !== own) throw new AppError('NOT_FOUND');
+      if (body.role !== undefined && !canManageRole(actorRole, body.role)) {
+        throw new AppError('FORBIDDEN');
+      }
+      const next = {
+        role: body.role ?? person.role,
+        active: body.active ?? person.active,
+        outletId: body.outletId === undefined ? person.outletId : body.outletId,
+      };
+      const moved = next.outletId !== person.outletId;
+      if (moved && own !== null) throw new AppError('FORBIDDEN');
+      if (next.outletId !== null && next.role === 'owner') {
+        throw new AppError('VALIDATION_FAILED');
+      }
+      if (moved && next.outletId !== null) await requireOpenOutlet(tx, tenantId, next.outletId);
+      const stopsBeingOwner =
+        person.role === 'owner' && person.active && (next.role !== 'owner' || !next.active);
+      if (stopsBeingOwner && !(await hasActiveOwner(tx, tenantId, staffId))) {
+        throw new AppError('LAST_OWNER');
+      }
+      const [changed] = await tx
+        .update(data.staff)
+        .set({
+          ...next,
+          ...(body.name !== undefined ? { name: body.name } : {}),
+          ...(pinHash !== undefined ? { pinHash } : {}),
+          updatedAt: at,
+        })
+        .where(isPerson)
+        .returning();
+      if (changed === undefined) throw new AppError('NOT_FOUND');
+      if (pinHash !== undefined) await clearTries(tx, tenantId, staffId);
+      if (pinHash !== undefined || !changed.active || moved)
+        await endSessions(tx, tenantId, staffId, at);
+      await recordActivity(tx, actor, {
+        action: 'staff.changed',
+        recordId: staffId,
+        details: {
+          ...(changed.name !== person.name ? { nameChanged: true } : {}),
+          ...(pinHash !== undefined ? { pinChanged: true } : {}),
+          ...(changed.role !== person.role ? { roleFrom: person.role, roleTo: changed.role } : {}),
+          ...(changed.active !== person.active ? { active: changed.active } : {}),
+          ...(moved ? { outlet: changed.outletId ?? 'all' } : {}),
+        },
       });
-      log(c, 'staff.changed');
-      return c.json(view(saved));
-    },
-  );
+      return changed;
+    });
+    log(c, 'staff.changed');
+    return c.json(view(saved));
+  });
 
   /**
    * The way back in when an owner forgets their PIN and has no other browser. It is the one thing
@@ -326,40 +320,36 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
   });
 
   // Asking who is signed in is something screens do by themselves, so it is not activity.
-  app.get(
-    '/api/staff-session',
-    access.requireStaff(undefined, { activity: false, preparing: true }),
-    async (c) => {
-      const principal = await access.resolvePrincipal(c);
-      const { tenantId } = principal;
-      // To choose from, for an owner who is at no device. With one outlet there is nothing to choose.
-      const o = data.outlets;
-      const outlets =
-        principal.kind === 'staff'
-          ? []
-          : await dataDb.withTenant({ tenantId }, (tx) =>
-              tx
-                .select({ id: o.id, name: o.name, closedAt: o.closedAt })
-                .from(o)
-                .where(eq(o.tenantId, tenantId))
-                .orderBy(asc(o.createdAt), asc(o.id)),
-            );
-      return c.json({
-        ...principalView(principal),
-        // The restaurant too, so a screen can tell one owner's two restaurants apart.
-        restaurantId: tenantId,
-        ...(outlets.length > 1
-          ? {
-              outlets: outlets.map(({ id, name, closedAt }) => ({
-                id,
-                name,
-                closed: closedAt !== null,
-              })),
-            }
-          : {}),
-      });
-    },
-  );
+  app.get('/api/staff-session', access.requireStaff(undefined, { activity: false }), async (c) => {
+    const principal = await access.resolvePrincipal(c);
+    const { tenantId } = principal;
+    // To choose from, for an owner who is at no device. With one outlet there is nothing to choose.
+    const o = data.outlets;
+    const outlets =
+      principal.kind === 'staff'
+        ? []
+        : await dataDb.withTenant({ tenantId }, (tx) =>
+            tx
+              .select({ id: o.id, name: o.name, closedAt: o.closedAt })
+              .from(o)
+              .where(eq(o.tenantId, tenantId))
+              .orderBy(asc(o.createdAt), asc(o.id)),
+          );
+    return c.json({
+      ...principalView(principal),
+      // The restaurant too, so a screen can tell one owner's two restaurants apart.
+      restaurantId: tenantId,
+      ...(outlets.length > 1
+        ? {
+            outlets: outlets.map(({ id, name, closedAt }) => ({
+              id,
+              name,
+              closed: closedAt !== null,
+            })),
+          }
+        : {}),
+    });
+  });
 
   /** Sent at most once a minute while someone is touching the screen without saving anything. */
   app.post('/api/staff-session/touch', access.requireStaff(), (c) => c.json({ ok: true }));

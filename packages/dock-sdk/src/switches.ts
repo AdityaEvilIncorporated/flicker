@@ -78,11 +78,6 @@ export interface TenantSwitches extends DockSwitchSnapshot {
 
 export interface ResolveStatesOptions {
   readonly baseCapabilities?: readonly string[];
-  /**
-   * For an owner who sets up while the request waits: the docks they asked for count as switched on.
-   * Pass it only for that owner's own requests.
-   */
-  readonly preparing?: readonly string[];
 }
 
 /**
@@ -306,9 +301,8 @@ export async function loadTenantDockStates(
       orderingStoppedAt: await readOrderingStop(tx, session),
     }),
   );
-  const asked = options.preparing?.map((dockId) => ({ dockId, approved: true, enabled: true }));
   return {
-    ...resolveAllDockStates(docks, controlRows, asked ?? tenantRows, options),
+    ...resolveAllDockStates(docks, controlRows, tenantRows, options),
     orderingStoppedAt,
   };
 }
@@ -388,8 +382,6 @@ export interface DockGuardOptions {
   readonly controlDb: Database;
   readonly resolveSession: (c: Context<StationEnv>) => Promise<TenantSession | undefined>;
   readonly baseCapabilities?: readonly string[];
-  /** The docks asked for, if this is an owner whose request still waits. */
-  readonly preparing?: (c: Context<StationEnv>) => readonly string[] | undefined;
   /** For public pages: a dock that is off shows strangers nothing, not even old records. */
   readonly onlyWhenOn?: boolean;
   /** With `onlyWhenOn`: also while it is read-only, because what is open is still being finished. */
@@ -469,10 +461,8 @@ export function dockGuardMiddleware(options: DockGuardOptions): MiddlewareHandle
     if (session === undefined) {
       throw new AppError('UNAUTHORIZED');
     }
-    const preparing = options.preparing?.(c);
     const snapshot = await loadTenantDockStates(options.controlDb, session, options.docks, {
       ...resolveOpts,
-      ...(preparing !== undefined ? { preparing } : {}),
     });
     const state = snapshot.states[options.dockId] ?? 'unapproved';
     sessionByContext.set(c, session);

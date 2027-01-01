@@ -1,4 +1,4 @@
-import { DockSlot, fileAddress } from '@flicker/dock-sdk/ui';
+import { DockSlot } from '@flicker/dock-sdk/ui';
 import { Button, ErrorState, Field, Select, Sheet, TextArea, Toggle, useToast } from '@flicker/ui';
 import { Camera } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -271,7 +271,7 @@ function Editor({
         <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded border border-outline-variant">
           {draft.photoId ? (
             <img
-              src={fileAddress(`${MENU_PATH}/photos/${draft.photoId}`)}
+              src={`${MENU_PATH}/photos/${draft.photoId}`}
               alt=""
               className="size-full object-cover"
             />

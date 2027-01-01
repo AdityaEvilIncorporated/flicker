@@ -30,7 +30,7 @@ export const businesses = pgTable('dk_billing_businesses', {
   legalName: text('legal_name').notNull(),
   address: text('address').notNull(),
   gstin: text('gstin'),
-  fssai: text('fssai').notNull(),
+  fssai: text('fssai'),
   fromDevice: boolean('from_device').notNull().default(false),
   createdAt: clock(),
 });

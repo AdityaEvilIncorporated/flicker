@@ -602,16 +602,6 @@ export function createPrintingDock({ now = () => new Date() }: { now?: () => Dat
         };
       }),
     setup: {
-      routes: [
-        'GET /printers',
-        'POST /printers',
-        'PATCH /printers/:id',
-        'POST /printers/:id/archive',
-        'GET /settings',
-        'PUT /settings',
-        'GET /logo',
-        'PUT /logo',
-      ],
       async steps({ tx, session }): Promise<DockSetupStep[]> {
         const count = await tx.$count(
           t.printers,

@@ -23,23 +23,7 @@ export interface StaffServiceOptions {
    * signs out every device and makes every PIN stop working until it is set again.
    */
   readonly secret: string;
-  /**
-   * The restaurant this person asked for and that still waits for an answer. Left out, nobody can
-   * set anything up before they are approved.
-   */
-  readonly findWaiting?: (userId: string) => Promise<WaitingRestaurant | undefined>;
-  /**
-   * Runs before anything is saved for a restaurant that still waits, and throws once it has written
-   * too much. Nobody has looked at such a request yet, so it must not be able to fill the disk.
-   */
-  readonly beforePreparing?: (tenantId: string) => Promise<void>;
   readonly now?: () => number;
-}
-
-export interface WaitingRestaurant {
-  readonly tenantId: string;
-  /** The features that were asked for. */
-  readonly dockIds: readonly string[];
 }
 
 export interface ActiveDevice {
@@ -80,11 +64,6 @@ export interface OwnerPrincipal {
   readonly userId: string;
   /** The outlet they chose to work at. Left out: all of them. */
   readonly outletId?: string;
-  /**
-   * Set while the request for this restaurant waits: the features that were asked for. Only
-   * addresses that say `preparing` let such an owner in.
-   */
-  readonly preparing?: readonly string[];
 }
 export type Principal = StaffPrincipal | OwnerPrincipal;
 
@@ -95,17 +74,7 @@ export interface AccessOptions {
    * because it can only lock the device sooner.
    */
   readonly activity?: boolean;
-  /**
-   * Also for an owner who sets up while the request waits. Everything else refuses them, so say it
-   * only where nothing reaches a guest and nothing is sold.
-   */
-  readonly preparing?: boolean;
 }
-
-/** The screen says that it sets up the restaurant that waits, not the one the owner works in. */
-export const PREPARING_HEADER = 'X-Preparing';
-/** A picture's address cannot carry a header. */
-const PREPARING_QUERY = 'preparing';
 
 /** The restaurant that the screen shows. Every save of the staff app names it. */
 export const RESTAURANT_HEADER = 'X-Restaurant';
@@ -154,10 +123,6 @@ export async function firstOutletOf(
 }
 
 const READS = new Set(['GET', 'HEAD']);
-
-const wantsToPrepare = (c: Context<StationEnv>): boolean =>
-  c.req.header(PREPARING_HEADER) === '1' ||
-  (c.req.method === 'GET' && c.req.query(PREPARING_QUERY) === '1');
 
 const principals = new WeakMap<Request, Principal>();
 
@@ -447,23 +412,6 @@ export function createAccess(options: StaffServiceOptions) {
     return undefined;
   }
 
-  /**
-   * The owner of a restaurant that waits. Which one follows from the sign-in alone: the header only
-   * chooses between it and the restaurant they work in.
-   */
-  async function findPreparing(c: Context<StationEnv>): Promise<OwnerPrincipal> {
-    const session = await options.auth.readSession(c);
-    if (session === null) throw new AppError('UNAUTHORIZED');
-    if (session.accountKind !== 'owner' || session.sharedDevice) throw new AppError('FORBIDDEN');
-    const waiting = await options.findWaiting?.(session.userId);
-    // Answered since: the screen has to look again.
-    if (waiting === undefined) throw new AppError('CHANGED_MEANWHILE');
-    const { tenantId, dockIds } = waiting;
-    requireShown(c, tenantId);
-    if (!READS.has(c.req.method)) await options.beforePreparing?.(tenantId);
-    return { kind: 'owner', role: 'owner', tenantId, userId: session.userId, preparing: dockIds };
-  }
-
   /** An owner sees all outlets anyway, so what the screen asks for can only leave some out. */
   async function findChosenOutlet(
     c: Context<StationEnv>,
@@ -493,17 +441,11 @@ export function createAccess(options: StaffServiceOptions) {
    */
   async function resolvePrincipal(
     c: Context<StationEnv>,
-    { activity = c.req.header('x-background') !== '1', preparing = false }: AccessOptions = {},
+    { activity = c.req.header('x-background') !== '1' }: AccessOptions = {},
   ): Promise<Principal> {
     const known = getPrincipal(c);
     if (known !== undefined) return known;
     const device = await findDevice(c);
-    if (wantsToPrepare(c)) {
-      if (!preparing || device !== undefined) throw new AppError('FORBIDDEN');
-      const owner = await findPreparing(c);
-      principals.set(c.req.raw, owner);
-      return owner;
-    }
     let principal: Principal | undefined;
     if (device !== undefined) {
       requireShown(c, device.tenantId);
@@ -553,9 +495,9 @@ export function createAccess(options: StaffServiceOptions) {
    */
   async function resolveTenantSession(
     c: Context<StationEnv>,
-    access?: Pick<AccessOptions, 'preparing'> & { readonly acrossOutlets?: boolean },
+    access?: { readonly acrossOutlets?: boolean },
   ): Promise<TenantSession> {
-    const session = sessionOf(await resolvePrincipal(c, access));
+    const session = sessionOf(await resolvePrincipal(c));
     if (session.outletId !== undefined || access?.acrossOutlets === true) return session;
     return { ...session, outletId: await findOwnersOutlet(session.tenantId) };
   }
