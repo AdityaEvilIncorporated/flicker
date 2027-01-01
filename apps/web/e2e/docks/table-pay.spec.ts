@@ -31,7 +31,6 @@ async function phone(browser: Browser, code: string) {
   return page;
 }
 const bill = (page: Page) => page.getByRole('region', { name: 'Your bill' });
-const paying = (page: Page, sum: string) => page.getByRole('region', { name: `Paying ${sum}` });
 
 test('two guests pay a bill from the table, and only staff can say that it came', async ({
   page,
@@ -47,9 +46,9 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   });
   await post(page, '/api/docks/payments/settings', { upiId: 'made-up-cafe@okbank' });
   const placeId = randomUUID();
-  const made = await call<{ code: { code: string } }>(page, 'POST', '/api/docks/qr/places', {
+  const made = (await call(page, '/api/docks/qr/places', {
     ...{ id: placeId, kind: 'table', name: 'Table 4', section: null },
-  });
+  })) as { code: { code: string } };
   const [first, second] = [
     await phone(browser, made.code.code),
     await phone(browser, made.code.code),
@@ -62,13 +61,11 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   await button(first, 'Send to your waiter').click();
   await expect(first.getByText('Waiting for your waiter')).toBeVisible();
   await expect(bill(first)).toBeHidden();
-  const { orders } = await call<{ orders: { orderId: string }[] }>(
-    page,
-    'GET',
-    '/api/docks/qr/orders?status=waiting',
-  );
+  const { orders } = (await call(page, '/api/docks/qr/orders?status=waiting')) as {
+    orders: { orderId: string }[];
+  };
   const orderId = orders[0]?.orderId ?? '';
-  await call(page, 'POST', `/api/docks/qr/orders/${orderId}/accept`, {});
+  await call(page, `/api/docks/qr/orders/${orderId}/accept`, {});
   await page.goto(`/#/d/billing/bills/make/${orderId}/${encodeURIComponent('Table 4')}`);
   await button(page, 'Make bill for ₹294').click();
   await expect(page.getByRole('region', { name: /^Bill / })).toContainText('₹294');
@@ -92,7 +89,7 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   expect(Object.fromEntries(href.searchParams)).toMatchObject({
     ...{ pa: 'made-up-cafe@okbank', am: '100.00', cu: 'INR' },
   });
-  await button(first, 'Copy the UPI ID').click();
+  await button(first, 'Copy ID').click();
   await expect(first.getByText('Copied')).toBeVisible();
   expect(await first.evaluate(() => navigator.clipboard.readText())).toBe('made-up-cafe@okbank');
   await button(first, 'Show a code to pay from another phone').click();
@@ -113,7 +110,7 @@ test('two guests pay a bill from the table, and only staff can say that it came'
   await page.goto('/#/');
   await expect(page.getByText('Table 4 says ₹100 is paid by UPI')).toBeVisible(LIVE);
   await accessible(page, 'table-pay-home');
-  await button(page, '₹100 from Table 4 came').click();
+  await button(page, 'It came, ₹100 from Table 4').click();
   await expect(page.getByText('Table 4 says ₹100 is paid by UPI')).toBeHidden();
   for (const each of [first, second]) {
     await expect(each.getByText('The restaurant has received ₹100.')).toBeVisible(LIVE);
@@ -152,29 +149,28 @@ test('without a UPI ID the guest sees the bill and is asked to pay the waiter', 
   await setUp(page, 'menu,orders,qr,billing,payments');
   await addMenu(page);
   await signIn(page, OWNER);
-  const made = await call<{ code: { code: string } }>(page, 'POST', '/api/docks/qr/places', {
+  const made = (await call(page, '/api/docks/qr/places', {
     ...{ id: randomUUID(), kind: 'room', name: 'Room 1', section: null },
-  });
+  })) as { code: { code: string } };
   const guest = await phone(browser, made.code.code);
   await button(guest, 'Add Masala dosa').click();
   await button(guest, /1 dish in the cart/).click();
   await button(guest, 'Send to your waiter').click();
   await expect(guest.getByText('Waiting for your waiter')).toBeVisible();
-  const { orders } = await call<{ orders: { orderId: string }[] }>(
-    page,
-    'GET',
-    '/api/docks/qr/orders?status=waiting',
-  );
+  const { orders } = (await call(page, '/api/docks/qr/orders?status=waiting')) as {
+    orders: { orderId: string }[];
+  };
   const orderId = orders[0]?.orderId ?? '';
-  await call(page, 'POST', `/api/docks/qr/orders/${orderId}/accept`, {});
+  await call(page, `/api/docks/qr/orders/${orderId}/accept`, {});
   await post(page, '/api/docks/billing/tax', {
-    ...{ regime: 'unregistered', typedTaxClass: 'gst_5', roundToRupee: true },
+    ...{ regime: 'regular', typedTaxClass: 'gst_5', roundToRupee: true },
     ...{ discountLimitPercent: 10, serviceCharge: null },
   });
   await page.goto(`/#/d/billing/bills/make/${orderId}/${encodeURIComponent('Room 1')}`);
-  await button(page, 'Make bill for ₹140').click();
+  await button(page, 'Make bill for ₹147').click();
+  await expect(page.getByRole('region', { name: /^Bill / })).toContainText('₹147');
   await expect(heading(guest, 'Your orders')).toBeVisible();
-  await expect(bill(guest)).toContainText('Total₹140', LIVE);
+  await expect(bill(guest)).toContainText('Total₹147', LIVE);
   await expect(guest.getByText('Pay your waiter or at the counter.')).toBeVisible();
   await expect(button(guest, /by UPI/)).toHaveCount(0);
 });

@@ -163,7 +163,7 @@ export default function ClaimsPart({ canChange }: PartProps) {
           {device && canChange && over !== claim.id && (
             <Button
               busy={busy}
-              aria-label={`${rupees(claim.amountPaise)} from ${claim.placeName} came`}
+              aria-label={`It came, ${rupees(claim.amountPaise)} from ${claim.placeName}`}
               onClick={() => void confirm(claim)}
             >
               It came

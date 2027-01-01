@@ -112,24 +112,37 @@ export function Pick<V extends string>({
   );
 }
 
-/** Sends one change at a time, and says what went wrong. */
-export function useWork() {
-  const toast = useToast();
+/** Sends one change at a time. */
+export function useOneAtATime() {
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
-  async function run(work: () => Promise<void>, onProblem?: (error: unknown) => void) {
+  async function run(work: () => Promise<void>, onProblem: (error: unknown) => void) {
     if (working.current) return;
     working.current = true;
     setBusy(true);
     try {
       await work();
     } catch (error) {
-      if (onProblem) onProblem(error);
-      else toast(problemText(error), { failed: true });
+      onProblem(error);
     } finally {
       working.current = false;
       setBusy(false);
     }
   }
   return { run, busy };
+}
+
+/** The same in the staff app, which can say what went wrong by itself. */
+export function useWork() {
+  const toast = useToast();
+  const { run, busy } = useOneAtATime();
+  return {
+    busy,
+    run: (
+      work: () => Promise<void>,
+      onProblem = (error: unknown) => {
+        toast(problemText(error), { failed: true });
+      },
+    ) => run(work, onProblem),
+  };
 }

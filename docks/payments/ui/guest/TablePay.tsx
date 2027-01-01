@@ -3,7 +3,7 @@ import { formatPaise } from '@flicker/money';
 import { Button, Field, QrDisplay } from '@flicker/ui';
 import { CircleCheck, Hourglass, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ANSWER_MS, Hint, Pick, Problem, refusalOf, useWork } from '../common';
+import { ANSWER_MS, Hint, Pick, Problem, refusalOf, useOneAtATime } from '../common';
 import { readRupees, rupees, upiLink } from '../model';
 import {
   guestProblem,
@@ -248,7 +248,7 @@ function Choose({
   const [part, setPart] = useState('all');
   const [typed, setTyped] = useState('');
   const [problem, setProblem] = useState<string>();
-  const { run, busy } = useWork();
+  const { run, busy } = useOneAtATime();
   /** The same try keeps its id when it is sent again. */
   const tried = useRef<{ key: string; id: string }>(undefined);
   const share = shares.find((s) => String(s.index) === part);
@@ -339,7 +339,7 @@ function Paying({
   const [code, setCode] = useState(false);
   const [copied, setCopied] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const { run, busy } = useWork();
+  const { run, busy } = useOneAtATime();
   const tell = (how: 'said' | 'stop') =>
     run(
       async () => {
@@ -371,7 +371,6 @@ function Paying({
           <span className="min-w-0 text-title break-all select-all">{upiId}</span>
           <Button
             look="quiet"
-            aria-label="Copy the UPI ID"
             onClick={() =>
               void navigator.clipboard?.writeText(upiId).then(
                 () => setCopied(true),
@@ -379,7 +378,7 @@ function Paying({
               )
             }
           >
-            <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
+            <span aria-live="polite">{copied ? 'Copied' : 'Copy ID'}</span>
           </Button>
         </p>
         {code ? (
