@@ -427,7 +427,7 @@ function Items(props: PageProps) {
                   <li
                     key={item.itemId}
                     data-marked={item === keys.marked ? '' : undefined}
-                    className={`${ROW} scroll-my-28 lg:px-0 ${MARKED}`}
+                    className={`${ROW} marked lg:px-0`}
                   >
                     <span className="min-w-0 grow">
                       <span className="block text-label-lg">{item.name}</span>
@@ -500,10 +500,6 @@ function Items(props: PageProps) {
     </>
   );
 }
-
-/** What Enter adds: a black bar before it. */
-const MARKED =
-  "relative data-marked:before:absolute data-marked:before:inset-y-2 data-marked:before:left-1 data-marked:before:w-1 data-marked:before:bg-on-surface data-marked:before:content-[''] lg:data-marked:before:-left-3";
 
 const LINK = 'flex min-h-touch items-center gap-1 rounded bg-surface-high px-4 text-label-lg';
 

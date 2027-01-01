@@ -17,7 +17,7 @@ export { Dialog, Sheet, type ModalProps } from './Modal';
 export { Mark, TableDrawing, type Picture } from './drawings';
 export { Boundary, faultCode, FullPage, NoInternet, ServerDown } from './FullPage';
 export { KeyCap } from './KeyCap';
-export { atKeyboard } from './keys';
+export { atKeyboard } from './at-keyboard';
 export { Loading, LoadingShapeProvider, StillLoading, useWait, type LoadingShape } from './Loading';
 export { Opening } from './Opening';
 export { PIN_LENGTH } from './pin';

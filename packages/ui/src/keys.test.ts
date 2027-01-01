@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { answersTo, capOf, isLetter, keyName } from './keys';
+import { capOf, isLetter } from './key-names';
+import { answersTo, keyName } from './keys';
 
 const press = (key: string, held: Partial<Record<'ctrl' | 'meta' | 'alt' | 'shift', true>> = {}) =>
   keyName({

@@ -23,7 +23,7 @@ import { PinScreen } from './base/PinScreen';
 import { ROLE_NAMES } from './base/roles';
 import { recordsRoute } from './base-records/route';
 import { namesFromServer, namesOffline, type PinChoices } from './base/sign-in';
-import { parseCustomerRoute } from './customers/format';
+import { parseCustomerRoute } from './customers/route';
 import { DockPage } from './DockPage';
 import { Home } from './Home';
 import { deviceFor } from './offline/dock-device';

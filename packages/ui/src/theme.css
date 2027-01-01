@@ -429,6 +429,15 @@
     display: none;
   }
 }
+/* A row that the arrow keys can stand on. A black bar says that Enter takes it. */
+@utility marked {
+  scroll-margin-block: 7rem;
+  &[data-marked] {
+    box-shadow:
+      -0.5rem 0 var(--ui-surface-bright),
+      -0.75rem 0 var(--ui-on-surface);
+  }
+}
 @utility at-keyboard {
   display: none;
   @media (width >= 64rem) and (hover: hover) and (pointer: fine) {

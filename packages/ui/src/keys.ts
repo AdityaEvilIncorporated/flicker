@@ -1,3 +1,5 @@
+import { isLetter } from './key-names';
+
 /**
  * Keys that press what is on the screen. A control names its key in `aria-keyshortcuts`, and the key
  * does what a click on it does. So a key can do nothing that a click cannot, and it stops where a
@@ -23,23 +25,6 @@ export function keyName(e: KeyPress): string | undefined {
 /** Whether a control that names these keys answers to this one. */
 export const answersTo = (shortcuts: string | null, key: string): boolean =>
   (shortcuts ?? '').split(' ').some((s) => s.toLowerCase() === key.toLowerCase());
-
-/** Keys that also write something. They can be switched off, and rest while someone types. */
-export const isLetter = (key: string) => key.length === 1 || key === 'Plus' || key === 'Backspace';
-
-const CAPS: Record<string, string> = {
-  'Control+Enter': 'Ctrl ↵',
-  Enter: '↵',
-  Escape: 'Esc',
-  Plus: '+',
-  '-': '−',
-  Backspace: '⌫',
-};
-/** As it is printed on the key. Of several, the first. */
-export function capOf(shortcuts: string): string {
-  const [first = ''] = shortcuts.split(' ');
-  return CAPS[first] ?? first.toUpperCase();
-}
 
 const NOT_TYPED = new Set(['checkbox', 'radio', 'button', 'submit', 'range', 'file', 'color']);
 export const isTyping = (at: Element | null): boolean =>
@@ -99,7 +84,3 @@ export function pressKey(e: KeyboardEvent, letters: boolean): boolean {
   }
   return true;
 }
-
-/** A mouse and a wide screen, so most likely a keyboard too. Nothing here opens a phone's keys. */
-export const atKeyboard = () =>
-  window.matchMedia('(width >= 64rem) and (hover: hover) and (pointer: fine)').matches;

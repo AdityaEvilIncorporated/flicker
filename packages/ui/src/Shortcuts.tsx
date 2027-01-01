@@ -1,7 +1,8 @@
 import { Keyboard } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Toggle } from './Choice';
-import { capOf, isLetter, isTyping, pressKey, shortcutsOn } from './keys';
+import { capOf, isLetter } from './key-names';
+import { isTyping, pressKey, shortcutsOn } from './keys';
 import { Dialog } from './Modal';
 
 const KEPT = 'flicker.letter-keys';

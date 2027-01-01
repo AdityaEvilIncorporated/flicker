@@ -1,4 +1,4 @@
-import { capOf, isLetter } from './keys';
+import { capOf, isLetter } from './key-names';
 
 /** The key that presses this, shown only at a computer. Not read out: `aria-keyshortcuts` says it. */
 export function KeyCap({ keys }: { keys: string }) {

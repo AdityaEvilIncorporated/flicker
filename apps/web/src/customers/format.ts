@@ -3,8 +3,7 @@
  * Kept free of Node/server imports and Zod so the browser bundle stays small.
  */
 
-export type CustomerRoute =
-  { readonly kind: 'list' } | { readonly kind: 'details'; readonly id: string };
+export * from './route';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const INVISIBLE_OR_SEP = /[\s().\-\p{Cf}\p{Pd}]/gu;
@@ -12,27 +11,6 @@ const INDIAN_LOCAL = /^(?:\+91|91|0)?([2-9]\d{9})$/;
 const INDIAN_E164 = /^\+91[2-9]\d{9}$/;
 const INTL_E164 = /^\+[1-9]\d{7,14}$/;
 const NAME_MAX = 120;
-
-export const CUSTOMERS_HASH = '#/customers';
-
-export function customerDetailsHash(id: string): string {
-  return `#/customers/${encodeURIComponent(id)}`;
-}
-
-export function parseCustomerRoute(hash: string): CustomerRoute | null {
-  if (hash === CUSTOMERS_HASH || hash === `${CUSTOMERS_HASH}/`) {
-    return { kind: 'list' };
-  }
-  const prefix = `${CUSTOMERS_HASH}/`;
-  if (!hash.startsWith(prefix)) return null;
-  const raw = hash.slice(prefix.length).split('?')[0] ?? '';
-  if (!raw) return { kind: 'list' };
-  try {
-    return { kind: 'details', id: decodeURIComponent(raw).toLowerCase() };
-  } catch {
-    return { kind: 'details', id: raw.toLowerCase() };
-  }
-}
 
 export function isRecordId(value: string): boolean {
   return UUID_RE.test(value);
