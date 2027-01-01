@@ -322,6 +322,61 @@ describe('recipes', () => {
     expect((await shop.left())[0]).toBe(9_850 * G);
   });
 
+  test('an order from before Stock was switched on takes out only what is added since', async () => {
+    const shop = await kitchen();
+    await shop.recipe(sample.dosa, [[shop.batter, 100 * G]]);
+    const [first, second, early] = [line(), line(), line()];
+    const orderId = await order([first, second]);
+    await orders.calls.addLines({ changeId: randomUUID(), orderId, lines: [early] });
+    // Stock is switched on here, so this is the first that it hears of the order.
+    await cancel(orderId, first.lineId);
+    await shop.hear(orderId, { type: 'orders.order.line_cancelled' });
+    expect((await shop.left())[0]).toBe(10 * KG);
+    const [changeId, next] = [randomUUID(), randomUUID()];
+    const added = line();
+    await orders.calls.addLines({ changeId, orderId, lines: [added] });
+    await orders.calls.addLines({ changeId: next, orderId, lines: [line()] });
+    await shop.hear(orderId, { type: 'orders.order.lines_added', changeId });
+    await shop.hear(orderId, { type: 'orders.order.lines_added', changeId });
+    expect((await shop.left())[0]).toBe(9_900 * G);
+    await shop.hear(orderId, { type: 'orders.order.lines_added', changeId: next });
+    expect((await shop.left())[0]).toBe(9_800 * G);
+    await cancel(orderId, second.lineId);
+    await cancel(orderId, added.lineId);
+    await shop.hear(orderId, { type: 'orders.order.line_cancelled' });
+    expect((await shop.left())[0]).toBe(9_900 * G);
+    await addsUp(shop.tenantId);
+  });
+
+  test('a dish added without internet counts from when it was added', async () => {
+    const shop = await kitchen();
+    await shop.recipe(sample.dosa, [[shop.batter, 100 * G]]);
+    const orderId = await order([line()]);
+    await shop.hear(orderId);
+    const hearLate = async (madeAt: Date) => {
+      const changeId = randomUUID();
+      await orders.calls.addLines({ changeId, orderId, lines: [line()] });
+      const answer = await orders.calls.readOrder({ orderId });
+      if (!answer.ok) throw new Error('No order');
+      const lines = answer.value.lines.map((one) =>
+        one.added?.with === changeId
+          ? { ...one, added: { with: changeId, offline: true, at: madeAt.toISOString() } }
+          : one,
+      );
+      orders.answerNext('readOrder', { ok: true, value: { ...answer.value, lines } });
+      await shop.hear(orderId, { type: 'orders.order.lines_added', changeId });
+    };
+    later(10);
+    // Whoever counted had already seen that the first of these was used.
+    await shop.boss.ok('/counts', { counts: [{ itemId: shop.batter, amount: 5 * KG }] });
+    later(10);
+    await hearLate(ago(15));
+    expect((await shop.left())[0]).toBe(5 * KG);
+    await hearLate(ago(5));
+    expect((await shop.left())[0]).toBe(4_900 * G);
+    await addsUp(shop.tenantId);
+  });
+
   test('practice, cancelled and typed lines count nowhere, and no recipe reaches back', async () => {
     const shop = await kitchen();
     const before = await order([line()]);
