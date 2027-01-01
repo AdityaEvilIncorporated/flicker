@@ -1,0 +1,77 @@
+name: Deploy production
+
+# Puts the four sites of one released version live. GitHub cannot reach the server, so that is updated
+# first, from the owner's Mac: scripts/release/server.sh install <tag>. This stops before it changes
+# anything unless the server already runs the same version. See docs/LAUNCH.md, "Later releases".
+#
+# The repo and these logs are public. So every address and name is a secret, which GitHub hides.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag on main, such as v1.2.0'
+        required: true
+        type: string
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # triggering_actor: also the person who starts an old run again.
+    if: >-
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TAG: ${{ inputs.tag }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - name: Check the tag's form
+        run: |
+          # The whole value, so that a second line cannot hide behind a good first one.
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '::error::The tag must look like v1.2.3'; exit 1; }
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Take that version, if it is on main
+        run: |
+          git checkout --detach "refs/tags/$TAG"
+          node scripts/release/released.mjs "$TAG"
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      # Every page is opened once before anything is sent.
+      - run: pnpm --filter @flicker/web exec playwright install --only-shell chromium
+      - name: Put the sites live, if the server runs this version
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FLICKER_LINK_PRODUCTION: ${{ secrets.FLICKER_LINK_PRODUCTION }}
+          FLICKER_STORE_PRODUCTION: ${{ secrets.FLICKER_STORE_PRODUCTION }}
+          SITE_NAME: ${{ secrets.SITE_NAME }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          SITE_APP_URL: ${{ secrets.SITE_APP_URL }}
+          SITE_EMAIL: ${{ secrets.SITE_EMAIL }}
+          SITE_PHONE: ${{ secrets.SITE_PHONE }}
+        run: |
+          echo "::add-mask::${SITE_URL#https://}"
+          node scripts/release/edge.mjs production "$TAG"
+      - name: Check every site at its real address
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+        run: |
+          base=${SITE_URL#https://}
+          echo "::add-mask::$base"
+          node scripts/release/smoke.mjs --launch "https://$base" "https://app.$base" "https://order.$base" "https://admin.$base"

@@ -74,6 +74,8 @@ export interface AppOptions extends StationOptions {
   readonly live?: LiveHub;
   /** Its logger must be the one in `logger`, or it counts nothing. */
   readonly faults?: FaultWatch;
+  /** The release that runs, so that new sites are only put in front of the server they fit. */
+  readonly version?: string;
   /** Where the server's backups note their last good run. Left out, there is no alarm for them. */
   readonly backupStatus?: string;
 }
@@ -142,6 +144,11 @@ export function createApp(options: AppOptions) {
     );
     return c.json(result, result.ok ? 200 : 503);
   });
+
+  const { version } = options;
+  if (version !== undefined) {
+    app.get('/api/version', (c) => c.json({ version }));
+  }
 
   if (options.faults !== undefined) {
     mountHealthReports(app, {
