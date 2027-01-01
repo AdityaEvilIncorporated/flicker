@@ -23,9 +23,9 @@ Pull requests 120, 124, 126 to 167 and 169. Up to 138: payment values reach the 
 
 For the release that brings them (`v1.2.0`):
 
-- `infra/server/flicker.sh` changed, so `server.sh setup` must run once before `server.sh install`.
+- It needs no `server.sh setup`. In `infra/server` only the names of the live payment keys are new. So the owner runs `server.sh setup` once before those keys are sent to the server.
 - The server goes first, the four sites straight after. The edge Worker goes out together with the public site, otherwise the new forms do not arrive.
-- **Before the public site goes out, look in the real admin's price list whether Billing is set to "Live".** The features page says that it is ready (PR 155), but sign-up offers only what is "Live" there. Games, Bar, Meal plans and Catering stay "Coming soon" there (D-040, D-044).
+- The features page says that Billing is ready (PR 155), but sign-up offers only what is "Live" in the real admin's price list. The sites go out even if Billing is not "Live" there (D-046). Games, Bar, Meal plans and Catering stay "Coming soon" there (D-040, D-044).
 - There are new database steps: control 0100 and 0101, data 0021, and in the docks billing 0330 to 0332 and 0340, orders 0242, 0244 and 0260, tables 0521, kitchen 0604, QR 0855, payments 0400, 0401 and 0410 to 0413, punch card 1520, and the first ones of shifts 0900 and 0901, stock 1000, accounts 1100, staff 1200, rewards 1600 and 1601, follow-ups 1700, games 1800, delivery 1900, bar 2000, meal plans 2100 and catering 2200. Try them on a restored backup first.
 - The deploy workflow (PR 136) has never run, and the GitHub secrets it needs were not made yet. Without it: `edge.mjs production <tag>` from the Mac, see `docs/LAUNCH.md`, "Later releases".
 
@@ -39,14 +39,14 @@ For the release after it (`v1.3.0`): pull requests 168 and 170 to 176. What is n
 For the release itself:
 
 - `infra/` is unchanged, so no `server.sh setup`.
-- There are 18 new database steps, all for restaurant data: 1400 to 1412, 1901, 1902, 2001, 2002 and 2201. Some have lower numbers than steps of `v1.2.0`. That is fine: the runner applies what is missing. They were tried on a database that `v1.2.0` had filled with its test restaurant: every row stayed the same, the result equals a new database, and both `v1.2.0` and the new version work on it. Not tried on a real backup.
+- There are 18 new database steps, all for restaurant data: 1400 to 1412, 1901, 1902, 2001, 2002 and 2201. Some have lower numbers than steps of `v1.2.0`. That is fine: the runner applies what is missing. They were tried on a database that `v1.2.0` had filled with its test restaurant: every row stayed the same, the result equals a new database, and both `v1.2.0` and the new version work on it. The Mac tried them on a real backup too, after the steps of `v1.2.0`, and the row counts stayed the same.
 - **Going back to `v1.2.0` is safe only while no restaurant has records at a second outlet.** With one, `v1.2.0` loses nothing, but it saves the second outlet's new records as the first one's, for good, shows both together, charges the shared prices, and gives a manager of one outlet the rights of a full manager. So leave "Outlets" on "Coming soon" until `v1.3.0` has run well for some days. Once a real restaurant has a second outlet, mend forward and do not go back. After any way back, the next release must contain these 18 steps, or the runner refuses it.
 - The server goes first, the four sites straight after.
 
 ## 4. Open work, in this order
 
-1. `v1.2.0` is commit `5a15cb6248ab9520c07ec85e9be35c3748ce1a36`. Every browser test passed on it. Run `pnpm pages` on the Mac, move `main` forward to it without force, tag it, and put it live. Later commits of `dev` are for `v1.3.0`.
-2. `v1.3.0`, once `v1.2.0` is live and its smoke test passed. Its commit is the merge of the pull request "Ready for v1.3.0" into `dev`. On the Mac: `pnpm pages` on that commit, move `main` forward to it without force, tag it `v1.3.0`, then the steps of `docs/LAUNCH.md`, "Later releases", with `v1.3.0` in place of `v1.2.0`. Try the database steps on a restored backup first.
+1. `v1.2.0` is commit `5a15cb6248ab9520c07ec85e9be35c3748ce1a36`. Every browser test passed on it. `pnpm pages` passes on it. On the Mac, move `main` forward to it without force, tag it, and put it live. Later commits of `dev` are for `v1.3.0`.
+2. `v1.3.0`, once `v1.2.0` is live and its smoke test passed. Its commit is the merge of the pull request "Ready for v1.3.0" into `dev`. That is `6806fdb63a9757115462a313a09490b556604b13`, and `pnpm pages` passes on it. On the Mac: move `main` forward to it without force, tag it `v1.3.0`, then the steps of `docs/LAUNCH.md`, "Later releases", with `v1.3.0` in place of `v1.2.0`.
 3. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
 4. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
 5. T-107 and T-076. Nothing is built for either.
