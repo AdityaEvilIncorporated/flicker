@@ -36,6 +36,8 @@ import { WastedPage, WastePage } from './Waste';
 export default function StockScreen({ canChange, rest }: ScreenProps) {
   const { can } = useSignedIn();
   const manages = can('stock.manage');
+  // What is on the list, and what a dish uses, is the same at every outlet.
+  const lists = can('stock.list');
   const loaded = useServer<Items>(ITEMS_PATH, { live: true, liveEveryMs: 3_000, keep: true });
   const records = useDeviceRecords();
   const { reload } = loaded;
@@ -54,13 +56,15 @@ export default function StockScreen({ canChange, rest }: ScreenProps) {
   const unsent = unsentCount(records);
   const props = { items, unsent, reload: () => reload() };
   if (page === 'item' && id !== '') {
-    return <ItemPage key={id} id={id} canChange={canChange} manages={manages} {...props} />;
+    return (
+      <ItemPage key={id} id={id} canChange={canChange} manages={manages} lists={lists} {...props} />
+    );
   }
   if (canChange) {
     if (page === 'count') return <CountPage only={id} {...props} />;
     if (page === 'waste') return <WastePage only={id} {...props} />;
-    if (page === 'new' && manages) return <NewItem />;
-    if (page === 'file' && manages) return <FilePage {...props} />;
+    if (page === 'new' && lists) return <NewItem />;
+    if (page === 'file' && lists) return <FilePage {...props} />;
   }
   return (
     <List
@@ -71,6 +75,7 @@ export default function StockScreen({ canChange, rest }: ScreenProps) {
       startLow={page === 'low'}
       canChange={canChange}
       manages={manages}
+      lists={lists}
     />
   );
 }
@@ -82,6 +87,7 @@ function List({
   startLow,
   canChange,
   manages,
+  lists,
 }: {
   items: readonly Item[];
   unsent: number;
@@ -89,6 +95,7 @@ function List({
   startLow: boolean;
   canChange: boolean;
   manages: boolean;
+  lists: boolean;
 }) {
   const [show, setShow] = useState<'all' | 'low'>(startLow ? 'low' : 'all');
   const [search, setSearch] = useState('');
@@ -103,7 +110,7 @@ function List({
       {unsent > 0 && <Hint>What you saved here sends when the internet is back.</Hint>}
       {items.length === 0 ? (
         <Empty title="Nothing on the list yet">
-          {manages
+          {lists
             ? 'Add what you buy and use, one by one or from a file.'
             : 'A manager adds what you buy and use.'}
         </Empty>
@@ -157,7 +164,7 @@ function List({
         </>
       )}
       <ul aria-label="More" className={LIST}>
-        {manages && canChange && (
+        {lists && canChange && (
           <>
             <Link href={`${LIST_HREF}/new`}>Add an item</Link>
             <Link href={`${LIST_HREF}/file`}>Add items from a file</Link>
@@ -167,7 +174,7 @@ function List({
         {manages && (
           <>
             <Link href={PURCHASES_HREF}>Purchases</Link>
-            <Link href={RECIPES_HREF}>Recipes</Link>
+            {lists && <Link href={RECIPES_HREF}>Recipes</Link>}
           </>
         )}
       </ul>

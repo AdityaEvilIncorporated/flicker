@@ -240,6 +240,11 @@ export function printingWorld() {
       const device = await place.till(role, `Till ${randomUUID()}`);
       return { ...as(device), deviceId: device.id };
     };
+    /** One more outlet. */
+    const second = async () => {
+      const { outletId, owner: boss, manager } = await place.openOutlet();
+      return { outletId, owner: as(boss), manager: as(manager) };
+    };
     /** Somebody whose role is only the kitchen's. */
     const cook = async () => {
       const [staffId, pin] = [randomUUID(), '7302'];
@@ -324,6 +329,7 @@ export function printingWorld() {
       turn,
       readOnly,
       till,
+      second,
       cook,
       byEvent,
       byDiner,

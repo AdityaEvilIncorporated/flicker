@@ -185,6 +185,25 @@ describe('a card', () => {
 });
 
 describe('who may stamp', () => {
+  test('a link given at another outlet opens the same card', async () => {
+    const shop = await world.restaurant();
+    const there = await shop.openSecond();
+    const cardId = await shop.newCard();
+    const at = [shop.owner, there, there].map(
+      (by) => () => by.ok('POST', `/cards/${cardId}/link`, {}),
+    );
+    const links = [];
+    for (const give of at) links.push(await give());
+    const [first, second, again] = links;
+    expect(again).toEqual(second);
+    expect(second.place).not.toBe(first.place);
+    for (const link of links) {
+      const res = await shop.open(link.place, link.card);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ card: { active: true } });
+    }
+  });
+
   test('who keeps the customer list. Not waiters or the kitchen, and nobody without a sign-in', async () => {
     const shop = await world.restaurant();
     const cardId = await shop.newCard();

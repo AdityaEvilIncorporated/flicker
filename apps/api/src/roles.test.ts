@@ -17,11 +17,12 @@ import { followUpsDock } from '@flicker/dock-follow-ups';
 import { gamesDock } from '@flicker/dock-games';
 import { rewardsDock } from '@flicker/dock-rewards';
 import { qrDock } from '@flicker/dock-qr';
+import { outletsDock } from '@flicker/dock-outlets';
 import { reportsDock } from '@flicker/dock-reports';
 import { mountDocks } from '@flicker/dock-sdk';
 import { shiftsDock } from '@flicker/dock-shifts';
-import { staffDock } from '@flicker/dock-staff';
 import { stockDock } from '@flicker/dock-stock';
+import { staffDock } from '@flicker/dock-staff';
 import { tablesDock } from '@flicker/dock-tables';
 import { mountActivity } from '@flicker/station/activity';
 import { mountCustomers } from '@flicker/station/customers';
@@ -46,16 +47,17 @@ const docks = [
   punchCardDock,
   mealPlansDock,
   shiftsDock,
+  outletsDock,
   barDock,
   reportsDock,
+  stockDock,
   rewardsDock,
   staffDock,
   followUpsDock,
-  stockDock,
   cateringDock,
   gamesDock,
-  deliveryDock,
   accountsDock,
+  deliveryDock,
 ];
 let world: ReturnType<typeof createTestRestaurants>;
 

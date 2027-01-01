@@ -204,9 +204,14 @@ export function paymentsWorld() {
         ...{ session: { tenantId }, states: ON, caller: { kind: 'event' }, db },
       })('payments', paymentsCalls),
       /** As another dock asks while somebody uses it. */
-      askAs: (who: { staffId: string; deviceId: string; role: StaffPrincipal['role'] }) =>
+      askAs: (who: {
+        staffId: string;
+        deviceId: string;
+        role: StaffPrincipal['role'];
+        outletId?: string;
+      }) =>
         linked.from('caller', {
-          ...{ session: { tenantId }, states: ON, db },
+          ...{ session: { tenantId, outletId: who.outletId }, states: ON, db },
           caller: {
             kind: 'staff',
             principal: {

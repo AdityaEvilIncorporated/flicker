@@ -18,6 +18,9 @@ import {
   unitPrice,
 } from './common';
 
+/** The most that a dish may cost in Menu. */
+const itemPrice = z.int().min(0).max(10_000_000);
+
 const choiceGroup = z
   .strictObject({
     groupId: id,
@@ -113,6 +116,39 @@ export const lineProblem = z.discriminatedUnion('problem', [
 ]);
 export type LineProblem = z.infer<typeof lineProblem>;
 
+/** What something costs in each way of selling. Null: the same as eaten here. */
+export const outletPrices = z.strictObject({
+  pricePaise: itemPrice,
+  parcelPaise: itemPrice.nullable(),
+  deliveryPaise: itemPrice.nullable(),
+});
+export type OutletPrices = z.infer<typeof outletPrices>;
+
+/** A dish of the menu as it is set for one outlet. */
+export const outletMenuItem = z.strictObject({
+  itemId: id,
+  name,
+  diet: z.enum(['veg', 'egg', 'non_veg']),
+  soldBy: z.enum(['piece', 'weight']),
+  channels: z.array(channel).min(1).max(3),
+  /** This outlet does not sell it. */
+  leftOut: z.boolean(),
+  /** One for the dish, or one for each of its sizes. `own` is null where the menu's price counts. */
+  prices: z
+    .array(
+      z.strictObject({
+        targetId: id,
+        size: name.nullable(),
+        shared: outletPrices,
+        own: outletPrices.nullable(),
+      }),
+    )
+    .max(50),
+});
+export type OutletMenuItem = z.infer<typeof outletMenuItem>;
+
+const ownPrice = z.strictObject({ outletId: id, own: outletPrices });
+
 export const menuCalls = {
   /** The whole menu that is on right now. Sold-out items are in it and marked. */
   readMenu: readWhenOn(
@@ -167,6 +203,75 @@ export const menuCalls = {
     { targetId: id, soldOut: z.boolean(), markedAt: moment },
     z.strictObject({ targetId: id, soldOut: z.boolean() }),
     [refusal('not_found')],
+  ),
+
+  /** The menu as it is set for the outlet of the transaction, whatever the hour. */
+  readOutletMenu: readWhenOn(
+    ['staff'],
+    z.strictObject({}),
+    z.strictObject({
+      categories: z
+        .array(z.strictObject({ categoryId: id, name, items: z.array(outletMenuItem).max(2000) }))
+        .max(500),
+    }),
+    [],
+  ),
+
+  /**
+   * An own price of the outlet of the transaction, for a dish or a size. Null gives it the menu's
+   * price again. Orders and bills that are already there keep theirs.
+   */
+  setOutletPrice: change(
+    ['staff'],
+    { targetId: id, prices: outletPrices.nullable() },
+    z.strictObject({ targetId: id, prices: outletPrices.nullable() }),
+    [refusal('not_found')],
+  ),
+
+  /** Whether the outlet of the transaction sells this dish. A combo goes with its parts. */
+  setLeftOut: change(
+    ['staff'],
+    { itemId: id, leftOut: z.boolean() },
+    z.strictObject({ itemId: id, leftOut: z.boolean() }),
+    [refusal('not_found')],
+  ),
+
+  /** The menu's price of a dish or a size, and each outlet that has its own. Ask it at no outlet. */
+  readOwnPrices: readWhenOn(
+    ['staff'],
+    z.strictObject({ targetId: id }),
+    z.strictObject({
+      itemId: id,
+      name,
+      size: name.nullable(),
+      soldBy: z.enum(['piece', 'weight']),
+      shared: outletPrices,
+      outlets: z.array(ownPrice).max(1000),
+    }),
+    [refusal('not_found')],
+  ),
+
+  /**
+   * Another price on the menu itself, for every outlet without its own. An outlet in `replace` loses
+   * its own price, which has to be the one somebody saw. All others keep theirs. Ask it at no outlet.
+   */
+  pushPrice: change(
+    ['staff'],
+    {
+      targetId: id,
+      /** The menu's price that somebody saw. */
+      was: outletPrices,
+      prices: outletPrices,
+      replace: z
+        .array(ownPrice)
+        .max(1000)
+        .refine(
+          noRepeats((r: { outletId: string }) => r.outletId),
+          'The same outlet is there twice',
+        ),
+    },
+    z.strictObject({ targetId: id, prices: outletPrices, replaced: z.array(id).max(1000) }),
+    [refusal('not_found'), refusal('changed_by_someone')],
   ),
 };
 export type MenuCalls = Callable<typeof menuCalls>;

@@ -7,6 +7,7 @@ export const stockManifest = {
   screens: [],
   tables: [
     'dk_stock_items',
+    'dk_stock_amounts',
     'dk_stock_moves',
     'dk_stock_purchases',
     'dk_stock_purchase_lines',

@@ -8,6 +8,7 @@ export default defineDockUi({
   screens: [
     {
       path: 'month',
+      acrossOutlets: true,
       title: 'Accounts',
       group: 'money',
       hint: 'The month, roughly',

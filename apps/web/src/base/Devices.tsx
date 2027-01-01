@@ -11,13 +11,18 @@ interface Device {
   name: string;
   idleLockMinutes: number;
   kitchenScreen: boolean;
+  /** Only when they are at several. */
+  outletName?: string;
   lastUsedAt: string | null;
   removedAt: string | null;
 }
 
 const when = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
 const used = (d: Device) =>
-  d.lastUsedAt ? `Last used ${when.format(new Date(d.lastUsedAt))}` : 'Not used yet';
+  [
+    ...(d.outletName === undefined ? [] : [`At ${d.outletName}`]),
+    d.lastUsedAt ? `Last used ${when.format(new Date(d.lastUsedAt))}` : 'Not used yet',
+  ].join('. ');
 
 interface DevicesProps {
   away: boolean;

@@ -4,7 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Context } from 'hono';
 import type { StationEnv } from '../src/app';
 import { AppError, classifyError } from '../src/errors';
-import type { Access, ActiveDevice } from './access';
+import { worksAt, type Access, type ActiveDevice } from './access';
 import { verifyPin } from './pin';
 
 export const MAX_PIN_TRIES = 5;
@@ -87,7 +87,7 @@ export async function withPin<T>(
 
   const counted = await access.dataDb.withTenant({ tenantId }, async (tx) => {
     const [person] = await tx.select().from(data.staff).where(isPerson);
-    if (person?.active !== true) return undefined;
+    if (person?.active !== true || !worksAt(person, device)) return undefined;
     return { person, ...(await countTry(tx, device, person.id, access.now())) };
   });
   if (counted === undefined) throw new AppError('PIN_INCORRECT');
@@ -116,7 +116,11 @@ export async function withPin<T>(
       throw new AppError('DEVICE_REMOVED');
     }
     const [person] = await tx.select().from(data.staff).where(isPerson).for('update');
-    if (person?.active !== true || person.pinHash !== counted.person.pinHash) {
+    if (
+      person?.active !== true ||
+      !worksAt(person, device) ||
+      person.pinHash !== counted.person.pinHash
+    ) {
       throw new AppError('PIN_INCORRECT');
     }
     await clearTries(tx, tenantId, person.id, device.id);

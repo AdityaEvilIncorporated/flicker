@@ -492,3 +492,79 @@ describe('the records', () => {
     expect(drift).toEqual([]);
   });
 });
+
+describe('several outlets', () => {
+  test('a manager of one sees its hours, roster, tips and devices, and no others', async () => {
+    const shop = await world.restaurant();
+    const there = await shop.second();
+    const counter = await shop.counter();
+    const { entry } = await counter.ok('/checks', { action: 'in', code: null });
+    const shift = randomUUID();
+    const plan = { staffId: counter.staffId, day: DAY, from: 540, to: 1020 };
+    await shop.boss.ok('/roster/shifts', plan, shift);
+    await shop.boss.ok('/roster/publish', { week: DAY });
+    later(60 * MINUTE);
+    await counter.ok('/checks', { action: 'out', code: null });
+    const tips = { day: DAY, upiPaise: 100, cashPaise: 0, way: 'equal', replaces: null };
+    await shop.boss.ok('/tips', {
+      ...tips,
+      shares: [{ staffId: counter.staffId, amountPaise: 100 }],
+    });
+
+    const { manager } = there;
+    expect(await manager.get('/here')).toMatchObject({ here: [], left: [], late: [] });
+    expect((await manager.get(`/days?day=${DAY}`)).entries).toEqual([]);
+    expect((await manager.get(`/hours?month=${DAY.slice(0, 7)}`)).hours).toEqual([]);
+    expect((await manager.get(`/roster?week=${DAY}`)).shifts).toEqual([]);
+    expect((await manager.get(`/tips?day=${DAY}`)).tip).toBeNull();
+    expect((await manager.get('/points')).points.map((p: { id: string }) => p.id)).toEqual([
+      manager.deviceId,
+    ]);
+    expect((await manager.call('GET', `/entries/${entry.id}`)).status).toBe(404);
+    const remove = { seen: { inAt: entry.inAt, outAt: null }, reason: 'Mischief' };
+    expect(await manager.refused(`/entries/${entry.id}/remove`, remove)).toBe('not_found');
+    expect(await manager.refused(`/roster/shifts/${shift}`, { hours: null })).toBe('not_found');
+    expect(await manager.refused(`/points/${counter.deviceId}`, { isOn: false })).toBe('not_found');
+
+    // Their own, which the first outlet does not see. Both share tips of the same day.
+    const mine = { staffId: manager.staffId, day: DAY, from: 600, to: 900 };
+    await manager.ok('/roster/shifts', mine);
+    await manager.ok('/tips', {
+      ...tips,
+      shares: [{ staffId: manager.staffId, amountPaise: 100 }],
+    });
+    expect((await manager.get(`/roster?week=${DAY}`)).shifts).toHaveLength(1);
+    expect((await shop.boss.get(`/roster?week=${DAY}`)).shifts).toHaveLength(1);
+    expect(await shop.boss.refused('/roster/shifts', mine)).toBe('person_unknown');
+    expect((await shop.boss.get('/people')).people.map((p: { id: string }) => p.id)).not.toContain(
+      manager.staffId,
+    );
+  });
+
+  test('nobody is at two of them at once, and everyone sees all their own hours', async () => {
+    const shop = await world.restaurant();
+    const there = await shop.second();
+    const counter = await shop.counter();
+    const phone = await shop.till();
+    const { entry } = await counter.ok('/checks', { action: 'in', code: null });
+    const plan = { staffId: counter.staffId, day: DAY, from: 540, to: 1020 };
+    await shop.boss.ok('/roster/shifts', plan);
+    expect(await there.boss.refused('/roster/shifts', plan)).toBe('shifts_overlap');
+    const wrong = { staffId: counter.staffId, inAt: entry.inAt, outAt: null, reason: 'Forgot' };
+    expect(await there.boss.refused('/entries', wrong)).toBe('overlaps');
+
+    // Out with the code of the other outlet: the hours stay where they began.
+    await there.boss.ok(`/points/${there.manager.deviceId}`, { isOn: true });
+    later(60 * MINUTE);
+    const code = await shop.codeOn(there.manager);
+    expect(await phone.refused('/checks', { action: 'in', code })).toBe('already_in');
+    await phone.ok('/checks', { action: 'out', code });
+    later(MINUTE);
+    await phone.ok('/checks', { action: 'in', code: await shop.codeOn(there.manager) });
+    expect((await shop.boss.get(`/days?day=${DAY}`)).entries).toHaveLength(1);
+    expect((await there.manager.get(`/days?day=${DAY}`)).entries).toHaveLength(1);
+    later(30 * MINUTE);
+    await phone.ok('/checks', { action: 'out', code: await shop.codeOn(there.manager) });
+    expect((await phone.get('/mine')).month.minutes).toBe(90);
+  });
+});

@@ -22,6 +22,7 @@ export default defineDockUi({
     },
     {
       path: 'plans',
+      allOutlets: true,
       title: 'Meal plans you sell',
       group: 'setup',
       roles: ['owner', 'manager'],

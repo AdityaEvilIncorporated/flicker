@@ -1,6 +1,9 @@
 export {
+  firstOutletOf,
   getPrincipal,
+  OUTLET_HEADER,
   requirePermission,
+  sessionOf,
   type AccessOptions,
   type ActiveDevice,
   type LockedScreen,
@@ -16,9 +19,11 @@ export {
   can,
   canManageRole,
   ROLE_PERMISSIONS,
+  roleAt,
   STAFF_ROLES,
   type ApprovalAction,
   type Permission,
   type StaffRole,
+  type WorkingRole,
 } from './roles';
 export { createStaffService, type StaffService } from './service';

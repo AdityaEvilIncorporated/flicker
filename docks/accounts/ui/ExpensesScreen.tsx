@@ -227,7 +227,7 @@ function Details({
         <div>
           <p className="figure text-[2.5rem] leading-none">{rupees(amountPaise)}</p>
           <p className="mt-2 text-on-surface-variant">
-            {dayText(expense.day)}, {PAID[expense.paidBy]}
+            {dayText(expense.day)}. {PAID[expense.paidBy]}
             {expense.by !== null && `, written down by ${expense.by}`}
           </p>
           {expense.note !== null && <p className="break-words">{expense.note}</p>}

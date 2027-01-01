@@ -41,6 +41,17 @@ export const paymentsCalls = {
   ),
 
   /**
+   * Whether payments are recorded here now. `not_available` when Payments is off or not there, although
+   * it still reads old ones. For a dock that waits until a bill is paid.
+   */
+  isTakingPayments: readWhenOn(
+    ['staff', 'event'],
+    z.strictObject({}),
+    z.strictObject({ taking: z.literal(true) }),
+    [],
+  ),
+
+  /**
    * How far a bill is settled, and how much of that is on a customer's account and not paid yet. Ask
    * with any bill of a correction: the answer is about the one that counts.
    */
@@ -84,17 +95,6 @@ export const paymentsCalls = {
       z.strictObject({ billId: id, duePaise: amountPaise }),
       [refusal('not_found'), refusal('more_than_on_account')],
     ),
-  ),
-
-  /**
-   * Whether payments are recorded here now. `not_available` when Payments is off or not there, although
-   * it still reads old ones. For a dock that waits until a bill is paid.
-   */
-  isTakingPayments: readWhenOn(
-    ['staff', 'event'],
-    z.strictObject({}),
-    z.strictObject({ taking: z.literal(true) }),
-    [],
   ),
 
   /**

@@ -28,6 +28,13 @@ changed, and other docks get `not_available`.
   longer used, combo parts and timed menu entries are really removed
 - A changed tax applies to orders priced from then on. Price changes are in the activity log
 
+## Several outlets
+
+The menu is shared. `dk_menu_outlet_items` holds what one outlet does differently: its own price for a dish
+or a size, or that it leaves the dish out. `readMenu` and `priceItems` answer for the outlet the caller is
+at, so no other dock has to know. Sold-out marks count at the outlet where they were made. Another dock can
+ask `readOutletMenu` and change it with the calls next to it in `packages/schemas/src/docks`.
+
 ## Changing it (staff routes under `/api/docks/menu`)
 
 `menu.manage` (owner, manager) changes the menu. `stock.mark` (also waiter and kitchen) marks sold

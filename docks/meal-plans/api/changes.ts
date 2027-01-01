@@ -1,4 +1,5 @@
 import { businessDate } from '@flicker/money';
+import type { PaymentsCalls } from '@flicker/schemas';
 import { holdCustomer } from '@flicker/station/customers';
 import { newPublicCode } from '@flicker/station/public';
 import { and, eq, sql } from 'drizzle-orm';
@@ -44,6 +45,17 @@ export async function addGuest(act: Act, id: string, customerId: string): Promis
   return (await findGuest(act, { customerId })) ?? refuse('id_used');
 }
 
+/** So that Shifts counts it in the drawer. Without Payments nobody counts one. */
+async function tellDrawer(
+  { payments }: Act,
+  cash: Parameters<PaymentsCalls['recordCash']>[0],
+): Promise<void> {
+  const told = await payments.recordCash(cash);
+  if (!told.ok && told.refusal.reason !== 'not_available') {
+    throw new Error(`Payments did not record cash: ${told.refusal.reason}`);
+  }
+}
+
 /** Staff say that it was paid and how. */
 export async function sellPlan(act: Act, input: SaleInput): Promise<Saved> {
   const { tx, session, staffId, deviceId, at } = act;
@@ -74,6 +86,9 @@ export async function sellPlan(act: Act, input: SaleInput): Promise<Saved> {
     ...{ tenantId, id, guestId, planId, name, meals, times, days, pricePaise },
     ...{ paidHow, firstDay, staffId, deviceId, soldAt: at },
   });
+  if (paidHow === 'cash') {
+    await tellDrawer(act, { changeId: id, amountPaise: pricePaise, way: 'in' });
+  }
   await act.log({ action: 'meals.plan_sold', recordId: id, amountPaise: pricePaise });
   return { guestId, repeat: false };
 }
@@ -214,6 +229,15 @@ export async function endPlan(act: Act, passId: string, input: EndInput): Promis
     ...{ tenantId: session.tenantId, id: passId, reason, refundPaise, refundHow },
     ...{ approvedBy: approvedBy ?? null, staffId, deviceId, at },
   });
+  if (refundHow === 'cash') {
+    // A whole sale that was a mistake leaves the drawer where it was counted, not the one here.
+    const isUndone =
+      reason === 'sold_by_mistake' && pass.paidHow === 'cash' && refundPaise === pricePaise;
+    await tellDrawer(act, {
+      ...{ changeId: crypto.randomUUID(), amountPaise: refundPaise, way: 'out' },
+      ...(isUndone && { undoes: passId }),
+    });
+  }
   await act.log(
     { action: 'meals.plan_ended', recordId: passId, amountPaise: refundPaise },
     approvedBy,

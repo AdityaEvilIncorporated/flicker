@@ -147,6 +147,8 @@ export function createReportsDock({
 }: { readonly now?: () => Date } = {}): DockDefinition {
   return defineDock({
     manifest: reportsManifest,
+    // It only reads, so an owner who chose no outlet gets all of them together.
+    acrossOutlets: true,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
     // It only reads, so nothing of it is ever open.
     openItems: () => Promise.resolve({ items: [], total: 0 }),

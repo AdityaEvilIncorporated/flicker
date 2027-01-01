@@ -66,6 +66,16 @@ export interface DockScreen {
    * room, and always in the sidebar of a wide screen.
    */
   readonly nav?: boolean | 'last';
+  /**
+   * It changes what all outlets share, so a manager who belongs to one does not see it.
+   * `partly`: some of it is of one outlet, such as its code, so an owner still chooses one.
+   */
+  readonly allOutlets?: boolean | 'partly';
+  /**
+   * An owner can see all outlets here together, and not only the one they chose. `itself`: its pages
+   * say which outlet they are about, so the app asks nothing.
+   */
+  readonly acrossOutlets?: boolean | 'itself';
   /** Only for beginning something, such as a new order: left out of the menu while read-only. */
   readonly onlyNew?: boolean;
   /** These roles start here instead of on the home screen. */

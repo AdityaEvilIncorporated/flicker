@@ -53,6 +53,9 @@ export function lookUp(menu: Menu, now: Date) {
     },
     /** An item in no timed menu is always on. */
     isOn: (item: Item) => !timed.has(item.id) || onNow.has(item.id),
+    /** This outlet sells it, and all that a combo consists of. */
+    isSoldHere: (item: Item) =>
+      item.leftOut !== true && item.parts.every((p) => items.get(p.itemId)?.leftOut !== true),
   };
 }
 type LookUp = ReturnType<typeof lookUp>;
@@ -84,6 +87,23 @@ function partsOf(item: Item, find: LookUp['item']): PricedLine['parts'] {
   });
 }
 
+/** Only what this outlet sells. */
+export function soldHere(menu: Menu): Menu {
+  const gone = new Set(menu.items.filter((i) => i.leftOut === true).map((i) => i.id));
+  if (gone.size === 0) return menu;
+  for (const item of menu.items) {
+    if (item.parts.some((p) => gone.has(p.itemId))) gone.add(item.id);
+  }
+  return {
+    ...menu,
+    items: menu.items.filter((i) => !gone.has(i.id)),
+    timedMenus: menu.timedMenus.map((m) => ({
+      ...m,
+      itemIds: m.itemIds.filter((id) => !gone.has(id)),
+    })),
+  };
+}
+
 /** The menu that is on now, as other docks and diners get it. */
 export function menuNow(
   menu: Menu,
@@ -94,7 +114,8 @@ export function menuNow(
   const find = lookUp(menu, now);
   const byCategory = new Map<string, MenuItem[]>();
   for (const item of menu.items) {
-    if (item.archived || !item.channels.includes(channel) || !find.isOn(item)) continue;
+    if (item.archived || !item.channels.includes(channel)) continue;
+    if (!find.isOn(item) || !find.isSoldHere(item)) continue;
     const shown: MenuItem = {
       itemId: item.id,
       name: item.name,
@@ -143,7 +164,8 @@ export function priceLine(
 ): PricedLine | LineProblem[] {
   const { lineId, amount } = chosen;
   const item = find.item(chosen.itemId);
-  if (!item?.channels.includes(channel)) return [{ lineId, problem: 'not_on_menu' }];
+  if (!item?.channels.includes(channel) || !find.isSoldHere(item))
+    return [{ lineId, problem: 'not_on_menu' }];
   if (!find.isOn(item)) return [{ lineId, problem: 'not_on_now' }];
 
   const bad: LineProblem[] = [{ lineId, problem: 'bad_choice' }];

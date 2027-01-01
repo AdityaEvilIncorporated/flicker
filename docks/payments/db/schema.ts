@@ -66,6 +66,7 @@ export const reversals = pgTable('dk_payments_reversals', {
   reversedAt: time('reversed_at').notNull(),
   day: date('day').notNull(),
   createdAt: createdAt(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const returns = pgTable('dk_payments_returns', {
@@ -99,6 +100,7 @@ export const otherCash = pgTable('dk_payments_other_cash', {
   at: time('at').notNull(),
   createdAt: createdAt(),
   undoesId: uuid('undoes_id'),
+  outletId: uuid('outlet_id'),
 });
 
 export const settings = pgTable('dk_payments_settings', {

@@ -4,19 +4,23 @@ import {
   defineDock,
   pageInput,
   toPage,
+  type CallerIdentity,
   type DockRouteDeps,
 } from '@flicker/dock-sdk';
+import type { Tx } from '@flicker/db';
 import { MAX_FILE_BYTES, MenuFileError, readMenuFile } from '@flicker/menu-import';
 import { channel, menuCalls, recordId } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { tellPublic } from '@flicker/station/live';
-import { getPrincipal, requirePermission } from '@flicker/station/staff';
+import { can, getPrincipal, requirePermission } from '@flicker/station/staff';
 import { and, count, desc, eq, isNotNull, isNull, lt, notExists, or, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import * as t from '../db/schema';
 import { menuManifest } from '../manifest';
 import { priceItems, readMenu } from './calls';
+import { pushPrice, readOutletMenu, readOwnPrices, setLeftOut, setOutletPrice } from './outlets';
+import { soldHere } from './rules';
 import {
   addCategory,
   addItem,
@@ -108,10 +112,18 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   // Reading
 
-  /** Everything staff need to show and edit the menu, whatever the time. */
+  /**
+   * Everything staff need to show the menu, whatever the time. Whoever may edit it gets the prices
+   * that all outlets share, and everybody else what this outlet sells, for its own prices.
+   */
   app.get('/', async (c) => {
     const session = deps.getSession(c);
-    return c.json({ menu: await deps.dataDb.withTenant(session, (tx) => loadMenu(tx, session)) });
+    const principal = getPrincipal(c);
+    const edits = principal !== undefined && can(principal.role, 'menu.manage');
+    const menu = await deps.dataDb.withTenant(session, (tx) =>
+      loadMenu(tx, session, { here: !edits }),
+    );
+    return c.json({ menu: edits ? menu : soldHere(menu) });
   });
 
   /** What can be ordered now, as every other dock gets it. */
@@ -570,6 +582,16 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
   });
 }
 
+/** For a change that another dock asks for: it is logged under the person who made it there. */
+const logOf =
+  (tx: Tx, caller: CallerIdentity): Change['log'] =>
+  async (action, details = {}) => {
+    if (caller.kind !== 'staff' || caller.principal === undefined) {
+      throw new Error('Nobody is named who changes the menu');
+    }
+    await recordActivity(tx, caller.principal, { action: action as `menu.${string}`, ...details });
+  };
+
 export function createMenuDock(options: { readonly now?: () => Date } = {}) {
   const now = options.now ?? (() => new Date());
   return defineDock({
@@ -623,6 +645,32 @@ export function createMenuDock(options: { readonly now?: () => Date } = {}) {
           return typeof value === 'string'
             ? { ok: false, refusal: { reason: value } }
             : { ok: true, value };
+        },
+      },
+      readOutletMenu: {
+        staff: 'outlets.prices',
+        answer: ({ tx, session }) => readOutletMenu(tx, session),
+      },
+      setOutletPrice: {
+        staff: 'outlets.prices',
+        answer: ({ tx, session, caller }, input) =>
+          setOutletPrice(tx, session, input, logOf(tx, caller)),
+      },
+      setLeftOut: {
+        staff: 'outlets.prices',
+        answer: ({ tx, session, caller }, input) =>
+          setLeftOut(tx, session, input, logOf(tx, caller)),
+      },
+      readOwnPrices: {
+        staff: 'menu.manage',
+        answer: ({ tx, session }, input) => readOwnPrices(tx, session, input),
+      },
+      pushPrice: {
+        staff: 'menu.manage',
+        answer: ({ tx, session, caller }, input) => {
+          const { changeId } = input;
+          const tell = tellAll(tx, session, changeId);
+          return pushPrice({ tx, session, changeId, tell, log: logOf(tx, caller) }, input);
         },
       },
     }),

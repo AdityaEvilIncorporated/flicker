@@ -19,6 +19,7 @@ Works alone: expenses and what customers owe are typed in. Sales and the GST fil
 - When a bill becomes less, the account goes down before any money is given back. If the customer paid since, the account goes below zero
 - **Cash that a customer pays on their account is in the drawer.** Accounts tells Payments (`recordCash`), and Shifts counts it at the device where it was typed. It is no payment and in no report of sales. Taken back, it leaves the drawer where it was counted. Without Payments or Shifts nobody counts it
 - A customer pays at most what they owe. Money in advance would need rules of its own
+- With several outlets, expenses and money taken from the drawer belong to one. What customers owe is one sum for all of them, and the accountant's files cover the whole restaurant
 - Deleting a customer empties the notes on their account. What they owe stays, without a name
 
 ## While it is off

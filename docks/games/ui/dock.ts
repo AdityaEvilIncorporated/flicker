@@ -15,6 +15,7 @@ export default defineDockUi({
     },
     {
       path: 'setup',
+      allOutlets: true,
       title: 'Games',
       group: 'setup',
       roles: ['owner', 'manager'],

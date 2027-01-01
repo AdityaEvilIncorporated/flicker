@@ -275,18 +275,16 @@ describe('one job for each slip', () => {
     expect(await till.take(forBills)).toBeNull();
     expect((await till.take(forKitchen))?.job.id).toBe(slip);
 
-    const outletId = id();
-    await world.superuser(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Second')`, [
-      shop.tenantId,
-      outletId,
-    ]);
-    const away = await shop.owner.printer({ outletId });
+    const there = await shop.second();
+    const away = await there.manager.printer();
+    // The list and the queue of an outlet hold its own only.
     expect(await till.refused('/jobs/take', { takeId: id(), printerId: away })).toBe(
-      'other_outlet',
+      'printer_gone',
     );
-    await till.sell(ask(kitchen(), { outletId }));
+    const slipThere = jobOf(await there.owner.sell(ask(kitchen())));
     expect(await till.take(forKitchen)).toBeNull();
-    // An event has no device, so with two outlets it must say which.
+    expect((await there.manager.take(away))?.job.id).toBe(slipThere);
+    // An event from before outlets has none, so with two it must say which.
     expect(await shop.byEvent(ask(kitchen()))).toMatchObject({
       refusal: { reason: 'outlet_needed' },
     });
@@ -760,18 +758,26 @@ test('a customer who is being deleted does not come back', async () => {
 test('a device sees and changes the jobs of its own outlet only', async () => {
   const shop = await world.restaurant();
   const [till, printerId] = [await shop.till('manager'), await shop.owner.printer()];
-  const outletId = id();
-  await world.superuser(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Second')`, [
-    shop.tenantId,
-    outletId,
-  ]);
-  const away = jobOf(await till.sell(ask(kitchen(), { outletId })));
+  const there = await shop.second();
+  const away = jobOf(await there.owner.sell(ask(kitchen())));
   expect((await till.call('GET', `/jobs/${away}`)).status).toBe(404);
   for (const path of ['print', 'skip', 'retry', 'copy']) {
     expect((await till.call('POST', `/jobs/${away}/${path}`, {})).status, path).toBe(404);
   }
-  // By email the owner is at no outlet, and sees them all.
-  expect((await shop.owner.job(away)).state).toBe('waiting');
+  expect((await there.owner.job(away)).state).toBe('waiting');
+  expect((await there.manager.job(away)).state).toBe('waiting');
+  // An owner who chose no outlet is at the first.
+  expect((await shop.owner.call('GET', `/jobs/${away}`)).status).toBe(404);
+  // Nobody can ask for paper at another outlet.
+  expect(
+    (
+      await till.send(
+        'POST',
+        '/api/docks/selling/sales',
+        ask(kitchen(), { outletId: there.outletId }),
+      )
+    ).status,
+  ).toBe(403);
   expect(await till.take(printerId)).toBeNull();
   expect(await shop.rows('jobs')).toHaveLength(1);
 });
@@ -1002,17 +1008,13 @@ test('kitchen slips come out only with a printer for them, at this outlet, if th
   const reach = async (at: { reach: () => Promise<unknown> } = till) => at.reach();
   const prints = (yes: boolean) => ({ ok: true, value: { prints: yes } });
   await shop.owner.printer({ purpose: 'bills' });
-  const outletId = id();
-  await world.superuser(`INSERT INTO outlets (tenant_id, id, name) VALUES ($1, $2, 'Second')`, [
-    shop.tenantId,
-    outletId,
-  ]);
-  await shop.owner.printer({ purpose: 'kitchen', outletId });
+  const there = await shop.second();
+  await there.owner.printer({ purpose: 'kitchen' });
   const other = await world.restaurant();
   await other.owner.printer();
   expect(await reach()).toEqual(prints(false));
-  // The owner is not at a device, so all outlets count.
-  expect(await reach(shop.owner)).toEqual(prints(true));
+  expect(await reach(shop.owner)).toEqual(prints(false));
+  expect(await reach(there.owner)).toEqual(prints(true));
   const printerId = await shop.owner.printer({ purpose: 'kitchen', outletId: shop.outletId });
   expect(await reach()).toEqual(prints(true));
   await shop.choose({ kitchen: 'never' });

@@ -27,6 +27,7 @@ export const events = pgTable('dk_catering_events', {
   cancelledBy: uuid('cancelled_by'),
   staffId: uuid('staff_id'),
   createdAt,
+  outletId: uuid('outlet_id'),
 });
 
 export const versions = pgTable('dk_catering_versions', {
@@ -53,6 +54,7 @@ export const versions = pgTable('dk_catering_versions', {
   sentAt: at('sent_at'),
   sentBy: uuid('sent_by'),
   createdAt,
+  outletId: uuid('outlet_id'),
 });
 
 export const answers = pgTable('dk_catering_answers', {
@@ -64,6 +66,7 @@ export const answers = pgTable('dk_catering_answers', {
   said: text('said'),
   answeredAt: at('answered_at').notNull(),
   createdAt,
+  outletId: uuid('outlet_id'),
 });
 
 export const payments = pgTable('dk_catering_payments', {
@@ -78,4 +81,5 @@ export const payments = pgTable('dk_catering_payments', {
   staffId: uuid('staff_id'),
   deviceId: uuid('device_id'),
   createdAt,
+  outletId: uuid('outlet_id'),
 });

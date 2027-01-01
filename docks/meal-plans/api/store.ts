@@ -1,5 +1,6 @@
 import type { TenantSession, Tx } from '@flicker/db';
 import { businessDate } from '@flicker/money';
+import type { PaymentsCalls } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
 import type { Activity } from '@flicker/station/activity';
 import { getCustomers, type CustomerRef } from '@flicker/station/customers';
@@ -27,6 +28,7 @@ export interface Act extends Place {
   /** Null for an owner who signed in by email. The activity log then says who. */
   readonly staffId: string | null;
   readonly deviceId: string | null;
+  readonly payments: PaymentsCalls;
   readonly log: (activity: Omit<Activity, 'approvedBy'>, approvedBy?: string) => Promise<void>;
   /** Lets through who may do this alone, else spends a manager's PIN given for this one record. */
   readonly approve: (

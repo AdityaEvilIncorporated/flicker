@@ -16,6 +16,7 @@ import {
   setVisitCookie,
   type VisitCredential,
 } from './cookies';
+import { firstOutletOf } from '../staff/access';
 import type { DinerVisit } from './visits';
 
 /** The Cache-Control of a public page about one person. No one keeps a copy. */
@@ -224,6 +225,27 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     return found?.status === 'active' ? found.name : undefined;
   }
 
+  /** It never changes, so it is asked once. */
+  const firstOutlets = new Map<string, string>();
+  /** Where this is. A code from before there were outlets is of the first. Undefined once it is closed. */
+  async function openOutletOf(
+    tenantId: string,
+    named: string | null | undefined,
+  ): Promise<{ readonly outletId?: string } | undefined> {
+    return dataDb.withTenant({ tenantId }, async (tx) => {
+      const first = firstOutlets.get(tenantId) ?? (await firstOutletOf(tx, tenantId));
+      if (first !== undefined) firstOutlets.set(tenantId, first);
+      const outletId = named ?? first;
+      if (outletId === undefined) return {};
+      const o = data.outlets;
+      const [found] = await tx
+        .select({ closedAt: o.closedAt })
+        .from(o)
+        .where(and(eq(o.tenantId, tenantId), eq(o.id, outletId)));
+      return found?.closedAt === null ? { outletId } : undefined;
+    });
+  }
+
   /** One answer for a code that is unknown, replaced, misspelt or of a closed restaurant. */
   async function findPlace(
     code: string,
@@ -234,7 +256,9 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     await count?.(place);
     const restaurantName = await activeName(place);
     if (restaurantName === undefined) throw new AppError('NOT_FOUND');
-    return { ...place, restaurantName };
+    const outlet = await openOutletOf(place.tenantId, place.outletId);
+    if (outlet === undefined) throw new AppError('NOT_FOUND');
+    return { ...place, ...outlet, restaurantName };
   }
 
   const openPlace: MiddlewareHandler<StationEnv> = async (c, next) => {
@@ -254,13 +278,19 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
   };
 
   /** The visit behind this cookie, or undefined once it has ended. */
-  async function findVisitOf(credential: VisitCredential): Promise<PlaceId | undefined> {
+  async function findVisitOf(
+    credential: VisitCredential,
+  ): Promise<(PlaceId & { readonly outletId: string | null }) | undefined> {
     const { tenantId, visitId } = credential;
     const v = data.dinerVisits;
     const [found] = await dataDb.withTenant({ tenantId }, (tx) =>
       tx
-        .select({ placeId: v.placeId, tokenHash: v.tokenHash })
+        .select({ placeId: v.placeId, tokenHash: v.tokenHash, outletId: data.publicCodes.outletId })
         .from(v)
+        .innerJoin(
+          data.publicCodes,
+          and(eq(data.publicCodes.tenantId, v.tenantId), eq(data.publicCodes.id, v.codeId)),
+        )
         .where(
           and(
             eq(v.tenantId, tenantId),
@@ -285,7 +315,9 @@ export function createDinerService(options: DinerServiceOptions): DinerService {
     // Only now: phones whose visit has ended must not use up what the next guests need.
     await countVisitAtPlace(c, { tenantId, placeId });
     if ((await activeName({ tenantId })) === undefined) throw new AppError('VISIT_ENDED');
-    visits.set(c, { tenantId, visitId, placeId: found.placeId });
+    const outlet = await openOutletOf(tenantId, found.outletId);
+    if (outlet === undefined) throw new AppError('VISIT_ENDED');
+    visits.set(c, { tenantId, visitId, placeId: found.placeId, ...outlet });
     await next();
   };
 

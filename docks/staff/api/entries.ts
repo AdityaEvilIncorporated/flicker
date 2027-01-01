@@ -7,7 +7,7 @@ import { staffManifest } from '../manifest';
 import type { CheckBody } from '../offline-bodies';
 import { LONGEST_ENTRY_MS, LONGEST_STAY_MS } from '../rules';
 import { keyOf, readCode } from './codes';
-import { findDevice, lockStaff, mustKnow, refuse, type Act } from './store';
+import { atAllOutlets, findDevice, lockStaff, mustKnow, refuse, type Act } from './store';
 
 export type Entry = typeof t.entries.$inferSelect;
 type Change = typeof t.changes.$inferSelect;
@@ -64,26 +64,29 @@ export async function currentEntry(
 
 /** Another stay of this person that shares time with this one. One without an end is a moment. */
 async function clashes(
-  { tx, session }: Act,
+  act: Act,
   staffId: string,
   span: { readonly inAt: Date; readonly outAt: Date | null },
   except?: string,
 ): Promise<boolean> {
+  const { tx, session } = act;
   const [inAt, outAt] = [span.inAt.toISOString(), (span.outAt ?? span.inAt).toISOString()];
-  const [found] = await tx
-    .select({ id: e.id })
-    .from(e)
-    .where(
-      and(
-        ...[eq(e.tenantId, session.tenantId), eq(e.staffId, staffId), isNull(e.removedAt)],
-        except === undefined ? undefined : ne(e.id, except),
-        sql`(${e.inAt} = ${inAt}::timestamptz OR (
+  const [found] = await atAllOutlets(act, async () =>
+    tx
+      .select({ id: e.id })
+      .from(e)
+      .where(
+        and(
+          ...[eq(e.tenantId, session.tenantId), eq(e.staffId, staffId), isNull(e.removedAt)],
+          except === undefined ? undefined : ne(e.id, except),
+          sql`(${e.inAt} = ${inAt}::timestamptz OR (
           ${e.inAt} < ${outAt}::timestamptz AND coalesce(${e.outAt}, ${e.inAt}) > ${inAt}::timestamptz)
           OR (${span.outAt === null} AND ${e.inAt} <= ${inAt}::timestamptz
             AND ${e.outAt} > ${inAt}::timestamptz))`,
-      ),
-    )
-    .limit(1);
+        ),
+      )
+      .limit(1),
+  );
   return found !== undefined;
 }
 
@@ -118,6 +121,7 @@ async function write(
         .returning();
   await tx.insert(c).values({
     ...{ tenantId, id: changeId, entryId: entry.id, inAt, outAt, at },
+    outletId: entry.outletId,
     ...{ byStaffId: staffId, deviceId, madeOffline: offline },
     ...change,
   });
@@ -163,7 +167,13 @@ async function proveHere(
 }
 
 /** Somebody checks in or out themselves. */
-export async function check(act: Act, { action, code }: CheckBody): Promise<Done> {
+export async function check(given: Act, body: CheckBody): Promise<Done> {
+  // Somebody may check out at another outlet than where they came in, or scan the code of another.
+  const act = { ...given, session: { tenantId: given.session.tenantId } };
+  return atAllOutlets(given, () => checkAnywhere(act, body));
+}
+
+async function checkAnywhere(act: Act, { action, code }: CheckBody): Promise<Done> {
   const { tx, session, staffId, at, changeId } = act;
   if (staffId === null) refuse('no_person');
   await lockStaff(act);
@@ -215,8 +225,7 @@ export async function addEntry(
   await mustKnow(act, [staffId]);
   checkSpan(act, input);
   if (await clashes(act, staffId, input)) refuse('overlaps');
-  const device = act.deviceId && (await findDevice(act.tx, act.session, act.deviceId));
-  const fresh = begun(act, act.changeId, staffId, device ? device.outletId : null, inAt);
+  const fresh = begun(act, act.changeId, staffId, act.session.outletId ?? null, inAt);
   const entry = await write(act, { ...fresh, outAt }, { kind: 'added', reason }, true);
   await inLog(act, 'added', entry);
   return { entry, repeat: false };
@@ -321,7 +330,12 @@ export async function addFromFile(
       sum.wrong += 1;
       continue;
     }
-    await write(act, { ...begun(act, id, staffId, null, inAt), outAt }, { kind: 'file', id }, true);
+    await write(
+      act,
+      { ...begun(act, id, staffId, session.outletId ?? null, inAt), outAt },
+      { kind: 'file', id },
+      true,
+    );
     sum.added += 1;
   }
   if (sum.added > 0) {

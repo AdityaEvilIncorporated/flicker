@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { Activity } from '../../activity/record';
 import type { CallDock } from '../../events/consumer';
 import type { StaffPrincipal } from '../../staff/access';
-import { can, type ApprovalAction, type Permission, type StaffRole } from '../../staff/roles';
+import { can, type ApprovalAction, type Permission, type WorkingRole } from '../../staff/roles';
 
 export const KIND_RE = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9_-]*){1,3}$/;
 /** The activity log takes codes of this length at most. */
@@ -108,7 +108,7 @@ export interface SyncKind<T = unknown> {
   ) => Promise<{ readonly review: string } | undefined>;
 }
 
-export const mayAny = (role: StaffRole, permission: SyncKind['permission'] = []): boolean =>
+export const mayAny = (role: WorkingRole, permission: SyncKind['permission'] = []): boolean =>
   permission === 'any_role' || [permission].flat().some((p) => can(role, p));
 
 /** Keeps the record on the server, unapplied, and shows it to staff with this reason. */

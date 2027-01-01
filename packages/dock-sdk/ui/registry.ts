@@ -11,6 +11,10 @@ export interface Entry {
 
 export const screenHref = (dockId: string, path: string) => `#/d/${dockId}/${path}`;
 
+/** What a manager who belongs to one outlet sees: nothing that the other outlets share. */
+export const forOneOutlet = (uis: readonly DockUi[]): readonly DockUi[] =>
+  uis.map((ui) => ({ ...ui, screens: ui.screens.filter((s) => s.allOutlets === undefined) }));
+
 /** Reads `#/d/<dock>/<screen>/<rest>`. */
 export function parseHref(
   hash: string,

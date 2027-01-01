@@ -32,7 +32,7 @@ export const barSyncKinds: SyncKind[] = [
     save: (context, body) => saveOnce(context, (act) => addRound(act, body, context.accepted)),
   }),
   defineSyncKind({
-    ...{ kind: 'bar.count', dockId: 'bar', permission: 'menu.manage', body: countBody },
+    ...{ kind: 'bar.count', dockId: 'bar', permission: 'stock.manage', body: countBody },
     save: (context, body) => saveOnce(context, (act) => saveCount(act, body)),
   }),
 ];
