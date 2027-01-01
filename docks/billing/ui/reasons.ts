@@ -26,6 +26,10 @@ export const REFUSALS: Readonly<Record<string, string>> = {
   not_found: 'This bill is no longer there.',
   nothing_to_bill: 'There is nothing to bill.',
   number_taken: 'That number was just used. Try again.',
+  offer_changed:
+    'The offer was changed or chosen too long ago, so it was taken off. Choose it again.',
+  offer_ended: 'The offer has ended or was used already, so it was taken off.',
+  offer_off: 'Offers are not available now, so it was taken off.',
   order_cancelled: 'The order was cancelled, so there is nothing to bill.',
   order_held: 'The order is still held. Send it first.',
   order_not_found: 'The order is no longer there.',

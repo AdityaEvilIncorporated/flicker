@@ -41,7 +41,8 @@ export function registerRewardsPublicRoutes(
         pointPaise: rules?.pointPaise ?? 0,
         ending: endingFirst(lots),
         level: levelOf(levels, earned)?.name ?? null,
-        nextLevel: next === undefined ? null : { name: next.name, points: next.fromPoints - earned },
+        nextLevel:
+          next === undefined ? null : { name: next.name, points: next.fromPoints - earned },
         offers: (await listOffers(act))
           .filter(
             ({ kind, terms: o }) =>

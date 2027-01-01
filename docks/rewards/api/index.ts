@@ -201,6 +201,21 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     return c.json({ rules: rules === undefined ? null : shownRules(rules) });
   });
 
+  /** What there is at all, so that a bill shows no button for what the restaurant does not have. */
+  app.get('/ready', mayServe, async (c) => {
+    const session = deps.getSession(c);
+    const ready = await deps.dataDb.withTenant(session, async (tx) => {
+      const rules = await newestRules({ tx, session });
+      const offers = (await listOffers({ tx, session })).filter((o) => o.terms.active);
+      return {
+        /** Switched off, earned points can still be used. */
+        toUse: rules !== undefined || offers.length > 0,
+        toNote: rules?.active === true || offers.some((o) => o.terms.everyVisits !== null),
+      };
+    });
+    return c.json(ready);
+  });
+
   app.post('/points', mayManage, async (c) => {
     const input = await readJson(c, pointRulesInput);
     return change(c, async (act) => {
@@ -355,7 +370,8 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       const input = await readJson(c, choicesInput);
       const done = await run(c, async (act) => {
         const { customerId } = input;
-        const member = customerId === null ? null : ((await findMember(act, { customerId })) ?? null);
+        const member =
+          customerId === null ? null : ((await findMember(act, { customerId })) ?? null);
         const { billing } = othersOf(c, act.tx);
         const orders = deps.callDock(c, 'orders', ordersCalls, act.tx);
         const choices = await choicesFor(act, {

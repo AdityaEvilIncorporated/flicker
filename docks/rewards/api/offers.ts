@@ -43,7 +43,11 @@ type Ask = Pick<Act, 'tx' | 'session'>;
 export async function listOffers({ tx, session }: Ask): Promise<Offer[]> {
   const [o, terms] = [t.offers, t.offerTerms];
   const mine = eq(o.tenantId, session.tenantId);
-  const offers = await tx.select().from(o).where(mine).orderBy(sql`${o.createdAt} DESC, ${o.id}`);
+  const offers = await tx
+    .select()
+    .from(o)
+    .where(mine)
+    .orderBy(sql`${o.createdAt} DESC, ${o.id}`);
   const newest = await tx
     .selectDistinctOn([terms.offerId])
     .from(terms)
@@ -269,6 +273,7 @@ export const shownPick = (p: PickRow) => ({
   amountPaise: p.amountPaise,
   subtotalPaise: p.subtotalPaise,
 });
+export type ShownPick = ReturnType<typeof shownPick>;
 
 /** Keeps what staff chose, so that the bill can name it by one id that says nothing about the guest. */
 export async function makePick(

@@ -246,10 +246,7 @@ export async function noteTyped(
   const same = await act.tx
     .select({ id: v.id })
     .from(v)
-    .leftJoin(
-      t.visitEnds,
-      and(eq(t.visitEnds.tenantId, v.tenantId), eq(t.visitEnds.visitId, v.id)),
-    )
+    .leftJoin(t.visitEnds, and(eq(t.visitEnds.tenantId, v.tenantId), eq(t.visitEnds.visitId, v.id)))
     .where(and(eq(v.tenantId, tenantId), eq(v.day, day), eq(v.referenceMark, referenceMark)));
   for (const one of same) {
     if ((await openVisits(act, { visitId: one.id })).length > 0) refuse('already_noted');

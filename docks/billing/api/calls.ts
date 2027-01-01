@@ -57,8 +57,7 @@ async function summaries(
     const bill = found.find((b) => b.row.id === id);
     if (bill === undefined) continue;
     const { row, voided, split } = bill;
-    const replaces =
-      row.correctsBillId === null ? [] : await correctedBefore(tx, session, row.id);
+    const replaces = row.correctsBillId === null ? [] : await correctedBefore(tx, session, row.id);
     const payable = payablePaise(bill);
     all.push({
       billId: row.id,

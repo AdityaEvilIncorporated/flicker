@@ -38,8 +38,7 @@ const MOST_POINTS = 10_000_000;
 export const pointsFor = (
   paise: number,
   { earnPaise, percent }: { readonly earnPaise: number; readonly percent: number },
-): number =>
-  Math.min(Math.floor((Math.max(paise, 0) * percent) / (earnPaise * 100)), MOST_POINTS);
+): number => Math.min(Math.floor((Math.max(paise, 0) * percent) / (earnPaise * 100)), MOST_POINTS);
 
 /** How many points can be used on a bill of this much. */
 export function mostPoints(
