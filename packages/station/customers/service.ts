@@ -360,6 +360,24 @@ export async function showCustomerPhone(
   return row.phone;
 }
 
+/**
+ * Names and numbers of those a rider is on the way to. Give only the customers of runs that are with
+ * this very person now, and write in the activity log when a run is given to them.
+ */
+export async function getCarriedCustomers(
+  tx: Tx,
+  actor: Principal,
+  ids: readonly string[],
+): Promise<Map<string, { readonly name: string | null; readonly phone: string | null }>> {
+  assertMay(actor, 'deliveries.carry');
+  if (ids.length === 0) return new Map();
+  const rows = await tx
+    .select({ id: t.id, name: t.name, phone: t.phone })
+    .from(t)
+    .where(and(eq(t.tenantId, actor.tenantId), inArray(t.id, [...ids]), isNull(t.deletedAt)));
+  return new Map(rows.map(({ id, name, phone }) => [id, { name, phone }]));
+}
+
 /** Records a yes or no to messages, with the time and the place. */
 export async function setMessageConsent(
   tx: Tx,

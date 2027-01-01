@@ -7,7 +7,9 @@ export const STAFF_ROLES = ['owner', 'manager', 'cashier', 'waiter', 'kitchen'] 
 // number. Also reservations and pre-orders, which are lists of customers. customers.phone: see a
 // number, and correct a name or number. waitlist.keep: only who waits at the door now.
 // orders.past: finished orders, which together are the day's sales.
-const KITCHEN = ['kitchen.tickets', 'kitchen.status', 'stock.mark'] as const;
+// deliveries.pack: what goes in, without customers or money. deliveries.carry: the runs given to them,
+// with address and phone until they end. deliveries.manage: the whole log, and riders' cash.
+const KITCHEN = ['kitchen.tickets', 'kitchen.status', 'stock.mark', 'deliveries.pack'] as const;
 const WAITER = [
   'orders.take',
   'tables.serve',
@@ -15,6 +17,8 @@ const WAITER = [
   'payments.collect',
   'waitlist.keep',
   'stock.mark',
+  'deliveries.pack',
+  'deliveries.carry',
 ] as const;
 const CASHIER = [
   'orders.take',
@@ -26,6 +30,9 @@ const CASHIER = [
   'waitlist.keep',
   'customers.use',
   'customers.phone',
+  'deliveries.pack',
+  'deliveries.carry',
+  'deliveries.manage',
 ] as const;
 
 /** What a manager's PIN can approve for someone who may not do it alone. */
