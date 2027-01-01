@@ -113,6 +113,24 @@ export function extractPgCode(err: unknown): string | undefined {
   return undefined;
 }
 
+/** What `pg` says when no connection came free, or none could be opened, in time. */
+const NO_CONNECTION = new Set([
+  'timeout exceeded when trying to connect',
+  'Connection terminated due to connection timeout',
+]);
+/** How long a page waits before it asks again. */
+export const BUSY_SECONDS = 2;
+
+/** Too much arrived at once, and nothing of this step was saved. `pg` gives this error no code, so its fixed words are compared. */
+function isBusy(err: unknown): boolean {
+  let current = err;
+  for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
+    if (NO_CONNECTION.has(current.message)) return true;
+    current = current.cause;
+  }
+  return false;
+}
+
 function fromPgCode(pgCode: string): ErrorCode {
   if (pgCode === '23505') return 'CONFLICT';
   if (pgCode === '23503') return 'REFERENCE_INVALID';
@@ -173,7 +191,7 @@ function safeIssueCodes(err: ZodError): readonly string[] {
 
 /**
  * Maps any thrown value into a static catalog entry and safe metadata for logging.
- * Never reads err.message, err.stack, err.detail, err.hint, or Zod paths/keys/messages.
+ * Never passes on err.message (`isBusy` compares it with fixed words), nor reads err.stack, err.detail, err.hint, or Zod paths/keys/messages.
  */
 export function classifyError(err: unknown): ClassifiedError {
   if (err instanceof AppError) {
@@ -199,6 +217,14 @@ export function classifyError(err: unknown): ClassifiedError {
   }
 
   const pgCode = extractPgCode(err);
+  // 53300: Postgres itself has no room for one more connection.
+  if (pgCode === '53300' || isBusy(err)) {
+    const { status, message } = ERROR_CATALOG.SERVICE_UNAVAILABLE;
+    return {
+      ...{ code: 'SERVICE_UNAVAILABLE', status, message, retryAfterSeconds: BUSY_SECONDS },
+      ...(pgCode === undefined ? {} : { pgCode }),
+    };
+  }
   if (pgCode !== undefined) {
     const code = fromPgCode(pgCode);
     const spec = ERROR_CATALOG[code];
