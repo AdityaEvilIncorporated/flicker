@@ -1,133 +1,153 @@
 /* Tokens from the design system. Status names hold the fill; `on-` names hold the text on it. */
-@import '@fontsource-variable/instrument-sans';
+/* Anek, by Ek Type in Mumbai. Cut down to what we write with, so that it loads quickly (fonts/README.md). */
+@font-face {
+  font-family: 'Anek';
+  src: url('./fonts/anek.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+/* Fetched only when a name has such a letter. */
+@font-face {
+  font-family: 'Anek';
+  src: url('./fonts/anek-accents.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+A1-A8, U+AA-AF, U+B1-B6, U+B8-D6, U+D8-FF;
+}
+@font-face {
+  font-family: 'Anek Narrow';
+  src: url('./fonts/anek-narrow.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
 
 /* Lets Tailwind see the classes used inside this package (L-003). */
 @source './';
 
 :root {
   color-scheme: light;
-  --ui-primary: #0f766e;
+  --ui-primary: #17603a;
   --ui-on-primary: #ffffff;
-  --ui-primary-container: #ccfbf1;
-  --ui-on-primary-container: #115e59;
-  --ui-secondary: #b45309;
+  --ui-primary-container: #d3ecdc;
+  --ui-on-primary-container: #0c3f25;
+  --ui-secondary: #8a5200;
   --ui-on-secondary: #ffffff;
-  --ui-secondary-container: #fef3c7;
-  --ui-on-secondary-container: #78350f;
-  --ui-error: #dc2626;
+  --ui-secondary-container: #ffe9b0;
+  --ui-on-secondary-container: #432b00;
+  --ui-error: #bf2f1c;
   --ui-on-error: #ffffff;
-  --ui-error-container: #fee2e2;
-  --ui-on-error-container: #7f1d1d;
-  --ui-surface: #fafafa;
-  --ui-on-surface: #11181c;
-  --ui-on-surface-variant: #4b5563;
+  --ui-error-container: #fbdcd5;
+  --ui-on-error-container: #6a160a;
+  --ui-surface: #eef0ef;
+  --ui-on-surface: #161917;
+  --ui-on-surface-variant: #535d58;
   --ui-surface-bright: #ffffff;
-  --ui-surface-low: #f4f6f6;
-  --ui-surface-mid: #eef2f1;
-  --ui-surface-high: #e5eae9;
-  --ui-outline: #6b7280;
-  --ui-outline-variant: #d1d5db;
-  --ui-inverse-surface: #181f22;
-  --ui-inverse-on-surface: #f9fafb;
+  --ui-surface-low: #f6f7f6;
+  --ui-surface-mid: #e4e8e6;
+  --ui-surface-high: #dde2df;
+  --ui-outline: #75807a;
+  --ui-outline-variant: #dfe3e1;
+  --ui-inverse-surface: #1f2422;
+  --ui-inverse-on-surface: #f6f7f6;
   --ui-free: #ffffff;
-  --ui-on-free: #11181c;
-  --ui-seated: #dbeafe;
-  --ui-on-seated: #1e3a8a;
-  --ui-new-order: #fef08a;
-  --ui-on-new-order: #713f12;
-  --ui-ready: #dcfce7;
-  --ui-on-ready: #14532d;
-  --ui-bill-due: #ede9fe;
-  --ui-on-bill-due: #4c1d95;
-  --ui-paid: #f4f4f5;
-  --ui-on-paid: #18181b;
-  --ui-overdue: #fee2e2;
-  --ui-on-overdue: #7f1d1d;
+  --ui-on-free: #161917;
+  --ui-seated: #d3dce2;
+  --ui-on-seated: #17242d;
+  --ui-new-order: #ffc42b;
+  --ui-on-new-order: #2a1c00;
+  --ui-ready: #62c689;
+  --ui-on-ready: #062412;
+  --ui-bill-due: #47428f;
+  --ui-on-bill-due: #ffffff;
+  --ui-paid: #e1e5e3;
+  --ui-on-paid: #161917;
+  --ui-overdue: #c4321f;
+  --ui-on-overdue: #ffffff;
 }
 
 /* Not on paper, which is white. */
 @media screen and (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
-    --ui-primary: #2dd4bf;
-    --ui-on-primary: #042f2e;
-    --ui-primary-container: #115e59;
-    --ui-on-primary-container: #ccfbf1;
-    --ui-secondary: #fbbf24;
-    --ui-on-secondary: #451a03;
-    --ui-secondary-container: #92400e;
-    --ui-on-secondary-container: #fef3c7;
-    --ui-error: #f87171;
-    --ui-on-error: #450a0a;
-    --ui-error-container: #991b1b;
-    --ui-on-error-container: #fee2e2;
-    --ui-surface: #0f1416;
-    --ui-on-surface: #f3f4f6;
-    --ui-on-surface-variant: #9ca3af;
-    --ui-surface-bright: #161c1e;
-    --ui-surface-low: #161c1e;
-    --ui-surface-mid: #1c2326;
-    --ui-surface-high: #252e32;
-    --ui-outline: #6b7280;
-    --ui-outline-variant: #374151;
-    --ui-inverse-surface: #f3f4f6;
-    --ui-inverse-on-surface: #11181c;
-    --ui-free: #1c2326;
-    --ui-on-free: #f3f4f6;
-    --ui-seated: #1d4ed8;
-    --ui-on-seated: #dbeafe;
-    --ui-new-order: #854d0e;
-    --ui-on-new-order: #fef08a;
-    --ui-ready: #14532d;
-    --ui-on-ready: #dcfce7;
-    --ui-bill-due: #6d28d9;
-    --ui-on-bill-due: #ede9fe;
-    --ui-paid: #3f3f46;
-    --ui-on-paid: #f4f4f5;
-    --ui-overdue: #b91c1c;
-    --ui-on-overdue: #fee2e2;
+    --ui-primary: #7fd3a0;
+    --ui-on-primary: #06281a;
+    --ui-primary-container: #1f4a33;
+    --ui-on-primary-container: #d3f0de;
+    --ui-secondary: #ffc86b;
+    --ui-on-secondary: #2e1d00;
+    --ui-secondary-container: #4f3a10;
+    --ui-on-secondary-container: #ffe9b8;
+    --ui-error: #ff8a75;
+    --ui-on-error: #3c0800;
+    --ui-error-container: #6e2013;
+    --ui-on-error-container: #ffdfd8;
+    --ui-surface: #111312;
+    --ui-on-surface: #f0f3f1;
+    --ui-on-surface-variant: #a7b0ab;
+    --ui-surface-bright: #1c1f1e;
+    --ui-surface-low: #171a19;
+    --ui-surface-mid: #262a28;
+    --ui-surface-high: #303532;
+    --ui-outline: #7f8984;
+    --ui-outline-variant: #2e3331;
+    --ui-inverse-surface: #eef0ef;
+    --ui-inverse-on-surface: #161917;
+    --ui-free: #1c1f1e;
+    --ui-on-free: #f0f3f1;
+    --ui-seated: #2e3e49;
+    --ui-on-seated: #dfe9ef;
+    --ui-new-order: #f5b927;
+    --ui-on-new-order: #2a1c00;
+    --ui-ready: #4fb878;
+    --ui-on-ready: #04200f;
+    --ui-bill-due: #a39df0;
+    --ui-on-bill-due: #14113a;
+    --ui-paid: #282c2a;
+    --ui-on-paid: #f0f3f1;
+    --ui-overdue: #f0654e;
+    --ui-on-overdue: #2b0500;
   }
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --ui-primary: #2dd4bf;
-  --ui-on-primary: #042f2e;
-  --ui-primary-container: #115e59;
-  --ui-on-primary-container: #ccfbf1;
-  --ui-secondary: #fbbf24;
-  --ui-on-secondary: #451a03;
-  --ui-secondary-container: #92400e;
-  --ui-on-secondary-container: #fef3c7;
-  --ui-error: #f87171;
-  --ui-on-error: #450a0a;
-  --ui-error-container: #991b1b;
-  --ui-on-error-container: #fee2e2;
-  --ui-surface: #0f1416;
-  --ui-on-surface: #f3f4f6;
-  --ui-on-surface-variant: #9ca3af;
-  --ui-surface-bright: #161c1e;
-  --ui-surface-low: #161c1e;
-  --ui-surface-mid: #1c2326;
-  --ui-surface-high: #252e32;
-  --ui-outline: #6b7280;
-  --ui-outline-variant: #374151;
-  --ui-inverse-surface: #f3f4f6;
-  --ui-inverse-on-surface: #11181c;
-  --ui-free: #1c2326;
-  --ui-on-free: #f3f4f6;
-  --ui-seated: #1d4ed8;
-  --ui-on-seated: #dbeafe;
-  --ui-new-order: #854d0e;
-  --ui-on-new-order: #fef08a;
-  --ui-ready: #14532d;
-  --ui-on-ready: #dcfce7;
-  --ui-bill-due: #6d28d9;
-  --ui-on-bill-due: #ede9fe;
-  --ui-paid: #3f3f46;
-  --ui-on-paid: #f4f4f5;
-  --ui-overdue: #b91c1c;
-  --ui-on-overdue: #fee2e2;
+  --ui-primary: #7fd3a0;
+  --ui-on-primary: #06281a;
+  --ui-primary-container: #1f4a33;
+  --ui-on-primary-container: #d3f0de;
+  --ui-secondary: #ffc86b;
+  --ui-on-secondary: #2e1d00;
+  --ui-secondary-container: #4f3a10;
+  --ui-on-secondary-container: #ffe9b8;
+  --ui-error: #ff8a75;
+  --ui-on-error: #3c0800;
+  --ui-error-container: #6e2013;
+  --ui-on-error-container: #ffdfd8;
+  --ui-surface: #111312;
+  --ui-on-surface: #f0f3f1;
+  --ui-on-surface-variant: #a7b0ab;
+  --ui-surface-bright: #1c1f1e;
+  --ui-surface-low: #171a19;
+  --ui-surface-mid: #262a28;
+  --ui-surface-high: #303532;
+  --ui-outline: #7f8984;
+  --ui-outline-variant: #2e3331;
+  --ui-inverse-surface: #eef0ef;
+  --ui-inverse-on-surface: #161917;
+  --ui-free: #1c1f1e;
+  --ui-on-free: #f0f3f1;
+  --ui-seated: #2e3e49;
+  --ui-on-seated: #dfe9ef;
+  --ui-new-order: #f5b927;
+  --ui-on-new-order: #2a1c00;
+  --ui-ready: #4fb878;
+  --ui-on-ready: #04200f;
+  --ui-bill-due: #a39df0;
+  --ui-on-bill-due: #14113a;
+  --ui-paid: #282c2a;
+  --ui-on-paid: #f0f3f1;
+  --ui-overdue: #f0654e;
+  --ui-on-overdue: #2b0500;
 }
 
 /*
@@ -207,16 +227,16 @@
   --ui-on-primary: #201800;
   --ui-primary-container: #3a3218;
   --ui-on-primary-container: #f6e3ad;
-  --ui-secondary: #fbbf24;
-  --ui-on-secondary: #451a03;
-  --ui-secondary-container: #92400e;
-  --ui-on-secondary-container: #fef3c7;
-  --ui-error: #f87171;
-  --ui-on-error: #450a0a;
-  --ui-error-container: #991b1b;
-  --ui-on-error-container: #fee2e2;
-  --ui-inverse-surface: #f3f4f6;
-  --ui-inverse-on-surface: #11181c;
+  --ui-secondary: #ffc86b;
+  --ui-on-secondary: #2e1d00;
+  --ui-secondary-container: #4f3a10;
+  --ui-on-secondary-container: #ffe9b8;
+  --ui-error: #ff8a75;
+  --ui-on-error: #3c0800;
+  --ui-error-container: #6e2013;
+  --ui-on-error-container: #ffdfd8;
+  --ui-inverse-surface: #eef0ef;
+  --ui-inverse-on-surface: #161917;
 }
 
 @theme inline {
@@ -263,43 +283,88 @@
   --color-overdue: var(--ui-overdue);
   --color-on-overdue: var(--ui-on-overdue);
 
-  --font-sans: 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-sans: 'Anek', system-ui, sans-serif;
+  /* For what is read from a distance: table names, tokens, totals. Always bold. */
+  --font-narrow: 'Anek Narrow', 'Anek', system-ui, sans-serif;
 
-  --text-display: 1.75rem;
-  --text-display--line-height: 2.125rem;
+  --text-display: 2.25rem;
+  --text-display--line-height: 2.5rem;
   --text-display--font-weight: 700;
-  --text-headline: 1.5rem;
-  --text-headline--line-height: 1.875rem;
+  --text-headline: 1.75rem;
+  --text-headline--line-height: 2.125rem;
   --text-headline--font-weight: 700;
-  --text-heading: 1.25rem;
-  --text-heading--line-height: 1.625rem;
-  --text-heading--font-weight: 600;
-  --text-title: 1.125rem;
+  --text-heading: 1.375rem;
+  --text-heading--line-height: 1.75rem;
+  --text-heading--font-weight: 650;
+  --text-title: 1.1875rem;
   --text-title--line-height: 1.5rem;
   --text-title--font-weight: 600;
-  --text-body-lg: 1rem;
+  --text-body-lg: 1.0625rem;
   --text-body-lg--line-height: 1.5rem;
   --text-body-lg--font-weight: 400;
-  --text-body: 0.875rem;
-  --text-body--line-height: 1.25rem;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.375rem;
   --text-body--font-weight: 400;
-  --text-label-lg: 0.9375rem;
-  --text-label-lg--line-height: 1.25rem;
+  --text-label-lg: 1rem;
+  --text-label-lg--line-height: 1.375rem;
   --text-label-lg--font-weight: 600;
-  --text-label: 0.8125rem;
-  --text-label--line-height: 1.125rem;
+  --text-label: 0.875rem;
+  --text-label--line-height: 1.25rem;
   --text-label--font-weight: 600;
-  --text-caption: 0.75rem;
-  --text-caption--line-height: 1rem;
-  --text-caption--font-weight: 500;
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.125rem;
+  --text-caption--font-weight: 450;
 
-  --radius-sm: 6px;
-  --radius: 10px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 24px;
+  --radius-sm: 4px;
+  --radius: 8px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 20px;
 
   --spacing-touch: 48px;
+}
+
+/* White paper on the grey counter. It needs no edge, and never stands inside another one. */
+@utility panel {
+  border-radius: var(--radius-lg);
+  background: var(--ui-surface-bright);
+}
+
+/* A list of rows. On a phone it runs from edge to edge, past the padding of the page. */
+@utility panel-rows {
+  background: var(--ui-surface-bright);
+  border-radius: var(--radius-lg);
+  @media (width < 40rem) {
+    margin-inline: -1rem;
+    border-radius: 0;
+  }
+}
+
+/* Large figures and names, such as a table's or a token. */
+@utility figure {
+  font-family: var(--font-narrow);
+  font-weight: 700;
+}
+
+/* One of a few things to show. The chosen one is black: green is for what does something. */
+@utility pick {
+  display: inline-flex;
+  min-height: var(--spacing-touch);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: var(--radius);
+  background: var(--ui-surface-high);
+  padding-inline: 1rem;
+  font-size: var(--text-label-lg);
+  line-height: var(--text-label-lg--line-height);
+  font-weight: 600;
+  white-space: nowrap;
+  &:is([aria-pressed='true'], [aria-checked='true'], [aria-current='true']) {
+    background: var(--ui-inverse-surface);
+    color: var(--ui-inverse-on-surface);
+  }
 }
 
 @layer base {
@@ -307,8 +372,8 @@
     background: var(--ui-surface);
     color: var(--ui-on-surface);
     font-family: var(--font-sans);
-    font-size: 0.875rem;
-    line-height: 1.25rem;
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
     font-variant-numeric: tabular-nums;
     -webkit-tap-highlight-color: transparent;
   }

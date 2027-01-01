@@ -252,9 +252,9 @@ export function Staff({
               <SyncBadge link={!held} />
               {person.staffId !== undefined && (
                 <Button
-                  look="secondary"
+                  look="quiet"
                   icon={<Users aria-hidden className="size-5" />}
-                  className="gap-0 px-3 sm:gap-2 sm:px-4"
+                  className="gap-0 px-3 text-on-surface! sm:gap-2"
                   onClick={startSwitching}
                 >
                   <span className="sr-only sm:not-sr-only">Switch</span>
