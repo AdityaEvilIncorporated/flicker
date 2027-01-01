@@ -54,26 +54,24 @@ function Scratch({ card, code }: { card: Card; code: string }) {
           )}
         </div>
         {!open && <Foil onOpen={show} />}
+        <p role="status" className="sr-only">
+          {open && (prize === null ? 'No prize' : `You won ${prize.name}`)}
+        </p>
       </div>
       {!open && (
         <Button look="secondary" onClick={show}>
           Show it without scratching
         </Button>
       )}
-      <div role="status" className="empty:hidden">
-        {open && prize !== null && prize.state !== 'open' && (
-          <p>
-            {prize.state === 'given'
-              ? 'You have had this prize. Enjoy it.'
-              : prize.state === 'ended'
-                ? `The last day for it was ${dayInWords(prize.lastDay)}.`
-                : 'The bill of this card was cancelled, so the prize does not count.'}
-          </p>
-        )}
-        {open && (
-          <span className="sr-only">{prize === null ? 'No prize' : `You won ${prize.name}`}</span>
-        )}
-      </div>
+      {open && prize !== null && prize.state !== 'open' && (
+        <p>
+          {prize.state === 'given'
+            ? 'You have had this prize. Enjoy it.'
+            : prize.state === 'ended'
+              ? `The last day for it was ${dayInWords(prize.lastDay)}.`
+              : 'The bill of this card was cancelled, so the prize does not count.'}
+        </p>
+      )}
       {open && prize?.state === 'open' && (
         <ShowCode code={code} label="Your card’s code">
           Show this at the counter by {dayInWords(prize.lastDay)}. Keep this page, or take a picture

@@ -56,7 +56,7 @@ export function BillPage({
     view && !view.card && !view.visit && (view.problem !== null || view.games.length === 0);
   return (
     <>
-      <PageHeader back={onBack} title="Games for this bill" />
+      <PageHeader back={onBack} title="Games" />
       <NeedsInternet>No internet. Games need a connection.</NeedsInternet>
       {failed !== undefined && (
         <>
