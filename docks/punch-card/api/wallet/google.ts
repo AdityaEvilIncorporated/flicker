@@ -12,7 +12,10 @@ export interface Wallet {
   readonly origin: string;
   /** Makes it, or changes what is there. */
   put(kind: PassKind, id: string, content: object): Promise<void>;
-  /** False when nobody has put it in a wallet. */
+  /**
+   * False when nobody has put it in a wallet. That is asked first: then Google is told only the id, and
+   * nothing of the content.
+   */
   change(kind: PassKind, id: string, content: object): Promise<boolean>;
   /** The page at Google where the guest adds the pass. */
   link(objectId: string, classId: string): string;
@@ -89,14 +92,19 @@ export function createGoogleWallet({
     return access.token;
   };
 
-  const send = async (method: 'POST' | 'PATCH', path: string, body: object, allowed: number) => {
+  const send = async (
+    method: 'GET' | 'POST' | 'PATCH',
+    path: string,
+    allowed: number,
+    body?: object,
+  ) => {
     const res = await reach(`${API}/${path}`, {
       method,
       headers: {
         authorization: `Bearer ${await signedIn()}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify(body),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     await res.body?.cancel();
     if (res.status === 401) access = undefined;
@@ -106,18 +114,19 @@ export function createGoogleWallet({
     return res.ok;
   };
 
-  const change: Wallet['change'] = (kind, id, content) =>
-    send('PATCH', `${kind}/${encodeURIComponent(id)}`, content, 404);
+  const at = (kind: PassKind, id: string) => `${kind}/${encodeURIComponent(id)}`;
+  const patch: Wallet['change'] = (kind, id, content) => send('PATCH', at(kind, id), 404, content);
 
   return {
     issuerId,
     origin,
-    change,
+    change: async (kind, id, content) =>
+      (await send('GET', at(kind, id), 404)) && (await patch(kind, id, content)),
     async put(kind, id, content) {
-      if (await change(kind, id, content)) return;
+      if (await patch(kind, id, content)) return;
       // Made by another request meanwhile: then that one is changed.
-      if (await send('POST', kind, { id, ...content }, 409)) return;
-      await change(kind, id, content);
+      if (await send('POST', kind, 409, { id, ...content })) return;
+      await patch(kind, id, content);
     },
     link: (objectId, classId) =>
       `https://pay.google.com/gp/v/save/${sign({

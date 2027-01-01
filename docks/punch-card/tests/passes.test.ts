@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { expect, test, vi } from 'vitest';
 import { createWalletPasses, standInWallet } from '../api/index';
 import { punchCardWorld } from './world';
@@ -32,17 +32,19 @@ async function setUp(more: object = {}) {
     return { status: res.status, type: res.headers.get('content-type'), res };
   };
   const add = async () => (await (await get(`/cards/${link.card}/wallet`)).res.json()) as unknown;
-  const pass = () => there.get(`${wallet.issuerId}.c${link.card}`);
-  return { shop, till, cardId, link, get, add, pass };
+  const hash = createHash('sha256').update(link.card).digest('hex').slice(0, 32);
+  const passId = `${wallet.issuerId}.c${hash}`;
+  const pass = () => there.get(passId);
+  return { shop, till, cardId, link, get, add, pass, passId };
 }
 const points = (stamps: string) => ({ loyaltyPoints: { balance: { string: stamps } } });
 
 test('a guest adds the card, and each stamp, reward and use reaches the pass', async () => {
-  const { till, cardId, link, add, pass } = await setUp();
+  const { till, cardId, add, pass, passId } = await setUp();
   await till.stamp(cardId);
   expect(pass()).toBeUndefined();
   expect(await add()).toEqual({
-    url: `https://pay.google.com/gp/v/save/${wallet.issuerId}.c${link.card}`,
+    url: `https://pay.google.com/gp/v/save/${passId}`,
   });
   expect(pass()).toMatchObject({ state: 'ACTIVE', ...points('1/3') });
   await till.stamp(cardId);

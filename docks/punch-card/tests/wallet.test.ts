@@ -31,6 +31,8 @@ function open(jwt: string) {
 function google(answers: number[] = []) {
   const made = new Map<string, object>();
   const asked: string[] = [];
+  /** Everything that was in a request. */
+  const told: string[] = [];
   let signIns = 0;
   const fetch = (async (url: string, init: RequestInit) => {
     if (url === 'https://oauth2.googleapis.com/token') {
@@ -42,15 +44,16 @@ function google(answers: number[] = []) {
     const path = url.replace('https://walletobjects.googleapis.com/walletobjects/v1/', '');
     asked.push(`${init.method} ${path}`);
     expect(new Headers(init.headers).get('authorization')).toBe(`Bearer t${signIns}`);
-    const body = JSON.parse(init.body as string) as { id?: string };
+    const body = JSON.parse((init.body as string | undefined) ?? '{}') as { id?: string };
+    told.push(...(init.body === undefined ? [] : [init.body as string]));
     const next = answers.shift();
     if (next !== undefined) return Response.json({ error: 'secret words' }, { status: next });
     const at = init.method === 'POST' ? `${path}/${body.id}` : path;
-    if (init.method === 'PATCH' && !made.has(at)) return new Response(null, { status: 404 });
+    if (init.method !== 'POST' && !made.has(at)) return new Response(null, { status: 404 });
     made.set(at, { ...made.get(at), ...body });
     return Response.json({});
   }) as typeof globalThis.fetch;
-  return { fetch, made, asked, signIns: () => signIns };
+  return { fetch, made, asked, told, signIns: () => signIns };
 }
 const walletOf = (fetch: typeof globalThis.fetch, now?: () => number) =>
   createGoogleWallet({ issuerId: ISSUER, key, origin: ORIGIN, fetch, ...(now ? { now } : {}) });
@@ -76,13 +79,20 @@ describe('Google', () => {
     expect(there.asked.map((a) => a.split(' ')[0])).toEqual(['PATCH', 'POST', 'PATCH']);
   });
 
-  test('a card that nobody added is no error', async () => {
-    expect(await walletOf(google().fetch).change('loyaltyObject', `${ISSUER}.a`, {})).toBe(false);
+  test('of a card that nobody added, Google is told only the id', async () => {
+    const there = google();
+    const wallet = walletOf(there.fetch);
+    expect(await wallet.change('loyaltyObject', `${ISSUER}.a`, { state: 'ACTIVE' })).toBe(false);
+    expect(there.asked).toEqual([`GET loyaltyObject/${ISSUER}.a`]);
+    expect(there.told).toEqual([]);
+    await wallet.put('loyaltyObject', `${ISSUER}.a`, {});
+    expect(await wallet.change('loyaltyObject', `${ISSUER}.a`, { state: 'ACTIVE' })).toBe(true);
+    expect(there.asked.slice(-2).map((a) => a.split(' ')[0])).toEqual(['GET', 'PATCH']);
   });
 
   test('an error names the request and nothing of what was said', async () => {
     const failed = walletOf(google([500]).fetch).change('loyaltyObject', `${ISSUER}.a`, {});
-    await expect(failed).rejects.toThrow(/^Google Wallet PATCH loyaltyObject: 500$/);
+    await expect(failed).rejects.toThrow(/^Google Wallet GET loyaltyObject: 500$/);
   });
 
   test('it signs in again when its time is over, or Google says so', async () => {

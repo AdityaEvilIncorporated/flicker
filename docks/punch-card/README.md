@@ -73,9 +73,12 @@ The guest's page has "Add to Google Wallet" when the server has its two settings
 
 - The pass has the restaurant's name, the card's colours, a picture of the stamps, the rewards that are ready
   and the card's code to scan. Nothing about the person, so no name or number goes to Google
+- Google gets a card only after its guest pressed the button. For any other card that changes, it is asked
+  whether it has a pass with this id, and the answer 404 ends it. The id is a hash, so it does not open the
+  card, and it must stay as it is: a pass is found by it
 - `api/wallet/passes.ts` sends a change a moment after it is saved, also for a stamp that came from a device
-  without internet, and tries three more times. Nothing is stored about it: for a card that nobody added,
-  Google answers 404, and that is all. What is lost in a restart comes with the card's next change
+  without internet, and tries three more times. We store nothing about it. What is lost in a restart comes with
+  the card's next change
 - Not sent by itself: a new reward or look for everybody, a reward that ended, and a deleted customer. Each
   comes with the card's next change, or when the guest presses the button again
 - `api/wallet/picture.ts` draws the stamps, because a pass takes pictures and none of our screens

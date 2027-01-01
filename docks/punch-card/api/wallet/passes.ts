@@ -101,9 +101,11 @@ export function createWalletPasses({
   /** A change that was given up. */
   readonly onProblem?: () => void;
 }): WalletPasses {
-  const classOf = (tenantId: string) =>
-    `${wallet.issuerId}.r${createHash('sha256').update(tenantId).digest('hex').slice(0, 24)}`;
-  const objectOf = (code: string) => `${wallet.issuerId}.c${code}`;
+  // Google sees every id, also of a card that nobody added. So neither says which restaurant it is or opens
+  // the card. They can never be changed: a pass is found by its id.
+  const hidden = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 32);
+  const classOf = (tenantId: string) => `${wallet.issuerId}.r${hidden(tenantId)}`;
+  const objectOf = (code: string) => `${wallet.issuerId}.c${hidden(code)}`;
   const whereOf = (place: string, code: string): Where => ({
     pictures: `${wallet.origin}/api/public/${place}/docks/punch-card/wallet`,
     page: `${wallet.origin}/#/d/punch-card/card/${place}/${code}`,
