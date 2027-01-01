@@ -448,7 +448,9 @@ test('a menu upload does not use up what a phone may ask', async ({ page, browse
     ...{ id: randomUUID(), revision: plan.revision, archive: [] },
     ...upload,
   });
-  await expect(diner.getByRole('button', { name: /^Veg Dish 199/ })).toBeVisible({ timeout: 20_000 });
+  await expect(diner.getByRole('button', { name: /^Veg Dish 199/ })).toBeVisible({
+    timeout: 20_000,
+  });
   // Until the last event is through, and one load after it.
   await expect
     .poll(
