@@ -303,7 +303,7 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await owner.reload();
   await expect(number).toHaveValue('98765 43210');
   await owner.getByRole('button', { name: 'Done' }).click();
-  await expect(owner.getByText('1 of 5 done')).toBeVisible();
+  await expect(owner.getByText('1 of 7 done')).toBeVisible();
   await owner.getByRole('link', { name: 'Back' }).click();
   await expect(owner.getByRole('link', { name: /Finish setting up/ })).toBeVisible();
   await expect(owner.getByText('Add your legal details')).toBeHidden();
@@ -316,7 +316,7 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await owner.getByRole('link', { name: 'Back' }).click();
   // It was opened from Home, so back is Home.
   await owner.getByRole('link', { name: /Finish setting up/ }).click();
-  await expect(owner.getByText('1 of 5 done')).toBeVisible();
+  await expect(owner.getByText('1 of 7 done')).toBeVisible();
   await check(owner, '10c-setup');
 
   // Later, in the settings.

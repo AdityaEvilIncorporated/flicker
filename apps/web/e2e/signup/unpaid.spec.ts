@@ -132,7 +132,7 @@ test('a payment that is due, read-only, and working again', async ({ browser }) 
 
   // Our team takes Tables away on a day, and it can be called off.
   const admin = await adminPage(browser);
-  await expect(admin.getByText(/^Due .* Read-only from/).first()).toBeVisible();
+  await expect(admin.getByText(/^Payment due .* Read-only from/).first()).toBeVisible();
   await check(admin, '8-admin-home');
   await admin.goto(`/#/restaurants/${r.tenantId}/features`);
   await admin.getByRole('checkbox', { name: 'Tables' }).uncheck();
