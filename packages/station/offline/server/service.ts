@@ -1,6 +1,6 @@
 import { data, type TenantSession } from '@flicker/db';
 import { recordId } from '@flicker/schemas';
-import { and, asc, count, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { StationEnv } from '../../src/app';
@@ -8,6 +8,7 @@ import { AppError } from '../../src/errors';
 import { readJson } from '../../src/record-id';
 import {
   createAccess,
+  sessionOf,
   type ActiveDevice,
   type Principal,
   type StaffPrincipal,
@@ -16,7 +17,7 @@ import {
 import { APPROVAL_MINUTES } from '../../staff/approvals';
 import { withPin } from '../../staff/attempts';
 import { pinSchema } from '../../staff/pin';
-import { APPROVABLE, can, ROLE_PERMISSIONS } from '../../staff/roles';
+import { APPROVABLE, can, ROLE_PERMISSIONS, roleAt } from '../../staff/roles';
 import {
   MAX_BATCH_RECORDS,
   type OfflineApproval,
@@ -107,14 +108,23 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
   });
   const t = data.syncRecords;
 
+  /** What a device sends belongs to its outlet. */
+  const placeOf = ({ tenantId, outletId }: ActiveDevice): TenantSession => ({ tenantId, outletId });
+
   async function stateFor(device: ActiveDevice): Promise<OfflineState> {
     const { tenantId } = device;
     const docks = await options.dockStates({ tenantId });
-    const { people, attention } = await dataDb.withTenant({ tenantId }, async (tx) => ({
+    const { people, attention } = await dataDb.withTenant(placeOf(device), async (tx) => ({
       people: await tx
         .select()
         .from(data.staff)
-        .where(and(eq(data.staff.tenantId, tenantId), data.staff.active))
+        .where(
+          and(
+            eq(data.staff.tenantId, tenantId),
+            data.staff.active,
+            or(isNull(data.staff.outletId), eq(data.staff.outletId, device.outletId)),
+          ),
+        )
         .orderBy(asc(data.staff.name), asc(data.staff.id)),
       attention: await tx
         .select({ n: count() })
@@ -134,7 +144,7 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
         id: p.id,
         name: p.name,
         role: p.role,
-        permissions: [...ROLE_PERMISSIONS[p.role]].sort(),
+        permissions: [...ROLE_PERMISSIONS[roleAt(p)]].sort(),
         pinMark: passes.pinMark(p.id, p.pinHash),
       })),
       attention: attention[0]?.n ?? 0,
@@ -176,7 +186,7 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
         const body = await readJson(c, approveBody);
         const { tenantId } = device;
         const approver = await withPin(access, c, device, body, async (_tx, person) => person);
-        if (!can(approver.role, body.action)) throw new AppError('FORBIDDEN');
+        if (!can(roleAt(approver), body.action)) throw new AppError('FORBIDDEN');
         const { pass, expiresAt } = passes.issue(
           {
             tenantId,
@@ -207,7 +217,7 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
         // so that one restaurant's records never land in another after the device changed hands.
         const { tenantId } = device;
         if (body.tenantId.toLowerCase() !== tenantId.toLowerCase()) throw new AppError('CONFLICT');
-        const session = { tenantId };
+        const session = placeOf(device);
         const docks = await options.dockStates(session);
 
         const results: SyncResult[] = [];
@@ -251,7 +261,7 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
                 inArray(t.kind, mine),
                 ...(principal.kind === 'staff' ? [eq(t.staffId, principal.staffId)] : []),
               );
-          const rows = await dataDb.withTenant({ tenantId }, (tx) =>
+          const rows = await dataDb.withTenant(sessionOf(principal), (tx) =>
             tx
               .select()
               .from(t)
@@ -283,7 +293,7 @@ export function createOfflineService(options: OfflineServiceOptions): OfflineSer
           const actor = requirePin(await access.resolvePrincipal(c));
           const id = recordId.parse(c.req.param('id')).toLowerCase();
           const { decision } = await readJson(c, decideBody);
-          const session = { tenantId: actor.tenantId };
+          const session = sessionOf(actor);
           const docks = await options.dockStates(session);
           const result = await receiver.decide(session, actor, id, decision, docks);
           if (result.status === 'saved' || result.status === 'review') {

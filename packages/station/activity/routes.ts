@@ -5,7 +5,7 @@ import type { Hono, MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
-import { getPrincipal } from '../staff/access';
+import { getPrincipal, sessionOf } from '../staff/access';
 import type { ApprovalAction } from '../staff/roles';
 import type { StaffService } from '../staff/service';
 import { recordActivity } from './record';
@@ -56,7 +56,7 @@ export function mountActivity(app: Hono<StationEnv>, { dataDb, staff }: Activity
     const { tenantId } = principal;
     const { from, to, group, staffId, after } = query.parse(c.req.query());
 
-    const rows = await dataDb.withTenant({ tenantId }, (tx) =>
+    const rows = await dataDb.withTenant(sessionOf(principal), (tx) =>
       tx
         .select({
           entry: log,

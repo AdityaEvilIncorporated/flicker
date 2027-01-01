@@ -5,7 +5,7 @@ import { recordActivity } from '../../activity/record';
 import type { CallDock } from '../../events/consumer';
 import { AppError, extractPgCode } from '../../src/errors';
 import { confirmActor, type StaffPrincipal } from '../../staff/access';
-import { can, type ApprovalAction, type Permission } from '../../staff/roles';
+import { can, roleAt, type ApprovalAction, type Permission } from '../../staff/roles';
 import type { StoredStatus, SyncRecord, SyncResult } from '../wire';
 import {
   checkReason,
@@ -80,7 +80,7 @@ const makerOf = (
 ): StaffPrincipal => ({
   kind: 'staff',
   tenantId: person.tenantId,
-  role: person.role,
+  role: roleAt(person),
   staffId: person.id,
   name: person.name,
   sessionId: NO_SIGN_IN,
@@ -336,13 +336,13 @@ export function createReceiver({
 
     const kind = kinds.get(record.kind);
     if (kind === undefined) return held('kind_unknown');
-    if (!mayAny(person.role, kind.permission)) return held('not_allowed');
+    if (!mayAny(roleAt(person), kind.permission)) return held('not_allowed');
     const parsed = parseBody(kind, record.body);
     if (parsed === undefined) return held('invalid');
 
     /** The person themselves, or the manager whose PIN came with the record. */
     const allows: Allows = async (inner, wanted) => {
-      if (can(person.role, wanted)) return person.id;
+      if (can(roleAt(person), wanted)) return person.id;
       const approval =
         record.approvalPass !== undefined ? passes.read(record.approvalPass) : undefined;
       // Later than the record when the PIN was entered on the device that took it in by QR.
@@ -361,7 +361,7 @@ export function createReceiver({
         return undefined;
       }
       const approver = (await findPerson(inner, approval)).person;
-      return approver !== undefined && can(approver.role, wanted) ? approver.id : undefined;
+      return approver !== undefined && can(roleAt(approver), wanted) ? approver.id : undefined;
     };
     const action = kind.approval?.(parsed.body);
     const approvedBy = action !== undefined ? await allows(tx, action) : undefined;

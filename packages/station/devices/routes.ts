@@ -1,13 +1,13 @@
 import { data } from '@flicker/db';
 import { recordId, NOT_STORABLE, storable } from '@flicker/schemas';
-import { and, asc, eq, isNull, max } from 'drizzle-orm';
+import { and, asc, eq, isNull, max, or } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { recordActivity } from '../activity/record';
 import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { readJson } from '../src/record-id';
-import { confirmActor, type Access } from '../staff/access';
+import { confirmActor, type Access, type Principal } from '../staff/access';
 import { clearStaffCookie, newToken, setDeviceCookie } from './credentials';
 import { registerDevice } from './register';
 
@@ -38,6 +38,12 @@ export const deviceView = (d: DeviceView) => ({
   kitchenScreen: d.kitchenScreen,
 });
 
+/** Who belongs to one outlet looks after its devices only. */
+const within = (actor: Principal) =>
+  actor.kind === 'staff' && actor.role === 'outlet_manager'
+    ? eq(data.devices.outletId, actor.device.outletId)
+    : undefined;
+
 export function mountDevices(app: Hono<StationEnv>, access: Access): void {
   const { dataDb } = access;
   const d = data.devices;
@@ -51,7 +57,13 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
       tx
         .select({ id: data.staff.id, name: data.staff.name, role: data.staff.role })
         .from(data.staff)
-        .where(and(eq(data.staff.tenantId, tenantId), data.staff.active))
+        .where(
+          and(
+            eq(data.staff.tenantId, tenantId),
+            data.staff.active,
+            or(isNull(data.staff.outletId), eq(data.staff.outletId, device.outletId)),
+          ),
+        )
         .orderBy(asc(data.staff.name), asc(data.staff.id)),
     );
     // Whether the board may stay on while the names wait for a PIN.
@@ -69,7 +81,7 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
       tx
         .select({ id: o.id, name: o.name })
         .from(o)
-        .where(eq(o.tenantId, tenantId))
+        .where(and(eq(o.tenantId, tenantId), isNull(o.closedAt)))
         .orderBy(asc(o.createdAt), asc(o.id)),
     );
     return c.json({ outlets });
@@ -104,13 +116,14 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
   });
 
   app.get('/api/devices', access.requireStaff('devices.manage'), async (c) => {
-    const { tenantId } = await access.resolvePrincipal(c);
+    const actor = await access.resolvePrincipal(c);
+    const { tenantId } = actor;
     const rows = await dataDb.withTenant({ tenantId }, (tx) =>
       tx
         .select({ device: d, lastUsedAt: max(s.lastSeenAt) })
         .from(d)
         .leftJoin(s, and(eq(s.tenantId, d.tenantId), eq(s.deviceId, d.id)))
-        .where(eq(d.tenantId, tenantId))
+        .where(and(eq(d.tenantId, tenantId), within(actor)))
         .groupBy(d.tenantId, d.id)
         .orderBy(asc(d.createdAt), asc(d.id)),
     );
@@ -130,7 +143,7 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
     const body = await readJson(c, changeBody);
     const changed = await dataDb.withTenant({ tenantId }, async (tx) => {
       await confirmActor(tx, actor, 'devices.manage');
-      const isDevice = and(eq(d.tenantId, tenantId), eq(d.id, id), isNull(d.revokedAt));
+      const isDevice = and(eq(d.tenantId, tenantId), eq(d.id, id), isNull(d.revokedAt), within(actor));
       const [before] = await tx.select().from(d).where(isDevice).for('update');
       const [after] = await tx
         .update(d)
@@ -169,7 +182,7 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
     const at = new Date(access.now());
     await dataDb.withTenant({ tenantId }, async (tx) => {
       await confirmActor(tx, actor, 'devices.manage');
-      const isDevice = and(eq(d.tenantId, tenantId), eq(d.id, id));
+      const isDevice = and(eq(d.tenantId, tenantId), eq(d.id, id), within(actor));
       const [device] = await tx.select().from(d).where(isDevice).for('update');
       if (device === undefined) throw new AppError('NOT_FOUND');
       if (device.revokedAt !== null) return;

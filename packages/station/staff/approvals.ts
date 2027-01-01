@@ -10,7 +10,7 @@ import { readJson } from '../src/record-id';
 import type { Access, StaffPrincipal } from './access';
 import { withPin } from './attempts';
 import { pinSchema } from './pin';
-import { APPROVABLE, can, STAFF_ROLES, type ApprovalAction } from './roles';
+import { APPROVABLE, can, roleAt, STAFF_ROLES, type ApprovalAction } from './roles';
 
 export const APPROVAL_MINUTES = 5;
 
@@ -54,7 +54,7 @@ export function mountApprovals(app: Hono<StationEnv>, access: Access): void {
     };
 
     const give = async (tx: Tx, approver: typeof data.staff.$inferSelect) => {
-      if (!can(approver.role, body.action)) return undefined;
+      if (!can(roleAt(approver), body.action)) return undefined;
       // Two copies sent together both get here, one after the other.
       const earlier = await findEarlier(tx);
       if (earlier !== undefined) return earlier;

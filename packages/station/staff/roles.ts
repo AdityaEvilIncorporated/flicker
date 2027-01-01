@@ -1,12 +1,16 @@
 import type { data } from '@flicker/db';
 
 export type StaffRole = data.StaffRole;
+/** A manager of one outlet may not do what reaches the others. Nobody is given this role: it follows from theirs. */
+export type WorkingRole = StaffRole | 'outlet_manager';
 export const STAFF_ROLES = ['owner', 'manager', 'cashier', 'waiter', 'kitchen'] as const;
 
 // customers.use: find and add customers and record their yes or no to messages, without seeing a
 // number. Also reservations and pre-orders, which are lists of customers. customers.phone: see a
 // number, and correct a name or number. waitlist.keep: only who waits at the door now.
 // stock.count: count what is in the store room and say what was thrown away, without prices.
+// outlets.prices: what an outlet asks for a dish, and which it leaves out. outlets.manage: add, rename
+// and close outlets.
 // orders.past: finished orders, which together are the day's sales.
 const KITCHEN = ['kitchen.tickets', 'kitchen.status', 'stock.mark', 'stock.count'] as const;
 const WAITER = [
@@ -53,28 +57,48 @@ const MANAGER = [
   'staff.manage',
   'devices.manage',
   'docks.manage',
+  'outlets.prices',
   'reports.view',
   'customers.delete',
 ] as const;
-const OWNER = [...MANAGER, 'subscription.manage'] as const;
+const OWNER = [...MANAGER, 'outlets.manage', 'subscription.manage'] as const;
 
 export type Permission = (typeof OWNER)[number];
 
+/** One menu, one list of customers and one set of features serve all outlets. */
+const ALL_OUTLETS: ReadonlySet<Permission> = new Set([
+  'menu.manage',
+  'docks.manage',
+  'customers.delete',
+]);
+
 /** Rights by role, from specs/B00-base.md. */
-export const ROLE_PERMISSIONS: Readonly<Record<StaffRole, ReadonlySet<Permission>>> = {
+export const ROLE_PERMISSIONS: Readonly<Record<WorkingRole, ReadonlySet<Permission>>> = {
   owner: new Set(OWNER),
   manager: new Set(MANAGER),
+  outlet_manager: new Set(MANAGER.filter((p) => !ALL_OUTLETS.has(p))),
   cashier: new Set(CASHIER),
   waiter: new Set(WAITER),
   kitchen: new Set(KITCHEN),
 };
 
-export function can(role: StaffRole, permission: Permission): boolean {
+/** The role somebody works in, which depends on whether they belong to one outlet. */
+export const roleAt = (person: {
+  readonly role: StaffRole;
+  readonly outletId: string | null;
+}): WorkingRole =>
+  person.role === 'manager' && person.outletId !== null ? 'outlet_manager' : person.role;
+
+export function can(role: WorkingRole, permission: Permission): boolean {
   return ROLE_PERMISSIONS[role].has(permission);
 }
 
 /** Owners manage everyone. Managers manage only the roles below them, so none can promote itself. */
-export function canManageRole(actor: StaffRole, target: StaffRole): boolean {
+export function canManageRole(actor: WorkingRole, target: StaffRole): boolean {
   if (actor === 'owner') return true;
-  return actor === 'manager' && target !== 'owner' && target !== 'manager';
+  return (
+    (actor === 'manager' || actor === 'outlet_manager') &&
+    target !== 'owner' &&
+    target !== 'manager'
+  );
 }

@@ -8,6 +8,11 @@ import { publicCodes } from './data';
 /** Build this from the signed-in session on the server. Never from anything the browser sent. */
 export interface TenantSession {
   readonly tenantId: string;
+  /**
+   * The outlet where this happens: the device's, or the one an owner chose. The database then shows and
+   * changes only what belongs to it. Left out, every outlet.
+   */
+  readonly outletId?: string | undefined;
 }
 /** What a scanned code opens. */
 export interface PublicPlace extends TenantSession {
@@ -122,6 +127,7 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
 
   async function run<T>(
     tenantId: string,
+    outletId: string,
     userId: string,
     work: (tx: Tx) => Promise<T>,
     { snapshot = false }: TenantOptions = {},
@@ -156,7 +162,7 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
       const result = await drizzle(guarded).transaction(
         async (tx) => {
           await tx.execute(
-            sql`SELECT set_config('app.tenant_id', ${tenantId}, true), set_config('app.user_id', ${userId}, true)`,
+            sql`SELECT set_config('app.tenant_id', ${tenantId}, true), set_config('app.outlet_id', ${outletId}, true), set_config('app.user_id', ${userId}, true)`,
           );
           return parts.run(tx, work);
         },
@@ -173,12 +179,18 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
 
   return {
     withTenant: async (session, work, options) =>
-      run(recordId.parse(session.tenantId), '', work, options),
-    withUser: async (session, work) => run('', recordId.parse(session.userId), work),
-    withoutTenant: (work) => run('', '', work),
+      run(
+        recordId.parse(session.tenantId),
+        session.outletId === undefined ? '' : recordId.parse(session.outletId),
+        '',
+        work,
+        options,
+      ),
+    withUser: async (session, work) => run('', '', recordId.parse(session.userId), work),
+    withoutTenant: (work) => run('', '', '', work),
     findPublicPlace: async (code) => {
       if (!PUBLIC_CODE_RE.test(code)) return undefined;
-      return run('', '', async (tx) => {
+      return run('', '', '', async (tx) => {
         // Goes out as a parameter and ends with this transaction, like the restaurant.
         await tx.execute(sql`SELECT set_config('app.public_code', ${code}, true)`);
         const found = await tx
@@ -186,11 +198,15 @@ export function openDatabase(url: string, options: { max?: number } = {}): Datab
             tenantId: publicCodes.tenantId,
             placeId: publicCodes.placeId,
             codeId: publicCodes.id,
+            outletId: publicCodes.outletId,
           })
           .from(publicCodes)
           .where(eq(publicCodes.code, code))
           .limit(2);
-        return found.length === 1 ? found[0] : undefined;
+        const [place] = found;
+        if (place === undefined || found.length > 1) return undefined;
+        const { outletId, ...rest } = place;
+        return outletId === null ? rest : { ...rest, outletId };
       });
     },
     close: () => pool.end(),
