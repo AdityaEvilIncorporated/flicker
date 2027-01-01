@@ -18,8 +18,8 @@ export function registerRewardsPublicRoutes(
   deps: PublicRouteDeps,
   now: () => Date,
 ): void {
-  app.get('/guests/:code', async (c) => {
-    const code = memberCode.safeParse(c.req.param('code'));
+  app.get('/guests/:guest', async (c) => {
+    const code = memberCode.safeParse(c.req.param('guest'));
     if (!code.success) throw new AppError('NOT_FOUND');
     const session = deps.getSession(c);
     const at = now();
