@@ -56,7 +56,6 @@ test('a practice party and its QR order, from the setup list to the free table',
   await expect(heading(page, 'Practice tables')).toBeVisible();
   await tile(page, 'Practice 1').getByRole('button').click();
   await button(page, '2').click();
-  await button(page, 'Seat 2').click();
   await expect(page.getByText(NOT_COUNTED)).toBeVisible();
 
   // Moved: only the other practice table is offered.

@@ -11,16 +11,24 @@ import {
 } from 'react';
 import { cx } from './cx';
 import { Mark } from './drawings';
+import { KeyCap } from './KeyCap';
 
 export type NavItem = {
   label: string;
   href: string;
   current?: boolean;
   wideOnly?: boolean;
+  /** The key that opens it. */
+  shortcut?: string | undefined;
 };
 
 /** What the page that is open says about itself. */
-export type PageHead = { title?: string | undefined; back?: Back | undefined };
+export type PageHead = {
+  title?: string | undefined;
+  back?: Back | undefined;
+  /** Esc goes back too. Only where nothing typed is lost by it. */
+  escape?: boolean | undefined;
+};
 /** An address, or a step back inside the page. */
 export type Back = string | (() => void);
 
@@ -33,14 +41,14 @@ const BackContext = createContext<{ to?: Back | undefined; go: () => void }>({
 export const useWayBack = () => useContext(BackContext);
 
 /** Puts the page's own name and way back in the app's header. False: there is none to put it in. */
-export function usePageHead({ title, back }: PageHead): boolean {
+export function usePageHead({ title, back, escape }: PageHead): boolean {
   const put = useContext(HeadContext);
   useLayoutEffect(() => {
-    const mine = { title, back };
+    const mine = { title, back, escape };
     put?.(mine);
     // The next page may have put its own there already.
     return () => put?.((now) => (now === mine ? undefined : now));
-  }, [put, title, back]);
+  }, [put, title, back, escape]);
   return put !== null;
 }
 
@@ -48,13 +56,15 @@ export function usePageHead({ title, back }: PageHead): boolean {
 export function PageHeader({
   title,
   back,
+  escape,
   children,
 }: {
   title: string;
   back?: Back | undefined;
+  escape?: boolean | undefined;
   children?: ReactNode;
 }) {
-  const inShell = usePageHead({ title, back });
+  const inShell = usePageHead({ title, back, escape });
   if (inShell) {
     if (Children.toArray(children).length === 0) return null;
     return (
@@ -65,20 +75,30 @@ export function PageHeader({
   }
   return (
     <div className="flex min-h-touch flex-wrap items-center gap-2 print:hidden">
-      {back !== undefined && <BackArrow to={back} />}
+      {back !== undefined && <BackArrow to={back} escape={escape} />}
       <h2 className="min-w-0 grow truncate text-heading">{title}</h2>
       {children}
     </div>
   );
 }
 
-function BackArrow({ to, onLeave }: { to: Back; onLeave?: ((href: string) => void) | undefined }) {
+function BackArrow({
+  to,
+  escape,
+  onLeave,
+}: {
+  to: Back;
+  escape?: boolean | undefined;
+  onLeave?: ((href: string) => void) | undefined;
+}) {
+  const shortcut = escape ? 'Escape' : undefined;
   const look = '-ml-3 grid size-touch shrink-0 place-items-center rounded';
   const arrow = <ArrowLeft aria-hidden className="size-5" />;
   return typeof to === 'string' ? (
     <a
       href={to}
       aria-label="Back"
+      aria-keyshortcuts={shortcut}
       className={look}
       onClick={(e) => {
         if (!onLeave || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -89,7 +109,13 @@ function BackArrow({ to, onLeave }: { to: Back; onLeave?: ((href: string) => voi
       {arrow}
     </a>
   ) : (
-    <button type="button" onClick={to} aria-label="Back" className={look}>
+    <button
+      type="button"
+      onClick={to}
+      aria-label="Back"
+      aria-keyshortcuts={shortcut}
+      className={look}
+    >
       {arrow}
     </button>
   );
@@ -130,7 +156,7 @@ export function AppShell({
     <div className={cx('flex min-h-dvh flex-col', nav.length > 0 && 'lg:pl-56 print:pl-0')}>
       <header className="sticky top-0 z-10 flex print:hidden min-h-14 items-center justify-between gap-3 bg-surface px-4 py-2 lg:px-8 lg:pt-5">
         <div className="flex min-w-0 items-center">
-          {back !== undefined && <BackArrow to={back} onLeave={onLeave} />}
+          {back !== undefined && <BackArrow to={back} escape={head?.escape} onLeave={onLeave} />}
           {mark && <Mark className="mr-2 size-7 text-primary" />}
           <div className="min-w-0">
             <h1 className="line-clamp-2 text-heading break-words max-[25rem]:text-title lg:text-headline">
@@ -175,10 +201,11 @@ export function AppShell({
               href={item.href}
               onClick={() => onNav?.(item.href)}
               aria-current={item.current ? 'page' : undefined}
+              aria-keyshortcuts={item.shortcut}
               className={cx(
                 item.wideOnly ? 'hidden lg:flex' : 'flex',
                 'relative min-h-14 flex-1 flex-col items-center justify-center text-center text-label -outline-offset-2 lg:rounded',
-                'lg:min-h-touch lg:flex-none lg:flex-row lg:justify-start lg:px-3 lg:text-left lg:text-label-lg',
+                'lg:min-h-touch lg:flex-none lg:flex-row lg:justify-start lg:gap-2 lg:px-3 lg:text-left lg:text-label-lg',
                 item.current ? 'text-on-surface lg:bg-surface-bright' : 'text-on-surface-variant',
               )}
             >
@@ -190,6 +217,7 @@ export function AppShell({
                 />
               )}
               {item.label}
+              {item.shortcut && <KeyCap keys={item.shortcut} />}
             </a>
           ))}
         </nav>

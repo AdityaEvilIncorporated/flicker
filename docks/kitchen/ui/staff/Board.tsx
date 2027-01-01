@@ -213,11 +213,6 @@ function BoardView({
             To tell
           </a>
         )}
-        {rights.manages && (
-          <a href="#/d/kitchen/stations" className={LINK}>
-            Stations
-          </a>
-        )}
       </Header>
       <ConnectionNote error={error} loadedAt={data.loadedAt} locked={lockedScreen !== undefined} />
       <SlipWarning stations={stations} slips={data.slips} />

@@ -58,7 +58,7 @@ async function shop(page: Page) {
 /** One dosa at the counter: ₹140, and ₹147 with tax. */
 async function billDosa(page: Page) {
   await page.goto('/#/d/orders/pad');
-  await expect(heading(page, 'Counter')).toBeVisible();
+  await expect(heading(page, 'New order')).toBeVisible();
   await add(page, 'Masala dosa');
   await button(page, /Review order/).click();
   await button(page, 'Send order').click();

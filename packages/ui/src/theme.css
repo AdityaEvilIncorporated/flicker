@@ -409,6 +409,46 @@
   }
 }
 
+/* The key that presses a button, on the button. Only where there is most likely a keyboard. */
+@utility keycap {
+  display: none;
+  min-width: 1.25rem;
+  justify-content: center;
+  border: 1px solid currentcolor;
+  border-radius: 4px;
+  padding-inline: 0.25rem;
+  font-family: inherit;
+  font-size: 0.6875rem;
+  line-height: 1.125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  @media (width >= 64rem) and (hover: hover) and (pointer: fine) {
+    display: inline-flex;
+  }
+  /* Not text of the button, so its words stay what they were. */
+  &::before {
+    content: attr(data-cap);
+  }
+  [data-no-letter-keys] &[data-letter] {
+    display: none;
+  }
+}
+/* A row that the arrow keys can stand on. A black bar says that Enter takes it. */
+@utility marked {
+  scroll-margin-block: 7rem;
+  &[data-marked] {
+    box-shadow:
+      -0.5rem 0 var(--ui-surface-bright),
+      -0.75rem 0 var(--ui-on-surface);
+  }
+}
+@utility at-keyboard {
+  display: none;
+  @media (width >= 64rem) and (hover: hover) and (pointer: fine) {
+    display: grid;
+  }
+}
+
 @layer base {
   body {
     background: var(--ui-surface);

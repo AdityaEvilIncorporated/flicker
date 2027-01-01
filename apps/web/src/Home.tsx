@@ -8,7 +8,7 @@ import {
 } from '@flicker/dock-sdk/ui';
 import { Chip, cx, Empty } from '@flicker/ui';
 import { lazy, Suspense, type ReactNode } from 'react';
-import { CUSTOMERS_HASH } from './customers/format';
+import { CUSTOMERS_HASH } from './customers/route';
 
 const OwnerAsks = lazy(() => import('./OwnerAsks'));
 

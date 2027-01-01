@@ -15,6 +15,7 @@ import {
   useOnline,
   useSave,
 } from './common';
+import { FindTable } from './FindTable';
 import { TableGrid } from './Grid';
 import { bySection, FLOOR_HREF, PLAN_HREF, realFloor, type Floor, type Table } from './model';
 import { PracticeTables } from './Practice';
@@ -226,6 +227,14 @@ function Tables({
 
   return (
     <>
+      <FindTable
+        tables={all.tables}
+        maySeat={onFree !== undefined}
+        onPick={({ id, sittingId }) => {
+          if (sittingId !== null) window.location.hash = tableHref(sittingId);
+          else onFree?.(id);
+        }}
+      />
       <div role="group" aria-label="Show" className="-mx-1 flex gap-2 overflow-x-auto p-1">
         <Pill on={filter === 'needs'} onClick={() => setFilter('needs')}>
           Needs me ({needs.length})

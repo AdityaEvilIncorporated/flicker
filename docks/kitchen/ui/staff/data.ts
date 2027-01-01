@@ -185,7 +185,6 @@ export function useRights() {
   return {
     cook: can('kitchen.status'),
     takesOrders: can('orders.take'),
-    manages: can('docks.manage'),
     marksStock: can('stock.mark'),
   };
 }

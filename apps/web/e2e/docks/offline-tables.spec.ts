@@ -74,7 +74,6 @@ async function seat(page: Page, table: string, guests: string) {
   await toFloor(page);
   await tile(page, table).click();
   await button(page, guests).click();
-  await button(page, `Seat ${guests}`).click();
   await expect(page.getByRole('region', { name: `Table ${table}` })).toBeVisible();
 }
 async function free(page: Page, table: string, answer = 'Mark free') {

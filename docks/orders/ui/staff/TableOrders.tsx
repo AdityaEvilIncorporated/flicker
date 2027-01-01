@@ -40,6 +40,7 @@ export default function TableOrders({ context, canChange }: PartProps) {
       <Settle orders={orders} reload={all.reload} />
       {canChange && (
         <Button
+          shortcut="a"
           onClick={() =>
             (window.location.hash = `${PAD_HREF}/table/${tableId}${sittingId ? `~${sittingId}` : ''}`)
           }

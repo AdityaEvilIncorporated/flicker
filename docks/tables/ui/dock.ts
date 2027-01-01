@@ -7,6 +7,7 @@ export default defineDockUi({
     {
       path: 'floor',
       title: 'Tables',
+      shortcut: 't',
       roles: ['owner', 'manager', 'waiter', 'cashier'],
       nav: true,
       landsFor: ['waiter'],

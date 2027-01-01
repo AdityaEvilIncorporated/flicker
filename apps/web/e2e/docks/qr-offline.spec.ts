@@ -237,10 +237,12 @@ for (const how of ['changed', 'taken out'] as const) {
     await expect(friend.getByText('Waiting for your waiter', { exact: true })).toBeVisible();
 
     await guest.context().setOffline(false);
-    await expect(guest.getByRole('alert')).toContainText(
-      'Masala dosa was ordered before your change arrived',
-      { timeout: 30_000 },
-    );
+    // The note about weak internet may still be there for a moment.
+    await expect(
+      guest
+        .getByRole('alert')
+        .filter({ hasText: 'Masala dosa was ordered before your change arrived' }),
+    ).toBeVisible({ timeout: 30_000 });
     await button(guest, 'OK').click();
     await expect(guest.getByRole('alert')).toBeHidden();
   });

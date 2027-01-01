@@ -24,7 +24,7 @@ import { PinScreen } from './base/PinScreen';
 import { ROLE_NAMES } from './base/roles';
 import { recordsRoute } from './base-records/route';
 import { namesFromServer, namesOffline, type PinChoices } from './base/sign-in';
-import { parseCustomerRoute } from './customers/format';
+import { parseCustomerRoute } from './customers/route';
 import { DockPage } from './DockPage';
 import { Home } from './Home';
 import { deviceFor } from './offline/dock-device';
@@ -36,6 +36,7 @@ import { barPlace, follow, savedTrail, saveTrail, wayBack } from './way-back';
 const CustomersPage = lazy(() => import('./customers/CustomersPage'));
 const Settings = lazy(() => import('./base/Settings'));
 const SetupPage = lazy(() => import('./setup/SetupPage'));
+const Shortcuts = lazy(() => import('./Shortcuts'));
 const RecordsPages = lazy(() => import('./base-records/RecordsPages'));
 
 /** Everything after sign-in. Mounted afresh for each person. */
@@ -147,6 +148,7 @@ export function Staff({
       label: screen.title,
       href,
       wideOnly,
+      shortcut: screen.shortcut,
       current: found.kind === 'screen' && barPlace(trail) === href,
     })),
     {
@@ -268,6 +270,9 @@ export function Staff({
               {outlets !== undefined && place.shows !== 'none' && (
                 <OutletChoice outlets={outlets} place={place} />
               )}
+              <Suspense>
+                <Shortcuts />
+              </Suspense>
               <SyncBadge link={!held} />
               {person.staffId !== undefined && (
                 <Button

@@ -133,7 +133,6 @@ const stage = (page: Page, orderId: string, to: string) =>
 async function seat(page: Page, table: string, guests: string) {
   await tile(page, table).click();
   await button(page, guests).click();
-  await button(page, `Seat ${guests}`).click();
   await expect(heading(page, `Table ${table}`)).toBeVisible();
 }
 
@@ -212,9 +211,8 @@ test('a floor is set up, and each role does with it what it may', async ({ page 
   await expect(button(page, 'All (12)')).toBeVisible();
   await expect(link(page, 'Tables')).toHaveAttribute('aria-current', 'page');
   await tile(page, 'T4').click();
-  await button(page, '3').click();
   await accessible(page, '10-seat');
-  await button(page, 'Seat 3').click();
+  await button(page, '3').click();
   await expect(heading(page, 'Table T4')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Table T4' })).toContainText('3 guests');
   await accessible(page, '11-card');

@@ -1,5 +1,5 @@
 import { deviceProblem, isNoAnswer, ServerError } from '@flicker/dock-sdk/ui';
-import { Button, ErrorState, Loading, useToast } from '@flicker/ui';
+import { Button, ErrorState, KeyCap, Loading, useToast } from '@flicker/ui';
 import { useRef, useState, type ReactNode } from 'react';
 import { rupees } from './model';
 
@@ -83,7 +83,8 @@ export function Pick<V extends string>({
 }: {
   label: string;
   value: V | undefined;
-  options: readonly (readonly [V, string])[];
+  /** The value, its word and, if it has one, its key. */
+  options: readonly (readonly [V, string, string?])[];
   onChange: (value: V) => void;
 }) {
   return (
@@ -92,15 +93,17 @@ export function Pick<V extends string>({
       aria-label={label}
       className={`grid gap-2 ${options.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}
     >
-      {options.map(([key, text]) => (
+      {options.map(([key, text, shortcut]) => (
         <button
           key={key}
           type="button"
           aria-pressed={value === key}
+          aria-keyshortcuts={shortcut}
           onClick={() => onChange(key)}
           className="pick"
         >
           {text}
+          {shortcut && <KeyCap keys={shortcut} />}
         </button>
       ))}
     </div>

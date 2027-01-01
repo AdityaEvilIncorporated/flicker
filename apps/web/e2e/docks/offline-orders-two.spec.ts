@@ -68,7 +68,7 @@ async function readyPad(page: Page, who: typeof WAITER) {
 }
 async function pad(page: Page) {
   await page.goto('/#/d/orders/pad');
-  await expect(heading(page, 'Counter')).toBeVisible();
+  await expect(heading(page, 'New order')).toBeVisible();
 }
 /** Sends what was picked, and says which token it got. */
 async function sendIt(page: Page) {

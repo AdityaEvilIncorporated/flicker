@@ -41,7 +41,7 @@ test('a cashier and a waiter take, change and hand over orders', async ({ page }
 
   // Three items to a token.
   await signIn(page, CASHIER);
-  await expect(heading(page, 'Counter')).toBeVisible();
+  await expect(heading(page, 'New order')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Items' })).toBeVisible();
   await accessible(page, '01-pad');
   const began = Date.now();

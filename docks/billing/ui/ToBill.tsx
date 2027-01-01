@@ -116,7 +116,7 @@ function Parties({ parties, look }: { parties: readonly PartyToBill[]; look: str
         <Hint>{leftText(party.orders.length, party.left)}</Hint>
       )}
       {party && mayMake && (
-        <Button look="secondary" onClick={() => make(party)}>
+        <Button shortcut="m" look="secondary" onClick={() => make(party)}>
           {bills.size > 0 ? 'Make bill for the rest' : 'Make bill'}
         </Button>
       )}

@@ -51,7 +51,7 @@ const token = async (page: Page) =>
   /[A-Z]+-\d+/.exec(await page.getByText(/^Token/).innerText())?.[0];
 const pad = async (page: Page) => {
   await page.goto('/#/d/orders/pad');
-  await expect(heading(page, 'Counter')).toBeVisible();
+  await expect(heading(page, 'New order')).toBeVisible();
 };
 const sendIt = async (page: Page) => {
   await button(page, /Review order/).click();

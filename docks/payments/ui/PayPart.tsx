@@ -125,6 +125,7 @@ export default function PayPart({ context }: PartProps) {
       {duePaise > 0 && mayTake && device && (
         <Button
           block
+          shortcut="p"
           onClick={() =>
             setAsked({ duePaise, shares: openShares(readShares(context['shares']), payments) })
           }

@@ -1,7 +1,7 @@
 import { useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
-import { Button, Empty, Sheet } from '@flicker/ui';
+import { atKeyboard, Button, Empty, Sheet } from '@flicker/ui';
 import { NotebookPen, PauseCircle, Phone, Search, Zap } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useCart, type CartControl } from './cart';
 import {
   CARD,
@@ -16,6 +16,7 @@ import {
   Waiting,
   usePaidOnBill,
 } from './common';
+import { findItems } from './find';
 import {
   itemsText,
   menuPath,
@@ -108,12 +109,14 @@ function WithKitchen(props: PagesProps) {
     '/api/docks/kitchen/stations',
   );
   const names = new Map<string, string>();
+  // With one station, all of it is made there.
+  const several = (stations.data?.stations.length ?? 0) > 1;
   const byId = new Map(stations.data?.stations.map((s) => [s.id, s.name]));
   const main = stations.data?.stations.find((s) => s.main)?.id;
   for (const category of routing.data?.categories ?? []) {
     for (const item of category.items) {
       const name = byId.get(item.stationId ?? category.stationId ?? main ?? '');
-      if (name) names.set(item.id, name);
+      if (several && name) names.set(item.id, name);
     }
   }
   return <Pages {...props} kitchen={names} />;
@@ -162,7 +165,7 @@ export type PageProps = PagesProps & { items: ReadonlyMap<string, Item>; lines: 
 function titleOf(target: Target): string {
   if (target.kind === 'table') return target.name;
   if (target.kind === 'add') return `Add to ${orderTitle(target.order)}`;
-  return target.kind === 'practice' ? 'Practice order' : 'Counter';
+  return target.kind === 'practice' ? 'Practice order' : 'New order';
 }
 
 const backOf = (target: Target) =>
@@ -178,21 +181,29 @@ const needsChoice = (item: MenuItem) => item.variants.length > 0 || item.groups.
 
 /** Which sheet an item needs before it can go in the cart. */
 export function usePick(cart: CartControl) {
-  const [open, setOpen] = useState<MenuItem>();
-  const pick = (item: MenuItem) => {
-    if (item.soldBy === 'weight' || needsChoice(item)) return setOpen(item);
+  const [open, setOpen] = useState<{ item: MenuItem; count: number }>();
+  /** The field it was picked from with Enter, to type the next one in. */
+  const from = useRef<HTMLInputElement>(null);
+  const pick = (item: MenuItem, count = 1, field: HTMLInputElement | null = null) => {
+    from.current = field;
+    if (item.soldBy === 'weight' || needsChoice(item)) return setOpen({ item, count });
     cart.add({
-      amount: { unit: 'piece', count: 1 },
+      amount: { unit: 'piece', count },
       note: null,
       menu: { itemId: item.itemId, variantId: null, choices: [] },
     });
   };
+  const close = () => setOpen(undefined);
   const add = (line: Omit<CartLine, 'lineId'>) => {
     cart.add(line);
-    setOpen(undefined);
+    close();
   };
-  const close = () => setOpen(undefined);
-  const sheet = open && <ChooseSheet item={open} onAdd={add} onClose={close} />;
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open) from.current?.select();
+    wasOpen.current = open !== undefined;
+  }, [open]);
+  const sheet = open && <ChooseSheet {...open} onAdd={add} onClose={close} />;
   return { pick, sheet };
 }
 
@@ -230,19 +241,113 @@ function Categories({
 export function useFind(categories: MenuCategory[]) {
   const [category, setCategory] = useState('');
   const [text, setText] = useState('');
-  const wanted = text.trim().toLowerCase();
-  const found = categories
+  const items = categories
     // A search looks everywhere.
-    .filter((c) => wanted !== '' || category === '' || c.categoryId === category)
-    .flatMap((c) => c.items)
-    .filter((i) => i.name.toLowerCase().includes(wanted));
-  return { category, setCategory, text, setText, found };
+    .filter((c) => text.trim() !== '' || category === '' || c.categoryId === category)
+    .flatMap((c) => c.items);
+  return { category, setCategory, text, setText, ...findItems(items, text) };
+}
+
+const SEARCH_KEYS = JSON.stringify([
+  ['↵', 'Add the marked item'],
+  ['3 dosa ↵', 'Add three'],
+  ['md ↵', 'Find a masala dosa by its initials'],
+  ['← ↑ ↓ →', 'Mark another item'],
+  ['+ −', 'One more or one less of the item just added'],
+]);
+
+const STEPS: Record<string, readonly [columns: number, items: number]> = {
+  ArrowDown: [1, 0],
+  ArrowUp: [-1, 0],
+  ArrowRight: [0, 1],
+  ArrowLeft: [0, -1],
+};
+
+/**
+ * Taking an order without leaving the search field. What Enter would add is marked: the first that
+ * fits, or the one the arrows went to.
+ */
+function useSearchKeys({
+  found,
+  text,
+  onEnter,
+  onStep,
+}: {
+  found: readonly MenuItem[];
+  text: string;
+  onEnter: (item: MenuItem, field: HTMLInputElement) => void;
+  onStep: (item: MenuItem, by: 1 | -1) => boolean;
+}) {
+  const field = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const [inField, setInField] = useState(false);
+  const [moved, setMoved] = useState<{ text: string; itemId: string }>();
+  useEffect(() => {
+    if (atKeyboard()) field.current?.focus({ preventScroll: true });
+  }, []);
+
+  const movedTo = moved?.text === text ? found.findIndex((i) => i.itemId === moved.itemId) : -1;
+  // Nothing is marked before something is typed, so that a stray Enter adds nothing.
+  const at = movedTo >= 0 ? movedTo : text.trim() !== '' && found.length > 0 ? 0 : -1;
+  const marked = inField ? found[at] : undefined;
+
+  const move = (key: string) => {
+    const [rows, one] = STEPS[key] ?? [0, 0];
+    const tops = [...(list.current?.children ?? [])].map((li) => (li as HTMLElement).offsetTop);
+    const columns = Math.max(1, tops.filter((top) => top === tops[0]).length);
+    const to = at < 0 ? 0 : Math.min(found.length - 1, Math.max(0, at + rows * columns + one));
+    const item = found[to];
+    if (!item) return;
+    setMoved({ text, itemId: item.itemId });
+    list.current?.children[to]?.scrollIntoView({ block: 'nearest' });
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return;
+    const { value, selectionStart, selectionEnd } = e.currentTarget;
+    const isFresh = selectionStart === 0 && selectionEnd === value.length;
+    const sideways = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+    if (e.key in STEPS && !e.shiftKey && !(sideways && at < 0)) {
+      e.preventDefault();
+      move(e.key);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (!marked || marked.soldOut || e.repeat) return;
+      onEnter(marked, e.currentTarget);
+      // What is typed next takes its place.
+      e.currentTarget.select();
+    } else if (marked && isFresh && /^[-+=]$/.test(e.key)) {
+      if (onStep(marked, e.key === '-' ? -1 : 1)) e.preventDefault();
+    }
+  };
+  return {
+    marked,
+    list,
+    field: {
+      ref: field,
+      onKeyDown,
+      onFocus: () => setInField(true),
+      onBlur: () => setInField(false),
+      'aria-keyshortcuts': '/',
+      'data-more-keys': SEARCH_KEYS,
+    },
+  };
 }
 
 function Items(props: PageProps) {
   const { base, target, cart, lines, categories, menuOn, can, kitchen } = props;
   const find = useFind(categories);
   const { pick, sheet } = usePick(cart);
+  const keys = useSearchKeys({
+    ...find,
+    onEnter: (item, field) => pick(item, find.count, field),
+    onStep: (item, by) => {
+      const line = lines.find((l) => l.line.menu?.itemId === item.itemId)?.line;
+      if (!line || line.amount.unit !== 'piece') return false;
+      cart.setCount(line.lineId, line.amount.count + by);
+      return true;
+    },
+  });
   const [typing, setTyping] = useState(false);
   const total = totalOf(lines);
   const counter = target.kind === 'counter';
@@ -251,6 +356,7 @@ function Items(props: PageProps) {
     <>
       <Header
         {...(backOf(target) ? { back: backOf(target) as string } : {})}
+        escape
         title={titleOf(target)}
         action={
           counter && (
@@ -295,6 +401,7 @@ function Items(props: PageProps) {
               placeholder="Find an item"
               value={find.text}
               onChange={(e) => find.setText(e.target.value)}
+              {...keys.field}
               className="h-touch w-full rounded border border-outline bg-surface-bright pr-3 pl-10 text-body-lg"
             />
           </div>
@@ -307,6 +414,7 @@ function Items(props: PageProps) {
             <p className="py-4 text-center text-on-surface-variant">No item has that name.</p>
           ) : (
             <ul
+              ref={keys.list}
               aria-label="Items"
               className="panel-rows divide-y divide-outline-variant lg:grid lg:grid-cols-2 lg:gap-x-8 lg:px-4"
             >
@@ -316,7 +424,11 @@ function Items(props: PageProps) {
                 const plain = !needsChoice(item) && item.soldBy === 'piece' && inCart.length === 1;
                 const station = kitchen.get(item.itemId);
                 return (
-                  <li key={item.itemId} className={`${ROW} lg:px-0`}>
+                  <li
+                    key={item.itemId}
+                    data-marked={item === keys.marked ? '' : undefined}
+                    className={`${ROW} marked lg:px-0`}
+                  >
                     <span className="min-w-0 grow">
                       <span className="block text-label-lg">{item.name}</span>
                       <span className="block text-on-surface-variant">
@@ -335,10 +447,14 @@ function Items(props: PageProps) {
                     ) : (
                       <Button
                         look="secondary"
-                        aria-label={`Add ${item.name}`}
-                        onClick={() => pick(item)}
+                        aria-label={`Add ${find.count > 1 && inCart.length === 0 ? `${find.count} ` : ''}${item.name}`}
+                        onClick={() => pick(item, find.count)}
                       >
-                        {inCart.length > 0 ? `Add, ${pieces(inCart.map((l) => l.line))}` : 'Add'}
+                        {inCart.length > 0
+                          ? `Add, ${pieces(inCart.map((l) => l.line))}`
+                          : find.count > 1
+                            ? `Add ${find.count}`
+                            : 'Add'}
                       </Button>
                     )}
                   </li>
@@ -353,6 +469,10 @@ function Items(props: PageProps) {
           )}
         </>
       )}
+      <p aria-live="polite" className="sr-only">
+        {keys.marked &&
+          `${find.count > 1 ? `${find.count} ` : ''}${keys.marked.name}, ${keys.marked.soldOut ? 'sold out' : priceTag(keys.marked)}`}
+      </p>
       {sheet}
       <Sheet open={typing} onClose={() => setTyping(false)} title="Not on the menu">
         <TypedForm
@@ -367,12 +487,13 @@ function Items(props: PageProps) {
           <Button
             block
             className="justify-between"
+            shortcut="Control+Enter"
             onClick={() => (window.location.hash = `${base}/cart`)}
           >
             <span>
               {itemsText(pieces(cart.cart.lines))}, {rupees(total)}
             </span>
-            <span>Review order</span>
+            <span className="ml-auto">Review order</span>
           </Button>
         </div>
       )}
@@ -462,11 +583,11 @@ export function Total({ lines }: { lines: Priced[] }) {
 }
 
 const WAYS = [
-  ['dine_in', 'Eat here'],
-  ['parcel', 'Parcel'],
+  ['dine_in', 'Eat here', 'e'],
+  ['parcel', 'Parcel', 'p'],
 ] as const;
 /** Only while there is somebody to send it with: Delivery is on. */
-const SENT = [...WAYS, ['delivery', 'Delivery']] as const;
+const SENT = [...WAYS, ['delivery', 'Delivery', 'd']] as const;
 
 function CartPage(props: PageProps) {
   const { base, target, cart, lines } = props;
@@ -488,6 +609,7 @@ function CartPage(props: PageProps) {
     <>
       <Header
         back={base}
+        escape
         title={titleOf(target)}
         action={
           target.kind !== 'add' &&
@@ -495,6 +617,7 @@ function CartPage(props: PageProps) {
             <Button
               look="secondary"
               icon={<PauseCircle aria-hidden className="size-5" />}
+              shortcut="h"
               disabled={blocked || !online}
               onClick={() => setHolding(true)}
             >
@@ -521,7 +644,13 @@ function CartPage(props: PageProps) {
         <Button block look="secondary" onClick={() => (window.location.hash = base)}>
           Add more
         </Button>
-        <Button block busy={busy} disabled={blocked} onClick={() => void sendOrder()}>
+        <Button
+          block
+          shortcut="Control+Enter"
+          busy={busy}
+          disabled={blocked}
+          onClick={() => void sendOrder()}
+        >
           {target.kind === 'add'
             ? 'Add to order'
             : target.kind === 'practice'
@@ -591,6 +720,7 @@ function Quick(props: PageProps) {
     <>
       <Header
         back={base}
+        escape
         title="Quick sell"
         action={
           <a href={OPEN_HREF} className={LINK}>
@@ -648,6 +778,7 @@ function Quick(props: PageProps) {
           </Button>
           <Button
             block
+            shortcut="Control+Enter"
             busy={busy}
             disabled={blocked}
             onClick={() => void sendOrder(takesMoney ? { paid: true } : {})}

@@ -8,6 +8,7 @@ export default defineDockUi({
       path: 'bills',
       title: 'Bills',
       group: 'money',
+      shortcut: 'b',
       roles: ['owner', 'manager', 'cashier', 'waiter'],
       nav: 'last',
       byLink: ['waiter'],

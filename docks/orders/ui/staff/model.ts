@@ -151,10 +151,10 @@ export interface Priced {
 }
 
 export const METHODS = [
-  ['cash', 'Cash'],
-  ['upi', 'UPI'],
-  ['card', 'Card'],
-] as const satisfies readonly (readonly [PaidMethod, string])[];
+  ['cash', 'Cash', 'c'],
+  ['upi', 'UPI', 'u'],
+  ['card', 'Card', 'd'],
+] as const satisfies readonly (readonly [PaidMethod, string, string])[];
 /** `Paid, UPI` once staff said how. */
 export const paidText = (methods: readonly PaidMethod[] = []) =>
   ['Marked as paid', ...METHODS.flatMap(([key, word]) => (methods.includes(key) ? word : []))].join(

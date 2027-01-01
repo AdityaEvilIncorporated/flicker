@@ -8,10 +8,10 @@ export const TAKE = 'payments.payment.take';
 
 export const METHOD: Readonly<Record<Method, string>> = { cash: 'Cash', upi: 'UPI', card: 'Card' };
 export const METHODS = [
-  ['cash', 'Cash'],
-  ['upi', 'UPI'],
-  ['card', 'Card'],
-] as const satisfies readonly (readonly [Method, string])[];
+  ['cash', 'Cash', 'c'],
+  ['upi', 'UPI', 'u'],
+  ['card', 'Card', 'd'],
+] as const satisfies readonly (readonly [Method, string, string])[];
 
 export interface Payment {
   id: string;

@@ -639,7 +639,8 @@ function Draft({
   const title = old ? `Correct ${shortNumber(old.number)}` : (label ?? 'New bill');
   return (
     <>
-      <Header back={back} title={title} />
+      {/* Typed lines are nowhere else. */}
+      <Header back={back} title={title} escape={!isTyped} />
       <OfflineNote>No internet. The bill is saved on this device and sent later.</OfflineNote>
       {old && (
         <>
@@ -695,13 +696,23 @@ function Draft({
               {offer ? 'Remove offer' : 'Remove discount'}
             </Button>
           ) : (
-            <Button look="secondary" disabled={tried} onClick={() => setPage('discount')}>
+            <Button
+              shortcut="d"
+              look="secondary"
+              disabled={tried}
+              onClick={() => setPage('discount')}
+            >
               Discount
             </Button>
           )}
           {rules.serviceCharge !== null &&
             (agreedAt === undefined ? (
-              <Button look="secondary" disabled={tried} onClick={() => setAsking(true)}>
+              <Button
+                shortcut="s"
+                look="secondary"
+                disabled={tried}
+                onClick={() => setAsking(true)}
+              >
                 Service charge
               </Button>
             ) : (
@@ -734,9 +745,12 @@ function Draft({
           />
         )}
         {missesPin ? (
-          <Button onClick={() => setPage('discount')}>Enter the PIN for the discount</Button>
+          <Button shortcut="Control+Enter" onClick={() => setPage('discount')}>
+            Enter the PIN for the discount
+          </Button>
         ) : (
           <Button
+            shortcut="Control+Enter"
             busy={busy}
             disabled={!bill || (old !== undefined && why === '')}
             onClick={() => (pinForVoid && !tried ? setPage('pin') : void make())}

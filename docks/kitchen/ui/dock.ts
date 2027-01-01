@@ -7,6 +7,7 @@ export default defineDockUi({
     {
       path: 'board',
       title: 'Kitchen',
+      shortcut: 'k',
       roles: ['owner', 'manager', 'kitchen', 'waiter', 'cashier'],
       nav: true,
       landsFor: ['kitchen'],
