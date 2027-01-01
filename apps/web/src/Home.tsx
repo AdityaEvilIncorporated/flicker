@@ -52,7 +52,7 @@ function List({
   if (entries.length === 0 && !children) return null;
   const wide = Boolean(children) || entries.some((e) => !barOnly?.has(e.href));
   return (
-    <section className={cx(!wide && 'lg:hidden')}>
+    <section className={cx('lg:mb-6 lg:break-inside-avoid', !wide && 'lg:hidden')}>
       <h2 className="pb-2 text-title">{title}</h2>
       <ul className="panel-rows divide-y divide-outline-variant">
         {entries.map(({ dock, screen, href }) => (
@@ -126,7 +126,7 @@ export function Home({
         </Contain>
       )}
       {entries.length > 0 || withCustomers ? (
-        <div className="flex flex-col gap-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
+        <div className="flex flex-col gap-6 lg:-mb-6 lg:block lg:columns-2 lg:gap-8">
           <List title="Today" entries={of(undefined)} barOnly={barOnly} />
           <List title="Guests" entries={of('guests')} barOnly={barOnly}>
             {withCustomers && <Row href={CUSTOMERS_HASH} title="Customers" />}

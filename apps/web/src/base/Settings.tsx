@@ -32,7 +32,7 @@ export interface SettingsProps {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <h2 className="pb-2 text-title">{title}</h2>
+      <h2 className="pb-2 text-heading">{title}</h2>
       <ul className={LIST}>{children}</ul>
     </section>
   );
@@ -68,20 +68,6 @@ export default function Settings(props: SettingsProps) {
 
   return (
     <Page back="#/">
-      {(setup.length > 0 || (owner && away)) && (
-        <Section title="Set up">
-          {owner && away && <LinkRow href="#/setup" title="Before the first guest" />}
-          {setup.map(({ dock, screen, href }) => {
-            const note =
-              dock.state === 'stopped'
-                ? 'Stopped'
-                : dock.state === 'read_only'
-                  ? 'Read-only'
-                  : screen.hint;
-            return <LinkRow key={href} href={href} title={screen.title} {...(note && { note })} />;
-          })}
-        </Section>
-      )}
       {manages(role) && (
         <Section title="Restaurant">
           <LinkRow href="#/settings/staff" title="Staff and roles" />
@@ -108,6 +94,20 @@ export default function Settings(props: SettingsProps) {
             <LinkRow href="#/activity" title="Activity log" />
           )}
           {owner && <LinkRow href="#/data" title="Download my data" />}
+        </Section>
+      )}
+      {(setup.length > 0 || (owner && away)) && (
+        <Section title="Set up">
+          {owner && away && <LinkRow href="#/setup" title="Before the first guest" />}
+          {setup.map(({ dock, screen, href }) => {
+            const note =
+              dock.state === 'stopped'
+                ? 'Stopped'
+                : dock.state === 'read_only'
+                  ? 'Read-only'
+                  : screen.hint;
+            return <LinkRow key={href} href={href} title={screen.title} {...(note && { note })} />;
+          })}
         </Section>
       )}
       <Section title="You and this device">

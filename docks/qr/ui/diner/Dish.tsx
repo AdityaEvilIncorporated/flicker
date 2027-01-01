@@ -102,7 +102,7 @@ export function Dish({
           {!quick && (
             <span
               className={cx(
-                'shrink-0 rounded px-3 py-2 text-label-lg',
+                'flex min-h-touch shrink-0 items-center rounded px-4 text-label-lg',
                 lines.length > 0
                   ? 'bg-primary-container text-on-primary-container'
                   : item.soldOut || !canAdd
