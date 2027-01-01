@@ -1,6 +1,6 @@
 import type { CallAnswer } from '../call';
 import { paymentsCalls } from '../payments';
-import { makeFake, no, yes } from './fake';
+import { makeFake, yes } from './fake';
 
 type ListOf<K extends 'listCash' | 'listUnpaid' | 'sumMoves' | 'sumDays'> = Extract<
   CallAnswer<(typeof paymentsCalls)[K]>,
@@ -8,8 +8,9 @@ type ListOf<K extends 'listCash' | 'listUnpaid' | 'sumMoves' | 'sumDays'> = Extr
 >['value'];
 type CashMove = ListOf<'listCash'>['moves'][number];
 
-/** A pretend Payments. A test says what cash moved, which bills are open and what the sums are. */
+/** A pretend Payments. A test says which bills are paid, what cash moved, which bills are open and what the sums are. */
 export function fakePayments() {
+  const paid = new Set<string>();
   const moves: CashMove[] = [];
   const open: ListOf<'listUnpaid'>['bills'] = [];
   const sums: ListOf<'sumMoves'>['rows'] = [];
@@ -17,7 +18,8 @@ export function fakePayments() {
   const days: ListOf<'sumDays'>['rows'] = [];
   let count = 0;
   const fake = makeFake(paymentsCalls, {
-    readPaid: () => no('not_found'),
+    readPaid: ({ billId }) =>
+      yes({ owedPaise: 0, paidPaise: 0, isPaid: paid.has(billId), methods: [] }),
     sumMoves: () => yes({ rows: structuredClone(sums) }),
     sumDays: ({ fromDay, toDay }) =>
       yes({ rows: structuredClone(days.filter((d) => d.day >= fromDay && d.day <= toDay)) }),
@@ -36,6 +38,7 @@ export function fakePayments() {
   });
   return {
     ...fake,
+    paid,
     moves,
     open,
     sums,

@@ -9,6 +9,7 @@ import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
 import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-orders';
 import { paymentsConsumer, paymentsDock, paymentsSyncKinds } from '@flicker/dock-payments';
 import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
+import { rewardsConsumer, rewardsDock } from '@flicker/dock-rewards';
 import { punchCardDock, punchCardSyncKinds } from '@flicker/dock-punch-card';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
 import { reportsDock } from '@flicker/dock-reports';
@@ -36,6 +37,7 @@ export async function startDockWorld(port: number) {
       'billing',
       'printing',
       'punch-card',
+      'rewards',
       'payments',
       'shifts',
     ].map((dock) =>
@@ -111,6 +113,7 @@ export async function startDockWorld(port: number) {
       billingDock,
       printingDock,
       punchCardDock,
+      rewardsDock,
       paymentsDock,
       shiftsDock,
       reportsDock,
@@ -121,6 +124,7 @@ export async function startDockWorld(port: number) {
       kitchenConsumer,
       qrEventConsumer,
       paymentsConsumer,
+      rewardsConsumer,
     ],
     syncKinds: [
       ...menuSyncKinds,

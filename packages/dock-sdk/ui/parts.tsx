@@ -82,9 +82,12 @@ export function useSignedIn() {
 export function DockSlot({
   name,
   context = {},
+  onPick,
 }: {
   name: string;
   context?: Readonly<Record<string, string>>;
+  /** Takes what a part hands over, in the shape that the contract of its dock gives. */
+  onPick?: (picked: unknown) => void;
 }) {
   const docks = useContext(DocksContext);
   if (!docks) return null;
@@ -95,7 +98,11 @@ export function DockSlot({
         <Contain key={`${dockId}-${i}`} fallback={null}>
           <Suspense fallback={null}>
             <DockLiveScope dockId={dockId}>
-              <Part context={context} canChange={canChange} />
+              <Part
+                context={context}
+                canChange={canChange}
+                {...(onPick === undefined ? {} : { onPick })}
+              />
             </DockLiveScope>
           </Suspense>
         </Contain>
