@@ -12,20 +12,20 @@ If the lease is held by somebody else and its time has not passed, you help: tak
 
 ## 2. What is live
 
-- `v1.2.0` (`5a15cb62`) on the server and all four sites, since 1 January, 22:07 IST. The smoke test passed. `v1.3.0` (`6806fdb6`) is tagged, `main` is at it, and the Mac is putting it live.
+- `v1.3.0` (`6806fdb6`) on the server since 1 January, 22:08 IST, and on all four sites since 22:10. `main` is at the same commit. The backup, the 18 database steps and the smoke test went well. `v1.2.0` (`5a15cb62`) was live for a few minutes before it.
 - Ordering in the app is off for everyone and stays off until D-032 is met.
 - The pilot's owner agreed to the newest terms and price.
-- A made-up test restaurant is on the real server too, made by the script of PR 137. The script passed again on `v1.2.0`.
+- A made-up test restaurant is on the real server too, made by the script of PR 137. The script passed again on `v1.2.0` and `v1.3.0`.
 
 ## 3. The releases
 
-`v1.2.0`, live: pull requests 120, 124, 126 to 167 and 169. What still counts from it:
+`v1.2.0`: pull requests 120, 124, 126 to 167 and 169. What still counts from it:
 
 - In `infra/server` the names of the live payment keys are new. The owner runs `server.sh setup` once before those keys are sent to the server.
 - The features page says that Billing is ready (PR 155), but sign-up offers only what is "Live" in the real admin's price list. The sites go out even if Billing is not "Live" there (D-046). Games, Bar, Meal plans and Catering stay "Coming soon" there (D-040, D-044).
 - The deploy workflow (PR 136) has never run, and the GitHub secrets it needs were not made yet. Without it: `edge.mjs production <tag>` from the Mac, see `docs/LAUNCH.md`, "Later releases".
 
-`v1.3.0`: pull requests 168 and 170 to 177. What is new for a restaurant:
+`v1.3.0`, live: pull requests 168 and 170 to 177. What is new for a restaurant:
 
 - **Several outlets** with one menu, each with its own tables, bills, drawer and staff. With one outlet nothing looks different. Keep "Outlets" on "Coming soon" in the admin's price list at first (see below).
 - **Simpler screens.** Guests add a dish with one tap and can search a long menu. Home shows the day's work only, and what is set once is in Settings. "Floor" is called Tables, "Order places" QR codes, and "Bookings" Reservations. Tell the pilot before their staff look for the old names.
@@ -43,11 +43,10 @@ For the release itself:
 
 ## 4. Open work, in this order
 
-1. `v1.3.0` is commit `6806fdb63a9757115462a313a09490b556604b13`, tagged, and `main` is at it. Put it live from the Mac with the steps of `docs/LAUNCH.md`, "Later releases".
-2. `v1.3.1`: mend what the tests on the live site find, run every browser test, then the same steps. The lead names the commit.
-3. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
-4. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
-5. T-107 and T-076. Nothing is built for either.
+1. `v1.3.1`: mend what the tests on the live site find, and run every browser test. The lead names the commit. On the Mac: move `main` forward to it without force, tag it, then the steps of `docs/LAUNCH.md`, "Later releases".
+2. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
+3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
+4. T-107 and T-076. Nothing is built for either.
 
 Bar, prize games and prepaid meals stay "coming soon" for real restaurants until a CA or lawyer has looked at them (D-040).
 

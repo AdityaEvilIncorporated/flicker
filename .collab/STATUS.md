@@ -2,7 +2,7 @@
 
 Updated 1 January 2027, 22:15 IST, by Claude (cloud lead). How to go on is in `HANDOVER.md`.
 
-**Live:** `v1.2.0` (`5a15cb62`) since 1 January, 22:07 IST: the new look and thirteen more docks. The smoke test and the script of the test restaurant passed. `v1.3.0` (`6806fdb6`) is tagged, `main` is at it, and the Mac is putting it live. Ordering in the app is off for everyone (D-032).
+**Live:** `v1.3.0` (`6806fdb6`), on the server since 1 January, 22:08 IST, and on all four sites since 22:10. `main` is the same commit. `v1.2.0` came just before it. The smoke test and the script of the test restaurant passed on both. Ordering in the app is off for everyone (D-032).
 **`dev`, not live:** busy staff screens stay below their request limit (PR 179). It goes out as `v1.3.1`, with what the tests on the live site find.
 **Open pull requests:** none.
 **Being built:** nothing new. The live site is being tested with real accounts, and its faults come first.
@@ -42,9 +42,8 @@ Counted from the "done when" lists, and rounded. 100 means built, reviewed and m
 
 ## What to do first
 
-1. Put `v1.3.0` live from the Mac, as in `HANDOVER.md`, parts 3 and 4.
-2. Mend what the tests on the live site find, and release it as `v1.3.1`. Ordering in the app waits for that release.
-3. Check the look of Outlets.
+1. Mend what the tests on the live site find, and release it as `v1.3.1`. Ordering in the app waits for that release.
+2. Check the look of Outlets.
 
 The server needs the settings `FLICKER_JOBS_URL` and `FLICKER_JOBS_DATA_URL`, the control and the restaurant data database as `flicker_jobs`.
 
