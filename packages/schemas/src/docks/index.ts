@@ -32,7 +32,6 @@ export * from './qr';
 export * from './printing';
 export * from './billing';
 export * from './bar';
-export * from './catering';
 export * from './rewards';
 export * from './punch-card';
 export * from './visits';

@@ -12,7 +12,7 @@ export const THEME_NAMES: Record<Theme, string> = {
   night: 'Night',
 };
 const CARD: Record<Theme, string> = {
-  plain: 'border border-outline-variant bg-surface-bright text-on-surface',
+  plain: 'bg-surface-bright text-on-surface',
   leaf: 'bg-primary text-on-primary',
   spice: 'bg-secondary-container text-on-secondary-container',
   night: 'bg-inverse-surface text-inverse-on-surface',
@@ -64,13 +64,13 @@ export function Dots({
   const have = Math.min(stamps, needed);
   if (needed > MOST_DOTS) return null;
   return (
-    <div aria-hidden className="grid grid-cols-5 gap-2">
+    <div aria-hidden className="grid grid-cols-[repeat(5,minmax(0,3rem))] gap-2">
       {Array.from({ length: needed }, (_, i) => (
         <span
           key={i}
           ref={i === have - 1 ? ref : undefined}
           className={cx(
-            'grid aspect-square max-h-12 w-full place-items-center rounded-full border-2 border-current text-label',
+            'grid aspect-square w-full place-items-center rounded-full border-2 border-current text-label',
             i >= have && 'border-dashed',
           )}
         >

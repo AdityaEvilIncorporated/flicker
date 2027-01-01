@@ -203,7 +203,7 @@ test('a guest agrees, is thanked, answers in private and stops', async ({ page, 
   await button(page, 'Mark as read: Dev').click();
   await expect(button(page, 'Mark as read: Dev')).toBeHidden();
   await page.getByRole('tab', { name: 'Results' }).click();
-  await expect(page.getByRole('row', { name: /^Thank you 1 0 1 1/ })).toBeVisible();
+  await expect(page.getByText('1 sent, 0 came back, 1 answered, 1 stopped')).toBeVisible();
   await checked(page, 'results');
 });
 

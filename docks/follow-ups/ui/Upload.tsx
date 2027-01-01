@@ -103,7 +103,7 @@ export function Upload() {
           type="file"
           accept=".csv,text/csv,text/plain"
           disabled={busy || !online}
-          className="min-h-touch w-full rounded-md border border-outline bg-surface-bright p-2"
+          className="min-h-touch w-full rounded border border-outline bg-surface-bright p-2"
           onChange={(e) => void read(e.target.files?.[0])}
         />
       </div>

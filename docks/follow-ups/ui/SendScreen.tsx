@@ -35,7 +35,7 @@ export default function SendScreen({ canChange, canFinish }: ScreenProps) {
     reload();
   };
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       <NeedsInternet>No internet. Messages need a connection.</NeedsInternet>
       {!data ? (
         <Waiting error={error} reload={reload} what="the messages" />
@@ -266,14 +266,14 @@ function SendSheet({ message, onClose }: { message: DueMessage; onClose: () => v
           </>
         ) : (
           <>
-            <p className="rounded-md border border-outline-variant bg-surface-bright p-3 break-words whitespace-pre-line">
+            <p className="rounded bg-surface-mid p-4 break-words whitespace-pre-line">
               {opened.text}
             </p>
             <a
               href={opened.href}
               target="_blank"
               rel="noreferrer"
-              className="flex min-h-touch items-center justify-center rounded-md bg-primary px-4 text-label-lg text-on-primary"
+              className="flex min-h-touch items-center justify-center rounded bg-primary px-4 text-label-lg text-on-primary"
               onClick={() => setInWhatsApp(true)}
             >
               Open WhatsApp
