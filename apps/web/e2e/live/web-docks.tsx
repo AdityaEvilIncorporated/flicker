@@ -35,15 +35,12 @@ function OtherScreen() {
   return <p data-testid="other-count">count:{data?.count ?? 0}</p>;
 }
 
-const Icon = () => null;
-
 const liveOrdersUi = defineDockUi({
   id: 'live-orders',
   screens: [
     {
       path: 'board',
       title: 'Live Orders',
-      icon: Icon,
       roles: ['owner', 'waiter'],
       nav: true,
       landsFor: ['waiter'],
@@ -58,7 +55,6 @@ const liveOtherUi = defineDockUi({
     {
       path: 'ping',
       title: 'Live Other',
-      icon: Icon,
       roles: ['owner', 'waiter'],
       nav: true,
       load: async () => ({ default: OtherScreen }),

@@ -8,6 +8,8 @@ The apps find a dock's screens by path, so nothing in `apps/` changes. See `dock
 - `roles` only hides an entry. Every route still needs `requirePermission`. `nav: true` puts a screen
   in the bottom bar (room for three) and `landsFor` starts roles there. With `nav: 'last'` it gets a
   place only if one is left, and is always in the menu of a wide screen.
+- The home screen lists what is not in the bar, under Today, Guests or Set up (`group`). Beside the
+  title stands how it is now (`now`, a component that shows text) or two or three words (`hint`).
 - A screen gets `canChange`, false while the dock is off, stopped or read-only: show records, offer no
   changes. `canFinish` is also true while it is read-only: use it for what ends open work, the same
   as the routes in `whenReadOnly.finishes`. `onlyNew: true` leaves a screen that only begins something

@@ -97,6 +97,17 @@ test('from a table to its order and back again', async ({ page }) => {
   await back.click();
   await expect(page.getByRole('heading', { level: 1, name: 'Meera' })).toBeVisible();
 
+  // A counter order: after "Order taken" the browser's back button leaves the pad, which is empty.
+  await nav(page, 'New order');
+  await add(page, 'Masala dosa');
+  await button(page, /^(See cart|Cart|Review)|item/).click();
+  await button(page, /^Send/).click();
+  await expect(page.getByText('Order taken')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Meera' })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByText('Order taken')).toBeVisible();
+
   if (!SHOTS) return;
   for (const [at, name] of [
     ['#/d/kitchen/board', '09-kitchen'],
