@@ -427,6 +427,7 @@ export function createMealPlansDock({
       ],
       publicPages: ['GET /guests/:guest'],
     },
+    openAtEveryOutlet: true,
     /** Meals that are paid and not eaten. */
     async openItems({ dataDb, session }) {
       const at = now();

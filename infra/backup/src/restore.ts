@@ -105,12 +105,24 @@ async function letIn(c: pg.Client, allowed: boolean): Promise<void> {
   await c.query(roles.map((r) => `ALTER ROLE ${r} ${allowed ? 'LOGIN' : 'NOLOGIN'}`).join('; '));
 }
 
+/** The function that refused with RAISE, with its schema. Not for a missing right or a row rule. */
+function refusedBy(err: unknown): string | undefined {
+  if (!(err instanceof pg.DatabaseError) || err.routine !== 'exec_stmt_raise') return undefined;
+  const name = /^PL\/pgSQL function ([\w.]+)\(\) line \d+ at RAISE/.exec(err.where ?? '')?.[1];
+  return name === undefined || name.includes('.') ? name : `public.${name}`;
+}
+
 /**
  * Changes one row in every table as the app and sign-in do, then undoes it (L-037, L-111). Where a
  * table belongs to restaurants, the same change made as another restaurant must reach nothing. The
  * admin panel's role works for a person instead: it is tried as a superadmin, and as a stranger. So
  * does the answer to a question about a sign-up: only the restaurant's own people may give it, and
  * only while the question is open.
+ *
+ * Some tables refuse a change that changes nothing, such as an expense that can only be taken back.
+ * That counts as tried only when a trigger of that very table says so, for the row's own restaurant:
+ * by then the right and the row rule have let the change through. Whether the trigger is the one
+ * from before is for the fingerprint to say.
  */
 export async function tryUpdates(c: pg.Client): Promise<{ tried: number; problems: string[] }> {
   const { rows: targets } = await c.query<{
@@ -118,10 +130,16 @@ export async function tryUpdates(c: pg.Client): Promise<{ tried: number; problem
     name: string;
     column: string;
     tenant: boolean;
+    guards: string[];
   }>(
     `SELECT r.rolname AS role, c.oid::regclass::text AS name, quote_ident(min(a.attname)) AS column,
             EXISTS (SELECT 1 FROM pg_attribute t
-                     WHERE t.attrelid = c.oid AND t.attname = 'tenant_id') AS tenant
+                     WHERE t.attrelid = c.oid AND t.attname = 'tenant_id') AS tenant,
+            ARRAY(SELECT fn.nspname || '.' || p.proname
+                    FROM pg_trigger g JOIN pg_proc p ON p.oid = g.tgfoid
+                    JOIN pg_namespace fn ON fn.oid = p.pronamespace
+                   WHERE g.tgrelid = c.oid AND NOT g.tgisinternal
+                     AND g.tgenabled IN ('O', 'A')) AS guards
        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
        JOIN pg_roles r ON r.rolname = ANY ($1)
@@ -142,7 +160,8 @@ export async function tryUpdates(c: pg.Client): Promise<{ tried: number; problem
     : undefined;
   const problems: string[] = [];
   let tried = 0;
-  for (const { role, name, column, tenant } of targets) {
+  for (const { role, name, column, tenant, guards } of targets) {
+    let asOwner = false;
     const isAdmin = role === 'flicker_admin';
     const isAnswer = role === 'flicker_auth' && name === 'signup_requests';
     if (isAdmin && superadmin === undefined) continue;
@@ -176,10 +195,13 @@ export async function tryUpdates(c: pg.Client): Promise<{ tried: number; problem
       if (tenant && (await change(nobody)) !== 0) {
         problems.push(`${name}: ${role} changed another restaurant's row`);
       }
+      asOwner = true;
       if ((await change(isAdmin ? (superadmin ?? nobody) : row.owner)) !== 1)
         problems.push(`${name}: ${role} could not change a row`);
     } catch (err) {
       const code = err instanceof pg.DatabaseError ? err.code : 'unknown';
+      if (asOwner && !isAdmin && code === '42501' && guards.includes(refusedBy(err) ?? ''))
+        continue;
       problems.push(`${name}: a change by ${role} failed with ${code}`);
     } finally {
       await c.query('ROLLBACK');

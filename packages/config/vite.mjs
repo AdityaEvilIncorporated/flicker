@@ -31,6 +31,24 @@ function namePages() {
   };
 }
 
+/** Every page that runs scripts first loads `start.js`, which mends a page whose files did not load. */
+function startAgain() {
+  return {
+    name: 'flicker-start-again',
+    apply: 'build',
+    enforce: 'post',
+    transformIndexHtml: () => [
+      { tag: 'script', attrs: { src: '/start.js' }, injectTo: 'head-prepend' },
+    ],
+    generateBundle(_, bundle) {
+      // The public site has no scripts.
+      if (!Object.keys(bundle).some((name) => name.endsWith('.html'))) return;
+      const source = readFileSync(new URL('start.js', import.meta.url), 'utf8');
+      this.emitFile({ type: 'asset', fileName: 'start.js', source });
+    },
+  };
+}
+
 /**
  * Shared Vite settings. Pass the app's `import.meta.url` so paths do not depend on
  * the folder a command runs from (L-025).
@@ -43,6 +61,7 @@ export function appConfig({ url, port, firstLoadKb }) {
       react(),
       tailwindcss(),
       namePages(),
+      startAgain(),
       ...(firstLoadKb ? [firstLoadLimit(firstLoadKb)] : []),
     ],
     server: { port, strictPort: true, proxy: { '/api': 'http://127.0.0.1:3000' } },

@@ -343,6 +343,11 @@ export interface DockDefinition {
   readonly registerDinerRoutes?: (app: Hono<StationEnv>, deps: DinerRouteDeps) => void;
   readonly openItems: (ctx: DockContext) => Promise<DockOpenItems>;
   /**
+   * What `openItems` names belongs to the whole restaurant, such as meals or credit paid ahead. It can be
+   * used at every outlet, so it does not keep one of them from closing.
+   */
+  readonly openAtEveryOutlet?: boolean;
+  /**
    * For a dock that only looks at what others hold, such as reports: an owner who chose no outlet sees
    * all of them together. Elsewhere such an owner is at the first outlet, so that whatever they add
    * belongs to one.
@@ -390,6 +395,7 @@ export function defineDock(definition: DockDefinition): DockDefinition {
       : {}),
     openItems: definition.openItems,
     ...(definition.acrossOutlets !== undefined ? { acrossOutlets: definition.acrossOutlets } : {}),
+    ...(definition.openAtEveryOutlet === true ? { openAtEveryOutlet: true } : {}),
     ...(definition.largerBodies !== undefined ? { largerBodies: definition.largerBodies } : {}),
     ...(definition.offers !== undefined ? { offers: definition.offers } : {}),
     ...(definition.onTick !== undefined ? { onTick: definition.onTick } : {}),

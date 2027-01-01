@@ -166,6 +166,60 @@ export async function readFingerprint(
   return { rows, rules: rules.sort() };
 }
 
+type Word = ' AND ' | ' OR ';
+interface Part {
+  text: string;
+  /** What is inside, when the part is one pair of brackets and nothing else. */
+  inside?: { text: string; word: Word | undefined } | undefined;
+}
+
+/**
+ * The same rule in one form. What was written with BETWEEN, Postgres shows as `((a AND b) AND c)`,
+ * and after a dump and restore as `(a AND b AND c)`. So brackets around ANDs go when they stand
+ * between ANDs, and the same for OR. Nothing else changes: `(a OR b) AND c` keeps its brackets.
+ */
+export function sameForm(rule: string): string {
+  let at = 0;
+  const read = (): { text: string; word: Word | undefined } => {
+    let part: Part = { text: '' };
+    const parts = [part];
+    const words: Word[] = [];
+    while (at < rule.length && rule[at] !== ')') {
+      const word = ([' AND ', ' OR '] as const).find((w) => rule.startsWith(w, at));
+      if (word !== undefined) {
+        at += word.length;
+        words.push(word);
+        part = { text: '' };
+        parts.push(part);
+      } else if (rule[at] === '(') {
+        at += 1;
+        const inside = read();
+        at += 1;
+        part.inside = part.text === '' ? inside : undefined;
+        part.text += `(${inside.text})`;
+      } else {
+        // A text or a name in quotes is taken whole: a bracket or an AND in it means nothing.
+        QUOTED.lastIndex = at;
+        const piece = QUOTED.exec(rule)?.[0] ?? rule.charAt(at);
+        at += piece.length;
+        part.text += piece;
+        part.inside = undefined;
+      }
+    }
+    const word = words.every((w) => w === words[0]) ? words[0] : undefined;
+    const text = parts
+      .map((p) => (word !== undefined && p.inside?.word === word ? p.inside.text : p.text))
+      .reduce((all, next, n) => all + words[n - 1] + next);
+    return { text, word };
+  };
+  const { text } = read();
+  // A bracket too many: not read to its end, so it is compared as it is.
+  return at < rule.length ? rule : text;
+}
+const QUOTED = /'(?:[^']|'')*'|"(?:[^"]|"")*"/y;
+/** Only these are shown as conditions with brackets. */
+const WITH_CONDITION = /^(?:constraint|index|row rule|trigger) /;
+
 /** What differs between the original and the copy. Empty means nothing does. */
 export function differences(original: Fingerprint, copy: Fingerprint): string[] {
   const problems: string[] = [];
@@ -177,9 +231,11 @@ export function differences(original: Fingerprint, copy: Fingerprint): string[] 
     else if (a.count !== b.count) problems.push(`${table}: ${a.count} rows became ${b.count}`);
     else if (a.sum !== b.sum) problems.push(`${table}: same number of rows, different contents`);
   }
-  const before = new Set(original.rules);
-  const after = new Set(copy.rules);
-  for (const line of before) if (!after.has(line)) problems.push(`missing: ${line}`);
-  for (const line of after) if (!before.has(line)) problems.push(`added: ${line}`);
+  const inOneForm = (rules: readonly string[]) =>
+    new Map(rules.map((r) => [WITH_CONDITION.test(r) ? sameForm(r) : r, r]));
+  const before = inOneForm(original.rules);
+  const after = inOneForm(copy.rules);
+  for (const [form, line] of before) if (!after.has(form)) problems.push(`missing: ${line}`);
+  for (const [form, line] of after) if (!before.has(form)) problems.push(`added: ${line}`);
   return problems;
 }

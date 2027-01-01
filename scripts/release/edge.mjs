@@ -91,8 +91,21 @@ export function siteConfig(project, stores = {}) {
 
 /** The headers `_headers` puts on every page, for the pages a Function sends itself. */
 export function pageHeaders(headers) {
-  const everyPage = headers.split('\n\n')[0].split('\n').slice(1);
+  const everyPage = headers.split('\n\n')[0].trim().split('\n').slice(1);
   return Object.fromEntries(everyPage.map((line) => /^\s+([\w-]+): (.*)$/.exec(line)?.slice(1)));
+}
+
+/**
+ * For an address it does not have, Cloudflare Pages sends the app's first page as if all was well. A
+ * browser that asks for a script while a release spreads would take that for the script. With this
+ * file it hears 404 for everything under /assets/.
+ */
+function addMissingAnswer(dir) {
+  mkdirSync(join(dir, 'public/assets'), { recursive: true });
+  writeFileSync(
+    join(dir, 'public/assets/404.html'),
+    '<!doctype html><html lang="en"><title>Not here</title><p>This file is not here.</p></html>\n',
+  );
 }
 
 function addLegalPages(dir, headers) {
@@ -152,6 +165,7 @@ export function assembleEdge(target, linkId, stores) {
       // Only the staff app has a payment page, the one page that may load a script from outside.
       (app === 'web' ? readFileSync(from('_headers_pay'), 'utf8') : '');
     writeFileSync(join(dir, 'public/_headers'), headers);
+    addMissingAnswer(dir);
     mkdirSync(join(dir, 'functions/api'), { recursive: true });
     cpSync(from('function.mjs'), join(dir, 'functions/api/[[path]].js'));
     if (project === SITES.site) addLegalPages(dir, headers);
