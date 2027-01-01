@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
+import { accountsDock } from '@flicker/dock-accounts';
 import { billingDock } from '@flicker/dock-billing';
 import { kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
@@ -36,6 +37,7 @@ const docks = [
   shiftsDock,
   reportsDock,
   stockDock,
+  accountsDock,
 ];
 let world: ReturnType<typeof createTestRestaurants>;
 

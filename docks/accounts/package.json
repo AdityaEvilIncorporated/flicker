@@ -28,6 +28,7 @@
   "devDependencies": {
     "@flicker/config": "workspace:*",
     "@types/react": "19.3.4",
+    "fflate": "0.8.4",
     "react": "19.3.1",
     "vitest": "5.1.2"
   }

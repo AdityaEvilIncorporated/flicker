@@ -1,3 +1,4 @@
+import { accountsConsumer, accountsDock } from '@flicker/dock-accounts';
 import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
 import { kitchenConsumer, kitchenDock, kitchenSyncKinds } from '@flicker/dock-kitchen';
 import { menuDock, menuSyncKinds } from '@flicker/dock-menu';
@@ -23,6 +24,7 @@ export const docks = [
   shiftsDock,
   reportsDock,
   stockDock,
+  accountsDock,
 ];
 export const eventConsumers = [
   ordersEventConsumer,
@@ -31,6 +33,7 @@ export const eventConsumers = [
   qrEventConsumer,
   paymentsConsumer,
   stockConsumer,
+  accountsConsumer,
 ];
 export const syncKinds = [
   ...menuSyncKinds,

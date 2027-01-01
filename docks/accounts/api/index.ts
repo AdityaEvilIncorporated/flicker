@@ -276,14 +276,14 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       ...{ action: 'accounts.downloaded', recordId: changeIdOf(c), details },
     });
 
-  app.post('/files/gstr1', mayManage, async (c) => {
+  app.post('/files/gst', mayManage, async (c) => {
     const { month } = await readJson(c, monthInput);
     const gstin = await gstinOf(c);
     return orRefusal(c, async () => {
       const file = await withSources(c, async (from) => {
         const papers = (await papersOf(from, month)) ?? refuse('no_billing');
         if (gstin === null) refuse('not_registered');
-        await logged(c, from, { file: 'gstr1', month });
+        await logged(c, from, { file: 'gst', ...spanOf(month) });
         return makeGstr1(papers, gstin, month);
       });
       const name = `GSTR1-${month}.json`;
@@ -297,7 +297,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       const none = { bills: [], notes: [], days: [], rows: [], refunds: [], numbers: [] };
       const papers = (await papersOf(from, month)) ?? none;
       const { petty } = await spentElsewhere(from, span);
-      await logged(c, from, { file: `tally-${part}`, month });
+      await logged(c, from, { file: `tally_${part}`, ...span });
       return makeVouchers(papers, await countedExpenses(from, span), petty ?? []);
     });
     const xml = part === 'ledgers' ? ledgersXml(file) : vouchersXml(file);
@@ -341,7 +341,7 @@ export function createAccountsDock({
         'POST /customers/:id/paid',
         'POST /entries/:id/take-back',
         'POST /bills/:id/take-off',
-        'POST /files/gstr1',
+        'POST /files/gst',
         'POST /files/tally',
       ],
     },
