@@ -93,7 +93,8 @@ export function Home({
   /** Nothing works, which is so until the owner has agreed to the price. */
   notOpen: boolean;
 }) {
-  const bar = navEntries(entries);
+  // The bar cannot say that a screen is stopped, so that one is listed here too.
+  const bar = navEntries(entries).filter((e) => e.dock.state !== 'stopped');
   const inBar = new Set(bar.filter((e) => !e.wideOnly).map((e) => e.href));
   const barOnly = new Set(bar.filter((e) => e.wideOnly).map((e) => e.href));
   const listed = entries.filter((e) => !inBar.has(e.href));
