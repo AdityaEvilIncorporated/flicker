@@ -7,7 +7,9 @@ const script = fileURLToPath(new URL('./smoke.mjs', import.meta.url));
 
 function runSmoke(args) {
   return new Promise((done) => {
-    const child = spawn(process.execPath, [script, ...args]);
+    const child = spawn(process.execPath, [script, ...args], {
+      env: { ...process.env, SMOKE_PATIENCE_MS: '1000' },
+    });
     let stderr = '';
     child.stderr.on('data', (chunk) => {
       stderr += String(chunk);
@@ -30,7 +32,8 @@ async function withSite(pages, work, missing = [404, 'no-cache']) {
       return;
     }
     if (pathname.startsWith('/assets/')) {
-      res.writeHead(missing[0], { 'Cache-Control': missing[1] }).end();
+      const [status, keep] = typeof missing === 'function' ? missing() : missing;
+      res.writeHead(status, { 'Cache-Control': keep }).end();
       return;
     }
     const body = pages[pathname] ?? '<title>Home</title>';
@@ -76,6 +79,16 @@ describe('release smoke --launch', () => {
 });
 
 describe('release smoke, a file that is not there', () => {
+  it('asks again while the release still spreads', async () => {
+    let asked = 0;
+    await withSite(
+      {},
+      async (url) => expect((await runSmoke([url])).status).toBe(0),
+      () => ((asked += 1) === 1 ? [200, 'no-cache'] : [404, 'no-cache']),
+    );
+    expect(asked).toBe(2);
+  });
+
   it('fails when the site sends a page for it, or lets the browser keep the answer', async () => {
     for (const [missing, said] of [
       [[200, 'no-cache'], 'answered 200 instead of 404'],
