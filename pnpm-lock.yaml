@@ -108,15 +108,27 @@ importers:
       '@flicker/dock-qr':
         specifier: workspace:*
         version: link:../../docks/qr
+      '@flicker/dock-reports':
+        specifier: workspace:*
+        version: link:../../docks/reports
       '@flicker/dock-rewards':
         specifier: workspace:*
         version: link:../../docks/rewards
       '@flicker/dock-sdk':
         specifier: workspace:*
         version: link:../../packages/dock-sdk
+      '@flicker/dock-shifts':
+        specifier: workspace:*
+        version: link:../../docks/shifts
+      '@flicker/dock-staff':
+        specifier: workspace:*
+        version: link:../../docks/staff
       '@flicker/dock-tables':
         specifier: workspace:*
         version: link:../../docks/tables
+      '@flicker/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@flicker/schemas':
         specifier: workspace:*
         version: link:../../packages/schemas
@@ -732,7 +744,148 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
 
+  docks/reports:
+    dependencies:
+      '@flicker/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@flicker/dock-sdk':
+        specifier: workspace:*
+        version: link:../../packages/dock-sdk
+      '@flicker/money':
+        specifier: workspace:*
+        version: link:../../packages/money
+      '@flicker/schemas':
+        specifier: workspace:*
+        version: link:../../packages/schemas
+      '@flicker/station':
+        specifier: workspace:*
+        version: link:../../packages/station
+      '@flicker/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      hono:
+        specifier: 5.0.6
+        version: 5.0.6
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@flicker/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
+
   docks/rewards:
+    dependencies:
+      '@flicker/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@flicker/dock-sdk':
+        specifier: workspace:*
+        version: link:../../packages/dock-sdk
+      '@flicker/money':
+        specifier: workspace:*
+        version: link:../../packages/money
+      '@flicker/schemas':
+        specifier: workspace:*
+        version: link:../../packages/schemas
+      '@flicker/station':
+        specifier: workspace:*
+        version: link:../../packages/station
+      '@flicker/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      hono:
+        specifier: 5.0.6
+        version: 5.0.6
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@flicker/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
+
+  docks/shifts:
+    dependencies:
+      '@flicker/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@flicker/dock-sdk':
+        specifier: workspace:*
+        version: link:../../packages/dock-sdk
+      '@flicker/money':
+        specifier: workspace:*
+        version: link:../../packages/money
+      '@flicker/schemas':
+        specifier: workspace:*
+        version: link:../../packages/schemas
+      '@flicker/station':
+        specifier: workspace:*
+        version: link:../../packages/station
+      '@flicker/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      hono:
+        specifier: 5.0.6
+        version: 5.0.6
+      lucide-react:
+        specifier: 1.96.0
+        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@flicker/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
+
+  docks/staff:
     dependencies:
       '@flicker/db':
         specifier: workspace:*
@@ -1010,9 +1163,6 @@ importers:
 
   packages/ui:
     dependencies:
-      '@fontsource-variable/instrument-sans':
-        specifier: 6.0.0
-        version: 6.0.0
       lucide-react:
         specifier: 1.96.0
         version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
@@ -1431,9 +1581,6 @@ packages:
   '@eslint/plugin-kit@0.7.3':
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
-
-  '@fontsource-variable/instrument-sans@6.0.0':
-    resolution: {integrity: sha512-UJWJYFz3JCywONO20dGkJZKIUUgQqQ0RmjMrI57pbz+YbujPUWU1bwyvLo+/mNy/e0Hi6H7qJwVdtkD0zrQn2A==}
 
   '@hono/node-server@2.2.0':
     resolution: {integrity: sha512-eRiJ2DMgLE5RPSUmU/MApJpXf5TqK3RnGdqXldPExzX/90FdXN4o92r4TDSXowMSEJ6HSNJB6XfBiuiGsqdP4g==}
@@ -3063,8 +3210,6 @@ snapshots:
     dependencies:
       '@eslint/core': 1.2.1
       levn: 0.4.1
-
-  '@fontsource-variable/instrument-sans@6.0.0': {}
 
   '@hono/node-server@2.2.0(hono@5.0.6)':
     dependencies:

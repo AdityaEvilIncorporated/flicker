@@ -23,12 +23,7 @@ export type TableProps<Row> = {
 /** A wide table scrolls inside its own box, so the page never scrolls sideways. */
 export function Table<Row>({ caption, columns, rows, rowKey }: TableProps<Row>) {
   return (
-    <div
-      role="region"
-      aria-label={caption}
-      tabIndex={0}
-      className="relative overflow-x-auto rounded-md border border-outline-variant bg-surface-bright"
-    >
+    <div role="region" aria-label={caption} tabIndex={0} className="relative panel overflow-x-auto">
       <table className="w-full border-collapse text-left">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -38,7 +33,7 @@ export function Table<Row>({ caption, columns, rows, rowKey }: TableProps<Row>) 
                 key={c.id ?? c.head}
                 scope="col"
                 className={cx(
-                  'px-2 py-3 text-label text-on-surface-variant sm:px-3',
+                  'px-3 py-3 text-label text-on-surface-variant sm:px-4',
                   c.numeric && 'text-right',
                 )}
               >
@@ -53,7 +48,7 @@ export function Table<Row>({ caption, columns, rows, rowKey }: TableProps<Row>) 
               {columns.map((c) => (
                 <td
                   key={c.id ?? c.head}
-                  className={cx('h-touch px-2 py-2 sm:px-3', c.numeric && 'text-right')}
+                  className={cx('h-touch px-3 py-2 sm:px-4', c.numeric && 'text-right')}
                 >
                   {c.cell(row)}
                 </td>

@@ -181,7 +181,7 @@ export default function EmailSignIn({
           </div>
           <a
             href="#signup"
-            className="flex min-h-touch items-center justify-center rounded border border-outline bg-surface-bright px-4 text-label-lg"
+            className="flex min-h-touch items-center justify-center rounded bg-surface-high px-4 text-label-lg"
           >
             Sign up your restaurant
           </a>

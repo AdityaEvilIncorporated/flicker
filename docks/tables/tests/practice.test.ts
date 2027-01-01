@@ -31,7 +31,7 @@ describe('a practice party', () => {
     const waiter = await place.till('waiter');
     expect(await waiter.table(one)).toMatchObject({ name: 'Practice 1', practice: true });
     expect(await waiter.table(real)).toMatchObject({ practice: false });
-    expect(await setupStep(place)).toMatchObject({ done: false, afterApproval: true });
+    expect(await setupStep(place)).toMatchObject({ done: false });
 
     const party = await waiter.seat([one], 2);
     const seen = await place.calls().readSitting({ by: { kind: 'sitting', sittingId: party } });

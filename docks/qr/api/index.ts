@@ -68,14 +68,6 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
     },
     offers: qrOffers,
     setup: {
-      routes: [
-        'GET /places',
-        'POST /places',
-        'PATCH /places/:placeId',
-        'POST /places/:placeId/archive',
-        'POST /places/codes',
-        'POST /places/:placeId/code/replace',
-      ],
       async steps({ tx, session, states }) {
         const places = await tx.$count(
           dkQrPlaces,
@@ -128,7 +120,6 @@ export function createQrDock({ now = () => new Date() }: QrDockOptions = {}): Do
                   title: 'Practise an order by QR',
                   detail: done ? 'Done' : 'With your own phone',
                   done,
-                  afterApproval: true,
                   needsOrdering: true,
                 },
               ]),

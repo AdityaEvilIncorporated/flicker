@@ -1,8 +1,9 @@
 /** Plain words for the codes that records, refusals and the activity log carry. */
 
 import { reasonText } from '@flicker/dock-sdk/ui';
+import { rupees } from '../rupees';
 
-export { reasonText };
+export { reasonText, rupees };
 
 const KINDS: Record<string, string> = {
   'billing.bill.issue': 'New bill',
@@ -30,6 +31,14 @@ const KINDS: Record<string, string> = {
 export const kindLabel = (kind: string): string => KINDS[kind] ?? 'Saved record';
 
 const ACTIONS: Record<string, string> = {
+  'attendance.added': 'Hours added by hand',
+  'attendance.file_added': 'Hours added from a file',
+  'attendance.fixed': 'Hours corrected',
+  'attendance.point_off': 'Check-in device turned off',
+  'attendance.point_on': 'Check-in device turned on',
+  'attendance.removed': 'Hours removed',
+  'attendance.roster_published': 'Roster published',
+  'attendance.tips_shared': 'Tips shared out',
   'bills.issue': 'Bill made',
   'bills.service_charge_added': 'Service charge added',
   'bills.service_charge_removed': 'Service charge taken off',
@@ -103,6 +112,16 @@ const ACTIONS: Record<string, string> = {
   'sign_in.recovery_codes_renewed': 'New recovery codes made',
   'sign_in.two_step_off': 'Two-step sign-in turned off',
   'sign_in.two_step_on': 'Two-step sign-in turned on',
+  'reports.downloaded': 'Report downloaded as Excel',
+  'shifts.cash_moved': 'Petty cash or cash to the safe',
+  'shifts.closed': 'Shift closed',
+  'shifts.event_added': 'Event added to totals',
+  'shifts.event_removed': 'Event removed from totals',
+  'shifts.handed_over': 'Cash handed over',
+  'shifts.handover_undone': 'Handover taken back',
+  'shifts.move_undone': 'Petty cash taken back',
+  'shifts.opened': 'Shift opened',
+  'shifts.reason_given': 'Cash difference explained',
   'staff.added': 'Staff added',
   'tables.practice_bill_marked': 'Practice bill marked',
   'tables.practice_closed_unpaid': 'Practice table closed unpaid',
@@ -171,12 +190,6 @@ export function plainLines(body: unknown): { text: string }[] {
     return found.filter(Boolean).map((text) => ({ text }));
   });
 }
-
-export const rupees = (paise: number): string =>
-  `₹${(paise / 100).toLocaleString('en-IN', {
-    minimumFractionDigits: paise % 100 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  })}`;
 
 const IST = 'Asia/Kolkata';
 const dayOf = (at: Date) => at.toLocaleDateString('en-CA', { timeZone: IST });

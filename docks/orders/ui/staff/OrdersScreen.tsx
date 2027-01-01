@@ -34,7 +34,7 @@ import type { ShownOrder } from './unsent';
 export default function OrdersScreen({ canChange, canFinish, rest }: ScreenProps) {
   const [orderId = '', page = '', lineId = ''] = rest.split('/');
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       {!orderId ? (
         <>
           <Alerts />
@@ -152,18 +152,21 @@ function Orders({
         title={orders ? `${title} (${total})` : 'Orders'}
         action={
           <span className="flex items-center gap-1">
-            <Refresh onClick={() => reload()} />
             {canChange && (
               <Button onClick={() => (window.location.hash = PAD_HREF)}>New order</Button>
+            )}
+            <Refresh onClick={() => reload()} />
+            {can('customers.use') && (
+              <a
+                href="#/d/orders/tokens"
+                className="flex min-h-touch items-center px-3 text-label-lg text-primary"
+              >
+                Token board
+              </a>
             )}
           </span>
         }
       />
-      {can('customers.use') && (
-        <a href="#/d/orders/tokens" className="flex min-h-touch items-center text-primary">
-          Token board
-        </a>
-      )}
       {pick}
       {!orders ? (
         <Waiting error={error} reload={reload} what="the orders" />
@@ -178,9 +181,9 @@ function Orders({
                 <li key={o.orderId}>
                   <a href={orderHref(o.orderId)} className={ROW}>
                     <span className="min-w-0 grow">
-                      <span className="block truncate text-body-lg">{orderTitle(o)}</span>
+                      <span className="block truncate text-title">{orderTitle(o)}</span>
                       <span className="block text-on-surface-variant">
-                        {itemsText(pieces(lines))} · {rupees(o.totalPaise)} ·{' '}
+                        {itemsText(pieces(lines))},{' '}
                         {o.pickupAt ? `pickup ${clockText(o.pickupAt)}` : ageText(o.createdAt)}
                       </span>
                       {isDue(o) && <span className="block text-error">Time to send it</span>}
@@ -195,6 +198,7 @@ function Orders({
                       )}
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-1">
+                      <span className="text-title">{rupees(o.totalPaise)}</span>
                       <StageChip order={o} />
                       {finished && !o.markedPaid && o.stage !== 'cancelled' && (
                         <span className="text-label">Not paid</span>

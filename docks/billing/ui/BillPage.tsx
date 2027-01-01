@@ -51,7 +51,7 @@ export function BillPage({ billId, canFinish }: { billId: string; canFinish: boo
         action={hasChip(bill) && <BillChip bill={bill} />}
       />
       {bill.notes.length > 0 && (
-        <div className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container">
+        <div className="rounded bg-secondary-container p-3 text-on-secondary-container">
           {bill.where === 'held' && <p>A manager has to decide before this bill counts.</p>}
           {bill.notes.map((note) => (
             <p key={note}>{note}</p>
@@ -69,7 +69,7 @@ export function BillPage({ billId, canFinish }: { billId: string; canFinish: boo
       <div className="flex flex-col gap-3 print:hidden">
         <ToPay bill={bill} />
         {bill.refunds.length > 0 && (
-          <section aria-label="Refunds" className={`${CARD} *:p-3`}>
+          <section aria-label="Refunds" className={`${CARD} *:px-4 *:py-3`}>
             {bill.refunds.map((r) => (
               <Pair
                 key={r.id}
@@ -99,7 +99,7 @@ export function BillPage({ billId, canFinish }: { billId: string; canFinish: boo
         {bill.split && (
           <section
             aria-label={`Split between ${bill.split.parts.length}`}
-            className={`${CARD} *:p-3`}
+            className={`${CARD} *:px-4 *:py-3`}
           >
             {bill.split.parts.map((p, i) => (
               <Pair
@@ -154,7 +154,7 @@ function Since({ bill }: { bill: ShownBill }) {
   const by = gone.staffId === null ? 'the owner' : people[gone.staffId];
   const yes = gone.approvedBy === null ? undefined : people[gone.approvedBy];
   return (
-    <div className="rounded-md border border-error bg-error-container p-3 text-on-error-container">
+    <div className="rounded bg-error-container p-3 text-on-error-container">
       <p className="text-label-lg">
         {gone.kind === 'duplicate'
           ? 'Billed twice without internet. This one does not count.'

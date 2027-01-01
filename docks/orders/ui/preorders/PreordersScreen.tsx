@@ -32,7 +32,7 @@ export default function PreordersScreen({ canChange, canFinish }: ScreenProps) {
   ];
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <OfflineNote />
       <Header
         title={data ? `Pre-orders (${data.total})` : 'Pre-orders'}

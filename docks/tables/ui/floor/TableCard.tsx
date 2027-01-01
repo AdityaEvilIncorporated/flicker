@@ -105,10 +105,10 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
       </Header>
       {party.practice && <PracticeNote>Not real guests, and never counted.</PracticeNote>}
 
-      <div className="flex justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright p-3">
+      <div className="flex items-end justify-between gap-3 panel p-4">
         <div>
           <p className="text-caption text-on-surface-variant">To pay, before any added tax</p>
-          <p className="text-heading">
+          <p className="figure text-display">
             {party.owedPaise !== null
               ? rupees(party.owedPaise)
               : party.bill === 'due'
@@ -122,13 +122,16 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
           </p>
           <p>
             {since(party.startedAt, now)}
-            {party.handlerName ? ` · ${party.handlerName}` : ''}
+            {party.handlerName ? `, ${party.handlerName}` : ''}
           </p>
         </div>
       </div>
 
       {(party.unsent || (party.notes?.length ?? 0) > 0) && (
-        <div role="status" className="rounded-md border border-secondary p-3">
+        <div
+          role="status"
+          className="rounded bg-secondary-container p-3 text-on-secondary-container"
+        >
           {party.unsent && <p>Not sent yet. It is only on this device.</p>}
           {party.notes?.map((note) => (
             <p key={note}>{note}</p>
@@ -137,12 +140,9 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
       )}
 
       {(party.calls.length > 0 || party.issues.length > 0) && (
-        <ul
-          aria-label="Waiting for someone"
-          className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright"
-        >
+        <ul aria-label="Waiting for someone" className="panel-rows divide-y divide-outline-variant">
           {party.calls.map((c) => (
-            <li key={c.callId} className="flex justify-between gap-2 p-3">
+            <li key={c.callId} className="flex justify-between gap-2 px-4 py-3">
               <span>
                 {callText(c.reason)}
                 {c.takenByStaffId !== null && ' (someone is on it)'}
@@ -151,7 +151,7 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
             </li>
           ))}
           {party.issues.map((i) => (
-            <li key={i.issueId} className="flex items-center justify-between gap-2 p-3">
+            <li key={i.issueId} className="flex items-center justify-between gap-2 px-4 py-3">
               <span className="min-w-0 grow">Problem: {i.note ?? kindText(i.kind)}</span>
               <span className="text-on-surface-variant">{since(i.reportedAt, now)}</span>
               {mayServe && (
@@ -225,9 +225,7 @@ function Card({ floor, party, now, canChange, canFinish, online, canSave, me, re
             href={`${href}/free`}
             className={cx(
               'flex min-h-touch items-center justify-center gap-2 rounded text-label-lg',
-              party.bill === 'paid'
-                ? 'bg-primary text-on-primary'
-                : 'border border-outline bg-surface-bright',
+              party.bill === 'paid' ? 'bg-primary text-on-primary' : 'bg-surface-high',
             )}
           >
             <BrushCleaning aria-hidden className="size-5" />
@@ -333,7 +331,7 @@ function Action({
   return (
     <a
       href={href}
-      className="flex min-h-touch items-center justify-center gap-2 rounded border border-outline bg-surface-bright px-3 text-label-lg"
+      className="flex min-h-touch items-center justify-center gap-2 rounded bg-surface-high px-3 text-label-lg"
     >
       {icon}
       {children}

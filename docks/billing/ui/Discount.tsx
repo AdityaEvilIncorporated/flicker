@@ -115,7 +115,7 @@ export function DiscountPage({
       />
       {field}
       {bill && (
-        <div className={`${CARD} *:p-3`}>
+        <div className={`${CARD} *:px-4 *:py-3`}>
           <Pair name="Discount" value={exact(-paise)} />
           <Pair name="New total" value={<strong>{rupees(bill.totalPaise)}</strong>} />
         </div>

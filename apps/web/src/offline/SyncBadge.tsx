@@ -53,7 +53,8 @@ export function SyncBadge({ link = false }: { link?: boolean }) {
   const shown = badge(status);
   const check = status.waiting + status.stuck === 0 && status.attention > 0;
   return (
-    <div role="status" aria-label="Sync">
+    // A long state takes two lines on a phone, so that the title beside it keeps its words whole.
+    <div role="status" aria-label="Sync" className="max-sm:max-w-28 max-sm:**:whitespace-normal">
       {shown &&
         (link ? (
           <a
@@ -75,10 +76,7 @@ export function OfflineWarnings() {
   return (
     <div role="status" aria-label="Warnings" className="mb-4 flex flex-col gap-2 print:hidden">
       {found.map((text) => (
-        <p
-          key={text}
-          className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
-        >
+        <p key={text} className="rounded bg-secondary-container p-3 text-on-secondary-container">
           {text}
         </p>
       ))}

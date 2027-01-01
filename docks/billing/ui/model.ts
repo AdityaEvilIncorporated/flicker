@@ -21,7 +21,7 @@ export interface Bill {
     legalName: string;
     address: string;
     gstin: string | null;
-    fssai: string;
+    fssai: string | null;
   };
   /** On a tax invoice. Not on bills that this device kept from an older app, like the next ones. */
   serviceCode?: string | null;

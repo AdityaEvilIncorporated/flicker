@@ -258,7 +258,20 @@ export const tenantLegal = pgTable('tenant_legal', {
   address: text('address').notNull(),
   /** Empty: not registered for GST, as the restaurant says. */
   gstin: text('gstin'),
-  fssai: text('fssai').notNull(),
+  /** Empty: not given. */
+  fssai: text('fssai'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** What our team wrote into the agreement while approving. Only added to; the newest counts. */
+export const tenantDeals = pgTable('tenant_deals', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  /** Who agrees for the restaurant. */
+  signatory: text('signatory').notNull(),
+  /** Agreed with this restaurant only. Empty: nothing. */
+  notes: text('notes'),
+  setBy: uuid('set_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -290,6 +303,8 @@ export const tenantAgreements = pgTable('tenant_agreements', {
   refundsVersion: integer('refunds_version'),
   businessVersion: integer('business_version'),
   legalId: uuid('legal_id').notNull(),
+  /** The newest words of our team at that moment. Empty: there were none. */
+  dealId: uuid('deal_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

@@ -58,6 +58,8 @@ export const CONTROL_LEFT_OUT: Readonly<Record<string, string>> = {
   tenant_payments: 'Our own record of the payments we received.',
   tenant_text_notices: 'Which emails about new terms were sent.',
   tenant_setup_prices: 'Who set it. The setup cost itself is in the agreement.',
+  tenant_deals:
+    'What our team wrote into the agreement. It is in the copy under Settings, Your agreement.',
   tenant_setup_starts: 'When we began your setup. You had an email that day.',
   pay_approvals:
     'Which card may be charged. The plan page shows it, and your bank has the approval.',

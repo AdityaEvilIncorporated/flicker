@@ -11,6 +11,7 @@ import {
 import { recordActivity } from '@flicker/station/activity';
 import type { EmailAdapter } from '@flicker/station/auth';
 import type { LiveHub } from '@flicker/station/live';
+import { newestLegalRow } from '@flicker/station/legal';
 import { getPrincipal, type OwnerPrincipal, type StaffService } from '@flicker/station/staff';
 import { and, desc, eq, or, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
@@ -25,6 +26,7 @@ const {
   tenants,
   tenantPrices,
   tenantLegal,
+  tenantDeals,
   tenantSetupPrices,
   tenantAgreements,
   siteVersions,
@@ -42,6 +44,9 @@ const acceptBody = z.strictObject({
   seen: z.uuid(),
   /** The same for the setup cost. Null: none was ever set. */
   seenSetup: z.uuid().nullable().default(null),
+  /** The same for what our team wrote, and for the restaurant's own details. */
+  seenDeal: z.uuid().nullable().default(null),
+  seenLegal: z.uuid().optional(),
   terms: version,
   privacy: version,
   refunds: version.nullable(),
@@ -120,6 +125,12 @@ async function readOffer(tx: Tx, tenantId: string) {
     .where(eq(tenantSetupPrices.tenantId, tenantId))
     .orderBy(desc(tenantSetupPrices.createdAt), desc(tenantSetupPrices.id))
     .limit(1);
+  const [deal] = await tx
+    .select({ id: tenantDeals.id, signatory: tenantDeals.signatory, notes: tenantDeals.notes })
+    .from(tenantDeals)
+    .where(eq(tenantDeals.tenantId, tenantId))
+    .orderBy(desc(tenantDeals.createdAt), desc(tenantDeals.id))
+    .limit(1);
   return {
     priceId: first.last,
     features,
@@ -127,6 +138,7 @@ async function readOffer(tx: Tx, tenantId: string) {
     afterTrialsPaise,
     setupId: setup?.id ?? null,
     setupPaise: setup?.pricePaise ?? 0,
+    deal: deal ?? null,
   };
 }
 
@@ -137,6 +149,7 @@ function agreements(tx: Tx, tenantId: string, id?: string) {
       id: tenantAgreements.id,
       priceId: tenantAgreements.priceId,
       setupId: tenantAgreements.setupId,
+      dealId: tenantAgreements.dealId,
       acceptedAt: tenantAgreements.createdAt,
       acceptedEmail: tenantAgreements.acceptedEmail,
       features: tenantAgreements.features,
@@ -155,6 +168,7 @@ function agreements(tx: Tx, tenantId: string, id?: string) {
         gstin: tenantLegal.gstin,
         fssai: tenantLegal.fssai,
       },
+      deal: { signatory: tenantDeals.signatory, notes: tenantDeals.notes },
     })
     .from(tenantAgreements)
     .innerJoin(
@@ -162,6 +176,13 @@ function agreements(tx: Tx, tenantId: string, id?: string) {
       and(
         eq(tenantLegal.tenantId, tenantAgreements.tenantId),
         eq(tenantLegal.id, tenantAgreements.legalId),
+      ),
+    )
+    .leftJoin(
+      tenantDeals,
+      and(
+        eq(tenantDeals.tenantId, tenantAgreements.tenantId),
+        eq(tenantDeals.id, tenantAgreements.dealId),
       ),
     )
     .where(
@@ -207,11 +228,7 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
       await asOwner(owner, async (tx) => {
         const offer = await readOffer(tx, tenantId);
         const rows = await agreements(tx, tenantId);
-        const [legal] = await tx
-          .select({ id: tenantLegal.id })
-          .from(tenantLegal)
-          .where(eq(tenantLegal.tenantId, tenantId))
-          .limit(1);
+        const legal = await newestLegalRow(tx, tenantId);
         const [asked] = await tx
           .select({
             at: signupRequests.agreedAt,
@@ -225,7 +242,9 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
         const texts = last === undefined ? [] : await newTexts(tx, last.versions);
         const newPrice =
           offer !== undefined &&
-          (offer.priceId !== last?.priceId || offer.setupId !== last.setupId);
+          (offer.priceId !== last?.priceId ||
+            offer.setupId !== last.setupId ||
+            (offer.deal?.id ?? null) !== last.dealId);
         const waiting = offer !== undefined && (newPrice || texts.length > 0);
         const today = dayInIndia((now ?? Date.now)());
         return {
@@ -238,13 +257,16 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
             ? {
                 seen: offer.priceId,
                 seenSetup: offer.setupId,
+                seenDeal: offer.deal?.id ?? null,
+                seenLegal: legal?.id ?? null,
                 features: offer.features,
                 monthPaise: offer.monthPaise,
                 afterTrialsPaise: offer.afterTrialsPaise,
                 setupPaise: offer.setupPaise,
                 setupPaidPaise: setup.paidPaise,
                 versions: await newestVersions(tx),
-                hasLegal: legal !== undefined,
+                legal: legal?.details ?? null,
+                deal: offer.deal && { signatory: offer.deal.signatory, notes: offer.deal.notes },
                 newPrice,
                 texts,
                 /**
@@ -311,6 +333,7 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
       if (
         last?.priceId === body.seen &&
         last.setupId === body.seenSetup &&
+        last.dealId === body.seenDeal &&
         (last.versions.terms ?? 0) >= body.terms &&
         (last.versions.privacy ?? 0) >= body.privacy &&
         (last.versions.refunds ?? 0) >= (body.refunds ?? 0)
@@ -326,26 +349,27 @@ export function mountAgreement(app: Hono<StationEnv>, options: AgreementOptions)
       if (
         offer.priceId !== body.seen ||
         offer.setupId !== body.seenSetup ||
+        (offer.deal?.id ?? null) !== body.seenDeal ||
         versions.terms !== body.terms ||
         versions.privacy !== body.privacy ||
         versions.refunds !== body.refunds
       ) {
         throw new AppError('CHANGED_MEANWHILE');
       }
-      const [legal] = await tx
-        .select({ id: tenantLegal.id })
-        .from(tenantLegal)
-        .where(eq(tenantLegal.tenantId, tenantId))
-        .orderBy(desc(tenantLegal.createdAt), desc(tenantLegal.id))
-        .limit(1);
+      const legal = await newestLegalRow(tx, tenantId);
       // An agreement has to say with whom.
       if (legal === undefined) throw new AppError('VALIDATION_FAILED');
+      if (body.seenLegal !== undefined && body.seenLegal !== legal.id) {
+        throw new AppError('CHANGED_MEANWHILE');
+      }
+      const { deal, ...price } = offer;
       await tx.insert(tenantAgreements).values({
         tenantId,
         id,
         acceptedBy: userId,
         acceptedEmail: await emailOf(tx, userId),
-        ...offer,
+        ...price,
+        dealId: deal?.id ?? null,
         termsVersion: versions.terms,
         privacyVersion: versions.privacy,
         refundsVersion: versions.refunds,
