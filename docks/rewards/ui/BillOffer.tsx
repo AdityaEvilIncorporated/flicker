@@ -14,6 +14,7 @@ export default function BillOffer({ context, canChange, onPick }: PartProps) {
   const [guest, setGuest] = useState<Person>();
   const subtotalPaise = Number(context['subtotalPaise']);
   if (!canChange || !data?.toUse || !onPick || !(subtotalPaise > 0)) return null;
+  if (context['hide'] === 'yes') return null;
   const close = () => {
     setOpen(false);
     setFinding(false);

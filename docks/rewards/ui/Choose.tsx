@@ -218,7 +218,13 @@ export function Choose({
           value={code}
           onChange={(e) => setCode(e.target.value)}
         />
-        <Button type="submit" look="secondary" busy={busy} disabled={code.trim().length < 3}>
+        <Button
+          type="submit"
+          look="secondary"
+          className="shrink-0 whitespace-nowrap"
+          busy={busy}
+          disabled={code.trim().length < 3}
+        >
           Use code
         </Button>
       </form>

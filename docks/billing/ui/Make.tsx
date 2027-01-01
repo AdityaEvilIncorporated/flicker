@@ -666,13 +666,15 @@ function Draft({
           <Sums bill={bill} totalName={old ? 'New total' : 'Total'} />
         </div>
       )}
-      {plain && discount === null && !tried && (
+      {plain && (
         <DockSlot
           name="billing.offers"
           context={{
             subtotalPaise: String(plain.subtotalPaise),
             orderIds: orderIds.join(','),
             correctsBillId: old?.billId ?? '',
+            // The part stays, with the guest who was chosen in it.
+            hide: discount !== null || tried ? 'yes' : 'no',
           }}
           onPick={(picked) => {
             const { pickId, name, type, value, subtotalPaise } = picked as PickedOffer;

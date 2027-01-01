@@ -55,7 +55,8 @@ export function GuestPage({ memberId, canChange }: { memberId: string; canChange
         )}
         {guest.ending && (
           <Hint>
-            {pointsText(guest.ending.points)} can be used until {dayInWords(guest.ending.lastDay)}.
+            {guest.ending.points === guest.points ? 'They' : pointsText(guest.ending.points)} can be
+            used until {dayInWords(guest.ending.lastDay)}.
           </Hint>
         )}
         {guest.level !== null && <Hint>Level: {guest.level}</Hint>}

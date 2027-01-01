@@ -463,6 +463,43 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     });
   }
 
+  if (has('rewards')) {
+    await save(owner, 'POST', '/api/docks/rewards/points', {
+      ...{ id: idOf('points rules'), active: true, earnPaise: 1_000, pointPaise: 50 },
+      ends: { kind: 'months', months: 12 },
+      levels: [{ name: 'Gold', fromPoints: 1_000, percent: 150 }],
+    });
+    const offers: [string, object][] = [
+      [
+        'Quiet afternoon',
+        {
+          kind: 'happy_hour',
+          discount: { type: 'percent', value: 15 },
+          hours: { days: [0, 1, 2, 3, 4], fromMinute: 15 * 60, toMinute: 18 * 60 },
+        },
+      ],
+      [
+        'Welcome coupon',
+        {
+          kind: 'coupon',
+          code: 'NAMASTE50',
+          discount: { type: 'amount', value: 5_000 },
+          minSpendPaise: 30_000,
+          guestLimit: 1,
+        },
+      ],
+      [
+        'Tenth visit',
+        { kind: 'automatic', discount: { type: 'percent', value: 20 }, everyVisits: 10 },
+      ],
+    ];
+    for (const [name, terms] of offers) {
+      const body = { id: idOf('offer terms', name), active: true, name, ...terms };
+      await save(owner, 'POST', `/api/docks/rewards/offers/${idOf('offer', name)}`, body);
+    }
+    say('Points, and three offers');
+  }
+
   if (has('payments')) {
     // Made up, and at a bank that does not exist, so that money can reach nobody.
     const upiId = 'test.cafe@example';
