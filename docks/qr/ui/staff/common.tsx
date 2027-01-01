@@ -110,7 +110,7 @@ export function Stale({ error }: { error: ServerError | undefined }) {
   return (
     <p
       role="status"
-      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container print:hidden"
+      className="flex gap-2 rounded bg-secondary-container p-3 text-on-secondary-container print:hidden"
     >
       <CloudOff aria-hidden className="size-5 shrink-0" />
       {online
@@ -135,10 +135,7 @@ export function Warning({ children }: { children: ReactNode }) {
 /** A rounded box of rows with lines between them. */
 export function Rows({ label, children }: { label?: string; children: ReactNode }) {
   return (
-    <ul
-      aria-label={label}
-      className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright"
-    >
+    <ul aria-label={label} className="panel-rows divide-y divide-outline-variant">
       {children}
     </ul>
   );

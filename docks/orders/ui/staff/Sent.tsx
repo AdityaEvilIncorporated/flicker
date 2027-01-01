@@ -36,12 +36,15 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
         )}
         {order.token ? (
           <p className="mt-2 text-on-surface-variant">
-            Token <span className="block text-display text-on-surface">{order.token}</span>
+            Token{' '}
+            <span className="block figure text-[5rem]/[5.25rem] text-on-surface">
+              {order.token}
+            </span>
           </p>
         ) : (
-          order.place && <p className="mt-2 text-title">{order.place.name}</p>
+          order.place && <p className="figure mt-2 text-[5rem]/[5.25rem]">{order.place.name}</p>
         )}
-        <p className="mt-2 text-title">{rupees(order.totalPaise)}</p>
+        <p className="mt-2 text-heading">{rupees(order.totalPaise)}</p>
         <p className="mt-2 flex justify-center">
           {order.markedPaid ? (
             <span className="text-label-lg">Marked as paid</span>
@@ -51,7 +54,7 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
         </p>
       </div>
       {order.where === 'device' && (
-        <div className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container">
+        <div className="rounded bg-secondary-container p-3 text-on-secondary-container">
           <p className="text-label-lg">Not sent yet</p>
           <p>
             It is saved on this device and sent by itself later. The kitchen has not heard of it, so

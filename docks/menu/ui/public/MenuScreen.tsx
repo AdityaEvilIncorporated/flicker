@@ -181,7 +181,7 @@ function Menu({
       {savedAt !== undefined && (
         <div
           role="status"
-          className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+          className="flex flex-col gap-2 rounded bg-secondary-container p-3 text-on-secondary-container"
         >
           <p>This is the menu as it was at {clock.format(savedAt)}. It may have changed.</p>
           <Button look="secondary" onClick={reload}>
@@ -207,8 +207,8 @@ function Menu({
                     className={cx(
                       CHIP,
                       on
-                        ? 'border-primary bg-primary-container text-on-primary-container'
-                        : 'border-outline-variant bg-surface-bright',
+                        ? 'border-transparent bg-inverse-surface text-inverse-on-surface'
+                        : 'border-transparent bg-surface-high',
                     )}
                   >
                     <DietMark diet={diet} silent />
@@ -249,7 +249,7 @@ function Menu({
           className="flex scroll-mt-32 flex-col gap-2"
         >
           <h2 className="break-words text-title">{category.name}</h2>
-          <ul className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright">
+          <ul className="panel-rows divide-y divide-outline-variant">
             {category.items.map((item) => (
               // Rows off the screen are not drawn until scrolled to, so a long menu opens quickly.
               <li
@@ -314,7 +314,7 @@ function Menu({
               reload();
             }}
           >
-            View order{order.lines.length > 0 && ` · ${money(order.totalPaise)}`}
+            View order{order.lines.length > 0 && `, ${money(order.totalPaise)}`}
           </Button>
         </div>
       )}

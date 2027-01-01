@@ -71,7 +71,7 @@ export function OfflineNote({
   return (
     <p
       role="status"
-      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container print:hidden"
+      className="flex gap-2 rounded bg-secondary-container p-3 text-on-secondary-container print:hidden"
     >
       <CloudOff aria-hidden className="size-5 shrink-0" />
       <span>
@@ -103,10 +103,7 @@ export function Header({
 export function Problem({ text }: { text: string | undefined }) {
   return (
     text && (
-      <p
-        role="alert"
-        className="w-full rounded-md border border-error bg-error-container p-3 text-on-error-container"
-      >
+      <p role="alert" className="w-full rounded bg-error-container p-3 text-on-error-container">
         {text}
       </p>
     )
@@ -117,12 +114,10 @@ export const Hint = ({ children }: { children: ReactNode }) => (
   <p className="text-on-surface-variant">{children}</p>
 );
 
-export const CARD =
-  'divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright';
-export const ROW = 'flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left';
+export const CARD = 'panel-rows divide-y divide-outline-variant';
+export const ROW = 'flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left';
 /** Stays in reach above the bottom bar while the page scrolls. */
-export const FOOT =
-  'sticky bottom-16 z-[5] -mx-4 flex flex-col gap-2 border-t border-outline-variant bg-surface px-4 py-3 lg:bottom-0';
+export const FOOT = 'footbar';
 
 /** A name and an amount, as on paper. */
 export function Pair({
@@ -138,10 +133,10 @@ export function Pair({
 }) {
   return (
     <p
-      className={`flex justify-between gap-3 ${strong ? 'text-title' : ''} ${soft ? 'text-on-surface-variant' : ''}`}
+      className={`flex justify-between gap-3 ${strong ? 'items-baseline text-title' : ''} ${soft ? 'text-on-surface-variant' : ''}`}
     >
       <span className="min-w-0 break-words">{name}</span>
-      <span className="shrink-0">{value}</span>
+      <span className={`shrink-0 ${strong ? 'figure text-headline' : ''}`}>{value}</span>
     </p>
   );
 }
@@ -170,11 +165,7 @@ export function Pick<V extends string>({
           type="button"
           aria-pressed={value === key}
           onClick={() => onChange(key)}
-          className={`min-h-touch rounded-md border px-3 text-label-lg ${
-            value === key
-              ? 'border-primary bg-primary-container text-on-primary-container'
-              : 'border-outline bg-surface-bright'
-          }`}
+          className="pick"
         >
           {text}
         </button>

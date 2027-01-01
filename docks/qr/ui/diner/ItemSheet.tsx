@@ -212,7 +212,7 @@ export function ItemSheet({
               disabled={missing !== undefined || unit === null}
               onClick={() => void send()}
             >
-              {missing ? `Choose ${missing.name}` : `${addWord} · ${money(total)}`}
+              {missing ? `Choose ${missing.name}` : `${addWord}, ${money(total)}`}
             </Button>
           </div>
         </>

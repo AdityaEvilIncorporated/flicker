@@ -188,7 +188,7 @@ export function Ordering({
           </h1>
           {(name || page !== 'menu') && (
             <p className="break-words text-caption text-on-surface-variant">
-              {[page !== 'menu' && restaurant, name].filter(Boolean).join(' · ')}
+              {[page !== 'menu' && restaurant, name].filter(Boolean).join(', ')}
             </p>
           )}
         </div>
@@ -202,7 +202,7 @@ export function Ordering({
       {weak && page !== 'code' && (
         <p
           role="alert"
-          className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+          className="flex gap-2 rounded bg-secondary-container p-3 text-on-secondary-container"
         >
           <CloudOff aria-hidden className="size-5 shrink-0" />
           {Code && !off
@@ -233,7 +233,7 @@ export function Ordering({
       {paused && !off && (
         <div
           role="status"
-          className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
+          className="rounded bg-secondary-container p-3 text-on-secondary-container"
         >
           <p className="text-title">Ordering is paused right now</p>
           <p>You can still look at the menu, or call your waiter.</p>
@@ -315,7 +315,7 @@ export function Ordering({
       {page === 'menu' && theCart.items.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-lg border-t border-outline-variant bg-surface p-4">
           <Button block onClick={() => go('cart')}>
-            {theCart.items.length === 1 ? '1 dish' : `${theCart.items.length} dishes`} in the cart ·{' '}
+            {theCart.items.length === 1 ? '1 dish' : `${theCart.items.length} dishes`} in the cart,{' '}
             {money(theCart.totalPaise)}
           </Button>
         </div>

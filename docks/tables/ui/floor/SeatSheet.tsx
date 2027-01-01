@@ -54,10 +54,10 @@ export function SeatSheet({
               setGuests(n);
             }}
             className={cx(
-              'min-h-touch rounded-md border text-label-lg',
+              'min-h-14 rounded text-heading',
               more === undefined && guests === n
-                ? 'border-primary bg-primary-container text-on-primary-container'
-                : 'border-outline-variant bg-surface-bright',
+                ? 'bg-inverse-surface text-inverse-on-surface'
+                : 'bg-surface-bright',
             )}
           >
             {n}
@@ -67,7 +67,7 @@ export function SeatSheet({
           type="button"
           aria-pressed={more !== undefined}
           onClick={() => setMore('')}
-          className="min-h-touch rounded-md border border-outline-variant bg-surface-bright text-label-lg"
+          className="min-h-14 rounded bg-surface-bright text-label-lg"
         >
           More
         </button>

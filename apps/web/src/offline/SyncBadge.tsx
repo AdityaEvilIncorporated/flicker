@@ -75,10 +75,7 @@ export function OfflineWarnings() {
   return (
     <div role="status" aria-label="Warnings" className="mb-4 flex flex-col gap-2 print:hidden">
       {found.map((text) => (
-        <p
-          key={text}
-          className="rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container"
-        >
+        <p key={text} className="rounded bg-secondary-container p-3 text-on-secondary-container">
           {text}
         </p>
       ))}

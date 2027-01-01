@@ -55,8 +55,8 @@ export function MenuView({
                     className={cx(
                       CHIP,
                       on
-                        ? 'border-primary bg-primary-container text-on-primary-container'
-                        : 'border-outline-variant bg-surface-bright',
+                        ? 'border-transparent bg-inverse-surface text-inverse-on-surface'
+                        : 'border-transparent bg-surface-high',
                     )}
                   >
                     <DietMark diet={diet} silent />
@@ -110,7 +110,7 @@ export function MenuView({
                   type="button"
                   onClick={() => setOpen(item.itemId)}
                   className={cx(
-                    'flex w-full items-center gap-3 rounded-md border border-outline-variant bg-surface-bright p-3 text-left',
+                    'flex w-full items-center gap-3 panel p-3 text-left',
                     item.soldOut && 'text-on-surface-variant',
                   )}
                 >

@@ -22,7 +22,7 @@ const CHECK_MS = 5 * 60_000;
 export default function PickupScreen({ rest }: ScreenProps) {
   const visit = useVisit(rest);
   useEffect(() => {
-    document.title = visit.restaurant ? `${visit.restaurant} · Pickup` : 'Pickup';
+    document.title = visit.restaurant ? `${visit.restaurant}, Pickup` : 'Pickup';
   }, [visit.restaurant]);
   useAwake();
   useDark();

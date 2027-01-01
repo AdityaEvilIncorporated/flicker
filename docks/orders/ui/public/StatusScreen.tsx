@@ -102,7 +102,7 @@ function Order({
     );
   }
   const { order } = data;
-  const card = 'rounded-lg border border-outline-variant bg-surface-bright';
+  const card = 'panel';
   const reached = REACHED[order.stage];
   return (
     <div className="flex flex-col gap-4">

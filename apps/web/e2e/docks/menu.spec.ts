@@ -202,7 +202,7 @@ test('a new owner types a menu in, and each role gets what it may do', async ({ 
   await accessible(page, '08-new-timed');
   await button(page, 'Save').click();
   await expect(page.getByRole('list', { name: 'Timed menus' })).toContainText(
-    '07:00 to 11:00 · 1 item',
+    '07:00 to 11:00, 1 item',
   );
   await accessible(page, '09-timed');
 
@@ -240,7 +240,7 @@ test('a new owner types a menu in, and each role gets what it may do', async ({ 
   await expect(page.getByRole('list', { name: 'Sold out now' })).toContainText('Filter coffee');
   await page.getByLabel('Find an item').fill('paper');
   await expect(page.getByRole('list', { name: 'Available' })).toContainText(
-    'Masala dosa · Paper roast',
+    'Masala dosa, Paper roast',
   );
   await page.getByLabel('Find an item').fill('');
   await accessible(page, '12-waiter-sold-out');

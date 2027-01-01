@@ -111,7 +111,7 @@ export function CartView({
         <Users aria-hidden className="size-5 shrink-0" />
         Everyone at your table can see and change this cart before it is sent.
       </p>
-      <ul className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright">
+      <ul className="panel-rows divide-y divide-outline-variant">
         {cart.items.map((item) => (
           <Line
             key={item.lineId}
@@ -124,7 +124,7 @@ export function CartView({
           />
         ))}
       </ul>
-      <p className="flex items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright p-3 text-title">
+      <p className="flex items-center justify-between gap-3 panel p-3 text-title">
         <span>
           Total, {taxWord(cart.items.flatMap((i) => (i.price ? [i.price.taxClass] : [])))}
         </span>
@@ -196,7 +196,7 @@ function Line({
   const extras = price?.choices.map((c) => (c.count > 1 ? `${c.count} × ${c.name}` : c.name));
 
   return (
-    <li className="flex flex-col gap-2 p-3">
+    <li className="flex flex-col gap-2 px-4 py-3">
       <div className="flex justify-between gap-3">
         <span className="min-w-0 break-words text-body-lg font-semibold">{name}</span>
         {price && <span className="shrink-0 text-label-lg">{money(price.linePaise)}</span>}

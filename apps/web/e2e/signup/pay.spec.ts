@@ -181,7 +181,7 @@ test('an owner pays once, then by autopay, and a charge that fails', async ({ br
   await expect(owner.getByRole('heading', { name: '₹499 paid' })).toBeVisible();
   await check(owner, 'pay-5-paid');
   await button('Done').click();
-  await owner.getByRole('link', { name: /₹499 · Paid/ }).click();
+  await owner.getByRole('link', { name: /₹499, Paid/ }).click();
   await expect(owner.getByText(/^pay_/)).toBeVisible();
   await check(owner, 'pay-6-receipt');
 
@@ -204,7 +204,7 @@ test('an owner pays once, then by autopay, and a charge that fails', async ({ br
   // Autopay by card, with the phone number that signup did not have.
   await owner.goto('/#/settings/plan');
   await owner.reload();
-  await expect(owner.getByRole('link', { name: /₹499 · Sent back/ })).toBeVisible();
+  await expect(owner.getByRole('link', { name: /₹499, Sent back/ })).toBeVisible();
   await button('Pay ₹499').click();
   await button('Continue').click();
   await owner.getByLabel('Mobile number').fill('12');

@@ -28,7 +28,7 @@ export default function TableOrders({ context, canChange }: PartProps) {
             <li key={o.orderId}>
               <a href={orderHref(o.orderId)} className={ROW}>
                 <span className="grow">
-                  {itemsText(pieces(o.lines.filter((l) => !l.cancelled)))} · {rupees(o.totalPaise)}
+                  {itemsText(pieces(o.lines.filter((l) => !l.cancelled)))}, {rupees(o.totalPaise)}
                 </span>
                 <StageChip order={o} />
               </a>

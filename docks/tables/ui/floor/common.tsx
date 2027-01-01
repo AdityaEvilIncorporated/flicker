@@ -128,7 +128,7 @@ export function Notes({
   return (
     <>
       {old && (
-        <div className="flex flex-col gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container">
+        <div className="flex flex-col gap-2 rounded bg-secondary-container p-3 text-on-secondary-container">
           <p role="status" className="flex gap-2">
             <CloudOff aria-hidden className="size-5 shrink-0" />
             <span>
@@ -143,7 +143,7 @@ export function Notes({
           {!online && saves && device && mine && (
             <a
               href="#/records/send"
-              className="flex min-h-touch items-center justify-center gap-2 rounded border border-outline bg-surface-bright px-3 text-label-lg text-on-surface"
+              className="flex min-h-touch items-center justify-center gap-2 rounded bg-surface-high px-3 text-label-lg text-on-surface"
             >
               <QrCode aria-hidden className="size-5" />
               Send by QR
@@ -332,17 +332,7 @@ export function Pill({
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      className={cx(
-        'min-h-touch shrink-0 rounded-full border px-4 text-label-lg whitespace-nowrap',
-        on
-          ? 'border-primary bg-primary text-on-primary'
-          : 'border-outline-variant bg-surface-bright text-on-surface',
-      )}
-    >
+    <button type="button" aria-pressed={on} onClick={onClick} className="pick">
       {children}
     </button>
   );

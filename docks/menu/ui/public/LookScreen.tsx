@@ -36,7 +36,7 @@ const photo = (id: string) => fileAddress(`${MENU_PATH}/photos/${id}`);
 export default function LookScreen() {
   const { data, error, reload } = useServer<Saved>(`${MENU_PATH}/look`);
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       <div className="flex min-h-touch items-center gap-2">
         <a
           href="#/d/menu/public"

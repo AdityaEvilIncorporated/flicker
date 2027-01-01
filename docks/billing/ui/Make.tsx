@@ -599,7 +599,7 @@ function Draft({
     return (
       <>
         <Header back={() => setPage('bill')} title={`Correct ${shortNumber(old.number)}`} />
-        <div className="rounded-md border border-error bg-error-container p-3 text-on-error-container">
+        <div className="rounded bg-error-container p-3 text-on-error-container">
           <p className="text-title">
             Void {shortNumber(old.number)} ({rupees(old.totalPaise)})
           </p>
@@ -714,7 +714,7 @@ function Draft({
       <Sheet open={asking} onClose={() => setAsking(false)} title="Did the guest agree?">
         <p>A service charge is the guest’s choice. Ask first.</p>
         {withCharge?.serviceCharge && (
-          <div className={`${CARD} *:p-3`}>
+          <div className={`${CARD} *:px-4 *:py-3`}>
             <Pair
               name={`Service charge ${withCharge.serviceCharge.percent}%`}
               value={exact(withCharge.serviceCharge.amountPaise)}
@@ -792,7 +792,7 @@ function TypedLines({
         </ul>
       )}
       <form
-        className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-bright p-3"
+        className="flex flex-col gap-3 panel p-3"
         onSubmit={(e) => {
           e.preventDefault();
           if (!canAdd) return;

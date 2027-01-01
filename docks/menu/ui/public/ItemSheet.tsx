@@ -245,7 +245,7 @@ export function ItemSheet({
                   ? `${choiceGone.name} is sold out`
                   : missing
                     ? `Choose ${missing.name}`
-                    : `Add to order · ${money(total)}${away ? ' takeaway' : ''}`}
+                    : `Add to order, ${money(total)}${away ? ' takeaway' : ''}`}
           </Button>
         </div>
       )}

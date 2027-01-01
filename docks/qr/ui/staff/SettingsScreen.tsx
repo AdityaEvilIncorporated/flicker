@@ -49,7 +49,7 @@ export default function SettingsScreen({ canChange, rest }: ScreenProps) {
   }
   // The counter: pause, and the waiting time. The server lets no one else choose the rest.
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <Header title="QR ordering" />
       <Stale error={service.error} />
       <ServiceRows
@@ -91,7 +91,7 @@ function ServiceRows({
   return (
     <>
       {orderingOff && <OrderingOff />}
-      <div className="rounded-md border border-outline-variant bg-surface-bright px-3 py-1">
+      <div className="panel-rows px-4 py-1">
         <Toggle
           label="Take QR orders"
           hint={
@@ -214,13 +214,10 @@ function Managed({
     return <StaffCheck current={check} mayChange={mayChange} onSaved={saved} />;
   }
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <Header title="QR ordering" />
       <Stale error={error ?? settings.error} />
-      <a
-        href="#/d/menu/public"
-        className="flex min-h-touch items-center gap-3 rounded-md border border-outline-variant bg-surface-bright px-3 py-2"
-      >
+      <a href="#/d/menu/public" className="flex min-h-touch items-center gap-3 panel-rows px-4 py-2">
         <span className="min-w-0 grow">
           <span className="block text-label-lg">Table orders go to</span>
           <span className="block">{wantsWhatsapp && hasNumber ? 'WhatsApp' : 'The app'}</span>
@@ -278,10 +275,7 @@ function ChangeCount() {
   }>(`${QR_PATH}/changes/summary?days=30`);
   if (!data) return null;
   return (
-    <section
-      aria-label="Changes to orders"
-      className="rounded-md border border-outline-variant bg-surface-bright px-3 py-2"
-    >
+    <section aria-label="Changes to orders" className="panel-rows px-4 py-2">
       <h3 className="text-label-lg">Changes to orders, last 30 days</h3>
       <dl className="flex flex-col gap-1 pt-1">
         {(
@@ -386,7 +380,7 @@ function StaffCheck({
   const { run, busy } = useAction(onSaved);
   const toast = useToast();
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <Header back={SETTINGS_HREF} title="Staff check" />
       <Rows label="Staff check">
         {CHECK.map((c) => (
@@ -483,7 +477,7 @@ function WhoCanAccept({
     });
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <Header back={SETTINGS_HREF} title="Who can accept" />
       <Rows label="Who can accept">
         {WHO.map((w) => (
