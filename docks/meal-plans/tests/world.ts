@@ -28,9 +28,17 @@ export function mealPlansWorld() {
   const dock = createMealPlansDock({ now: () => clock.now });
   /** A pretend Payments, off until a test turns it on. */
   const payments = fakePayments();
+  /** The sales whose cash was a mistake. */
+  const undone: string[] = [];
   const besides = standInDock({
     ...{ id: 'payments', number: 4, contract: paymentsCalls },
-    calls: payments.calls,
+    calls: {
+      ...payments.calls,
+      recordCash: (input) => {
+        if (input.undoes !== undefined) undone.push(input.undoes);
+        return payments.calls.recordCash(input);
+      },
+    },
   });
   const switches = new Map<string, boolean>();
   let world: ReturnType<typeof createTestRestaurants>;
@@ -55,6 +63,7 @@ export function mealPlansWorld() {
   beforeEach(() => {
     clock.now = LUNCH;
     payments.otherCash.length = 0;
+    undone.length = 0;
   });
   afterAll(async () => {
     await world.close();
@@ -193,6 +202,7 @@ export function mealPlansWorld() {
     cluster,
     clock,
     otherCash: payments.otherCash,
+    undone,
     later,
     dock,
     restaurant,

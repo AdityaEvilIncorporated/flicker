@@ -337,6 +337,22 @@ describe('an early end', () => {
     await till.ok(path, { ...end, approvalId });
     await till.ok(path, { ...end, approvalId });
     expect(world.otherCash).toEqual([300_000, -120_000]);
+    expect(world.undone).toEqual([]);
+  });
+
+  test('a cash sale that was a mistake is undone in the drawer, if all of it goes back', async () => {
+    const shop = await world.restaurant();
+    await world.setSwitch(shop.tenantId, 'payments', { approved: true, enabled: true });
+    const end = (refundPaise: number) => ({
+      ...{ reason: 'sold_by_mistake', refundPaise, refundHow: 'cash' },
+    });
+    const sell = (paidHow: string) => shop.sold({}, undefined, { paidHow });
+    const [whole, part, upi] = [await sell('cash'), await sell('cash'), await sell('upi')];
+    await shop.owner.ok(`/passes/${whole.passId}/end`, end(300_000));
+    await shop.owner.ok(`/passes/${part.passId}/end`, end(200_000));
+    await shop.owner.ok(`/passes/${upi.passId}/end`, end(300_000));
+    expect(world.otherCash).toEqual([300_000, 300_000, -300_000, -200_000, -300_000]);
+    expect(world.undone).toEqual([whole.passId]);
   });
 
   test('at the same moment as a meal: both are kept, or the meal is refused', async () => {
