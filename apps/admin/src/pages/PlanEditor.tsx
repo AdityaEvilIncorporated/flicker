@@ -1,4 +1,4 @@
-import { FEATURES, featuresNeededBy } from '@flicker/schemas';
+import { FEATURES, featuresNeededBy, whyItWaits } from '@flicker/schemas';
 import { Button, Checkbox, Dialog, Field, Select } from '@flicker/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLoad, wordsFor } from '../api';
@@ -10,20 +10,12 @@ import {
   isChanged,
   mayAdd,
   startChoices,
+  startPrice,
   type Choice,
   type SentLine,
 } from '../plan';
 import type { Kind, Line, ListPrice, Me, SetupListPrice } from '../types';
-import {
-  count,
-  day,
-  daysAfter,
-  endOfMonth,
-  featureName,
-  plainRupees,
-  rupees,
-  today,
-} from '../words';
+import { count, day, daysAfter, endOfMonth, featureName, rupees, today } from '../words';
 
 const KINDS: { value: Kind; label: string }[] = [
   { value: 'paid', label: 'Paid' },
@@ -39,7 +31,7 @@ export type PlanEditorProps = {
   restaurant: string;
   lines: Line[];
   list: ListPrice[];
-  /** What the restaurant has. Left out for a new one, which starts at the list price. */
+  /** What the restaurant has. Left out for a new one, which starts at the starting price. */
   setup?: { pricePaise: number; paidPaise: number };
   setupList: SetupListPrice;
   stopped?: string[];
@@ -80,11 +72,13 @@ export function PlanEditor(props: PlanEditorProps) {
     onSave,
     onRemove,
   } = props;
+  const boss = me.level === 'superadmin';
+  const mayPrice = boss || me.mayChangePrices;
   const known = { lines, list, asked };
   const [choices, setChoices] = useState(() => startChoices(me, known));
   const setupNow = setup ?? { pricePaise: 0, paidPaise: 0 };
   const [setupPrice, setSetupPrice] = useState(() =>
-    plainRupees(setup?.pricePaise ?? setupList?.pricePaise ?? 0),
+    startPrice(setup?.pricePaise ?? setupList?.pricePaise ?? (mayPrice ? null : 0)),
   );
   const [asking, setAsking] = useState(false);
   const [openSeen, setOpenSeen] = useState<Record<string, number>>();
@@ -92,9 +86,11 @@ export function PlanEditor(props: PlanEditorProps) {
 
   const checked = checkChoices(me, choices, known);
   const wantedSetup = checkSetup(me, setupPrice, setupNow, setupList);
+  const missing = [
+    ...checked.missing.map(featureName),
+    ...(setupPrice.trim() === '' ? ['Setup'] : []),
+  ];
   const setupChanged = wantedSetup.pricePaise !== setupNow.pricePaise;
-  const boss = me.level === 'superadmin';
-  const mayPrice = boss || me.mayChangePrices;
   const mayRemove = mayPrice;
   const removed = lines.filter((l) => !choices[l.dockId]?.chosen).map((l) => l.dockId);
   const [when, setWhen] = useState<'day' | 'now'>('day');
@@ -119,7 +115,8 @@ export function PlanEditor(props: PlanEditorProps) {
   const before = lines.filter((l) => l.kind === 'paid').reduce((sum, l) => sum + l.pricePaise, 0);
   const canSave =
     checked.lines.length > 0 || lines.length > 0
-      ? Object.keys(checked.errors).length === 0 &&
+      ? missing.length === 0 &&
+        Object.keys(checked.errors).length === 0 &&
         wantedSetup.error === undefined &&
         (setupChanged || isChanged(lines, checked.lines))
       : false;
@@ -150,11 +147,11 @@ export function PlanEditor(props: PlanEditorProps) {
           (value === 'paid' || (value === 'trial' && mayTry) || (value === 'free' && boss))),
     );
     const hints = [
-      listed !== undefined ? `List price ${rupees(listed.pricePaise)}` : 'No list price',
+      ...(listed?.pricePaise != null ? [`Starts at ${rupees(listed.pricePaise)}`] : []),
       ...(asked.includes(dockId) ? ['Asked for'] : []),
-      ...(line === undefined && !ready ? ['Not released yet'] : []),
+      ...(line === undefined && !ready ? [whyItWaits(dockId) ?? 'Coming soon'] : []),
       ...(listed?.release === 'beta' ? ['Beta'] : []),
-      ...(needs ? ['Needs Menu'] : []),
+      ...(needs ? [`Needs ${needs.map(featureName).join(', ')}`] : []),
       ...(line?.trialEndsAt != null
         ? [
             new Date(line.trialEndsAt) > new Date()
@@ -271,7 +268,7 @@ export function PlanEditor(props: PlanEditorProps) {
       <div className="flex flex-col gap-4">
         <Panel title="Features and prices">
           {shown.length === 0 ? (
-            <p>No feature is released yet. Set prices and releases in the price list first.</p>
+            <p>No feature is released yet. Say which ones are live under Prices first.</p>
           ) : (
             <ul className="divide-y divide-outline-variant">
               {shown.map((f) => row(f.dockId, f.name, f.needs))}
@@ -285,7 +282,7 @@ export function PlanEditor(props: PlanEditorProps) {
               <p className="text-on-surface-variant">
                 {setupNow.paidPaise > 0
                   ? `${rupees(setupNow.paidPaise)} is paid. It is never charged again.`
-                  : `Once, with the first payment. ${setupList ? `List price ${rupees(setupList.pricePaise)}` : 'No list price'}. 0 for none.`}
+                  : `Once, with the first payment. ${setupList ? `Starts at ${rupees(setupList.pricePaise)}. ` : ''}0 for none.`}
               </p>
             </div>
             <Field
@@ -297,7 +294,7 @@ export function PlanEditor(props: PlanEditorProps) {
               value={setupPrice}
               onChange={(e) => setSetupPrice(e.target.value)}
             />
-            {wantedSetup.error !== undefined && (
+            {wantedSetup.error !== undefined && setupPrice.trim() !== '' && (
               <p role="alert" className="text-label sm:w-32 sm:shrink-0">
                 {wantedSetup.error}
               </p>
@@ -312,6 +309,11 @@ export function PlanEditor(props: PlanEditorProps) {
           The features and the total, never the single prices.
         </p>
         {total}
+        {missing.length > 0 && (
+          <p role="status" className="mt-3">
+            Price missing: {missing.join(', ')}
+          </p>
+        )}
         <Button className="mt-4" block disabled={!canSave || props.ready === false} onClick={ask}>
           {action}
         </Button>

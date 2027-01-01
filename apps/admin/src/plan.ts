@@ -26,7 +26,11 @@ export function mayAdd(me: Me, listed: ListPrice | undefined): boolean {
   return listed.release === 'live' || isSuperadmin(me);
 }
 
-/** The form as it opens: what the restaurant has, or what it asked for at the set prices. */
+/** Empty when there is none yet: then it has to be typed in. */
+export const startPrice = (paise: number | null | undefined): string =>
+  paise == null ? '' : plainRupees(paise);
+
+/** The form as it opens: what the restaurant has, or what it asked for at the starting prices. */
 export function startChoices(me: Me, { lines, list, asked }: Known): Choices {
   const choices: Choices = {};
   for (const { dockId } of FEATURES) {
@@ -35,8 +39,8 @@ export function startChoices(me: Me, { lines, list, asked }: Known): Choices {
     choices[dockId] = {
       chosen: line !== undefined || (asked.includes(dockId) && mayAdd(me, listed)),
       kind: line?.kind ?? 'paid',
-      price: plainRupees(
-        line !== undefined && line.kind !== 'free' ? line.pricePaise : (listed?.pricePaise ?? 0),
+      price: startPrice(
+        line !== undefined && line.kind !== 'free' ? line.pricePaise : listed?.pricePaise,
       ),
       days: '',
     };
@@ -70,13 +74,21 @@ export type Checked = {
   lines: SentLine[];
   /** What is wrong, by feature. */
   errors: Record<string, string>;
+  /** Features whose price nobody has typed yet. */
+  missing: string[];
   nowPaise: number;
   afterTrialsPaise: number;
 };
 
 /** Reads the form. The server checks the same limits again. */
 export function checkChoices(me: Me, choices: Choices, { lines, list }: Known): Checked {
-  const checked: Checked = { lines: [], errors: {}, nowPaise: 0, afterTrialsPaise: 0 };
+  const checked: Checked = {
+    lines: [],
+    errors: {},
+    missing: [],
+    nowPaise: 0,
+    afterTrialsPaise: 0,
+  };
   for (const { dockId } of FEATURES) {
     const choice = choices[dockId];
     if (!choice?.chosen) continue;
@@ -86,6 +98,12 @@ export function checkChoices(me: Me, choices: Choices, { lines, list }: Known): 
     }
     const before = lines.find((l) => l.dockId === dockId);
     const listed = list.find((l) => l.dockId === dockId);
+    if (choice.price.trim() === '') {
+      if (!isSuperadmin(me) && listed?.floorPaise == null) {
+        checked.errors[dockId] = 'Only a superadmin sets this price';
+      } else checked.missing.push(dockId);
+      continue;
+    }
     const pricePaise = readPrice(choice.price);
     if (pricePaise === null) {
       checked.errors[dockId] = 'Enter a price in rupees';
@@ -93,9 +111,17 @@ export function checkChoices(me: Me, choices: Choices, { lines, list }: Known): 
     }
     const agreed =
       before !== undefined && before.kind !== 'free' && before.pricePaise === pricePaise;
-    if (!isSuperadmin(me) && !agreed && pricePaise < (listed?.floorPaise ?? 0)) {
-      checked.errors[dockId] = `Not below ₹${plainRupees(listed?.floorPaise ?? 0)}`;
+    if (pricePaise === 0 && !agreed) {
+      checked.errors[dockId] = 'Choose Free to give it for nothing';
       continue;
+    }
+    if (!isSuperadmin(me) && !agreed) {
+      const floor = listed?.floorPaise ?? null;
+      if (floor === null || pricePaise < floor) {
+        checked.errors[dockId] =
+          floor === null ? 'Only a superadmin sets this price' : `Not below ₹${plainRupees(floor)}`;
+        continue;
+      }
     }
     checked.afterTrialsPaise += pricePaise;
     if (choice.kind === 'paid') {
@@ -132,7 +158,7 @@ export function checkSetup(
     }
   }
   if (me.level !== 'superadmin' && pricePaise !== (list?.pricePaise ?? 0)) {
-    if (list === null) return { pricePaise, error: 'No list price yet' };
+    if (list === null) return { pricePaise, error: 'Only a superadmin sets this price' };
     if (pricePaise < list.floorPaise) {
       return { pricePaise, error: `Not below ₹${plainRupees(list.floorPaise)}` };
     }

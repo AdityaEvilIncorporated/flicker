@@ -283,14 +283,35 @@ describe('signing up', () => {
     ]);
   });
 
-  test('refuses what is not on sale, an unknown kind and no agreement', async () => {
+  test('offers what is live and names no price, not even the starting one', async () => {
+    const release = (body: object) => boss.ok('POST', 'admin/prices/qr', body);
+    const offered = async () => {
+      const state = await (await enter(address())).ok('GET', 'signup');
+      expect(JSON.stringify(state)).not.toMatch(/10000|"pricePaise":[^n]/);
+      return state.features
+        .filter((f: { available: boolean }) => f.available)
+        .map((f: { dockId: string }) => f.dockId);
+    };
+    const all = await offered();
+    expect(all).toEqual(expect.arrayContaining(['menu', 'qr', 'billing', 'delivery', 'rewards']));
+    // Those wait, for a CA or for more time.
+    for (const id of ['bar', 'games', 'meal-plans', 'catering', 'outlets']) {
+      expect(all).not.toContain(id);
+    }
+    try {
+      await release({ pricePaise: null, floorPaise: null, release: 'live' });
+      expect(await offered()).toEqual(all);
+      await owner({ dockIds: ['qr'] });
+      await release({ pricePaise: 100_00, floorPaise: 100_00, release: 'beta' });
+      expect(await offered()).toEqual(all.filter((id: string) => id !== 'qr'));
+    } finally {
+      await release({ pricePaise: 100_00, floorPaise: 100_00, release: 'live' });
+    }
+  });
+
+  test('refuses what is not on offer, an unknown kind and no agreement', async () => {
     const browser = await enter(address());
-    await browser.refused(
-      'POST',
-      'signup/request',
-      ask({ dockIds: ['orders'] }),
-      'VALIDATION_FAILED',
-    );
+    await browser.refused('POST', 'signup/request', ask({ dockIds: ['bar'] }), 'VALIDATION_FAILED');
     await browser.refused('POST', 'signup/request', ask({ dockIds: [] }), 'VALIDATION_FAILED');
     await browser.refused(
       'POST',
@@ -702,6 +723,30 @@ describe('the agreement', () => {
       ),
     );
     expect(logged.rows).toEqual([{ record_id: key }]);
+  });
+
+  test('two restaurants agree to and are charged their own price for the same feature', async () => {
+    const at = (pricePaise: number) => opened([{ dockId: 'menu', kind: 'paid', pricePaise }]);
+    const [a, b] = [await at(350_00), await at(725_00)];
+    for (const [{ browser, id }, mine, other] of [
+      [a, 350_00, 725_00],
+      [b, 725_00, 350_00],
+    ] as const) {
+      const { offer } = await agreement(browser);
+      expect(offer).toMatchObject({ monthPaise: mine });
+      await browser.ok('POST', 'agreement', yesTo(offer));
+      expect(await due(id)).toMatchObject({ paise: mine });
+      const shown = [await agreement(browser), await browser.ok('GET', 'plan')];
+      expect(shown[1]).toMatchObject({ monthPaise: mine });
+      expect(JSON.stringify(shown)).not.toContain(String(other));
+      for (const path of ['admin/prices', `admin/restaurants/${id}`]) {
+        expect((await browser.send('GET', path)).status).toBeGreaterThanOrEqual(401);
+      }
+    }
+    await reprice(a.id, [{ dockId: 'menu', kind: 'paid', pricePaise: 400_00 }]);
+    expect((await agreement(a.browser)).offer).toMatchObject({ monthPaise: 400_00 });
+    expect(await due(a.id)).toMatchObject({ paise: 350_00 });
+    expect((await agreement(b.browser)).offer).toBeNull();
   });
 
   test('a new price is a new entry, and the old one counts until the yes', async () => {

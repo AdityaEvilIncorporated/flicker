@@ -72,8 +72,9 @@ export interface CurrentLine {
 
 export interface ListPrice {
   readonly dockId: string;
-  readonly pricePaise: number;
-  readonly floorPaise: number;
+  /** Both null: no starting price, and only a superadmin sets one for a restaurant. */
+  readonly pricePaise: number | null;
+  readonly floorPaise: number | null;
   readonly release: control.Release;
 }
 
@@ -126,6 +127,12 @@ export function planChanges(options: {
     const newTrial = line.kind === 'trial' && (line.days !== undefined || before?.kind !== 'trial');
     if (before?.kind === line.kind && before.pricePaise === pricePaise && !newTrial) continue;
 
+    // For nothing is said with Free, so that a price nobody typed is never taken for one.
+    const samePrice =
+      before !== undefined && before.kind !== 'free' && before.pricePaise === pricePaise;
+    if (line.kind !== 'free' && pricePaise === 0 && !samePrice) {
+      throw new AppError('VALIDATION_FAILED');
+    }
     const listed = list.get(line.dockId);
     if (before === undefined) {
       const release = listed?.release ?? 'soon';
@@ -135,13 +142,11 @@ export function planChanges(options: {
     if (!isSuperadmin) {
       // The list price is the set one only for a feature being added. After that it is the agreed
       // one, and how the feature is given is part of what was agreed.
-      const agreed =
-        before !== undefined && before.kind !== 'free' && before.pricePaise === pricePaise;
       const allowed = member.mayChangePrices
-        ? agreed || (listed !== undefined && pricePaise >= listed.floorPaise)
+        ? samePrice || pricePaise >= (listed?.floorPaise ?? Infinity)
         : before === undefined
           ? line.kind !== 'free' && pricePaise === listed?.pricePaise
-          : agreed && before.kind === line.kind;
+          : samePrice && before.kind === line.kind;
       if (!allowed) throw new AppError('PRICE_NOT_ALLOWED');
     }
     let trialEndsAt: Date | null = null;

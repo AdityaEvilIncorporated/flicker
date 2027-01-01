@@ -93,7 +93,6 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   browser,
 }) => {
   test.setTimeout(120_000);
-  await helper('sale?docks=menu,qr,tables');
   await helper('legal');
   const email = `owner-${Date.now()}@example.com`;
   const owner = await open(browser, WEB);
@@ -122,7 +121,9 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
   await expect(owner.getByRole('checkbox', { name: 'QR ordering' })).not.toBeChecked();
   await owner.getByRole('checkbox', { name: 'QR ordering' }).check();
   await expect(owner.getByRole('checkbox', { name: 'Menu', exact: true })).toBeChecked();
-  await expect(owner.getByText('₹998', { exact: true })).toBeVisible();
+  // No price is promised: it is set for this restaurant at the approval.
+  await expect(owner.getByText(/We set a price for your restaurant/)).toBeVisible();
+  await expect(owner.getByText('₹')).toHaveCount(0);
   await check(owner, '4-features');
   await owner.getByRole('checkbox', { name: 'Tables', exact: true }).check();
   await owner.getByRole('button', { name: 'Continue' }).click();
@@ -212,6 +213,11 @@ test('an owner asks, an admin asks back and approves, and the owner sets up', as
 
   await admin.reload();
   await expect(admin.getByText('Eight tables.')).toBeVisible();
+  await expect(admin.getByText('Price missing: Menu, Tables, QR ordering, Setup')).toBeVisible();
+  await expect(admin.getByRole('button', { name: /^Approve/ })).toBeDisabled();
+  for (const name of ['Menu', 'Tables', 'QR ordering']) {
+    await admin.getByLabel(`${name}: price a month`).fill('499');
+  }
   await admin.getByLabel('QR ordering: how it is given').selectOption('trial');
   await admin.getByLabel('QR ordering: days of trial').fill('14');
   await admin.getByLabel('Setup, once').fill('5000');

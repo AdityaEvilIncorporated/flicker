@@ -36,6 +36,8 @@ async function dismiss(page: Page) {
 async function check(page: Page, name: string, selector = 'button, input, select, a') {
   for (const width of [360, 1366]) {
     await page.setViewportSize({ width, height: 800 });
+    // From the top: a field that is half under the bar at the bottom is only a scroll away.
+    await page.evaluate(() => window.scrollTo(0, 0));
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
@@ -134,7 +136,7 @@ async function setPrice(page: Page, feature: string, price: string, floor: strin
   await dialog(page).getByLabel('Price a month').fill(price);
   await dialog(page).getByLabel('Lowest price').fill(floor);
   await dialog(page).getByLabel('Release').selectOption(how);
-  await dialog(page).getByRole('button', { name: 'Save price' }).click();
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog(page)).toBeHidden();
 }
 async function why(page: Page, button: string, words: string, field = 'Reason') {
@@ -164,7 +166,7 @@ let boss: Page;
 let cafe: { id: string };
 
 test('superadmin: prices, a request, the restaurant page and the team', async ({ browser }) => {
-  cafe = await signUp('Test Cafe', 'menu,qr,kitchen');
+  cafe = await signUp('Test Cafe', 'menu,qr,bar');
   await signUp('Second Kitchen', 'menu');
   const { email } = await helper<{ email: string }>('superadmin?name=Test%20Superadmin');
   boss = await signIn(browser, email, true);
@@ -175,16 +177,20 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await boss.goto('/#/prices');
   await setPrice(boss, 'Menu', '500', '300', 'live');
   await setPrice(boss, 'QR ordering', '400', '200', 'live');
+  // Live without a price: each restaurant's own is typed in at its approval.
+  await setPrice(boss, 'Printing', '', '', 'live');
   await boss.getByRole('button', { name: 'Change Setup', exact: true }).click();
   await dialog(boss).getByLabel('Price, once').fill('5000');
   await dialog(boss).getByLabel('Lowest price').fill('2000');
   await check(boss, 'price-setup');
-  await dialog(boss).getByRole('button', { name: 'Save price' }).click();
+  await dialog(boss).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(boss.getByText('₹5,000 once, lowest ₹2,000')).toBeVisible();
+  const waits = boss.getByText('Waits until a CA or a lawyer has looked at it', { exact: true });
+  await expect(waits).toHaveCount(4);
   await check(boss, 'prices');
   await boss.getByRole('button', { name: 'Change Menu', exact: true }).click();
   await dialog(boss).getByLabel('Lowest price').fill('501');
-  await expect(dialog(boss).getByRole('button', { name: 'Save price' })).toBeDisabled();
+  await expect(dialog(boss).getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await check(boss, 'price');
   await boss.keyboard.press('Escape');
 
@@ -193,7 +199,7 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await check(boss, 'requests');
   await boss.getByRole('link', { name: 'Open Test Cafe' }).click();
   // What is not released yet cannot be given.
-  await expect(boss.getByRole('checkbox', { name: 'Kitchen' })).toBeDisabled();
+  await expect(boss.getByRole('checkbox', { name: 'Bar' })).toBeDisabled();
   await expect(boss.getByText('₹900', { exact: true })).toBeVisible();
   await expect(boss.getByLabel('Setup, once')).toHaveValue('5000');
   await why(boss, 'Ask a question', 'How many tables do you have?', 'Question');
