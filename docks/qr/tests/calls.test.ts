@@ -384,6 +384,37 @@ describe('waiting orders, pausing and the other docks', () => {
     expect(off.status).toBe(409);
   });
 
+  test('a locked till hears how many orders and calls wait, and nothing else', async () => {
+    const { waiter, other, scan } = await floor();
+    const theirs = await floor();
+    clock = Date.now();
+    const look = async (at: typeof waiter, path = 'waiting') => {
+      const res = await at.send('GET', `/api/locked/device/qr/${path}`);
+      return { status: res.status, body: (await res.json()) as object };
+    };
+    expect(await look(waiter)).toEqual({ status: 200, body: { orders: 0, calls: 0 } });
+    const phone = await scan(t1);
+    const { orderId } = await order(phone);
+    const { callId } = (await ring(phone)).body.call;
+    expect((await waiter.send('POST', '/api/staff-session/lock', {})).status).toBe(200);
+    expect((await waiter.call('GET', '/orders')).status).toBe(401);
+    expect(await look(waiter)).toEqual({ status: 200, body: { orders: 1, calls: 1 } });
+    expect(await look(theirs.waiter)).toEqual({ status: 200, body: { orders: 0, calls: 0 } });
+    for (const path of ['orders', 'calls', 'places']) {
+      expect((await look(waiter, path)).status).toBe(404);
+    }
+
+    await other.ok('POST', `/calls/${callId}/take`, {});
+    await other.ok('POST', `/orders/${orderId}/accept`, {});
+    expect(await look(waiter)).toEqual({ status: 200, body: { orders: 0, calls: 0 } });
+
+    // One left from another day is quiet.
+    await ring(phone, 'bill');
+    expect(await look(waiter)).toMatchObject({ body: { calls: 1 } });
+    later(25 * 3_600);
+    expect(await look(waiter)).toMatchObject({ body: { calls: 0 } });
+  });
+
   test('another restaurant sees and takes nothing', async () => {
     const mine = await floor();
     const callId = (await ring(await mine.scan(t1))).body.call.callId;

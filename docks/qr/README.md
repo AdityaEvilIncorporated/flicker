@@ -113,7 +113,9 @@ it goes to them, whichever message comes first.
   `GET /place` says `calls`: false for the menu's own code, and while the dock is read-only.
 - Pausing stops new orders from being sent; calls still work. The waiting time shown to diners is the
   number of minutes staff set.
-- A closed tab or a locked phone does not ring: there are no push messages. **Not tried on a real
+- A screen of the app that locked itself goes on ringing and says how many orders and calls wait, from
+  `GET /api/locked/device/qr/waiting`: two numbers and nothing else. A locked kitchen board does not.
+- A closed tab or a phone that is asleep does not ring: there are no push messages. **Not tried on a real
   phone.** The alert shows again when the screen is opened.
 
 ## Settings (`data.dock_settings`)

@@ -34,6 +34,7 @@ export default defineDockUi({
       load: () => import('./staff/SettingsScreen'),
     },
   ],
+  atPin: () => import('./staff/AtPin'),
   parts: [
     {
       slot: 'home.needs',

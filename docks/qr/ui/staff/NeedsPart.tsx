@@ -6,6 +6,7 @@ import {
   QR_PATH,
   SCAN_FRESH_MS,
   SCAN_PATH,
+  needWords,
   type Calls,
   type OrderPage,
 } from './model';
@@ -37,19 +38,9 @@ export default function NeedsPart() {
   ]);
   return (
     <>
-      {waiting > 0 && (
-        <Need
-          href={ORDERS_HREF}
-          icon={QrCode}
-          words={waiting === 1 ? '1 QR order waiting' : `${waiting} QR orders waiting`}
-        />
-      )}
+      {waiting > 0 && <Need href={ORDERS_HREF} icon={QrCode} words={needWords.orders(waiting)} />}
       {open.length > 0 && (
-        <Need
-          href={CALLS_HREF}
-          icon={BellRing}
-          words={open.length === 1 ? '1 table is calling' : `${open.length} calls from tables`}
-        />
+        <Need href={CALLS_HREF} icon={BellRing} words={needWords.calls(open.length)} />
       )}
     </>
   );
