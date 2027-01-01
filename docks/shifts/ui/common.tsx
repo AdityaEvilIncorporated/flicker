@@ -25,10 +25,9 @@ import { ACTION, addNotes, NOTES, readRupees, rupees, SHIFTS_PATH, whenText } fr
 
 /** How long to wait for the server before something is kept on the device instead. */
 export const ANSWER_MS = 8_000;
-export const CARD =
-  'divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright';
-export const ROW = 'flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left';
-export const PAGE = 'mx-auto flex w-full max-w-md flex-col gap-5';
+export const CARD = 'panel-rows divide-y divide-outline-variant';
+export const ROW = 'flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left';
+export const PAGE = 'column flex flex-col gap-5';
 
 const REFUSALS: Readonly<Record<string, string>> = {
   held_changed: 'They took or gave back cash just now. Look at the new amount.',
@@ -63,10 +62,7 @@ export const Hint = ({ children }: { children: ReactNode }) => (
 
 export const Problem = ({ text }: { text: string | undefined }) =>
   text && (
-    <p
-      role="alert"
-      className="w-full rounded-md border border-error bg-error-container p-3 text-on-error-container"
-    >
+    <p role="alert" className="w-full rounded bg-error-container p-3 text-on-error-container">
       {text}
     </p>
   );
@@ -94,7 +90,7 @@ export function OfflineNote({
   return (
     <p
       role="status"
-      className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-on-secondary-container print:hidden"
+      className="flex gap-2 rounded bg-secondary-container p-3 text-on-secondary-container print:hidden"
     >
       <CloudOff aria-hidden className="size-5 shrink-0" />
       <span>
@@ -194,7 +190,7 @@ export function CountCash({
                     maxLength={5}
                     value={many}
                     onChange={(e) => count(String(note), e.target.value)}
-                    className="h-touch min-w-0 rounded-md border border-outline bg-surface-bright px-3 text-body-lg"
+                    className="h-touch min-w-0 rounded border border-outline bg-surface-bright px-3 text-body-lg"
                   />
                   <span className="min-w-20 text-right text-on-surface-variant tabular-nums">
                     {/^\d+$/.test(many) ? rupees(Number(many) * note * 100) : ''}
@@ -212,7 +208,7 @@ export function CountCash({
               maxLength={9}
               value={counts['coins'] ?? ''}
               onChange={(e) => count('coins', e.target.value)}
-              className="h-touch min-w-0 rounded-md border border-outline bg-surface-bright px-3 text-body-lg"
+              className="h-touch min-w-0 rounded border border-outline bg-surface-bright px-3 text-body-lg"
             />
             <span />
           </div>

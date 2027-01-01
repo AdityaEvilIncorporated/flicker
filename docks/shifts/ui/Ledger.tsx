@@ -35,9 +35,9 @@ function linesOf(shift: Shift, people: Readonly<Record<string, string>>): Line[]
   const moves = shift.moves.map((m) => ({
     ...{ id: m.id, path: `/moves/${m.id}/undo`, at: m.at, title: m.reason },
     detail: [
-      ...[clockText(m.at), MOVE[m.kind], name(m.staffId)],
+      ...[clockText(m.at), MOVE[m.kind].toLowerCase(), name(m.staffId)],
       ...(m.approvedBy === null ? [] : [`allowed by ${name(m.approvedBy)}`]),
-    ].join(' · '),
+    ].join(', '),
     paise: m.kind === 'added' ? m.amountPaise : -m.amountPaise,
     ...{ amountPaise: m.amountPaise, isUndone: m.isUndone, unsent: m.unsent === true },
   }));
@@ -47,7 +47,7 @@ function linesOf(shift: Shift, people: Readonly<Record<string, string>>): Line[]
     detail: [
       ...[clockText(h.at), `taken by ${name(h.staffId)}`],
       ...(h.reason === null ? [] : [`${rupees(h.expectedPaise)} was expected: ${h.reason}`]),
-    ].join(' · '),
+    ].join(', '),
     ...{ paise: h.countedPaise, amountPaise: h.countedPaise, isUndone: h.isUndone, unsent: false },
   }));
   return [...moves, ...handovers].sort((a, b) => a.at.localeCompare(b.at));
@@ -84,7 +84,7 @@ export function Ledger({
               </span>
               <span className="block text-caption text-on-surface-variant">
                 {line.detail}
-                {line.isUndone && ' · Taken back'}
+                {line.isUndone && '. Taken back'}
               </span>
             </span>
             {line.unsent && <Chip status="queued" label="Not sent" />}

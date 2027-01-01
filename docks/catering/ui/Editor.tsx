@@ -3,7 +3,7 @@ import { leaveTo, useOnline, useServer } from '@flicker/dock-sdk/ui';
 import { Button, Field, PageHeader, Select, TextArea } from '@flicker/ui';
 import { X } from 'lucide-react';
 import { useId, useState } from 'react';
-import { totalsOf, type QuoteLine } from '../rules';
+import { totalsOf, type QuoteLine, type Tax } from '../rules';
 import { Hint, NeedsInternet, NOTE, PAGE, Pick, post, Problem, useWork, Waiting } from './common';
 import {
   eventHref,
@@ -17,10 +17,19 @@ import {
 import { SumsOf } from './Quote';
 import { minuteText } from './words';
 
+const TAX_HINTS: Readonly<Record<Tax, string>> = {
+  no_gstin: 'No GST is added, because the restaurant has given no GST number.',
+  composition: 'No GST is added, because the restaurant is under the composition scheme.',
+  regular: 'Ask your accountant which rate fits catering outside the restaurant.',
+  unknown:
+    'Under the composition scheme, choose No GST. Otherwise ask your accountant which rate fits catering outside the restaurant.',
+};
+
 interface Form {
   readonly today: string;
   readonly dishes: readonly { readonly name: string; readonly unitPaise: number | null }[];
   readonly terms: string | null;
+  readonly tax: Tax;
   readonly taxClasses: readonly string[];
   readonly taxClass: string | null;
 }
@@ -259,7 +268,7 @@ function Fields({
       </section>
 
       <section aria-label="Tax and terms" className="flex flex-col gap-4">
-        {form.taxClasses.length > 1 ? (
+        {form.taxClasses.length > 1 && (
           <Select
             label="GST"
             value={taxClass}
@@ -269,15 +278,8 @@ function Fields({
             ]}
             onChange={setTaxClass}
           />
-        ) : (
-          <Hint>No GST is added, because the restaurant has given no GST number.</Hint>
         )}
-        {form.taxClasses.length > 1 && (
-          <Hint>
-            Under the composition scheme, choose No GST. Otherwise ask your accountant which rate
-            fits catering outside the restaurant.
-          </Hint>
-        )}
+        <Hint>{TAX_HINTS[form.tax]}</Hint>
         <Field
           label="Last day to agree"
           type="date"

@@ -28,7 +28,7 @@ export default function GuestsScreen({ canChange, canFinish, rest }: ScreenProps
   const { can } = useSignedIn();
   const [first = ''] = rest.split('/');
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       {first === '' ? (
         <List canChange={canChange} />
       ) : first === 'stopped' ? (

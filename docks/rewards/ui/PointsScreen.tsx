@@ -22,7 +22,7 @@ import { pointsText } from './words';
 export default function PointsScreen({ canChange }: ScreenProps) {
   const { data, error, reload } = useServer<{ rules: ShownRules | null }>(`${PATH}/points`);
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       <NeedsInternet>No internet. Changing the rules needs a connection.</NeedsInternet>
       {data ? (
         <Form key={data.rules?.rulesId} rules={data.rules} canChange={canChange} reload={reload} />
@@ -248,7 +248,7 @@ function Form({
       </Hint>
 
       <div className={CARD}>
-        <div className="px-3">
+        <div className="px-4">
           <Toggle
             label="Give points"
             hint="Switched off, points can still be used."

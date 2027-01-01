@@ -189,7 +189,7 @@ function EventPage({ id, canChange }: { id: string; canChange: boolean }) {
       {totals === null ? (
         <Hint>Payments is switched off, so there is nothing to add up.</Hint>
       ) : (
-        <section aria-label="Paid in this time" className={`${CARD} *:p-3`}>
+        <section aria-label="Paid in this time" className={`${CARD} *:px-4 *:py-3`}>
           <Pair strong name={`From ${count} ${count === 1 ? 'payment' : 'payments'}`} paise={sum} />
           {METHODS.map(([method, name]) => (
             <Pair
