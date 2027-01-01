@@ -53,9 +53,18 @@ For the release itself:
 - Step 0102 changes the price list: a price of 0 becomes none, and "Beta" becomes "Live" for the 17 finished features. What somebody had set to "Coming soon" stays. Look at Prices in the real admin after the release.
 - The server goes first, the four sites straight after. Going back to `v1.3.0` is safe: it takes a missing price for "not on sale". The release after that must contain both steps.
 
+`v1.3.2`, not live yet: pull requests 184 to 187.
+
+- **The last check of a restore** takes good copies and still finds damaged ones (T-139). `server.sh restore` sends the program of the commit that is checked out on the Mac.
+- **Pages no longer stay blank after a release.** A file that is missing for a moment is a 404 that no browser keeps, and a page whose files did not load opens itself again, or says so with a button. A page opened while the sites of this release go out can still stay blank once, because the old version is the one that is open.
+- **A locked till** shows and rings for waiting QR orders and calls.
+- **An outlet can close** while guests have prepaid meals, credit or points, because all outlets share those.
+
+For the release itself: no database step, `infra/server` is unchanged, so no `server.sh setup`. The server goes first, the four sites straight after. The smoke test now also asks each site for a file that is not there. Going back to `v1.3.1` is safe.
+
 ## 4. Open work, in this order
 
-1. `v1.3.2`: the mended last check of a restore first (T-139), then a full restore as a test. No real restaurant is approved before both (D-049). PR 185, a locked till that rings for waiting QR orders, goes along. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases".
+1. `v1.3.2`. On the Mac, as for every release: `pnpm pages`, try new database steps on a restored backup, move `main` forward without force, tag, then `docs/LAUNCH.md`, "Later releases". After it, a full restore of a real backup, which must say "The copy is good". No real restaurant is approved before that (D-049).
 2. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
 3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
 4. T-107 and T-076. Nothing is built for either.

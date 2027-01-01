@@ -2,6 +2,9 @@
   "name": "@flicker/backup",
   "private": true,
   "type": "module",
+  "exports": {
+    "./testing": "./src/testing.ts"
+  },
   "scripts": {
     "backup": "tsx src/cli.ts",
     "typecheck": "tsc"

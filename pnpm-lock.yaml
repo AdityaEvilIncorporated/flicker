@@ -175,6 +175,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@flicker/backup':
+        specifier: workspace:*
+        version: link:../../infra/backup
       '@flicker/config':
         specifier: workspace:*
         version: link:../../packages/config

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { discoverDockMigrationDirs, makeSuperadmin, openDatabase } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { mountDocks } from '@flicker/dock-sdk';
@@ -174,6 +175,21 @@ test('a manager of another outlet finds no record of this one, at any address', 
   expect(await look(there.manager)).toEqual([]);
   expect(answered).toBeGreaterThan(50);
   expect((await look(place.owner)).length).toBeGreaterThan(20);
+});
+
+test('meals and credit that guests paid ahead do not keep an outlet from closing', async () => {
+  const [first] = await query<{ id: string }>(
+    'SELECT id FROM outlets WHERE tenant_id = $1 ORDER BY created_at, id LIMIT 1',
+    [TENANT],
+  );
+  const { owner } = await world.restaurant({ tenantId: TENANT, outletId: first?.id ?? '' });
+  const id = randomUUID();
+  expect((await owner.send('POST', '/api/docks/outlets', { id, name: 'By the lake' })).status).toBe(
+    200,
+  );
+  const answer = await owner.send('POST', `/api/docks/outlets/${id}/close`, {});
+  expect(await answer.json()).not.toHaveProperty('refusal');
+  expect(answer.status).toBe(200);
 });
 
 test('every table is kept to its outlet, or somebody decided that it is not', async () => {
