@@ -10,8 +10,6 @@ export interface SetupTask {
 }
 export interface SetupList {
   readonly restaurant: string;
-  /** Still waiting for the answer to the request. */
-  readonly waiting: boolean;
   readonly tasks: readonly SetupTask[];
   readonly steps: readonly SetupStep[];
 }

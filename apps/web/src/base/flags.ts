@@ -44,6 +44,9 @@ export const flags = {
   /** This browser was one of the restaurant's devices, so a refusal means it was removed. */
   wasDevice: () => read('device') !== undefined,
   setDevice: (on: boolean) => write('device', on ? '1' : undefined),
+  /** This browser showed a request for a restaurant, so its owner may come back to look for the answer. */
+  requested: () => read('requested') !== undefined,
+  setRequested: (on: boolean) => write('requested', on ? '1' : undefined),
   /** When someone last touched the screen, in any tab. */
   lastActive: () => Number(read('active') ?? 0),
   setActive: (at: number) => write('active', String(at)),
