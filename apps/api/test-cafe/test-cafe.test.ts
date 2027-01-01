@@ -1,8 +1,11 @@
 import { discoverDockMigrationDirs, makeSuperadmin, openDatabase } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { docks } from '../src/docks';
 import { makeTestCafe, TENANT, type Options } from './fill';
+
+// A whole restaurant is made, next to everything else that runs.
+vi.setConfig({ testTimeout: 60_000 });
 
 const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
 let options: Options;
@@ -52,8 +55,10 @@ test('makes one restaurant with every feature, and waits for its owner to agree'
   expect(await count('data', 'dk_orders_orders')).toBe(4);
   expect(await count('data', 'dk_billing_bills')).toBe(3);
   expect(await count('data', 'dk_payments_payments')).toBe(2);
+  expect(await count('data', 'dk_shifts_shifts')).toBe(1);
   // Paying the bill marks its order.
   expect(await count('data', 'dk_orders_paid_marks')).toBe(2);
+  expect(await count('data', 'dk_punch_card_rules')).toBe(1);
 
   // Nobody agrees for the owner, not even by running it again.
   await expect(makeTestCafe(options)).rejects.toThrow('accept the agreement first');
@@ -75,6 +80,8 @@ test('run again once the owner agreed, it adds nothing twice', async () => {
   expect(await count('data', 'dk_orders_orders')).toBe(4);
   expect(await count('data', 'dk_billing_bills')).toBe(3);
   expect(await count('data', 'dk_payments_payments')).toBe(2);
+  expect(await count('data', 'dk_punch_card_rules')).toBe(1);
+  expect(await count('data', 'dk_shifts_shifts')).toBe(1);
   expect(await count('data', 'devices')).toBe(1);
 });
 

@@ -401,18 +401,6 @@ export function createTablesDock({ now = () => new Date() }: TablesOptions = {})
       ],
     },
     setup: {
-      changeLog: 'dk_tables_changes',
-      routes: [
-        'GET /',
-        'POST /tables',
-        'PUT /tables/:id',
-        'POST /tables/:id/archive',
-        'POST /tables/:id/code',
-        'PUT /sections/:id',
-        'POST /sections/:id/archive',
-        'PUT /layout',
-        'POST /codes',
-      ],
       async steps({ tx, session }) {
         const tables = (await loadTables(tx, session)).length;
         const practised = await tx.$count(
@@ -434,7 +422,6 @@ export function createTablesDock({ now = () => new Date() }: TablesOptions = {})
             title: 'Practise seating a party',
             detail: practised > 0 ? 'Done' : 'On tables that are not on your floor',
             done: practised > 0,
-            afterApproval: true,
           },
         ];
       },

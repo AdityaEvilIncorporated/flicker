@@ -132,6 +132,18 @@ export const paidMarks = pgTable('dk_orders_paid_marks', {
   createdAt: time('created_at').notNull().defaultNow(),
 });
 
+/** A mark that is named here does not count any more. */
+export const undoneMarks = pgTable('dk_orders_undone_marks', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').notNull(),
+  orderId: uuid('order_id').notNull(),
+  markId: uuid('mark_id').notNull(),
+  staffId: uuid('staff_id'),
+  deviceId: uuid('device_id'),
+  undoneAt: time('undone_at').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+});
+
 export const endedSittings = pgTable('dk_orders_ended_sittings', {
   tenantId: uuid('tenant_id').notNull(),
   id: uuid('id').notNull(),

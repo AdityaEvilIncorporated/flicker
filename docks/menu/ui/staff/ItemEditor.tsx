@@ -1,4 +1,4 @@
-import { DockSlot, fileAddress } from '@flicker/dock-sdk/ui';
+import { DockSlot } from '@flicker/dock-sdk/ui';
 import { Button, ErrorState, Field, Select, Sheet, TextArea, Toggle, useToast } from '@flicker/ui';
 import { Camera } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -267,11 +267,11 @@ function Editor({
       <Header back={hrefTo('')} title={item ? 'Item details' : 'New item'} />
       {stale && <Stale onShow={onFresh} />}
       {latest?.held && <HeldChanges item={latest} menu={menu} />}
-      <div className="flex items-center gap-3 rounded-md border border-outline-variant bg-surface-bright p-3">
-        <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded border border-outline-variant">
+      <div className="flex items-center gap-3 panel p-4">
+        <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded bg-surface-low">
           {draft.photoId ? (
             <img
-              src={fileAddress(`${MENU_PATH}/photos/${draft.photoId}`)}
+              src={`${MENU_PATH}/photos/${draft.photoId}`}
               alt=""
               className="size-full object-cover"
             />

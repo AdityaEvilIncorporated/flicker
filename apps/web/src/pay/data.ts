@@ -1,5 +1,5 @@
 import { useServer } from '@flicker/dock-sdk/ui';
-import { rupees } from '../base-records/words';
+import { rupees } from '../rupees';
 import { dayText } from '../setup/data';
 
 export const PAY_PATH = '/api/pay';

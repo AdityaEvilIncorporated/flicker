@@ -482,7 +482,6 @@ export function createOrdersDock({
       ],
     },
     setup: {
-      routes: [],
       async steps({ tx, session }) {
         const practised = and(
           eq(t.orders.tenantId, session.tenantId),
@@ -500,7 +499,6 @@ export function createOrdersDock({
             title: 'Send a practice order',
             detail: made === undefined ? 'It is never counted' : 'Sent',
             done: made !== undefined,
-            afterApproval: true,
           },
         ];
       },

@@ -1,7 +1,7 @@
 import { useServer } from '@flicker/dock-sdk/ui';
 import { Button } from '@flicker/ui';
 import { LIST, Page, Waiting } from '../base/parts';
-import { rupees } from '../base-records/words';
+import { rupees } from '../rupees';
 import { Autopay } from '../pay/Autopay';
 import { daysText, PAY_HASH, reasonText, usePay, type Pay } from '../pay/data';
 import { PaymentList } from '../pay/PayPages';
