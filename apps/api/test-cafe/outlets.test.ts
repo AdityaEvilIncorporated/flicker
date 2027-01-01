@@ -102,6 +102,12 @@ test('a manager of another outlet finds no record of this one, at any address', 
     [TENANT],
   );
   const place = await world.restaurant({ tenantId: TENANT, outletId: first?.id ?? '' });
+  // Cash in a drawer has the id of what it was for, and all outlets share the meal plans that were sold.
+  const plans = await query<{ id: string }>(
+    'SELECT id::text FROM dk_meal_plans_passes WHERE tenant_id = $1',
+    [TENANT],
+  );
+  const sold = new Set(plans.map((p) => p.id));
   const ours = new Map<string, string[]>();
   for (const { table, kept } of await tables()) {
     if (!kept) continue;
@@ -114,7 +120,10 @@ test('a manager of another outlet finds no record of this one, at any address', 
       TENANT,
     ]);
     // A row with the id of the restaurant is its settings, and not a record.
-    const ids = rows.map((r) => r.id).filter((id) => id !== TENANT && id !== first?.id);
+    const ids = rows
+      .map((r) => r.id)
+      .filter((id) => id !== TENANT && id !== first?.id)
+      .filter((id) => !(/_cash$/.test(table) && sold.has(id)));
     if (ids.length > 0) ours.set(table, ids);
   }
   // Else this test proves little.
