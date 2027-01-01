@@ -32,7 +32,8 @@ async function dismiss(page: Page) {
   while ((await close.count()) > 0) await close.first().click();
 }
 
-async function check(page: Page, name: string) {
+/** `selector`: what must be large enough to tap. A link inside a sentence need not be. */
+async function check(page: Page, name: string, selector = 'button, input, select, a') {
   for (const width of [360, 1366]) {
     await page.setViewportSize({ width, height: 800 });
     for (const colorScheme of ['light', 'dark'] as const) {
@@ -55,7 +56,7 @@ async function check(page: Page, name: string) {
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
     expect.soft(sideways, `${name}, ${width}px scrolls sideways`).toBeLessThanOrEqual(0);
-    const small = await page.locator('button, input, select, a').evaluateAll((all) =>
+    const small = await page.locator(selector).evaluateAll((all) =>
       all
         .map((el) => {
           // A tick box is tapped by its whole row, and a text input by the box drawn around it.
@@ -279,6 +280,43 @@ test('superadmin: prices, a request, the restaurant page and the team', async ({
   await expect(boss.getByText('Restaurant database')).toBeVisible();
   await expect(boss.getByText('It is more than a day old.')).toBeVisible();
   await check(boss, 'health');
+});
+
+test('what a visitor writes on the public site lands in the panel', async ({ browser }) => {
+  // The site sends no scripts, so its forms have to work without any.
+  const visitor = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
+  const site = 'http://localhost:4176';
+  await visitor.goto(`${site}/demo`);
+  await visitor.getByLabel('Your name').fill('Asha Rao');
+  await visitor.getByLabel('Phone number or email').fill('no');
+  await visitor.getByRole('button', { name: 'Ask for a demo' }).click();
+  await expect(visitor).toHaveURL(`${site}/demo`);
+  await visitor.getByLabel('Phone number or email').fill('+91 98000 00000');
+  await visitor.getByLabel('Restaurant and city').fill('Test Dosa, Pune');
+  await visitor.getByLabel('When suits you?').fill('Any morning.\nBefore 11 is best.');
+  await visitor.getByRole('button', { name: 'Ask for a demo' }).click();
+  await expect(visitor.getByRole('heading', { name: 'We have your message' })).toBeVisible();
+
+  const plain = await (await browser.newContext()).newPage();
+  for (const page of ['contact', 'demo', 'pricing', 'help', 'message-sent', 'message-not-sent']) {
+    await plain.goto(`${site}/${page}`);
+    await check(plain, `site-${page}`, 'main :is(button, input:not([type=hidden]))');
+  }
+
+  await boss.goto('/#/');
+  await expect(boss.getByText('1 new message')).toBeVisible();
+  await boss.getByRole('link', { name: 'Open: messages' }).click();
+  await expect(boss.getByText('Before 11 is best.')).toBeVisible();
+  await expect(boss.getByRole('link', { name: '+91 98000 00000' })).toHaveAttribute(
+    'href',
+    'tel:+919800000000',
+  );
+  await check(boss, 'messages');
+  await boss.getByRole('button', { name: 'Answered' }).click();
+  await expect(boss.getByRole('button', { name: 'Answered' })).toBeHidden();
+  await boss.getByRole('button', { name: 'Delete' }).click();
+  await dialog(boss).getByRole('button', { name: 'Delete' }).click();
+  await expect(boss.getByText('No messages')).toBeVisible();
 });
 
 async function addMember(browser: Browser, name: string, set: (page: Page) => Promise<void>) {

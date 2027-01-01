@@ -48,6 +48,7 @@ export const CONTROL_LEFT_OUT: Readonly<Record<string, string>> = {
   ordering_control: 'One switch for all of Flicker. It says nothing about a restaurant.',
   price_list: 'Our prices for new restaurants.',
   site_versions: 'The words of our own public site. They say nothing about a restaurant.',
+  enquiries: 'What visitors of our own public site wrote to us. They belong to no restaurant.',
   setup_list: 'Our setup cost for new restaurants.',
   signup_requests:
     'Asked and answered before the restaurant opened. The app has no right to read it.',

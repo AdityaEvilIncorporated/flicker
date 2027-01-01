@@ -1,3 +1,4 @@
+import { EnquiryForm } from '../form';
 import { LinkButton, PageTitle, Rows } from '../parts';
 import type { Settings } from '../settings';
 
@@ -45,11 +46,14 @@ export function Help() {
   return (
     <>
       <PageTitle title="Help">
-        The guides are being written. Until then, contact us and we will help.
+        The guides are being written. Until then, ask us here and we will help.
       </PageTitle>
-      <LinkButton href="/contact" className="self-start">
-        Contact us
-      </LinkButton>
+      <EnquiryForm
+        about="help"
+        submit="Ask for help"
+        message="What do you need help with?"
+        needed
+      />
       <section className="flex flex-col gap-3 pt-4">
         <h2 className="text-title">Guides on the way</h2>
         <Rows>

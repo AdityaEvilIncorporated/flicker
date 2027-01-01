@@ -20,7 +20,7 @@ Set in the build environment or in `apps/site/.env.local` (not committed).
 
 - Call something ready only when it exists. Until then it says "Being built".
 - No prices, customer counts or dates that the owner has not set.
-- No forms: nothing receives them. Pages show the email and phone from the settings.
+- Forms are plain HTML and go to `/api/enquiries` (`apps/api/src/enquiries`), which shows them in the admin panel. The answer is always a page: `message-sent` or `message-not-sent`.
 - The mark and the drawn table are in `src/drawing.tsx`. No inline styles: the site's security header blocks them.
 - Design screens are layout examples. Never take wording, legal or otherwise, from them.
 - Privacy, terms and refund stay unwritten and marked draft until the owner gives the words.
