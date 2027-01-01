@@ -6,18 +6,19 @@ import { ordersDock, ordersEventConsumer } from '@flicker/dock-orders';
 import { paymentsConsumer, paymentsDock } from '@flicker/dock-payments';
 import { createRewardsDock, rewardsConsumer } from '@flicker/dock-rewards';
 import { mountDocks } from '@flicker/dock-sdk';
+import { shiftsDock } from '@flicker/dock-shifts';
 import { createLogger } from '@flicker/station';
 import { mountCustomers } from '@flicker/station/customers';
 import { createTestRestaurants } from '@flicker/station/testing';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { createApiEvents } from './events';
 
-/** The real Orders, Billing, Payments and Rewards together (T-121). */
+/** The real Orders, Billing, Payments, Shifts and Rewards together (T-121). */
 vi.setConfig({ testTimeout: 60_000 });
 
 const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
 const rewardsDock = createRewardsDock({ mayHaveCredit: () => true });
-const docks = [ordersDock, billingDock, paymentsDock, rewardsDock];
+const docks = [ordersDock, billingDock, paymentsDock, shiftsDock, rewardsDock];
 let world: ReturnType<typeof createTestRestaurants>;
 const tenants: string[] = [];
 let events: ReturnType<typeof createApiEvents>;
@@ -242,4 +243,38 @@ test('credit pays a bill, goes back when the bill is less, and can be undone by 
   expect(await money(first.billId)).toMatchObject({ duePaise: 10_000, accountPaise: 0 });
   const day = await shop.ok('GET', `/api/docks/payments/payments`);
   expect(day.total).toBe(1);
+});
+
+test('credit that is undone at another device leaves the drawer where its cash was counted', async () => {
+  const shop = await restaurant();
+  const office = await shop.till('manager', 'Office');
+  await shop.ok('POST', '/api/docks/shifts/shifts', { openingPaise: 50_000 }, randomUUID());
+  const drawer = async () => {
+    const { shift, holders } = await shop.ok('GET', '/api/docks/shifts/now');
+    expect(holders).toEqual([]);
+    return shift.sums.expectedPaise;
+  };
+  const { billId } = await shop.bill(100);
+  await shop.note(billId);
+  const { customerId, memberId } = await shop.guest();
+  const undo = async (rowId: string) => {
+    const path = `/api/docks/rewards/credit/${rowId}/undo`;
+    expect((await office.send('POST', path, { id: randomUUID() })).status).toBe(200);
+  };
+
+  const [soldId, outId] = [randomUUID(), randomUUID()];
+  const sold = { id: soldId, customerId, amountPaise: 30_000, method: 'cash' };
+  await shop.ok('POST', '/api/docks/rewards/credit', sold);
+  await shop.ok('POST', '/api/docks/rewards/credit', sold);
+  expect(await drawer()).toBe(80_000);
+  await shop.ok('POST', `/api/docks/rewards/guests/${memberId}/credit/pay-out`, {
+    ...{ id: outId, amountPaise: 12_000, method: 'cash' },
+  });
+  expect(await drawer()).toBe(68_000);
+
+  await undo(outId);
+  expect(await drawer()).toBe(80_000);
+  await undo(soldId);
+  expect(await drawer()).toBe(50_000);
+  expect((await shop.guest()).creditPaise).toBe(0);
 });

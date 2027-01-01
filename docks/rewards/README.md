@@ -61,7 +61,8 @@ It needs the internet: a device never saves a bill with an offer by itself.
 - **On a bill it is no payment**: the money came when it was sold. Payments puts it on the bill with
   `putOnAccount`, so the bill is settled and no sum counts the money twice
 - Cash that comes in or goes out for credit is told to Payments (`recordCash`), so that Shifts counts it in the
-  drawer. Without Payments nobody is told
+  drawer. Without Payments nobody is told. What is undone leaves the drawer where it was counted, also when
+  somebody undoes it at another device
 - A bill that is void, refunded or corrected to less gives its credit back to the credit first, never as money
 - Paying out and undoing need `payments.reverse`: a manager, or their PIN for that entry
 - Without Payments no bill knows what is open, so staff type how much is used

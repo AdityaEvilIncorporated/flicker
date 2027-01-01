@@ -4,7 +4,7 @@ Only the orchestrator edits this file. Each task is one branch and one pull requ
 
 **The owner approved all 16 stage 0 tasks on 2026-12-28 (D-007).** Since then screens need no approval first (D-035).
 
-On 31 December 2026 nobody is building: "built on its branch" waits for the new lead (`HANDOVER.md`, part 4). The test restaurant (PR 137) and the notes on Razorpay (`claude/project-thread-mq1ie1`) have no task number.
+The test restaurant (PR 137) and the repairs from the tries with Razorpay's test keys (PR 140) had no task number. Both are merged.
 
 Later features (T-121 to T-134) each take the hundred of their dock's number, up to 19. Order of the last seven: T-128, T-129, T-131, T-133, T-132, T-134, T-130 last, because it touches prices everywhere.
 
@@ -160,7 +160,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-091](tasks/T-091.md) | Print jobs and rules | T-031, T-048 | Strongest | Done (PR 103) |
 | [T-092](tasks/T-092.md) | Slips from Kitchen and bills from Billing go to the printer | T-090, T-091 | Strongest | Done (PR 113) |
 | [T-093](tasks/T-093.md) | Billing screens | T-090 | Mid, with strongest review | Done (PR 108) |
-| [T-094](tasks/T-094.md) | Punch card screens | T-089 | Mid, with strongest review | In review (PR 139) |
+| [T-094](tasks/T-094.md) | Punch card screens | T-089 | Mid, with strongest review | Done (PR 139) |
 | [T-095](tasks/T-095.md) | Printing screens | T-091 | Mid, with strongest review | Done (PR 135) |
 | [T-096](tasks/T-096.md) | Credit notes, and bills for business guests | T-077, T-090 | Strongest | Done (PR 129) |
 | [T-097](tasks/T-097.md) | The site says what is really open | T-021 | Mid, with strongest review | Done (PR 107) |
@@ -169,9 +169,9 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-100](tasks/T-100.md) | Restaurants pay us through Razorpay: the screens | T-099 | Mid, with strongest review | Done (PR 118) |
 | [T-101](tasks/T-101.md) | A look of its own for the site | T-097 | Mid | Done (PR 111) |
 | [T-102](tasks/T-102.md) | Loading, missing and down pages | T-078 | Mid, with strongest review | Done (PR 128) |
-| [T-103](tasks/T-103.md) | Calmer screens inside the apps | T-077, T-078, T-086 | Mid | Built on its branch, no pull request |
+| [T-103](tasks/T-103.md) | Calmer screens inside the apps | T-077, T-078, T-086 | Mid | Done (PR 143) |
 | [T-104](tasks/T-104.md) | Limits and mix-ups with several windows | T-077, T-088 | Strongest | Done (PR 114) |
-| [T-105](tasks/T-105.md) | Busy, not broken | T-047 | Mid, with strongest review | Built on its branch, no pull request |
+| [T-105](tasks/T-105.md) | Busy, not broken | T-047 | Mid, with strongest review | Done (PR 141) |
 | T-106 | A way back on every screen, and a calmer sign-up | T-016, T-065 | Strong | Done (PR 122) |
 | [T-109](tasks/T-109.md) | Each role sees and may do only what it needs | T-093 for the bar | Strongest | Done (PR 119) |
 | [T-110](tasks/T-110.md) | The table page, without its traps | T-109, T-093 | Strongest | Done (PR 123) |
@@ -184,18 +184,19 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-117](tasks/T-117.md) | Screens for credit notes and business guests | T-096 | Mid, with strongest review | Done (PR 131) |
 | [T-118](tasks/T-118.md) | A served item taken back in the kitchen | T-056, T-051 | Strongest | Done (PR 133) |
 | T-119 | Contact and other forms that land in the admin | T-015, T-020 | Strongest | Done (PR 138) |
-| T-120 | Before approval a restaurant can only ask; the agreement is filled in while approving | T-081, T-082 | Strongest | Built on its branch, no pull request |
-| T-121 | D16 Rewards | T-094 | Strongest | Open |
-| T-122 | D17 Follow-ups | T-121 | Strongest | Open |
-| T-123 | D18 Games | T-121 | Strongest | Open |
-| T-124 | D04 Payments by guests | T-093 | Strongest | Built on its branch, no pull request |
-| T-125 | D09 Shifts and cash | T-093 | Strongest | Open |
-| T-126 | D13 Reports | T-125 | Strongest | Open |
-| T-127 | D12 Staff | T-007 | Strongest | Open |
-| [T-128](tasks/T-128.md) | D10 Stock and recipes | T-031, T-048 | Strongest | Open |
-| [T-129](tasks/T-129.md) | D11 Accounts | T-090, T-096 | Strongest | Open |
-| [T-130](tasks/T-130.md) | D14 Several outlets | T-038, T-126 for the comparison | Strongest | Open |
-| [T-131](tasks/T-131.md) | D19 Delivery | T-048 | Strongest | Open |
-| [T-132](tasks/T-132.md) | D20 Bar | T-090 | Strongest | Open |
-| [T-133](tasks/T-133.md) | D21 Meal plans | T-036, T-089 | Strongest | Open |
-| [T-134](tasks/T-134.md) | D22 Catering | T-036 | Strongest | Open |
+| T-120 | Before approval a restaurant can only ask; the agreement is filled in while approving | T-081, T-082 | Strongest | Done (PR 144, PR 154) |
+| T-121 | D16 Rewards | T-094 | Strongest | Done (PR 148, PR 166) |
+| T-122 | D17 Follow-ups | T-121 | Strongest | Done (PR 153). Sending by itself is left |
+| T-123 | D18 Games | T-121 | Strongest | Done (PR 157) |
+| T-124 | D04 Payments by guests | T-093 | Strongest | Done (PR 142, PR 145) |
+| T-125 | D09 Shifts and cash | T-093 | Strongest | Done (PR 146) |
+| T-126 | D13 Reports | T-125 | Strongest | Done (PR 149, PR 160) |
+| T-127 | D12 Staff | T-007 | Strongest | Done (PR 152) |
+| [T-128](tasks/T-128.md) | D10 Stock and recipes | T-031, T-048 | Strongest | Done (PR 156, PR 163) |
+| [T-129](tasks/T-129.md) | D11 Accounts | T-090, T-096 | Strongest | Done (PR 158, PR 169) |
+| [T-130](tasks/T-130.md) | D14 Several outlets | T-038, T-126 for the comparison | Strongest | In review (PR 168) |
+| [T-131](tasks/T-131.md) | D19 Delivery | T-048 | Strongest | Done (PR 159) |
+| [T-132](tasks/T-132.md) | D20 Bar | T-090 | Strongest | Done (PR 162) |
+| [T-133](tasks/T-133.md) | D21 Meal plans | T-036, T-089 | Strongest | Done (PR 164). Its cash in the drawer is left |
+| [T-134](tasks/T-134.md) | D22 Catering | T-036 | Strongest | Done (PR 167). Its cash in the drawer is left |
+| [T-135](tasks/T-135.md) | The new look | T-103 | Strongest | Done (PR 147, 150, 151, 154, 155) |
