@@ -39,7 +39,7 @@ async function checked(page: Page, name: string) {
 const list = (page: Page, name: string) => page.getByRole('list', { name, exact: true });
 const row = (page: Page, in_: string, name: string) =>
   list(page, in_).getByRole('listitem').filter({ hasText: name });
-const more = (page: Page, drink: string) => button(page, `One more ${drink}`).click();
+const more = (page: Page, drink: string) => button(page, `More ${drink}`).click();
 const pin = async (page: Page, who: typeof MANAGER) => {
   await page.getByLabel('Manager', { exact: true }).selectOption({ label: who.name });
   for (const digit of who.pin) await button(page, digit).click();
@@ -271,12 +271,13 @@ test('a round without internet is kept and sent once, and the bar closes on time
   await button(page, 'Add drinks').click();
   await more(page, 'Mojito Glass');
   await button(page, /^Add, 1 drink/).click();
+  await expect(row(page, 'Drinks', 'Mojito')).toContainText('Not sent yet');
   await page.goto(TABS);
   await expect(row(page, 'Open tabs', 'Arjun')).toContainText('2 drinks');
   await checked(page, 'offline');
   await context.setOffline(false);
   await comeBack(page);
-  await expect(page.getByText('What you saved here sends')).toBeHidden({ timeout: 60_000 });
+  await expect(page.getByText('Synced')).toBeVisible({ timeout: 60_000 });
   const now = (await call(page, '/api/docks/bar/now')) as {
     tabs: { lines: unknown[] }[];
   };
@@ -295,7 +296,7 @@ test('a round without internet is kept and sent once, and the bar closes on time
   await expect(page.getByText('Closed now.')).toBeVisible();
   await link(page, /^Arjun/).click();
   await button(page, 'Add drinks').click();
-  await expect(button(page, 'One more Mojito Glass')).toBeDisabled();
+  await expect(button(page, 'More Mojito Glass')).toBeDisabled();
   await checked(page, 'closed');
   const { bottle } = (await call(page, `/api/docks/bar/bottles/${whisky}`)) as {
     bottle: { ml: number };
@@ -304,8 +305,8 @@ test('a round without internet is kept and sent once, and the bar closes on time
 
   // Switched to reading only, everything stays there and nothing is sold or billed.
   await lookUp(`/read-only?id=${tenantId}&dock=bar`);
+  await signIn(page, OWNER);
   await page.goto(TABS);
-  await page.reload();
   await link(page, /^Arjun/).click();
   await expect(button(page, 'Add drinks')).toBeHidden();
 });

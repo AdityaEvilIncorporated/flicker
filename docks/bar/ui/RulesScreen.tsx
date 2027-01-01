@@ -4,7 +4,6 @@ import { X } from 'lucide-react';
 import { useState } from 'react';
 import type { Span } from '../rules';
 import {
-  Foot,
   Hint,
   Line,
   LIST,

@@ -119,7 +119,7 @@ export function OfflineNote({
   );
 }
 
-/** A heading with the rows that belong to it. Without rows there is no heading either. */
+/** A heading with the rows that belong to it. Without rows, `count` 0, there is no heading either. */
 export function Group({
   title,
   count,
@@ -135,10 +135,7 @@ export function Group({
   return (
     <section aria-label={title} className="flex flex-col gap-2">
       <div>
-        <h2 className="flex gap-2 text-title">
-          {title}
-          {count !== undefined && <span className="text-on-surface-variant">{count}</span>}
-        </h2>
+        <h2 className="text-title">{title}</h2>
         {note !== undefined && <Hint>{note}</Hint>}
       </div>
       <ul className={LIST}>{children}</ul>

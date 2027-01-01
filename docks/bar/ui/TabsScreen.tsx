@@ -1,7 +1,7 @@
 import { leaveTo, useSignedIn, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, Empty, PageHeader } from '@flicker/ui';
 import { billOf } from '../calc';
-import { Foot, Hint, Line, LIST, OfflineNote, PAGE, Waiting } from './common';
+import { Foot, Line, LIST, OfflineNote, PAGE, Waiting } from './common';
 import { onTab, rupees, tabHref, TABS_HREF, tabTitle, whenText, type Tab } from './model';
 import { SellingNote, useBar, useClock } from './now';
 import { PourPage } from './Pour';
@@ -37,7 +37,6 @@ export default function TabsScreen({ canChange, canFinish, rest }: ScreenProps) 
         You can open tabs and add drinks. Bills need the internet.
       </OfflineNote>
       <SellingNote now={data} at={at} isOwner={can('subscription.manage')} />
-      {unsent > 0 && <Hint>What you saved here sends when the internet is back.</Hint>}
       {tabs.length === 0 ? (
         <Empty title="No open tabs">A tab opens with the first drinks.</Empty>
       ) : (

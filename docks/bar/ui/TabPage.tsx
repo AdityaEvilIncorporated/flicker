@@ -208,7 +208,6 @@ export function TabPage({
         onClose={() => setRemoving(undefined)}
         onDone={() => {
           setRemoving(undefined);
-          toast('Taken off the tab');
           reload();
         }}
         title={removing ? `Take off ${removing.count}× ${removing.name}?` : ''}

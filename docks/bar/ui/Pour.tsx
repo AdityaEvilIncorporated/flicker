@@ -1,5 +1,5 @@
 import { leaveTo, useSignedIn } from '@flicker/dock-sdk/ui';
-import { Button, Checkbox, Empty, Field, PageHeader, Stepper, useToast } from '@flicker/ui';
+import { Button, Checkbox, Empty, Field, PageHeader, Stepper } from '@flicker/ui';
 import { Search } from 'lucide-react';
 import { useState } from 'react';
 import { billOf, taxClassOf } from '../calc';
@@ -57,7 +57,6 @@ export function PourPage({
   const [problem, setProblem] = useState<string>();
   const recordId = useRecordId();
   const saveHere = useSaveHere(unsent);
-  const toast = useToast();
   const { run, busy } = useWork();
 
   const label = name.trim() || null;
@@ -98,9 +97,8 @@ export function PourPage({
         const title = tabTitle(tab ?? { label, tableName });
         const words = chosen.map((one) => `${one.count}× ${one.drink.name} ${one.size.name}`);
         const shown = `${title}: ${words.join(', ')}`.slice(0, 200).trim();
-        const how = await saveHere(ROUND_KIND, '/rounds', { ...body, shown }, recordId(body));
+        await saveHere(ROUND_KIND, '/rounds', { ...body, shown }, recordId(body));
         reload();
-        toast(how === 'sent' ? `Added to ${title}` : 'Saved on this device');
         leaveTo(tabHref(tabId));
       },
       (error) => {

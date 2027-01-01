@@ -147,7 +147,7 @@ function BillPage({ id, canFinish }: { id: string; canFinish: boolean }) {
   return (
     <div className={PAGE}>
       <div className="print:hidden">
-        <PageHeader title={bill.number} back={BILLS_HREF} />
+        <PageHeader title="Bar bill" back={BILLS_HREF} />
       </div>
       {bill.void && (
         <p role="status" className="rounded bg-error-container p-3 text-on-error-container">
@@ -157,13 +157,7 @@ function BillPage({ id, canFinish }: { id: string; canFinish: boolean }) {
       )}
       <Paper bill={bill} />
       {bill.state === 'to_pay' && canFinish && can('payments.record') && (
-        <Pay
-          bill={bill}
-          onPaid={() => {
-            toast('Paid. The tab is closed');
-            reload();
-          }}
-        />
+        <Pay bill={bill} onPaid={() => reload()} />
       )}
       <div className="flex flex-wrap gap-2 print:hidden">
         <Button look="secondary" onClick={() => window.print()}>
@@ -375,7 +369,8 @@ function MonthPage() {
           <section aria-label="Month" className="panel flex flex-col gap-1 px-4 py-3">
             <Pair name="Bills" value={data.bills} />
             <Pair name="Void" value={data.voided} />
-            <Pair soft name="Numbers" value={`${data.first} to ${data.last}`} />
+            <Pair soft name="First number" value={data.first} />
+            <Pair soft name="Last number" value={data.last} />
             <Pair strong name="Sold" value={rupees(data.totalPaise)} />
           </section>
           <Group title="State tax" count={data.taxes.length}>
