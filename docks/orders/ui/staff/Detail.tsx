@@ -11,7 +11,6 @@ import { useState } from 'react';
 import { StatusLink } from '../preorders/links';
 import {
   CARD,
-  FOOT,
   ForGuests,
   Header,
   Notes,
@@ -223,7 +222,7 @@ export function Detail({
           )}
           {takes && open && !cancels && <Reason>Cancelling needs the internet.</Reason>}
           {takes && open && isSettled(order) && <Reason>{SETTLED}</Reason>}
-          <div className={FOOT}>
+          <div className="flex gap-2 *:grow">
             {takes && open && canChange && !isSettled(order) && (
               <Button
                 block
