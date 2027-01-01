@@ -5,6 +5,7 @@ import { sendEvent } from '@flicker/station/events';
 import { and, asc, eq, exists, inArray, isNull } from 'drizzle-orm';
 import * as t from '../db/schema';
 import { billingManifest } from '../manifest';
+import { newestRules } from './setup';
 import { payablePaise, refundedPaise, withContents, type Act } from './store';
 import { readTaxPapers } from './papers';
 import {
@@ -107,6 +108,13 @@ export const billingOffer = answerCalls(billingCalls)({
       if (bill === undefined) return { ok: false, refusal: { reason: 'not_found' } };
       return { ok: true, value: bill };
     },
+  },
+  readRegime: {
+    staff: 'any_role',
+    answer: async ({ tx, session }) => ({
+      ok: true,
+      value: { regime: (await newestRules(tx, session))?.regime ?? null },
+    }),
   },
   readBills: {
     staff: 'any_role',

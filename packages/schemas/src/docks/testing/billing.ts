@@ -15,6 +15,7 @@ export function fakeBilling() {
   const bills = new Map<string, BillSummary>();
   /** What it adds up for reports. Only the days look at what was asked. */
   const report = {
+    regime: null as 'regular' | 'composition' | 'unregistered' | null,
     days: [] as RowsOf<'sumBillDays'>,
     taxes: [] as RowsOf<'sumTaxes'>,
     papers: undefined as Papers | undefined,
@@ -50,6 +51,7 @@ export function fakeBilling() {
       const bill = bills.get(billId);
       return bill === undefined ? no('not_found') : yes(bill);
     },
+    readRegime: () => yes({ regime: report.regime }),
     readBills: ({ billIds }) => yes({ bills: billIds.flatMap((id) => bills.get(id) ?? []) }),
     isMakingBills: () => yes({ making: true }),
     listOrderBills: ({ orderId }) =>

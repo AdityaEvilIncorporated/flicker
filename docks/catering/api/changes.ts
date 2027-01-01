@@ -5,7 +5,7 @@ import { holdCustomer } from '@flicker/station/customers';
 import { newPublicCode } from '@flicker/station/public';
 import { and, eq } from 'drizzle-orm';
 import * as t from '../db/schema';
-import { NO_TAX, taxClassesOn, totalsOf } from '../rules';
+import { NO_TAX, taxClassesOn, totalsOf, type Tax } from '../rules';
 import type { Content, paymentInput, Seen, undoInput } from './input';
 import {
   aboutOf,
@@ -28,11 +28,14 @@ interface Done {
 const SAVED: Done = { repeat: false };
 const REPEAT: Done = { repeat: true };
 
+function refuseTax(taxClass: string, tax: Tax): void {
+  if (taxClass !== NO_TAX && (tax === 'no_gstin' || tax === 'composition')) refuse(tax);
+}
 /** The columns of a version, with what it comes to. */
-function columnsOf(content: Content, { at }: Ask, hasGst: boolean) {
+function columnsOf(content: Content, { at }: Ask, tax: Tax) {
   const { title, place, day, minute, guests, lines, terms, validUntil, taxClass } = content;
   if (!taxClassesOn(businessDate(at)).includes(taxClass)) throw new AppError('VALIDATION_FAILED');
-  if (taxClass !== NO_TAX && !hasGst) refuse('no_gstin');
+  refuseTax(taxClass, tax);
   const totals = totalsOf(lines, guests, taxClass);
   if (totals === undefined) return refuse('too_large');
   if (totals.totalPaise === 0) refuse('no_price');
@@ -56,12 +59,12 @@ function isSame(row: VersionRow, { about, ...columns }: Columns): boolean {
 export async function addEvent(
   act: Act,
   input: Content & { readonly id: string; readonly versionId: string; readonly customerId: string },
-  hasGst: boolean,
+  tax: Tax,
 ): Promise<Done> {
   const { tx, session, staffId } = act;
   const { tenantId } = session;
   const { id, versionId, customerId, ...content } = input;
-  const columns = columnsOf(content, act, hasGst);
+  const columns = columnsOf(content, act, tax);
   // Refuses a customer who is deleted, or of another restaurant.
   await holdCustomer(tx, tenantId, customerId);
   const added = await tx
@@ -99,14 +102,14 @@ export async function saveVersion(
   act: Act,
   eventId: string,
   { id, seen, ...content }: Content & { readonly id: string; readonly seen: Seen },
-  hasGst: boolean,
+  tax: Tax,
 ): Promise<Done> {
   const { tx, session, staffId } = act;
   const { tenantId } = session;
   const { event, versions, newest, deleted } = await lockEvent(act, { id: eventId });
   if (deleted) refuse('customer_deleted');
   if (event.cancelledAt !== null) refuse('cancelled');
-  const columns = columnsOf(content, act, hasGst);
+  const columns = columnsOf(content, act, tax);
   const mine = versions.find((one) => one.id === id);
   if (mine !== undefined && isSame(mine, columns)) return REPEAT;
   if (!isSeen(newest, seen)) refuse('changed_meanwhile');
@@ -133,7 +136,7 @@ export async function sendVersion(
   act: Act,
   eventId: string,
   { versionId, seen }: { readonly versionId: string; readonly seen: Seen },
-  hasGst: boolean,
+  tax: Tax,
 ): Promise<Done> {
   const { tx, session, at, staffId } = act;
   const { event, newest, agreed, deleted } = await lockEvent(act, { id: eventId });
@@ -147,7 +150,7 @@ export async function sendVersion(
   if (newest.eventDay < today && agreed === undefined) refuse('day_in_past');
   // It may have been written before the rates or the restaurant's details changed.
   if (!taxClassesOn(today).includes(newest.taxClass)) refuse('tax_ended');
-  if (newest.taxClass !== NO_TAX && !hasGst) refuse('no_gstin');
+  refuseTax(newest.taxClass, tax);
   const v = t.versions;
   await tx
     .update(v)
@@ -194,6 +197,17 @@ export async function cancelEvent(act: Act, eventId: string, reason: string): Pr
 
 // Money. Staff took it or gave it back themselves, and write it down here.
 
+/** So that Shifts counts it in the drawer. Without Payments nobody counts one. */
+async function tellDrawer(
+  { payments }: Act,
+  cash: Parameters<Act['payments']['recordCash']>[0],
+): Promise<void> {
+  const told = await payments.recordCash(cash);
+  if (!told.ok && told.refusal.reason !== 'not_available') {
+    throw new Error(`Payments did not record cash: ${told.refusal.reason}`);
+  }
+}
+
 export async function addPayment(
   act: Act,
   eventId: string,
@@ -222,6 +236,10 @@ export async function addPayment(
     .onConflictDoNothing()
     .returning({ id: t.payments.id });
   if (added.length === 0) refuse('id_used');
+  // What moved on an earlier day was in the drawer of that day.
+  if (way === 'cash' && day === businessDate(at)) {
+    await tellDrawer(act, { changeId: id, amountPaise, way: kind === 'refund' ? 'out' : 'in' });
+  }
   await act.log({
     action: kind === 'refund' ? 'catering.money_returned' : 'catering.money_taken',
     recordId: eventId,
@@ -254,6 +272,11 @@ export async function undoPayment(
     .onConflictDoNothing()
     .returning({ id: t.payments.id });
   if (added.length === 0) refuse('id_used');
+  // Nothing happens if it was never in a drawer.
+  if (way === 'cash') {
+    const back = wrong.kind === 'refund' ? 'in' : 'out';
+    await tellDrawer(act, { changeId: id, amountPaise, way: back, undoes: paymentId });
+  }
   await act.log({
     action: 'catering.entry_taken_back',
     recordId: eventId,

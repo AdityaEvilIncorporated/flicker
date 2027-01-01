@@ -1,11 +1,6 @@
-import {
-  answerCalls,
-  defineDock,
-  type DockDefinition,
-  type DockRouteDeps,
-} from '@flicker/dock-sdk';
+import { defineDock, type DockDefinition, type DockRouteDeps } from '@flicker/dock-sdk';
 import { businessDate } from '@flicker/money';
-import { cateringCalls, menuCalls } from '@flicker/schemas';
+import { billingCalls, menuCalls, paymentsCalls } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { showCustomerPhone } from '@flicker/station/customers';
@@ -17,7 +12,7 @@ import type { Context, Hono, MiddlewareHandler } from 'hono';
 import type { z } from 'zod';
 import * as t from '../db/schema';
 import { cateringManifest } from '../manifest';
-import { NO_TAX, taxClassesOn } from '../rules';
+import { mayCharge, NO_TAX, taxClassesOn, type Tax } from '../rules';
 import {
   addEvent,
   addPayment,
@@ -39,7 +34,7 @@ import {
   undoInput,
   versionInput,
 } from './input';
-import { eventsAsked, eventsOfMonth, eventsOnDay, eventsToCome, listCash } from './lists';
+import { eventsAsked, eventsOfMonth, eventsOnDay, eventsToCome } from './lists';
 import { registerCateringDinerRoutes, registerCateringPublicRoutes } from './public';
 import {
   aboutOf,
@@ -113,6 +108,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
           ...{ tx, session, at: now() },
           staffId: principal.kind === 'staff' ? principal.staffId : null,
           deviceId: principal.kind === 'staff' ? principal.device.id : null,
+          payments: deps.callDock(c, 'payments', paymentsCalls, tx),
           log: (activity) => recordActivity(tx, principal, activity),
         };
         const done = await work(act);
@@ -126,8 +122,13 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       throw err;
     }
   }
-  /** Asked before the transaction: it is in another database. */
-  const hasGst = async (c: Ctx) => ((await deps.readBusiness(c))?.gstin ?? null) !== null;
+  /** Asked before the transaction: the GST number is in another database. */
+  const taxOf = async (c: Ctx): Promise<Tax> => {
+    if (((await deps.readBusiness(c))?.gstin ?? null) === null) return 'no_gstin';
+    const told = await deps.callDock(c, 'billing', billingCalls).readRegime({});
+    const regime = told.ok ? told.value.regime : null;
+    return regime === 'composition' || regime === 'regular' ? regime : 'unknown';
+  };
 
   // Looking
 
@@ -150,7 +151,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   /** What helps to write a quote: the menu, if it is on, and how the last one was written. */
   app.get('/form', mayQuote, async (c) => {
-    const gst = await hasGst(c);
+    const tax = await taxOf(c);
     const menu = await deps.callDock(c, 'menu', menuCalls).readMenu({ channel: 'parcel' });
     const dishes = menu.ok
       ? menu.value.categories
@@ -168,17 +169,18 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         .where(eq(v.tenantId, session.tenantId))
         .orderBy(desc(v.createdAt), desc(v.id))
         .limit(1);
-      const taxClasses = gst ? taxClassesOn(businessDate(at)) : [NO_TAX];
+      const taxClasses = mayCharge(tax) ? taxClassesOn(businessDate(at)) : [NO_TAX];
       return {
         today: businessDate(at),
         dishes: dishes.slice(0, DISHES_LISTED),
         terms: last?.terms ?? null,
+        tax,
         taxClasses,
         /** Null when there is a choice and nobody made it yet. */
         taxClass:
           last !== undefined && taxClasses.includes(last.taxClass)
             ? last.taxClass
-            : gst
+            : mayCharge(tax)
               ? null
               : NO_TAX,
       };
@@ -210,20 +212,20 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
   app.post('/events', mayQuote, async (c) => {
     const input = await readJson(c, eventInput);
-    const gst = await hasGst(c);
-    return change(c, input.id, (act) => addEvent(act, input, gst));
+    const tax = await taxOf(c);
+    return change(c, input.id, (act) => addEvent(act, input, tax));
   });
   app.post('/events/:id/versions', mayQuote, async (c) => {
     const id = param(c, 'id');
     const input = await readJson(c, versionInput);
-    const gst = await hasGst(c);
-    return change(c, id, (act) => saveVersion(act, id, input, gst));
+    const tax = await taxOf(c);
+    return change(c, id, (act) => saveVersion(act, id, input, tax));
   });
   app.post('/events/:id/send', mayQuote, async (c) => {
     const id = param(c, 'id');
     const input = await readJson(c, sendInput);
-    const gst = await hasGst(c);
-    return change(c, id, (act) => sendVersion(act, id, input, gst));
+    const tax = await taxOf(c);
+    return change(c, id, (act) => sendVersion(act, id, input, tax));
   });
   app.post('/events/:id/notes', mayQuote, async (c) => {
     const id = param(c, 'id');
@@ -303,15 +305,6 @@ export function createCateringDock({
         total: open.length,
       };
     },
-    offers: answerCalls(cateringCalls)({
-      listCash: {
-        staff: 'shifts.manage',
-        answer: async (place, input) => ({
-          ok: true,
-          value: { moves: await listCash(place, input) },
-        }),
-      },
-    }),
   });
 }
 
