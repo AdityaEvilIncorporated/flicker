@@ -45,7 +45,7 @@ export default function ReportsScreen({ canChange, rest }: ScreenProps) {
   const title = kind === undefined ? 'Reports' : CHANGE[kind];
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 print:[zoom:0.8]">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 print:[zoom:0.72]">
       <PageHeader title={title} back={kind && pageHref('tax', period)} />
       <h1 className="hidden text-headline print:block">
         {title}, {spanText(span)}
