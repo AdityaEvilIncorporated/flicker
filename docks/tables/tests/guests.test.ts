@@ -280,7 +280,9 @@ describe('reservations', () => {
     expect(seen.bookings).toEqual([]);
     expect(seen.upcoming).toMatchObject([{ guestId: booked, tableIds: [t1], hasPhone: false }]);
     expect(JSON.stringify(seen)).not.toMatch(/Meera|Birthday/);
-    expect(await status('GET', '/guests?day=2027-01-02')).toBe(403);
+    // Not a date written out: on that very day it would be today, which a waiter may see.
+    const later = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    expect(await status('GET', `/guests?day=${later}`)).toBe(403);
     const another = { id: randomUUID(), name: 'Dev', guests: 2, bookedFor: soon };
     expect(await status('POST', '/guests', another)).toBe(403);
     expect(await status('POST', `/guests/${booked}/arrive`)).toBe(403);
