@@ -58,6 +58,11 @@ async function summaries(
       deviceId: row.deviceId,
       outletId: devices.find((one) => one.id === row.deviceId)?.outletId ?? null,
       orderIds: [...new Set(bill.lines.flatMap((l) => l.orderId ?? []))],
+      orders: [...Map.groupBy(bill.lines, (l) => l.orderId)].flatMap(([orderId, lines]) =>
+        orderId === null
+          ? []
+          : [{ orderId, linesPaise: lines.reduce((sum, l) => sum + l.amountPaise, 0) }],
+      ),
       totalPaise: row.totalPaise,
       payablePaise: payable,
       refundedPaise: refundedPaise(bill),

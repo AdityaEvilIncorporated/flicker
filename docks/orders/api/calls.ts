@@ -11,6 +11,7 @@ import {
   cancelLine,
   confirmPlace,
   findSent,
+  markPartPaid,
   type Act,
   type Approve,
 } from './orders';
@@ -155,6 +156,17 @@ export const ordersOffer = (now: () => Date) =>
           const { orderId, lineId, approvalId } = input;
           await cancelLine(act, input, approveBy(caller.principal, act, approvalId));
           return { orderId, lineId };
+        }),
+    },
+
+    markPaid: {
+      staff: 'payments.collect',
+      answer: (context, input) =>
+        answered(['not_found', 'id_used'], async () => {
+          const { orderId, amountPaise, method } = input;
+          const act = actFor(context, input.changeId, now());
+          const { order } = await markPartPaid(act, { orderId, amountPaise, method });
+          return { orderId, markedPaid: toView(order).markedPaid };
         }),
     },
 

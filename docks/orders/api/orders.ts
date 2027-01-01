@@ -777,7 +777,7 @@ export async function markPaid(
   act: Act,
   { orderId, seenPaise, method }: { orderId: string; seenPaise: number; method?: PaidMethod },
 ): Promise<{ order: Order; repeat: boolean; review?: string }> {
-  const { tx, session, at } = act;
+  const { tx, session } = act;
   const order = await lockOrder(tx, session, orderId);
   const { stage } = order.row;
   const existingIndex = order.marks.findIndex((m) => m.id === act.changeId);
@@ -806,6 +806,19 @@ export async function markPaid(
     if (review === 'other_amount') refuse('total_changed', { totalPaise: order.totalPaise });
   }
   const amount = act.offline ? seenPaise : due;
+  const { order: now } = await addMark(act, order, amount, method);
+  return { order: now, repeat: false, ...(review !== undefined ? { review } : {}) };
+}
+
+/** Money for an order. One that waited for it is accepted once it is all there. */
+async function addMark(
+  act: Act,
+  order: Order,
+  amount: number,
+  method: PaidMethod | undefined,
+): Promise<{ order: Order }> {
+  const { tx, session, at } = act;
+  const { id: orderId, stage } = order.row;
   const saved = await tx
     .insert(t.paidMarks)
     .values({
@@ -834,7 +847,24 @@ export async function markPaid(
   if (accepts) await reach(act, order, 'accepted');
   const now = await finish(act, order, orderId);
   if (accepts) await tell(act, now, 'orders.order.accepted');
-  return { order: now, repeat: false, ...(review !== undefined ? { review } : {}) };
+  return { order: now };
+}
+
+/** A bill with some or all of this order was paid. Only what is not marked yet is marked. */
+export async function markPartPaid(
+  act: Act,
+  {
+    orderId,
+    amountPaise,
+    method,
+  }: { orderId: string; amountPaise: number; method: PaidMethod | null },
+): Promise<{ order: Order; repeat: boolean }> {
+  const order = await lockOrder(act.tx, act.session, orderId);
+  const amount = Math.min(amountPaise, order.totalPaise - paidPaise(order));
+  const { stage } = order.row;
+  if (amount <= 0 || stage === 'cancelled' || stage === 'draft') return { order, repeat: true };
+  const { order: now } = await addMark(act, order, amount, method ?? undefined);
+  return { order: now, repeat: false };
 }
 
 /**

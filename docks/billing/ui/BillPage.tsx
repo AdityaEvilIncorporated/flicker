@@ -67,6 +67,7 @@ export function BillPage({ billId, canFinish }: { billId: string; canFinish: boo
       <Since bill={bill} />
       <Paper bill={bill} />
       <div className="flex flex-col gap-3 print:hidden">
+        <ToPay bill={bill} />
         {bill.refunds.length > 0 && (
           <section aria-label="Refunds" className={`${CARD} *:p-3`}>
             {bill.refunds.map((r) => (
@@ -115,6 +116,32 @@ export function BillPage({ billId, canFinish }: { billId: string; canFinish: boo
         {canFinish && <Actions bill={bill} reload={reload} />}
       </div>
     </div>
+  );
+}
+
+/**
+ * Where Payments, if it is on, takes the money. Not in `billing.bill`, which is only for bills that
+ * the server has: guests also pay without internet, and get money back on a bill that is void.
+ */
+function ToPay({ bill }: { bill: ShownBill }) {
+  const { billId, where, business, split } = bill;
+  // What was paid on a corrected bill counts on the new one.
+  const moved = bill.void !== null && bill.void.otherBillId !== null;
+  if (moved || where === 'held' || where === 'refused') return null;
+  const shares = split && bill.refundedPaise === 0 ? split.parts.map((p) => p.amountPaise) : [];
+  return (
+    <DockSlot
+      name="billing.pay"
+      context={{
+        billId,
+        number: shortNumber(bill.number),
+        payee: business.name,
+        owedPaise: String(bill.void === null ? bill.payablePaise - bill.refundedPaise : 0),
+        shares: JSON.stringify(shares),
+        isVoid: bill.void === null ? 'no' : 'yes',
+        unsent: bill.unsent ? 'yes' : 'no',
+      }}
+    />
   );
 }
 

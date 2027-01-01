@@ -1,15 +1,17 @@
 import { Button, usePageHead, useWayBack } from '@flicker/ui';
 import { CircleCheckBig } from 'lucide-react';
 import { useState } from 'react';
-import { CARD, Notes, StageChip, useSteps, Waiting } from './common';
+import { CARD, Notes, StageChip, usePaidOnBill, useSteps, Waiting } from './common';
 import { StatusLink } from '../preorders/links';
 import { orderHref, PAD_HREF, rupees } from './model';
 import { useOrder } from './orders';
+import { ToBill } from './ToBill';
 
 /** What happened to the order just sent: the token to call out, and the money. */
 export function Sent({ orderId, can }: { orderId: string; can: (p: string) => boolean }) {
   const { order, error, reload } = useOrder(orderId);
   const { pay, busy } = useSteps(reload);
+  const onBill = usePaidOnBill() && order?.practice !== true;
   usePageHead({ title: order?.place?.name });
   // Of an order taken at a table: the page of that table.
   const back = useWayBack();
@@ -61,12 +63,14 @@ export function Sent({ orderId, can }: { orderId: string; can: (p: string) => bo
         </div>
       )}
       <Notes order={order} />
-      {!order.markedPaid && amount !== order.totalPaise && (
+      {onBill && !order.place && <ToBill orders={[order]} look="order" />}
+      {!onBill && !order.markedPaid && amount !== order.totalPaise && (
         <Button look="urgent" onClick={() => setSeen(order.totalPaise)}>
           The total is now {rupees(order.totalPaise)}. Show it
         </Button>
       )}
-      {!order.markedPaid &&
+      {!onBill &&
+        !order.markedPaid &&
         amount === order.totalPaise &&
         !order.place &&
         (order.where === undefined || order.where === 'device') &&

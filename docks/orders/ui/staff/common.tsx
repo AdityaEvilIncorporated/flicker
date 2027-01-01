@@ -7,6 +7,7 @@ import {
   useKeptChange,
   useOnline,
   useServer,
+  useSignedIn,
   type CallOptions,
 } from '@flicker/dock-sdk/ui';
 import type { PaidMethod } from '../../offline-bodies';
@@ -551,5 +552,22 @@ export function Problem({ text }: { text: string | undefined }) {
         {text}
       </p>
     )
+  );
+}
+
+/** With Billing and Payments on, guests pay their bill, and that marks the orders on it as paid. */
+export function usePaidOnBill(): boolean {
+  const { isOn } = useSignedIn();
+  return isOn('billing') && isOn('payments');
+}
+
+/** For whoever cannot make the bill. Everyone else has the button for it. */
+export function PaidOnBill() {
+  const { can } = useSignedIn();
+  if (can('bills.issue')) return null;
+  return (
+    <p className="text-on-surface-variant">
+      The cashier makes the bill. The money is taken on the bill.
+    </p>
   );
 }

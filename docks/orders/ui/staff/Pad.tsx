@@ -14,6 +14,7 @@ import {
   ROW,
   useFresh,
   Waiting,
+  usePaidOnBill,
 } from './common';
 import {
   itemsText,
@@ -578,7 +579,9 @@ function Quick(props: PageProps) {
   const { busy, sendOrder, problem } = useSend(props);
   const total = totalOf(lines);
   const blocked = lines.length === 0 || lines.some((l) => l.paise === undefined);
-  const takesMoney = can('payments.collect');
+  // With Payments on, the money is taken on the bill, which is made after this.
+  const onBill = usePaidOnBill();
+  const takesMoney = can('payments.collect') && !onBill;
   return (
     <>
       <Header
