@@ -270,6 +270,21 @@ export async function addCustomerFromDiner(
 }
 
 /**
+ * For a guest who gives only their name on their own phone, where nobody is signed in. Takes no
+ * number on purpose: anyone can type somebody else's. The dock makes the id, so that the same request
+ * sent again is the same person. One that was deleted meanwhile is not brought back: `holdCustomer`
+ * says so.
+ */
+export async function addNamedGuest(
+  tx: Tx,
+  tenantId: string,
+  input: { readonly id: string; readonly name: string },
+): Promise<void> {
+  const { id, name = null } = customerInput.parse({ id: input.id, name: input.name });
+  await tx.insert(t).values({ tenantId, id, name, phone: null }).onConflictDoNothing();
+}
+
+/**
  * Keeps them from being deleted until this transaction ends, so that what a dock writes about them
  * now is there to be emptied. Deleted ones are not found.
  */

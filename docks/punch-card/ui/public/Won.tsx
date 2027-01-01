@@ -1,6 +1,15 @@
 import { cx } from '@flicker/ui';
 import { useEffect, useRef, type ReactNode } from 'react';
-import { INK, landingMs, Stamps, themeClass, untilTapped, type Theme } from '../look';
+import {
+  Counted,
+  INK,
+  isCalm,
+  landingMs,
+  Stamps,
+  themeClass,
+  untilTapped,
+  type Theme,
+} from '../look';
 
 /** A moment to see the full card before it turns. */
 const HOLD_MS = 180;
@@ -12,6 +21,19 @@ const BITS = Array.from({ length: 18 }, (_, i) => {
   return { x: Math.cos(angle) * far * 1.25, y: Math.sin(angle) * far * 0.8 - 40 };
 });
 const PAPER = ['bg-new-order', 'bg-(--card)', 'bg-current'];
+
+const fly = (paper: HTMLElement, delay = 0): Animation[] =>
+  [...paper.children].map((bit, i) => {
+    const { x, y } = BITS[i] ?? { x: 0, y: 0 };
+    return bit.animate(
+      [
+        { transform: 'none', opacity: 1, easing: 'cubic-bezier(0.1, 0.7, 0.4, 1)' },
+        { transform: `translate(${x}px, ${y}px)`, opacity: 1, offset: 0.45, easing: 'ease-in' },
+        { transform: `translate(${x * 1.15}px, ${y + 110}px)`, opacity: 0 },
+      ],
+      { duration: 900, delay },
+    );
+  });
 
 /**
  * The card that was just filled: its last stamps land, it turns over, and the reward is on its back.
@@ -59,17 +81,7 @@ export function Won({
       ],
       { duration: HALF_MS * 2, delay: turn + HALF_MS, fill: 'both' },
     );
-    const paper = [...bits.current.children].map((bit, i) => {
-      const { x, y } = BITS[i] ?? { x: 0, y: 0 };
-      return bit.animate(
-        [
-          { transform: 'none', opacity: 1, easing: 'cubic-bezier(0.1, 0.7, 0.4, 1)' },
-          { transform: `translate(${x}px, ${y}px)`, opacity: 1, offset: 0.45, easing: 'ease-in' },
-          { transform: `translate(${x * 1.15}px, ${y + 110}px)`, opacity: 0 },
-        ],
-        { duration: 900, delay: turn + HALF_MS },
-      );
-    });
+    const paper = fly(bits.current, turn + HALF_MS);
     let gone = false;
     here.finished.then(
       () => !gone && done.current(),
@@ -84,6 +96,15 @@ export function Won({
     };
   }, [playing, from, needed]);
 
+  // Once it lies there, a tap throws the paper again.
+  useEffect(() => {
+    const el = back.current;
+    if (playing || !el) return undefined;
+    const again = () => bits.current && !isCalm() && fly(bits.current);
+    el.addEventListener('click', again);
+    return () => el.removeEventListener('click', again);
+  }, [playing]);
+
   return (
     <div className={cx('relative grid', INK[theme])}>
       {/* It stays when it is over, so that the page below does not jump. */}
@@ -97,7 +118,7 @@ export function Won({
         )}
       >
         <p className="text-heading">
-          {needed} of {needed} stamps
+          <Counted from={from} to={needed} /> of {needed} stamps
         </p>
         <Stamps stamps={needed} needed={needed} from={from} name={name} />
       </div>

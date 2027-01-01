@@ -285,3 +285,68 @@ test('without internet a scanned card is stamped on the device, and it arrives o
     await rm(profile, { recursive: true, force: true });
   }
 });
+
+test('a guest starts a card on the menu at the table, and finds it there again', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize(PHONE);
+  await setUp(page, 'menu,punch-card');
+  const offer = (active: boolean) =>
+    post(page, '/api/docks/punch-card/rules', {
+      id: crypto.randomUUID(),
+      active,
+      stampsNeeded: 2,
+      reward: 'A free tea',
+      theme: 'leaf',
+    });
+  await offer(true);
+  await signIn(page, CASHIER);
+  const other = crypto.randomUUID();
+  await post(page, '/api/docks/punch-card/cards', { id: other, name: 'Dev' });
+  const { place } = await cardLink(page, other);
+
+  const menu = `${DINER}/#/d/menu/view/${place}`;
+  const phone = await (await browser.newContext({ viewport: PHONE })).newPage();
+  const wrong: string[] = [];
+  phone.on('console', (m) => m.type() === 'error' && wrong.push(m.text()));
+  await phone.goto(menu);
+  await button(phone, /^Start your punch card/).click();
+  await expect(button(phone, 'Start my card')).toBeDisabled();
+  await phone.getByLabel('Your first name').fill('Asha');
+  await checked(phone, 'start');
+  await button(phone, 'Start my card').click();
+  await expect(phone.getByText('0 of 2 stamps')).toBeVisible();
+  await expect(button(phone, 'Send it to yourself')).toBeVisible();
+  await checked(phone, 'started');
+
+  // Staff find it by the name, and the stamp arrives on the open page.
+  await page.goto(cards);
+  await link(page, /^Asha/).click();
+  await button(page, 'Give a stamp').click();
+  await page.getByLabel('Bill number').fill('b 12');
+  await button(page, 'Give the stamp').click();
+  await expect(phone.getByText('1 of 2 stamps')).toBeVisible({ timeout: 15_000 });
+  await expect(phone.getByText('Only one more: A free tea')).toBeVisible();
+
+  // Scanned again on another day, the table's page has it.
+  await link(phone, 'Back to the menu').click();
+  await expect(button(phone, /^Your card\s*1 of 2 stamps/)).toBeVisible();
+  await checked(phone, 'at-table');
+  await phone.reload();
+  await button(phone, /^Your card/).click();
+  await expect(phone.getByText('1 of 2 stamps')).toBeVisible();
+
+  // Paused, nobody new is offered one. Who has a card still sees it.
+  await signIn(page, OWNER);
+  await offer(false);
+  await phone.goto(menu);
+  await expect(button(phone, /^Your card/)).toBeVisible();
+  expect(wrong).toEqual([]);
+  const stranger = await (await browser.newContext({ viewport: PHONE })).newPage();
+  const asked = stranger.waitForResponse(/punch-card\/here$/);
+  await stranger.goto(menu);
+  await asked;
+  await expect(button(stranger, /punch card/)).toHaveCount(0);
+});

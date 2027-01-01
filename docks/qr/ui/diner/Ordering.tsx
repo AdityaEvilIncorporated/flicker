@@ -279,6 +279,9 @@ export function Ordering({
         />
       )}
 
+      {/* What another dock has for this guest. It asks by itself if there is anything. */}
+      {(page === 'menu' || page === 'orders') && <DinerSlot name="guest.card" context={{ code }} />}
+
       {page === 'menu' && (
         <MenuView menu={menu.data} cart={theCart} canAdd={!paused && !off} change={change} />
       )}

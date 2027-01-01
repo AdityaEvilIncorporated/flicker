@@ -1,6 +1,6 @@
 import { Gift } from 'lucide-react';
 import { cx } from '@flicker/ui';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Rules } from './model';
 
 export type Theme = Rules['theme'];
@@ -39,10 +39,33 @@ const MOST_LARGE = 20;
 /** No two stamps are put down equally straight. */
 const TILTS = [-9, 5, -3, 11, -6, 8, -12, 3];
 const LAND_MS = 420;
+/** When in that time the stamp is on the paper. */
+const TOUCH_MS = LAND_MS * 0.45;
 /** All stamps together take no longer than this, so a card of fifty is not a wait. */
 const ALL_MS = 500;
 export const landingMs = (count: number) =>
   count === 0 ? 0 : LAND_MS + Math.min(ALL_MS, (count - 1) * 110);
+
+/** From one stamp to the next. */
+const stepMs = (count: number) => (count > 1 ? (landingMs(count) - LAND_MS) / (count - 1) : 0);
+
+/** A short knock in the hand for each stamp. Phones allow it only after the page was touched. */
+function knock(count: number): () => void {
+  if (typeof navigator.vibrate !== 'function' || !navigator.userActivation?.hasBeenActive) {
+    return () => undefined;
+  }
+  const rest = Math.max(stepMs(count) - 14, 0);
+  const timer = setTimeout(
+    () =>
+      navigator.vibrate(
+        Array.from({ length: count }, () => [14, rest])
+          .flat()
+          .slice(0, -1),
+      ),
+    TOUCH_MS,
+  );
+  return () => clearTimeout(timer);
+}
 
 /** The edge of a stamp: sixteen round teeth. */
 const SEAL = (() => {
@@ -127,9 +150,45 @@ function land(slot: HTMLElement, delay: number): Animation[] {
   ];
 }
 
+/** The reward in its box, rattling: `times` with a rest between. */
+function rattle(box: Element, times: number, delay = 0): Animation {
+  const turn = (deg: number, offset: number) => ({
+    transform: `rotate(${deg}deg) scale(1.12)`,
+    offset,
+  });
+  return box.animate(
+    [
+      { transform: 'none' },
+      turn(-16, 0.05),
+      turn(14, 0.11),
+      turn(-10, 0.17),
+      turn(7, 0.23),
+      { transform: 'none', offset: 0.3 },
+      { transform: 'none' },
+    ],
+    { duration: 1_700, iterations: times, delay, easing: 'ease-in-out' },
+  );
+}
+
+/** An empty card's places appear one after the other, as if somebody draws them. */
+function draw(places: readonly Element[]): Animation[] {
+  const step = Math.min(45, ALL_MS / places.length);
+  return places.map((place, i) =>
+    place.animate(
+      [
+        { transform: 'scale(0.5) rotate(-60deg)', opacity: 0 },
+        { transform: 'none', opacity: 1 },
+      ],
+      { duration: 260, delay: 260 + i * step, easing: 'ease-out', fill: 'backwards' },
+    ),
+  );
+}
+
 /** A wave through the stamps from the one that was touched. */
 function ripple(grid: HTMLElement, { clientX, clientY }: MouseEvent) {
   if (isCalm()) return;
+  const gift = grid.querySelector('[data-gift]');
+  if (gift) rattle(gift, 1);
   for (const slot of grid.querySelectorAll('[data-stamp]')) {
     const box = slot.getBoundingClientRect();
     const far = Math.hypot(box.x + box.width / 2 - clientX, box.y + box.height / 2 - clientY);
@@ -147,7 +206,7 @@ function ripple(grid: HTMLElement, { clientX, clientY }: MouseEvent) {
 
 /**
  * A card's stamps, with the reward in the last place. Those after `from` land one after the other, in
- * about a second. Left out, nothing moves.
+ * about a second. Left out, nothing moves. With one stamp to go, the reward rattles in its box.
  */
 export function Stamps({
   stamps,
@@ -155,6 +214,7 @@ export function Stamps({
   from = stamps,
   name = '',
   playful = false,
+  fresh = false,
 }: {
   stamps: number;
   needed: number;
@@ -163,19 +223,37 @@ export function Stamps({
   name?: string;
   /** The stamps answer a tap. Only for the guest. */
   playful?: boolean;
+  /** A card seen for the first time: its empty places are drawn. */
+  fresh?: boolean;
 }) {
   const grid = useRef<HTMLDivElement>(null);
   const have = Math.max(Math.min(stamps, needed), 0);
   useEffect(() => {
     if (!grid.current || from >= have || isCalm()) return undefined;
     const slots = [...grid.current.querySelectorAll<HTMLElement>('[data-stamp]')].slice(from);
-    const step = slots.length > 1 ? (landingMs(slots.length) - LAND_MS) / (slots.length - 1) : 0;
+    const step = stepMs(slots.length);
     const pressed = grid.current.animate(
       [{ transform: 'none' }, { transform: 'scale(0.985)' }, { transform: 'none' }],
       { duration: 200, delay: (slots.length - 1) * step + LAND_MS * 0.42 },
     );
-    return untilTapped([...slots.flatMap((slot, i) => land(slot, i * step)), pressed]);
-  }, [from, have]);
+    const hush = playful ? knock(slots.length) : undefined;
+    const stop = untilTapped([...slots.flatMap((slot, i) => land(slot, i * step)), pressed]);
+    return () => {
+      hush?.();
+      stop();
+    };
+  }, [from, have, playful]);
+  const nearly = playful && needed - have === 1;
+  useEffect(() => {
+    const gift = grid.current?.querySelector('[data-gift]');
+    if (!nearly || !gift || isCalm()) return undefined;
+    const moving = rattle(gift, 3, landingMs(have - from) + 200);
+    return () => moving.cancel();
+  }, [nearly, have, from]);
+  useEffect(() => {
+    if (!fresh || !grid.current || isCalm()) return undefined;
+    return untilTapped(draw([...grid.current.children]));
+  }, [fresh]);
   useEffect(() => {
     const el = grid.current;
     if (!playful || !el) return undefined;
@@ -190,6 +268,7 @@ export function Stamps({
     <div
       ref={grid}
       aria-hidden
+      data-raised
       className={cx(
         'grid',
         small ? 'grid-cols-10 gap-1' : 'grid-cols-[repeat(5,minmax(0,4rem))] gap-2',
@@ -214,7 +293,9 @@ export function Stamps({
             className="grid aspect-square place-items-center rounded-full border-2 border-dashed border-current text-label"
           >
             {i === needed - 1 ? (
-              <Gift className={small ? 'size-3.5' : 'size-6'} />
+              <span data-gift className="block">
+                <Gift className={small ? 'size-3.5' : 'size-6'} />
+              </span>
             ) : small ? null : (
               i + 1
             )}
@@ -225,8 +306,71 @@ export function Stamps({
   );
 }
 
+/** How many stamps there are, counting along as they land. */
+export function Counted({ from, to }: { from: number; to: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(from);
+  const [target, setTarget] = useState(to);
+  if (target !== to) {
+    setTarget(to);
+    setShown(from);
+  }
+  useEffect(() => {
+    const el = ref.current;
+    if (from >= to || !el || isCalm()) return undefined;
+    const end = () => setShown(to);
+    const step = stepMs(to - from);
+    const timers = Array.from({ length: to - from }, (_, i) =>
+      setTimeout(
+        () => {
+          setShown((n) => Math.max(n, from + i + 1));
+          el.animate([{ transform: 'scale(1.3)' }, { transform: 'none' }], {
+            duration: 180,
+            easing: 'ease-out',
+          });
+        },
+        i * step + TOUCH_MS,
+      ),
+    );
+    window.addEventListener('pointerdown', end);
+    window.addEventListener('keydown', end);
+    return () => {
+      timers.forEach(clearTimeout);
+      window.removeEventListener('pointerdown', end);
+      window.removeEventListener('keydown', end);
+    };
+  }, [from, to]);
+  return (
+    <span ref={ref} className="figure inline-block text-display">
+      {from >= to || isCalm() ? to : shown}
+    </span>
+  );
+}
+
+/** A new card is dealt onto the table. */
+export function Dealt({ fresh, children }: { fresh: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!fresh || !ref.current || isCalm()) return undefined;
+    return untilTapped([
+      ref.current.animate(
+        [
+          {
+            transform: 'translate(40%, 60vh) rotate(24deg)',
+            easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)',
+          },
+          { transform: 'translate(0, -6px) rotate(-2deg)', offset: 0.75, easing: 'ease-in-out' },
+          { transform: 'none' },
+        ],
+        { duration: 620 },
+      ),
+    ]);
+  }, [fresh]);
+  return <div ref={ref}>{children}</div>;
+}
+
 /** Words that grow into place once. */
-export function Arrive({ children }: { children: React.ReactNode }) {
+export function Arrive({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!ref.current || isCalm()) return undefined;

@@ -192,6 +192,9 @@ function Menu({
         )}
       </div>
 
+      {/* Other docks show here what belongs to this guest. Each asks by itself if there is anything. */}
+      <DinerSlot name="guest.card" context={{ code }} />
+
       {savedAt !== undefined && (
         <div
           role="status"
