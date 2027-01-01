@@ -67,6 +67,12 @@ export function PaymentSheet({
           onChange={(e) => setAmount(e.target.value)}
         />
         <Pick label="Paid by" value={way} options={WAY_LIST} onChange={setWay} />
+        {way === 'cash' && (
+          <Hint>
+            This is not added to the cash in the drawer. If you count it in Shifts, write it there
+            too.
+          </Hint>
+        )}
         <Field
           label="Day"
           type="date"

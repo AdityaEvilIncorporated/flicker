@@ -33,7 +33,7 @@ wrong entry is never deleted: it is taken back with a reason and stays in the li
 Cancelling needs a reason, which only staff see, and the screen says what the customer has paid.
 
 `cateringCalls.listCash` tells another dock about the cash. **Shifts does not ask it yet**, so a cash advance is missing
-from what the drawer should hold.
+from what the drawer should hold. The screen says so when Cash is chosen. Reports and Accounts do not count it either.
 
 ## Who may what
 
