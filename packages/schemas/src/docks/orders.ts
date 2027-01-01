@@ -151,6 +151,20 @@ export const ordersCalls = {
   ),
 
   /**
+   * Marks an order as paid, or a part of it, because a bill with it was paid. `amountPaise` is what the
+   * bill has of its lines, before tax. What is marked already is not marked again, so an order that
+   * staff marked before stays as it is, and so does a cancelled one.
+   */
+  markPaid: finishing(
+    change(
+      ['staff', 'event'],
+      { orderId: id, amountPaise, method: z.enum(['cash', 'upi', 'card']).nullable() },
+      z.strictObject({ orderId: id, markedPaid: z.boolean() }),
+      [notFound],
+    ),
+  ),
+
+  /**
    * Every order of these sittings that `isOpenOrder` calls open, so also a served one that is not
    * paid. None is left out. Ask with the sitting from Tables' own
    * `readSitting` and its `mergedSittingIds`, or with a spot's sitting.

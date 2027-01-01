@@ -5,6 +5,7 @@ import { billingDock } from '@flicker/dock-billing';
 import { kitchenDock } from '@flicker/dock-kitchen';
 import { menuDock } from '@flicker/dock-menu';
 import { ordersDock } from '@flicker/dock-orders';
+import { paymentsDock } from '@flicker/dock-payments';
 import { printingDock } from '@flicker/dock-printing';
 import { punchCardDock } from '@flicker/dock-punch-card';
 import { qrDock } from '@flicker/dock-qr';
@@ -29,6 +30,7 @@ const docks = [
   kitchenDock,
   printingDock,
   qrDock,
+  paymentsDock,
   punchCardDock,
 ];
 let world: ReturnType<typeof createTestRestaurants>;
@@ -110,6 +112,8 @@ const WAITER = [
   'GET billing/tax',
   'GET orders/orders',
   'GET orders/orders/:id',
+  'GET payments/bills/:id',
+  'GET payments/settings',
   'GET qr/calls',
   'GET qr/orders',
   'GET qr/orders/:orderId',
@@ -131,6 +135,8 @@ const WAITER = [
   'POST orders/orders/:id/place',
   'POST orders/orders/paid',
   'POST orders/tokens/mine',
+  'POST payments/payments',
+  'POST payments/payments/:id/reverse',
   'POST qr/calls/:callId/done',
   'POST qr/calls/:callId/take',
   'POST qr/orders/:orderId/accept',

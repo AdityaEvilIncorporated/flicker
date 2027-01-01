@@ -17,9 +17,17 @@ async function addRestaurant(url?: URL) {
   const asked = url?.searchParams.get('dock')?.split(',') ?? [];
   const docks = new Set(
     asked.filter((d) =>
-      ['menu', 'orders', 'tables', 'kitchen', 'qr', 'billing', 'printing', 'punch-card'].includes(
-        d,
-      ),
+      [
+        'menu',
+        'orders',
+        'tables',
+        'kitchen',
+        'qr',
+        'billing',
+        'printing',
+        'payments',
+        'punch-card',
+      ].includes(d),
     ),
   );
   // The floor screens show what each table has ordered.

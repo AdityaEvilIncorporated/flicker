@@ -21,6 +21,7 @@ export {
 export type { CallAnswer, CallInput, Callable, Caller, DockCall, DockCallSet } from './call';
 export * from './menu';
 export * from './orders';
+export * from './payments';
 export * from './tables';
 export * from './kitchen';
 export * from './qr';

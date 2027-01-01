@@ -27,6 +27,8 @@ import {
   useSave,
   useSteps,
   Waiting,
+  PaidOnBill,
+  usePaidOnBill,
 } from './common';
 import {
   amountText,
@@ -63,6 +65,7 @@ export function Detail({
   const { pay, toStage: step, busy: stepping } = useSteps(reload);
   const busy = sending || stepping;
   const takeToken = useToken();
+  const onBill = usePaidOnBill();
   const remember = useRemember();
   const online = useOnline();
   const device = useDevice();
@@ -171,6 +174,7 @@ export function Detail({
         </p>
       )}
       <ToBill orders={[order]} look="order" />
+      {onBill && !order.practice && open && !order.markedPaid && <PaidOnBill />}
       {!order.practice && stage !== 'draft' && stage !== 'cancelled' && (
         <DockSlot name="orders.order" context={{ orderId }} />
       )}
@@ -188,6 +192,7 @@ export function Detail({
             <Reason>Sending a held order needs the internet.</Reason>
           )}
           {!order.markedPaid &&
+            (!onBill || order.practice) &&
             stage !== 'draft' &&
             stage !== 'cancelled' &&
             can('payments.collect') && (
