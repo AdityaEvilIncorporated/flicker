@@ -479,6 +479,24 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     say('Stock, a purchase and a recipe');
   }
 
+  const office = idOf('customer', 'office');
+  // Made once too: a payment since would make the same sum look like a second one.
+  if (
+    has('accounts') &&
+    (await owner('GET', `/api/docks/accounts/customers/${office}`)).status === 404
+  ) {
+    const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const rent = { day, kind: 'rent', amountPaise: 4_500_000, paidBy: 'bank' };
+    const expense = { ...rent, note: 'Shop rent', photoId: null };
+    await save(owner, 'POST', '/api/docks/accounts/expenses', expense, idOf('expense', 'rent'));
+    await save(owner, 'POST', '/api/customers', { id: office, name: 'Sample Office' });
+    const account = `/api/docks/accounts/customers/${office}`;
+    await save(owner, 'POST', account, { limitPaise: 500_000 }, idOf('limit', 'office'));
+    const owed = { amountPaise: 120_000, note: 'Lunches of last month' };
+    await save(owner, 'POST', `${account}/owed`, owed, idOf('owed', 'office'));
+    say('An expense, and a customer who pays later');
+  }
+
   const tableId = (name: string) => idOf('table', name);
   if (has('tables')) {
     const sections = Object.entries(FLOOR);

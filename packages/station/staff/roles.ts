@@ -52,6 +52,7 @@ export const APPROVABLE = [
   'tables.close_unpaid',
   'cash.adjust',
   'stamps.take_back',
+  'credit.over_limit',
 ] as const;
 export type ApprovalAction = (typeof APPROVABLE)[number];
 
@@ -67,6 +68,7 @@ const MANAGER = [
   'devices.manage',
   'docks.manage',
   'reports.view',
+  'accounts.manage',
   'customers.delete',
 ] as const;
 const OWNER = [...MANAGER, 'subscription.manage'] as const;

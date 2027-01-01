@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { MIGRATIONS, migrate, setup } from '@flicker/db';
 import { startCluster, withClient } from '@flicker/db/testing';
+import { accountsConsumer, accountsDock } from '@flicker/dock-accounts';
 import { billingDock, billingSyncKinds } from '@flicker/dock-billing';
 import { helloDock } from '@flicker/dock-hello';
 import { deliveryConsumer, deliveryDock, deliverySyncKinds } from '@flicker/dock-delivery';
@@ -59,6 +60,7 @@ export async function startDockWorld(port: number) {
       'staff',
       'stock',
       'delivery',
+      'accounts',
     ].map((dock) =>
       fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
     ),
@@ -141,6 +143,7 @@ export async function startDockWorld(port: number) {
       staffDock,
       stockDock,
       deliveryDock,
+      accountsDock,
     ],
     eventConsumers: [
       ordersEventConsumer,
@@ -153,6 +156,7 @@ export async function startDockWorld(port: number) {
       stockConsumer,
       gamesConsumer,
       deliveryConsumer,
+      accountsConsumer,
     ],
     syncKinds: [
       ...menuSyncKinds,

@@ -39,6 +39,7 @@ test('each role has the rights in the spec and no others', () => {
   for (const right of [
     'menu.manage',
     'stock.manage',
+    'accounts.manage',
     'tables.manage',
     'staff.manage',
     'reports.view',

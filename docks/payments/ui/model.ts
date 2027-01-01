@@ -29,6 +29,8 @@ export interface BillMoney {
   billId: string | null;
   owedPaise: number;
   paidPaise: number;
+  /** Part of what is paid: a customer pays it later. Missing in a copy from before there was any. */
+  accountPaise?: number;
   payments: Payment[];
   returns: { id: string; method: Method; amountPaise: number; staffId: string; at: string }[];
   people: Record<string, string>;
@@ -76,6 +78,8 @@ export function upiLink(to: { upiId: string; name: string }, paise: number, numb
 export interface Shown {
   readonly payments: readonly (Payment & { readonly unsent: boolean })[];
   readonly paidPaise: number;
+  /** Of it on a customer's account, so nobody gave it yet. */
+  readonly accountPaise: number;
   readonly duePaise: number;
   readonly overPaise: number;
 }
@@ -99,11 +103,15 @@ export function shownMoney(
   });
   const payments = [...(server?.payments ?? []).map((p) => ({ ...p, unsent: false })), ...here];
   const paidPaise = (server?.paidPaise ?? 0) + here.reduce((sum, p) => sum + p.amountPaise, 0);
+  const accountPaise = server?.accountPaise ?? 0;
+  const moneyPaise = paidPaise - accountPaise;
   return {
     payments,
     paidPaise,
+    accountPaise,
     duePaise: Math.max(0, owedPaise - paidPaise),
-    overPaise: Math.max(0, paidPaise - owedPaise),
+    // What is on an account goes down first, so nobody gets money back that they did not give.
+    overPaise: Math.max(0, Math.min(moneyPaise - owedPaise, moneyPaise)),
   };
 }
 
