@@ -55,7 +55,7 @@ export function createDockTicker(options: DockTickerOptions): DockTicker {
       known = { until: at + OUTLETS_KEPT_MS, ids: rows.map((r) => r.id) };
       outletsOf.set(tenantId, known);
     }
-    return known.ids.length > 1 ? known.ids : [undefined];
+    return known.ids.length > 0 ? known.ids : [undefined];
   }
 
   async function look(): Promise<void> {

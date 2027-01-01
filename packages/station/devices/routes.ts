@@ -143,7 +143,12 @@ export function mountDevices(app: Hono<StationEnv>, access: Access): void {
     const body = await readJson(c, changeBody);
     const changed = await dataDb.withTenant({ tenantId }, async (tx) => {
       await confirmActor(tx, actor, 'devices.manage');
-      const isDevice = and(eq(d.tenantId, tenantId), eq(d.id, id), isNull(d.revokedAt), within(actor));
+      const isDevice = and(
+        eq(d.tenantId, tenantId),
+        eq(d.id, id),
+        isNull(d.revokedAt),
+        within(actor),
+      );
       const [before] = await tx.select().from(d).where(isDevice).for('update');
       const [after] = await tx
         .update(d)

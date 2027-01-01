@@ -17,6 +17,7 @@ export const accounts = pgTable('dk_shifts_accounts', {
   id: uuid('id').notNull(),
   countingSince: time('counting_since').notNull(),
   readUntil: time('read_until').notNull(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const shifts = pgTable('dk_shifts_shifts', {
@@ -64,6 +65,7 @@ export const handovers = pgTable('dk_shifts_handovers', {
   at: time('at').notNull(),
   createdAt: createdAt(),
   ...undone(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const moves = pgTable('dk_shifts_moves', {
@@ -79,6 +81,7 @@ export const moves = pgTable('dk_shifts_moves', {
   madeOffline: boolean('made_offline').notNull(),
   createdAt: createdAt(),
   ...undone(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const cash = pgTable('dk_shifts_cash', {
@@ -91,6 +94,7 @@ export const cash = pgTable('dk_shifts_cash', {
   shiftId: uuid('shift_id'),
   handoverId: uuid('handover_id'),
   createdAt: createdAt(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const events = pgTable('dk_shifts_events', {
@@ -101,4 +105,5 @@ export const events = pgTable('dk_shifts_events', {
   staffId: uuid('staff_id'),
   createdAt: createdAt(),
   removedAt: time('removed_at'),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });

@@ -39,7 +39,7 @@ export interface MountDocksDeps {
   /** With `preparing`, also for an owner whose request still waits. Without it they are refused. */
   readonly resolveSession: (
     c: Context<StationEnv>,
-    access?: { readonly preparing: boolean },
+    access?: { readonly preparing: boolean; readonly acrossOutlets?: boolean },
   ) => Promise<TenantSession | undefined>;
   /** The restaurant of a locked kitchen screen. Without it, such screens can read nothing. */
   readonly resolveLockedScreen?: (c: Context<StationEnv>) => Promise<TenantSession>;
@@ -141,7 +141,10 @@ function mountDinerRoutes(
         ...guardOpts,
         onlyWhenOn: true,
         root: (c) => `/api/public/${c.req.param('code') ?? ''}/docks/${id}`,
-        resolveSession: async (c) => ({ tenantId: getPublicPlace(c).tenantId }),
+        resolveSession: async (c) => {
+          const { tenantId, outletId } = getPublicPlace(c);
+          return { tenantId, outletId };
+        },
       }),
     );
     dock.registerPublicRoutes(
@@ -163,7 +166,10 @@ function mountDinerRoutes(
       '*',
       dockGuardMiddleware({
         ...guardOpts,
-        resolveSession: async (c) => ({ tenantId: getVisit(c).tenantId }),
+        resolveSession: async (c) => {
+          const { tenantId, outletId } = getVisit(c);
+          return { tenantId, outletId };
+        },
         root: (c) => `/api/visits/${c.req.param('visitId') ?? ''}/docks/${id}`,
       }),
     );
@@ -380,6 +386,7 @@ export function mountDocks(
         resolveSession: (c) =>
           deps.resolveSession(c, {
             preparing: isSetupRoute(dock, c.req.method, c.req.path.slice(root.length) || '/'),
+            acrossOutlets: dock.acrossOutlets === true,
           }),
         preparing: docksAskedFor,
         root: () => root,
@@ -430,7 +437,7 @@ export function mountDocks(
           async resolveSession(c) {
             const { tenantId, outletId } = await resolveLockedDevice(c);
             outlets.set(c.req.raw, outletId);
-            return { tenantId };
+            return { tenantId, outletId };
           },
         }),
       );

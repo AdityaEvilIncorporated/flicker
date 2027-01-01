@@ -1,4 +1,4 @@
-import { data, type TenantSession, type Tx } from '@flicker/db';
+import type { TenantSession, Tx } from '@flicker/db';
 import {
   isOpenOrder,
   type GuestQuestion,
@@ -8,6 +8,7 @@ import {
   type OrderView,
   type QrCalls,
 } from '@flicker/schemas';
+import { firstOutletOf } from '@flicker/station/staff';
 import { and, asc, eq, getTableColumns, inArray, isNull, max, type SQL } from 'drizzle-orm';
 import * as t from '../db/schema';
 import type { PaidMethod } from '../offline-bodies';
@@ -139,16 +140,10 @@ export async function withContents(
 
   const linesOf = Map.groupBy(found, (f) => f.line.orderId);
   const marksOf = Map.groupBy(marks, (m) => m.orderId);
-  const deviceIds = [...new Set(rows.flatMap((r) => r.deviceId ?? []))];
-  const { devices } = data;
-  const places =
-    deviceIds.length === 0
-      ? []
-      : await tx
-          .select({ id: devices.id, outletId: devices.outletId })
-          .from(devices)
-          .where(and(eq(devices.tenantId, tenantId), inArray(devices.id, deviceIds)));
-  const outletOf = new Map(places.map((d) => [d.id, d.outletId]));
+  // An order of the first outlet does not name it.
+  const first = rows.some((r) => r.outletId === null)
+    ? ((await firstOutletOf(tx, tenantId)) ?? null)
+    : null;
   return rows.map((row) => {
     const all = (linesOf.get(row.id) ?? []).map(({ line, reason, cancelledAt }) => ({
       isFirst: line.addedWith === row.id,
@@ -165,7 +160,7 @@ export async function withContents(
     return {
       row,
       handedOverAt: handedOverAt.get(row.id) ?? null,
-      outletId: outletOf.get(row.deviceId ?? '') ?? null,
+      outletId: row.outletId ?? first,
       place: toPlace(row),
       lines,
       firstLines: all.filter((l) => l.isFirst).map((l) => l.view),

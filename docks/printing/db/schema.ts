@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
   customType,
@@ -81,4 +82,5 @@ export const tries = pgTable('dk_printing_tries', {
   result: text('result').$type<TryResult>(),
   error: text('error'),
   endedAt: at('ended_at'),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });

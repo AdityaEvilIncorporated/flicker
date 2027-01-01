@@ -56,10 +56,9 @@ export async function recordActivity(
   await tx.insert(data.activityLog).values({
     tenantId: actor.tenantId,
     actorKind: actor.kind,
-    ...(actor.kind === 'staff' ? { staffId: actor.staffId,
-          deviceId: actor.device.id,
-          outletId: actor.device.outletId,
-        } : {}),
+    ...(actor.kind === 'staff'
+      ? { staffId: actor.staffId, deviceId: actor.device.id, outletId: actor.device.outletId }
+      : {}),
     ...(actor.kind === 'owner' ? { userId: actor.userId } : {}),
     approvedBy: activity.approvedBy ?? null,
     action: activity.action,

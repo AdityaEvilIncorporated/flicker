@@ -335,6 +335,12 @@ export interface DockDefinition {
   readonly registerDinerRoutes?: (app: Hono<StationEnv>, deps: DinerRouteDeps) => void;
   readonly openItems: (ctx: DockContext) => Promise<DockOpenItems>;
   /**
+   * For a dock that only looks at what others hold, such as reports: an owner who chose no outlet sees
+   * all of them together. Elsewhere such an owner is at the first outlet, so that whatever they add
+   * belongs to one.
+   */
+  readonly acrossOutlets?: boolean;
+  /**
    * Routes that take more than 64 KB, such as `/import`. Anyone can send that much before the server
    * knows who they are, so keep it as small as the route allows.
    */
@@ -378,6 +384,7 @@ export function defineDock(definition: DockDefinition): DockDefinition {
       ? { registerLockedRoutes: definition.registerLockedRoutes }
       : {}),
     openItems: definition.openItems,
+    ...(definition.acrossOutlets !== undefined ? { acrossOutlets: definition.acrossOutlets } : {}),
     ...(definition.largerBodies !== undefined ? { largerBodies: definition.largerBodies } : {}),
     ...(definition.offers !== undefined ? { offers: definition.offers } : {}),
     ...(definition.onTick !== undefined ? { onTick: definition.onTick } : {}),

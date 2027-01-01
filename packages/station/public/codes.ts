@@ -88,14 +88,16 @@ export async function findCode(
   return row;
 }
 
-/** How many places have a code in use. The code of the public menu, on the restaurant, is no place. */
+/** How many places have a code in use. The code of the public menu, on the restaurant or an outlet, is none. */
 export async function countCodes(
   tx: Tx,
   { tenantId }: TenantSession,
   /** Places whose code is not for guests. */
   except: readonly string[] = [],
 ): Promise<number> {
-  const counted = notInArray(c.placeId, [tenantId, ...except]);
+  const o = data.outlets;
+  const outlets = tx.select({ id: o.id }).from(o).where(eq(o.tenantId, tenantId));
+  const counted = and(notInArray(c.placeId, [tenantId, ...except]), notInArray(c.placeId, outlets));
   return tx.$count(c, and(eq(c.tenantId, tenantId), counted, isNull(c.retiredAt)));
 }
 

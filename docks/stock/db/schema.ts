@@ -43,6 +43,7 @@ export const purchases = pgTable('dk_stock_purchases', {
   takenBackAt: time('taken_back_at'),
   takenBackBy: uuid('taken_back_by'),
   takenBackReason: text('taken_back_reason'),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const purchaseLines = pgTable('dk_stock_purchase_lines', {
@@ -71,6 +72,7 @@ export const moves = pgTable('dk_stock_moves', {
   madeOffline: boolean('made_offline').notNull(),
   at: time('at').notNull(),
   createdAt: createdAt(),
+  outletId: uuid('outlet_id').default(sql`app.own_outlet()`),
 });
 
 export const recipes = pgTable('dk_stock_recipes', {
@@ -93,4 +95,13 @@ export const orderLines = pgTable('dk_stock_order_lines', {
   orderId: uuid('order_id').notNull(),
   seenAt: time('seen_at').notNull(),
   putBackAt: time('put_back_at'),
+});
+
+/** What the other outlets have. That of the first is on the item. */
+export const amounts = pgTable('dk_stock_amounts', {
+  ...key(),
+  id: uuid('id').notNull().defaultRandom(),
+  itemId: uuid('item_id').notNull(),
+  outletId: uuid('outlet_id').notNull(),
+  amount: whole('amount').notNull(),
 });

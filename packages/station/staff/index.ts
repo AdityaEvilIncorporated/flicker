@@ -1,4 +1,5 @@
 export {
+  firstOutletOf,
   getPrincipal,
   OUTLET_HEADER,
   PREPARING_HEADER,

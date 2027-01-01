@@ -18,6 +18,8 @@ export type CountBody = z.output<typeof countBody>;
 export const wasteBody = z.strictObject({
   itemId: id,
   amount: z.int().min(1).max(MOST_AMOUNT),
+  /** What it was, in words, for the list of saved records on a device. Not kept. */
+  shown: z.string().min(1).max(140).refine(storable, NOT_STORABLE).optional(),
   reason: z.string().trim().min(1).max(120).refine(storable, NOT_STORABLE),
 });
 export type WasteBody = z.output<typeof wasteBody>;

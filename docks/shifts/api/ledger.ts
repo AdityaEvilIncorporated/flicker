@@ -171,7 +171,7 @@ export async function startAccount({ tx, session }: Work, from: Date): Promise<v
   };
   await tx
     .insert(t.accounts)
-    .values({ tenantId: session.tenantId, id: session.tenantId, ...fresh })
+    .values({ tenantId: session.tenantId, id: sql`app.outlet_key()`, ...fresh })
     .onConflictDoUpdate({ target: [t.accounts.tenantId, t.accounts.id], set: fresh });
 }
 

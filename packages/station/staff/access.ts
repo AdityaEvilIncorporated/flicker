@@ -1,6 +1,6 @@
 import { control, data, type Database, type TenantSession, type Tx } from '@flicker/db';
 import { recordId } from '@flicker/schemas';
-import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import type { Context, MiddlewareHandler } from 'hono';
 import type { AuthService, AuthSessionInfo } from '../auth/service';
 import {
@@ -136,6 +136,18 @@ export const worksAt = (
   person: { readonly outletId: string | null },
   device: { readonly outletId: string },
 ): boolean => person.outletId === null || person.outletId === device.outletId;
+
+/** The outlet of everything that names none. */
+export async function firstOutletOf(tx: Tx, tenantId: string): Promise<string | undefined> {
+  const o = data.outlets;
+  const [found] = await tx
+    .select({ id: o.id })
+    .from(o)
+    .where(eq(o.tenantId, tenantId))
+    .orderBy(asc(o.createdAt), asc(o.id))
+    .limit(1);
+  return found?.id;
+}
 
 const READS = new Set(['GET', 'HEAD']);
 
@@ -520,12 +532,27 @@ export function createAccess(options: StaffServiceOptions) {
     };
   }
 
-  /** For the dock kit: the restaurant of whoever is signed in. */
+  /** It never changes, so it is asked once. */
+  const firstOutlets = new Map<string, string>();
+  async function findFirstOutlet(tenantId: string): Promise<string | undefined> {
+    const known = firstOutlets.get(tenantId);
+    if (known !== undefined) return known;
+    const found = await dataDb.withTenant({ tenantId }, (tx) => firstOutletOf(tx, tenantId));
+    if (found !== undefined) firstOutlets.set(tenantId, found);
+    return found;
+  }
+
+  /**
+   * For the dock kit: the restaurant of whoever is signed in, and the outlet where they work. An owner
+   * who chose none is at the first, unless this is a page about all of them (`acrossOutlets`).
+   */
   async function resolveTenantSession(
     c: Context<StationEnv>,
-    access?: Pick<AccessOptions, 'preparing'>,
+    access?: Pick<AccessOptions, 'preparing'> & { readonly acrossOutlets?: boolean },
   ): Promise<TenantSession> {
-    return sessionOf(await resolvePrincipal(c, access));
+    const session = sessionOf(await resolvePrincipal(c, access));
+    if (session.outletId !== undefined || access?.acrossOutlets === true) return session;
+    return { ...session, outletId: await findFirstOutlet(session.tenantId) };
   }
 
   return {

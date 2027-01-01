@@ -40,7 +40,7 @@ export default function TablePart({ context }: PartProps) {
   // One way in is enough, and the newest order is the one still open.
   const open = data.orders.find((o) => o.status === 'accepted' && !over(o));
   const shown = data.orders.filter((o) => urgent.includes(o) || o === open || unpaid(o));
-  const practice = context['practice'] !== undefined && can('docks.manage') && !orderingOff && (
+  const practice = context['practice'] !== undefined && can('tables.manage') && !orderingOff && (
     <a
       href={`${PLACES_HREF}/practice/${context['tableId'] ?? ''}`}
       className="flex min-h-touch items-center justify-center rounded bg-surface-high px-3 text-label-lg"

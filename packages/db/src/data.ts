@@ -23,7 +23,7 @@ export const outlets = pgTable('outlets', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** Left out of an insert, the database fills in the outlet of the transaction. */
+/** Left out of an insert, the database fills in the outlet of the transaction. Null: the first. */
 const outletId = uuid('outlet_id').default(sql`app.outlet_id()`);
 
 export const events = pgTable('events', {
