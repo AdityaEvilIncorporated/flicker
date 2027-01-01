@@ -1,7 +1,7 @@
 import { useServer } from '@flicker/dock-sdk/ui';
 import { LinkRow, LIST } from '../base/parts';
 import { usePageHead } from '@flicker/ui';
-import { rupees } from '../base-records/words';
+import { rupees } from '../rupees';
 import { dayText, PLAN_PATH, SETUP_PATH, type Plan, type SetupList } from './data';
 
 /** On the owner's Home: what is due, what is left to set up, and a trial that runs or has ended. */
