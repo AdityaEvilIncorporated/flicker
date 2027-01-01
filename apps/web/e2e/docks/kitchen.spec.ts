@@ -444,3 +444,46 @@ test('says when paper cannot tell the kitchen', async ({ page }) => {
   await expect(list).toContainText('No slip could be made. Tell the kitchen.');
   await accessible(page, '32-tell-why');
 });
+
+test('many changes in a row: a screen loads now and then, and ends with the last one', async ({
+  page,
+}) => {
+  const r = await lookUp<Restaurant>('/restaurant?dock=kitchen');
+  await device(page, r, 'Kitchen tablet', [OWNER]);
+  await signIn(page, OWNER);
+  await page.goto('/#/d/kitchen/board');
+  await expect(heading(page, 'Kitchen (0)')).toBeVisible();
+  const home = await page.context().newPage();
+  await home.goto('/');
+  await signIn(home, OWNER);
+
+  const asked = { board: 0, toTell: 0 };
+  page.on('request', (q) => void (q.url().includes('/kitchen/board?') && asked.board++));
+  home.on('request', (q) => void (q.url().includes('/kitchen/to-tell?') && asked.toTell++));
+  const from = Date.now();
+  for (let n = 1; n <= 20; n += 1) {
+    await post(page, '/api/docks/kitchen/tickets', {
+      id: randomUUID(),
+      to: { label: `Table ${n}` },
+      note: null,
+      lines: [
+        {
+          lineId: randomUUID(),
+          name: 'Idli',
+          amount: { unit: 'piece', count: 1 },
+          note: null,
+          stationId: null,
+          course: null,
+          hold: false,
+        },
+      ],
+    });
+    await page.waitForTimeout(200);
+  }
+  await expect(heading(page, 'Kitchen (20)')).toBeVisible();
+  await expect.poll(() => asked.toTell).toBeGreaterThan(1);
+  // The first at once, then one a second on the board, and one every two seconds elsewhere.
+  const seconds = (Date.now() - from) / 1_000;
+  expect(asked.board).toBeLessThanOrEqual(Math.ceil(seconds) + 1);
+  expect(asked.toTell).toBeLessThanOrEqual(Math.ceil(seconds / 2) + 1);
+});

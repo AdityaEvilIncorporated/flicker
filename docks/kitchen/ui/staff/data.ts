@@ -34,6 +34,8 @@ import {
 import { boardWith, named, untoldWith, type OnDevice } from './unsent';
 
 const RETRY_MS = 5_000;
+/** Changes that come one after another load at most this often: every request counts. */
+const LIVE_MS = 1_000;
 /** A slow connection: show what this device has kept, and go on asking. */
 const PATIENCE_MS = 2_500;
 /** After this long without an answer a tap is saved on the device, under the same id. */
@@ -64,15 +66,23 @@ export function useTickets(
     error?: ServerError | undefined;
   }>({ key: '' });
   const key = `${path} ${pages}`;
-  const run = useRef<{ busy: boolean; again: boolean; abort?: AbortController; retry?: number }>({
-    busy: false,
-    again: false,
-  });
+  const run = useRef<{
+    busy: boolean;
+    again: boolean;
+    /** When a change last made it load. */
+    liveAt: number;
+    abort?: AbortController;
+    retry?: number;
+    later?: number;
+  }>({ busy: false, again: false, liveAt: -Infinity });
 
+  const changed = useRef<() => void>(() => undefined);
   const reload = useCallback(
     (background = true) => {
       const state = run.current;
       window.clearTimeout(state.retry);
+      // Whatever was to be asked for later is in this answer.
+      window.clearTimeout(state.later);
       state.abort?.abort();
       const abort = new AbortController();
       state.abort = abort;
@@ -122,7 +132,7 @@ export function useTickets(
           const data = { ...page, skew: Date.parse(page.now) - Date.now(), loadedAt };
           setResult({ key, data });
           keep(data);
-          if (state.again) reload();
+          if (state.again) changed.current();
         },
         async (error: unknown) => {
           window.clearTimeout(slow);
@@ -144,6 +154,21 @@ export function useTickets(
   );
 
   useEffect(() => {
+    // The first change at once, and then one load for all that follow in a moment.
+    changed.current = () => {
+      const state = run.current;
+      const now = Date.now();
+      const wait = Math.min(LIVE_MS, state.liveAt + LIVE_MS - now);
+      window.clearTimeout(state.later);
+      if (wait > 0) state.later = window.setTimeout(() => changed.current(), wait);
+      else {
+        state.liveAt = now;
+        reload();
+      }
+    };
+  }, [reload]);
+
+  useEffect(() => {
     const state = run.current;
     reload(false);
     const again = () => {
@@ -155,13 +180,15 @@ export function useTickets(
       document.removeEventListener('visibilitychange', again);
       window.removeEventListener('online', again);
       window.clearTimeout(state.retry);
+      window.clearTimeout(state.later);
       state.abort?.abort();
     };
   }, [reload]);
 
   useDockLive((update) => {
     if (run.current.busy && update.kind !== 'reload') run.current.again = true;
-    else reload();
+    else if (update.kind === 'reload') reload();
+    else changed.current();
   });
 
   // "Show more" keeps what is shown while the longer list comes.
