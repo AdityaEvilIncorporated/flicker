@@ -6,7 +6,7 @@ Dock number 21. Table prefix `dk_meal_plans_`. Regular guests pay for meals ahea
 **Not for real restaurants yet.** Meals paid ahead are prepaid credit, and a CA looks at that first (D-040,
 `specs/money.md`). Keep it "Coming soon" in the price list until then. Only the test restaurant has it.
 
-Works alone, and asks no other dock anything. It needs the internet: nothing is kept on a device, so that no meal
+Works alone. It needs the internet: nothing is kept on a device, so that no meal
 can be used twice.
 
 With several outlets, plans and the meals left are the same at all of them. Only somebody who works at all of
@@ -15,8 +15,10 @@ them changes what is for sale.
 ## Rules
 
 - **A plan** has a name, a number of meals, times of day, days and a price. A sold plan keeps the terms it was
-  paid with. Staff say that it was paid and how: Flicker takes no money for it. The sum is in no bill, no report and no drawer. With Shifts
-  on, staff add the cash there as cash in
+  paid with. Staff say that it was paid and how: Flicker takes no money for it. The sum is in no bill and no report
+- Cash that comes in for a plan, or goes back at an early end, is told to Payments (`recordCash`), so that Shifts
+  counts it in the drawer. Without Payments nobody is told. A cash sale that was a
+  mistake, and is given back whole in cash, leaves the drawer where it was counted
 - **Meals left are counted, never stored**: the meals paid, less those used and not taken back (`findPasses` in
   `api/store.ts` is the one place that counts). A lock for each guest keeps their changes in turn, and the database lets
   one of two devices through

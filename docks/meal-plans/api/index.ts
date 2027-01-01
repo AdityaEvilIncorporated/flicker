@@ -7,7 +7,7 @@ import {
   type PageInput,
 } from '@flicker/dock-sdk';
 import { businessDate } from '@flicker/money';
-import { recordId } from '@flicker/schemas';
+import { paymentsCalls, recordId } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { tellScreens } from '@flicker/station/live';
@@ -116,6 +116,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     ...place,
     staffId: principal.kind === 'staff' ? principal.staffId : null,
     deviceId: principal.kind === 'staff' ? principal.device.id : null,
+    payments: deps.callDock(c, 'payments', paymentsCalls, place.tx),
     log: (activity, approvedBy) =>
       recordActivity(place.tx, principal, {
         ...activity,

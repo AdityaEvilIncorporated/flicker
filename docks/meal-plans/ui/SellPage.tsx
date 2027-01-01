@@ -138,7 +138,7 @@ function Form({
       <Button busy={busy} disabled={!online || !plan || !paidHow || firstDay === ''} onClick={save}>
         {plan ? `${rupees(plan.pricePaise)} is paid, add the plan` : 'Add the plan'}
       </Button>
-      <Hint>Take the money first. It is not added to the bills or to the cash in the drawer.</Hint>
+      <Hint>Take the money first. It is not added to the bills.</Hint>
     </>
   );
 }
