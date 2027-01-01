@@ -37,7 +37,7 @@ export function Layout({
     ? [...NAV, { label: 'Sign up', href: signup ?? '' }, { label: 'Log in', href: settings.appUrl }]
     : NAV;
   return (
-    <div className="flex min-h-dvh flex-col bg-surface-bright">
+    <div className="flex min-h-dvh flex-col bg-surface">
       <a
         href="#content"
         className="sr-only focus:not-sr-only focus:absolute focus:z-20 focus:bg-surface-bright focus:p-3"
@@ -111,8 +111,8 @@ export function Layout({
         {children}
       </main>
 
-      <footer className="border-t border-outline-variant">
-        <div className="mx-auto flex w-full max-w-7xl flex-col gap-1 px-4 py-3 text-caption text-on-surface-variant lg:flex-row lg:items-center lg:justify-between lg:px-6 lg:text-body">
+      <footer>
+        <div className="mx-auto flex w-full max-w-7xl flex-col gap-1 px-4 py-6 text-caption text-on-surface-variant lg:flex-row lg:items-center lg:justify-between lg:px-6 lg:text-body">
           <p>© {settings.year} AnatomLabs, India</p>
           <nav aria-label="More" className="flex flex-wrap gap-x-5">
             {FOOT.map((item) => (

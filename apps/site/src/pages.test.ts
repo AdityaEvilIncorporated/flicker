@@ -102,7 +102,7 @@ describe('public site pages', () => {
 
   it('takes the name and addresses from the build settings', () => {
     const html = render('/contact', set);
-    expect(html).toContain('Contact · Example Name');
+    expect(html).toContain('Contact, Example Name');
     expect(html).toContain('mailto:hello@example.test');
     expect(html).toContain('href="https://app.example.test"');
     expect(html).toContain('https://site.example.test/contact');
