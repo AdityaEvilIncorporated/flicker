@@ -5,7 +5,8 @@ import { CARDS } from './model';
 /** On a bill, or on an order while there are no bills: one tap to the guest's card. */
 export default function StampLink({ context, canChange }: PartProps) {
   const { isOn } = useSignedIn();
-  const { billId, orderId } = context;
+  const { billId, orderId, stage } = context;
+  if (stage === 'cancelled') return null;
   if (!canChange || (billId === undefined && (orderId === undefined || isOn('billing')))) {
     return null;
   }
