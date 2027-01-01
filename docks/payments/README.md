@@ -42,7 +42,7 @@ really taken is always kept. What does not fit is for staff to look at: `bill_mi
 
 ## For other docks
 
-- `payments.records` (`packages/schemas/src/docks/payments.ts`): `readPaid`, `sumMoves` for a drawer and
+- `payments.records` (`packages/schemas/src/docks/payments.ts`): `readPaid`, `isTakingPayments`, `sumMoves` for a drawer and
   `sumDays` for reports
 - The event `payments.bill.paid`
 - Billing's bill page has the place `billing.pay`, which this dock fills

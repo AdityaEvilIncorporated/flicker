@@ -239,6 +239,7 @@ describe('beside bills and orders', () => {
     expect(await shop.ask.readPaid({ billId })).toMatchObject({
       value: { isPaid: true, paidPaise: 50_000, methods: ['cash', 'upi'] },
     });
+    expect(await shop.ask.isTakingPayments({})).toEqual({ ok: true, value: { taking: true } });
     expect(await shop.ask.readPaid({ billId: randomUUID() })).toMatchObject({
       refusal: { reason: 'not_found' },
     });

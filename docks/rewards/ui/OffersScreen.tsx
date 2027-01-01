@@ -41,7 +41,7 @@ export default function OffersScreen({ canChange, rest }: ScreenProps) {
 function ChooseKind() {
   return (
     <>
-      <PageHeader back={OFFERS} title="What kind of offer?" />
+      <PageHeader back={OFFERS} title="New offer" />
       <ul className={CARD}>
         {Object.entries(KINDS).map(([kind, { title, hint }]) => (
           <li key={kind}>
@@ -79,7 +79,7 @@ function List({ offers, canChange }: { offers: readonly ShownOffer[]; canChange:
                 <span className="flex min-w-0 flex-col">
                   <span className="break-words text-label-lg">{o.name}</span>
                   <span className="text-on-surface-variant">
-                    {[offText(o), o.code === null ? undefined : `code ${o.code}`, whenText(o)]
+                    {[offText(o), o.code === null ? undefined : `Code ${o.code}`, whenText(o)]
                       .filter((part) => part !== undefined)
                       .join('. ')}
                   </span>

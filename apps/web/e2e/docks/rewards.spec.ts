@@ -94,7 +94,7 @@ test('the owner sets the points and an offer', async ({ page }) => {
   await button(page, 'Add an offer').click();
   await checked(page, 'kinds');
   await link(page, /^Happy hour/).click();
-  await page.getByLabel('Name, as the bill shows it').fill('Chai time');
+  await page.getByLabel('Name', { exact: true }).fill('Chai time');
   await page.getByLabel('Takes off').fill('20');
   await button(page, 'Sat').click();
   await page.getByLabel('From', { exact: true }).fill('15:30');
@@ -103,13 +103,13 @@ test('the owner sets the points and an offer', async ({ page }) => {
   await expect(page.getByText('20% off. Mon to Sat, 3:30 pm to 6 pm')).toBeVisible();
   await button(page, 'Add an offer').click();
   await link(page, /^Coupon code/).click();
-  await page.getByLabel('Name, as the bill shows it').fill('Welcome coupon');
+  await page.getByLabel('Name', { exact: true }).fill('Welcome coupon');
   await page.getByLabel('Code', { exact: true }).fill('namaste50');
   await page.getByLabel('In', { exact: true }).selectOption({ label: 'Rupees' });
   await page.getByLabel('Takes off').fill('50');
   await checked(page, 'coupon');
   await button(page, 'Save offer').click();
-  await expect(page.getByText('₹50 off. code NAMASTE50')).toBeVisible();
+  await expect(page.getByText('₹50 off. Code NAMASTE50')).toBeVisible();
   await checked(page, 'offers');
 
   // Switched off again.
@@ -192,7 +192,7 @@ test('a guest gets points for a bill, and uses them on the next one', async ({ p
   await phone.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(phone.getByText('26 points', { exact: true })).toBeVisible();
 
-  // A coupon far above what a cashier may give alone asks for no PIN, and names itself on the bill.
+  // A coupon far above what a cashier may give alone asks for no PIN.
   await newBill(page, '200');
   await button(page, 'Offer or points').click();
   await page.getByLabel('Coupon code').fill('wrong');
@@ -201,7 +201,7 @@ test('a guest gets points for a bill, and uses them on the next one', async ({ p
   await page.getByLabel('Coupon code').fill('half');
   await button(page, 'Use code').click();
   await makeBill(page, 'Make bill for ₹105');
-  await expect(page.getByText(/Half off/)).toBeVisible();
+  await expect(page.getByText('Discount 50%')).toBeVisible();
 
   // Noted for the wrong guest: a manager's PIN takes it off.
   await link(page, 'Add to a guest’s points').click();

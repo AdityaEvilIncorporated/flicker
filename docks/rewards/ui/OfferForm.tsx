@@ -146,12 +146,13 @@ export function OfferForm({
         title={offer?.name ?? KINDS[kind].title}
       />
       <Field
-        label="Name, as the bill shows it"
+        label="Name"
         placeholder={KINDS[kind].example}
         autoComplete="off"
         maxLength={60}
         value={form.name}
         disabled={off}
+        hint={kind === 'coupon' ? 'For your staff.' : 'Guests read it on the page of their points.'}
         onChange={(e) => set({ name: e.target.value })}
       />
       {kind === 'coupon' && (

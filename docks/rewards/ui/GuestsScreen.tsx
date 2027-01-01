@@ -49,7 +49,7 @@ function GuestFor({ billId }: { billId: string }) {
   const { run, busy } = useWork(REASONS);
   return (
     <>
-      <PageHeader back={() => window.history.back()} title="Whose bill is it?" />
+      <PageHeader back={() => window.history.back()} title="Which guest?" />
       <NeedsInternet>No internet. Add the guest once it is back.</NeedsInternet>
       <Problem text={problem} />
       <FindGuest
