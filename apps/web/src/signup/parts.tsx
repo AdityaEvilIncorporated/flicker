@@ -44,7 +44,7 @@ export function Page({
   );
   return (
     <>
-      <header className="flex min-h-14 items-center gap-1 border-b border-outline-variant px-4 py-1">
+      <header className="flex min-h-14 items-center gap-1 px-4 py-1">
         <button
           type="button"
           aria-label="Back"
@@ -64,7 +64,7 @@ export function Page({
       <div
         className={cx('mx-auto grid w-full', beside !== undefined && 'lg:max-w-5xl lg:grid-cols-2')}
       >
-        <main className="mx-auto flex w-full max-w-md flex-col gap-4 p-4 py-6 wrap-anywhere">
+        <main className="mx-auto flex w-full max-w-md flex-col gap-5 p-4 py-6 wrap-anywhere">
           <div>
             <h1 className="text-headline">{title}</h1>
             {lead && <p className="mt-1 text-body-lg text-on-surface-variant">{lead}</p>}

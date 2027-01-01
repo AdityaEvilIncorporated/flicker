@@ -1,6 +1,6 @@
 import type { Block } from '@flicker/schemas';
 import type { LegalDetails } from '@flicker/station/legal/check';
-import { rupees } from '../base-records/words';
+import { rupees } from '../rupees';
 
 export const AGREEMENT_PATH = '/api/agreement';
 export const AGREEMENT_HASH = '#/settings/agreement';

@@ -126,7 +126,7 @@ function List({
                   </span>
                   <span className="block text-on-surface-variant">
                     Waiting {since(guest.arrivedAt ?? '', now)}
-                    {guest.bookedFor !== null && `, Booked ${clock(guest.bookedFor)}`}
+                    {guest.bookedFor !== null && `, booked ${clock(guest.bookedFor)}`}
                     {guest.note !== null && `, ${guest.note}`}
                   </span>
                 </span>

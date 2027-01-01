@@ -12,7 +12,7 @@ export function Parties({ legal, deal }: { legal: LegalDetails; deal: Deal | nul
     ...(deal?.notes ? ([['For your restaurant only', deal.notes]] as [string, string][]) : []),
   ];
   return (
-    <dl className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-bright p-4 wrap-anywhere">
+    <dl className="flex flex-col gap-3 panel p-4 wrap-anywhere">
       {rows.map(([name, value]) => (
         <div key={name}>
           <dt className="text-caption text-on-surface-variant">{name}</dt>
