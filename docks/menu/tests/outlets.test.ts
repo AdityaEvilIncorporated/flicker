@@ -82,7 +82,7 @@ describe('an own price', () => {
     });
     await shop.own(large, rupees(5_500));
     await shop.own(large, rupees(4_500), shop.outletId);
-    const ask = async (at: typeof shop.second, variantId: string) =>
+    const ask = async (at: typeof shop.second, variantId: ReturnType<typeof randomUUID>) =>
       (await at.price([line(coffee, { variantId })])).value.totalPaise;
     expect([await ask(shop.menu, small), await ask(shop.menu, large)]).toEqual([3_000, 4_500]);
     expect([await ask(shop.second, small), await ask(shop.second, large)]).toEqual([3_000, 5_500]);

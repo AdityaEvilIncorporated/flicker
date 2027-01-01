@@ -10,6 +10,7 @@ import {
   KITCHEN,
   link,
   MANAGER,
+  must,
   nav,
   OWNER,
   ownerSignsIn,
@@ -91,7 +92,7 @@ test('an owner opens a second outlet, with prices of its own', async ({ page, br
     .click();
   await expect(heading(page, 'Beach Road')).toBeVisible();
   await checked(page, 'one-outlet');
-  const beach = page.url().split('/').pop()!;
+  const beach = must(page.url().split('/').pop());
 
   // A price of its own, and a dish that is not sold there.
   await link(page, /^Prices and dishes/).click();

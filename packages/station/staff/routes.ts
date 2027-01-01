@@ -11,7 +11,7 @@ import type { StationEnv } from '../src/app';
 import { AppError } from '../src/errors';
 import { insertIdempotent } from '../src/idempotency';
 import { readJson } from '../src/record-id';
-import { confirmActor, worksAt, type Access, type ActiveDevice, type Principal } from './access';
+import { confirmActor, type Access, type ActiveDevice, type Principal } from './access';
 import { clearTries, withPin } from './attempts';
 import { assertPinNotEasy, hashPin, pinSchema } from './pin';
 import { canManageRole, ROLE_PERMISSIONS, roleAt, STAFF_ROLES, type WorkingRole } from './roles';

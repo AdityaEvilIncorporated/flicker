@@ -1,5 +1,5 @@
 import { data, type Tx } from '@flicker/db';
-import { and, count, eq, isNull } from 'drizzle-orm';
+import { and, count, eq } from 'drizzle-orm';
 import { recordActivity } from '../activity/record';
 import { AppError } from '../src/errors';
 import { lockTenant, type OwnerPrincipal } from '../staff/access';

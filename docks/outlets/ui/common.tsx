@@ -119,7 +119,7 @@ export function useSend() {
   const ids = useRef(new Map<string, string>());
   return async <T,>(
     path: string,
-    body: { readonly id?: string },
+    body: { readonly id?: string; readonly [field: string]: unknown },
     method: 'POST' | 'PATCH' = 'POST',
   ): Promise<T> => {
     const what = JSON.stringify([method, path, body]);
