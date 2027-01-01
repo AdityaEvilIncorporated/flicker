@@ -41,6 +41,17 @@ export const paymentsCalls = {
   ),
 
   /**
+   * Whether payments are recorded here now. `not_available` when Payments is off or not there, although
+   * it still reads old ones. For a dock that waits until a bill is paid.
+   */
+  isTakingPayments: readWhenOn(
+    ['staff', 'event'],
+    z.strictObject({}),
+    z.strictObject({ taking: z.literal(true) }),
+    [],
+  ),
+
+  /**
    * Money that moved in a time, by who had it, where and how. For a cash drawer give its devices.
    * What came into it is `takenPaise - reversedPaise - returnedPaise` of cash.
    */
@@ -110,14 +121,6 @@ export const paymentsCalls = {
       total: z.int().min(0),
       totalPaise: amountPaise,
     }),
-    [],
-  ),
-
-  /** Whether payments are recorded here now. `not_available` when Payments is off or not there. */
-  isTakingPayments: readWhenOn(
-    ['staff', 'event'],
-    z.strictObject({}),
-    z.strictObject({ taking: z.literal(true) }),
     [],
   ),
 

@@ -1,0 +1,95 @@
+import { boolean, date, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+
+// Names and types only. Keys, checks and row rules live in db/migrations.
+
+export const KINDS = ['birthday', 'thank_you', 'win_back'] as const;
+export type Kind = (typeof KINDS)[number];
+export type Way = 'tap' | 'automatic';
+export type MessageState = 'open' | 'sent' | 'skipped' | 'cancelled' | 'failed';
+export type VisitSource = 'rewards' | 'punch_card' | 'staff';
+
+const at = (column: string) => timestamp(column, { withTimezone: true });
+const ids = { tenantId: uuid('tenant_id').notNull(), id: uuid('id').notNull() };
+const by = { staffId: uuid('staff_id'), deviceId: uuid('device_id') };
+const createdAt = at('created_at').notNull().defaultNow();
+
+export const rules = pgTable('dk_follow_ups_rules', {
+  ...ids,
+  way: text('way').$type<Way>().notNull(),
+  mostMessages: integer('most_messages').notNull(),
+  fromMinute: integer('from_minute').notNull(),
+  toMinute: integer('to_minute').notNull(),
+  reviewUrl: text('review_url'),
+  staffId: uuid('staff_id'),
+  createdAt,
+});
+
+export const templates = pgTable('dk_follow_ups_templates', {
+  ...ids,
+  kind: text('kind').$type<Kind>().notNull(),
+  active: boolean('active').notNull(),
+  words: text('words').notNull(),
+  afterHours: integer('after_hours'),
+  afterDays: integer('after_days'),
+  staffId: uuid('staff_id'),
+  createdAt,
+});
+
+export const guests = pgTable('dk_follow_ups_guests', {
+  ...ids,
+  customerId: uuid('customer_id').notNull(),
+  code: text('code').notNull(),
+  birthday: text('birthday'),
+  ...by,
+  createdAt,
+});
+
+export const visits = pgTable('dk_follow_ups_visits', {
+  ...ids,
+  guestId: uuid('guest_id').notNull(),
+  source: text('source').$type<VisitSource>().notNull(),
+  day: date('day').notNull(),
+  visitedAt: at('visited_at').notNull(),
+  endedAt: at('ended_at'),
+  ...by,
+  createdAt,
+});
+
+export const messages = pgTable('dk_follow_ups_messages', {
+  ...ids,
+  guestId: uuid('guest_id').notNull(),
+  kind: text('kind').$type<Kind>().notNull(),
+  about: text('about').notNull(),
+  templateId: uuid('template_id').notNull(),
+  way: text('way').$type<Way>().notNull(),
+  state: text('state').$type<MessageState>().notNull(),
+  problem: text('problem'),
+  providerId: text('provider_id'),
+  ...by,
+  begunAt: at('begun_at').notNull(),
+  decidedAt: at('decided_at'),
+  createdAt,
+});
+
+export const feedback = pgTable('dk_follow_ups_feedback', {
+  ...ids,
+  guestId: uuid('guest_id').notNull(),
+  customerId: uuid('customer_id').notNull(),
+  messageId: uuid('message_id'),
+  day: date('day').notNull(),
+  rating: integer('rating').notNull(),
+  comment: text('comment'),
+  seenAt: at('seen_at'),
+  seenBy: uuid('seen_by'),
+  createdAt,
+});
+
+export const stops = pgTable('dk_follow_ups_stops', {
+  ...ids,
+  guestId: uuid('guest_id').notNull(),
+  byWhom: text('by_whom').$type<'guest' | 'staff'>().notNull(),
+  messageId: uuid('message_id'),
+  ...by,
+  stoppedAt: at('stopped_at').notNull(),
+  createdAt,
+});

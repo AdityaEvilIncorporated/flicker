@@ -29,6 +29,12 @@ async function addRestaurant(url?: URL) {
         'punch-card',
         'meal-plans',
         'shifts',
+        'reports',
+        'rewards',
+        'staff',
+        'follow-ups',
+        'stock',
+        'games',
       ].includes(d),
     ),
   );

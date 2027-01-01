@@ -94,6 +94,10 @@ test('who may call what', () => {
     'orders.undoPaid',
     'orders.listSittingOrders',
     'orders.isTakingOrders',
+    'orders.sumOrderDays',
+    'orders.sumOrderItems',
+    'orders.sumOrderHours',
+    'orders.listCancelledItems',
     'tables.listTables',
     'tables.openSitting',
     'tables.openPractice',
@@ -104,6 +108,7 @@ test('who may call what', () => {
     'qr.readQuestions',
     'qr.askGuests',
     'qr.listOpen',
+    'qr.listConfirmedAtTable',
   ]);
   expect(mayNotCall('event')).toEqual([
     'menu.markSoldOut',
@@ -124,10 +129,15 @@ test('when a dock is off, only lookups of existing records answer', () => {
     'orders.listOpenOrders',
     'orders.listSittingOrders',
     'orders.readOrder',
+    'orders.sumOrderDays',
+    'orders.sumOrderItems',
+    'orders.sumOrderHours',
+    'orders.listCancelledItems',
     'tables.readSitting',
     'kitchen.readItemStates',
     'qr.readQuestions',
     'qr.listOpen',
+    'qr.listConfirmedAtTable',
   ]);
 });
 

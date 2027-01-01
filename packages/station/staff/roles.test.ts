@@ -5,7 +5,12 @@ import { APPROVABLE, can, canManageRole, ROLE_PERMISSIONS, STAFF_ROLES } from '.
 
 test('each role has the rights in the spec and no others', () => {
   const rights = (role: (typeof STAFF_ROLES)[number]) => [...ROLE_PERMISSIONS[role]].sort();
-  expect(rights('kitchen')).toEqual(['kitchen.status', 'kitchen.tickets', 'stock.mark']);
+  expect(rights('kitchen')).toEqual([
+    'kitchen.status',
+    'kitchen.tickets',
+    'stock.count',
+    'stock.mark',
+  ]);
   expect(rights('waiter')).toEqual([
     'calls.answer',
     'orders.take',
@@ -27,6 +32,7 @@ test('each role has the rights in the spec and no others', () => {
   ]);
   for (const right of [
     'menu.manage',
+    'stock.manage',
     'tables.manage',
     'staff.manage',
     'reports.view',
