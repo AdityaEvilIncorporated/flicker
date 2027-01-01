@@ -16,7 +16,12 @@ import { createOfflineService } from '@flicker/station/offline/server';
 import { createDinerService } from '@flicker/station/public';
 import { createTestRestaurants } from '@flicker/station/testing';
 import { afterAll, beforeAll, beforeEach, expect } from 'vitest';
-import { createPunchCardDock, createPunchCardSyncKinds, type CardView } from '../api/index';
+import {
+  createPunchCardDock,
+  createPunchCardSyncKinds,
+  type CardView,
+  type WalletPasses,
+} from '../api/index';
 
 export const RULES = {
   active: true,
@@ -24,16 +29,18 @@ export const RULES = {
   reward: 'A free filter coffee',
   minSpendPaise: null as number | null,
   rewardDays: 30 as number | null,
+  theme: 'plain' as 'plain' | 'leaf' | 'spice' | 'night',
   birthday: { reward: 'A free dessert', days: 7 } as { reward: string; days: number } | null,
 };
 const SECRET = 'unit-test-placeholder-only-value-not-real';
 
 /** Restaurants with the dock on, on the real routes and database, beside a pretend Orders. */
-export function punchCardWorld() {
+export function punchCardWorld({ passes }: { passes?: WalletPasses } = {}) {
   const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
   const clock: { now: Date | undefined } = { now: undefined };
   const now = () => clock.now ?? new Date();
-  const dock = createPunchCardDock({ now });
+  const wallet = passes === undefined ? {} : { passes };
+  const dock = createPunchCardDock({ now, ...wallet });
   let [orders, billing, tables] = [fakeOrders(), fakeBilling(), fakeTables()];
   /** Always the pretend dock of the test that runs now. */
   const ofNow = <C extends object>(contract: DockCallSet, calls: () => C) =>
@@ -82,7 +89,7 @@ export function punchCardWorld() {
       databases: { control: world.databases.control, data: db },
       auth: { readSession: async () => null, endSession: async () => undefined },
       secret: SECRET,
-      kinds: createPunchCardSyncKinds({ now }),
+      kinds: createPunchCardSyncKinds({ now, ...wallet }),
       dockStates: async ({ tenantId }) => switches.get(tenantId) ?? {},
       callsFor: (dockId, session, tx, { maker, acceptedBy }) =>
         linked.from(dockId, {

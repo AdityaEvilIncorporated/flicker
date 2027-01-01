@@ -36,6 +36,7 @@ import {
   useInput,
 } from './input';
 import { registerPunchCardPublicRoutes } from './public';
+import { noPasses, type WalletPasses } from './wallet/passes';
 import {
   claimReward,
   giveBirthdayTreat,
@@ -60,6 +61,9 @@ import {
 
 export { createPunchCardSyncKinds, punchCardSyncKinds } from './offline';
 export type { CardView, Reward, RewardState } from './store';
+export { createGoogleWallet, type PassKind, type Wallet } from './wallet/google';
+export { standInWallet } from './wallet/stand-in';
+export { createWalletPasses, type WalletPasses } from './wallet/passes';
 
 /** Turning the dock off names this many rewards and counts the rest. */
 const OPEN_LISTED = 50;
@@ -102,7 +106,13 @@ const approveBy =
     }
   };
 
-function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {
+function registerRoutes(
+  app: Hono<StationEnv>,
+  deps: DockRouteDeps,
+  now: () => Date,
+  passes: WalletPasses,
+): void {
+  passes.connect(deps.dataDb);
   /** Cashiers, managers and owners: whoever keeps customer records. */
   const mayStamp = requirePermission('customers.use');
   const mayManage = requirePermission('docks.manage');
@@ -139,7 +149,11 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       });
       const record = changed(result);
       if (result.repeat) c.header('X-Idempotent-Replay', 'true');
-      else if (record !== undefined) tellScreens(session, punchCardManifest, record);
+      else if (record !== undefined) {
+        tellScreens(session, punchCardManifest, record);
+        // Nothing happens when it is not a card's id.
+        passes.changed(session, record);
+      }
       return c.json(body);
     } catch (err) {
       if (err instanceof Refused) return c.json({ refusal: err.refusal }, 409);
@@ -400,14 +414,19 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
 
 export interface PunchCardOptions {
   readonly now?: () => Date;
+  /** Guests' cards in Google Wallet. Give `createPunchCardSyncKinds` the same. */
+  readonly passes?: WalletPasses;
 }
 
-export function createPunchCardDock({ now = () => new Date() }: PunchCardOptions = {}) {
+export function createPunchCardDock({
+  now = () => new Date(),
+  passes = noPasses,
+}: PunchCardOptions = {}) {
   return defineDock({
     manifest: punchCardManifest,
     offers: punchCardOffer,
-    registerRoutes: (app, deps) => registerRoutes(app, deps, now),
-    registerPublicRoutes: (app, deps) => registerPunchCardPublicRoutes(app, deps, now),
+    registerRoutes: (app, deps) => registerRoutes(app, deps, now, passes),
+    registerPublicRoutes: (app, deps) => registerPunchCardPublicRoutes(app, deps, now, passes),
     openAtEveryOutlet: true,
     /** Rewards that guests have earned and not used yet. */
     async openItems({ dataDb, session }) {

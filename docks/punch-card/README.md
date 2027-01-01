@@ -66,6 +66,29 @@ counter that the card belongs to the person, by their name or the last digits of
   their phone while they stand at the counter
 - The stamp has the restaurant's first letter on the guest's phone, and a tick in the staff app
 
+## Google Wallet
+
+The guest's page has "Add to Google Wallet" when the server has its two settings and the restaurant may use it
+(`passes` in `apps/api/src/docks.ts`). Not on an iPhone.
+
+- The pass has the restaurant's name, the card's colours, a picture of the stamps, the rewards that are ready
+  and the card's code to scan. Nothing about the person, so no name or number goes to Google
+- `api/wallet/passes.ts` sends a change a moment after it is saved, also for a stamp that came from a device
+  without internet, and tries three more times. Nothing is stored about it: for a card that nobody added,
+  Google answers 404, and that is all. What is lost in a restart comes with the card's next change
+- Not sent by itself: a new reward or look for everybody, a reward that ended, and a deleted customer. Each
+  comes with the card's next change, or when the guest presses the button again
+- `api/wallet/picture.ts` draws the stamps, because a pass takes pictures and none of our screens
+- Google never deletes a pass. The guest removes it from their phone
+- The button's picture is Google's own and must not be changed
+
+To switch it on, the owner opens an issuer account at Google, makes a service account with a key, and puts both
+in the vault: `flicker/google-wallet-issuer` (the number) and `flicker/google-wallet-key` (the key's file as
+base64, without line breaks). The server's `flicker` command has to know the two names, so
+`scripts/release/server.sh setup` comes before `settings`. Until Google grants "publishing access", only people
+on our list there can add a pass, and it says "TEST ONLY". So only the test restaurant has the button. After it,
+change the condition in `apps/api/src/docks.ts` to everybody.
+
 ## Routes, under `/api/docks/punch-card`
 
 The bodies are in `api/input.ts`. A refusal is `409 { refusal: { reason } }`. Everything needs

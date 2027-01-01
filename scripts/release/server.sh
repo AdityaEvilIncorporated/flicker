@@ -70,7 +70,7 @@ optional() {
 }
 # Prints the settings. Only ever goes into a pipe, never to the screen or a file.
 settings() {
-  local base auth key sender tunnel backup pay_id pay_key pay_hook
+  local base auth key sender tunnel backup pay_id pay_key pay_hook wallet_id wallet_key
   [ -n "${SITE_NAME:-}" ] || { echo 'SITE_NAME is not set' >&2; return 1; }
   # One at a time, so that a missing one stops here and nothing is sent.
   base=$(sh scripts/secret.sh get flicker/web-address) || return 1
@@ -93,6 +93,12 @@ settings() {
     echo 'flicker/razorpay-live-id in the vault is not a live key, so nothing was sent.' >&2
     return 1
   }
+  wallet_id=$(optional flicker/google-wallet-issuer) || return 1
+  wallet_key=$(optional flicker/google-wallet-key) || return 1
+  if [ -n "$wallet_id$wallet_key" ] && { [ -z "$wallet_id" ] || [ -z "$wallet_key" ]; }; then
+    echo 'Only one of the two Google Wallet values is in the vault, so nothing was sent.' >&2
+    return 1
+  fi
   # The four addresses are made from it, so a wrong one must stop here.
   [[ "$base" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || {
     echo 'flicker/web-address in the vault must be only the name, such as example.com: small letters, no https:// and no slash' >&2
@@ -108,6 +114,10 @@ settings() {
     echo "RAZORPAY_KEY_ID=$pay_id"
     echo "RAZORPAY_KEY_SECRET=$pay_key"
     echo "RAZORPAY_WEBHOOK_SECRET=$pay_hook"
+  fi
+  if [ -n "$wallet_id" ]; then
+    echo "GOOGLE_WALLET_ISSUER_ID=$wallet_id"
+    echo "GOOGLE_WALLET_KEY=$wallet_key"
   fi
   echo "TUNNEL_TOKEN=$tunnel"
   echo "FLICKER_BACKUP_BUCKET=$FLICKER_PROJECT-backup"

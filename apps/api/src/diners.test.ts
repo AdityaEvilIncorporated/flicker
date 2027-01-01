@@ -747,6 +747,8 @@ describe('every route', () => {
     'GET /api/public/:code/docks/orders/place',
     // The one card whose code is held, without anything about whose it is (T-089).
     'GET /api/public/:code/docks/punch-card/cards/:card',
+    'GET /api/public/:code/docks/punch-card/cards/:card/wallet',
+    'GET /api/public/:code/docks/punch-card/wallet/:picture',
     'GET /api/public/:code/docks/qr/place',
     // The points of the one guest whose code is held, without anything about who it is (T-121).
     'GET /api/public/:code/docks/rewards/guests/:guest',

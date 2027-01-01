@@ -131,6 +131,20 @@ test('a guest gets a stamp for each bill, and the reward at the counter', async 
   await expect(phone.getByText('Dev')).toBeHidden();
   await checked(phone, 'guest');
 
+  // They add it to Google Wallet. Only Google's own page is pretended.
+  await phone.route('https://pay.google.com/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<h1>Stand-in for Google</h1>' }),
+  );
+  await button(phone, 'Add to Google Wallet').click();
+  await expect(phone.getByText('Stand-in for Google')).toBeVisible();
+  expect(phone.url()).toMatch(/^https:\/\/pay\.google\.com\/gp\/v\/save\/./);
+  await phone.goBack();
+  await expect(phone.getByText('1 of 2 stamps')).toBeVisible();
+  const picture = await phone.request.get(
+    `${DINER}/api/public/${place}/docks/punch-card/wallet/spice-2-1.png`,
+  );
+  expect(picture.headers()['content-type']).toBe('image/png');
+
   // The second bill fills the card.
   await bill(page, '300');
   await link(page, 'Stamp punch card').click();

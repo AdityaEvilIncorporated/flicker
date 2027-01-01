@@ -4,6 +4,7 @@ import { defineSyncKind, SyncHold, type SyncKind } from '@flicker/station/offlin
 import { offlineStamp } from '../offline-bodies';
 import { giveStamp } from './stamps';
 import { Refused } from './store';
+import { noPasses, type WalletPasses } from './wallet/passes';
 
 /**
  * What a device may save without internet: a stamp, and nothing else. A reward is not here on purpose,
@@ -15,7 +16,8 @@ import { Refused } from './store';
  */
 export function createPunchCardSyncKinds({
   now = () => new Date(),
-}: { readonly now?: () => Date } = {}): readonly SyncKind[] {
+  passes = noPasses,
+}: { readonly now?: () => Date; readonly passes?: WalletPasses } = {}): readonly SyncKind[] {
   return [
     defineSyncKind({
       kind: 'punch-card.stamp.give',
@@ -39,7 +41,9 @@ export function createPunchCardSyncKinds({
           tables: callDock('tables', tablesCalls),
         };
         try {
-          await giveStamp(act, record.id, body, { ...others, accepted });
+          const { cardId } = await giveStamp(act, record.id, body, { ...others, accepted });
+          // It waits a moment, until this is saved.
+          passes.changed(session, cardId);
         } catch (err) {
           if (err instanceof Refused) throw new SyncHold(err.refusal.reason);
           // No such card, or its customer was deleted.

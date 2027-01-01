@@ -4,10 +4,13 @@ import { Button, Empty, ErrorState, Loading, QrDisplay } from '@flicker/ui';
 import { useEffect, useState } from 'react';
 import { Arrive, isCalm, Stamps, themeClass, type Theme } from '../look';
 import { newsOf, type News, type Seen } from '../news';
+import { AddToWallet } from './AddToWallet';
 import { Won } from './Won';
 
 interface Answer {
   readonly restaurant: string;
+  /** The card can be added to Google Wallet. */
+  readonly wallet: boolean;
   readonly card: {
     readonly active: boolean;
     readonly stamps: number;
@@ -178,6 +181,7 @@ function Card({ path }: { path: string }) {
         Show this code at the counter.
       </p>
       <QrDisplay value={window.location.href} label="Code of your card" />
+      {data.wallet && <AddToWallet path={path} />}
     </div>
   );
 }

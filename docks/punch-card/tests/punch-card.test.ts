@@ -142,6 +142,7 @@ describe('a card', () => {
     const body = JSON.parse(text);
     expect(body).toEqual({
       restaurant: 'Cafe',
+      wallet: false,
       card: {
         active: true,
         stamps: 1,

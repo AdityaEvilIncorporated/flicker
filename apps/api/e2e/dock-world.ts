@@ -17,7 +17,12 @@ import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
 import { createFollowUpsDock, followUpsConsumer } from '@flicker/dock-follow-ups';
 import { gamesConsumer, gamesDock } from '@flicker/dock-games';
 import { createRewardsDock, rewardsConsumer } from '@flicker/dock-rewards';
-import { punchCardDock, punchCardSyncKinds } from '@flicker/dock-punch-card';
+import {
+  createPunchCardDock,
+  createPunchCardSyncKinds,
+  createWalletPasses,
+  standInWallet,
+} from '@flicker/dock-punch-card';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
 import { outletsDock } from '@flicker/dock-outlets';
 import { reportsDock } from '@flicker/dock-reports';
@@ -115,6 +120,7 @@ export async function startDockWorld(port: number) {
     return { tenantId, outletId, email };
   }
 
+  const passes = createWalletPasses({ wallet: standInWallet('http://127.0.0.1:4174').wallet });
   const emailAdapter = createTestEmailAdapter();
   const api = await startApi({
     urls: {
@@ -140,7 +146,7 @@ export async function startDockWorld(port: number) {
       qrDock,
       billingDock,
       printingDock,
-      punchCardDock,
+      createPunchCardDock({ passes }),
       mealPlansDock,
       createRewardsDock({ mayHaveCredit: () => true }),
       createFollowUpsDock({ now: byDay }),
@@ -177,7 +183,7 @@ export async function startDockWorld(port: number) {
       ...qrSyncKinds,
       ...billingSyncKinds,
       ...printingSyncKinds,
-      ...punchCardSyncKinds,
+      ...createPunchCardSyncKinds({ passes }),
       ...paymentsSyncKinds,
       ...shiftsSyncKinds,
       ...barSyncKinds,

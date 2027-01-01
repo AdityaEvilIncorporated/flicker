@@ -151,6 +151,32 @@ esac
     expect(lines.filter((line) => bash(check, [line]).status !== 0)).toEqual([]);
   });
 
+  const WALLET = {
+    'flicker/google-wallet-issuer': '3388000000012345678',
+    'flicker/google-wallet-key': Buffer.from('{"made":"up?>"}').toString('base64'),
+  };
+
+  it('sends both Google Wallet values, or none', () => {
+    fill({ ...ALL, ...base });
+    expect(send().stdout).not.toContain('GOOGLE_WALLET');
+    fill({ ...ALL, ...base, ...WALLET });
+    const lines = send()
+      .stdout.split('\n')
+      .filter((line) => line.startsWith('GOOGLE_WALLET_'));
+    expect(lines).toEqual([
+      `GOOGLE_WALLET_ISSUER_ID=${WALLET['flicker/google-wallet-issuer']}`,
+      `GOOGLE_WALLET_KEY=${WALLET['flicker/google-wallet-key']}`,
+    ]);
+    const check = `${take('infra/server/flicker.sh', 'allowed')}\nallowed "\${1%%=*}" "\${1#*=}"`;
+    expect(lines.filter((line) => bash(check, [line]).status !== 0)).toEqual([]);
+    for (const [name, value] of Object.entries(WALLET)) {
+      fill({ ...ALL, ...base, [name]: value });
+      const { status, stdout } = send();
+      expect(status).not.toBe(0);
+      expect(stdout).toBe('');
+    }
+  });
+
   it.each(['rzp_test_madeup123', 'made-up'])('sends nothing with %s as the live key', (id) => {
     fill({ ...ALL, ...base, ...PAY, 'flicker/razorpay-live-id': id });
     const { status, stdout, stderr } = send();
