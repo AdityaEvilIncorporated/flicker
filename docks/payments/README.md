@@ -46,8 +46,8 @@ really taken is always kept. What does not fit is for staff to look at: `bill_mi
 ## For other docks
 
 - `readAccount`, `putOnAccount` and `takeOffAccount` are for Accounts, which knows whose account it is
-- `payments.records` (`packages/schemas/src/docks/payments.ts`): `readPaid`, `listUnpaid`, `sumMoves` for
-  any span of time, `sumDays` for reports, and `listCash` for Shifts, which keeps account of where the
-  cash is
+- `payments.records` (`packages/schemas/src/docks/payments.ts`): `readPaid`, `isTakingPayments`,
+  `listUnpaid`, `sumMoves` for any span of time, `sumDays` for reports, and `listCash` for Shifts, which
+  keeps account of where the cash is
 - The event `payments.bill.paid`
 - Billing's bill page has the place `billing.pay`, which this dock fills

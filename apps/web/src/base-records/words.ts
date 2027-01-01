@@ -1,8 +1,9 @@
 /** Plain words for the codes that records, refusals and the activity log carry. */
 
 import { reasonText } from '@flicker/dock-sdk/ui';
+import { rupees } from '../rupees';
 
-export { reasonText };
+export { reasonText, rupees };
 
 const KINDS: Record<string, string> = {
   'billing.bill.issue': 'New bill',
@@ -32,6 +33,14 @@ const KINDS: Record<string, string> = {
 export const kindLabel = (kind: string): string => KINDS[kind] ?? 'Saved record';
 
 const ACTIONS: Record<string, string> = {
+  'attendance.added': 'Hours added by hand',
+  'attendance.file_added': 'Hours added from a file',
+  'attendance.fixed': 'Hours corrected',
+  'attendance.point_off': 'Check-in device turned off',
+  'attendance.point_on': 'Check-in device turned on',
+  'attendance.removed': 'Hours removed',
+  'attendance.roster_published': 'Roster published',
+  'attendance.tips_shared': 'Tips shared out',
   'accounts.bill_charged': 'Bill put on a customer’s account',
   'accounts.bill_taken_off': 'Bill taken off a customer’s account',
   'accounts.downloaded': 'File for the accountant downloaded',
@@ -72,6 +81,8 @@ const ACTIONS: Record<string, string> = {
   'export.started': 'Data downloaded',
   'legal.change_asked': 'Legal details change asked',
   'legal.changed': 'Legal details changed',
+  'offers.added': 'Offer added',
+  'offers.changed': 'Offer changed',
   'orders.cancel_accepted': 'Accepted order cancelled',
   'orders.practice_cancelled': 'Practice order cancelled',
   'orders.practice_line_cancelled': 'Practice order line cancelled',
@@ -82,6 +93,14 @@ const ACTIONS: Record<string, string> = {
   'payments.taken': 'Payment taken',
   'payments.undone': 'Payment taken back',
   'payments.upi_changed': 'UPI ID changed',
+  'follow_ups.birthday_changed': 'Guest’s birthday changed',
+  'follow_ups.message_changed': 'Message to guests changed',
+  'follow_ups.message_sent': 'Message sent to a guest',
+  'follow_ups.rules_changed': 'Rules for messages changed',
+  'follow_ups.visit_noted': 'Guest’s visit noted',
+  'points.guest_noted': 'Bill added to a guest’s points',
+  'points.guest_removed': 'Bill removed from a guest’s points',
+  'points.rules_changed': 'Points rules changed',
   'platform.approved': 'Restaurant approved',
   'platform.data_viewed': 'Data viewed by support',
   'platform.more_days': 'More days to pay given',
@@ -190,12 +209,6 @@ export function plainLines(body: unknown): { text: string }[] {
     return found.filter(Boolean).map((text) => ({ text }));
   });
 }
-
-export const rupees = (paise: number): string =>
-  `₹${(paise / 100).toLocaleString('en-IN', {
-    minimumFractionDigits: paise % 100 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  })}`;
 
 const IST = 'Asia/Kolkata';
 const dayOf = (at: Date) => at.toLocaleDateString('en-CA', { timeZone: IST });

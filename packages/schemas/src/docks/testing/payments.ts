@@ -17,8 +17,9 @@ interface PaidBill {
   onAccountPaise: number;
 }
 
-/** A pretend Payments. A test says what cash moved, which bills are open and what the sums are. */
+/** A pretend Payments. A test says which bills are paid, what cash moved, which bills are open and what the sums are. */
 export function fakePayments() {
+  const paid = new Set<string>();
   const moves: CashMove[] = [];
   const open: ListOf<'listUnpaid'>['bills'] = [];
   const sums: ListOf<'sumMoves'>['rows'] = [];
@@ -30,7 +31,8 @@ export function fakePayments() {
   const due = (bill: PaidBill) => Math.max(0, owed(bill) - bill.paidPaise - bill.onAccountPaise);
   let count = 0;
   const fake = makeFake(paymentsCalls, {
-    readPaid: () => no('not_found'),
+    readPaid: ({ billId }) =>
+      yes({ owedPaise: 0, paidPaise: 0, isPaid: paid.has(billId), methods: [] }),
     readAccount: ({ billId }) => {
       const bill = bills.get(billId);
       if (bill === undefined) return no('not_found');
@@ -72,6 +74,7 @@ export function fakePayments() {
   });
   return {
     ...fake,
+    paid,
     moves,
     open,
     sums,

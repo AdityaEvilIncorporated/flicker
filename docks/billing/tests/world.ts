@@ -13,12 +13,13 @@ import {
   billingCalls,
   ordersCalls,
   printingCalls,
+  rewardsCalls,
   type BillSlip,
   type CallInput,
   type DockCallSet,
   type OrderLine,
 } from '@flicker/schemas';
-import { fakeOrders, fakePrinting } from '@flicker/schemas/testing';
+import { fakeOrders, fakePrinting, fakeRewards } from '@flicker/schemas/testing';
 import { mountExport } from '@flicker/station/export';
 import { gstinCheckDigit } from '@flicker/station/legal/check';
 import { createOfflineService } from '@flicker/station/offline/server';
@@ -39,7 +40,7 @@ export const LEGAL = {
   legalName: 'Made Up Foods Private Limited',
   address: '1 Test Road, Jaipur 302001',
   gstin: GSTIN as string | null,
-  fssai: '12345678901234',
+  fssai: '12345678901234' as string | null,
 };
 /** Registered for GST, 5% on what staff type, whole rupees, discounts up to 10% without a PIN. */
 export const RULES = {
@@ -64,7 +65,7 @@ export function billingWorld() {
   const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
   const clock = { now: NOON };
   const dock = createBillingDock({ now: () => clock.now });
-  let [orders, printing] = [fakeOrders(), fakePrinting()];
+  let [orders, printing, rewards] = [fakeOrders(), fakePrinting(), fakeRewards()];
   /** Always the pretend dock of the test that runs now. */
   const ofNow = <C extends object>(contract: DockCallSet, calls: () => C) =>
     Object.fromEntries(
@@ -82,6 +83,10 @@ export function billingWorld() {
     standInDock({
       ...{ id: 'printing', number: 7, contract: printingCalls },
       calls: ofNow(printingCalls, () => printing.calls),
+    }),
+    standInDock({
+      ...{ id: 'rewards', number: 16, contract: rewardsCalls },
+      calls: ofNow(rewardsCalls, () => rewards.calls),
     }),
   ];
   const linked = createDockCalls(docks);
@@ -132,7 +137,7 @@ export function billingWorld() {
     }).mount(world.app);
   });
   beforeEach(() => {
-    [orders, printing] = [fakeOrders(), fakePrinting()];
+    [orders, printing, rewards] = [fakeOrders(), fakePrinting(), fakeRewards()];
     clock.now = NOON;
   });
   afterAll(async () => {
@@ -207,12 +212,14 @@ export function billingWorld() {
         approvalId = null,
         buyer = null,
         id,
+        offer,
         ...contents
       } = changes;
       const what = { lines: contents['orderIds'] === undefined ? [typed()] : [], ...contents };
       return {
         id: id ?? randomUUID(),
         ...what,
+        ...(offer === undefined ? {} : { offer }),
         approvalId,
         corrects,
         buyer,
@@ -445,6 +452,7 @@ export function billingWorld() {
       })('billing', billingCalls),
     orders: () => orders,
     printing: () => printing,
+    rewards: () => rewards,
     /** What Printing was asked to print, in order. Copies too. */
     paper: () =>
       printing.asked

@@ -9,7 +9,6 @@ import { z } from 'zod';
 import { createDockCalls, oneTransactionAtATime, type CallerIdentity } from './calls';
 import {
   dockManifestSchema,
-  isSetupRoute,
   type BusinessDetails,
   type DockDefinition,
   type DockRouteDeps,
@@ -36,17 +35,13 @@ import {
 export interface MountDocksDeps {
   readonly controlDb: Database;
   readonly dataDb: Database;
-  /** With `preparing`, also for an owner whose request still waits. Without it they are refused. */
-  readonly resolveSession: (
-    c: Context<StationEnv>,
-    access?: { readonly preparing: boolean },
-  ) => Promise<TenantSession | undefined>;
+  readonly resolveSession: (c: Context<StationEnv>) => Promise<TenantSession | undefined>;
   /** The restaurant of a locked kitchen screen. Without it, such screens can read nothing. */
   readonly resolveLockedScreen?: (c: Context<StationEnv>) => Promise<TenantSession>;
   /** Any shared device on which nobody has to be signed in. Without it, none can read anything. */
   readonly resolveLockedDevice?: (
     c: Context<StationEnv>,
-  ) => Promise<TenantSession & { readonly outletId: string }>;
+  ) => Promise<TenantSession & { readonly id: string; readonly outletId: string }>;
   readonly baseCapabilities?: readonly string[];
   /** Without it, the public and diner routes of docks are not there at all. */
   readonly diners?: Pick<DinerService, 'openPlace' | 'openVisit'>;
@@ -70,12 +65,6 @@ async function readBusiness(
     const legal = await newestLegal(tx, session.tenantId);
     return tenant === undefined || legal === null ? null : { name: tenant.name, ...legal };
   });
-}
-
-/** The docks asked for, if this is an owner whose request still waits. */
-function docksAskedFor(c: Context<StationEnv>): readonly string[] | undefined {
-  const principal = getPrincipal(c);
-  return principal?.kind === 'owner' ? principal.preparing : undefined;
 }
 
 async function readOptionalDisableBody(c: Context<StationEnv>): Promise<{ confirm?: boolean }> {
@@ -198,12 +187,10 @@ export function mountDocks(
     deps.baseCapabilities !== undefined ? { baseCapabilities: deps.baseCapabilities } : {};
 
   app.get('/api/docks/switches', async (c) => {
-    const session = await deps.resolveSession(c, { preparing: true });
+    const session = await deps.resolveSession(c);
     if (session === undefined) throw new AppError('UNAUTHORIZED');
-    const preparing = docksAskedFor(c);
     const snapshot = await loadTenantDockStates(deps.controlDb, session, docks, {
       ...resolveOpts,
-      ...(preparing !== undefined ? { preparing } : {}),
     });
     return c.json(snapshot);
   });
@@ -377,11 +364,7 @@ export function mountDocks(
       '*',
       dockGuardMiddleware({
         ...guardOpts,
-        resolveSession: (c) =>
-          deps.resolveSession(c, {
-            preparing: isSetupRoute(dock, c.req.method, c.req.path.slice(root.length) || '/'),
-          }),
-        preparing: docksAskedFor,
+        resolveSession: deps.resolveSession,
         root: () => root,
       }),
     );
@@ -419,7 +402,12 @@ export function mountDocks(
     }
     const { resolveLockedDevice } = deps;
     if (resolveLockedDevice !== undefined && dock.registerDeviceRoutes !== undefined) {
-      const outlets = new WeakMap<Request, string>();
+      const asking = new WeakMap<Request, { readonly id: string; readonly outletId: string }>();
+      const deviceOf = (c: Context<StationEnv>) => {
+        const device = asking.get(c.req.raw);
+        if (device === undefined) throw new AppError('DEVICE_REQUIRED');
+        return device;
+      };
       const deviceApp = new Hono<StationEnv>();
       deviceApp.use(
         '*',
@@ -428,8 +416,8 @@ export function mountDocks(
           onlyWhenOn: true,
           orReadOnly: true,
           async resolveSession(c) {
-            const { tenantId, outletId } = await resolveLockedDevice(c);
-            outlets.set(c.req.raw, outletId);
+            const { tenantId, id, outletId } = await resolveLockedDevice(c);
+            asking.set(c.req.raw, { id, outletId });
             return { tenantId };
           },
         }),
@@ -439,11 +427,8 @@ export function mountDocks(
         {
           dataDb,
           getSession: getDockSession,
-          getOutletId(c) {
-            const outletId = outlets.get(c.req.raw);
-            if (outletId === undefined) throw new AppError('DEVICE_REQUIRED');
-            return outletId;
-          },
+          getOutletId: (c) => deviceOf(c).outletId,
+          getDeviceId: (c) => deviceOf(c).id,
         },
       );
       app.route(`/api/locked/device/${dock.manifest.id}`, deviceApp);

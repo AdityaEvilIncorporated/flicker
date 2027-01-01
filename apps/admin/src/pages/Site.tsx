@@ -53,8 +53,8 @@ export function Site({ page, drafts }: { page: string | undefined; drafts: Map<S
                     href={`#/site/${p.page}`}
                     aria-current={p.page === chosen ? 'page' : undefined}
                     className={cx(
-                      'flex min-h-touch flex-col justify-center rounded-md px-3 py-2',
-                      p.page === chosen && 'bg-primary-container text-on-primary-container',
+                      'flex min-h-touch flex-col justify-center rounded px-3 py-2',
+                      p.page === chosen && 'bg-inverse-surface text-inverse-on-surface',
                     )}
                   >
                     <span className="text-label-lg">{NAMES[p.page]}</span>
@@ -210,7 +210,7 @@ function PageEditor({
         tabIndex={0}
         role="region"
         aria-label="Preview"
-        className="max-h-[32rem] overflow-y-auto rounded-md border border-outline-variant bg-surface-bright p-4"
+        className="max-h-[32rem] overflow-y-auto panel p-4"
       >
         <h3 className="text-heading">{name}</h3>
         {page !== 'business' && (
@@ -232,7 +232,7 @@ function PageEditor({
             <Row
               key={version.number}
               title={dayAndTime(version.publishedAt)}
-              text={`by ${version.by ?? 'someone who has left'}${at === 0 ? ' · live now' : ''}${version.startsOn ? ` · to agree to by ${day(version.startsOn)}` : ''}`}
+              text={`by ${version.by ?? 'someone who has left'}${at === 0 ? ', live now' : ''}${version.startsOn ? `, to agree to by ${day(version.startsOn)}` : ''}`}
               end={
                 <span className="flex gap-2">
                   <Button
@@ -294,7 +294,7 @@ function PageEditor({
       {overtaken && newest && (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-2 rounded-md border border-error bg-error-container p-3 text-on-error-container"
+          className="flex flex-wrap items-center gap-2 rounded bg-error-container p-3 text-on-error-container"
         >
           <p className="grow">
             {newer(newest)} after you started writing. Publishing yours replaces it.

@@ -1,11 +1,4 @@
-import {
-  callServer,
-  fileAddress,
-  leaveTo,
-  useOnline,
-  useServer,
-  type ScreenProps,
-} from '@flicker/dock-sdk/ui';
+import { callServer, leaveTo, useOnline, useServer, type ScreenProps } from '@flicker/dock-sdk/ui';
 import { Button, Dialog, Empty, Field, PageHeader, Sheet, useToast } from '@flicker/ui';
 import { RECEIPT, shrinkPhoto } from '@flicker/ui/photo';
 import { Camera } from 'lucide-react';
@@ -245,13 +238,9 @@ function Details({
           </p>
         )}
         {photoId !== null && (
-          <a
-            href={fileAddress(`${ACCOUNTS_PATH}/photos/${photoId}`)}
-            target="_blank"
-            rel="noreferrer"
-          >
+          <a href={`${ACCOUNTS_PATH}/photos/${photoId}`} target="_blank" rel="noreferrer">
             <img
-              src={fileAddress(`${ACCOUNTS_PATH}/photos/${photoId}`)}
+              src={`${ACCOUNTS_PATH}/photos/${photoId}`}
               alt="The receipt. Opens larger."
               className="max-h-96 w-full rounded object-contain"
             />
@@ -373,7 +362,7 @@ function Receipt({
         <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded bg-surface-high">
           {photoId !== null ? (
             <img
-              src={fileAddress(`${ACCOUNTS_PATH}/photos/${photoId}`)}
+              src={`${ACCOUNTS_PATH}/photos/${photoId}`}
               alt="The receipt"
               className="size-full object-cover"
             />

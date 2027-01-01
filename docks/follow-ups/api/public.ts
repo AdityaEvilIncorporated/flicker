@@ -1,0 +1,132 @@
+import type { DinerRouteDeps, PublicRouteDeps, PublicRoutes } from '@flicker/dock-sdk';
+import { businessDate } from '@flicker/money';
+import { AppError, readJson, type StationEnv } from '@flicker/station';
+import { stopMessagesFromGuest } from '@flicker/station/customers';
+import { tellScreens } from '@flicker/station/live';
+import { confirmVisit, PERSONAL } from '@flicker/station/public';
+import { and, eq } from 'drizzle-orm';
+import type { Hono } from 'hono';
+import * as t from '../db/schema';
+import { followUpsManifest } from '../manifest';
+import { RESULT_DAYS } from '../rules';
+import { feedbackInput, guestCode, stopInput } from './input';
+import {
+  findGuest,
+  lastMessage,
+  lockGuest,
+  newestRules,
+  personOf,
+  type Act,
+  type Ask,
+  type Guest,
+} from './store';
+
+const answersOn = async ({ tx, session }: Ask, guest: Guest, day: string) => {
+  const f = t.feedback;
+  const [row] = await tx
+    .select({ id: f.id })
+    .from(f)
+    .where(and(eq(f.tenantId, session.tenantId), eq(f.guestId, guest.id), eq(f.day, day)));
+  return row;
+};
+
+/**
+ * A guest's own page, for whoever has the address. That may be a stranger, so it says nothing about
+ * the person, and never shows what was written. The review link is the same for everyone: it does not
+ * depend on any answer.
+ */
+export function registerFollowUpsPublicRoutes(
+  app: PublicRoutes,
+  deps: PublicRouteDeps,
+  now: () => Date,
+): void {
+  app.get('/guests/:guest', async (c) => {
+    const code = guestCode.safeParse(c.req.param('guest'));
+    if (!code.success) throw new AppError('NOT_FOUND');
+    const session = deps.getSession(c);
+    const page = await deps.dataDb.withTenant(session, async (tx) => {
+      const act = { tx, session };
+      const guest = await findGuest(act, { code: code.data });
+      if (guest === undefined) return undefined;
+      const person = await personOf(act, guest);
+      if (person.deleted) return undefined;
+      const { reviewUrl } = await newestRules(act);
+      return {
+        gettingMessages: person.messages.agreed,
+        answeredToday: (await answersOn(act, guest, businessDate(now()))) !== undefined,
+        reviewUrl,
+      };
+    });
+    if (page === undefined) throw new AppError('NOT_FOUND');
+    c.header('Cache-Control', PERSONAL);
+    const mayAnswer = !deps.isReadOnly(c);
+    return c.json({ restaurant: deps.getPlace(c).restaurantName, mayAnswer, ...page });
+  });
+}
+
+/** What the guest does on that page. The phone opens a visit first, which also limits how often. */
+export function registerFollowUpsDinerRoutes(
+  app: Hono<StationEnv>,
+  deps: DinerRouteDeps,
+  now: () => Date,
+): void {
+  const actOf = (tx: Act['tx'], session: Act['session']): Act => ({
+    ...{ tx, session, at: now(), staffId: null, deviceId: null },
+  });
+
+  app.post('/feedback', async (c) => {
+    const input = await readJson(c, feedbackInput);
+    const session = deps.getSession(c);
+    const visit = deps.getVisit(c);
+    await deps.dataDb.withTenant(session, async (tx) => {
+      await confirmVisit(tx, visit);
+      const act = actOf(tx, session);
+      const guest = await lockGuest(act, { code: input.guest });
+      if (guest === undefined) throw new AppError('NOT_FOUND');
+      const day = businessDate(act.at);
+      const earlier = await answersOn(act, guest, day);
+      if (earlier !== undefined) {
+        // One answer a day. The page says thank you either way.
+        if (earlier.id === input.id) return;
+        throw new AppError('CONFLICT');
+      }
+      const added = await tx
+        .insert(t.feedback)
+        .values({
+          ...{ tenantId: session.tenantId, id: input.id, guestId: guest.id, day },
+          customerId: guest.customerId,
+          messageId: await lastMessage(act, guest.id, RESULT_DAYS),
+          rating: input.rating,
+          comment: input.comment ?? null,
+        })
+        .onConflictDoNothing()
+        .returning({ id: t.feedback.id });
+      if (added.length === 0) throw new AppError('CONFLICT');
+      tellScreens(session, followUpsManifest, input.id);
+    });
+    return c.json({ ok: true });
+  });
+
+  app.post('/stop', async (c) => {
+    const input = await readJson(c, stopInput);
+    const session = deps.getSession(c);
+    const visit = deps.getVisit(c);
+    await deps.dataDb.withTenant(session, async (tx) => {
+      await confirmVisit(tx, visit);
+      const act = actOf(tx, session);
+      const found = await findGuest(act, { code: input.guest });
+      if (found === undefined) throw new AppError('NOT_FOUND');
+      const { stopped } = await stopMessagesFromGuest(tx, session.tenantId, {
+        ...{ id: input.id, customerId: found.customerId },
+      });
+      if (!stopped) return;
+      await tx.insert(t.stops).values({
+        ...{ tenantId: session.tenantId, id: input.id, guestId: found.id, byWhom: 'guest' },
+        messageId: await lastMessage(act, found.id, RESULT_DAYS),
+        stoppedAt: act.at,
+      });
+      tellScreens(session, followUpsManifest, found.id);
+    });
+    return c.json({ ok: true });
+  });
+}

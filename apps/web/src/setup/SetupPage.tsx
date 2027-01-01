@@ -2,19 +2,16 @@ import { useServer } from '@flicker/dock-sdk/ui';
 import { ChevronRight, Circle, CircleCheckBig } from 'lucide-react';
 import { LIST, Page, ROW, RowText, Waiting } from '../base/parts';
 import { doneText, SETUP_PATH, type SetupList, type SetupTask } from './data';
-import { toRequest } from './preparing';
 import { Questions } from './Questions';
 
-/** What to do before the first guest. Also open while the request still waits. */
+/** What to do before the first guest. */
 export default function SetupPage({
-  preparing,
   page,
 }: {
-  preparing: boolean;
   /** The part of the address after `#/setup/`. */
   page: string;
 }) {
-  return page === 'questions' ? <QuestionsPage /> : <SetupListPage preparing={preparing} />;
+  return page === 'questions' ? <QuestionsPage /> : <SetupListPage />;
 }
 
 function QuestionsPage() {
@@ -38,10 +35,10 @@ function QuestionsPage() {
   );
 }
 
-function SetupListPage({ preparing }: { preparing: boolean }) {
+function SetupListPage() {
   const { data, error, reload } = useServer<SetupList>(SETUP_PATH);
   return (
-    <Page title={data && `Set up ${data.restaurant}`} back={preparing ? toRequest : '#/'}>
+    <Page title={data && `Set up ${data.restaurant}`} back="#/">
       {data ? (
         <>
           <section aria-label="To do" className="flex flex-col gap-2">
@@ -52,18 +49,6 @@ function SetupListPage({ preparing }: { preparing: boolean }) {
               ))}
             </ul>
           </section>
-          {preparing && (
-            <div className="text-on-surface-variant">
-              <p>Your request is being checked. Guests see nothing until you are approved.</p>
-              <button
-                type="button"
-                className="min-h-touch text-on-surface underline underline-offset-4"
-                onClick={toRequest}
-              >
-                See your request
-              </button>
-            </div>
-          )}
         </>
       ) : (
         <Waiting error={error} retry={reload} />

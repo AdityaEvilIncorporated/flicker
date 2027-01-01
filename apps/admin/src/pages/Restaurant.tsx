@@ -344,7 +344,7 @@ function History({ id }: { id: string }) {
                   title={actionWords(e.action)}
                   text={[priceWords(e), e.note, `By ${e.by ?? 'someone'}`]
                     .filter(Boolean)
-                    .join(' · ')}
+                    .join('. ')}
                   end={
                     <span className="text-caption text-on-surface-variant">{dayAndTime(e.at)}</span>
                   }
@@ -393,7 +393,7 @@ function priceWords({ details }: Entry): string {
     setupPaise && `Setup ${rupees(setupPaise.from)} to ${rupees(setupPaise.to)}`,
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join('. ');
 }
 
 const ROLES: Record<string, string> = {
@@ -474,7 +474,7 @@ function Private({ id, visit, onEnd }: { id: string; visit: string; onEnd: () =>
                       a.amountPaise !== null ? rupees(a.amountPaise) : '',
                     ]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(', ')}
                     end={
                       <span className="text-caption text-on-surface-variant">
                         {dayAndTime(a.at)}

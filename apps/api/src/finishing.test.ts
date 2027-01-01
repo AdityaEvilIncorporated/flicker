@@ -9,6 +9,7 @@ import { printingDock } from '@flicker/dock-printing';
 import { qrDock } from '@flicker/dock-qr';
 import { reportsDock } from '@flicker/dock-reports';
 import { shiftsDock } from '@flicker/dock-shifts';
+import { staffDock } from '@flicker/dock-staff';
 import { stockDock } from '@flicker/dock-stock';
 import { tablesDock } from '@flicker/dock-tables';
 import { Hono } from 'hono';
@@ -29,6 +30,7 @@ test('every address that a read-only dock still answers is a real one', () => {
     paymentsDock,
     shiftsDock,
     reportsDock,
+    staffDock,
     stockDock,
     accountsDock,
   ];
@@ -57,6 +59,7 @@ test('every address that a read-only dock still answers is a real one', () => {
     payments: true,
     shifts: true,
     reports: false,
+    staff: true,
     stock: true,
     accounts: true,
     qr: true,
