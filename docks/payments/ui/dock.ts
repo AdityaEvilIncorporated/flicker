@@ -7,6 +7,7 @@ export default defineDockUi({
     {
       path: 'day',
       title: 'Payments',
+      group: 'money',
       roles: ['owner', 'manager', 'cashier'],
       load: () => import('./PaymentsScreen'),
     },

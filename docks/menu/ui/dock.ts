@@ -8,7 +8,6 @@ export default defineDockUi({
       path: 'items',
       allOutlets: true,
       title: 'Menu',
-      group: 'setup',
       roles: ['owner', 'manager'],
       nav: 'last',
       load: () => import('./staff/ItemsScreen'),

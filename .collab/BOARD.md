@@ -200,3 +200,4 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-133](tasks/T-133.md) | D21 Meal plans | T-036, T-089 | Strongest | Done (PR 164, PR 172) |
 | [T-134](tasks/T-134.md) | D22 Catering | T-036 | Strongest | Done (PR 167, PR 171) |
 | [T-135](tasks/T-135.md) | The new look | T-103 | Strongest | Done (PR 147, 150, 151, 154, 155, 170, 173). Outlets is looked at once it is merged |
+| [T-136](tasks/T-136.md) | Simpler screens for guests and staff | T-135 | Strongest | Done (PR 174) |

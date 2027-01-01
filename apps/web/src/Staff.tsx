@@ -196,6 +196,7 @@ export function Staff({
         <Settings
           person={person}
           switches={switches}
+          setup={entries.filter((e) => e.screen.group === 'setup')}
           page={settings[1] ?? ''}
           rest={settings[2] ?? ''}
           onChanged={reload}

@@ -64,7 +64,7 @@ export function TableCard({
             href={joined ? `${FLOOR_HREF}/table/${joined.sittingId}` : FLOOR_HREF}
             className="min-h-touch content-center text-label-lg text-primary"
           >
-            {joined ? 'Open it' : 'Back to the floor'}
+            {joined ? 'Open it' : 'Back to the tables'}
           </a>
         }
       />

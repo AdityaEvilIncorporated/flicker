@@ -12,7 +12,7 @@ import {
   type CartItem,
 } from './data';
 
-type Change = (
+export type Change = (
   path: string,
   method: 'POST' | 'PATCH' | 'DELETE',
   body?: unknown,
@@ -208,7 +208,7 @@ function Line({
           {item.addedByMe ? 'Added by you' : 'Added by someone at your table'}
         </span>
         <div className="flex items-center gap-1">
-          {price && (
+          {price ? (
             <Stepper
               label={name}
               text={weighed ? grams(quantity) : String(quantity)}
@@ -218,17 +218,25 @@ function Line({
                   ? () => set(to(quantity + step))
                   : undefined
               }
+              remove={
+                quantity > step
+                  ? undefined
+                  : () => {
+                      if (!disabled) remove();
+                    }
+              }
             />
+          ) : (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={remove}
+              aria-label={`Remove ${name}`}
+              className="grid size-touch shrink-0 place-items-center rounded"
+            >
+              <Trash2 aria-hidden className="size-4" />
+            </button>
           )}
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={remove}
-            aria-label={`Remove ${name}`}
-            className="grid size-touch shrink-0 place-items-center rounded"
-          >
-            <Trash2 aria-hidden className="size-4" />
-          </button>
         </div>
       </div>
     </li>

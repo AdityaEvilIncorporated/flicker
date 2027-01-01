@@ -50,8 +50,11 @@ export interface DockScreen {
   /** Lowercase words and dashes, without slashes. Unique in the dock. */
   readonly path: string;
   readonly title: string;
-  /** The heading it stands under on the home screen: "Guests" or "Set up", else "Today". */
-  readonly group?: 'guests' | 'setup';
+  /**
+   * The heading it stands under on the home screen, else "Today". `setup` is not on the home screen:
+   * what is set once stands in Settings.
+   */
+  readonly group?: 'guests' | 'money' | 'team' | 'stock' | 'setup';
   /** Two or three words beside the title on the home screen, where the title alone is not enough. */
   readonly hint?: string;
   /** Instead of `hint`: how it stands now, such as "None today". Shows text, or nothing. */

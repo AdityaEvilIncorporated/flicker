@@ -5,9 +5,9 @@ export const REASONS: Readonly<Record<string, string>> = {
   joined_another: 'They had joined another party meanwhile.',
   missing_record: 'The party it belongs to is not there.',
   not_served: 'Something they paid for has not been served.',
-  orders_unpaid: 'An order is not paid. Mark it paid first, or close the table from the floor.',
+  orders_unpaid: 'An order is not paid. Mark it paid first, or close the table from Tables.',
   others_joined:
-    'Others were seated there or joined them meanwhile. Free or move the table from the floor when they leave.',
+    'Others were seated there or joined them meanwhile. Free or move the table from Tables when they leave.',
   party_too_large: 'That is too many tables to join.',
   practice_apart: 'Practice tables and real tables cannot be mixed.',
   same_table: 'It names the same table twice.',
@@ -16,5 +16,5 @@ export const REASONS: Readonly<Record<string, string>> = {
   table_occupied: 'Someone else sits at that table.',
   table_taken:
     'Someone else seated this table too. Both are shown as one party: check who sits there.',
-  unpaid: 'Something is not paid. Mark it paid first, or close the table from the floor.',
+  unpaid: 'Something is not paid. Mark it paid first, or close the table from Tables.',
 };

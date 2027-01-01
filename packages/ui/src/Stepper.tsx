@@ -1,4 +1,4 @@
-import { Minus, Plus } from 'lucide-react';
+import { Minus, Plus, Trash2 } from 'lucide-react';
 
 const ROUND =
   'grid size-touch shrink-0 place-items-center rounded bg-surface-high disabled:opacity-40';
@@ -8,22 +8,30 @@ export function Stepper({
   text,
   less,
   more,
+  remove,
 }: {
   label: string;
   text: string;
   less: (() => void) | undefined;
   more: (() => void) | undefined;
+  /** Takes the last one out: then a bin stands where the minus was. */
+  remove?: (() => void) | undefined;
 }) {
+  const last = !less && remove !== undefined;
   return (
     <div className="flex items-center gap-1">
       <button
         type="button"
         className={ROUND}
-        disabled={!less}
-        onClick={less}
-        aria-label={`Less ${label}`}
+        disabled={!less && !last}
+        onClick={less ?? remove}
+        aria-label={last ? `Remove ${label}` : `Less ${label}`}
       >
-        <Minus aria-hidden className="size-4" />
+        {last ? (
+          <Trash2 aria-hidden className="size-4" />
+        ) : (
+          <Minus aria-hidden className="size-4" />
+        )}
       </button>
       <span className="min-w-10 text-center text-title" aria-live="polite">
         {text}

@@ -32,8 +32,7 @@ async function addTable(page: Page, name: string) {
   });
 }
 const orderOn = async (phone: Page) => {
-  await button(phone, /Masala dosa/).click();
-  await button(phone, /Add to the cart/).click();
+  await button(phone, 'Add Masala dosa').click();
   await button(phone, /in the cart/).click();
   await button(phone, 'Send to your waiter').click();
   await expect(phone.getByText('Waiting for your waiter')).toBeVisible();

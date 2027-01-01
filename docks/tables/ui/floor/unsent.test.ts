@@ -156,7 +156,7 @@ test('what the server took counts until an answer that has it, and what it holds
   const shown = show(start, [held], [open]);
   expect(at(shown)[0]).toEqual([10, false]);
   expect(shown.sittings[0]?.notes).toEqual([
-    'Freeing the table was not saved: Something is not paid. Mark it paid first, or close the table from the floor.',
+    'Freeing the table was not saved: Something is not paid. Mark it paid first, or close the table from Tables.',
   ]);
   // The server does not show its content to everyone: this device has its own copy.
   expect(show(start, [held], [{ ...open, body: undefined }]).sittings[0]?.notes).toHaveLength(1);

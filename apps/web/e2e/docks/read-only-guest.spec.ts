@@ -32,9 +32,8 @@ test('a guest who loads the page again finishes, and a new guest is sent to the 
   };
 
   const guest = await open(t4);
-  await button(guest, /Masala dosa/).click();
-  await button(guest, /Add to the cart/).click();
-  await expect(guest.getByRole('dialog')).toBeHidden();
+  await button(guest, 'Add Masala dosa').click();
+  await expect(button(guest, 'More Masala dosa')).toBeVisible();
   await button(guest, /in the cart/).click();
   await button(guest, 'Send to your waiter').click();
   await expect(guest.getByText('Waiting for your waiter')).toBeVisible();

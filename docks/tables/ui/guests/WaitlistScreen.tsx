@@ -91,7 +91,7 @@ function List({
             className="flex min-h-touch items-center gap-2 rounded bg-surface-high px-3 text-label-lg"
           >
             <CalendarDays aria-hidden className="size-5" />
-            Bookings
+            Reservations
           </a>
         )}
       </Header>

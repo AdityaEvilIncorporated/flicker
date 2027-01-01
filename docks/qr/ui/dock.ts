@@ -20,9 +20,9 @@ export default defineDockUi({
     },
     {
       path: 'places',
-      title: 'Order places',
+      title: 'QR codes',
       group: 'setup',
-      hint: 'Rooms and codes',
+      hint: 'Print them for tables and rooms',
       roles: ['owner', 'manager', 'waiter'],
       load: () => import('./staff/PlacesScreen'),
     },

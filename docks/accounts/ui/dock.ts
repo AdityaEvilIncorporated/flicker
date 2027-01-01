@@ -10,6 +10,7 @@ export default defineDockUi({
       path: 'month',
       acrossOutlets: true,
       title: 'Accounts',
+      group: 'money',
       hint: 'The month, roughly',
       roles: MANAGERS,
       load: () => import('./MonthScreen'),
@@ -17,12 +18,14 @@ export default defineDockUi({
     {
       path: 'expenses',
       title: 'Expenses',
+      group: 'money',
       roles: MANAGERS,
       load: () => import('./ExpensesScreen'),
     },
     {
       path: 'customers',
       title: 'Paying later',
+      group: 'money',
       hint: 'What customers owe',
       roles: MANAGERS,
       load: () => import('./CustomersScreen'),

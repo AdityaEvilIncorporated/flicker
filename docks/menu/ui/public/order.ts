@@ -30,6 +30,23 @@ export function withLine(lines: readonly Line[], line: Line, weighed = false): r
   return lines.map((l) => (l === same ? { ...l, quantity } : l));
 }
 
+/** A dish as it is, added from the menu with one tap. The key is the one that the item's own page gives it too. */
+export const simpleLine = (item: PublicItem, quantity: number): Line => ({
+  key: `${item.id} `,
+  itemId: item.id,
+  variantId: null,
+  choices: [],
+  quantity,
+});
+
+/** Nothing to choose, and the price on the menu is the one that counts: one tap is enough. */
+export const oneTap = (item: PublicItem, atTable: boolean) =>
+  item.unit === 'piece' &&
+  item.variants.length === 0 &&
+  item.groups.length === 0 &&
+  canOrder(item, atTable) &&
+  priceFor(item, atTable) === (item.price ?? item.parcel);
+
 export interface PricedLine {
   readonly line: Line;
   readonly label: string;

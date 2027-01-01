@@ -1,5 +1,6 @@
-import { callServer, type DockSwitch } from '@flicker/dock-sdk/ui';
+import { callServer, type DockSwitch, type Entry } from '@flicker/dock-sdk/ui';
 import { Button } from '@flicker/ui';
+import type { ReactNode } from 'react';
 import type { Person } from '../session';
 import { AddDevice } from './AddDevice';
 import { DeviceSetup, Devices } from './Devices';
@@ -17,6 +18,8 @@ import { PayPages } from '../pay/PayPages';
 export interface SettingsProps {
   person: Person;
   switches: readonly DockSwitch[];
+  /** What this person may set up in the features that are on. */
+  setup: readonly Entry[];
   /** The part of the address after `#/settings/`. */
   page: string;
   /** What follows the page, such as one entry of the agreement. */
@@ -26,9 +29,18 @@ export interface SettingsProps {
   onLock: () => void;
 }
 
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h2 className="pb-2 text-heading">{title}</h2>
+      <ul className={LIST}>{children}</ul>
+    </section>
+  );
+}
+
 /** Everything about staff, devices, features and sign-in. Loaded only when opened. */
 export default function Settings(props: SettingsProps) {
-  const { person, switches, page, rest, onChanged, onSwitch, onLock } = props;
+  const { person, switches, setup, page, rest, onChanged, onSwitch, onLock } = props;
   const { role, staffId } = person;
   const owner = role === 'owner';
   // Signed in by email on their own browser, not by PIN on a shared device.
@@ -58,14 +70,51 @@ export default function Settings(props: SettingsProps) {
 
   return (
     <Page back="#/">
-      <ul className={LIST}>
-        {manages(role) && (
-          <>
-            <LinkRow href="#/settings/staff" title="Staff and roles" />
-            <LinkRow href="#/settings/devices" title="Devices" />
-            {features && <LinkRow href="#/settings/features" title="Features" />}
-          </>
-        )}
+      {manages(role) && (
+        <Section title="Restaurant">
+          <LinkRow href="#/settings/staff" title="Staff and roles" />
+          <LinkRow href="#/settings/devices" title="Devices" />
+          {features && <LinkRow href="#/settings/features" title="Features" />}
+          {owner && away && (
+            <LinkRow href="#/settings/plan" title="Your plan" note="Features, trial and price" />
+          )}
+          {owner && away && (
+            <LinkRow
+              href="#/settings/agreement"
+              title="Your agreement"
+              note="What you agreed to, and when"
+            />
+          )}
+          {owner && (
+            <LinkRow
+              href="#/settings/legal"
+              title="Legal details"
+              note="Name and address, GST and FSSAI numbers"
+            />
+          )}
+          {person.permissions.includes('reports.view') && (
+            <LinkRow href="#/activity" title="Activity log" />
+          )}
+          {owner && <LinkRow href="#/data" title="Download my data" />}
+        </Section>
+      )}
+      {(setup.length > 0 || (owner && away)) && (
+        <Section title="Set up">
+          {owner && away && <LinkRow href="#/setup" title="Before the first guest" />}
+          {setup.map(({ dock, screen, href }) => {
+            const note =
+              dock.state === 'stopped'
+                ? 'Stopped'
+                : dock.state === 'read_only'
+                  ? 'Read-only'
+                  : screen.hint;
+            return <LinkRow key={href} href={href} title={screen.title} {...(note && { note })} />;
+          })}
+        </Section>
+      )}
+      <Section title="You and this device">
+        {!away && <LinkRow href="#/settings/pin" title="Change my PIN" />}
+        {owner && <LinkRow href="#/settings/security" title="Security" />}
         {away && (
           <LinkRow
             href="#/settings/device-setup"
@@ -73,39 +122,11 @@ export default function Settings(props: SettingsProps) {
             note="Staff sign in here with their PIN"
           />
         )}
-        {owner && away && (
-          <LinkRow href="#/setup" title="Set up" note="What to do before the first guest" />
-        )}
-        {owner && away && (
-          <LinkRow href="#/settings/plan" title="Your plan" note="Features, trial and price" />
-        )}
-        {owner && away && (
-          <LinkRow
-            href="#/settings/agreement"
-            title="Your agreement"
-            note="What you agreed to, and when"
-          />
-        )}
-        {owner && (
-          <LinkRow
-            href="#/settings/legal"
-            title="Legal details"
-            note="Name and address, GST and FSSAI numbers"
-          />
-        )}
-        {owner && <LinkRow href="#/settings/security" title="Security" />}
-        {!away && <LinkRow href="#/settings/pin" title="Change my PIN" />}
-      </ul>
-      <ul className={LIST}>
         <LinkRow href="#/alerts" title="Alerts" />
         {!away && <LinkRow href="#/records" title="On this device" note="Waiting, send and scan" />}
-        {person.permissions.includes('reports.view') && (
-          <LinkRow href="#/activity" title="Activity log" />
-        )}
-        {owner && <LinkRow href="#/data" title="Download my data" />}
         <LinkRow href="#/install" title="Add to home screen" />
         {manages(role) && <LinkRow href="#/update" title="App update" />}
-      </ul>
+      </Section>
       {away ? (
         <Button look="secondary" block onClick={() => void signOut()}>
           Sign out

@@ -98,7 +98,7 @@ export function FloorWaiting({
   if (!error) return <Loading onRetry={() => reload()} />;
   return (
     <ErrorState
-      title={error.code === 'OFFLINE' ? 'No connection' : 'Could not load the floor'}
+      title={error.code === 'OFFLINE' ? 'No connection' : 'Could not load the tables'}
       action={<Button onClick={() => reload()}>Try again</Button>}
     >
       {error.code === 'OFFLINE' ? 'Check the internet, then try again.' : error.message}
@@ -183,9 +183,9 @@ const REFUSALS: Record<string, string> = {
   table_closed: 'That table has already been freed.',
   party_too_large: 'That is too many tables to join.',
   orders_unpaid: 'An order is not paid yet. Mark it paid on the order.',
-  id_used: 'This was already saved. Check the floor.',
+  id_used: 'This was already saved. Check the tables.',
   name_taken: 'That name is already used.',
-  floor_full: 'The floor has no room for more of these.',
+  floor_full: 'There is no room for more of these.',
   archive_full: 'Too much was archived to add more. Rename something you no longer use instead.',
   section_not_empty: 'Move or archive its tables first.',
   table_in_use: 'A diner has something open at this table.',

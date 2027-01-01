@@ -192,7 +192,7 @@ test('the owner chooses a look, and both diner pages wear it', async ({ page, br
     await loaded(diner);
     await check(diner, `02-menu-warm-${scheme}`);
     await diner.goto(`${DINER}/#/d/qr/view/${table.code.code}`);
-    await expect(diner.getByRole('button', { name: /Masala dosa/ })).toBeVisible();
+    await expect(diner.getByRole('button', { name: /^Veg Masala dosa/ })).toBeVisible();
     await expect(diner.locator('html')).toHaveAttribute('data-look', 'warm');
     await loaded(diner);
     await check(diner, `03-table-warm-${scheme}`);
@@ -210,7 +210,7 @@ test('the owner chooses a look, and both diner pages wear it', async ({ page, br
   await expect(diner.locator('html')).toHaveAttribute('data-look', 'dark');
   await loaded(diner);
   await check(diner, '05-menu-dark');
-  await diner.getByRole('button', { name: /Masala dosa/ }).click();
+  await diner.getByRole('button', { name: /^Veg Masala dosa/ }).click();
   await check(diner, '06-dish-dark');
   await context.close();
 });

@@ -2,6 +2,8 @@ import { DinerSlot, type ScreenProps } from '@flicker/dock-sdk/ui';
 import {
   cx,
   Empty,
+  FindDish,
+  findsDish,
   Loading,
   LookCover,
   LookLogo,
@@ -13,6 +15,7 @@ import {
 import { useEffect, useState } from 'react';
 import type { PublicItem, PublicMenu } from '../../client/public-menu';
 import { DietMark, DIETS } from './common';
+import { Dish } from './Dish';
 import { ItemSheet } from './ItemSheet';
 import { menuAddress, usePublicMenu } from './load';
 import { unanswered } from './SendHere';
@@ -23,11 +26,11 @@ import {
   money,
   priceLine,
   priceOrder,
+  simpleLine,
   withLine,
   type Line,
 } from './order';
 import { OrderSheet } from './OrderSheet';
-import { priceText, takeawayOnly } from './prices';
 import { readAddress, tableLabel } from './table';
 
 type Diet = PublicItem['diet'];
@@ -123,13 +126,16 @@ function Menu({
   const [openId, setOpen] = useState<string>();
   const [lines, setLines] = useState<readonly Line[]>([]);
   const [reviewing, setReviewing] = useState(false);
+  const [text, setText] = useState('');
 
   const all = menu.categories.flatMap((c) => c.items);
   const present = (Object.keys(DIETS) as Diet[]).filter((d) => all.some((i) => i.diet === d));
   // A diet picked before the menu changed must not hide everything with no way back.
   const chosen = diets.filter((d) => present.includes(d));
   const categories = menu.categories.flatMap((category) => {
-    const items = category.items.filter((i) => chosen.length === 0 || chosen.includes(i.diet));
+    const items = category.items.filter(
+      (i) => (chosen.length === 0 || chosen.includes(i.diet)) && findsDish(i, text),
+    );
     return items.length === 0 ? [] : [{ ...category, items }];
   });
   useLook(menu.look.theme);
@@ -154,6 +160,14 @@ function Menu({
       return withLine(room, line, weighed);
     });
     setOpen(undefined);
+  };
+  /** A dish without choices, counted on the menu itself. */
+  const setCount = (item: PublicItem, count: number) => {
+    const line = simpleLine(item, count);
+    if (!lines.some((l) => l.key === line.key)) return add(line);
+    setLines((was) =>
+      was.flatMap((l) => (l.key !== line.key ? [l] : count > 0 ? [{ ...l, quantity: count }] : [])),
+    );
   };
 
   return (
@@ -189,6 +203,8 @@ function Menu({
           </Button>
         </div>
       )}
+
+      <FindDish dishes={all.length} text={text} found={categories.length > 0} onText={setText} />
 
       {(present.length > 1 || categories.length > 1) && (
         <div className="sticky top-0 z-10 -mx-4 flex flex-col gap-1 bg-surface px-4 py-2">
@@ -254,38 +270,16 @@ function Menu({
                 key={item.id}
                 className="[contain-intrinsic-size:auto_5rem] [content-visibility:auto]"
               >
-                <button
-                  type="button"
-                  onClick={() => setOpen(item.id)}
-                  className={cx(
-                    'flex w-full gap-3 px-4 py-3 text-left -outline-offset-2',
-                    item.soldOut && 'text-on-surface-variant',
-                  )}
-                >
-                  <span className="pt-1">
-                    <DietMark diet={item.diet} />
-                  </span>
-                  <span className="min-w-0 grow">
-                    <span className="block break-words text-body-lg font-semibold">
-                      {item.name}
-                    </span>
-                    {item.description && (
-                      <span className="line-clamp-2 break-words text-on-surface-variant">
-                        {item.description}
-                      </span>
-                    )}
-                    {takeawayOnly(item) && (
-                      <span className="block text-caption">Takeaway only</span>
-                    )}
-                  </span>
-                  <span className="shrink-0 text-right">
-                    <span className="block text-label-lg">{priceText(item)}</span>
-                    {mixedTax && !item.taxIncluded && (
-                      <span className="block text-caption">+ tax</span>
-                    )}
-                    {item.soldOut && <span className="block text-label">Sold out</span>}
-                  </span>
-                </button>
+                <Dish
+                  item={item}
+                  atTable={atTable}
+                  ordering={orders && canOrder(item, atTable)}
+                  lines={lines.filter((l) => l.itemId === item.id)}
+                  full={order.lines.length >= MAX_LINES}
+                  plusTax={mixedTax && !item.taxIncluded}
+                  onOpen={() => setOpen(item.id)}
+                  onCount={(count) => setCount(item, count)}
+                />
               </li>
             ))}
           </ul>

@@ -87,8 +87,7 @@ test('takeaway orders stop on open phones, for every restaurant at once', async 
   await expect(choice).toHaveValue('app');
   const address = (await page.getByText(/#\/d\/menu\/view\//).textContent()) ?? '';
   const phone = await phoneAt(browser, `${DINER}/${address.slice(address.indexOf('#'))}`);
-  await button(phone, /Masala dosa/).click();
-  await button(phone, /^Add to order/).click();
+  await button(phone, 'Add Masala dosa').click();
   await button(phone, /^View order/).click();
   await expect(button(phone, 'Send order')).toBeVisible();
 
