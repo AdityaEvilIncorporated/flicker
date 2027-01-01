@@ -111,8 +111,7 @@ test('an owner opens a second outlet, with prices of its own', async ({ page, br
   // One price for all says first who keeps their own, and leaves it alone without a tick.
   await dish(page, /Masala dosa/).click();
   await link(page, 'Set a price for all outlets').click();
-  await expect(heading(page, 'Masala dosa')).toBeVisible();
-  await page.getByLabel('Dine-in').fill('150');
+  await page.getByRole('region', { name: 'Price on the menu' }).getByLabel('Dine-in').fill('150');
   await expect(page.getByRole('region', { name: 'Uses the menu price' })).toContainText(
     /Main.*₹140.*₹150/,
   );
@@ -179,9 +178,13 @@ test('an owner opens a second outlet, with prices of its own', async ({ page, br
     .click();
   await button(till, 'Make bill').click();
   await button(till, 'Make bill for ₹168').click();
-  await expect(button(till, /^Take payment/)).toBeVisible();
+  await button(till, /^Take payment/).click();
+  await button(till, 'Cash').click();
+  await button(till, 'Exact').click();
+  await button(till, 'Take ₹168').click();
+  await expect(button(till, /^Take payment/)).toBeHidden();
   await page.reload();
-  await expect(page.getByRole('row', { name: /Beach Road.*168.*1/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Beach Road ₹168 1 ₹168/ })).toBeVisible();
   await checked(page, 'compare');
   await page.getByRole('main').getByRole('link', { name: 'Month' }).click();
   await expect(page.getByRole('row', { name: /Beach Road.*168/ })).toBeVisible();

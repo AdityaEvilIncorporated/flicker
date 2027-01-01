@@ -22,7 +22,7 @@ export default function CompareScreen({ rest }: ScreenProps) {
   const { fromDay, toDay } = spanOf(kind, day);
   const last = toDay >= now;
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+    <div className="flex w-full max-w-3xl flex-col gap-4">
       <PageHeader title="Compare outlets" />
       <div role="group" aria-label="Length" className="flex flex-wrap gap-2">
         {KINDS.map(({ value, label }) => (
