@@ -18,7 +18,7 @@ export function Waiting({ error, reload }: { error: ServerError | undefined; rel
 }
 
 const WARNING =
-  'flex gap-2 rounded-md border border-secondary bg-secondary-container p-3 text-body-lg text-on-secondary-container';
+  'flex gap-2 rounded bg-secondary-container p-3 text-body-lg text-on-secondary-container';
 
 const clock = (at: number) =>
   new Intl.DateTimeFormat('en-IN', {
@@ -96,7 +96,7 @@ export function SlipWarning({
 }
 
 export const LINK =
-  'inline-flex min-h-touch items-center justify-center gap-2 rounded border border-outline bg-surface-bright px-4 text-label-lg';
-export const CARDS = 'grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3';
+  'inline-flex min-h-touch items-center justify-center gap-2 rounded bg-surface-high px-4 text-label-lg';
+export const CARDS = 'grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4';
 export const BIG = 'min-h-16 text-title';
 export const BOARD = '#/d/kitchen/board';

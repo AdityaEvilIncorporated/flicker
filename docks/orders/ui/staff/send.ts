@@ -4,7 +4,7 @@ import {
   isNoAnswer,
   ServerError,
   useDevice,
-  replacePage,
+  replaceSteps,
 } from '@flicker/dock-sdk/ui';
 import { useToast } from '@flicker/ui';
 import { useState } from 'react';
@@ -111,6 +111,13 @@ function stillOn(order: Order, lines: readonly CartLine[], tried: readonly strin
     return !line || fewer ? [saved.name] : [];
   });
 }
+
+/** In place of the pad and its cart, which are empty now. */
+const showSent = (orderId: string) =>
+  replaceSteps(
+    window.location.hash.replace(/\/(cart|quick|phone)$/, ''),
+    `${PAD_HREF}/sent/${orderId}`,
+  );
 
 /** Sends the cart: a new order, or more lines for one. */
 export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
@@ -445,7 +452,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
               : 'Saved on this device. It is sent when the internet is back.',
           );
           window.location.hash = orderHref(target.order.orderId);
-        } else replacePage(`${PAD_HREF}/sent/${orderId}`);
+        } else await showSent(orderId);
         if (unpaid) toast(unpaid, { failed: true });
         return;
       }
@@ -463,7 +470,7 @@ export function useSend({ cart, items, target, who, reloadMenu }: PageProps) {
         if (target.kind === 'table' && order.place && order.place.placeId !== target.tableId) {
           toast(`They moved. The order went to ${order.place.name}.`);
         }
-        replacePage(`${PAD_HREF}/sent/${order.orderId}`);
+        await showSent(order.orderId);
       }
       if (unpaid) toast(unpaid, { failed: true });
     });

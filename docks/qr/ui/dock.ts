@@ -1,5 +1,4 @@
 import { defineDockUi } from '@flicker/dock-sdk/ui';
-import { BellRing, MapPin, QrCode, Settings2 } from 'lucide-react';
 
 /** Kept small: the app reads this at start. Screens are fetched when first opened. */
 export default defineDockUi({
@@ -8,8 +7,6 @@ export default defineDockUi({
     {
       path: 'orders',
       title: 'QR orders',
-      hint: 'Accept what tables send',
-      icon: QrCode,
       roles: ['owner', 'manager', 'waiter', 'cashier'],
       nav: true,
       load: () => import('./staff/OrdersScreen'),
@@ -17,27 +14,23 @@ export default defineDockUi({
     {
       path: 'calls',
       title: 'Table calls',
-      hint: 'Water, bill and help',
-      icon: BellRing,
+      group: 'guests',
       roles: ['owner', 'manager', 'waiter', 'cashier'],
       load: () => import('./staff/CallsScreen'),
     },
     {
       path: 'places',
       title: 'Order places',
-      hint: 'Rooms, outdoor spots and printed codes',
-      icon: MapPin,
+      group: 'setup',
+      hint: 'Rooms and codes',
       roles: ['owner', 'manager', 'waiter'],
-      more: ['owner', 'manager', 'waiter'],
       load: () => import('./staff/PlacesScreen'),
     },
     {
       path: 'settings',
       title: 'QR ordering',
-      hint: 'Pause orders, who accepts, waiting time',
-      icon: Settings2,
+      group: 'setup',
       roles: ['owner', 'manager', 'cashier'],
-      more: ['owner', 'manager', 'cashier'],
       load: () => import('./staff/SettingsScreen'),
     },
   ],

@@ -154,6 +154,8 @@ test('dishes added in Orders wait for the guests, with and without internet', as
   await answered;
   await expect(waits).toContainText('1× Medu vada');
   await expect(waits.getByRole('button')).toHaveCount(0);
+  await expect(waits).toContainText('A manager, or whoever accepts QR orders here, can answer');
+  await accessible(page, '97-who-can-answer');
   await signIn(page, MANAGER);
   await page.goto(`/#/d/orders/open/${orderId}`);
   await takeBack.click(SOON);

@@ -74,7 +74,7 @@ export function Archive({ menu, reload, canChange }: PageProps) {
         <>
           <ul aria-label="Archived items" className={CARD}>
             {list.data.items.map((item) => (
-              <li key={item.id} className="flex min-h-14 items-center gap-3 px-3">
+              <li key={item.id} className="flex min-h-14 items-center gap-3 px-4">
                 <span className="grow">{item.name}</span>
                 {canChange && (
                   <Button

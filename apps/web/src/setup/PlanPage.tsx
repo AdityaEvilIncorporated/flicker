@@ -49,7 +49,7 @@ export function PlanPage() {
       {(pay?.failed || (due !== null && due.payBy !== null)) && (
         <div
           role="status"
-          className="rounded-md border border-secondary bg-secondary-container p-4 text-on-secondary-container"
+          className="rounded bg-secondary-container p-4 text-on-secondary-container"
         >
           <p className="text-title">
             {pay?.failed

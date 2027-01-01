@@ -56,7 +56,7 @@ function PlaceList({
   const chosen: Place | undefined = [...places, ...practice].find((p) => p.placeId === open);
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <Header title="Order places" />
       <Stale error={error} />
       {places.length === 0 && (

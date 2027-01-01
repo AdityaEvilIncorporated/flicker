@@ -54,15 +54,15 @@ export default function BillsScreen({ canChange, canFinish, rest }: ScreenProps)
   }
   if (seesAll && (first === '' || isBill)) {
     return (
-      <div className="print:block lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-6">
-        <div className={`mx-auto w-full max-w-md print:hidden ${isBill ? 'hidden lg:block' : ''}`}>
+      <div className="print:block lg:grid lg:grid-cols-2 lg:gap-8">
+        <div className={`column print:hidden ${isBill ? 'hidden lg:block' : ''}`}>
           <List canChange={canChange} canFinish={canFinish} current={first} />
         </div>
-        <div className="mx-auto w-full max-w-md lg:max-w-none">{isBill && page()}</div>
+        <div className="column lg:max-w-md">{isBill && page()}</div>
       </div>
     );
   }
-  return <div className="mx-auto flex w-full max-w-md flex-col gap-3">{page()}</div>;
+  return <div className="column flex flex-col gap-3">{page()}</div>;
 }
 
 function List({
@@ -98,7 +98,7 @@ function List({
             value={day}
             max={today()}
             onChange={(e) => e.target.value !== '' && setDay(e.target.value)}
-            className="h-touch rounded-md border border-outline bg-surface-bright px-3 text-body-lg"
+            className="h-touch rounded border border-outline bg-surface-bright px-3 text-body-lg"
           />
         </div>
         <Made key={day} day={day} current={current} />
@@ -148,17 +148,15 @@ function Made({ day, current }: { day: string; current: string }) {
               <a
                 href={billHref(b.billId)}
                 aria-current={b.billId === current ? 'true' : undefined}
-                className={`${ROW} aria-[current]:bg-primary-container aria-[current]:text-on-primary-container`}
+                className={`${ROW} aria-[current]:bg-surface-high`}
               >
                 <span className="min-w-0 grow">
-                  <span className="block truncate text-label-lg">
-                    {b.label ?? 'Without an order'}
-                  </span>
+                  <span className="block truncate text-title">{b.label ?? 'Without an order'}</span>
                   <span className="block text-caption">
-                    {shortNumber(b.number)} · {clockText(b.issuedAt)}
+                    {shortNumber(b.number)}, {clockText(b.issuedAt)}
                   </span>
                 </span>
-                <span className={`text-label-lg ${b.void ? 'font-normal line-through' : ''}`}>
+                <span className={`text-title ${b.void ? 'font-normal line-through' : ''}`}>
                   {rupees(b.void ? b.totalPaise : b.payablePaise)}
                 </span>
                 <BillChip bill={b} />

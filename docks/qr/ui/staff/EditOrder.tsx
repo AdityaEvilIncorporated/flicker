@@ -122,7 +122,7 @@ export function EditOrder({
     );
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    <div className="column flex flex-col gap-3">
       <Header
         back={back}
         title={`${kind === 'edit' ? 'Change order' : 'Add dishes'}, ${order.placeName}`}
@@ -146,9 +146,9 @@ export function EditOrder({
         </Warning>
       )}
       {lines.length > 0 && (
-        <ul className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-bright">
+        <ul className="panel-rows divide-y divide-outline-variant">
           {lines.map((line) => (
-            <li key={line.lineId} className="flex items-center gap-2 p-3">
+            <li key={line.lineId} className="flex items-center gap-2 px-4 py-3">
               <span className="min-w-0 grow">{lineTitle(line)}</span>
               {line.amount.unit === 'piece' ? (
                 <Stepper

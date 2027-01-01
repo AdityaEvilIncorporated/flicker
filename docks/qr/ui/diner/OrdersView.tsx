@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { ChangeLines, totalAfter, waitingChange, wasConfirmedAtTable } from '../changes';
-import { amountText, clock, money, taxWord, type Order, type OrderLine } from './data';
+import { amountText, clock, money, taxWord, underway, type Order, type OrderLine } from './data';
 
 interface Look {
   readonly word: string;
@@ -18,9 +18,9 @@ interface Look {
   readonly tone: string;
 }
 
-const GOOD = 'border-primary bg-primary-container text-on-primary-container';
-const WAIT = 'border-secondary bg-secondary-container text-on-secondary-container';
-const BAD = 'border-error bg-error-container text-on-error-container';
+const GOOD = 'text-primary';
+const WAIT = 'text-secondary';
+const BAD = 'text-error';
 
 function lookOf(order: Order): Look {
   if (waitingChange(order)) {
@@ -45,6 +45,12 @@ function lookOf(order: Order): Look {
     default:
       return { word: 'Accepted', icon: Check, tone: GOOD };
   }
+}
+
+/** First what they have to answer, then what is still to come, then the rest. */
+function rank(order: Order): number {
+  if (waitingChange(order)) return 0;
+  return underway(order) ? 1 : 2;
 }
 
 const STATE_WORDS = {
@@ -110,6 +116,7 @@ export function OrdersView({
     );
   }
 
+  const sorted = [...orders].sort((a, b) => rank(a) - rank(b));
   return (
     <div className="flex flex-col gap-4">
       {waitMinutes !== null &&
@@ -118,11 +125,11 @@ export function OrdersView({
             o.status === 'waiting' ||
             (o.status === 'accepted' && (o.stage === 'accepted' || o.stage === 'preparing')),
         ) && (
-          <p className="rounded-md border border-outline-variant bg-surface-bright p-3">
+          <p>
             Food is taking about <strong>{waitMinutes} minutes</strong> just now.
           </p>
         )}
-      {orders.map((order) => {
+      {sorted.map((order) => {
         const { word, icon: Icon, tone } = lookOf(order);
         const asked = waitingChange(order);
         const total = asked ? totalAfter(order, asked) : order.totalPaise;
@@ -131,16 +138,16 @@ export function OrdersView({
           <section
             key={order.orderId}
             aria-label={`Order sent at ${clock.format(new Date(order.sentAt))}`}
-            className="flex flex-col gap-2 rounded-md border border-outline-variant bg-surface-bright p-3"
+            className="flex flex-col gap-2 border-t-2 border-on-surface pt-4 pb-2"
           >
-            <p role="status" className={cx('flex gap-2 rounded border p-2 text-title', tone)}>
-              <Icon aria-hidden className="size-5 shrink-0 self-center" />
+            <p role="status" className={cx('flex items-center gap-2 text-headline', tone)}>
+              <Icon aria-hidden className="size-6 shrink-0" />
               {word}
             </p>
             {order.status === 'rejected' && order.rejectReason && (
-              <p className="break-words">{order.rejectReason}</p>
+              <p className="break-words text-body-lg">{order.rejectReason}</p>
             )}
-            <p className="text-caption text-on-surface-variant">
+            <p className="text-on-surface-variant">
               Sent at {clock.format(new Date(order.sentAt))}
             </p>
             {!asked && wasConfirmedAtTable(order) && (
@@ -227,7 +234,7 @@ export function OrdersView({
                     </li>
                   ))}
                 </ul>
-                <p className="flex justify-between gap-3 text-label-lg">
+                <p className="flex justify-between gap-3 border-t border-outline-variant pt-2 text-label-lg">
                   <span>Total, {taxWord(order.lines.map((l) => l.taxClass))}</span>
                   <span>{money(order.totalPaise)}</span>
                 </p>

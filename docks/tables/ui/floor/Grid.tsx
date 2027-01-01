@@ -47,24 +47,26 @@ const Tile = memo(
   function Tile({ name, state, line, foot, href, onClick, current, practice }: TileProps) {
     const { word, Icon } = MARK[state];
     const look = cx(
-      'flex h-28 w-full flex-col justify-between rounded-md border-2 p-3 text-left',
+      'flex h-32 w-full flex-col justify-between rounded-lg border-2 px-3 py-2.5 text-left',
       TILE[state],
       // Its edge stays visible in every colour, so it is never taken for a real table.
       practice && 'border-dashed',
-      practice && state !== 'free' && 'border-current!',
+      practice && 'border-current!',
       current && 'outline-3 outline-offset-1 outline-primary',
     );
     const inside = (
       <>
         <span className="flex items-start justify-between gap-1">
-          <span className="min-w-0 truncate text-heading">{name}</span>
-          <span className="flex shrink-0 items-center gap-1 text-label">
+          <span className="figure min-w-0 truncate text-display">{name}</span>
+          <span className="flex shrink-0 items-center gap-1 pt-1 text-label">
             <Icon aria-hidden className="size-4" />
             {word}
           </span>
         </span>
-        <span className="truncate">{line}</span>
-        <span className="truncate text-label">{foot}</span>
+        <span className="flex flex-col">
+          <span className="truncate">{line}</span>
+          <span className="min-h-5 truncate text-label">{foot}</span>
+        </span>
       </>
     );
     if (href !== undefined) {
@@ -116,7 +118,7 @@ export function TableGrid({
     <ul
       aria-label={label}
       className={cx(
-        'grid gap-2',
+        'grid gap-2 lg:gap-3',
         // The names of practice tables are long. There are only two.
         practice
           ? 'sm:grid-cols-2'
@@ -152,7 +154,7 @@ export function TableGrid({
                       since(party.startedAt, now),
                     ]
                       .filter(Boolean)
-                      .join(' · ')
+                      .join(', ')
                   : (table.waitingOrders ?? 0) > 0 && freeLine(table) !== TO_ACCEPT
                     ? TO_ACCEPT
                     : table.unsent

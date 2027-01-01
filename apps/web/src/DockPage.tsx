@@ -33,7 +33,7 @@ export function DockPage({
       {notice && (
         <p
           role="status"
-          className="flex gap-2 rounded-md border border-secondary bg-secondary-container p-4 text-on-secondary-container"
+          className="flex gap-2 rounded bg-secondary-container p-4 text-on-secondary-container"
         >
           <Info aria-hidden className="size-5 shrink-0" />
           {notice}

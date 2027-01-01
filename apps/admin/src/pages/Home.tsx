@@ -1,32 +1,36 @@
-import { Chip } from '@flicker/ui';
 import type { ReactNode } from 'react';
 import { useLoad } from '../api';
 import { OrderingSwitch } from '../OrderingSwitch';
-import { LINK_BUTTON, Panel, Ready, Row, Rows } from '../parts';
+import { LINK, Ready, Row, Rows } from '../parts';
 import type { HomePage, Me } from '../types';
-import { PaymentsThatNeedYou } from './Online';
+import { usePaymentRows } from './Online';
 import { count, day, dayAndTime, featureName, rupees, stopWords } from '../words';
 
 const link = (to: string, about: string, words: string) => (
-  <a className={LINK_BUTTON} href={`#/${to}`} aria-label={`${words}: ${about}`}>
+  <a className={LINK} href={`#/${to}`} aria-label={`${words}: ${about}`}>
     {words}
   </a>
 );
 
 function Figure({ name, value, to }: { name: string; value: ReactNode; to: string }) {
   return (
-    <a
-      href={`#/${to}`}
-      className="rounded-md border border-outline-variant bg-surface-bright p-4 text-on-surface"
-    >
-      <span className="block text-caption text-on-surface-variant">{name}</span>
-      <span className="block text-headline">{value}</span>
+    <a href={`#/${to}`} className="block py-2">
+      <span className="block text-on-surface-variant">{name}</span>
+      <span className="block text-title">{value}</span>
     </a>
   );
 }
 
+/** Rows between plain lines, without a box. */
+const Lines = ({ children }: { children: ReactNode }) => (
+  <div className="border-y border-outline-variant">
+    <Rows>{children}</Rows>
+  </div>
+);
+
 export function Home({ me }: { me: Me }) {
   const page = useLoad<HomePage>('home');
+  const payments = usePaymentRows();
   const boss = me.level === 'superadmin';
   return (
     <Ready from={page}>
@@ -43,6 +47,16 @@ export function Home({ me }: { me: Me }) {
                   end={link('health', 'fault list', 'Open health')}
                 />,
               ]),
+          ...(home.backupsOk
+            ? []
+            : [
+                <Row
+                  key="backups"
+                  title="No good backup for a day"
+                  text="Someone should look at why"
+                  end={link('health', 'backups', 'Open health')}
+                />,
+              ]),
           ...home.stopped.map((dockId) => (
             <Row
               key={dockId}
@@ -51,7 +65,7 @@ export function Home({ me }: { me: Me }) {
               end={link('prices', featureName(dockId), 'Open')}
             />
           )),
-          ...(home.ordering.everywhere
+          ...(home.ordering.everywhere && !boss
             ? [
                 <Row
                   key="ordering"
@@ -73,7 +87,7 @@ export function Home({ me }: { me: Me }) {
                 <Row
                   key={r.id}
                   title={r.name}
-                  text={`Signup request${r.city ? ` from ${r.city}` : ''}, ${day(r.createdAt)}`}
+                  text={`${r.city ? `${r.city}, asked` : 'Asked'} on ${day(r.createdAt)}`}
                   end={link(`requests/${r.id}`, r.name, 'Set price')}
                 />
               ))
@@ -104,126 +118,85 @@ export function Home({ me }: { me: Me }) {
               end={link(`restaurants/${t.restaurantId}/features`, t.name, 'Open')}
             />
           )),
+          ...payments,
+          ...home.unpaid.map((u) => {
+            const since = u.readOnlyFrom !== null && new Date(u.readOnlyFrom) <= new Date();
+            const then =
+              u.readOnlyFrom === null
+                ? 'Owner not told yet'
+                : `Read-only ${since ? 'since' : 'from'} ${day(u.readOnlyFrom)}`;
+            return (
+              <Row
+                key={`unpaid ${u.restaurantId}`}
+                title={u.name}
+                text={`Payment due ${day(u.dueFrom)}. ${then}`}
+                end={link(`restaurants/${u.restaurantId}/billing`, u.name, 'Open')}
+              />
+            );
+          }),
         ];
+        const requests = mayApprove ? home.requests.length : 0;
         return (
-          <div className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              {mayApprove && (
-                <Figure name="Open requests" value={home.requests.length} to="requests" />
-              )}
+          <div className="flex flex-col gap-8">
+            <section>
+              <h2 className="mb-3 text-headline">
+                {todo.length === 0
+                  ? 'Nothing is waiting'
+                  : todo.length > requests
+                    ? `${count(todo.length, 'thing')} ${todo.length === 1 ? 'needs' : 'need'} you`
+                    : `${count(requests, 'restaurant')} ${requests === 1 ? 'is' : 'are'} waiting for a price`}
+              </h2>
+              {todo.length > 0 && <Lines>{todo}</Lines>}
+            </section>
+            <div className="grid gap-x-6 sm:grid-cols-3">
               <Figure name="Active restaurants" value={home.activeRestaurants} to="restaurants" />
               <Figure name="Plans a month" value={rupees(home.totalPaise)} to="restaurants" />
               <Figure
-                name="Health"
-                value={
-                  home.faultsOk ? (
-                    <Chip status="ready" label="Good" />
-                  ) : (
-                    <Chip status="overdue" label="Look now" />
-                  )
-                }
+                name="Server and backups"
+                value={home.faultsOk && home.backupsOk ? 'Working' : 'Look now'}
                 to="health"
               />
             </div>
-            <Panel title="Needs action">
-              {todo.length === 0 ? (
-                <p className="text-on-surface-variant">
-                  Nothing is waiting. {count(home.activeRestaurants, 'restaurant')} active.
-                </p>
-              ) : (
-                <Rows>{todo}</Rows>
-              )}
-            </Panel>
-            <PaymentsThatNeedYou />
-            {home.unpaid.length > 0 && (
-              <Panel title="Payments due">
-                <Rows>
-                  {home.unpaid.map((u) => {
-                    const since = u.readOnlyFrom !== null && new Date(u.readOnlyFrom) <= new Date();
-                    const from =
-                      u.readOnlyFrom === null
-                        ? 'Owner not told yet'
-                        : `Read-only ${since ? 'since' : 'from'} ${day(u.readOnlyFrom)}`;
-                    return (
-                      <Row
-                        key={u.restaurantId}
-                        title={u.name}
-                        text={`Due ${day(u.dueFrom)}. ${from}`}
-                        end={
-                          <span className="flex items-center gap-3">
-                            {since ? (
-                              <Chip status="overdue" label="Read-only" />
-                            ) : (
-                              <Chip status="billDue" label="Due" />
-                            )}
-                            {link(`restaurants/${u.restaurantId}/billing`, u.name, 'Open')}
-                          </span>
-                        }
-                      />
-                    );
-                  })}
-                </Rows>
-              </Panel>
-            )}
-            {boss && (
-              <Panel title="Every restaurant">
-                <Rows>
+            {(boss || mayApprove) && (
+              <Lines>
+                {mayApprove && (
                   <Row
-                    title="Ordering in the app"
-                    text={
-                      home.ordering.everywhere
-                        ? stopWords(home.ordering.everywhere)
-                        : 'Table and takeaway orders from diners’ phones'
-                    }
-                    end={
-                      home.ordering.everywhere ? (
-                        <Chip status="overdue" label="Off" />
-                      ) : (
-                        <Chip status="ready" label="On" />
-                      )
-                    }
-                  />
-                </Rows>
-                <OrderingSwitch
-                  path="ordering"
-                  everyone
-                  off={home.ordering.everywhere !== null}
-                  onDone={page.reload}
-                />
-              </Panel>
-            )}
-            {boss && (
-              <Panel title="Payments">
-                <Rows>
-                  <Row
-                    title="Ways to pay"
-                    text="Autopay and single payments of restaurants to us"
-                    end={link('ways', 'ways to pay', 'Open')}
-                  />
-                </Rows>
-              </Panel>
-            )}
-            {mayApprove && (
-              <Panel title="Messages">
-                <Rows>
-                  <Row
-                    title="From the public site"
-                    text="Contact, demo, pricing and help"
+                    title="Messages"
+                    text="From the forms on the public site"
                     end={link('messages', 'all messages', 'Open')}
                   />
-                </Rows>
-              </Panel>
-            )}
-            {boss && (
-              <Panel title="Public site">
-                <Rows>
-                  <Row
-                    title="Legal pages and business details"
-                    text="Privacy, terms and refunds, as visitors read them"
-                    end={link('site', 'legal pages', 'Edit')}
-                  />
-                </Rows>
-              </Panel>
+                )}
+                {boss && (
+                  <>
+                    <Row
+                      title={`Ordering in the app is ${home.ordering.everywhere ? 'off' : 'on'}`}
+                      text={
+                        home.ordering.everywhere
+                          ? stopWords(home.ordering.everywhere)
+                          : 'For every restaurant'
+                      }
+                      end={
+                        <OrderingSwitch
+                          path="ordering"
+                          everyone
+                          off={home.ordering.everywhere !== null}
+                          onDone={page.reload}
+                        />
+                      }
+                    />
+                    <Row
+                      title="Ways to pay"
+                      text="Autopay and single payments of restaurants to us"
+                      end={link('ways', 'ways to pay', 'Open')}
+                    />
+                    <Row
+                      title="Legal pages and business details"
+                      text="As visitors read them"
+                      end={link('site', 'legal pages', 'Edit')}
+                    />
+                  </>
+                )}
+              </Lines>
             )}
           </div>
         );

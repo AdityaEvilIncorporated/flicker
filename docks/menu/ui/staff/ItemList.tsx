@@ -1,7 +1,7 @@
 import { Button, Chip, Empty, Field } from '@flicker/ui';
 import { ChevronRight, Plus, Search } from 'lucide-react';
 import { useState } from 'react';
-import { CARD, Header, NotSent, ROW } from './common';
+import { Header, NotSent, ROW } from './common';
 import { basePaise, hrefTo, isCombo, nameKey, outNow, rupees, taxLabel, type Item } from './model';
 import type { PageProps } from './page';
 
@@ -51,7 +51,7 @@ export function ItemList({ menu, canChange }: PageProps) {
       {menu.toCheck !== undefined && (
         <a
           href="#/records/review"
-          className="flex min-h-touch items-center gap-3 rounded-md border border-secondary bg-secondary-container px-3 py-2 text-on-secondary-container"
+          className="flex min-h-touch items-center gap-3 rounded bg-secondary-container px-3 py-2 text-on-secondary-container"
         >
           <span className="grow">
             {menu.toCheck === 1
@@ -68,7 +68,7 @@ export function ItemList({ menu, canChange }: PageProps) {
             canChange && (
               <a
                 href={hrefTo('upload')}
-                className="inline-flex min-h-touch items-center justify-center rounded border border-outline text-label-lg"
+                className="inline-flex min-h-touch items-center justify-center rounded bg-surface-high px-4 text-label-lg"
               >
                 Upload a file
               </a>
@@ -86,23 +86,30 @@ export function ItemList({ menu, canChange }: PageProps) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <div role="group" aria-label="Category" className="flex gap-2 overflow-x-auto pb-1">
+          <div
+            role="group"
+            aria-label="Category"
+            className="-mx-4 flex gap-2 overflow-x-auto px-4 py-0.5"
+          >
             {chips.map((c) => (
-              <Button
+              <button
                 key={c.id}
-                look={chosen === c.id ? 'primary' : 'secondary'}
+                type="button"
                 aria-pressed={chosen === c.id}
-                className="shrink-0"
+                className="pick"
                 onClick={() => setChosen(c.id)}
               >
                 {c.name}
-              </Button>
+              </button>
             ))}
           </div>
           {found.length === 0 ? (
             <p className="text-on-surface-variant">Nothing matches.</p>
           ) : (
-            <ul aria-label="Items" className={CARD}>
+            <ul
+              aria-label="Items"
+              className="panel-rows divide-y divide-outline-variant lg:grid lg:grid-cols-2 lg:gap-x-4"
+            >
               {found.slice(0, shown).map((item) => (
                 <li key={item.id}>
                   <a href={href(item)} className={ROW}>
@@ -112,16 +119,12 @@ export function ItemList({ menu, canChange }: PageProps) {
                         {[
                           `${item.prices ? '' : 'from '}${rupees(basePaise(item))}${item.soldBy === 'weight' ? ' a kg' : ''}`,
                           taxLabel(menu.taxes.find((x) => x.id === item.taxId)),
-                        ].join(' · ')}
+                        ].join(', ')}
                       </span>
                     </span>
                     {item.held && <Chip status="overdue" label="Check" />}
                     {item.unsent && <NotSent />}
-                    {outNow(item, menu.items) ? (
-                      <Chip status="overdue" label="Sold out" />
-                    ) : (
-                      <Chip status="ready" label="In stock" />
-                    )}
+                    {outNow(item, menu.items) && <Chip status="overdue" label="Sold out" />}
                   </a>
                 </li>
               ))}
@@ -134,12 +137,12 @@ export function ItemList({ menu, canChange }: PageProps) {
           )}
         </>
       )}
-      <nav aria-label="More of the menu" className="grid grid-cols-2 gap-2">
+      <nav aria-label="More of the menu" className="grid grid-cols-2 gap-2 lg:flex">
         {links.map((link) => (
           <a
             key={link.rest}
             href={hrefTo(link.rest)}
-            className="inline-flex min-h-touch items-center justify-center rounded border border-outline bg-surface-bright px-3 text-center text-label-lg"
+            className="inline-flex min-h-touch items-center justify-center rounded bg-surface-high px-4 text-center text-label-lg"
           >
             {link.label}
           </a>

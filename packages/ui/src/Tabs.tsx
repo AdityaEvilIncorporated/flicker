@@ -62,8 +62,10 @@ export function Tabs({ label, tabs, value, onChange }: TabsProps) {
               tabIndex={on ? 0 : -1}
               onClick={() => choose(t.id)}
               className={cx(
-                'min-h-touch grow border-b-2 px-4 text-label-lg whitespace-nowrap -outline-offset-2',
-                on ? 'border-primary text-primary' : 'border-transparent text-on-surface-variant',
+                'min-h-touch grow border-b-3 px-4 text-label-lg whitespace-nowrap -outline-offset-2',
+                on
+                  ? 'border-on-surface text-on-surface'
+                  : 'border-transparent text-on-surface-variant',
               )}
             >
               {t.label}

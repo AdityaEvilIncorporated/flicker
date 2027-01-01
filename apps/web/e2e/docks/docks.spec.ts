@@ -93,7 +93,7 @@ test('each role gets its own screens, and a switched-off dock keeps its records'
   await page.getByRole('navigation').getByRole('link', { name: 'Notes' }).click();
   await page.getByRole('navigation').getByRole('link', { name: 'Home' }).click();
   await expect(page.getByRole('list', { name: 'Figures' })).toContainText('Notes1');
-  await expect(page.getByRole('link', { name: /Short notes/ })).toBeVisible();
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Notes' })).toBeVisible();
   await accessible(page, 'owner-home');
 
   // The kitchen starts on its own work, and Home still goes home.
@@ -103,7 +103,7 @@ test('each role gets its own screens, and a switched-off dock keeps its records'
   await expect(page.getByRole('cell', { name: 'Order more lemons' })).toBeVisible();
   await accessible(page, 'kitchen-lands');
   await page.getByRole('link', { name: 'Home' }).click();
-  await expect(page.getByRole('link', { name: /Short notes/ })).toBeVisible();
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Notes' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Figures' })).toBeHidden();
 
   // Locked on a dock screen: the next person starts at their own place.
@@ -112,18 +112,18 @@ test('each role gets its own screens, and a switched-off dock keeps its records'
   await signIn(page, WAITER);
   await comeBack(page);
   await expect(page.getByRole('heading', { name: WAITER.name })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Short notes/ })).toBeVisible();
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Notes' })).toBeVisible();
   await accessible(page, 'waiter-home');
 
   // The same when someone takes over without a lock.
-  await page.getByRole('link', { name: /Short notes/ }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Notes' }).click();
   await expect(page.getByRole('cell', { name: 'Order more lemons' })).toBeVisible();
   await signIn(page, OWNER);
   await comeBack(page);
   await expect(page.getByRole('heading', { name: OWNER.name })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('');
 
-  await page.getByRole('link', { name: /Short notes/ }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Notes' }).click();
   // Switched off from elsewhere: the screen hears of it by itself.
   await post(page, '/api/docks/hello/disable', { confirm: true });
   await expect(page.getByRole('status').filter({ hasText: 'switched off' })).toBeVisible();
@@ -144,7 +144,7 @@ test('an owner of two restaurants never keeps the other one’s records', async 
   await signInByEmail(page, first);
   await post(page, '/api/docks/hello/notes', { id: randomUUID(), title: 'First place only' });
   await comeBack(page);
-  await page.getByRole('link', { name: /Short notes/ }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Notes' }).click();
   await expect(page.getByRole('cell', { name: 'First place only' })).toBeVisible();
 
   await post(page, '/api/auth/select-tenant', { tenantId: second.tenantId });

@@ -61,10 +61,7 @@ export function Combos({ menu, canChange }: PageProps) {
           const saving = separate - basePaise(combo);
           return (
             <li key={combo.id}>
-              <a
-                href={hrefTo(`combo/${combo.id}`)}
-                className="flex flex-col gap-1 rounded-md border border-outline-variant bg-surface-bright p-3"
-              >
+              <a href={hrefTo(`combo/${combo.id}`)} className="flex flex-col gap-1 panel p-3">
                 <span className="text-label-lg">{combo.name}</span>
                 <span className="text-caption text-on-surface-variant">
                   {combo.parts.map((p) => `${p.count} × ${name(p.itemId)}`).join(', ')}

@@ -84,7 +84,7 @@ function List({
           {printers.map((p) => {
             const here = links[p.id]?.reach === p.reach;
             return (
-              <li key={p.id} className="flex flex-col gap-2 p-3">
+              <li key={p.id} className="flex flex-col gap-2 px-4 py-3">
                 <div className="flex items-start gap-3">
                   <div className="min-w-0 grow">
                     <p className="text-title">{p.name}</p>
@@ -97,7 +97,7 @@ function List({
                     <a
                       href={`${PRINTERS}/edit/${p.id}`}
                       aria-label={`Change ${p.name}`}
-                      className="flex min-h-touch items-center px-2 text-label-lg text-primary"
+                      className="flex min-h-touch shrink-0 items-center px-2 text-label-lg text-primary"
                     >
                       Change
                     </a>
@@ -165,7 +165,7 @@ function List({
 
 const Way = ({ href, children }: { href: string; children: string }) => (
   <li>
-    <a href={href} className="flex min-h-14 items-center justify-between gap-3 px-3 text-label-lg">
+    <a href={href} className="flex min-h-14 items-center justify-between gap-3 px-4 text-label-lg">
       {children}
       <ChevronRight aria-hidden className="size-5 text-on-surface-variant" />
     </a>
@@ -206,7 +206,7 @@ function Unprinted({ canFinish }: { canFinish: boolean }) {
       </h2>
       <ul className={CARD}>
         {open.map((j) => (
-          <li key={j.id} className="flex flex-col gap-2 p-3">
+          <li key={j.id} className="flex flex-col gap-2 px-4 py-3">
             <div>
               <p className="text-title">{jobTitle(j)}</p>
               <Hint>
