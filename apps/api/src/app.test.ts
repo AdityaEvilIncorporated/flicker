@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { data, openDatabase, type Database } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import { defineDock } from '@flicker/dock-sdk';
@@ -235,6 +236,39 @@ describe('api base integration', () => {
       expect(line).not.toContain('postgres://');
       expect(line).not.toContain('/tmp/');
     }
+  });
+
+  test('a full queue for the database answers 503 with a time to wait, and nothing is saved', async () => {
+    const small = openDatabase(cluster.url('flicker_app', 'data'), { max: 1 });
+    const logs: string[] = [];
+    const app = makeApp({ control: controlDb, data: small }, logs);
+    const id = randomUUID();
+    app.post('/api/test/outlets', (c) =>
+      small.withTenant({ tenantId: TENANT_A }, async (tx) => {
+        await tx.insert(data.outlets).values({ tenantId: TENANT_A, id, name: 'Late' });
+        return c.json({ ok: true }, 201);
+      }),
+    );
+    const save = () =>
+      app.request('/api/test/outlets', {
+        method: 'POST',
+        headers: { origin: ALLOWED_ORIGIN, 'x-record-id': id },
+      });
+    // Somebody holds the only connection for longer than anyone waits for one.
+    let letGo = () => {};
+    const held = small.withTenant(
+      { tenantId: TENANT_A },
+      () => new Promise<void>((resolve) => (letGo = resolve)),
+    );
+    const refused = await save();
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get('Retry-After')).toBe('2');
+    expect(await refused.json()).toMatchObject({ error: { code: 'SERVICE_UNAVAILABLE' } });
+    letGo();
+    await held;
+    // The same record again: it was not saved before, so it is new.
+    expect((await save()).status).toBe(201);
+    await small.close();
   });
 
   test('exhausting global local rate limit does not block GET /api/health', async () => {

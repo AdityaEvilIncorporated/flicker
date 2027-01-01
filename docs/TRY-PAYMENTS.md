@@ -48,3 +48,26 @@ cd ~/Flicker/repo && git worktree remove ../try-pay
 - One Razorpay account can serve several products. It has one API key per account ID, and messages may go to every address set up on it. So Flicker acts only on orders, payments and approvals it made itself, answers 200 to any other message, and marks its orders with the note `app: flicker`.
 - Never rotate a key secret "immediately" while another product uses that key: its payments stop at once.
 - The real server refuses to start with test keys. `FLICKER_PAY_TEST_KEYS` is never set there.
+
+## What the tries of 31 December 2026 showed
+
+With Razorpay's real form and test keys, twice, with the server's own code. No real money moved.
+
+| Step | Result |
+| --- | --- |
+| Close the form, a failing payment, a good payment by net banking, the receipt | Worked |
+| Refund by the team | Worked, but late: the test server's clock was behind the real time. Repaired after the second try, and not tried since |
+| Card autopay: approve, and turn off | Worked |
+| Announce the monthly charge (`POST /v1/orders` with `notification`) | **Refused**: HTTP 400, `BAD_REQUEST_ERROR`, `input_validation_failed`, "The id provided does not exist". The same with two cards in the first try and a third in the second, with and without `customer_id` |
+| The same charge without announcing it, sent by hand | Worked: the recurring payment was captured within 7 minutes |
+| UPI, once or as autopay | Not offered by the form. UPI seems to be off for this account |
+
+So the approval is good, and only the announcement fails. Razorpay's page on testing card autopay says that test mode sends no announcement and does not register approvals with the banks. That probably explains it, but it is a guess.
+
+### What to try next
+
+1. The owner asks Razorpay's support: does `notification.token_id` work for cards in test mode? Are recurring card payments, UPI and UPI Autopay switched on for the live account?
+2. Keep autopay off for restaurants until they answer. Paying once is ready to go on.
+3. **Do not drop the announcement for real charges** to get round this: the customer must be told a day before.
+4. If support says that test mode cannot do it, leave `notification` out for test keys only (`createOrder` in `apps/api/src/pay/razorpay.ts`), and try the whole month again.
+5. Run the refund once more, to see it go out by itself.

@@ -68,14 +68,14 @@ interface Answer {
   headers: Headers;
 }
 
-function setUp(logs: string[] = []) {
+function setUp(logs: string[] = [], db: Database = dataDb) {
   const app = createStationApp({
     allowedOrigins: [ORIGIN],
     logger: createLogger({ write: (line) => logs.push(line) }),
     rateLimit: { limit: 100_000 },
   });
   const staff = createStaffService({
-    databases: { control: controlDb, data: dataDb },
+    databases: { control: controlDb, data: db },
     auth: {
       readSession: async (c) => emailSessions.get(c.req.header('x-email-session') ?? '') ?? null,
       endSession: async (c) => void emailSessions.delete(c.req.header('x-email-session') ?? ''),
@@ -363,6 +363,26 @@ describe('how many people', () => {
 });
 
 describe('PIN lockout', () => {
+  test('a busy server after the try was counted does not ask for the PIN to be sent again', async () => {
+    let full = false;
+    const db: Database = {
+      ...dataDb,
+      withTenant: (session, work, options) =>
+        // The second transaction of a PIN check, which clears the count.
+        full && String(work).includes('clearTries')
+          ? Promise.reject(new Error('timeout exceeded when trying to connect'))
+          : dataDb.withTenant(session, work, options),
+    };
+    const { till, staff } = await restaurant(setUp([], db));
+    full = true;
+    const busy = await till.signIn(staff.waiter, PINS.waiter);
+    expect([busy.status, busy.code]).toEqual([503, 'SERVICE_UNAVAILABLE']);
+    // With a time to wait, pages would send it by themselves and use up the tries.
+    expect(busy.headers.get('Retry-After')).toBeNull();
+    full = false;
+    expect((await till.signIn(staff.waiter, PINS.waiter)).status).toBe(201);
+  });
+
   test('five wrong PINs lock, and then even the right PIN is refused', async () => {
     const { till, staff } = await restaurant();
     const codes = [];
