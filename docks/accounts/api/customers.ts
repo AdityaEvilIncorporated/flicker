@@ -139,6 +139,21 @@ export async function addOwed(
   return findAccount(act, customerId);
 }
 
+/** So that Shifts counts it in the drawer. Without Payments nobody counts one. */
+async function tellDrawer(
+  { payments, changeId }: Act,
+  amountPaise: number,
+  undoes?: string,
+): Promise<void> {
+  const told = await payments.recordCash({
+    ...{ changeId, amountPaise, way: undoes === undefined ? 'in' : 'out' },
+    ...(undoes !== undefined && { undoes }),
+  });
+  if (!told.ok && told.refusal.reason !== 'not_available') {
+    throw new Error(`Payments did not record cash: ${told.refusal.reason}`);
+  }
+}
+
 /** Never more than is owed: money in advance is something else, with rules of its own. */
 export async function addPaid(
   act: Act,
@@ -162,6 +177,7 @@ export async function addPaid(
   // Somebody who was deleted can still pay, and nothing is written about them any more.
   if (note !== null) await holdCustomer(act.tx, act.session.tenantId, customerId);
   await addEntry(act, { ...entry, paidBy, note });
+  if (paidBy === 'cash') await tellDrawer(act, amountPaise);
   await act.log({
     ...{ action: 'accounts.paid', recordId: act.changeId, amountPaise, details: { paidBy } },
   });
@@ -184,6 +200,7 @@ export async function takeBackEntry(act: Act, id: string, reason: string): Promi
   // They paid it since.
   if (amountPaise > account.owesPaise) refuse('paid_since');
   await addEntry(act, { ...undo, entryId: id, note: account.name === null ? null : reason });
+  if (entry.paidBy === 'cash') await tellDrawer(act, Math.abs(amountPaise), id);
   await act.log({
     ...{ action: 'accounts.entry_taken_back', recordId: id, amountPaise: Math.abs(amountPaise) },
   });

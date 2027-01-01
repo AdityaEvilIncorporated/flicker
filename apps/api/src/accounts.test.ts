@@ -61,7 +61,8 @@ const BUYER = {
   address: '4 Lake Road, Jaipur 302004',
   gstin: gstin('08ABCDE1234F1Z'),
 };
-const month = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 7);
+const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+const month = today.slice(0, 7);
 
 async function restaurant() {
   const place = await world.restaurant();
@@ -129,7 +130,7 @@ async function restaurant() {
       ...{ billId, amountPaise, duePaise, method: 'cash', more: amountPaise < duePaise },
       ...{ tenderedPaise: null, reference: null, shareIndex: null },
     });
-  return { tenantId, control, till, scheme, call, ask, sell, customer, owes, pay };
+  return { place, tenantId, control, till, scheme, call, ask, sell, customer, owes, pay };
 }
 
 test('a bill is paid in part, the rest goes on an account, and a refund comes off the account first', async () => {
@@ -189,6 +190,60 @@ test('petty cash from Shifts counts once, and not when it is taken back there', 
   const spent = async () => (await shop.ask(`accounts/month?month=${month}`)).pettyPaise;
   expect(await spent()).toBe(12_000);
   expect((await shop.ask(`accounts/expenses?month=${month}`)).petty).toHaveLength(1);
+});
+
+test('cash paid on an account is in the drawer where it was typed, and leaves that one again', async () => {
+  const shop = await restaurant();
+  const office = await shop.place.till('manager', 'Office');
+  const shiftId = randomUUID();
+  await shop.ask('shifts/shifts', { openingPaise: 50_000 }, shiftId);
+  const drawer = async () => (await shop.ask('shifts/now')).shift.sums.expectedPaise;
+  const customerId = await shop.customer('Made Up Guest', 100_000);
+  const at = `accounts/customers/${customerId}`;
+  await shop.ask(`${at}/owed`, { amountPaise: 40_000, note: 'From the notebook' });
+  const paid = (amountPaise: number, owesPaise: number, paidBy: string) => ({
+    ...{ amountPaise, owesPaise, paidBy, note: null },
+  });
+  await shop.ask(`${at}/paid`, paid(10_000, 40_000, 'upi'));
+  expect(await drawer()).toBe(50_000);
+  const entryId = randomUUID();
+  const cash = paid(12_000, 30_000, 'cash');
+  await shop.ask(`${at}/paid`, cash, entryId);
+  await shop.ask(`${at}/paid`, cash, entryId);
+  expect(await drawer()).toBe(62_000);
+  // It is no payment, so no sum of sales has it.
+  expect(JSON.stringify(await shop.ask(`payments/day?day=${today}`))).not.toContain('12000');
+
+  const undone = await office.send(
+    ...(['POST', `/api/docks/accounts/entries/${entryId}/take-back`] as const),
+    ...([{ reason: 'Wrong sum' }, randomUUID()] as const),
+  );
+  expect(undone.status).toBe(200);
+  expect(await drawer()).toBe(50_000);
+  expect((await shop.ask('shifts/now')).holders).toEqual([]);
+  expect(await shop.owes(customerId)).toBe(30_000);
+});
+
+test('without Payments a customer still pays in cash, and a mistake made then moves no drawer later', async () => {
+  const shop = await restaurant();
+  const payments = (enabled: boolean) =>
+    shop.control('UPDATE tenant_docks SET enabled = $2 WHERE tenant_id = $1 AND dock_id = $3', [
+      ...[shop.tenantId, enabled, 'payments'],
+    ]);
+  await shop.ask('shifts/shifts', { openingPaise: 50_000 });
+  const customerId = await shop.customer('Made Up Guest', 100_000);
+  const at = `accounts/customers/${customerId}`;
+  await shop.ask(`${at}/owed`, { amountPaise: 40_000, note: 'From the notebook' });
+  const entryId = randomUUID();
+  const cash = { amountPaise: 10_000, owesPaise: 40_000, paidBy: 'cash', note: null };
+  await payments(false);
+  await shop.ask(`${at}/paid`, cash, entryId);
+  expect(await shop.owes(customerId)).toBe(30_000);
+  await payments(true);
+  await shop.ask(`accounts/entries/${entryId}/take-back`, { reason: 'Wrong sum' });
+  expect(await shop.owes(customerId)).toBe(40_000);
+  const now = await shop.ask('shifts/now');
+  expect([now.shift.sums.expectedPaise, now.holders]).toEqual([50_000, []]);
 });
 
 const paise = (rupees: number) => Math.round(rupees * 100);
