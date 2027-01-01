@@ -50,6 +50,7 @@ Dated and numbered. Only the orchestrator edits this file. A decision here wins 
 | D-045 | 2027-01-01 | Cash for something that is no bill (an account, prepaid credit, meal plans, catering) goes to the drawer through `recordCash` in Payments. Bar keeps its own list, which Shifts reads, because Bar also works without Payments. | Lead, after review |
 | D-046 | 2027-01-01 | The public site of `v1.2.0` goes out even if Billing is not "Live" in the real price list. What the site says and what sign-up offers differ on the live version already, and the sites should follow the server at once. | Coordinator |
 | D-047 | 2027-01-01 | What a restaurant pays differs from restaurant to restaurant. Its prices are set while its request is being approved. | Owner |
+| D-048 | 2027-01-01 | Ordering in the app may be on for everyone now, before the tries on real phones (changes D-032). Every restaurant on the live server is a test one, the pilot too, so a release needs no gap between meal hours until a real one starts. | Owner |
 
 ## Waiting for the owner
 

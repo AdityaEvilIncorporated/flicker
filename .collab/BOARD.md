@@ -173,7 +173,7 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-102](tasks/T-102.md) | Loading, missing and down pages | T-078 | Mid, with strongest review | Done (PR 128) |
 | [T-103](tasks/T-103.md) | Calmer screens inside the apps | T-077, T-078, T-086 | Mid | Done (PR 143) |
 | [T-104](tasks/T-104.md) | Limits and mix-ups with several windows | T-077, T-088 | Strongest | Done (PR 114) |
-| [T-105](tasks/T-105.md) | Busy, not broken | T-047 | Mid, with strongest review | Done (PR 141) |
+| [T-105](tasks/T-105.md) | Busy, not broken | T-047 | Mid, with strongest review | Done (PR 141, PR 179) |
 | T-106 | A way back on every screen, and a calmer sign-up | T-016, T-065 | Strong | Done (PR 122) |
 | [T-109](tasks/T-109.md) | Each role sees and may do only what it needs | T-093 for the bar | Strongest | Done (PR 119) |
 | [T-110](tasks/T-110.md) | The table page, without its traps | T-109, T-093 | Strongest | Done (PR 123) |
@@ -204,3 +204,4 @@ The site goes live as soon as stage 0 is complete (T-017). Features are built al
 | [T-135](tasks/T-135.md) | The new look | T-103 | Strongest | Done (PR 147, 150, 151, 154, 155, 170, 173). Outlets is looked at once it is merged |
 | [T-136](tasks/T-136.md) | Simpler screens for guests and staff | T-135 | Strongest | Done (PR 174) |
 | [T-137](tasks/T-137.md) | Keyboard shortcuts for taking orders | T-093, T-135 | Strong | Done (PR 175) |
+| [T-138](tasks/T-138.md) | Prices for each restaurant, set at the approval | T-120 | Strongest | Done (PR 182) |

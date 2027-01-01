@@ -13,7 +13,7 @@ If the lease is held by somebody else and its time has not passed, you help: tak
 ## 2. What is live
 
 - `v1.3.0` (`6806fdb6`) on the server since 1 January, 22:08 IST, and on all four sites since 22:10. `main` is at the same commit. The backup, the 18 database steps and the smoke test went well. `v1.2.0` (`5a15cb62`) was live for a few minutes before it.
-- Ordering in the app is off for everyone and stays off until D-032 is met.
+- Ordering in the app may be on for everyone (D-048). Every restaurant on the server is a test one. The switch is in the admin, for everyone and for each restaurant.
 - The pilot's owner agreed to the newest terms and price.
 - A made-up test restaurant is on the real server too, made by the script of PR 137. The script passed again on `v1.2.0` and `v1.3.0`.
 
@@ -39,11 +39,23 @@ For the release itself:
 - **Going back to `v1.2.0` is safe only while no restaurant has records at a second outlet.** With one, `v1.2.0` loses nothing, but it saves the second outlet's new records as the first one's, for good, shows both together, charges the shared prices, and gives a manager of one outlet the rights of a full manager. So leave "Outlets" on "Coming soon" until `v1.3.0` has run well for some days. Once a real restaurant has a second outlet, mend forward and do not go back. After any way back, the next release must contain these 18 steps, or the runner refuses it.
 - The server goes first, the four sites straight after.
 
-`v1.3.1`, not released yet: pull request 179. While changes keep coming, a staff screen loads at most every 2 seconds and the kitchen's board every second, so that a busy till stays below its 300 requests a minute. No new database steps and no change in `infra/`. **Ordering in the app stays off until this is live.** What the tests on the live site find goes in too.
+`v1.3.1`, not live yet: pull requests 178 to 183.
+
+- **Busy screens.** While changes keep coming, a staff screen loads at most every 2 seconds and the kitchen's board every second, so that a busy till stays below its 300 requests a minute.
+- **Delivery tells the rider what the bill comes to**, with tax and discount. Until then it told the order's sum before tax. A delivery that was billed before the release keeps the old sum until its order or bill changes.
+- **Each restaurant has its own prices**, typed in while its request is approved (D-047). A price under Prices in the admin is optional and only fills in that form. Sign-up names no price.
+- **A reload brings the new version** of the staff app, if no other tab is open. A browser that runs an older version needs "Update now" or all its tabs closed once more.
+- The setup list asks for the tax, and the first person who adds themselves is the owner.
+
+For the release itself:
+
+- Two new database steps: 0102 in the control database, 1903 for restaurant data. Both are safe while `v1.3.0` runs. `infra/` is unchanged, so no `server.sh setup`.
+- Step 0102 changes the price list: a price of 0 becomes none, and "Beta" becomes "Live" for the 17 finished features. What somebody had set to "Coming soon" stays. Look at Prices in the real admin after the release.
+- The server goes first, the four sites straight after. Going back to `v1.3.0` is safe: it takes a missing price for "not on sale". The release after that must contain both steps.
 
 ## 4. Open work, in this order
 
-1. `v1.3.1`: mend what the tests on the live site find, and run every browser test. The lead names the commit. On the Mac: move `main` forward to it without force, tag it, then the steps of `docs/LAUNCH.md`, "Later releases".
+1. `v1.3.1`. Its commit is the merge of pull request 183 into `dev`. On the Mac: `pnpm pages` on it, try the two database steps on a restored backup, move `main` forward to it without force, tag it, then the steps of `docs/LAUNCH.md`, "Later releases".
 2. Every new dock table needs `app.keep_to_outlet`, or a reason why it is shared (`docks/outlets/README.md`).
 3. Smaller things left from reviews: two rare cases in Stock are mended (PR 163), and nothing else is open.
 4. T-107 and T-076. Nothing is built for either.
