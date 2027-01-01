@@ -133,7 +133,7 @@ export function AppShell({
           {back !== undefined && <BackArrow to={back} onLeave={onLeave} />}
           {mark && <Mark className="mr-2 size-7 text-primary" />}
           <div className="min-w-0">
-            <h1 className="line-clamp-2 text-heading wrap-anywhere lg:text-headline">
+            <h1 className="line-clamp-2 text-heading break-words max-[25rem]:text-title lg:text-headline">
               {head?.title ?? title}
             </h1>
             {subtitle && (
