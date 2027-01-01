@@ -114,18 +114,28 @@ settings() {
   echo "FLICKER_BACKUP_PUBLIC_KEY=$backup"
 }
 
+# The last words after "Settings saved", so that missing payment keys are not overlooked.
+about_payments() {
+  if [[ "$1" == *RAZORPAY_KEY_ID=* ]]; then
+    echo 'With the Razorpay keys.'
+  else
+    echo 'ATTENTION: WITHOUT the Razorpay keys, so nobody can pay online.' >&2
+  fi
+}
+
 case "${1:-}" in
   setup)
-    confirm 'This prepares the real server.'
+    confirm "This prepares the real server with the files of $(git log -1 --format='%h, %cs')."
     on_server 'rm -rf ~/flicker-setup'
     send infra/server '~/flicker-setup'
     on_server 'sudo bash ~/flicker-setup/setup.sh && rm -rf ~/flicker-setup'
     ;;
   settings)
-    confirm 'This replaces the settings on the real server.'
+    confirm "This replaces the settings on the real server, with the script of $(git log -1 --format='%h, %cs')."
     # Read them all first: a missing one must stop here, not leave half of them on the server.
     all=$(set -e; settings)
     printf '%s\n' "$all" | on_server 'sudo flicker settings'
+    about_payments "$all"
     ;;
   install)
     option=${2:-}
