@@ -2,7 +2,7 @@ import { callServer, ServerError, useServer } from '@flicker/dock-sdk/ui';
 import { Button, Empty, useToast } from '@flicker/ui';
 import { useState } from 'react';
 import { downloadFile } from '../base-records/download';
-import { rupees } from '../base-records/words';
+import { rupees } from '../rupees';
 import { errorText } from '../base/errors';
 import { Failure, LinkRow, LIST, Page, Waiting } from '../base/parts';
 import {

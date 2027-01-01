@@ -6,10 +6,10 @@ export function ConsentBadge({ agreed }: { readonly agreed: boolean }) {
   return (
     <span
       className={cx(
-        'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-label whitespace-nowrap',
+        'inline-flex items-center gap-1 rounded-sm px-2 py-1 text-label whitespace-nowrap',
         agreed
-          ? 'border-outline-variant bg-primary-container text-on-primary-container'
-          : 'border-outline-variant bg-surface-mid text-on-surface-variant',
+          ? 'bg-primary-container text-on-primary-container'
+          : 'bg-surface-mid text-on-surface-variant',
       )}
     >
       {agreed ? (

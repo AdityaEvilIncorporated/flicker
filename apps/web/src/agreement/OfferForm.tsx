@@ -1,7 +1,7 @@
 import { callServer, ServerError } from '@flicker/dock-sdk/ui';
 import { Button, Checkbox } from '@flicker/ui';
 import { Fragment, useState } from 'react';
-import { rupees } from '../base-records/words';
+import { rupees } from '../rupees';
 import { errorText } from '../base/errors';
 import { Failure, LIST } from '../base/parts';
 import {
@@ -122,7 +122,7 @@ export function OfferForm({
         ) : (
           <>
             <p className="text-caption text-on-surface-variant">Each month</p>
-            <p className="text-headline tabular-nums">{rupees(monthPaise)}</p>
+            <p className="figure text-display">{rupees(monthPaise)}</p>
           </>
         )}
         {trials.length > 0 && (

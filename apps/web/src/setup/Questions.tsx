@@ -97,11 +97,7 @@ export function Questions({ steps, onDone }: { steps: readonly SetupStep[]; onDo
   return (
     <>
       {steps.map((step) => (
-        <section
-          key={step.dockId}
-          aria-label={step.name}
-          className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-bright p-3"
-        >
+        <section key={step.dockId} aria-label={step.name} className="flex flex-col gap-4 panel p-4">
           <h2 className="text-title">{step.name}</h2>
           {step.questions.map((question) => (
             <Question

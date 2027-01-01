@@ -134,7 +134,7 @@ function Taken({ day }: { day: string }) {
                 </span>
                 <span className="block text-caption text-on-surface-variant">
                   {clockText(p.at)}, {METHOD[p.method]}, {people[p.staffId]}
-                  {p.reversed && `, Taken back: ${p.reversed.reason}`}
+                  {p.reversed && `. Taken back: ${p.reversed.reason}`}
                 </span>
               </span>
               <span className={`text-label-lg ${p.reversed ? 'font-normal line-through' : ''}`}>

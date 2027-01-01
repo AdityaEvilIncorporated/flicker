@@ -114,11 +114,7 @@ export default function Signup({ hash }: { hash: string }) {
         />
       ) : restaurant.state === 'declined' ? (
         <Page bar="Your request" title="Request declined" lead={restaurant.name}>
-          {restaurant.declineReason && (
-            <p className="rounded-md border border-outline-variant bg-surface-bright p-3">
-              {restaurant.declineReason}
-            </p>
-          )}
+          {restaurant.declineReason && <p className="panel p-4">{restaurant.declineReason}</p>}
           {state.canAskAgain ? (
             <Button onClick={() => go('kind')} block>
               Ask again
