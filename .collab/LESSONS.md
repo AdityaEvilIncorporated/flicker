@@ -131,3 +131,4 @@ L numbers come from an earlier AnatomLabs project; only entries that apply here 
 - **F-024** (2026-12-31) `git add -A` after a merge committed conflict markers → run `git diff --check` before the commit.
 - **F-025** (2026-12-31) Two threads took the same task number → the lead gives out task and migration numbers before a thread starts.
 - **F-026** (2026-12-31) After merging `dev`, tests cannot load a file and types fail → a merged branch brought new packages; run `pnpm install --frozen-lockfile` first.
+- **F-027** (2027-01-01) GitHub stops the check after two minutes with "shutdown signal", or a test times out that takes a second alone → the machine is overloaded. Limit how many type checks run at once (`pnpm -r --parallel` starts one per package), and run the tests alone.
