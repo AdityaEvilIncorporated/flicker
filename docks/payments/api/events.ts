@@ -1,4 +1,4 @@
-import { billingCalls, ordersCalls } from '@flicker/schemas';
+import { billingCalls, ordersCalls, qrCalls } from '@flicker/schemas';
 import { defineEventConsumer, type EventHandlerContext } from '@flicker/station/events';
 import { tellScreens } from '@flicker/station/live';
 import { paymentsManifest } from '../manifest';
@@ -12,6 +12,7 @@ async function lookAgain({ tx, session, event, callDock }: EventHandlerContext):
     changeId: event.id,
     billing: callDock('billing', billingCalls),
     orders: callDock('orders', ordersCalls),
+    qr: callDock('qr', qrCalls),
   };
   const group = await lockGroupOf(work, event.recordId);
   await bringTogether(work, event.recordId, group);

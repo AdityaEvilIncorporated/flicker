@@ -197,7 +197,7 @@ export const ordersCalls = {
    * sitting it had.
    */
   listSittingOrders: read(
-    ['staff'],
+    ['staff', 'diner'],
     z.strictObject({ sittingId: id }),
     z.strictObject({ orders: z.array(orderView) }),
     [],

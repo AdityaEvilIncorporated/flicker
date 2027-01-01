@@ -11,6 +11,9 @@ export const ROW = 'flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left'
 const REFUSALS: Readonly<Record<string, string>> = {
   bill_missing: 'This bill has not arrived yet. Try again in a moment.',
   bill_void: 'This bill is void, so nothing is to pay on it.',
+  claim_answered: 'Somebody has just answered this.',
+  claim_over: 'That is more than what is to pay.',
+  claim_maybe_taken: 'A UPI payment of the same amount is written down already.',
   due_changed: 'What is to pay has changed. Look at the new amount.',
   given_back: 'Part of this was given back to the guest, so it cannot be taken back.',
   id_used: 'This was already saved.',
@@ -110,24 +113,37 @@ export function Pick<V extends string>({
   );
 }
 
-/** Sends one change at a time, and says what went wrong. */
-export function useWork() {
-  const toast = useToast();
+/** Sends one change at a time. */
+export function useOneAtATime() {
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
-  async function run(work: () => Promise<void>, onProblem?: (error: unknown) => void) {
+  async function run(work: () => Promise<void>, onProblem: (error: unknown) => void) {
     if (working.current) return;
     working.current = true;
     setBusy(true);
     try {
       await work();
     } catch (error) {
-      if (onProblem) onProblem(error);
-      else toast(problemText(error), { failed: true });
+      onProblem(error);
     } finally {
       working.current = false;
       setBusy(false);
     }
   }
   return { run, busy };
+}
+
+/** The same in the staff app, which can say what went wrong by itself. */
+export function useWork() {
+  const toast = useToast();
+  const { run, busy } = useOneAtATime();
+  return {
+    busy,
+    run: (
+      work: () => Promise<void>,
+      onProblem = (error: unknown) => {
+        toast(problemText(error), { failed: true });
+      },
+    ) => run(work, onProblem),
+  };
 }

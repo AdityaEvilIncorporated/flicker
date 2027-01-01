@@ -10,6 +10,7 @@ import {
 import { Button, Chip, Sheet, useToast } from '@flicker/ui';
 import { useEffect, useRef, useState } from 'react';
 import type { Method } from '../offline-bodies';
+import { BillClaims } from './Claims';
 import { ANSWER_MS, CARD, Hint, Pick, Problem, problemText, ROW, useWork } from './common';
 import { TakeBack } from './TakeBack';
 import {
@@ -66,12 +67,23 @@ export default function PayPart({ context }: PartProps) {
   const { payments, duePaise, overPaise, accountPaise } = shown;
   const people = data?.bill.people ?? {};
   const isVoid = context['isVoid'] === 'yes';
-  if (isVoid && overPaise === 0) return null;
+  // Another bill counts instead of this one, and has them.
+  const claims = data?.bill.billId === billId ? (data.bill.claims ?? []) : [];
+  if (isVoid && overPaise === 0 && claims.length === 0) return null;
   const unsent = billUnsent || payments.some((p) => p.unsent);
   const mayTake = can('payments.collect') && canFinish('payments');
 
   return (
     <section aria-label="Payment" className="flex flex-col gap-3">
+      {online && (
+        <BillClaims
+          claims={claims}
+          duePaise={duePaise}
+          isVoid={isVoid}
+          mayAnswer={mayTake && device !== undefined && !unsent}
+          onDone={() => reload()}
+        />
+      )}
       {payments.length > 0 && (
         <ul aria-label="Payments" className={CARD}>
           {payments.map((p) => (

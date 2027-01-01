@@ -10,6 +10,17 @@ const reason = z.string().trim().min(1).max(120);
 export const reverseInput = z.strictObject({ reason, approvalId: recordId.nullable() });
 export const returnInput = z.strictObject({ method: z.enum(METHODS), amountPaise: paise });
 
+/** What a guest is about to pay. `duePaise` is what their screen said is to pay on the bill. */
+export const claimInput = z.strictObject({
+  billId: recordId,
+  amountPaise: paise,
+  duePaise: paise,
+  shareIndex: z.int().min(0).max(499).nullable(),
+});
+/** `more`: the guest paid it on top of what was to pay, such as a second time. */
+export const confirmInput = z.strictObject({ more: z.boolean() });
+export const answerInput = z.strictObject({ outcome: z.enum(['not_arrived', 'counted']) });
+
 export const settingsInput = z.strictObject({
   upiId: z
     .string()
