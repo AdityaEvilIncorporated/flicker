@@ -25,11 +25,23 @@ const KINDS: Record<string, string> = {
   'tables.sitting.move': 'Party moved',
   'tables.sitting.merge': 'Tables joined',
   'tables.sitting.free': 'Table freed',
+  'delivery.add': 'Delivery',
+  'delivery.end': 'End of a run',
 };
 
 export const kindLabel = (kind: string): string => KINDS[kind] ?? 'Saved record';
 
 const ACTIONS: Record<string, string> = {
+  'delivery.added': 'Delivery added',
+  'delivery.changed': 'Delivery changed',
+  'delivery.sent': 'Delivery sent out',
+  'delivery.delivered': 'Delivered',
+  'delivery.came_back': 'Delivery came back',
+  'delivery.cancelled': 'Delivery cancelled',
+  'delivery.reopened': 'Delivery on its way again',
+  'delivery.cash_handed_in': 'Rider’s cash handed in',
+  'delivery.payout_added': 'App payout added',
+  'delivery.payout_removed': 'App payout removed',
   'bills.issue': 'Bill made',
   'bills.service_charge_added': 'Service charge added',
   'bills.service_charge_removed': 'Service charge taken off',

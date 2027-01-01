@@ -2,6 +2,7 @@ import { Button, Dialog, useToast } from '@flicker/ui';
 import { X } from 'lucide-react';
 import {
   deviceProblem,
+  DockSlot,
   ServerError,
   useDevice,
   useOnline,
@@ -170,6 +171,9 @@ export function Detail({
             ? `${rupees(order.markedPaidPaise)} paid, ${rupees(due)} still due.`
             : `${rupees(-due)} more was paid than is now on the order.`}
         </p>
+      )}
+      {order.channel === 'delivery' && !order.practice && !order.unsent && (
+        <DockSlot name="orders.order" context={{ orderId }} />
       )}
       <ToBill orders={[order]} look="order" />
       {onBill && !order.practice && open && !order.markedPaid && <PaidOnBill />}

@@ -334,8 +334,15 @@ export async function lockOrderIds(
   }
 }
 
-/** Whether a customer pays before the food is made. Never at a table or on the phone. */
-function paysFirst(order: { atTable: boolean; phoned: boolean }, rules: PayRules): boolean {
+/**
+ * Whether a customer pays before the food is made. Never at a table, on the phone or for a delivery,
+ * which may be paid at the door.
+ */
+function paysFirst(
+  order: { atTable: boolean; phoned: boolean; channel: Channel },
+  rules: PayRules,
+): boolean {
+  if (order.channel === 'delivery') return false;
   return rules.counterPayFirst && !order.atTable && !order.phoned;
 }
 
@@ -358,7 +365,7 @@ export async function beginOrder(
   const payFirst =
     !draft &&
     !start.accepted &&
-    paysFirst({ atTable: place !== null, phoned: phone !== null }, rules);
+    paysFirst({ atTable: place !== null, phoned: phone !== null, channel: start.channel }, rules);
   const stage = draft ? 'draft' : payFirst && rules.kitchenAfterPayment ? 'waiting' : 'accepted';
 
   let number: TokenNumber | null = null;
@@ -433,7 +440,10 @@ export async function placeDraft(
   if (place !== null && token !== null) refuse('no_token_at_table');
 
   await savePlace(act, order, place);
-  const payFirst = paysFirst({ atTable: place !== null, phoned: row.phoned }, rules);
+  const payFirst = paysFirst(
+    { atTable: place !== null, phoned: row.phoned, channel: row.channel },
+    rules,
+  );
   const number =
     place === null ? await claimNumber(tx, session, token, { deviceId: act.deviceId, at }) : null;
   await tx
