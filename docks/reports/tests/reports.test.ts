@@ -235,7 +235,8 @@ describe('the figures', () => {
       ...Array.from({ length: 51 }, (_, i) => change('discount', `T${i}`, who)),
       change('service_charge', 'T1'),
     );
-    const { kind: _, ...entry } = change('void', 'Thali');
+    const { kind, ...entry } = change('void', 'Thali');
+    expect(kind).toBe('void');
     fakes.orders.report.cancelled.push(entry);
     fakes.qr.confirmed.push({ ...entry, id: randomUUID() });
 

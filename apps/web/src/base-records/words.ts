@@ -93,6 +93,7 @@ const ACTIONS: Record<string, string> = {
   'sign_in.recovery_codes_renewed': 'New recovery codes made',
   'sign_in.two_step_off': 'Two-step sign-in turned off',
   'sign_in.two_step_on': 'Two-step sign-in turned on',
+  'reports.downloaded': 'Report downloaded as Excel',
   'shifts.cash_moved': 'Petty cash or cash to the safe',
   'shifts.closed': 'Shift closed',
   'shifts.event_added': 'Event added to totals',

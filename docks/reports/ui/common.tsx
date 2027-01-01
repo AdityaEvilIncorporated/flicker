@@ -112,7 +112,7 @@ export function NotComplete({ missing: { devices, held } }: { missing: Missing }
         <p>
           {plural(held, 'record', 'records')} made without internet {held === 1 ? 'waits' : 'wait'}{' '}
           for a manager.{' '}
-          <a href="#records" className="underline underline-offset-4 print:hidden">
+          <a href="#/records/review" className="underline underline-offset-4 print:hidden">
             Look at {held === 1 ? 'it' : 'them'}
           </a>
         </p>

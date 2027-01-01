@@ -36,7 +36,7 @@ export function fakeBilling() {
     listBillChanges: ({ kind, after, limit }) =>
       yes(
         pageOfChanges(
-          report.changes.filter((c) => c.kind === kind).map(({ kind: _, ...entry }) => entry),
+          report.changes.flatMap(({ kind: its, ...entry }) => (its === kind ? [entry] : [])),
           after,
           limit,
         ),
