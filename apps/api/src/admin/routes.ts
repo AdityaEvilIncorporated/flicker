@@ -1,5 +1,5 @@
 import { control, data, type Database, type Tx } from '@flicker/db';
-import { featuresNeededBy, recordId, NOT_STORABLE, storable } from '@flicker/schemas';
+import { featuresNeededBy, NAMED, recordId, NOT_STORABLE, storable, typed } from '@flicker/schemas';
 import {
   AppError,
   checkDatabases,
@@ -11,7 +11,7 @@ import {
 import type { DockDefinition } from '@flicker/dock-sdk';
 import { recordActivity, type Activity } from '@flicker/station/activity';
 import type { AuthService, EmailAdapter } from '@flicker/station/auth';
-import { newestLegal } from '@flicker/station/legal';
+import { legalBody, newestLegal, saveLegal } from '@flicker/station/legal';
 import type { LiveHub } from '@flicker/station/live';
 import { and, asc, desc, eq, gt, inArray, isNull, max, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
@@ -42,6 +42,7 @@ import {
 const { tenants, tenantDocks, dockControls, signupRequests, tenantPrices, priceList } = control;
 const { setupList, tenantSetupPrices, tenantSetupStarts } = control;
 const { tenantPayments, tenantDues, tenantPlannedRemovals, tenantAgreements } = control;
+const { tenantDeals } = control;
 const { adminLog, adminMembers, adminAssignments, authUsers } = control;
 
 /** How long one reason opens a restaurant's private data. */
@@ -82,6 +83,16 @@ const limits = {
 };
 /** Restaurants an admin looks after. */
 const someRestaurants = z.array(recordId).max(LIST_MAX);
+/** Approving: the plan, and what the owner will read and agree to at their next sign-in. */
+const approval = plan.extend({
+  agreement: legalBody
+    .extend({
+      signatory: typed(120, NAMED),
+      /** For this restaurant only. */
+      notes: typed(2000, NAMED, true).nullable(),
+    })
+    .optional(),
+});
 /** A change of an existing restaurant's features. */
 const planChange = plan.extend({
   /** How many unfinished things the admin was shown for each feature being removed. */
@@ -601,13 +612,24 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
 
   app.post('/api/admin/requests/:id/approve', async (c) => {
     const id = restaurantId(c);
-    const wanted = await readJson(c, plan);
+    const { agreement, ...wanted } = await readJson(c, approval);
     return change(c, 'approve', async (tx, member) => {
       const { request } = await openRequest(tx, id);
       if (wanted.lines.length === 0) throw new AppError('VALIDATION_FAILED');
       await takeOn(tx, member, id);
       const at = new Date(now());
       const { details, docks } = await savePlan(tx, member, id, wanted, at.getTime(), true);
+      if (agreement !== undefined) {
+        const { signatory, notes, ...legal } = agreement;
+        await saveLegal(tx, id, crypto.randomUUID(), legal);
+        await tx.insert(tenantDeals).values({
+          tenantId: id,
+          id: crypto.randomUUID(),
+          signatory,
+          notes,
+          setBy: member.userId,
+        });
+      }
       await tx.update(tenants).set({ status: 'active', updatedAt: at }).where(eq(tenants.id, id));
       await tx
         .update(signupRequests)
@@ -961,6 +983,8 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
             id: a.id,
             priceId: a.priceId,
             setupId: a.setupId,
+            signatory: tenantDeals.signatory,
+            notes: tenantDeals.notes,
             acceptedAt: a.createdAt,
             acceptedEmail: a.acceptedEmail,
             features: a.features,
@@ -974,6 +998,10 @@ export function mountAdmin(app: Hono<StationEnv>, options: AdminOptions): void {
             },
           })
           .from(a)
+          .leftJoin(
+            tenantDeals,
+            and(eq(tenantDeals.tenantId, a.tenantId), eq(tenantDeals.id, a.dealId)),
+          )
           .where(eq(a.tenantId, id))
           .orderBy(desc(a.createdAt), desc(a.id));
         const [asked] = await tx

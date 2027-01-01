@@ -108,10 +108,7 @@ export function Ask({
 
   // On a wide screen: what is done, and a way back to each of it.
   const beside = (
-    <ol
-      aria-label="Steps"
-      className="divide-y divide-outline-variant border-y border-outline-variant"
-    >
+    <ol aria-label="Steps" className="panel-rows divide-y divide-outline-variant">
       {[
         { to: undefined, name: 'Account', note: signup.email },
         { to: 'kind' as const, name: 'Kind of place', note: kind?.name },
@@ -123,7 +120,7 @@ export function Ask({
         const done = i < now;
         const Icon = done ? CircleCheckBig : Circle;
         return (
-          <li key={name} className="flex min-h-14 items-center gap-3 py-2">
+          <li key={name} className="flex min-h-14 items-center gap-3 px-4 py-2">
             <Icon
               aria-hidden
               className={cx('size-5 shrink-0', done ? 'text-primary' : 'text-on-surface-variant')}
@@ -160,10 +157,10 @@ export function Ask({
         onBack={() => goBack('')}
       >
         <Form submit="Continue" busy={false} disabled={!kind} onSubmit={() => go('features')}>
-          <fieldset className="divide-y divide-outline-variant border-y border-outline-variant">
+          <fieldset className="panel-rows divide-y divide-outline-variant">
             <legend className="sr-only">Kind of place</legend>
             {kinds.map((k) => (
-              <label key={k.id} className="flex cursor-pointer items-center gap-3 py-3">
+              <label key={k.id} className="flex cursor-pointer items-center gap-3 px-4 py-3">
                 <input
                   type="radio"
                   name="kind"
@@ -208,9 +205,9 @@ export function Ask({
           {sale.length === 0 ? (
             <TableDrawing of="closed" className="mx-auto my-6 w-72" />
           ) : (
-            <ul className="divide-y divide-outline-variant border-y border-outline-variant">
+            <ul className="panel-rows divide-y divide-outline-variant">
               {sale.map((f) => (
-                <li key={f.dockId} className="py-1">
+                <li key={f.dockId} className="px-4 py-1">
                   <Checkbox
                     label={f.name}
                     hint={
@@ -234,9 +231,7 @@ export function Ask({
             <div aria-live="polite">
               <p className="flex items-baseline justify-between gap-3">
                 <span className="text-title">Each month</span>
-                <span className="text-headline tabular-nums">
-                  {total === 0 ? 'Free' : rupees(total)}
-                </span>
+                <span className="figure text-display">{total === 0 ? 'Free' : rupees(total)}</span>
               </p>
               <p className="text-caption text-on-surface-variant">
                 From our price list. We confirm it when we approve, and nothing is charged before

@@ -72,7 +72,7 @@ export function OfflineCode({
     <div className="mx-auto flex w-full max-w-sm flex-col gap-3">
       <p className="flex items-center justify-center gap-2 rounded-md bg-secondary-container p-2 text-label-lg text-on-secondary-container">
         <WifiOff aria-hidden className="size-5 shrink-0" />
-        {weak ? 'Weak Wi-Fi' : 'The internet is back'}, Show this QR to your waiter
+        {weak ? 'Weak Wi-Fi' : 'The internet is back'}. Show this QR to your waiter
       </p>
       <div className="flex flex-col gap-2 panel p-4 text-center">
         {codes && (

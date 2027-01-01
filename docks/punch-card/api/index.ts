@@ -6,7 +6,7 @@ import {
   type DockRouteDeps,
   type PageInput,
 } from '@flicker/dock-sdk';
-import { ordersCalls, recordId } from '@flicker/schemas';
+import { billingCalls, ordersCalls, recordId, tablesCalls } from '@flicker/schemas';
 import { AppError, readJson, type StationEnv } from '@flicker/station';
 import { recordActivity } from '@flicker/station/activity';
 import { tellScreens } from '@flicker/station/live';
@@ -23,10 +23,12 @@ import type { Context, Hono } from 'hono';
 import * as t from '../db/schema';
 import { punchCardManifest } from '../manifest';
 import { stampInput } from '../offline-bodies';
+import { punchCardOffer } from './calls';
 import { addCard, setBirthday, setRules } from './cards';
 import {
   birthdayInput,
   cardInput,
+  claimInput,
   findInput,
   rulesInput,
   takeBackInput,
@@ -35,6 +37,7 @@ import {
 } from './input';
 import { registerPunchCardPublicRoutes } from './public';
 import {
+  claimReward,
   giveBirthdayTreat,
   giveStamp,
   takeBack,
@@ -301,6 +304,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       return {
         stamps: rows.map((r) => ({
           id: r.id,
+          billId: r.billId,
           orderId: r.orderId,
           reference: r.reference,
           spentPaise: r.spentPaise,
@@ -343,8 +347,12 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
     return change(
       c,
       (act: Act) => {
-        const orders = deps.callDock(c, 'orders', ordersCalls, act.tx);
-        return giveStamp(act, id, input, { orders, accepted: false });
+        const others = {
+          orders: deps.callDock(c, 'orders', ordersCalls, act.tx),
+          billing: deps.callDock(c, 'billing', billingCalls, act.tx),
+          tables: deps.callDock(c, 'tables', tablesCalls, act.tx),
+        };
+        return giveStamp(act, id, input, { ...others, accepted: false });
       },
       cardOf,
       async (act, result) => ({ ...(await withCard(act, result)), earned: result.earned }),
@@ -360,6 +368,13 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
       cardOf,
       withCard,
     );
+  });
+
+  /** For a card that is full already, such as after the restaurant asked for fewer stamps. */
+  app.post('/cards/:id/claim', mayStamp, async (c) => {
+    const cardId = idParam(c);
+    await readJson(c, claimInput);
+    return change(c, (act: Act) => claimReward(act, cardId), cardOf, withCard);
   });
 
   app.post('/rewards/:id/use', mayStamp, async (c) => {
@@ -390,6 +405,7 @@ export interface PunchCardOptions {
 export function createPunchCardDock({ now = () => new Date() }: PunchCardOptions = {}) {
   return defineDock({
     manifest: punchCardManifest,
+    offers: punchCardOffer,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
     registerPublicRoutes: (app, deps) => registerPunchCardPublicRoutes(app, deps, now),
     /** Rewards that guests have earned and not used yet. */

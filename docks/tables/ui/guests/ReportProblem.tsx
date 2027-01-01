@@ -32,7 +32,7 @@ export function ReportProblem({
         if (saved !== undefined) window.location.hash = back;
       }}
     >
-      <Header back={back} title={`Problem, ${tableNames(party)}`} />
+      <Header back={back} title={`Problem at ${tableNames(party)}`} />
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-label">What is wrong?</legend>
         {KINDS.map((k) => (

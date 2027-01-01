@@ -189,7 +189,7 @@ export function OrderView({
         <div
           key={d.disputeId}
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-error bg-surface-bright p-3"
+          className="flex flex-wrap items-center justify-between gap-3 rounded bg-error-container text-on-error-container p-3"
         >
           <span className="min-w-0 break-words">
             The guests say they did not order <strong>{d.lineName}</strong>
@@ -258,10 +258,7 @@ export function OrderView({
         </p>
       )}
       {!asked && last?.status === 'agreed' && waiting && (
-        <p
-          role="status"
-          className="rounded-md border border-primary bg-primary-container p-3 text-on-primary-container"
-        >
+        <p role="status" className="rounded bg-primary-container p-3 text-on-primary-container">
           The guests said OK to your change.
         </p>
       )}

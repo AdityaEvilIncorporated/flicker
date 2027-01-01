@@ -197,13 +197,16 @@ export async function findRewards(
   }));
 }
 
-/** Rewards that can be used today, for `findRewards`. */
-export const isOpen = (now: Date): SQL => sql`(
-  (${t.rewards.lastDay} IS NULL OR ${t.rewards.lastDay} >= ${businessDate(now)})
-  AND NOT EXISTS (SELECT 1 FROM dk_punch_card_uses u
+/** Rewards that were neither used nor taken back, also expired ones. */
+export const isUnused: SQL = sql`(
+  NOT EXISTS (SELECT 1 FROM dk_punch_card_uses u
     WHERE u.tenant_id = ${t.rewards.tenantId} AND u.reward_id = ${t.rewards.id})
   AND NOT EXISTS (SELECT 1 FROM dk_punch_card_taken_back b
     WHERE b.tenant_id = ${t.rewards.tenantId} AND b.reward_id = ${t.rewards.id}))`;
+
+/** Rewards that can be used today, for `findRewards`. */
+export const isOpen = (now: Date): SQL =>
+  sql`((${t.rewards.lastDay} IS NULL OR ${t.rewards.lastDay} >= ${businessDate(now)}) AND ${isUnused})`;
 
 export const shownRules = (rules: Rules) => ({
   rulesId: rules.id,
@@ -212,6 +215,7 @@ export const shownRules = (rules: Rules) => ({
   reward: rules.reward,
   minSpendPaise: rules.minSpendPaise,
   rewardDays: rules.rewardDays,
+  theme: rules.theme,
   birthday:
     rules.birthdayReward === null || rules.birthdayDays === null
       ? null

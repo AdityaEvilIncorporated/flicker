@@ -13,6 +13,7 @@ import {
   orderLineView,
   orderStage,
 } from './common';
+import { changeList, changesAfter, changesLimit, daySpan, hourCount, soldItem } from './sums';
 
 /**
  * Where the food goes. A `table` belongs to Tables; a `spot` is a room, outdoor place or table that
@@ -153,12 +154,26 @@ export const ordersCalls = {
   /**
    * Marks an order as paid, or a part of it, because a bill with it was paid. `amountPaise` is what the
    * bill has of its lines, before tax. What is marked already is not marked again, so an order that
-   * staff marked before stays as it is, and so does a cancelled one.
+   * staff marked before stays as it is, and so does a cancelled one. The mark has the id `changeId`.
    */
   markPaid: finishing(
     change(
       ['staff', 'event'],
       { orderId: id, amountPaise, method: z.enum(['cash', 'upi', 'card']).nullable() },
+      z.strictObject({ orderId: id, markedPaid: z.boolean() }),
+      [notFound],
+    ),
+  ),
+
+  /**
+   * The bill is open again, because a payment was taken back: these marks, each the `changeId` of a
+   * `markPaid`, do not count any more. One that is not there is passed over. What staff marked
+   * themselves stays.
+   */
+  undoPaid: finishing(
+    change(
+      ['staff', 'event'],
+      { orderId: id, markIds: ids.min(1) },
       z.strictObject({ orderId: id, markedPaid: z.boolean() }),
       [notFound],
     ),
@@ -201,6 +216,40 @@ export const ordersCalls = {
     ['staff'],
     z.strictObject({}),
     z.strictObject({ taking: z.literal(true) }),
+    [],
+  ),
+
+  /**
+   * Orders by the day they were placed, for reports: accepted ones, without practice and without what
+   * was cancelled. Amounts are as ordered, before discount and before tax that comes on top.
+   */
+  sumOrderDays: read(
+    ['staff', 'event'],
+    daySpan,
+    z.strictObject({
+      rows: z.array(
+        z.strictObject({ day: z.iso.date(), channel, orders: z.int().min(1), amountPaise }),
+      ),
+    }),
+    [],
+  ),
+  sumOrderItems: read(
+    ['staff', 'event'],
+    daySpan,
+    z.strictObject({ items: z.array(soldItem) }),
+    [],
+  ),
+  sumOrderHours: read(
+    ['staff', 'event'],
+    daySpan,
+    z.strictObject({ hours: z.array(hourCount) }),
+    [],
+  ),
+  /** Dishes cancelled on these days after staff had taken the order. */
+  listCancelledItems: read(
+    ['staff', 'event'],
+    z.strictObject({ span: daySpan, after: changesAfter, limit: changesLimit }),
+    changeList,
     [],
   ),
 };
