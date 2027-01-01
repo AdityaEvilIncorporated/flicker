@@ -77,7 +77,8 @@ function begin(
   const body = record.body as OfflineOrder;
   const place = body.place ?? null;
   const phone = body.phone ?? null;
-  const payFirst = rules.counterPayFirst && place === null && phone === null;
+  const payFirst =
+    rules.counterPayFirst && place === null && phone === null && body.channel !== 'delivery';
   const lines = body.lines.map(toLine);
   return {
     orderId: record.id,

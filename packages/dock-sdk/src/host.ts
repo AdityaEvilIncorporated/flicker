@@ -41,7 +41,7 @@ export interface MountDocksDeps {
   /** Any shared device on which nobody has to be signed in. Without it, none can read anything. */
   readonly resolveLockedDevice?: (
     c: Context<StationEnv>,
-  ) => Promise<TenantSession & { readonly outletId: string }>;
+  ) => Promise<TenantSession & { readonly id: string; readonly outletId: string }>;
   readonly baseCapabilities?: readonly string[];
   /** Without it, the public and diner routes of docks are not there at all. */
   readonly diners?: Pick<DinerService, 'openPlace' | 'openVisit'>;
@@ -402,7 +402,12 @@ export function mountDocks(
     }
     const { resolveLockedDevice } = deps;
     if (resolveLockedDevice !== undefined && dock.registerDeviceRoutes !== undefined) {
-      const outlets = new WeakMap<Request, string>();
+      const asking = new WeakMap<Request, { readonly id: string; readonly outletId: string }>();
+      const deviceOf = (c: Context<StationEnv>) => {
+        const device = asking.get(c.req.raw);
+        if (device === undefined) throw new AppError('DEVICE_REQUIRED');
+        return device;
+      };
       const deviceApp = new Hono<StationEnv>();
       deviceApp.use(
         '*',
@@ -411,8 +416,8 @@ export function mountDocks(
           onlyWhenOn: true,
           orReadOnly: true,
           async resolveSession(c) {
-            const { tenantId, outletId } = await resolveLockedDevice(c);
-            outlets.set(c.req.raw, outletId);
+            const { tenantId, id, outletId } = await resolveLockedDevice(c);
+            asking.set(c.req.raw, { id, outletId });
             return { tenantId };
           },
         }),
@@ -422,11 +427,8 @@ export function mountDocks(
         {
           dataDb,
           getSession: getDockSession,
-          getOutletId(c) {
-            const outletId = outlets.get(c.req.raw);
-            if (outletId === undefined) throw new AppError('DEVICE_REQUIRED');
-            return outletId;
-          },
+          getOutletId: (c) => deviceOf(c).outletId,
+          getDeviceId: (c) => deviceOf(c).id,
         },
       );
       app.route(`/api/locked/device/${dock.manifest.id}`, deviceApp);

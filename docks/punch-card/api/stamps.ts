@@ -8,6 +8,7 @@ import type {
   TablesCalls,
 } from '@flicker/schemas';
 import { AppError } from '@flicker/station';
+import { sendEvent } from '@flicker/station/events';
 import {
   and,
   arrayOverlaps,
@@ -21,6 +22,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import * as t from '../db/schema';
+import { punchCardManifest } from '../manifest';
 import type { StampInput } from '../offline-bodies';
 import { addDays } from './days';
 import type { TakeBackInput } from './input';
@@ -271,6 +273,7 @@ export async function giveStamp(
     .onConflictDoNothing()
     .returning({ id: s.id });
   if (added.length === 0) refuse('id_used');
+  await tellStamp(act, stampId, stampId);
   await act.log({
     action: 'stamps.given',
     recordId: stampId,
@@ -437,6 +440,14 @@ export async function useReward(
   return { cardId: card.id, repeat: false };
 }
 
+/** Other docks may follow up on it. They ask whose it is. */
+const tellStamp = ({ tx, session }: Act, stampId: string, changeId: string) =>
+  sendEvent(tx, session, punchCardManifest, {
+    type: 'punch-card.stamp.changed',
+    recordId: stampId,
+    changeId,
+  });
+
 /** Gives back who approved it, or undefined for someone who may do it alone. Otherwise refuses. */
 export type Approve = (approvalId: string | null, recordId: string) => Promise<string | undefined>;
 
@@ -512,6 +523,7 @@ export async function takeBack(
     return { cardId: card.id, repeat: false };
   }
   await add({ id, stampId: recordId, stampsBack: 0 });
+  await tellStamp(act, recordId, id);
   // The reward it filled has expired unused: that one goes, with all its stamps, and nothing else does.
   const today = businessDate(at);
   const [expired] = await findRewards(

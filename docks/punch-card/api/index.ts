@@ -23,6 +23,7 @@ import type { Context, Hono } from 'hono';
 import * as t from '../db/schema';
 import { punchCardManifest } from '../manifest';
 import { stampInput } from '../offline-bodies';
+import { punchCardOffer } from './calls';
 import { addCard, setBirthday, setRules } from './cards';
 import {
   birthdayInput,
@@ -404,6 +405,7 @@ export interface PunchCardOptions {
 export function createPunchCardDock({ now = () => new Date() }: PunchCardOptions = {}) {
   return defineDock({
     manifest: punchCardManifest,
+    offers: punchCardOffer,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
     registerPublicRoutes: (app, deps) => registerPunchCardPublicRoutes(app, deps, now),
     /** Rewards that guests have earned and not used yet. */

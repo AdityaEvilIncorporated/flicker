@@ -370,6 +370,24 @@ export async function showCustomerPhone(
   return row.phone;
 }
 
+/**
+ * Names and numbers of those a rider is on the way to. Give only the customers of runs that are with
+ * this very person now, and write in the activity log when a run is given to them.
+ */
+export async function getCarriedCustomers(
+  tx: Tx,
+  actor: Principal,
+  ids: readonly string[],
+): Promise<Map<string, { readonly name: string | null; readonly phone: string | null }>> {
+  assertMay(actor, 'deliveries.carry');
+  if (ids.length === 0) return new Map();
+  const rows = await tx
+    .select({ id: t.id, name: t.name, phone: t.phone })
+    .from(t)
+    .where(and(eq(t.tenantId, actor.tenantId), inArray(t.id, [...ids]), isNull(t.deletedAt)));
+  return new Map(rows.map(({ id, name, phone }) => [id, { name, phone }]));
+}
+
 /** Records a yes or no to messages, with the time and the place. */
 export async function setMessageConsent(
   tx: Tx,
@@ -413,6 +431,44 @@ export async function setMessageConsent(
     }
   }
   return toCustomer(tx, tenantId, row);
+}
+
+/**
+ * A guest stops messages by themselves, on a page that only they have the address of. Nobody is signed
+ * in, so there is no entry in the activity log: the answer itself is kept, with its time.
+ */
+export async function stopMessagesFromGuest(
+  tx: Tx,
+  tenantId: string,
+  answer: { readonly id: string; readonly customerId: string },
+): Promise<{ readonly stopped: boolean }> {
+  const row = await lockCustomer(tx, tenantId, answer.customerId);
+  const { messages } = await toCustomer(tx, tenantId, row);
+  // The last answer was no already.
+  if (messages.since !== null && !messages.agreed) return { stopped: false };
+  const { id, customerId } = answer;
+  const saved = await tx
+    .insert(consents)
+    .values({ tenantId, id, customerId, agreed: false, outletId: null })
+    .onConflictDoNothing()
+    .returning({ id: consents.id });
+  // An id that was used for another answer would otherwise leave the yes in place.
+  if (saved.length === 0) throw new AppError('CONFLICT');
+  return { stopped: true };
+}
+
+/**
+ * The number for a message that the server sends by itself, where nobody is signed in. Null unless
+ * they have agreed and not stopped since. Never show it to anyone: people use `showCustomerPhone`.
+ */
+export async function phoneForMessage(
+  tx: Tx,
+  tenantId: string,
+  id: string,
+): Promise<string | null> {
+  const [row] = await tx.select().from(t).where(isCustomer(tenantId, id));
+  if (row === undefined || row.deletedAt !== null) return null;
+  return (await toCustomer(tx, tenantId, row)).messages.agreed ? row.phone : null;
 }
 
 /** Removes the name and the number for good. The id stays, so bills are not touched. */

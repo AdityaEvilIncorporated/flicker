@@ -32,9 +32,12 @@ Keep the customer's id in your own table, with a link to `customers (tenant_id, 
 const { customer } = await addCustomer(tx, principal, { id, name, phone });
 const people = await getCustomers(tx, tenantId, ids); // deleted ones have deleted: true and no name
 const phone = await showCustomerPhone(tx, principal, id); // checks the right, and is logged
+const people = await getCarriedCustomers(tx, principal, ids); // names and numbers, for the rider whose runs these are
 await nameCustomer(tx, principal, id, name); // only if the record has no name yet
 await holdCustomer(tx, tenantId, id); // before writing free text about them: not deleted meanwhile
 await setMessageConsent(tx, principal, { id: recordId, customerId, agreed: true });
+await stopMessagesFromGuest(tx, tenantId, { id: recordId, customerId }); // the guest, on a page of their own
+await phoneForMessage(tx, tenantId, id); // only for what the server sends by itself; null without a yes
 ```
 
 Each of these checks the person's right. `getCustomers` does not: it shows names, so check `customers.use` on your address.
