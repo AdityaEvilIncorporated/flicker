@@ -28,6 +28,8 @@ describe('public site pages', () => {
         'help',
         'index',
         'maintenance',
+        'message-not-sent',
+        'message-sent',
         'pricing',
         'privacy',
         'refunds',
@@ -48,8 +50,14 @@ describe('public site pages', () => {
     expect(links.filter((href) => !known.has(href ?? ''))).toEqual([]);
   });
 
-  it.each(PAGES.map((p) => p.path))('%s has no form, because nothing would receive it', (path) => {
-    expect(render(path, set)).not.toMatch(/<(form|input|textarea|fieldset)/);
+  const FORMS = ['/contact', '/demo', '/pricing', '/help'];
+  it.each(PAGES.map((p) => p.path))('%s has a form only if it asks for something', (path) => {
+    const html = render(path, set);
+    expect(html.match(/<form/g) ?? []).toHaveLength(FORMS.includes(path) ? 1 : 0);
+    if (FORMS.includes(path)) {
+      expect(html).toContain('action="/api/enquiries" method="post"');
+      expect(html).toContain(`name="about" value="${path.slice(1)}"`);
+    }
   });
 
   it.each(['/demo', '/contact', '/pricing'])(
@@ -58,15 +66,13 @@ describe('public site pages', () => {
       const html = render(path, set);
       expect(html).toContain('href="tel:+910000000000"');
       expect(html).toContain('href="mailto:hello@example.test"');
-      expect(html).not.toContain('not published yet');
     },
   );
 
-  it('shows the one way it was given, or says bookings are closed', () => {
+  it('shows the one way it was given', () => {
     const html = render('/demo', readSettings({ SITE_PHONE: '+91 00000 00000' }));
     expect(html).toContain('href="tel:+910000000000"');
-    expect(html).not.toMatch(/mailto:|not open yet/);
-    expect(render('/demo')).toContain('Demo bookings are not open yet');
+    expect(html).not.toContain('mailto:');
   });
 
   it('says sign-up is open only when it can link to it', () => {
@@ -104,7 +110,6 @@ describe('public site pages', () => {
 
   it('shows no contact details or address it was not given', () => {
     const html = render('/contact');
-    expect(html).toContain('not published yet');
     expect(html).not.toMatch(/mailto:|tel:|rel="canonical"|Log in/);
     expect(siteFiles(bare)).toEqual({});
   });
@@ -118,6 +123,6 @@ describe('public site pages', () => {
   it('lists only public pages in the sitemap', () => {
     const map = siteFiles(set)['sitemap.xml'];
     expect(map).toContain('<loc>https://site.example.test/features</loc>');
-    expect(map).not.toMatch(/maintenance|404/);
+    expect(map).not.toMatch(/maintenance|message|404/);
   });
 });

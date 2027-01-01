@@ -64,6 +64,18 @@ describe('api base integration', () => {
     expect(await res.json()).toEqual({ ok: true, checks: { control: 'ok', data: 'ok' } });
   });
 
+  test('says which release runs, and nothing when it is not a release', async () => {
+    const options = {
+      databases: { control: controlDb, data: dataDb },
+      allowedOrigins: ALLOWED,
+      logger: createLogger({ write: () => undefined }),
+    };
+    const release = createApp({ ...options, version: '20300101T000000Z-0123456789ab' });
+    const res = await release.request('/api/version');
+    expect(await res.json()).toEqual({ version: '20300101T000000Z-0123456789ab' });
+    expect((await createApp(options).request('/api/version')).status).toBe(404);
+  });
+
   test('unknown address is a safe 404', async () => {
     const res = await makeApp().request(`/api/nothing?q=${MARKER}`);
     expect(res.status).toBe(404);
@@ -551,6 +563,7 @@ describe('api base integration', () => {
         'POST /api/devices/join',
         'POST /api/docks/:dockId/disable',
         'POST /api/docks/:dockId/enable',
+        'POST /api/enquiries',
         'POST /api/export',
         'POST /api/staff',
         // Sign-ins are kept in staff_sessions.

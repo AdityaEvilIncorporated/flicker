@@ -123,3 +123,11 @@ L numbers come from an earlier AnatomLabs project; only entries that apply here 
 - **F-016** (2026-12-30) A server without payments answers 404 on `/api/pay`, which the browser logs as an error → expect it in browser tests.
 - **F-017** (2026-12-30) A browser run cut off by a timeout leaves its servers on ports 4173, 4174 and 3000 → stop them before the next run.
 - **F-018** (2026-12-30) After T-106 a page's name and arrow belong in the app header (`PageHeader`, `usePageHead`) → a heading with the same name shows it twice.
+- **F-019** (2026-12-31) The docks, admin and offline browser tests all use port 3000, so they cannot run side by side → one after the other, or each in a network namespace of its own. Such a namespace needs a second interface besides loopback, otherwise Chrome says it is offline and tests fail for no reason.
+- **F-020** (2026-12-31) A file name given to Playwright is a pattern: `orders.spec.ts` also runs `preorders` and `offline-orders` → write `/orders.spec.ts`.
+- **F-021** (2026-12-31) A message shown right after `replaceSteps` was lost with the old page → on the T-103 branch it waits, so `await` it before a toast.
+- **F-022** (2026-12-31) Better Auth turns trouble with the database into "wrong code" or "signed out" → an error of 500 or more is never the person's fault; answer "busy".
+- **F-023** (2026-12-31) Trying again by itself used up a person's PIN tries → never repeat a request that counts tries, and always clear the browser at sign-out, even when the server is busy.
+- **F-024** (2026-12-31) `git add -A` after a merge committed conflict markers → run `git diff --check` before the commit.
+- **F-025** (2026-12-31) Two threads took the same task number → the lead gives out task and migration numbers before a thread starts.
+- **F-026** (2026-12-31) After merging `dev`, tests cannot load a file and types fail → a merged branch brought new packages; run `pnpm install --frozen-lockfile` first.

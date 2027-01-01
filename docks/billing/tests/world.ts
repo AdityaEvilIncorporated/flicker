@@ -3,12 +3,14 @@ import { discoverDockMigrationDirs } from '@flicker/db';
 import { testDatabases, withClient } from '@flicker/db/testing';
 import {
   createDockCalls,
+  defineDock,
   mountDocks,
   oneTransactionAtATime,
   type DockState,
 } from '@flicker/dock-sdk';
 import { standInDock } from '@flicker/dock-sdk/testing';
 import {
+  billingCalls,
   ordersCalls,
   printingCalls,
   type BillSlip,
@@ -83,6 +85,14 @@ export function billingWorld() {
     }),
   ];
   const linked = createDockCalls(docks);
+  /** Another dock that asks Billing. */
+  const asker = defineDock({
+    ...standInDock({ id: 'caller', number: 90, contract: {}, calls: {} }),
+    manifest: {
+      ...standInDock({ id: 'caller', number: 90, contract: {}, calls: {} }).manifest,
+      usesDocks: ['billing'],
+    },
+  });
   const switches = new Map<string, Record<string, boolean | { readOnlySince: Date }>>();
 
   let world: ReturnType<typeof createTestRestaurants>;
@@ -425,6 +435,14 @@ export function billingWorld() {
     superuser,
     setSwitch,
     get: () => world,
+    /** Asks Billing as an event of another dock does. */
+    ask: (tenantId: string, billing: DockState = 'on') =>
+      createDockCalls([...docks, asker]).from('caller', {
+        session: { tenantId },
+        states: { caller: 'on', billing },
+        caller: { kind: 'event' },
+        db,
+      })('billing', billingCalls),
     orders: () => orders,
     printing: () => printing,
     /** What Printing was asked to print, in order. Copies too. */

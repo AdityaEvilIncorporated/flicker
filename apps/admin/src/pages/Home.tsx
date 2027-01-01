@@ -78,6 +78,16 @@ export function Home({ me }: { me: Me }) {
                 />
               ))
             : []),
+          ...(mayApprove && home.messages > 0
+            ? [
+                <Row
+                  key="messages"
+                  title={count(home.messages, 'new message')}
+                  text="From the forms on the public site"
+                  end={link('messages', 'messages', 'Open')}
+                />,
+              ]
+            : []),
           ...home.suspendAdvice.map((a) => (
             <Row
               key={a.restaurantId}
@@ -189,6 +199,17 @@ export function Home({ me }: { me: Me }) {
                     title="Ways to pay"
                     text="Autopay and single payments of restaurants to us"
                     end={link('ways', 'ways to pay', 'Open')}
+                  />
+                </Rows>
+              </Panel>
+            )}
+            {mayApprove && (
+              <Panel title="Messages">
+                <Rows>
+                  <Row
+                    title="From the public site"
+                    text="Contact, demo, pricing and help"
+                    end={link('messages', 'all messages', 'Open')}
                   />
                 </Rows>
               </Panel>

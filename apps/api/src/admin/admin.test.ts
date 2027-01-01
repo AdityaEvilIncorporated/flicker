@@ -248,7 +248,7 @@ beforeAll(async () => {
 afterAll(() => api?.stop());
 
 describe('who gets in', () => {
-  const pages = ['me', 'home', 'health', 'requests', 'restaurants', 'prices', 'team'];
+  const pages = ['me', 'home', 'health', 'requests', 'restaurants', 'prices', 'team', 'messages'];
 
   test('nobody without an admin sign-in with both steps', async () => {
     const { email } = await request();
@@ -281,6 +281,41 @@ describe('who gets in', () => {
     await old.browser.ok('GET', 'admin/me');
     await boss.browser.ok('POST', `admin/team/${old.id}`, await rights(old.id, { active: false }));
     await old.browser.refused('GET', 'admin/me', undefined, 'FORBIDDEN');
+  });
+});
+
+describe('messages from the public site', () => {
+  test('those who approve read, answer and delete them, and nobody else', async () => {
+    const [first, second] = await sql(
+      `INSERT INTO enquiries (about, name, reach, created_at)
+       VALUES ('demo', 'First', 'first@example.com', now() - interval '1 hour'),
+              ('contact', 'Second', '9800000000', now()) RETURNING id`,
+    );
+    await sql(
+      `INSERT INTO enquiries (about, name, reach, done_at, done_by)
+       VALUES ('help', 'Long ago', 'old@example.com', now() - interval '181 days', $1)`,
+      [boss.id],
+    );
+    const names = async (who: typeof boss) =>
+      (await who.browser.ok('GET', 'admin/messages')).messages.map((m: { name: string }) => m.name);
+    expect(await names(clerk)).toEqual(['First', 'Second', 'Long ago']);
+    expect((await boss.browser.ok('GET', 'admin/home')).messages).toBe(2);
+    await helper.browser.refused('GET', 'admin/messages', undefined, 'FORBIDDEN');
+    expect((await helper.browser.ok('GET', 'admin/home')).messages).toBe(0);
+    const done = `admin/messages/${first.id}/done`;
+    await helper.browser.refused('POST', done, undefined, 'FORBIDDEN');
+    await boss.browser.ok('POST', done);
+    await clerk.browser.refused('POST', done, undefined, 'CHANGED_MEANWHILE');
+    // What was answered long ago goes by itself.
+    expect(await names(boss)).toEqual(['Second', 'First']);
+    await boss.browser.ok('POST', `admin/messages/${second.id}/delete`);
+    expect(await names(boss)).toEqual(['First']);
+    // The history says that it was done, and nothing of what was in it.
+    const log = await sql(`SELECT details, note FROM admin_log WHERE action LIKE 'message.%'`);
+    expect(log).toEqual([
+      { details: { message: first.id }, note: null },
+      { details: { message: second.id }, note: null },
+    ]);
   });
 });
 

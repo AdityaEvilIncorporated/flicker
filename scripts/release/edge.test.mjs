@@ -71,6 +71,9 @@ describe('release settings', () => {
     const dirty = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }) !== '';
     const result = spawnSync('node', [script, 'production'], { env, input: 'go live\n' });
     expect(result.status).toBe(1);
-    expect(String(result.stderr)).toContain(dirty ? 'Commit' : 'only deployed by the owner');
+    expect(String(result.stderr)).toContain(dirty ? 'Commit' : 'Name a released tag');
+    const wrongTag = spawnSync('node', [script, 'production', 'v0.0.0'], { env });
+    expect(wrongTag.status).toBe(1);
+    expect(String(wrongTag.stderr)).toContain(dirty ? 'Commit' : 'The tag v0.0.0 is not here');
   });
 });

@@ -1,3 +1,4 @@
+import { EnquiryForm } from '../form';
 import { LinkButton, PageTitle, PlainLink, Rows } from '../parts';
 import { signupUrl, type Settings } from '../settings';
 
@@ -11,9 +12,7 @@ function Ways({ email, phone }: Settings) {
     },
     email && { label: 'Email', value: email, href: `mailto:${email}` },
   ].filter((way) => !!way);
-  if (ways.length === 0) {
-    return <p className="text-body-lg">Our phone number and email are not published yet.</p>;
-  }
+  if (ways.length === 0) return null;
   return (
     <Rows>
       {ways.map(({ label, value, href }) => (
@@ -31,16 +30,13 @@ function Ways({ email, phone }: Settings) {
   );
 }
 
-const reachable = ({ email, phone }: Settings) => Boolean(email ?? phone);
-
 export function Demo(settings: Settings) {
   return (
     <>
       <PageTitle title="Book a demo">
-        {reachable(settings)
-          ? 'Call or write to us with the name of your restaurant and your city, and we will arrange a time.'
-          : 'Demo bookings are not open yet.'}
+        Leave your number or email and we will arrange a time.
       </PageTitle>
+      <EnquiryForm about="demo" submit="Ask for a demo" message="When suits you?" />
       <Ways {...settings} />
     </>
   );
@@ -83,6 +79,7 @@ export function Pricing(settings: Settings) {
       )}
       <section className="flex flex-col gap-3">
         <h2 className="text-title">Ask about pricing</h2>
+        <EnquiryForm about="pricing" submit="Send" message="What would you like to use?" />
         <Ways {...settings} />
       </section>
     </>
@@ -93,14 +90,13 @@ export function Contact(settings: Settings) {
   return (
     <>
       <PageTitle title="Contact AnatomLabs">
-        {reachable(settings) && 'Call or write to us. We can also show you how it works.'}
+        Write to us here and we will get back to you.
       </PageTitle>
+      <EnquiryForm about="contact" submit="Send" message="Your message" needed />
       <Ways {...settings} />
-      {reachable(settings) && (
-        <div>
-          <PlainLink href="/demo">Book a demo</PlainLink>
-        </div>
-      )}
+      <div>
+        <PlainLink href="/demo">Book a demo</PlainLink>
+      </div>
     </>
   );
 }

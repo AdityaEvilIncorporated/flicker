@@ -406,6 +406,21 @@ export const siteVersions = pgTable('site_versions', {
   whatChanged: text('what_changed'),
 });
 
+/** What visitors write in the forms of the public site. */
+export const enquiries = pgTable('enquiries', {
+  id: uuid('id').notNull(),
+  about: text('about').$type<'contact' | 'demo' | 'pricing' | 'help'>().notNull(),
+  name: text('name').notNull(),
+  /** A phone number or an email address, as they typed it. */
+  reach: text('reach').notNull(),
+  restaurant: text('restaurant'),
+  message: text('message'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  sentOn: date('sent_on').notNull().defaultNow(),
+  doneAt: timestamp('done_at', { withTimezone: true }),
+  doneBy: uuid('done_by'),
+});
+
 /** Which owner was sent an email about which version of a text. */
 export const tenantTextNotices = pgTable('tenant_text_notices', {
   tenantId: uuid('tenant_id').notNull(),

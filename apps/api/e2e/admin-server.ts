@@ -27,6 +27,9 @@ const ORIGIN = 'http://localhost:4175';
 /** The staff app, where an owner signs up (apps/web/e2e/signup). */
 const WEB_ORIGIN = 'http://localhost:4173';
 
+/** The public site, whose forms land in the panel. */
+const SITE_ORIGIN = 'http://localhost:4176';
+
 /** The features themselves too, for the owner who sets them up. The admin tests need none. */
 const withDocks = process.env['FLICKER_E2E_DOCKS'] === '1';
 
@@ -186,7 +189,7 @@ const api = await startApi({
   },
   secret: 'unit-test-placeholder-only-value-not-real',
   baseUrl: ORIGIN,
-  allowedOrigins: [ORIGIN, WEB_ORIGIN],
+  allowedOrigins: [ORIGIN, WEB_ORIGIN, SITE_ORIGIN],
   allowLoopbackHttp: true,
   emailAdapter,
   logger: createLogger({ write: () => undefined }),

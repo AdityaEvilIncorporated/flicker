@@ -1,4 +1,4 @@
-import { useDevice, useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
+import { DockSlot, useDevice, useOnline, useSignedIn } from '@flicker/dock-sdk/ui';
 import { Button, useToast } from '@flicker/ui';
 import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -108,6 +108,9 @@ export function BillPage({ billId, canFinish }: { billId: string; canFinish: boo
               />
             ))}
           </section>
+        )}
+        {bill.void === null && bill.where === undefined && (
+          <DockSlot name="billing.bill" context={{ billId }} />
         )}
         {canFinish && <Actions bill={bill} reload={reload} />}
       </div>
