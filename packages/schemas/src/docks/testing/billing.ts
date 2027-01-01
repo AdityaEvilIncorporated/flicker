@@ -1,10 +1,46 @@
-import { billingCalls, type BillSummary } from '../billing';
-import { makeFake, no, yes } from './fake';
+import { billingCalls, type BillChange, type BillSummary } from '../billing';
+import type { CallAnswer } from '../call';
+import type { ChangeEntry, HourCount, SoldItem } from '../sums';
+import { makeFake, no, pageOfChanges, yes } from './fake';
+
+type RowsOf<K extends 'sumBillDays' | 'sumTaxes'> = Extract<
+  CallAnswer<(typeof billingCalls)[K]>,
+  { ok: true }
+>['value']['rows'];
 
 /** A pretend Billing. A test puts the bills in. */
 export function fakeBilling() {
   const bills = new Map<string, BillSummary>();
+  /** What it adds up for reports. Only the days look at what was asked. */
+  const report = {
+    days: [] as RowsOf<'sumBillDays'>,
+    taxes: [] as RowsOf<'sumTaxes'>,
+    items: [] as SoldItem[],
+    hours: [] as HourCount[],
+    changes: [] as (ChangeEntry & { kind: BillChange })[],
+  };
   const fake = makeFake(billingCalls, {
+    sumBillDays: ({ fromDay, toDay }) =>
+      yes({ rows: report.days.filter((d) => d.day >= fromDay && d.day <= toDay) }),
+    sumTaxes: () => yes({ rows: report.taxes }),
+    sumBillItems: () => yes({ items: report.items }),
+    sumBillHours: () => yes({ hours: report.hours }),
+    sumBillChanges: () =>
+      yes({
+        rows: [...Map.groupBy(report.changes, (c) => c.kind)].map(([kind, all]) => ({
+          kind,
+          count: all.length,
+          amountPaise: all.reduce((sum, c) => sum + c.amountPaise, 0),
+        })),
+      }),
+    listBillChanges: ({ kind, after, limit }) =>
+      yes(
+        pageOfChanges(
+          report.changes.flatMap(({ kind: its, ...entry }) => (its === kind ? [entry] : [])),
+          after,
+          limit,
+        ),
+      ),
     readBill: ({ billId }) => {
       const bill = bills.get(billId);
       return bill === undefined ? no('not_found') : yes(bill);
@@ -16,6 +52,7 @@ export function fakeBilling() {
   return {
     ...fake,
     bills,
+    report,
     /** Saves a bill, or changes the one that is there. */
     setBill(bill: Partial<BillSummary> & { readonly billId: string }): BillSummary {
       const before = bills.get(bill.billId);

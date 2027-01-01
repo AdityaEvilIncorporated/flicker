@@ -10,6 +10,8 @@ import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-
 import { paymentsConsumer, paymentsDock, paymentsSyncKinds } from '@flicker/dock-payments';
 import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
+import { reportsDock } from '@flicker/dock-reports';
+import { shiftsDock, shiftsSyncKinds } from '@flicker/dock-shifts';
 import { tablesConsumer, tablesDock, tablesSyncKinds } from '@flicker/dock-tables';
 import { createLogger } from '@flicker/station';
 import { createTestEmailAdapter } from '@flicker/station/auth';
@@ -33,6 +35,7 @@ export async function startDockWorld(port: number) {
       'billing',
       'printing',
       'payments',
+      'shifts',
     ].map((dock) =>
       fileURLToPath(new URL(`../../../docks/${dock}/db/migrations`, import.meta.url)),
     ),
@@ -106,6 +109,8 @@ export async function startDockWorld(port: number) {
       billingDock,
       printingDock,
       paymentsDock,
+      shiftsDock,
+      reportsDock,
     ],
     eventConsumers: [
       ordersEventConsumer,
@@ -123,6 +128,7 @@ export async function startDockWorld(port: number) {
       ...billingSyncKinds,
       ...printingSyncKinds,
       ...paymentsSyncKinds,
+      ...shiftsSyncKinds,
     ],
   });
   return {

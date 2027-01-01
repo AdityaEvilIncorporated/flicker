@@ -6,7 +6,8 @@ import {
   type OpenCall,
   type WaitingOrder,
 } from '../qr';
-import { makeFake, no, yes } from './fake';
+import type { ChangeEntry } from '../sums';
+import { makeFake, no, pageOfChanges, yes } from './fake';
 
 /** A pretend QR ordering. Put what diners did into `open`, and take it out when staff handle it. */
 export function fakeQr() {
@@ -17,7 +18,10 @@ export function fakeQr() {
   };
   /** What the guests of each accepted QR order were asked. An order that is not here is not one. */
   const questions = new Map<string, GuestQuestion[]>();
+  /** Confirmed at the table, the newest first. */
+  const confirmed: ChangeEntry[] = [];
   const fake = makeFake(qrCalls, {
+    listConfirmedAtTable: ({ after, limit }) => yes(pageOfChanges(confirmed, after, limit)),
     readQuestions: ({ orderIds }) =>
       yes({
         orders: orderIds.flatMap((orderId) => {
@@ -49,5 +53,5 @@ export function fakeQr() {
       );
     },
   });
-  return { ...fake, open, questions };
+  return { ...fake, open, questions, confirmed };
 }

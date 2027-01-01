@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import type { AnswerContext } from '@flicker/dock-sdk';
+import { businessDate } from '@flicker/money';
+import { qrCalls } from '@flicker/schemas';
 import { sample } from '@flicker/schemas/testing';
 import { expect, test, vi } from 'vitest';
+import { listConfirmedAtTable } from '../api/changes/confirmed';
 import { qrWorld } from './world';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -187,6 +191,24 @@ test('"Confirmed at table" is labelled for both, kept in the history and counted
     declined: 1,
   });
   expect((await waiter.call('GET', '/changes/summary')).status).toBe(403);
+
+  // Reports asks for the same, and sees nobody else's.
+  const confirmed = async (tenantId: string, day = businessDate(new Date())) => {
+    const session = { tenantId };
+    const answer = await world.db().withTenant(session, (tx) =>
+      listConfirmedAtTable({ tx, session } as AnswerContext, {
+        ...{ span: { fromDay: day, toDay: day }, after: null, limit: 50 },
+      }),
+    );
+    return qrCalls.listConfirmedAtTable.answer.parse(answer);
+  };
+  const list = await confirmed(shop.tenantId);
+  expect(list).toMatchObject({
+    value: { total: 2, changes: [{ id, staffId: waiter.staffId, title: b.place.place.name }, {}] },
+  });
+  const none = { ok: true, value: { changes: [], total: 0, totalPaise: 0 } };
+  expect(await confirmed(shop.tenantId, '2026-01-01')).toEqual(none);
+  expect(await confirmed((await world.restaurant(['menu'])).tenantId)).toEqual(none);
 });
 
 test('dishes added to an accepted order wait too, kept here or in Orders', async () => {
