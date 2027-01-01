@@ -46,6 +46,7 @@ export function fakeBilling() {
       return bill === undefined ? no('not_found') : yes(bill);
     },
     readBills: ({ billIds }) => yes({ bills: billIds.flatMap((id) => bills.get(id) ?? []) }),
+    isMakingBills: () => yes({ making: true }),
     listOrderBills: ({ orderId }) =>
       yes({ bills: [...bills.values()].filter((b) => !b.isVoid && b.orderIds.includes(orderId)) }),
   });

@@ -43,7 +43,7 @@ export function LookLogo({ src }: { src: string }) {
       src={src}
       alt=""
       onError={hide}
-      className="size-14 shrink-0 rounded-md object-cover"
+      className="size-14 shrink-0 rounded-lg object-cover"
     />
   );
 }

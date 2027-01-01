@@ -103,20 +103,20 @@ export default function TicketCard(props: CardProps) {
     <li
       aria-label={name}
       className={cx(
-        'flex flex-col gap-2 rounded-lg border-2 bg-surface-bright p-3 wrap-anywhere',
+        'flex flex-col gap-3 rounded-lg border-3 bg-surface-bright p-4 wrap-anywhere',
         cancelled || late.length > 0
           ? 'border-error'
           : ready
             ? 'border-primary'
-            : 'border-outline-variant',
+            : 'border-surface-bright',
       )}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-headline">{ticket.label}</h3>
-          <p className="text-body-lg text-on-surface-variant">
-            {numberOf(ticket)} · {minutes(ticket.sentAt, now)} min
-            {props.showStation && ` · ${ticket.stationName}`}
+          <h3 className="figure text-[2.75rem]/[2.75rem]">{ticket.label}</h3>
+          <p className="mt-1 text-body-lg text-on-surface-variant">
+            {numberOf(ticket)}, {minutes(ticket.sentAt, now)} min
+            {props.showStation && `, ${ticket.stationName}`}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
@@ -147,14 +147,14 @@ export default function TicketCard(props: CardProps) {
         </p>
       ))}
 
-      <ul className="divide-y divide-outline-variant border-y border-outline-variant">
+      <ul className="divide-y divide-outline-variant border-y-2 border-on-surface">
         {ticket.items.map((item) => {
           const struck = cancelled || item.state === 'cancelled';
           const inside = (
             <>
               <span className="min-w-0 grow">
                 <span className={cx('block text-heading', struck && 'line-through')}>
-                  {amount(item)} {itemName(item)}
+                  <span className="figure mr-1">{amount(item)}</span> {itemName(item)}
                 </span>
                 <Details item={item} />
               </span>

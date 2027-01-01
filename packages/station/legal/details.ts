@@ -4,21 +4,27 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { recordActivity } from '../activity/record';
 import type { Principal } from '../staff/access';
-import { cleanNumber, isFssai, isGstin, type LegalDetails } from './check';
+import { cleanNumber, isFssai, looksLikeGstin, type LegalDetails } from './check';
 
 const { tenantLegal } = control;
 
+/** May be left empty. */
 const number = (isRight: (cleaned: string) => boolean) =>
-  z.string().max(40).transform(cleanNumber).refine(isRight);
+  z
+    .string()
+    .max(40)
+    .nullable()
+    .transform((typed) => cleanNumber(typed ?? '') || null)
+    .refine((cleaned) => cleaned === null || isRight(cleaned));
 
-/** What the owner sends. Only the form of the numbers is checked, never whose they are. */
+/** What the owner or our team sends. Only the length of the numbers is checked. */
 export const legalBody = z.strictObject({
   legalName: typed(200, NAMED),
   // One line, as a bill prints it.
   address: typed(400, NAMED, true)
     .transform((text) => text.replace(/[\s,]*[\r\n]+[\s,]*/g, ', ').replace(/\t/g, ' '))
     .refine((text) => text.length <= 400),
-  gstin: number(isGstin).nullable(),
+  gstin: number(looksLikeGstin),
   fssai: number(isFssai),
 });
 
@@ -30,21 +36,31 @@ export const changedFields = (was: LegalDetails | null, next: LegalDetails): str
     f === 'legalName' ? 'name' : f,
   );
 
-/** The details that count now, or null if the owner has not given any. */
-export async function newestLegal(tx: Tx, tenantId: string): Promise<LegalDetails | null> {
+/** The row that counts now, or undefined if nobody has given any details. */
+export async function newestLegalRow(
+  tx: Tx,
+  tenantId: string,
+): Promise<{ readonly id: string; readonly details: LegalDetails } | undefined> {
   const [found] = await tx
     .select({
-      legalName: tenantLegal.legalName,
-      address: tenantLegal.address,
-      gstin: tenantLegal.gstin,
-      fssai: tenantLegal.fssai,
+      id: tenantLegal.id,
+      details: {
+        legalName: tenantLegal.legalName,
+        address: tenantLegal.address,
+        gstin: tenantLegal.gstin,
+        fssai: tenantLegal.fssai,
+      },
     })
     .from(tenantLegal)
     .where(eq(tenantLegal.tenantId, tenantId))
     .orderBy(desc(tenantLegal.createdAt), desc(tenantLegal.id))
     .limit(1);
-  return found ?? null;
+  return found;
 }
+
+/** The details that count now, or null if nobody has given any. */
+export const newestLegal = async (tx: Tx, tenantId: string): Promise<LegalDetails | null> =>
+  (await newestLegalRow(tx, tenantId))?.details ?? null;
 
 /**
  * The one place to read them, for whatever must say whose food it is, such as a bill. The owner

@@ -102,7 +102,7 @@ function Order({
     );
   }
   const { order } = data;
-  const card = 'rounded-lg border border-outline-variant bg-surface-bright';
+  const card = 'panel';
   const reached = REACHED[order.stage];
   return (
     <div className="flex flex-col gap-4">
@@ -111,11 +111,11 @@ function Order({
         {restaurant}
       </h1>
       <div className={cx(card, 'flex flex-col items-center gap-3 p-6 text-center')}>
-        {order.token && <p className="text-display">{order.token}</p>}
+        {order.token && <p className="figure text-[5rem]/[5.25rem]">{order.token}</p>}
         <p
           role="status"
           className={cx(
-            'rounded-md px-3 py-1 text-label-lg',
+            'rounded px-4 py-2 text-title',
             order.stage === 'ready'
               ? 'bg-primary text-on-primary'
               : order.stage === 'cancelled'
@@ -149,13 +149,13 @@ function Order({
       )}
       <ul className={cx(card, 'divide-y divide-outline-variant')}>
         {order.lines.map((line, i) => (
-          <li key={i} className="break-words px-3 py-3">
+          <li key={i} className="break-words px-4 py-3">
             {line.amount.unit === 'piece' ? `${line.amount.count} ×` : `${line.amount.grams} g`}{' '}
             {line.name}
           </li>
         ))}
         {order.stage !== 'cancelled' && (
-          <li className="flex items-center gap-2 px-3 py-3 text-title">
+          <li className="flex items-center gap-2 px-4 py-3 text-title">
             {order.paid && <CircleCheck aria-hidden className="size-5 text-primary" />}
             {order.paid ? 'Paid' : 'To pay'} {formatPaise(order.totalPaise)}
           </li>

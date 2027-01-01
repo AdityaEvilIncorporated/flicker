@@ -6,8 +6,7 @@ import { ROLE_NAMES } from './roles';
 
 const OwnerPinReset = lazy(() => import('./OwnerPinReset'));
 
-const PERSON =
-  'flex min-h-16 w-full items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-bright px-4 py-3 text-left';
+const PERSON = 'flex min-h-16 w-full items-center justify-between gap-3 panel px-4 py-3 text-left';
 
 /**
  * Pick your name, then enter your PIN. Used to sign in, to unlock, and to change who is using the

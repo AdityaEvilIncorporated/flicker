@@ -1,8 +1,9 @@
 /** Plain words for the codes that records, refusals and the activity log carry. */
 
 import { reasonText } from '@flicker/dock-sdk/ui';
+import { rupees } from '../rupees';
 
-export { reasonText };
+export { reasonText, rupees };
 
 const KINDS: Record<string, string> = {
   'billing.bill.issue': 'New bill',
@@ -171,12 +172,6 @@ export function plainLines(body: unknown): { text: string }[] {
     return found.filter(Boolean).map((text) => ({ text }));
   });
 }
-
-export const rupees = (paise: number): string =>
-  `₹${(paise / 100).toLocaleString('en-IN', {
-    minimumFractionDigits: paise % 100 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  })}`;
 
 const IST = 'Asia/Kolkata';
 const dayOf = (at: Date) => at.toLocaleDateString('en-CA', { timeZone: IST });

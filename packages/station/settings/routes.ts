@@ -64,7 +64,7 @@ function view(manifest: SettingsManifest, chosen: Readonly<Record<string, unknow
 export function mountSettings(app: Hono<StationEnv>, options: SettingsOptions): void {
   const { dataDb, staff, manifests } = options;
 
-  app.get('/api/settings', staff.requireStaff('docks.manage', { preparing: true }), async (c) => {
+  app.get('/api/settings', staff.requireStaff('docks.manage'), async (c) => {
     const principal = getPrincipal(c);
     if (principal === undefined) throw new AppError('UNAUTHORIZED');
     const session = { tenantId: principal.tenantId };
@@ -78,29 +78,25 @@ export function mountSettings(app: Hono<StationEnv>, options: SettingsOptions): 
   });
 
   /** Only the settings named in the body change. `null` goes back to the default. */
-  app.patch(
-    '/api/settings/:dockId',
-    staff.requireStaff('docks.manage', { preparing: true }),
-    async (c) => {
-      const principal = getPrincipal(c);
-      if (principal === undefined) throw new AppError('UNAUTHORIZED');
-      const session = { tenantId: principal.tenantId };
-      const manifest = manifests.find((m) => m.id === c.req.param('dockId'));
-      if (manifest === undefined || !(await options.approvedDocks(principal)).has(manifest.id)) {
-        throw new AppError('NOT_FOUND');
-      }
-      const body = await readJson(c, changeBody);
-      const values = await dataDb.withTenant(session, async (tx) => {
-        await confirmActor(tx, principal, 'docks.manage');
-        const saved = await changeSettings(tx, session, manifest, body);
-        await recordActivity(tx, principal, {
-          action: 'settings.changed',
-          details: { dock: manifest.id, settings: Object.entries(body).map(logCode) },
-        });
-        return saved;
+  app.patch('/api/settings/:dockId', staff.requireStaff('docks.manage'), async (c) => {
+    const principal = getPrincipal(c);
+    if (principal === undefined) throw new AppError('UNAUTHORIZED');
+    const session = { tenantId: principal.tenantId };
+    const manifest = manifests.find((m) => m.id === c.req.param('dockId'));
+    if (manifest === undefined || !(await options.approvedDocks(principal)).has(manifest.id)) {
+      throw new AppError('NOT_FOUND');
+    }
+    const body = await readJson(c, changeBody);
+    const values = await dataDb.withTenant(session, async (tx) => {
+      await confirmActor(tx, principal, 'docks.manage');
+      const saved = await changeSettings(tx, session, manifest, body);
+      await recordActivity(tx, principal, {
+        action: 'settings.changed',
+        details: { dock: manifest.id, settings: Object.entries(body).map(logCode) },
       });
-      options.onChange(session.tenantId, manifest.id);
-      return c.json(view(manifest, values));
-    },
-  );
+      return saved;
+    });
+    options.onChange(session.tenantId, manifest.id);
+    return c.json(view(manifest, values));
+  });
 }

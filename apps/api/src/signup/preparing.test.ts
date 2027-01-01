@@ -15,7 +15,6 @@ import {
 } from '@flicker/station/auth';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { startApi, type RunningApi } from '../start';
-import { MOST_LOGGED } from './room';
 
 vi.setConfig({ testTimeout: 60_000 });
 const cluster = testDatabases({ extraDataMigrationDirs: discoverDockMigrationDirs() });
@@ -29,7 +28,7 @@ let boss: Browser;
 class Browser {
   readonly jar = new Map<string, string>();
   readonly ip = [10, 2, ...crypto.getRandomValues(new Uint8Array(2))].join('.');
-  /** Says that the owner is setting up the restaurant that waits. */
+  /** What the app of an open tab from before T-120 still sends. */
   preparing = false;
   /** The restaurant that the screen shows. */
   shows: string | undefined;
@@ -83,7 +82,7 @@ async function enter(email: string, way: 'signup' | 'email-otp' = 'signup'): Pro
   return browser;
 }
 
-/** Someone whose request waits, and who has begun to set up. */
+/** Someone whose request waits. */
 async function waiting(dockIds: readonly string[] = ALL) {
   const browser = await enter(`person-${randomUUID()}@example.com`);
   const id = randomUUID();
@@ -104,7 +103,6 @@ async function waiting(dockIds: readonly string[] = ALL) {
     termsVersion: '1',
     privacyVersion: '1',
   });
-  browser.preparing = true;
   return { browser, id };
 }
 type Line = { kind: 'paid' | 'free' } | { kind: 'trial'; days: number };
@@ -191,12 +189,74 @@ afterAll(async () => {
   await api.stop();
 });
 
-describe('setting up while the request waits', () => {
-  test('what is prepared is there once approved, and guests see nothing before', async () => {
+// Until T-120 an owner could prepare menu, tables, codes and staff while the request waited (T-065,
+// T-088). The owner of Flicker reversed that on 31 December 2026: before approval they only ask.
+describe('before the approval', () => {
+  const changes = (): [string, string, object?][] => [
+    ['POST', 'docks/menu/categories', { id: randomUUID(), record: { name: 'Drinks' } }],
+    ['POST', 'docks/tables/tables', addTable()],
+    [
+      'POST',
+      'docks/kitchen/stations',
+      {
+        id: randomUUID(),
+        name: 'Bar',
+        targetMinutes: 5,
+        screen: true,
+        slip: false,
+        spoken: false,
+      },
+    ],
+    ['POST', 'docks/qr/places/codes', { placeIds: [randomUUID()] }],
+    [
+      'POST',
+      'docks/orders/orders',
+      { id: randomUUID(), channel: 'dine_in', note: null, lines: [] },
+    ],
+    ['POST', 'staff', { id: randomUUID(), name: 'Ravi', role: 'waiter', pin: '7261' }],
+    ['PATCH', 'settings/orders', { counterPayFirst: false }],
+    ['POST', 'docks/menu/enable', {}],
+    ['POST', 'customers/search', {}],
+    ['POST', 'export', {}],
+    ['GET', 'docks/menu'],
+    ['GET', 'docks/tables'],
+    ['GET', 'staff'],
+    ['GET', 'activity'],
+    ['GET', 'signup/setup'],
+    ['GET', 'plan'],
+  ];
+
+  test.each([false, true])(
+    'an owner only asks: nothing opens and nothing is saved, old tab: %s',
+    async (preparing) => {
+      const { browser, id } = await waiting();
+      browser.preparing = preparing;
+      expect(
+        (await browser.send('POST', 'auth/select-tenant', { tenantId: id })).status,
+      ).toBeGreaterThanOrEqual(400);
+      for (const [method, path, body] of changes()) {
+        const res = await browser.send(method, path, body);
+        expect([path, res.status >= 400 && res.status < 500]).toEqual([path, true]);
+      }
+      for (const table of ['dk_menu_categories', 'dk_tables_tables', 'staff']) {
+        const rows = await sql(`SELECT 1 FROM ${table} WHERE tenant_id = $1`, [id], 'data');
+        expect([table, rows]).toEqual([table, []]);
+      }
+      // What they asked for can still be read, and the question of the team answered.
+      expect((await browser.ok('GET', 'signup')).restaurant).toMatchObject({ id, state: 'new' });
+    },
+  );
+
+  test('once approved and agreed to, the setup list and everything on it opens', async () => {
     const { browser, id } = await waiting();
+    await approve(id, allPaid);
+    await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
+    // Open once the owner has agreed to the price.
+    expect((await browser.send('GET', 'docks/tables')).status).toBe(403);
+    await sayYes(browser);
     const first = await browser.ok('GET', 'signup/setup');
-    expect(first).toMatchObject({ waiting: true, restaurant: 'Test Cafe' });
-    expect(doneOf(first)).toEqual({
+    expect(first.restaurant).toBe('Test Cafe');
+    expect(doneOf(first)).toMatchObject({
       '#/d/menu/items': false,
       '#/d/tables/plan': false,
       '#/d/kitchen/stations': true,
@@ -204,219 +264,51 @@ describe('setting up while the request waits', () => {
       '#/settings/staff': false,
       '#/setup/questions': false,
     });
-
+    expect(first.tasks.slice(-3)).toMatchObject([
+      { href: '#/d/orders/pad/practice', done: false },
+      { href: '#/d/tables/floor/practice', done: false },
+      { href: '#/d/qr/places/practice', done: false },
+    ]);
     const tableId = randomUUID();
     await browser.ok('POST', 'docks/tables/tables', addTable(tableId));
-    await browser.ok('POST', 'docks/menu/categories', {
-      id: randomUUID(),
-      record: { name: 'Drinks' },
-    });
-    await browser.ok('POST', 'docks/kitchen/stations', {
-      id: randomUUID(),
-      name: 'Bar',
-      targetMinutes: 5,
-      screen: true,
-      slip: false,
-      spoken: false,
-    });
     await browser.ok('POST', 'staff', {
       id: randomUUID(),
       name: 'Ravi',
       role: 'waiter',
       pin: '7261',
     });
-    await browser.ok('PATCH', 'settings/orders', { counterPayFirst: false });
-    const { codes } = await browser.ok('POST', 'docks/qr/places/codes', { placeIds: [tableId] });
+    await browser.ok('POST', 'docks/qr/places/codes', { placeIds: [tableId] });
     expect(doneOf(await browser.ok('GET', 'signup/setup'))).toMatchObject({
       '#/d/tables/plan': true,
       '#/d/qr/places': true,
       '#/settings/staff': true,
     });
-
-    const guest = new Browser();
-    const scan = () => guest.send('POST', 'visits', { code: codes[0].code });
-    expect((await scan()).status).toBe(404);
-
-    await approve(id, allPaid);
-    // The same page, still open: it is told to look again.
-    expect(await browser.code('GET', 'signup/setup')).toBe('CHANGED_MEANWHILE');
-    browser.preparing = false;
-    await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
-    // Open once the owner has agreed to the price.
-    expect((await browser.send('GET', 'docks/tables')).status).toBe(403);
-    await sayYes(browser);
-    expect((await browser.ok('GET', 'docks/tables')).tables).toMatchObject([{ name: 'T1' }]);
-    const after = await browser.ok('GET', 'signup/setup');
-    expect(after.waiting).toBe(false);
-    expect(after.tasks.slice(-3)).toMatchObject([
-      { href: '#/d/orders/pad/practice', done: false },
-      { href: '#/d/tables/floor/practice', done: false },
-      { href: '#/d/qr/places/practice', done: false },
-    ]);
-    expect((await scan()).status).not.toBe(404);
-  });
-
-  test('nothing else opens: no orders, no kitchen board, no switches, no customers', async () => {
-    const { browser } = await waiting();
-    const id = randomUUID();
-    const closed: [string, string, object?][] = [
-      ['GET', 'docks/orders/orders'],
-      ['POST', 'docks/orders/orders', { id, channel: 'dine_in', note: null, lines: [] }],
-      ['GET', 'docks/kitchen/board'],
-      ['POST', 'docks/kitchen/tickets', { id }],
-      ['POST', 'docks/menu/price', {}],
-      ['POST', 'docks/menu/sold-out', {}],
-      ['POST', 'docks/menu/public-code', {}],
-      ['POST', 'docks/tables/sittings', { id }],
-      ['GET', 'docks/qr/orders'],
-      ['POST', 'docks/menu/disable', {}],
-      ['POST', 'docks/menu/enable', {}],
-      ['POST', 'customers/search', {}],
-      ['GET', 'activity'],
-      ['GET', 'live'],
-      ['POST', 'export', {}],
-      ['GET', 'plan'],
-    ];
-    for (const [method, path, body] of closed) {
-      const res = await browser.send(method, path, body);
-      expect([path, res.status >= 400]).toEqual([path, true]);
-      expect([path, res.body.error?.code]).toEqual([path, 'FORBIDDEN']);
-    }
-    // Needed only for a till, and those come later.
-    expect(await browser.code('POST', 'staff/owner-pin', { pin: '4826' })).toBe('UNAUTHORIZED');
-    // Without saying so, the restaurant is as closed as before.
-    browser.preparing = false;
-    expect((await browser.send('GET', 'docks/menu')).status).toBeGreaterThanOrEqual(400);
-    expect((await browser.send('GET', 'staff')).status).toBeGreaterThanOrEqual(400);
-  });
-
-  test('only a feature that was asked for', async () => {
-    const { browser } = await waiting(['menu']);
-    await browser.ok('GET', 'docks/menu');
-    expect(await browser.code('GET', 'docks/tables')).toBeDefined();
-    const { tasks } = await browser.ok('GET', 'signup/setup');
-    expect(tasks.map((t: Task) => t.href)).toEqual([
-      '#/d/menu/items',
-      '#/setup/questions',
-      '#/settings/staff',
-    ]);
     // Done once every question has an answer, also one that stays as it was.
-    const [step] = (await browser.ok('GET', 'signup/setup')).steps;
-    for (const { key, value } of step.questions) {
-      await browser.ok('PATCH', 'settings/menu', { [key]: value });
+    for (const { dockId, questions } of (await browser.ok('GET', 'signup/setup')).steps) {
+      for (const { key, value } of questions) {
+        await browser.ok('PATCH', `settings/${dockId}`, { [key]: value });
+      }
     }
     expect(doneOf(await browser.ok('GET', 'signup/setup'))).toMatchObject({
       '#/setup/questions': true,
     });
   });
 
-  test('each person sets up their own restaurant, whatever they send', async () => {
-    const [mine, theirs] = [await waiting(), await waiting()];
-    const tableId = randomUUID();
-    await mine.browser.ok('POST', 'docks/tables/tables', addTable(tableId));
-    expect((await theirs.browser.ok('GET', 'docks/tables')).tables).toEqual([]);
-    expect((await theirs.browser.ok('GET', `docks/tables?tenantId=${mine.id}`)).tables).toEqual([]);
-    const change = { version: 1, name: 'Mine now', sectionId: null, seats: 2, shape: 'round' };
-    expect(
-      (await theirs.browser.send('PUT', `docks/tables/tables/${tableId}`, change)).status,
-    ).toBeGreaterThanOrEqual(400);
-    // Nor an approved one of somebody else, chosen before.
-    expect(
-      (await theirs.browser.send('POST', 'auth/select-tenant', { tenantId: mine.id })).status,
-    ).toBeGreaterThanOrEqual(400);
-    expect((await mine.browser.ok('GET', 'docks/tables')).tables).toMatchObject([{ name: 'T1' }]);
-  });
-
   test('a save goes only into the restaurant on the screen', async () => {
     const { browser, id } = await waiting();
     await approve(id, allPaid);
-    browser.preparing = false;
     await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
     await sayYes(browser);
     browser.shows = id;
     await browser.ok('POST', 'docks/tables/tables', addTable());
     browser.shows = randomUUID();
-    const table = addTable();
-    const refused = await browser.send('POST', 'docks/tables/tables', table);
+    const refused = await browser.send('POST', 'docks/tables/tables', addTable());
     expect(refused).toMatchObject({ status: 409, body: { error: { code: 'OTHER_RESTAURANT' } } });
     expect(await browser.code('PATCH', 'settings/orders', { counterPayFirst: false })).toBe(
       'OTHER_RESTAURANT',
     );
     browser.shows = id;
     expect((await browser.ok('GET', 'docks/tables')).tables).toHaveLength(1);
-    // The same for one that is only being prepared.
-    const next = await waiting();
-    next.browser.shows = id;
-    expect(await next.browser.code('POST', 'docks/tables/tables', table)).toBe('OTHER_RESTAURANT');
-    next.browser.shows = next.id;
-    await next.browser.ok('POST', 'docks/tables/tables', table);
-  });
-
-  test.each([
-    ['dk_menu_changes', `'edit', 'x', '{}'`, 'action, request_hash, answer', MOST_LOGGED.changes],
-    ['dk_tables_changes', `'x', '{}'`, 'request_hash, answer', MOST_LOGGED.changes],
-    [
-      'dk_kitchen_changes',
-      `'edit', 'x', '{}'`,
-      'action, request_hash, answer',
-      MOST_LOGGED.changes,
-    ],
-    ['activity_log', `'platform', 'test.filled'`, 'actor_kind, action', MOST_LOGGED.activity_log],
-    [
-      'events',
-      `'menu.item.changed', gen_random_uuid(), gen_random_uuid(), now()`,
-      'type, record_id, change_id, sorted_at',
-      MOST_LOGGED.events,
-    ],
-  ])(
-    'a full %s stops the changes, not the reading, until approval',
-    async (log, row, columns, most) => {
-      const { browser, id } = await waiting();
-      await sql(
-        `INSERT INTO ${log} (tenant_id, id, ${columns})
-       SELECT $1, gen_random_uuid(), ${row}
-         FROM generate_series(1, $2::int - 1
-                - (SELECT count(*)::int FROM ${log} WHERE tenant_id = $1))`,
-        [id, most],
-        'data',
-      );
-      const category = () => ({
-        id: randomUUID(),
-        record: { name: `C ${randomUUID().slice(0, 8)}` },
-      });
-      await browser.ok('POST', 'docks/menu/categories', category());
-      await sql(
-        `INSERT INTO ${log} (tenant_id, id, ${columns}) SELECT $1, gen_random_uuid(), ${row}`,
-        [id],
-        'data',
-      );
-      const person = { id: randomUUID(), name: 'Ravi', role: 'waiter', pin: '7261' };
-      // Whichever log is full, nothing more is saved anywhere.
-      expect(await browser.code('POST', 'docks/menu/categories', category())).toBe('SETUP_FULL');
-      expect(await browser.code('POST', 'staff', person)).toBe('SETUP_FULL');
-      expect((await browser.ok('GET', 'docks/menu')).menu.categories).toHaveLength(1);
-      // Another restaurant that waits is not held back.
-      await (await waiting()).browser.ok('POST', 'docks/menu/categories', category());
-
-      await approve(id, allPaid);
-      browser.preparing = false;
-      await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
-      await sayYes(browser);
-      await browser.ok('POST', 'docks/menu/categories', category());
-    },
-  );
-
-  test('not without a request, not signed in, and not after a no', async () => {
-    const nobody = new Browser();
-    nobody.preparing = true;
-    expect(await nobody.code('GET', 'docks/menu')).toBe('UNAUTHORIZED');
-    const newcomer = await enter(`person-${randomUUID()}@example.com`);
-    newcomer.preparing = true;
-    expect(await newcomer.code('GET', 'docks/menu')).toBe('CHANGED_MEANWHILE');
-    const { browser, id } = await waiting();
-    await browser.ok('GET', 'docks/menu');
-    await boss.ok('POST', `admin/requests/${id}/decline`, { reason: 'Outside our area for now' });
-    expect(await browser.code('GET', 'docks/menu')).toBe('CHANGED_MEANWHILE');
   });
 });
 
@@ -430,7 +322,6 @@ describe('the plan', () => {
       orders: { kind: 'trial', days: 14 },
       kitchen: { kind: 'free' },
     });
-    browser.preparing = false;
     await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
     const plan = await browser.ok('GET', 'plan');
     expect(plan).toEqual({
@@ -469,7 +360,6 @@ describe('the plan', () => {
     // Another owner sees their own.
     const other = await waiting(['menu']);
     await approve(other.id, { menu: { kind: 'free' } });
-    other.browser.preparing = false;
     await other.browser.ok('POST', 'auth/select-tenant', { tenantId: other.id });
     expect(await other.browser.ok('GET', 'plan')).toMatchObject({
       features: [{ dockId: 'menu' }],
@@ -508,7 +398,6 @@ describe('the plan', () => {
   test('is the owner’s alone, also when a till is used', async () => {
     const { browser, id } = await waiting(['menu']);
     await approve(id, { menu: { kind: 'paid' } });
-    browser.preparing = false;
     await browser.ok('POST', 'auth/select-tenant', { tenantId: id });
     const staffId = randomUUID();
     await browser.ok('POST', 'staff', { id: staffId, name: 'Mira', role: 'manager', pin: '7261' });
@@ -525,8 +414,5 @@ describe('the plan', () => {
     await till.ok('POST', 'devices', { id: randomUUID(), name: 'Till', outletId: outlets[0].id });
     await till.ok('POST', 'staff-session', { staffId, pin: '7261' });
     expect(await till.code('GET', 'plan')).toBe('FORBIDDEN');
-    // A till never sets up a restaurant that waits, whoever is signed in on it.
-    till.preparing = true;
-    expect(await till.code('GET', 'docks/menu')).toBe('FORBIDDEN');
   });
 });

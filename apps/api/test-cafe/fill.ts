@@ -454,6 +454,15 @@ export async function makeTestCafe(options: Options): Promise<Done> {
     );
   }
 
+  if (has('punch-card')) {
+    await save(owner, 'POST', '/api/docks/punch-card/rules', {
+      id: idOf('punch card rules'),
+      active: true,
+      stampsNeeded: 6,
+      reward: 'A masala chai',
+    });
+  }
+
   if (has('payments')) {
     // Made up, and at a bank that does not exist, so that money can reach nobody.
     const upiId = 'test.cafe@example';

@@ -18,7 +18,12 @@ export default function ItemsScreen({ canChange, rest }: ScreenProps) {
 
   return (
     // The upload tables use the whole width of a computer. Everything else reads as one column.
-    <div className={cx('mx-auto flex w-full flex-col gap-3', page !== 'upload' && 'max-w-md')}>
+    <div
+      className={cx(
+        'column flex flex-col gap-3',
+        (page === '' || page === 'upload') && 'lg:max-w-4xl',
+      )}
+    >
       <OfflineNote loadedAt={loadedAt} />
       {page === 'item' ? (
         <ItemEditor key={id} {...shared} id={id} part={part} />

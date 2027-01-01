@@ -180,7 +180,7 @@ export function Cancel({ orderId, lineId }: { orderId: string; lineId: string })
       <OfflineNote since={since}>
         No internet. Items that others added since are not cancelled.
       </OfflineNote>
-      <div className="rounded-md border border-error bg-error-container p-3 text-on-error-container">
+      <div className="rounded bg-error-container p-3 text-on-error-container">
         <p className="text-title">
           Cancel {what} ({rupees(amountPaise)})
         </p>

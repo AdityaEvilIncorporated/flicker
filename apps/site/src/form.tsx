@@ -50,7 +50,7 @@ export function EnquiryForm({
       </div>
       <button
         type="submit"
-        className="inline-flex min-h-touch cursor-pointer items-center justify-center self-start rounded border border-primary bg-primary px-5 py-2 text-label-lg text-on-primary"
+        className="inline-flex min-h-touch cursor-pointer items-center justify-center self-start rounded bg-primary px-5 py-2 text-label-lg text-on-primary"
       >
         {submit}
       </button>

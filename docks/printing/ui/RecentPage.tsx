@@ -50,7 +50,7 @@ export function RecentPage({ canChange }: { canChange: boolean }) {
       ) : (
         <ul aria-label="Recent slips" className={CARD}>
           {jobs.map((j) => (
-            <li key={j.id} className="flex min-h-16 items-center gap-3 px-3 py-2">
+            <li key={j.id} className="flex min-h-16 items-center gap-3 px-4 py-2">
               <div className="min-w-0 grow">
                 <p className="text-title">{jobTitle(j)}</p>
                 <Hint>

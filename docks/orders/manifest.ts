@@ -12,6 +12,7 @@ export const ordersManifest = {
     'dk_orders_cancelled_lines',
     'dk_orders_stages',
     'dk_orders_paid_marks',
+    'dk_orders_undone_marks',
     'dk_orders_ended_sittings',
     'dk_orders_watchers',
   ],

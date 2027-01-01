@@ -1,7 +1,7 @@
 import { Minus, Plus } from 'lucide-react';
 
 const ROUND =
-  'grid size-touch shrink-0 place-items-center rounded-full border border-outline disabled:opacity-40';
+  'grid size-touch shrink-0 place-items-center rounded bg-surface-high disabled:opacity-40';
 
 export function Stepper({
   label,
@@ -25,7 +25,7 @@ export function Stepper({
       >
         <Minus aria-hidden className="size-4" />
       </button>
-      <span className="min-w-12 text-center text-label-lg" aria-live="polite">
+      <span className="min-w-10 text-center text-title" aria-live="polite">
         {text}
       </span>
       <button

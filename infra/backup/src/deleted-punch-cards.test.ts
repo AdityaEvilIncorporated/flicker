@@ -25,8 +25,8 @@ describe('deleting again after a restore', () => {
         );
         await c.query(
           `INSERT INTO dk_punch_card_stamps
-             (tenant_id, id, card_id, customer_id, reference, day, turn, made_offline, given_at)
-           VALUES ($1, $2, $3, $4, 'MEERA 12', '2026-12-28', 1, false, now())`,
+             (tenant_id, id, card_id, customer_id, reference, reference_mark, day, turn, made_offline, given_at)
+           VALUES ($1, $2, $3, $4, 'MEERA 12', '0a1b2c3d', '2026-12-28', 1, false, now())`,
           [tenant, randomUUID(), card, customer],
         );
         return [tenant, customer, new Date().toISOString()] as const;

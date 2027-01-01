@@ -2,7 +2,7 @@
 
 Drawings of 30 December 2026. The pictures are kept outside this public repo, so this file says what is on them. If you cannot see the pictures, build from here. Names and amounts below are made up.
 
-**Look, for all of them:** the font and colours of `packages/ui` stay. One green for the main action, one main action on a screen. Plain words instead of icons where words are enough. No box inside a box, no row of icon cards, no coloured pills without a meaning, no big spinner. Lines between rows, not a card for each.
+**Look, for all of them:** the font and colours are those of `packages/ui`, which got a new look on 1 January 2027 (T-135). One green for the main action, one main action on a screen. Plain words instead of icons where words are enough. No box inside a box, no row of icon cards, no coloured pills without a meaning, no big spinner. Lines between rows, not a card for each.
 
 ## The restaurant's menu look (T-078). Agreed
 
