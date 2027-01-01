@@ -47,8 +47,7 @@ CREATE TABLE dk_meal_plans_guests (
 );
 CREATE INDEX dk_meal_plans_guests_newest ON dk_meal_plans_guests (tenant_id, created_at DESC, id DESC);
 SELECT app.protect('dk_meal_plans_guests');
--- The right to change a row is only for locking it: the trigger refuses every change.
-GRANT SELECT, INSERT, UPDATE (code) ON dk_meal_plans_guests TO flicker_app;
+GRANT SELECT, INSERT ON dk_meal_plans_guests TO flicker_app;
 CREATE TRIGGER no_change BEFORE UPDATE OR DELETE OR TRUNCATE ON dk_meal_plans_guests
   FOR EACH STATEMENT EXECUTE FUNCTION dk_meal_plans_no_change();
 

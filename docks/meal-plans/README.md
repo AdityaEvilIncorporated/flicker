@@ -15,7 +15,7 @@ can be used twice.
   paid with. Staff say that it was paid and how: Flicker takes no money for it. The sum is in no bill, no report and no drawer. With Shifts
   on, staff add the cash there as cash in
 - **Meals left are counted, never stored**: the meals paid, less those used and not taken back (`findPasses` in
-  `api/store.ts` is the one place that counts). The guest's row is locked for each change, and the database lets
+  `api/store.ts` is the one place that counts). A lock for each guest keeps their changes in turn, and the database lets
   one of two devices through
 - A guest has one meal at each time of a day in India, over all their plans. One more needs a manager, for that one
   meal. A manager is asked too, so that a second tap is no second meal

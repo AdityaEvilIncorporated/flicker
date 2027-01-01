@@ -156,12 +156,11 @@ export async function lockGuest(
   id: string,
   { deleted = false }: { readonly deleted?: boolean } = {},
 ): Promise<Guest> {
-  const g = t.guests;
-  const [row] = await tx
-    .select()
-    .from(g)
-    .where(and(eq(g.tenantId, session.tenantId), eq(g.id, id)))
-    .for('update');
+  // A lock by name: no row of a guest may be changed, so the app has no right to lock one either.
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`meal-plans:${session.tenantId}:${id}`}, 0))`,
+  );
+  const row = await findGuest({ tx, session }, { id });
   if (row === undefined) throw new AppError('NOT_FOUND');
   const [person] = await getCustomers(tx, session.tenantId, [row.customerId]);
   if (!deleted && (person === undefined || person.deleted)) throw new AppError('NOT_FOUND');

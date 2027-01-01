@@ -87,6 +87,26 @@ function principalOf(c: Ctx): Principal {
   return principal;
 }
 
+/** Lets through who may correct alone, else spends a manager's PIN given for this one record. */
+const approveBy =
+  (place: Place, principal: Principal): Act['approve'] =>
+  async (approvalId, about, amountPaise) => {
+    if (can(principal.role, CORRECT)) return undefined;
+    if (approvalId === null || principal.kind !== 'staff') refuse('needs_approval');
+    const wanted = {
+      approvalId,
+      action: CORRECT,
+      recordId: about,
+      ...(amountPaise === undefined ? {} : { amountPaise }),
+    };
+    try {
+      return (await useApproval(place.tx, principal, wanted, place.at)).approvedBy;
+    } catch (err) {
+      if (err instanceof AppError && err.code === 'APPROVAL_REQUIRED') refuse('needs_approval');
+      throw err;
+    }
+  };
+
 function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => Date): void {
   /** Cashiers, managers and owners: whoever keeps customer records. */
   const mayServe = requirePermission('customers.use');
@@ -101,22 +121,7 @@ function registerRoutes(app: Hono<StationEnv>, deps: DockRouteDeps, now: () => D
         ...activity,
         ...(approvedBy !== undefined ? { approvedBy } : {}),
       }),
-    async approve(approvalId, about, amountPaise) {
-      if (can(principal.role, CORRECT)) return undefined;
-      if (approvalId === null || principal.kind !== 'staff') refuse('needs_approval');
-      const wanted = {
-        approvalId,
-        action: CORRECT,
-        recordId: about,
-        ...(amountPaise === undefined ? {} : { amountPaise }),
-      };
-      try {
-        return (await useApproval(place.tx, principal, wanted, place.at)).approvedBy;
-      } catch (err) {
-        if (err instanceof AppError && err.code === 'APPROVAL_REQUIRED') refuse('needs_approval');
-        throw err;
-      }
-    },
+    approve: approveBy(place, principal),
   });
   const read = async <T extends object>(
     c: Ctx,
