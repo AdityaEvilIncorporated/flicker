@@ -16,7 +16,7 @@ function runSmoke(args) {
   });
 }
 
-async function withSite(pages, work) {
+async function withSite(pages, work, missing = [404, 'no-cache']) {
   const server = createServer((req, res) => {
     const { pathname } = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (pathname === '/api/health') {
@@ -27,6 +27,10 @@ async function withSite(pages, work) {
       res
         .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
         .end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (pathname.startsWith('/assets/')) {
+      res.writeHead(missing[0], { 'Cache-Control': missing[1] }).end();
       return;
     }
     const body = pages[pathname] ?? '<title>Home</title>';
@@ -68,5 +72,24 @@ describe('release smoke --launch', () => {
         expect(result.status).toBe(0);
       },
     );
+  });
+});
+
+describe('release smoke, a file that is not there', () => {
+  it('fails when the site sends a page for it, or lets the browser keep the answer', async () => {
+    for (const [missing, said] of [
+      [[200, 'no-cache'], 'answered 200 instead of 404'],
+      [[404, 'public, max-age=31536000, immutable'], 'may be kept by the browser'],
+    ]) {
+      await withSite(
+        {},
+        async (url) => {
+          const result = await runSmoke([url]);
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain(said);
+        },
+        missing,
+      );
+    }
   });
 });

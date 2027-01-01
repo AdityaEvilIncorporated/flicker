@@ -574,6 +574,7 @@ export function createRewardsDock({
         'POST /credit/:id/undo',
       ],
     },
+    openAtEveryOutlet: true,
     /** Points wait for as long as the restaurant said. Money that guests paid ahead is owed to them. */
     async openItems({ session, dataDb }) {
       return dataDb.withTenant(session, async (tx) => {

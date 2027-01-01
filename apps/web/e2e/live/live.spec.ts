@@ -331,7 +331,10 @@ test('live updates work across two staff devices and three diner phones with str
     const forbidden =
       /Paneer|Tikka|29900|Asha|9000012345|Masala|Dosa|18000|extra crisp|Filter Coffee|6000|less sugar|GapSamosa|GapIdli|Vada|hot sambar/i;
     for (const p of [staff1, staff2, p1.page, p2.page, p3.page]) {
-      const raw = (await getTap(p)).rawChunks.join('');
+      // Without the random ids: one of them can hold the digits of a price by chance.
+      const raw = (await getTap(p)).rawChunks
+        .join('')
+        .replaceAll(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/g, 'id');
       expect(raw).not.toMatch(forbidden);
     }
     // Diner streams never received staff-only switch or settings notices.

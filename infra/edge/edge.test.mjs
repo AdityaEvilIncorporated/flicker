@@ -124,6 +124,11 @@ describe('site settings', () => {
     expect(csp).not.toMatch(/unsafe|https?:|\*/);
   });
 
+  it('lets a browser keep no file without asking, as a missing one would stay missing', () => {
+    expect(file('_headers')).toMatch(/Cache-Control: no-cache/);
+    expect(file('_headers')).not.toMatch(/Cache-Control: .*(max-age|immutable)/);
+  });
+
   it('lets pages reach a printer, and the payment page not', () => {
     expect(file('_headers')).toContain('usb=(self), bluetooth=(self)');
     expect(file('_headers_pay')).toContain('usb=()');

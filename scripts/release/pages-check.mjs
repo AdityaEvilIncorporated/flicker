@@ -32,7 +32,10 @@ const SIGNED_OUT = JSON.stringify({
 function find(dir, path) {
   const tries = [path, `${path}.html`, join(path, 'index.html')];
   const hit = tries.map((t) => join(dir, t)).find((f) => existsSync(f) && statSync(f).isFile());
-  return hit ?? (existsSync(join(dir, '404.html')) ? undefined : join(dir, 'index.html'));
+  // As on the real thing, a 404.html in a folder speaks for everything below it.
+  const missing = ['404.html', join('/', path.split('/')[1] ?? '', '404.html')];
+  if (!hit && missing.some((page) => existsSync(join(dir, page)))) return undefined;
+  return hit ?? join(dir, 'index.html');
 }
 
 function serve(dir) {

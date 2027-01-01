@@ -408,6 +408,7 @@ export function createPunchCardDock({ now = () => new Date() }: PunchCardOptions
     offers: punchCardOffer,
     registerRoutes: (app, deps) => registerRoutes(app, deps, now),
     registerPublicRoutes: (app, deps) => registerPunchCardPublicRoutes(app, deps, now),
+    openAtEveryOutlet: true,
     /** Rewards that guests have earned and not used yet. */
     async openItems({ dataDb, session }) {
       const at = now();
