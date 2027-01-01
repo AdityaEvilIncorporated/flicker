@@ -28,7 +28,7 @@ import { pointsText } from './words';
 export default function GuestsScreen({ canChange, rest }: ScreenProps) {
   const [first = '', second = ''] = rest.split('/');
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    <div className="column flex flex-col gap-4">
       {first === 'for' && second !== '' && canChange ? (
         <GuestFor key={second} billId={second} />
       ) : first === 'new' && canChange ? (

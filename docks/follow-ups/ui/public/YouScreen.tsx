@@ -129,22 +129,24 @@ function Feedback({
     >
       <fieldset className="flex flex-col gap-2">
         <legend className="pb-2 text-title">How was it?</legend>
-        {RATINGS.map((words, i) => (
-          <label
-            key={words}
-            className="flex min-h-touch cursor-pointer items-center gap-3 rounded-md border border-outline bg-surface-bright px-3 has-checked:border-primary has-checked:bg-primary-container has-checked:text-on-primary-container"
-          >
-            <input
-              type="radio"
-              name="rating"
-              value={i + 1}
-              checked={rating === i + 1}
-              onChange={() => setRating(i + 1)}
-              className="size-5 accent-primary"
-            />
-            {words}
-          </label>
-        )).reverse()}
+        <div className="panel-rows divide-y divide-outline-variant">
+          {RATINGS.map((words, i) => (
+            <label
+              key={words}
+              className="flex min-h-touch cursor-pointer items-center gap-3 px-4 py-2 has-checked:text-label-lg"
+            >
+              <input
+                type="radio"
+                name="rating"
+                value={i + 1}
+                checked={rating === i + 1}
+                onChange={() => setRating(i + 1)}
+                className="size-5 accent-primary"
+              />
+              {words}
+            </label>
+          )).reverse()}
+        </div>
       </fieldset>
       <TextArea
         label="Anything we should know?"
