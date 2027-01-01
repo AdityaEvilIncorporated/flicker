@@ -294,8 +294,14 @@ export function createBarDock({
       };
     },
     offers: answerCalls(barCalls)({
+      isTakingPayments: {
+        staff: 'any_role',
+        // The base refuses for this dock when it is not on.
+        answer: async () => ({ ok: true, value: { taking: true } }),
+      },
       listCash: {
-        staff: 'shifts.manage',
+        // As in Payments: Shifts tells a waiter how much cash they have on them, and nothing about others.
+        staff: 'payments.collect',
         answer: async (place, input) => ({
           ok: true,
           value: { moves: await listCash(place, input) },

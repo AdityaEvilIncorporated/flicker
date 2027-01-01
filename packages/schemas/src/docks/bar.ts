@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { read, type Callable } from './call';
+import { read, readWhenOn, type Callable } from './call';
 import { amountPaise, id, moment } from './common';
 import { paidBy } from './payments';
 
@@ -8,6 +8,14 @@ import { paidBy } from './payments';
  * Payments, so whoever counts a drawer or a day has to ask for it here too.
  */
 export const barCalls = {
+  /** Whether the bar takes money here now. `not_available` when it is off, although it still reads old bills. */
+  isTakingPayments: readWhenOn(
+    ['staff', 'event'],
+    z.strictObject({}),
+    z.strictObject({ taking: z.literal(true) }),
+    [],
+  ),
+
   /** Cash in the order in which it was saved. Go on with `savedAt` and `moveId` of the last one. */
   listCash: read(
     ['staff', 'event'],

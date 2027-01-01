@@ -310,3 +310,38 @@ test('a round without internet is kept and sent once, and the bar closes on time
   await link(page, /^Arjun/).click();
   await expect(button(page, 'Add drinks')).toBeHidden();
 });
+
+test('cash from the bar is in the drawer, until its bill is void', async ({ page }) => {
+  test.setTimeout(240_000);
+  await bar(page, 'bar,shifts');
+  await signIn(page, CASHIER);
+  await page.goto('/#/d/shifts/shift');
+  await page.getByLabel('Cash in the drawer now').fill('1000');
+  await button(page, /^Open with/).click();
+  await expect(heading(page, /^Open since/)).toBeVisible();
+
+  const sell = async () => {
+    await page.goto(`${TABS}/new`);
+    await page.getByLabel('Name', { exact: true }).fill('Arjun');
+    await more(page, 'Mojito Glass');
+    await page.getByLabel(/^Everyone drinking/).check();
+    await button(page, /^Open tab, 1 drink/).click();
+    await button(page, 'Make bill, ₹456').click();
+    await button(page, 'Cash').click();
+    await button(page, '₹456 received').click();
+    await expect(page.getByText('Paid by cash')).toBeVisible();
+  };
+  await sell();
+  await button(page, 'Make void').click();
+  await button(page, 'Wrong tab').click();
+  await button(page, 'Ask a manager').click();
+  await pin(page, MANAGER);
+  await expect(button(page, 'Make bill, ₹456')).toBeVisible();
+  await sell();
+
+  await signIn(page, MANAGER);
+  const { shift } = (await call(page, '/api/docks/shifts/now')) as {
+    shift: { sums: { cashPaise: number; expectedPaise: number } };
+  };
+  expect(shift.sums).toMatchObject({ cashPaise: 45_600, expectedPaise: 145_600 });
+});

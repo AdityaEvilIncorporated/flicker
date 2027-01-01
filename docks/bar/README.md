@@ -64,5 +64,6 @@ poured inside the hours is taken even if it arrives after them. Bills, payments 
 
 ## For other docks
 
-`bar.money` (`packages/schemas/src/docks/bar.ts`): `listCash` and `sumDays`. No dock asks for it yet, so cash
-from the bar is not in the drawer of Shifts.
+`bar.money` (`packages/schemas/src/docks/bar.ts`): `isTakingPayments`, `listCash` and `sumDays`. Shifts asks for
+the cash, so it is in the drawer where it was taken. Reports, Accounts and the event totals of Shifts do not ask
+yet: **bar money is not in them**. "State tax of a month" in Bar bills has it.
