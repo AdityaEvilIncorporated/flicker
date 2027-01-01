@@ -4,7 +4,9 @@ Dock number 17. Table prefix `dk_follow_ups_`. Thank-you, win-back and birthday 
 feedback. Migrations 1700 to 1719.
 
 Works alone: staff note who was here, or a manager adds guests from a file. With Rewards or Punch card on, a visit
-noted there counts here too. When the dock is off nothing is sent, and the guest's page still lets them stop.
+noted there counts here too. When the dock is
+read-only nothing is sent, and the guest's page still lets them stop. When it is off nothing is sent either, and
+the page is closed: staff can still record the stop in the base's customer record.
 
 ## Who gets a message
 
