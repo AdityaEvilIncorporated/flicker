@@ -13,6 +13,7 @@ import { qrDock } from '@flicker/dock-qr';
 import { reportsDock } from '@flicker/dock-reports';
 import { mountDocks } from '@flicker/dock-sdk';
 import { shiftsDock } from '@flicker/dock-shifts';
+import { staffDock } from '@flicker/dock-staff';
 import { tablesDock } from '@flicker/dock-tables';
 import { mountActivity } from '@flicker/station/activity';
 import { mountCustomers } from '@flicker/station/customers';
@@ -38,6 +39,7 @@ const docks = [
   shiftsDock,
   reportsDock,
   rewardsDock,
+  staffDock,
 ];
 let world: ReturnType<typeof createTestRestaurants>;
 
@@ -81,6 +83,7 @@ const BOTH = [
   'GET printing/logo',
   'GET printing/printers',
   'GET printing/settings',
+  'GET staff/mine',
   'GET switches',
   'GET tables/issues',
   'PATCH qr/orders/:orderId/stage',
@@ -109,6 +112,8 @@ const BOTH = [
   'POST printing/jobs/:id/skip',
   'POST printing/jobs/take',
   'POST printing/printers/:id/test',
+  // Checking in and out oneself.
+  'POST staff/checks',
   'POST tables/issues/:id/close',
 ];
 /** Tables, orders, calls and collecting. */

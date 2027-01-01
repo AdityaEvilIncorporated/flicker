@@ -31,6 +31,14 @@ const KINDS: Record<string, string> = {
 export const kindLabel = (kind: string): string => KINDS[kind] ?? 'Saved record';
 
 const ACTIONS: Record<string, string> = {
+  'attendance.added': 'Hours added by hand',
+  'attendance.file_added': 'Hours added from a file',
+  'attendance.fixed': 'Hours corrected',
+  'attendance.point_off': 'Check-in device turned off',
+  'attendance.point_on': 'Check-in device turned on',
+  'attendance.removed': 'Hours removed',
+  'attendance.roster_published': 'Roster published',
+  'attendance.tips_shared': 'Tips shared out',
   'bills.issue': 'Bill made',
   'bills.service_charge_added': 'Service charge added',
   'bills.service_charge_removed': 'Service charge taken off',

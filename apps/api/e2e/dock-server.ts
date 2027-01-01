@@ -30,6 +30,7 @@ async function addRestaurant(url?: URL) {
         'shifts',
         'reports',
         'rewards',
+        'staff',
       ].includes(d),
     ),
   );
