@@ -66,7 +66,7 @@ function Item({ message: m, onDone }: { message: Message; onDone: () => void }) 
         )}
       </div>
       <p className="text-caption text-on-surface-variant">
-        {ABOUT[m.about]} · {dayAndTime(m.createdAt)}
+        {ABOUT[m.about]}, {dayAndTime(m.createdAt)}
       </p>
       {m.message && <p className="whitespace-pre-line wrap-anywhere">{m.message}</p>}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

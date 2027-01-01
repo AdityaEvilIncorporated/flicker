@@ -44,7 +44,7 @@ export function Panel({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-md border border-outline-variant bg-surface-bright p-4">
+    <section className="panel p-4">
       {title && (
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-title">{title}</h2>
@@ -89,7 +89,7 @@ export const LINK =
   'inline-flex min-h-touch min-w-touch items-center justify-end text-label-lg underline underline-offset-4';
 
 export const LINK_BUTTON =
-  'inline-flex min-h-touch items-center rounded border border-outline bg-surface-bright px-4 text-label-lg';
+  'inline-flex min-h-touch items-center rounded bg-surface-high px-4 text-label-lg';
 
 export function Facts({ items }: { items: [string, ReactNode][] }) {
   return (
