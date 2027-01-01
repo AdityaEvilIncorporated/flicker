@@ -94,7 +94,11 @@ async function restaurant() {
     ...{ regime: 'regular', typedTaxClass: 'gst_5', roundToRupee: true },
     ...{ discountLimitPercent: 100, serviceCharge: null },
   };
-  expect((await place.owner.send('POST', '/api/docks/billing/tax', rules)).status).toBe(200);
+  const scheme = async (regime: 'regular' | 'composition') => {
+    const res = await place.owner.send('POST', '/api/docks/billing/tax', { ...rules, regime });
+    expect(res.status).toBe(200);
+  };
+  await scheme('regular');
   const { series, financialYear, last } = await ask('billing/numbers/mine', { known: null });
   let sequence: number = last;
   const sell = async (lines: readonly [string, number, string][], buyer: object | null = null) => {
@@ -125,7 +129,7 @@ async function restaurant() {
       ...{ billId, amountPaise, duePaise, method: 'cash', more: amountPaise < duePaise },
       ...{ tenderedPaise: null, reference: null, shareIndex: null },
     });
-  return { tenantId, control, till, call, ask, sell, customer, owes, pay };
+  return { tenantId, control, till, scheme, call, ask, sell, customer, owes, pay };
 }
 
 test('a bill is paid in part, the rest goes on an account, and a refund comes off the account first', async () => {
@@ -289,4 +293,34 @@ test('the GSTR-1 and Tally files come to what the bills themselves say', async (
   for (const name of named) if (name !== 'Cash') expect(ledgers).toContain(`NAME="${name}"`);
   // The same file again is the same vouchers, so that Tally changes them and adds none.
   expect(await shop.call('accounts/files/tally', { month, part: 'vouchers' })).toBe(xml);
+});
+
+test('under the composition scheme there is no GSTR-1, also for a buyer with a GSTIN', async () => {
+  const shop = await restaurant();
+  await shop.scheme('composition');
+  const before = await shop.sell([['Thali', 20_000, 'gst_5']], BUYER);
+  await shop.sell([['Thali', 7_000, 'gst_5']]);
+  await shop.ask(`billing/bills/${before.billId}/refunds`, { amountPaise: 1_000, reason: 'Cold' });
+  const page = () => shop.ask(`accounts/files?month=${month}`);
+  expect(await page()).toMatchObject({ gst: 'not_registered', sums: null });
+  const refused = await shop.till.send('POST', '/api/docks/accounts/files/gst', { month });
+  expect(refused.status).toBe(409);
+
+  // The same month goes on under regular GST. Only that part is in the file.
+  await shop.scheme('regular');
+  const after = await shop.sell([['Thali', 10_000, 'gst_5']], BUYER);
+  expect(await page()).toMatchObject({
+    gst: 'ready',
+    sums: { businessBills: 1, otherBills: 0, creditNotes: 0, leftOut: 2, taxablePaise: 10_000 },
+  });
+  const gst = await shop.ask('accounts/files/gst', { month });
+  expect(gst.b2b[0].inv.map((i: { inum: string }) => i.inum)).toEqual([after.number]);
+  expect(gst.cdnr).toBeUndefined();
+  expect(gst.b2cs).toBeUndefined();
+  expect(gst.nil).toBeUndefined();
+  expect(sum(gst.hsn.hsn_b2b)).toEqual({ taxable: 10_000, cgst: 250, sgst: 250 });
+  // Tally takes every sale.
+  const xml = await shop.call('accounts/files/tally', { month, part: 'vouchers' });
+  expect(xml).toContain(before.number);
+  expect(xml).toContain(after.number);
 });

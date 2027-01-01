@@ -110,14 +110,15 @@ async function findEntry({ tx, session }: Place, id: string) {
 /** True when this very entry was saved before. Refuses an id that is used for anything else. */
 async function isRepeat(
   act: Act,
-  same: { customerId: string; kind: EntryKind; amountPaise: number },
+  same: { customerId: string; kind: EntryKind; amountPaise: number; billIds?: readonly string[] },
 ): Promise<boolean> {
   const before = await findEntry(act, act.changeId);
   if (before === undefined) return false;
   const isSame =
     before.customerId === same.customerId &&
     before.kind === same.kind &&
-    before.amountPaise === same.amountPaise;
+    before.amountPaise === same.amountPaise &&
+    (same.billIds === undefined || same.billIds.includes(before.billId ?? ''));
   return isSame || refuse('id_used');
 }
 
@@ -269,7 +270,9 @@ export async function chargeBill(
   await lockAccounts(act);
   const { changeId } = act;
   const { customerId, amountPaise, approvalId } = wanted;
-  if (await isRepeat(act, { customerId, kind: 'bill', amountPaise })) return readBill(act, billId);
+  const { ids: billIds } = await billOf(act, billId);
+  if (await isRepeat(act, { customerId, kind: 'bill', amountPaise, billIds }))
+    return readBill(act, billId);
   const account = await findAccount(act, customerId);
   if (account.name === null) refuse('not_found');
   const { bill, duePaise, knowsPayments } = await stateOf(act, billId);

@@ -58,3 +58,5 @@ DROP INDEX IF EXISTS dk_tables_sections_name;
 DROP INDEX IF EXISTS dk_tables_tables_name;
 -- And its own place to practise an order with (docks/qr).
 DROP INDEX IF EXISTS dk_qr_places_practice;
+-- And its own tips to share out (docks/staff).
+DROP INDEX IF EXISTS dk_staff_tips_one_a_day;

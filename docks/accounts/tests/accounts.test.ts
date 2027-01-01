@@ -170,6 +170,8 @@ describe('customers who pay later', () => {
         on: [{ customerId, name: 'Meera', paise: 50_000 }],
       });
     }
+    const again = charge(customerId, 50_000);
+    expect(await till.refused(`/bills/${shop.bill(50_000)}/charge`, again, id)).toBe('id_used');
     expect(fakes.payments.bills.get(billId)?.onAccountPaise).toBe(50_000);
     expect(await shop.owes(customerId)).toBe(50_000);
     // Everything else is for a manager.

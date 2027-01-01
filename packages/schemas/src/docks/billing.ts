@@ -69,7 +69,9 @@ const taxed = {
 /** Of one tax class, with the service charge, which is on a bill like a dish. */
 const ofClass = z.strictObject({ taxClass, ...taxed });
 /** What the law wants to know of a bill or credit note for somebody with a GSTIN. */
+const regime = z.enum(['regular', 'composition', 'unregistered']);
 const businessPaper = {
+  regime,
   number: z.string().min(1).max(30),
   day: z.iso.date(),
   buyerName: z.string().min(1).max(200),
@@ -174,6 +176,9 @@ export const billingCalls = {
           notes: z.int().min(0),
           creditedPaise: amountPaise,
           creditedRoundOffPaise: z.int(),
+          /** How many of these were made under the regular scheme, which alone files GSTR-1. */
+          regularBills: z.int().min(0),
+          regularNotes: z.int().min(0),
         }),
       ),
       rows: z.array(

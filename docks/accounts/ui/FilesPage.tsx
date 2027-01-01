@@ -98,6 +98,14 @@ function Gst({ files: { month, gst, sums } }: { files: Files }) {
           </div>
         ))}
       </dl>
+      {sums.leftOut > 0 && (
+        <Hint>
+          {counted(sums.leftOut, 'bill or credit note', 'bills and credit notes')} of this month{' '}
+          {sums.leftOut === 1 ? 'was' : 'were'} not made under regular GST and{' '}
+          {sums.leftOut === 1 ? 'is' : 'are'} left out. The table of used bill numbers still counts
+          all of them, so tell your accountant.
+        </Hint>
+      )}
       <div>
         <Get path="/files/gst" body={{ month }}>
           Download
