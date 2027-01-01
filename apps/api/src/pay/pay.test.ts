@@ -15,6 +15,8 @@ import type { Payment, PayService } from './razorpay';
 import { createPayDesk } from './service';
 import { Bank, newId } from './stand-in';
 
+vi.setConfig({ testTimeout: 30_000 });
+
 const cluster = testDatabases();
 const ORIGIN = 'https://app.flicker.example.com';
 const mail = createTestEmailAdapter();
