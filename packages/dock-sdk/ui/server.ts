@@ -1,3 +1,5 @@
+import { fetchPatiently } from './patient';
+
 /** The one way a screen talks to the server. */
 
 export class ServerError extends Error {
@@ -138,7 +140,7 @@ export async function callServer<T>(path: string, options: CallOptions = {}): Pr
 
   let res: Response;
   try {
-    res = await fetch(path, {
+    res = await (options.signInStep ? fetch : fetchPatiently)(path, {
       method,
       headers,
       credentials: 'same-origin',

@@ -965,6 +965,21 @@ describe('sign-in security invariants', () => {
     });
   });
 
+  test('when the database does not answer nobody is signed out, but a sign-out clears the browser', async () => {
+    const harness = createHarness();
+    const { email } = await newPerson();
+    const cookie = readVerifiedCookiePair((await signInWithOtp(harness, email)).verifyRes);
+    activeServices.splice(activeServices.indexOf(harness.auth), 1);
+    await harness.auth.close();
+    const asked = await harness.app.request('/api/protected', { headers: { cookie } });
+    expect(asked.status).toBe(503);
+    expect(asked.headers.get('Retry-After')).toBe('2');
+    const left = await postJson(harness.app, '/api/auth/sign-out', {}, { cookie });
+    expect(left.status).toBe(200);
+    const cleared = left.headers.getSetCookie().filter((header) => header.includes('Max-Age=0'));
+    expect(cleared).toHaveLength(Object.values(AUTH_COOKIE_NAMES).length);
+  });
+
   test('concurrent sign-out and verify-totp never resurrects a signed-out session', async () => {
     let clockMs = Math.floor(Date.now() / 30_000) * 30_000 + 10_000;
     const harness = createHarness({ now: () => clockMs });

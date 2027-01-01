@@ -1,4 +1,4 @@
-import { callServer, ServerError } from '@flicker/dock-sdk/ui';
+import { callServer, fetchPatiently, ServerError } from '@flicker/dock-sdk/ui';
 import { formatPaise, priceForWeight } from '@flicker/money';
 import type { MenuCategory, MenuItem, OrderStage, ItemState } from '@flicker/schemas';
 import type { Change, Dispute } from '../changes';
@@ -238,7 +238,9 @@ export const menuPhoto = (code: string, id: string) =>
 /** The page works without it, so any trouble gives the plain look. */
 export async function askLook(code: string, signal: AbortSignal): Promise<Look> {
   try {
-    const res = await fetch(`/api/public/${encodeURIComponent(code)}/docks/menu/look`, { signal });
+    const res = await fetchPatiently(`/api/public/${encodeURIComponent(code)}/docks/menu/look`, {
+      signal,
+    });
     if (!res.ok) return PLAIN;
     const look = (await res.json()) as Look;
     return look.theme ? look : PLAIN;
