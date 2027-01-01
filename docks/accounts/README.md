@@ -9,6 +9,7 @@ Works alone: expenses and what customers owe are typed in. Sales and the GST fil
 - Everything is in whole paise. Records are only ever added. A wrong one is taken back with a reason and stays on the list
 - **The month is always an estimate.** Bills without their tax, less what was given back without its tax, less what was spent. Tax is never income. What was given back counts in the month it was given back. Tax that a composition restaurant pays itself is not taken off
 - **Petty cash and purchases are read from Shifts and Stock each time and never copied**, so each counts once, and is gone here when it is taken back there
+- **Bar money is not in the month and not in the files.** It is outside GST and in no bill of Billing; "State tax of a month" in Bar bills has it
 - A day of an expense is not in the future and at most 800 days old
 - Photos of receipts are JPEGs of at most 60 KB, 50 MB for a restaurant. One that no expense uses is deleted after a day. The browser never keeps one
 - What a customer owes is the sum of their entries. There is no sum anywhere else

@@ -186,6 +186,8 @@ test('customers end-to-end: POST search, hidden phone, role checks, consent, edi
   page,
 }) => {
   const errors = trackErrors(page);
+  // The PIN page asks for a code to check in with, and this server has no Staff dock.
+  errors.expectHttpFailure(404, 5);
   const owner = makeStaff('Meera Owner', 'owner', '2580');
   const manager = makeStaff('Dev Manager', 'manager', '3691');
   const cashier = makeStaff('Asha Cashier', 'cashier', '4826');
