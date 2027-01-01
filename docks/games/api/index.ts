@@ -312,9 +312,16 @@ function registerRoutes(
         .select({
           id: m.id,
           customerId: m.customerId,
+          // Named in full: in a query of one table Drizzle writes its columns without the table.
           open: sql<number>`(SELECT count(*)::int FROM dk_games_wins w
-            WHERE w.tenant_id = ${m.tenantId} AND w.member_id = ${m.id}
-              AND w.last_day >= ${today}::date
+            WHERE w.tenant_id = dk_games_members.tenant_id AND w.last_day >= ${today}::date
+              AND (w.member_id = dk_games_members.id OR w.card_id IN (
+                SELECT k.id FROM dk_games_cards k
+                  JOIN dk_games_visits v ON v.tenant_id = k.tenant_id AND v.bill_id = k.bill_id
+                 WHERE v.tenant_id = dk_games_members.tenant_id
+                   AND v.member_id = dk_games_members.id
+                   AND NOT EXISTS (SELECT 1 FROM dk_games_visit_ends x
+                                    WHERE x.tenant_id = v.tenant_id AND x.visit_id = v.id)))
               AND NOT EXISTS (SELECT 1 FROM dk_games_win_ends e
                                WHERE e.tenant_id = w.tenant_id AND e.win_id = w.id))`,
         })

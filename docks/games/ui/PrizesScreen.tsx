@@ -4,11 +4,12 @@ import {
   Hint,
   NeedsInternet,
   Problem,
+  sayProblem,
   useWork,
   Waiting,
 } from '@flicker/dock-sdk/counter';
-import { Button, PageHeader } from '@flicker/ui';
-import { useState } from 'react';
+import { Button, Loading, PageHeader } from '@flicker/ui';
+import { useCallback, useEffect, useState } from 'react';
 import { BillPage, TypedBill } from './BillPage';
 import { GuestPage } from './GuestPage';
 import {
@@ -42,10 +43,12 @@ export default function PrizesScreen({ canChange, canFinish, rest }: ScreenProps
     <div className="mx-auto flex w-full max-w-md flex-col gap-4">
       {first === 'for' && second !== '' ? (
         <BillPage key={second} bill={{ billId: second }} canChange={canChange} />
+      ) : first === 'card' && second !== '' ? (
+        <CardPage key={second} code={second} canFinish={canFinish} />
       ) : first === 'typed' ? (
         <TypedBill canChange={canChange} />
-      ) : first === '' || first === 'for' ? (
-        <Start canChange={canChange} canFinish={canFinish} />
+      ) : first === '' || first === 'for' || first === 'card' ? (
+        <Start canChange={canChange} />
       ) : (
         <GuestPage
           key={first}
@@ -59,10 +62,38 @@ export default function PrizesScreen({ canChange, canFinish, rest }: ScreenProps
   );
 }
 
-function Start({ canChange, canFinish }: { canChange: boolean; canFinish: boolean }) {
+/** What one card won, in its own address, so that the phone's back button leads out of it. */
+function CardPage({ code, canFinish }: { code: string; canFinish: boolean }) {
+  const [found, setFound] = useState<Found>();
+  const [problem, setProblem] = useState<string>();
+  const load = useCallback(() => {
+    setProblem(undefined);
+    return find({ card: code }).then(setFound, (error: unknown) =>
+      setProblem(sayProblem(error, REASONS)),
+    );
+  }, [code]);
+  useEffect(() => void load(), [load]);
+  return (
+    <>
+      <PageHeader back={PRIZES} title="Scratch card" />
+      {problem !== undefined && (
+        <>
+          <Problem text={problem} />
+          <Button onClick={() => void load()}>Try again</Button>
+        </>
+      )}
+      {!found && problem === undefined && <Loading />}
+      {found && !found.card && <Hint>This code is not from this restaurant.</Hint>}
+      {found?.card && (
+        <CardPrize prize={found.card.prize} canGive={canFinish} onDone={() => void load()} />
+      )}
+    </>
+  );
+}
+
+function Start({ canChange }: { canChange: boolean }) {
   const { can, isOn } = useSignedIn();
   const [problem, setProblem] = useState<string>();
-  const [card, setCard] = useState<{ code: string; prize: WinView | null }>();
   const { run, busy } = useWork(REASONS);
   const { data: ready } = useServer<{ setUp: boolean; running: Kind[] }>(`${PATH}/ready`, {
     live: true,
@@ -77,27 +108,15 @@ function Start({ canChange, canFinish }: { canChange: boolean; canFinish: boolea
     void run(async () => {
       setProblem(undefined);
       const found = kind === 'guest' ? undefined : await find({ card: code });
-      if (found?.card) return setCard({ code, prize: found.card.prize });
+      if (found?.card) {
+        window.location.hash = `${PRIZES}/card/${code}`;
+        return;
+      }
       const { guest } = await find({ guest: code });
       if (guest) window.location.hash = guestHref(guest.memberId);
       else setProblem('This code is not from this restaurant.');
     }, setProblem);
 
-  if (card) {
-    return (
-      <>
-        <PageHeader back={() => setCard(undefined)} title="Scratch card" />
-        <CardPrize
-          prize={card.prize}
-          canGive={canFinish}
-          onDone={() => look({ kind: 'card', code: card.code })}
-        />
-        <Button look="secondary" onClick={() => setCard(undefined)}>
-          Check another
-        </Button>
-      </>
-    );
-  }
   return (
     <>
       <NeedsInternet>No internet. Games and prizes need a connection.</NeedsInternet>

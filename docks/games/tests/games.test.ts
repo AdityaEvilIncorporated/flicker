@@ -108,6 +108,8 @@ describe('the page of a guest', () => {
     await shop.owner.note(guest, billId);
     const card = await shop.owner.card(billId);
     const link = await shop.link(guest);
+    const listed = async () => (await shop.owner.ok('GET', '/guests')).guests;
+    expect(await listed()).toMatchObject([{ name: 'Meera', open: 1 }]);
     const read = async () =>
       (await (await shop.open(link.place, `guests/${link.guest}`)).json()) as object;
     const page = await read();
@@ -122,6 +124,7 @@ describe('the page of a guest', () => {
     world.clock.now = new Date('2026-12-29T06:30:00Z');
     await shop.owner.note(guest, shop.bill(50_000));
     expect(await read()).toMatchObject({ prizes: [{ name: 'A free dosa', kind: 'streak' }] });
+    expect(await listed()).toMatchObject([{ name: 'Meera', open: 2 }]);
     await shop.deleteGuest(guest);
     expect((await shop.open(link.place, `guests/${link.guest}`)).status).toBe(404);
   });
