@@ -5,6 +5,7 @@ import { ordersDock, ordersEventConsumer, ordersSyncKinds } from '@flicker/dock-
 import { paymentsConsumer, paymentsDock, paymentsSyncKinds } from '@flicker/dock-payments';
 import { printingDock, printingSyncKinds } from '@flicker/dock-printing';
 import { qrDock, qrEventConsumer, qrSyncKinds } from '@flicker/dock-qr';
+import { outletsDock } from '@flicker/dock-outlets';
 import { reportsDock } from '@flicker/dock-reports';
 import { shiftsDock, shiftsSyncKinds } from '@flicker/dock-shifts';
 import { stockConsumer, stockDock, stockSyncKinds } from '@flicker/dock-stock';
@@ -21,6 +22,7 @@ export const docks = [
   printingDock,
   paymentsDock,
   shiftsDock,
+  outletsDock,
   reportsDock,
   stockDock,
 ];

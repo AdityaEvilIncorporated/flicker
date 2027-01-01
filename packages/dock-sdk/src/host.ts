@@ -12,6 +12,7 @@ import {
   isSetupRoute,
   type BusinessDetails,
   type DockDefinition,
+  type DockOpenWork,
   type DockRouteDeps,
 } from './manifest';
 import {
@@ -24,6 +25,7 @@ import {
   getReadOnlySince,
   isOrderingStopped,
   loadTenantDockStates,
+  readOpenItems,
   readSwitchRows,
   requestDisableDock,
   resolveAllDockStates,
@@ -402,6 +404,23 @@ export function mountDocks(
         if (principal === undefined) throw new AppError('UNAUTHORIZED');
         return { kind: 'staff', principal };
       }),
+      readOpenWork: async (c, outletId) => {
+        const states = getAllDockStates(c);
+        const session = { tenantId: getDockSession(c).tenantId, outletId };
+        const open: DockOpenWork[] = [];
+        for (const other of docks) {
+          const { id, name } = other.manifest;
+          if (id === dock.manifest.id || states[id] === 'unapproved') continue;
+          const found = await readOpenItems(other, {
+            session,
+            dataDb: deps.dataDb,
+            controlDb: deps.controlDb,
+          });
+          if (found?.total === 0) continue;
+          open.push({ dockId: id, name, items: found?.items ?? [], total: found?.total ?? null });
+        }
+        return open;
+      },
       readBusiness: (c) => readBusiness(deps.controlDb, getDockSession(c)),
       readOnlySince: getReadOnlySince,
     });

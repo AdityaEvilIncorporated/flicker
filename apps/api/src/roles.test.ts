@@ -8,6 +8,7 @@ import { ordersDock } from '@flicker/dock-orders';
 import { paymentsDock } from '@flicker/dock-payments';
 import { printingDock } from '@flicker/dock-printing';
 import { qrDock } from '@flicker/dock-qr';
+import { outletsDock } from '@flicker/dock-outlets';
 import { reportsDock } from '@flicker/dock-reports';
 import { mountDocks } from '@flicker/dock-sdk';
 import { shiftsDock } from '@flicker/dock-shifts';
@@ -34,6 +35,7 @@ const docks = [
   qrDock,
   paymentsDock,
   shiftsDock,
+  outletsDock,
   reportsDock,
   stockDock,
 ];

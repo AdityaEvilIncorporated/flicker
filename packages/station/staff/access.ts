@@ -138,12 +138,16 @@ export const worksAt = (
 ): boolean => person.outletId === null || person.outletId === device.outletId;
 
 /** The outlet of everything that names none. */
-export async function firstOutletOf(tx: Tx, tenantId: string): Promise<string | undefined> {
+export async function firstOutletOf(
+  tx: Tx,
+  tenantId: string,
+  { open = false }: { readonly open?: boolean } = {},
+): Promise<string | undefined> {
   const o = data.outlets;
   const [found] = await tx
     .select({ id: o.id })
     .from(o)
-    .where(eq(o.tenantId, tenantId))
+    .where(and(eq(o.tenantId, tenantId), open ? isNull(o.closedAt) : undefined))
     .orderBy(asc(o.createdAt), asc(o.id))
     .limit(1);
   return found?.id;
@@ -472,12 +476,14 @@ export function createAccess(options: StaffServiceOptions) {
     const [found] = id.success
       ? await dataDb.withTenant({ tenantId }, (tx) =>
           tx
-            .select({ id: o.id })
+            .select({ id: o.id, closedAt: o.closedAt })
             .from(o)
             .where(and(eq(o.tenantId, tenantId), eq(o.id, id.data))),
         )
       : [];
     if (found === undefined) throw new AppError('NOT_FOUND');
+    // What a closed outlet had stays readable, and nothing is added to it.
+    if (found.closedAt !== null && !READS.has(c.req.method)) throw new AppError('CONFLICT');
     return { outletId: found.id };
   }
 
@@ -532,14 +538,13 @@ export function createAccess(options: StaffServiceOptions) {
     };
   }
 
-  /** It never changes, so it is asked once. */
-  const firstOutlets = new Map<string, string>();
-  async function findFirstOutlet(tenantId: string): Promise<string | undefined> {
-    const known = firstOutlets.get(tenantId);
-    if (known !== undefined) return known;
-    const found = await dataDb.withTenant({ tenantId }, (tx) => firstOutletOf(tx, tenantId));
-    if (found !== undefined) firstOutlets.set(tenantId, found);
-    return found;
+  /** The first that is open, or the very first. */
+  async function findOwnersOutlet(tenantId: string): Promise<string | undefined> {
+    return dataDb.withTenant(
+      { tenantId },
+      async (tx) =>
+        (await firstOutletOf(tx, tenantId, { open: true })) ?? (await firstOutletOf(tx, tenantId)),
+    );
   }
 
   /**
@@ -552,7 +557,7 @@ export function createAccess(options: StaffServiceOptions) {
   ): Promise<TenantSession> {
     const session = sessionOf(await resolvePrincipal(c, access));
     if (session.outletId !== undefined || access?.acrossOutlets === true) return session;
-    return { ...session, outletId: await findFirstOutlet(session.tenantId) };
+    return { ...session, outletId: await findOwnersOutlet(session.tenantId) };
   }
 
   return {

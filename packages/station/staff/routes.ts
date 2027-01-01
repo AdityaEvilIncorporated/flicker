@@ -319,8 +319,33 @@ export function mountStaff(app: Hono<StationEnv>, access: Access): void {
     access.requireStaff(undefined, { activity: false, preparing: true }),
     async (c) => {
       const principal = await access.resolvePrincipal(c);
-      // The restaurant too, so a screen can tell one owner's two restaurants apart.
-      return c.json({ ...principalView(principal), restaurantId: principal.tenantId });
+      const { tenantId } = principal;
+      // To choose from, for an owner who is at no device. With one outlet there is nothing to choose.
+      const o = data.outlets;
+      const outlets =
+        principal.kind === 'staff'
+          ? []
+          : await dataDb.withTenant({ tenantId }, (tx) =>
+              tx
+                .select({ id: o.id, name: o.name, closedAt: o.closedAt })
+                .from(o)
+                .where(eq(o.tenantId, tenantId))
+                .orderBy(asc(o.createdAt), asc(o.id)),
+            );
+      return c.json({
+        ...principalView(principal),
+        // The restaurant too, so a screen can tell one owner's two restaurants apart.
+        restaurantId: tenantId,
+        ...(outlets.length > 1
+          ? {
+              outlets: outlets.map(({ id, name, closedAt }) => ({
+                id,
+                name,
+                closed: closedAt !== null,
+              })),
+            }
+          : {}),
+      });
     },
   );
 

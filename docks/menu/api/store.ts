@@ -56,6 +56,8 @@ export interface Item extends Versioned, Marked {
   readonly variants: readonly Variant[];
   readonly groups: readonly Group[];
   readonly parts: readonly { readonly itemId: string; readonly count: number }[];
+  /** Only in a menu read `here`: this outlet does not sell it. */
+  readonly leftOut?: true;
 }
 export interface Menu {
   /** The last change to the menu, sold-out marks aside. Null for a menu nobody has touched. */
@@ -71,6 +73,42 @@ export interface LoadOptions {
   readonly itemIds?: readonly string[];
   /** This item as well, although it is archived. */
   readonly archivedId?: string;
+  /** With the own prices of this outlet, and its left-out dishes marked. Otherwise as all share it. */
+  readonly here?: boolean;
+}
+
+/** What is different at the outlet of the transaction. */
+interface AtOutlet {
+  /** Not the first. The sold-out marks on the dishes are those of the first. */
+  readonly another: boolean;
+  readonly rows: readonly (Marked & {
+    readonly targetId: string;
+    readonly leftOut: boolean;
+    readonly prices: PriceSet | null;
+  })[];
+}
+
+const UNMARKED: Marked = { soldOut: false, soldOutAt: null, soldOutBy: null };
+
+function asAtOutlet(menu: Menu, { another, rows }: AtOutlet, here: boolean): Menu {
+  if (!another && (!here || rows.length === 0)) return menu;
+  const byId = new Map(rows.map((row) => [row.targetId, row]));
+  const marks = <T extends Marked & { readonly id: string }>(thing: T): T => {
+    if (!another) return thing;
+    const { soldOut, soldOutAt, soldOutBy } = byId.get(thing.id) ?? UNMARKED;
+    return { ...thing, soldOut, soldOutAt, soldOutBy };
+  };
+  const own = (id: string) => (here ? (byId.get(id)?.prices ?? null) : null);
+  return {
+    ...menu,
+    items: menu.items.map((item) => ({
+      ...marks(item),
+      prices: item.prices === null ? null : (own(item.id) ?? item.prices),
+      variants: item.variants.map((v) => ({ ...marks(v), ...own(v.id) })),
+      groups: item.groups.map((g) => ({ ...g, choices: g.choices.map(marks) })),
+      ...(here && byId.get(item.id)?.leftOut === true ? { leftOut: true as const } : {}),
+    })),
+  };
 }
 
 const list = (objects: SQL) => sql`coalesce((${objects}), '[]'::jsonb)`;
@@ -87,7 +125,7 @@ export const uuids = (ids: readonly string[]) => sql`${`{${ids.join(',')}}`}::uu
 export async function loadMenu(
   tx: Tx,
   { tenantId }: TenantSession,
-  { itemIds, archivedId }: LoadOptions = {},
+  { itemIds, archivedId, here = false }: LoadOptions = {},
 ): Promise<Menu> {
   const live = (row: SQL) => sql`${row}.tenant_id = ${tenantId} AND ${row}.archived_at IS NULL`;
   const i = sql.raw('i');
@@ -97,7 +135,7 @@ export async function loadMenu(
       : sql`AND (i.id = ANY (${uuids(itemIds)}) OR i.id IN (
           SELECT p.item_id FROM dk_menu_combo_parts p
            WHERE p.tenant_id = ${tenantId} AND p.combo_id = ANY (${uuids(itemIds)})))`;
-  const { rows } = await tx.execute<{ menu: Menu }>(sql`
+  const { rows } = await tx.execute<{ menu: Menu; outlet: AtOutlet }>(sql`
     WITH i AS MATERIALIZED (
       SELECT * FROM dk_menu_items i
        WHERE i.tenant_id = ${tenantId}
@@ -158,10 +196,19 @@ export async function loadMenu(
                     WHERE p.tenant_id = ${tenantId} AND p.combo_id = i.id`)})
                  ORDER BY i.position, i.created_at, i.id)
           FROM i`)}
-    ) AS menu`);
-  const menu = rows[0]?.menu;
-  if (menu === undefined) throw new Error('The menu could not be read');
-  return menu;
+    ) AS menu, jsonb_build_object(
+      'another', app.own_outlet() IS NOT NULL,
+      'rows', ${list(sql`
+        SELECT jsonb_agg(jsonb_build_object(
+                 'targetId', x.target_id, 'leftOut', x.left_out, ${marked(sql.raw('x'))},
+                 'prices', CASE WHEN x.price_paise IS NOT NULL
+                                THEN jsonb_build_object(${prices(sql.raw('x'))}) END))
+          FROM dk_menu_outlet_items x
+         WHERE x.tenant_id = ${tenantId} AND x.outlet_id = (SELECT app.outlet_id())`)}
+    ) AS outlet`);
+  const [found] = rows;
+  if (found === undefined) throw new Error('The menu could not be read');
+  return asAtOutlet(found.menu, found.outlet, here);
 }
 
 /** Why a change was not saved. Nothing of it was: throwing undoes the transaction. */
